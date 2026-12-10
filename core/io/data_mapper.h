@@ -36,6 +36,7 @@
 #include "core/object/script_language.h"
 #include "core/os/rw_lock.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/callable.h"
 
@@ -82,6 +83,12 @@ public:
 	// outer spaces is written `"..."` with `"` doubled. A format applies only its own quoting around the whole text.
 	static String list_to_text(const Array &p_elements);
 	static Array text_to_list(const String &p_text);
+	// The shortest text that reads back to the same number, always with a decimal point (`3.5`, `128.0`, `1.0e+20`); `inf`,
+	// `-inf`, `nan`. `p_single`: the shortest text for 32 bits (the parts of a Vector2), so 0.3 stays `0.3` (#836).
+	static String number_to_text(double p_number, bool p_single = false);
+	// A name segment of a flat table column: `.`, `/` and `\` get a `\` in front (a dictionary key like `a.b`), and back.
+	static String escape_name(const String &p_name);
+	static Vector<String> split_column(const String &p_column);
 
 private:
 	struct Converter {
@@ -113,6 +120,7 @@ private:
 	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const;
 	Variant _call_converter(const Callable &p_callable, const Variant &p_argument, Context &p_context, const String &p_path) const;
 	Ref<DataMapperOptions> _get_options(Context &p_context) const;
 
@@ -146,11 +154,19 @@ public:
 	void clear_converters();
 
 	Dictionary values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key = String()) const;
+	// C++ only (#836): with the shape of one record (get_shape()), the columns and inner tables come from the declared type, so
+	// an empty list and a null object inside give the same columns as full ones. `r_columns` (may be null) gets the column
+	// names of every table, also of a table without rows: table name -> PackedStringArray.
+	Dictionary values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key, const Variant &p_shape, Dictionary *r_columns = nullptr) const;
 	Variant tables_to_values(const Dictionary &p_tables, const String &p_table_name, const String &p_key = String()) const;
 
 	// C++ only, for NodeRecords and the flat formats. `r_result` may be null. Failure: null and the error in `r_result`.
 	Variant value_to_plain(const Variant &p_value, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
 	Variant plain_to_value(const Variant &p_values, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
+	// C++ only (#836): the shape of a type in a flat format. A record is a Dictionary of its variables (an empty Dictionary: parts
+	// not known, like a Dictionary variable), a list of records is an Array holding the record shape, one column is null.
+	// `p_type` as in from_values(); a typed Array gives the shape of its records.
+	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 
 	DataMapper();
 	~DataMapper();

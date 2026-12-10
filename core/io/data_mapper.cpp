@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/crypto/crypto_core.h"
+#include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -107,6 +108,8 @@ struct DataMapper::TypeSpec {
 	StringName class_name;
 	Ref<Script> script;
 	LocalVector<EnumValue> enum_values;
+	// Flags (PROPERTY_HINT_FLAGS or a bitfield): the values with their written names (#836).
+	LocalVector<EnumValue> flag_values;
 	// Typed Array: the elements. Typed Dictionary: the keys and the values.
 	Variant::Type element_type = Variant::NIL;
 	StringName element_class;
@@ -280,6 +283,43 @@ static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<
 	}
 }
 
+// Flags: PROPERTY_HINT_FLAGS or a bitfield enum, with the written names (lower case, without the shared prefix, #836).
+static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values) {
+	if (p_info.type != Variant::INT) {
+		return false;
+	}
+	if (p_info.usage & PROPERTY_USAGE_CLASS_IS_BITFIELD) {
+		LocalVector<EnumValue> values;
+		if (!_dm_load_class_enum(p_info.class_name, values)) {
+			return false;
+		}
+		LocalVector<String> names;
+		_dm_short_names(values, names);
+		for (uint32_t i = 0; i < values.size(); i++) {
+			r_values.push_back(EnumValue(names[i], values[i].second));
+		}
+		return true;
+	}
+	if (p_info.hint != PROPERTY_HINT_FLAGS || (p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM)) {
+		return false;
+	}
+	int64_t flag = 1;
+	for (const String &entry : p_info.hint_string.split(",")) {
+		String name = entry;
+		int64_t value = flag;
+		const int colon = entry.rfind_char(':');
+		if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
+			name = entry.substr(0, colon);
+			value = entry.substr(colon + 1).strip_edges().to_int();
+		}
+		if (!name.strip_edges().is_empty()) {
+			r_values.push_back(EnumValue(name.strip_edges().to_lower(), value));
+		}
+		flag = value << 1;
+	}
+	return !r_values.is_empty();
+}
+
 // ---- List text ----
 
 String DataMapper::list_to_text(const Array &p_elements) {
@@ -335,6 +375,52 @@ Array DataMapper::text_to_list(const String &p_text) {
 		i++; // The comma; one past the end leaves the loop.
 	}
 	return out;
+}
+
+// ---- Numbers and column names (#836) ----
+
+String DataMapper::number_to_text(double p_number, bool p_single) {
+	if (Math::is_nan(p_number)) {
+		return "nan";
+	}
+	if (Math::is_inf(p_number)) {
+		return p_number > 0 ? "inf" : "-inf";
+	}
+	String text = p_single ? String::num_scientific(float(p_number)) : String::num_scientific(p_number);
+	if (text.contains_char('.') || text.contains_char('n')) {
+		return text;
+	}
+	const int exponent = text.find_char('e');
+	if (exponent >= 0) {
+		return text.substr(0, exponent) + ".0" + text.substr(exponent);
+	}
+	return text + ".0";
+}
+
+String DataMapper::escape_name(const String &p_name) {
+	if (!p_name.contains_char('.') && !p_name.contains_char('/') && !p_name.contains_char('\\')) {
+		return p_name;
+	}
+	return p_name.replace("\\", "\\\\").replace(".", "\\.").replace("/", "\\/");
+}
+
+Vector<String> DataMapper::split_column(const String &p_column) {
+	Vector<String> parts;
+	String current;
+	const int length = p_column.length();
+	for (int i = 0; i < length; i++) {
+		const char32_t c = p_column[i];
+		if (c == '\\' && i + 1 < length) {
+			current += p_column[++i];
+		} else if (c == '.') {
+			parts.push_back(current);
+			current = String();
+		} else {
+			current += c;
+		}
+	}
+	parts.push_back(current);
+	return parts;
 }
 
 // ---- Math types ----
@@ -634,6 +720,14 @@ static Variant _math_to_plain(const Variant &p_value) {
 static bool _math_from_plain(Variant::Type p_type, const Variant &p_values, Variant &r_value) {
 	if (p_values.get_type() == Variant::ARRAY) {
 		return _math_from_array(p_type, p_values, r_value);
+	}
+	if (p_values.get_type() == Variant::STRING) {
+		// The element of a list in one text: the parts joined by a space (`16 0`, #836).
+		Array components;
+		for (const String &part : String(p_values).split(" ", false)) {
+			components.push_back(part);
+		}
+		return _math_from_array(p_type, components, r_value);
 	}
 	if (p_values.get_type() != Variant::DICTIONARY) {
 		return false;
@@ -954,23 +1048,12 @@ void DataMapper::get_mapped_properties(const Object *p_object, LocalVector<Prope
 
 bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values) {
 	LocalVector<EnumValue> values;
-	if (p_info.hint == PROPERTY_HINT_FLAGS && !(p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM)) {
-		int64_t flag = 1;
-		for (const String &entry : p_info.hint_string.split(",")) {
-			String name = entry;
-			int64_t value = flag;
-			const int colon = entry.rfind_char(':');
-			if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
-				name = entry.substr(0, colon);
-				value = entry.substr(colon + 1).strip_edges().to_int();
-			}
-			if (!name.strip_edges().is_empty()) {
-				r_names.push_back(name.strip_edges().to_lower());
-				r_values.push_back(value);
-			}
-			flag = value << 1;
+	if (_dm_get_flag_values(p_info, values)) {
+		for (const EnumValue &value : values) {
+			r_names.push_back(value.first);
+			r_values.push_back(value.second);
 		}
-		return !r_names.is_empty();
+		return true;
 	}
 	if (!_dm_get_enum_values(p_info, values)) {
 		return false;
@@ -1009,6 +1092,13 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 		p_context.stack.resize(p_context.stack.size() - 1);
 		return result;
 	}
+	// A resource with a file below the top-level object is written as its path (#836).
+	if (!p_context.stack.is_empty()) {
+		const Resource *resource = Object::cast_to<Resource>(p_object);
+		if (resource != nullptr && !resource->is_built_in()) {
+			return resource->get_path();
+		}
+	}
 	p_context.stack.push_back(id);
 	LocalVector<PropertyInfo> properties;
 	_get_properties(p_object, properties);
@@ -1036,6 +1126,29 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	return out;
 }
 
+// A list of values with parts in one text: the parts joined by a space, the values by `,` (`0 0,16 0`, #836).
+static bool _dm_parts_list_text(const Array &p_source, String &r_text) {
+	if (p_source.is_empty()) {
+		return false;
+	}
+	Array elements;
+	for (int i = 0; i < p_source.size(); i++) {
+		const Variant &value = p_source[i];
+		if (_math_count(value.get_type()) == 0) {
+			return false;
+		}
+		const Array components = _math_to_array(value);
+		const bool integer = DataMapper::has_integer_parts(value.get_type());
+		PackedStringArray parts;
+		for (int j = 0; j < components.size(); j++) {
+			parts.push_back(integer ? String::num_int64(components[j]) : DataMapper::number_to_text(components[j], sizeof(real_t) == sizeof(float)));
+		}
+		elements.push_back(String(" ").join(parts));
+	}
+	r_text = DataMapper::list_to_text(elements);
+	return true;
+}
+
 // Whether no element is a container: only then a list is written as one text.
 static bool _dm_is_simple_list(const Array &p_list) {
 	for (int i = 0; i < p_list.size(); i++) {
@@ -1056,6 +1169,22 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::STRING:
 			return p_value;
 		case Variant::INT: {
+			LocalVector<EnumValue> flags;
+			if (p_info != nullptr && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_flag_values(*p_info, flags)) {
+				// Flags: the names of the set bits; a bit without a name keeps the number.
+				int64_t rest = p_value;
+				Array names;
+				for (const EnumValue &flag : flags) {
+					if (flag.second != 0 && (rest & flag.second) == flag.second) {
+						names.push_back(flag.first);
+						rest &= ~flag.second;
+					}
+				}
+				if (rest == 0) {
+					return p_context.settings.text ? Variant(list_to_text(names)) : Variant(names);
+				}
+				return p_value;
+			}
 			if (p_info != nullptr) {
 				LocalVector<EnumValue> values;
 				if (p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_enum_values(*p_info, values)) {
@@ -1090,6 +1219,10 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 				if (p_context.failed()) {
 					return Variant();
 				}
+			}
+			String parts_text;
+			if (p_context.settings.text && _dm_parts_list_text(source, parts_text)) {
+				return parts_text;
 			}
 			if (p_context.settings.text && _dm_is_simple_list(out)) {
 				return list_to_text(out);
@@ -1138,6 +1271,10 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		for (int i = 0; i < source.size(); i++) {
 			out.push_back(_to_plain(source[i], nullptr, p_context, _index_path(p_path, i), p_selection));
 		}
+		String parts_text;
+		if (p_context.settings.text && _dm_parts_list_text(source, parts_text)) {
+			return parts_text;
+		}
 		if (p_context.settings.text) {
 			return list_to_text(out);
 		}
@@ -1176,7 +1313,7 @@ static void _parse_container_hint(const String &p_hint, Variant::Type &r_type, S
 }
 
 // The type of a variable: its declaration, refined by the typed container it already holds.
-static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Variant::Type &r_type, StringName &r_class, Ref<Script> &r_script, LocalVector<EnumValue> &r_enum, Variant::Type &r_element, StringName &r_element_class, Ref<Script> &r_element_script, Variant::Type &r_key, StringName &r_key_class, Ref<Script> &r_key_script) {
+static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Variant::Type &r_type, StringName &r_class, Ref<Script> &r_script, LocalVector<EnumValue> &r_enum, LocalVector<EnumValue> &r_flags, Variant::Type &r_element, StringName &r_element_class, Ref<Script> &r_element_script, Variant::Type &r_key, StringName &r_key_class, Ref<Script> &r_key_script) {
 	r_type = p_info.type;
 	if (r_type == Variant::OBJECT) {
 		r_class = (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE || p_info.hint == PROPERTY_HINT_NODE_TYPE) ? StringName(p_info.hint_string.get_slicec(',', 0)) : p_info.class_name;
@@ -1184,7 +1321,9 @@ static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Var
 			r_class = p_info.class_name;
 		}
 	} else if (r_type == Variant::INT) {
-		_dm_get_enum_values(p_info, r_enum);
+		if (!_dm_get_flag_values(p_info, r_flags)) {
+			_dm_get_enum_values(p_info, r_enum);
+		}
 	} else if (r_type == Variant::ARRAY) {
 		if (p_current.get_type() == Variant::ARRAY && Array(p_current).is_typed()) {
 			_spec_element_from_array(p_current, r_element, r_element_class, r_element_script);
@@ -1216,6 +1355,9 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 	if (p_values.get_type() == Variant::OBJECT) {
 		return p_values;
 	}
+	if ((p_values.get_type() == Variant::STRING || p_values.get_type() == Variant::STRING_NAME) && String(p_values).is_empty()) {
+		return Variant(); // An empty cell of a flat format (#836).
+	}
 	if (p_values.get_type() == Variant::STRING && _is_node_class(p_spec.class_name) && _node_hooks_ready(p_context)) {
 		Object *node = path_to_node(p_context.settings.holder, p_values);
 		if (node == nullptr) {
@@ -1230,6 +1372,30 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 	Converter converter;
 	if (_find_spec_converter(p_spec, converter)) {
 		return _call_converter(converter.from_values, p_values, p_context, p_path);
+	}
+	if (p_values.get_type() == Variant::STRING || p_values.get_type() == Variant::STRING_NAME) {
+		// A resource with a file is read from its path (#836).
+		const String path = p_values;
+		const Ref<Script> path_script = p_spec.script.is_valid() ? p_spec.script : _load_global_script(p_spec.class_name);
+		const StringName native = path_script.is_valid() ? path_script->get_instance_base_type() : p_spec.class_name;
+		const bool resource = native == StringName() ? (path.begins_with("res://") || path.begins_with("user://")) : ClassDB::is_parent_class(native, SNAME("Resource"));
+		if (resource) {
+			const String variable = p_path.get_slicec('.', p_path.get_slice_count(".") - 1);
+			if (!ResourceLoader::exists(path)) {
+				p_context.warn("has no file at its path", variable);
+				return Variant();
+			}
+			Ref<Resource> loaded = ResourceLoader::load(path);
+			if (loaded.is_null()) {
+				p_context.warn("has no file at its path", variable);
+				return Variant();
+			}
+			if (native != StringName() && !loaded->is_class(native)) {
+				p_context.warn("is a resource of another class", variable);
+				return Variant();
+			}
+			return loaded;
+		}
 	}
 	if (p_values.get_type() != Variant::DICTIONARY) {
 		p_context.fail(ERR_INVALID_DATA, "An object needs a dictionary of values.", p_path);
@@ -1304,7 +1470,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		used.insert(snake);
 		TypeSpec spec;
-		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.enum_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
 		const bool node_variable = (info.type == Variant::OBJECT && info.hint == PROPERTY_HINT_NODE_TYPE) || (info.type == Variant::ARRAY && spec.element_type == Variant::OBJECT && _is_node_class(spec.element_class));
 		if (node_variable && !_node_hooks_ready(p_context)) {
 			p_context.warn("is a node and has no path hook", snake);
@@ -1385,6 +1551,36 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			break;
 		}
 		case Variant::INT: {
+			if (!p_spec.flag_values.is_empty() && (value_type == Variant::ARRAY || ((value_type == Variant::STRING || value_type == Variant::STRING_NAME) && !String(p_values).strip_edges().is_valid_int()))) {
+				// Flags: a list of names (or numbers), or the same as one text.
+				const Array names = value_type == Variant::ARRAY ? Array(p_values) : text_to_list(p_values);
+				int64_t number = 0;
+				for (int i = 0; i < names.size(); i++) {
+					int64_t bits = 0;
+					if (names[i].get_type() != Variant::STRING && _plain_to_int(names[i], bits)) {
+						number |= bits;
+						continue;
+					}
+					const String name = String(names[i]).strip_edges();
+					if (name.is_valid_int()) {
+						number |= name.to_int();
+						continue;
+					}
+					bool found = false;
+					for (const EnumValue &flag : p_spec.flag_values) {
+						if (flag.first == name.to_lower() || flag.first.to_snake_case() == name.to_snake_case()) {
+							number |= flag.second;
+							found = true;
+							break;
+						}
+					}
+					if (!found) {
+						p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a name of the flags.", name), p_path);
+						return Variant();
+					}
+				}
+				return number;
+			}
 			if (!p_spec.enum_values.is_empty() && (value_type == Variant::STRING || value_type == Variant::STRING_NAME)) {
 				const String name = String(p_values).strip_edges();
 				LocalVector<String> short_names;
@@ -1548,6 +1744,117 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 	}
 	p_context.fail(ERR_INVALID_DATA, vformat("The value does not convert to %s.", Variant::get_type_name(type)), p_path);
 	return Variant();
+}
+
+// ---- Shape of a type in a flat format (#836) ----
+
+static Dictionary _dm_parts_shape(Variant::Type p_type) {
+	Dictionary shape;
+	for (const String &name : _math_part_names(p_type)) {
+		const Vector<String> path = name.split(".");
+		Dictionary level = shape;
+		for (int i = 0; i < path.size() - 1; i++) {
+			if (!level.has(path[i])) {
+				level[path[i]] = Dictionary();
+			}
+			level = level[path[i]];
+		}
+		level[path[path.size() - 1]] = Variant();
+	}
+	return shape;
+}
+
+Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const {
+	switch (p_spec.type) {
+		case Variant::OBJECT:
+			break;
+		case Variant::DICTIONARY:
+			return Dictionary(); // A record whose parts are its keys.
+		case Variant::ARRAY: {
+			if (p_spec.element_type != Variant::OBJECT) {
+				return Variant(); // A list of simple values is one text.
+			}
+			TypeSpec element;
+			element.type = Variant::OBJECT;
+			element.class_name = p_spec.element_class;
+			element.script = p_spec.element_script;
+			const Variant inner = _shape(element, p_context, r_open, p_selection, false);
+			if (inner.get_type() != Variant::DICTIONARY) {
+				return Variant();
+			}
+			Array list;
+			list.push_back(inner);
+			return list;
+		}
+		default:
+			return _math_count(p_spec.type) > 0 ? Variant(_dm_parts_shape(p_spec.type)) : Variant();
+	}
+	Converter converter;
+	if (_find_spec_converter(p_spec, converter) || _is_node_class(p_spec.class_name)) {
+		return Variant(); // A converter decides its plain values; a node is its path.
+	}
+	TypeSpec spec;
+	spec.type = Variant::OBJECT;
+	spec.class_name = p_spec.class_name;
+	spec.script = p_spec.script.is_valid() ? p_spec.script : _load_global_script(p_spec.class_name);
+	if (spec.script.is_null() && (!p_top || spec.class_name == StringName())) {
+		return Variant(); // An engine resource below the top is written as its path.
+	}
+	const String key = spec.script.is_valid() ? itos(spec.script->get_instance_id()) : String(spec.class_name);
+	if (r_open.has(key)) {
+		return Dictionary(); // A class inside itself: the parts of the inner one are not known.
+	}
+	r_open.insert(key);
+	Context quiet;
+	quiet.settings = p_context.settings;
+	const Variant made = _object_from_plain(Dictionary(), spec, quiet, "", Vector<String>());
+	Object *object = made.get_validated_object();
+	Dictionary shape;
+	if (object != nullptr) {
+		LocalVector<PropertyInfo> properties;
+		_get_properties(object, properties);
+		for (PropertyInfo info : properties) {
+			_resolve_enum_info(object, info, p_context.enum_class_cache);
+			Vector<String> child;
+			if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+				continue;
+			}
+			TypeSpec variable;
+			_make_spec(info, object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
+			shape[_convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
+		}
+		if (Object::cast_to<RefCounted>(object) == nullptr) {
+			memdelete(object);
+		}
+	}
+	r_open.erase(key);
+	return shape;
+}
+
+Variant DataMapper::get_shape(const Variant &p_type, const Settings &p_settings) const {
+	Context context;
+	context.settings = p_settings;
+	if (p_settings.selection != nullptr) {
+		for (const String &entry : p_settings.selection->get_properties()) {
+			if (!entry.strip_edges().is_empty()) {
+				context.root_selection.push_back(_normalize_entry(entry));
+			}
+		}
+	}
+	TypeSpec spec;
+	if (!_resolve_type(p_type, spec, context)) {
+		return Variant();
+	}
+	if (spec.type == Variant::ARRAY) {
+		if (spec.element_type != Variant::OBJECT) {
+			return Variant();
+		}
+		spec.type = Variant::OBJECT;
+		spec.class_name = spec.element_class;
+		spec.script = spec.element_script;
+	}
+	HashSet<String> open;
+	return _shape(spec, context, open, context.root_selection, true);
 }
 
 // ---- Calls ----
@@ -1802,7 +2109,7 @@ Variant DataMapper::plain_to_value(const Variant &p_values, const PropertyInfo &
 		}
 	}
 	TypeSpec spec;
-	_make_spec(p_info, Variant(), spec.type, spec.class_name, spec.script, spec.enum_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+	_make_spec(p_info, Variant(), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
 	const Variant value = _from_plain(p_values, spec, context, p_path, context.root_selection);
 	_finish(context, value, r_result);
 	return context.failed() ? Variant() : value;
@@ -1822,7 +2129,7 @@ void DataMapper::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("register_converter", "type", "to_values", "from_values"), &DataMapper::register_converter);
 	ClassDB::bind_method(D_METHOD("unregister_converter", "type"), &DataMapper::unregister_converter);
 	ClassDB::bind_method(D_METHOD("has_converter", "type_or_object"), &DataMapper::has_converter);
-	ClassDB::bind_method(D_METHOD("values_to_tables", "values", "table_name", "key"), &DataMapper::values_to_tables, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("values_to_tables", "values", "table_name", "key"), static_cast<Dictionary (DataMapper::*)(const Variant &, const String &, const String &) const>(&DataMapper::values_to_tables), DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("tables_to_values", "tables", "table_name", "key"), &DataMapper::tables_to_values, DEFVAL(String()));
 }
 

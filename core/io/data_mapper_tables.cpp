@@ -36,10 +36,13 @@
 // - The record list of a table `T` is a table `T`; an inner list of the variable `v` is a table `T.v`.
 // - A table that owns inner tables has an `index` column (or the `key` variable instead); an inner row holds `parent`,
 //   the `index` (or key value) of its outer row. A list of plain values has the column `value`.
-// - A nested object (`reward`) is flattened into the columns `reward.gold`.
+// - A nested object (`reward`) is flattened into the columns `reward.gold`. A `.`, `/` or backslash inside a name (a
+//   dictionary key) is escaped with a backslash.
+// - With the shape of the declared type (#836), columns and inner tables exist for an empty list and a null object too.
+// - Reading: an object inside whose cells are all empty is null (CSV cannot tell the two apart).
 
 static void _set_path(Dictionary &r_target, const String &p_path, const Variant &p_value) {
-	const Vector<String> parts = p_path.split(".");
+	const Vector<String> parts = DataMapper::split_column(p_path);
 	Dictionary current = r_target;
 	for (int i = 0; i < parts.size() - 1; i++) {
 		Variant next = current.get(parts[i], Variant());
@@ -56,10 +59,32 @@ namespace {
 struct InnerTable {
 	Array items;
 	Array parents;
+	Dictionary shape;
 };
 } //namespace
 
-static Error _flatten(const Dictionary &p_record, const String &p_prefix, Dictionary &r_row, const Variant &p_parent, LocalVector<String> &r_inner_order, HashMap<String, InnerTable> &r_inner, String &r_message) {
+// The columns and inner tables the shape of the declared type names, in its order.
+static void _shape_columns(const Dictionary &p_shape, const String &p_prefix, LocalVector<String> &r_columns, LocalVector<String> &r_inner_order, HashMap<String, InnerTable> &r_inner) {
+	for (const Variant &k : p_shape.get_key_list()) {
+		const String column = p_prefix + DataMapper::escape_name(String(k));
+		const Variant &part = p_shape[k];
+		if (part.get_type() == Variant::DICTIONARY) {
+			_shape_columns(part, column + ".", r_columns, r_inner_order, r_inner);
+		} else if (part.get_type() == Variant::ARRAY) {
+			const Array list = part;
+			if (!r_inner.has(column)) {
+				InnerTable table;
+				table.shape = list.is_empty() ? Dictionary() : Dictionary(list[0]);
+				r_inner[column] = table;
+				r_inner_order.push_back(column);
+			}
+		} else {
+			r_columns.push_back(column);
+		}
+	}
+}
+
+static Error _flatten(const Dictionary &p_record, const Dictionary &p_shape, const String &p_prefix, Dictionary &r_row, const Variant &p_parent, LocalVector<String> &r_inner_order, HashMap<String, InnerTable> &r_inner, String &r_message) {
 	for (const Variant &k : p_record.get_key_list()) {
 		const String name = String(k);
 		if (DataMapper::is_reserved_name(name)) {
@@ -67,9 +92,13 @@ static Error _flatten(const Dictionary &p_record, const String &p_prefix, Dictio
 			return ERR_DUPLICATE_SYMBOL;
 		}
 		const Variant &v = p_record[k];
-		const String column = p_prefix + name;
+		const Variant part = p_shape.get(k, Variant());
+		const String column = p_prefix + DataMapper::escape_name(name);
+		if (v.get_type() == Variant::NIL && (part.get_type() == Variant::DICTIONARY || part.get_type() == Variant::ARRAY)) {
+			continue; // A null object: its columns stay empty. A null list: no inner rows.
+		}
 		if (v.get_type() == Variant::DICTIONARY) {
-			const Error err = _flatten(v, column + ".", r_row, p_parent, r_inner_order, r_inner, r_message);
+			const Error err = _flatten(v, part.get_type() == Variant::DICTIONARY ? Dictionary(part) : Dictionary(), column + ".", r_row, p_parent, r_inner_order, r_inner, r_message);
 			if (err != OK) {
 				return err;
 			}
@@ -91,7 +120,7 @@ static Error _flatten(const Dictionary &p_record, const String &p_prefix, Dictio
 	return OK;
 }
 
-static Error _build_table(const Array &p_items, const Array &p_parents, const String &p_name, const String &p_key, Dictionary &r_tables, String &r_message) {
+static Error _build_table(const Array &p_items, const Array &p_parents, bool p_linked, const String &p_name, const String &p_key, const Dictionary &p_shape, Dictionary &r_tables, Dictionary *r_columns, String &r_message) {
 	struct Entry {
 		Dictionary row;
 		Variant parent;
@@ -99,10 +128,12 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 	LocalVector<Entry> entries;
 	LocalVector<String> inner_order;
 	HashMap<String, InnerTable> inner;
+	LocalVector<String> shape_columns;
+	_shape_columns(p_shape, "", shape_columns, inner_order, inner);
 	// Pass 1: flatten the rows and collect the inner lists, linked by the position of the row.
 	for (int i = 0; i < p_items.size(); i++) {
 		Entry entry;
-		if (!p_parents.is_empty()) {
+		if (p_linked) {
 			entry.parent = p_parents[i];
 		}
 		Dictionary row;
@@ -116,7 +147,7 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 				}
 				parent_ref = record[p_key];
 			}
-			const Error err = _flatten(record, "", row, parent_ref, inner_order, inner, r_message);
+			const Error err = _flatten(record, p_shape, "", row, parent_ref, inner_order, inner, r_message);
 			if (err != OK) {
 				return err;
 			}
@@ -127,9 +158,15 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 		entries.push_back(entry);
 	}
 	const bool owns = !inner_order.is_empty();
-	// Pass 2: columns in order of first appearance; missing cells are null.
+	// Pass 2: the columns of the shape, then the others in order of first appearance; missing cells are null.
 	LocalVector<String> columns;
 	HashSet<String> seen;
+	for (const String &column : shape_columns) {
+		if (!seen.has(column)) {
+			seen.insert(column);
+			columns.push_back(column);
+		}
+	}
 	for (const Entry &entry : entries) {
 		for (const Variant &k : entry.row.get_key_list()) {
 			if (!seen.has(String(k))) {
@@ -142,13 +179,26 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 		r_message = vformat("The key \"%s\" names no variable.", p_key);
 		return ERR_INVALID_PARAMETER;
 	}
+	if (r_columns != nullptr) {
+		PackedStringArray names;
+		if (owns && p_key.is_empty()) {
+			names.push_back("index");
+		}
+		if (p_linked) {
+			names.push_back("parent");
+		}
+		for (const String &column : columns) {
+			names.push_back(column);
+		}
+		(*r_columns)[p_name] = names;
+	}
 	Array rows;
 	for (uint32_t i = 0; i < entries.size(); i++) {
 		Dictionary row;
 		if (owns && p_key.is_empty()) {
 			row["index"] = int(i);
 		}
-		if (!p_parents.is_empty()) {
+		if (p_linked) {
 			row["parent"] = entries[i].parent;
 		}
 		for (const String &column : columns) {
@@ -159,7 +209,7 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 	r_tables[p_name] = rows;
 	for (const String &column : inner_order) {
 		const InnerTable &table = inner[column];
-		const Error err = _build_table(table.items, table.parents, p_name + "." + column, String(), r_tables, r_message);
+		const Error err = _build_table(table.items, table.parents, true, p_name + "." + column, String(), table.shape, r_tables, r_columns, r_message);
 		if (err != OK) {
 			return err;
 		}
@@ -168,15 +218,55 @@ static Error _build_table(const Array &p_items, const Array &p_parents, const St
 }
 
 Dictionary DataMapper::values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key) const {
+	return values_to_tables(p_values, p_table_name, p_key, Variant(), nullptr);
+}
+
+Dictionary DataMapper::values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key, const Variant &p_shape, Dictionary *r_columns) const {
 	Dictionary tables;
 	ERR_FAIL_COND_V_MSG(p_values.get_type() != Variant::ARRAY, tables, "values_to_tables() needs an Array of records.");
+	Dictionary shape;
+	if (p_shape.get_type() == Variant::DICTIONARY) {
+		shape = p_shape;
+	} else if (p_shape.get_type() == Variant::ARRAY && !Array(p_shape).is_empty() && Array(p_shape)[0].get_type() == Variant::DICTIONARY) {
+		shape = Array(p_shape)[0];
+	}
 	String message;
-	const Error err = _build_table(p_values, Array(), p_table_name, p_key, tables, message);
+	const Error err = _build_table(p_values, Array(), false, p_table_name, p_key, shape, tables, r_columns, message);
 	if (err != OK) {
 		ERR_PRINT(vformat("DataMapper.values_to_tables(): %s", message));
 		return Dictionary();
 	}
 	return tables;
+}
+
+// Whether every cell below this object is empty (null or an empty text).
+static bool _all_empty(const Dictionary &p_group) {
+	for (const Variant &k : p_group.get_key_list()) {
+		const Variant &v = p_group[k];
+		if (v.get_type() == Variant::DICTIONARY) {
+			if (!_all_empty(v)) {
+				return false;
+			}
+		} else if (v.get_type() != Variant::NIL && !(v.get_type() == Variant::STRING && String(v).is_empty())) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// An object inside whose cells are all empty is null (the accepted CSV case of Values-And-Rules, #836).
+static void _null_empty_groups(Dictionary &r_record) {
+	for (const Variant &k : r_record.get_key_list()) {
+		if (r_record[k].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary group = r_record[k];
+		if (_all_empty(group)) {
+			r_record[k] = Variant();
+		} else {
+			_null_empty_groups(group);
+		}
+	}
 }
 
 static Error _read_table(const Dictionary &p_tables, const String &p_name, const String &p_key, Array &r_items, Array &r_parents, String &r_message) {
@@ -254,6 +344,7 @@ static Error _read_table(const Dictionary &p_tables, const String &p_name, const
 			}
 			_set_path(record, column, row[k]);
 		}
+		_null_empty_groups(record);
 		const String ref = String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant()));
 		for (const String &table : inner) {
 			const String variable = table.substr(prefix.length());
