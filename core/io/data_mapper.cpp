@@ -263,6 +263,7 @@ static bool _dm_get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValu
 }
 
 // The written name of a constant: lower case, without the prefix (up to an underscore) that all names share.
+// A GDScript enum export carries capitalized names ("Category Armor"); a space counts as an underscore.
 static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<String> &r_names) {
 	String prefix;
 	if (p_values.size() > 1) {
@@ -274,12 +275,12 @@ static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<
 			}
 			prefix = prefix.substr(0, common);
 		}
-		const int underscore = prefix.rfind_char('_');
+		const int underscore = MAX(prefix.rfind_char('_'), prefix.rfind_char(' '));
 		prefix = underscore >= 0 ? prefix.substr(0, underscore + 1) : String();
 	}
 	for (const EnumValue &value : p_values) {
 		const String rest = value.first.substr(prefix.length());
-		r_names.push_back((rest.is_empty() ? value.first : rest).to_lower());
+		r_names.push_back((rest.is_empty() ? value.first : rest).to_lower().replace_char(' ', '_'));
 	}
 }
 
@@ -1589,9 +1590,9 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				const String name = String(p_values).strip_edges();
 				LocalVector<String> short_names;
 				_dm_short_names(p_spec.enum_values, short_names);
-				const String lower = name.to_lower();
+				const String lower = name.to_lower().replace_char(' ', '_');
 				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
-					if (p_spec.enum_values[i].first == name || short_names[i] == lower || p_spec.enum_values[i].first.to_lower() == lower) {
+					if (p_spec.enum_values[i].first == name || short_names[i] == lower || p_spec.enum_values[i].first.to_lower().replace_char(' ', '_') == lower) {
 						return p_spec.enum_values[i].second;
 					}
 				}
