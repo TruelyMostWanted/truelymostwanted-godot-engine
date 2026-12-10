@@ -43,6 +43,8 @@
 #include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_file.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
@@ -173,6 +175,8 @@
 #include "editor/scene/3d/skeleton_ik_3d_editor_plugin.h"
 #endif
 
+static EditorDataFormats *_editor_data_formats = nullptr;
+
 void register_editor_types() {
 	OS::get_singleton()->benchmark_begin_measure("Editor", "Register Types");
 
@@ -182,6 +186,8 @@ void register_editor_types() {
 	EditorStringNames::create();
 
 	GDREGISTER_CLASS(EditorPaths);
+	GDREGISTER_VIRTUAL_CLASS(EditorDataFormat);
+	GDREGISTER_ABSTRACT_CLASS(EditorDataFormats);
 	GDREGISTER_ABSTRACT_CLASS(ScenePaint2DEditor);
 	GDREGISTER_VIRTUAL_CLASS(EditorPlugin);
 	GDREGISTER_CLASS(EditorTranslationParserPlugin);
@@ -390,6 +396,11 @@ void register_editor_types() {
 	ei_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(ei_singleton);
 
+	_editor_data_formats = memnew(EditorDataFormats);
+	Engine::Singleton formats_singleton = Engine::Singleton("EditorDataFormats", _editor_data_formats);
+	formats_singleton.editor_only = true;
+	Engine::get_singleton()->add_singleton(formats_singleton);
+
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
 		Texture3DEditor::init_shaders();
@@ -414,6 +425,8 @@ void unregister_editor_types() {
 	EditorInspector::set_property_clipboard(EditorInspector::PropertyClipboard::Type::EMPTY, Variant());
 	EditorNode::cleanup();
 	EditorInterface::free();
+	memdelete(_editor_data_formats);
+	_editor_data_formats = nullptr;
 
 	if (EditorPaths::get_singleton()) {
 		EditorPaths::free();

@@ -190,6 +190,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### E
 
+**EditorDataFormat** / **EditorDataFormats** (#830): what a data file module registers in the editor (name, file endings, nests, write and read a file, list tables, give the tree, change one value in the text) and the editor singleton that lists them. Docks and menus use only these. Files: `editor/data/editor_data_format.*`, `editor/data/editor_data_formats.*`.
+
 **EngineSettings** / **EngineSettingsServer** (#26): settings domain for engine-wide options. Files: `servers/settings/engine_settings*.*`. Wiki: [Engine-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Engine-Settings).
 
 **`exec://`** (#3): path prefix for the folder of the running executable (in the editor and in games started from it: the project folder). Files: `core/io/path_prefix_server.*`.

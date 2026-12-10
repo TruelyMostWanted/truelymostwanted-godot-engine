@@ -1587,6 +1587,9 @@
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.
 		</member>
+		<member name="EditorDataFormats" type="EditorDataFormats" setter="" getter="">
+			The [EditorDataFormats] singleton. Only available in the editor.
+		</member>
 		<member name="EditorInterface" type="EditorInterface" setter="" getter="">
 			The [EditorInterface] singleton.
 			[b]Note:[/b] Only available in editor builds.

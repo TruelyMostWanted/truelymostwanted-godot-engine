@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EditorDataFormats" inherits="Object" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The list of the data file formats registered in the editor.
+	</brief_description>
+	<description>
+		[EditorDataFormats] holds the [EditorDataFormat] of every module. Serialize As, Deserialize From and the data docks ask it for formats by name or by file ending. Only available in the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="register_format">
+			<return type="int" enum="Error" />
+			<param index="0" name="format" type="EditorDataFormat" />
+			<description>
+				Registers [param format]. Returns [constant ERR_INVALID_PARAMETER] if it has no name or no file ending, and [constant ERR_ALREADY_EXISTS] if the name is taken.
+			</description>
+		</method>
+		<method name="unregister_format">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes the format with this name. Returns [code]true[/code] if one was removed.
+			</description>
+		</method>
+		<method name="has_format" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns [code]true[/code] if a format with this name is registered.
+			</description>
+		</method>
+		<method name="get_format" qualifiers="const">
+			<return type="EditorDataFormat" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the format with this name, or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_formats" qualifiers="const">
+			<return type="EditorDataFormat[]" />
+			<description>
+				Returns all registered formats, in the order they were registered.
+			</description>
+		</method>
+		<method name="get_format_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all registered formats.
+			</description>
+		</method>
+		<method name="get_format_for_file" qualifiers="const">
+			<return type="EditorDataFormat" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the format whose file ending matches [param path], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_file_filters" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns one file dialog filter per format, for example [code]*.json ; JSON[/code].
+			</description>
+		</method>
+	</methods>
+</class>
