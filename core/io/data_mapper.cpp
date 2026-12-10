@@ -790,11 +790,11 @@ static Variant::Type _dm_packed_element_type(Variant::Type p_type) {
 // ---- Colors ----
 
 static Variant _dm_color_to_plain(const Color &p_color, DataMapperOptions::ColorStyle p_form) {
-	// A hex code keeps 8 bits per channel; only an HDR color (a part outside 0 to 1) needs parts.
+	// A hex code `#rrggbbaa` (alpha always) keeps 8 bits per channel; only an HDR color (a part outside 0 to 1) needs parts.
 	const bool in_range = p_color.r >= 0.0f && p_color.r <= 1.0f && p_color.g >= 0.0f && p_color.g <= 1.0f &&
 			p_color.b >= 0.0f && p_color.b <= 1.0f && p_color.a >= 0.0f && p_color.a <= 1.0f;
 	if (p_form == DataMapperOptions::COLOR_FORM_HEX && in_range) {
-		return "#" + p_color.to_html(p_color.a < 1.0f);
+		return "#" + p_color.to_html(true);
 	}
 	Dictionary parts;
 	parts["r"] = p_color.r;

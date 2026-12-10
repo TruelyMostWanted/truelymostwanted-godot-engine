@@ -164,7 +164,7 @@ TEST_CASE("[DataMapper] A typed array round-trips without a type marker") {
 	CHECK_FALSE(first.has("$type"));
 	CHECK(first["item_name"] == "sword");
 	CHECK(first["rarity"] == "rare");
-	CHECK(first["tint"] == "#ff0000");
+	CHECK(first["tint"] == "#ff0000ff");
 
 	TypedArray<DmItem> back;
 	CHECK(DataMapper::get_singleton()->from_values_into(values, back) == OK);
@@ -281,7 +281,7 @@ TEST_CASE("[DataMapper] Settings: project, options, converter") {
 	// A hex code keeps 8 bits per channel; only an HDR color is written as parts.
 	item->set_tint(Color(1, 0.5, 0));
 	const Dictionary rounded = mapper->try_to_values(item)->get_value();
-	CHECK(rounded["tint"] == "#ff8000");
+	CHECK(rounded["tint"] == "#ff8000ff");
 	item->set_tint(Color(2, 0, 0));
 	const Dictionary hdr = mapper->try_to_values(item)->get_value();
 	CHECK(hdr["tint"].get_type() == Variant::DICTIONARY);
