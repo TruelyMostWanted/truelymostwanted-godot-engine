@@ -18,6 +18,11 @@ on:
 # A pre-release run is named so that truely_release.yml does not release after it.
 run-name: ${{ inputs.pre-release && '🔗 GHA (pre-release subset)' || '🔗 GHA' }}
 
+# Truely (#805): the cache save step deletes superseded caches (gh cache delete).
+permissions:
+  contents: read
+  actions: write
+
 concurrency:
   group: ${{ github.workflow }}|${{ github.ref_name }}|${{ inputs.pre-release }} # A pre-release run does not cancel a full run.
   cancel-in-progress: true
