@@ -11,7 +11,7 @@ namespace Godot
             {
                 return typeof(T).Name;
             }
-            return (long)Variant.From<T>().VariantType;
+            return (long)GD.TypeToVariantType(typeof(T));
         }
 
         private static bool IsCollection(Type type)
