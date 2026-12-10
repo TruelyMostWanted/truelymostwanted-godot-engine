@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_editor_data_format)
 #ifdef TOOLS_ENABLED
 
 #include "core/object/class_db.h"
+#include "editor/data/data_format_export_plugin.h"
 #include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
@@ -79,6 +80,16 @@ TEST_CASE("[DataTableEditorFormat] A format of a DataTable codec gives its name,
 	if (DataTable::get_codec(DataTable::FORMAT_CSV)) {
 		CHECK_FALSE(flat->nests());
 	}
+}
+
+TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered format claims its ending") {
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	REQUIRE(formats != nullptr);
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://a.zzdata"));
+	if (formats->has_format("JSON")) {
+		CHECK(DataFormatExportPlugin::is_data_file("res://data/items.JSON"));
+	}
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://items"));
 }
 
 } // namespace TestEditorDataFormat
