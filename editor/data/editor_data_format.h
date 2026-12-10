@@ -48,10 +48,11 @@ protected:
 	GDVIRTUAL0RC(String, _get_format_name)
 	GDVIRTUAL0RC(PackedStringArray, _get_file_endings)
 	GDVIRTUAL0RC(bool, _nests)
-	GDVIRTUAL3RC(Ref<DataResult>, _write_file, String, Variant, Ref<Resource>)
-	GDVIRTUAL2RC(Ref<DataResult>, _read_file, String, Ref<Resource>)
-	GDVIRTUAL2RC(PackedStringArray, _list_tables, String, Ref<Resource>)
-	GDVIRTUAL2RC(Variant, _get_tree, String, Ref<Resource>)
+	GDVIRTUAL4RC(Ref<DataResult>, _write_file, String, Variant, Ref<Resource>, Ref<Resource>)
+	GDVIRTUAL3RC(Ref<DataResult>, _read_file, String, Ref<Resource>, Ref<Resource>)
+	GDVIRTUAL3RC(PackedStringArray, _list_tables, String, Ref<Resource>, Ref<Resource>)
+	GDVIRTUAL3RC(Variant, _get_tree, String, Ref<Resource>, Ref<Resource>)
+	GDVIRTUAL0RC(StringName, _get_layout_class)
 	GDVIRTUAL4RC(Ref<DataResult>, _set_value, String, String, Variant, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
 
@@ -66,12 +67,15 @@ public:
 	bool handles_file(const String &p_path) const;
 
 	// The values are plain values (DataMapper.to_values()). Result without a virtual: ERR_UNAVAILABLE.
-	Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The value of the result is the plain values of the file.
-	Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
-	virtual PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	virtual PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The tree of the file as nested Dictionary and Array; null if the format gives none.
-	Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	// The class of the `layout` argument of the calls above (`BinaryLayout`); empty: the format takes none. Text formats keep their
+	// DataLayout in `options.layout` and ignore the argument.
+	virtual StringName get_layout_class() const;
 	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options
 	// (a dialog hides its settings and passes null).
 	Ref<Resource> create_options() const;

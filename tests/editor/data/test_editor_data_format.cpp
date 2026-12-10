@@ -64,6 +64,7 @@ TEST_CASE("[EditorDataFormat] Calls a format does not implement report ERR_UNAVA
 	CHECK(format->list_tables("user://x.tst").is_empty());
 	CHECK(format->get_tree("user://x.tst").get_type() == Variant::NIL);
 	CHECK(format->create_options().is_null());
+	CHECK(format->get_layout_class().is_empty());
 	CHECK_FALSE(format->nests());
 	CHECK_FALSE(format->handles_file("user://x.tst"));
 }

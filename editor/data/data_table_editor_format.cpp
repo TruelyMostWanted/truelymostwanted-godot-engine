@@ -52,7 +52,7 @@ bool DataTableEditorFormat::nests() const {
 	return codec && !codec->flat && table_format != DataTable::FORMAT_BINARY;
 }
 
-PackedStringArray DataTableEditorFormat::list_tables(const String &p_path, const Ref<Resource> &p_options) const {
+PackedStringArray DataTableEditorFormat::list_tables(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
 	return DataTable::get_file_table_names(p_path);
 }
 

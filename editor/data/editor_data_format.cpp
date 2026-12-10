@@ -60,32 +60,38 @@ bool EditorDataFormat::handles_file(const String &p_path) const {
 	return false;
 }
 
-Ref<DataResult> EditorDataFormat::write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options) const {
+Ref<DataResult> EditorDataFormat::write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
 	Ref<DataResult> result;
-	if (GDVIRTUAL_CALL(_write_file, p_path, p_values, p_options, result) && result.is_valid()) {
+	if (GDVIRTUAL_CALL(_write_file, p_path, p_values, p_options, p_layout, result) && result.is_valid()) {
 		return result;
 	}
 	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not write files.", get_format_name()));
 }
 
-Ref<DataResult> EditorDataFormat::read_file(const String &p_path, const Ref<Resource> &p_options) const {
+Ref<DataResult> EditorDataFormat::read_file(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
 	Ref<DataResult> result;
-	if (GDVIRTUAL_CALL(_read_file, p_path, p_options, result) && result.is_valid()) {
+	if (GDVIRTUAL_CALL(_read_file, p_path, p_options, p_layout, result) && result.is_valid()) {
 		return result;
 	}
 	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not read files.", get_format_name()));
 }
 
-PackedStringArray EditorDataFormat::list_tables(const String &p_path, const Ref<Resource> &p_options) const {
+PackedStringArray EditorDataFormat::list_tables(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
 	PackedStringArray tables;
-	GDVIRTUAL_CALL(_list_tables, p_path, p_options, tables);
+	GDVIRTUAL_CALL(_list_tables, p_path, p_options, p_layout, tables);
 	return tables;
 }
 
-Variant EditorDataFormat::get_tree(const String &p_path, const Ref<Resource> &p_options) const {
+Variant EditorDataFormat::get_tree(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
 	Variant tree;
-	GDVIRTUAL_CALL(_get_tree, p_path, p_options, tree);
+	GDVIRTUAL_CALL(_get_tree, p_path, p_options, p_layout, tree);
 	return tree;
+}
+
+StringName EditorDataFormat::get_layout_class() const {
+	StringName layout_class;
+	GDVIRTUAL_CALL(_get_layout_class, layout_class);
+	return layout_class;
 }
 
 Ref<Resource> EditorDataFormat::create_options() const {
@@ -107,20 +113,22 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_file_endings"), &EditorDataFormat::get_file_endings);
 	ClassDB::bind_method(D_METHOD("nests"), &EditorDataFormat::nests);
 	ClassDB::bind_method(D_METHOD("handles_file", "path"), &EditorDataFormat::handles_file);
-	ClassDB::bind_method(D_METHOD("write_file", "path", "values", "options"), &EditorDataFormat::write_file, DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("read_file", "path", "options"), &EditorDataFormat::read_file, DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("list_tables", "path", "options"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("get_tree", "path", "options"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("write_file", "path", "values", "options", "layout"), &EditorDataFormat::write_file, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("read_file", "path", "options", "layout"), &EditorDataFormat::read_file, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("list_tables", "path", "options", "layout"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("get_tree", "path", "options", "layout"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("get_layout_class"), &EditorDataFormat::get_layout_class);
 	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
 	ClassDB::bind_method(D_METHOD("set_value", "text", "variable", "value", "options"), &EditorDataFormat::set_value, DEFVAL(Ref<Resource>()));
 
 	GDVIRTUAL_BIND(_get_format_name);
 	GDVIRTUAL_BIND(_get_file_endings);
 	GDVIRTUAL_BIND(_nests);
-	GDVIRTUAL_BIND(_write_file, "path", "values", "options");
-	GDVIRTUAL_BIND(_read_file, "path", "options");
-	GDVIRTUAL_BIND(_list_tables, "path", "options");
-	GDVIRTUAL_BIND(_get_tree, "path", "options");
+	GDVIRTUAL_BIND(_write_file, "path", "values", "options", "layout");
+	GDVIRTUAL_BIND(_read_file, "path", "options", "layout");
+	GDVIRTUAL_BIND(_list_tables, "path", "options", "layout");
+	GDVIRTUAL_BIND(_get_tree, "path", "options", "layout");
+	GDVIRTUAL_BIND(_get_layout_class);
 	GDVIRTUAL_BIND(_create_options);
 	GDVIRTUAL_BIND(_set_value, "text", "variable", "value", "options");
 }

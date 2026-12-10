@@ -45,7 +45,7 @@ public:
 	String get_format_name() const override;
 	PackedStringArray get_file_endings() const override;
 	bool nests() const override;
-	PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const override;
+	PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
 
 	// Registers one format per codec of this build in EditorDataFormats; skips names that are taken.
 	static void register_all();
