@@ -696,11 +696,11 @@ static Variant::Type _dm_packed_element_type(Variant::Type p_type) {
 // ---- Colors ----
 
 static Variant _dm_color_to_plain(const Color &p_color, DataMapperOptions::ColorStyle p_form) {
-	if (p_form == DataMapperOptions::COLOR_FORM_HEX) {
-		const String html = "#" + p_color.to_html(p_color.a != 1.0f);
-		if (Color::html(html) == p_color) {
-			return html;
-		}
+	// A hex code keeps 8 bits per channel; only an HDR color (a part outside 0 to 1) needs parts.
+	const bool in_range = p_color.r >= 0.0f && p_color.r <= 1.0f && p_color.g >= 0.0f && p_color.g <= 1.0f &&
+			p_color.b >= 0.0f && p_color.b <= 1.0f && p_color.a >= 0.0f && p_color.a <= 1.0f;
+	if (p_form == DataMapperOptions::COLOR_FORM_HEX && in_range) {
+		return "#" + p_color.to_html(p_color.a < 1.0f);
 	}
 	Dictionary parts;
 	parts["r"] = p_color.r;
@@ -1256,13 +1256,14 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 		p_context.fail(ERR_INVALID_PARAMETER, vformat("Can't create an object of type \"%s\".", native), p_path);
 		return Variant();
 	}
-	if (script.is_valid()) {
-		object->set_script(script);
-	}
+	// Hold the reference before the script runs its initializer, else a Variant of self frees the object.
 	RefCounted *counted = Object::cast_to<RefCounted>(object);
 	Ref<RefCounted> holder_ref;
 	if (counted != nullptr) {
 		holder_ref = Ref<RefCounted>(counted);
+	}
+	if (script.is_valid()) {
+		object->set_script(script);
 	}
 	_populate(object, p_values, p_context, p_path, p_selection);
 	if (p_context.failed()) {

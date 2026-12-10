@@ -278,6 +278,14 @@ TEST_CASE("[DataMapper] Settings: project, options, converter") {
 	CHECK(by_options.has("unitPrice"));
 	CHECK(by_options["tint"].get_type() == Variant::DICTIONARY);
 
+	// A hex code keeps 8 bits per channel; only an HDR color is written as parts.
+	item->set_tint(Color(1, 0.5, 0));
+	const Dictionary rounded = mapper->try_to_values(item)->get_value();
+	CHECK(rounded["tint"] == "#ff8000");
+	item->set_tint(Color(2, 0, 0));
+	const Dictionary hdr = mapper->try_to_values(item)->get_value();
+	CHECK(hdr["tint"].get_type() == Variant::DICTIONARY);
+
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	const Variant old_setting = settings->get_setting(DataMapperOptions::SETTING_ENUM_FORM);
 	settings->set_setting(DataMapperOptions::SETTING_ENUM_FORM, int(DataMapperOptions::ENUM_FORM_NUMBER));
