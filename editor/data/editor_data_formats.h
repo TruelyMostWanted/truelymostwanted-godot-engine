@@ -54,6 +54,8 @@ public:
 	bool has_format(const String &p_name) const;
 	Ref<EditorDataFormat> get_format(const String &p_name) const;
 	TypedArray<EditorDataFormat> get_formats() const;
+	// The formats for C++ callers (docks), in registration order.
+	const Vector<Ref<EditorDataFormat>> &get_formats_list() const { return formats; }
 	PackedStringArray get_format_names() const;
 	// The format whose file ending matches `p_path`; null if none.
 	Ref<EditorDataFormat> get_format_for_file(const String &p_path) const;

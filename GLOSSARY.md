@@ -192,7 +192,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### E
 
-**EditorDataFormat** / **EditorDataFormats** (#830): what a data file module registers in the editor (name, file endings, nests, write and read a file, list tables, give the tree, change one value in the text) and the editor singleton that lists them. Docks and menus use only these. Files: `editor/data/editor_data_format.*`, `editor/data/editor_data_formats.*`.
+**EditorDataFormat** / **EditorDataFormats** (#830): what a data file module registers in the editor (name, file endings, nests, write and read a file, list tables, give the tree, change one value in the text) and the editor singleton that lists them. Docks and menus use only these. `DataTableEditorFormat` wraps one `DataTableCodec` of 0.3.2 as an `EditorDataFormat` until the format modules register their own; the file dialogs of the Data Table dock and the Node Table dialog list the registry. Files: `editor/data/editor_data_format.*`, `editor/data/editor_data_formats.*`, `editor/data/data_table_editor_format.*`.
 
 **EngineSettings** / **EngineSettingsServer** (#26): settings domain for engine-wide options. Files: `servers/settings/engine_settings*.*`. Wiki: [Engine-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Engine-Settings).
 

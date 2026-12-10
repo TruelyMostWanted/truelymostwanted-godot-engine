@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_editor_data_format)
 #ifdef TOOLS_ENABLED
 
 #include "core/object/class_db.h"
+#include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 
@@ -64,6 +65,20 @@ TEST_CASE("[EditorDataFormat] Calls a format does not implement report ERR_UNAVA
 	CHECK(format->create_options().is_null());
 	CHECK_FALSE(format->nests());
 	CHECK_FALSE(format->handles_file("user://x.tst"));
+}
+
+TEST_CASE("[DataTableEditorFormat] A format of a DataTable codec gives its name, endings and nesting") {
+	const Ref<DataTableEditorFormat> format = memnew(DataTableEditorFormat(DataTable::FORMAT_JSON));
+	if (DataTable::get_codec(DataTable::FORMAT_JSON)) {
+		CHECK(format->get_format_name() == DataTable::get_format_name(DataTable::FORMAT_JSON));
+		CHECK(format->get_file_endings().has("json"));
+		CHECK(format->nests());
+		CHECK(format->handles_file("res://a/items.JSON"));
+	}
+	const Ref<DataTableEditorFormat> flat = memnew(DataTableEditorFormat(DataTable::FORMAT_CSV));
+	if (DataTable::get_codec(DataTable::FORMAT_CSV)) {
+		CHECK_FALSE(flat->nests());
+	}
 }
 
 } // namespace TestEditorDataFormat

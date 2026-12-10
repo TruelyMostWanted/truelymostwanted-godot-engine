@@ -37,6 +37,7 @@
 #include "core/object/script_language.h"
 #include "core/templates/hash_set.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -570,11 +571,8 @@ void NodeTableDialog::popup_apply(Node *p_node) {
 	ERR_FAIL_NULL(p_node);
 	apply_node_id = p_node->get_instance_id();
 	apply_dialog->clear_filters();
-	for (int format = 0; format < DataTable::FORMAT_MAX; format++) {
-		const DataTableCodec *codec = DataTable::get_codec(DataTable::Format(format));
-		if (codec) {
-			apply_dialog->add_filter("*." + String(codec->extensions).replace(",", ", *."), DataTable::get_format_name(DataTable::Format(format)));
-		}
+	for (const Ref<EditorDataFormat> &format : EditorDataFormats::get_singleton()->get_formats_list()) {
+		apply_dialog->add_filter("*." + String(", *.").join(format->get_file_endings()), format->get_format_name());
 	}
 	apply_dialog->popup_file_dialog();
 }

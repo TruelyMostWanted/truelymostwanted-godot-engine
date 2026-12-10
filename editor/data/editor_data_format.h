@@ -57,11 +57,11 @@ protected:
 
 public:
 	// The name shown in menus (`JSON`); unique in the registry.
-	String get_format_name() const;
+	virtual String get_format_name() const;
 	// The file endings without the dot, lower case (`json`, `yml`).
-	PackedStringArray get_file_endings() const;
+	virtual PackedStringArray get_file_endings() const;
 	// Whether the format holds nested values (JSON, YAML, TOML, XML) or only flat tables (CSV, INI, SQLite).
-	bool nests() const;
+	virtual bool nests() const;
 	// Whether the ending of `p_path` is one of the file endings.
 	bool handles_file(const String &p_path) const;
 
@@ -69,7 +69,7 @@ public:
 	Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// The value of the result is the plain values of the file.
 	Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
-	PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	virtual PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// The tree of the file as nested Dictionary and Array; null if the format gives none.
 	Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options

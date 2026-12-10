@@ -41,6 +41,7 @@
 #include "editor/audio/subtitles_dock.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/data_table_editor_format.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_format.h"
@@ -188,6 +189,7 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorPaths);
 	GDREGISTER_VIRTUAL_CLASS(EditorDataFormat);
 	GDREGISTER_ABSTRACT_CLASS(EditorDataFormats);
+	GDREGISTER_INTERNAL_CLASS(DataTableEditorFormat);
 	GDREGISTER_ABSTRACT_CLASS(ScenePaint2DEditor);
 	GDREGISTER_VIRTUAL_CLASS(EditorPlugin);
 	GDREGISTER_CLASS(EditorTranslationParserPlugin);
@@ -400,6 +402,7 @@ void register_editor_types() {
 	Engine::Singleton formats_singleton = Engine::Singleton("EditorDataFormats", _editor_data_formats);
 	formats_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(formats_singleton);
+	DataTableEditorFormat::register_all();
 
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
