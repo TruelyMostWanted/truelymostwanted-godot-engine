@@ -31,16 +31,16 @@
 				Writes the text into [member markdown] and runs the checks now.
 			</description>
 		</method>
-		<method name="get_sections">
-			<return type="MarkdownSection[]" />
-			<description>
-				Returns the sections of the current text (see [method Markdown.get_sections]).
-			</description>
-		</method>
 		<method name="get_issues" qualifiers="const">
 			<return type="Dictionary[]" />
 			<description>
 				Returns the issues of the last check (see [method Markdown.validate]), or an empty array before the first one.
+			</description>
+		</method>
+		<method name="get_sections">
+			<return type="MarkdownSection[]" />
+			<description>
+				Returns the sections of the current text (see [method Markdown.get_sections]).
 			</description>
 		</method>
 	</methods>

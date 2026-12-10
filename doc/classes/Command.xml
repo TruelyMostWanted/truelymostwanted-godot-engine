@@ -59,11 +59,11 @@
 		<member name="call_name" type="StringName" setter="set_call_name" getter="get_call_name" default="&amp;&quot;&quot;">
 			The [CallableServer] name the command calls. The callable receives one [Dictionary] with a value per column of [member parameters]; its return value becomes [member CommandResult.value].
 		</member>
-		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
-			What the command does, shown by [code]/help[/code].
-		</member>
 		<member name="default_values" type="Array" setter="set_default_values" getter="get_default_values" default="[]">
 			The values of the last parameters, like the default arguments of a method: with three parameters and one value, the third parameter is optional and takes that value. A parameter without a value is required. A [code]null[/code] value gives the empty value of the type.
+		</member>
+		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;&quot;">
+			What the command does, shown by [code]/help[/code].
 		</member>
 		<member name="domain" type="String" setter="set_domain" getter="get_domain" default="&quot;&quot;">
 			The first word of the line, for example [code]item[/code] in [code]/item add torch[/code]. Must not be empty or [code]help[/code]. Several commands share a domain.

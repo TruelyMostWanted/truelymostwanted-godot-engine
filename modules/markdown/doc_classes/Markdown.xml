@@ -148,8 +148,5 @@
 		<constant name="ISSUE_TRAILING_SPACES" value="6" enum="IssueKind">
 			A line ends with spaces or tabs, or has only spaces.
 		</constant>
-		<constant name="ISSUE_KIND_MAX" value="7" enum="IssueKind">
-			Represents the size of the [enum IssueKind] enum.
-		</constant>
 	</constants>
 </class>

@@ -29,34 +29,10 @@
 				Creates a result. Format modules written in GDScript or GDExtension return their own results with it.
 			</description>
 		</method>
-		<method name="is_ok" qualifiers="const">
-			<return type="bool" />
-			<description>
-				Returns [code]true[/code] if the call worked.
-			</description>
-		</method>
-		<method name="get_value" qualifiers="const">
-			<return type="Variant" />
-			<description>
-				Returns the value of the call; [code]null[/code] after an error.
-			</description>
-		</method>
 		<method name="get_error" qualifiers="const">
 			<return type="int" enum="Error" />
 			<description>
 				Returns the [enum Error] code, [constant OK] if the call worked.
-			</description>
-		</method>
-		<method name="get_error_message" qualifiers="const">
-			<return type="String" />
-			<description>
-				Returns the error text, or an empty string.
-			</description>
-		</method>
-		<method name="get_error_line" qualifiers="const">
-			<return type="int" />
-			<description>
-				Returns the line of the failing record, 1-based; [code]0[/code] if there is none.
 			</description>
 		</method>
 		<method name="get_error_column" qualifiers="const">
@@ -65,16 +41,40 @@
 				Returns the column of the failure, 1-based; [code]0[/code] if there is none.
 			</description>
 		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the line of the failing record, 1-based; [code]0[/code] if there is none.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error text, or an empty string.
+			</description>
+		</method>
 		<method name="get_error_variable" qualifiers="const">
 			<return type="String" />
 			<description>
 				Returns the path of the failing variable, or an empty string.
 			</description>
 		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the value of the call; [code]null[/code] after an error.
+			</description>
+		</method>
 		<method name="get_warnings" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
 				Returns the warnings of the call.
+			</description>
+		</method>
+		<method name="is_ok" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the call worked.
 			</description>
 		</method>
 	</methods>
