@@ -5129,6 +5129,10 @@ void Control::_notification(int p_notification) {
 	}
 }
 
+static int temp_proof_unused() {
+	return 1;
+}
+
 void Control::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("accept_event"), &Control::accept_event);
 	ClassDB::bind_method(D_METHOD("get_maximum_size"), &Control::get_maximum_size);
