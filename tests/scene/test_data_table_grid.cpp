@@ -290,7 +290,7 @@ TEST_CASE("[SceneTree][DataTableGrid] Columns follow the table") {
 }
 
 // Removing a column of a large table touches the column only: the grid keeps no per-row state for it (#555).
-TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no per-row work") {
+TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no copy of the table and no re-measure of every row") {
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("id", Variant::INT);
@@ -322,13 +322,9 @@ TEST_CASE("[SceneTree][DataTableGrid] Removing a column of 100,000 rows takes no
 	CHECK_GT(grid->get_column_width(0), 0);
 	const uint64_t undo_usec = OS::get_singleton()->get_ticks_usec() - undo_start;
 	MESSAGE(vformat("Remove a column with the grid shown, 100,000 rows: %d us, undo %d us.", apply_usec, undo_usec));
-#ifdef DEBUG_ENABLED
-	const uint64_t limit = 500000; // Debug builds are slow: the bound only catches work per row.
-#else
-	const uint64_t limit = 50000;
-#endif
-	CHECK_LT(apply_usec, limit);
-	CHECK_LT(undo_usec, limit);
+	// The limits only catch work per row (a copy of the table, a re-measure of every row).
+	CHECK_DURATION_BELOW(apply_usec, 500.0);
+	CHECK_DURATION_BELOW(undo_usec, 500.0);
 	CHECK_EQ(table->get_column_count(), 3);
 
 	memdelete(grid);

@@ -330,7 +330,7 @@ TEST_CASE("[TimeServer] Idle timers cost nothing per frame") {
 	}
 	const uint64_t usec = OS::get_singleton()->get_ticks_usec() - begin;
 	MESSAGE("1000 frames with 100000 idle timers: ", usec, " µs.");
-	CHECK_MESSAGE(usec < 20000, "Idle timers must not be visited per frame.");
+	CHECK_DURATION_BELOW(usec, 100.0); // Idle timers must not be visited per frame.
 	for (const Ref<TimerInstance> &instance : instances) {
 		instance->stop();
 	}
