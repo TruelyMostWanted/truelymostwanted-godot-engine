@@ -31,6 +31,7 @@
 #include "data_mapper.h"
 
 #include "core/config/project_settings.h"
+#include "core/core_constants.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -45,6 +46,12 @@ static constexpr int MAX_WARNINGS = 100;
 
 typedef Pair<String, int64_t> EnumValue;
 
+struct EnumValueValueLess {
+	_FORCE_INLINE_ bool operator()(const EnumValue &p_a, const EnumValue &p_b) const {
+		return p_a.second < p_b.second;
+	}
+};
+
 struct DataMapper::Context {
 	Settings settings;
 	Ref<DataMapperOptions> options;
@@ -55,6 +62,7 @@ struct DataMapper::Context {
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
 	Vector<String> root_selection;
+	HashMap<String, String> enum_class_cache; // class.variable -> enum of the getter, "" = none
 
 	bool failed() const { return error != OK; }
 
@@ -187,9 +195,46 @@ static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r
 	}
 }
 
+static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValue> &r_values) {
+	const int dot = p_class_enum.rfind_char('.');
+	if (dot > 0) {
+		const StringName class_name = p_class_enum.substr(0, dot);
+		const StringName enum_name = p_class_enum.substr(dot + 1);
+		if (ClassDB::class_exists(class_name)) {
+			List<StringName> constants;
+			ClassDB::get_enum_constants(class_name, enum_name, &constants);
+			for (const StringName &constant : constants) {
+				bool valid = false;
+				const int64_t value = ClassDB::get_integer_constant(class_name, constant, &valid);
+				if (valid) {
+					r_values.push_back(EnumValue(constant, value));
+				}
+			}
+			return !r_values.is_empty();
+		}
+	}
+	// A global enum such as Variant.Type, Error, Side or Key.
+	const StringName global = p_class_enum;
+	if (CoreConstants::is_global_enum(global)) {
+		HashMap<StringName, int64_t> constants;
+		CoreConstants::get_enum_values(global, &constants);
+		for (const KeyValue<StringName, int64_t> &constant : constants) {
+			r_values.push_back(EnumValue(constant.key, constant.value));
+		}
+		r_values.sort_custom<EnumValueValueLess>();
+		return !r_values.is_empty();
+	}
+	return false;
+}
+
+// The enum of an integer variable, in this order: the enum the PropertyInfo names (a getter return type of an engine class is
+// copied into it by DataMapper::_resolve_enum_info()), then the hint string of an enum property.
 static bool _dm_get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values) {
 	if (p_info.type != Variant::INT) {
 		return false;
+	}
+	if ((p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM) && !(p_info.usage & PROPERTY_USAGE_CLASS_IS_BITFIELD) && _dm_load_class_enum(p_info.class_name, r_values)) {
+		return true;
 	}
 	if (p_info.hint == PROPERTY_HINT_ENUM && !p_info.hint_string.is_empty()) {
 		int64_t next = 0;
@@ -210,29 +255,28 @@ static bool _dm_get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValu
 		}
 		return !r_values.is_empty();
 	}
-	if ((p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM) && !(p_info.usage & PROPERTY_USAGE_CLASS_IS_BITFIELD)) {
-		const String class_enum = p_info.class_name;
-		const int dot = class_enum.rfind_char('.');
-		if (dot <= 0) {
-			return false;
-		}
-		const StringName class_name = class_enum.substr(0, dot);
-		const StringName enum_name = class_enum.substr(dot + 1);
-		if (!ClassDB::class_exists(class_name)) {
-			return false;
-		}
-		List<StringName> constants;
-		ClassDB::get_enum_constants(class_name, enum_name, &constants);
-		for (const StringName &constant : constants) {
-			bool valid = false;
-			const int64_t value = ClassDB::get_integer_constant(class_name, constant, &valid);
-			if (valid) {
-				r_values.push_back(EnumValue(constant, value));
-			}
-		}
-		return !r_values.is_empty();
-	}
 	return false;
+}
+
+// The written name of a constant: lower case, without the prefix (up to an underscore) that all names share.
+static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<String> &r_names) {
+	String prefix;
+	if (p_values.size() > 1) {
+		prefix = p_values[0].first;
+		for (const EnumValue &value : p_values) {
+			int common = 0;
+			while (common < prefix.length() && common < value.first.length() && prefix[common] == value.first[common]) {
+				common++;
+			}
+			prefix = prefix.substr(0, common);
+		}
+		const int underscore = prefix.rfind_char('_');
+		prefix = underscore >= 0 ? prefix.substr(0, underscore + 1) : String();
+	}
+	for (const EnumValue &value : p_values) {
+		const String rest = value.first.substr(prefix.length());
+		r_names.push_back((rest.is_empty() ? value.first : rest).to_lower());
+	}
 }
 
 // ---- Math types ----
@@ -693,6 +737,42 @@ bool DataMapper::_node_hooks_ready(const Context &p_context) const {
 	return node_to_path != nullptr && path_to_node != nullptr && p_context.settings.holder != nullptr && p_context.settings.holder->is_class("Node");
 }
 
+// Step 2 of the enum lookup: a variable of an engine class carries no enum in its PropertyInfo; its getter does.
+// Looked up once per class and variable in a call.
+static void _resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache) {
+	if (r_info.type != Variant::INT || (r_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM) || r_info.hint == PROPERTY_HINT_NODE_TYPE) {
+		return;
+	}
+	const StringName owner_class = p_owner->get_class_name();
+	if (!ClassDB::class_exists(owner_class)) {
+		return;
+	}
+	const String key = String(owner_class) + "." + r_info.name;
+	String *cached = r_cache.getptr(key);
+	if (cached == nullptr) {
+		String found;
+		for (StringName c = owner_class; c != StringName() && found.is_empty(); c = ClassDB::get_parent_class(c)) {
+			const StringName getter = ClassDB::get_property_getter(c, r_info.name);
+			if (getter == StringName()) {
+				continue;
+			}
+			const MethodBind *bind = ClassDB::get_method(c, getter);
+			if (bind != nullptr) {
+				const PropertyInfo ret = bind->get_return_info();
+				if (ret.usage & PROPERTY_USAGE_CLASS_IS_ENUM) {
+					found = ret.class_name;
+				}
+			}
+			break;
+		}
+		cached = &r_cache.insert(key, found)->value;
+	}
+	if (!cached->is_empty()) {
+		r_info.usage |= PROPERTY_USAGE_CLASS_IS_ENUM;
+		r_info.class_name = *cached;
+	}
+}
+
 // ---- Values to plain ----
 
 Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
@@ -723,14 +803,15 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	_get_properties(p_object, properties);
 	Dictionary out;
 	HashSet<String> names;
-	for (const PropertyInfo &info : properties) {
+	for (PropertyInfo info : properties) {
+		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		Vector<String> child;
 		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
 			continue;
 		}
 		const String name = _convert_name(info.name, p_context.settings.name_case);
-		if (is_reserved_name(name) || names.has(name)) {
-			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable or with a reserved name (key, index, parent, value).", name), _join_path(p_path, name));
+		if (names.has(name)) {
+			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", name), _join_path(p_path, name));
 			break;
 		}
 		names.insert(name);
@@ -755,19 +836,19 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::INT: {
 			if (p_info != nullptr) {
 				LocalVector<EnumValue> values;
-				if (_dm_get_enum_values(*p_info, values) && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME) {
-					for (uint32_t i = 0; i < values.size(); i++) {
-						for (uint32_t j = i + 1; j < values.size(); j++) {
-							if (values[i].first.nocasecmp_to(values[j].first) == 0) {
-								p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The enum names \"%s\" and \"%s\" differ only in case.", values[i].first, values[j].first), p_path);
-								return Variant();
-							}
-						}
-					}
+				if (p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_enum_values(*p_info, values)) {
+					LocalVector<String> names;
+					_dm_short_names(values, names);
 					const int64_t number = p_value;
-					for (const EnumValue &value : values) {
-						if (value.second == number) {
-							return value.first;
+					for (uint32_t i = 0; i < values.size(); i++) {
+						if (values[i].second == number) {
+							for (uint32_t j = 0; j < names.size(); j++) {
+								if (j != i && values[j].second != number && names[j] == names[i]) {
+									p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The enum names \"%s\" and \"%s\" collide.", values[i].first, values[j].first), p_path);
+									return Variant();
+								}
+							}
+							return names[i];
 						}
 					}
 				}
@@ -976,7 +1057,8 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		by_name[name.to_snake_case()] = p_values[key];
 	}
-	for (const PropertyInfo &info : properties) {
+	for (PropertyInfo info : properties) {
+		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		const String snake = String(info.name).to_snake_case();
 		Vector<String> child;
 		if (!_select(p_selection, snake, child)) {
@@ -1072,15 +1154,26 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 		case Variant::INT: {
 			if (!p_spec.enum_values.is_empty() && (value_type == Variant::STRING || value_type == Variant::STRING_NAME)) {
 				const String name = String(p_values).strip_edges();
-				for (const EnumValue &value : p_spec.enum_values) {
-					if (value.first == name) {
-						return value.second;
+				LocalVector<String> short_names;
+				_dm_short_names(p_spec.enum_values, short_names);
+				const String lower = name.to_lower();
+				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
+					if (p_spec.enum_values[i].first == name || short_names[i] == lower || p_spec.enum_values[i].first.to_lower() == lower) {
+						return p_spec.enum_values[i].second;
 					}
 				}
 				const String normalized = name.to_snake_case();
-				for (const EnumValue &value : p_spec.enum_values) {
-					if (value.first.to_snake_case() == normalized) {
-						return value.second;
+				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
+					if (short_names[i].to_snake_case() == normalized) {
+						return p_spec.enum_values[i].second;
+					}
+				}
+				if (lower == "max" && !name.is_valid_int()) {
+					// Count constants are never written; reading "max" gives the number of the constant, if there is one.
+					for (const EnumValue &value : p_spec.enum_values) {
+						if (value.first.to_lower().ends_with("max")) {
+							return value.second;
+						}
 					}
 				}
 				if (!name.is_valid_int()) {
@@ -1436,6 +1529,9 @@ Ref<DataResult> DataMapper::try_from_values_into(const Variant &p_values, const 
 Variant DataMapper::value_to_plain(const Variant &p_value, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const {
 	Context context;
 	context.settings = p_settings;
+	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
+		context.settings.holder = p_value;
+	}
 	if (p_settings.selection != nullptr) {
 		for (const String &entry : p_settings.selection->get_properties()) {
 			context.root_selection.push_back(_normalize_entry(entry));
