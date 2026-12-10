@@ -141,8 +141,8 @@ Dictionary DataLayoutColumn::get_property_info() const {
 }
 
 void DataLayoutColumn::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_name", "name"), &DataLayoutColumn::set_name);
-	ClassDB::bind_method(D_METHOD("get_name"), &DataLayoutColumn::get_name);
+	ClassDB::bind_method(D_METHOD("set_column_name", "name"), &DataLayoutColumn::set_name);
+	ClassDB::bind_method(D_METHOD("get_column_name"), &DataLayoutColumn::get_name);
 	ClassDB::bind_method(D_METHOD("set_value_type", "value_type"), &DataLayoutColumn::set_value_type);
 	ClassDB::bind_method(D_METHOD("get_value_type"), &DataLayoutColumn::get_value_type);
 	ClassDB::bind_method(D_METHOD("set_kind", "kind"), &DataLayoutColumn::set_kind);
@@ -157,7 +157,7 @@ void DataLayoutColumn::_bind_methods() {
 	for (int i = 0; i < Variant::VARIANT_MAX; i++) {
 		types += (i == 0 ? "" : ",") + Variant::get_type_name(Variant::Type(i)) + ":" + itos(i);
 	}
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "name"), "set_name", "get_name");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "name"), "set_column_name", "get_column_name");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "value_type", PROPERTY_HINT_ENUM, types), "set_value_type", "get_value_type");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "kind", PROPERTY_HINT_ENUM, "None,Enum,Flags,Resource Path,Node Path"), "set_kind", "get_kind");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "enum_names"), "set_enum_names", "get_enum_names");

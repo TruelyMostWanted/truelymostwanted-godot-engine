@@ -1559,6 +1559,11 @@ DataMapper::Settings DataMapper::get_project_settings() const {
 		}
 	}
 	DataMapper *self = const_cast<DataMapper *>(this);
+	// The mapper is created before ProjectSettings, so the connection happens on first use.
+	ProjectSettings *project = ProjectSettings::get_singleton();
+	if (project != nullptr && !project->is_connected("settings_changed", callable_mp(self, &DataMapper::_settings_changed))) {
+		project->connect("settings_changed", callable_mp(self, &DataMapper::_settings_changed));
+	}
 	Ref<DataMapperOptions> defaults = DataMapperOptions::create_from_project_settings();
 	RWLockWrite write(self->lock);
 	self->project_defaults = defaults;
