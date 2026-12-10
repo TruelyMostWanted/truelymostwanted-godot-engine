@@ -482,4 +482,12 @@ TEST_CASE("[DataMapper] PackedByteArray is Base64 text and reads back") {
 	CHECK(PackedByteArray(mapper->from_values(Array({ 1, 2, 255 }), int(Variant::PACKED_BYTE_ARRAY))) == bytes);
 }
 
+TEST_CASE("[DataResult] An error result never carries a value") {
+	const Ref<DataResult> bad = DataResult::create(5, ERR_INVALID_DATA, "bad", 3, 4, "id");
+	CHECK_FALSE(bad->is_ok());
+	CHECK(bad->get_value().get_type() == Variant::NIL);
+	const Ref<DataResult> good = DataResult::create(5, OK);
+	CHECK(int(good->get_value()) == 5);
+}
+
 } // namespace TestDataMapper

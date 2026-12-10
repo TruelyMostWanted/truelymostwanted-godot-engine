@@ -35,7 +35,7 @@
 Ref<DataResult> DataResult::create(const Variant &p_value, Error p_error, const String &p_message, int p_line, int p_column, const String &p_variable, const PackedStringArray &p_warnings) {
 	Ref<DataResult> result;
 	result.instantiate();
-	result->value = p_value;
+	result->value = p_error == OK ? p_value : Variant();
 	result->error = p_error;
 	result->message = p_message;
 	result->line = p_line;
@@ -46,7 +46,7 @@ Ref<DataResult> DataResult::create(const Variant &p_value, Error p_error, const 
 }
 
 void DataResult::set_data(const Variant &p_value, Error p_error, const String &p_message, const String &p_variable, const PackedStringArray &p_warnings) {
-	value = p_value;
+	value = p_error == OK ? p_value : Variant();
 	error = p_error;
 	message = p_message;
 	variable = p_variable;

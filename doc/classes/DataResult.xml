@@ -26,7 +26,7 @@
 			<param index="5" name="variable" type="String" default="&quot;&quot;" />
 			<param index="6" name="warnings" type="PackedStringArray" default="PackedStringArray()" />
 			<description>
-				Creates a result. Format modules written in GDScript or GDExtension return their own results with it.
+				Creates a result. Format modules written in GDScript or GDExtension return their own results with it. If [param error] is not [constant OK], [param value] is dropped and [method get_value] returns [code]null[/code].
 			</description>
 		</method>
 		<method name="get_error" qualifiers="const">
