@@ -269,6 +269,15 @@ static void _null_empty_groups(Dictionary &r_record) {
 	}
 }
 
+Dictionary DataMapper::group_columns(const Dictionary &p_row) {
+	Dictionary record;
+	for (const Variant &k : p_row.get_key_list()) {
+		_set_path(record, String(k), p_row[k]);
+	}
+	_null_empty_groups(record);
+	return record;
+}
+
 static Error _read_table(const Dictionary &p_tables, const String &p_name, const String &p_key, Array &r_items, Array &r_parents, String &r_message) {
 	if (!p_tables.has(p_name) || p_tables[p_name].get_type() != Variant::ARRAY) {
 		r_message = vformat("The table \"%s\" is missing.", p_name);

@@ -89,6 +89,11 @@ public:
 	// A name segment of a flat table column: `.`, `/` and `\` get a `\` in front (a dictionary key like `a.b`), and back.
 	static String escape_name(const String &p_name);
 	static Vector<String> split_column(const String &p_column);
+	// A variable name in the form of `p_case` (snake_case is Godot's to_snake_case()).
+	static String convert_name(const String &p_name, DataMapperOptions::NameStyle p_case);
+	// One flat row back to a record: `position.x` and `position.y` become `position: {x, y}`; an object of only empty cells is
+	// null. The step behind tables_to_values(), also used by NodeRecords.apply() (#838).
+	static Dictionary group_columns(const Dictionary &p_row);
 
 private:
 	struct Converter {

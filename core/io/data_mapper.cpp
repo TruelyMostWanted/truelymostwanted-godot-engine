@@ -125,7 +125,7 @@ bool DataMapper::is_reserved_name(const String &p_name) {
 	return p_name == "key" || p_name == "index" || p_name == "parent" || p_name == "value";
 }
 
-static String _convert_name(const String &p_name, DataMapperOptions::NameStyle p_case) {
+String DataMapper::convert_name(const String &p_name, DataMapperOptions::NameStyle p_case) {
 	switch (p_case) {
 		case DataMapperOptions::NAME_CASE_AS_DECLARED:
 			return p_name;
@@ -1080,7 +1080,11 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	// A node below the top-level object is written as a path (the top-level node of a call is mapped like any object).
 	if (!p_context.stack.is_empty() && p_object->is_class("Node")) {
 		if (_node_hooks_ready(p_context)) {
-			return node_to_path(p_context.settings.holder, p_object);
+			const String path = node_to_path(p_context.settings.holder, p_object);
+			if (path.is_empty()) {
+				p_context.warn("is a node without an anchor", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+			}
+			return path;
 		}
 		p_context.warn("is a node and has no path hook", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
 		return String();
@@ -1110,7 +1114,7 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
 			continue;
 		}
-		const String name = _convert_name(info.name, p_context.settings.name_case);
+		const String name = convert_name(info.name, p_context.settings.name_case);
 		if (names.has(name)) {
 			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", name), _join_path(p_path, name));
 			break;
@@ -1821,7 +1825,7 @@ Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<S
 			}
 			TypeSpec variable;
 			_make_spec(info, object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
-			shape[_convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
+			shape[convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
 		}
 		if (Object::cast_to<RefCounted>(object) == nullptr) {
 			memdelete(object);
@@ -2089,6 +2093,9 @@ Variant DataMapper::value_to_plain(const Variant &p_value, const PropertyInfo &p
 	context.settings = p_settings;
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
+	} else if (context.settings.holder != nullptr && p_value.get_type() == Variant::OBJECT && p_value.get_validated_object() != context.settings.holder) {
+		// The value is a variable of the holder: a node in it is a path, a resource with a file its path (#838).
+		context.stack.push_back(context.settings.holder->get_instance_id());
 	}
 	if (p_settings.selection != nullptr) {
 		for (const String &entry : p_settings.selection->get_properties()) {

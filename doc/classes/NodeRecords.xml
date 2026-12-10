@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NodeRecords" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Saves the nodes of a scene as records and applies records back to them.
+	</brief_description>
+	<description>
+		[NodeRecords] turns the nodes below a node into plain records, one [Dictionary] per node, that any data format can write: [code]node_path[/code] (relative to the node passed to [method collect], [code]"."[/code] for itself), [code]type[/code] (the engine class), [code]script[/code] (the script path or an empty text) and then the chosen variables as plain values of [DataMapper]. Children are records of their own and are never nested.
+		Without a [PropertySelection], the stored script variables of every node are chosen. A node without a chosen variable gives no record. A variable that holds a node is written as a node path: relative to the scene root when both nodes are in the same scene, else relative to the nearest [Window] above the node.
+		[codeblocks]
+		[gdscript]
+		var selection := PropertySelection.new()
+		selection.classes = ["Marker2D"]
+		selection.properties = ["enemy_id", "count"]
+		var records := NodeRecords.collect($Level, selection)
+		# [{ "node_path": "Spawners/RatSpawner", "type": "Marker2D", "script": "res://level/spawner.gd", "enemy_id": "rat", "count": 5 }, ...]
+		var result := NodeRecords.apply($Level, records)
+		[/gdscript]
+		[csharp]
+		var selection = new PropertySelection();
+		selection.Classes = ["Marker2D"];
+		selection.Properties = ["enemy_id", "count"];
+		var records = NodeRecords.Collect(GetNode("Level"), selection);
+		DataResult result = NodeRecords.Apply(GetNode("Level"), records);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="records" type="Array" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Writes the variables of [param records] into the nodes below [param node]. Each record finds its node by [code]node_path[/code]; a record with a [code]type[/code] is only applied when the class of the node is the same. Keys like [code]position.x[/code] are grouped into [code]position[/code], and names match in any of the four cases of [enum DataMapperOptions.NameStyle]. [code]script[/code] is never read.
+				Never adds, moves, renames a node or changes its script. The [member DataMapperOptions.selection] of [param options] limits the nodes ([member PropertySelection.classes]) and the variables ([member PropertySelection.properties]) that are written.
+				The value of the result is the number of records whose node was found and whose type matched. A record without a node, a node of another type, a value that does not convert ([code]records[3].count[/code]) and a second record for the same node (the last one wins) are listed as warnings; the rest is applied.
+			</description>
+		</method>
+		<method name="collect" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="selection" type="PropertySelection" default="null" />
+			<param index="2" name="scope" type="int" enum="NodeRecords.Scope" default="3" />
+			<param index="3" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns one record per node of [param scope], in tree order. Internal nodes are skipped. [param selection] wins over the selection of [param options], also when it is empty: [member PropertySelection.classes] chooses the nodes (a script class counts, as in [method Node.find_children]), [member PropertySelection.properties] the variables (built-in ones like [code]position[/code] too; [code]reward.gold[/code] chooses one part).
+				A chosen variable named [code]node_path[/code], [code]type[/code] or [code]script[/code] stops the call: it prints an error and returns an empty array.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="SCOPE_CHILDREN" value="0" enum="Scope">
+			The direct children of the node.
+		</constant>
+		<constant name="SCOPE_DESCENDANTS" value="1" enum="Scope">
+			All nodes below the node.
+		</constant>
+		<constant name="SCOPE_SELF_AND_CHILDREN" value="2" enum="Scope">
+			The node and its direct children.
+		</constant>
+		<constant name="SCOPE_SELF_AND_DESCENDANTS" value="3" enum="Scope">
+			The node and all nodes below it.
+		</constant>
+	</constants>
+</class>
