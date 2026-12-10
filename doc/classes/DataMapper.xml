@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataMapper" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Maps objects, typed arrays, typed dictionaries and resources to plain values and back.
+	</brief_description>
+	<description>
+		[DataMapper] turns objects into plain values (dictionaries, arrays, text, numbers, booleans, [code]null[/code]) and back. The type comes from the call, never from the data: a typed array carries the type of its elements, and [method from_values] takes a script class, a class name, a [enum Variant.Type] or a typed target. Every format of the data files is built on it.
+		Settings apply on three levels: the Project Settings [code]data_files/mapping/...[/code] apply to a call without options, a [DataMapperOptions] object sets one call, and a converter ([method register_converter]) sets one class. Default values are always written, so every record has the same names.
+		[DataMapper] is not a server: it runs nothing. Its lists are safe to read from worker threads.
+		[codeblocks]
+		[gdscript]
+		var values = DataMapper.to_values(items.entries)
+		var entries: Array[Item] = []
+		DataMapper.from_values_into(values, entries)
+		[/gdscript]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="from_values" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="values" type="Variant" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns a new object or value of [param type] built from plain [param values]. [param type] is a script class, an engine class name as text, a [enum Variant.Type] or a typed target. [code]null[/code] returns the values unchanged. Text is accepted for every simple type ([code]"120"[/code] for an [int]). Returns [code]null[/code] and prints the error on failure ([constant ERR_INVALID_PARAMETER], [constant ERR_INVALID_DATA]).
+			</description>
+		</method>
+		<method name="from_values_into" qualifiers="const">
+			<return type="int" enum="Error" />
+			<param index="0" name="values" type="Variant" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Fills [param target], a typed [Array], a typed [Dictionary] or an [Object], in place. An array or dictionary is cleared and filled, and is unchanged after an error. An object keeps the variables set before an error. Returns [constant ERR_UNAVAILABLE] if the class of an object target has a converter.
+			</description>
+		</method>
+		<method name="has_converter" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="type_or_object" type="Variant" />
+			<description>
+				Returns [code]true[/code] if a converter applies. A [Script], [StringName] or [String] is read as a type; any other [Object] is asked by its script, then its class. A converter of a parent class counts.
+			</description>
+		</method>
+		<method name="register_converter">
+			<return type="int" enum="Error" />
+			<param index="0" name="type" type="Variant" />
+			<param index="1" name="to_values" type="Callable" />
+			<param index="2" name="from_values" type="Callable" />
+			<description>
+				Registers the rules of one class as a pair. [param type] is a [Script] or a class name. [param to_values] takes the object and optionally the [DataMapperOptions] and returns plain values; [param from_values] takes the values and optionally the options and returns the object. Replaces an existing converter of the same class; a converter of a parent class applies to its children, the closest class wins. A converter that runs on a worker thread has to be thread-safe itself.
+			</description>
+		</method>
+		<method name="tables_to_values" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="tables" type="Dictionary" />
+			<param index="1" name="table_name" type="String" />
+			<param index="2" name="key" type="String" default="&quot;&quot;" />
+			<description>
+				The reverse of [method values_to_tables]. Returns the record list, or a dictionary of records keyed by [param key]. A missing inner table is an error ([constant ERR_FILE_NOT_FOUND]), never read as empty; a [code]parent[/code] without an outer row is [constant ERR_INVALID_DATA].
+			</description>
+		</method>
+		<method name="to_values" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns the plain values of [param value] (objects, typed arrays, typed dictionaries, resources). Returns [code]null[/code] and prints the error on failure; [method try_to_values] does not print. Fails with [constant ERR_CYCLIC_LINK] if an object holds itself and with [constant ERR_DUPLICATE_SYMBOL] if two variable names collide or a variable is named [code skip-lint]key[/code], [code skip-lint]index[/code], [code skip-lint]parent[/code] or [code skip-lint]value[/code]. Without [param options], the Project Settings [code]data_files/mapping/...[/code] apply.
+			</description>
+		</method>
+		<method name="try_from_values" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="values" type="Variant" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Like [method from_values], but returns a [DataResult] and never prints.
+			</description>
+		</method>
+		<method name="try_from_values_into" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="values" type="Variant" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Like [method from_values_into], but returns a [DataResult] and never prints.
+			</description>
+		</method>
+		<method name="try_to_values" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Like [method to_values], but returns a [DataResult] and never prints.
+			</description>
+		</method>
+		<method name="unregister_converter">
+			<return type="bool" />
+			<param index="0" name="type" type="Variant" />
+			<description>
+				Removes the converter of [param type]. Returns [code]true[/code] if one was removed.
+			</description>
+		</method>
+		<method name="values_to_tables" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="values" type="Variant" />
+			<param index="1" name="table_name" type="String" />
+			<param index="2" name="key" type="String" default="&quot;&quot;" />
+			<description>
+				Turns an [Array] of records into flat tables: a dictionary of table name to rows. Inner lists become tables named [code]table.variable[/code], linked by [code]parent[/code]; [code]index[/code] is only in tables that own inner tables. Nested objects become columns such as [code]reward.gold[/code]. [param key] names the variable that links the inner rows instead of [code]index[/code]. Fails with [constant ERR_DUPLICATE_SYMBOL] or [constant ERR_INVALID_PARAMETER].
+			</description>
+		</method>
+	</methods>
+</class>

@@ -60,6 +60,7 @@
 #include "editor/audio/audio_stream_editor_plugin.h"
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
+#include "editor/data/data_format_export_plugin.h"
 #include "editor/data/data_table_editor.h" // Truely (#554).
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
@@ -9788,6 +9789,10 @@ EditorNode::EditorNode() {
 	Ref<StreamingAssetsExportPlugin> streaming_assets_export_plugin;
 	streaming_assets_export_plugin.instantiate();
 	EditorExport::get_singleton()->add_export_plugin(streaming_assets_export_plugin);
+
+	Ref<DataFormatExportPlugin> data_format_export_plugin;
+	data_format_export_plugin.instantiate();
+	EditorExport::get_singleton()->add_export_plugin(data_format_export_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;

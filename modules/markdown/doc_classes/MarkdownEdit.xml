@@ -31,16 +31,16 @@
 				Writes the text into [member markdown] and runs the checks now.
 			</description>
 		</method>
+		<method name="get_issues" qualifiers="const">
+			<return type="Dictionary[]" />
+			<description>
+				Returns the issues of the last check (see [method Markdown.validate]), or an empty array before the first one.
+			</description>
+		</method>
 		<method name="get_sections">
 			<return type="MarkdownSection[]" />
 			<description>
 				Returns the sections of the current text (see [method Markdown.get_sections]).
-			</description>
-		</method>
-		<method name="get_validation" qualifiers="const">
-			<return type="DataTableValidation" />
-			<description>
-				Returns the result of the last check, or [code]null[/code] before the first one.
 			</description>
 		</method>
 	</methods>
@@ -63,7 +63,7 @@
 		</signal>
 		<signal name="validation_changed">
 			<description>
-				Emitted after each check. Use [method get_validation].
+				Emitted after each check. Use [method get_issues].
 			</description>
 		</signal>
 	</signals>

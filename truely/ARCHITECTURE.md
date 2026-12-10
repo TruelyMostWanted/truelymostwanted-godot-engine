@@ -188,6 +188,7 @@ case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 - A server is a C++ singleton (`Object`), registered in `Engine`.
 - It owns state that many parts share (registrations, devices, settings).
 - It is the only way to reach that state.
+- Named exception: `DataMapper` (`core/io/data_mapper.*`) is a core singleton like `ClassDB`, not a server. It runs nothing; its converter registry is read from worker threads under a read lock.
 
 **Godot** · `servers/audio/audio_server.h`
 

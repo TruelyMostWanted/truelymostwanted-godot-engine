@@ -125,22 +125,24 @@ static bool _chk_is_external(const String &p_target) {
 	return i >= 2 && i < p_target.length() && p_target[i] == ':' && !p_target.begins_with("res:") && !p_target.begins_with("user:");
 }
 
-Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions> &p_options, const TypedArray<int> &p_disabled_kinds) const {
+TypedArray<Dictionary> Markdown::validate(const TypedArray<int> &p_disabled_kinds) const {
 	_parse();
-	Ref<DataTableValidation> result;
-	result.instantiate();
-	result->apply_options(p_options);
+	TypedArray<Dictionary> result;
 
-	bool disabled[DataTableValidation::ISSUE_KIND_MAX] = {};
+	bool disabled[Markdown::ISSUE_KIND_MAX] = {};
 	for (int i = 0; i < p_disabled_kinds.size(); i++) {
 		const int kind = p_disabled_kinds[i];
-		if (kind >= 0 && kind < DataTableValidation::ISSUE_KIND_MAX) {
+		if (kind >= 0 && kind < Markdown::ISSUE_KIND_MAX) {
 			disabled[kind] = true;
 		}
 	}
-	const auto add = [&](DataTableValidation::IssueKind p_kind, const String &p_message, int p_line) {
-		if (!disabled[p_kind] && !result->is_full()) {
-			result->add_issue(p_kind, p_message, StringName(), String(), DataTableValidation::POSITION_NONE, DataTableValidation::POSITION_NONE, p_line + 1);
+	const auto add = [&](Markdown::IssueKind p_kind, const String &p_message, int p_line) {
+		if (!disabled[p_kind] && result.size() < MAX_ISSUES) {
+			Dictionary issue;
+			issue["line"] = p_line + 1;
+			issue["kind"] = int(p_kind);
+			issue["message"] = p_message;
+			result.push_back(issue);
 		}
 	};
 
@@ -179,12 +181,12 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 	int table_columns = -1;
 	int skip_line = -1;
 
-	for (int line = front_matter_lines; line < count && !result->is_full(); line++) {
+	for (int line = front_matter_lines; line < count && result.size() < MAX_ISSUES; line++) {
 		const int start = line_starts[line];
 		const int end = _line_content_end(line);
 
 		if (next_fence < unclosed_fences.size() && unclosed_fences[next_fence] == line) {
-			add(DataTableValidation::ISSUE_KIND_CODE_FENCE_UNCLOSED, "The code fence is never closed.", line);
+			add(Markdown::ISSUE_CODE_FENCE_UNCLOSED, "The code fence is never closed.", line);
 			next_fence++;
 		}
 		if (line_flags[line] & LINE_CODE) {
@@ -201,18 +203,18 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 			const bool blank = end - trailing == start;
 			const bool hard_break = trailing == 2 && chars[end - 1] == ' ' && chars[end - 2] == ' ';
 			if (blank || !hard_break) {
-				add(DataTableValidation::ISSUE_KIND_TRAILING_SPACES, blank ? "The line has only spaces." : "The line ends with spaces.", line);
+				add(Markdown::ISSUE_TRAILING_SPACES, blank ? "The line has only spaces." : "The line ends with spaces.", line);
 			}
 		}
 
 		if (next_section < sections.size() && sections[next_section].line_start == line) {
 			const Section &section = sections[next_section];
 			if (previous_level > 0 && section.level > previous_level + 1) {
-				add(DataTableValidation::ISSUE_KIND_HEADING_LEVEL_SKIPPED, vformat("The heading \"%s\" is level %d after level %d.", section.title, section.level, previous_level), line);
+				add(Markdown::ISSUE_HEADING_LEVEL_SKIPPED, vformat("The heading \"%s\" is level %d after level %d.", section.title, section.level, previous_level), line);
 			}
 			const String key = itos(section.parent) + "\n" + section.title;
 			if (headings_seen.has(key)) {
-				add(DataTableValidation::ISSUE_KIND_HEADING_DUPLICATE, vformat("The heading \"%s\" is used twice under the same parent.", section.title), line);
+				add(Markdown::ISSUE_HEADING_DUPLICATE, vformat("The heading \"%s\" is used twice under the same parent.", section.title), line);
 			}
 			headings_seen.insert(key);
 			previous_level = section.level;
@@ -230,20 +232,20 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 			} else {
 				const int cells = _chk_count_cells(chars, start, end);
 				if (cells != table_columns) {
-					add(DataTableValidation::ISSUE_KIND_TABLE_COLUMN_COUNT, vformat("The table row has %d cells, the header has %d.", cells, table_columns), line);
+					add(Markdown::ISSUE_TABLE_COLUMN_COUNT, vformat("The table row has %d cells, the header has %d.", cells, table_columns), line);
 				}
 			}
 		} else if (line + 1 < count && !(line_flags[line + 1] & LINE_CODE) && _chk_has_pipe(chars, start, end) && _chk_is_delimiter_row(chars, line_starts[line + 1], _line_content_end(line + 1))) {
 			table_columns = _chk_count_cells(chars, start, end);
 			const int delimiter_cells = _chk_count_cells(chars, line_starts[line + 1], _line_content_end(line + 1));
 			if (delimiter_cells != table_columns) {
-				add(DataTableValidation::ISSUE_KIND_TABLE_COLUMN_COUNT, vformat("The delimiter row has %d cells, the header has %d.", delimiter_cells, table_columns), line + 1);
+				add(Markdown::ISSUE_TABLE_COLUMN_COUNT, vformat("The delimiter row has %d cells, the header has %d.", delimiter_cells, table_columns), line + 1);
 			}
 			skip_line = line + 1;
 		}
 
 		// Links and images `[text](target)` outside of code spans.
-		if (disabled[DataTableValidation::ISSUE_KIND_LINK_BROKEN] && disabled[DataTableValidation::ISSUE_KIND_IMAGE_BROKEN]) {
+		if (disabled[Markdown::ISSUE_LINK_BROKEN] && disabled[Markdown::ISSUE_IMAGE_BROKEN]) {
 			continue;
 		}
 		for (int i = start; i < end; i++) {
@@ -325,7 +327,7 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 			if (target.begins_with("#")) {
 				const String anchor = target.substr(1).uri_decode().to_lower();
 				if (!image && !anchor.is_empty() && !slugs.has(anchor)) {
-					add(DataTableValidation::ISSUE_KIND_LINK_BROKEN, vformat("No heading \"%s\" in this file.", target), line);
+					add(Markdown::ISSUE_LINK_BROKEN, vformat("No heading \"%s\" in this file.", target), line);
 				}
 				continue;
 			}
@@ -353,7 +355,7 @@ Ref<DataTableValidation> Markdown::validate(const Ref<DataTableValidationOptions
 				exists[full] = found;
 			}
 			if (!found) {
-				add(image ? DataTableValidation::ISSUE_KIND_IMAGE_BROKEN : DataTableValidation::ISSUE_KIND_LINK_BROKEN, vformat("%s \"%s\" does not exist.", image ? "The image" : "The file", target), line);
+				add(image ? Markdown::ISSUE_IMAGE_BROKEN : Markdown::ISSUE_LINK_BROKEN, vformat("%s \"%s\" does not exist.", image ? "The image" : "The file", target), line);
 			}
 		}
 	}

@@ -54,20 +54,21 @@ static Ref<Markdown> make(const String &p_text) {
 	return markdown;
 }
 
-static int count_kind(const Ref<DataTableValidation> &p_validation, DataTableValidation::IssueKind p_kind) {
+static int count_kind(const TypedArray<Dictionary> &p_issues, Markdown::IssueKind p_kind) {
 	int count = 0;
-	for (int i = 0; i < p_validation->get_issue_count(); i++) {
-		if (p_validation->get_issue_kind(i) == p_kind) {
+	for (int i = 0; i < p_issues.size(); i++) {
+		if (int(Dictionary(p_issues[i])["kind"]) == p_kind) {
 			count++;
 		}
 	}
 	return count;
 }
 
-static int first_line(const Ref<DataTableValidation> &p_validation, DataTableValidation::IssueKind p_kind) {
-	for (int i = 0; i < p_validation->get_issue_count(); i++) {
-		if (p_validation->get_issue_kind(i) == p_kind) {
-			return p_validation->get_issue_line(i);
+static int first_line(const TypedArray<Dictionary> &p_issues, Markdown::IssueKind p_kind) {
+	for (int i = 0; i < p_issues.size(); i++) {
+		const Dictionary issue = p_issues[i];
+		if (int(issue["kind"]) == p_kind) {
+			return issue["line"];
 		}
 	}
 	return -1;
@@ -227,35 +228,28 @@ TEST_CASE("[Markdown] validate reports the rules of the concept") {
 			"```\n" // 18: never closed
 			"x\n");
 	markdown->set_file_path(dir.path_join("doc.md"));
-	const Ref<DataTableValidation> result = markdown->validate();
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_HEADING_LEVEL_SKIPPED) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_HEADING_LEVEL_SKIPPED) == 2);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_HEADING_DUPLICATE) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_HEADING_DUPLICATE) == 6);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_TRAILING_SPACES) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_TRAILING_SPACES) == 5);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_TABLE_COLUMN_COUNT) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_TABLE_COLUMN_COUNT) == 9);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_LINK_BROKEN) == 2);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_IMAGE_BROKEN) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_IMAGE_BROKEN) == 12);
-	CHECK(count_kind(result, DataTableValidation::ISSUE_KIND_CODE_FENCE_UNCLOSED) == 1);
-	CHECK(first_line(result, DataTableValidation::ISSUE_KIND_CODE_FENCE_UNCLOSED) == 18);
-	CHECK(result->get_issue_count() == 8);
+	const TypedArray<Dictionary> result = markdown->validate();
+	CHECK(count_kind(result, Markdown::ISSUE_HEADING_LEVEL_SKIPPED) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_HEADING_LEVEL_SKIPPED) == 2);
+	CHECK(count_kind(result, Markdown::ISSUE_HEADING_DUPLICATE) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_HEADING_DUPLICATE) == 6);
+	CHECK(count_kind(result, Markdown::ISSUE_TRAILING_SPACES) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_TRAILING_SPACES) == 5);
+	CHECK(count_kind(result, Markdown::ISSUE_TABLE_COLUMN_COUNT) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_TABLE_COLUMN_COUNT) == 9);
+	CHECK(count_kind(result, Markdown::ISSUE_LINK_BROKEN) == 2);
+	CHECK(count_kind(result, Markdown::ISSUE_IMAGE_BROKEN) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_IMAGE_BROKEN) == 12);
+	CHECK(count_kind(result, Markdown::ISSUE_CODE_FENCE_UNCLOSED) == 1);
+	CHECK(first_line(result, Markdown::ISSUE_CODE_FENCE_UNCLOSED) == 18);
+	CHECK(result.size() == 8);
 
 	TypedArray<int> disabled;
-	disabled.push_back(DataTableValidation::ISSUE_KIND_LINK_BROKEN);
-	disabled.push_back(DataTableValidation::ISSUE_KIND_IMAGE_BROKEN);
-	CHECK(markdown->validate(Ref<DataTableValidationOptions>(), disabled)->get_issue_count() == 5);
+	disabled.push_back(Markdown::ISSUE_LINK_BROKEN);
+	disabled.push_back(Markdown::ISSUE_IMAGE_BROKEN);
+	CHECK(markdown->validate(disabled).size() == 5);
 
-	Ref<DataTableValidationOptions> options;
-	options.instantiate();
-	options->set_stop_on_first(true);
-	const Ref<DataTableValidation> first = markdown->validate(options);
-	CHECK(first->get_issue_count() == 1);
-	CHECK(first->get_issue_line(0) == 2);
-
-	CHECK(make("# A\n## B\ntext\n")->validate()->is_valid());
+	CHECK(make("# A\n## B\ntext\n")->validate().is_empty());
 	DirAccess::remove_absolute(dir.path_join("exists.md"));
 	DirAccess::remove_absolute(dir);
 }
@@ -364,7 +358,7 @@ TEST_CASE("[SceneTree][Markdown] MarkdownEdit marks the lines of the checks") {
 	once.push_back(Array());
 	SIGNAL_WATCH(edit, "outline_changed");
 	edit->set_text("# A\n### B\ntext   \n");
-	CHECK(edit->get_validation()->get_issue_count() == 2);
+	CHECK(edit->get_issues().size() == 2);
 	CHECK(edit->get_line_gutter_text(1, edit->get_gutter_count() - 1) == "!");
 	CHECK(edit->get_line_gutter_text(2, edit->get_gutter_count() - 1) == "!");
 	CHECK(edit->get_line_gutter_text(0, edit->get_gutter_count() - 1).is_empty());
@@ -379,7 +373,7 @@ TEST_CASE("[SceneTree][Markdown] MarkdownEdit marks the lines of the checks") {
 	edit->set_text("# Q\n");
 	edit->check_now();
 	CHECK(edit->get_markdown()->get_text() == "# Q\n");
-	CHECK(edit->get_validation()->is_valid());
+	CHECK(edit->get_issues().is_empty());
 
 	edit->set_live_checks(false);
 	edit->set_text("# A\n### B\n");
@@ -400,13 +394,13 @@ TEST_CASE("[Markdown] Measurements of a 1 MB file") {
 	const uint64_t t0 = OS::get_singleton()->get_ticks_usec();
 	const int count = markdown->get_section_count();
 	const uint64_t t1 = OS::get_singleton()->get_ticks_usec();
-	const Ref<DataTableValidation> result = markdown->validate();
+	const TypedArray<Dictionary> result = markdown->validate();
 	const uint64_t t2 = OS::get_singleton()->get_ticks_usec();
 	const String bbcode = markdown->to_bbcode();
 	const uint64_t t3 = OS::get_singleton()->get_ticks_usec();
 	CHECK(count == sections);
 	CHECK(bytes >= 1000000);
-	CHECK(result->get_issue_count() == 0);
+	CHECK(result.size() == 0);
 	CHECK(!bbcode.is_empty());
 	MESSAGE(vformat("Markdown %d bytes, %d lines: sections %.1f ms, validate %.1f ms, to_bbcode %.1f ms", bytes, text.count("\n") + 1, (t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0));
 	const uint64_t moved_from = OS::get_singleton()->get_ticks_usec();

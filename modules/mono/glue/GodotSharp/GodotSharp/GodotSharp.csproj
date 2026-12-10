@@ -98,6 +98,7 @@
     <Compile Include="Core\Dictionary.cs" />
     <Compile Include="Core\Dispatcher.cs" />
     <Compile Include="Core\Extensions\DataTableExtensions.cs" />
+    <Compile Include="Core\Extensions\DataMapperExtensions.cs" />
     <Compile Include="Core\Extensions\DataTableRows.cs" />
     <Compile Include="Core\Attributes\DataTableRowAttribute.cs" />
     <Compile Include="Core\Extensions\GodotObjectExtensions.cs" />

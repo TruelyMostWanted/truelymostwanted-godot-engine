@@ -33,7 +33,7 @@
 TEST_FORCE_LINK(test_command_server)
 
 #include "core/config/engine.h"
-#include "core/io/data_table_column.h"
+#include "core/io/data_layout.h"
 #include "core/io/dir_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
@@ -68,19 +68,28 @@ static void _record_and_print(const String &p_text, int p_level) {
 	print_line("listener echo");
 }
 
-static Ref<DataTableColumn> _column(const String &p_name, Variant::Type p_type, bool p_required, const Variant &p_default = Variant(), PropertyHint p_hint = PROPERTY_HINT_NONE, const String &p_hint_string = String()) {
-	Ref<DataTableColumn> column;
-	column.instantiate();
-	column->set_column_name(p_name);
-	column->set_value_type(p_type);
-	column->set_required(p_required);
-	column->set_default_value(p_default);
-	column->set_hint(p_hint);
-	column->set_hint_string(p_hint_string);
-	return column;
+// One parameter of a test command: the layout column, and whether a value is required (else `default_value` is its default).
+struct Param {
+	Ref<DataLayoutColumn> column;
+	bool required = true;
+	Variant default_value;
+};
+
+static Param _column(const String &p_name, Variant::Type p_type, bool p_required, const Variant &p_default = Variant(), const PackedStringArray &p_enum_names = PackedStringArray()) {
+	Param param;
+	param.column.instantiate();
+	param.column->set_name(p_name);
+	param.column->set_value_type(p_type);
+	if (!p_enum_names.is_empty()) {
+		param.column->set_kind(DataLayoutColumn::KIND_ENUM);
+		param.column->set_enum_names(p_enum_names);
+	}
+	param.required = p_required;
+	param.default_value = p_default;
+	return param;
 }
 
-static Ref<Command> _command(const String &p_domain, const String &p_name, const String &p_subcommand, const Vector<Ref<DataTableColumn>> &p_columns = Vector<Ref<DataTableColumn>>(), Command::CommandKind p_kind = Command::KIND_GAMEPLAY, int p_flags = 0, const StringName &p_call_name = "test/record") {
+static Ref<Command> _command(const String &p_domain, const String &p_name, const String &p_subcommand, const Vector<Param> &p_params = Vector<Param>(), Command::CommandKind p_kind = Command::KIND_GAMEPLAY, int p_flags = 0, const StringName &p_call_name = "test/record") {
 	Ref<Command> command;
 	command.instantiate();
 	command->set_domain(p_domain);
@@ -89,12 +98,19 @@ static Ref<Command> _command(const String &p_domain, const String &p_name, const
 	command->set_kind(p_kind);
 	command->set_flags(p_flags);
 	command->set_call_name(p_call_name);
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	for (const Ref<DataTableColumn> &column : p_columns) {
-		schema->add_column(column);
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	TypedArray<DataLayoutColumn> columns;
+	Array defaults;
+	for (const Param &param : p_params) {
+		columns.push_back(param.column);
+		if (!param.required) {
+			defaults.push_back(param.default_value); // Optional parameters come last.
+		}
 	}
-	command->set_parameters(schema);
+	layout->set_columns(columns);
+	command->set_parameters(layout);
+	command->set_default_values(defaults);
 	return command;
 }
 
@@ -113,14 +129,14 @@ struct Fixture {
 		callable_id = CallableServer::get_singleton()->register_callable("test/record", callable_mp_static(&_record));
 		TextInsertionServer::get_singleton()->set_value("self", 17);
 
-		const Ref<DataTableColumn> item_name = _column("ItemName", Variant::STRING, true);
-		Ref<DataTableColumn> item_amount = _column("ItemAmount", Variant::INT, false, 1, PROPERTY_HINT_RANGE, "1,99");
-		const Ref<DataTableColumn> target = _column("TargetInventory", Variant::INT, false);
-		const Ref<DataTableColumn> slot = _column("Slot", Variant::INT, true);
+		const Param item_name = _column("ItemName", Variant::STRING, true);
+		const Param item_amount = _column("ItemAmount", Variant::INT, false, 1);
+		const Param target = _column("TargetInventory", Variant::INT, false);
+		const Param slot = _column("Slot", Variant::INT, true);
 
 		TypedArray<Command> list;
 		list.push_back(_command("reload", "", ""));
-		list.push_back(_command("emote", "", "", { _column("Emote", Variant::STRING, true, Variant(), PROPERTY_HINT_ENUM, "Dance,Laugh,Wave"), _column("Target", Variant::INT, false) }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
+		list.push_back(_command("emote", "", "", { _column("Emote", Variant::INT, true, Variant(), PackedStringArray({ "Dance", "Laugh", "Wave" })), _column("Target", Variant::INT, false) }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
 		list.push_back(_command("item", "", "", { _column("Query", Variant::STRING, false, "all") }));
 		list.push_back(_command("item", "add", "", { item_name, item_amount, target }));
 		list.push_back(_command("item", "add all", "", { target }));
@@ -219,11 +235,11 @@ TEST_CASE("[CommandServer] The examples run with typed arguments") {
 
 	CHECK(_run("/emote dance") == OK);
 	const Dictionary long_form = fixture.last_call();
-	CHECK(long_form == Dictionary({ { "Emote", "Dance" }, { "Target", 0 } }));
+	CHECK(long_form == Dictionary({ { "Emote", 0 }, { "Target", 0 } }));
 	CHECK(_run("/dance") == OK);
 	CHECK(fixture.last_call() == long_form);
 	CHECK(_run("/Laugh 5") == OK);
-	CHECK(fixture.last_call() == Dictionary({ { "Emote", "Laugh" }, { "Target", 5 } }));
+	CHECK(fixture.last_call() == Dictionary({ { "Emote", 1 }, { "Target", 5 } }));
 
 	const Ref<CommandResult> result = CommandServer::get_singleton()->run("/item add torch 2");
 	CHECK(result->is_ok());
@@ -268,8 +284,7 @@ TEST_CASE("[CommandServer] Each error has its code and names the column") {
 		{ "/item add", ERR_INVALID_PARAMETER, "Missing ItemName (String). Usage: /item add <ItemName: String> [ItemAmount: int = 1] [TargetInventory: int]" },
 		{ "/item add torch 1 2 3", ERR_INVALID_PARAMETER, "Too many parameters. Usage: /item add <ItemName: String> [ItemAmount: int = 1] [TargetInventory: int]" },
 		{ "/item add torch many", ERR_INVALID_DATA, "ItemAmount expects int, got \"many\"." },
-		{ "/item add torch 500", ERR_PARAMETER_RANGE_ERROR, "ItemAmount: 500 is outside the range 1.0 to 99.0." },
-		{ "/emote fly", ERR_PARAMETER_RANGE_ERROR, "Emote: \"fly\" is not one of: Dance,Laugh,Wave." },
+		{ "/emote fly", ERR_INVALID_DATA, "Emote expects int, got \"fly\"." },
 		{ "/god", ERR_UNAUTHORIZED, "\"/god\" is a CHEAT command and CHEAT commands are not enabled." },
 		{ "/broken", ERR_UNCONFIGURED, "\"/broken\": no callable is registered under \"test/not_registered\"." },
 	};
@@ -316,7 +331,7 @@ TEST_CASE("[CommandServer] SHORT_VALUES: a domain wins, the first command wins, 
 	Fixture fixture;
 	CommandServer *server = CommandServer::get_singleton();
 	TypedArray<Command> list;
-	list.push_back(_command("gesture", "", "", { _column("Gesture", Variant::STRING, true, Variant(), PROPERTY_HINT_ENUM, "Dance,Reload,Help,Bow") }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
+	list.push_back(_command("gesture", "", "", { _column("Gesture", Variant::INT, true, Variant(), PackedStringArray({ "Dance", "Reload", "Help", "Bow" })) }, Command::KIND_CHAT, Command::FLAG_SHORT_VALUES));
 	Ref<Commands> more;
 	more.instantiate();
 	more->set_entries(list);

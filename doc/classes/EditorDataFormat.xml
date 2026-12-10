@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EditorDataFormat" inherits="RefCounted" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		What a data file module registers in the editor.
+	</brief_description>
+	<description>
+		An [EditorDataFormat] describes one data file format to the editor: its name and file endings, whether it nests, and how to write a file, read a file, list its tables, give its tree and change one value in its text. Docks and menus (Serialize As, Deserialize From, the data docks) use only this class through [EditorDataFormats] and never name a concrete format. Override the virtual methods in an editor plugin and register the instance with [method EditorDataFormats.register_format].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_create_options" qualifiers="virtual const">
+			<return type="Resource" />
+			<description>
+				Return a new options object per call, or [code]null[/code] (the default) if the format has no options. See [method create_options].
+			</description>
+		</method>
+		<method name="_get_file_endings" qualifiers="virtual const">
+			<return type="PackedStringArray" />
+			<description>
+				The file endings without the dot, for example [code]["json"][/code].
+			</description>
+		</method>
+		<method name="_get_format_name" qualifiers="virtual const">
+			<return type="String" />
+			<description>
+				The name shown in menus, for example [code skip-lint]JSON[/code]. Unique in [EditorDataFormats].
+			</description>
+		</method>
+		<method name="_get_layout_class" qualifiers="virtual const">
+			<return type="StringName" />
+			<description>
+			</description>
+		</method>
+		<method name="_get_tree" qualifiers="virtual const">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" />
+			<param index="2" name="layout" type="Resource" />
+			<description>
+				Returns the tree of the file as nested [Dictionary] and [Array], or [code]null[/code].
+			</description>
+		</method>
+		<method name="_list_tables" qualifiers="virtual const">
+			<return type="PackedStringArray" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" />
+			<param index="2" name="layout" type="Resource" />
+			<description>
+				Returns the names of the tables of the file.
+			</description>
+		</method>
+		<method name="_nests" qualifiers="virtual const">
+			<return type="bool" />
+			<description>
+				Return [code]true[/code] if the format holds nested values, [code]false[/code] if only flat tables.
+			</description>
+		</method>
+		<method name="_read_file" qualifiers="virtual const">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" />
+			<param index="2" name="layout" type="Resource" />
+			<description>
+				Reads [param path]. The value of the result is the plain values of the file.
+			</description>
+		</method>
+		<method name="_set_value" qualifiers="virtual const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="variable" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="options" type="Resource" />
+			<description>
+				Changes the value at [param variable] (for example [code]objectives[2].reward.gold[/code]) in [param text]. The value of the result is the new text.
+			</description>
+		</method>
+		<method name="_write_file" qualifiers="virtual const">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="values" type="Variant" />
+			<param index="2" name="options" type="Resource" />
+			<param index="3" name="layout" type="Resource" />
+			<description>
+				Writes plain values (see [method DataMapper.to_values]) to [param path]. [param options] is the options object of the format, or [code]null[/code].
+			</description>
+		</method>
+		<method name="create_options" qualifiers="const">
+			<return type="Resource" />
+			<description>
+				Returns a new options object of the format, filled with the values of the Project Settings (like [code]create_from_project_settings()[/code] of the options class), or [code]null[/code] if the format has no options. A dialog then hides its settings and passes [code]null[/code].
+			</description>
+		</method>
+		<method name="get_file_endings" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the file endings.
+			</description>
+		</method>
+		<method name="get_format_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the format.
+			</description>
+		</method>
+		<method name="get_layout_class" qualifiers="const">
+			<return type="StringName" />
+			<description>
+			</description>
+		</method>
+		<method name="get_tree" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" default="null" />
+			<param index="2" name="layout" type="Resource" default="null" />
+			<description>
+				Returns the tree of the file.
+			</description>
+		</method>
+		<method name="handles_file" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] if the ending of [param path] is one of the file endings of this format.
+			</description>
+		</method>
+		<method name="list_tables" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" default="null" />
+			<param index="2" name="layout" type="Resource" default="null" />
+			<description>
+				Returns the table names of the file.
+			</description>
+		</method>
+		<method name="nests" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the format holds nested values.
+			</description>
+		</method>
+		<method name="read_file" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="Resource" default="null" />
+			<param index="2" name="layout" type="Resource" default="null" />
+			<description>
+				Reads [param path] into plain values.
+			</description>
+		</method>
+		<method name="set_value" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="variable" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="options" type="Resource" default="null" />
+			<description>
+				Changes one value in the text of a file.
+			</description>
+		</method>
+		<method name="write_file" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="values" type="Variant" />
+			<param index="2" name="options" type="Resource" default="null" />
+			<param index="3" name="layout" type="Resource" default="null" />
+			<description>
+				Writes plain values to [param path]. Returns a result with [constant ERR_UNAVAILABLE] if the format does not write files.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -553,6 +553,14 @@ void Markdown::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_section", "title", "parent", "index"), &Markdown::add_section, DEFVAL(-1), DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("remove_section", "index"), &Markdown::remove_section);
 
-	ClassDB::bind_method(D_METHOD("validate", "options", "disabled_kinds"), &Markdown::validate, DEFVAL(Variant()), DEFVAL(TypedArray<int>()));
+	ClassDB::bind_method(D_METHOD("validate", "disabled_kinds"), &Markdown::validate, DEFVAL(TypedArray<int>()));
 	ClassDB::bind_method(D_METHOD("to_bbcode", "base_font_size"), &Markdown::to_bbcode, DEFVAL(16));
+
+	BIND_ENUM_CONSTANT(ISSUE_HEADING_LEVEL_SKIPPED);
+	BIND_ENUM_CONSTANT(ISSUE_HEADING_DUPLICATE);
+	BIND_ENUM_CONSTANT(ISSUE_CODE_FENCE_UNCLOSED);
+	BIND_ENUM_CONSTANT(ISSUE_TABLE_COLUMN_COUNT);
+	BIND_ENUM_CONSTANT(ISSUE_LINK_BROKEN);
+	BIND_ENUM_CONSTANT(ISSUE_IMAGE_BROKEN);
+	BIND_ENUM_CONSTANT(ISSUE_TRAILING_SPACES);
 }

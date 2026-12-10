@@ -267,7 +267,7 @@ void CommandServer::_update_index() {
 				warnings.push_back(vformat("CommandServer: \"/%s\" has FLAG_SHORT_VALUES but no enum parameter.", command->get_full_name()));
 				continue;
 			}
-			const Ref<DataTableColumn> column = command->get_parameters()->get_columns()[column_index];
+			const Ref<DataLayoutColumn> column = command->get_parameters()->get_columns()[column_index];
 			PackedStringArray names;
 			Vector<int64_t> values;
 			Command::get_enum_items(column.ptr(), names, values);
@@ -475,15 +475,17 @@ Error CommandServer::_resolve(const LocalVector<Token> &p_tokens, Resolved &r_re
 
 Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Token> &p_tokens, Dictionary &r_arguments, String &r_message) const {
 	const Ref<Command> &command = p_resolved.command;
-	const TypedArray<DataTableColumn> columns = command->get_parameters().is_valid() ? command->get_parameters()->get_columns() : TypedArray<DataTableColumn>();
+	const TypedArray<DataLayoutColumn> columns = command->get_parameters().is_valid() ? command->get_parameters()->get_columns() : TypedArray<DataLayoutColumn>();
 	const int short_column = p_resolved.is_short ? command->get_enum_column() : -1;
+	const int first_optional = command->get_first_optional();
+	const Array default_values = command->get_default_values();
 	int token_index = p_resolved.next;
 	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
+		const Ref<DataLayoutColumn> column = columns[i];
 		if (column.is_null()) {
 			continue;
 		}
-		const String column_name = column->get_column_name();
+		const String column_name = column->get_name();
 		const Variant::Type type = column->get_value_type();
 		String text;
 		bool quoted = false;
@@ -499,11 +501,11 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 
 		Variant value;
 		if (!has_text) {
-			if (column->is_required()) {
+			if (i < first_optional) {
 				r_message = vformat("Missing %s (%s). Usage: %s", column_name, Variant::get_type_name(type), command->get_usage());
 				return ERR_INVALID_PARAMETER;
 			}
-			value = column->get_default_value();
+			value = default_values[i - first_optional];
 			if (value.get_type() == Variant::NIL && type != Variant::NIL) {
 				Callable::CallError call_error;
 				Variant::construct(type, value, nullptr, 0, call_error);
@@ -550,11 +552,6 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 				return ERR_INVALID_DATA;
 			}
 		}
-		String hint_message;
-		if (column->check_hint(value, hint_message) != DataTableValidation::ISSUE_KIND_MAX) {
-			r_message = vformat("%s: %s", column_name, hint_message);
-			return ERR_PARAMETER_RANGE_ERROR;
-		}
 		r_arguments[column_name] = value;
 	}
 	if (token_index < (int)p_tokens.size()) {
@@ -576,15 +573,6 @@ Ref<CommandResult> CommandServer::_help(const LocalVector<Token> &p_tokens, bool
 		String line = command->get_usage();
 		if (!command->get_description().is_empty()) {
 			line += " - " + command->get_description();
-		}
-		if (!domain.is_empty() && command->get_parameters().is_valid()) {
-			const TypedArray<DataTableColumn> columns = command->get_parameters()->get_columns();
-			for (int j = 0; j < columns.size(); j++) {
-				const Ref<DataTableColumn> column = columns[j];
-				if (column.is_valid() && !column->get_description().is_empty()) {
-					line += "\n    " + String(column->get_column_name()) + ": " + column->get_description();
-				}
-			}
 		}
 		lines.push_back(line);
 	}
@@ -721,14 +709,14 @@ PackedStringArray CommandServer::complete(const String &p_line) {
 			if (command->get_flags().has_flag(Command::FLAG_HIDDEN) || !_is_allowed(command.ptr(), true)) {
 				continue;
 			}
-			const TypedArray<DataTableColumn> columns = command->get_parameters().is_valid() ? command->get_parameters()->get_columns() : TypedArray<DataTableColumn>();
+			const TypedArray<DataLayoutColumn> columns = command->get_parameters().is_valid() ? command->get_parameters()->get_columns() : TypedArray<DataLayoutColumn>();
 			PackedStringArray names;
 			Vector<int64_t> values;
 			if (count == 0) {
 				found.insert(command->get_domain());
 				const int enum_column = command->get_enum_column();
 				if (command->get_flags().has_flag(Command::FLAG_SHORT_VALUES) && enum_column >= 0) {
-					Command::get_enum_items(Object::cast_to<DataTableColumn>(columns[enum_column]), names, values);
+					Command::get_enum_items(Object::cast_to<DataLayoutColumn>(columns[enum_column]), names, values);
 					for (const String &name : names) {
 						found.insert(name.to_lower());
 					}
@@ -764,7 +752,7 @@ PackedStringArray CommandServer::complete(const String &p_line) {
 			}
 			const int column_index = count - index;
 			if (column_index >= 0 && column_index < columns.size()) {
-				Command::get_enum_items(Object::cast_to<DataTableColumn>(columns[column_index]), names, values);
+				Command::get_enum_items(Object::cast_to<DataLayoutColumn>(columns[column_index]), names, values);
 				for (const String &name : names) {
 					found.insert(name);
 				}

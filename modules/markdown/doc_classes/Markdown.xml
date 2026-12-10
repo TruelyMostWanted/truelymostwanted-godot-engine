@@ -6,7 +6,7 @@
 	<description>
 		[Markdown] is a [TextFile] for [code].md[/code] files. The text stays the source of truth; the outline of the headings [code]#[/code] to [code]######[/code] is built from it when you ask for it and built again after the text changed. Headings inside fenced code blocks (three or more [code]`[/code] or [code]~[/code]) and the front matter ([code]---[/code] at the top of the file) are not part of the outline. Only ATX headings ([code]# Title[/code]) are headings; underlined headings are not.
 		The editing methods ([method rename_section], [method move_section], [method set_section_level], [method add_section], [method remove_section]) change only the lines of the heading and of the section they move. The rest of the file (blank lines, comments, tables, the line ending) stays as it is, byte for byte. Each edit emits [signal Resource.changed].
-		Lines are counted from 1, like [method DataTableValidation.get_issue_line] and [method TextFile.get_error_line]. Sections are numbered in document order starting at 0; a [member MarkdownSection.parent] of [code]-1[/code] means the top level.
+		Lines are counted from 1, like [method TextFile.get_error_line]. Sections are numbered in document order starting at 0; a [member MarkdownSection.parent] of [code]-1[/code] means the top level.
 		[codeblocks]
 		[gdscript]
 		var markdown := load("res://docs/guide.md") as Markdown
@@ -112,19 +112,41 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataTableValidation" />
-			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
-			<param index="1" name="disabled_kinds" type="int[]" default="[]" />
+			<return type="Dictionary[]" />
+			<param index="0" name="disabled_kinds" type="int[]" default="[]" />
 			<description>
-				Checks the file in one pass and returns the issues in line order. Each has a kind ([enum DataTableValidation.IssueKind]) and a [method DataTableValidation.get_issue_line]; no other position is set.
-				- [constant DataTableValidation.ISSUE_KIND_HEADING_LEVEL_SKIPPED]: a heading is more than one level deeper than the heading before it.
-				- [constant DataTableValidation.ISSUE_KIND_HEADING_DUPLICATE]: the same title twice under the same parent. The same title under different parents is fine.
-				- [constant DataTableValidation.ISSUE_KIND_CODE_FENCE_UNCLOSED]: a code fence is opened and never closed.
-				- [constant DataTableValidation.ISSUE_KIND_TABLE_COLUMN_COUNT]: a row of a table has another number of cells than the header row.
-				- [constant DataTableValidation.ISSUE_KIND_LINK_BROKEN] and [constant DataTableValidation.ISSUE_KIND_IMAGE_BROKEN]: a relative link or image whose file does not exist (relative to the folder of the file; [code]res://[/code] and [code]user://[/code] paths as they are), or a [code]#anchor[/code] that no heading has. [code]http[/code], [code]https[/code], [code]mailto[/code] and other schemes are never fetched or checked. Without a file path, only anchors are checked.
-				- [constant DataTableValidation.ISSUE_KIND_TRAILING_SPACES]: a line ends with spaces or tabs, or has only spaces. Exactly two spaces after text (a hard line break) are allowed. Code blocks and the front matter are not checked.
-				[param options] limits the number of issues ([member DataTableValidationOptions.max_issues], [member DataTableValidationOptions.stop_on_first]). The kinds in [param disabled_kinds] (values of [enum DataTableValidation.IssueKind]) are not reported.
+				Checks the file in one pass and returns the issues in line order. Each is a [Dictionary] with [code]line[/code] (1-based), [code]kind[/code] (an [enum IssueKind]) and [code]message[/code].
+				- [constant Markdown.ISSUE_HEADING_LEVEL_SKIPPED]: a heading is more than one level deeper than the heading before it.
+				- [constant Markdown.ISSUE_HEADING_DUPLICATE]: the same title twice under the same parent. The same title under different parents is fine.
+				- [constant Markdown.ISSUE_CODE_FENCE_UNCLOSED]: a code fence is opened and never closed.
+				- [constant Markdown.ISSUE_TABLE_COLUMN_COUNT]: a row of a table has another number of cells than the header row.
+				- [constant Markdown.ISSUE_LINK_BROKEN] and [constant Markdown.ISSUE_IMAGE_BROKEN]: a relative link or image whose file does not exist (relative to the folder of the file; [code]res://[/code] and [code]user://[/code] paths as they are), or a [code]#anchor[/code] that no heading has. [code]http[/code], [code]https[/code], [code]mailto[/code] and other schemes are never fetched or checked. Without a file path, only anchors are checked.
+				- [constant Markdown.ISSUE_TRAILING_SPACES]: a line ends with spaces or tabs, or has only spaces. Exactly two spaces after text (a hard line break) are allowed. Code blocks and the front matter are not checked.
+				The kinds in [param disabled_kinds] (values of [enum IssueKind]) are not checked. At most 1000 issues are returned.
 			</description>
 		</method>
 	</methods>
+	<constants>
+		<constant name="ISSUE_HEADING_LEVEL_SKIPPED" value="0" enum="IssueKind">
+			A heading is more than one level deeper than the heading before it.
+		</constant>
+		<constant name="ISSUE_HEADING_DUPLICATE" value="1" enum="IssueKind">
+			The same title twice under the same parent.
+		</constant>
+		<constant name="ISSUE_CODE_FENCE_UNCLOSED" value="2" enum="IssueKind">
+			A code fence is opened and never closed.
+		</constant>
+		<constant name="ISSUE_TABLE_COLUMN_COUNT" value="3" enum="IssueKind">
+			A row of a table has another number of cells than the header row.
+		</constant>
+		<constant name="ISSUE_LINK_BROKEN" value="4" enum="IssueKind">
+			A relative link whose file or heading does not exist.
+		</constant>
+		<constant name="ISSUE_IMAGE_BROKEN" value="5" enum="IssueKind">
+			A relative image whose file does not exist.
+		</constant>
+		<constant name="ISSUE_TRAILING_SPACES" value="6" enum="IssueKind">
+			A line ends with spaces or tabs, or has only spaces.
+		</constant>
+	</constants>
 </class>

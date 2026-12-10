@@ -130,6 +130,13 @@
 				[b]Note:[/b] SQLite reads the whole table to count its rows, which takes a while for big tables.
 			</description>
 		</method>
+		<method name="get_table_layout">
+			<return type="DataLayout" />
+			<param index="0" name="table" type="String" />
+			<description>
+				Returns the names and types of the columns of [param table] as a [DataLayout]: [code]INTEGER[/code] is [constant TYPE_INT], [code]REAL[/code] is [constant TYPE_FLOAT], [code]BOOLEAN[/code] is [constant TYPE_BOOL], text is [constant TYPE_STRING], and a Godot type name as the table writer declares it ([code skip-lint]Vector2[/code], [code skip-lint]Color[/code]) is that type. Other columns have no type. Returns [code]null[/code] and sets [method get_last_error] to [constant ERR_DOES_NOT_EXIST] if there is no such table.
+			</description>
+		</method>
 		<method name="get_table_names">
 			<return type="PackedStringArray" />
 			<description>

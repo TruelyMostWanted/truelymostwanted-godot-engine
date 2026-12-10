@@ -32,6 +32,7 @@
 
 #include "sqlite_column.h"
 
+#include "core/io/data_layout.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -105,6 +106,9 @@ public:
 	bool has_table(const String &p_table);
 	TypedArray<SQLiteColumn> get_columns(const String &p_table);
 	PackedStringArray get_column_names(const String &p_table);
+	// The names and types of a table as a DataLayout (#833): INTEGER is int, REAL float, BOOLEAN bool, TEXT string, a Godot type
+	// name that type, else no type. Null and ERR_DOES_NOT_EXIST for a missing table.
+	Ref<DataLayout> get_table_layout(const String &p_table);
 	int get_column_count(const String &p_table);
 	int64_t get_row_count(const String &p_table);
 

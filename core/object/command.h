@@ -30,13 +30,13 @@
 
 #pragma once
 
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_array.h"
 
 // One command of the CommandServer: `/domain [name] [subcommand] parameters...`. The parameters are the columns of a
-// DataTableSchema; the server converts the words to a Dictionary and calls `call_name` through the CallableServer.
+// DataLayout; the server converts the words to a Dictionary and calls `call_name` through the CallableServer.
 class Command : public Resource {
 	GDCLASS(Command, Resource);
 
@@ -63,7 +63,8 @@ private:
 	CommandKind kind = KIND_GAMEPLAY;
 	BitField<CommandFlag> flags = {};
 	StringName call_name;
-	Ref<DataTableSchema> parameters;
+	Ref<DataLayout> parameters;
+	Array default_values;
 	String description;
 
 protected:
@@ -71,8 +72,8 @@ protected:
 
 public:
 	static String kind_name(CommandKind p_kind);
-	// The values of an enum column (`hint_string` "Laugh,Cry" or "Laugh:4,Cry:7"); the numbers count up like a PropertyInfo enum.
-	static void get_enum_items(const DataTableColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values);
+	// The values of an enum column (`enum_names` "laugh,cry" or "laugh:4,cry:7"); the numbers count up like a PropertyInfo enum.
+	static void get_enum_items(const DataLayoutColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values);
 
 	void set_domain(const String &p_domain);
 	String get_domain() const { return domain; }
@@ -88,8 +89,13 @@ public:
 	BitField<CommandFlag> get_flags() const { return flags; }
 	void set_call_name(const StringName &p_call_name);
 	StringName get_call_name() const { return call_name; }
-	void set_parameters(const Ref<DataTableSchema> &p_parameters);
-	Ref<DataTableSchema> get_parameters() const { return parameters; }
+	void set_parameters(const Ref<DataLayout> &p_parameters);
+	Ref<DataLayout> get_parameters() const { return parameters; }
+	// The values of the last parameters, like MethodInfo.default_arguments; a parameter without one is required.
+	void set_default_values(const Array &p_values);
+	Array get_default_values() const { return default_values; }
+	// The index of the first parameter that has a default value (the parameter count if none has).
+	int get_first_optional() const;
 	void set_description(const String &p_description);
 	String get_description() const { return description; }
 
@@ -97,7 +103,7 @@ public:
 	String get_full_name() const;
 	// The path and its parameters: `<Name: type>` required, `[Name: type = default]` optional, enums as `a|b|c`.
 	String get_usage() const;
-	// Index of the first column with an enum hint, or -1 (the column of FLAG_SHORT_VALUES).
+	// Index of the first column with KIND_ENUM, or -1 (the column of FLAG_SHORT_VALUES).
 	int get_enum_column() const;
 };
 
