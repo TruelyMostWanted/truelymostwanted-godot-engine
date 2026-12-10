@@ -7,9 +7,19 @@ on:
   push:
     branches: [truely-godot-engine-releases] # truely-godot-engine and feature branches: by hand (workflow_dispatch)
   workflow_dispatch:
+    inputs:
+      pre-release:
+        description: >-
+          Pre-release subset only: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with
+          sanitizers, Windows Template w/ GCC (the jobs that failed the release CI most often, #805)
+        type: boolean
+        default: false
+
+# A pre-release run is named so that truely_release.yml does not release after it.
+run-name: ${{ inputs.pre-release && '🔗 GHA (pre-release subset)' || '🔗 GHA' }}
 
 concurrency:
-  group: ${{ github.workflow }}|${{ github.ref_name }}
+  group: ${{ github.workflow }}|${{ github.ref_name }}|${{ inputs.pre-release }} # A pre-release run does not cancel a full run.
   cancel-in-progress: true
 
 jobs:
@@ -20,44 +30,80 @@ jobs:
     name: 📊 Static checks
     uses: ./.github/workflows/static_checks.yml
 
+  # Truely (#805): compiles the changed files with -fsyntax-only (GCC and Clang, editor and minimal template)
+  # before the builds; plan picks the build matrices (the pre-release input keeps only the marked jobs).
+
+  syntax-check:
+    name: 🔎 Syntax check
+    needs: static-checks
+    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    uses: ./.github/workflows/syntax_check.yml
+
+  plan:
+    name: 📋 Plan
+    needs: static-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.matrix.outputs.linux }}
+      windows: ${{ steps.matrix.outputs.windows }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: 3.x
+      - name: Select the build matrices
+        id: matrix
+        run: |
+          python -m pip install pyyaml
+          flag=""
+          if [ "${{ inputs.pre-release }}" == "true" ]; then flag="--pre-release"; fi
+          echo "linux=$(python truely/ci_matrix.py .github/matrix/linux.yml $flag)" >> "$GITHUB_OUTPUT"
+          echo "windows=$(python truely/ci_matrix.py .github/matrix/windows.yml $flag)" >> "$GITHUB_OUTPUT"
+
   # Second stage: Run all the builds and some of the tests.
 
   android-build:
     name: 🤖 Android
-    needs: static-checks
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: [static-checks, syntax-check]
+    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
     uses: ./.github/workflows/android_builds.yml
     secrets:
       SERVICE_ACCOUNT_KEY: ${{ secrets.SERVICE_ACCOUNT_KEY }}
 
   ios-build:
     name: 🍏 iOS
-    needs: static-checks
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: [static-checks, syntax-check]
+    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
     uses: ./.github/workflows/ios_builds.yml
 
   linux-build:
     name: 🐧 Linux
-    needs: static-checks
+    needs: [static-checks, syntax-check, plan]
     if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/linux_builds.yml
     with:
+      matrix: ${{ needs.plan.outputs.linux }}
       changed-files: ${{ needs.static-checks.outputs.changed-files }}
 
   macos-build:
     name: 🍎 macOS
-    needs: static-checks
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: [static-checks, syntax-check]
+    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
     uses: ./.github/workflows/macos_builds.yml
 
   windows-build:
     name: 🏁 Windows
-    needs: static-checks
+    needs: [static-checks, syntax-check, plan]
     if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
     uses: ./.github/workflows/windows_builds.yml
+    with:
+      matrix: ${{ needs.plan.outputs.windows }}
 
   web-build:
     name: 🌐 Web
-    needs: static-checks
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: [static-checks, syntax-check]
+    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
     uses: ./.github/workflows/web_builds.yml

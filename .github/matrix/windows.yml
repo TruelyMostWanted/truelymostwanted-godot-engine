@@ -1,0 +1,35 @@
+# Truely (#805): the build matrix of windows_builds.yml; the plan job of runner.yml reads it (truely/ci_matrix.py).
+# `pre-release: true` marks the jobs of the workflow_dispatch input `pre-release`.
+- name: Editor (target=editor)
+  cache-name: windows-editor
+  target: editor
+  scons-flags: >-
+    windows_subsystem=console
+    vsproj=yes
+    vsproj_gen_only=no
+  bin: ./bin/godot.windows.editor.x86_64.exe
+  compiler: msvc
+
+- name: Editor w/ clang-cl (target=editor, use_llvm=yes)
+  cache-name: windows-editor-clang
+  target: editor
+  scons-flags: >-
+    windows_subsystem=console
+    use_llvm=yes
+  bin: ./bin/godot.windows.editor.x86_64.llvm.exe
+  compiler: clang
+
+- name: Template (target=template_release)
+  cache-name: windows-template
+  target: template_release
+  bin: ./bin/godot.windows.template_release.x86_64.console.exe
+  compiler: msvc
+
+- name: Template w/ GCC (target=template_release, use_mingw=yes)
+  cache-name: windows-template-gcc
+  pre-release: true
+  # MinGW takes MUCH longer to compile; save time by only targeting Template.
+  target: template_release
+  scons-flags: use_mingw=yes
+  bin: ./bin/godot.windows.template_release.x86_64.console.exe
+  compiler: gcc

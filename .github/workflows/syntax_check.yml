@@ -1,0 +1,46 @@
+name: 🔎 Syntax Check
+# Truely (#805): compiles the changed C++ files with -fsyntax-only and the CI flags (-Werror, tests, the
+# Linux minimal template) before the 20 builds start. Finds what failed the release CI after 20-40 minutes,
+# for example -Werror=unused-function in a test of the minimal template, in 1-3 minutes.
+# No link, no objects: truely/ci_syntax_check.py takes the compile commands of `scons compiledb_gen_only=yes`.
+on:
+  workflow_call:
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Syntax GCC (target=editor)
+            config: editor
+            compiler: gcc
+          - name: Syntax Clang (target=editor)
+            config: editor
+            compiler: clang
+          - name: Syntax GCC (minimal template)
+            config: minimal
+            compiler: gcc
+          - name: Syntax Clang (minimal template)
+            config: minimal
+            compiler: clang
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The base of the change is needed for the list of changed files.
+          filter: tree:0
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Check changed files
+        env:
+          BASE_REF: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha
+            || github.event.before != '0000000000000000000000000000000000000000' && github.event.before
+            || 'HEAD~1' }}
+        run: python truely/ci_syntax_check.py --config ${{ matrix.config }} --compiler ${{ matrix.compiler }} --base "$BASE_REF"

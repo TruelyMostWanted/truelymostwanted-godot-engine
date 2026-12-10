@@ -104,6 +104,8 @@
 									<xs:attribute type="xs:boolean" name="is_experimental" use="optional" />
 									<!-- /deprecated -->
 									<xs:attribute type="xs:string" name="deprecated" use="optional" />
+									<!-- Truely: since which version the entry is deprecated (validate-xml, #805). -->
+									<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 									<xs:attribute type="xs:string" name="experimental" use="optional" />
 									<xs:attribute type="xs:string" name="keywords" use="optional" />
 								</xs:complexType>
@@ -131,6 +133,7 @@
 											<xs:attribute type="xs:boolean" name="is_experimental" use="optional" />
 											<!-- /deprecated -->
 											<xs:attribute type="xs:string" name="deprecated" use="optional" />
+											<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 											<xs:attribute type="xs:string" name="experimental" use="optional" />
 											<xs:attribute type="xs:string" name="keywords" use="optional" />
 										</xs:extension>
@@ -167,6 +170,7 @@
 									<xs:attribute type="xs:boolean" name="is_experimental" use="optional" />
 									<!-- /deprecated -->
 									<xs:attribute type="xs:string" name="deprecated" use="optional" />
+									<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 									<xs:attribute type="xs:string" name="experimental" use="optional" />
 								</xs:complexType>
 							</xs:element>
@@ -189,6 +193,7 @@
 											<xs:attribute type="xs:boolean" name="is_experimental" use="optional" />
 											<!-- /deprecated -->
 											<xs:attribute type="xs:string" name="deprecated" use="optional" />
+											<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 											<xs:attribute type="xs:string" name="experimental" use="optional" />
 											<xs:attribute type="xs:string" name="keywords" use="optional" />
 										</xs:extension>
@@ -249,6 +254,7 @@
 											<xs:attribute type="xs:string" name="type" />
 											<xs:attribute type="xs:string" name="default" use="optional" />
 											<xs:attribute type="xs:string" name="deprecated" use="optional" />
+											<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 											<xs:attribute type="xs:string" name="experimental" use="optional" />
 											<xs:attribute type="xs:string" name="keywords" use="optional" />
 										</xs:extension>
@@ -306,6 +312,7 @@
 			<xs:attribute type="xs:boolean" name="is_experimental" use="optional" />
 			<!-- /deprecated -->
 			<xs:attribute type="xs:string" name="deprecated" use="optional" />
+			<xs:attribute type="xs:string" name="deprecated-since" use="optional" />
 			<xs:attribute type="xs:string" name="experimental" use="optional" />
 			<xs:attribute type="xs:string" name="keywords" use="optional" />
 		</xs:complexType>
