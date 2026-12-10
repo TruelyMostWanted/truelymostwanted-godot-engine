@@ -72,6 +72,12 @@ static Ref<DataLayoutColumn> _column_from_property(const PropertyInfo &p_info, c
 				column->set_object_class(p_info.hint_string);
 			} else {
 				column->set_object_class(p_info.hint == PROPERTY_HINT_RESOURCE_TYPE ? StringName(p_info.hint_string.get_slicec(',', 0)) : p_info.class_name);
+				// An engine resource class (Texture2D, AudioStream, PackedScene) is stored as its path; a script class is a record
+				// inside the record, so it stays KIND_NONE with its class (Values-And-Rules, "How each kind of value is written").
+				const StringName object_class = column->get_object_class();
+				if (!object_class.is_empty() && ClassDB::class_exists(object_class) && ClassDB::is_parent_class(object_class, "Resource") && object_class != StringName("Resource")) {
+					column->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+				}
 			}
 		} break;
 		case Variant::NODE_PATH: {

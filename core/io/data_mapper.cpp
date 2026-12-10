@@ -321,7 +321,7 @@ static void _set(LocalVector<double> &r_c, std::initializer_list<double> p_list)
 	}
 }
 
-static Array _math_to_plain(const Variant &p_value) {
+static Array _math_to_array(const Variant &p_value) {
 	LocalVector<double> c;
 	switch (p_value.get_type()) {
 		case Variant::VECTOR2: {
@@ -375,17 +375,17 @@ static Array _math_to_plain(const Variant &p_value) {
 		case Variant::BASIS: {
 			const Basis v = p_value;
 			for (int i = 0; i < 3; i++) {
-				c.push_back(v.rows[i].x);
-				c.push_back(v.rows[i].y);
-				c.push_back(v.rows[i].z);
+				c.push_back(v.rows[0][i]);
+				c.push_back(v.rows[1][i]);
+				c.push_back(v.rows[2][i]);
 			}
 		} break;
 		case Variant::TRANSFORM3D: {
 			const Transform3D v = p_value;
 			for (int i = 0; i < 3; i++) {
-				c.push_back(v.basis.rows[i].x);
-				c.push_back(v.basis.rows[i].y);
-				c.push_back(v.basis.rows[i].z);
+				c.push_back(v.basis.rows[0][i]);
+				c.push_back(v.basis.rows[1][i]);
+				c.push_back(v.basis.rows[2][i]);
 			}
 			c.push_back(v.origin.x);
 			c.push_back(v.origin.y);
@@ -415,7 +415,7 @@ static Array _math_to_plain(const Variant &p_value) {
 	return out;
 }
 
-static bool _math_from_plain(Variant::Type p_type, const Array &p_values, Variant &r_value) {
+static bool _math_from_array(Variant::Type p_type, const Array &p_values, Variant &r_value) {
 	const int count = _math_count(p_type);
 	if (count == 0 || p_values.size() != count) {
 		return false;
@@ -471,14 +471,14 @@ static bool _math_from_plain(Variant::Type p_type, const Array &p_values, Varian
 		case Variant::BASIS: {
 			Basis b;
 			for (int i = 0; i < 3; i++) {
-				b.rows[i] = Vector3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]);
+				b.set_column(i, Vector3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
 			}
 			r_value = b;
 		} break;
 		case Variant::TRANSFORM3D: {
 			Transform3D t;
 			for (int i = 0; i < 3; i++) {
-				t.basis.rows[i] = Vector3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]);
+				t.basis.set_column(i, Vector3(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
 			}
 			t.origin = Vector3(c[9], c[10], c[11]);
 			r_value = t;
@@ -494,6 +494,109 @@ static bool _math_from_plain(Variant::Type p_type, const Array &p_values, Varian
 			return false;
 	}
 	return true;
+}
+
+// The parts of a value as the file shows them (Values-And-Rules, "Value with parts"): a record with the names of the type's own
+// variables, in the order of the components of _math_to_array(). `grid_size` is { x, y }, a Rect2 has `position` and `size`.
+static Vector<String> _math_part_names(Variant::Type p_type) {
+	struct Group {
+		const char *prefix;
+		const char *axes;
+	};
+	Vector<Group> groups;
+	switch (p_type) {
+		case Variant::VECTOR2:
+		case Variant::VECTOR2I:
+			groups = { { "", "xy" } };
+			break;
+		case Variant::VECTOR3:
+		case Variant::VECTOR3I:
+			groups = { { "", "xyz" } };
+			break;
+		case Variant::VECTOR4:
+		case Variant::VECTOR4I:
+		case Variant::QUATERNION:
+			groups = { { "", "xyzw" } };
+			break;
+		case Variant::PLANE:
+			groups = { { "", "xyzd" } };
+			break;
+		case Variant::RECT2:
+		case Variant::RECT2I:
+			groups = { { "position.", "xy" }, { "size.", "xy" } };
+			break;
+		case Variant::AABB:
+			groups = { { "position.", "xyz" }, { "size.", "xyz" } };
+			break;
+		case Variant::TRANSFORM2D:
+			groups = { { "x.", "xy" }, { "y.", "xy" }, { "origin.", "xy" } };
+			break;
+		case Variant::BASIS:
+			groups = { { "x.", "xyz" }, { "y.", "xyz" }, { "z.", "xyz" } };
+			break;
+		case Variant::TRANSFORM3D:
+			groups = { { "basis.x.", "xyz" }, { "basis.y.", "xyz" }, { "basis.z.", "xyz" }, { "origin.", "xyz" } };
+			break;
+		case Variant::PROJECTION:
+			groups = { { "x.", "xyzw" }, { "y.", "xyzw" }, { "z.", "xyzw" }, { "w.", "xyzw" } };
+			break;
+		default:
+			break;
+	}
+	Vector<String> names;
+	for (const Group &group : groups) {
+		for (const char *axis = group.axes; *axis; axis++) {
+			names.push_back(String(group.prefix) + String::chr(*axis));
+		}
+	}
+	return names;
+}
+
+static Variant _math_to_plain(const Variant &p_value) {
+	const Array components = _math_to_array(p_value);
+	const Vector<String> names = _math_part_names(p_value.get_type());
+	Dictionary parts;
+	for (int i = 0; i < names.size() && i < components.size(); i++) {
+		const Vector<String> path = names[i].split(".");
+		Variant node = parts;
+		for (int j = 0; j < path.size() - 1; j++) {
+			Dictionary level = node;
+			if (!level.has(path[j])) {
+				level[path[j]] = Dictionary();
+			}
+			node = level[path[j]];
+		}
+		Dictionary last = node;
+		last[path[path.size() - 1]] = components[i];
+	}
+	return parts;
+}
+
+// Accepts the record of parts, or a list of the components in the same order.
+static bool _math_from_plain(Variant::Type p_type, const Variant &p_values, Variant &r_value) {
+	if (p_values.get_type() == Variant::ARRAY) {
+		return _math_from_array(p_type, p_values, r_value);
+	}
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Vector<String> names = _math_part_names(p_type);
+	Array components;
+	for (const String &name : names) {
+		Variant node = p_values;
+		for (const String &segment : name.split(".")) {
+			if (node.get_type() != Variant::DICTIONARY) {
+				return false;
+			}
+			const Dictionary level = node;
+			if (!level.has(segment)) {
+				return false;
+			}
+			node = level[segment];
+		}
+		components.push_back(node);
+	}
+	return _math_from_array(p_type, components, r_value);
 }
 
 static bool _dm_is_packed_type(Variant::Type p_type) {
@@ -1315,7 +1418,7 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 		default: {
 			if (_math_count(type) > 0) {
 				Variant out;
-				if (value_type == Variant::ARRAY && _math_from_plain(type, p_values, out)) {
+				if (_math_from_plain(type, p_values, out)) {
 					return out;
 				}
 				break;

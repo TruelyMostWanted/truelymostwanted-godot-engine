@@ -420,4 +420,22 @@ TEST_CASE("[DataMapper] Flat tables: reserved names, missing inner table, orphan
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[DataMapper] A value with parts is a record of its parts and reads back, also from a list") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	const Dictionary size = mapper->to_values(Vector2i(3, 4));
+	CHECK(size.size() == 2);
+	CHECK(int(size["x"]) == 3);
+	CHECK(int(size["y"]) == 4);
+	const Dictionary rect = mapper->to_values(Rect2(1, 2, 3, 4));
+	CHECK(Dictionary(rect["position"]).has("x"));
+	CHECK(double(Dictionary(rect["size"])["y"]) == 4.0);
+	CHECK(Rect2(mapper->from_values(rect, int(Variant::RECT2))) == Rect2(1, 2, 3, 4));
+	const Transform3D transform(Basis(Vector3(1, 2, 3), Vector3(4, 5, 6), Vector3(7, 8, 9)), Vector3(10, 11, 12));
+	CHECK(Transform3D(mapper->from_values(mapper->to_values(transform), int(Variant::TRANSFORM3D))).is_equal_approx(transform));
+	Array list;
+	list.push_back(5);
+	list.push_back(6);
+	CHECK(Vector2i(mapper->from_values(list, int(Variant::VECTOR2I))) == Vector2i(5, 6));
+}
+
 } // namespace TestDataMapper
