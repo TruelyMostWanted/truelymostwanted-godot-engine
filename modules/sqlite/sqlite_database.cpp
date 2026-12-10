@@ -487,7 +487,7 @@ Ref<DataLayout> SQLiteDatabase::get_table_layout(const String &p_table) {
 					break;
 			}
 		}
-		entry->set_type(type);
+		entry->set_value_type(type);
 		columns.push_back(entry);
 	}
 	Ref<DataLayout> layout;

@@ -39,7 +39,7 @@ static Ref<DataLayoutColumn> _make_column(const String &p_name, Variant::Type p_
 	Ref<DataLayoutColumn> column;
 	column.instantiate();
 	column->set_name(p_name);
-	column->set_type(p_type);
+	column->set_value_type(p_type);
 	return column;
 }
 
@@ -102,25 +102,25 @@ static Ref<DataLayoutColumn> _column_from_property(const PropertyInfo &p_info, c
 			}
 			switch (element) {
 				case Variant::INT:
-					column->set_type(Variant::PACKED_INT64_ARRAY);
+					column->set_value_type(Variant::PACKED_INT64_ARRAY);
 					break;
 				case Variant::FLOAT:
-					column->set_type(Variant::PACKED_FLOAT64_ARRAY);
+					column->set_value_type(Variant::PACKED_FLOAT64_ARRAY);
 					break;
 				case Variant::STRING:
-					column->set_type(Variant::PACKED_STRING_ARRAY);
+					column->set_value_type(Variant::PACKED_STRING_ARRAY);
 					break;
 				case Variant::VECTOR2:
-					column->set_type(Variant::PACKED_VECTOR2_ARRAY);
+					column->set_value_type(Variant::PACKED_VECTOR2_ARRAY);
 					break;
 				case Variant::VECTOR3:
-					column->set_type(Variant::PACKED_VECTOR3_ARRAY);
+					column->set_value_type(Variant::PACKED_VECTOR3_ARRAY);
 					break;
 				case Variant::VECTOR4:
-					column->set_type(Variant::PACKED_VECTOR4_ARRAY);
+					column->set_value_type(Variant::PACKED_VECTOR4_ARRAY);
 					break;
 				case Variant::COLOR:
-					column->set_type(Variant::PACKED_COLOR_ARRAY);
+					column->set_value_type(Variant::PACKED_COLOR_ARRAY);
 					break;
 				default:
 					column->set_object_class(element_class);
@@ -327,7 +327,7 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 			PropertyInfo info = column->to_property_info();
 			const bool part = _normalize(column_name) != _normalize(column->get_name());
 			if (part) {
-				const Variant::Type type = column->get_type();
+				const Variant::Type type = column->get_value_type();
 				if (!DataMapper::has_parts(type) && type != Variant::COLOR) {
 					typed[key] = cell;
 					continue;

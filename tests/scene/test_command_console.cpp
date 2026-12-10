@@ -86,7 +86,7 @@ static Ref<DataLayoutColumn> _column(const String &p_name, Variant::Type p_type,
 	Ref<DataLayoutColumn> column;
 	column.instantiate();
 	column->set_name(p_name);
-	column->set_type(p_type);
+	column->set_value_type(p_type);
 	if (!p_enum_names.is_empty()) {
 		column->set_kind(DataLayoutColumn::KIND_ENUM);
 		column->set_enum_names(p_enum_names);

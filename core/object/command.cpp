@@ -161,7 +161,7 @@ String Command::get_usage() const {
 		PackedStringArray names;
 		Vector<int64_t> values;
 		get_enum_items(column.ptr(), names, values);
-		String text = String(column->get_name()) + ": " + (names.is_empty() ? Variant::get_type_name(column->get_type()) : String("|").join(names));
+		String text = String(column->get_name()) + ": " + (names.is_empty() ? Variant::get_type_name(column->get_value_type()) : String("|").join(names));
 		if (i < first_optional) {
 			usage += " <" + text + ">";
 		} else {

@@ -79,7 +79,7 @@ static Param _column(const String &p_name, Variant::Type p_type, bool p_required
 	Param param;
 	param.column.instantiate();
 	param.column->set_name(p_name);
-	param.column->set_type(p_type);
+	param.column->set_value_type(p_type);
 	if (!p_enum_names.is_empty()) {
 		param.column->set_kind(DataLayoutColumn::KIND_ENUM);
 		param.column->set_enum_names(p_enum_names);

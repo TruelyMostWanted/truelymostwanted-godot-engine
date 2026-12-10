@@ -486,7 +486,7 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 			continue;
 		}
 		const String column_name = column->get_name();
-		const Variant::Type type = column->get_type();
+		const Variant::Type type = column->get_value_type();
 		String text;
 		bool quoted = false;
 		bool has_text = true;

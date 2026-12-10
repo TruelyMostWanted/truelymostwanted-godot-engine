@@ -33,7 +33,7 @@
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 
-// One column of a DataLayout: a name, a type and an optional kind (#833). Names and types only; no default, no rules.
+// One column of a DataLayout: a name, a value_type and an optional kind (#833). Names and types only; no default, no rules.
 class DataLayoutColumn : public Resource {
 	GDCLASS(DataLayoutColumn, Resource);
 
@@ -48,7 +48,7 @@ public:
 
 private:
 	StringName name;
-	Variant::Type type = Variant::NIL;
+	Variant::Type value_type = Variant::NIL;
 	Kind kind = KIND_NONE;
 	PackedStringArray enum_names;
 	StringName object_class;
@@ -60,8 +60,8 @@ public:
 	void set_name(const StringName &p_name);
 	StringName get_name() const;
 	// TYPE_MAX and values out of range are refused.
-	void set_type(Variant::Type p_type);
-	Variant::Type get_type() const;
+	void set_value_type(Variant::Type p_type);
+	Variant::Type get_value_type() const;
 	void set_kind(Kind p_kind);
 	Kind get_kind() const;
 	void set_enum_names(const PackedStringArray &p_names);
@@ -69,9 +69,9 @@ public:
 	void set_object_class(const StringName &p_class);
 	StringName get_object_class() const;
 
-	// The kind that counts: a pair of type and kind that is not valid acts as KIND_NONE, with a warning.
+	// The kind that counts: a pair of value_type and kind that is not valid acts as KIND_NONE, with a warning.
 	Kind get_effective_kind() const;
-	// name, type, hint, hint_string, class_name, usage: the stock inspector editors take it.
+	// name, value_type, hint, hint_string, class_name, usage: the stock inspector editors take it.
 	Dictionary get_property_info() const;
 	PropertyInfo to_property_info() const;
 };

@@ -98,10 +98,10 @@ TEST_CASE("[DataLayout] create_from_class gives the names and types") {
 	const Ref<DataLayout> layout = DataLayout::create_from_class("DlStat");
 	REQUIRE(layout.is_valid());
 	CHECK(layout->get_columns().size() == 6);
-	CHECK(layout->get_column("label")->get_type() == Variant::STRING);
-	CHECK(layout->get_column("hp")->get_type() == Variant::INT);
-	CHECK(layout->get_column("speed")->get_type() == Variant::FLOAT);
-	CHECK(layout->get_column("grid_size")->get_type() == Variant::VECTOR2I);
+	CHECK(layout->get_column("label")->get_value_type() == Variant::STRING);
+	CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+	CHECK(layout->get_column("speed")->get_value_type() == Variant::FLOAT);
+	CHECK(layout->get_column("grid_size")->get_value_type() == Variant::VECTOR2I);
 	const Ref<DataLayoutColumn> category = layout->get_column("category");
 	CHECK(category->get_kind() == DataLayoutColumn::KIND_ENUM);
 	CHECK(category->get_enum_names().size() == 3);
@@ -133,13 +133,13 @@ TEST_CASE("[DataLayout] create_from_record guesses types and keeps leading zeros
 	record["real"] = Vector2(1, 2);
 	const Ref<DataLayout> layout = DataLayout::create_from_record(record);
 	REQUIRE(layout.is_valid());
-	CHECK(layout->get_column("id")->get_type() == Variant::STRING);
-	CHECK(layout->get_column("count")->get_type() == Variant::INT);
-	CHECK(layout->get_column("ratio")->get_type() == Variant::FLOAT);
-	CHECK(layout->get_column("flag")->get_type() == Variant::BOOL);
-	CHECK(layout->get_column("note")->get_type() == Variant::STRING);
-	CHECK(layout->get_column("empty")->get_type() == Variant::NIL);
-	CHECK(layout->get_column("real")->get_type() == Variant::VECTOR2);
+	CHECK(layout->get_column("id")->get_value_type() == Variant::STRING);
+	CHECK(layout->get_column("count")->get_value_type() == Variant::INT);
+	CHECK(layout->get_column("ratio")->get_value_type() == Variant::FLOAT);
+	CHECK(layout->get_column("flag")->get_value_type() == Variant::BOOL);
+	CHECK(layout->get_column("note")->get_value_type() == Variant::STRING);
+	CHECK(layout->get_column("empty")->get_value_type() == Variant::NIL);
+	CHECK(layout->get_column("real")->get_value_type() == Variant::VECTOR2);
 }
 
 TEST_CASE("[DataLayout] Two names that differ only in case give null") {
@@ -162,7 +162,7 @@ TEST_CASE("[DataLayout] create_from_array: typed, untyped and empty") {
 	Dictionary record;
 	record["a"] = 1;
 	records.push_back(record);
-	CHECK(DataLayout::create_from_array(records)->get_column("a")->get_type() == Variant::INT);
+	CHECK(DataLayout::create_from_array(records)->get_column("a")->get_value_type() == Variant::INT);
 }
 
 TEST_CASE("[DataLayout] Columns are found in any name case, a part by its first segment") {
@@ -211,18 +211,18 @@ TEST_CASE("[DataLayout] convert_values types text and reports a bad cell, readin
 	CHECK(Dictionary(layout->convert_values(one)->get_value())["hp"] == Variant(7));
 }
 
-TEST_CASE("[DataLayout] The column type and kind are written as names and read back") {
+TEST_CASE("[DataLayout] The column value_type and kind are written as names and read back") {
 	Ref<DataLayoutColumn> column;
 	column.instantiate();
 	column->set_name("grid_size");
-	column->set_type(Variant::VECTOR2I);
+	column->set_value_type(Variant::VECTOR2I);
 	column->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
 	const Dictionary values = DataMapper::get_singleton()->try_to_values(column)->get_value();
-	CHECK(values["type"] == "vector2i");
+	CHECK(values["value_type"] == "vector2i");
 	CHECK(values["kind"] == "resource_path");
 	Ref<DataLayoutColumn> back = DataMapper::get_singleton()->try_from_values(values, "DataLayoutColumn")->get_value();
 	REQUIRE(back.is_valid());
-	CHECK(back->get_type() == Variant::VECTOR2I);
+	CHECK(back->get_value_type() == Variant::VECTOR2I);
 	CHECK(back->get_kind() == DataLayoutColumn::KIND_RESOURCE_PATH);
 	CHECK(back->get_name() == StringName("grid_size"));
 }
@@ -231,11 +231,11 @@ TEST_CASE("[DataLayoutColumn] TYPE_MAX is refused and the property info follows 
 	Ref<DataLayoutColumn> column;
 	column.instantiate();
 	ERR_PRINT_OFF;
-	column->set_type(Variant::VARIANT_MAX);
+	column->set_value_type(Variant::VARIANT_MAX);
 	ERR_PRINT_ON;
-	CHECK(column->get_type() == Variant::NIL);
+	CHECK(column->get_value_type() == Variant::NIL);
 	column->set_name("category");
-	column->set_type(Variant::INT);
+	column->set_value_type(Variant::INT);
 	column->set_kind(DataLayoutColumn::KIND_ENUM);
 	column->set_enum_names(PackedStringArray({ "weapon", "armor" }));
 	const Dictionary info = column->get_property_info();

@@ -29,8 +29,8 @@
 		<member name="object_class" type="StringName" setter="set_object_class" getter="get_object_class" default="&quot;&quot;">
 			The engine class or [code skip-lint]class_name[/code] of an object, node path or inner table column.
 		</member>
-		<member name="type" type="int" setter="set_type" getter="get_type" enum="Variant.Type" default="0">
-			The type. [constant TYPE_NIL] means no type: the value stays as read. [constant TYPE_MAX] is refused.
+		<member name="value_type" type="int" setter="set_value_type" getter="get_value_type" enum="Variant.Type" default="0">
+			The value type. [constant TYPE_NIL] means no type: the value stays as read. [constant TYPE_MAX] is refused.
 		</member>
 	</members>
 	<constants>

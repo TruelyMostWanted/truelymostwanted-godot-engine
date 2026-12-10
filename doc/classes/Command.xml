@@ -78,7 +78,7 @@
 			The words after [member domain], for example [code]add[/code] or [code]slot[/code]. Several words are allowed; among the commands of a domain, the longest matching name wins. An empty name is the command of the domain alone, for example [code]/reload[/code].
 		</member>
 		<member name="parameters" type="DataLayout" setter="set_parameters" getter="get_parameters">
-			One column per parameter, in order: [member DataLayoutColumn.name] is the key in the [Dictionary] and [member DataLayoutColumn.type] the type. [member default_values] decides what a missing word means. An enum column ([constant DataLayoutColumn.KIND_ENUM]) takes its names, case-insensitive.
+			One column per parameter, in order: [member DataLayoutColumn.name] is the key in the [Dictionary] and [member DataLayoutColumn.value_type] the type. [member default_values] decides what a missing word means. An enum column ([constant DataLayoutColumn.KIND_ENUM]) takes its names, case-insensitive.
 		</member>
 		<member name="subcommand" type="String" setter="set_subcommand" getter="get_subcommand" default="&quot;&quot;">
 			An optional word after [member name] that picks a variant, for example [code]set[/code] in [code]/item slot set 1 torch[/code]. The command with an empty subcommand is the default variant; it runs when the next word is not a subcommand.
