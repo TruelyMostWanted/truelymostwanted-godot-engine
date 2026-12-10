@@ -71,6 +71,10 @@ public:
 	// The variables of `p_object` that a mapping call takes (stored, without engine state), with the enum of integer variables
 	// resolved from the getter of an engine class (see DataMapper::_resolve_enum_info).
 	static void get_mapped_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
+	// The same in two steps, for a caller that takes only some variables and looks each class up once (NodeRecords): the stored
+	// variables without the enum, then the enum of one of them; `r_cache` is kept across the calls of one run.
+	static void get_stored_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
+	static void resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache);
 	// The enum of an integer variable: the names as the mapper writes them (lower case, without the shared prefix) and the values.
 	// False if the variable is no enum. `p_hint_flags` also reads PROPERTY_HINT_FLAGS.
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);

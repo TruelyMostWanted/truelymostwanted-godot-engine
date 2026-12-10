@@ -734,8 +734,17 @@ static bool _math_from_plain(Variant::Type p_type, const Variant &p_values, Vari
 		return false;
 	}
 	const Vector<String> names = _math_part_names(p_type);
+	const Dictionary parts = p_values;
 	Array components;
 	for (const String &name : names) {
+		if (!name.contains_char('.')) {
+			const Variant *part = parts.getptr(name);
+			if (part == nullptr) {
+				return false;
+			}
+			components.push_back(*part);
+			continue;
+		}
 		Variant node = p_values;
 		for (const String &segment : name.split(".")) {
 			if (node.get_type() != Variant::DICTIONARY) {
@@ -1045,6 +1054,14 @@ void DataMapper::get_mapped_properties(const Object *p_object, LocalVector<Prope
 		_resolve_enum_info(p_object, info, cache);
 		r_properties.push_back(info);
 	}
+}
+
+void DataMapper::get_stored_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+	_get_properties(p_object, r_properties);
+}
+
+void DataMapper::resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache) {
+	_resolve_enum_info(p_owner, r_info, r_cache);
 }
 
 bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values) {
@@ -2089,7 +2106,18 @@ Ref<DataResult> DataMapper::try_from_values_into(const Variant &p_values, const 
 	return _run_from_values_into(p_values, p_target, p_options);
 }
 
+// A value whose plain form is the value itself (#838: NodeRecords calls the two below once per variable of every node).
+static bool _is_plain_as_is(Variant::Type p_type) {
+	return p_type == Variant::NIL || p_type == Variant::BOOL || p_type == Variant::FLOAT || p_type == Variant::STRING;
+}
+
 Variant DataMapper::value_to_plain(const Variant &p_value, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const {
+	if (_is_plain_as_is(p_value.get_type())) {
+		if (r_result != nullptr) {
+			r_result->set_data(p_value, OK, String(), String(), PackedStringArray());
+		}
+		return p_value;
+	}
 	Context context;
 	context.settings = p_settings;
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
@@ -2109,6 +2137,13 @@ Variant DataMapper::value_to_plain(const Variant &p_value, const PropertyInfo &p
 }
 
 Variant DataMapper::plain_to_value(const Variant &p_values, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const {
+	// A plain value of the declared type reads back as it is (an integer also for an enum or flags variable).
+	if (p_values.get_type() == p_info.type && (p_info.type == Variant::INT || (_is_plain_as_is(p_info.type) && p_info.type != Variant::NIL))) {
+		if (r_result != nullptr) {
+			r_result->set_data(p_values, OK, String(), String(), PackedStringArray());
+		}
+		return p_values;
+	}
 	Context context;
 	context.settings = p_settings;
 	if (p_settings.selection != nullptr) {

@@ -72,18 +72,29 @@ static bool _passes_classes(const Node *p_node, const PropertySelection *p_selec
 	return !any;
 }
 
-// The entries of `properties` that name the variable `p_snake` (snake_case): true if it is chosen; `r_child` holds the parts
-// below it (`reward.gold` gives `gold`), empty for the whole variable.
-static bool _select_variable(const PropertySelection *p_selection, const String &p_snake, PackedStringArray &r_child) {
-	r_child.clear();
-	bool selected = false;
-	const String prefix = p_snake + ".";
+// The entries of `properties` in snake_case, split at the dots once per call.
+static Vector<String> _normalize_entries(const PropertySelection *p_selection) {
+	Vector<String> entries;
+	if (p_selection == nullptr) {
+		return entries;
+	}
 	for (const String &entry : p_selection->get_properties()) {
 		Vector<String> parts = entry.strip_edges().split(".");
 		for (int i = 0; i < parts.size(); i++) {
 			parts.write[i] = parts[i].to_snake_case();
 		}
-		const String normalized = String(".").join(parts);
+		entries.push_back(String(".").join(parts));
+	}
+	return entries;
+}
+
+// The entries that name the variable `p_snake` (snake_case): true if it is chosen; `r_child` holds the parts below it
+// (`reward.gold` gives `gold`), empty for the whole variable.
+static bool _select_variable(const Vector<String> &p_entries, const String &p_snake, PackedStringArray &r_child) {
+	r_child.clear();
+	bool selected = false;
+	const String prefix = p_snake + ".";
+	for (const String &normalized : p_entries) {
 		if (normalized == p_snake) {
 			r_child.clear();
 			return true;
@@ -126,8 +137,52 @@ static void _fail(DataResult *r_result, Error p_error, const String &p_message, 
 }
 
 static bool _is_fixed_key(const String &p_name) {
+	if (p_name == "node_path" || p_name == "type" || p_name == "script") {
+		return true;
+	}
 	const String snake = p_name.to_snake_case();
 	return snake == "node_path" || snake == "type" || snake == "script";
+}
+
+// What one call knows about a kind of node (native class and script): the property list and the selection are read from the
+// first node of the kind, not once per node (#838 measurements). apply() reads a node's own list for a key the kind lacks.
+struct NodeRecordsKind {
+	String type;
+	String script_path;
+	bool passes = true;
+	String collision; // collect: a chosen variable named like a fixed key
+	LocalVector<PropertyInfo> properties; // collect: the chosen variables; apply: all mapped variables
+	LocalVector<String> names; // collect: the written names
+	LocalVector<Ref<PropertySelection>> inner; // the parts below a variable, null for the whole variable
+	LocalVector<bool> allowed; // apply: the variable may be written
+	HashMap<String, int> by_snake; // apply: snake_case -> index
+};
+
+typedef HashMap<StringName, HashMap<ObjectID, NodeRecordsKind>> NodeRecordsKinds;
+
+static NodeRecordsKind *_find_kind(NodeRecordsKinds &r_kinds, const Node *p_node, bool &r_created) {
+	const Variant script = p_node->get_script();
+	const Object *script_object = script.get_validated_object();
+	const ObjectID id = script_object != nullptr ? script_object->get_instance_id() : ObjectID();
+	HashMap<ObjectID, NodeRecordsKind> &by_script = r_kinds[p_node->get_class_name()];
+	NodeRecordsKind *kind = by_script.getptr(id);
+	r_created = kind == nullptr;
+	if (kind == nullptr) {
+		kind = &by_script.insert(id, NodeRecordsKind())->value;
+		kind->type = p_node->get_class();
+		const Ref<Script> as_script = script;
+		kind->script_path = as_script.is_valid() ? as_script->get_path() : String();
+	}
+	return kind;
+}
+
+static Ref<PropertySelection> _inner_selection(const PackedStringArray &p_child) {
+	Ref<PropertySelection> inner;
+	if (!p_child.is_empty()) {
+		inner.instantiate();
+		inner->set_properties(p_child);
+	}
+	return inner;
 }
 
 DataMapper::Settings NodeRecords::make_settings(const Ref<DataMapperOptions> &p_options, const Ref<PropertySelection> &p_selection) {
@@ -158,59 +213,71 @@ TypedArray<Dictionary> NodeRecords::collect(Node *p_node, const Ref<PropertySele
 	const DataMapper::Settings settings = make_settings(p_options, p_selection);
 	const PropertySelection *selection = settings.selection;
 	const bool named = _has_properties(selection);
+	const Vector<String> entries = _normalize_entries(selection);
 	LocalVector<Node *> nodes;
 	if (p_scope == SCOPE_SELF_AND_CHILDREN || p_scope == SCOPE_SELF_AND_DESCENDANTS) {
 		nodes.push_back(p_node);
 	}
 	_gather(p_node, p_scope == SCOPE_DESCENDANTS || p_scope == SCOPE_SELF_AND_DESCENDANTS, nodes);
+	const Variant key_path = String("node_path");
+	const Variant key_type = String("type");
+	const Variant key_script = String("script");
+	NodeRecordsKinds kinds;
+	HashMap<String, String> enum_cache;
+	Ref<DataResult> part;
+	part.instantiate();
 	PackedStringArray warnings;
 	for (Node *node : nodes) {
-		if (!_passes_classes(node, selection)) {
+		bool created = false;
+		NodeRecordsKind *kind = _find_kind(kinds, node, created);
+		if (created) {
+			kind->passes = _passes_classes(node, selection);
+			LocalVector<PropertyInfo> properties;
+			DataMapper::get_stored_properties(node, properties);
+			for (PropertyInfo &info : properties) {
+				PackedStringArray child;
+				if (named ? !_select_variable(entries, String(info.name).to_snake_case(), child) : !(info.usage & PROPERTY_USAGE_SCRIPT_VARIABLE)) {
+					continue;
+				}
+				const String name = DataMapper::convert_name(info.name, settings.name_case);
+				if (_is_fixed_key(name) && kind->collision.is_empty()) {
+					kind->collision = name;
+				}
+				DataMapper::resolve_enum_info(node, info, enum_cache);
+				kind->properties.push_back(info);
+				kind->names.push_back(name);
+				kind->inner.push_back(_inner_selection(child));
+			}
+		}
+		if (!kind->passes || kind->properties.is_empty()) {
 			continue;
 		}
 		const String node_path = String(node->get_path_from_node(p_node));
+		if (!kind->collision.is_empty()) {
+			_fail(r_result, ERR_DUPLICATE_SYMBOL, vformat("The variable \"%s\" collides with a fixed key of a node record (node_path, type, script).", kind->collision), node_path + "." + kind->collision);
+			return TypedArray<Dictionary>();
+		}
 		Dictionary record;
-		record["node_path"] = node_path;
-		record["type"] = node->get_class();
-		const Ref<Script> script = node->get_script();
-		record["script"] = script.is_valid() ? script->get_path() : String();
-		LocalVector<PropertyInfo> properties;
-		DataMapper::get_mapped_properties(node, properties);
-		int chosen = 0;
-		for (const PropertyInfo &info : properties) {
-			PackedStringArray child;
-			if (named ? !_select_variable(selection, String(info.name).to_snake_case(), child) : !(info.usage & PROPERTY_USAGE_SCRIPT_VARIABLE)) {
-				continue;
-			}
-			const String name = DataMapper::convert_name(info.name, settings.name_case);
-			const String variable = vformat("%s.%s", node_path, name);
-			if (_is_fixed_key(name)) {
-				_fail(r_result, ERR_DUPLICATE_SYMBOL, vformat("The variable \"%s\" collides with a fixed key of a node record (node_path, type, script).", name), variable);
-				return TypedArray<Dictionary>();
-			}
-			DataMapper::Settings variable_settings = settings;
-			variable_settings.holder = node;
-			Ref<PropertySelection> inner;
-			variable_settings.selection = nullptr;
-			if (!child.is_empty()) {
-				inner.instantiate();
-				inner->set_properties(child);
-				variable_settings.selection = inner.ptr();
-			}
-			Ref<DataResult> part;
-			part.instantiate();
-			const Variant plain = mapper->value_to_plain(node->get(info.name), info, variable_settings, variable, part.ptr());
+		record[key_path] = node_path;
+		record[key_type] = kind->type;
+		record[key_script] = kind->script_path;
+		DataMapper::Settings variable_settings = settings;
+		variable_settings.holder = node;
+		for (uint32_t i = 0; i < kind->properties.size(); i++) {
+			const PropertyInfo &info = kind->properties[i];
+			const String &name = kind->names[i];
+			variable_settings.selection = kind->inner[i].ptr();
+			const Variant plain = mapper->value_to_plain(node->get(info.name), info, variable_settings, node_path + "." + name, part.ptr());
 			if (!part->is_ok()) {
 				_fail(r_result, part->get_error(), part->get_error_message(), part->get_error_variable());
 				return TypedArray<Dictionary>();
 			}
-			warnings.append_array(part->get_warnings());
+			if (!part->get_warnings().is_empty()) {
+				warnings.append_array(part->get_warnings());
+			}
 			record[name] = plain;
-			chosen++;
 		}
-		if (chosen > 0) {
-			records.push_back(record);
-		}
+		records.push_back(record);
 	}
 	if (r_result != nullptr) {
 		r_result->set_data(records, OK, String(), String(), warnings);
@@ -228,6 +295,28 @@ TypedArray<Dictionary> NodeRecords::collect(Node *p_node, const Ref<PropertySele
 	return records;
 }
 
+// One key of a row: whether it is a fixed key, whether it needs DataMapper::group_columns() (dotted or escaped), its snake_case.
+struct NodeRecordsKey {
+	bool fixed = false;
+	bool grouped = false;
+	String snake;
+};
+
+// One value of a row to write, by the order of the variables of the node.
+struct NodeRecordsItem {
+	uint32_t order = 0;
+	const PropertyInfo *info = nullptr;
+	const Ref<PropertySelection> *inner = nullptr;
+	String snake;
+	Variant value;
+};
+
+struct NodeRecordsItemLess {
+	_FORCE_INLINE_ bool operator()(const NodeRecordsItem &p_a, const NodeRecordsItem &p_b) const {
+		return p_a.order < p_b.order;
+	}
+};
+
 Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p_records, const DataMapper::Settings &p_settings, DataResult *r_result) {
 	Vector<Change> changes;
 	DataMapper *mapper = DataMapper::get_singleton();
@@ -244,6 +333,7 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 	HashSet<String> only;
 	HashMap<String, PackedStringArray> parts;
 	if (_has_properties(selection)) {
+		const Vector<String> entries = _normalize_entries(selection);
 		for (const String &entry : selection->get_properties()) {
 			const String top = entry.strip_edges().get_slicec('.', 0).to_snake_case();
 			if (top.is_empty()) {
@@ -251,19 +341,27 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 			}
 			only.insert(top);
 			PackedStringArray child;
-			_select_variable(selection, top, child);
+			_select_variable(entries, top, child);
 			parts[top] = child;
 		}
 	}
+	const Variant key_path = String("node_path");
+	const Variant key_type = String("type");
 	PackedStringArray warnings;
 	// A second row for the same node: the last one wins.
 	HashMap<String, int> last_row;
 	for (int i = 0; i < p_records.size(); i++) {
 		if (p_records[i].get_type() == Variant::DICTIONARY) {
-			last_row[String(Dictionary(p_records[i]).get("node_path", "."))] = i;
+			last_row[String(Dictionary(p_records[i]).get(key_path, "."))] = i;
 		}
 	}
+	NodeRecordsKinds kinds;
+	HashMap<String, NodeRecordsKey> keys;
+	Ref<DataResult> part;
+	part.instantiate();
 	HashSet<String> repeated;
+	LocalVector<NodeRecordsItem> items;
+	LocalVector<const NodeRecordsKey *> row_keys;
 	int applied = 0;
 	for (int i = 0; i < p_records.size(); i++) {
 		if (p_records[i].get_type() != Variant::DICTIONARY) {
@@ -271,7 +369,7 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 			continue;
 		}
 		const Dictionary row = p_records[i];
-		const String node_path = row.get("node_path", ".");
+		const String node_path = row.get(key_path, ".");
 		if (last_row[node_path] != i) {
 			if (!repeated.has(node_path)) {
 				repeated.insert(node_path);
@@ -284,71 +382,142 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 			warnings.push_back(vformat("records[%d]: no node at \"%s\"", i, node_path));
 			continue;
 		}
-		if (!_passes_classes(target, selection)) {
+		bool created = false;
+		NodeRecordsKind *kind = _find_kind(kinds, target, created);
+		if (created) {
+			kind->passes = _passes_classes(target, selection);
+			DataMapper::get_mapped_properties(target, kind->properties);
+			for (uint32_t p = 0; p < kind->properties.size(); p++) {
+				const String snake = String(kind->properties[p].name).to_snake_case();
+				kind->by_snake[snake] = p;
+				kind->allowed.push_back(only.is_empty() || only.has(snake));
+				const PackedStringArray *child = parts.getptr(snake);
+				kind->inner.push_back(child != nullptr ? _inner_selection(*child) : Ref<PropertySelection>());
+			}
+		}
+		if (!kind->passes) {
 			continue;
 		}
-		if (row.has("type") && String(row["type"]) != String(target->get_class())) {
-			warnings.push_back(vformat("records[%d]: the node \"%s\" is a %s, not a %s", i, node_path, target->get_class(), String(row["type"])));
+		const Variant *type = row.getptr(key_type);
+		if (type != nullptr && String(*type) != kind->type) {
+			warnings.push_back(vformat("records[%d]: the node \"%s\" is a %s, not a %s", i, node_path, kind->type, String(*type)));
 			continue;
 		}
 		applied++;
-		Dictionary columns;
-		for (const Variant &key : row.get_key_list()) {
-			if (!_is_fixed_key(String(key))) {
-				columns[key] = row[key];
+		// A row of plain keys is read as it is; a dotted key or a Dictionary value goes through group_columns() first.
+		bool grouped = false;
+		row_keys.clear();
+		for (const KeyValue<Variant, Variant> &entry : row) {
+			const String key = entry.key;
+			NodeRecordsKey *known = keys.getptr(key);
+			if (known == nullptr) {
+				known = &keys.insert(key, NodeRecordsKey())->value;
+				known->fixed = _is_fixed_key(key);
+				known->grouped = key.contains_char('.') || key.contains_char('\\');
+				known->snake = key.to_snake_case();
+			}
+			grouped = grouped || (!known->fixed && (known->grouped || entry.value.get_type() == Variant::DICTIONARY));
+			row_keys.push_back(known);
+		}
+		Dictionary record = row;
+		if (grouped) {
+			Dictionary columns;
+			for (const KeyValue<Variant, Variant> &entry : row) {
+				if (!keys[String(entry.key)].fixed) {
+					columns[entry.key] = entry.value;
+				}
+			}
+			record = DataMapper::group_columns(columns);
+		}
+		// Variables the cached list of the kind lacks (a script that adds its own per node): the list of this node.
+		LocalVector<PropertyInfo> own;
+		bool own_read = false;
+		items.clear();
+		const String prefix = "records[" + itos(i) + "].";
+		uint32_t position = 0;
+		for (const KeyValue<Variant, Variant> &entry : record) {
+			String snake;
+			if (!grouped) {
+				const NodeRecordsKey *known = row_keys[position++];
+				if (known->fixed) {
+					continue;
+				}
+				snake = known->snake;
+			} else {
+				const NodeRecordsKey *known = keys.getptr(String(entry.key));
+				snake = known != nullptr ? known->snake : String(entry.key).to_snake_case();
+			}
+			NodeRecordsItem item;
+			item.snake = snake;
+			item.value = entry.value;
+			const int *index = kind->by_snake.getptr(snake);
+			if (index != nullptr) {
+				if (!kind->allowed[*index]) {
+					continue;
+				}
+				item.order = *index;
+				item.info = &kind->properties[*index];
+				item.inner = &kind->inner[*index];
+			} else {
+				if (!own_read) {
+					own_read = true;
+					DataMapper::get_mapped_properties(target, own);
+				}
+				for (uint32_t p = 0; p < own.size() && item.info == nullptr; p++) {
+					if (String(own[p].name).to_snake_case() == snake) {
+						item.order = kind->properties.size() + p;
+						item.info = &own[p];
+					}
+				}
+				if (item.info == nullptr) {
+					warnings.push_back(vformat("records[%d]: \"%s\" is no variable of the node", i, snake));
+					continue;
+				}
+				if (!only.is_empty() && !only.has(snake)) {
+					continue;
+				}
+			}
+			// Two keys for one variable (`max_hp`, `maxHp`): the later one wins.
+			bool replaced = false;
+			for (NodeRecordsItem &other : items) {
+				if (other.info == item.info) {
+					other.value = item.value;
+					replaced = true;
+				}
+			}
+			if (!replaced) {
+				items.push_back(item);
 			}
 		}
-		const Dictionary record = DataMapper::group_columns(columns);
-		HashMap<String, Variant> by_name;
-		for (const Variant &key : record.get_key_list()) {
-			by_name[String(key).to_snake_case()] = record[key];
-		}
-		LocalVector<PropertyInfo> properties;
-		DataMapper::get_mapped_properties(target, properties);
-		HashSet<String> used;
-		for (const PropertyInfo &info : properties) {
-			const String snake = String(info.name).to_snake_case();
-			const Variant *found = by_name.getptr(snake);
-			if (found == nullptr) {
-				continue;
+		items.sort_custom<NodeRecordsItemLess>();
+		DataMapper::Settings variable_settings = p_settings;
+		variable_settings.holder = target;
+		for (const NodeRecordsItem &item : items) {
+			const String variable = prefix + item.snake;
+			Ref<PropertySelection> own_inner;
+			if (item.inner == nullptr) {
+				const PackedStringArray *child = parts.getptr(item.snake);
+				own_inner = child != nullptr ? _inner_selection(*child) : Ref<PropertySelection>();
 			}
-			used.insert(snake);
-			if (!only.is_empty() && !only.has(snake)) {
-				continue;
-			}
-			const String variable = vformat("records[%d].%s", i, snake);
-			DataMapper::Settings variable_settings = p_settings;
-			variable_settings.holder = target;
-			variable_settings.selection = nullptr;
-			Ref<PropertySelection> inner;
-			if (parts.has(snake) && !parts[snake].is_empty()) {
-				inner.instantiate();
-				inner->set_properties(parts[snake]);
-				variable_settings.selection = inner.ptr();
-			}
-			Ref<DataResult> part;
-			part.instantiate();
-			const Variant value = mapper->plain_to_value(*found, info, variable_settings, variable, part.ptr());
+			variable_settings.selection = item.inner != nullptr ? item.inner->ptr() : own_inner.ptr();
+			const Variant value = mapper->plain_to_value(item.value, *item.info, variable_settings, variable, part.ptr());
 			if (!part->is_ok()) {
 				warnings.push_back(vformat("%s: %s", variable, part->get_error_message()));
 				continue;
 			}
-			warnings.append_array(part->get_warnings());
-			const Variant old_value = target->get(info.name);
+			if (!part->get_warnings().is_empty()) {
+				warnings.append_array(part->get_warnings());
+			}
+			const Variant old_value = target->get(item.info->name);
 			if (old_value.get_type() == value.get_type() && old_value == value) {
 				continue;
 			}
 			Change change;
 			change.object = target->get_instance_id();
-			change.property = info.name;
+			change.property = item.info->name;
 			change.old_value = old_value;
 			change.new_value = value;
 			changes.push_back(change);
-		}
-		for (const KeyValue<String, Variant> &entry : by_name) {
-			if (!used.has(entry.key)) {
-				warnings.push_back(vformat("records[%d]: \"%s\" is no variable of the node", i, entry.key));
-			}
 		}
 	}
 	if (r_result != nullptr) {
