@@ -61,6 +61,8 @@ public:
 	Ref<EditorDataFormat> get_format_for_file(const String &p_path) const;
 	// Filters for a file dialog: `*.json ; JSON`, one per format.
 	PackedStringArray get_file_filters() const;
+	// The filter of one format (`*.json ; JSON`); endings are trimmed of a leading dot.
+	static String get_format_filter(const Ref<EditorDataFormat> &p_format);
 
 	EditorDataFormats();
 	~EditorDataFormats();

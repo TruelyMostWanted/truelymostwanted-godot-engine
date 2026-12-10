@@ -44,6 +44,12 @@ Error EditorDataFormats::register_format(const Ref<EditorDataFormat> &p_format) 
 	ERR_FAIL_COND_V_MSG(name.is_empty(), ERR_INVALID_PARAMETER, "A data format needs a name.");
 	ERR_FAIL_COND_V_MSG(p_format->get_file_endings().is_empty(), ERR_INVALID_PARAMETER, vformat("The data format \"%s\" needs at least one file ending.", name));
 	ERR_FAIL_COND_V_MSG(has_format(name), ERR_ALREADY_EXISTS, vformat("A data format named \"%s\" is registered already.", name));
+	for (const String &ending : p_format->get_file_endings()) {
+		const Ref<EditorDataFormat> taken = get_format_for_file("x." + ending.trim_prefix("."));
+		if (taken.is_valid()) {
+			WARN_PRINT(vformat("The data format \"%s\" claims the file ending \"%s\", which \"%s\" has: \"%s\" handles it.", name, ending.trim_prefix("."), taken->get_format_name(), taken->get_format_name()));
+		}
+	}
 	formats.push_back(p_format);
 	return OK;
 }
@@ -99,13 +105,17 @@ Ref<EditorDataFormat> EditorDataFormats::get_format_for_file(const String &p_pat
 PackedStringArray EditorDataFormats::get_file_filters() const {
 	PackedStringArray filters;
 	for (const Ref<EditorDataFormat> &format : formats) {
-		PackedStringArray patterns;
-		for (const String &ending : format->get_file_endings()) {
-			patterns.push_back("*." + ending.trim_prefix("."));
-		}
-		filters.push_back(String(",").join(patterns) + " ; " + format->get_format_name());
+		filters.push_back(get_format_filter(format));
 	}
 	return filters;
+}
+
+String EditorDataFormats::get_format_filter(const Ref<EditorDataFormat> &p_format) {
+	PackedStringArray patterns;
+	for (const String &ending : p_format->get_file_endings()) {
+		patterns.push_back("*." + ending.trim_prefix("."));
+	}
+	return String(",").join(patterns) + " ; " + p_format->get_format_name();
 }
 
 void EditorDataFormats::_bind_methods() {

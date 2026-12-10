@@ -33,7 +33,7 @@
 #include "core/io/data_table.h"
 #include "editor/data/editor_data_format.h"
 
-// An EditorDataFormat for one file format of DataTable (JSON, CSV, INI, XML, YAML, TOML, BINARY, SQLite) that has a codec in
+// An EditorDataFormat for one file format of DataTable (JSON, CSV, INI, XML, YAML, TOML, Binary, SQLite) that has a codec in
 // this build (#830). The editor registers one per codec until the format modules register their own; the docks and
 // Serialize As see only EditorDataFormat. Name, endings, nesting and table names come from the codec.
 class DataTableEditorFormat : public EditorDataFormat {
@@ -49,6 +49,8 @@ public:
 
 	// Registers one format per codec of this build in EditorDataFormats; skips names that are taken.
 	static void register_all();
+	// File dialog filters of the registered formats that DataTable can save and load (a plugin format has no codec).
+	static PackedStringArray get_table_file_filters();
 
 	DataTableEditorFormat(DataTable::Format p_format = DataTable::FORMAT_MAX) :
 			table_format(p_format) {}

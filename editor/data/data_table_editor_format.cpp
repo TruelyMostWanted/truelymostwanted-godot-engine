@@ -33,7 +33,7 @@
 #include "editor/data/editor_data_formats.h"
 
 String DataTableEditorFormat::get_format_name() const {
-	return DataTable::get_format_name(table_format);
+	return table_format == DataTable::FORMAT_BINARY ? String("Binary") : DataTable::get_format_name(table_format);
 }
 
 PackedStringArray DataTableEditorFormat::get_file_endings() const {
@@ -64,4 +64,16 @@ void DataTableEditorFormat::register_all() {
 			formats->register_format(memnew(DataTableEditorFormat(DataTable::Format(format))));
 		}
 	}
+}
+
+PackedStringArray DataTableEditorFormat::get_table_file_filters() {
+	PackedStringArray filters;
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	ERR_FAIL_NULL_V(formats, filters);
+	for (const Ref<EditorDataFormat> &format : formats->get_formats_list()) {
+		if (Object::cast_to<DataTableEditorFormat>(format.ptr())) {
+			filters.push_back(EditorDataFormats::get_format_filter(format));
+		}
+	}
+	return filters;
 }

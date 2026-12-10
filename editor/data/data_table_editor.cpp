@@ -50,6 +50,7 @@
 #include "core/templates/hash_map.h"
 #include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/data/data_table_editor_format.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
@@ -1275,11 +1276,8 @@ void DataTableEditor::_popup_export_dialog(int p_id) {
 		return;
 	}
 	export_format = p_id;
-	// Every format with a codec in this build (DataTable.save() picks it by the extension).
-	export_dialog->clear_filters();
-	for (const Ref<EditorDataFormat> &format : EditorDataFormats::get_singleton()->get_formats_list()) {
-		export_dialog->add_filter("*." + String(", *.").join(format->get_file_endings()), format->get_format_name());
-	}
+	// Only the formats DataTable.save() writes by the ending (a plugin format has no codec there).
+	export_dialog->set_filters(DataTableEditorFormat::get_table_file_filters());
 	if (file && file->resource->get_path().is_resource_file()) {
 		export_dialog->set_current_path(file->resource->get_path().get_basename() + "_copy.json");
 	}

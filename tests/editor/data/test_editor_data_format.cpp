@@ -93,6 +93,52 @@ TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered form
 	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://items"));
 }
 
+class TestPluginFormat : public EditorDataFormat {
+	String name;
+	String ending;
+
+public:
+	String get_format_name() const override { return name; }
+	PackedStringArray get_file_endings() const override {
+		PackedStringArray endings;
+		endings.push_back(ending);
+		return endings;
+	}
+	TestPluginFormat(const String &p_name, const String &p_ending) :
+			name(p_name), ending(p_ending) {}
+};
+
+TEST_CASE("[EditorDataFormats] A ending with a leading dot gives a clean filter") {
+	const Ref<EditorDataFormat> format = memnew(TestPluginFormat("Plugin", ".zzp"));
+	CHECK(EditorDataFormats::get_format_filter(format) == "*.zzp ; Plugin");
+}
+
+TEST_CASE("[EditorDataFormats] A second format for a taken ending registers and warns, the first keeps the ending") {
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	REQUIRE(formats != nullptr);
+	const Ref<EditorDataFormat> first = memnew(TestPluginFormat("First", "zzdup"));
+	const Ref<EditorDataFormat> second = memnew(TestPluginFormat("Second", ".zzdup"));
+	REQUIRE(formats->register_format(first) == OK);
+	ERR_PRINT_OFF;
+	CHECK(formats->register_format(second) == OK);
+	ERR_PRINT_ON;
+	CHECK(formats->get_format_for_file("res://a.zzdup") == first);
+	CHECK(formats->unregister_format("First"));
+	CHECK(formats->unregister_format("Second"));
+}
+
+TEST_CASE("[DataTableEditorFormat] The table filters skip plugin formats and name the binary format Binary") {
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	REQUIRE(formats != nullptr);
+	const Ref<EditorDataFormat> plugin = memnew(TestPluginFormat("Plugin", "zzp"));
+	REQUIRE(formats->register_format(plugin) == OK);
+	const PackedStringArray filters = DataTableEditorFormat::get_table_file_filters();
+	CHECK_FALSE(filters.has("*.zzp ; Plugin"));
+	CHECK(formats->get_file_filters().has("*.zzp ; Plugin"));
+	CHECK_FALSE(String(",").join(filters).contains("BINARY"));
+	CHECK(formats->unregister_format("Plugin"));
+}
+
 } // namespace TestEditorDataFormat
 
 #endif // TOOLS_ENABLED
