@@ -3,8 +3,9 @@
 
 Generates the compile database of one configuration with `scons ... compiledb=yes compiledb_gen_only=yes`
 (no compiling), then runs each changed `.cpp` (and each fork `.cpp` that directly includes a changed header)
-with `-fsyntax-only` and the flags of the database, so `-Werror` of `dev_mode=yes` applies. No object files,
-no link: 1-3 minutes instead of the 20-40 minutes of the full builds.
+with the flags of the database, so `-Werror` of `dev_mode=yes` applies. Clang: `-fsyntax-only`. GCC: `-c -O0
+-o /dev/null`, because GCC reports `-Wunused-function` only after the front end (#790 was a GCC failure). No
+object files kept, no link: 1-3 minutes instead of the 20-40 minutes of the full builds.
 
 Configurations (the flags of linux_builds.yml):
   editor   target=editor dev_mode=yes (default modules, tests)
@@ -107,7 +108,12 @@ def syntax_command(entry: dict[str, str]) -> list[str]:
             skip_next = True
         elif word not in DROP:
             out.append(word)
-    return [*out, "-fsyntax-only"]
+    # Clang reports unused functions in the front end, so -fsyntax-only is enough and cheaper. GCC reports them
+    # (-Wunused-function) and other late warnings only after the front end, so it compiles the unit for real
+    # (-c -O0, the object goes to /dev/null, nothing is linked); -O0 keeps it close to -fsyntax-only in cost.
+    if "clang" in Path(out[0]).name:
+        return [*out, "-fsyntax-only"]
+    return [*out, "-c", "-O0", "-o", os.devnull]
 
 
 def check_unit(entry: dict[str, str]) -> tuple[str, str, str]:
