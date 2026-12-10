@@ -597,6 +597,9 @@
 		<member name="compression/formats/zstd/window_log_size" type="int" setter="" getter="" default="27">
 			Largest size limit (in power of 2) allowed when compressing using long-distance matching with Zstandard. Higher values can result in better compression, but will require more memory when compressing and decompressing.
 		</member>
+		<member name="data_files/ini/blank_line" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], [INIWriter] and [INISerializer] write an empty line before every section except the first when a call has no options. Reading ignores empty lines either way. See [member INIOptions.blank_line].
+		</member>
 		<member name="data_files/mapping/color_form" type="int" setter="" getter="" default="0">
 			How a [Color] is written by [DataMapper] and the data files when a call has no options: [code]0[/code] a hex code, [code]1[/code] its parts. See [enum DataMapperOptions.ColorStyle]. Reading accepts every form.
 		</member>

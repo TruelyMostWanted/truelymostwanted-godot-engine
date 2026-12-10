@@ -113,7 +113,7 @@ public:
 };
 
 // Reads a table file record by record: one record and one chunk in memory, not the file. One subclass per format
-// (CSVReader, INIReader, XMLReader, JSONReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
+// (CSVReader, INIRecordReader, XMLReader, JSONReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
 // DataTableReader read through them. C++ reads records into a DataTableRowSink (read_into()): text cells arrive as UTF-8
 // slices, without a Dictionary per record; read_record() builds a Dictionary on top for scripts.
 class RecordReader : public RefCounted {
@@ -375,8 +375,8 @@ public:
 
 // An INI table: one record per section `[Items.0]` or `[Items.<key>]` (the prefix is the table name), its sub-sections
 // `[Items.0.Stats]` as nested cells; or one record per section, its name in Key. Values like ConfigFile or plain text.
-class INIReader : public RecordReader {
-	GDCLASS(INIReader, RecordReader);
+class INIRecordReader : public RecordReader {
+	GDCLASS(INIRecordReader, RecordReader);
 
 	String prefix;
 	// The selected table is a list of `[prefix.id]` sections; false: the one section `[prefix]` (a one-row table).
@@ -416,8 +416,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<INIReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
-	static Ref<INIReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	// C++: the tables of the opened file in file order (DataTable.get_file_table_names()).
 	PackedStringArray get_file_tables() const { return file_tables; }
 	// The table of a section name: the text before the first '.' or '/', or the whole name.

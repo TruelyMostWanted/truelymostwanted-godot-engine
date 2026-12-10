@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="INIDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads INI text or files as objects and values.
+	</brief_description>
+	<description>
+		[INIDeserializer] reads INI text. It is static; the caller names the type (a class, a script, a typed array such as [code]Array[Item][/code]). Without a type ([code]null[/code]) every value is text, or typed by [member INIOptions.layout]; a layout file [code]&lt;name&gt;_data_layout.ini[/code] next to the file is used before it. A file without sections is one record: a [Dictionary], else an [Array] of records.
+		Values come from text: [code]3[/code] reads as an [int] into an [int] variable, [code]melee,metal[/code] as a list into an array variable. An empty value keeps the default of the variable. Names of 0.3.2 files ([code]$type[/code]) are unknown names.
+		[codeblocks]
+		[gdscript]
+		var items = INIDeserializer.deserialize_from_file("user://items.ini", Array[Item])
+		[/gdscript]
+		[csharp]
+		var items = IniDeserializer.DeserializeFromFile("user://items.ini", typeof(Item[]));
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Reads [param text] as [param type]. Prints the error and returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Like [method deserialize] for a file.
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Fills [param target] (an object, a typed array or a dictionary) from a file.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Fills [param target] from [param text].
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Reads the file on a worker thread and fills [param target] on the main thread, or on the worker with [member INIOptions.build_on_worker]. The meta [code]result[/code] of the request holds the [DataResult].
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Like [method deserialize]; the result holds the value, or the error with its line, and the warnings.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], with the details in the result.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Like [method deserialize_into], with the details in the result.
+			</description>
+		</method>
+	</methods>
+</class>

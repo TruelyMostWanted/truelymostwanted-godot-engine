@@ -478,7 +478,7 @@ void DataTable::_register_core_codecs() {
 	ini.text_cells = true;
 	ini.keyed = true;
 	ini.get_table_names = [](const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) -> Error {
-		Ref<INIReader> reader;
+		Ref<INIRecordReader> reader;
 		reader.instantiate();
 		const Error err = reader->open_file(p_path, r_context.options, r_context.format);
 		if (err != OK) {
@@ -489,8 +489,8 @@ void DataTable::_register_core_codecs() {
 		reader->close();
 		return OK;
 	};
-	ini.create_reader = []() -> Ref<RecordReader> { return memnew(INIReader); };
-	ini.create_writer = []() -> Ref<RecordWriter> { return memnew(INIWriter); };
+	ini.create_reader = []() -> Ref<RecordReader> { return memnew(INIRecordReader); };
+	ini.create_writer = []() -> Ref<RecordWriter> { return memnew(INIRecordWriter); };
 	register_codec(FORMAT_INI, ini);
 
 	DataTableCodec xml;

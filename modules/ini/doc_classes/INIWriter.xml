@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="INIWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes records as INI sections.
+	</brief_description>
+	<description>
+		[INIWriter] writes records as numbered sections ([code][0][/code], or [code][items/0][/code] with [member INIOptions.name]), nested objects as [code][0/reward][/code], lists of records as [code][0/objectives/0][/code] and values with parts as dotted keys ([code]grid_size.x=4[/code]). Text is plain; quotes are written only where needed. No type marker and no comment is written.
+		The writer writes to [code]&lt;path&gt;.tmp[/code] and renames the file on [method close]. A writer freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. With [member INIOptions.name] the other sections of the old file are copied as they are; the block of that name is replaced at the place of its first section, or appended. Comments inside the replaced block are not kept.
+		[codeblocks]
+		[gdscript]
+		var writer = INIWriter.open("user://items.ini")
+		writer.write_records(items)
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = IniWriter.Open("user://items.ini");
+		writer.WriteRecords(items);
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes what is left, renames the temp file and returns the first error of the writer.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="INIWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="INIOptions" default="null" />
+			<description>
+				Opens [param path] for writing. Always returns a writer; an error shows at the first write or at [method close].
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Writes one record: a [Dictionary] of plain values, or an object that [DataMapper] maps.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes the records one after the other.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -45,7 +45,7 @@
 #include "core/variant/dictionary.h"
 
 // Writes a table file record by record: one record and a 64 KiB buffer in memory, not the document. One subclass per
-// format (CSVWriter, INIWriter, XMLWriter, JSONWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
+// format (CSVWriter, INIRecordWriter, XMLWriter, JSONWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
 // codecs write through them. A file is written to `<path>.tmp` and renamed on close(); on an error the original file stays
 // untouched. Buffer mode (open_buffer()) keeps the output for get_text() and get_buffer().
 class RecordWriter : public RefCounted {
@@ -199,8 +199,8 @@ public:
 // stays. The separator of the file's sections is kept; a table that was one section `[Window]` stays one while it has one
 // row and no key column. A section that was in the file keeps its lines: only the lines of changed, added and removed keys
 // change, its comments and blank lines stay (as the Data Tree's INI edits, #578).
-class INIWriter : public RecordWriter {
-	GDCLASS(INIWriter, RecordWriter);
+class INIRecordWriter : public RecordWriter {
+	GDCLASS(INIRecordWriter, RecordWriter);
 
 	LocalVector<int> order;
 	uint32_t ordered_columns = 0;
@@ -228,8 +228,8 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<INIWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
-	static Ref<INIWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIRecordWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
+	static Ref<INIRecordWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	// C++: an INI text split around the sections of a table (the prefix before '.' or '/', or a section without one).
 	struct TableText {
 		String before; // Up to the first section of the table (the end of the text if none), with the comment lines directly above it.
@@ -247,7 +247,7 @@ public:
 		base_text = p_text;
 		has_base_text = true;
 	}
-	virtual ~INIWriter() override { close(); }
+	virtual ~INIRecordWriter() override { close(); }
 };
 
 // JSON: `[ {...}, ... ]`, or `{ "key": {...}, ... }` with a key column; under the table name with

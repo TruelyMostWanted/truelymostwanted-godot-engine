@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="INIOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How an INI file is written and read.
+	</brief_description>
+	<description>
+		[INIOptions] holds the settings of one INI call: the list [member name], the blank line between sections, the [member layout] that types plain text and the [member mapping] of objects to values. [code]INIOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/ini/...[/code] and [code]data_files/mapping/...[/code]; a call without options uses these.
+		The file holds no type. A record of a list is a numbered section, a record alone is the keys without a section, a nested object is a section path and a value with parts has dotted keys:
+		[codeblock lang=text]
+		[0]
+		id=first_blood
+		tags=melee,metal
+		position.x=4
+		position.y=2
+
+		[0/reward]
+		gold=50
+
+		[1]
+		id=survivor
+		[/codeblock]
+		[codeblocks]
+		[gdscript]
+		var options = INIOptions.new()
+		options.name = "items"
+		INISerializer.serialize_to_file("user://items.ini", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new IniOptions();
+		options.Name = "items";
+		IniSerializer.SerializeToFile("user://items.ini", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="INIOptions" />
+			<description>
+				Returns options with the values of the Project Settings under [code skip-lint]data_files/ini/[/code] and [code skip-lint]data_files/mapping/[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="blank_line" type="bool" setter="set_blank_line" getter="is_blank_line" default="true">
+			If [code]true[/code], an empty line is written before every section except the first. Reading ignores empty lines either way.
+		</member>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. [code skip-lint]Node[/code] targets are always built on the main thread. Ignored without threads (Web).
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The name of the list in the file. Empty: the records are [code][0][/code], [code][1][/code]; one record alone is the keys without a section. [code]items[/code]: [code][items/0][/code], [code][items/0/reward][/code]. A read takes exactly the sections below this name or fails with [constant @GlobalScope.ERR_DOES_NOT_EXIST]. A write replaces only that block and copies the other sections of the file as they are.
+		</member>
+	</members>
+</class>

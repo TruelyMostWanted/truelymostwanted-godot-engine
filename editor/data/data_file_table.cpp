@@ -670,7 +670,7 @@ public:
 
 // A table of an INI file (kind "ini", #728): the sections of one prefix before '.' or '/' (`[Audiobus.Master]`, a String
 // or int Key per section) or one section without a separator (`[Window]`, one row), read with the INI codec of DataTable.
-// The table is written back into the kept text with INIWriter: only the lines of changed keys and sections change, every
+// The table is written back into the kept text with INIRecordWriter: only the lines of changed keys and sections change, every
 // other line stays, comments inside the table too.
 class INITableFile : public DataFileTable {
 	GDCLASS(INITableFile, DataFileTable);
@@ -686,7 +686,7 @@ protected:
 			for (const String &section : ini->get_sections()) {
 				if (section == name) {
 					one_section = true;
-				} else if (!section.is_empty() && INIReader::get_section_table(section) == name) {
+				} else if (!section.is_empty() && INIRecordReader::get_section_table(section) == name) {
 					one_section = false;
 					break;
 				}
@@ -735,7 +735,7 @@ protected:
 		context.options.instantiate();
 		context.table_name = String(location.key);
 		context.key_column = keyed ? StringName(DataTableCodecContext::KEY_COLUMN) : StringName();
-		Ref<INIWriter> writer;
+		Ref<INIRecordWriter> writer;
 		writer.instantiate();
 		Error err = writer->open_bytes(context.options, ini);
 		if (err == OK) {
@@ -763,7 +763,7 @@ public:
 			if (section.is_empty()) {
 				continue; // The keys before the first section.
 			}
-			const String name = INIReader::get_section_table(section);
+			const String name = INIRecordReader::get_section_table(section);
 			if (!ids.has(name)) {
 				names.push_back(name);
 				ids.insert(name, HashSet<String>());

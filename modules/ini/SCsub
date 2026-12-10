@@ -1,0 +1,10 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_ini = env_modules.Clone()
+
+# Own INI reader and writer, no third-party code.
+env_ini.add_source_files(env.modules_sources, "*.cpp")

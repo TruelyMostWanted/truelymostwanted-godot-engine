@@ -136,6 +136,11 @@
 # Modules
 
 ## Audio (+ video)
+/modules/ini/                                 @TruelyMostWanted
+/modules/ini/**/*.py                          @TruelyMostWanted @godotengine/buildsystem
+/modules/ini/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
+/modules/ini/doc_classes/                     @TruelyMostWanted @godotengine/documentation
+/modules/ini/tests/                           @TruelyMostWanted @godotengine/tests
 /modules/interactive_music/                   @godotengine/audio
 /modules/interactive_music/**/*.py            @godotengine/audio @godotengine/buildsystem
 /modules/interactive_music/**/SCsub           @godotengine/audio @godotengine/buildsystem
