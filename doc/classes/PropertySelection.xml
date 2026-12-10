@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PropertySelection" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Chooses the variables and node classes a mapping call takes.
+	</brief_description>
+	<description>
+		An empty selection takes all stored variables. [member properties] lists variable names as declared; any of the four name cases matches, and [code]reward.gold[/code] selects a variable inside a nested object. [member classes] lists node classes (a script [code]class_name[/code] is allowed); [DataMapper] ignores it, node records use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_empty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if both lists are empty.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="classes" type="PackedStringArray" setter="set_classes" getter="get_classes" default="PackedStringArray()">
+			The node classes that are taken. Ignored by [DataMapper].
+		</member>
+		<member name="properties" type="PackedStringArray" setter="set_properties" getter="get_properties" default="PackedStringArray()">
+			The variable names that are taken.
+		</member>
+	</members>
+</class>

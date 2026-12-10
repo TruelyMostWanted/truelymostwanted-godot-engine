@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataMapperOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		How objects become plain values in every data format.
+	</brief_description>
+	<description>
+		Every format options object holds one [DataMapperOptions] as [code]mapping[/code]. [code]DataMapperOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/mapping/...[/code]; a call without options uses these. Reading accepts every enum, color and name form whatever the settings say.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="DataMapperOptions" />
+			<description>
+				Returns options with the values of the Project Settings under [code skip-lint]data_files/mapping/[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="color_form" type="int" enum="DataMapperOptions.ColorForm" setter="set_color_form" getter="get_color_form" default="0">
+			How a [Color] is written. See [enum ColorForm].
+		</member>
+		<member name="enum_form" type="int" enum="DataMapperOptions.EnumForm" setter="set_enum_form" getter="get_enum_form" default="0">
+			How an enum variable is written. See [enum EnumForm].
+		</member>
+		<member name="name_case" type="int" enum="DataMapperOptions.NameCase" setter="set_name_case" getter="get_name_case" default="0">
+			The case of variable names. See [enum NameCase].
+		</member>
+		<member name="selection" type="PropertySelection" setter="set_selection" getter="get_selection">
+			The variables that are taken. [code]null[/code] takes all stored variables.
+		</member>
+	</members>
+	<constants>
+		<constant name="ENUM_FORM_NAME" value="0" enum="EnumForm">
+			The name of the constant: [code]"RARE"[/code].
+		</constant>
+		<constant name="ENUM_FORM_NUMBER" value="1" enum="EnumForm">
+			The number of the constant.
+		</constant>
+		<constant name="COLOR_FORM_HEX" value="0" enum="ColorForm">
+			A hex code: [code]"#ff8000"[/code], with the alpha digits only if the alpha is not 1.
+		</constant>
+		<constant name="COLOR_FORM_PARTS" value="1" enum="ColorForm">
+			A dictionary with [code]r[/code], [code]g[/code], [code]b[/code] and [code]a[/code].
+		</constant>
+		<constant name="NAME_CASE_SNAKE" value="0" enum="NameCase">
+			[code]unit_price[/code].
+		</constant>
+		<constant name="NAME_CASE_AS_DECLARED" value="1" enum="NameCase">
+			The name as the variable is declared.
+		</constant>
+		<constant name="NAME_CASE_CAMEL" value="2" enum="NameCase">
+			[code]unitPrice[/code].
+		</constant>
+		<constant name="NAME_CASE_PASCAL" value="3" enum="NameCase">
+			[code]UnitPrice[/code].
+		</constant>
+	</constants>
+</class>

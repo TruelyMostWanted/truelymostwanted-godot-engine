@@ -1,0 +1,142 @@
+/**************************************************************************/
+/*  data_mapper.h                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/data_mapper_options.h"
+#include "core/io/data_result.h"
+#include "core/object/object.h"
+#include "core/object/script_language.h"
+#include "core/os/rw_lock.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/callable.h"
+
+// Maps objects, typed arrays, typed dictionaries and resources to plain values (Dictionary, Array, String, numbers,
+// booleans, null) and back. The type comes from the call, never from the data. A core singleton like ClassDB; it runs
+// nothing, so it is not a server (#829, named exception in truely/CONVENTIONS.md).
+class DataMapper : public Object {
+	GDCLASS(DataMapper, Object);
+
+	static DataMapper *singleton;
+
+public:
+	// The three enums and the selection of one call, handed down the recursion. The selection is owned by the options.
+	struct Settings {
+		DataMapperOptions::EnumForm enum_form = DataMapperOptions::ENUM_FORM_NAME;
+		DataMapperOptions::ColorForm color_form = DataMapperOptions::COLOR_FORM_HEX;
+		DataMapperOptions::NameCase name_case = DataMapperOptions::NAME_CASE_SNAKE;
+		const PropertySelection *selection = nullptr;
+		// The object whose variables are mapped (a Node of a scene); the hooks below need it. Null: Node variables are unsupported.
+		Object *holder = nullptr;
+	};
+
+	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
+	// unregister_scene_types(); core never includes Node. Both default to null.
+	typedef String (*NodeToPathHook)(Object *p_holder, Object *p_node);
+	typedef Object *(*PathToNodeHook)(Object *p_holder, const String &p_path);
+	static NodeToPathHook node_to_path;
+	static PathToNodeHook path_to_node;
+
+	// Column names the flat tables reserve; a variable with one of these names collides.
+	static bool is_reserved_name(const String &p_name);
+
+private:
+	struct Converter {
+		Ref<Script> script;
+		StringName native;
+		Callable to_values;
+		Callable from_values;
+	};
+
+	mutable RWLock lock;
+	HashMap<StringName, Converter> native_converters;
+	HashMap<ObjectID, Converter> script_converters;
+	Settings project_settings;
+	Ref<DataMapperOptions> project_defaults;
+	bool project_defaults_valid = false;
+
+	struct Context;
+	struct TypeSpec;
+
+	void _settings_changed();
+	bool _node_hooks_ready(const Context &p_context) const;
+	bool _find_converter(const Ref<Script> &p_script, const StringName &p_native, Converter &r_converter) const;
+	bool _find_object_converter(const Object *p_object, Converter &r_converter) const;
+	bool _find_spec_converter(const TypeSpec &p_spec, Converter &r_converter) const;
+	Error _get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const;
+
+	Variant _to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _call_converter(const Callable &p_callable, const Variant &p_argument, Context &p_context, const String &p_path) const;
+	Ref<DataMapperOptions> _get_options(Context &p_context) const;
+
+	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
+	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
+	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
+	Variant _result_or_print(const Ref<DataResult> &p_result) const;
+
+protected:
+	static void _bind_methods();
+
+public:
+	static DataMapper *get_singleton();
+
+	// The Project Settings `data_files/mapping/...`, cached; rebuilt when the settings change.
+	Settings get_project_settings() const;
+
+	Variant to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+	Ref<DataResult> try_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+	Variant from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+	Ref<DataResult> try_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+	Error from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+	Ref<DataResult> try_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>()) const;
+
+	Error register_converter(const Variant &p_type, const Callable &p_to_values, const Callable &p_from_values);
+	bool unregister_converter(const Variant &p_type);
+	bool has_converter(const Variant &p_type_or_object) const;
+	void clear_converters();
+
+	Dictionary values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key = String()) const;
+	Variant tables_to_values(const Dictionary &p_tables, const String &p_table_name, const String &p_key = String()) const;
+
+	// C++ only, for NodeRecords and the flat formats. `r_result` may be null. Failure: null and the error in `r_result`.
+	Variant value_to_plain(const Variant &p_value, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
+	Variant plain_to_value(const Variant &p_values, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
+
+	DataMapper();
+	~DataMapper();
+};

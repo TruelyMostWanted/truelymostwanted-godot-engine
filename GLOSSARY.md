@@ -115,6 +115,12 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### D
 
+**Data mapper** (`DataMapper`, #829, contract #828): core singleton (not a server) that maps objects, typed arrays, typed dictionaries and resources to plain values and back; the type comes from the call. `to_values()`, `from_values()`, `from_values_into()` with `try_` twins, `register_converter()`, `values_to_tables()`, `tables_to_values()`. C++ hooks `node_to_path` / `path_to_node` and `Settings.holder` for node variables (wired by node records). Files: `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`.
+
+**Data mapper options** (`DataMapperOptions`, #829): enum form, color form, name case and selection of one mapping call; held as `mapping` by format options. Project Settings `data_files/mapping/enum_form`, `color_form`, `name_case`. Files: `core/io/data_mapper_options.*`.
+
+**Data result** (`DataResult`, #829): what every `try_` call returns: value, error, message, line, column, variable, warnings. Files: `core/io/data_result.*`.
+
 **Data edit** (`DataEdit`, #584): `CodeEdit` for the text formats of `DataTable` (JSON, CSV, INI, XML, YAML, TOML) that colors the text and checks it after a pause of typing (`check_delay`, one internal `Timer`). Files: `scene/gui/data_edit.*`, `scene/resources/data_syntax_highlighter.*`, `modules/yaml/yaml_data_syntax_highlighter.*`, `modules/toml/toml_data_syntax_highlighter.*`, `editor/script/text_editor.*`. Wiki: [Data-Edit](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Data-Edit), [Class-DataEdit](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-DataEdit).
   Details: `format`, optional `target` (a `JSON`, `CSV`, `INI`, `XML`, `YAML` or `TOML` the check parses into, kept text, no second `changed` for a text it already holds), `schema` (issues with lines), `max_check_size` (-1 = `filesystem/data_tables/document_limit_mb`; above 256 KiB only `check()`), `CheckState` and the signal `checked(state)`. A parse error or schema issue marks its line (theme `mark_color`, gutter `!`, tooltip). `splice(from, to, text)` applies a dock patch as one edit. Writes text only. The highlighter rules are the runtime `DataSyntaxHighlighter` classes (`JSONSyntaxHighlighter`, `CSVSyntaxHighlighter`, `INISyntaxHighlighter`, `XMLSyntaxHighlighter`; YAML and TOML in their modules, found by `DataSyntaxHighlighter::create()`); the editor highlighters (`EditorDataSyntaxHighlighter`) only set colors. The script editor edits data files in a `DataEdit` (`TextEditor`).
 
@@ -373,6 +379,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Project settings migration** (`ProjectSettingsMigration`, #756): the one table of project settings the fork renamed (old name, new name, issue; `*` for a settings domain). Files: `core/config/project_settings_migration.*`. Wiki: [Project-Settings-Of-Truely](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Project-Settings-Of-Truely).
   Details: When `project.godot` is loaded, each old name moves to its new name (feature overrides such as `.web` along); a new name already set to a non-default value wins; the next save writes only the new names. New renames go at the end, entries are never removed.
 
+**PropertySelection** (`PropertySelection`, #829): the variables (`properties`) and node classes (`classes`) a mapping call takes; empty = all stored variables. Files: `core/io/property_selection.*`.
+
 **property_filter** (`SerializerOptions.property_filter`, #610, #611): the properties to write, as entries `p:name` (one property, or a nested field such as `p:data.price`), `c:Class` (every property the class declares itself; a script class by its `class_name`) and `t:Type` (every property of a Variant type, such as `t:Color`). Files: `core/io/property_filter.h`, `core/io/property_filter.cpp`.
   Details: No prefix means `p:`; entries can be mixed; only stored properties count; an unknown entry prints one warning; an empty filter writes all properties.
 
@@ -597,6 +605,7 @@ One table per feature area; the first column is the term to search for.
 | Area | Classes | Source | Tests |
 |---|---|---|---|
 | Text serialization | `ResourceTextSerializer`, `SerializerOptions`, `TextDataFile` (text document base, `core/io/text_data_file.*`), `JSON`, `INI`, `CSV`, `XML`, `XMLWriter`, `TOML`, `YAML` | `core/io/resource_text_serializer.*`, `core/io/serializer_options.*`, `core/io/property_filter.h`, `core/io/property_filter.cpp`, `core/io/*_format.*`, `core/io/xml_writer.*`, `modules/toml/`, `modules/yaml/` | `tests/core/io/test_resource_text_serializer*.cpp`, `test_xml_writer.cpp`, `modules/toml/tests/`, `modules/yaml/tests/` |
+| Data mapping | `DataMapper`, `DataMapperOptions`, `DataResult`, `PropertySelection` | `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`, `core/io/data_mapper_options.*`, `core/io/data_result.*`, `core/io/property_selection.*` | `tests/core/io/test_data_mapper.cpp` (#831) |
 | Markdown | `Markdown`, `MarkdownSection`, `MarkdownEdit`, `MarkdownTreeAdapter` | `modules/markdown/`, `core/io/data_table_validation.*` (issue kinds) | `modules/markdown/tests/` |
 | Data schemas and validation | `DataTableSchema`, `DataTableColumn`, `DataTableValidation`, `DataTableValidationOptions`, typed `CSV` access | `core/io/data_table_schema.*`, `core/io/data_table_column.*`, `core/io/data_table_validation.*` | `tests/core/io/test_data_table_schema.cpp` |
 | Data tables | `DataTable`, `DataOperation` | `core/io/data_table.*`, `core/io/data_operation.*`, `core/io/data_table_nodes.cpp` (node tables) | `tests/core/io/test_data_table.cpp`, `tests/core/io/test_data_operation.cpp`, `tests/core/io/test_data_table_nodes.cpp` |

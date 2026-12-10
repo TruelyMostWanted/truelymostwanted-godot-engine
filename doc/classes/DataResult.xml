@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DataResult" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		What a [code]try_[/code] call of the data files returns: the value, or the error with its place.
+	</brief_description>
+	<description>
+		Every [code]try_[/code] call of [DataMapper] and of the format classes returns a [DataResult] and never prints. [method is_ok] tells whether the call worked; [method get_value] is the result. On failure, [method get_error_message] says what went wrong and [method get_error_variable] names the failing variable (for example [code]objectives[2].reward.gold[/code]). Calls of a format also fill [method get_error_line] and [method get_error_column] (1-based). [method get_warnings] lists variables that were missing or unknown, one entry per variable name and kind with a count, at most 100 entries.
+		[codeblocks]
+		[gdscript]
+		var result := DataMapper.try_from_values({"id": "x"}, Item)
+		if not result.is_ok():
+		    print(result.get_error_message(), " at ", result.get_error_variable())
+		[/gdscript]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="error" type="int" enum="Error" />
+			<param index="2" name="message" type="String" default="&quot;&quot;" />
+			<param index="3" name="line" type="int" default="0" />
+			<param index="4" name="column" type="int" default="0" />
+			<param index="5" name="variable" type="String" default="&quot;&quot;" />
+			<param index="6" name="warnings" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Creates a result. Format modules written in GDScript or GDExtension return their own results with it.
+			</description>
+		</method>
+		<method name="is_ok" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the call worked.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the value of the call; [code]null[/code] after an error.
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="int" enum="Error" />
+			<description>
+				Returns the [enum Error] code, [constant OK] if the call worked.
+			</description>
+		</method>
+		<method name="get_error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the error text, or an empty string.
+			</description>
+		</method>
+		<method name="get_error_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the line of the failing record, 1-based; [code]0[/code] if there is none.
+			</description>
+		</method>
+		<method name="get_error_column" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the column of the failure, 1-based; [code]0[/code] if there is none.
+			</description>
+		</method>
+		<method name="get_error_variable" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path of the failing variable, or an empty string.
+			</description>
+		</method>
+		<method name="get_warnings" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the warnings of the call.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -52,6 +52,7 @@
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
+#include "core/io/data_mapper.h"
 #include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_array.h"
@@ -177,6 +178,7 @@ static Ref<ResourceFormatSaverPck> resource_saver_pck;
 static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
 static Ref<ResourceFormatSaverDataTable> resource_saver_data_table;
 static ResourceTextSerializer *_resource_text_serializer = nullptr;
+static DataMapper *_data_mapper = nullptr;
 
 static CoreBind::ResourceLoader *_resource_loader = nullptr;
 static PathPrefixServer *_path_prefix_server = nullptr;
@@ -493,6 +495,11 @@ void register_core_types() {
 	GDREGISTER_CLASS(SerializerOptions);
 	GDREGISTER_ABSTRACT_CLASS(ResourceTextSerializer);
 	_resource_text_serializer = memnew(ResourceTextSerializer);
+	GDREGISTER_CLASS(PropertySelection);
+	GDREGISTER_CLASS(DataMapperOptions);
+	GDREGISTER_CLASS(DataResult);
+	GDREGISTER_ABSTRACT_CLASS(DataMapper);
+	_data_mapper = memnew(DataMapper);
 #ifndef DISABLE_DEPRECATED
 	GDREGISTER_CLASS(PackedDataContainer);
 	GDREGISTER_ABSTRACT_CLASS(PackedDataContainerRef);
@@ -614,6 +621,7 @@ void register_core_settings() {
 
 	GLOBAL_DEF_RST("filesystem/path_prefixes/defaults", true);
 	ResourceTextSerializer::register_settings();
+	DataMapperOptions::register_settings();
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();
 	CallableServer::register_settings();
@@ -656,6 +664,7 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("StreamingAssetsServer", StreamingAssetsServer::get_singleton(), "StreamingAssetsServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceDatabase", ResourceDatabase::get_singleton(), "ResourceDatabase"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceTextSerializer", ResourceTextSerializer::get_singleton(), "ResourceTextSerializer"));
+	Engine::get_singleton()->add_singleton(Engine::Singleton("DataMapper", DataMapper::get_singleton()));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("WorkerThreadPool", worker_thread_pool));
 
 	OS::get_singleton()->benchmark_end_measure("Core", "Register Singletons");
@@ -727,6 +736,7 @@ void unregister_core_types() {
 	memdelete(text_insertion_server);
 	memdelete(command_server);
 	memdelete(callable_server);
+	memdelete(_data_mapper);
 	memdelete(_resource_text_serializer);
 
 	memdelete(ip);
