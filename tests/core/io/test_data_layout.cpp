@@ -243,4 +243,20 @@ TEST_CASE("[DataLayoutColumn] TYPE_MAX is refused and the property info follows 
 	CHECK(info["hint_string"] == "weapon,armor");
 }
 
+TEST_CASE("[DataLayout] convert_values types the parts of transforms and other math values") {
+	Dictionary sample;
+	sample["xf"] = Transform3D();
+	sample["box"] = Rect2i();
+	const Ref<DataLayout> layout = DataLayout::create_from_record(sample);
+	Dictionary record;
+	record["xf.origin.x"] = "5.5";
+	record["xf.basis.y.z"] = "2";
+	record["box.size.x"] = "7";
+	const Dictionary typed = layout->convert_values(record)->get_value();
+	CHECK(double(typed["xf.origin.x"]) == 5.5);
+	CHECK(double(typed["xf.basis.y.z"]) == 2.0);
+	CHECK(typed["box.size.x"].get_type() == Variant::INT);
+	CHECK(int(typed["box.size.x"]) == 7);
+}
+
 } // namespace TestDataLayout

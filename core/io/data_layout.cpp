@@ -328,11 +328,11 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 			const bool part = _normalize(column_name) != _normalize(column->get_name());
 			if (part) {
 				const Variant::Type type = column->get_type();
-				info = PropertyInfo(type == Variant::VECTOR2I || type == Variant::VECTOR3I || type == Variant::VECTOR4I || type == Variant::RECT2I ? Variant::INT : Variant::FLOAT, column_name);
-				if (type != Variant::VECTOR2 && type != Variant::VECTOR2I && type != Variant::VECTOR3 && type != Variant::VECTOR3I && type != Variant::VECTOR4 && type != Variant::VECTOR4I && type != Variant::RECT2 && type != Variant::RECT2I && type != Variant::COLOR) {
+				if (!DataMapper::has_parts(type) && type != Variant::COLOR) {
 					typed[key] = cell;
 					continue;
 				}
+				info = PropertyInfo(DataMapper::has_integer_parts(type) ? Variant::INT : Variant::FLOAT, column_name);
 			}
 			const String text = String(cell);
 			if ((text.is_empty() && info.type != Variant::STRING) || info.type == Variant::NIL || info.type == Variant::STRING) {
