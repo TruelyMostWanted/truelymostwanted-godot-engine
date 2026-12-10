@@ -18,7 +18,7 @@
 			print(writer.get_error_message())
 
 		# In memory.
-		var memory = CSVWriter.open_buffer()
+		var memory = INIWriter.open_buffer()
 		memory.write_record({"Id": 1, "Name": "Sword"})
 		memory.close()
 		print(memory.get_text())

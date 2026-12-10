@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSVReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a CSV file line by line.
+	</brief_description>
+	<description>
+		[CSVReader] reads a CSV file ([url=https://www.rfc-editor.org/rfc/rfc4180]RFC 4180[/url], UTF-8, a byte order mark is skipped) one line at a time. Memory use is one 64 KiB chunk and one record. One record is one line: a [Dictionary] from column name to [String]; names such as [code]reward.gold[/code] stay as they are. Fewer cells than names: the rest is absent (counted as one warning in [method get_result]); more cells: [constant @GlobalScope.ERR_INVALID_DATA] with the line.
+		[method open] always returns a reader. After a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error. [method read_record] returns [code]null[/code] at the end and after an error.
+		[codeblocks]
+		[gdscript]
+		var reader := CSVReader.open("user://items.csv")
+		while not reader.is_eof():
+			var record = reader.read_record()
+			if record == null:
+				break
+			print(record)
+		[/gdscript]
+		[csharp]
+		var reader = CsvReader.Open("user://items.csv");
+		while (!reader.IsEof())
+		{
+			var record = reader.ReadRecord();
+			if (record.VariantType == Variant.Type.Nil)
+			{
+				break;
+			}
+			GD.Print(record);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. Called at the end or on an error by itself.
+			</description>
+		</method>
+		<method name="get_column_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the column names, before the first record is read.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the first line of the last record. The line of column names is line 1; a quoted cell may span lines.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state: [constant @GlobalScope.OK] or the error with its line and column, and the warnings so far. It never holds a value.
+			</description>
+		</method>
+		<method name="get_separator" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the separator that is used, detected or set.
+			</description>
+		</method>
+		<method name="is_eof">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when no record is left, and after an error.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="CSVReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Opens the file at [param path] and reads the line of column names. [param options] [code]null[/code] uses the project defaults.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next line as a [Dictionary], or [code]null[/code] at the end and after an error.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns up to [param count] records.
+			</description>
+		</method>
+	</methods>
+</class>

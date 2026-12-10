@@ -292,7 +292,7 @@ TEST_CASE("[RecordWriter] Atomic file, freed writer, errors, close twice, buffer
 	}
 	CHECK(JSON::parse_string(FileAccess::get_file_as_string(path)) == Variant(Array{ Dictionary{ { "a", 1.0 } } }));
 	{
-		Ref<CSVWriter> writer = CSVWriter::open_buffer();
+		Ref<CSVRecordWriter> writer = CSVRecordWriter::open_buffer();
 		writer->set_columns({ "a", "b" });
 		CHECK(writer->write_row(Array{ 1, "x, y" }) == OK);
 		CHECK(writer->write_record(Dictionary{ { "b", "" } }) == OK);
@@ -339,7 +339,7 @@ TEST_CASE("[RecordWriter] A key issue of the table leaves the existing file unto
 
 TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with columns, clear() of a file writer") {
 	// A row without set_columns() is refused, the writer stays usable.
-	Ref<CSVWriter> csv = CSVWriter::open_buffer();
+	Ref<CSVRecordWriter> csv = CSVRecordWriter::open_buffer();
 	ERR_PRINT_OFF;
 	CHECK(csv->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);
 	ERR_PRINT_ON;
@@ -349,7 +349,7 @@ TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with col
 	// A CSV writer freed without a record writes its header.
 	const String path = TestUtils::get_temp_path("record_writer_header.csv");
 	{
-		Ref<CSVWriter> writer = CSVWriter::open(path);
+		Ref<CSVRecordWriter> writer = CSVRecordWriter::open(path);
 		writer->set_columns({ "a", "b" });
 	}
 	CHECK(FileAccess::get_file_as_string(path) == "a,b\n");
@@ -358,7 +358,7 @@ TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with col
 	Ref<CSV> csv_format;
 	csv_format.instantiate();
 	csv_format->set_delimiter(String::utf8("ä"));
-	Ref<CSVWriter> utf8_writer = CSVWriter::open_buffer(Ref<SerializerOptions>(), csv_format);
+	Ref<CSVRecordWriter> utf8_writer = CSVRecordWriter::open_buffer(Ref<SerializerOptions>(), csv_format);
 	utf8_writer->set_columns({ "a" });
 	ERR_PRINT_OFF;
 	CHECK(utf8_writer->write_row(Array{ 1 }) == ERR_INVALID_PARAMETER);

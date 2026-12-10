@@ -318,7 +318,7 @@ TEST_CASE("[DataTableReader] A read error closes the reader") {
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
-TEST_CASE("[DataTableReader] CSV streams through CSVReader, typed by a schema") {
+TEST_CASE("[DataTableReader] CSV streams through CSVRecordReader, typed by a schema") {
 	const PackedByteArray text = String("Id,Name\n1,Sword\n2,7\n").to_utf8_buffer();
 	const TempFile temp("reader.csv");
 	const String path = write_file("reader.csv", text);
