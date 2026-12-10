@@ -11,9 +11,11 @@ Configurations (the flags of linux_builds.yml):
   minimal  target=template_release, "Minimal template": modules, 3D, advanced GUI and physics off, tests
 Compilers: gcc (default of the platform) and clang (use_llvm=yes).
 
-A file that is not in the database (editor code in the template configuration) is skipped. A file that needs a
-generated header (`*.gen.h` that scons builds, not writes while it reads the build files) is reported as skipped,
-not as failed: only the full builds can check it.
+Before the compile, the generated headers (`*.gen.h`: gdvirtual, gdextension_interface, modules_enabled,
+truely_version, shaders, ...) are made: `scons ... -n` (dry run) lists every generated target, then
+`scons ... <the *.gen.h targets>` builds only those (small Python generators, no compile, no link).
+
+A file that is not in the database (editor code in the template configuration) is skipped.
 
 Usage: python truely/ci_syntax_check.py --config editor|minimal --compiler gcc|clang [--base <ref>] [files...]
   --base <ref>   check the files that differ from <ref> (default: HEAD~1)
@@ -44,7 +46,8 @@ CONFIGS = {
 # Compiler flags that only matter for the object file; -fsyntax-only writes none.
 DROP_WITH_ARGUMENT = {"-o", "-MF", "-MT", "-MQ"}
 DROP = {"-MD", "-MMD", "-MP", "-c"}
-MISSING_GENERATED = re.compile(r"fatal error: [^\n]*\.gen\.h[^\n]*: No such file")
+# `scons -n` prints every action as `builder(["target", ...], [sources])`; the targets of a generator end in .gen.h.
+GENERATED_TARGET = re.compile(r'\(\["([^"]+\.gen\.h)"')
 MAX_UNITS = 300
 
 
@@ -55,16 +58,38 @@ def changed_files(base: str) -> list[str]:
     ]
 
 
-def compile_db(config: str, compiler: str) -> dict[str, dict[str, str]]:
-    flags = ["platform=linuxbsd", *CI_FLAGS, *CONFIGS[config]]
+def scons_flags(config: str, compiler: str, platform: str = "linuxbsd") -> list[str]:
+    flags = [f"platform={platform}", *CI_FLAGS, *CONFIGS[config]]
     if compiler == "clang":
         flags.append("use_llvm=yes")
+    return flags
+
+
+def generate_headers(flags: list[str]) -> int:
+    """Builds every generated `*.gen.h` of the configuration (not the objects) and returns how many."""
+    print(f"::group::scons {' '.join(flags)} (list the generated headers)", flush=True)
+    dry = subprocess.run(["scons", *flags, "-n", "-Q"], capture_output=True, text=True, errors="replace")
+    print("::endgroup::", flush=True)
+    targets = sorted(set(GENERATED_TARGET.findall(dry.stdout)))
+    if dry.returncode != 0 or not targets:
+        sys.exit(f"ci_syntax_check: scons -n listed no generated headers\n{dry.stdout[-2000:]}{dry.stderr[-2000:]}")
+    print(f"::group::scons {' '.join(flags)} ({len(targets)} generated headers)", flush=True)
+    result = subprocess.run(["scons", *flags, *targets])
+    print("::endgroup::", flush=True)
+    if result.returncode != 0:
+        sys.exit("ci_syntax_check: scons could not generate the headers")
+    return len(targets)
+
+
+def compile_db(config: str, compiler: str) -> dict[str, dict[str, str]]:
+    flags = scons_flags(config, compiler)
     command = ["scons", *flags, "compiledb=yes", "compiledb_gen_only=yes"]
     print(f"::group::scons {' '.join(flags)}", flush=True)
     result = subprocess.run(command, text=True)
     print("::endgroup::", flush=True)
     if result.returncode != 0 or not Path("compile_commands.json").is_file():
         sys.exit("ci_syntax_check: scons could not write the compile database")
+    generate_headers(flags)
     return load_db(Path("compile_commands.json"))
 
 
@@ -95,8 +120,6 @@ def check_unit(entry: dict[str, str]) -> tuple[str, str, str]:
     text = (result.stdout + result.stderr).strip()
     if result.returncode == 0:
         return entry["file"], "ok", text
-    if MISSING_GENERATED.search(text):
-        return entry["file"], "skipped", text
     return entry["file"], "FAIL", text
 
 
@@ -130,7 +153,7 @@ def main() -> int:
         for name, state, text in pool.map(check_unit, [database[u] for u in units]):
             print(f"{state:8} {name}", flush=True)
             if state != "ok" and text:
-                print(f"::group::{name}\n{text}\n::endgroup::" if state == "skipped" else text, flush=True)
+                print(text, flush=True)
             failed += state == "FAIL"
     return 1 if failed else 0
 
