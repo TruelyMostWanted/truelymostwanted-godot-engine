@@ -41,8 +41,8 @@
 
 String MarkdownInspectorView::get_summary_text(const Ref<Markdown> &p_markdown) {
 	const int sections = p_markdown->get_section_count();
-	const Ref<DataTableValidation> validation = p_markdown->validate();
-	const int issues = validation.is_valid() ? validation->get_issue_count() : 0;
+	const TypedArray<Dictionary> validation = p_markdown->validate();
+	const int issues = validation.size();
 	return vformat(TTR("%s, %s"), vformat(TTRN("%d section", "%d sections", sections), sections), vformat(TTRN("%d issue", "%d issues", issues), issues));
 }
 

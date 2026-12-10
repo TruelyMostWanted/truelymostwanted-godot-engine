@@ -79,7 +79,7 @@ void MarkdownEdit::_run_checks() {
 		return;
 	}
 	const Ref<Markdown> source = _get_source();
-	validation = source->validate();
+	issues = source->validate();
 
 	// The outline signal fires when a heading, its level or its line changed.
 	uint32_t hash = 5381;
@@ -92,13 +92,14 @@ void MarkdownEdit::_run_checks() {
 
 	_clear_marks();
 	HashMap<int, String> messages;
-	for (int i = 0; i < validation->get_issue_count(); i++) {
-		const int line = validation->get_issue_line(i) - 1;
+	for (int i = 0; i < issues.size(); i++) {
+		const Dictionary issue = issues[i];
+		const int line = int(issue["line"]) - 1;
 		if (line < 0 || line >= get_line_count()) {
 			continue;
 		}
 		String &message = messages[line];
-		message += (message.is_empty() ? "" : "\n") + validation->get_issue_message(i);
+		message += (message.is_empty() ? "" : "\n") + String(issue["message"]);
 	}
 	for (const KeyValue<int, String> &kv : messages) {
 		set_line_gutter_text(kv.key, issue_gutter, "!");
@@ -229,7 +230,7 @@ void MarkdownEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_check_delay", "seconds"), &MarkdownEdit::set_check_delay);
 	ClassDB::bind_method(D_METHOD("get_check_delay"), &MarkdownEdit::get_check_delay);
 	ClassDB::bind_method(D_METHOD("check_now"), &MarkdownEdit::check_now);
-	ClassDB::bind_method(D_METHOD("get_validation"), &MarkdownEdit::get_validation);
+	ClassDB::bind_method(D_METHOD("get_issues"), &MarkdownEdit::get_issues);
 	ClassDB::bind_method(D_METHOD("get_sections"), &MarkdownEdit::get_sections);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "markdown", PROPERTY_HINT_RESOURCE_TYPE, "Markdown"), "set_markdown", "get_markdown");

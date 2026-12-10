@@ -85,11 +85,12 @@ void MarkdownTreeAdapter::_update_cache() const {
 	for (int i = 0; i < count; i++) {
 		issue_counts[i] = 0;
 	}
-	const Ref<DataTableValidation> validation = markdown->validate();
-	total_issues = validation.is_valid() ? validation->get_issue_count() : 0;
-	for (int i = 0; validation.is_valid() && i < validation->get_issue_count(); i++) {
+	const TypedArray<Dictionary> validation = markdown->validate();
+	total_issues = validation.size();
+	for (int i = 0; i < validation.size(); i++) {
+		const Dictionary issue = validation[i];
 		// The section of a line is the last one whose heading comes before it (binary search, the headings are in order).
-		const int line = validation->get_issue_line(i);
+		const int line = issue["line"];
 		int low = 0;
 		int high = count;
 		while (low < high) {
@@ -105,10 +106,10 @@ void MarkdownTreeAdapter::_update_cache() const {
 			continue; // Before the first heading.
 		}
 		if (issue_counts[section]++ == 0) {
-			issue_messages[section] = validation->get_issue_message(i);
+			issue_messages[section] = String(issue["message"]);
 		}
 		if (issue_counts[section] <= MAX_ISSUE_ROWS) {
-			issue_rows[section][vformat(TTR("Issue %d (line %d)"), issue_counts[section], line)] = validation->get_issue_message(i);
+			issue_rows[section][vformat(TTR("Issue %d (line %d)"), issue_counts[section], line)] = String(issue["message"]);
 		}
 	}
 }

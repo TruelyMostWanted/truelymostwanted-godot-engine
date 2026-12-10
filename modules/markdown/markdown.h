@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/io/data_table_validation.h"
 #include "core/io/text_file.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -65,12 +64,25 @@ public:
 
 // A Markdown file as a Resource (#617): the text is the source of truth, the outline of headings `#` to `######` is a
 // cache that is built again after the text changed. Edits of the outline change only the lines they touch; the rest of
-// the text stays as it is, byte for byte. Lines are 1-based (like DataTableValidation and TextFile.get_error_line).
+// the text stays as it is, byte for byte. Lines are 1-based (like TextFile.get_error_line).
 class Markdown : public TextFile {
 	GDCLASS(Markdown, TextFile);
 
 public:
 	static constexpr int MAX_LEVEL = 6;
+	static constexpr int MAX_ISSUES = 1000;
+
+	// The kinds of the issues validate() reports (#833).
+	enum IssueKind {
+		ISSUE_HEADING_LEVEL_SKIPPED,
+		ISSUE_HEADING_DUPLICATE,
+		ISSUE_CODE_FENCE_UNCLOSED,
+		ISSUE_TABLE_COLUMN_COUNT,
+		ISSUE_LINK_BROKEN,
+		ISSUE_IMAGE_BROKEN,
+		ISSUE_TRAILING_SPACES,
+		ISSUE_KIND_MAX,
+	};
 
 private:
 	struct Section {
@@ -139,6 +151,9 @@ public:
 	int get_section_line_start(int p_index) const;
 	int get_section_line_end(int p_index) const;
 
-	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>(), const TypedArray<int> &p_disabled_kinds = TypedArray<int>()) const;
+	// Entries `{ line, kind, message }` in line order (line 1-based, at most MAX_ISSUES), like the errors of ScriptLanguageExtension._validate().
+	TypedArray<Dictionary> validate(const TypedArray<int> &p_disabled_kinds = TypedArray<int>()) const;
 	String to_bbcode(int p_base_font_size = 16) const;
 };
+
+VARIANT_ENUM_CAST(Markdown::IssueKind);

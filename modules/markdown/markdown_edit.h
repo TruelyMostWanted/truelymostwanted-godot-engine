@@ -45,7 +45,7 @@ class MarkdownEdit : public CodeEdit {
 
 	Ref<Markdown> markdown;
 	Ref<Markdown> own_markdown; // The text to check while no Markdown is bound.
-	Ref<DataTableValidation> validation;
+	TypedArray<Dictionary> issues;
 	Timer *timer = nullptr;
 	bool syncing = false; // The text moves between the edit and the Markdown.
 	bool live_checks = true;
@@ -78,7 +78,7 @@ public:
 
 	// Writes the text into the Markdown and checks it now (otherwise this happens `check_delay` after the last key).
 	void check_now();
-	Ref<DataTableValidation> get_validation() const { return validation; }
+	TypedArray<Dictionary> get_issues() const { return issues; }
 	TypedArray<MarkdownSection> get_sections();
 
 	MarkdownEdit();
