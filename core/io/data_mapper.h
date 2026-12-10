@@ -56,6 +56,8 @@ public:
 		const PropertySelection *selection = nullptr;
 		// The object whose variables are mapped (a Node of a scene); the hooks below need it. Null: Node variables are unsupported.
 		Object *holder = nullptr;
+		// The values go into a format that holds no lists (CSV, INI, XML, SQLite): a list of simple values is one text.
+		bool text = false;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -73,6 +75,10 @@ public:
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
 	// Column names the flat tables reserve; a variable with one of these names collides.
 	static bool is_reserved_name(const String &p_name);
+	// The one text form of a list of simple values (#843): elements joined by `,`; an element that is empty or holds `,`, `"` or
+	// outer spaces is written `"..."` with `"` doubled. A format applies only its own quoting around the whole text.
+	static String list_to_text(const Array &p_elements);
+	static Array text_to_list(const String &p_text);
 
 private:
 	struct Converter {

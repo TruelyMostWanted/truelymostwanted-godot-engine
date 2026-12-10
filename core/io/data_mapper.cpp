@@ -279,6 +279,63 @@ static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<
 	}
 }
 
+// ---- List text ----
+
+String DataMapper::list_to_text(const Array &p_elements) {
+	String text;
+	for (int i = 0; i < p_elements.size(); i++) {
+		const String element = String(p_elements[i]);
+		if (i > 0) {
+			text += ",";
+		}
+		if (element.is_empty() || element.contains_char(',') || element.contains_char('"') || element.begins_with(" ") || element.ends_with(" ")) {
+			text += "\"" + element.replace("\"", "\"\"") + "\"";
+		} else {
+			text += element;
+		}
+	}
+	return text;
+}
+
+Array DataMapper::text_to_list(const String &p_text) {
+	Array out;
+	if (p_text.is_empty()) {
+		return out;
+	}
+	const int length = p_text.length();
+	int i = 0;
+	while (i <= length) {
+		String element;
+		if (i < length && p_text[i] == '"') {
+			i++;
+			while (i < length) {
+				if (p_text[i] == '"') {
+					if (i + 1 < length && p_text[i + 1] == '"') {
+						element += '"';
+						i += 2;
+						continue;
+					}
+					i++;
+					break;
+				}
+				element += p_text[i++];
+			}
+			while (i < length && p_text[i] != ',') {
+				i++; // Characters after the closing quote are dropped.
+			}
+		} else {
+			const int start = i;
+			while (i < length && p_text[i] != ',') {
+				i++;
+			}
+			element = p_text.substr(start, i - start).strip_edges();
+		}
+		out.push_back(element);
+		i++; // The comma; one past the end leaves the loop.
+	}
+	return out;
+}
+
 // ---- Math types ----
 
 static int _math_count(Variant::Type p_type) {
@@ -970,6 +1027,17 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	return out;
 }
 
+// Whether no element is a container: only then a list is written as one text.
+static bool _dm_is_simple_list(const Array &p_list) {
+	for (int i = 0; i < p_list.size(); i++) {
+		const Variant::Type type = p_list[i].get_type();
+		if (type == Variant::ARRAY || type == Variant::DICTIONARY || type == Variant::OBJECT) {
+			return false;
+		}
+	}
+	return true;
+}
+
 Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	const Variant::Type type = p_value.get_type();
 	switch (type) {
@@ -1014,6 +1082,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 					return Variant();
 				}
 			}
+			if (p_context.settings.text && _dm_is_simple_list(out)) {
+				return list_to_text(out);
+			}
 			return out;
 		}
 		case Variant::DICTIONARY: {
@@ -1053,6 +1124,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		Array out;
 		for (int i = 0; i < source.size(); i++) {
 			out.push_back(_to_plain(source[i], nullptr, p_context, _index_path(p_path, i), p_selection));
+		}
+		if (p_context.settings.text) {
+			return list_to_text(out);
 		}
 		return out;
 	}
@@ -1364,10 +1438,11 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			break;
 		}
 		case Variant::ARRAY: {
-			if (value_type != Variant::ARRAY) {
+			// A list of simple values may come as one text; the variable being a list is the only reason to split.
+			if (value_type != Variant::ARRAY && value_type != Variant::STRING) {
 				break;
 			}
-			const Array source = p_values;
+			const Array source = value_type == Variant::STRING ? text_to_list(p_values) : Array(p_values);
 			Array out;
 			if (p_spec.element_type != Variant::NIL) {
 				out.set_typed(p_spec.element_type, p_spec.element_class, p_spec.element_script);
@@ -1423,10 +1498,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				}
 				break;
 			}
-			if (_dm_is_packed_type(type) && value_type == Variant::ARRAY) {
+			if (_dm_is_packed_type(type) && (value_type == Variant::ARRAY || value_type == Variant::STRING)) {
 				TypeSpec element;
 				element.type = _dm_packed_element_type(type);
-				const Array source = p_values;
+				const Array source = value_type == Variant::STRING ? text_to_list(p_values) : Array(p_values);
 				Array converted;
 				for (int i = 0; i < source.size(); i++) {
 					converted.push_back(_from_plain(source[i], element, p_context, _index_path(p_path, i), p_selection));

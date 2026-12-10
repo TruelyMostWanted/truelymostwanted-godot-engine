@@ -438,4 +438,27 @@ TEST_CASE("[DataMapper] A value with parts is a record of its parts and reads ba
 	CHECK(Vector2i(mapper->from_values(list, int(Variant::VECTOR2I))) == Vector2i(5, 6));
 }
 
+TEST_CASE("[DataMapper] A list of simple values has one text form") {
+	Array list;
+	list.push_back("a");
+	list.push_back("b,c");
+	list.push_back(" d");
+	list.push_back("say \"hi\"");
+	list.push_back("");
+	const String text = DataMapper::list_to_text(list);
+	CHECK(text == "a,\"b,c\",\" d\",\"say \"\"hi\"\"\",\"\"");
+	CHECK(DataMapper::text_to_list(text) == list);
+	CHECK(DataMapper::text_to_list("").is_empty());
+	CHECK(DataMapper::text_to_list("1, 2,3").size() == 3);
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings = mapper->get_project_settings();
+	settings.text = true;
+	const Variant written = mapper->value_to_plain(PackedStringArray({ "x", "y,z" }), PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), settings, "tags", nullptr);
+	CHECK(written == Variant("x,\"y,z\""));
+	const Variant read = mapper->plain_to_value(written, PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), settings, "tags", nullptr);
+	CHECK(read == Variant(PackedStringArray({ "x", "y,z" })));
+	const Variant whole = mapper->plain_to_value("a,b", PropertyInfo(Variant::STRING, "name"), settings, "name", nullptr);
+	CHECK(whole == Variant("a,b"));
+}
+
 } // namespace TestDataMapper
