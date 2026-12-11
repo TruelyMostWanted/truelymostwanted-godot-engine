@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONFormatter" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Pretty-prints and minifies JSON text.
+	</brief_description>
+	<description>
+		[JSONFormatter] rewrites valid JSON text without parsing the values: number texts and the key order stay as written. A list or object whose members are all simple values is written on one line, every other one with one member per line. Invalid text returns an empty string and prints the error with its line.
+		[codeblocks]
+		[gdscript]
+		var pretty := JSONFormatter.pretty_print('{"a":[1,2],"b":{"c":1}}')
+		var small := JSONFormatter.minify(pretty)
+		[/gdscript]
+		[csharp]
+		string pretty = JsonFormatter.PrettyPrint("{\"a\":[1,2],\"b\":{\"c\":1}}");
+		string small = JsonFormatter.Minify(pretty);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="minify" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Returns [param text] without whitespace outside strings.
+			</description>
+		</method>
+		<method name="pretty_print" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="JSONOptions" default="null" />
+			<description>
+				Returns [param text] indented with [member JSONOptions.indent], with a final newline.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  node_table_dialog.h                                                   */
+/*  node_records_dialog.h                                                 */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -31,9 +31,10 @@
 #pragma once
 
 #include "core/io/data_table.h"
-#include "core/templates/hash_set.h"
+#include "core/io/property_selection.h"
 #include "core/templates/local_vector.h"
 #include "scene/gui/dialogs.h"
+#include "scene/main/node_records.h"
 
 class Button;
 class CheckBox;
@@ -41,21 +42,20 @@ class EditorDataTableGrid;
 class EditorFileDialog;
 class Label;
 class LineEdit;
-class MenuButton;
 class Node;
 class OptionButton;
 class Timer;
 class Tree;
 class TreeItem;
 
-// "Create Node Table..." and "Apply Node Table..." of the Scene dock (#615). The dialog builds the property filter of
-// DataTable::create_from_nodes() (#614) from the classes found under a node (`c:`), the properties of a class (`p:`)
-// and Variant types (`t:`). The filter is also a text (the code format of #611) that can be edited and copied; the
-// first rows of the result are the preview. "Open as Table" opens the whole table unsaved. The last choice
-// per scene and node is kept in the project's editor metadata. Apply reads a table file and writes it back as one
-// undo action of the edited scene.
-class NodeTableDialog : public ConfirmationDialog {
-	GDCLASS(NodeTableDialog, ConfirmationDialog);
+// "Create Node Records..." and "Apply Node Records..." of the Scene dock (#838). The dialog builds the PropertySelection
+// of NodeRecords::collect() from the classes found under a node (`c:Class`, selection.classes) and the variables of a class
+// (`p:name`, selection.properties). The selection is also a text that can be edited and copied; the first rows of
+// collect() are the preview. "Open as Table" opens the whole result unsaved in the Data Tables dock. The last choice per
+// scene and node is kept in the project's editor metadata. Apply reads a table file and writes its rows back as one undo
+// action of the edited scene, from NodeRecords::plan_apply().
+class NodeRecordsDialog : public ConfirmationDialog {
+	GDCLASS(NodeRecordsDialog, ConfirmationDialog);
 
 public:
 	// One class of the tree: native classes up to Node, script classes (`class_name`) under their base.
@@ -65,18 +65,10 @@ public:
 		int count = 0; // The nodes of this class, derived classes included.
 	};
 
-	// One property that Apply changes: `holder` is the node or the nested resource that owns `property`.
-	struct ApplyChange {
-		ObjectID holder;
-		StringName property;
-		Variant before;
-		Variant after;
-	};
-
 	static constexpr int PREVIEW_ROWS = 10;
 
 private:
-	static constexpr const char *METADATA_SECTION = "node_table";
+	static constexpr const char *METADATA_SECTION = "node_records";
 
 	ObjectID node_id;
 	ObjectID apply_node_id;
@@ -84,16 +76,13 @@ private:
 	LocalVector<ClassEntry> classes;
 	// Cached per node set (rebuilt when an option changes), not per keystroke.
 	LocalVector<Node *> nodes;
-	HashSet<String> stored_properties;
 	Timer *filter_timer = nullptr;
 
-	OptionButton *mode_button = nullptr;
+	OptionButton *scope_button = nullptr;
 	CheckBox *include_check = nullptr;
-	CheckBox *relative_check = nullptr;
 	Tree *class_tree = nullptr;
 	Tree *property_tree = nullptr;
 	Label *property_label = nullptr;
-	MenuButton *type_button = nullptr;
 	LineEdit *filter_edit = nullptr;
 	Button *copy_button = nullptr;
 	EditorDataTableGrid *preview = nullptr;
@@ -101,8 +90,9 @@ private:
 	EditorFileDialog *apply_dialog = nullptr;
 
 	Node *_get_node() const;
-	int _get_table_mode() const;
-	Ref<DataTable> _create_table(bool p_preview) const;
+	NodeRecords::Scope _get_scope() const;
+	// The table of collect(); null without a record. `p_message` gets the reason of an error.
+	Ref<DataTable> _create_table(String *r_message = nullptr) const;
 	void _collect();
 	String _get_metadata_key(const Node *p_node) const;
 	void _save_choice() const;
@@ -115,7 +105,6 @@ private:
 	void _class_selected();
 	void _class_edited();
 	void _property_edited();
-	void _type_menu_pressed(int p_id);
 	void _options_changed();
 	void _filter_changed(const String &);
 	void _copy_filter();
@@ -127,8 +116,8 @@ protected:
 	void _notification(int p_what);
 
 public:
-	// The nodes a table of the root holds, in the order of create_from_nodes().
-	static void collect_nodes(Node *p_root, bool p_descendants, bool p_include_root, LocalVector<Node *> &r_nodes);
+	// The nodes collect() reads for the scope, in its order.
+	static void collect_nodes(Node *p_root, NodeRecords::Scope p_scope, LocalVector<Node *> &r_nodes);
 	// The classes of the nodes in tree order (parents first, siblings sorted by name) with their counts.
 	static void collect_classes(const LocalVector<Node *> &p_nodes, LocalVector<ClassEntry> &r_classes);
 	// The entries of the filter text: split at commas, trimmed, empty ones dropped.
@@ -136,26 +125,26 @@ public:
 	static String join_filter(const PackedStringArray &p_filter);
 	// The filter with `p_entry` added at the end or removed (a `p:` prefix is the same as none).
 	static PackedStringArray set_filter_entry(const PackedStringArray &p_filter, const String &p_entry, bool p_on);
+	// `c:` entries become the classes, the others (with or without `p:`) the properties; null for an empty filter.
+	static Ref<PropertySelection> make_selection(const PackedStringArray &p_filter);
 
-	// The changes a table file makes on the nodes below `p_root`, found without leaving the nodes changed: each property is
-	// read before and after DataTable::apply_to_nodes() by its holder (the node, or the resource of a dotted column such as
-	// `material.albedo_color`), then restored. ERR_FILE_CANT_READ for a file that does not load, ERR_INVALID_DATA without a
-	// `node_path` or key column. Rows whose node is missing are skipped.
-	static Error compute_apply(Node *p_root, const Ref<DataTable> &p_table, LocalVector<ApplyChange> &r_changes);
-	static Error compute_apply_file(Node *p_root, const String &p_path, LocalVector<ApplyChange> &r_changes);
+	// The changes the rows of a table make on the nodes below `p_root` (NodeRecords::plan_apply()), without making them.
+	// ERR_FILE_CANT_READ for a file that does not load; the message of a failed mapping goes to `r_message`.
+	static Error plan_apply_table(Node *p_root, const Ref<DataTable> &p_table, Vector<NodeRecords::Change> &r_changes, String *r_message = nullptr);
+	static Error plan_apply_file(Node *p_root, const String &p_path, Vector<NodeRecords::Change> &r_changes, String *r_message = nullptr);
 	// Adds the changes to the open action of an EditorUndoRedoManager or an UndoRedo; commit it with execute.
 	template <typename T>
-	static void add_apply_changes(const LocalVector<ApplyChange> &p_changes, T *p_undo_redo) {
-		for (const ApplyChange &change : p_changes) {
-			Object *holder = ObjectDB::get_instance(change.holder);
+	static void add_apply_changes(const Vector<NodeRecords::Change> &p_changes, T *p_undo_redo) {
+		for (const NodeRecords::Change &change : p_changes) {
+			Object *holder = ObjectDB::get_instance(change.object);
 			ERR_CONTINUE(holder == nullptr);
-			p_undo_redo->add_do_property(holder, change.property, change.after);
-			p_undo_redo->add_undo_property(holder, change.property, change.before);
+			p_undo_redo->add_do_property(holder, change.property, change.new_value);
+			p_undo_redo->add_undo_property(holder, change.property, change.old_value);
 		}
 	}
 
 	void popup_create(Node *p_node);
 	void popup_apply(Node *p_node);
 
-	NodeTableDialog();
+	NodeRecordsDialog();
 };

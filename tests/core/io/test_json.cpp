@@ -360,9 +360,9 @@ TEST_CASE("[JSON] The error line stays 0-based like Godot, reader messages count
 	ERR_PRINT_ON;
 	CHECK(json->get_error_line() == 0);
 
-	Ref<JSONReader> reader = JSONReader::open_buffer(String("[{\"Id\": 1},"
-															"\x0a"
-															"{\"Id\": 2,]")
+	Ref<JSONRecordReader> reader = JSONRecordReader::open_buffer(String("[{\"Id\": 1},"
+																		"\x0a"
+																		"{\"Id\": 2,]")
 					.to_utf8_buffer());
 	REQUIRE(reader.is_valid());
 	ERR_PRINT_OFF;

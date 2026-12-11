@@ -461,8 +461,8 @@ void DataTable::_register_core_codecs() {
 	json.extensions = "json";
 	json.float_numbers = true;
 	json.keyed = true;
-	json.create_reader = []() -> Ref<RecordReader> { return memnew(JSONReader); };
-	json.create_writer = []() -> Ref<RecordWriter> { return memnew(JSONWriter); };
+	json.create_reader = []() -> Ref<RecordReader> { return memnew(JSONRecordReader); };
+	json.create_writer = []() -> Ref<RecordWriter> { return memnew(JSONRecordWriter); };
 	register_codec(FORMAT_JSON, json);
 
 	DataTableCodec csv;

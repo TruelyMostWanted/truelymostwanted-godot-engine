@@ -268,7 +268,7 @@ TEST_CASE("[RecordWriter] Atomic file, freed writer, errors, close twice, buffer
 	const uint64_t memory = Memory::get_mem_usage();
 	{
 		// Freed after one record: the document is closed and complete.
-		Ref<JSONWriter> writer = JSONWriter::open(path);
+		Ref<JSONRecordWriter> writer = JSONRecordWriter::open(path);
 		REQUIRE(writer.is_valid());
 		CHECK(FileAccess::get_file_as_string(path) == "old"); // Written to path.tmp until close().
 		CHECK(writer->write_record(Dictionary{ { "a", 1 } }) == OK);
@@ -277,7 +277,7 @@ TEST_CASE("[RecordWriter] Atomic file, freed writer, errors, close twice, buffer
 	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 	{
 		// A repeated key: the error stays, the temporary file goes, the file is untouched.
-		Ref<JSONWriter> writer = JSONWriter::open(path);
+		Ref<JSONRecordWriter> writer = JSONRecordWriter::open(path);
 		writer->set_key_column("k");
 		CHECK(writer->write_record(Dictionary{ { "k", "a" } }) == OK);
 		ERR_PRINT_OFF;
@@ -326,7 +326,7 @@ TEST_CASE("[RecordWriter] A key issue of the table leaves the existing file unto
 	DataTableCodecContext context;
 	context.key_column = DataTableCodecContext::KEY_COLUMN;
 	const TableSource source(*table.ptr());
-	Ref<JSONWriter> writer = JSONWriter::open(path);
+	Ref<JSONRecordWriter> writer = JSONRecordWriter::open(path);
 	REQUIRE(writer.is_valid());
 	CHECK(DataTableRecordIO::write(*writer.ptr(), source, context, true) == ERR_INVALID_DATA);
 	CHECK(context.error.contains("repeated"));
