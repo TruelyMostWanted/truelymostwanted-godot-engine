@@ -58,6 +58,8 @@ public:
 
 private:
 	static inline HashMap<ObjectID, EditorDataDocument *> registry; // TextFile instance -> its document (no reference held).
+	static inline ObjectID reload_dialog; // ask_reload_from_disk(): one dialog for every file it waits for.
+	static inline Vector<String> reload_pending;
 
 	Ref<TextFile> file;
 	Mode mode = MODE_VIEW;
@@ -70,6 +72,8 @@ private:
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
 	void _notify_text_set();
 	void _after_text_step();
+	static void _reload_confirmed();
+	static void _reload_canceled();
 
 protected:
 	static void _bind_methods();
@@ -130,6 +134,10 @@ public:
 	// The file was read from disk again (an external change, D9): the history ends, the text is saved, the Script tab shows it.
 	// Emits `reloaded` (the docks build their tables again) and `text_changed`.
 	void reloaded();
+	// Reads the file from disk again and calls reloaded() on its document.
+	static void reload_from_disk(const Ref<Resource> &p_resource);
+	// An external change of a file with unsaved dock edits and no Script tab: asks before reload_from_disk().
+	static void ask_reload_from_disk(const Ref<Resource> &p_resource);
 	// The document of a file if one exists; never creates one.
 	static Ref<EditorDataDocument> find(const Ref<Resource> &p_resource);
 

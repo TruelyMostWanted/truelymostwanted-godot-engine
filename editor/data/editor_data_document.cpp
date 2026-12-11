@@ -30,6 +30,7 @@
 
 #include "editor_data_document.h"
 
+#include "core/io/resource.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -37,7 +38,10 @@
 #include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "scene/gui/dialogs.h"
+#include "scene/scene_string_names.h"
 
 const StringName &EditorDataDocument::tables_dock() {
 	static const StringName name = StringName("Tables");
@@ -297,6 +301,56 @@ void EditorDataDocument::reloaded() {
 	emit_signal(SNAME("reloaded"));
 	emit_signal(SNAME("text_changed"));
 	file->emit_changed(); // The Inspector preview reads the file again.
+}
+
+void EditorDataDocument::reload_from_disk(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND(p_resource.is_null());
+	p_resource->reload_from_file();
+	const Ref<EditorDataDocument> document = find(p_resource);
+	if (document.is_valid()) {
+		document->reloaded(); // The data docks and the Inspector preview show the disk state.
+	}
+}
+
+void EditorDataDocument::_reload_confirmed() {
+	for (const String &path : reload_pending) {
+		const Ref<Resource> resource = ResourceCache::get_ref(path);
+		if (resource.is_valid()) {
+			reload_from_disk(resource);
+		}
+	}
+	reload_pending.clear();
+}
+
+void EditorDataDocument::_reload_canceled() {
+	reload_pending.clear(); // The edits stay; the next save writes them over the disk text.
+}
+
+void EditorDataDocument::ask_reload_from_disk(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND(p_resource.is_null());
+	if (!EditorNode::get_singleton()) {
+		return;
+	}
+	if (!reload_pending.has(p_resource->get_path())) {
+		reload_pending.push_back(p_resource->get_path());
+	}
+	ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(ObjectDB::get_instance(reload_dialog));
+	if (!dialog) {
+		dialog = memnew(ConfirmationDialog);
+		dialog->set_title(TTR("Reload Data File"));
+		dialog->set_ok_button_text(TTR("Reload"));
+		dialog->set_cancel_button_text(TTR("Keep Edits"));
+		dialog->connect(SceneStringName(confirmed), callable_mp_static(&EditorDataDocument::_reload_confirmed));
+		dialog->connect(SNAME("canceled"), callable_mp_static(&EditorDataDocument::_reload_canceled));
+		EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
+		reload_dialog = dialog->get_instance_id();
+	}
+	PackedStringArray files;
+	for (const String &path : reload_pending) {
+		files.push_back(path.get_file());
+	}
+	dialog->set_text(vformat(TTR("%s changed on disk and has unsaved edits in a data dock.\nReload from disk and lose the edits?"), String(", ").join(files)));
+	dialog->popup_centered();
 }
 
 Ref<EditorDataDocument> EditorDataDocument::find(const Ref<Resource> &p_resource) {

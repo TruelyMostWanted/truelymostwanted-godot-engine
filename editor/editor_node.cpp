@@ -1407,10 +1407,11 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 			if (data_document.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->get_script_container()->get_resource_editor(res)) {
 				continue;
 			}
-			res->reload_from_file();
-			if (data_document.is_valid()) {
-				data_document->reloaded(); // The data docks and the Inspector preview show the disk state.
+			if (data_document.is_valid() && data_document->is_unsaved()) {
+				EditorDataDocument::ask_reload_from_disk(res); // Open only in a dock: its unsaved edits are not lost silently.
+				continue;
 			}
+			EditorDataDocument::reload_from_disk(res);
 		}
 	}
 }
