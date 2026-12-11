@@ -52,7 +52,7 @@
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
 		</member>
-		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
 		</member>
 		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
