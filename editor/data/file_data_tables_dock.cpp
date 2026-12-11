@@ -1409,8 +1409,8 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_files_filter_changed));
 	files_tree = _make_list();
 	files_tree->set_tooltip_text(TTR("The data files I opened. Right-click shows more."));
-	// Four files and a folder like "res://data" fit without scrolling (`tables-dock-view.png`).
-	files_tree->set_custom_minimum_size(Size2(0, 120) * EDSCALE);
+	// Files and Tables share the height equally (`tables-dock-view.png`): no minimum height that takes the room of the
+	// Tables list, which showed only about 1.5 rows at the default panel height (#873).
 	files_tree->set_column_custom_minimum_width(1, 110 * EDSCALE);
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
