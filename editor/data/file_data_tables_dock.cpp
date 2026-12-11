@@ -42,6 +42,7 @@
 #include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_tree_dock.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
@@ -747,6 +748,10 @@ void FileDataTablesDock::_update_grid() {
 		suffixes.push_back(layout_column.is_valid() ? get_type_suffix(layout_column->get_value_type(), layout_column->get_effective_kind()) : get_type_suffix(table->get_column_type(column), DataLayoutColumn::KIND_NONE));
 	}
 	grid->set_title_suffixes(suffixes);
+	// The columns share the full width (`tables-dock-view.png`), as in the SQLite dock.
+	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
+		grid->set_column_expand(column, true);
+	}
 
 	if (table.is_valid()) {
 		grid->set_visible(true);
@@ -1345,6 +1350,9 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_files_filter_changed));
 	files_tree = _make_list();
 	files_tree->set_tooltip_text(TTR("The data files I opened. Right-click shows more."));
+	// Four files and a folder like "res://data" fit without scrolling (`tables-dock-view.png`).
+	files_tree->set_custom_minimum_size(Size2(0, 120) * EDSCALE);
+	files_tree->set_column_custom_minimum_width(1, 110 * EDSCALE);
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
@@ -1517,7 +1525,6 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	status->add_child(status_label);
 	status_issues_label = memnew(Label);
 	status_issues_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
-	status_issues_label->set_clip_text(true);
 	status->add_child(status_issues_label);
 
 	row_menu = memnew(PopupMenu);
@@ -1640,9 +1647,7 @@ FileDataTablesDock::FileDataTablesDock() {
 	right->add_theme_constant_override("separation", 0);
 	right_panel->add_child(right);
 	_build_right(right);
-
-	_apply_style();
-	_update();
+	// The style and the first update run on NOTIFICATION_THEME_CHANGED: the theme is not reachable before the dock is in the tree.
 }
 
 FileDataTablesDock::~FileDataTablesDock() {
@@ -1664,7 +1669,8 @@ void FileDataTablesDockPlugin::edit(Object *p_object) {
 }
 
 bool FileDataTablesDockPlugin::handles(Object *p_object) const {
-	return FileDataTablesDock::can_show(p_object);
+	// A nested file opens in the Tree dock only; it can still be shown here on request.
+	return FileDataTablesDock::can_show(p_object) && !FileDataTreeDock::can_open_automatically(p_object);
 }
 
 void FileDataTablesDockPlugin::make_visible(bool p_visible) {

@@ -47,6 +47,7 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/file_data_tree_model.h"
 #include "servers/subtitle/subtitle.h"
 
 static int64_t _data_file_table_cell_key(int p_row, int p_column) {
@@ -55,9 +56,10 @@ static int64_t _data_file_table_cell_key(int p_row, int p_column) {
 
 // JSON reads every number as a float: a float column whose cells are all whole numbers is an int column
 // (the codec rule), so an edit writes `9` and not `9.0`.
-static void _data_file_table_whole_numbers(const LocalVector<StringName> &p_names, LocalVector<Variant::Type> &r_types, const Array &p_rows) {
+// A column the file writes with a decimal point (`"price": 120.0`) stays a float column: the type of the file.
+static void _data_file_table_whole_numbers(const Resource *p_resource, const LocalVector<StringName> &p_names, LocalVector<Variant::Type> &r_types, const Array &p_rows) {
 	for (uint32_t column = 0; column < r_types.size(); column++) {
-		if (r_types[column] != Variant::FLOAT) {
+		if (r_types[column] != Variant::FLOAT || FileDataTreeModel::json_writes_float(p_resource, String(p_names[column]))) {
 			continue;
 		}
 		bool whole = true;
@@ -446,7 +448,7 @@ protected:
 			}
 		}
 		if (Object::cast_to<JSON>(resource.ptr())) {
-			_data_file_table_whole_numbers(sink.names, sink.types, sink.rows);
+			_data_file_table_whole_numbers(resource.ptr(), sink.names, sink.types, sink.rows);
 		}
 		_fill(sink.names, sink.types, sink.rows);
 		if (keyed && table->find_column(DataTableCodecContext::KEY_COLUMN) != -1) {
