@@ -63,6 +63,21 @@ git switch truely-godot-engine; git merge mein-beitrag          # use it in our 
 
 When Godot merges a PR, it reaches our engine through `master` anyway. You can delete the PR branch afterwards.
 
+## Sync to a release tag
+
+When `upstream/master` is already the next dev version (e.g. 4.9-dev while we ship 4.8), do not merge it. Sync to the release tag instead:
+
+```bash
+git fetch upstream --tags
+git checkout truely-godot-engine   # or the issue branch
+git merge --no-ff 4.8-stable       # merge the tag
+git checkout master
+git merge --ff-only 4.8-stable     # fast-forward master to the tag, no own commits
+```
+
+- Set `truely/godot-status.txt` to the new state (`stable`). Never edit `version.py` by hand; it comes with the tag.
+- A `stable` build produces the C# packages `4.8.0` (no suffix), so the `.csproj` uses `Godot.NET.Sdk/4.8.0`.
+
 ## Carried Godot PRs
 
 Open Godot PRs that our engine contains before Godot merges them are listed in [`upstream-prs.tsv`](upstream-prs.tsv) (branch, PR number, issue). `merge-chain.ps1` does this in order:

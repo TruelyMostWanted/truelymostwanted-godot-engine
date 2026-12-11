@@ -159,7 +159,7 @@ On Linux and macOS use `bin/godot.linuxbsd.editor.x86_64.mono` / `bin/godot.maco
   </configuration>
   ```
 
-- In the project's `.csproj`, the SDK version follows Godot's version and status: `<Project Sdk="Godot.NET.Sdk/4.8.0-beta">`.
+- In the project's `.csproj`, the SDK version follows Godot's version and status: `<Project Sdk="Godot.NET.Sdk/4.8.0">`.
 - .NET export templates are built with `module_mono_enabled=yes` too; they need no glue step.
 
 ## Export templates
