@@ -149,11 +149,14 @@ static Ref<DataTable> make_apply_table() {
 	TypedArray<Dictionary> rows;
 	Dictionary a;
 	a["node_path"] = "A";
-	a["position"] = Vector2(5, 6);
+	// Text cells as a CSV file gives them: a Vector2 is the columns position.x and position.y.
+	a["position.x"] = "5";
+	a["position.y"] = "6";
 	rows.push_back(a);
 	Dictionary missing;
 	missing["node_path"] = "Missing";
-	missing["position"] = Vector2(9, 9);
+	missing["position.x"] = "9";
+	missing["position.y"] = "9";
 	rows.push_back(missing);
 	Dictionary b;
 	b["node_path"] = "B";
@@ -198,7 +201,8 @@ TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply of a table without chang
 	TypedArray<Dictionary> rows;
 	Dictionary row;
 	row["node_path"] = "A";
-	row["position"] = Vector2(1, 2);
+	row["position.x"] = "1";
+	row["position.y"] = "2";
 	rows.push_back(row);
 	Vector<NodeRecords::Change> changes;
 	CHECK(NodeRecordsDialog::plan_apply_table(root, DataTable::create_from_records(rows), changes) == OK);
@@ -213,6 +217,29 @@ TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply reports a file that does
 	CHECK(NodeRecordsDialog::plan_apply_file(root, OS::get_singleton()->get_cache_path().path_join("node_records_dialog_missing.csv"), changes) == ERR_FILE_CANT_READ);
 	ERR_PRINT_ON;
 	CHECK(changes.is_empty());
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply takes a typed cell of a binary or SQLite table") {
+	Node *root = make_apply_tree();
+	Node2D *a = Object::cast_to<Node2D>(root->get_node(NodePath("A")));
+	TypedArray<Dictionary> rows;
+	Dictionary row_a;
+	row_a["node_path"] = "A";
+	row_a["position"] = Vector2(5, 6);
+	rows.push_back(row_a);
+	Dictionary row_b;
+	row_b["node_path"] = "B";
+	row_b["visible"] = false;
+	rows.push_back(row_b);
+	Vector<NodeRecords::Change> changes;
+	CHECK(NodeRecordsDialog::plan_apply_table(root, DataTable::create_from_records(rows), changes) == OK);
+	CHECK(changes.size() == 2);
+	UndoRedo undo_redo;
+	undo_redo.create_action("Apply Node Records");
+	NodeRecordsDialog::add_apply_changes(changes, &undo_redo);
+	undo_redo.commit_action();
+	CHECK(a->get_position() == Vector2(5, 6));
 	memdelete(root);
 }
 

@@ -32,6 +32,7 @@
 
 #include "core/io/data_mapper.h"
 #include "core/object/callable_mp.h"
+#include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
 
@@ -137,8 +138,8 @@ bool JSONRequestJob::_read_slice() {
 		if (target.get_type() == Variant::ARRAY && reader->is_list()) {
 			const Array array = target;
 			if (array.is_typed() && array.get_typed_builtin() == Variant::OBJECT) {
-				const Variant script = array.get_typed_script();
-				stream_type = script.get_type() == Variant::NIL ? Variant(String(array.get_typed_class_name())) : script;
+				const Ref<Script> script = array.get_typed_script();
+				stream_type = script.is_valid() ? Variant(script) : Variant(String(array.get_typed_class_name()));
 				streaming = true;
 				Array typed_target = target;
 				typed_target.clear();
