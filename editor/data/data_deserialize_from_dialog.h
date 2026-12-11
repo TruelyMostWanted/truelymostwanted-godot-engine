@@ -104,8 +104,7 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 
 public:
 	// Opens the file dialog first; the dialog shows after a file is picked.
-	// `p_path` set: that file is read at once, no file dialog (also the entry for scripted checks).
-	void popup_for(const DataTransferRequest &p_request, const String &p_path = String());
+	void popup_for(const DataTransferRequest &p_request);
 
 	DataDeserializeFromDialog();
 };

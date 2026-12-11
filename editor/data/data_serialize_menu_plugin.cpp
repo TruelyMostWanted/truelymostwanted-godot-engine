@@ -224,39 +224,7 @@ void DataSerializeMenuPlugin::cleanup() {
 	singleton = nullptr;
 }
 
-void DataSerializeMenuPlugin::open(const String &p_action, Object *p_object, const StringName &p_property, const String &p_argument) {
-	ERR_FAIL_NULL(singleton);
-	ERR_FAIL_NULL(p_object);
-	Dictionary target;
-	if (!p_property.is_empty()) {
-		target = _target_from_property(p_object, p_property);
-	} else if (Object::cast_to<Node>(p_object)) {
-		target = _target_for_node(p_object);
-	} else {
-		target = _target_for_resource(p_object);
-	}
-	ERR_FAIL_COND(target.is_empty());
-	singleton->_ensure_dialogs();
-	if (p_action == "serialize") {
-		const Vector<DataSerializeBackend::Format> &formats = DataSerializeBackend::get_formats();
-		for (int i = 0; i < formats.size(); i++) {
-			if (formats[i].name == p_argument) {
-				singleton->_format_pressed(i, target);
-				return;
-			}
-		}
-		ERR_FAIL_MSG("Unknown format.");
-	} else if (p_action == "deserialize") {
-		deserialize_dialog->popup_for(_make_request(target), p_argument);
-	} else if (p_action == "sqlite_create") {
-		singleton->_sqlite_pressed(SQLITE_CREATE_TABLE, target);
-	} else if (p_action == "sqlite_insert") {
-		singleton->_sqlite_pressed(SQLITE_INSERT_INTO_TABLE, target);
-	}
-}
-
 void DataSerializeMenuPlugin::_bind_methods() {
-	ClassDB::bind_static_method("DataSerializeMenuPlugin", D_METHOD("open", "action", "object", "property", "argument"), &DataSerializeMenuPlugin::open, DEFVAL(String()));
 }
 
 DataSerializeMenuPlugin::~DataSerializeMenuPlugin() {

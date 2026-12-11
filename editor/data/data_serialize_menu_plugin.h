@@ -81,9 +81,6 @@ public:
 	// Registers the plugin in the three slots and listens to the moves of the FileSystem dock.
 	static void create();
 	static void cleanup();
-	// For scripted checks (`action`: serialize with `argument` = format name, deserialize with `argument` = file, sqlite_create,
-	// sqlite_insert). `p_property` empty: a Node is a node tree, any other Object a resource.
-	static void open(const String &p_action, Object *p_object, const StringName &p_property, const String &p_argument);
 	static void set_sqlite_handler(const Callable &p_handler) { sqlite_handler = p_handler; }
 
 	// The submenus (ids are the index of the format), for the resource menu of the Inspector dock.

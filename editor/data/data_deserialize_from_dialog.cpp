@@ -598,7 +598,7 @@ void DataDeserializeFromDialog::_confirmed() {
 	DataTransferMemory::store_format(format.name, memory);
 }
 
-void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request, const String &p_path) {
+void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request) {
 	request = p_request;
 	updating = true;
 	replace_radio->set_pressed(true);
@@ -613,10 +613,6 @@ void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request, 
 		file_dialog->add_filter("*." + candidate.ending, candidate.name);
 	}
 	file_dialog->add_filter(all, TTR("Data Files"));
-	if (!p_path.is_empty()) {
-		_file_selected(p_path);
-		return;
-	}
 	file_dialog->popup_file_dialog();
 }
 
