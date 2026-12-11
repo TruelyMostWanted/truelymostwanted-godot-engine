@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/timer.h"
+#include "scene/theme/theme_db.h"
 
 void JSONEdit::set_options(const Ref<JSONOptions> &p_options) {
 	options = p_options;
@@ -52,6 +53,12 @@ void JSONEdit::_text_changed() {
 	if (timer->is_inside_tree()) {
 		timer->start(MAX(check_delay, 0.001f));
 	}
+}
+
+void JSONEdit::_text_set() {
+	// `text = ...` from code: the old mark belongs to the old text.
+	_clear_mark();
+	_text_changed();
 }
 
 void JSONEdit::_clear_mark() {
@@ -76,7 +83,7 @@ void JSONEdit::check() {
 		result = reader->get_result();
 		if (result->get_error_line() > 0 && result->get_error_line() <= get_line_count()) {
 			marked_line = result->get_error_line() - 1;
-			set_line_background_color(marked_line, Color(1, 0.3f, 0.3f, 0.25f));
+			set_line_background_color(marked_line, theme_cache.mark_color);
 		}
 		emit_signal(SNAME("checked"), result);
 		return;
@@ -105,6 +112,8 @@ void JSONEdit::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "check_delay", PROPERTY_HINT_RANGE, "0,10,0.01,or_greater,suffix:s"), "set_check_delay", "get_check_delay");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_check_size", PROPERTY_HINT_RANGE, "-1,1000000000,1,or_greater,suffix:B"), "set_max_check_size", "get_max_check_size");
 
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, JSONEdit, mark_color);
+
 	ADD_SIGNAL(MethodInfo("checked", PropertyInfo(Variant::OBJECT, "result", PROPERTY_HINT_RESOURCE_TYPE, "DataResult")));
 }
 
@@ -115,4 +124,5 @@ JSONEdit::JSONEdit() {
 	add_child(timer, false, INTERNAL_MODE_FRONT);
 	timer->connect("timeout", callable_mp(this, &JSONEdit::check));
 	connect("text_changed", callable_mp(this, &JSONEdit::_text_changed));
+	connect("text_set", callable_mp(this, &JSONEdit::_text_set));
 }

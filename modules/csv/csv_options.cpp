@@ -184,8 +184,8 @@ void CSVOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mapping", "mapping"), &CSVOptions::set_mapping);
 	ClassDB::bind_method(D_METHOD("get_mapping"), &CSVOptions::get_mapping);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "key"), "set_key", "get_key");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "separator"), "set_separator", "get_separator");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "key", PROPERTY_HINT_PLACEHOLDER_TEXT, "None; a Dictionary gets a generated key column"), "set_key", "get_key");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "separator", PROPERTY_HINT_PLACEHOLDER_TEXT, "Detect when reading; comma (tab for .tsv) when writing"), "set_separator", "get_separator");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "header"), "set_header", "has_header");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "line_ending", PROPERTY_HINT_ENUM, "LF,CRLF"), "set_line_ending", "get_line_ending");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layout", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout"), "set_layout", "get_layout");

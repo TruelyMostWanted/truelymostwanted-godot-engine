@@ -49,7 +49,12 @@ class JSONEdit : public CodeEdit {
 	Timer *timer = nullptr;
 	int marked_line = -1;
 
+	struct ThemeCache {
+		Color mark_color;
+	} theme_cache;
+
 	void _text_changed();
+	void _text_set();
 	void _clear_mark();
 
 protected:

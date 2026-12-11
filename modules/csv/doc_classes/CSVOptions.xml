@@ -44,7 +44,7 @@
 		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" enum="CSVOptions.LineEndingStyle" default="0">
 			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEndingStyle].
 		</member>
-		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become values: enum form, color form, name case and selection. Setting [code]null[/code] gives a fresh default.
 		</member>
 		<member name="separator" type="String" setter="set_separator" getter="get_separator" default="&quot;&quot;">

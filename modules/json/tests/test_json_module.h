@@ -522,9 +522,14 @@ TEST_CASE("[SceneTree][JSONEdit] The check marks the error line") {
 	edit->check();
 	CHECK(edit->get_result()->get_error() == ERR_PARSE_ERROR);
 	CHECK(edit->get_result()->get_error_line() == 3);
-	edit->set_text("[1]");
+	CHECK(edit->get_line_background_color(2).a > 0);
+	// Valid text set from code: the old mark goes at once and the next check is clean.
+	edit->set_text("[\n1,\n2\n]");
+	CHECK(edit->get_line_background_color(2) == Color(0, 0, 0, 0));
 	edit->check();
 	CHECK(edit->get_result()->is_ok());
+	CHECK(edit->get_result()->get_error_line() == 0);
+	CHECK(edit->get_line_background_color(2) == Color(0, 0, 0, 0));
 	memdelete(edit);
 }
 
