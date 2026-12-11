@@ -25,7 +25,7 @@
 - `master`: pure copy of `upstream/master`, **no own commits**.
 - `truely-godot-engine`: default branch, our engine. Feature branches start here, named `<issue number, two digits or more>-<type>-<name>`.
 - Remotes: `origin` = this fork (push), `upstream` = godotengine/godot (fetch only).
-- Godot 4.8 beta, C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0-beta` from the local NuGet folder.
+- Godot 4.8 stable, C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0` from the local NuGet folder.
 - Build: `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3).
 
 ## Rules for agents
