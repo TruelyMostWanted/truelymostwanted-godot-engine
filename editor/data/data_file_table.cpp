@@ -959,10 +959,10 @@ Ref<DataFileTable> DataFileTable::create_for(const Ref<Resource> &p_resource, co
 	ERR_FAIL_V_MSG(Ref<DataFileTable>(), vformat("No data table source of kind \"%s\".", p_location.kind));
 }
 
-// At least two records and a key that every record has.
+// At least one record and a key that every record has; a one-record file is a table of one row (#873).
 static bool _data_file_table_has_shared_key(const Array &p_records) {
 	// A list of unrelated objects is no table to open on double-click ("Open in Data Tables Dock" still opens it).
-	if (p_records.size() < 2) {
+	if (p_records.is_empty() || p_records[0].get_type() != Variant::DICTIONARY) {
 		return false;
 	}
 	const Dictionary first = p_records[0];

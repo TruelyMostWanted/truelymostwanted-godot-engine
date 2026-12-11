@@ -814,7 +814,9 @@ void FileDataTablesDock::_update_grid() {
 	}
 	const String error = file->data->get_error_message();
 	const bool is_csv = Object::cast_to<CSV>(file->data.ptr()) != nullptr;
-	if (!error.is_empty()) {
+	if (!is_csv && file->file->get_text().strip_edges().is_empty()) {
+		_show_empty(TTR("This file is empty."), TTR("Write a list of records in the script editor to make a table."), false);
+	} else if (!error.is_empty()) {
 		const int line = file->data->get_error_line();
 		_show_empty(line > 0 ? vformat(TTR("The text has an error in line %d."), line + (file->data->is_class("JSON") ? 1 : 0)) : TTR("The text has an error."), error + "\n" + TTR("Fix it in the script editor."), false);
 	} else if (is_csv && file->file->get_text().strip_edges().is_empty()) {
@@ -1726,8 +1728,14 @@ void FileDataTablesDockPlugin::edit(Object *p_object) {
 }
 
 bool FileDataTablesDockPlugin::handles(Object *p_object) const {
-	// A nested file opens in the Tree dock only; it can still be shown here on request.
-	return FileDataTablesDock::can_show(p_object) && !FileDataTreeDock::can_open_automatically(p_object);
+	// A nested file opens in the Tree dock only; it can still be shown here on request. Every other data file opens here,
+	// also one without a table (`[]`, `{}`, a scalar, an empty file): the dock says why it shows no table instead of
+	// keeping the previous file (#873).
+	const TextFile *file = Object::cast_to<TextFile>(p_object);
+	if (!file || FileDataTreeDock::can_open_automatically(p_object)) {
+		return false;
+	}
+	return FileDataTablesDock::can_show(p_object) || (EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))) && Object::cast_to<TextDataFile>(p_object));
 }
 
 void FileDataTablesDockPlugin::make_visible(bool p_visible) {

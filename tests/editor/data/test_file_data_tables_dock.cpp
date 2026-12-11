@@ -146,6 +146,20 @@ TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too larg
 	CHECK_FALSE(DataFileTable::can_open_automatically(json));
 }
 
+TEST_CASE("[FileDataTablesDock] A one-record file opens as a table of one row") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"([{"id": 1, "name": "solo"}])", true) == OK);
+	CHECK(DataFileTable::can_open_automatically(json));
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
+	REQUIRE(locations.size() == 1);
+	const Ref<DataFileTable> file = DataFileTable::create_for(json, locations[0]);
+	REQUIRE(file.is_valid());
+	CHECK(file->get_row_count() == 1);
+	REQUIRE(json->parse("[]", true) == OK);
+	CHECK_FALSE(DataFileTable::can_open_automatically(json)); // No record: the dock says that it holds no table.
+}
+
 TEST_CASE("[FileDataTablesDock] The dock shows files that hold a table") {
 	Ref<JSON> json;
 	json.instantiate();
