@@ -202,7 +202,7 @@ TEST_CASE("[LoadRequest] finish() ends a custom step with an error and a DataRes
 	CHECK(request->get_state() == LoadRequest::STATE_FAILED);
 	CHECK(request->get_error() == ERR_PARSE_ERROR);
 	CHECK(other->get_result().is_null());
-	SIGNAL_CHECK("failed", _emissions(1));
+	SIGNAL_CHECK("failed", _emissions(1, Array({ int(ERR_PARSE_ERROR) })));
 	SIGNAL_UNWATCH(request.ptr(), "failed");
 
 	Ref<LoadRequest> ok_request;
