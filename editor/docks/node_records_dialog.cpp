@@ -414,15 +414,27 @@ void NodeRecordsDialog::_update_preview() {
 	if (full.is_null()) {
 		text = !message.is_empty() ? message : (entries.is_empty() ? TTR("No nodes.") : TTR("The filter matches no node or variable."));
 	} else {
-		text = vformat(TTR("Preview: the first %d of %d records, %d columns"), MIN(full->get_row_count(), PREVIEW_ROWS), full->get_row_count(), full->get_column_count());
+		const int rows_total = full->get_row_count();
+		const int columns = full->get_column_count();
+		const String records = vformat(TTRN("the first %d of %d record", "the first %d of %d records", rows_total), MIN(rows_total, PREVIEW_ROWS), rows_total);
+		text = vformat(TTR("Preview: %s, %s"), records, vformat(TTRN("%d column", "%d columns", columns), columns));
 	}
 	preview_label->set_text(text);
-	// A filter that matches nothing is shown in the error color.
+	// A filter that matches nothing is shown in the error color and the message is the tooltip.
 	if (full.is_null() && !entries.is_empty()) {
-		filter_edit->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+		const Color error_color = get_theme_color(SNAME("error_color"), EditorStringName(Editor));
+		filter_edit->add_theme_color_override(SceneStringName(font_color), error_color);
+		preview_label->add_theme_color_override(SceneStringName(font_color), error_color);
+		filter_edit->set_tooltip_text(text);
 	} else {
 		filter_edit->remove_theme_color_override(SceneStringName(font_color));
+		preview_label->remove_theme_color_override(SceneStringName(font_color));
+		filter_edit->set_tooltip_text(_filter_tooltip());
 	}
+}
+
+String NodeRecordsDialog::_filter_tooltip() {
+	return TTR("Which nodes and variables become records, separated by commas.\nc:Class keeps only nodes of that class, for example c:Control.\np:name adds a variable; a dot reads a value inside it, for example p:material.albedo_color is the albedo color of the material.\nAn empty filter takes all variables of the nodes' scripts.");
 }
 
 void NodeRecordsDialog::_set_entry(const String &p_entry, bool p_on) {
@@ -499,6 +511,7 @@ void NodeRecordsDialog::popup_create(Node *p_node) {
 	set_title(vformat(TTR("Create Node Records - %s"), String(p_node->get_name())));
 	updating = true;
 	include_check->set_text(vformat(TTR("Include \"%s\""), String(p_node->get_name())));
+	include_check->set_tooltip_text(vformat(TTR("Also make a record of \"%s\" itself."), String(p_node->get_name())));
 	_load_choice(p_node);
 	updating = false;
 	_rebuild_classes();
@@ -563,7 +576,8 @@ void NodeRecordsDialog::_apply_file_selected(const String &p_path) {
 	undo_redo->create_action(TTR("Apply Node Records"), UndoRedo::MERGE_DISABLE, EditorNode::get_singleton()->get_edited_scene());
 	add_apply_changes(changes, undo_redo);
 	undo_redo->commit_action();
-	EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied \"%s\": %d variables changed."), p_path.get_file(), (int)changes.size()), EditorToaster::SEVERITY_INFO);
+	const int changed = changes.size();
+	EditorToaster::get_singleton()->popup_str(vformat(TTRN("Applied \"%s\": %d variable changed.", "Applied \"%s\": %d variables changed.", changed), p_path.get_file(), changed), EditorToaster::SEVERITY_INFO);
 }
 
 void NodeRecordsDialog::_notification(int p_what) {
@@ -590,9 +604,12 @@ NodeRecordsDialog::NodeRecordsDialog() {
 	scope_button->add_item(TTR("Children"));
 	scope_button->add_item(TTR("Descendants"));
 	scope_button->select(1);
+	scope_button->set_tooltip_text(TTR("Children: only the direct child nodes.\nDescendants: the child nodes and all nodes below them."));
 	scope_button->connect(SceneStringName(item_selected), callable_mp(this, &NodeRecordsDialog::_options_changed).unbind(1));
 	options->add_child(scope_button);
 	include_check = memnew(CheckBox);
+	include_check->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	include_check->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	include_check->connect(SceneStringName(toggled), callable_mp(this, &NodeRecordsDialog::_options_changed).unbind(1));
 	options->add_child(include_check);
 
@@ -607,7 +624,7 @@ NodeRecordsDialog::NodeRecordsDialog() {
 	class_tree = memnew(Tree);
 	class_tree->set_hide_root(true);
 	class_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	class_tree->set_custom_minimum_size(Size2(260, 200) * EDSCALE);
+	class_tree->set_custom_minimum_size(Size2(260, 120) * EDSCALE);
 	class_tree->connect(SceneStringName(item_selected), callable_mp(this, &NodeRecordsDialog::_class_selected));
 	class_tree->connect(SNAME("item_edited"), callable_mp(this, &NodeRecordsDialog::_class_edited));
 	class_box->add_child(class_tree);
@@ -620,7 +637,7 @@ NodeRecordsDialog::NodeRecordsDialog() {
 	property_tree = memnew(Tree);
 	property_tree->set_hide_root(true);
 	property_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	property_tree->set_custom_minimum_size(Size2(260, 200) * EDSCALE);
+	property_tree->set_custom_minimum_size(Size2(260, 120) * EDSCALE);
 	property_tree->connect(SNAME("item_edited"), callable_mp(this, &NodeRecordsDialog::_property_edited));
 	property_box->add_child(property_tree);
 
@@ -630,12 +647,13 @@ NodeRecordsDialog::NodeRecordsDialog() {
 	filter_edit = memnew(LineEdit);
 	filter_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	filter_edit->set_clear_button_enabled(true);
-	filter_edit->set_placeholder(TTR("All variables of the scripts: c:Control, p:visible"));
-	filter_edit->set_tooltip_text(TTR("The selection of the records: p:variable (a dotted path such as p:material.albedo_color), c:Class (only nodes of the class)."));
+	filter_edit->set_placeholder(TTR("e.g. c:Control, p:visible (empty: all script variables)"));
+	filter_edit->set_tooltip_text(_filter_tooltip());
 	filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &NodeRecordsDialog::_filter_changed));
 	filter_box->add_child(filter_edit);
 	copy_button = memnew(Button);
 	copy_button->set_text(TTR("Copy"));
+	copy_button->set_tooltip_text(TTR("Copy the filter text to the clipboard, to use it in a script."));
 	copy_button->connect(SceneStringName(pressed), callable_mp(this, &NodeRecordsDialog::_copy_filter));
 	filter_box->add_child(copy_button);
 	filter_timer = memnew(Timer);
@@ -649,7 +667,7 @@ NodeRecordsDialog::NodeRecordsDialog() {
 	preview = memnew(EditorDataTableGrid);
 	preview->set_editable(false);
 	preview->set_row_limit(PREVIEW_ROWS);
-	preview->set_custom_minimum_size(Size2(0, 220) * EDSCALE);
+	preview->set_custom_minimum_size(Size2(0, 140) * EDSCALE);
 	preview->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main->add_child(preview);
 
