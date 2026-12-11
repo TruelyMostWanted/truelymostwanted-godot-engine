@@ -1034,6 +1034,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
 	theme->set_color("title_type_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
+	theme->set_color("row_stripe_color", "DataTableGrid", Color(0, 0, 0, 0));
 	theme->set_color("row_header_duplicate_color", "DataTableGrid", Color(1, 0.45, 0.4));
 	theme->set_icon("checked", "DataTableGrid", icons["checked"]);
 	theme->set_icon("unchecked", "DataTableGrid", icons["unchecked"]);

@@ -506,6 +506,13 @@ void FileDataTreeDock::_update_attributes() {
 			continue;
 		}
 		TreeItem *item = attribute_tree->create_item(root);
+		if (item->get_index() % 2 == 1) {
+			// Every second row, with the stripe color of the editor theme's grids (`tree-dock-view.png`).
+			const Color stripe = get_theme_color(SNAME("row_stripe_color"), SNAME("DataTableGrid"));
+			for (int column = 0; column < attribute_tree->get_columns(); column++) {
+				item->set_custom_bg_color(column, stripe);
+			}
+		}
 		item->set_metadata(0, attribute.segment);
 		item->set_text(0, attribute.name);
 		item->set_text(1, FileDataTreeModel::get_type_name(attribute.type));

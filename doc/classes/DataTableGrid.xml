@@ -566,6 +566,9 @@
 		<theme_item name="row_header_duplicate_color" data_type="color" type="Color" default="Color(1, 0.45, 0.4, 1)">
 			Text color of a key in the row header that an earlier row uses already.
 		</theme_item>
+		<theme_item name="row_stripe_color" data_type="color" type="Color" default="Color(0, 0, 0, 0)">
+			Background of every second row. Transparent: the rows have no stripes.
+		</theme_item>
 		<theme_item name="title_button_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
 			Text color of the column titles.
 		</theme_item>

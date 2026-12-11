@@ -240,6 +240,7 @@ private:
 		Color title_button_color;
 		Color title_type_color;
 		Color guide_color;
+		Color row_stripe_color; // Every second row; transparent: no stripes.
 		Color row_header_duplicate_color;
 
 		Ref<Texture2D> checked;

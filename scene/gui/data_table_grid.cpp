@@ -1147,6 +1147,8 @@ void DataTableGrid::_notification(int p_what) {
 					draw_style_box(focused ? theme_cache.selected_focus_style : theme_cache.selected_style, row_rect);
 				} else if (view_row == hovered_view_row && theme_cache.hovered_style.is_valid()) {
 					draw_style_box(theme_cache.hovered_style, row_rect);
+				} else if (view_row % 2 == 1 && theme_cache.row_stripe_color.a > 0) {
+					draw_rect(row_rect, theme_cache.row_stripe_color); // Every second row (`tables-dock-view.png`).
 				}
 				for (int column = first_column; column < last_column; column++) {
 					const Rect2 cell(edges[column], y, edges[column + 1] - edges[column], row_height);
@@ -3449,6 +3451,7 @@ void DataTableGrid::_bind_methods() {
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_button_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_type_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_stripe_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_header_duplicate_color);
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, checked);
