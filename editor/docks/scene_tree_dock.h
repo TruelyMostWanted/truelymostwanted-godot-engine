@@ -39,7 +39,7 @@ class CheckBox;
 class EditorData;
 class EditorSelection;
 class MenuButton;
-class NodeTableDialog;
+class NodeRecordsDialog;
 class PanelContainer;
 class RenameDialog;
 class ReparentDialog;
@@ -97,8 +97,8 @@ class SceneTreeDock : public EditorDock {
 		TOOL_CENTER_PARENT,
 		TOOL_HIDE_FILTERED_OUT_PARENTS,
 		TOOL_ACCESSIBILITY_WARNINGS,
-		TOOL_CREATE_NODE_TABLE,
-		TOOL_APPLY_NODE_TABLE,
+		TOOL_CREATE_NODE_RECORDS,
+		TOOL_APPLY_NODE_RECORDS,
 	};
 
 	enum {
@@ -117,7 +117,7 @@ class SceneTreeDock : public EditorDock {
 
 	CreateDialog *create_dialog = nullptr;
 	RenameDialog *rename_dialog = nullptr;
-	NodeTableDialog *node_table_dialog = nullptr; // #615
+	NodeRecordsDialog *node_records_dialog = nullptr; // #838
 
 	Button *button_add = nullptr;
 	Button *button_instance = nullptr;

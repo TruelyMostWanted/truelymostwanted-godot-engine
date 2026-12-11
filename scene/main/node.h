@@ -38,7 +38,6 @@
 #include "core/templates/iterable.h"
 #include "scene/scene_string_names.h" // IWYU pragma: export. Make available to all Nodes.
 
-class DataTable;
 class MultiplayerAPI;
 class NodePath;
 class Resource;
@@ -132,14 +131,6 @@ public:
 		AUTO_TRANSLATE_MODE_INHERIT,
 		AUTO_TRANSLATE_MODE_ALWAYS,
 		AUTO_TRANSLATE_MODE_DISABLED,
-	};
-
-	// The nodes of a node table (#614).
-	enum NodeTableMode {
-		NODE_TABLE_CHILDREN,
-		NODE_TABLE_DESCENDANTS,
-		NODE_TABLE_SELF_AND_CHILDREN,
-		NODE_TABLE_SELF_AND_DESCENDANTS,
 	};
 
 	struct Comparator {
@@ -577,11 +568,15 @@ public:
 
 	NodePath get_path() const;
 	NodePath get_path_to(RequiredParam<const Node> p_node, bool p_use_unique_path = false) const;
+	// The `from` paths a data file holds (#837): `anchor.get_node(path)` finds this node again.
+	NodePath get_path_from_node(RequiredParam<const Node> p_node) const;
+	NodePath get_path_from_root() const;
+	NodePath get_path_from_window() const;
+	NodePath get_path_from_viewport() const;
+	NodePath get_path_to_root() const;
+	NodePath get_path_to_window() const;
+	NodePath get_path_to_viewport() const;
 	Node *find_common_parent_with(const Node *p_node) const;
-
-	// Thin wrappers over DataTable.create_from_nodes() and DataTable.apply_to_nodes() (#614).
-	Ref<DataTable> create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter = PackedStringArray(), bool p_use_relative_paths = true) const;
-	Error apply_node_table(const Ref<DataTable> &p_table);
 
 	void add_to_group(const StringName &p_identifier, bool p_persistent = false);
 	void remove_from_group(const StringName &p_identifier);
@@ -923,7 +918,6 @@ VARIANT_BITFIELD_CAST(Node::ProcessThreadMessages);
 VARIANT_ENUM_CAST(Node::InternalMode);
 VARIANT_ENUM_CAST(Node::PhysicsInterpolationMode);
 VARIANT_ENUM_CAST(Node::AutoTranslateMode);
-VARIANT_ENUM_CAST(Node::NodeTableMode);
 
 typedef HashSet<Node *, Node::Comparator> NodeSet;
 
