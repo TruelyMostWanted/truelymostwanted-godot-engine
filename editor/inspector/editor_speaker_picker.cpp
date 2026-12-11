@@ -81,7 +81,7 @@ Vector<int> EditorSpeakerPicker::rank_speakers(const Vector<Ref<DialogueSpeaker>
 	}
 	Ref<FuzzySearch> fuzzy;
 	fuzzy.instantiate();
-	fuzzy->set_max_results(p_speakers.size());
+	fuzzy->set_max_results(MAX(1, p_speakers.size()));
 	for (const Ref<FuzzySearchMatch> &match : fuzzy->search_all(query, targets)) {
 		result.push_back(match->get_original_index());
 	}

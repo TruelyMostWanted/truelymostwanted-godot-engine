@@ -1266,7 +1266,7 @@ void PopupMenu::_filter_items(const String &p_query) {
 	}
 
 	FuzzySearch fuzzy;
-	fuzzy.set_max_results(search_candidates.size());
+	fuzzy.set_max_results(MAX(1, search_candidates.size())); // Truely (#875): a menu without items has no candidate.
 	fuzzy.set_max_misses(search_bar_fuzzy_search_max_misses);
 	fuzzy.set_use_exact_tokens(!search_bar_fuzzy_search_enabled);
 
