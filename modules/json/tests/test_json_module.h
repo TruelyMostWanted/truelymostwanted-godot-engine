@@ -44,6 +44,7 @@
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -513,8 +514,10 @@ TEST_CASE("[JSONDeserializer] request_ reads a typed array and reports the resul
 	DirAccess::remove_file_or_error(path);
 }
 
-TEST_CASE("[JSONEdit] The check marks the error line") {
+TEST_CASE("[SceneTree][JSONEdit] The check marks the error line") {
+	// A CodeEdit needs its theme from the tree before it draws a line color.
 	JSONEdit *edit = memnew(JSONEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
 	edit->set_text("[\n1,\n}\n]");
 	edit->check();
 	CHECK(edit->get_result()->get_error() == ERR_PARSE_ERROR);
