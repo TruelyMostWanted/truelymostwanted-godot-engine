@@ -38,10 +38,10 @@
 		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
 			The name of the key column. With a typed [Dictionary] target the file is keyed by that column; with an [Array] target the lines are read in order and a key that appears twice is [constant @GlobalScope.ERR_DUPLICATE_SYMBOL]. Empty with a [Dictionary]: the generated column [code skip-lint]key[/code]. A name that is no variable is [constant @GlobalScope.ERR_INVALID_PARAMETER].
 		</member>
-		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout" default="null">
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 			The names and types of the columns. It types the text cells when a call names no type; without a type and a layout all cells stay [String].
 		</member>
-		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" default="0" enum="LineEndingStyle">
+		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" enum="CSVOptions.LineEndingStyle" default="0">
 			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEndingStyle].
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="DataMapperOptions">
