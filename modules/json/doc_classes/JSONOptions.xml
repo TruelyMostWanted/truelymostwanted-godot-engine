@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a JSON file is written and read: indent, entry name, layout, mapping.
+	</brief_description>
+	<description>
+		[JSONOptions] holds what the JSON calls need beyond the value: the [member indent], the entry [member name], a [member layout] that types plain values, and the [member mapping] of objects to values. [code]JSONOptions.new()[/code] has the engine defaults. A call without options uses the Project Settings [code]data_files/json/*[/code] and [code]data_files/mapping/*[/code]; [method create_from_project_settings] fills a new object with them.
+		[codeblocks]
+		[gdscript]
+		var options := JSONOptions.new()
+		options.name = "items"
+		JSONSerializer.serialize_to_file("user://items.json", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new JsonOptions { Name = "items" };
+		JsonSerializer.SerializeToFile("user://items.json", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="JSONOptions" />
+			<description>
+				Returns new options filled from the Project Settings [code]data_files/json/indent[/code] and [code]data_files/mapping/*[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			Reserved for [code]request_[/code] calls that build resources of classes without a converter on a worker thread. Ignored without threads (Web).
+		</member>
+		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;	&quot;">
+			The indent of one level: tabs or spaces only. An empty string writes the whole file on one line without spaces. Other characters are refused with an error.
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			Types plain values when a call names no type (enum names, colors, [code]vector2i[/code]). A layout file next to the data wins over it.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become plain values: enum form, color form, name case, selection. Setting [code]null[/code] gives a fresh default.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The entry of the top object that holds the list. Empty: the top of the file is the list [code][ ... ][/code]. With [code]items[/code]: [code]{ "items": [ ... ] }[/code]. The reader takes exactly that entry or fails with [constant ERR_DOES_NOT_EXIST]; the writer replaces it and copies the other entries.
+		</member>
+	</members>
+</class>

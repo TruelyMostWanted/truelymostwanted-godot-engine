@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONEdit" inherits="CodeEdit" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A code editor for JSON text that marks the first error.
+	</brief_description>
+	<description>
+		[JSONEdit] parses its text [member check_delay] seconds after the last change and marks the line of the first error. The check reads [member JSONOptions.name] (it reports a missing entry) and [member JSONOptions.layout] (it reports a value that does not convert as a warning), not the indent. Texts longer than [member max_check_size] bytes are not checked.
+		Setting [member TextEdit.text] from code clears the old mark at once and starts the same delayed check as typing; call [method check] to get the result right away.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="check">
+			<return type="void" />
+			<description>
+				Checks the text now, marks the line of the first error with [theme_item mark_color] (or clears the old mark) and emits [signal checked]. Without a call the check runs [member check_delay] seconds after the last change, also after [member TextEdit.text] is set from code, but only while the node is in the scene tree.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the result of the last check: the error with line and column, and the warnings.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="check_delay" type="float" setter="set_check_delay" getter="get_check_delay" default="0.5">
+			Seconds without typing before the text is checked.
+		</member>
+		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
+			The largest text in bytes that is checked. [code]-1[/code] checks every size.
+		</member>
+		<member name="options" type="JSONOptions" setter="set_options" getter="get_options">
+			The options of the check. [code]null[/code] uses the Project Settings.
+		</member>
+	</members>
+	<signals>
+		<signal name="checked">
+			<param index="0" name="result" type="DataResult" />
+			<description>
+				Emitted after a check.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="mark_color" data_type="color" type="Color" default="Color(0.9, 0.29, 0.3, 0.2)">
+			The background color of the line of the first error. In the editor it follows the editor setting [code]text_editor/theme/highlighting/mark_color[/code].
+		</theme_item>
+	</theme_items>
+</class>

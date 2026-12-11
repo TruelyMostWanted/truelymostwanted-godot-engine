@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a JSON file record by record.
+	</brief_description>
+	<description>
+		[JSONReader] reads the top list of a JSON file, or the list under [member JSONOptions.name], one record at a time. Memory use is one 64 KiB chunk and one record, not the file. Numbers without a point or exponent read as [int]. Comments and trailing commas are refused.
+
+		A top object without a name is one record (at most 16 MiB). [method open] always returns a reader: after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error. After an error [method read_record] returns [code]null[/code] and [method is_eof] is [code]true[/code].
+		[codeblocks]
+		[gdscript]
+		var reader := JSONReader.open("user://statistics.json")
+		while not reader.is_eof():
+		    var record: Dictionary = reader.read_record()
+		reader.close()
+		[/gdscript]
+		[csharp]
+		var reader = JsonReader.Open("user://statistics.json");
+		while (!reader.IsEof())
+		{
+		    var record = (Godot.Collections.Dictionary)reader.ReadRecord();
+		}
+		reader.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. The reader is at its end afterwards.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based line of the next byte.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the error with line and column, and the warnings (a key twice in one object, an integer outside 64 bits). The result never has a value.
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when no record follows, also after an error.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the file is open.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="JSONReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="JSONOptions" default="null" />
+			<description>
+				Opens [param path] and returns a reader. [param options] [code]null[/code] uses the Project Settings.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record as plain values ([Dictionary], [Array], numbers, [String], [bool], [code]null[/code]), or [code]null[/code] at the end and after an error.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Reads up to [param count] records.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -597,6 +597,9 @@
 		<member name="compression/formats/zstd/window_log_size" type="int" setter="" getter="" default="27">
 			Largest size limit (in power of 2) allowed when compressing using long-distance matching with Zstandard. Higher values can result in better compression, but will require more memory when compressing and decompressing.
 		</member>
+		<member name="data_files/json/indent" type="int" setter="" getter="" default="0">
+			The indent of one level that the JSON writers use when a call has no options: [code]0[/code] a tab, [code]1[/code] two spaces, [code]2[/code] four spaces, [code]3[/code] none (the file is written on one line). See [member JSONOptions.indent].
+		</member>
 		<member name="data_files/mapping/color_form" type="int" setter="" getter="" default="0">
 			How a [Color] is written by [DataMapper] and the data files when a call has no options: [code]0[/code] a hex code, [code]1[/code] its parts. See [enum DataMapperOptions.ColorStyle]. Reading accepts every form.
 		</member>

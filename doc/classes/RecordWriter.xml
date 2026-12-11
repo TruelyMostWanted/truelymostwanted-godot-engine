@@ -4,14 +4,14 @@
 		Base class of the writers that write a table file record by record.
 	</brief_description>
 	<description>
-		A [RecordWriter] writes a text table file one record at a time, from a [Dictionary] of cells keyed by column name or from an [Array] of values. Memory use is one record and a 64 KiB write buffer, not the size of the document, so it suits tables that are too large to build a [DataTable] or a whole text for. There is one subclass per format: [CSVWriter], [INIWriter], [JSONWriter], [XMLWriter], [YAMLWriter] and [TOMLWriter]. The text is the same that [method DataTable.save] writes in that format. They cannot be created with [code]new()[/code] (except [XMLWriter], which also writes plain XML elements): open one with the static [code]open()[/code] of its subclass, or [code]open_buffer()[/code] to keep the output in memory.
+		A [RecordWriter] writes a text table file one record at a time, from a [Dictionary] of cells keyed by column name or from an [Array] of values. Memory use is one record and a 64 KiB write buffer, not the size of the document, so it suits tables that are too large to build a [DataTable] or a whole text for. There is one subclass per format: [CSVWriter], [INIWriter], [XMLWriter], [YAMLWriter] and [TOMLWriter]. The text is the same that [method DataTable.save] writes in that format. They cannot be created with [code]new()[/code] (except [XMLWriter], which also writes plain XML elements): open one with the static [code]open()[/code] of its subclass, or [code]open_buffer()[/code] to keep the output in memory.
 		[b]Setup:[/b] set the table name, row name, key column and columns first ([method set_table_name], [method set_row_name], [method set_key_column], [method set_columns]); they cannot change after the first record. Without [method set_columns], the columns are the field names of the records in the order they first appear. A cell that a record does not have is absent in the file. With a key column the records are written as a dictionary of records; the keys must be unique, a missing or repeated key is an error.
 		[b]Atomic save:[/b] a file is written to [code]path.tmp[/code] and moved over [code]path[/code] by [method close]. If anything fails before that (an invalid record, a full disk), the temporary file is deleted and the original file is left as it was. Freeing the last reference to a writer closes it. On an error the writer is closed: [method get_error] returns the error, and the writing methods return it.
 		[b]Whole document:[/b] [method close] writes what ends the document (a closing bracket, the closing root element). Call it, and check its result: the file is not complete before.
 		The file is written through [FileAccess], so [code]user://[/code] works on every platform, including the Web export. Nothing is written in a thread.
 		[codeblocks]
 		[gdscript]
-		var writer = JSONWriter.open("user://items.json")
+		var writer = CSVWriter.open("user://items.csv")
 		for i in 100000:
 			writer.write_record({"Id": i, "Name": "Item %d" % i})
 		if writer.close() != OK:
@@ -24,7 +24,7 @@
 		print(memory.get_text())
 		[/gdscript]
 		[csharp]
-		var writer = JsonWriter.Open("user://items.json");
+		var writer = CsvWriter.Open("user://items.csv");
 		for (int i = 0; i &lt; 100000; i++)
 		{
 		    writer.WriteRecord(new Godot.Collections.Dictionary { { "Id", i }, { "Name", $"Item {i}" } });

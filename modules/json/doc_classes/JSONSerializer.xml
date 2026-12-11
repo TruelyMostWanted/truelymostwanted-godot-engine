@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONSerializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes objects, typed arrays and values as JSON.
+	</brief_description>
+	<description>
+		[JSONSerializer] maps a value to plain values with [DataMapper] and writes them with [JSONWriter]. No type marker is written: the caller names the type when reading. Keys keep the order of the variables of the class.
+
+		The [code]try_[/code] forms return a [DataResult] with line and variable of an error instead of printing it. The [code]request_[/code] form returns a started [LoadRequest] that works in slices of the frame on the main thread; its [method LoadRequest.get_result] holds the [DataResult].
+		[codeblocks]
+		[gdscript]
+		var text := JSONSerializer.serialize(statistics)
+		JSONSerializer.serialize_to_file("user://statistics.json", statistics)
+		[/gdscript]
+		[csharp]
+		string text = JsonSerializer.Serialize(statistics);
+		JsonSerializer.SerializeToFile("user://statistics.json", statistics);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_layout_path" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="data_path" type="String" />
+			<param index="1" name="table" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the path of the layout file of a data file: [code]items.json[/code] gives [code]items_data_layout.json[/code]; with a table [code]items.objectives_data_layout.json[/code].
+			</description>
+		</method>
+		<method name="request_serialize_to_file" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="JSONOptions" default="null" />
+			<description>
+				Writes [param value] to [param path] in slices of the frame. The options are copied before the request starts.
+			</description>
+		</method>
+		<method name="save_layout" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="data_path" type="String" />
+			<param index="1" name="layout" type="DataLayout" />
+			<param index="2" name="table" type="String" default="&quot;&quot;" />
+			<description>
+				Writes the columns of [param layout] to the layout file of [param data_path]: five fields per column ([code]name[/code], [code]type[/code], [code]kind[/code], [code]enum_names[/code], [code]object_class[/code]).
+			</description>
+		</method>
+		<method name="serialize" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="JSONOptions" default="null" />
+			<description>
+				Returns [param value] as JSON text, or an empty string on an error (printed).
+			</description>
+		</method>
+		<method name="serialize_to_file" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="JSONOptions" default="null" />
+			<description>
+				Writes [param value] to [param path].
+			</description>
+		</method>
+		<method name="try_save_layout" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="data_path" type="String" />
+			<param index="1" name="layout" type="DataLayout" />
+			<param index="2" name="table" type="String" default="&quot;&quot;" />
+			<description>
+				Like [method save_layout], returns a [DataResult].
+			</description>
+		</method>
+		<method name="try_serialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="JSONOptions" default="null" />
+			<description>
+				Like [method serialize]; the value of the result is the text.
+			</description>
+		</method>
+		<method name="try_serialize_to_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="JSONOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], returns a [DataResult].
+			</description>
+		</method>
+	</methods>
+</class>

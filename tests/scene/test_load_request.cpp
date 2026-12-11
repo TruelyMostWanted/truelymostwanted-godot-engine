@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_load_request)
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
+#include "core/io/data_result.h"
 #include "core/io/dir_access.h"
 #include "core/io/files_manifest.h"
 #include "core/io/preloads.h"
@@ -183,6 +184,36 @@ TEST_CASE("[LoadRequest] Custom steps: counts, weights, coalesced signals, finis
 	SIGNAL_UNWATCH(request.ptr(), "started");
 	SIGNAL_UNWATCH(request.ptr(), "finished");
 	_unwatch(request);
+}
+
+TEST_CASE("[LoadRequest] finish() ends a custom step with an error and a DataResult") {
+	Ref<LoadRequest> request;
+	request.instantiate();
+	const Ref<LoadRequest> parse = request->add_custom("parse", 3);
+	const Ref<LoadRequest> other = request->add_custom("other", 1);
+	SIGNAL_WATCH(request.ptr(), "failed");
+	request->start();
+	const Ref<DataResult> result = DataResult::create(Variant(), ERR_PARSE_ERROR, "unexpected token", 4, 2);
+	parse->finish(ERR_PARSE_ERROR, result);
+	MessageQueue::get_singleton()->flush();
+	CHECK(parse->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(parse->get_error() == ERR_PARSE_ERROR);
+	CHECK(parse->get_result() == result);
+	CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(request->get_error() == ERR_PARSE_ERROR);
+	CHECK(other->get_result().is_null());
+	SIGNAL_CHECK("failed", _emissions(1, Array({ int(ERR_PARSE_ERROR) })));
+	SIGNAL_UNWATCH(request.ptr(), "failed");
+
+	Ref<LoadRequest> ok_request;
+	ok_request.instantiate();
+	const Ref<LoadRequest> step = ok_request->add_custom("parse", 3);
+	ok_request->start();
+	step->finish(OK, DataResult::create(Dictionary(), OK));
+	MessageQueue::get_singleton()->flush();
+	CHECK(step->is_finished());
+	CHECK(ok_request->is_finished());
+	CHECK(step->get_result()->is_ok());
 }
 
 static void _complete_on_thread(void *p_userdata) {

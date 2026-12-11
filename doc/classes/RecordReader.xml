@@ -4,7 +4,7 @@
 		Base class of the readers that read a table file record by record.
 	</brief_description>
 	<description>
-		A [RecordReader] reads a text table file one record at a time, as a [Dictionary] of the present cells keyed by column name. Memory use is one record and a 64 KiB read buffer, not the size of the file, so it suits files that are too large to load as a [DataTable]. There is one subclass per format: [CSVReader], [INIReader], [JSONReader], [XMLReader], [YAMLReader] and [TOMLReader]. A record is a row of a CSV file, a section of an INI file, an element of a JSON, YAML or TOML list, or a child element of the XML root. The syntax and the table layouts are the ones [method DataTable.load] reads from the same format.
+		A [RecordReader] reads a text table file one record at a time, as a [Dictionary] of the present cells keyed by column name. Memory use is one record and a 64 KiB read buffer, not the size of the file, so it suits files that are too large to load as a [DataTable]. There is one subclass per format: [CSVReader], [INIReader], [XMLReader], [YAMLReader] and [TOMLReader]. A record is a row of a CSV file, a section of an INI file, an element of a JSON, YAML or TOML list, or a child element of the XML root. The syntax and the table layouts are the ones [method DataTable.load] reads from the same format.
 		A reader is opened with the static [code]open()[/code] of its subclass (or [code]open_buffer()[/code] for bytes already in memory). It cannot be created with [code]new()[/code].
 		Records are read in order with [method read_record] or [method read_records]. [method skip_records] and [method seek_record] move to a record number, for example to show one page of a table: the reader remembers the file position of every 1024th record it has passed, so a jump reads at most 1024 records after the nearest known position. [method count_records] reads the file once to count the records, on the calling thread.
 		The reader looks one record ahead, so [method is_eof] is [code]true[/code] right after the last record has been read. At the end of the file, on an error and on [method close] the reader releases the file at once: the file can be deleted or overwritten while the reader is still referenced. [method seek_record] opens it again. [method close] ends the reader for good.
@@ -13,7 +13,7 @@
 		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread.
 		[codeblocks]
 		[gdscript]
-		var reader = JSONReader.open("user://items.json")
+		var reader = CSVReader.open("user://items.csv")
 		while not reader.is_eof():
 			var record = reader.read_record()
 			print(record["Name"])
@@ -22,7 +22,7 @@
 		reader.close()
 		[/gdscript]
 		[csharp]
-		var reader = JsonReader.Open("user://items.json");
+		var reader = CsvReader.Open("user://items.csv");
 		while (!reader.IsEof())
 		{
 		    var record = reader.ReadRecord();
@@ -130,12 +130,12 @@
 				Reads the whole file or buffer as one tree ([Dictionary] or [Array]) with the document parser of the format: the parser that also reads the files that do not stream. The tree is the [member TextDataFile.data] the format class gets from the same text. The text properties of the [code]format[/code] given to [code]open()[/code] apply (for example [member CSV.delimiter]); that instance is not changed. The record position does not change. Returns [code]null[/code] on an error; [method get_error_message] and [method get_error_line] tell why.
 				[codeblocks]
 				[gdscript]
-				var reader := JSONReader.open("user://items.json")
+				var reader := CSVReader.open("user://items.csv")
 				var first := reader.read_record()
 				var tree = reader.parse_document()
 				[/gdscript]
 				[csharp]
-				var reader = JsonReader.Open("user://items.json");
+				var reader = CsvReader.Open("user://items.csv");
 				var first = reader.ReadRecord();
 				var tree = reader.ParseDocument();
 				[/csharp]

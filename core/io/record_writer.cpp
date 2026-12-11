@@ -807,9 +807,9 @@ void INIWriter::_bind_methods() {
 	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options", "format"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }
 
-// JSONWriter: the framing of JSON.stringify() around one stringified record at a time.
+// JSONRecordWriter: the framing of JSON.stringify() around one stringified record at a time.
 
-Error JSONWriter::_write_begin() {
+Error JSONRecordWriter::_write_begin() {
 	indent = text_options.indent;
 	end_statement = indent.is_empty() ? "" : "\n";
 	spacing = text_options.json_spacing;
@@ -823,7 +823,7 @@ Error JSONWriter::_write_begin() {
 	return OK;
 }
 
-Error JSONWriter::_write_record() {
+Error JSONRecordWriter::_write_record() {
 	String text = JSON::stringify_spaced(_record_tree(false), indent, text_options.sort_keys, true, spacing);
 	if (!indent.is_empty()) {
 		text = text.replace("\n", "\n" + indent.repeat(depth + 1));
@@ -838,7 +838,7 @@ Error JSONWriter::_write_record() {
 	return OK;
 }
 
-Error JSONWriter::_write_end() {
+Error JSONRecordWriter::_write_end() {
 	const bool keyed = key_index >= 0;
 	if (record_count == 0) {
 		_write_ascii(keyed ? "{}" : "[]");
@@ -851,15 +851,13 @@ Error JSONWriter::_write_end() {
 	return OK;
 }
 
-Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
-	return _open_as<JSONWriter>(p_path, false, p_options, p_format);
+Ref<JSONRecordWriter> JSONRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<JSONWriter> JSONWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
-	return _open_as<JSONWriter>(String(), true, p_options, p_format);
+Ref<JSONRecordWriter> JSONRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONRecordWriter>(String(), true, p_options, p_format);
 }
 
-void JSONWriter::_bind_methods() {
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open", "path", "options", "format"), &JSONWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
-	ClassDB::bind_static_method("JSONWriter", D_METHOD("open_buffer", "options", "format"), &JSONWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+void JSONRecordWriter::_bind_methods() {
 }
