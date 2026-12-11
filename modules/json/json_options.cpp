@@ -148,8 +148,8 @@ void JSONOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mapping", "mapping"), &JSONOptions::set_mapping);
 	ClassDB::bind_method(D_METHOD("get_mapping"), &JSONOptions::get_mapping);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_entry_name", "get_entry_name");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent", PROPERTY_HINT_PLACEHOLDER_TEXT, "One line, no spaces"), "set_indent", "get_indent");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_PLACEHOLDER_TEXT, "The top of the file is the list"), "set_entry_name", "get_entry_name");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layout", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout"), "set_layout", "get_layout");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "build_on_worker"), "set_build_on_worker", "is_build_on_worker");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "mapping", PROPERTY_HINT_RESOURCE_TYPE, "DataMapperOptions", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_mapping", "get_mapping");
