@@ -90,7 +90,7 @@ protected:
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 
 public:
-	// Text options of the JSON writers (DataTable, JSONWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
+	// Text options of the JSON writers (DataTable, JSONRecordWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
 	// Truely: p_spacing keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps).
 	enum Whitespace {
 		SPACE_AFTER_COLON = 1,
