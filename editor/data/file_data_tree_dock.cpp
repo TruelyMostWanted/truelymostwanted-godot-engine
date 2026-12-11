@@ -1148,7 +1148,7 @@ void FileDataTreeDock::_apply_style() {
 	}
 	name_type->set_theme_type_variation(SNAME("FileDataOptionButton"));
 	files_tree->set_theme_type_variation(SNAME("FileDataList"));
-	nodes_tree->set_theme_type_variation(SNAME("FileDataList"));
+	nodes_tree->set_theme_type_variation(SNAME("FileDataNodeList"));
 	attribute_tree->set_theme_type_variation(SNAME("FileDataAttributeTable"));
 	for (PanelContainer *bar : { files_head, nodes_head, toolbar }) {
 		bar->set_theme_type_variation(SNAME("FileDataHeadBar"));

@@ -307,6 +307,10 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_constant("inner_item_margin_right", name, EDSCALE_RND(tree.margin_x));
 		}
 
+		// The Nodes list of the Tree dock is a tree: indented children and fold arrows (`tree-dock-view.png`).
+		p_theme->set_type_variation("FileDataNodeList", "FileDataList");
+		p_theme->set_constant("item_margin", "FileDataNodeList", EDSCALE_RND(16));
+
 		p_theme->set_type_variation("FileDataGrid", "DataTableGrid");
 		p_theme->set_stylebox("panel", "FileDataGrid", _box(p.panel));
 		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header));
