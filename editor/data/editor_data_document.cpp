@@ -139,6 +139,7 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 	if (after == before) {
 		return false;
 	}
+	_notify_text_set();
 	const Array change = DataTableActions::_text_change(before, after);
 	const String name = p_name.is_empty() ? TTR("Edit Text") : p_name;
 	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
@@ -167,7 +168,15 @@ void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo) {
 		return; // The text is not the one the step was made on.
 	}
 	file->set_text(text);
+	_notify_text_set();
 	emit_signal(SNAME("text_changed"));
+}
+
+void EditorDataDocument::_notify_text_set() {
+	// A data format resource emits `changed` when it parses the text; a plain TextFile (YAML) does not, and the docks follow it.
+	if (!Object::cast_to<TextDataFile>(file.ptr())) {
+		file->emit_changed();
+	}
 }
 
 void EditorDataDocument::_after_text_step() {

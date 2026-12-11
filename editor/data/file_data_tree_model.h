@@ -1,0 +1,82 @@
+/**************************************************************************/
+/*  file_data_tree_model.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/resource.h"
+#include "core/templates/local_vector.h"
+#include "editor/data/data_tree_adapter.h"
+
+// What the Tree dock shows of a data file (#875), without any control: which files it takes, which children of a node are
+// nodes and which are attributes, how a value reads as text and how typed text becomes a value. The dock and the unit tests
+// use it; the adapters (DataTreeAdapter) own the data and its edits.
+//
+// A node is a child that holds children (an object, a list of objects, an INI section, an XML element, a TOML table). An
+// attribute is every other child: a scalar, a short list of scalars, the attribute or text-only child element of an XML element.
+class FileDataTreeModel {
+public:
+	struct Attribute {
+		String segment; // The last segment of its path.
+		String name;
+		Variant value;
+		Variant::Type type = Variant::NIL;
+	};
+
+	// A resource the dock takes: a data text file of a nesting format with an adapter, not a CSV.
+	static bool is_tree_file(const Ref<Resource> &p_resource);
+	// The adapter of a file for which is_tree_file() is true; null otherwise.
+	static Ref<DataTreeAdapter> create_adapter(const Ref<Resource> &p_resource);
+
+	// The children of the node at `p_path` that are attributes, in file order.
+	static void get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes);
+	// The children that are nodes, in file order.
+	static void get_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, LocalVector<DataTreeAdapter::Entry> &r_nodes);
+	// True if the node has at least one child that is a node.
+	static bool has_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+	// All nodes below `p_path` (the node itself not counted), also the nested ones.
+	static int count_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+	// True if the node is a list of records (an indexed node whose items are nodes): the Tables dock can show it.
+	static bool is_record_list(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+
+	// `float`, `String`, `bool`, `int`, `Array`, ...
+	static String get_type_name(Variant::Type p_type);
+	// The types an attribute can change to (the adapter's list, or every plain type).
+	static Vector<Variant::Type> get_attribute_types(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+	// The value as shown in the Value column: `4.0` for a float, a glyph for a bool, `[a, b]` for a list.
+	static String get_value_text(const Variant &p_value);
+	// The text typed into the Value column as a value of `p_type`; false when it does not read as one.
+	static bool parse_value(const String &p_text, Variant::Type p_type, Variant &r_value);
+	// The value in another type (a number as text, text as a number, ...); false when the value has no such form.
+	static bool convert_value(const Variant &p_value, Variant::Type p_type, Variant &r_value);
+	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
+	static String get_unique_name(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, const String &p_base);
+	// The name of a long file shortened in the middle to at most `p_max_length` characters: `very_lo…ame.json`.
+	static String elide_middle(const String &p_text, int p_max_length);
+};

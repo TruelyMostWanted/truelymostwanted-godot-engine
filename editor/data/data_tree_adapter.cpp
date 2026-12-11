@@ -94,7 +94,9 @@ Ref<DataTreeAdapter> DataTreeAdapter::create_for(const Ref<Resource> &p_resource
 		for (int i = 0; i < factory_count; i++) {
 			if (object->is_class(factories[i].class_name)) {
 				adapter = factories[i].create(p_resource);
-				break;
+				if (adapter.is_valid()) {
+					break; // A factory of a base class (TextFile) may decline a resource that another one takes.
+				}
 			}
 		}
 	}

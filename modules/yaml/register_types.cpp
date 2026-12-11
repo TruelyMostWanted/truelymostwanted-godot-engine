@@ -51,6 +51,7 @@
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/yaml_syntax_highlighter.h"
+#include "editor/yaml_tree_adapter.h"
 
 static void _register_yaml_syntax_highlighter() {
 	Ref<EditorYAMLSyntaxHighlighter> highlighter;
@@ -95,6 +96,10 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_YAML, &_create_yaml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
+
+#ifdef TOOLS_ENABLED
+	DataTreeAdapter::register_adapter("TextFile", &YAMLTreeAdapter::create); // The Tree dock reads .yaml and .yml text files.
+#endif // TOOLS_ENABLED
 
 	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
 	register_yaml_data_table_codec();
