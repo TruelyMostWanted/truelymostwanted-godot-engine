@@ -1183,16 +1183,18 @@ void FileDataTablesDock::_apply_sort_order() {
 void FileDataTablesDock::_undo() {
 	OpenFile *file = _get_file();
 	if (file && _is_edit_mode() && file->document->has_undo()) {
-		file->document->undo();
-		_queue_update();
+		if (!file->document->undo().is_empty()) {
+			_queue_update();
+		}
 	}
 }
 
 void FileDataTablesDock::_redo() {
 	OpenFile *file = _get_file();
 	if (file && _is_edit_mode() && file->document->has_redo()) {
-		file->document->redo();
-		_queue_update();
+		if (!file->document->redo().is_empty()) {
+			_queue_update();
+		}
 	}
 }
 
