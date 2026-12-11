@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/io/files_manifest.h"
 #include "core/io/preloads.h"
 #include "core/io/resource.h"
@@ -140,6 +141,8 @@ private:
 	// Custom steps.
 	int completed_units = 0;
 	int total_units = 0;
+	Error custom_error = OK;
+	Ref<DataResult> custom_result;
 
 	// Scene and spawn steps: built on the main thread, in slices of the frame budget.
 	Ref<PackedScene> scene;
@@ -223,11 +226,14 @@ public:
 	void cancel();
 	// Custom steps only; any thread.
 	void complete_unit(int p_count = 1);
+	// Custom steps only; main thread.
+	void finish(Error p_error = OK, const Ref<DataResult> &p_result = Ref<DataResult>());
 
 	StringName get_name() const;
 	Kind get_kind() const;
 	State get_state() const;
 	Error get_error() const;
+	Ref<DataResult> get_result() const;
 	bool is_finished() const;
 	bool is_running() const;
 

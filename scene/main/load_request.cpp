@@ -1155,6 +1155,19 @@ void LoadRequest::complete_unit(int p_count) {
 	_mark_dirty();
 }
 
+void LoadRequest::finish(Error p_error, const Ref<DataResult> &p_result) {
+	ERR_FAIL_COND_MSG(kind != KIND_CUSTOM, "LoadRequest: finish() is only for custom steps (add_custom()).");
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "LoadRequest: call finish() on the main thread.");
+	ERR_FAIL_COND_MSG(_is_done(), "LoadRequest: the step is already done.");
+	custom_error = p_error;
+	custom_result = p_result;
+	if (p_error == OK) {
+		total_units = MAX(total_units, 1);
+		completed_units = total_units;
+	}
+	_mark_dirty();
+}
+
 bool LoadRequest::_is_done() const {
 	return state == STATE_FINISHED || state == STATE_FAILED || state == STATE_CANCELED;
 }
@@ -1175,6 +1188,7 @@ void LoadRequest::_update_state() {
 			}
 		} break;
 		case KIND_CUSTOM: {
+			first_error = custom_error;
 			done = total_units > 0 && completed_units >= total_units;
 		} break;
 		case KIND_SPAWN: {
@@ -1430,6 +1444,10 @@ Error LoadRequest::get_error() const {
 	return error;
 }
 
+Ref<DataResult> LoadRequest::get_result() const {
+	return custom_result;
+}
+
 bool LoadRequest::is_finished() const {
 	return state == STATE_FINISHED;
 }
@@ -1608,11 +1626,13 @@ void LoadRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start"), &LoadRequest::start);
 	ClassDB::bind_method(D_METHOD("cancel"), &LoadRequest::cancel);
 	ClassDB::bind_method(D_METHOD("complete_unit", "count"), &LoadRequest::complete_unit, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish", "error", "result"), &LoadRequest::finish, DEFVAL(OK), DEFVAL(Variant()));
 
 	ClassDB::bind_method(D_METHOD("get_name"), &LoadRequest::get_name);
 	ClassDB::bind_method(D_METHOD("get_kind"), &LoadRequest::get_kind);
 	ClassDB::bind_method(D_METHOD("get_state"), &LoadRequest::get_state);
 	ClassDB::bind_method(D_METHOD("get_error"), &LoadRequest::get_error);
+	ClassDB::bind_method(D_METHOD("get_result"), &LoadRequest::get_result);
 	ClassDB::bind_method(D_METHOD("is_finished"), &LoadRequest::is_finished);
 	ClassDB::bind_method(D_METHOD("is_running"), &LoadRequest::is_running);
 	ClassDB::bind_method(D_METHOD("get_ratio"), &LoadRequest::get_ratio);
