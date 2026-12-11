@@ -93,8 +93,10 @@ void TextEditor::_validate_markdown() {
 }
 
 void TextEditor::_text_typed() {
-	if (document.is_valid() && !reloading) {
-		commit_pending = true;
+	// TextEdit emits `text_changed` deferred, so a reload from the document arrives here after `reloading` is reset.
+	// Only a text that differs from the document is typed text; a locked (Edit Mode) text is never typed.
+	if (document.is_valid() && !reloading && document->get_mode() != EditorDataDocument::MODE_EDIT) {
+		commit_pending = code_editor->get_text_editor()->get_text() != document->get_text();
 	}
 }
 
@@ -104,6 +106,9 @@ void TextEditor::_commit_pending() {
 	}
 	commit_pending = false;
 	CodeEdit *te = code_editor->get_text_editor();
+	if (!te->is_editable()) {
+		return; // Edit Mode: the docks own the text; the locked Script tab never writes its (possibly older) copy back.
+	}
 	if (document->commit_text(te->get_text())) {
 		te->clear_undo_history(); // Ctrl+Z is the undo of the document, one step per typing pause.
 	}

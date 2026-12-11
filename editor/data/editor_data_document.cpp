@@ -157,19 +157,24 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 		ERR_FAIL_NULL_V(history, false);
 		history->create_action(name);
 	}
-	history->add_do_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, true));
-	history->add_undo_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, false));
+	// Each step knows the whole text it starts from, so a step on another text is refused instead of splicing at a wrong place.
+	history->add_do_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, true, before.hash()));
+	history->add_undo_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, false, after.hash()));
 	if (undo_redo) {
 		undo_redo->commit_action(false);
 	} else {
 		history->commit_action(false);
 	}
+	// The Script tab, the docks and the Inspector preview follow every committed text.
+	emit_signal(SNAME("text_changed"));
 	return true;
 }
 
-void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo) {
+void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash) {
+	const String current = file->get_text();
 	String text;
-	if (!DataTableActions::_splice_text(file->get_text(), p_change, p_redo, text)) {
+	if (current.hash() != p_text_hash || !DataTableActions::_splice_text(current, p_change, p_redo, text)) {
+		ERR_PRINT_ED(TTR("The text changed outside the history of this file: the undo step is skipped."));
 		return; // The text is not the one the step was made on.
 	}
 	file->set_text(text);

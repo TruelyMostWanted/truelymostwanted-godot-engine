@@ -66,7 +66,7 @@ private:
 	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
 
 	UndoRedo *_get_history() const;
-	void _apply_change(const Array &p_change, bool p_redo);
+	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
 	void _notify_text_set();
 	void _after_text_step();
 

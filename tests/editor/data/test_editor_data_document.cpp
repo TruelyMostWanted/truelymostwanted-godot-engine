@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_editor_data_document)
@@ -130,6 +131,46 @@ TEST_CASE("[EditorDataDocument] An undo that lands on an error leaves Edit Mode"
 	(void)document->undo();
 	CHECK(document->has_error());
 	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A committed text is announced, so the Script tab follows dock edits") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_signal.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	SIGNAL_WATCH(document.ptr(), "text_changed");
+	CHECK(document->commit_text(R"({"a": 1, "b": 2})", "Add Attribute"));
+	SIGNAL_CHECK("text_changed", Array{ Array() });
+	CHECK_FALSE(document->commit_text(R"({"a": 1, "b": 2})"));
+	SIGNAL_CHECK_FALSE("text_changed");
+	SIGNAL_UNWATCH(document.ptr(), "text_changed");
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is refused, never spliced") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String original = R"({"hp": 100})";
+	const Ref<JSON> json = make_json(original, "res://test_document_refuse.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK(document->commit_text(R"({"hp": 100, "x": ""})", "Add Attribute"));
+	CHECK_FALSE(document->undo().is_empty());
+	CHECK(json->get_text() == original);
+
+	// Another text arrives without a step (the case of the old silent revert); the redo must not insert into it.
+	const String outside = R"({"hp": 100, "mp": 5})";
+	json->set_text(outside);
+	ERR_PRINT_OFF;
+	(void)document->redo();
+	ERR_PRINT_ON;
+	CHECK(json->get_text() == outside);
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
