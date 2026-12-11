@@ -268,6 +268,18 @@ static String _declared(const Ref<SQLiteDatabase> &p_db, const String &p_table, 
 	return "<missing>";
 }
 
+// Columns are found by name: #861 fixes no column order (the generated `key` follows the variables).
+static int _primary_key_index(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_column) {
+	const TypedArray<SQLiteColumn> columns = p_db->get_columns(p_table);
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<SQLiteColumn> column = columns[i];
+		if (column->get_name() == p_column) {
+			return column->get_primary_key_index();
+		}
+	}
+	return -1;
+}
+
 TEST_CASE("[SQLiteSerializer] Every variable type gets its declared column type") {
 	Ref<SQLiteDatabase> db = _open("sqlite_module_types.db");
 	REQUIRE(SQLiteSerializer::serialize_to_table(db, "items", _items(), _keyed("id")) == OK);
@@ -422,7 +434,7 @@ TEST_CASE("[SQLiteSerializer] Keys: an int key, a Dictionary with the generated 
 	}
 	REQUIRE(SQLiteSerializer::serialize_to_table(db, "rewards", rewards) == OK);
 	CHECK(_declared(db, "rewards", "key") == "TEXT");
-	CHECK(Ref<SQLiteColumn>(db->get_columns("rewards")[0])->get_primary_key_index() == 1);
+	CHECK(_primary_key_index(db, "rewards", "key") == 1);
 	TypedDictionary<String, SQLiteTestReward> read;
 	REQUIRE(SQLiteDeserializer::deserialize_table_into(db, "rewards", read) == OK);
 	REQUIRE(read.size() == 3);
