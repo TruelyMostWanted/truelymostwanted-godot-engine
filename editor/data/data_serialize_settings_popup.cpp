@@ -254,15 +254,18 @@ void DataSerializeSettingsPopup::_save_as_selected(const String &p_path) {
 	ERR_FAIL_COND(shown.is_null());
 	const Error err = ResourceSaver::save(shown->duplicate(true), p_path);
 	error_label->set_text(err == OK ? String() : vformat(TTR("Cannot save \"%s\"."), p_path.get_file()));
+	error_label->set_visible(!error_label->get_text().is_empty());
 }
 
 void DataSerializeSettingsPopup::_load_selected(const String &p_path) {
 	const Ref<Resource> loaded = ResourceLoader::load(p_path);
 	if (loaded.is_null() || loaded->get_class() != custom->get_class()) {
 		error_label->set_text(vformat(TTR("\"%s\" is not a %s resource."), p_path.get_file(), custom->get_class()));
+		error_label->set_visible(!error_label->get_text().is_empty());
 		return;
 	}
 	error_label->set_text(String());
+	error_label->set_visible(!error_label->get_text().is_empty());
 	Ref<Resource> copy = loaded->duplicate(true);
 	List<PropertyInfo> properties;
 	copy->get_property_list(&properties);
@@ -300,6 +303,7 @@ void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p
 	set_title(vformat(TTR(U"Settings · %s · %s"), p_format.name, p_scope_text));
 	defaults_check->set_pressed_no_signal(use_defaults);
 	error_label->set_text(String());
+	error_label->set_visible(!error_label->get_text().is_empty());
 	_rebuild();
 	popup_centered_clamped(Size2(560, 0) * EDSCALE, 0.9);
 }
@@ -332,6 +336,7 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
 	root->add_child(note_label);
 	error_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	error_label->hide(); // Shown with a message only: an empty line would leave a gap above the footer.
 	root->add_child(error_label);
 
 	// Left of Cancel: Load... and Save As... (the mock-up draws them as one pair).

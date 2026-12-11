@@ -114,8 +114,7 @@ static String _unknown_name(const String &p_warning) {
 }
 
 void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
-	list_label->hide();
-	list_choice->hide();
+	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	list_choice->clear();
 	if (!format.has_name || p_options.is_null() || !DataSerializeBackend::has_property(p_options.ptr(), "name") || !String(p_options->get("name")).is_empty()) {
 		return;
@@ -143,8 +142,7 @@ void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	chosen_list = names[selected];
 	p_options->set("name", chosen_list);
 	if (names.size() > 1) {
-		list_label->show();
-		list_choice->show();
+		list_label->get_parent_control()->show();
 	}
 }
 
@@ -345,7 +343,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	}
 	preview_label->set_text(vformat(TTR("Preview: the first %d of %d records"), shown, count_file));
 	if (!result->is_ok()) {
-		_set_blocked(vformat(TTR("%d values do not fit. Fix the file first."), bad.size()));
+		_set_blocked(vformat(TTRN("%d value does not fit. Fix the file first.", "%d values do not fit. Fix the file first.", bad.size()), bad.size()));
 		return;
 	}
 	pending.valid = true;
@@ -663,8 +661,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	list_choice->set_tooltip_text(TTR("The file holds several named lists: pick the one to read."));
 	list_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataDeserializeFromDialog::_list_selected));
 	list_row->add_child(list_choice);
-	list_label->hide();
-	list_choice->hide();
+	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	root->add_child(list_row);
 
 	preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_label());

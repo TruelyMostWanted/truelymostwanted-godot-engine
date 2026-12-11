@@ -46,15 +46,18 @@ void DataInsertIntoTableDialog::_load_tables() {
 	const String hint = check_database_path(path);
 	if (!hint.is_empty() || !FileAccess::exists(path)) {
 		message_label->set_text(hint.is_empty() ? vformat(TTR("\"%s\" does not exist. Use + in Create New Table to make a database."), path.get_file()) : hint);
+		message_label->set_visible(!message_label->get_text().is_empty());
 		return;
 	}
 	Ref<SQLiteDatabase> db;
 	db.instantiate();
 	if (db->open(get_open_path(path), SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
 		message_label->set_text(vformat(TTR("Cannot open \"%s\": %s"), path.get_file(), db->get_last_error_message()));
+		message_label->set_visible(!message_label->get_text().is_empty());
 		return;
 	}
 	message_label->set_text(String());
+	message_label->set_visible(!message_label->get_text().is_empty());
 	for (const String &name : db->get_table_names()) {
 		TableInfo info;
 		info.name = name;
@@ -115,6 +118,7 @@ void DataInsertIntoTableDialog::_update() {
 	TreeItem *selected = table_tree->get_selected();
 	if (!selected) {
 		summary_label->set_text(vformat(TTR("%d rows to insert."), rows.size()));
+		summary_label->set_visible(!summary_label->get_text().is_empty());
 		get_ok_button()->set_text(TTR("Insert"));
 		get_ok_button()->set_disabled(true);
 		return;
@@ -154,6 +158,7 @@ void DataInsertIntoTableDialog::_update() {
 		text += " " + vformat(TTR("%d keys exist already in %s: %s."), skipped, table->name, String(", ").join(skipped_keys) + (skipped > skipped_keys.size() ? String(", ...") : String()));
 	}
 	summary_label->set_text(text);
+	summary_label->set_visible(!summary_label->get_text().is_empty());
 	get_ok_button()->set_text(vformat(writes == 1 ? TTR("Insert %d Row") : TTR("Insert %d Rows"), writes));
 	get_ok_button()->set_disabled(writes == 0);
 }

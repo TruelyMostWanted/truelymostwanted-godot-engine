@@ -210,6 +210,7 @@ void DataSerializeAsDialog::_update_plan() {
 	if (err == OK && !data_check->is_pressed() && !layout_check->is_pressed()) {
 		message_label->set_text(TTR("Tick Data, DataLayout or both."));
 	}
+	message_label->set_visible(!message_label->get_text().is_empty()); // An empty line would leave a gap above the footer.
 	_fill_files();
 	_update_size_hint();
 }
@@ -518,7 +519,10 @@ void DataSerializeAsDialog::_refresh_node_records() {
 	node_preview->set_columns(columns.size());
 	for (int c = 0; c < columns.size(); c++) {
 		node_preview->set_column_title(c, columns[c]);
-		node_preview->set_column_expand(c, c < 2);
+		node_preview->set_column_title_alignment(c, HORIZONTAL_ALIGNMENT_LEFT);
+		// node_path and type keep their text; the variables share the rest and are cut with an ellipsis.
+		node_preview->set_column_expand(c, true);
+		node_preview->set_column_clip_content(c, c >= 2);
 	}
 	TreeItem *tree_root = node_preview->create_item();
 	for (int i = 0; i < MIN(node_records.size(), 10); i++) {

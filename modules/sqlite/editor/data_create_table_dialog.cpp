@@ -171,6 +171,7 @@ void DataCreateTableDialog::_update() {
 		hint = TTR("A table needs at least one column.");
 	}
 	message_label->set_text(hint);
+	message_label->set_visible(!message_label->get_text().is_empty());
 	get_ok_button()->set_disabled(!hint.is_empty() || database_edit->get_text().strip_edges().is_empty());
 }
 
