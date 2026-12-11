@@ -150,7 +150,11 @@ bool CSVOptions::is_build_on_worker() const {
 }
 
 void CSVOptions::set_mapping(const Ref<DataMapperOptions> &p_mapping) {
-	mapping = p_mapping;
+	if (p_mapping.is_null()) {
+		mapping.instantiate();
+	} else {
+		mapping = p_mapping;
+	}
 	emit_changed();
 }
 
@@ -187,10 +191,13 @@ void CSVOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layout", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout"), "set_layout", "get_layout");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "build_on_worker"), "set_build_on_worker", "is_build_on_worker");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "mapping", PROPERTY_HINT_RESOURCE_TYPE, "DataMapperOptions", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_mapping", "get_mapping");
+	// Documented as null: an instantiated object default is not allowed (ClassDB warns); the getter never returns null.
+	ClassDB::set_property_default_value(get_class_static(), "mapping", Variant());
 
 	BIND_ENUM_CONSTANT(LINE_ENDING_LF);
 	BIND_ENUM_CONSTANT(LINE_ENDING_CRLF);
 }
 
 CSVOptions::CSVOptions() {
+	mapping.instantiate();
 }
