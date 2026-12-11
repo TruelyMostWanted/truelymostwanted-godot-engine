@@ -164,7 +164,7 @@ If an issue changes an existing feature, example and test go into the existing g
 ### 4.3 C# link to the custom build
 
 - `nuget.config` gets `Godot.NET.Sdk`, `GodotSharp`, `GodotSharpEditor` and `Godot.SourceGenerators` **only** from the local folder `P:/Projects/GitHub/nuget-local` (relative: `../../nuget-local`). Everything else comes from nuget.org.
-- The `.csproj` uses `Godot.NET.Sdk/4.8.0-beta`. The version follows `version.py` of the engine. With `-Status truely` in `build.ps1` it becomes `4.8.0-truely`; then adapt the `.csproj`.
+- The `.csproj` uses `Godot.NET.Sdk/4.8.0`. The version follows `version.py` of the engine. With `-Status truely` in `build.ps1` it becomes `4.8.0-truely`; then adapt the `.csproj`. A `stable` base gives `4.8.0`.
 - `build_assemblies.py --push-nupkgs-local` clears the NuGet cache for these packages itself (`ClearNuGetLocalCache=true`). A new engine build with the same version is therefore picked up.
 
 ### 4.4 Test code first, merge to `main` only with a finished engine build
