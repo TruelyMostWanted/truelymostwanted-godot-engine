@@ -30,6 +30,7 @@
 
 #include "data_serialize_settings_popup.h"
 
+#include "core/io/property_selection.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -38,6 +39,7 @@
 #include "editor/data/data_transfer_style.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/separator.h"
 
@@ -119,6 +121,65 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 			}
 		}
 	}
+	if (p_mapping && !variables.is_empty()) {
+		if (!header_added) {
+			_add_header(p_title);
+		}
+		_add_selection_row(p_shown);
+	}
+}
+
+void DataSerializeSettingsPopup::_update_selection_text() {
+	const Ref<PropertySelection> selection = selection_owner.is_valid() ? Ref<PropertySelection>(selection_owner->get("selection")) : Ref<PropertySelection>();
+	const int total = variables.size();
+	const int count = (selection.is_valid() && !selection->is_empty()) ? selection->get_properties().size() : total;
+	selection_button->set_text(count >= total ? vformat(TTR("All %d variables"), total) : vformat(TTR("%d of %d variables"), count, total));
+}
+
+void DataSerializeSettingsPopup::_add_selection_row(const Ref<Resource> &p_mapping) {
+	selection_owner = p_mapping;
+	const Ref<PropertySelection> selection = p_mapping->get("selection");
+	const PackedStringArray chosen = selection.is_valid() ? selection->get_properties() : PackedStringArray();
+	HBoxContainer *row = memnew(HBoxContainer);
+	row->add_child(DataTransferStyle::make_label(TTR("Selection"), DataTransferStyle::text_label(), 150));
+	selection_button = memnew(MenuButton);
+	selection_button->set_flat(false);
+	selection_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	selection_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	selection_button->set_tooltip_text(TTR("Which variables are written. Untick a variable to leave it out."));
+	PopupMenu *menu = selection_button->get_popup();
+	menu->set_hide_on_checkable_item_selection(false);
+	for (int i = 0; i < variables.size(); i++) {
+		menu->add_check_item(variables[i], i);
+		menu->set_item_checked(i, chosen.is_empty() || chosen.has(variables[i]));
+	}
+	menu->connect("id_pressed", callable_mp(this, &DataSerializeSettingsPopup::_selection_pressed));
+	selection_button->set_disabled(use_defaults);
+	row->add_child(selection_button);
+	fields_box->add_child(row);
+	_update_selection_text();
+}
+
+void DataSerializeSettingsPopup::_selection_pressed(int p_index) {
+	if (use_defaults || selection_owner.is_null() || !selection_button) {
+		return;
+	}
+	PopupMenu *menu = selection_button->get_popup();
+	menu->set_item_checked(p_index, !menu->is_item_checked(p_index));
+	PackedStringArray chosen;
+	for (int i = 0; i < variables.size(); i++) {
+		if (menu->is_item_checked(i)) {
+			chosen.push_back(variables[i]);
+		}
+	}
+	Ref<PropertySelection> selection = selection_owner->get("selection");
+	if (selection.is_null()) {
+		selection.instantiate();
+		selection_owner->set("selection", selection);
+	}
+	// All ticked means no selection (every stored variable), as in code.
+	selection->set_properties(chosen.size() == variables.size() ? PackedStringArray() : chosen);
+	_update_selection_text();
 }
 
 void DataSerializeSettingsPopup::_rebuild() {
@@ -128,6 +189,8 @@ void DataSerializeSettingsPopup::_rebuild() {
 		child->queue_free();
 	}
 	fields.clear();
+	selection_button = nullptr;
+	selection_owner.unref();
 	// Grayed out: the Project Settings; editable: the values of this export.
 	const Ref<Resource> shown = use_defaults ? defaults : custom;
 	_add_group(format.name, shown.ptr(), shown, false);
@@ -206,8 +269,9 @@ void DataSerializeSettingsPopup::_confirmed() {
 	emit_signal(SNAME("settings_confirmed"), use_defaults);
 }
 
-void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text) {
+void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables) {
 	format = p_format;
+	variables = p_variables;
 	custom = p_custom;
 	defaults = DataSerializeBackend::create_options(p_format);
 	use_defaults = p_use_defaults;

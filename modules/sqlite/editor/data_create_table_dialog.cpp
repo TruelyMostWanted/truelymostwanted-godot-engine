@@ -30,17 +30,45 @@
 
 #include "data_create_table_dialog.h"
 
+#include "core/io/data_layout_column.h"
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/editor_node.h"
+#include "editor/gui/create_dialog.h"
+#include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "scene/gui/option_button.h"
 
 static const char *TYPES = "TEXT,INTEGER,REAL,BLOB";
 
-TreeItem *DataCreateTableDialog::_add_column_item(const String &p_name, const String &p_type, bool p_key, bool p_not_empty, const String &p_default) {
+bool DataCreateTableDialog::_is_placeholder(const TreeItem *p_item) const {
+	return p_item && bool(p_item->get_metadata(COLUMN_NAME));
+}
+
+void DataCreateTableDialog::_add_placeholder() {
+	// The last row (`array-create-table.png`): type a name in it and it becomes a column.
 	TreeItem *item = column_tree->create_item(column_tree->get_root());
+	item->set_metadata(COLUMN_NAME, true);
+	item->set_text(COLUMN_NAME, TTR("new column..."));
+	item->set_editable(COLUMN_NAME, true);
+	item->set_custom_color(COLUMN_NAME, DataTransferStyle::text_dim());
+}
+
+Vector<TreeItem *> DataCreateTableDialog::_get_column_items() const {
+	Vector<TreeItem *> items;
+	for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+		if (!_is_placeholder(item)) {
+			items.push_back(item);
+		}
+	}
+	return items;
+}
+
+TreeItem *DataCreateTableDialog::_add_column_item(const String &p_name, const String &p_type, bool p_key, bool p_not_empty, const String &p_default) {
+	TreeItem *last = column_tree->get_root()->get_child_count() > 0 ? column_tree->get_root()->get_child(-1) : nullptr;
+	TreeItem *item = column_tree->create_item(column_tree->get_root(), _is_placeholder(last) ? last->get_index() : -1);
 	item->set_text(COLUMN_NAME, p_name);
 	item->set_editable(COLUMN_NAME, true);
 	item->set_cell_mode(COLUMN_TYPE, TreeItem::CELL_MODE_RANGE);
@@ -63,9 +91,37 @@ TreeItem *DataCreateTableDialog::_add_column_item(const String &p_name, const St
 void DataCreateTableDialog::_fill_columns(int p_source) {
 	column_tree->clear();
 	column_tree->create_item();
-	if (p_source == 1) {
-		return; // Empty.
+	if (p_source == SOURCE_EMPTY) {
+		_add_placeholder();
+		return;
 	}
+	if (p_source == SOURCE_LAYOUT || p_source == SOURCE_CLASS) {
+		_add_placeholder();
+		if (layout.is_valid()) {
+			const TypedArray<DataLayoutColumn> layout_columns = layout->get_columns();
+			for (int i = 0; i < layout_columns.size(); i++) {
+				const Ref<DataLayoutColumn> column = layout_columns[i];
+				const String name = column->get_name();
+				const bool key = name == key_column || (key_column.is_empty() && name == "id");
+				Variant sample;
+				switch (column->get_value_type()) {
+					case Variant::BOOL:
+					case Variant::INT:
+						sample = 0;
+						break;
+					case Variant::FLOAT:
+						sample = 0.0;
+						break;
+					default:
+						break;
+				}
+				_add_column_item(name, get_sql_type(sample), key, key, String());
+			}
+		}
+		info_label->set_text(vformat(TTR("%d entries of %s will be inserted as rows; columns that match are filled."), rows.size(), request.get_member()));
+		return;
+	}
+	_add_placeholder();
 	for (const String &name : columns) {
 		Variant sample;
 		for (int i = 0; i < rows.size() && sample.get_type() == Variant::NIL; i++) {
@@ -85,7 +141,7 @@ void DataCreateTableDialog::_update() {
 	if (hint.is_empty() && table_edit->get_text().strip_edges().is_empty()) {
 		hint = TTR("Enter a table name.");
 	}
-	if (hint.is_empty() && column_tree->get_root()->get_child_count() == 0) {
+	if (hint.is_empty() && _get_column_items().is_empty()) {
 		hint = TTR("A table needs at least one column.");
 	}
 	message_label->set_text(hint);
@@ -101,7 +157,41 @@ void DataCreateTableDialog::_table_changed(const String &) {
 }
 
 void DataCreateTableDialog::_source_selected(int p_index) {
+	if (p_index == SOURCE_LAYOUT) {
+		layout_dialog->popup_file_dialog();
+		return;
+	}
+	if (p_index == SOURCE_CLASS) {
+		class_dialog->popup_create(true, false, String(), String());
+		return;
+	}
+	layout.unref();
 	_fill_columns(p_index);
+	_update();
+}
+
+void DataCreateTableDialog::_layout_selected(const String &p_path) {
+	layout = ResourceLoader::load(p_path);
+	if (layout.is_null()) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("\"%s\" is not a DataLayout."), p_path.get_file()));
+		return;
+	}
+	source_choice->set_item_text(SOURCE_LAYOUT, vformat(TTR("DataLayout file %s"), p_path.get_file()));
+	source_choice->select(SOURCE_LAYOUT);
+	_fill_columns(SOURCE_LAYOUT);
+	_update();
+}
+
+void DataCreateTableDialog::_class_selected() {
+	const String type = class_dialog->get_selected_type();
+	layout = DataLayout::create_from_class(type);
+	if (layout.is_null() || layout->get_columns().is_empty()) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("%s has no stored variables to make columns from."), type));
+		return;
+	}
+	source_choice->set_item_text(SOURCE_CLASS, vformat(TTR("Class %s"), type));
+	source_choice->select(SOURCE_CLASS);
+	_fill_columns(SOURCE_CLASS);
 	_update();
 }
 
@@ -113,7 +203,7 @@ void DataCreateTableDialog::_add_column() {
 
 void DataCreateTableDialog::_delete_column() {
 	TreeItem *item = column_tree->get_selected();
-	if (item) {
+	if (item && !_is_placeholder(item)) {
 		item->get_parent()->remove_child(item);
 		memdelete(item);
 	}
@@ -122,9 +212,24 @@ void DataCreateTableDialog::_delete_column() {
 
 void DataCreateTableDialog::_item_edited() {
 	TreeItem *edited = column_tree->get_edited();
+	if (edited && _is_placeholder(edited)) {
+		const String name = edited->get_text(COLUMN_NAME).strip_edges();
+		if (name.is_empty() || name == TTR("new column...")) {
+			edited->set_text(COLUMN_NAME, TTR("new column..."));
+			return;
+		}
+		// The row becomes a column; a new placeholder follows.
+		column_tree->get_root()->remove_child(edited);
+		memdelete(edited);
+		TreeItem *item = _add_column_item(name, "TEXT", false, false, String());
+		_add_placeholder();
+		column_tree->set_selected(item, COLUMN_NAME);
+		_update();
+		return;
+	}
 	if (edited && column_tree->get_edited_column() == COLUMN_KEY && edited->is_checked(COLUMN_KEY)) {
 		// One key.
-		for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+		for (TreeItem *item : _get_column_items()) {
 			if (item != edited) {
 				item->set_checked(COLUMN_KEY, false);
 			}
@@ -147,7 +252,7 @@ void DataCreateTableDialog::_confirmed() {
 	}
 	PackedStringArray definitions;
 	PackedStringArray names;
-	for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+	for (TreeItem *item : _get_column_items()) {
 		const String name = item->get_text(COLUMN_NAME).strip_edges();
 		if (name.is_empty() || names.has(name)) {
 			EditorNode::get_singleton()->show_warning(vformat(TTR("The column name \"%s\" is empty or used twice."), name));
@@ -212,11 +317,14 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 	}
 	set_title(TTR("Save In SQLite Database · Create New Table"));
 	table_edit->set_text(target_name.to_snake_case());
-	database_edit->set_text(String("user://") + target_name + ".db3");
+	database_edit->set_text(String("res://data/game.db"));
 	source_choice->clear();
 	source_choice->add_item(vformat(TTR("Entries of %s"), request.get_origin().is_empty() ? request.get_member() : request.get_origin()), 0);
-	source_choice->add_item(TTR("Empty"), 1);
+	source_choice->add_item(TTR("DataLayout file..."), SOURCE_LAYOUT);
+	source_choice->add_item(TTR("Class..."), SOURCE_CLASS);
+	source_choice->add_item(TTR("Empty"), SOURCE_EMPTY);
 	source_choice->select(0);
+	layout.unref();
 	_fill_columns(0);
 	_update();
 	popup_centered(Size2(640, 0) * EDSCALE);
@@ -248,7 +356,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	source_choice->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	source_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataCreateTableDialog::_source_selected));
 	from_row->add_child(source_choice);
-	from_row->add_child(DataTransferStyle::make_label(TTR("(Empty · Entries)"), DataTransferStyle::text_dim()));
+	from_row->add_child(DataTransferStyle::make_label(TTR("(Empty · DataLayout file · Class · Entries)"), DataTransferStyle::text_dim()));
 	root->add_child(from_row);
 
 	column_tree = memnew(Tree);
@@ -281,6 +389,16 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	buttons->add_child(add_button_column);
 	buttons->add_child(delete_button_column);
 	root->add_child(buttons);
+
+	layout_dialog = memnew(EditorFileDialog);
+	layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+	layout_dialog->add_filter("*.tres,*.res", TTR("DataLayout"));
+	layout_dialog->connect("file_selected", callable_mp(this, &DataCreateTableDialog::_layout_selected));
+	add_child(layout_dialog);
+	class_dialog = memnew(CreateDialog);
+	class_dialog->set_base_type("Resource");
+	class_dialog->connect("create", callable_mp(this, &DataCreateTableDialog::_class_selected));
+	add_child(class_dialog);
 
 	info_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
 	root->add_child(info_label);

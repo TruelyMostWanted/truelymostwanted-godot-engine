@@ -55,6 +55,8 @@ public:
 		String path;
 		String content;
 		int64_t size = 0;
+		int rows = 0; // Records of a data file, columns of a layout file.
+		String linked_by; // A flat inner table: `parent = index of its quest`.
 		bool is_layout = false;
 	};
 
@@ -77,6 +79,8 @@ public:
 
 	// The layout of the records the value writes; null if none can be made.
 	static Ref<DataLayout> make_layout(const Variant &p_value);
+	// The names of the variables of the records (the columns of the layout); empty if there is none.
+	static Vector<String> get_variables(const Variant &p_value);
 	// The files a write creates, each with its content line and size. ERR_* and a message if the format cannot write the value.
 	static Error plan_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, Vector<PlannedFile> &r_files, String &r_message);
 	// Writes the files with the same call as in code (`<Prefix>Serializer.try_serialize_to_file`) and, if asked, the layout.

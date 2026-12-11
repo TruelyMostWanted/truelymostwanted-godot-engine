@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/hash_set.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
 #include "scene/gui/dialogs.h"
@@ -39,6 +40,7 @@ class CheckBox;
 class EditorFileDialog;
 class Label;
 class LineEdit;
+class OptionButton;
 class Tree;
 
 // Deserialize From... (#868): pick a file, see what arrives, then confirm (`deserialize-preview.png`,
@@ -71,9 +73,24 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	EditorFileDialog *file_dialog = nullptr;
 	bool updating = false;
 
+	// A file with several named lists (JSON, YAML, TOML, XML, INI): the List picker chooses one; it is the `name` option.
+	Label *list_label = nullptr;
+	OptionButton *list_choice = nullptr;
+	String chosen_list;
+
+	// A value of a record that does not fit its variable, found by reading the records one by one.
+	struct BadValue {
+		int record = 0;
+		String variable;
+		String message;
+	};
+
 	void _load();
 	void _show_failure(const String &p_message, int p_line, const String &p_variable);
 	void _add_note(int p_line, const String &p_where, const String &p_note, bool p_bad);
+	void _pick_list(const Ref<Resource> &p_options);
+	void _list_selected(int p_index);
+	void _collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) const;
 	void _load_collection(const Ref<Resource> &p_options);
 	void _load_resource(const Ref<Resource> &p_options);
 	void _load_nodes(const Ref<Resource> &p_options);

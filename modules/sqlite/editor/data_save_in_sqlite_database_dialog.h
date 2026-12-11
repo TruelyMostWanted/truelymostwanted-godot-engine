@@ -73,6 +73,8 @@ protected:
 	static String check_database_path(const String &p_path);
 	Ref<SQLiteDatabase> _open_database(String &r_message) const;
 	static String get_sql_type(const Variant &p_sample);
+	// The path SQLiteDatabase opens: res:// is globalized (editor only); the folder is made.
+	static String get_open_path(const String &p_path);
 	static String quote_name(const String &p_name);
 	static Variant to_sql_value(const Variant &p_value);
 

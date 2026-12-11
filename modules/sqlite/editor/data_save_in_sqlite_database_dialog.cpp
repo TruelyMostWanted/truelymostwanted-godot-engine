@@ -34,7 +34,10 @@
 #include "data_create_table_dialog.h"
 #include "data_insert_into_table_dialog.h"
 
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/data_mapper.h"
+#include "core/io/dir_access.h"
 #include "core/object/callable_mp.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_serialize_menu_plugin.h"
@@ -51,14 +54,25 @@ String DataSaveInSQLiteDatabaseDialog::check_database_path(const String &p_path)
 	if (p_path.strip_edges().is_empty()) {
 		return TTR("Pick a database file.");
 	}
-	if (p_path.begins_with("res://")) {
-		return TTR("A database in res:// cannot be written: the project files of an exported game are read-only. Use user:// or a folder outside the project.");
+	// In the editor res:// is writable; only a running game has it read-only.
+	if (p_path.begins_with("res://") && !Engine::get_singleton()->is_editor_hint()) {
+		return TTR("A database in res:// cannot be written here: the project files of an exported game are read-only. Use user://.");
 	}
 	const String extension = p_path.get_extension().to_lower();
 	if (extension != "db3" && extension != "db" && extension != "sqlite" && extension != "sqlite3") {
 		return TTR("A database file ends in .db3, .db, .sqlite or .sqlite3.");
 	}
 	return String();
+}
+
+String DataSaveInSQLiteDatabaseDialog::get_open_path(const String &p_path) {
+	if (!p_path.begins_with("res://")) {
+		return p_path;
+	}
+	// The SQLite library opens a file of the disk: a res:// path is turned into the project folder, which exists in the editor.
+	const String absolute = ProjectSettings::get_singleton()->globalize_path(p_path);
+	DirAccess::make_dir_recursive_absolute(absolute.get_base_dir());
+	return absolute;
 }
 
 String DataSaveInSQLiteDatabaseDialog::quote_name(const String &p_name) {
@@ -196,7 +210,7 @@ Ref<SQLiteDatabase> DataSaveInSQLiteDatabaseDialog::_open_database(String &r_mes
 	}
 	Ref<SQLiteDatabase> db;
 	db.instantiate();
-	const Error err = db->open(path, SQLiteDatabase::OPEN_MODE_CREATE);
+	const Error err = db->open(get_open_path(path), SQLiteDatabase::OPEN_MODE_CREATE);
 	if (err != OK) {
 		r_message = vformat(TTR("Cannot open \"%s\": %s"), path.get_file(), db->get_last_error_message());
 		return Ref<SQLiteDatabase>();

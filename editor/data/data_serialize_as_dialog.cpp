@@ -34,6 +34,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
+#include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/docks/filesystem_dock.h"
@@ -78,6 +79,9 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 	if (selected > 0 && layout_choice->get_item_metadata(selected).get_type() == Variant::STRING) {
 		return ResourceLoader::load(layout_choice->get_item_metadata(selected));
 	}
+	if (working_layout.is_valid()) {
+		return working_layout;
+	}
 	// New from the class: `BinaryLayout.create_from_class(type)`.
 	const MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_class");
 	if (!method || value.get_type() == Variant::NIL) {
@@ -89,7 +93,106 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 	}
 	const Variant *args[1] = { &type };
 	Callable::CallError error;
-	return method->call(nullptr, args, 1, error);
+	const_cast<DataSerializeAsDialog *>(this)->working_layout = method->call(nullptr, args, 1, error);
+	return working_layout;
+}
+
+// ` (enum as name, color as hex code, snake_case, tab indent)` from the options the format has now.
+String DataSerializeAsDialog::_get_defaults_summary() const {
+	const Ref<Resource> options = _resolve_options();
+	if (options.is_null()) {
+		return String();
+	}
+	Vector<String> parts;
+	const Ref<Resource> mapping = DataSerializeBackend::has_property(options.ptr(), "mapping") ? Ref<Resource>(options->get("mapping")) : Ref<Resource>();
+	const auto add_enum = [&](const Object *p_object, const StringName &p_property, const String &p_format) {
+		List<PropertyInfo> properties;
+		p_object->get_property_list(&properties);
+		for (const PropertyInfo &info : properties) {
+			if (info.name == p_property) {
+				const Vector<String> names = info.hint_string.split(",");
+				const int index = p_object->get(p_property);
+				if (index >= 0 && index < names.size()) {
+					parts.push_back(vformat(p_format, names[index].to_lower()));
+				}
+			}
+		}
+	};
+	if (mapping.is_valid()) {
+		add_enum(mapping.ptr(), "enum_form", "enum as %s");
+		add_enum(mapping.ptr(), "color_form", "color as %s");
+		add_enum(mapping.ptr(), "name_case", "%s");
+	}
+	if (DataSerializeBackend::has_property(options.ptr(), "indent")) {
+		const String indent = options->get("indent");
+		if (indent == "\t") {
+			parts.push_back("tab indent");
+		} else if (indent.is_empty()) {
+			parts.push_back("no indent");
+		} else {
+			parts.push_back(vformat("%d-space indent", indent.length()));
+		}
+	}
+	String text;
+	for (int i = 0; i < parts.size(); i++) {
+		text += (i ? ", " : "") + parts[i];
+	}
+	return text.is_empty() ? String() : " (" + text + ")";
+}
+
+void DataSerializeAsDialog::_edit_layout() {
+	const Ref<Resource> binary = _get_binary_layout();
+	if (binary.is_valid()) {
+		layout_edited = true;
+		layout_editor->popup_for(binary);
+	}
+}
+
+// The text fields of the layout with the longest value of each, as a help for the sizes (`serialize-dialog-binary.png`).
+void DataSerializeAsDialog::_update_size_hint() {
+	size_hint_label->hide();
+	const Ref<Resource> binary = format.binary ? _get_binary_layout() : Ref<Resource>();
+	if (binary.is_null()) {
+		return;
+	}
+	Vector<String> names;
+	const int count = binary->call("get_field_count");
+	for (int i = 0; i < count; i++) {
+		if (int(binary->call("get_field_kind", i)) == 11) { // BinaryLayout.FIELD_TEXT
+			names.push_back(binary->call("get_field_name", i));
+		}
+	}
+	if (names.is_empty()) {
+		return;
+	}
+	Vector<int> longest;
+	longest.resize_initialized(names.size());
+	Array records;
+	if (value.get_type() == Variant::ARRAY) {
+		records = value;
+	} else if (value.get_type() == Variant::DICTIONARY) {
+		records = Dictionary(value).values();
+	} else if (value.get_type() == Variant::OBJECT) {
+		records.push_back(value);
+	}
+	const int scanned = MIN(records.size(), 5000);
+	for (int r = 0; r < scanned; r++) {
+		Object *record = records[r];
+		Dictionary dictionary = records[r].get_type() == Variant::DICTIONARY ? Dictionary(records[r]) : Dictionary();
+		for (int n = 0; n < names.size(); n++) {
+			bool valid = false;
+			Variant field = record ? record->get(names[n], &valid) : dictionary.get(names[n], Variant());
+			longest.write[n] = MAX(longest[n], (int)String(field).utf8().length());
+		}
+	}
+	String sizes;
+	String list;
+	for (int n = 0; n < names.size(); n++) {
+		list += (n ? ", " : "") + names[n];
+		sizes += (n ? ", " : "") + itos(longest[n]);
+	}
+	size_hint_label->set_text(layout_edited ? vformat(TTR("Longest values now: %s bytes."), sizes) : vformat(TTR("%d text fields need a size: %s. Longest values now: %s bytes."), names.size(), list, sizes));
+	size_hint_label->show();
 }
 
 String DataSerializeAsDialog::_make_default_path() const {
@@ -107,26 +210,51 @@ void DataSerializeAsDialog::_update_plan() {
 		message_label->set_text(TTR("Tick Data, DataLayout or both."));
 	}
 	_fill_files();
+	_update_size_hint();
 }
 
 void DataSerializeAsDialog::_fill_files() {
 	files_tree->clear();
+	const bool several = plan.size() > 1 && format.flat;
+	// Several flat files (`nested-files-dialog.png`): File, Content, Rows, Linked by; else File, Content, Size.
+	files_tree->set_columns(several ? 4 : 3);
+	files_tree->set_column_title(0, TTR("File"));
+	files_tree->set_column_title(1, TTR("Content"));
+	files_tree->set_column_title(2, several ? TTR("Rows") : TTR("Size"));
+	files_tree->set_column_title(3, TTR("Linked by"));
+	files_tree->set_column_expand(0, false);
+	files_tree->set_column_custom_minimum_width(0, 200 * EDSCALE);
+	files_tree->set_column_expand(1, true);
+	files_tree->set_column_expand(2, false);
+	files_tree->set_column_custom_minimum_width(2, (several ? 60 : 80) * EDSCALE);
+	files_tree->set_column_expand(3, several);
+	files_tree->set_column_expand_ratio(3, 1);
 	TreeItem *root = files_tree->create_item();
 	for (const DataSerializeBackend::PlannedFile &file : plan) {
 		TreeItem *item = files_tree->create_item(root);
 		item->set_text(0, file.path.get_file());
 		item->set_tooltip_text(0, file.path);
 		item->set_text(1, file.content);
-		item->set_text(2, DataSerializeBackend::human_size(file.size));
-		item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
+		if (several) {
+			item->set_text(2, itos(file.rows));
+			item->set_text(3, file.linked_by);
+		} else {
+			item->set_text(2, DataSerializeBackend::human_size(file.size));
+			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
+		}
 	}
 	files_tree->set_custom_minimum_size(Size2(0, (30 + 28 * MAX(plan.size(), 1)) * EDSCALE));
-	const bool several = plan.size() > 1 && format.flat;
 	flat_label->set_visible(several);
 	if (several) {
-		flat_label->set_text(vformat(TTR("%s is flat. This value has lists of objects inside, so it is written as %d files:"), format.name, plan.size()));
+		int data_files = 0;
+		for (const DataSerializeBackend::PlannedFile &file : plan) {
+			data_files += file.is_layout ? 0 : 1;
+		}
+		flat_label->set_text(vformat(TTR("%s is flat. This %s has lists of objects inside, so the data is %d files:"), format.name, value.get_type() == Variant::DICTIONARY ? TTR("dictionary") : TTR("array"), data_files));
 	}
-	settings_label->set_text(request.use_project_defaults ? TTR("Settings: project defaults.") : TTR("Settings: remembered for this file."));
+	const String settings_text = request.use_project_defaults ? vformat(TTR("Settings: project defaults%s."), _get_defaults_summary()) : TTR("Settings: remembered for this file.");
+	settings_label->set_text(format.flat && !format.binary ? vformat(TTR("%s has no Name field: the file name is the name. %s"), format.name, settings_text) : settings_text);
+	settings_label->set_visible(!format.binary);
 	const bool ok = !plan.is_empty() && message_label->get_text().is_empty() && !path_edit->get_text().strip_edges().is_empty();
 	get_ok_button()->set_disabled(!ok);
 	get_ok_button()->set_text(plan.size() > 1 ? vformat(TTR("Save %d Files"), plan.size()) : TTR("Save"));
@@ -167,6 +295,9 @@ void DataSerializeAsDialog::_path_selected(const String &p_path) {
 }
 
 void DataSerializeAsDialog::_layout_choice_selected(int p_index) {
+	if (p_index == 0) {
+		layout_edited = false;
+	}
 	if (p_index > 0 && layout_choice->get_item_metadata(p_index).get_type() == Variant::NIL) {
 		layout_choice->select(0);
 		layout_dialog->popup_file_dialog();
@@ -191,7 +322,7 @@ void DataSerializeAsDialog::_custom_action(const String &p_action) {
 		DataTransferMemory::options_from_dict(custom_options, DataTransferMemory::load_format(format.name).get("options", Dictionary()));
 	}
 	if (custom_options.is_valid()) {
-		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"));
+		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value));
 	}
 }
 
@@ -236,6 +367,12 @@ void DataSerializeAsDialog::_refresh_node_classes() {
 		return;
 	}
 	HashSet<StringName> previous_off;
+	if (use_memory_classes) {
+		for (const String &name : PackedStringArray(node_memory.get("classes_off", PackedStringArray()))) {
+			previous_off.insert(name);
+		}
+		use_memory_classes = false;
+	}
 	for (TreeItem *item = _first_item(class_tree); item; item = item->get_next()) {
 		if (!item->is_checked(0)) {
 			previous_off.insert(item->get_metadata(0));
@@ -278,6 +415,12 @@ void DataSerializeAsDialog::_refresh_node_variables() {
 		}
 	}
 	HashSet<String> previous_off;
+	if (use_memory_variables) {
+		for (const String &name : PackedStringArray(node_memory.get("variables_off", PackedStringArray()))) {
+			previous_off.insert(name);
+		}
+		use_memory_variables = false;
+	}
 	for (TreeItem *item = _first_item(variable_tree); item; item = item->get_next()) {
 		if (!item->is_checked(0)) {
 			previous_off.insert(item->get_metadata(0));
@@ -457,6 +600,13 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 	lists->add_child(preview_column);
 }
 
+String DataSerializeAsDialog::_get_scene_key() const {
+	const Node *root = Object::cast_to<Node>(request.get_holder());
+	const Node *scene = root ? (root->get_owner() ? root->get_owner() : root) : nullptr;
+	const String path = scene ? scene->get_scene_file_path() : String();
+	return path.is_empty() ? String("res://unsaved_scene") : path;
+}
+
 void DataSerializeAsDialog::_remember() {
 	Dictionary memory = DataTransferMemory::load_format(format.name);
 	memory["last_dir"] = path_edit->get_text().get_base_dir();
@@ -475,6 +625,24 @@ void DataSerializeAsDialog::_remember() {
 	file["layout"] = String();
 	if (request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
 		file["scope"] = (int)_get_scope();
+		// The picker of this scene: what is unticked and the scope, offered again the next time.
+		Dictionary picks;
+		PackedStringArray classes_off;
+		for (TreeItem *item = _first_item(class_tree); item; item = item->get_next()) {
+			if (!item->is_checked(0)) {
+				classes_off.push_back(item->get_metadata(0));
+			}
+		}
+		PackedStringArray variables_off;
+		for (TreeItem *item = _first_item(variable_tree); item; item = item->get_next()) {
+			if (!item->is_checked(0)) {
+				variables_off.push_back(item->get_metadata(0));
+			}
+		}
+		picks["classes_off"] = classes_off;
+		picks["variables_off"] = variables_off;
+		picks["scope"] = (int)_get_scope();
+		DataTransferMemory::store_file(_get_scene_key(), "Nodes", picks);
 	}
 	DataTransferMemory::store_file(path_edit->get_text().strip_edges(), format.name, file);
 }
@@ -544,8 +712,21 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 	layout_choice->add_item(record_class.is_empty() ? TTR("New from the class") : vformat(TTR("New from the class %s"), record_class));
 	layout_choice->add_item(TTR("Pick a saved layout..."));
 	layout_choice->select(0);
+	working_layout.unref();
+	layout_edited = false;
 
 	node_box->set_visible(node);
+	if (node) {
+		node_memory = DataTransferMemory::load_file(_get_scene_key(), "Nodes");
+		use_memory_classes = true;
+		use_memory_variables = true;
+		const int scope = node_memory.get("scope", (int)NodeRecords::SCOPE_SELF_AND_DESCENDANTS);
+		const bool children = scope == NodeRecords::SCOPE_CHILDREN || scope == NodeRecords::SCOPE_SELF_AND_CHILDREN;
+		const bool self = scope == NodeRecords::SCOPE_SELF_AND_CHILDREN || scope == NodeRecords::SCOPE_SELF_AND_DESCENDANTS;
+		children_radio->set_pressed_no_signal(children);
+		below_radio->set_pressed_no_signal(!children);
+		self_check->set_pressed_no_signal(self);
+	}
 	building = false;
 	if (node) {
 		_refresh_node_classes();
@@ -614,7 +795,13 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 
 	layout_choice = memnew(OptionButton);
 	layout_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeAsDialog::_layout_choice_selected));
-	add_row(TTR("Binary layout"), layout_choice, &layout_label);
+	HBoxContainer *layout_row = add_row(TTR("Binary layout"), layout_choice, &layout_label);
+	layout_edit_button = memnew(Button);
+	layout_edit_button->set_text(TTR("Edit..."));
+	layout_edit_button->set_tooltip_text(TTR("Set the size of the text fields and make number types narrower."));
+	DataTransferStyle::apply_button(layout_edit_button);
+	layout_edit_button->connect(SceneStringName(pressed), callable_mp(this, &DataSerializeAsDialog::_edit_layout));
+	layout_row->add_child(layout_edit_button);
 
 	HBoxContainer *write_row = memnew(HBoxContainer);
 	write_row->add_child(_row_label(TTR("Write")));
@@ -649,6 +836,11 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	DataTransferStyle::apply_table(files_tree);
 	root->add_child(files_tree);
 
+	size_hint_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	size_hint_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	size_hint_label->hide();
+	root->add_child(size_hint_label);
+
 	settings_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
 	settings_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	root->add_child(settings_label);
@@ -672,6 +864,10 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	add_child(layout_dialog);
 
 	settings_popup = memnew(DataSerializeSettingsPopup);
+	layout_editor = memnew(DataSerializeLayoutDialog);
+	layout_editor->connect("layout_changed", callable_mp(this, &DataSerializeAsDialog::_update_plan));
+	add_child(layout_editor);
+
 	settings_popup->connect("settings_confirmed", callable_mp(this, &DataSerializeAsDialog::_settings_confirmed));
 	add_child(settings_popup);
 }

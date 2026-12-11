@@ -50,7 +50,7 @@ void DataInsertIntoTableDialog::_load_tables() {
 	}
 	Ref<SQLiteDatabase> db;
 	db.instantiate();
-	if (db->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
+	if (db->open(get_open_path(path), SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
 		message_label->set_text(vformat(TTR("Cannot open \"%s\": %s"), path.get_file(), db->get_last_error_message()));
 		return;
 	}
@@ -246,7 +246,7 @@ void DataInsertIntoTableDialog::popup_for(const DataTransferRequest &p_request) 
 	skip_radio->set_pressed_no_signal(true);
 	replace_radio->set_pressed_no_signal(false);
 	if (database_edit->get_text().is_empty()) {
-		database_edit->set_text(String("user://") + target_name + ".db3");
+		database_edit->set_text(String("res://data/game.db"));
 	}
 	_load_tables();
 	popup_centered(Size2(640, 0) * EDSCALE);

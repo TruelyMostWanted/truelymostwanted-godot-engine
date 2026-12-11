@@ -37,6 +37,7 @@
 
 class Button;
 class CheckBox;
+class DataSerializeLayoutDialog;
 class DataSerializeSettingsPopup;
 class EditorFileDialog;
 class HBoxContainer;
@@ -79,6 +80,11 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	EditorFileDialog *path_dialog = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
 	DataSerializeSettingsPopup *settings_popup = nullptr;
+	DataSerializeLayoutDialog *layout_editor = nullptr;
+	Button *layout_edit_button = nullptr;
+	Label *size_hint_label = nullptr;
+	Ref<Resource> working_layout; // `New from the class`: the layout the dialog builds once and `Edit...` changes.
+	bool layout_edited = false;
 
 	// The node picker (`node-serialize-dialog.png`).
 	VBoxContainer *node_box = nullptr;
@@ -91,11 +97,19 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Tree *node_preview = nullptr;
 	Label *node_preview_label = nullptr;
 	Array node_records;
+	// What was unticked the last time in this scene (`DataTransferMemory`, per scene file): used for the first fill only.
+	Dictionary node_memory;
+	bool use_memory_classes = false;
+	bool use_memory_variables = false;
+	String _get_scene_key() const;
 
 	Ref<Resource> _resolve_options() const;
 	String _make_default_path() const;
 	void _refresh();
 	void _update_plan();
+	void _update_size_hint();
+	void _edit_layout();
+	String _get_defaults_summary() const;
 	void _fill_files();
 	void _remember();
 	Ref<Resource> _get_binary_layout() const;

@@ -38,6 +38,7 @@ class CheckBox;
 class EditorFileDialog;
 class GridContainer;
 class Label;
+class MenuButton;
 class VBoxContainer;
 
 // `Settings...` of Serialize As (#868, `serialize-settings-popup.png`): the options of one export. Use Project Defaults is ticked at
@@ -68,10 +69,16 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 	EditorFileDialog *save_dialog = nullptr;
 	EditorFileDialog *load_dialog = nullptr;
 	Vector<Field> fields;
+	Vector<String> variables; // The variables of the record class: the entries of the Selection menu.
+	MenuButton *selection_button = nullptr;
+	Ref<Resource> selection_owner; // The mapping whose `selection` the menu edits.
 
 	void _rebuild();
 	void _add_group(const String &p_title, Object *p_object, const Ref<Resource> &p_shown, bool p_mapping);
 	void _add_header(const String &p_title);
+	void _add_selection_row(const Ref<Resource> &p_mapping);
+	void _update_selection_text();
+	void _selection_pressed(int p_index);
 	void _defaults_toggled(bool p_on);
 	void _field_changed(const Variant &p_signal_value, int p_index);
 	void _custom_action(const String &p_action);
@@ -84,7 +91,7 @@ protected:
 
 public:
 	// `p_custom` is the working copy of the dialog; it receives the values on OK. `p_use_defaults` is the tick.
-	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text);
+	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables = Vector<String>());
 	bool get_use_defaults() const { return use_defaults; }
 
 	DataSerializeSettingsPopup();

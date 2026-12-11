@@ -32,6 +32,10 @@
 
 #include "data_save_in_sqlite_database_dialog.h"
 
+#include "core/io/data_layout.h"
+
+class CreateDialog;
+class EditorFileDialog;
 class OptionButton;
 class Tree;
 class TreeItem;
@@ -51,6 +55,16 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 		COLUMN_MAX,
 	};
 
+	enum Source {
+		SOURCE_ENTRIES,
+		SOURCE_LAYOUT,
+		SOURCE_CLASS,
+		SOURCE_EMPTY,
+	};
+
+	Ref<DataLayout> layout; // Columns from a DataLayout file or a class.
+	EditorFileDialog *layout_dialog = nullptr;
+	CreateDialog *class_dialog = nullptr;
 	LineEdit *table_edit = nullptr;
 	OptionButton *source_choice = nullptr;
 	Tree *column_tree = nullptr;
@@ -60,6 +74,11 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 
 	void _fill_columns(int p_source);
 	TreeItem *_add_column_item(const String &p_name, const String &p_type, bool p_key, bool p_not_empty, const String &p_default);
+	void _add_placeholder();
+	bool _is_placeholder(const TreeItem *p_item) const;
+	Vector<TreeItem *> _get_column_items() const;
+	void _layout_selected(const String &p_path);
+	void _class_selected();
 	void _update();
 	void _database_changed() override;
 	void _table_changed(const String &p_text);

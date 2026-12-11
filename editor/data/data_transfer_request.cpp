@@ -30,6 +30,7 @@
 
 #include "data_transfer_request.h"
 
+#include "core/io/property_selection.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/settings/editor_settings.h"
@@ -166,6 +167,10 @@ static Dictionary _object_to_dict(const Object *p_object, bool p_with_mapping) {
 				if (mapping.is_valid()) {
 					Dictionary mapped = _object_to_dict(mapping.ptr(), false);
 					mapped.erase("selection");
+					const Ref<PropertySelection> selection = mapping->get("selection");
+					if (selection.is_valid() && !selection->is_empty()) {
+						mapped["selection_properties"] = selection->get_properties();
+					}
 					values["mapping"] = mapped;
 				}
 			}
@@ -187,6 +192,15 @@ static void _object_from_dict(Object *p_object, const Dictionary &p_values) {
 	List<PropertyInfo> properties;
 	p_object->get_property_list(&properties);
 	for (const Variant &key : p_values.get_key_list()) {
+		if (String(key) == "selection_properties") {
+			Ref<PropertySelection> selection = p_object->get("selection");
+			if (selection.is_null()) {
+				selection.instantiate();
+				p_object->set("selection", selection);
+			}
+			selection->set_properties(p_values[key]);
+			continue;
+		}
 		bool found = false;
 		for (const PropertyInfo &info : properties) {
 			if (info.name == String(key)) {

@@ -214,6 +214,21 @@ Ref<DataLayout> DataSerializeBackend::make_layout(const Variant &p_value) {
 	return layout;
 }
 
+Vector<String> DataSerializeBackend::get_variables(const Variant &p_value) {
+	Vector<String> names;
+	const Ref<DataLayout> layout = make_layout(p_value);
+	if (layout.is_valid()) {
+		const TypedArray<DataLayoutColumn> columns = layout->get_columns();
+		for (int i = 0; i < columns.size(); i++) {
+			const Ref<DataLayoutColumn> column = columns[i];
+			if (column.is_valid()) {
+				names.push_back(column->get_name());
+			}
+		}
+	}
+	return names;
+}
+
 String DataSerializeBackend::human_size(int64_t p_bytes) {
 	if (p_bytes < 1024) {
 		return vformat("%d B", p_bytes);
@@ -227,6 +242,31 @@ static String _layout_path(const DataSerializeBackend::Format &p_format, const S
 		return base + "_binary_layout.tres";
 	}
 	return base + p_table_name + "_data_layout." + p_path.get_extension();
+}
+
+// The class of the records of the inner list `p_variable`, read from the first record that holds a typed Array there.
+static String _get_inner_class(const Variant &p_value, const String &p_variable) {
+	Array records;
+	if (p_value.get_type() == Variant::ARRAY) {
+		records = p_value;
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		records = Dictionary(p_value).values();
+	}
+	for (int i = 0; i < MIN(records.size(), 50); i++) {
+		Object *record = records[i];
+		if (!record) {
+			continue;
+		}
+		bool valid = false;
+		const Variant inner = record->get(p_variable, &valid);
+		if (valid) {
+			const String found = DataSerializeBackend::get_record_class(inner);
+			if (!found.is_empty()) {
+				return found;
+			}
+		}
+	}
+	return String();
 }
 
 // The path of table `data.effects` of a flat write: `<base>.effects.<ending>`, as the serializer names it.
@@ -334,17 +374,59 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			table_columns = lines.is_empty() ? 0 : lines[0].split(",").size();
 		}
 		const String table_path = _table_path(p_path, table);
+		const bool inner = table.find_char('.') >= 0;
+		String header_line;
+		if (content.get_type() != Variant::PACKED_BYTE_ARRAY) {
+			header_line = String(content).get_slicec('\n', 0).strip_edges();
+		}
+		const Vector<String> header = header_line.split(",");
 		if (p_data) {
 			PlannedFile file;
 			file.path = table_path;
 			file.size = size;
-			file.content = p_format.binary ? vformat(TTR("%d records"), rows) : vformat(TTR("%d rows, %d columns"), rows, table_columns);
+			file.rows = rows;
+			String table_class = record_class;
+			if (inner) {
+				table_class = _get_inner_class(p_value, table.get_slicec('.', table.get_slice_count(".") - 1));
+			}
+			if (p_format.binary) {
+				file.content = vformat(TTR("%d records"), rows);
+			} else {
+				// `Quest, with index and reward.* as columns`.
+				Vector<String> extras;
+				for (const String &column : header) {
+					const String name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
+					if (name == "index" && !inner) {
+						extras.push_back(name);
+					} else if (name.contains(".") && !name.begins_with("parent")) {
+						const String shown = name.get_slicec('.', 0) + ".*";
+						if (!extras.has(shown)) {
+							extras.push_back(shown);
+						}
+					}
+				}
+				String text = table_class.is_empty() ? (inner ? table.get_slicec('.', table.get_slice_count(".") - 1).capitalize() : TTR("Records")) : table_class;
+				if (!extras.is_empty()) {
+					text += TTR(", with ") + String(" and ").join(extras) + TTR(" as columns");
+				}
+				file.content = text;
+			}
+			if (inner) {
+				for (const String &column : header) {
+					const String name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
+					if (name == "parent" || name.begins_with("parent_")) {
+						file.linked_by = vformat(TTR("%s = index of its %s"), name, record_class.is_empty() ? TTR("parent") : record_class.to_lower());
+						break;
+					}
+				}
+			}
 			r_files.push_back(file);
 		}
 		if (p_layout) {
 			PlannedFile file;
 			file.path = p_format.binary ? _layout_path(p_format, p_path) : table_path.get_basename() + "_data_layout." + table_path.get_extension();
-			file.content = vformat(TTR("%d columns of %s"), table_columns, table_path.get_file());
+			file.rows = table_columns;
+			file.content = vformat(TTR("columns of %s"), table_path.get_file());
 			file.size = 256 + table_columns * 64;
 			file.is_layout = true;
 			if (!p_format.binary || r_files.is_empty() || r_files[r_files.size() - 1].path != file.path) {

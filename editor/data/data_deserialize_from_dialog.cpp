@@ -41,6 +41,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "scene/gui/option_button.h"
 #include "scene/main/node.h"
 
 static String _cell_text(const Variant &p_value) {
@@ -85,57 +86,13 @@ Ref<Resource> DataDeserializeFromDialog::_get_binary_layout(const String &p_path
 	return Ref<Resource>();
 }
 
-void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options) {
-	const String path = file_edit->get_text().strip_edges();
-	const Variant current = request.get_value();
-	const bool append = append_radio->is_pressed();
-	const Ref<DataResult> result = DataSerializeBackend::read_file(format, path, current, p_options, _get_binary_layout(path));
-	if (result.is_null()) {
-		_set_blocked(vformat(TTR("%s cannot read this value."), format.name));
-		return;
-	}
-	if (!result->is_ok()) {
-		_show_failure(result->get_error_message(), result->get_error_line(), result->get_error_variable());
-		return;
-	}
-	const Variant loaded = result->get_value();
-	for (const String &warning : result->get_warnings()) {
-		_add_note(0, String(), warning, false);
-	}
-
-	// What the property gets.
-	int count_now = 0;
-	int count_file = 0;
-	if (current.get_type() == Variant::ARRAY) {
-		Array merged = Array(loaded);
-		count_now = Array(current).size();
-		count_file = merged.size();
-		if (append) {
-			merged = Array(current).duplicate();
-			merged.append_array(Array(loaded));
-		}
-		pending.new_value = merged;
-	} else {
-		Dictionary merged = Dictionary(loaded);
-		count_now = Dictionary(current).size();
-		count_file = merged.size();
-		if (append) {
-			merged = Dictionary(current).duplicate();
-			merged.merge(Dictionary(loaded), true);
-		}
-		pending.new_value = merged;
-	}
-	replace_radio->set_text(vformat(TTR("Replace the %d entries"), count_now));
-
-	// The preview: the first records as the class will get them.
-	const Ref<DataMapperOptions> mapping = Ref<DataMapperOptions>();
-	const Variant plain = DataMapper::get_singleton()->to_values(loaded, mapping);
-	PackedStringArray columns;
+// The rows of a plain value: an Array is its records, a Dictionary one row per key.
+static Array _plain_rows(const Variant &p_plain) {
 	Array records;
-	if (plain.get_type() == Variant::ARRAY) {
-		records = plain;
-	} else if (plain.get_type() == Variant::DICTIONARY) {
-		const Dictionary dictionary = plain;
+	if (p_plain.get_type() == Variant::ARRAY) {
+		records = p_plain;
+	} else if (p_plain.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_plain;
 		for (const Variant &key : dictionary.get_key_list()) {
 			Dictionary row;
 			row["key"] = key;
@@ -147,6 +104,201 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			records.push_back(row);
 		}
 	}
+	return records;
+}
+
+static String _unknown_name(const String &p_warning) {
+	if (!p_warning.contains(" unknown in ")) {
+		return String();
+	}
+	return p_warning.get_slicec('"', 1);
+}
+
+void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
+	list_label->hide();
+	list_choice->hide();
+	list_choice->clear();
+	if (!format.has_name || p_options.is_null() || !DataSerializeBackend::has_property(p_options.ptr(), "name") || !String(p_options->get("name")).is_empty()) {
+		return;
+	}
+	const Ref<DataResult> plain = DataSerializeBackend::read_plain(format, file_edit->get_text().strip_edges(), p_options);
+	if (plain.is_null() || !plain->is_ok() || plain->get_value().get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary document = plain->get_value();
+	Vector<String> names;
+	for (const Variant &key : document.get_key_list()) {
+		if (document[key].get_type() == Variant::ARRAY) {
+			names.push_back(key);
+		}
+	}
+	if (names.is_empty()) {
+		return;
+	}
+	int selected = names.find(chosen_list);
+	selected = MAX(selected, 0);
+	for (int i = 0; i < names.size(); i++) {
+		list_choice->add_item(names[i]);
+	}
+	list_choice->select(selected);
+	chosen_list = names[selected];
+	p_options->set("name", chosen_list);
+	if (names.size() > 1) {
+		list_label->show();
+		list_choice->show();
+	}
+}
+
+void DataDeserializeFromDialog::_list_selected(int p_index) {
+	chosen_list = list_choice->get_item_text(p_index);
+	_load();
+}
+
+void DataDeserializeFromDialog::_collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) const {
+	Ref<DataMapperOptions> mapping;
+	if (p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "mapping")) {
+		mapping = p_options->get("mapping");
+	}
+	const int limit = MIN(p_records.size(), 5000);
+	for (int i = 0; i < limit; i++) {
+		if (p_records[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		Dictionary record = Dictionary(p_records[i]).duplicate();
+		// Take out each value that fails and try again: one record can hold several.
+		for (int attempt = 0; attempt < 8; attempt++) {
+			Array one;
+			one.push_back(record);
+			const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(one, p_type, mapping);
+			if (result.is_null()) {
+				break;
+			}
+			for (const String &warning : result->get_warnings()) {
+				const String name = _unknown_name(warning);
+				if (!name.is_empty()) {
+					r_unknown.insert(name);
+				}
+			}
+			if (result->is_ok()) {
+				break;
+			}
+			String variable = result->get_error_variable();
+			if (variable.begins_with("[")) {
+				variable = variable.substr(variable.find_char(']') + 1);
+			}
+			if (variable.begins_with(".")) {
+				variable = variable.substr(1);
+			}
+			const int cut = variable.find_char('.');
+			variable = cut >= 0 ? variable.left(cut) : variable;
+			const int bracket = variable.find_char('[');
+			variable = bracket >= 0 ? variable.left(bracket) : variable;
+			BadValue bad;
+			bad.record = i;
+			bad.variable = variable;
+			bad.message = result->get_error_message();
+			r_bad.push_back(bad);
+			Variant key_found;
+			bool has_key = false;
+			for (const Variant &key : record.get_key_list()) {
+				if (String(key) == variable || String(key).to_snake_case() == variable) {
+					key_found = key;
+					has_key = true;
+					break;
+				}
+			}
+			if (!has_key) {
+				break;
+			}
+			record.erase(key_found);
+		}
+	}
+}
+
+void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options) {
+	const String path = file_edit->get_text().strip_edges();
+	const Variant current = request.get_value();
+	const bool append = append_radio->is_pressed();
+	_pick_list(p_options);
+	const Ref<DataResult> result = DataSerializeBackend::read_file(format, path, current, p_options, _get_binary_layout(path));
+	if (result.is_null()) {
+		_set_blocked(vformat(TTR("%s cannot read this value."), format.name));
+		return;
+	}
+	const Ref<DataResult> plain_result = DataSerializeBackend::read_plain(format, path, p_options);
+	Array records;
+	if (plain_result.is_valid() && plain_result->is_ok()) {
+		records = _plain_rows(plain_result->get_value());
+	}
+	const String record_class = DataSerializeBackend::get_record_class(current);
+
+	Vector<BadValue> bad;
+	HashSet<String> unknown;
+	HashSet<String> bad_cells;
+	if (!result->is_ok()) {
+		if (current.get_type() == Variant::ARRAY) {
+			_collect_bad(records, current, p_options, bad, unknown);
+		}
+		if (bad.is_empty()) {
+			_show_failure(result->get_error_message(), result->get_error_line(), result->get_error_variable());
+			return;
+		}
+		for (int i = 0; i < bad.size(); i++) {
+			int line = format.flat ? bad[i].record + 2 : 0;
+			if (!format.flat && i == 0) {
+				line = result->get_error_line();
+			}
+			_add_note(line, bad[i].variable, bad[i].message + (bad[i].message.ends_with(".") ? String() : String(".")) + TTR(" The file is not read."), true);
+			bad_cells.insert(itos(bad[i].record) + "\n" + bad[i].variable);
+		}
+	} else {
+		for (const String &warning : result->get_warnings()) {
+			const String name = _unknown_name(warning);
+			if (name.is_empty()) {
+				_add_note(0, String(), warning, false);
+			} else {
+				unknown.insert(name);
+			}
+		}
+	}
+	for (const String &name : unknown) {
+		_add_note(format.flat ? 1 : 0, name, record_class.is_empty() ? TTR("Not a variable. Ignored.") : vformat(TTR("Not a variable of %s. Ignored."), record_class), false);
+	}
+
+	const Variant loaded = result->is_ok() ? result->get_value() : Variant();
+	int count_now = 0;
+	int count_file = records.size();
+	if (current.get_type() == Variant::ARRAY) {
+		count_now = Array(current).size();
+	} else {
+		count_now = Dictionary(current).size();
+	}
+	if (result->is_ok()) {
+		if (current.get_type() == Variant::ARRAY) {
+			Array merged = Array(loaded);
+			count_file = merged.size();
+			if (append) {
+				merged = Array(current).duplicate();
+				merged.append_array(Array(loaded));
+			}
+			pending.new_value = merged;
+		} else {
+			Dictionary merged = Dictionary(loaded);
+			count_file = merged.size();
+			if (append) {
+				merged = Dictionary(current).duplicate();
+				merged.merge(Dictionary(loaded), true);
+			}
+			pending.new_value = merged;
+		}
+		if (records.is_empty()) {
+			records = _plain_rows(DataMapper::get_singleton()->to_values(loaded, Ref<DataMapperOptions>()));
+		}
+	}
+	replace_radio->set_text(vformat(TTR("Replace the %d entries"), count_now));
+
+	// The preview: the first records as the class will get them.
+	PackedStringArray columns;
 	const int shown = MIN(records.size(), 4);
 	for (int i = 0; i < shown; i++) {
 		if (records[i].get_type() == Variant::DICTIONARY) {
@@ -179,16 +331,24 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			} else {
 				cell = records[i];
 			}
+			const String cell_string = cell.get_type() == Variant::STRING ? String(cell) : String();
 			item->set_text(c + 1, _cell_text(cell));
-			if (cell.get_type() == Variant::INT || cell.get_type() == Variant::FLOAT) {
+			if (bad_cells.has(itos(i) + "\n" + columns[c])) {
+				item->set_custom_color(c + 1, DataTransferStyle::bad_text());
+				item->set_custom_bg_color(c + 1, DataTransferStyle::bad_background());
+			} else if (unknown.has(columns[c]) || cell.get_type() == Variant::NIL) {
+				item->set_custom_color(c + 1, DataTransferStyle::text_dim());
+			} else if (cell.get_type() == Variant::INT || cell.get_type() == Variant::FLOAT || (!cell_string.is_empty() && cell_string.is_valid_float())) {
 				item->set_custom_color(c + 1, DataTransferStyle::number());
 				item->set_text_alignment(c + 1, HORIZONTAL_ALIGNMENT_RIGHT);
-			} else if (cell.get_type() == Variant::NIL) {
-				item->set_custom_color(c + 1, DataTransferStyle::text_dim());
 			}
 		}
 	}
 	preview_label->set_text(vformat(TTR("Preview: the first %d of %d records"), shown, count_file));
+	if (!result->is_ok()) {
+		_set_blocked(vformat(TTR("%d values do not fit. Fix the file first."), bad.size()));
+		return;
+	}
 	pending.valid = true;
 	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
 	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, request.get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, request.get_member(), count_file));
@@ -393,6 +553,7 @@ void DataDeserializeFromDialog::_load() {
 
 void DataDeserializeFromDialog::_file_selected(const String &p_path) {
 	file_edit->set_text(p_path);
+	chosen_list = String();
 	_load();
 	if (!is_visible()) {
 		popup_centered(Size2(780, 0) * EDSCALE);
@@ -493,6 +654,17 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	mode_row->add_child(replace_radio);
 	mode_row->add_child(append_radio);
 	root->add_child(mode_row);
+
+	HBoxContainer *list_row = memnew(HBoxContainer);
+	list_label = DataTransferStyle::make_label(TTR("List"), DataTransferStyle::text_label(), 110);
+	list_row->add_child(list_label);
+	list_choice = memnew(OptionButton);
+	list_choice->set_tooltip_text(TTR("The file holds several named lists: pick the one to read."));
+	list_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataDeserializeFromDialog::_list_selected));
+	list_row->add_child(list_choice);
+	list_label->hide();
+	list_choice->hide();
+	root->add_child(list_row);
 
 	preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_label());
 	root->add_child(preview_label);

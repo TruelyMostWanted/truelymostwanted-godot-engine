@@ -42,6 +42,7 @@
 #include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_serialize_as_dialog.h"
+#include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_menu_plugin.h"
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_table_editor.h"
@@ -246,6 +247,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(DataSerializeMenuPlugin); // #868
 	GDREGISTER_INTERNAL_CLASS(DataSerializeAsDialog);
 	GDREGISTER_INTERNAL_CLASS(DataSerializeSettingsPopup);
+	GDREGISTER_INTERNAL_CLASS(DataSerializeLayoutDialog);
 	GDREGISTER_INTERNAL_CLASS(DataDeserializeFromDialog);
 	GDREGISTER_INTERNAL_CLASS(NodeRecordsDialog); // Fork: the node records dialog of the Scene dock (#838).
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
