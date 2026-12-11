@@ -1214,7 +1214,8 @@ bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
 	// The cheap checks first: the adapters are built only for a file the dock would take. A nested file (INI, CFG,
 	// a JSON object) opens here; a file the Tables dock opens by itself (a list of records) opens there.
 	const Ref<Resource> file(const_cast<Resource *>(resource));
-	return FileDataTreeModel::is_tree_file(file) && !DataFileTable::can_open_automatically(file);
+	// A file too large to read opens in the Tables dock, which says so (#873).
+	return !DataFileTable::is_too_large(file) && FileDataTreeModel::is_tree_file(file) && !DataFileTable::can_open_automatically(file);
 }
 
 void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_node) {

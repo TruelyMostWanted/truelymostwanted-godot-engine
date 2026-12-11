@@ -133,6 +133,19 @@ TEST_CASE("[FileDataTablesDock] Attributes of XML elements are the columns") {
 	CHECK(file->get_column_name(2) == StringName("armor"));
 }
 
+TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too large, without reading it") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse(R"([{"id": 1}, {"id": 2}])", true) == OK);
+	CHECK_FALSE(DataFileTable::is_too_large(json));
+	// A JSON string as long as the limit: the text is one character over it.
+	const String big = "\"" + String("x").repeat(int(DataFileTable::AUTO_OPEN_SIZE) - 1) + "\"";
+	REQUIRE(json->parse(big, true) == OK);
+	CHECK(DataFileTable::is_too_large(json));
+	CHECK(FileDataTablesDock::can_show(json.ptr())); // A scalar, but the dock takes it to say it is too large.
+	CHECK_FALSE(DataFileTable::can_open_automatically(json));
+}
+
 TEST_CASE("[FileDataTablesDock] The dock shows files that hold a table") {
 	Ref<JSON> json;
 	json.instantiate();

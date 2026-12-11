@@ -140,6 +140,9 @@ public:
 	// subtitles, they have their own dock; at any size), CSVs, records with a shared key, at least two XML elements of
 	// one tag; not INI, path CSVs (the Tree dock) or databases, not above AUTO_OPEN_SIZE.
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
+	// A text data file above AUTO_OPEN_SIZE (its kept text or its file on disk): the docks show a notice instead of
+	// reading it into a table or a tree, which would block the editor (#873).
+	static bool is_too_large(const Ref<Resource> &p_resource);
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
 	// Rebuilds the columns and rows from the resource.

@@ -995,8 +995,7 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || Object::cast_to<CFG>(p_resource.ptr()) || !Object::cast_to<TextDataFile>(p_resource.ptr())) {
 		return false;
 	}
-	const String path = p_resource->get_path();
-	if (path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE) {
+	if (is_too_large(p_resource)) {
 		return false;
 	}
 	if (Object::cast_to<CSV>(p_resource.ptr())) {
@@ -1020,6 +1019,18 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		}
 	}
 	return false;
+}
+
+bool DataFileTable::is_too_large(const Ref<Resource> &p_resource) {
+	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!format) {
+		return false;
+	}
+	if (format->get_parsed_text().length() > AUTO_OPEN_SIZE) {
+		return true;
+	}
+	const String path = p_resource->get_path();
+	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
 }
 
 void DataFileTable::setup(const Ref<Resource> &p_resource, const Location &p_location) {

@@ -121,6 +121,7 @@ class FileDataTablesDock : public EditorDock {
 		Ref<DataLayout> layout;
 		String layout_path;
 		bool syncing = false; // The copy and the file write each other.
+		bool too_large = false; // DataFileTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
 	static inline FileDataTablesDock *singleton = nullptr;

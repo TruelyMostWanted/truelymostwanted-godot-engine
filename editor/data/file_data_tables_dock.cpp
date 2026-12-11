@@ -164,6 +164,9 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 	if (Object::cast_to<CSV>(text_file) || _file_extension(file) == "csv") {
 		return true; // A table whatever it holds: an empty or broken CSV says why.
 	}
+	if (DataFileTable::is_too_large(file)) {
+		return true; // The dock says that the file is too large, without reading it (#873).
+	}
 	const Ref<TextDataFile> data = make_data(file);
 	return data.is_valid() && !DataFileTable::find_tables(data).is_empty();
 }
@@ -320,7 +323,7 @@ const FileDataTablesDock::OpenFile *FileDataTablesDock::_get_file() const {
 
 Ref<DataFileTable> FileDataTablesDock::_get_table() const {
 	const OpenFile *file = _get_file();
-	if (!file || !file->tables.has(file->table_id)) {
+	if (!file || file->too_large || !file->tables.has(file->table_id)) {
 		return Ref<DataFileTable>();
 	}
 	return file->tables[file->table_id];
@@ -426,6 +429,10 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 		if (file.document != p_document) {
 			continue;
 		}
+		file.too_large = DataFileTable::is_too_large(file.file);
+		if (file.too_large) {
+			continue; // A notice only: _get_table() gives no table.
+		}
 		const Ref<DataFileTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<DataFileTable>();
 		if (shown.is_valid()) {
 			if (shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
@@ -505,7 +512,10 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	file.data = file_data;
 	file.copy = file_data.ptr() != p_file.ptr();
 	file.history_id = DataTableActions::acquire_history(p_file);
-	file.locations = DataFileTable::find_tables(file_data);
+	file.too_large = DataFileTable::is_too_large(p_file);
+	if (!file.too_large) {
+		file.locations = DataFileTable::find_tables(file_data);
+	}
 
 	const Dictionary layouts = EditorSettings::get_singleton() ? Dictionary(EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary())) : Dictionary();
 	const String layout_path = layouts.get(p_file->get_path(), String());
@@ -798,6 +808,10 @@ void FileDataTablesDock::_update_grid() {
 		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table in the FileSystem dock. It shows here."), false);
 		return;
 	}
+	if (file->too_large) {
+		_show_empty(TTR("This file is too large to show here."), vformat(TTR("The Tables dock shows files up to %s. Open the file in the script editor, or split it into smaller files."), String::humanize_size(DataFileTable::AUTO_OPEN_SIZE)), false);
+		return;
+	}
 	const String error = file->data->get_error_message();
 	const bool is_csv = Object::cast_to<CSV>(file->data.ptr()) != nullptr;
 	if (!error.is_empty()) {
@@ -893,6 +907,9 @@ void FileDataTablesDock::_update() {
 	update_queued = false;
 	updating = true;
 	OpenFile *file = _get_file();
+	if (file && file->too_large) {
+		file = nullptr; // Listed with its notice only (_update_grid()).
+	}
 	if (file) {
 		file->locations = DataFileTable::find_tables(file->data);
 		// A table whose last row was removed stays listed: rows can be added again and undo stays reachable.
