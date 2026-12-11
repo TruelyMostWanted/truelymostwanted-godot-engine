@@ -126,11 +126,7 @@ void JSONOptions::set_build_on_worker(bool p_enabled) {
 }
 
 void JSONOptions::set_mapping(const Ref<DataMapperOptions> &p_mapping) {
-	if (p_mapping.is_valid()) {
-		mapping = p_mapping;
-	} else {
-		mapping.instantiate();
-	}
+	mapping = p_mapping;
 	emit_changed();
 }
 
@@ -156,5 +152,4 @@ void JSONOptions::_bind_methods() {
 }
 
 JSONOptions::JSONOptions() {
-	mapping.instantiate();
 }
