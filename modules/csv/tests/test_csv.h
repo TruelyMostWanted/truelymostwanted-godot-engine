@@ -38,9 +38,58 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource.h"
+#include "core/object/class_db.h"
 #include "tests/test_macros.h"
 
 namespace TestCSV {
+
+// A typed class for the round trip: a text, a number and an enum.
+class CsvItem : public Resource {
+	GDCLASS(CsvItem, Resource);
+
+	String item_name;
+	int power = 1;
+	int rarity = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &CsvItem::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &CsvItem::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_power", "value"), &CsvItem::set_power);
+		ClassDB::bind_method(D_METHOD("get_power"), &CsvItem::get_power);
+		ClassDB::bind_method(D_METHOD("set_rarity", "value"), &CsvItem::set_rarity);
+		ClassDB::bind_method(D_METHOD("get_rarity"), &CsvItem::get_rarity);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "power"), "set_power", "get_power");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "rarity", PROPERTY_HINT_ENUM, "Common,Rare,Epic"), "set_rarity", "get_rarity");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_power(int p_value) { power = p_value; }
+	int get_power() const { return power; }
+	void set_rarity(int p_value) { rarity = p_value; }
+	int get_rarity() const { return rarity; }
+};
+
+static void _register_test_classes() {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(CsvItem);
+	}
+}
+
+static Ref<CsvItem> _make_item(const String &p_name, int p_power, int p_rarity) {
+	Ref<CsvItem> item;
+	item.instantiate();
+	item->set_item_name(p_name);
+	item->set_power(p_power);
+	item->set_rarity(p_rarity);
+	return item;
+}
 
 static Dictionary _record(const String &p_id, int p_power) {
 	Dictionary record;
@@ -180,6 +229,48 @@ TEST_CASE("[CSV] CSVOptions refuses a bad separator") {
 	CHECK(options->get_separator() == "");
 	options->set_separator(";");
 	CHECK(options->get_separator() == ";");
+}
+
+TEST_CASE("[CSV] A typed array of objects round trips through text") {
+	_register_test_classes();
+	TypedArray<CsvItem> items;
+	items.push_back(_make_item("sword", 3, 1));
+	items.push_back(_make_item("", 5, 2));
+	const Ref<DataResult> written = CSVSerializer::try_serialize(items);
+	REQUIRE(written->is_ok());
+	const String text = written->get_value();
+	CHECK(text.begins_with("item_name,power,rarity\n"));
+	CHECK_FALSE(text.contains("$type"));
+
+	TypedArray<CsvItem> back;
+	CHECK(CSVDeserializer::deserialize_into(text, back) == OK);
+	REQUIRE(back.size() == 2);
+	Ref<CsvItem> first = back[0];
+	Ref<CsvItem> second = back[1];
+	CHECK(first->get_item_name() == "sword");
+	CHECK(first->get_power() == 3);
+	CHECK(first->get_rarity() == 1);
+	CHECK(second->get_item_name() == "");
+	CHECK(second->get_rarity() == 2);
+}
+
+TEST_CASE("[CSV] One object alone round trips by class name") {
+	_register_test_classes();
+	const Ref<DataResult> written = CSVSerializer::try_serialize(_make_item("bow", 7, 0));
+	REQUIRE(written->is_ok());
+	const Variant back = CSVDeserializer::deserialize(written->get_value(), "CsvItem");
+	Ref<CsvItem> item = back;
+	REQUIRE(item.is_valid());
+	CHECK(item->get_item_name() == "bow");
+	CHECK(item->get_power() == 7);
+}
+
+TEST_CASE("[CSV] A missing file is an error result, not a crash") {
+	_register_test_classes();
+	TypedArray<CsvItem> target;
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file_into("user://csv_test_missing.csv", target);
+	CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(result->get_value().get_type() == Variant::NIL);
 }
 
 } // namespace TestCSV
