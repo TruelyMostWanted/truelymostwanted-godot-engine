@@ -269,7 +269,8 @@ void DataSerializeAsDialog::_fill_files() {
 	settings_label->set_visible(!format.binary);
 	const bool ok = !plan.is_empty() && message_label->get_text().is_empty() && !path_edit->get_text().strip_edges().is_empty();
 	get_ok_button()->set_disabled(!ok);
-	get_ok_button()->set_text(plan.size() > 1 ? vformat(TTR("Save %d Files"), plan.size()) : TTR("Save"));
+	// "Save" for one data file and its layout (`serialize-dialog.png`); the count only for several data files.
+	get_ok_button()->set_text(several ? vformat(TTR("Save %d Files"), plan.size()) : TTR("Save"));
 }
 
 void DataSerializeAsDialog::_refresh() {

@@ -66,13 +66,16 @@ void FileDataLockBar::set_document(const Ref<EditorDataDocument> &p_document) {
 
 FileDataLockBar::FileDataLockBar() {
 	set_theme_type_variation(SNAME("FileDataNoticeBar"));
-	HBoxContainer *row = memnew(HBoxContainer);
-	row->add_theme_constant_override("separation", 8 * EDSCALE);
+	// The note, then the button on a line of its own, left-aligned (`modes.png`).
+	VBoxContainer *row = memnew(VBoxContainer);
+	row->add_theme_constant_override("separation", 6 * EDSCALE);
 	add_child(row);
 	note = memnew(Label);
 	note->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
+	note->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	row->add_child(note);
 	switch_button = memnew(Button);
+	switch_button->set_h_size_flags(Control::SIZE_SHRINK_BEGIN);
 	switch_button->set_theme_type_variation(SNAME("FileDataButton"));
 	switch_button->set_text(TTR("Switch to View Mode"));
 	switch_button->set_tooltip_text(TTR("Make the text editable again. The dock shows the file read-only."));
