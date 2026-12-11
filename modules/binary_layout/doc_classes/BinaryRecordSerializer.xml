@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryRecordSerializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes objects and values as binary layout bytes or files.
+	</brief_description>
+	<description>
+		[BinaryRecordSerializer] writes objects, typed arrays, dictionaries and values as the fixed-size records of a [BinaryLayout]. It is static; the layout is an argument, and no type is in the file. An array is a list of records, a [Dictionary] of records gets a field [code]key[/code] (or the field of [member BinaryRecordOptions.key]), one object alone is one record. Enums are written as numbers, colors as four parts, a list of simple values as one text, one object inside as the presence byte and its fields with dotted names. A variable that the layout has no field for is skipped with a warning; a field that no variable fills is written as zero bytes with a warning (the warnings are in the [DataResult] of the [code]try_[/code] calls).
+		A list of objects inside a record is a table of its own: [method serialize_tables] returns [code]data[/code] and [code]data.effects[/code] as bytes, and [method serialize_to_file] writes [code]items.bin[/code] and [code]items.effects.bin[/code], all renamed together. [method serialize] fails for such a value or layout with a message that names [method serialize_tables]. A crash between two renames leaves files of different saves.
+		The [code]try_[/code] calls return a [DataResult] and print nothing. The [code]request_[/code] call writes the files on a worker thread (in slices of the main thread on the Web) and returns a [LoadRequest]; [method LoadRequest.get_result] returns the [DataResult] when the request is finished.
+		[codeblocks]
+		[gdscript]
+		var layout = BinaryLayout.create_from_class(Statistic)
+		var bytes = BinaryRecordSerializer.serialize(statistics, layout)
+		BinaryRecordSerializer.serialize_to_file("user://statistics.bin", statistics, layout)
+		[/gdscript]
+		[csharp]
+		var layout = BinaryLayout.CreateFromClass("Statistic");
+		var bytes = BinaryRecordSerializer.Serialize(statistics, layout);
+		BinaryRecordSerializer.SerializeToFile("user://statistics.bin", statistics, layout);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="request_serialize_to_file" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Writes the files on a worker thread. Objects are mapped to bytes on the main thread before the request starts.
+			</description>
+		</method>
+		<method name="serialize" qualifiers="static">
+			<return type="PackedByteArray" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<param index="2" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Returns [param value] as the bytes of a binary file. Prints the error and returns an empty array on failure, also for a value or layout with inner layouts.
+			</description>
+		</method>
+		<method name="serialize_tables" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<param index="2" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Returns a [Dictionary] of table name to [PackedByteArray]: [code]data[/code] for the records and [code]data.effects[/code] for the list [code]effects[/code] inside them. A list that no record holds has an empty table. Prints the error and returns an empty [Dictionary] on failure.
+			</description>
+		</method>
+		<method name="serialize_to_file" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Writes [param value] to [param path]; the lists inside it go to [code]&lt;name&gt;.&lt;variable&gt;.&lt;extension&gt;[/code] next to it. Every file is written to a [code].tmp[/code] file first and renamed after all of them are written. Returns [constant @GlobalScope.OK] or the error, and prints it.
+			</description>
+		</method>
+		<method name="try_serialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<param index="2" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method serialize], and returns a [DataResult] with the bytes as its value, the error with its variable, and the warnings. Prints nothing.
+			</description>
+		</method>
+		<method name="try_serialize_tables" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<param index="2" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method serialize_tables], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+		<method name="try_serialize_to_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+	</methods>
+</class>

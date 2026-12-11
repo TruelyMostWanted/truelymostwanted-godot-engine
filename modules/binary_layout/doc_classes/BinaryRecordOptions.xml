@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryRecordOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a binary layout file is written and read.
+	</brief_description>
+	<description>
+		[BinaryRecordOptions] holds the settings of one call of the binary layout classes: the [member key] and the [member mapping] of objects to values. The [BinaryLayout] is not an option; every call takes it as its own argument. [code]BinaryRecordOptions.new()[/code] has the defaults of the engine; a call without options uses [method create_from_project_settings].
+		A binary file always holds enum numbers and the four parts of a color, and it holds no names: [member DataMapperOptions.enum_form], [member DataMapperOptions.color_form] and [member DataMapperOptions.name_case] of [member mapping] are ignored without a warning. [member DataMapperOptions.selection] and the converters of [DataMapper] apply.
+		[codeblocks]
+		[gdscript]
+		var layout = BinaryLayout.create_from_class(Statistic)
+		var options = BinaryRecordOptions.new()
+		options.key = "id"
+		BinaryRecordSerializer.serialize_to_file("user://statistics.bin", statistics, layout, options)
+		[/gdscript]
+		[csharp]
+		var layout = BinaryLayout.CreateFromClass("Statistic");
+		var options = new BinaryRecordOptions();
+		options.Key = "id";
+		BinaryRecordSerializer.SerializeToFile("user://statistics.bin", statistics, layout, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="BinaryRecordOptions" />
+			<description>
+				Returns options with the values of the Project Settings under [code skip-lint]data_files/mapping/[/code]. There is no group of settings of its own: a setting for the size of a text would change the layout of the files that are already written.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. [code skip-lint]Node[/code] targets are always built on the main thread. Ignored without threads (Web).
+		</member>
+		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
+			The variable that names a record, for a [Dictionary] of records. It must be a field of the layout, else a call fails with [constant @GlobalScope.ERR_INVALID_PARAMETER]. Empty: a [Dictionary] gets a generated field [code skip-lint]key[/code], which the layout has to hold. The key of a list that owns other lists is the [code]parent[/code] of their records: give the [code]parent[/code] field of their layout the kind of the key.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+		</member>
+	</members>
+</class>

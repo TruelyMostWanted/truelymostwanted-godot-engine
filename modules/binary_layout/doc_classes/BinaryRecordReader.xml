@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryRecordReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a binary layout file record by record.
+	</brief_description>
+	<description>
+		[BinaryRecordReader] reads the fixed-size records of a binary file as described by a [BinaryLayout]. It copies the fields of the layout when the file is opened, so a later change of the layout does not move the offsets of an open file. The record count is the file size divided by the record size; a file with bytes left over fails with [constant @GlobalScope.ERR_FILE_CORRUPT], an empty file has no records. [method seek_record] is one seek of the file, so record 5000 is read without the 4999 before it. Memory is one chunk of 64 KiB (or one record, if larger) and one record, also on the Web.
+		A record is a flat [Dictionary] with one entry per field, in the order of the layout. A [constant BinaryLayout.FIELD_OBJECT] field is [code]true[/code] if the object is there and [code]null[/code] if not; the fields of an object that is not there are left out and not checked. A byte of a bool that is not [code]0[/code] or [code]1[/code], a text that is no valid UTF-8 and a [constant BinaryLayout.FIELD_UINT64] above the largest [int] fail with [constant @GlobalScope.ERR_INVALID_DATA]; the line of the error is the number of the record (1-based) and the column is the offset of the field plus one.
+		[codeblocks]
+		[gdscript]
+		var reader = BinaryRecordReader.open("user://statistics.bin", layout)
+		reader.seek_record(5000)
+		var record = reader.read_record()
+		[/gdscript]
+		[csharp]
+		var reader = BinaryRecordReader.Open("user://statistics.bin", layout);
+		reader.SeekRecord(5000);
+		var record = reader.ReadRecord();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. Records already read stay valid.
+			</description>
+		</method>
+		<method name="get_record_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of records of the file.
+			</description>
+		</method>
+		<method name="get_record_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the index (0-based) of the record that [method read_record] returns next.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state of the reader: the error with the number of the record and the offset of the field, or [constant @GlobalScope.OK].
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the last record, after an error and if the file is not open.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="BinaryRecordReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<description>
+				Opens the file at [param path]. Always returns a reader; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error: [constant @GlobalScope.ERR_UNCONFIGURED] for a layout without fields, [constant @GlobalScope.ERR_OUT_OF_MEMORY] for a record of more than 16 MiB, [constant @GlobalScope.ERR_FILE_CORRUPT] for a file that is no whole number of records.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record as a [Dictionary], or [code]null[/code] at the end and after an error.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns up to [param count] records.
+			</description>
+		</method>
+		<method name="seek_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Makes the record at [param index] the next one to read. [param index] equal to the record count is the end of the file. Returns [constant @GlobalScope.ERR_PARAMETER_RANGE_ERROR] past it.
+			</description>
+		</method>
+	</methods>
+</class>

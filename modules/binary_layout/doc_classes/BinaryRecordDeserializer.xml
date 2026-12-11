@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryRecordDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads binary layout bytes and files into objects and values.
+	</brief_description>
+	<description>
+		[BinaryRecordDeserializer] reads the records of a binary file with a [BinaryLayout] and builds objects from them. It is static; the layout is an argument, and the type comes from the call, never from the file. The type is a script class, the name of a class, a typed [Array] or [Dictionary], or [code]null[/code] for the flat records as [BinaryRecordReader] gives them. The [code]_into[/code] calls fill a typed target you already have. A variable that the layout has no field for keeps its default; a field that no variable takes is skipped. For a [Dictionary] the field of [member BinaryRecordOptions.key] (else a field [code]key[/code]) is the key.
+		A layout with [member BinaryLayout.inner_layouts] needs several tables. [method deserialize] and [method deserialize_into] refuse it with [constant @GlobalScope.ERR_INVALID_PARAMETER] and fill nothing; [method deserialize_from_file] reads [code]items.effects.bin[/code] next to [code]items.bin[/code], and [method deserialize_tables_into] takes the tables as a [Dictionary] of name to [PackedByteArray]: the shortest name is the main table, the others start with its name and a dot, and the rest is the key of [member BinaryLayout.inner_layouts]. A missing inner table fails with [constant @GlobalScope.ERR_FILE_NOT_FOUND]. The line of an error is the number of the record (1-based) and the column is the offset of the field plus one.
+		The [code]try_[/code] calls return a [DataResult] and print nothing. The [code]request_[/code] call reads on a worker thread (in slices of the main thread on the Web); objects are built on the main thread unless [member BinaryRecordOptions.build_on_worker] is set and the target is an [Array] or [Dictionary]. The request keeps its own copy of the layout.
+		[codeblocks]
+		[gdscript]
+		var layout = BinaryLayout.create_from_class(Statistic)
+		var statistics: Array[Statistic] = []
+		BinaryRecordDeserializer.deserialize_from_file_into("user://statistics.bin", statistics, layout)
+		[/gdscript]
+		[csharp]
+		var layout = BinaryLayout.CreateFromClass("Statistic");
+		var statistics = new Godot.Collections.Array&lt;Statistic&gt;();
+		BinaryRecordDeserializer.DeserializeFromFileInto("user://statistics.bin", Variant.From(statistics), layout);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads [param bytes] into a new value of [param type]. Prints the error and returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads the file at [param path] into a new value of [param type], with the inner files of the layout next to it. Prints the error and returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads the file at [param path] into [param target]. Returns [constant @GlobalScope.OK] or the error, and prints it.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads [param bytes] into [param target]. Returns [constant @GlobalScope.OK] or the error, and prints it.
+			</description>
+		</method>
+		<method name="deserialize_tables_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="tables" type="Dictionary" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads the tables ([code]data[/code], [code]data.effects[/code], as from [method BinaryRecordSerializer.serialize_tables]) into [param target]. Returns [constant @GlobalScope.OK] or the error, and prints it.
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Reads the file into [param target] in a request. [method LoadRequest.get_result] returns the [DataResult] when it is finished.
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method deserialize], and returns a [DataResult] with the value, the error with its record and field, and the warnings. Prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method deserialize_into], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_tables_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="tables" type="Dictionary" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="layout" type="BinaryLayout" />
+			<param index="3" name="options" type="BinaryRecordOptions" default="null" />
+			<description>
+				Like [method deserialize_tables_into], and returns a [DataResult]. Prints nothing.
+			</description>
+		</method>
+	</methods>
+</class>

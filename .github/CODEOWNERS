@@ -602,3 +602,8 @@
 /modules/xml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/doc_classes/                    @TruelyMostWanted @godotengine/documentation
 /modules/xml/tests/                          @TruelyMostWanted @godotengine/tests
+/modules/binary_layout/                      @TruelyMostWanted
+/modules/binary_layout/**/*.py               @TruelyMostWanted @godotengine/buildsystem
+/modules/binary_layout/**/SCsub              @TruelyMostWanted @godotengine/buildsystem
+/modules/binary_layout/doc_classes/          @TruelyMostWanted @godotengine/documentation
+/modules/binary_layout/tests/                @TruelyMostWanted @godotengine/tests

@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryLayout" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Describes the bytes of one record of a binary file.
+	</brief_description>
+	<description>
+		A binary layout file holds only the records: no header, no names, no types. [BinaryLayout] is the second part, the description of one record: an ordered list of fields with a name, a [enum FieldKind] and, for a text, a size in bytes. The order of the fields is the order of the bytes. Every record has the same size, so the record count is the file size divided by [method get_record_size] and record N starts at [code]N * record size[/code].
+		The bytes are little-endian on every platform. A text is UTF-8 and is filled with zero bytes; a text that is longer than its field stops the call with [constant @GlobalScope.ERR_INVALID_DATA], or is cut at the border of a character if [member truncate] is [code]true[/code]. A value that does not fit its field (an [code skip-lint]int[/code] in an [constant FIELD_INT8], for example) also stops the call; nothing is clamped. [constant FIELD_VECTOR2], [constant FIELD_VECTOR3] and [constant FIELD_COLOR] hold their parts as 32-bit floats, also in builds with double precision.
+		One object inside a record is a [constant FIELD_OBJECT] field (one presence byte) followed by its fields with dotted names, such as [code]reward[/code] and [code]reward.gold[/code]; the fields of an object that is not there are zero bytes. A list of objects is its own file with its own layout in [member inner_layouts], linked to the records of the outer file by the fields [code]index[/code] and [code]parent[/code]. A list of simple values is one text field.
+		Field names are written in [code]snake_case[/code]; [code]MaxHp[/code], [code]maxHp[/code] and [code]max_hp[/code] name the same field, and a second field of the same name fails with [constant @GlobalScope.ERR_DUPLICATE_SYMBOL]. The layout is saved as one [code].tres[/code] file next to the data, with the inner layouts as sub-resources. The numbers of [enum FieldKind] are fixed and only new ones are added, so a saved layout keeps its meaning.
+		[codeblocks]
+		[gdscript]
+		var layout = BinaryLayout.create_from_class(Statistic)
+		layout.set_text_size("id", 16) # bytes
+		var index = layout.find_field("score")
+		layout.set_field_kind(index, BinaryLayout.FIELD_INT32)
+		print(layout.get_record_size()) # 16 + 4 = 20
+		[/gdscript]
+		[csharp]
+		var layout = BinaryLayout.CreateFromClass("Statistic");
+		layout.SetTextSize("id", 16); // bytes
+		int index = layout.FindField("score");
+		layout.SetFieldKind(index, BinaryLayout.FieldKind.Int32);
+		GD.Print(layout.GetRecordSize()); // 16 + 4 = 20
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_field">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="kind" type="int" enum="BinaryLayout.FieldKind" />
+			<param index="2" name="size" type="int" default="0" />
+			<description>
+				Adds a field at the end. [param size] is the size in bytes of a [constant FIELD_TEXT] (1 to 65535, [code]0[/code] for [constant DEFAULT_TEXT_SIZE]); the other kinds have a fixed size and ignore it. Returns [constant @GlobalScope.ERR_INVALID_PARAMETER] for an empty name, [constant @GlobalScope.ERR_DUPLICATE_SYMBOL] if the layout has a field of that name, and [constant @GlobalScope.ERR_PARAMETER_RANGE_ERROR] for a text size out of range.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all fields. [member inner_layouts] stay.
+			</description>
+		</method>
+		<method name="create_from_class" qualifiers="static">
+			<return type="BinaryLayout" />
+			<param index="0" name="type" type="Variant" />
+			<param index="1" name="options" type="DataMapperOptions" default="null" />
+			<description>
+				Returns a layout for [param type]: a script class, the name of a class, or a typed [Array] or [Dictionary] of objects. [member DataMapperOptions.selection] of [param options] picks the variables. An [code skip-lint]int[/code], an enum or flags is a [constant FIELD_INT64] (the number), a [code skip-lint]float[/code] is a [constant FIELD_FLOAT64], a text, a path and a list of simple values are a [constant FIELD_TEXT] of [constant DEFAULT_TEXT_SIZE] bytes. One object inside is a [constant FIELD_OBJECT] with its fields; a list of objects is an entry of [member inner_layouts] named like the variable, with the generated fields [code]parent[/code] and, for a layout that owns lists, [code]index[/code] (both [constant FIELD_INT64]; change their kind if you set [member BinaryRecordOptions.key]).
+				Returns [code]null[/code] and prints an error that names the variable for a type that has no field kind (for example [Vector2i] or [Rect2]); use [member DataMapperOptions.selection] or a converter of [DataMapper] to leave it out or to map it. A class that holds itself through its objects fails with the same result.
+			</description>
+		</method>
+		<method name="create_from_data_layout" qualifiers="static">
+			<return type="BinaryLayout" />
+			<param index="0" name="layout" type="DataLayout" />
+			<description>
+				Returns a layout for the columns of [param layout], with the rules of [method create_from_class]. Returns [code]null[/code] and prints an error that names the column for a column of the type [code]TYPE_NIL[/code], a [Dictionary], or an object or [Array] without a class.
+			</description>
+		</method>
+		<method name="find_field" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the index of the field [param name] (any of the four cases), or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_field_kind" qualifiers="const">
+			<return type="int" enum="BinaryLayout.FieldKind" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the kind of the field at [param index].
+			</description>
+		</method>
+		<method name="get_field_name" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the name of the field at [param index].
+			</description>
+		</method>
+		<method name="get_field_offset" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the position of the field at [param index] inside a record in bytes: the sum of the sizes of the fields before it.
+			</description>
+		</method>
+		<method name="get_field_size" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the size of the field at [param index] in bytes.
+			</description>
+		</method>
+		<method name="get_record_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the size of one record in bytes. A reader and a writer refuse a record of more than 16 MiB with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
+			</description>
+		</method>
+		<method name="remove_field">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes the field at [param index]; the offsets of the fields after it move.
+			</description>
+		</method>
+		<method name="set_field_kind">
+			<return type="int" enum="Error" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="kind" type="int" enum="BinaryLayout.FieldKind" />
+			<description>
+				Sets the kind of the field at [param index]. A field that becomes a [constant FIELD_TEXT] gets [constant DEFAULT_TEXT_SIZE]; any other kind has its fixed size. Returns [constant @GlobalScope.ERR_PARAMETER_RANGE_ERROR] for an index out of range.
+			</description>
+		</method>
+		<method name="set_field_size">
+			<return type="int" enum="Error" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="size" type="int" />
+			<description>
+				Sets the size of the text at [param index] (1 to 65535 bytes). A field of another kind has a fixed size: the call does nothing and returns [constant @GlobalScope.OK].
+			</description>
+		</method>
+		<method name="set_text_size">
+			<return type="int" enum="Error" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="bytes" type="int" />
+			<description>
+				Sets the size of the text field [param name] in bytes. Returns [constant @GlobalScope.ERR_DOES_NOT_EXIST] if the layout has no such field and [constant @GlobalScope.ERR_INVALID_PARAMETER] if it is not a text.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="field_count" type="int" setter="set_field_count" getter="get_field_count" default="0">
+			The number of fields. The inspector shows them as [code]field_0/name[/code], [code]field_0/kind[/code] and [code]field_0/size[/code] and so on. A field that is added by raising the count has no name and the kind [constant FIELD_INT64].
+		</member>
+		<member name="inner_layouts" type="Dictionary[StringName, BinaryLayout]" setter="set_inner_layouts" getter="get_inner_layouts" default="{}">
+			The layouts of the lists of objects, by variable name. A list is its own file, [code]items.effects.bin[/code] next to [code]items.bin[/code]; a list inside it is an entry of the inner layout. A layout that holds itself is refused with [constant @GlobalScope.ERR_CYCLIC_LINK].
+		</member>
+		<member name="truncate" type="bool" setter="set_truncate" getter="is_truncate" default="false">
+			If [code]false[/code], a text that is longer than its field stops the call with [constant @GlobalScope.ERR_INVALID_DATA]. If [code]true[/code], it is cut at the last full UTF-8 character that fits.
+		</member>
+	</members>
+	<constants>
+		<constant name="FIELD_INT8" value="0" enum="FieldKind">
+			A signed 8-bit number (1 byte).
+		</constant>
+		<constant name="FIELD_INT16" value="1" enum="FieldKind">
+			A signed 16-bit number (2 bytes).
+		</constant>
+		<constant name="FIELD_INT32" value="2" enum="FieldKind">
+			A signed 32-bit number (4 bytes).
+		</constant>
+		<constant name="FIELD_INT64" value="3" enum="FieldKind">
+			A signed 64-bit number (8 bytes). The default for an [int], an enum and flags.
+		</constant>
+		<constant name="FIELD_UINT8" value="4" enum="FieldKind">
+			An unsigned 8-bit number (1 byte).
+		</constant>
+		<constant name="FIELD_UINT16" value="5" enum="FieldKind">
+			An unsigned 16-bit number (2 bytes).
+		</constant>
+		<constant name="FIELD_UINT32" value="6" enum="FieldKind">
+			An unsigned 32-bit number (4 bytes).
+		</constant>
+		<constant name="FIELD_UINT64" value="7" enum="FieldKind">
+			An unsigned 64-bit number (8 bytes). A value above 9223372036854775807 in a file fails on reading: an [int] cannot hold it.
+		</constant>
+		<constant name="FIELD_FLOAT32" value="8" enum="FieldKind">
+			A 32-bit float (4 bytes). A [float] is rounded to it without a warning; a finite value that is too large for it fails.
+		</constant>
+		<constant name="FIELD_FLOAT64" value="9" enum="FieldKind">
+			A 64-bit float (8 bytes). The default for a [float].
+		</constant>
+		<constant name="FIELD_BOOL" value="10" enum="FieldKind">
+			One byte, [code]0[/code] or [code]1[/code]. Any other byte fails on reading.
+		</constant>
+		<constant name="FIELD_TEXT" value="11" enum="FieldKind">
+			A UTF-8 text of the size of the field, filled with zero bytes. The only kind with a size of its own.
+		</constant>
+		<constant name="FIELD_VECTOR2" value="12" enum="FieldKind">
+			A [Vector2] as two 32-bit floats (8 bytes).
+		</constant>
+		<constant name="FIELD_VECTOR3" value="13" enum="FieldKind">
+			A [Vector3] as three 32-bit floats (12 bytes).
+		</constant>
+		<constant name="FIELD_COLOR" value="14" enum="FieldKind">
+			A [Color] as four 32-bit floats, red, green, blue, alpha (16 bytes).
+		</constant>
+		<constant name="FIELD_OBJECT" value="15" enum="FieldKind">
+			The presence byte of one object inside the record (1 byte): [code]0[/code] for no object, [code]1[/code] for an object. The fields of the object follow with names such as [code]reward.gold[/code].
+		</constant>
+		<constant name="DEFAULT_TEXT_SIZE" value="32">
+			The size in bytes of a text that a constructor or [method add_field] creates without a size.
+		</constant>
+	</constants>
+</class>
