@@ -250,22 +250,11 @@ struct Writer {
 	}
 };
 
-// The RAW layout has no absent cells: an absent cell is written as the default of its column type.
-static Variant default_of(Variant::Type p_type) {
-	Variant value;
-	if (p_type != Variant::NIL) {
-		Callable::CallError error;
-		Variant::construct(p_type, value, nullptr, 0, error);
-	}
-	return value;
-}
-
 // Writes the table into `r_writer`: into memory (up to MAX_WRITE_SIZE), or with a file in the writer row by row. Reads every
 // row of the source in order, twice at most (the number sizes first, then the cells), so a source that streams its rows
 // (the paged view of the Data Table) reads its file twice, not once per column.
 static Error write_table(const DataTableRowSource &p_source, DataTableCodecContext &r_context, Writer &r_writer) {
 	const SerializerOptions::TableLayout layout = r_context.options->get_binary_layout();
-	const bool raw = layout == SerializerOptions::TABLE_LAYOUT_RAW;
 	const int column_count = p_source.get_column_count();
 	// A table without columns has no rows in the file.
 	const int row_count = column_count > 0 ? p_source.get_row_count() : 0;
@@ -289,50 +278,41 @@ static Error write_table(const DataTableRowSource &p_source, DataTableCodecConte
 		}
 		int32[column] = info.type == Variant::INT;
 		float32[column] = info.type == Variant::FLOAT;
-		if (raw) {
-			info.flags = COLUMN_INT32 | COLUMN_FLOAT32;
+	}
+	for (int row = 0; row < row_count; row++) {
+		for (int column = 0; column < column_count; column++) {
+			if (!p_source.get_cell(row, column, value)) {
+				columns[column].flags |= COLUMN_NULLABLE;
+			} else if (int32[column] && is_number(value)) {
+				const int64_t number = value;
+				int32[column] = number >= INT32_MIN && number <= INT32_MAX;
+			} else if (float32[column] && is_number(value)) {
+				const double number = value;
+				float32[column] = Math::is_nan(number) || Math::is_inf(number) || (Math::abs(number) <= FLT_MAX && double(float(number)) == number);
+			}
 		}
 	}
-	if (!raw) {
-		for (int row = 0; row < row_count; row++) {
-			for (int column = 0; column < column_count; column++) {
-				if (!p_source.get_cell(row, column, value)) {
-					columns[column].flags |= COLUMN_NULLABLE;
-				} else if (int32[column] && is_number(value)) {
-					const int64_t number = value;
-					int32[column] = number >= INT32_MIN && number <= INT32_MAX;
-				} else if (float32[column] && is_number(value)) {
-					const double number = value;
-					float32[column] = Math::is_nan(number) || Math::is_inf(number) || (Math::abs(number) <= FLT_MAX && double(float(number)) == number);
-				}
-			}
-		}
-		for (int column = 0; column < column_count; column++) {
-			Column &info = columns[column];
-			info.flags |= (int32[column] ? COLUMN_INT32 : 0) | (float32[column] ? COLUMN_FLOAT32 : 0) | (info.name == r_context.key_column ? COLUMN_KEY : 0);
-			if (info.flags & COLUMN_NULLABLE) {
-				flags |= FLAG_HAS_ABSENT;
-				nullable.push_back(column);
-			}
+	for (int column = 0; column < column_count; column++) {
+		Column &info = columns[column];
+		info.flags |= (int32[column] ? COLUMN_INT32 : 0) | (float32[column] ? COLUMN_FLOAT32 : 0) | (info.name == r_context.key_column ? COLUMN_KEY : 0);
+		if (info.flags & COLUMN_NULLABLE) {
+			flags |= FLAG_HAS_ABSENT;
+			nullable.push_back(column);
 		}
 	}
 
 	Writer &writer = r_writer;
-	if (raw) {
-		writer.put_32(row_count);
-	} else {
-		memcpy(writer.grow(4), MAGIC, 4);
-		writer.put_16(VERSION_MAJOR);
-		writer.put_16(VERSION_MINOR);
-		writer.put_32(flags);
-		writer.put_32(column_count);
-		writer.put_32(row_count);
-		writer.put_string(String(r_context.table_name));
-		for (const Column &info : columns) {
-			writer.put_string(String(info.name));
-			writer.put_8(uint8_t(info.type));
-			writer.put_8(info.flags);
-		}
+	memcpy(writer.grow(4), MAGIC, 4);
+	writer.put_16(VERSION_MAJOR);
+	writer.put_16(VERSION_MINOR);
+	writer.put_32(flags);
+	writer.put_32(column_count);
+	writer.put_32(row_count);
+	writer.put_string(String(r_context.table_name));
+	for (const Column &info : columns) {
+		writer.put_string(String(info.name));
+		writer.put_8(uint8_t(info.type));
+		writer.put_8(info.flags);
 	}
 
 	Error err = OK;
@@ -366,8 +346,6 @@ static Error write_table(const DataTableRowSource &p_source, DataTableCodecConte
 			for (int column = 0; column < column_count && err == OK; column++) {
 				if (p_source.get_cell(row, column, value)) {
 					err = writer.put_cell(columns[column], value, r_context.error);
-				} else if (raw) {
-					err = writer.put_cell(columns[column], default_of(columns[column].type), r_context.error);
 				}
 			}
 			writer.flush(false);
@@ -753,29 +731,6 @@ class Cursor : public DataTableRowCursor {
 		return OK;
 	}
 
-	Error _read_raw_header(DataTableCodecContext &r_context) {
-		if (r_context.expected_columns.is_empty()) {
-			return _fail(r_context, "The RAW layout has no header: it needs a schema or a class for its columns.", ERR_INVALID_PARAMETER);
-		}
-		for (const KeyValue<Variant, Variant> &entry : r_context.expected_columns) {
-			Column column;
-			column.name = entry.key;
-			column.type = Variant::Type(int(entry.value));
-			column.flags = COLUMN_INT32 | COLUMN_FLOAT32;
-			columns.push_back(column);
-		}
-		if (!stream.ensure(4)) {
-			return _fail(r_context, "The file has no row count.");
-		}
-		row_count = decode_uint32(stream.ptr());
-		stream.advance(4);
-		// Every RAW row has a byte at least.
-		if (uint64_t(row_count) > stream.remaining()) {
-			return _fail(r_context, "The row count is larger than the file.");
-		}
-		return OK;
-	}
-
 	Error _read_header(DataTableCodecContext &r_context) {
 		if (!stream.ensure(24) || memcmp(stream.ptr(), MAGIC, 4) != 0) {
 			return _fail(r_context, "The file is no .gdtable file (no GDTB header).", ERR_FILE_UNRECOGNIZED);
@@ -906,8 +861,7 @@ public:
 		memory = p_data;
 		length = p_file.is_valid() ? p_file->get_length() : p_size;
 		_open_stream(stream, 0, 65536);
-		const bool raw = r_context.options->get_binary_layout() == SerializerOptions::TABLE_LAYOUT_RAW;
-		const Error err = raw ? _read_raw_header(r_context) : _read_header(r_context);
+		const Error err = _read_header(r_context);
 		if (err != OK) {
 			close();
 		} else if (!column_major) {

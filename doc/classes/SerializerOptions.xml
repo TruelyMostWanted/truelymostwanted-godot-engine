@@ -53,7 +53,7 @@
 	</tutorials>
 	<members>
 		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.TableLayout" default="0">
-			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header; only [constant TABLE_LAYOUT_RAW] must be set to read a file.
+			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header.
 		</member>
 		<member name="defaults" type="Resource" setter="set_defaults" getter="get_defaults">
 			JSON, INI, XML and TOML: values of the root resource that are equal to the same property of [member defaults] are not written (metadata is always written). Nested resources are written completely. Used by the settings servers to write only changed settings. Reading is not affected: missing keys keep the defaults of the class.
@@ -105,10 +105,7 @@
 		<constant name="TABLE_LAYOUT_COLUMNS" value="1" enum="TableLayout">
 			A header, then the cells column by column: the values of a column are next to each other. [DataTableReader] streams it with a read buffer per column.
 		</constant>
-		<constant name="TABLE_LAYOUT_RAW" value="2" enum="TableLayout">
-			No header: the row count, then every cell row by row ([int] as 32 bits, [float] as 32 bits, absent cells as the default of their type). Reading needs the columns: a schema, or the class of [method DataTable.load_array].
-		</constant>
-		<constant name="TABLE_LAYOUT_MAX" value="3" enum="TableLayout">
+		<constant name="TABLE_LAYOUT_MAX" value="2" enum="TableLayout">
 			The number of binary layouts.
 		</constant>
 		<constant name="FILTER_INCLUDE_ONLY" value="0" enum="FilterRule">

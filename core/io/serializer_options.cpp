@@ -184,14 +184,13 @@ void SerializerOptions::_bind_methods() {
 	ADD_GROUP("SQLite", "sqlite_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 	ADD_GROUP("Binary", "binary_");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns,Raw"), "set_binary_layout", "get_binary_layout");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns"), "set_binary_layout", "get_binary_layout");
 
 	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_REPLACE);
 	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_APPEND);
 	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_MAX);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_ROWS);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_COLUMNS);
-	BIND_ENUM_CONSTANT(TABLE_LAYOUT_RAW);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_MAX);
 	BIND_ENUM_CONSTANT(FILTER_INCLUDE_ONLY);
 	BIND_ENUM_CONSTANT(FILTER_EXCLUDE);

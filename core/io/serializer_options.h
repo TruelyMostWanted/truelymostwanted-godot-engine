@@ -49,12 +49,10 @@ public:
 		SQLITE_WRITE_MODE_MAX,
 	};
 
-	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column; or
-	// RAW, the cells only, read with a schema.
+	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column.
 	enum TableLayout {
 		TABLE_LAYOUT_ROWS,
 		TABLE_LAYOUT_COLUMNS,
-		TABLE_LAYOUT_RAW,
 		TABLE_LAYOUT_MAX,
 	};
 

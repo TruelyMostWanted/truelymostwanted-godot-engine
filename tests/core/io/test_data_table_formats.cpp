@@ -899,13 +899,6 @@ TEST_CASE("[DataTable][Formats] A .gdtable 1.0 file loads and the key flag is ve
 	const Ref<DataTable> old = DataTable::create_from_bytes(bytes, DataTable::FORMAT_BINARY);
 	REQUIRE(old.is_valid());
 	CHECK(old->get_row_count() == 2);
-	// RAW layout: no names, no flags, the key column comes from the schema.
-	Ref<SerializerOptions> raw;
-	raw.instantiate();
-	raw->set_binary_layout(SerializerOptions::TABLE_LAYOUT_RAW);
-	const Ref<DataTable> back = DataTable::create_from_bytes(armor->to_bytes(DataTable::FORMAT_BINARY, raw), DataTable::FORMAT_BINARY, armor->get_schema(), raw);
-	REQUIRE(back.is_valid());
-	CHECK(back->get_key_column() == StringName("Damage"));
 }
 
 TEST_CASE("[DataTable][Formats] The hint schema sets the column order on read") {

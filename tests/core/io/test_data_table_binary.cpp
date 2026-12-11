@@ -187,24 +187,6 @@ TEST_CASE("[DataTable][Binary] Streamed row count: the rows end at the end of th
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[DataTable][Binary] RAW layout: count, then the cells; read with a schema") {
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("Id", Variant::INT);
-	table->add_column("Name", Variant::STRING);
-	table->add_row(Dictionary{ { "Id", 7 }, { "Name", "ab" } });
-	const PackedByteArray bytes = to_bytes(table, SerializerOptions::TABLE_LAYOUT_RAW);
-	const PackedByteArray expected = { 1, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 'a', 'b' };
-	CHECK(bytes == expected);
-	check_same(from_bytes(bytes, table->get_schema(), SerializerOptions::TABLE_LAYOUT_RAW), table);
-
-	ERR_PRINT_OFF;
-	CHECK(from_bytes(bytes, Ref<DataTableSchema>(), SerializerOptions::TABLE_LAYOUT_RAW).is_null());
-	table->set_cell(0, 0, int64_t(1) << 40);
-	CHECK(to_bytes(table, SerializerOptions::TABLE_LAYOUT_RAW).is_empty());
-	ERR_PRINT_ON;
-}
-
 TEST_CASE("[DataTable][Binary] Save and load by extension") {
 	const Ref<DataTable> items = make_items();
 	const TempFile temp("items.gdtable");
@@ -487,11 +469,6 @@ TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anythi
 	CHECK(from_bytes(columns).is_null());
 	encode_uint32(200, columns.ptrw() + 16);
 	CHECK(from_bytes(columns).is_null());
-	// RAW with a row count larger than the file.
-	Ref<DataTable> ids;
-	ids.instantiate();
-	ids->add_column("Id", Variant::INT);
-	CHECK(from_bytes(PackedByteArray({ 0xFF, 0xFF, 0xFF, 0x7F, 7, 0, 0, 0 }), ids->get_schema(), SerializerOptions::TABLE_LAYOUT_RAW).is_null());
 	ERR_PRINT_ON;
 }
 
