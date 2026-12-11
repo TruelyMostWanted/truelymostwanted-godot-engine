@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SQLiteDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a table of an SQLite database as typed arrays, dictionaries and objects.
+	</brief_description>
+	<description>
+		[SQLiteDeserializer] reads the rows of a table of an open [SQLiteDatabase]. It is static; the caller names the type (a class, a script, a typed [Array] or [Dictionary]) or passes a target to fill. Rows come in insertion order (a [code]WITHOUT ROWID[/code] table in key order) and by column name: a [code]NULL[/code] cell or a missing column keeps the default of the variable. With a type, the inner tables of its lists of objects are read; a missing one gives [constant ERR_FILE_NOT_FOUND]. Without a type ([code]null[/code]) the rows come back as plain values with every inner table [code]&lt;table&gt;.*[/code].
+		A typed [Dictionary] is keyed by [member SQLiteOptions.key], or by the single primary key column of the table; a table without one gives [constant ERR_INVALID_PARAMETER]. One object needs a table with one row, else [constant ERR_INVALID_DATA].
+		[codeblocks]
+		[gdscript]
+		var items: Array[Item] = []
+		SQLiteDeserializer.deserialize_table_into(db, "items", items)
+		[/gdscript]
+		[csharp]
+		var items = SQLiteDeserializer.DeserializeTable&lt;Godot.Collections.Array&lt;Item&gt;&gt;(db, "items");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="SQLite">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/SQLite</link>
+	</tutorials>
+	<methods>
+		<method name="deserialize_table" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="type" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Reads [param table] of [param db] as [param type] and returns the value. On failure, prints the error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="deserialize_table_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="target" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Reads [param table] of [param db] into [param target]: a typed [Array] or [Dictionary] gets the records, an object or a [Node] the one row. Returns [constant OK], or prints the error and returns its code.
+			</description>
+		</method>
+		<method name="request_deserialize_table_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="target" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Starts [method deserialize_table_into] as a [LoadRequest]. The rows are read on a worker thread inside one transaction; [param target] is filled on the main thread unless [member SQLiteOptions.build_on_worker] is set. Until the request has finished, failed or was canceled, every other call on [param db] returns [constant ERR_BUSY].
+			</description>
+		</method>
+		<method name="try_deserialize_table" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="type" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Same as [method deserialize_table], but returns a [DataResult] with the value or the error and the warnings. Never prints.
+			</description>
+		</method>
+		<method name="try_deserialize_table_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="target" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Same as [method deserialize_table_into], but returns a [DataResult] with the error and the warnings. Never prints.
+			</description>
+		</method>
+	</methods>
+</class>

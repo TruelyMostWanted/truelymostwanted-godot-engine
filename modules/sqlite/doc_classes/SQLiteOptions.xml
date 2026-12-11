@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SQLiteOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How typed values are written to and read from a table of an SQLite database.
+	</brief_description>
+	<description>
+		[SQLiteOptions] holds the settings of one [SQLiteSerializer] or [SQLiteDeserializer] call: the [member key] variable, where a request builds its objects and the [member mapping] of objects to values. The table is the argument of the call, so there is no name. [code]SQLiteOptions.new()[/code] has the defaults of the engine. [method create_from_project_settings] fills [member mapping] from the Project Settings [code]data_files/mapping/...[/code]; a call without options uses these. SQLite has no Project Settings of its own: a key names a variable of one class.
+		[codeblocks]
+		[gdscript]
+		var options := SQLiteOptions.new()
+		options.key = "id"
+		SQLiteSerializer.serialize_to_table(db, "items", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new SQLiteOptions();
+		options.Key = "id";
+		SQLiteSerializer.SerializeToTable(db, "items", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="SQLite">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/SQLite</link>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="SQLiteOptions" />
+			<description>
+				Returns new options whose [member mapping] has the values of the Project Settings [code]data_files/mapping/...[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			[code]request_[/code] calls only: if [code]true[/code], the objects are built on the worker thread instead of the main thread. Only for classes that are safe to create off the main thread. Ignored on the web.
+		</member>
+		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
+			The variable whose column is the primary key, such as [code]id[/code]. An [int] key is declared [code]INTEGER int[/code], any other [code]TEXT[/code]; the key is never the hidden row number, and the rows keep their order. Empty: no key; a [Dictionary] of records then gets the generated primary key column [code skip-lint]key[/code]. A key that names no variable gives [constant ERR_INVALID_PARAMETER]; an existing table with another primary key gives [constant ERR_INVALID_DATA].
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+			How objects become values: the form of enums and colors, the case of names and the selection of variables. Never [code]null[/code]: setting [code]null[/code] gives new default options.
+		</member>
+	</members>
+</class>

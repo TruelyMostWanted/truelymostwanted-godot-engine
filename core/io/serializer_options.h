@@ -42,13 +42,6 @@ class SerializerOptions : public Resource {
 	GDCLASS(SerializerOptions, Resource);
 
 public:
-	// DataTable.save() into an existing SQLite database: replace the table, or append the rows to it.
-	enum SqliteWriteMode {
-		SQLITE_WRITE_MODE_REPLACE,
-		SQLITE_WRITE_MODE_APPEND,
-		SQLITE_WRITE_MODE_MAX,
-	};
-
 	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column.
 	enum TableLayout {
 		TABLE_LAYOUT_ROWS,
@@ -80,7 +73,6 @@ private:
 	bool sort_keys = false;
 	bool full_precision_floats = false;
 	bool infer_types = true;
-	SqliteWriteMode sqlite_mode = SQLITE_WRITE_MODE_REPLACE;
 	TableLayout binary_layout = TABLE_LAYOUT_ROWS;
 	int64_t max_record_size = 16 * 1024 * 1024;
 	PackedStringArray property_filter;
@@ -109,9 +101,6 @@ public:
 	void set_infer_types(bool p_enable);
 	bool is_infer_types() const;
 
-	void set_sqlite_mode(SqliteWriteMode p_mode);
-	SqliteWriteMode get_sqlite_mode() const;
-
 	void set_binary_layout(TableLayout p_layout);
 	TableLayout get_binary_layout() const;
 
@@ -128,7 +117,6 @@ public:
 	NestedLayout get_nested_mode() const;
 };
 
-VARIANT_ENUM_CAST(SerializerOptions::SqliteWriteMode);
 VARIANT_ENUM_CAST(SerializerOptions::TableLayout);
 VARIANT_ENUM_CAST(SerializerOptions::FilterRule);
 VARIANT_ENUM_CAST(SerializerOptions::NestedLayout);

@@ -131,6 +131,9 @@ Error SQLiteStatement::clear_bindings() {
 
 SQLiteStatement::StepResult SQLiteStatement::step() {
 	ERR_FAIL_COND_V_MSG(!_is_valid(), STEP_RESULT_ERROR, "The statement's database is closed.");
+	if (database->check_busy()) {
+		return STEP_RESULT_ERROR;
+	}
 	if (finished) {
 		// SQLite would restart the statement on its own; reset() makes that explicit.
 		return STEP_RESULT_DONE;

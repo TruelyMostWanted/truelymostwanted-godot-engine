@@ -86,16 +86,6 @@ bool SerializerOptions::is_infer_types() const {
 	return infer_types;
 }
 
-void SerializerOptions::set_sqlite_mode(SqliteWriteMode p_mode) {
-	ERR_FAIL_INDEX(p_mode, SQLITE_WRITE_MODE_MAX);
-	sqlite_mode = p_mode;
-	emit_changed();
-}
-
-SerializerOptions::SqliteWriteMode SerializerOptions::get_sqlite_mode() const {
-	return sqlite_mode;
-}
-
 void SerializerOptions::set_binary_layout(TableLayout p_layout) {
 	ERR_FAIL_INDEX(p_layout, TABLE_LAYOUT_MAX);
 	binary_layout = p_layout;
@@ -157,8 +147,6 @@ void SerializerOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_full_precision_floats"), &SerializerOptions::is_full_precision_floats);
 	ClassDB::bind_method(D_METHOD("set_infer_types", "enable"), &SerializerOptions::set_infer_types);
 	ClassDB::bind_method(D_METHOD("is_infer_types"), &SerializerOptions::is_infer_types);
-	ClassDB::bind_method(D_METHOD("set_sqlite_mode", "mode"), &SerializerOptions::set_sqlite_mode);
-	ClassDB::bind_method(D_METHOD("get_sqlite_mode"), &SerializerOptions::get_sqlite_mode);
 	ClassDB::bind_method(D_METHOD("set_binary_layout", "layout"), &SerializerOptions::set_binary_layout);
 	ClassDB::bind_method(D_METHOD("get_binary_layout"), &SerializerOptions::get_binary_layout);
 	ClassDB::bind_method(D_METHOD("set_max_record_size", "bytes"), &SerializerOptions::set_max_record_size);
@@ -181,14 +169,9 @@ void SerializerOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "property_filter"), "set_property_filter", "get_property_filter");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "filter_mode", PROPERTY_HINT_ENUM, "Include Only,Exclude"), "set_filter_mode", "get_filter_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "nested_mode", PROPERTY_HINT_ENUM, "Default,Object,Flatten,Path"), "set_nested_mode", "get_nested_mode");
-	ADD_GROUP("SQLite", "sqlite_");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "sqlite_mode", PROPERTY_HINT_ENUM, "Replace,Append"), "set_sqlite_mode", "get_sqlite_mode");
 	ADD_GROUP("Binary", "binary_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "binary_layout", PROPERTY_HINT_ENUM, "Rows,Columns"), "set_binary_layout", "get_binary_layout");
 
-	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_REPLACE);
-	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_APPEND);
-	BIND_ENUM_CONSTANT(SQLITE_WRITE_MODE_MAX);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_ROWS);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_COLUMNS);
 	BIND_ENUM_CONSTANT(TABLE_LAYOUT_MAX);
