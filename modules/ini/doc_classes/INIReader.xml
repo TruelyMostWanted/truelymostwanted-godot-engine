@@ -30,25 +30,25 @@
 				Closes the file. Records already read stay valid.
 			</description>
 		</method>
-		<method name="get_line">
+		<method name="get_line" qualifiers="const">
 			<return type="int" />
 			<description>
 				Returns the 1-based number of the line read last.
 			</description>
 		</method>
-		<method name="get_result">
+		<method name="get_result" qualifiers="const">
 			<return type="DataResult" />
 			<description>
 				Returns the state of the reader: the error with its line, or [constant @GlobalScope.OK], and the warnings (a key twice, keys before the first section of a file with sections).
 			</description>
 		</method>
-		<method name="is_eof">
+		<method name="is_eof" qualifiers="const">
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] after the last record and after an error.
 			</description>
 		</method>
-		<method name="is_open">
+		<method name="is_open" qualifiers="const">
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if the file is open.
