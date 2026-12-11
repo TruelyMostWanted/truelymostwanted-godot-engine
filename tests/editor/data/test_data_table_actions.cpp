@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_data_table_actions)
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
@@ -126,6 +127,48 @@ TEST_CASE("[DataTableActions] Text sources are undone with their exact text") {
 	CHECK(undo_redo->redo());
 	CHECK(table->get_cell(0, 1) == Variant(120));
 	CHECK(table->get_row_count() == 2);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[DataTableActions] XML column edits keep the attributes of the elements") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse("<items>\n\t<item name=\"sword\" damage=\"5\"/>\n\t<item name=\"shield\" damage=\"0\"/>\n</items>\n", true) == OK);
+	Ref<DataFileTable> table = open_table(xml);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_column_count() == 2);
+
+	// The steps of the playtest (#873): + Column, rename the first column, Change Type of the second, remove the last.
+	DataTableActions::add_column(0, table, "extra", Variant::STRING, -1);
+	DataTableActions::rename_column(0, table, 0, "title");
+	CHECK(table->get_column_name(0) == StringName("title")); // The renamed column keeps its place.
+	// Text that is no number: the type stays and no cell is dropped.
+	DataTableActions::retype_column(0, table, 0, Variant::FLOAT);
+	CHECK(table->get_column_type(0) == Variant::STRING);
+	CHECK(table->get_cell(0, 0) == Variant("sword"));
+	const int damage = table->get_table()->find_column("damage");
+	REQUIRE(damage != -1);
+	DataTableActions::retype_column(0, table, damage, Variant::FLOAT);
+	const int extra = table->get_table()->find_column("extra");
+	REQUIRE(extra != -1);
+	DataTableActions::remove_column(0, table, extra);
+
+	const String text = DataTableActions::get_text(xml.ptr());
+	CHECK(text.contains("title=\"sword\""));
+	CHECK(text.contains("title=\"shield\""));
+	CHECK(text.contains("damage="));
+	CHECK_FALSE(text.contains("<item/>"));
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_row_count() == 2);
+
+	// Undo gives back the file as it was.
+	while (undo_redo->undo()) {
+	}
+	CHECK(DataTableActions::get_text(xml.ptr()).contains("name=\"sword\" damage=\"5\""));
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);

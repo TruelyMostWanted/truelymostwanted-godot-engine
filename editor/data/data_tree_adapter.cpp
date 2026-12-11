@@ -3349,6 +3349,21 @@ static void _xml_adapter_apply(const Variant &p_data, Dictionary p_element, cons
 			children.push_back(element);
 		}
 	}
+	// The attributes in the order of the record (the columns): a renamed column keeps its place in the file, so a reload
+	// gives the columns in the same order and later column edits hit the column the user chose (#873).
+	Dictionary ordered;
+	for (const KeyValue<Variant, Variant> &kv : record) {
+		const String name = DataTableXml::escape_name(String(kv.key));
+		if (attributes.has(name)) {
+			ordered[name] = attributes[name];
+		}
+	}
+	if (ordered.size() == attributes.size() && ordered.keys() != attributes.keys()) {
+		attributes.clear();
+		for (const KeyValue<Variant, Variant> &kv : ordered) {
+			attributes[kv.key] = kv.value;
+		}
+	}
 }
 
 Variant XMLTreeAdapter::_get_item_data(const Variant &p_node) const {
