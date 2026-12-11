@@ -37,6 +37,7 @@
 #include "core/io/data_mapper.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/object/script_language.h"
 
 static Ref<DataResult> _with_line(const Ref<DataResult> &p_result, int p_line, const PackedStringArray &p_warnings) {
 	PackedStringArray warnings = p_warnings;
@@ -58,8 +59,9 @@ Ref<DataResult> JSONDeserializer::_deserialize(const String *p_path, const Strin
 	if (p_into && p_target.get_type() == Variant::ARRAY && reader->is_list()) {
 		Array target = p_target;
 		if (target.is_typed() && target.get_typed_builtin() == Variant::OBJECT) {
-			const Variant script = target.get_typed_script();
-			const Variant type = script.get_type() == Variant::NIL ? Variant(String(target.get_typed_class_name())) : script;
+			// get_typed_script() is a null Object (not NIL) for a native class.
+			const Ref<Script> script = target.get_typed_script();
+			const Variant type = script.is_valid() ? Variant(script) : Variant(String(target.get_typed_class_name()));
 			PackedStringArray warnings;
 			target.clear();
 			while (!reader->is_eof()) {
