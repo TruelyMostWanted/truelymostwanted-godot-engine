@@ -1,0 +1,10 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_xml = env_modules.Clone()
+
+# Own XML reader and writer, no third-party code (Godot's XMLParser is not used).
+env_xml.add_source_files(env.modules_sources, "*.cpp")

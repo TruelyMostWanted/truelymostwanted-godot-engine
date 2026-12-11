@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="XMLReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads an XML file record by record.
+	</brief_description>
+	<description>
+		[XMLReader] reads the records of an XML file one at a time; one chunk of 64 KiB and one record are in memory, not the file. A record is a child element of the top element, whatever its name, or the top element itself when it has an attribute. A record is a [Dictionary] of its attributes and child elements; an element with only text is the text, an element whose children all have the entry name is an [Array]. Values are text; [XMLDeserializer] types them.
+		Text between child elements and CDATA is read as the value [code]text[/code], namespace prefixes stay in the name, comments and processing instructions are dropped. The declaration is optional; another encoding than UTF-8 fails with [constant @GlobalScope.ERR_INVALID_DATA]. A wrong tag fails with [constant @GlobalScope.ERR_PARSE_ERROR]. With [member XMLOptions.name] set, the top element must have that name or the read fails with [constant @GlobalScope.ERR_DOES_NOT_EXIST]. One record of more than 16 MiB fails with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
+		[codeblocks]
+		[gdscript]
+		var reader = XMLReader.open("user://items.xml")
+		while not reader.is_eof():
+			var record = reader.read_record()
+		[/gdscript]
+		[csharp]
+		var reader = XmlReader.Open("user://items.xml");
+		while (!reader.IsEof())
+		{
+			var record = reader.ReadRecord();
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. Records already read stay valid.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based number of the line read last.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state of the reader: the error with its line, or [constant @GlobalScope.OK], and the warnings (a name used as attribute and child, a skipped DOCTYPE).
+			</description>
+		</method>
+		<method name="is_eof">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the last record and after an error.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="XMLReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="XMLOptions" default="null" />
+			<description>
+				Opens the file at [param path]. Always returns a reader; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record, a [Dictionary] of text values (or a [String] for an element with only text), or [code]null[/code] at the end and after an error.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns up to [param count] records.
+			</description>
+		</method>
+	</methods>
+</class>

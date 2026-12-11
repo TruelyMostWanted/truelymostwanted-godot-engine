@@ -37,8 +37,8 @@
 // An XML table: the root element is the table, each child element one record. A record's attributes and child
 // elements are its cells (`<Item Id="1"/>` or `<Item><Id>1</Id></Item>`), as text. Names that are no XML names are
 // written as _xHHHH_ and read back. One record element is parsed at a time with XMLParser.
-class XMLReader : public RecordReader {
-	GDCLASS(XMLReader, RecordReader);
+class XMLRecordReader : public RecordReader {
+	GDCLASS(XMLRecordReader, RecordReader);
 
 	enum Markup {
 		MARKUP_NONE,
@@ -75,6 +75,6 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<XMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
-	static Ref<XMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
+	static Ref<XMLRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
 };
