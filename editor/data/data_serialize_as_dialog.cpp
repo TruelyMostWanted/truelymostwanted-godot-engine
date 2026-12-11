@@ -33,6 +33,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_settings_popup.h"
@@ -90,6 +91,13 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 	Variant type = value;
 	if (value.get_type() == Variant::ARRAY && Array(value).is_typed() == false && request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
 		return Ref<Resource>();
+	}
+	if (value.get_type() == Variant::DICTIONARY) {
+		return Ref<Resource>(); // No class to make a layout from; asking would print an error on every refresh (#868).
+	}
+	if (const Object *object = value.get_type() == Variant::OBJECT ? value.operator Object *() : nullptr) {
+		const Ref<Script> script = object->get_script();
+		type = script.is_valid() ? Variant(script) : Variant(String(object->get_class_name()));
 	}
 	const Variant *args[1] = { &type };
 	Callable::CallError error;

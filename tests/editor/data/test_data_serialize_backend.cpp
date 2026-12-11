@@ -118,6 +118,17 @@ TEST_CASE("[Editor][DataSerializeBackend] Record class, source text and variable
 	ERR_PRINT_OFF;
 	CHECK(DataSerializeBackend::get_variables(Variant(5)).is_empty());
 	ERR_PRINT_ON;
+
+	// One object and a Dictionary have variables too, without errors (#868).
+	const Vector<String> object_variables = DataSerializeBackend::get_variables(items[0]);
+	CHECK(object_variables.has("item_name"));
+	CHECK(object_variables.has("hp"));
+	Dictionary record;
+	record["name"] = "Sword";
+	record["count"] = 2;
+	const Vector<String> record_variables = DataSerializeBackend::get_variables(record);
+	CHECK(record_variables.size() == 2);
+	CHECK(record_variables.has("count"));
 }
 
 TEST_CASE("[Editor][DataSerializeBackend] JSON plan lists the data and the layout file") {

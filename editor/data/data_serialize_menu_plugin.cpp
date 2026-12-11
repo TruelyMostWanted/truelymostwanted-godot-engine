@@ -179,9 +179,9 @@ void DataSerializeMenuPlugin::get_options(const OptionsData &p_data) {
 		if (type.is_empty() || !ClassDB::is_parent_class(type, "Resource")) {
 			return;
 		}
-		const Ref<Resource> resource = ResourceLoader::load(files[0]);
-		if (resource.is_valid()) {
-			_add_entries(_target_for_resource(resource.ptr()));
+		file_resource = ResourceLoader::load(files[0]);
+		if (file_resource.is_valid()) {
+			_add_entries(_target_for_resource(file_resource.ptr()));
 		}
 	} else if (p_data.has("selected_nodes")) {
 		const TypedArray<Node> nodes = p_data.get("selected_nodes", TypedArray<Node>());

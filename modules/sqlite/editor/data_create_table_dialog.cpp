@@ -31,6 +31,7 @@
 #include "data_create_table_dialog.h"
 
 #include "core/io/data_layout_column.h"
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/string/translation_server.h"
@@ -169,6 +170,17 @@ void DataCreateTableDialog::_update() {
 	}
 	if (hint.is_empty() && _get_column_items().is_empty()) {
 		hint = TTR("A table needs at least one column.");
+	}
+	// Said here, with Create disabled: a warning after the click came behind the closed dialog (#868).
+	const String database_path = get_open_path(database_edit->get_text().strip_edges());
+	if (hint.is_empty() && FileAccess::exists(database_path)) {
+		Ref<SQLiteDatabase> probe;
+		probe.instantiate();
+		const String table = table_edit->get_text().strip_edges();
+		if (probe->open(database_path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK && probe->has_table(table)) {
+			hint = vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), table);
+		}
+		probe->close();
 	}
 	message_label->set_text(hint);
 	message_label->set_visible(!message_label->get_text().is_empty());

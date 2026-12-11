@@ -215,8 +215,14 @@ Ref<DataLayout> DataSerializeBackend::make_layout(const Variant &p_value) {
 		} else {
 			layout = DataLayout::create_from_array(array);
 		}
-	} else if (p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::OBJECT) {
-		layout = DataLayout::create_from_class(p_value);
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		layout = DataLayout::create_from_record(p_value); // A Dictionary is no class: its keys are the columns (#868).
+	} else if (p_value.get_type() == Variant::OBJECT) {
+		const Object *object = p_value;
+		if (object) {
+			const Ref<Script> script = object->get_script();
+			layout = DataLayout::create_from_class(script.is_valid() ? Variant(script) : Variant(String(object->get_class_name())));
+		}
 	}
 	return layout;
 }

@@ -60,6 +60,9 @@ private:
 	static inline DataSerializeAsDialog *serialize_dialog = nullptr;
 	static inline DataDeserializeFromDialog *deserialize_dialog = nullptr;
 
+	// The resource of a FileSystem right-click: the menu keeps only its ObjectID, so it is held here until the next one (#868).
+	Ref<Resource> file_resource;
+
 	void _ensure_dialogs();
 	void _format_pressed(int p_index, const Dictionary &p_target);
 	void _sqlite_pressed(int p_index, const Dictionary &p_target);
