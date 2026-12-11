@@ -122,17 +122,7 @@ public:
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 
-// Adds the button "Generate from Resource…" to the inspector of a DataTableSchema: fills the fields from the
-// stored properties of a Resource class (DataTableSchema.create_from_resource()).
-class EditorInspectorPluginDataTableSchema : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginDataTableSchema, EditorInspectorPlugin);
-
-public:
-	virtual bool can_handle(Object *p_object) override;
-	virtual void parse_begin(Object *p_object) override;
-};
-
-// Registers the inspector plugins of the core data formats (CSV, INI, XML, JSON), of DataTable and of DataTableSchema. The YAML and
+// Registers the inspector plugins of the core data formats (CSV, INI, XML, JSON), and of DataTable. The YAML and
 // TOML modules register theirs.
 class DataFileInspectorEditorPlugin : public EditorPlugin {
 	GDCLASS(DataFileInspectorEditorPlugin, EditorPlugin);

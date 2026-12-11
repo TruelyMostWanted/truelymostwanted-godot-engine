@@ -54,6 +54,7 @@
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_tables_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
@@ -1972,6 +1973,10 @@ void DataTableEditorPlugin::edit(Object *p_object) {
 }
 
 bool DataTableEditorPlugin::handles(Object *p_object) const {
+	// Data text files with a table open in the Tables dock (#873); this dock keeps catalogs, databases and resources.
+	if (FileDataTablesDock::can_show(p_object)) {
+		return false;
+	}
 	return DataTableEditor::can_open_automatically(p_object);
 }
 

@@ -39,16 +39,12 @@
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/editor_node.h"
-#include "editor/editor_undo_redo_manager.h"
-#include "editor/gui/create_dialog.h"
 #include "editor/inspector/cfg_inspector_plugin.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
 #include "editor/themes/editor_scale.h"
-#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/main/timer.h"
 #include "scene/scene_string_names.h"
@@ -203,50 +199,6 @@ bool EditorInspectorPluginDataTable::parse_property(Object *p_object, const Vari
 	return p_path == "row_name" || p_path == "columns";
 }
 
-// EditorInspectorPluginDataTableSchema
-
-// A Button created in the inspector cannot be a GDCLASS of its own (unregistered classes have no signals), so the
-// class picker calls a static function bound to the schema.
-static void _generate_data_table_schema(const Ref<DataTableSchema> &p_schema, Object *p_dialog) {
-	CreateDialog *dialog = Object::cast_to<CreateDialog>(p_dialog);
-	ERR_FAIL_NULL(dialog);
-	Ref<Resource> sample = Object::cast_to<Resource>(dialog->instantiate_selected().get_validated_object());
-	if (sample.is_null()) {
-		return;
-	}
-	const Ref<DataTableSchema> generated = DataTableSchema::create_from_resource(sample);
-	if (generated.is_null() || generated->get_columns().is_empty()) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("%s has no stored properties to describe."), dialog->get_selected_type()));
-		return;
-	}
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Generate Data Table Schema from Resource"), UndoRedo::MERGE_DISABLE, p_schema.ptr());
-	undo_redo->add_do_property(p_schema.ptr(), "columns", generated->get_columns());
-	undo_redo->add_undo_property(p_schema.ptr(), "columns", p_schema->get_columns().duplicate());
-	undo_redo->add_do_property(p_schema.ptr(), "extra_columns", generated->get_extra_columns());
-	undo_redo->add_undo_property(p_schema.ptr(), "extra_columns", p_schema->get_extra_columns());
-	undo_redo->commit_action();
-}
-
-static Button *_make_data_table_schema_generate_button(const Ref<DataTableSchema> &p_schema) {
-	EditorInspectorActionButton *button = memnew(EditorInspectorActionButton(TTRC("Generate from Resource..."), SNAME("Reload")));
-	button->set_tooltip_text(TTR("Replace the fields with one field per stored property of a Resource class, as the text formats write them."));
-	CreateDialog *dialog = memnew(CreateDialog);
-	dialog->set_base_type("Resource");
-	dialog->connect("create", callable_mp_static(&_generate_data_table_schema).bind(p_schema, dialog));
-	button->add_child(dialog);
-	button->connect(SceneStringName(pressed), callable_mp(dialog, &CreateDialog::popup_create).bind(true, false, String(), String()));
-	return button;
-}
-
-bool EditorInspectorPluginDataTableSchema::can_handle(Object *p_object) {
-	return Object::cast_to<DataTableSchema>(p_object) != nullptr;
-}
-
-void EditorInspectorPluginDataTableSchema::parse_begin(Object *p_object) {
-	add_custom_control(_make_data_table_schema_generate_button(Ref<DataTableSchema>(Object::cast_to<DataTableSchema>(p_object))));
-}
-
 // DataFileInspectorEditorPlugin
 
 DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
@@ -258,7 +210,4 @@ DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
 	Ref<EditorInspectorPluginDataTable> table_plugin;
 	table_plugin.instantiate();
 	add_inspector_plugin(table_plugin);
-	Ref<EditorInspectorPluginDataTableSchema> schema_plugin;
-	schema_plugin.instantiate();
-	add_inspector_plugin(schema_plugin);
 }
