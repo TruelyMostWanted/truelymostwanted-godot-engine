@@ -35,8 +35,8 @@
 #include "core/object/class_db.h"
 
 void YAMLOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INDENT_WIDTH, PROPERTY_HINT_RANGE, "2,8,1"), 2);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_QUOTES, PROPERTY_HINT_ENUM, "Double,Single"), int(QUOTE_STYLE_DOUBLE));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_INDENT_WIDTH, PROPERTY_HINT_RANGE, "2,8,1"), 2);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_QUOTES, PROPERTY_HINT_ENUM, "Double,Single"), int(QUOTE_STYLE_DOUBLE));
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (settings != nullptr && !settings->is_connected("settings_changed", callable_mp_static(&YAMLOptions::_settings_changed))) {
 		settings->connect("settings_changed", callable_mp_static(&YAMLOptions::_settings_changed));

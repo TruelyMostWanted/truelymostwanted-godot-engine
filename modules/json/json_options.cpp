@@ -37,7 +37,7 @@
 static const char *const INDENT_CHOICES = "Tab,2 Spaces,4 Spaces,None";
 
 void JSONOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INDENT, PROPERTY_HINT_ENUM, INDENT_CHOICES), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_INDENT, PROPERTY_HINT_ENUM, INDENT_CHOICES), 0);
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (settings != nullptr && !settings->is_connected("settings_changed", callable_mp_static(&JSONOptions::_settings_changed))) {
 		settings->connect("settings_changed", callable_mp_static(&JSONOptions::_settings_changed));

@@ -39,7 +39,7 @@ Mutex INIOptions::default_mutex;
 Ref<INIOptions> INIOptions::default_options;
 
 void INIOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, SETTING_BLANK_LINE), true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, SETTING_BLANK_LINE), true);
 }
 
 void INIOptions::register_default_watch() {

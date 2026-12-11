@@ -39,7 +39,7 @@ Mutex TOMLOptions::default_mutex;
 Ref<TOMLOptions> TOMLOptions::default_options;
 
 void TOMLOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, SETTING_BLANK_LINE), true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, SETTING_BLANK_LINE), true);
 }
 
 void TOMLOptions::register_default_watch() {

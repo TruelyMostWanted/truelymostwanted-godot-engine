@@ -34,9 +34,9 @@
 #include "core/object/class_db.h"
 
 void DataMapperOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_ENUM_FORM, PROPERTY_HINT_ENUM, "Name,Number"), int(ENUM_FORM_NAME));
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_COLOR_FORM, PROPERTY_HINT_ENUM, "Hex Code,Parts"), int(COLOR_FORM_HEX));
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_NAME_CASE, PROPERTY_HINT_ENUM, "snake_case,As Declared,camelCase,PascalCase"), int(NAME_CASE_SNAKE));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_ENUM_FORM, PROPERTY_HINT_ENUM, "Name,Number"), int(ENUM_FORM_NAME));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_COLOR_FORM, PROPERTY_HINT_ENUM, "Hex Code,Parts"), int(COLOR_FORM_HEX));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_NAME_CASE, PROPERTY_HINT_ENUM, "snake_case,As Declared,camelCase,PascalCase"), int(NAME_CASE_SNAKE));
 }
 
 Ref<DataMapperOptions> DataMapperOptions::create_from_project_settings() {

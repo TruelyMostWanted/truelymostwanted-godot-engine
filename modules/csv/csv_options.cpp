@@ -39,9 +39,9 @@ static Mutex default_mutex;
 static Ref<CSVOptions> default_options;
 
 void CSVOptions::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_SEPARATOR, PROPERTY_HINT_ENUM, "Auto,Comma,Semicolon,Tab"), 0);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, SETTING_HEADER), true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_LINE_ENDING, PROPERTY_HINT_ENUM, "LF,CRLF"), int(LINE_ENDING_LF));
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_SEPARATOR, PROPERTY_HINT_ENUM, "Auto,Comma,Semicolon,Tab"), 0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, SETTING_HEADER), true);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, SETTING_LINE_ENDING, PROPERTY_HINT_ENUM, "LF,CRLF"), int(LINE_ENDING_LF));
 }
 
 Ref<CSVOptions> CSVOptions::create_from_project_settings() {
