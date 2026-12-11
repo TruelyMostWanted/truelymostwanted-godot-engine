@@ -1435,8 +1435,6 @@ void SQLiteDatabaseDock::_apply_style() {
 
 	database_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 	table_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
-	undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
-	redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
 	move_up_button->set_button_icon(get_editor_theme_icon(SNAME("MoveUp")));
 	move_down_button->set_button_icon(get_editor_theme_icon(SNAME("MoveDown")));
 	run_button->set_button_icon(get_editor_theme_icon(SNAME("Play")));
@@ -1782,10 +1780,10 @@ void SQLiteDatabaseDock::_build_rows_page(VBoxContainer *p_page) {
 	set_null_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_set_null));
 	toolbar->add_child(set_null_button);
 	toolbar->add_child(memnew(VSeparator));
-	undo_button = _sqlite_dock_button(String(), TTR("Undo"));
+	undo_button = _sqlite_dock_button(U"↶", TTR("Undo"));
 	undo_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_undo));
 	toolbar->add_child(undo_button);
-	redo_button = _sqlite_dock_button(String(), TTR("Redo"));
+	redo_button = _sqlite_dock_button(U"↷", TTR("Redo"));
 	redo_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_redo));
 	toolbar->add_child(redo_button);
 	Control *spacer = memnew(Control);

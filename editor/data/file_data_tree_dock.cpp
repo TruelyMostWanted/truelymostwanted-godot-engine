@@ -1168,8 +1168,6 @@ void FileDataTreeDock::_apply_style() {
 	lock_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
 	empty_label->set_theme_type_variation(SNAME("FileDataLabel"));
 	name_message->set_theme_type_variation(SNAME("FileDataWarningLabel"));
-	undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
-	redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
 	if (updating) {
 		return;
 	}
@@ -1394,10 +1392,10 @@ FileDataTreeDock::FileDataTreeDock() {
 	attribute_delete_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_attribute_action).bind(int(ATTRIBUTE_DELETE)));
 	tools->add_child(attribute_delete_button);
 	tools->add_child(memnew(VSeparator));
-	undo_button = _make_button(String(), TTR("Undo"));
+	undo_button = _make_button(U"↶", TTR("Undo"));
 	undo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_undo));
 	tools->add_child(undo_button);
-	redo_button = _make_button(String(), TTR("Redo"));
+	redo_button = _make_button(U"↷", TTR("Redo"));
 	redo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_redo));
 	tools->add_child(redo_button);
 	Control *spacer = memnew(Control);

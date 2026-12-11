@@ -1479,20 +1479,20 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	delete_button = _make_button(TTR("Delete"), TTR("Delete the selected rows."));
 	delete_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_delete_rows));
 	toolbar->add_child(delete_button);
-	row_up_button = _make_button(String(), TTR("Move the selected rows up."));
+	row_up_button = _make_button(U"↑", TTR("Move the selected rows up."));
 	row_up_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_rows).bind(-1));
 	toolbar->add_child(row_up_button);
-	row_down_button = _make_button(String(), TTR("Move the selected rows down."));
+	row_down_button = _make_button(U"↓", TTR("Move the selected rows down."));
 	row_down_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_rows).bind(1));
 	toolbar->add_child(row_down_button);
 	add_separator(); // 1
 	add_column_button = _make_button(String(U"+ ") + TTR("Column"), TTR("Add a column after the selected one."));
 	add_column_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_add_column_requested));
 	toolbar->add_child(add_column_button);
-	column_left_button = _make_button(String(), TTR("Move the selected column to the left."));
+	column_left_button = _make_button(U"←", TTR("Move the selected column to the left."));
 	column_left_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_column).bind(-1));
 	toolbar->add_child(column_left_button);
-	column_right_button = _make_button(String(), TTR("Move the selected column to the right."));
+	column_right_button = _make_button(U"→", TTR("Move the selected column to the right."));
 	column_right_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_column).bind(1));
 	toolbar->add_child(column_right_button);
 	add_separator(); // 2
@@ -1501,10 +1501,10 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	toolbar->add_child(apply_sort_button);
 	add_separator(); // 3
 	add_separator(); // 4
-	undo_button = _make_button(String(), TTR("Undo"));
+	undo_button = _make_button(U"↶", TTR("Undo"));
 	undo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_undo));
 	toolbar->add_child(undo_button);
-	redo_button = _make_button(String(), TTR("Redo"));
+	redo_button = _make_button(U"↷", TTR("Redo"));
 	redo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_redo));
 	toolbar->add_child(redo_button);
 	Control *spacer = memnew(Control);
@@ -1630,12 +1630,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 
 void FileDataTablesDock::_apply_style() {
 	// The controls hold their look as type variations of the editor theme; the icons come from the editor theme as well.
-	row_up_button->set_button_icon(get_editor_theme_icon(SNAME("MoveUp")));
-	row_down_button->set_button_icon(get_editor_theme_icon(SNAME("MoveDown")));
-	column_left_button->set_button_icon(get_editor_theme_icon(SNAME("MoveLeft")));
-	column_right_button->set_button_icon(get_editor_theme_icon(SNAME("MoveRight")));
-	undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
-	redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+	// Move and undo/redo are the glyphs of the mock-up (`tables-dock-edit.png`).
 	layout_button->set_button_icon(get_editor_theme_icon(SNAME("GuiDropdown")));
 	layout_button->set_icon_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	layout_button->set_expand_icon(false);
