@@ -159,7 +159,7 @@ void TextEditor::_text_edit_gui_input(const Ref<InputEvent> &p_ev) {
 		if (key->is_action("ui_undo", true) || key->is_action("ui_redo", true)) {
 			const bool redo = key->is_action("ui_redo", true);
 			_commit_pending();
-			redo ? document->redo() : document->undo();
+			(void)(redo ? document->redo() : document->undo());
 			accept_event();
 			get_viewport()->set_input_as_handled();
 			return;
@@ -171,7 +171,7 @@ void TextEditor::_text_edit_gui_input(const Ref<InputEvent> &p_ev) {
 bool TextEditor::_edit_option(int p_op) {
 	if (document.is_valid() && (p_op == EDIT_UNDO || p_op == EDIT_REDO)) {
 		_commit_pending();
-		p_op == EDIT_REDO ? document->redo() : document->undo();
+		(void)(p_op == EDIT_REDO ? document->redo() : document->undo());
 		return true;
 	}
 	return TextEditorBase::_edit_option(p_op);

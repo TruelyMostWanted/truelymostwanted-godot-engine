@@ -47,6 +47,7 @@
 #include "core/variant/dictionary.h"
 #include "core/version.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
@@ -2930,6 +2931,12 @@ void DocumentEditorContainer::_reload_scripts(bool p_refresh_only) {
 			Ref<TextFile> text_file = edited_res;
 			if (text_file.is_valid() && data_file.is_null()) {
 				text_file->reload_from_file();
+			}
+
+			// Truely (#871): the file on disk is the new text of the data document; its undo history ends here.
+			const Ref<EditorDataDocument> data_document = EditorDataDocument::get_for(edited_res);
+			if (data_document.is_valid()) {
+				data_document->reloaded();
 			}
 
 			ShaderTextEditor *ste = Object::cast_to<ShaderTextEditor>(seb);

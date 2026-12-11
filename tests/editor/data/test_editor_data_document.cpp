@@ -127,7 +127,7 @@ TEST_CASE("[EditorDataDocument] An undo that lands on an error leaves Edit Mode"
 	CHECK_FALSE(document->has_error());
 	document->set_mode(EditorDataDocument::MODE_EDIT);
 	REQUIRE(document->get_mode() == EditorDataDocument::MODE_EDIT);
-	document->undo();
+	(void)document->undo();
 	CHECK(document->has_error());
 	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
 

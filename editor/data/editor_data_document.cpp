@@ -222,6 +222,23 @@ void EditorDataDocument::mark_saved() {
 	}
 }
 
+void EditorDataDocument::reloaded() {
+	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo && undo_redo->has_history(history_id)) {
+		undo_redo->clear_history(history_id);
+		undo_redo->set_history_as_saved(history_id);
+	} else if (UndoRedo *history = _get_history()) {
+		history->clear_history();
+		saved_version = history->get_version();
+	}
+	if (mode == MODE_EDIT && has_error()) {
+		mode = MODE_VIEW;
+		edited_in = StringName();
+		emit_signal(SNAME("mode_changed"), int(mode));
+	}
+	emit_signal(SNAME("text_changed"));
+}
+
 void EditorDataDocument::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("mode_changed", PropertyInfo(Variant::INT, "mode")));
 	ADD_SIGNAL(MethodInfo("text_changed"));

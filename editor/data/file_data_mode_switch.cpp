@@ -67,9 +67,9 @@ void FileDataModeSwitch::_update() {
 		const bool active = button->is_pressed();
 		const Color fill = active ? FileDataStyle::ACCENT : FileDataStyle::BUTTON;
 		Ref<StyleBoxFlat> box = FileDataStyle::make_box(fill, scale, 10, 4);
-		button->add_theme_style_override(SceneStringName(normal), box);
+		button->add_theme_style_override(SNAME("normal"), box);
 		button->add_theme_style_override(SceneStringName(pressed), box);
-		button->add_theme_style_override(SceneStringName(disabled), box);
+		button->add_theme_style_override(SNAME("disabled"), box);
 		button->add_theme_style_override(SceneStringName(hover), FileDataStyle::make_box(active ? fill : fill.lightened(0.08), scale, 10, 4));
 		button->add_theme_style_override(SNAME("hover_pressed"), box);
 		const Color text = active ? Color(1, 1, 1) : Color::html("dfe4ec");

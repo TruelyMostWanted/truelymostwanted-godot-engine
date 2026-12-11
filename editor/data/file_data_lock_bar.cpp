@@ -49,7 +49,7 @@ void FileDataLockBar::_update() {
 	add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::NOTICE_BACKGROUND, EDSCALE, 10, 5));
 	note->add_theme_color_override(SceneStringName(font_color), FileDataStyle::NOTICE_TEXT);
 	const Ref<StyleBoxFlat> normal = FileDataStyle::make_box(FileDataStyle::BUTTON, EDSCALE, 7, 3, 3);
-	switch_button->add_theme_style_override(SceneStringName(normal), normal);
+	switch_button->add_theme_style_override(SNAME("normal"), normal);
 	switch_button->add_theme_style_override(SceneStringName(pressed), normal);
 	switch_button->add_theme_style_override(SceneStringName(hover), FileDataStyle::make_box(FileDataStyle::BUTTON.lightened(0.08), EDSCALE, 7, 3, 3));
 	switch_button->add_theme_color_override(SceneStringName(font_color), Color::html("dfe4ec"));

@@ -42,6 +42,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
+#include "scene/gui/margin_container.h"
 #include "scene/gui/panel_container.h"
 #include "scene/scene_string_names.h"
 
@@ -109,7 +110,7 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	}
 	const Array first = lists[0];
 	const LocalVector<Variant> keys = Dictionary(first[0]).get_key_list();
-	for (int i = 0; i < keys.size() && i < PREVIEW_COLUMNS; i++) {
+	for (uint32_t i = 0; i < keys.size() && i < uint32_t(PREVIEW_COLUMNS); i++) {
 		summary.columns.push_back(String(keys[i]));
 	}
 	for (int row = 0; row < first.size() && row < PREVIEW_RECORDS; row++) {

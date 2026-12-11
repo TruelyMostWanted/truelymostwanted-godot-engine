@@ -118,6 +118,8 @@ public:
 	// Unsaved changes: the history is not at the saved step. Save and Save All call mark_saved() after writing the file.
 	bool is_unsaved() const;
 	void mark_saved();
+	// The file was read from disk again (an external change, D9): the history ends, the text is saved, the Script tab shows it.
+	void reloaded();
 
 	EditorDataDocument(const Ref<TextFile> &p_file);
 	~EditorDataDocument();
