@@ -99,11 +99,10 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
 	register_yaml_data_table_codec();
 
-	// .yaml and .yml open as a TextDataFile like .json, .ini and .toml (#870, #871): the Script tab gets View Mode and Edit
-	// Mode and the lock bar, and the data docks show the file.
-	resource_loader_text_data_yaml.instantiate("YAMLRecordFile", Vector<String>{ "yaml", "yml" });
+	// .yaml and .yml open as TextFile like the other text formats (#870, #871): the Script tab and the data docks edit the text.
+	resource_loader_text_data_yaml.instantiate("TextFile", Vector<String>{ "yaml", "yml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
-	resource_saver_text_data_yaml.instantiate("YAMLRecordFile", Vector<String>{ "yaml", "yml" });
+	resource_saver_text_data_yaml.instantiate("TextFile", Vector<String>{ "yaml", "yml" });
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
 }
 
