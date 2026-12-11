@@ -672,4 +672,72 @@ TEST_CASE("[SQLiteSerializer] request_ holds the database until it has finished"
 	_close(db);
 }
 
+// About 12.5 MiB of text: more than ten blocks of DATA_BLOCK_BYTES (1 MiB, #864).
+static TypedArray<SQLiteTestObjective> _big_objectives(const String &p_mark) {
+	_register_classes();
+	const String text = String("x").repeat(64 * 1024);
+	TypedArray<SQLiteTestObjective> objectives;
+	for (int i = 0; i < 200; i++) {
+		Ref<SQLiteTestObjective> objective;
+		objective.instantiate();
+		objective->set_label(p_mark + text);
+		objectives.push_back(objective);
+	}
+	return objectives;
+}
+
+// Runs the blocks and their main-thread ends; true when a progress between 0 and 1 was seen. Cancels at the first one.
+static bool _run_request(const Ref<SQLiteDatabase> &p_db, const Ref<LoadRequest> &p_request, bool p_cancel) {
+	bool partial = false;
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (p_db->is_held() && OS::get_singleton()->get_ticks_msec() - start < 20000) {
+		MessageQueue::get_singleton()->flush();
+		const int done = p_request->get_completed_count();
+		if (p_db->is_held() && done > 0 && done < p_request->get_total_count()) {
+			partial = true;
+			if (p_cancel && p_request->get_state() == LoadRequest::STATE_RUNNING) {
+				p_request->cancel();
+			}
+		}
+		OS::get_singleton()->delay_usec(200);
+	}
+	return partial;
+}
+
+TEST_CASE("[SQLiteSerializer] request_ works in blocks: progress by rows, cancel at a block boundary rolls back") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_blocks.db");
+	// A write in blocks: the ratio is rows done / rows at the start.
+	Ref<LoadRequest> write = SQLiteSerializer::request_serialize_to_table(db, "big", _big_objectives("a"));
+	REQUIRE(write.is_valid());
+	CHECK(_run_request(db, write, false));
+	CHECK_FALSE(db->is_held());
+	REQUIRE(write->get_result().is_valid());
+	CHECK(write->get_result()->is_ok());
+	CHECK(write->get_completed_count() == write->get_total_count());
+	CHECK(db->get_row_count("big") == 200);
+
+	// A read in blocks.
+	TypedArray<SQLiteTestObjective> target;
+	Ref<LoadRequest> read = SQLiteDeserializer::request_deserialize_table_into(db, "big", target);
+	REQUIRE(read.is_valid());
+	CHECK(_run_request(db, read, false));
+	REQUIRE(read->get_result().is_valid());
+	CHECK(read->get_result()->is_ok());
+	REQUIRE(target.size() == 200);
+	CHECK(Ref<SQLiteTestObjective>(target[199])->get_label().begins_with("a"));
+
+	// cancel() after the first block: at most one more block runs, then ROLLBACK, then the hold ends.
+	Ref<LoadRequest> canceled = SQLiteSerializer::request_serialize_to_table(db, "big", _big_objectives("b"));
+	REQUIRE(canceled.is_valid());
+	CHECK(_run_request(db, canceled, true));
+	CHECK(canceled->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK_FALSE(db->is_held());
+	CHECK_FALSE(db->is_in_transaction());
+	CHECK(db->get_row_count("big") == 200);
+	const TypedArray<Dictionary> first = db->query("SELECT substr(label, 1, 1) AS mark FROM big LIMIT 1;");
+	REQUIRE(first.size() == 1);
+	CHECK(String(Dictionary(first[0])["mark"]) == "a");
+	_close(db);
+}
+
 } // namespace TestSQLiteModule

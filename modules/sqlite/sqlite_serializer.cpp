@@ -66,6 +66,11 @@ struct WritePlan {
 	bool user_key = false; // `options.key` names the key: an existing table must have it as its primary key.
 	LocalVector<TablePlan> tables;
 	PackedStringArray warnings;
+	// The insert position; a request writes block by block.
+	uint32_t next_table = 0;
+	int next_row = 0;
+	sqlite3_stmt *stmt = nullptr;
+	bool nan = false;
 };
 
 enum ReadShape {
@@ -89,6 +94,15 @@ struct ReadTables {
 	String key;
 	bool generated_key = false;
 	PackedStringArray warnings;
+	// The read position; a request reads block by block.
+	LocalVector<String> names; // Database names, the main table first.
+	LocalVector<String> entries; // The names in `tables`: `<table>.<variable>` after the argument.
+	LocalVector<bool> without_rowid;
+	uint32_t next_table = 0;
+	sqlite3_stmt *stmt = nullptr;
+	HashSet<String> bools;
+	Array rows;
+	int64_t row_total = 0; // The rows of every table at the start (#861: the ratio of a request).
 };
 } //namespace
 
@@ -622,51 +636,94 @@ static Error _bind_cell(sqlite3_stmt *p_stmt, int p_index, const Variant &p_valu
 	return SQLiteDatabase::bind_variant(p_stmt, p_index, p_value);
 }
 
-static Error _insert_rows(sqlite3 *p_db, const TablePlan &p_table, PackedStringArray &r_warnings, String &r_message) {
-	if (p_table.rows.is_empty()) {
-		return OK;
+// The bytes a cell takes in the file, as sqlite3_column_bytes() counts text and blobs; a number counts 8.
+static int64_t _cell_bytes(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return 0;
+		case Variant::STRING:
+			return String(p_value).length();
+		case Variant::PACKED_BYTE_ARRAY:
+			return PackedByteArray(p_value).size();
+		default:
+			return 8;
 	}
-	String sql = "INSERT INTO " + _quote(p_table.name) + " (";
-	String values = ") VALUES (";
-	for (uint32_t i = 0; i < p_table.columns.size(); i++) {
-		sql += (i > 0 ? ", " : "") + _quote(p_table.columns[i].name);
-		values += i > 0 ? ", ?" : "?";
-	}
-	const CharString text = (sql + values + ");").utf8();
-	sqlite3_stmt *stmt = nullptr;
-	int result = sqlite3_prepare_v2(p_db, text.get_data(), text.length(), &stmt, nullptr);
-	if (result != SQLITE_OK) {
-		r_message = String::utf8(sqlite3_errmsg(p_db));
-		return ERR_DATABASE_CANT_WRITE;
-	}
-	bool nan = false;
-	Error err = OK;
-	for (int row = 0; row < p_table.rows.size() && err == OK; row++) {
-		const Dictionary cells = p_table.rows[row];
-		for (uint32_t i = 0; i < p_table.columns.size() && err == OK; i++) {
-			err = _bind_cell(stmt, i + 1, cells.get(p_table.columns[i].name, Variant()), p_table.columns[i].declared, nan);
-		}
-		if (err != OK) {
-			r_message = vformat("Table \"%s\", row %d: a value cannot be stored.", p_table.name, row);
-			break;
-		}
-		result = sqlite3_step(stmt);
-		if (result != SQLITE_DONE) {
-			r_message = vformat("Table \"%s\", row %d: %s", p_table.name, row, String::utf8(sqlite3_errmsg(p_db)));
-			err = result == SQLITE_CONSTRAINT ? ERR_INVALID_DATA : ERR_DATABASE_CANT_WRITE;
-			break;
-		}
-		sqlite3_reset(stmt);
-	}
-	sqlite3_finalize(stmt);
-	if (nan) {
-		r_warnings.push_back(vformat("Table \"%s\": a NaN float is stored as NULL.", p_table.name));
-	}
-	return err;
 }
 
-// The SQL part of a write, inside the SAVEPOINT or the request transaction of the caller.
-static Error _apply_plan(sqlite3 *p_db, WritePlan &p_plan, String &r_message) {
+static void _insert_close(WritePlan &r_plan) {
+	if (r_plan.stmt != nullptr) {
+		sqlite3_finalize(r_plan.stmt);
+		r_plan.stmt = nullptr;
+	}
+}
+
+// One block of inserts (#864): every table in turn, until the sum of the cell bytes reaches `p_budget`.
+static Error _insert_block(sqlite3 *p_db, WritePlan &r_plan, int64_t p_budget, int64_t &r_rows, String &r_message) {
+	int64_t bytes = 0;
+	while (r_plan.next_table < r_plan.tables.size()) {
+		const TablePlan &table = r_plan.tables[r_plan.next_table];
+		if (r_plan.next_row >= table.rows.size()) {
+			_insert_close(r_plan);
+			if (r_plan.nan) {
+				r_plan.warnings.push_back(vformat("Table \"%s\": a NaN float is stored as NULL.", table.name));
+				r_plan.nan = false;
+			}
+			r_plan.next_table++;
+			r_plan.next_row = 0;
+			continue;
+		}
+		if (bytes >= p_budget) {
+			return OK; // The block is full; the statement stays prepared for the next one.
+		}
+		if (r_plan.stmt == nullptr) {
+			String sql = "INSERT INTO " + _quote(table.name) + " (";
+			String values = ") VALUES (";
+			for (uint32_t i = 0; i < table.columns.size(); i++) {
+				sql += (i > 0 ? ", " : "") + _quote(table.columns[i].name);
+				values += i > 0 ? ", ?" : "?";
+			}
+			const CharString text = (sql + values + ");").utf8();
+			if (sqlite3_prepare_v2(p_db, text.get_data(), text.length(), &r_plan.stmt, nullptr) != SQLITE_OK) {
+				r_message = String::utf8(sqlite3_errmsg(p_db));
+				_insert_close(r_plan);
+				return ERR_DATABASE_CANT_WRITE;
+			}
+		}
+		const int row = r_plan.next_row;
+		const Dictionary cells = table.rows[row];
+		for (uint32_t i = 0; i < table.columns.size(); i++) {
+			const Variant value = cells.get(table.columns[i].name, Variant());
+			bytes += _cell_bytes(value);
+			const Error bound = _bind_cell(r_plan.stmt, i + 1, value, table.columns[i].declared, r_plan.nan);
+			if (bound != OK) {
+				r_message = vformat("Table \"%s\", row %d: a value cannot be stored.", table.name, row);
+				_insert_close(r_plan);
+				return bound;
+			}
+		}
+		const int result = sqlite3_step(r_plan.stmt);
+		if (result != SQLITE_DONE) {
+			r_message = vformat("Table \"%s\", row %d: %s", table.name, row, String::utf8(sqlite3_errmsg(p_db)));
+			_insert_close(r_plan);
+			return result == SQLITE_CONSTRAINT ? ERR_INVALID_DATA : ERR_DATABASE_CANT_WRITE;
+		}
+		sqlite3_reset(r_plan.stmt);
+		r_plan.next_row++;
+		r_rows++;
+	}
+	return OK;
+}
+
+static int64_t _plan_rows(const WritePlan &p_plan) {
+	int64_t rows = 0;
+	for (const TablePlan &table : p_plan.tables) {
+		rows += table.rows.size();
+	}
+	return rows;
+}
+
+// The tables of a write: check, create, add columns, empty. Inside the SAVEPOINT or the request transaction; the rows follow.
+static Error _apply_schema(sqlite3 *p_db, WritePlan &p_plan, String &r_message) {
 	HashMap<String, bool> existing;
 	Error err = _table_list(p_db, existing, r_message);
 	if (err != OK) {
@@ -763,13 +820,17 @@ static Error _apply_plan(sqlite3 *p_db, WritePlan &p_plan, String &r_message) {
 			}
 		}
 	}
-	for (const TablePlan &table : p_plan.tables) {
-		err = _insert_rows(p_db, table, p_plan.warnings, r_message);
-		if (err != OK) {
-			return err;
-		}
-	}
 	return OK;
+}
+
+// The SQL part of a write in one go.
+static Error _apply_plan(sqlite3 *p_db, WritePlan &p_plan, String &r_message) {
+	const Error err = _apply_schema(p_db, p_plan, r_message);
+	if (err != OK) {
+		return err;
+	}
+	int64_t rows = 0;
+	return _insert_block(p_db, p_plan, INT64_MAX, rows, r_message);
 }
 
 static Ref<DataResult> _serialize(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_value, const Ref<SQLiteOptions> &p_options) {
@@ -893,49 +954,83 @@ static bool _is_bool_type(const String &p_declared) {
 	return declared.ends_with(" bool") || declared.to_upper().begins_with("BOOL");
 }
 
-static Error _read_rows(sqlite3 *p_db, const String &p_table, bool p_without_rowid, Array &r_rows, String &r_message) {
-	Array info;
-	Error err = _table_info(p_db, p_table, info, r_message);
-	if (err != OK) {
-		return err;
-	}
-	HashSet<String> bools;
-	for (int i = 0; i < info.size(); i++) {
-		const Dictionary column = info[i];
-		if (_is_bool_type(column["type"])) {
-			bools.insert(column["name"]);
-		}
-	}
-	// Rowid order is the insertion order; a WITHOUT ROWID table (0.3.2) is read in key order.
-	Array rows;
-	err = _query(p_db, "SELECT * FROM " + _quote(p_table) + (p_without_rowid ? String(";") : String(" ORDER BY _rowid_;")), Variant(), rows, r_message);
-	if (err != OK) {
-		return err;
-	}
-	for (int i = 0; i < rows.size(); i++) {
-		const Dictionary row = rows[i];
-		Dictionary cells;
-		for (const Variant &key : row.get_key_list()) {
-			const Variant &value = row[key];
-			if (value.get_type() == Variant::NIL) {
-				continue; // The variable keeps its class default.
+// One block of rows (#864): every table in turn, until the sum of the cell bytes reaches `p_budget`. A number counts 8
+// bytes: sqlite3_column_bytes() would turn it into text first.
+static Error _read_block(sqlite3 *p_db, ReadTables &r_read, int64_t p_budget, int64_t &r_rows, String &r_message) {
+	int64_t bytes = 0;
+	while (r_read.next_table < r_read.names.size()) {
+		const String &name = r_read.names[r_read.next_table];
+		if (r_read.stmt == nullptr) {
+			Array info;
+			Error err = _table_info(p_db, name, info, r_message);
+			if (err != OK) {
+				return err;
 			}
-			if (value.get_type() == Variant::PACKED_BYTE_ARRAY) {
-				const PackedByteArray bytes = value;
-				cells[key] = CryptoCore::b64_encode_str(bytes.ptr(), bytes.size());
-			} else if (value.get_type() == Variant::INT && bools.has(key)) {
-				cells[key] = int64_t(value) != 0;
-			} else {
-				cells[key] = value;
+			r_read.bools.clear();
+			for (int i = 0; i < info.size(); i++) {
+				const Dictionary column = info[i];
+				if (_is_bool_type(column["type"])) {
+					r_read.bools.insert(column["name"]);
+				}
 			}
+			// Rowid order is the insertion order; a WITHOUT ROWID table (0.3.2) is read in key order.
+			const CharString sql = ("SELECT * FROM " + _quote(name) + (r_read.without_rowid[r_read.next_table] ? String(";") : String(" ORDER BY _rowid_;"))).utf8();
+			const int prepared = sqlite3_prepare_v2(p_db, sql.get_data(), sql.length(), &r_read.stmt, nullptr);
+			if (prepared != SQLITE_OK) {
+				r_message = String::utf8(sqlite3_errmsg(p_db));
+				return SQLiteDatabase::sqlite_result_to_error(prepared);
+			}
+			r_read.rows = Array();
 		}
-		r_rows.push_back(cells);
+		const int count = sqlite3_column_count(r_read.stmt);
+		int result = SQLITE_ROW;
+		while (bytes < p_budget && (result = sqlite3_step(r_read.stmt)) == SQLITE_ROW) {
+			Dictionary cells;
+			for (int i = 0; i < count; i++) {
+				const int type = sqlite3_column_type(r_read.stmt, i);
+				if (type == SQLITE_NULL) {
+					continue; // The variable keeps its class default.
+				}
+				const String column = String::utf8(sqlite3_column_name(r_read.stmt, i));
+				const Variant value = SQLiteDatabase::column_to_variant(r_read.stmt, i);
+				bytes += (type == SQLITE_TEXT || type == SQLITE_BLOB) ? sqlite3_column_bytes(r_read.stmt, i) : 8;
+				if (value.get_type() == Variant::PACKED_BYTE_ARRAY) {
+					const PackedByteArray data = value;
+					cells[column] = CryptoCore::b64_encode_str(data.ptr(), data.size());
+				} else if (value.get_type() == Variant::INT && r_read.bools.has(column)) {
+					cells[column] = int64_t(value) != 0;
+				} else {
+					cells[column] = value;
+				}
+			}
+			r_read.rows.push_back(cells);
+			r_rows++;
+		}
+		if (result == SQLITE_ROW) {
+			return OK; // The block is full; the statement stays open for the next one.
+		}
+		sqlite3_finalize(r_read.stmt);
+		r_read.stmt = nullptr;
+		if (result != SQLITE_DONE) {
+			r_message = String::utf8(sqlite3_errmsg(p_db));
+			return SQLiteDatabase::sqlite_result_to_error(result);
+		}
+		r_read.tables[r_read.entries[r_read.next_table]] = r_read.rows;
+		r_read.rows = Array();
+		r_read.next_table++;
 	}
 	return OK;
 }
 
-// The SQL part of a read: the rows of the table and its inner tables. A request runs it on a worker.
-static Ref<DataResult> _read_tables(sqlite3 *p_db, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options, ReadTables &r_read) {
+static void _read_close(ReadTables &r_read) {
+	if (r_read.stmt != nullptr) {
+		sqlite3_finalize(r_read.stmt);
+		r_read.stmt = nullptr;
+	}
+}
+
+// The tables of a read and its key; `p_count` also counts their rows (a request). The rows follow in blocks.
+static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options, bool p_count, ReadTables &r_read) {
 	HashMap<String, bool> existing;
 	String message;
 	Error err = _table_list(p_db, existing, message);
@@ -964,13 +1059,18 @@ static Ref<DataResult> _read_tables(sqlite3 *p_db, const String &p_table, const 
 		}
 	}
 	for (const String &name : names) {
-		Array rows;
-		err = _read_rows(p_db, name, existing[name], rows, message);
-		if (err != OK) {
-			return _fail(err, message);
-		}
+		r_read.names.push_back(name);
 		// The mapper names inner tables after the argument: `<table>.<variable>`.
-		r_read.tables[name == main ? p_table : p_table + name.substr(main.length())] = rows;
+		r_read.entries.push_back(name == main ? p_table : p_table + name.substr(main.length()));
+		r_read.without_rowid.push_back(existing[name]);
+		if (p_count) {
+			Array counted;
+			err = _query(p_db, "SELECT count(*) AS n FROM " + _quote(name) + ";", Variant(), counted, message);
+			if (err != OK) {
+				return _fail(err, message);
+			}
+			r_read.row_total += int64_t(Dictionary(counted[0])["n"]);
+		}
 	}
 	// The key: `options.key`; a Dictionary without it takes the single primary key column of the table.
 	r_read.key = p_options->get_key();
@@ -1063,9 +1163,16 @@ static Ref<DataResult> _deserialize(const Ref<SQLiteDatabase> &p_db, const Strin
 		return failed;
 	}
 	ReadTables read;
-	failed = _read_tables(p_db->get_handle(), p_table, spec, p_options, read);
+	failed = _read_open(p_db->get_handle(), p_table, spec, p_options, false, read);
 	if (failed.is_valid()) {
 		return failed;
+	}
+	String message;
+	int64_t rows = 0;
+	const Error err = _read_block(p_db->get_handle(), read, INT64_MAX, rows, message);
+	_read_close(read);
+	if (err != OK) {
+		return _fail(err, message);
 	}
 	return _build_values(read, p_table, spec, p_options);
 }
@@ -1090,10 +1197,14 @@ Ref<DataResult> SQLiteDeserializer::try_deserialize_table_into(const Ref<SQLiteD
 
 // ---- Requests (#864) ----
 
+// The block size of #864 (`DATA_BLOCK_BYTES`); core/io/data_stream.h will own it.
+static constexpr int64_t DATA_BLOCK_BYTES = 1 << 20;
+
 // A request holds the database from its start until COMMIT or ROLLBACK ran on the main thread; every other call is busy
-// (ERR_BUSY). The SQL runs inside BEGIN on a worker thread (a main-thread slice without threads); the objects are mapped on
-// the main thread unless `build_on_worker`. The transaction ends on the main thread after the worker, so the main thread and
-// the worker never use the connection at the same time.
+// (ERR_BUSY). The SQL runs inside BEGIN in blocks of rows (#861): one worker task per block (a main-thread slice without
+// threads), and the main thread queues the next block after the previous one ended, so the main thread and a worker
+// never use the connection at the same time. `cancel()` takes effect at the next block boundary: ROLLBACK, then the
+// hold ends. The objects are mapped on the main thread unless `build_on_worker`.
 namespace {
 struct SQLiteJob {
 	Ref<LoadRequest> request;
@@ -1101,7 +1212,11 @@ struct SQLiteJob {
 	Ref<SQLiteOptions> options;
 	String table;
 	bool reading = false;
+	bool held = false;
 	bool began = false;
+	bool done = false; // Every row is read or written.
+	int64_t row_total = 0;
+	int64_t rows_done = 0;
 	WritePlan plan;
 	ReadSpec spec;
 	ReadTables read;
@@ -1109,73 +1224,112 @@ struct SQLiteJob {
 };
 } //namespace
 
-static void _finish_job(int64_t p_job) {
-	SQLiteJob *job = (SQLiteJob *)(intptr_t)p_job;
-	const bool canceled = job->request->get_state() == LoadRequest::STATE_CANCELED;
-	if (job->began) {
-		const bool ok = job->result.is_null() || job->result->is_ok();
+static void _queue_block(SQLiteJob *p_job);
+
+static void _finish_job(SQLiteJob *p_job) {
+	const bool canceled = p_job->request->get_state() == LoadRequest::STATE_CANCELED;
+	_read_close(p_job->read);
+	_insert_close(p_job->plan);
+	if (p_job->began) {
+		const bool ok = p_job->result.is_null() || p_job->result->is_ok();
 		String message;
 		if (ok && !canceled) {
-			const Error err = _exec(job->db->get_handle(), "COMMIT;", message);
+			const Error err = _exec(p_job->db->get_handle(), "COMMIT;", message);
 			if (err != OK) {
 				String ignored;
-				_exec(job->db->get_handle(), "ROLLBACK;", ignored);
-				job->result = _fail(err, message);
+				_exec(p_job->db->get_handle(), "ROLLBACK;", ignored);
+				p_job->result = _fail(err, message);
 			}
 		} else {
-			_exec(job->db->get_handle(), "ROLLBACK;", message);
+			_exec(p_job->db->get_handle(), "ROLLBACK;", message);
 		}
-		job->db->set_held_by(ObjectID());
 	}
-	if (job->result.is_null()) {
-		if (job->reading) {
-			job->result = _build_values(job->read, job->table, job->spec, job->options);
-		} else {
-			job->result = DataResult::create(Variant(), OK, String(), 0, 0, String(), job->plan.warnings);
-		}
+	if (p_job->held) {
+		p_job->db->set_held_by(ObjectID());
 	}
 	if (!canceled) {
-		job->request->finish(job->result->get_error(), job->result);
+		if (p_job->result.is_null()) {
+			if (p_job->reading) {
+				p_job->result = _build_values(p_job->read, p_job->table, p_job->spec, p_job->options);
+			} else {
+				p_job->result = DataResult::create(Variant(), OK, String(), 0, 0, String(), p_job->plan.warnings);
+			}
+		}
+		p_job->request->finish(p_job->result->get_error(), p_job->result);
 	}
-	memdelete(job);
+	memdelete(p_job);
 }
 
-static void _run_job(SQLiteJob *p_job) {
+// Main thread, after each block: the end, or the progress and the next block.
+static void _block_done(int64_t p_job) {
+	SQLiteJob *job = (SQLiteJob *)(intptr_t)p_job;
+	if (job->done || job->result.is_valid() || job->request->get_state() == LoadRequest::STATE_CANCELED) {
+		_finish_job(job);
+		return;
+	}
+	job->request->set_total_count(int(MIN(MAX(job->row_total, int64_t(1)), int64_t(INT32_MAX))));
+	job->request->set_completed_count(int(MIN(job->rows_done, int64_t(INT32_MAX))));
+	_queue_block(job);
+}
+
+// One block on a worker: BEGIN and the tables first, then rows until DATA_BLOCK_BYTES.
+static void _run_block(SQLiteJob *p_job) {
 	if (p_job->result.is_null()) {
 		sqlite3 *db = p_job->db->get_handle();
 		String message;
-		const Error err = _exec(db, "BEGIN;", message);
-		if (err != OK) {
-			p_job->result = _fail(err, message);
-		} else {
-			p_job->began = true;
-			if (p_job->reading) {
-				p_job->result = _read_tables(db, p_job->table, p_job->spec, p_job->options, p_job->read);
-				if (p_job->result.is_null() && p_job->options->is_build_on_worker()) {
-					p_job->result = _build_values(p_job->read, p_job->table, p_job->spec, p_job->options);
-				}
-			} else {
-				const Error applied = _apply_plan(db, p_job->plan, message);
-				if (applied != OK) {
-					p_job->result = _fail(applied, message, String(), p_job->plan.warnings);
+		Error err = OK;
+		if (!p_job->began) {
+			err = _exec(db, "BEGIN;", message);
+			if (err == OK) {
+				p_job->began = true;
+				if (p_job->reading) {
+					p_job->result = _read_open(db, p_job->table, p_job->spec, p_job->options, true, p_job->read);
+					p_job->row_total = p_job->read.row_total;
+				} else {
+					err = _apply_schema(db, p_job->plan, message);
+					p_job->row_total = _plan_rows(p_job->plan);
 				}
 			}
 		}
+		if (err == OK && p_job->result.is_null()) {
+			if (p_job->reading) {
+				err = _read_block(db, p_job->read, DATA_BLOCK_BYTES, p_job->rows_done, message);
+				p_job->done = err == OK && p_job->read.next_table >= p_job->read.names.size();
+				if (p_job->done && p_job->options->is_build_on_worker()) {
+					p_job->result = _build_values(p_job->read, p_job->table, p_job->spec, p_job->options);
+				}
+			} else {
+				err = _insert_block(db, p_job->plan, DATA_BLOCK_BYTES, p_job->rows_done, message);
+				p_job->done = err == OK && p_job->plan.next_table >= p_job->plan.tables.size();
+			}
+		}
+		if (err != OK && p_job->result.is_null()) {
+			p_job->result = _fail(err, message, String(), p_job->plan.warnings);
+		}
 	}
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_finish_job).bind((int64_t)(intptr_t)p_job));
+	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_block_done).bind((int64_t)(intptr_t)p_job));
 }
 
 #ifdef THREADS_ENABLED
-static void _job_task(void *p_job) {
-	_run_job((SQLiteJob *)p_job);
+static void _block_task(void *p_job) {
+	_run_block((SQLiteJob *)p_job);
 }
 #else
-static void _job_slice(int64_t p_job) {
-	_run_job((SQLiteJob *)(intptr_t)p_job);
+static void _block_slice(int64_t p_job) {
+	_run_block((SQLiteJob *)(intptr_t)p_job);
 }
 #endif
 
-// The main-thread part of the start: the checks, the hold, then the worker. A failure reaches the caller through `failed`.
+static void _queue_block(SQLiteJob *p_job) {
+#ifdef THREADS_ENABLED
+	WorkerThreadPool::get_singleton()->add_native_task(&_block_task, p_job, false, "SQLite request block");
+#else
+	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_block_slice).bind((int64_t)(intptr_t)p_job));
+#endif
+}
+
+// The main-thread part of the start: the checks, the hold, then the first block. A failure reaches the caller through
+// `failed`.
 static Ref<LoadRequest> _start_job(SQLiteJob *p_job, const StringName &p_name) {
 	p_job->request = LoadRequest::create_custom(p_name, 1);
 	const Ref<LoadRequest> request = p_job->request;
@@ -1185,13 +1339,10 @@ static Ref<LoadRequest> _start_job(SQLiteJob *p_job, const StringName &p_name) {
 			p_job->result = _fail(ERR_BUSY, "The database is in a transaction of the caller: a request needs its own.");
 		} else {
 			p_job->db->set_held_by(request->get_instance_id());
+			p_job->held = true;
 		}
 	}
-#ifdef THREADS_ENABLED
-	WorkerThreadPool::get_singleton()->add_native_task(&_job_task, p_job, false, "SQLite request");
-#else
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_job_slice).bind((int64_t)(intptr_t)p_job));
-#endif
+	_queue_block(p_job);
 	return request;
 }
 
