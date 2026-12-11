@@ -176,6 +176,19 @@ TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is 
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quoted # are not") {
+	CHECK(EditorDataDocument::count_comments("# head\nhp = 100 # health\nname = \"a # b\"\n", "TOML") == 2);
+	CHECK(EditorDataDocument::count_comments("# head\nlist:\n  - a # one\nurl: x#y\n", "YML") == 2);
+	CHECK(EditorDataDocument::count_comments("<a><!-- one --><b/><!-- two --></a>", "XML") == 2);
+	CHECK(EditorDataDocument::count_comments("{\"a\": \"#\"}", "json") == 0);
+	CHECK(EditorDataDocument::count_comments("hp = 100\n", "TOML") == 0);
+
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_comments.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK(document->get_comments_lost_by_dock_edit() == 0); // JSON keeps its text: no question.
+}
+
 } // namespace TestEditorDataDocument
 
 #endif // TOOLS_ENABLED
