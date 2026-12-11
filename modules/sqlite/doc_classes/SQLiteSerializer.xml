@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SQLiteSerializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes typed arrays, dictionaries and objects into a table of an SQLite database.
+	</brief_description>
+	<description>
+		[SQLiteSerializer] writes records into a table of an open [SQLiteDatabase]. It is static; the table stores no type. A class becomes a table, every object one row:
+		- [int] and [bool] are [code]INTEGER[/code], [float] is [code]REAL[/code], text is [code]TEXT[/code], [PackedByteArray] is [code]BLOB[/code].
+		- Enums, colors, paths and lists of simple values are [code]TEXT[/code] in the form of [member SQLiteOptions.mapping].
+		- A value with parts gets one column per part: [code]"position.x"[/code], [code]"position.y"[/code].
+		- An object inside is spread into columns ([code]"reward.gold"[/code]); a list of objects is its own table [code]"quests.objectives"[/code] with a [code]parent[/code] column.
+		The declared type carries the type name after the affinity, such as [code]INTEGER bool[/code] or [code]TEXT color[/code], so [method SQLiteDatabase.get_table_layout] reads the types back. Names are always quoted.
+		A missing table is created. An existing table matches when it has a column of the same name and affinity for every variable: its rows and the rows of its inner tables are replaced; a missing column is added with a warning. A table without the key column, with a column of another affinity, or with an extra [code]NOT NULL[/code] column without default is left as it is ([constant ERR_INVALID_DATA]). One call runs in one [code]SAVEPOINT[/code], so it also works inside a transaction of the caller.
+		[codeblocks]
+		[gdscript]
+		var db := SQLiteDatabase.new()
+		db.open("user://game.db")
+		var options := SQLiteOptions.new()
+		options.key = "id"
+		SQLiteSerializer.serialize_to_table(db, "items", items, options)
+		[/gdscript]
+		[csharp]
+		var db = new SQLiteDatabase();
+		db.Open("user://game.db");
+		var options = new SQLiteOptions();
+		options.Key = "id";
+		SQLiteSerializer.SerializeToTable(db, "items", items, options);
+		[/csharp]
+		[/codeblocks]
+		Errors: a [code]null[/code] or closed database gives [constant ERR_UNCONFIGURED], a read-only database [constant ERR_FILE_CANT_WRITE], a table name that is empty, holds a [code].[/code] or starts with [code]sqlite_[/code] [constant ERR_INVALID_PARAMETER], a variable named [code]key[/code], [code]index[/code], [code]parent[/code] or [code]value[/code] [constant ERR_DUPLICATE_SYMBOL], a database held by a request [constant ERR_BUSY].
+	</description>
+	<tutorials>
+		<link title="SQLite">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/SQLite</link>
+	</tutorials>
+	<methods>
+		<method name="request_serialize_to_table" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Starts [method serialize_to_table] as a [LoadRequest]. The objects become values at once; the SQL runs on a worker thread inside one transaction. Until the request has finished, failed or was canceled, the request holds [param db]: every other call on it returns [constant ERR_BUSY]. A database in a transaction of the caller fails the request with [constant ERR_BUSY]. [method LoadRequest.cancel] rolls the transaction back.
+			</description>
+		</method>
+		<method name="serialize_to_table" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Writes [param value] (a typed [Array], a [Dictionary] of records or one object) into [param table] of [param db] and returns [constant OK]. On failure, prints the error, changes nothing and returns the error code.
+			</description>
+		</method>
+		<method name="try_serialize_to_table" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="db" type="SQLiteDatabase" />
+			<param index="1" name="table" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="options" type="SQLiteOptions" default="null" />
+			<description>
+				Same as [method serialize_to_table], but returns a [DataResult] with the error, its message and the warnings (such as an added column). Never prints.
+			</description>
+		</method>
+	</methods>
+</class>

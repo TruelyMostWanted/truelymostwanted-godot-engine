@@ -424,8 +424,8 @@ static Error _sqlite_read_file(const String &p_path, DataTableCodecContext &r_co
 
 static Error _sqlite_write_file(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) {
 	const Ref<SQLiteDatabase> database = _sqlite_open(p_path, SQLiteDatabase::OPEN_MODE_CREATE, r_context);
-	const bool replace = r_context.options->get_sqlite_mode() == SerializerOptions::SQLITE_WRITE_MODE_REPLACE;
-	return database.is_valid() ? _sqlite_write_rows(database->get_handle(), p_source, r_context, replace) : ERR_CANT_OPEN;
+	// A write always replaces the table (#861 Q4): no append in 0.3.3.
+	return database.is_valid() ? _sqlite_write_rows(database->get_handle(), p_source, r_context, true) : ERR_CANT_OPEN;
 }
 
 static Error _sqlite_get_table_names(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) {

@@ -32,6 +32,8 @@
 
 #include "sqlite_data_table_codec.h"
 #include "sqlite_database.h"
+#include "sqlite_options.h"
+#include "sqlite_serializer.h"
 #include "sqlite_statement.h"
 #include "sqlite_vfs.h"
 
@@ -73,6 +75,10 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SQLiteColumn);
 	GDREGISTER_CLASS(SQLiteDatabase);
 	GDREGISTER_CLASS(SQLiteStatement);
+	GDREGISTER_CLASS(SQLiteOptions);
+	GDREGISTER_ABSTRACT_CLASS(SQLiteSerializer);
+	GDREGISTER_ABSTRACT_CLASS(SQLiteDeserializer);
+	SQLiteOptions::register_default_watch();
 
 	resource_loader_sqlite.instantiate();
 	ResourceLoader::add_resource_format_loader(resource_loader_sqlite);
@@ -87,6 +93,7 @@ void uninitialize_sqlite_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	SQLiteOptions::unregister_default_watch();
 	unregister_sqlite_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_sqlite);
 	resource_loader_sqlite.unref();

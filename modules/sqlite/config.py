@@ -10,6 +10,9 @@ def get_doc_classes():
     return [
         "SQLiteColumn",
         "SQLiteDatabase",
+        "SQLiteDeserializer",
+        "SQLiteOptions",
+        "SQLiteSerializer",
         "SQLiteStatement",
     ]
 

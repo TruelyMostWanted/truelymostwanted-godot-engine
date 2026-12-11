@@ -33,6 +33,7 @@
 #include "sqlite_statement.h"
 #include "sqlite_vfs.h"
 
+#include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
@@ -271,7 +272,16 @@ Error SQLiteDatabase::open(const String &p_path, OpenMode p_mode) {
 	return set_error(OK, String());
 }
 
+bool SQLiteDatabase::check_busy() {
+	if (!held_by.is_valid()) {
+		return false;
+	}
+	set_error(ERR_BUSY, "A data request holds the database until it has finished, failed or was canceled.");
+	return true;
+}
+
 void SQLiteDatabase::close() {
+	ERR_FAIL_COND_MSG(held_by.is_valid(), "A data request holds the database: close it after the request has finished, failed or was canceled.");
 	if (db) {
 		// Finalize the prepared statements first: a live statement keeps the
 		// connection, and with it the file, open (on Windows it can't be deleted).
@@ -300,6 +310,9 @@ SQLiteDatabase::OpenMode SQLiteDatabase::get_open_mode() const {
 Error SQLiteDatabase::_run(const String &p_sql, const Variant &p_params, TypedArray<Dictionary> *r_rows) {
 	if (!db) {
 		return set_error(ERR_UNCONFIGURED, "The database is not open.");
+	}
+	if (check_busy()) {
+		return ERR_BUSY;
 	}
 
 	const CharString sql = p_sql.utf8();
@@ -373,6 +386,9 @@ Ref<SQLiteStatement> SQLiteDatabase::prepare(const String &p_sql) {
 		set_error(ERR_UNCONFIGURED, "The database is not open.");
 		return Ref<SQLiteStatement>();
 	}
+	if (check_busy()) {
+		return Ref<SQLiteStatement>();
+	}
 
 	const CharString sql = p_sql.utf8();
 	sqlite3_stmt *stmt = nullptr;
@@ -406,6 +422,9 @@ Error SQLiteDatabase::rollback() {
 }
 
 bool SQLiteDatabase::is_in_transaction() const {
+	if (held_by.is_valid()) {
+		return true; // The request owns a transaction; the connection is not touched from here.
+	}
 	return db && sqlite3_get_autocommit(db) == 0;
 }
 
@@ -456,38 +475,127 @@ TypedArray<SQLiteColumn> SQLiteDatabase::get_columns(const String &p_table) {
 	return columns;
 }
 
+String SQLiteDatabase::get_type_word(Variant::Type p_type) {
+	// The snake_case of the Variant.Type constant: `Vector2i` -> `vector2i`, `PackedInt32Array` -> `packed_int32_array`.
+	const String name = Variant::get_type_name(p_type);
+	String word;
+	for (int i = 0; i < name.length(); i++) {
+		const char32_t c = name[i];
+		if (i > 0 && is_ascii_upper_case(c)) {
+			const char32_t previous = name[i - 1];
+			const bool next_lower = i + 1 < name.length() && is_ascii_lower_case(name[i + 1]);
+			if (is_ascii_lower_case(previous) || (is_digit(previous) && next_lower)) {
+				word += "_";
+			}
+		}
+		word += String::chr(c).to_lower();
+	}
+	return word;
+}
+
+void SQLiteDatabase::declared_type_to_value_type(const String &p_declared, Variant::Type &r_type, DataLayoutColumn::ColumnKind &r_kind) {
+	r_type = Variant::NIL;
+	r_kind = DataLayoutColumn::KIND_NONE;
+	const String declared = p_declared.strip_edges();
+	const PackedStringArray words = declared.split(" ", false);
+	const String last = words.is_empty() ? String() : words[words.size() - 1];
+	if (words.size() > 1) {
+		// `<AFFINITY> <type name>` as the serializer declares it (#861).
+		if (last == "enum" || last == "flags") {
+			r_type = Variant::INT;
+			r_kind = last == "enum" ? DataLayoutColumn::KIND_ENUM : DataLayoutColumn::KIND_FLAGS;
+			return;
+		}
+		if (last == "resource_path") {
+			r_type = Variant::STRING;
+			r_kind = DataLayoutColumn::KIND_RESOURCE_PATH;
+			return;
+		}
+		for (int type = 1; type < Variant::VARIANT_MAX; type++) {
+			if (get_type_word(Variant::Type(type)) == last) {
+				r_type = Variant::Type(type);
+				return;
+			}
+		}
+	}
+	// 0.3.2 one-word types by Godot name (`Vector2`, `PackedInt32Array`), then BOOLEAN, then the affinity.
+	const Variant::Type named = Variant::get_type_by_name(declared);
+	if (named != Variant::VARIANT_MAX && named != Variant::NIL) {
+		r_type = named;
+		return;
+	}
+	if (declared.to_upper().begins_with("BOOL")) {
+		r_type = Variant::BOOL;
+		return;
+	}
+	switch (SQLiteColumn::get_affinity_for_type(declared)) {
+		case SQLiteColumn::AFFINITY_INTEGER:
+			r_type = Variant::INT;
+			break;
+		case SQLiteColumn::AFFINITY_REAL:
+			r_type = Variant::FLOAT;
+			break;
+		case SQLiteColumn::AFFINITY_TEXT:
+			r_type = Variant::STRING;
+			break;
+		default:
+			break;
+	}
+}
+
 Ref<DataLayout> SQLiteDatabase::get_table_layout(const String &p_table) {
 	if (!_check_table(p_table)) {
 		return Ref<DataLayout>();
 	}
+	const TypedArray<SQLiteColumn> table_columns = get_columns(p_table);
+	const PackedStringArray tables = get_table_names();
+	const String prefix = p_table + ".";
+	bool owns_inner = false;
+	for (const String &table : tables) {
+		owns_inner = owns_inner || table.begins_with(prefix);
+	}
 	TypedArray<DataLayoutColumn> columns;
-	for (const Ref<SQLiteColumn> column : get_columns(p_table)) {
+	HashSet<String> grouped;
+	for (int i = 0; i < table_columns.size(); i++) {
+		const Ref<SQLiteColumn> column = table_columns[i];
+		const String sql_name = column->get_name();
+		// The generated link columns of the flat tables are no variables.
+		if ((sql_name == "index" && owns_inner) || (sql_name == "parent" && p_table.contains_char('.'))) {
+			continue;
+		}
+		Variant::Type type = Variant::NIL;
+		DataLayoutColumn::ColumnKind kind = DataLayoutColumn::KIND_NONE;
+		declared_type_to_value_type(column->get_declared_type(), type, kind);
+		String column_name = sql_name;
+		const int dot = sql_name.find_char('.');
+		if (dot > 0) {
+			// `grid_size.x INTEGER vector2i` is one column `grid_size: vector2i`; `reward.gold` is one object `reward`.
+			column_name = sql_name.substr(0, dot);
+			if (!DataMapper::has_parts(type) && type != Variant::COLOR) {
+				type = Variant::OBJECT;
+				kind = DataLayoutColumn::KIND_NONE;
+			}
+			if (grouped.has(column_name)) {
+				continue;
+			}
+			grouped.insert(column_name);
+		}
 		Ref<DataLayoutColumn> entry;
 		entry.instantiate();
-		entry->set_name(column->get_name());
-		const String declared = column->get_declared_type().strip_edges();
-		Variant::Type type = Variant::NIL;
-		const Variant::Type named = Variant::get_type_by_name(declared);
-		if (named != Variant::VARIANT_MAX && named != Variant::NIL) {
-			type = named; // `Vector2`, `Color`, ... as the table writer declares them.
-		} else if (declared.to_upper().begins_with("BOOL")) {
-			type = Variant::BOOL;
-		} else {
-			switch (column->get_affinity()) {
-				case SQLiteColumn::AFFINITY_INTEGER:
-					type = Variant::INT;
-					break;
-				case SQLiteColumn::AFFINITY_REAL:
-					type = Variant::FLOAT;
-					break;
-				case SQLiteColumn::AFFINITY_TEXT:
-					type = Variant::STRING;
-					break;
-				default:
-					break;
-			}
-		}
+		entry->set_name(column_name);
 		entry->set_value_type(type);
+		entry->set_kind(kind);
+		columns.push_back(entry);
+	}
+	// A table `<table>.<name>` is the list of objects `<name>`.
+	for (const String &table : tables) {
+		if (!table.begins_with(prefix) || table.substr(prefix.length()).contains_char('.')) {
+			continue;
+		}
+		Ref<DataLayoutColumn> entry;
+		entry.instantiate();
+		entry->set_name(table.substr(prefix.length()));
+		entry->set_value_type(Variant::ARRAY);
 		columns.push_back(entry);
 	}
 	Ref<DataLayout> layout;

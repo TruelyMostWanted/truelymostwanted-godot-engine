@@ -104,6 +104,7 @@
     <Compile Include="Core\Extensions\YamlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\TomlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\BinaryRecordDeserializerExtensions.cs" />
+    <Compile Include="Core\Extensions\SQLiteDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\DataTableRows.cs" />
     <Compile Include="Core\Attributes\DataTableRowAttribute.cs" />
     <Compile Include="Core\Extensions\GodotObjectExtensions.cs" />

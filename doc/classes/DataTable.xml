@@ -438,7 +438,7 @@
 			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<param index="2" name="text_format" type="Resource" default="null" />
 			<description>
-				Writes the table to [param path] in the format of its extension, as [method to_text] or [method to_bytes]. A [code].tsv[/code] file uses tabs. SQLite writes into the database at [param path]: [member SerializerOptions.sqlite_mode] replaces the table [member table_name] or appends to it; other tables stay. To save a table as a resource, use [method ResourceSaver.save] with [code].tres[/code] or [code].res[/code].
+				Writes the table to [param path] in the format of its extension, as [method to_text] or [method to_bytes]. A [code].tsv[/code] file uses tabs. SQLite writes into the database at [param path] and replaces the table [member table_name]; other tables stay. To save a table as a resource, use [method ResourceSaver.save] with [code].tres[/code] or [code].res[/code].
 				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
