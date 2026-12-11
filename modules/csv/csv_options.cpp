@@ -150,11 +150,7 @@ bool CSVOptions::is_build_on_worker() const {
 }
 
 void CSVOptions::set_mapping(const Ref<DataMapperOptions> &p_mapping) {
-	if (p_mapping.is_null()) {
-		mapping.instantiate();
-	} else {
-		mapping = p_mapping;
-	}
+	mapping = p_mapping;
 	emit_changed();
 }
 
@@ -197,5 +193,4 @@ void CSVOptions::_bind_methods() {
 }
 
 CSVOptions::CSVOptions() {
-	mapping.instantiate();
 }

@@ -15,7 +15,7 @@
 				Checks the text now and emits [signal checked].
 			</description>
 		</method>
-		<method name="get_result">
+		<method name="get_result" qualifiers="const">
 			<return type="DataResult" />
 			<description>
 				Returns the result of the last check: the error with line and column, and the warnings.
@@ -29,7 +29,7 @@
 		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
 			The largest text in bytes that is checked. [code]-1[/code] checks every size.
 		</member>
-		<member name="options" type="JSONOptions" setter="set_options" getter="get_options" default="null">
+		<member name="options" type="JSONOptions" setter="set_options" getter="get_options">
 			The options of the check. [code]null[/code] uses the Project Settings.
 		</member>
 	</members>
