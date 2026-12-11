@@ -289,7 +289,7 @@ TEST_CASE("[INI] A write to a file goes through a temp file; a named write copie
 	CHECK(INISerializer::serialize_to_file(path, items, _named("items")) == OK);
 	CHECK(!FileAccess::exists(path + ".tmp"));
 	const String text = FileAccess::get_file_as_string(path);
-	CHECK(text == "; head\n[video]\nfullscreen=true\n\n[items/0]\nid=new\nvalue=1\n\n[audio]\nvolume=3\n");
+	CHECK(text == "; head\n[video]\nfullscreen=true\n\n[items/0]\nid=new\nvalue=1\n\n[audio]\nvolume=3\n\n");
 
 	// A writer that is freed without close() leaves the old file as it was.
 	{
