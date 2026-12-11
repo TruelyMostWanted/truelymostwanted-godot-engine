@@ -105,7 +105,7 @@ void FileDataModeSwitch::set_unavailable(const String &p_note) {
 }
 
 FileDataModeSwitch::FileDataModeSwitch() {
-	set_theme_type_variation(SNAME("FileDataModeSwitch"));
+	set_theme_type_variation(SNAME("FileDataModeFrame"));
 	HBoxContainer *parts = memnew(HBoxContainer);
 	parts->add_theme_constant_override("separation", 0);
 	add_child(parts);
