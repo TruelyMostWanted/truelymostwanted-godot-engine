@@ -71,7 +71,7 @@ static Ref<RecordReader> _create() {
 static LocalVector<ReaderCase> reader_cases() {
 	LocalVector<ReaderCase> cases;
 	cases.push_back({ DataTable::FORMAT_CSV, "csv", &_create<CSVRecordReader>, "Id,Name\n1,a\n2,\"b\n" });
-	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
+	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIRecordReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
 	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
 	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
 #ifdef MODULE_YAML_ENABLED
@@ -239,7 +239,7 @@ TEST_CASE("[RecordReader] Through the codecs and DataTableReader") {
 
 TEST_CASE("[RecordReader] Shapes that do not stream are read whole once") {
 	ERR_PRINT_OFF;
-	Ref<INIReader> ini = INIReader::open_buffer(String("[Items.0]\nId=1\n[Items.1]\nId=2\n[Items.0.Stats]\nHp=3\n").to_utf8_buffer());
+	Ref<INIRecordReader> ini = INIRecordReader::open_buffer(String("[Items.0]\nId=1\n[Items.1]\nId=2\n[Items.0.Stats]\nHp=3\n").to_utf8_buffer());
 	REQUIRE(ini.is_valid());
 	CHECK_FALSE(ini->is_streamed());
 	CHECK(ini->read_records(5).size() == 2);
@@ -355,7 +355,7 @@ TEST_CASE("[RecordReader] Unterminated tag, quote and flow value end with an err
 
 TEST_CASE("[RecordReader] count_records of a reader that reads whole once, and of a reopened reader") {
 	ERR_PRINT_OFF;
-	Ref<INIReader> ini = INIReader::open_buffer(utf8_bytes("[Items.0]\nId=1\n[Items.1]\nId=2\n[Items.0.Stats]\nHp=3\n"));
+	Ref<INIRecordReader> ini = INIRecordReader::open_buffer(utf8_bytes("[Items.0]\nId=1\n[Items.1]\nId=2\n[Items.0.Stats]\nHp=3\n"));
 	ERR_PRINT_ON;
 	REQUIRE(ini.is_valid());
 	CHECK_FALSE(ini->is_streamed());
@@ -434,7 +434,7 @@ TEST_CASE("[RecordReader] parse_document() reads the whole document of every for
 		CHECK(PackedStringArray(rows[1])[1] == "b");
 	}
 	{
-		Ref<INIReader> ini;
+		Ref<INIRecordReader> ini;
 		ini.instantiate();
 		check_parse_document(ini, "[Items.0]\nId=1\n[Items.0.Stats]\nHp=3\n[Items.1]\nId=2\n", "ini", Variant::DICTIONARY);
 		const Dictionary sections = ini->parse_document();

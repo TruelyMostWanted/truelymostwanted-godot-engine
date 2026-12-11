@@ -717,9 +717,9 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("count_records"), &RecordReader::count_records);
 }
 
-// INIReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
+// INIRecordReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
 
-INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
+INIRecordReader::LineKind INIRecordReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
 	switch (KeyValueScanner::classify_bytes(p_begin, p_end, r_name, r_name_end)) {
 		case KeyValueScanner::KIND_SKIP:
 			return LINE_SKIP;
@@ -732,7 +732,7 @@ INIReader::LineKind INIReader::_classify_fast(const char *p_begin, const char *p
 	}
 }
 
-INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end) {
+INIRecordReader::LineKind INIRecordReader::_classify_line(const char *p_begin, const char *p_end, int p_line, const char *&r_name, const char *&r_name_end) {
 	line_fast = false;
 	if (fast_scan) {
 		const LineKind kind = _classify_fast(p_begin, p_end, r_name, r_name_end);
@@ -765,7 +765,7 @@ INIReader::LineKind INIReader::_classify_line(const char *p_begin, const char *p
 	}
 }
 
-bool INIReader::_read_line_bytes(int &r_line) {
+bool INIRecordReader::_read_line_bytes(int &r_line) {
 	bool too_long = false;
 	r_line = window.line;
 	if (!window.read_line(record_bytes, max_record_size, too_long)) {
@@ -777,7 +777,7 @@ bool INIReader::_read_line_bytes(int &r_line) {
 	return true;
 }
 
-bool INIReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
+bool INIRecordReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
 	r_sub = p_name_end;
 	r_sub_end = p_name_end;
 	const size_t prefix_length = prefix_utf8.length();
@@ -821,7 +821,7 @@ static bool _ini_is_int(const char *p_begin, const char *p_end) {
 	return true;
 }
 
-String INIReader::get_section_table(const String &p_section) {
+String INIRecordReader::get_section_table(const String &p_section) {
 	for (int i = 0; i < p_section.length(); i++) {
 		if (p_section[i] == '.' || p_section[i] == '/') {
 			return i > 0 ? p_section.substr(0, i) : p_section;
@@ -830,7 +830,7 @@ String INIReader::get_section_table(const String &p_section) {
 	return p_section;
 }
 
-Error INIReader::_start() {
+Error INIRecordReader::_start() {
 	// Pass 1 over the section lines: the tables of the file (#728), one per prefix before '.' or '/' (a list of records) and
 	// one per section without a separator (a one-row table). The table is the table name, else the first one; a name that
 	// is no table of the file reads the first one too (the SQLite rule). Pass 2: numbered ids, the records together, the
@@ -1003,7 +1003,7 @@ Error INIReader::_start() {
 	return OK;
 }
 
-bool INIReader::_has_next() {
+bool INIRecordReader::_has_next() {
 	int line = 0;
 	while (true) {
 		const int64_t mark = window.get_position();
@@ -1030,7 +1030,7 @@ bool INIReader::_has_next() {
 
 // A `key=value` line whose value has a plain form (RecordScan::classify()), straight from the bytes. False: the generic
 // code reads the line.
-bool INIReader::_read_ini_cell() {
+bool INIRecordReader::_read_ini_cell() {
 	const char *begin = (const char *)record_bytes.ptr();
 	const char *end = begin + record_bytes.size();
 	while (begin < end && uint8_t(*begin) <= ' ') {
@@ -1072,7 +1072,7 @@ bool INIReader::_read_ini_cell() {
 // The record at the window in the window's memory: its section line, then `key=value` lines with plain values
 // (RecordScan::classify()), up to the section line of another record. Nothing reaches the sink before the record is
 // complete; sub-sections, other lines and other shapes are read by the generic code from the same position.
-bool INIReader::_read_record_view() {
+bool INIRecordReader::_read_record_view() {
 	constexpr int LOOKAHEAD = 4096;
 	enum Result {
 		DONE,
@@ -1192,7 +1192,7 @@ bool INIReader::_read_record_view() {
 	}
 }
 
-bool INIReader::_read_next() {
+bool INIRecordReader::_read_next() {
 	if (fast_scan && !keyed && window.is_open() && _read_record_view()) {
 		return true;
 	}
@@ -1275,17 +1275,15 @@ bool INIReader::_read_next() {
 	return true;
 }
 
-Ref<INIReader> INIReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	return _open_as<INIReader>(p_path, nullptr, p_options, p_format);
+Ref<INIRecordReader> INIRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<INIReader> INIReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	return _open_as<INIReader>(String(), &p_bytes, p_options, p_format);
+Ref<INIRecordReader> INIRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
-void INIReader::_bind_methods() {
-	ClassDB::bind_static_method("INIReader", D_METHOD("open", "path", "options", "format"), &INIReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
-	ClassDB::bind_static_method("INIReader", D_METHOD("open_buffer", "bytes", "options", "format"), &INIReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+void INIRecordReader::_bind_methods() {
 }
 
 // JSONRecordReader: a boundary scanner finds one record, JSON parses it.

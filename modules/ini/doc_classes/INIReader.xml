@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="INIReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads an INI file record by record.
+	</brief_description>
+	<description>
+		[INIReader] reads the records of an INI file one at a time; one chunk of 64 KiB and one record are in memory, not the file. A record is a top section with its sub-sections ([code][0][/code], [code][0/reward][/code], [code][0/objectives/0][/code]), or the keys of a file without sections. The label of the section is dropped. Values are text; [INIDeserializer] types them.
+		Lines that start with [code];[/code] or [code]#[/code] are comments. A file with a section twice fails with [constant @GlobalScope.ERR_INVALID_DATA]; a sub-section that does not follow its record fails with [constant @GlobalScope.ERR_PARSE_ERROR]. One record of more than 16 MiB fails with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
+		[codeblocks]
+		[gdscript]
+		var reader = INIReader.open("user://items.ini")
+		while not reader.is_eof():
+			var record = reader.read_record()
+		[/gdscript]
+		[csharp]
+		var reader = IniReader.Open("user://items.ini");
+		while (!reader.IsEof())
+		{
+			var record = reader.ReadRecord();
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. Records already read stay valid.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the 1-based number of the line read last.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state of the reader: the error with its line, or [constant @GlobalScope.OK], and the warnings (a key twice, keys before the first section of a file with sections).
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the last record and after an error.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="INIReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="INIOptions" default="null" />
+			<description>
+				Opens the file at [param path]. Always returns a reader; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record as a [Dictionary] of text values, or [code]null[/code] at the end and after an error.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns up to [param count] records.
+			</description>
+		</method>
+	</methods>
+</class>

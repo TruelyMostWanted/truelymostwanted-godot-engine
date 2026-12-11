@@ -473,7 +473,7 @@ void CSVRecordWriter::_bind_methods() {
 	ClassDB::bind_static_method("CSVRecordWriter", D_METHOD("open_buffer", "options", "format"), &CSVRecordWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }
 
-// INIWriter.
+// INIRecordWriter.
 
 static bool _ini_writer_header(const String &p_line, String &r_name) {
 	const String line = p_line.strip_edges();
@@ -489,7 +489,7 @@ static bool _ini_writer_comment(const String &p_line) {
 	return !line.is_empty() && (line[0] == ';' || line[0] == '#');
 }
 
-bool INIWriter::split_table_text(const String &p_text, const String &p_table, TableText &r_text) {
+bool INIRecordWriter::split_table_text(const String &p_text, const String &p_table, TableText &r_text) {
 	r_text = TableText();
 	r_text.before = p_text;
 	const Vector<String> lines = p_text.split("\n");
@@ -512,7 +512,7 @@ bool INIWriter::split_table_text(const String &p_text, const String &p_table, Ta
 		while (start > limit && _ini_writer_comment(lines[start - 1])) {
 			start--;
 		}
-		const bool mine = !name.is_empty() && INIReader::get_section_table(name) == p_table;
+		const bool mine = !name.is_empty() && INIRecordReader::get_section_table(name) == p_table;
 		if (mine && name.length() > p_table.length()) {
 			listed = true;
 			if (r_text.separator.is_empty()) {
@@ -561,7 +561,7 @@ bool INIWriter::split_table_text(const String &p_text, const String &p_table, Ta
 	return true;
 }
 
-Error INIWriter::_write_begin() {
+Error INIRecordWriter::_write_begin() {
 	rest = String();
 	one_section = false;
 	held = String();
@@ -601,7 +601,7 @@ Error INIWriter::_write_begin() {
 	return OK;
 }
 
-String INIWriter::_section_of_record() const {
+String INIRecordWriter::_section_of_record() const {
 	if (key_index >= 0) {
 		return _get_table_name_or_default() + text_options.ini_list_separator + _key_text();
 	}
@@ -611,7 +611,7 @@ String INIWriter::_section_of_record() const {
 // The lines of a section of the file with the keys of the record: a key whose value is the same keeps its line, a
 // changed one gets the new value after its `=`, a key the record does not have goes, a new one follows the last key.
 // Comment and blank lines stay, so the comments around a changed key do too (#578 edits the Data Tree's INI the same way).
-String INIWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<int> &p_columns) const {
+String INIRecordWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<int> &p_columns) const {
 	HashMap<String, int> wanted;
 	for (const int column : p_columns) {
 		wanted.insert(columns[column], column);
@@ -701,7 +701,7 @@ String INIWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<
 }
 
 // Writes the text of one section; a blank line apart from the one before, unless both were next to each other in the file.
-void INIWriter::_write_block(const String &p_text, int p_block) {
+void INIRecordWriter::_write_block(const String &p_text, int p_block) {
 	const bool adjacent = p_block >= 0 && last_block >= 0 && p_block == last_block + 1;
 	if (last_block != -2 && !last_blank && !adjacent) {
 		_write("\n");
@@ -711,7 +711,7 @@ void INIWriter::_write_block(const String &p_text, int p_block) {
 	last_blank = p_text.ends_with("\n\n") || p_text.ends_with("\n\r\n");
 }
 
-Error INIWriter::_write_record() {
+Error INIRecordWriter::_write_record() {
 	if (ordered_columns != columns.size()) {
 		// The order of the keys: the columns, sorted with sort_keys.
 		ordered_columns = columns.size();
@@ -774,7 +774,7 @@ Error INIWriter::_write_record() {
 	return OK;
 }
 
-Error INIWriter::_write_end() {
+Error INIRecordWriter::_write_end() {
 	if (one_section && record_count == 1) {
 		const HashMap<String, int>::ConstIterator old = old_sections.find(_get_table_name_or_default());
 		_write_block(held, old ? old->value : -1);
@@ -788,23 +788,21 @@ Error INIWriter::_write_end() {
 	return OK;
 }
 
-Error INIWriter::_write_comment(const String &p_text) {
+Error INIRecordWriter::_write_comment(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(p_text.contains_char('\n'), ERR_INVALID_PARAMETER, "An INI comment is one line.");
 	_write("; " + p_text + "\n");
 	return OK;
 }
 
-Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	return _open_as<INIWriter>(p_path, false, p_options, p_format);
+Ref<INIRecordWriter> INIRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<INIWriter> INIWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	return _open_as<INIWriter>(String(), true, p_options, p_format);
+Ref<INIRecordWriter> INIRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
+	return _open_as<INIRecordWriter>(String(), true, p_options, p_format);
 }
 
-void INIWriter::_bind_methods() {
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open", "path", "options", "format"), &INIWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
-	ClassDB::bind_static_method("INIWriter", D_METHOD("open_buffer", "options", "format"), &INIWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
+void INIRecordWriter::_bind_methods() {
 }
 
 // JSONRecordWriter: the framing of JSON.stringify() around one stringified record at a time.

@@ -341,7 +341,7 @@ public:
 
 // INI: sections are containers, their keys values. "[MyItems/0]" is item 0 of the list MyItems; the keys before
 // the first section are top-level values. Values keep their Variant type. A section whose group (the prefix before the
-// first separator, INIReader::get_section_table(), #728) ends at a "." is split at "." ("[Audiobus.Master]" is the row
+// first separator, INIRecordReader::get_section_table(), #728) ends at a "." is split at "." ("[Audiobus.Master]" is the row
 // Master of Audiobus, #729); its name in the file is kept, and a new section in such a group is joined with ".".
 // While the INI keeps its parsed text, values, keys, sections and list items are edited in that text line by line
 // (the edits of the former INI dock, #424): comments, blank lines and formatting stay; so they do when a key, a

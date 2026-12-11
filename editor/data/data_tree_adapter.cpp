@@ -1831,7 +1831,7 @@ void CFGTreeAdapter::_commit() {
 // INITreeAdapter
 
 Vector<String> INITreeAdapter::_split_container_name(const String &p_name) const {
-	const String group = INIReader::get_section_table(p_name);
+	const String group = INIRecordReader::get_section_table(p_name);
 	if (group.length() >= p_name.length() || p_name[group.length()] != '.') {
 		return FlatDataTreeAdapter::_split_container_name(p_name);
 	}
