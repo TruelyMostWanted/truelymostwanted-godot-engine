@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BinaryRecordWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes records into a binary layout file.
+	</brief_description>
+	<description>
+		[BinaryRecordWriter] writes flat records as the fixed-size records of a [BinaryLayout]. It writes [code]&lt;path&gt;.tmp[/code] and renames it over the file in [method close]; a writer that is freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. One buffer of 64 KiB and one record are in memory. The layout is copied when the file is opened.
+		A record is a [Dictionary] with the names of the fields as keys (any of the four cases). A field the record does not have is written as zero bytes; a key that is no field is skipped; both are counted in the warnings of [method get_result]. An integer that does not fit its field and a text that holds U+0000 or is too long (without [member BinaryLayout.truncate]) fail with [constant @GlobalScope.ERR_INVALID_DATA]; nothing is clamped. Rounding to 32 bits (a [float] in a [constant BinaryLayout.FIELD_FLOAT32], the parts of a vector or color) is accepted; a finite value that is too large for 32 bits fails. For a [constant BinaryLayout.FIELD_OBJECT] field the value is [code]true[/code] (the object is there) or [code]false[/code] and [code]null[/code]; the fields of an object that is not there are written as zero bytes.
+		[codeblocks]
+		[gdscript]
+		var writer = BinaryRecordWriter.open("user://statistics.bin", layout)
+		writer.write_record({ "id": "kills", "value": 3 })
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = BinaryRecordWriter.Open("user://statistics.bin", layout);
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "value", 3 } });
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes what is left and renames the temp file over the file. Returns the first error of the writer, or [constant @GlobalScope.OK].
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state of the writer: the first error, or [constant @GlobalScope.OK], and the warnings.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open for writing.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="BinaryRecordWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<description>
+				Opens the temp file of [param path] for writing. Always returns a writer; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error.
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Writes one record, a [Dictionary]. Returns the first error of the writer, or [constant @GlobalScope.OK]. After an error every call returns it and the file is not changed.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes the records of [param records] one after the other. Stops at the first error.
+			</description>
+		</method>
+	</methods>
+</class>
