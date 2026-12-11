@@ -207,7 +207,14 @@ String DataSerializeBackend::get_default_name(const String &p_member) {
 Ref<DataLayout> DataSerializeBackend::make_layout(const Variant &p_value) {
 	Ref<DataLayout> layout;
 	if (p_value.get_type() == Variant::ARRAY) {
-		layout = DataLayout::create_from_array(p_value);
+		const Array array = p_value;
+		if (array.is_typed() && array.get_typed_builtin() == Variant::OBJECT) {
+			// A native class gives a null script Object, which create_from_array() takes for a script.
+			const Ref<Script> script = array.get_typed_script();
+			layout = DataLayout::create_from_class(script.is_valid() ? Variant(script) : Variant(String(array.get_typed_class_name())));
+		} else {
+			layout = DataLayout::create_from_array(array);
+		}
 	} else if (p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::OBJECT) {
 		layout = DataLayout::create_from_class(p_value);
 	}
