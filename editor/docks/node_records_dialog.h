@@ -108,6 +108,7 @@ private:
 	void _options_changed();
 	void _filter_changed(const String &);
 	void _copy_filter();
+	static String _filter_tooltip();
 	void _confirmed();
 	void _visibility_changed();
 	void _apply_file_selected(const String &p_path);
