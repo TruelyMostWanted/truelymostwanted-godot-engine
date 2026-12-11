@@ -37,7 +37,7 @@
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 			Types plain values when a call names no type (enum names, colors, [code]vector2i[/code]). A layout file next to the data wins over it.
 		</member>
-		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become plain values: enum form, color form, name case, selection. Setting [code]null[/code] gives a fresh default.
 		</member>
 		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
