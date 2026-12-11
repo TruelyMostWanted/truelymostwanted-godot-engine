@@ -42,7 +42,7 @@
 		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
 			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. [code skip-lint]Node[/code] targets are always built on the main thread. Ignored without threads (Web).
 		</member>
-		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;\t&quot;">
+		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;	&quot;">
 			The indent of one level: tabs or spaces only, other characters print an error and are refused. Empty: the elements are written on one line.
 		</member>
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
