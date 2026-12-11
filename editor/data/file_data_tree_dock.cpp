@@ -594,7 +594,8 @@ void FileDataTreeDock::_attribute_mouse_selected(const Vector2 &p_position, int 
 	}
 	const bool editing = _is_editing();
 	const String segment = _get_selected_attribute();
-	attribute_menu->clear();
+	// Keep the type menu alive: it is reused as submenu and as the popup of the type column.
+	attribute_menu->clear(false);
 	attribute_menu->add_item(TTR("Add Attribute"), ATTRIBUTE_ADD);
 	attribute_menu->add_item(TTR("Rename"), ATTRIBUTE_RENAME);
 	attribute_menu->add_item(TTR("Delete"), ATTRIBUTE_DELETE);
