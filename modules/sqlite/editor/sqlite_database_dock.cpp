@@ -270,6 +270,8 @@ void SQLiteDatabaseDock::_refresh_tables(const String &p_select) {
 		view_names = SQLiteDatabaseDockSchema::get_view_names(connection);
 		table_names = tables;
 		table_names.append_array(view_names);
+		database->tables = table_names;
+		database->views = view_names;
 		for (const String &name : table_names) {
 			if (!table_filter.is_empty() && name.findn(table_filter) < 0) {
 				continue;
@@ -304,6 +306,24 @@ void SQLiteDatabaseDock::_refresh_tables(const String &p_select) {
 			item->set_tooltip_text(0, String("\n").join(lines));
 		}
 		connection->close();
+	} else if (!read_error.is_empty()) {
+		// Locked: the tables of the last read stay listed and the shown one stays open, marked as not readable.
+		table_names = database->tables;
+		view_names = database->views;
+		for (const String &name : table_names) {
+			TreeItem *item = table_tree->create_item(root);
+			item->set_metadata(0, name);
+			item->set_icon(0, get_editor_theme_icon(SNAME("Grid")));
+			item->set_icon_modulate(0, style.text_dim);
+			item->set_text(0, name);
+			item->set_text(1, TTR("locked"));
+			item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+			item->set_custom_color(1, style.text_dim);
+			item->set_tooltip_text(0, read_error);
+		}
+		if (connection.is_valid()) {
+			connection->close();
+		}
 	}
 	if (!p_select.is_empty()) {
 		database->table = p_select;

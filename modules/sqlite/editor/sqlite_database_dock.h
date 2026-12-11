@@ -119,6 +119,8 @@ class SQLiteDatabaseDock : public EditorDock {
 		HashMap<String, Ref<SQLiteDatabaseDockRows>> rows; // Tables with rows read, their pending changes stay.
 		uint64_t modified_time = 0; // The time of the file when the editor lost the focus; 0 before.
 		String read_error; // Why the tables cannot be read (locked, not a database), shown once per error.
+		PackedStringArray tables; // The tables and views of the last read: listed while the file is locked (#877).
+		PackedStringArray views;
 	};
 
 	static constexpr int HISTORY_SIZE = 20;
