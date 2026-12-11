@@ -220,6 +220,29 @@ TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply reports a file that does
 	memdelete(root);
 }
 
+TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply takes a typed cell of a binary or SQLite table") {
+	Node *root = make_apply_tree();
+	Node2D *a = Object::cast_to<Node2D>(root->get_node(NodePath("A")));
+	TypedArray<Dictionary> rows;
+	Dictionary row_a;
+	row_a["node_path"] = "A";
+	row_a["position"] = Vector2(5, 6);
+	rows.push_back(row_a);
+	Dictionary row_b;
+	row_b["node_path"] = "B";
+	row_b["visible"] = false;
+	rows.push_back(row_b);
+	Vector<NodeRecords::Change> changes;
+	CHECK(NodeRecordsDialog::plan_apply_table(root, DataTable::create_from_records(rows), changes) == OK);
+	CHECK(changes.size() == 2);
+	UndoRedo undo_redo;
+	undo_redo.create_action("Apply Node Records");
+	NodeRecordsDialog::add_apply_changes(changes, &undo_redo);
+	undo_redo.commit_action();
+	CHECK(a->get_position() == Vector2(5, 6));
+	memdelete(root);
+}
+
 } // namespace TestNodeRecordsDialog
 
 #endif // TOOLS_ENABLED

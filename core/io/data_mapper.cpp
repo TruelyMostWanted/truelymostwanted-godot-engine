@@ -1552,6 +1552,16 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 		Variant::construct(type, out, nullptr, 0, ce);
 		return out;
 	}
+	// A value that already has the declared type (a typed table cell) stays as it is; lists, records and objects convert their parts.
+	if (value_type == type && type != Variant::ARRAY && type != Variant::DICTIONARY && type != Variant::OBJECT) {
+		return p_values;
+	}
+	if (type == Variant::OBJECT && value_type == Variant::OBJECT && p_spec.script.is_null() && !p_spec.class_name.is_empty()) {
+		const Object *object = p_values.get_validated_object();
+		if (object != nullptr && object->is_class(p_spec.class_name)) {
+			return p_values;
+		}
+	}
 	switch (type) {
 		case Variant::BOOL: {
 			if (value_type == Variant::BOOL) {
