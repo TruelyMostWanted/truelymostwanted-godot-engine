@@ -48,7 +48,7 @@ void DataSerializeLayoutDialog::_fill() {
 	const int count = layout->call("get_field_count");
 	for (int i = 0; i < count; i++) {
 		const int kind = layout->call("get_field_kind", i);
-		const int size = layout->call("get_field_size", i);
+		const int field_size = layout->call("get_field_size", i);
 		TreeItem *item = fields_tree->create_item(root);
 		item->set_metadata(0, i);
 		item->set_text(0, layout->call("get_field_name", i));
@@ -59,11 +59,11 @@ void DataSerializeLayoutDialog::_fill() {
 		if (kind == KIND_TEXT) {
 			item->set_cell_mode(2, TreeItem::CELL_MODE_RANGE);
 			item->set_range_config(2, 1, 65535, 1);
-			item->set_range(2, size);
+			item->set_range(2, field_size);
 			item->set_editable(2, true);
 			item->set_suffix(2, TTR("bytes"));
 		} else {
-			item->set_text(2, vformat(TTR("%d bytes"), size));
+			item->set_text(2, vformat(TTR("%d bytes"), field_size));
 			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 		}
 		item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);

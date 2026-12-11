@@ -37,6 +37,7 @@
 #include "../yaml_serializer.h"
 #include "../yaml_writer.h"
 
+#include "core/config/engine.h"
 #include "core/io/data_layout.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -635,7 +636,11 @@ TEST_CASE("[YAML] A .yaml file loads as a YAML resource with its text kept (#871
 		REQUIRE(file.is_valid());
 		file->store_string(text);
 	}
+	// The editor loader keeps the text, so saving keeps comments (ResourceFormatLoaderTextData).
+	const bool was_editor = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
 	const Ref<YAML> yaml = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	Engine::get_singleton()->set_editor_hint(was_editor);
 	REQUIRE(yaml.is_valid());
 	CHECK(yaml->get_document_count() == 1);
 	CHECK(yaml->get_text() == text);

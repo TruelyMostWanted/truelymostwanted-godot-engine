@@ -62,8 +62,9 @@ Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_op
 		r_column = parsed.column;
 		return ERR_PARSE_ERROR;
 	}
-	document_count = parsed.documents.size();
-	r_data = parsed.documents.is_empty() ? Variant(Dictionary()) : parsed.documents[0]; // An empty file is an empty mapping.
+	document_count = p_text.strip_edges().is_empty() ? 0 : parsed.documents.size();
+	const bool empty = document_count == 0 || parsed.documents[0].get_type() == Variant::NIL;
+	r_data = empty ? Variant(Dictionary()) : parsed.documents[0]; // An empty file (or one with only comments) is an empty mapping.
 	r_error = String();
 	r_line = 0;
 	r_column = 0;
