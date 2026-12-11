@@ -1,0 +1,126 @@
+/**************************************************************************/
+/*  editor_data_document.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/text_file.h"
+#include "core/object/ref_counted.h"
+#include "core/templates/hash_map.h"
+
+class UndoRedo;
+
+// One data file of the editor (#870, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML) with a mode, shared
+// by the Script tab and the data docks. Editor only, main thread, not bound to scripts.
+//
+// - The unsaved text lives in the TextFile (`file.text`): the Script tab commits what is typed after each typing pause
+//   with commit_text(), a dock edit changes the file through DataTableActions on the same history. Disk is written only on
+//   Ctrl+S and Save All.
+// - The mode belongs to the file, so every dock agrees. MODE_VIEW (default): the Script tab edits the text, the docks show it
+//   read-only. MODE_EDIT: the Script tab is locked, the docks edit and the text follows.
+// - One undo history (`history_id`) for the text and the docks: Ctrl+Z, `(*)` and Save read it.
+// - Registry: one document per TextFile instance (get_for()); users keep a Ref, the last one frees it and the history goes
+//   with it. A moved file keeps its document. SQLite, binary files and files above the document limit have none.
+class EditorDataDocument : public RefCounted {
+	GDCLASS(EditorDataDocument, RefCounted);
+
+public:
+	enum Mode {
+		MODE_VIEW,
+		MODE_EDIT,
+	};
+
+private:
+	static inline HashMap<ObjectID, EditorDataDocument *> registry; // TextFile instance -> its document (no reference held).
+
+	Ref<TextFile> file;
+	Mode mode = MODE_VIEW;
+	int history_id = 0;
+	StringName edited_in;
+	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
+
+	UndoRedo *_get_history() const;
+	void _apply_change(const Array &p_change, bool p_redo);
+	void _after_text_step();
+
+protected:
+	static void _bind_methods();
+
+public:
+	// The names of `edited_in`: the docks that can switch to MODE_EDIT.
+	static const StringName &tables_dock();
+	static const StringName &tree_dock();
+
+	// True for a TextFile of a data format that has modes: the ending is one of the EditorDataFormats (or the file is a
+	// TextDataFile) and the file is not above the document limit. False for Markdown, SQLite, binary files, large files.
+	static bool is_supported(const Ref<Resource> &p_resource);
+	// The document of a file; created on first use. Null when !is_supported().
+	static Ref<EditorDataDocument> get_for(const Ref<Resource> &p_resource);
+
+	Ref<TextFile> get_file() const { return file; }
+	String get_text() const;
+	int get_history_id() const { return history_id; }
+
+	Mode get_mode() const { return mode; }
+	// Switches the mode. MODE_EDIT is refused (nothing changes) while can_edit() is not empty. MODE_VIEW clears `edited_in`.
+	void set_mode(Mode p_mode);
+	// Empty when Edit Mode can start, else why not (the text has an error).
+	String can_edit() const;
+	// Signals: `mode_changed(mode)`; `text_changed` when an undo or redo changed the text (the Script tab shows it);
+	// `flush_requested` before the mode goes to MODE_EDIT and before an undo or redo (the Script tab commits what it has typed).
+
+	// The dock that is the editor in MODE_EDIT (tables_dock(), tree_dock()), for the lock bar of the Script tab.
+	StringName get_edited_in() const { return edited_in; }
+	void set_edited_in(const StringName &p_dock) { edited_in = p_dock; }
+
+	// The text has a parse error (one error source for the Script tab and the docks).
+	bool has_error() const;
+	String get_error_message() const;
+	// 1-based; 0 when unknown.
+	int get_error_line() const;
+
+	// Takes the text of the Script tab as the text of the file and records one undo step named `p_name`. False when it did
+	// not change. Call after a typing pause; in MODE_EDIT the Script tab is read-only and does not call it.
+	bool commit_text(const String &p_text, const String &p_name = String());
+	// Undoes or redoes one step of the history wherever the focus is; returns the name of the step, empty when there was none.
+	// An undo that lands on a text with an error leaves MODE_EDIT.
+	String undo();
+	String redo();
+	bool has_undo() const;
+	bool has_redo() const;
+
+	// Unsaved changes: the history is not at the saved step. Save and Save All call mark_saved() after writing the file.
+	bool is_unsaved() const;
+	void mark_saved();
+
+	EditorDataDocument(const Ref<TextFile> &p_file);
+	~EditorDataDocument();
+};
+
+VARIANT_ENUM_CAST(EditorDataDocument::Mode);

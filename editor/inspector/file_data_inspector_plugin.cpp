@@ -1,0 +1,224 @@
+/**************************************************************************/
+/*  file_data_inspector_plugin.cpp                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "file_data_inspector_plugin.h"
+
+#include "core/io/file_access.h"
+#include "core/io/text_file.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/pair.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_style.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/grid_container.h"
+#include "scene/gui/label.h"
+#include "scene/gui/panel_container.h"
+#include "scene/scene_string_names.h"
+
+String FileDataInspectorPlugin::format_size(int64_t p_bytes) {
+	if (p_bytes < 1024) {
+		return vformat(TTR("%d B"), p_bytes);
+	}
+	if (p_bytes < 1024 * 1024) {
+		return vformat(TTR("%d KiB"), p_bytes / 1024);
+	}
+	return vformat(TTR("%s MiB"), String::num(p_bytes / (1024.0 * 1024.0), 1));
+}
+
+// The lists of a value: an Array, or the Arrays among the values of a Dictionary.
+static void _collect_lists(const Variant &p_value, Vector<Array> &r_lists) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		r_lists.push_back(p_value);
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		for (const Variant &key : dictionary.get_key_list()) {
+			if (dictionary[key].get_type() == Variant::ARRAY) {
+				r_lists.push_back(dictionary[key]);
+			}
+		}
+	}
+}
+
+FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String &p_path) {
+	Summary summary;
+	summary.file_name = p_path.get_file();
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
+	summary.format = format.is_valid() ? format->get_format_name() : p_path.get_extension().to_upper();
+	summary.size = format_size(FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : 0);
+	const String layout = p_path.get_basename() + "_data_layout." + p_path.get_extension();
+	if (FileAccess::exists(layout)) {
+		summary.layout = layout.get_file();
+	}
+	if (format.is_null()) {
+		return summary;
+	}
+	const Ref<DataResult> result = format->read_file(p_path);
+	if (result.is_null() || !result->is_ok()) {
+		summary.content = result.is_valid() ? result->get_error_message() : String();
+		return summary;
+	}
+	summary.ok = true;
+	Vector<Array> lists;
+	_collect_lists(result->get_value(), lists);
+	HashSet<String> names;
+	int records = 0;
+	for (const Array &list : lists) {
+		records += list.size();
+		for (int i = 0; i < list.size() && names.size() < 1000; i++) {
+			if (list[i].get_type() == Variant::DICTIONARY) {
+				for (const Variant &key : Dictionary(list[i]).get_key_list()) {
+					names.insert(String(key));
+				}
+			}
+		}
+	}
+	summary.record_count = records;
+	summary.content = vformat(TTRN("%d list", "%d lists", lists.size()), lists.size()) + String::utf8(" Â· ") + vformat(TTRN("%d record", "%d records", records), records) + String::utf8(" Â· ") + vformat(TTRN("%d name", "%d names", names.size()), names.size());
+	if (lists.is_empty() || lists[0].is_empty() || lists[0][0].get_type() != Variant::DICTIONARY) {
+		return summary;
+	}
+	const Array first = lists[0];
+	const LocalVector<Variant> keys = Dictionary(first[0]).get_key_list();
+	for (int i = 0; i < keys.size() && i < PREVIEW_COLUMNS; i++) {
+		summary.columns.push_back(String(keys[i]));
+	}
+	for (int row = 0; row < first.size() && row < PREVIEW_RECORDS; row++) {
+		PackedStringArray cells;
+		const Dictionary record = first[row].get_type() == Variant::DICTIONARY ? Dictionary(first[row]) : Dictionary();
+		for (int column = 0; column < summary.columns.size(); column++) {
+			const Variant value = record.get(summary.columns[column], Variant());
+			cells.push_back(value.get_type() == Variant::NIL ? String() : String(value));
+			if (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT) {
+				summary.numbers[column] = true;
+			}
+		}
+		summary.rows.push_back(cells);
+	}
+	return summary;
+}
+
+static Label *_make_label(const String &p_text, const Color &p_color, bool p_right = false) {
+	Label *label = memnew(Label);
+	label->set_text(p_text);
+	label->add_theme_color_override(SceneStringName(font_color), p_color);
+	label->set_horizontal_alignment(p_right ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
+	label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	return label;
+}
+
+static PanelContainer *_make_cell(Control *p_child, const Color &p_color) {
+	PanelContainer *cell = memnew(PanelContainer);
+	cell->add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(p_color, EDSCALE, 9, 4));
+	cell->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	cell->add_child(p_child);
+	return cell;
+}
+
+Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
+	PanelContainer *card = memnew(PanelContainer);
+	card->add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::PANEL, EDSCALE, 0, 0, 4, FileDataStyle::BORDER, 1));
+	card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	VBoxContainer *column = memnew(VBoxContainer);
+	column->add_theme_constant_override("separation", 0);
+	card->add_child(column);
+
+	// The rows Format, Size, Content, DataLayout: label 120 wide, value, a line below each.
+	const Pair<String, String> rows[] = {
+		{ TTR("Format"), p_summary.format },
+		{ TTR("Size"), p_summary.size },
+		{ TTR("Content"), p_summary.content },
+		{ TTR("DataLayout"), p_summary.layout },
+	};
+	for (const Pair<String, String> &row : rows) {
+		if (row.second.is_empty() && row.first == TTR("DataLayout")) {
+			continue; // No layout file next to the data file.
+		}
+		PanelContainer *line = memnew(PanelContainer);
+		Ref<StyleBoxFlat> box = FileDataStyle::make_box(Color(0, 0, 0, 0), EDSCALE, 10, 5);
+		box->set_border_color(FileDataStyle::ROW_LINE);
+		box->set_border_width(SIDE_BOTTOM, MAX(1, Math::round(EDSCALE)));
+		line->add_theme_style_override(SceneStringName(panel), box);
+		HBoxContainer *line_box = memnew(HBoxContainer);
+		line->add_child(line_box);
+		Label *name = _make_label(row.first, FileDataStyle::TEXT_LABEL);
+		name->set_h_size_flags(Control::SIZE_FILL);
+		name->set_custom_minimum_size(Size2(120 * EDSCALE, 0));
+		line_box->add_child(name);
+		Label *value = _make_label(row.second, FileDataStyle::TEXT);
+		value->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		line_box->add_child(value);
+		column->add_child(line);
+	}
+
+	if (p_summary.ok && !p_summary.columns.is_empty()) {
+		MarginContainer *margin = memnew(MarginContainer);
+		margin->add_theme_constant_override("margin_left", 10 * EDSCALE);
+		margin->add_theme_constant_override("margin_right", 10 * EDSCALE);
+		margin->add_theme_constant_override("margin_top", 10 * EDSCALE);
+		margin->add_theme_constant_override("margin_bottom", 8 * EDSCALE);
+		column->add_child(margin);
+		VBoxContainer *table_box = memnew(VBoxContainer);
+		margin->add_child(table_box);
+		GridContainer *grid = memnew(GridContainer);
+		grid->set_columns(p_summary.columns.size() + 1);
+		grid->add_theme_constant_override("h_separation", 0);
+		grid->add_theme_constant_override("v_separation", 0);
+		table_box->add_child(grid);
+		grid->add_child(_make_cell(_make_label(String(), FileDataStyle::TABLE_ROW_NUMBER), FileDataStyle::TABLE_HEADER));
+		for (const String &name : p_summary.columns) {
+			grid->add_child(_make_cell(_make_label(name, FileDataStyle::TEXT_LABEL), FileDataStyle::TABLE_HEADER));
+		}
+		for (int row = 0; row < p_summary.rows.size(); row++) {
+			const Color fill = row % 2 == 1 ? FileDataStyle::TABLE_EVEN : FileDataStyle::PANEL;
+			grid->add_child(_make_cell(_make_label(itos(row + 1), FileDataStyle::TABLE_ROW_NUMBER, true), FileDataStyle::TABLE_HEADER));
+			for (int c = 0; c < p_summary.columns.size(); c++) {
+				grid->add_child(_make_cell(_make_label(p_summary.rows[row][c], FileDataStyle::TEXT, p_summary.numbers[c]), fill));
+			}
+		}
+		Label *note = _make_label(vformat(TTR("First %d of %d records. Read-only."), p_summary.rows.size(), p_summary.record_count), FileDataStyle::TEXT_DIM);
+		note->add_theme_font_size_override("font_size", 12 * EDSCALE);
+		table_box->add_child(note);
+	}
+	return card;
+}
+
+bool FileDataInspectorPlugin::can_handle(Object *p_object) {
+	const Resource *resource = Object::cast_to<TextFile>(p_object);
+	return resource && EditorDataDocument::is_supported(Ref<Resource>(const_cast<Resource *>(resource)));
+}
+
+void FileDataInspectorPlugin::parse_begin(Object *p_object) {
+	const Resource *resource = Object::cast_to<Resource>(p_object);
+	ERR_FAIL_NULL(resource);
+	add_custom_control(create_preview(summarize(resource->get_path())));
+}

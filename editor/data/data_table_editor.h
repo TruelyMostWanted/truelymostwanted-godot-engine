@@ -40,6 +40,7 @@
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
 
+class FileDataModeSwitch;
 class Button;
 class ConfirmationDialog;
 class DataTableContainer;
@@ -232,6 +233,7 @@ private:
 
 	void _update_side_bar();
 	void _update_status();
+	FileDataModeSwitch *mode_switch = nullptr; // At the left of the toolbar (#871).
 	void _resource_changed();
 	bool _open_large_file(const String &p_path);
 	void _load_finished(Error p_error, const String &p_path);

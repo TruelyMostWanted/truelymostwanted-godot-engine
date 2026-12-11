@@ -33,6 +33,7 @@
 #include "core/io/data_operation.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_document.h"
 
 class Button;
 class Control;
@@ -48,11 +49,14 @@ class UndoRedo;
 // Data Tree, Revert Edits of SQLite) are undone with the snapshot of the file (DataFileTable::get_undo_snapshot()). The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
 // here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
 class DataTableActions {
+	friend class EditorDataDocument; // Uses the text diff and splice of its undo steps.
+
 	static inline int next_history_id = -1000; // Below the scene, global, remote and invalid histories.
 
 	struct SharedHistory {
 		int id = 0;
 		int users = 0;
+		Ref<EditorDataDocument> document; // Owns the history of a data text file; the Script tab shares it.
 	};
 	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
 

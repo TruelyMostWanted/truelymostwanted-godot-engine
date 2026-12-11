@@ -374,7 +374,9 @@ int DataTableActions::acquire_history(const Ref<Resource> &p_resource) {
 	const uint64_t key = p_resource->get_instance_id();
 	SharedHistory *history = shared_histories.getptr(key);
 	if (!history) {
-		history = &shared_histories.insert(key, SharedHistory{ create_history_id(), 0 })->value;
+		// A data text file has one history with its Script tab: the one of its document (#871).
+		Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_resource);
+		history = &shared_histories.insert(key, SharedHistory{ document.is_valid() ? document->get_history_id() : create_history_id(), 0, document })->value;
 	}
 	history->users++;
 	return history->id;
@@ -386,9 +388,11 @@ bool DataTableActions::release_history(int p_history_id) {
 			if (--kv.value.users > 0) {
 				return false;
 			}
+			const Ref<EditorDataDocument> document = kv.value.document;
 			shared_histories.erase(kv.key);
 			last_cells.erase(p_history_id);
-			return true;
+			// The Script tab may still have the document: it keeps the history (its last user discards it).
+			return document.is_null() || document->get_reference_count() <= 1;
 		}
 	}
 	return true;

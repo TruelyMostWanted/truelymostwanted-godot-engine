@@ -35,10 +35,12 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
+#include "editor/data/file_data_lock_bar.h"
 #include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/data_edit.h"
+#include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
 
 void TextEditor::_validate_markdown() {
@@ -90,7 +92,94 @@ void TextEditor::_validate_markdown() {
 	code_editor->set_error_pos(markdown_issue_lines.is_empty() ? 0 : markdown_issue_lines[0], 0);
 }
 
+void TextEditor::_text_typed() {
+	if (document.is_valid() && !reloading) {
+		commit_pending = true;
+	}
+}
+
+void TextEditor::_commit_pending() {
+	if (document.is_null() || !commit_pending) {
+		return;
+	}
+	commit_pending = false;
+	CodeEdit *te = code_editor->get_text_editor();
+	if (document->commit_text(te->get_text())) {
+		te->clear_undo_history(); // Ctrl+Z is the undo of the document, one step per typing pause.
+	}
+	emit_signal(SNAME("name_changed")); // The tab title shows (*).
+}
+
+void TextEditor::_document_mode_changed(int p_mode) {
+	CodeEdit *te = code_editor->get_text_editor();
+	const bool edit = p_mode == EditorDataDocument::MODE_EDIT;
+	te->set_editable(!edit);
+	code_editor->set_modulate(edit ? Color(1, 1, 1, 0.6) : Color(1, 1, 1)); // The locked text is dimmed (mock-up).
+	if (!edit) {
+		_document_text_changed(); // The text followed the dock edits.
+	}
+	emit_signal(SNAME("name_changed")); // The tab says "(locked)".
+}
+
+void TextEditor::_document_text_changed() {
+	CodeEdit *te = code_editor->get_text_editor();
+	if (te->get_text() == document->get_text()) {
+		return;
+	}
+	reloading = true;
+	reload_text();
+	te->clear_undo_history();
+	reloading = false;
+	commit_pending = false;
+	emit_signal(SNAME("name_changed"));
+}
+
+bool TextEditor::is_locked() const {
+	return document.is_valid() && document->get_mode() == EditorDataDocument::MODE_EDIT;
+}
+
+bool TextEditor::is_unsaved() {
+	if (document.is_null()) {
+		return TextEditorBase::is_unsaved();
+	}
+	return commit_pending || document->is_unsaved() || edited_res->get_path().is_empty();
+}
+
+void TextEditor::tag_saved_version() {
+	TextEditorBase::tag_saved_version();
+	if (document.is_valid()) {
+		document->mark_saved();
+	}
+}
+
+void TextEditor::_text_edit_gui_input(const Ref<InputEvent> &p_ev) {
+	// One undo history for the Script tab and the docks: Ctrl+Z and Ctrl+Y act on the document wherever the focus is.
+	const Ref<InputEventKey> key = p_ev;
+	if (document.is_valid() && key.is_valid() && key->is_pressed()) {
+		if (key->is_action("ui_undo", true) || key->is_action("ui_redo", true)) {
+			const bool redo = key->is_action("ui_redo", true);
+			_commit_pending();
+			redo ? document->redo() : document->undo();
+			accept_event();
+			get_viewport()->set_input_as_handled();
+			return;
+		}
+	}
+	TextEditorBase::_text_edit_gui_input(p_ev);
+}
+
+bool TextEditor::_edit_option(int p_op) {
+	if (document.is_valid() && (p_op == EDIT_UNDO || p_op == EDIT_REDO)) {
+		_commit_pending();
+		p_op == EDIT_REDO ? document->redo() : document->undo();
+		return true;
+	}
+	return TextEditorBase::_edit_option(p_op);
+}
+
 void TextEditor::_validate_script() {
+	// The typed text becomes the text of the document before the check parses it (the check parses into the file).
+	_commit_pending();
 	TextEditorBase::_validate_script();
 
 	if (data_edit == nullptr) {
@@ -149,8 +238,9 @@ void TextEditor::_caret_changed() {
 }
 
 void TextEditor::apply_code() {
+	_commit_pending();
 	Ref<TextFile> text_file = edited_res;
-	if (text_file.is_valid()) {
+	if (document.is_null() && text_file.is_valid()) {
 		text_file->set_text(code_editor->get_text_editor()->get_text());
 	}
 
@@ -180,6 +270,14 @@ void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
 	}
 	TextEditorBase::set_edited_resource(p_res);
 	_apply_space_indent();
+	document = EditorDataDocument::get_for(p_res);
+	lock_bar->set_document(document);
+	if (document.is_valid()) {
+		document->connect(SNAME("mode_changed"), callable_mp(this, &TextEditor::_document_mode_changed));
+		document->connect(SNAME("text_changed"), callable_mp(this, &TextEditor::_document_text_changed));
+		document->connect(SNAME("flush_requested"), callable_mp(this, &TextEditor::_commit_pending));
+		_document_mode_changed(document->get_mode());
+	}
 	// CodeTextEditor applies the indent type setting again on each theme change: apply the override after it.
 	const Callable apply = callable_mp(this, &TextEditor::_apply_space_indent);
 	if (!code_editor->is_connected(SceneStringName(theme_changed), apply)) {
@@ -218,7 +316,10 @@ void TextEditor::register_editor() {
 
 TextEditor::TextEditor(bool p_data_file) :
 		TextEditorBase(p_data_file ? memnew(DataEdit) : nullptr) {
+	lock_bar = memnew(FileDataLockBar);
+	add_child(lock_bar);
 	add_child(code_editor);
+	code_editor->get_text_editor()->connect(SceneStringName(text_changed), callable_mp(this, &TextEditor::_text_typed));
 	code_editor->get_text_editor()->connect("caret_changed", callable_mp(this, &TextEditor::_caret_changed));
 	data_edit = Object::cast_to<DataEdit>(code_editor->get_text_editor());
 	if (data_edit) {

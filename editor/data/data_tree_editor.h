@@ -35,6 +35,7 @@
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
 
+class FileDataModeSwitch;
 class Button;
 class ConfirmationDialog;
 class DataTableContainer;
@@ -154,6 +155,7 @@ class DataTreeEditor : public EditorDock {
 
 	void _update_side_bar();
 	void _update_status();
+	FileDataModeSwitch *mode_switch = nullptr; // At the left of the toolbar (#871).
 	void _resource_changed();
 	void _queue_update();
 	void _update();

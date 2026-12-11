@@ -31,9 +31,11 @@
 #pragma once
 
 #include "core/io/data_table_validation.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/script/script_editor_base.h"
 
 class DataEdit;
+class FileDataLockBar;
 
 class TextEditor : public TextEditorBase {
 	GDCLASS(TextEditor, TextEditorBase);
@@ -49,6 +51,17 @@ class TextEditor : public TextEditorBase {
 	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
 	Vector<int> markdown_issue_lines;
 
+	// The document of a data file (#871): one text, one undo history and the mode, shared with the docks. Null for the other text
+	// files. What is typed is committed to it after each typing pause; in Edit Mode this tab is read-only.
+	Ref<EditorDataDocument> document;
+	FileDataLockBar *lock_bar = nullptr;
+	bool commit_pending = false;
+	bool reloading = false;
+
+	void _text_typed();
+	void _commit_pending();
+	void _document_mode_changed(int p_mode);
+	void _document_text_changed();
 	void _validate_markdown();
 	void _caret_changed();
 	void _update_mark_color();
@@ -66,9 +79,14 @@ protected:
 	};
 
 	virtual void _validate_script() override;
+	virtual void _text_edit_gui_input(const Ref<InputEvent> &p_ev) override;
+	virtual bool _edit_option(int p_op) override;
 
 public:
 	virtual void apply_code() override;
+	virtual bool is_unsaved() override;
+	virtual void tag_saved_version() override;
+	virtual bool is_locked() const override;
 	virtual void set_edited_resource(const Ref<Resource> &p_res) override;
 	virtual void update_settings() override;
 	virtual void convert_indent() override;

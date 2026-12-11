@@ -3172,6 +3172,8 @@ void DocumentEditorContainer::_update_filenames() {
 
 	LocalVector<bool> unsaved;
 	unsaved.reserve(num_open_editors);
+	LocalVector<bool> locked; // A data file in Edit Mode (#871).
+	locked.reserve(num_open_editors);
 
 	for (int i = 0; i < num_open_editors; i++) {
 		Control *editor = tab_container->get_tab_control(i);
@@ -3179,6 +3181,7 @@ void DocumentEditorContainer::_update_filenames() {
 		EditorHelp *eh = Object::cast_to<EditorHelp>(editor);
 		if (seb) {
 			unsaved.push_back(seb->is_unsaved());
+			locked.push_back(seb->is_locked());
 
 			const String &path = seb->get_edited_resource()->get_path();
 			const String &name = seb->get_document_name();
@@ -3205,6 +3208,7 @@ void DocumentEditorContainer::_update_filenames() {
 		if (eh) {
 			const String name = eh->get_class().is_empty() ? TTR("Unknown Help Class") : eh->get_class().unquote();
 			unsaved.push_back(false);
+			locked.push_back(false);
 
 			full_paths.push_back(name);
 			disambiguated_names.push_back(name);
@@ -3215,6 +3219,9 @@ void DocumentEditorContainer::_update_filenames() {
 
 	for (int i = 0; i < disambiguated_names.size(); i++) {
 		String name = disambiguated_names[i];
+		if (locked[i]) {
+			name += TTR(" (locked)");
+		}
 		if (unsaved[i]) {
 			name += "(*)";
 		}

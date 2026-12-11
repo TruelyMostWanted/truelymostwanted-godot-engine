@@ -44,6 +44,7 @@
 #include "editor/gui/create_dialog.h"
 #include "editor/inspector/cfg_inspector_plugin.h"
 #include "editor/inspector/csv_inspector_plugin.h"
+#include "editor/inspector/file_data_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
 #include "editor/inspector/xml_inspector_plugin.h"
 #include "editor/themes/editor_scale.h"
@@ -249,21 +250,11 @@ void EditorInspectorPluginDataTableSchema::parse_begin(Object *p_object) {
 // DataFileInspectorEditorPlugin
 
 DataFileInspectorEditorPlugin::DataFileInspectorEditorPlugin() {
-	Ref<EditorInspectorPluginCSV> csv_plugin;
-	csv_plugin.instantiate();
-	add_inspector_plugin(csv_plugin);
-	Ref<EditorInspectorPluginINI> ini_plugin;
-	ini_plugin.instantiate();
-	add_inspector_plugin(ini_plugin);
-	Ref<EditorInspectorPluginCFG> cfg_plugin;
-	cfg_plugin.instantiate();
-	add_inspector_plugin(cfg_plugin);
-	Ref<EditorInspectorPluginXML> xml_plugin;
-	xml_plugin.instantiate();
-	add_inspector_plugin(xml_plugin);
-	Ref<EditorInspectorPluginJSON> json_plugin;
-	json_plugin.instantiate();
-	add_inspector_plugin(json_plugin);
+	// The read-only preview of every data file (#871) replaces the per-format views of 0.3.2 (CSV, INI, CFG, XML, JSON); their
+	// classes go with #879.
+	Ref<FileDataInspectorPlugin> preview_plugin;
+	preview_plugin.instantiate();
+	add_inspector_plugin(preview_plugin);
 	Ref<EditorInspectorPluginDataTable> table_plugin;
 	table_plugin.instantiate();
 	add_inspector_plugin(table_plugin);

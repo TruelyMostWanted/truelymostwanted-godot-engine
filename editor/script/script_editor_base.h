@@ -76,6 +76,8 @@ public:
 	virtual void apply_code() = 0;
 	virtual void validate_script() = 0;
 	virtual bool is_unsaved() = 0;
+	// A data file in Edit Mode: the tab is read-only and the title says so (#871).
+	virtual bool is_locked() const { return false; }
 	virtual void tag_saved_version();
 
 	virtual void add_syntax_highlighter(Ref<EditorSyntaxHighlighter> p_highlighter) {}

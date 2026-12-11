@@ -53,6 +53,7 @@
 #include "editor/data/data_table_editor_format.h"
 #include "editor/data/data_tree_editor.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_mode_switch.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
@@ -912,6 +913,10 @@ void DataTableEditor::_update_side_bar() {
 
 void DataTableEditor::_update_status() {
 	const OpenFile *file = current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+	if (mode_switch) {
+		mode_switch->set_document(file ? EditorDataDocument::get_for(file->resource) : Ref<EditorDataDocument>(), EditorDataDocument::tables_dock());
+		mode_switch->set_unavailable(file && file->data_file.is_valid() ? TTR("This file is too large for the script editor. The dock is its editor.") : String());
+	}
 	PackedStringArray parts;
 	if (!message.is_empty()) {
 		parts.push_back(message);
@@ -1689,6 +1694,9 @@ DataTableEditor::DataTableEditor() {
 	table_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &DataTableEditor::_table_menu_id_pressed));
 	toolbar->add_child(table_menu);
 	toolbar->move_child(table_menu, 1);
+	mode_switch = memnew(FileDataModeSwitch); // View Mode and Edit Mode, at the left of the toolbar (#871).
+	toolbar->add_child(mode_switch);
+	toolbar->move_child(mode_switch, 0);
 
 	save_button = DataTableActions::make_tool_button(TTR("Save the file (Ctrl+S in the table)."));
 	save_button->connect(SceneStringName(pressed), callable_mp(this, &DataTableEditor::_save));

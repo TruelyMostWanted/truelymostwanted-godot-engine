@@ -1,0 +1,245 @@
+/**************************************************************************/
+/*  editor_data_document.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "editor_data_document.h"
+
+#include "core/io/text_data_file.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/data_table_actions.h"
+#include "editor/data/editor_data_file.h"
+#include "editor/data/editor_data_formats.h"
+#include "editor/editor_undo_redo_manager.h"
+
+const StringName &EditorDataDocument::tables_dock() {
+	static const StringName name = StringName("Tables");
+	return name;
+}
+
+const StringName &EditorDataDocument::tree_dock() {
+	static const StringName name = StringName("Tree");
+	return name;
+}
+
+bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
+	const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr());
+	if (!text_file) {
+		return false;
+	}
+	const String path = p_resource->get_path();
+	if (EditorDataFile::is_large(path)) {
+		return false;
+	}
+	if (Object::cast_to<TextDataFile>(text_file)) {
+		return true;
+	}
+	return EditorDataFormats::get_singleton() && EditorDataFormats::get_singleton()->get_format_for_file(path.is_empty() ? text_file->get_file_path() : path).is_valid();
+}
+
+Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resource) {
+	if (!is_supported(p_resource)) {
+		return Ref<EditorDataDocument>();
+	}
+	EditorDataDocument **existing = registry.getptr(p_resource->get_instance_id());
+	if (existing) {
+		return Ref<EditorDataDocument>(*existing);
+	}
+	Ref<EditorDataDocument> document;
+	document.instantiate(Ref<TextFile>(p_resource));
+	return document;
+}
+
+UndoRedo *EditorDataDocument::_get_history() const {
+	if (DataTableActions::test_undo_redo) {
+		return DataTableActions::test_undo_redo;
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	return undo_redo && undo_redo->has_history(history_id) ? undo_redo->get_history_undo_redo(history_id) : nullptr;
+}
+
+String EditorDataDocument::get_text() const {
+	return file->get_text();
+}
+
+bool EditorDataDocument::has_error() const {
+	return !file->get_error_message().is_empty();
+}
+
+String EditorDataDocument::get_error_message() const {
+	return file->get_error_message();
+}
+
+int EditorDataDocument::get_error_line() const {
+	if (!has_error()) {
+		return 0;
+	}
+	return file->get_error_line() + (file->is_class("JSON") ? 1 : 0); // JSON counts lines from 0.
+}
+
+String EditorDataDocument::can_edit() const {
+	if (has_error()) {
+		const int line = get_error_line();
+		return line > 0 ? vformat(TTR("The text has an error in line %d. Fix it first."), line) : TTR("The text has an error. Fix it first.");
+	}
+	return String();
+}
+
+void EditorDataDocument::set_mode(Mode p_mode) {
+	if (p_mode == mode) {
+		return;
+	}
+	if (p_mode == MODE_EDIT) {
+		emit_signal(SNAME("flush_requested")); // The Script tab commits what is typed, so the error check sees it.
+	}
+	if (p_mode == MODE_EDIT && !can_edit().is_empty()) {
+		return; // Unsaved text stays as it is.
+	}
+	mode = p_mode;
+	if (mode == MODE_VIEW) {
+		edited_in = StringName();
+	}
+	emit_signal(SNAME("mode_changed"), int(mode));
+}
+
+bool EditorDataDocument::commit_text(const String &p_text, const String &p_name) {
+	const String before = file->get_text();
+	if (before == p_text) {
+		return false;
+	}
+	file->set_text(p_text);
+	const String after = file->get_text();
+	if (after == before) {
+		return false;
+	}
+	const Array change = DataTableActions::_text_change(before, after);
+	const String name = p_name.is_empty() ? TTR("Edit Text") : p_name;
+	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = DataTableActions::test_undo_redo;
+	if (undo_redo) {
+		undo_redo->create_action_for_history(name, history_id);
+		undo_redo->force_fixed_history();
+		history = undo_redo->get_history_undo_redo(history_id);
+	} else {
+		ERR_FAIL_NULL_V(history, false);
+		history->create_action(name);
+	}
+	history->add_do_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, true));
+	history->add_undo_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, false));
+	if (undo_redo) {
+		undo_redo->commit_action(false);
+	} else {
+		history->commit_action(false);
+	}
+	return true;
+}
+
+void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo) {
+	String text;
+	if (!DataTableActions::_splice_text(file->get_text(), p_change, p_redo, text)) {
+		return; // The text is not the one the step was made on.
+	}
+	file->set_text(text);
+	emit_signal(SNAME("text_changed"));
+}
+
+void EditorDataDocument::_after_text_step() {
+	if (mode == MODE_EDIT && has_error()) {
+		set_mode(MODE_VIEW); // The undo landed on a text with an error (D4).
+	}
+}
+
+String EditorDataDocument::undo() {
+	emit_signal(SNAME("flush_requested"));
+	const String name = DataTableActions::step_history(history_id, false);
+	_after_text_step();
+	return name;
+}
+
+String EditorDataDocument::redo() {
+	emit_signal(SNAME("flush_requested"));
+	const String name = DataTableActions::step_history(history_id, true);
+	_after_text_step();
+	return name;
+}
+
+bool EditorDataDocument::has_undo() const {
+	const UndoRedo *history = _get_history();
+	return history && history->has_undo();
+}
+
+bool EditorDataDocument::has_redo() const {
+	const UndoRedo *history = _get_history();
+	return history && history->has_redo();
+}
+
+bool EditorDataDocument::is_unsaved() const {
+	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		return undo_redo->has_history(history_id) && undo_redo->is_history_unsaved(history_id);
+	}
+	const UndoRedo *history = _get_history();
+	return history && history->get_version() != saved_version;
+}
+
+void EditorDataDocument::mark_saved() {
+	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		if (undo_redo->has_history(history_id)) {
+			undo_redo->set_history_as_saved(history_id);
+		}
+		return;
+	}
+	if (const UndoRedo *history = _get_history()) {
+		saved_version = history->get_version();
+	}
+}
+
+void EditorDataDocument::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("mode_changed", PropertyInfo(Variant::INT, "mode")));
+	ADD_SIGNAL(MethodInfo("text_changed"));
+	ADD_SIGNAL(MethodInfo("flush_requested"));
+}
+
+EditorDataDocument::EditorDataDocument(const Ref<TextFile> &p_file) {
+	file = p_file;
+	history_id = DataTableActions::create_history_id();
+	registry.insert(file->get_instance_id(), this);
+}
+
+EditorDataDocument::~EditorDataDocument() {
+	if (file.is_valid()) {
+		registry.erase(file->get_instance_id());
+	}
+	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo && undo_redo->has_history(history_id)) {
+		undo_redo->discard_history(history_id);
+	}
+}

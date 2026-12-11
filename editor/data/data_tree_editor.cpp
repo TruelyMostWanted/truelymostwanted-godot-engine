@@ -46,6 +46,7 @@
 #include "editor/data/data_schema_picker.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/data_table_editor.h"
+#include "editor/data/file_data_mode_switch.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
@@ -688,6 +689,9 @@ void DataTreeEditor::_update_side_bar() {
 
 void DataTreeEditor::_update_status() {
 	const OpenFile *file = current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+	if (mode_switch) {
+		mode_switch->set_document(file ? EditorDataDocument::get_for(file->resource) : Ref<EditorDataDocument>(), EditorDataDocument::tree_dock());
+	}
 	PackedStringArray parts;
 	if (!message.is_empty()) {
 		parts.push_back(message);
@@ -1065,6 +1069,9 @@ DataTreeEditor::DataTreeEditor() {
 	}
 	toolbar->add_child(file_menu);
 	toolbar->move_child(file_menu, 0);
+	mode_switch = memnew(FileDataModeSwitch); // View Mode and Edit Mode, at the left of the toolbar (#871).
+	toolbar->add_child(mode_switch);
+	toolbar->move_child(mode_switch, 0);
 
 	toolbar->add_child(memnew(VSeparator));
 	view_button = memnew(OptionButton);
