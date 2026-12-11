@@ -761,8 +761,23 @@ bool FileDataTreeDock::_begin_edit(String &r_before) {
 	if (!file || !_is_editing()) {
 		return false;
 	}
+	const int comments = file->document.is_valid() ? file->document->get_comments_lost_by_dock_edit() : 0;
+	if (comments > 0) {
+		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
+		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->resource->get_path().get_file(), comments));
+		comment_dialog->popup_centered();
+		return false;
+	}
 	r_before = _text_of(file->resource);
 	return true;
+}
+
+void FileDataTreeDock::_comment_loss_accepted() {
+	OpenFile *file = _get_file();
+	if (file && file->document.is_valid()) {
+		file->document->accept_comment_loss();
+		_show_message(TTR("Comments will be removed. Repeat the edit."));
+	}
 }
 
 void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before, Error p_error) {
@@ -1465,6 +1480,13 @@ FileDataTreeDock::FileDataTreeDock() {
 	type_menu = memnew(PopupMenu);
 	type_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_type_chosen));
 	attribute_menu->add_child(type_menu);
+
+	comment_dialog = memnew(ConfirmationDialog);
+	comment_dialog->set_title(TTR("Comments Will Be Removed"));
+	comment_dialog->set_ok_button_text(TTR("Edit Anyway"));
+	comment_dialog->set_theme_type_variation(SNAME("FileDataDialog"));
+	comment_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTreeDock::_comment_loss_accepted));
+	add_child(comment_dialog);
 
 	delete_dialog = memnew(ConfirmationDialog);
 	delete_dialog->set_title(TTR("Delete Node"));

@@ -64,6 +64,7 @@ private:
 	int history_id = 0;
 	StringName edited_in;
 	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
+	bool comment_loss_accepted = false; // Asked once per document: a dock edit may drop the comments.
 
 	UndoRedo *_get_history() const;
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
@@ -93,12 +94,19 @@ public:
 	void set_mode(Mode p_mode);
 	// Empty when Edit Mode can start, else why not (the text has an error).
 	String can_edit() const;
-	// Signals: `mode_changed(mode)`; `text_changed` when an undo or redo changed the text (the Script tab shows it);
+	// Signals: `mode_changed(mode)`; `text_changed` when a commit, an undo or a redo changed the text (the Script tab shows it);
 	// `flush_requested` before the mode goes to MODE_EDIT and before an undo or redo (the Script tab commits what it has typed).
 
 	// The dock that is the editor in MODE_EDIT (tables_dock(), tree_dock()), for the lock bar of the Script tab.
 	StringName get_edited_in() const { return edited_in; }
 	void set_edited_in(const StringName &p_dock) { edited_in = p_dock; }
+
+	// Comments in the text that a dock edit drops, because the writer of the format rewrites the whole file (YAML, TOML,
+	// XML). 0 for formats whose writer keeps comments (JSON, INI, CSV) and once accept_comment_loss() was called.
+	int get_comments_lost_by_dock_edit() const;
+	void accept_comment_loss() { comment_loss_accepted = true; }
+	// Counts `#` comments (YAML, TOML) or `<!--` comments (XML) of a text; quoted `#` do not count.
+	static int count_comments(const String &p_text, const String &p_extension);
 
 	// The text has a parse error (one error source for the Script tab and the docks).
 	bool has_error() const;

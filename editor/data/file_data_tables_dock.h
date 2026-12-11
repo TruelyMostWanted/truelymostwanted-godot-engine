@@ -182,6 +182,7 @@ class FileDataTablesDock : public EditorDock {
 	Button *first_column_button = nullptr;
 	PopupMenu *row_menu = nullptr;
 	ConfirmationDialog *column_dialog = nullptr;
+	ConfirmationDialog *comment_dialog = nullptr;
 	LineEdit *column_name_edit = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
 
@@ -190,6 +191,7 @@ class FileDataTablesDock : public EditorDock {
 	Ref<DataFileTable> _get_table() const;
 	bool _is_edit_mode() const;
 	bool _can_edit();
+	void _comment_loss_accepted();
 	void _set_message(const String &p_message);
 
 	void _build_left(VBoxContainer *p_left);

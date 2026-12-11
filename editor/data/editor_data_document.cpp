@@ -109,6 +109,50 @@ int EditorDataDocument::get_error_line() const {
 	return file->get_error_line() + (file->is_class("JSON") ? 1 : 0); // JSON counts lines from 0.
 }
 
+int EditorDataDocument::count_comments(const String &p_text, const String &p_extension) {
+	const String extension = p_extension.to_lower();
+	if (extension == "xml") {
+		int count = 0;
+		for (int from = p_text.find("<!--"); from != -1; from = p_text.find("<!--", from + 4)) {
+			count++;
+		}
+		return count;
+	}
+	if (extension != "yaml" && extension != "yml" && extension != "toml") {
+		return 0;
+	}
+	int count = 0;
+	char32_t quote = 0;
+	char32_t previous = '\n';
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == '\n') {
+			quote = 0; // A quoted value of these formats ends on its line; multi-line strings are rare in data files.
+		} else if (quote) {
+			if (c == quote && !(quote == '"' && previous == '\\')) {
+				quote = 0;
+			}
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '#' && (previous == '\n' || previous == ' ' || previous == '\t')) {
+			count++;
+			while (i + 1 < p_text.length() && p_text[i + 1] != '\n') {
+				i++;
+			}
+		}
+		previous = p_text[i];
+	}
+	return count;
+}
+
+int EditorDataDocument::get_comments_lost_by_dock_edit() const {
+	if (comment_loss_accepted) {
+		return 0;
+	}
+	const String path = file->get_path().is_empty() ? file->get_file_path() : file->get_path();
+	return count_comments(file->get_text(), path.get_extension());
+}
+
 String EditorDataDocument::can_edit() const {
 	if (has_error()) {
 		const int line = get_error_line();

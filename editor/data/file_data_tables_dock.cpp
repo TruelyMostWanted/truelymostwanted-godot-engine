@@ -362,8 +362,23 @@ bool FileDataTablesDock::_can_edit() {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
 	}
+	const int comments = file->document->get_comments_lost_by_dock_edit();
+	if (comments > 0) {
+		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
+		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->document->get_file()->get_path().get_file(), comments));
+		comment_dialog->popup_centered();
+		return false;
+	}
 	message = String();
 	return true;
+}
+
+void FileDataTablesDock::_comment_loss_accepted() {
+	OpenFile *file = _get_file();
+	if (file && file->document.is_valid()) {
+		file->document->accept_comment_loss();
+		_set_message(TTR("Comments will be removed. Repeat the edit."));
+	}
 }
 
 void FileDataTablesDock::_queue_update() {
@@ -1536,6 +1551,12 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	row_menu->add_item(TTR("Move Down"), ROW_MENU_MOVE_DOWN);
 	row_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_row_menu_id_pressed));
 	add_child(row_menu);
+
+	comment_dialog = memnew(ConfirmationDialog);
+	comment_dialog->set_title(TTR("Comments Will Be Removed"));
+	comment_dialog->set_ok_button_text(TTR("Edit Anyway"));
+	comment_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTablesDock::_comment_loss_accepted));
+	add_child(comment_dialog);
 
 	column_dialog = memnew(ConfirmationDialog);
 	column_dialog->set_title(TTR("Add Column"));
