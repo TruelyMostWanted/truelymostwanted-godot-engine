@@ -123,7 +123,11 @@ bool INIOptions::is_build_on_worker() const {
 }
 
 void INIOptions::set_mapping(const Ref<DataMapperOptions> &p_mapping) {
-	mapping = p_mapping;
+	if (p_mapping.is_valid()) {
+		mapping = p_mapping;
+	} else {
+		mapping.instantiate();
+	}
 	emit_changed();
 }
 
@@ -132,7 +136,7 @@ Ref<DataMapperOptions> INIOptions::get_mapping() const {
 }
 
 DataMapper::Settings INIOptions::get_mapper_settings() const {
-	DataMapper::Settings settings = DataMapper::get_singleton()->get_project_settings();
+	DataMapper::Settings settings;
 	if (mapping.is_valid()) {
 		settings.enum_form = mapping->get_enum_form();
 		settings.color_form = mapping->get_color_form();
@@ -161,7 +165,10 @@ void INIOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layout", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout"), "set_layout", "get_layout");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "build_on_worker"), "set_build_on_worker", "is_build_on_worker");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "mapping", PROPERTY_HINT_RESOURCE_TYPE, "DataMapperOptions", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT), "set_mapping", "get_mapping");
+	// Documented as null: an instantiated object default is not allowed (ClassDB warns); the getter never returns null.
+	ClassDB::set_property_default_value(get_class_static(), "mapping", Variant());
 }
 
 INIOptions::INIOptions() {
+	mapping.instantiate();
 }
