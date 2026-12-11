@@ -64,7 +64,7 @@ void DataSerializeLayoutDialog::_fill() {
 			item->set_suffix(2, TTR("bytes"));
 		} else {
 			item->set_text(2, vformat(TTR("%d bytes"), size));
-			item->set_custom_color(2, DataTransferStyle::text_dim());
+			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 		}
 		item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 	}
@@ -104,8 +104,8 @@ void DataSerializeLayoutDialog::_bind_methods() {
 DataSerializeLayoutDialog::DataSerializeLayoutDialog() {
 	set_ok_button_text(TTR("Close"));
 	set_title(TTR("Binary Layout"));
-	add_theme_style_override("panel", DataTransferStyle::make_box(DataTransferStyle::panel(), 5, 12, 12));
-	get_ok_button()->add_theme_style_override("normal", DataTransferStyle::make_box(DataTransferStyle::button()));
+	set_theme_type_variation(SNAME("FileDataDialog"));
+	get_ok_button()->set_theme_type_variation(SNAME("FileDataButton"));
 	fields_tree = memnew(Tree);
 	DataTransferStyle::apply_table(fields_tree);
 	fields_tree->set_columns(3);

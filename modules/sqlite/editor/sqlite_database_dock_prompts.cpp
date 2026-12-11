@@ -93,15 +93,14 @@ void SQLiteDatabaseDockChangeTypeDialog::popup_for(const String &p_database_path
 
 void SQLiteDatabaseDockChangeTypeDialog::_apply_style() {
 	style = SQLiteDatabaseDockStyle::make(this);
-	style.style_dialog(this);
-	style.style_line_edit(from_edit);
-	style.style_option_button(to_option);
-	style.style_label(from_label, style.type_name);
-	style.style_label(to_label, style.type_name);
-	style.style_label(rebuild_label, style.warning_text);
-	style.style_label(lost_label, style.text);
-	style.style_label(clauses_label, style.text);
-	style.style_label(undo_label, style.text_dim, -1);
+	SQLiteDatabaseDockStyle::style_line_edit(from_edit);
+	SQLiteDatabaseDockStyle::style_option_button(to_option);
+	SQLiteDatabaseDockStyle::style_label(from_label, SNAME("FileDataTypeLabel"));
+	SQLiteDatabaseDockStyle::style_label(to_label, SNAME("FileDataTypeLabel"));
+	SQLiteDatabaseDockStyle::style_label(rebuild_label, SNAME("FileDataWarningLabel"));
+	SQLiteDatabaseDockStyle::style_label(lost_label, SNAME("FileDataLabel"));
+	SQLiteDatabaseDockStyle::style_label(clauses_label, SNAME("FileDataLabel"));
+	SQLiteDatabaseDockStyle::style_label(undo_label, SNAME("FileDataSmallDimLabel"));
 	get_ok_button()->set_text(TTR("Rebuild Table"));
 }
 
@@ -112,6 +111,7 @@ void SQLiteDatabaseDockChangeTypeDialog::_notification(int p_what) {
 }
 
 SQLiteDatabaseDockChangeTypeDialog::SQLiteDatabaseDockChangeTypeDialog() {
+	SQLiteDatabaseDockStyle::style_dialog(this);
 	set_ok_button_text(TTR("Rebuild Table"));
 	connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDockChangeTypeDialog::_confirmed));
 
@@ -181,10 +181,9 @@ void SQLiteDatabaseDockUnsavedDialog::popup_for(const String &p_table, int p_pen
 
 void SQLiteDatabaseDockUnsavedDialog::_apply_style() {
 	style = SQLiteDatabaseDockStyle::make(this);
-	style.style_dialog(this);
-	style.style_button(discard_button);
-	style.style_label(message_label, style.text);
-	style.style_label(note_label, style.text_dim, -1);
+	SQLiteDatabaseDockStyle::style_button(discard_button);
+	SQLiteDatabaseDockStyle::style_label(message_label, SNAME("FileDataLabel"));
+	SQLiteDatabaseDockStyle::style_label(note_label, SNAME("FileDataSmallDimLabel"));
 }
 
 void SQLiteDatabaseDockUnsavedDialog::_notification(int p_what) {
@@ -194,6 +193,7 @@ void SQLiteDatabaseDockUnsavedDialog::_notification(int p_what) {
 }
 
 SQLiteDatabaseDockUnsavedDialog::SQLiteDatabaseDockUnsavedDialog() {
+	SQLiteDatabaseDockStyle::style_dialog(this);
 	set_title(TTR("Unsaved rows"));
 	set_ok_button_text(TTR("Save and Continue"));
 	connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDockUnsavedDialog::_save_confirmed));

@@ -57,9 +57,7 @@ static bool _is_shown_property(const PropertyInfo &p_info, bool p_mapping) {
 }
 
 void DataSerializeSettingsPopup::_add_header(const String &p_title) {
-	Label *label = DataTransferStyle::make_label(p_title, DataTransferStyle::text_label());
-	label->add_theme_font_size_override("font_size", 14 * EDSCALE);
-	label->set_theme_type_variation("HeaderSmall");
+	Label *label = DataTransferStyle::make_label(p_title, SNAME("FileDataTitleLabel"));
 	fields_box->add_child(label);
 }
 
@@ -80,7 +78,7 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 		}
 		HBoxContainer *row = memnew(HBoxContainer);
 		// Grayed out with the fields while Use Project Defaults is ticked (`serialize-settings-popup.png`).
-		row->add_child(DataTransferStyle::make_label(String(info.name).capitalize(), use_defaults ? DataTransferStyle::text_dim() : DataTransferStyle::text_label(), 150));
+		row->add_child(DataTransferStyle::make_label(String(info.name).capitalize(), use_defaults ? DataTransferStyle::label_dim() : DataTransferStyle::label_head(), 150));
 		Control *control = nullptr;
 		const int index = fields.size();
 		const Variant value = p_shown->get(info.name);
@@ -161,7 +159,7 @@ void DataSerializeSettingsPopup::_add_selection_row(const Ref<Resource> &p_mappi
 	const Ref<PropertySelection> selection = p_mapping->get("selection");
 	const PackedStringArray chosen = selection.is_valid() ? selection->get_properties() : PackedStringArray();
 	HBoxContainer *row = memnew(HBoxContainer);
-	row->add_child(DataTransferStyle::make_label(TTR("Selection"), use_defaults ? DataTransferStyle::text_dim() : DataTransferStyle::text_label(), 150));
+	row->add_child(DataTransferStyle::make_label(TTR("Selection"), use_defaults ? DataTransferStyle::label_dim() : DataTransferStyle::label_head(), 150));
 	selection_button = memnew(MenuButton);
 	selection_button->set_flat(false);
 	selection_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -324,7 +322,7 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	defaults_check = memnew(CheckBox);
 	defaults_check->set_text(TTR("Use Project Defaults"));
 	defaults_check->set_tooltip_text(TTR("Ticked: the fields are grayed out and show the current Project Settings data_files/mapping/* and data_files/<format>/*. Unticked: the fields are editable; the values are remembered per file and per format."));
-	defaults_check->add_theme_color_override("font_color", DataTransferStyle::text_strong());
+	defaults_check->set_theme_type_variation(SNAME("FileDataCheckBox"));
 	defaults_check->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeSettingsPopup::_defaults_toggled));
 	root->add_child(defaults_check);
 
@@ -333,9 +331,9 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	fields_box->set_custom_minimum_size(Size2(0, 150) * EDSCALE);
 	root->add_child(fields_box);
 
-	note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
+	note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
 	root->add_child(note_label);
-	error_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	error_label = DataTransferStyle::make_label(String(), DataTransferStyle::label_warning());
 	error_label->hide(); // Shown with a message only: an empty line would leave a gap above the footer.
 	root->add_child(error_label);
 

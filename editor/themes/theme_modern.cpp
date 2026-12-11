@@ -33,6 +33,7 @@
 #include "core/math/math_defs.h"
 #include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
 #include "scene/gui/graph_edit.h"
@@ -2980,4 +2981,18 @@ void ThemeModern::populate_editor_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_theme->set_type_variation("NoBorderOpenXR", "NoBorderAnimation");
 		p_theme->set_constant("margin_bottom", "NoBorderOpenXR", -panel_margin);
 	}
+}
+
+void ThemeModern::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::Palette palette;
+	palette.panel = p_config.surface_base_color;
+	palette.title = p_config.surface_lower_color;
+	palette.head = p_config.surface_low_color;
+	palette.table_header = p_config.surface_low_color;
+	palette.button = p_config.surface_higher_color;
+	palette.input = p_config.surface_lowest_color;
+	palette.border = p_config.dark_color_1;
+	palette.row_alt = p_config.surface_base_color.lerp(p_config.surface_low_color, 0.5);
+	DataFileStyles::fill_state_colors(palette, p_config);
+	DataFileStyles::populate(p_theme, p_config, palette);
 }

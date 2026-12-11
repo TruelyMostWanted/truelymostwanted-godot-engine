@@ -314,17 +314,14 @@ void SQLiteNewTableDialog::_confirmed() {
 
 void SQLiteNewTableDialog::_apply_style() {
 	style = SQLiteDatabaseDockStyle::make(this);
-	style.style_line_edit(database_edit);
-	style.style_line_edit(table_edit);
-	style.style_option_button(from_option);
-	style.style_tree(column_tree, false);
-	style.style_button(add_button);
-	style.style_button(delete_button);
-	style.style_dialog(this);
-	style.style_label(from_hint, style.text_faint);
-	style.style_label(message_label, style.warning_text);
-	column_tree->add_theme_color_override(SNAME("title_button_color"), style.text_head);
-	column_tree->add_theme_style_override(SNAME("title_button_normal"), style.box(style.table_header));
+	SQLiteDatabaseDockStyle::style_line_edit(database_edit);
+	SQLiteDatabaseDockStyle::style_line_edit(table_edit);
+	SQLiteDatabaseDockStyle::style_option_button(from_option);
+	SQLiteDatabaseDockStyle::style_tree(column_tree, false);
+	SQLiteDatabaseDockStyle::style_button(add_button);
+	SQLiteDatabaseDockStyle::style_button(delete_button);
+	SQLiteDatabaseDockStyle::style_label(from_hint, SNAME("FileDataFaintLabel"));
+	SQLiteDatabaseDockStyle::style_label(message_label, SNAME("FileDataWarningLabel"));
 }
 
 void SQLiteNewTableDialog::_notification(int p_what) {
@@ -337,6 +334,7 @@ void SQLiteNewTableDialog::_notification(int p_what) {
 }
 
 SQLiteNewTableDialog::SQLiteNewTableDialog() {
+	SQLiteDatabaseDockStyle::style_dialog(this);
 	set_title(TTR("New Table"));
 	set_ok_button_text(TTR("Create Table"));
 	set_hide_on_ok(false);

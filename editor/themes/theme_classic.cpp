@@ -32,6 +32,7 @@
 
 #include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
 #include "scene/gui/graph_edit.h"
@@ -2606,4 +2607,18 @@ void ThemeClassic::populate_editor_styles(const Ref<EditorTheme> &p_theme, Edito
 
 	// TileSet editor.
 	p_theme->set_stylebox("expand_panel", "TileSetEditor", p_config.tree_panel_style);
+}
+
+void ThemeClassic::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::Palette palette;
+	palette.panel = p_config.base_color;
+	palette.title = p_config.dark_color_1;
+	palette.head = p_config.dark_color_1.lerp(p_config.base_color, 0.5);
+	palette.table_header = p_config.dark_color_1;
+	palette.button = p_config.base_color.lerp(p_config.mono_color, 0.1);
+	palette.input = p_config.dark_color_2;
+	palette.border = p_config.dark_color_3;
+	palette.row_alt = p_config.base_color.lerp(p_config.dark_color_1, 0.4);
+	DataFileStyles::fill_state_colors(palette, p_config);
+	DataFileStyles::populate(p_theme, p_config, palette);
 }

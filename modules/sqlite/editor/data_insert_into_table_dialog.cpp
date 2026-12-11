@@ -92,7 +92,7 @@ void DataInsertIntoTableDialog::_load_tables() {
 		} else {
 			item->set_text(3, vformat(TTR("no column: %s"), String(", ").join(missing)));
 			for (int c = 0; c < 4; c++) {
-				item->set_custom_color(c, DataTransferStyle::text_dim());
+				item->set_custom_color(c, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 				item->set_selectable(c, false);
 			}
 		}
@@ -269,7 +269,7 @@ DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
 	_add_source_row(root);
 	_add_database_row(root, false);
 
-	root->add_child(DataTransferStyle::make_label(TTR("Tables of this database"), DataTransferStyle::text_label()));
+	root->add_child(DataTransferStyle::make_label(TTR("Tables of this database"), DataTransferStyle::label_head()));
 	table_tree = memnew(Tree);
 	table_tree->set_columns(4);
 	table_tree->set_column_titles_visible(true);
@@ -293,7 +293,7 @@ DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
 	root->add_child(table_tree);
 
 	HBoxContainer *mode_row = memnew(HBoxContainer);
-	mode_row->add_child(DataTransferStyle::make_label(TTR("Key exists"), DataTransferStyle::text_label(), 110));
+	mode_row->add_child(DataTransferStyle::make_label(TTR("Key exists"), DataTransferStyle::label_head(), 110));
 	Ref<ButtonGroup> mode_group;
 	mode_group.instantiate();
 	skip_radio = memnew(CheckBox);
@@ -309,9 +309,9 @@ DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
 	mode_row->add_child(replace_radio);
 	root->add_child(mode_row);
 
-	summary_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
+	summary_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
 	root->add_child(summary_label);
-	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
 	DataTransferStyle::arrange_footer(this);
 }

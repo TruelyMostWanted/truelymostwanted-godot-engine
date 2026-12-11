@@ -46,7 +46,7 @@
 #include "scene/main/node.h"
 
 static Label *_row_label(const String &p_text) {
-	return DataTransferStyle::make_label(p_text, DataTransferStyle::text_label(), 110);
+	return DataTransferStyle::make_label(p_text, DataTransferStyle::label_head(), 110);
 }
 
 static TreeItem *_first_item(Tree *p_tree) {
@@ -532,7 +532,7 @@ void DataSerializeAsDialog::_refresh_node_records() {
 			const Variant cell = record.get(columns[c], Variant());
 			item->set_text(c, cell.get_type() == Variant::NIL ? String() : String(cell));
 			if (cell.get_type() == Variant::FLOAT || cell.get_type() == Variant::INT) {
-				item->set_custom_color(c, DataTransferStyle::number());
+				item->set_custom_color(c, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 				item->set_text_alignment(c, HORIZONTAL_ALIGNMENT_RIGHT);
 			}
 		}
@@ -579,17 +579,11 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 	const auto make_list = [&](const String &p_title, Tree *&r_tree, int p_width) {
 		VBoxContainer *column = memnew(VBoxContainer);
 		column->set_custom_minimum_size(Size2(p_width, 0) * EDSCALE);
-		column->add_child(DataTransferStyle::make_label(p_title, DataTransferStyle::text_label()));
+		column->add_child(DataTransferStyle::make_label(p_title, DataTransferStyle::label_head()));
 		r_tree = memnew(Tree);
 		r_tree->set_hide_root(true);
 		r_tree->set_custom_minimum_size(Size2(0, 130) * EDSCALE);
-		const Ref<StyleBoxFlat> none = DataTransferStyle::make_box(Color(0, 0, 0, 0), 0, 0, 0);
-		r_tree->add_theme_style_override("panel", none);
-		r_tree->add_theme_style_override("focus", none);
-		r_tree->add_theme_style_override("selected", none);
-		r_tree->add_theme_style_override("selected_focus", none);
-		r_tree->add_theme_color_override("font_color", DataTransferStyle::text());
-		r_tree->add_theme_color_override("font_selected_color", DataTransferStyle::text());
+		r_tree->set_theme_type_variation(SNAME("FileDataList"));
 		column->add_child(r_tree);
 		lists->add_child(column);
 	};
@@ -600,7 +594,7 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 
 	VBoxContainer *preview_column = memnew(VBoxContainer);
 	preview_column->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	node_preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_label());
+	node_preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::label_head());
 	preview_column->add_child(node_preview_label);
 	node_preview = memnew(Tree);
 	DataTransferStyle::apply_table(node_preview);
@@ -831,7 +825,7 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	write_row->add_child(layout_check);
 	root->add_child(write_row);
 
-	flat_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_label());
+	flat_label = DataTransferStyle::make_label(String(), DataTransferStyle::label_head());
 	root->add_child(flat_label);
 
 	files_tree = memnew(Tree);
@@ -849,13 +843,13 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	DataTransferStyle::fit_table_to_rows(files_tree);
 	root->add_child(files_tree);
 
-	size_hint_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
+	size_hint_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	size_hint_label->hide();
 	root->add_child(size_hint_label);
 
-	settings_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
+	settings_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
 	root->add_child(settings_label);
-	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
 
 	settings_button = add_button(TTR("Settings..."), false, "settings");

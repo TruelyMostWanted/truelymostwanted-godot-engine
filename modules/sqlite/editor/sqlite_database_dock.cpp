@@ -87,7 +87,7 @@ bool SQLiteDatabaseDockGrid::_is_cell_editable(int p_row, int p_column) const {
 Color SQLiteDatabaseDockGrid::_get_cell_background_color(int p_row, int p_column) const {
 	if (rows.is_valid()) {
 		if (p_row == rows->get_failed_row()) {
-			return Color(0.35, 0.16, 0.18, 1.0);
+			return style.bad_background;
 		}
 		if (rows->is_cell_pending(p_row, p_column)) {
 			Color color = style.accent;
@@ -1328,72 +1328,62 @@ void SQLiteDatabaseDock::_run_script() {
 void SQLiteDatabaseDock::_update_highlighter() {
 	Ref<CodeHighlighter> highlighter;
 	highlighter.instantiate();
-	highlighter->set_number_color(Color::html("a1ffe0"));
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
 	highlighter->set_symbol_color(style.text);
 	highlighter->set_function_color(style.text);
 	highlighter->set_member_variable_color(style.text);
-	const Color keyword = Color::html("ff7085");
+	const Color keyword = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
 	for (const char *word : { "SELECT", "FROM", "WHERE", "ORDER", "BY", "GROUP", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "TRIGGER", "JOIN", "LEFT", "INNER", "OUTER", "ON", "AS", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "DISTINCT", "UNION", "ALL", "CASE", "WHEN", "THEN", "ELSE", "END", "BEGIN", "COMMIT", "ROLLBACK", "PRAGMA", "PRIMARY", "KEY", "DEFAULT", "REFERENCES", "UNIQUE", "CHECK", "ASC", "DESC", "WITH", "EXISTS", "REPLACE", "TRANSACTION" }) {
 		highlighter->add_keyword_color(word, keyword);
 		highlighter->add_keyword_color(String(word).to_lower(), keyword);
 	}
-	highlighter->add_color_region("'", "'", Color::html("ffeda1"));
-	highlighter->add_color_region("\"", "\"", Color::html("ffeda1"));
+	highlighter->add_color_region("'", "'", string_color);
+	highlighter->add_color_region("\"", "\"", string_color);
 	highlighter->add_color_region("--", "", style.text_faint, true);
 	highlighter->add_color_region("/*", "*/", style.text_faint);
 	query_edit->set_syntax_highlighter(highlighter);
 }
 
 void SQLiteDatabaseDock::_apply_style() {
+	// The controls get their look from the editor theme (type variations); this reads the palette for single items.
 	style = SQLiteDatabaseDockStyle::make(this);
 	for (SQLiteDatabaseDockGrid *grid : { rows_grid, columns_grid, result_grid }) {
 		grid->set_style(style);
-		style.style_grid(grid);
+		SQLiteDatabaseDockStyle::style_grid(grid);
 	}
-	style.style_line_edit(database_filter_edit);
-	style.style_line_edit(table_filter_edit);
-	style.style_line_edit(row_filter_edit);
-	style.style_tree(database_tree, true);
-	style.style_tree(table_tree, true);
+	SQLiteDatabaseDockStyle::style_line_edit(database_filter_edit);
+	SQLiteDatabaseDockStyle::style_line_edit(table_filter_edit);
+	SQLiteDatabaseDockStyle::style_line_edit(row_filter_edit);
+	SQLiteDatabaseDockStyle::style_tree(database_tree, true);
+	SQLiteDatabaseDockStyle::style_tree(table_tree, true);
 	for (Button *button : { database_add_button, database_open_button, table_add_button, table_rename_button, table_duplicate_button, table_delete_button, add_row_button, duplicate_row_button, delete_row_button, set_null_button, undo_button, redo_button, add_column_button, rename_column_button, change_type_button, delete_column_button, move_up_button, move_down_button }) {
-		style.style_button(button);
+		SQLiteDatabaseDockStyle::style_button(button);
 	}
-	style.style_button(create_table_button, true);
-	style.style_button(run_button, true);
-	style.style_button(history_button, false);
+	SQLiteDatabaseDockStyle::style_button(create_table_button, true);
+	SQLiteDatabaseDockStyle::style_button(run_button, true);
+	SQLiteDatabaseDockStyle::style_button(history_button, false);
 	for (int i = 0; i < PAGE_MAX; i++) {
-		style.style_button(tab_buttons[i], false, true);
-		tab_buttons[i]->add_theme_style_override(SNAME("pressed"), style.box(style.title, 3, 10, 3));
-		tab_buttons[i]->add_theme_style_override(SNAME("hover_pressed"), style.box(style.title, 3, 10, 3));
-		tab_buttons[i]->add_theme_color_override(SNAME("font_pressed_color"), Color(0.9, 0.91, 0.94));
-		tab_buttons[i]->add_theme_color_override(SNAME("font_hover_pressed_color"), Color(0.9, 0.91, 0.94));
-		tab_buttons[i]->add_theme_color_override(SNAME("font_color"), style.text_dim);
+		SQLiteDatabaseDockStyle::style_button(tab_buttons[i], false, true);
 	}
-	for (PanelContainer *bar : { database_head, table_head, tab_bar, rows_toolbar, columns_toolbar, query_toolbar }) {
-		style.style_bar(bar, bar == tab_bar ? style.panel : style.head, 8, bar == tab_bar ? 6 : 5);
+	for (PanelContainer *bar : { database_head, table_head, rows_toolbar, columns_toolbar, query_toolbar }) {
+		SQLiteDatabaseDockStyle::style_bar(bar, SNAME("FileDataHeadBar"));
 	}
+	SQLiteDatabaseDockStyle::style_bar(tab_bar, SNAME("FileDataTabBar"));
 	for (PanelContainer *bar : { rows_status_bar, columns_note_bar, query_status_bar }) {
-		style.style_bar(bar, style.title, 10, 5);
+		SQLiteDatabaseDockStyle::style_bar(bar, SNAME("FileDataTitleBar"));
 	}
-	style.style_bar(left_panel, style.panel, 0, 0);
-	style.style_bar(right_panel, style.panel, 0, 0);
+	SQLiteDatabaseDockStyle::style_bar(left_panel, SNAME("FileDataPanel"));
+	SQLiteDatabaseDockStyle::style_bar(right_panel, SNAME("FileDataPanel"));
 	for (Label *label : { database_head_label, table_head_label }) {
-		style.style_label(label, style.text_head, -1);
+		SQLiteDatabaseDockStyle::style_label(label, SNAME("FileDataSmallHeadLabel"));
 	}
-	style.style_label(rows_status_label, style.text_dim, -1);
-	style.style_label(rows_pending_label, style.text_dim, -1);
-	style.style_label(columns_note_label, style.text_dim, -1);
-	style.style_label(query_status_label, style.text_dim, -1);
-	style.style_label(query_hint_label, style.text_dim, -1);
-	style.style_label(no_tables_label, style.text_dim);
-	style.style_label(empty_label, style.text);
-	style.style_label(empty_hint_label, style.text_dim, -1);
-	query_edit->add_theme_style_override(SNAME("normal"), style.box(style.input, 0, 10, 8));
-	query_edit->add_theme_style_override(SNAME("focus"), style.box(style.input, 0, 10, 8));
-	query_edit->add_theme_color_override(SNAME("font_color"), style.text);
-	query_edit->add_theme_color_override(SNAME("background_color"), style.input);
-	query_edit->add_theme_font_override(SNAME("font"), get_theme_font(SNAME("source"), SNAME("EditorFonts")));
-	query_edit->add_theme_font_size_override(SNAME("font_size"), get_theme_font_size(SNAME("source_size"), SNAME("EditorFonts")));
+	for (Label *label : { rows_status_label, rows_pending_label, columns_note_label, query_status_label, query_hint_label, empty_hint_label }) {
+		SQLiteDatabaseDockStyle::style_label(label, SNAME("FileDataSmallDimLabel"));
+	}
+	SQLiteDatabaseDockStyle::style_label(no_tables_label, SNAME("FileDataDimLabel"));
+	SQLiteDatabaseDockStyle::style_label(empty_label, SNAME("FileDataLabel"));
+	query_edit->set_theme_type_variation(SNAME("FileDataQueryEdit"));
 	// Three lines of SQL and their padding without a scroll bar (`sqlite-dock-query.png`); the result starts below.
 	query_edit->set_custom_minimum_size(Size2(0, query_edit->get_line_height() * 3 + 24 * EDSCALE));
 	_update_highlighter();

@@ -239,7 +239,7 @@ Ref<SQLiteDatabase> DataSaveInSQLiteDatabaseDialog::_open_database(String &r_mes
 
 void DataSaveInSQLiteDatabaseDialog::_add_source_row(VBoxContainer *p_parent) {
 	HBoxContainer *row = memnew(HBoxContainer);
-	row->add_child(DataTransferStyle::make_label(TTR("Source"), DataTransferStyle::text_label(), 110));
+	row->add_child(DataTransferStyle::make_label(TTR("Source"), DataTransferStyle::label_head(), 110));
 	source_edit = memnew(LineEdit);
 	source_edit->set_editable(false);
 	source_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -250,7 +250,7 @@ void DataSaveInSQLiteDatabaseDialog::_add_source_row(VBoxContainer *p_parent) {
 
 void DataSaveInSQLiteDatabaseDialog::_add_database_row(VBoxContainer *p_parent, bool p_with_new) {
 	HBoxContainer *row = memnew(HBoxContainer);
-	row->add_child(DataTransferStyle::make_label(TTR("Database"), DataTransferStyle::text_label(), 110));
+	row->add_child(DataTransferStyle::make_label(TTR("Database"), DataTransferStyle::label_head(), 110));
 	database_edit = memnew(LineEdit);
 	database_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	DataTransferStyle::apply_input(database_edit);

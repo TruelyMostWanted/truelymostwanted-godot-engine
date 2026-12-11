@@ -226,9 +226,11 @@ Ref<EditorTheme> EditorThemeManager::_create_base_theme(const Ref<EditorTheme> &
 	if (is_default_style) {
 		ThemeModern::populate_standard_styles(theme, config);
 		ThemeModern::populate_editor_styles(theme, config);
+		ThemeModern::populate_data_file_styles(theme, config);
 	} else {
 		ThemeClassic::populate_standard_styles(theme, config);
 		ThemeClassic::populate_editor_styles(theme, config);
+		ThemeClassic::populate_data_file_styles(theme, config);
 	}
 
 	_populate_text_editor_styles(theme, config);

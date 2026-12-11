@@ -1,0 +1,314 @@
+/**************************************************************************/
+/*  data_file_styles.cpp                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_file_styles.h"
+
+#include "editor/editor_string_names.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/resources/font.h"
+#include "scene/resources/style_box_flat.h"
+
+static Ref<StyleBoxFlat> _box(const Color &p_color, int p_radius = 0, int p_margin_x = 0, int p_margin_y = 0) {
+	Ref<StyleBoxFlat> box;
+	box.instantiate();
+	box->set_bg_color(p_color);
+	box->set_corner_radius_all(EDSCALE_RND(p_radius));
+	box->set_content_margin_individual(EDSCALE_RND(p_margin_x), EDSCALE_RND(p_margin_y), EDSCALE_RND(p_margin_x), EDSCALE_RND(p_margin_y));
+	return box;
+}
+
+static Ref<StyleBoxFlat> _bordered_box(const Color &p_color, const Color &p_border, int p_radius, int p_margin_x = 0, int p_margin_y = 0) {
+	Ref<StyleBoxFlat> box = _box(p_color, p_radius, p_margin_x, p_margin_y);
+	box->set_border_color(p_border);
+	box->set_border_width_all(EDSCALE_RND(1));
+	return box;
+}
+
+static Color _faded(const Color &p_color, float p_alpha) {
+	return Color(p_color.r, p_color.g, p_color.b, p_color.a * p_alpha);
+}
+
+void DataFileStyles::fill_state_colors(Palette &r_palette, const EditorThemeManager::ThemeConfiguration &p_config) {
+	r_palette.primary = p_config.accent_color;
+	r_palette.primary_text = p_config.accent_color.get_luminance() > 0.6 ? Color(0, 0, 0) : Color(1, 1, 1);
+	r_palette.selected = p_config.accent_color.lerp(r_palette.panel, 0.65);
+	r_palette.text = p_config.font_color;
+	r_palette.text_strong = p_config.font_pressed_color;
+	r_palette.text_head = p_config.font_secondary_color.lerp(p_config.font_color, 0.5);
+	r_palette.text_dim = p_config.font_secondary_color;
+	r_palette.text_faint = p_config.font_disabled_color;
+	r_palette.number = p_config.success_color;
+	r_palette.type_name = p_config.accent_color.lerp(p_config.font_color, 0.35);
+	r_palette.warning_text = p_config.warning_color;
+	r_palette.accent = p_config.accent_color;
+	r_palette.notice_background = p_config.warning_color.lerp(r_palette.panel, 0.75);
+	r_palette.notice_text = p_config.warning_color;
+	r_palette.bad_background = p_config.error_color.lerp(r_palette.panel, 0.7);
+	r_palette.bad_text = p_config.error_color;
+	r_palette.row_line = r_palette.border.lerp(r_palette.panel, 0.5);
+	r_palette.radius = p_config.corner_radius;
+}
+
+void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorThemeManager::ThemeConfiguration &p_config, const Palette &p) {
+	const StringName file_data = SNAME("FileData");
+	const Color clear(0, 0, 0, 0);
+	const int radius = p.radius;
+
+	// The palette, for the code that draws or colors single items (cells, list entries).
+	{
+		const HashMap<StringName, Color> colors = {
+			{ "panel", p.panel }, { "title", p.title }, { "head", p.head }, { "table_header", p.table_header }, { "button", p.button },
+			{ "primary", p.primary }, { "primary_text", p.primary_text }, { "input", p.input }, { "selected", p.selected },
+			{ "border", p.border }, { "text", p.text }, { "text_strong", p.text_strong }, { "text_head", p.text_head },
+			{ "text_dim", p.text_dim }, { "text_faint", p.text_faint }, { "number", p.number }, { "row_alt", p.row_alt },
+			{ "row_line", p.row_line }, { "type_name", p.type_name }, { "warning_text", p.warning_text }, { "accent", p.accent },
+			{ "notice_background", p.notice_background }, { "notice_text", p.notice_text }, { "bad_background", p.bad_background },
+			{ "bad_text", p.bad_text }
+		};
+		for (const KeyValue<StringName, Color> &kv : colors) {
+			p_theme->set_color(kv.key, file_data, kv.value);
+		}
+	}
+
+	const int font_size = p_theme->get_default_font_size();
+	const int small_size = MAX(font_size - int(EDSCALE_RND(1)), 1);
+
+	// Labels.
+	{
+		const struct {
+			const char *name;
+			Color color;
+			int size;
+		} labels[] = {
+			{ "FileDataLabel", p.text, 0 },
+			{ "FileDataStrongLabel", p.text_strong, 0 },
+			{ "FileDataTitleLabel", p.text_strong, font_size + int(EDSCALE_RND(1)) },
+			{ "FileDataHeadLabel", p.text_head, 0 },
+			{ "FileDataSmallHeadLabel", p.text_head, small_size },
+			{ "FileDataDimLabel", p.text_dim, 0 },
+			{ "FileDataSmallDimLabel", p.text_dim, small_size },
+			{ "FileDataFaintLabel", p.text_faint, 0 },
+			{ "FileDataTypeLabel", p.type_name, 0 },
+			{ "FileDataWarningLabel", p.warning_text, 0 },
+			{ "FileDataNoticeLabel", p.notice_text, 0 },
+			{ "FileDataBadLabel", p.bad_text, 0 },
+		};
+		for (const auto &label : labels) {
+			p_theme->set_type_variation(label.name, "Label");
+			p_theme->set_color("font_color", label.name, label.color);
+			if (label.size > 0) {
+				p_theme->set_font_size("font_size", label.name, label.size);
+			}
+		}
+		p_theme->set_type_variation("FileDataCheckBox", "CheckBox");
+		p_theme->set_color("font_color", "FileDataCheckBox", p.text_strong);
+		p_theme->set_color("font_hover_color", "FileDataCheckBox", p.text_strong);
+		p_theme->set_color("font_pressed_color", "FileDataCheckBox", p.text_strong);
+		p_theme->set_color("font_hover_pressed_color", "FileDataCheckBox", p.text_strong);
+	}
+
+	// Buttons: flat, the main button in the accent color, the flat tab button, the buttons of the mode switch and the lock bar.
+	{
+		const struct {
+			const char *name;
+			Color fill;
+			Color font;
+			Color pressed_fill;
+			Color pressed_font;
+		} buttons[] = {
+			{ "FileDataButton", p.button, p.text_strong, p.button.darkened(0.12), p.text_strong },
+			{ "FileDataPrimaryButton", p.primary, p.primary_text, p.primary.darkened(0.12), p.primary_text },
+			{ "FileDataFlatButton", clear, p.text_head, clear.darkened(0.12), p.text_head },
+			{ "FileDataTabButton", clear, p.text_dim, p.title, p.text_strong },
+			{ "FileDataModeButton", p.button, p.text_strong, p.button, p.text_strong },
+			{ "FileDataActiveModeButton", p.primary, p.primary_text, p.primary, p.primary_text },
+		};
+		for (const auto &button : buttons) {
+			const StringName name = button.name;
+			const bool mode = String(button.name).contains("Mode");
+			const int margin_x = mode ? 10 : 7;
+			const int margin_y = mode ? 4 : 3;
+			const int box_radius = mode ? 0 : radius;
+			p_theme->set_type_variation(name, "Button");
+			p_theme->set_stylebox("normal", name, _box(button.fill, box_radius, margin_x, margin_y));
+			p_theme->set_stylebox("hover", name, _box(mode ? button.fill : button.fill.lightened(0.12), box_radius, margin_x, margin_y));
+			p_theme->set_stylebox("pressed", name, _box(button.pressed_fill, box_radius, margin_x, margin_y));
+			p_theme->set_stylebox("hover_pressed", name, _box(button.pressed_fill, box_radius, margin_x, margin_y));
+			p_theme->set_stylebox("focus", name, _box(clear, box_radius, margin_x, margin_y));
+			p_theme->set_stylebox("disabled", name, _box(_faded(button.fill, mode ? 1.0 : 0.38), box_radius, margin_x, margin_y));
+			for (const char *color : { "font_color", "font_hover_color", "font_focus_color", "icon_normal_color", "icon_hover_color" }) {
+				p_theme->set_color(color, name, button.font);
+			}
+			for (const char *color : { "font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color" }) {
+				p_theme->set_color(color, name, button.pressed_font);
+			}
+			p_theme->set_color("font_disabled_color", name, mode ? button.font : _faded(button.font, 0.38));
+			p_theme->set_color("icon_disabled_color", name, _faded(button.font, 0.38));
+			if (!mode) {
+				p_theme->set_constant("h_separation", name, EDSCALE_RND(4));
+			}
+		}
+		// The tab button shows its selected state with the title bar color; the others do not toggle.
+		p_theme->set_stylebox("pressed", "FileDataTabButton", _box(p.title, radius, 10, 3));
+		p_theme->set_stylebox("hover_pressed", "FileDataTabButton", _box(p.title, radius, 10, 3));
+		p_theme->set_stylebox("normal", "FileDataTabButton", _box(clear, radius, 10, 3));
+		p_theme->set_stylebox("hover", "FileDataTabButton", _box(clear, radius, 10, 3));
+		p_theme->set_stylebox("focus", "FileDataTabButton", _box(clear, radius, 10, 3));
+		p_theme->set_stylebox("disabled", "FileDataTabButton", _box(clear, radius, 10, 3));
+		p_theme->set_stylebox("hover", "FileDataFlatButton", _box(p.button, radius, 7, 3));
+		p_theme->set_stylebox("pressed", "FileDataFlatButton", _box(p.button.darkened(0.12), radius, 7, 3));
+		p_theme->set_stylebox("hover_pressed", "FileDataFlatButton", _box(p.button.darkened(0.12), radius, 7, 3));
+	}
+
+	// Inputs.
+	{
+		p_theme->set_type_variation("FileDataLineEdit", "LineEdit");
+		for (const char *name : { "normal", "focus", "read_only" }) {
+			p_theme->set_stylebox(name, "FileDataLineEdit", _box(p.input, radius, 8, 4));
+		}
+		p_theme->set_color("font_color", "FileDataLineEdit", p.text_strong);
+		p_theme->set_color("font_uneditable_color", "FileDataLineEdit", p.text_strong);
+		p_theme->set_color("font_placeholder_color", "FileDataLineEdit", p.text_faint);
+
+		p_theme->set_type_variation("FileDataOptionButton", "OptionButton");
+		p_theme->set_stylebox("normal", "FileDataOptionButton", _box(p.input, radius, 8, 4));
+		p_theme->set_stylebox("hover", "FileDataOptionButton", _box(p.input.lightened(0.08), radius, 8, 4));
+		for (const char *name : { "pressed", "hover_pressed", "focus", "disabled" }) {
+			p_theme->set_stylebox(name, "FileDataOptionButton", _box(p.input, radius, 8, 4));
+		}
+		for (const char *name : { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) {
+			p_theme->set_color(name, "FileDataOptionButton", p.text);
+		}
+
+		p_theme->set_type_variation("FileDataQueryEdit", "CodeEdit");
+		p_theme->set_stylebox("normal", "FileDataQueryEdit", _box(p.input, 0, 10, 8));
+		p_theme->set_stylebox("focus", "FileDataQueryEdit", _box(p.input, 0, 10, 8));
+		p_theme->set_color("font_color", "FileDataQueryEdit", p.text);
+		p_theme->set_color("background_color", "FileDataQueryEdit", p.input);
+		p_theme->set_font("font", "FileDataQueryEdit", p_theme->get_font(SNAME("source"), EditorStringName(EditorFonts)));
+		p_theme->set_font_size("font_size", "FileDataQueryEdit", p_theme->get_font_size(SNAME("source_size"), EditorStringName(EditorFonts)));
+	}
+
+	// Lists and tables.
+	{
+		// The list of databases and tables; the column editor of a new table (input panel behind it); the table of a dialog.
+		const struct {
+			const char *name;
+			Color panel;
+			int separation_v;
+			int separation_h;
+			int margin_x;
+			int title_margin_x;
+		} trees[] = {
+			{ "FileDataList", clear, 4, 7, 10, 0 },
+			{ "FileDataColumnTree", p.input, 4, 7, 10, 0 },
+			{ "FileDataTable", p.input, 6, 9, 0, 9 },
+		};
+		for (const auto &tree : trees) {
+			const StringName name = tree.name;
+			const bool dialog_table = tree.title_margin_x > 0;
+			p_theme->set_type_variation(name, "Tree");
+			p_theme->set_stylebox("panel", name, _box(tree.panel));
+			p_theme->set_stylebox("focus", name, _box(clear));
+			const Color selected = dialog_table ? p.primary.darkened(0.2) : p.selected;
+			p_theme->set_stylebox("selected", name, _box(selected));
+			p_theme->set_stylebox("selected_focus", name, _box(selected));
+			p_theme->set_stylebox("cursor", name, _box(clear));
+			p_theme->set_stylebox("cursor_unfocused", name, _box(clear));
+			p_theme->set_stylebox("hovered", name, _box(dialog_table ? clear : p.selected.lerp(p.panel, 0.6)));
+			p_theme->set_stylebox("hovered_selected", name, _box(selected));
+			p_theme->set_stylebox("hovered_selected_focus", name, _box(selected));
+			for (const char *title : { "title_button_normal", "title_button_hover", "title_button_pressed" }) {
+				p_theme->set_stylebox(title, name, _box(p.table_header, 0, dialog_table ? 9 : 8, 5));
+			}
+			p_theme->set_color("title_button_color", name, p.text_head);
+			p_theme->set_color("font_color", name, p.text);
+			p_theme->set_color("font_selected_color", name, p.primary_text);
+			p_theme->set_color("guide_color", name, clear);
+			p_theme->set_color("relationship_line_color", name, dialog_table ? p.border : clear);
+			p_theme->set_constant("v_separation", name, EDSCALE_RND(tree.separation_v));
+			p_theme->set_constant("h_separation", name, EDSCALE_RND(tree.separation_h));
+			p_theme->set_constant("item_margin", name, 0);
+			p_theme->set_constant("inner_item_margin_left", name, EDSCALE_RND(tree.margin_x));
+			p_theme->set_constant("inner_item_margin_right", name, EDSCALE_RND(tree.margin_x));
+		}
+
+		p_theme->set_type_variation("FileDataGrid", "DataTableGrid");
+		p_theme->set_stylebox("panel", "FileDataGrid", _box(p.panel));
+		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header));
+		p_theme->set_color("font_color", "FileDataGrid", p.text);
+		p_theme->set_color("title_button_color", "FileDataGrid", p.text_head);
+		p_theme->set_color("title_type_color", "FileDataGrid", p.type_name);
+		p_theme->set_color("font_disabled_color", "FileDataGrid", p.text_faint);
+		p_theme->set_color("guide_color", "FileDataGrid", p.border.lerp(p.panel, 0.5));
+		// NULL is drawn in italics: the font of the cells, slanted.
+		Ref<FontVariation> italic;
+		italic.instantiate();
+		italic->set_base_font(p_theme->get_font(SNAME("font"), SNAME("DataTableGrid")));
+		italic->set_variation_transform(Transform2D(Vector2(1, 0), Vector2(0.2, 1), Vector2()));
+		p_theme->set_font("absent_font", "FileDataGrid", italic);
+	}
+
+	// Bars, panels and cells.
+	{
+		const struct {
+			const char *name;
+			Color fill;
+			int margin_x;
+			int margin_y;
+		} panels[] = {
+			{ "FileDataPanel", p.panel, 0, 0 },
+			{ "FileDataTabBar", p.panel, 8, 6 },
+			{ "FileDataHeadBar", p.head, 8, 5 },
+			{ "FileDataTitleBar", p.title, 10, 5 },
+			{ "FileDataNoticeBar", p.notice_background, 10, 5 },
+			{ "FileDataHeaderCell", p.table_header, 9, 4 },
+			{ "FileDataCell", p.panel, 9, 4 },
+			{ "FileDataAltCell", p.row_alt, 9, 4 },
+		};
+		for (const auto &panel : panels) {
+			p_theme->set_type_variation(panel.name, "PanelContainer");
+			p_theme->set_stylebox("panel", panel.name, _box(panel.fill, 0, panel.margin_x, panel.margin_y));
+		}
+		p_theme->set_type_variation("FileDataModeSwitch", "PanelContainer");
+		p_theme->set_stylebox("panel", "FileDataModeSwitch", _bordered_box(p.border, p.border, radius));
+		p_theme->set_type_variation("FileDataCard", "PanelContainer");
+		p_theme->set_stylebox("panel", "FileDataCard", _bordered_box(p.panel, p.border, radius + 1));
+		p_theme->set_type_variation("FileDataRowLine", "PanelContainer");
+		Ref<StyleBoxFlat> line = _box(clear, 0, 10, 5);
+		line->set_border_color(p.row_line);
+		line->set_border_width(SIDE_BOTTOM, EDSCALE_RND(1));
+		p_theme->set_stylebox("panel", "FileDataRowLine", line);
+	}
+
+	// The dialogs: the body panel; their buttons use FileDataPrimaryButton and FileDataButton.
+	p_theme->set_type_variation("FileDataDialog", "ConfirmationDialog");
+	p_theme->set_stylebox("panel", "FileDataDialog", _box(p.panel, radius + 2, 12, 12));
+}

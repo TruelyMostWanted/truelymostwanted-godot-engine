@@ -53,7 +53,7 @@ void DataCreateTableDialog::_add_placeholder() {
 	item->set_metadata(COLUMN_NAME, true);
 	item->set_text(COLUMN_NAME, TTR("new column..."));
 	item->set_editable(COLUMN_NAME, true);
-	item->set_custom_color(COLUMN_NAME, DataTransferStyle::text_dim());
+	item->set_custom_color(COLUMN_NAME, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 }
 
 Vector<TreeItem *> DataCreateTableDialog::_get_column_items() const {
@@ -362,7 +362,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	_add_database_row(root, true);
 
 	HBoxContainer *table_row = memnew(HBoxContainer);
-	table_row->add_child(DataTransferStyle::make_label(TTR("Table name"), DataTransferStyle::text_label(), 110));
+	table_row->add_child(DataTransferStyle::make_label(TTR("Table name"), DataTransferStyle::label_head(), 110));
 	table_edit = memnew(LineEdit);
 	table_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	DataTransferStyle::apply_input(table_edit);
@@ -371,12 +371,12 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	root->add_child(table_row);
 
 	HBoxContainer *from_row = memnew(HBoxContainer);
-	from_row->add_child(DataTransferStyle::make_label(TTR("Columns from"), DataTransferStyle::text_label(), 110));
+	from_row->add_child(DataTransferStyle::make_label(TTR("Columns from"), DataTransferStyle::label_head(), 110));
 	source_choice = memnew(OptionButton);
 	source_choice->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	source_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataCreateTableDialog::_source_selected));
 	from_row->add_child(source_choice);
-	from_row->add_child(DataTransferStyle::make_label(TTR(U"(Empty · DataLayout file · Class · Entries)"), DataTransferStyle::text_dim()));
+	from_row->add_child(DataTransferStyle::make_label(TTR(U"(Empty · DataLayout file · Class · Entries)"), DataTransferStyle::label_dim()));
 	root->add_child(from_row);
 
 	column_tree = memnew(Tree);
@@ -425,9 +425,9 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	class_dialog->connect("create", callable_mp(this, &DataCreateTableDialog::_class_selected));
 	add_child(class_dialog);
 
-	info_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
+	info_label = DataTransferStyle::make_label(String(), DataTransferStyle::label_dim());
 	root->add_child(info_label);
-	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
 	DataTransferStyle::arrange_footer(this);
 }

@@ -38,7 +38,6 @@
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
-#include "editor/data/file_data_style.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/grid_container.h"
@@ -142,18 +141,18 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	return summary;
 }
 
-static Label *_make_label(const String &p_text, const Color &p_color, bool p_right = false) {
+static Label *_make_label(const String &p_text, const StringName &p_variation, bool p_right = false) {
 	Label *label = memnew(Label);
 	label->set_text(p_text);
-	label->add_theme_color_override(SceneStringName(font_color), p_color);
+	label->set_theme_type_variation(p_variation);
 	label->set_horizontal_alignment(p_right ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
 	label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	return label;
 }
 
-static PanelContainer *_make_cell(Control *p_child, const Color &p_color) {
+static PanelContainer *_make_cell(Control *p_child, const StringName &p_variation) {
 	PanelContainer *cell = memnew(PanelContainer);
-	cell->add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(p_color, EDSCALE, 9, 4));
+	cell->set_theme_type_variation(p_variation);
 	cell->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	cell->add_child(p_child);
 	return cell;
@@ -161,7 +160,7 @@ static PanelContainer *_make_cell(Control *p_child, const Color &p_color) {
 
 Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 	PanelContainer *card = memnew(PanelContainer);
-	card->add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::PANEL, EDSCALE, 0, 0, 4, FileDataStyle::BORDER, 1));
+	card->set_theme_type_variation(SNAME("FileDataCard"));
 	card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	VBoxContainer *column = memnew(VBoxContainer);
 	column->add_theme_constant_override("separation", 0);
@@ -179,18 +178,15 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 			continue; // No layout file next to the data file.
 		}
 		PanelContainer *line = memnew(PanelContainer);
-		Ref<StyleBoxFlat> box = FileDataStyle::make_box(Color(0, 0, 0, 0), EDSCALE, 10, 5);
-		box->set_border_color(FileDataStyle::ROW_LINE);
-		box->set_border_width(SIDE_BOTTOM, MAX(1, Math::round(EDSCALE)));
-		line->add_theme_style_override(SceneStringName(panel), box);
+		line->set_theme_type_variation(SNAME("FileDataRowLine"));
 		HBoxContainer *line_box = memnew(HBoxContainer);
 		line->add_child(line_box);
-		Label *name = _make_label(row.first, FileDataStyle::TEXT_LABEL);
+		Label *name = _make_label(row.first, SNAME("FileDataHeadLabel"));
 		name->set_h_size_flags(Control::SIZE_FILL);
 		name->set_custom_minimum_size(Size2(90 * EDSCALE, 0));
 		line_box->add_child(name);
 		// One line as drawn (`inspector-data-preview.png`); a narrow Inspector cuts it and the tooltip has it whole.
-		Label *value = _make_label(row.second, FileDataStyle::TEXT);
+		Label *value = _make_label(row.second, SNAME("FileDataLabel"));
 		value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		value->set_tooltip_text(row.second);
 		value->set_mouse_filter(Control::MOUSE_FILTER_PASS);
@@ -212,19 +208,18 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 		grid->add_theme_constant_override("h_separation", 0);
 		grid->add_theme_constant_override("v_separation", 0);
 		table_box->add_child(grid);
-		grid->add_child(_make_cell(_make_label(String(), FileDataStyle::TABLE_ROW_NUMBER), FileDataStyle::TABLE_HEADER));
+		grid->add_child(_make_cell(_make_label(String(), SNAME("FileDataFaintLabel")), SNAME("FileDataHeaderCell")));
 		for (const String &name : p_summary.columns) {
-			grid->add_child(_make_cell(_make_label(name, FileDataStyle::TEXT_LABEL), FileDataStyle::TABLE_HEADER));
+			grid->add_child(_make_cell(_make_label(name, SNAME("FileDataHeadLabel")), SNAME("FileDataHeaderCell")));
 		}
 		for (int row = 0; row < p_summary.rows.size(); row++) {
-			const Color fill = row % 2 == 1 ? FileDataStyle::TABLE_EVEN : FileDataStyle::PANEL;
-			grid->add_child(_make_cell(_make_label(itos(row + 1), FileDataStyle::TABLE_ROW_NUMBER, true), FileDataStyle::TABLE_HEADER));
+			const StringName fill = row % 2 == 1 ? SNAME("FileDataAltCell") : SNAME("FileDataCell");
+			grid->add_child(_make_cell(_make_label(itos(row + 1), SNAME("FileDataFaintLabel"), true), SNAME("FileDataHeaderCell")));
 			for (int c = 0; c < p_summary.columns.size(); c++) {
-				grid->add_child(_make_cell(_make_label(p_summary.rows[row][c], FileDataStyle::TEXT, p_summary.numbers[c]), fill));
+				grid->add_child(_make_cell(_make_label(p_summary.rows[row][c], SNAME("FileDataLabel"), p_summary.numbers[c]), fill));
 			}
 		}
-		Label *note = _make_label(vformat(TTR("First %d of %d records. Read-only."), p_summary.rows.size(), p_summary.record_count), FileDataStyle::TEXT_DIM);
-		note->add_theme_font_size_override("font_size", 12 * EDSCALE);
+		Label *note = _make_label(vformat(TTR("First %d of %d records. Read-only."), p_summary.rows.size(), p_summary.record_count), SNAME("FileDataSmallDimLabel"));
 		table_box->add_child(note);
 	}
 	return card;

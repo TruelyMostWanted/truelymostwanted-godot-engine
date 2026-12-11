@@ -60,14 +60,14 @@ void DataDeserializeFromDialog::_add_note(int p_line, const String &p_where, con
 	item->set_text(1, p_where);
 	item->set_text(2, p_note);
 	if (p_bad) {
-		item->set_custom_color(1, DataTransferStyle::bad_text());
-		item->set_custom_bg_color(1, DataTransferStyle::bad_background());
+		item->set_custom_color(1, DataTransferStyle::color(item->get_tree(), SNAME("bad_text")));
+		item->set_custom_bg_color(1, DataTransferStyle::color(item->get_tree(), SNAME("bad_background")));
 	}
 }
 
 void DataDeserializeFromDialog::_set_blocked(const String &p_message) {
 	pending.valid = false;
-	footer_label->add_theme_color_override("font_color", DataTransferStyle::warning());
+	footer_label->set_theme_type_variation(DataTransferStyle::label_warning());
 	footer_label->set_text(p_message);
 	get_ok_button()->set_disabled(true);
 }
@@ -320,7 +320,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	for (int i = 0; i < shown; i++) {
 		TreeItem *item = preview_tree->create_item(root);
 		item->set_text(0, itos(i + 1));
-		item->set_custom_color(0, DataTransferStyle::text_dim());
+		item->set_custom_color(0, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 		for (int c = 0; c < columns.size(); c++) {
 			Variant cell;
 			if (records[i].get_type() == Variant::DICTIONARY) {
@@ -331,12 +331,12 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			const String cell_string = cell.get_type() == Variant::STRING ? String(cell) : String();
 			item->set_text(c + 1, _cell_text(cell));
 			if (bad_cells.has(itos(i) + "\n" + columns[c])) {
-				item->set_custom_color(c + 1, DataTransferStyle::bad_text());
-				item->set_custom_bg_color(c + 1, DataTransferStyle::bad_background());
+				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_text")));
+				item->set_custom_bg_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_background")));
 			} else if (unknown.has(columns[c]) || cell.get_type() == Variant::NIL) {
-				item->set_custom_color(c + 1, DataTransferStyle::text_dim());
+				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 			} else if (cell.get_type() == Variant::INT || cell.get_type() == Variant::FLOAT || (!cell_string.is_empty() && cell_string.is_valid_float())) {
-				item->set_custom_color(c + 1, DataTransferStyle::number());
+				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 				item->set_text_alignment(c + 1, HORIZONTAL_ALIGNMENT_RIGHT);
 			}
 		}
@@ -347,7 +347,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 		return;
 	}
 	pending.valid = true;
-	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
+	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
 	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, request.get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, request.get_member(), count_file));
 	get_ok_button()->set_disabled(false);
 }
@@ -393,7 +393,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		item->set_text(1, _cell_text(now));
 		item->set_text(2, _cell_text(in_file));
 		if (now != in_file) {
-			item->set_custom_color(2, DataTransferStyle::number());
+			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 			NodeRecords::Change change;
 			change.object = holder->get_instance_id();
 			change.property = info.name;
@@ -404,7 +404,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	}
 	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
 	pending.valid = true;
-	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
+	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
 	footer_label->set_text(vformat(TTR("Replaces %d variables of %s with the values of the file."), pending.changes.size(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
 	get_ok_button()->set_disabled(pending.changes.is_empty());
 }
@@ -458,20 +458,20 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 		Node *node = node_path.is_empty() || node_path == "." ? root_node : root_node->get_node_or_null(NodePath(node_path));
 		TreeItem *item = preview_tree->create_item(tree_root);
 		item->set_text(0, itos(i + 1));
-		item->set_custom_color(0, DataTransferStyle::text_dim());
+		item->set_custom_color(0, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 		item->set_text(1, node_path);
 		item->set_text(2, file_type);
 		if (!node) {
 			missing++;
 			for (int c = 1; c <= columns.size(); c++) {
-				item->set_custom_color(c, DataTransferStyle::text_dim());
+				item->set_custom_color(c, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 			}
 			_add_note(i + 2, node_path, TTR("No such node. The row is skipped; no node is created."), false);
 			continue;
 		}
 		if (!file_type.is_empty() && node->get_class() != file_type && !ClassDB::is_parent_class(node->get_class(), file_type)) {
 			blocked = true;
-			item->set_custom_color(2, DataTransferStyle::bad_text());
+			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("bad_text")));
 			_add_note(i + 2, node_path, vformat(TTR("The node is a %s, the file says %s. The file is not read."), node->get_class(), file_type), true);
 			continue;
 		}
@@ -485,7 +485,7 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 				continue;
 			}
 			item->set_text(column + 1, _cell_text(change.old_value) + U" → " + _cell_text(change.new_value));
-			item->set_custom_color(column + 1, DataTransferStyle::number());
+			item->set_custom_color(column + 1, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 		}
 	}
 	preview_label->set_text(vformat(TTR("Preview: %d rows, %d find their node"), records.size(), found));
@@ -497,7 +497,7 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 		return;
 	}
 	pending.valid = true;
-	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
+	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
 	footer_label->set_text(vformat(TTR("Changes %d values on %d nodes; %d rows have no node and are skipped."), pending.changes.size(), found, missing));
 	// Grayed when it cannot change anything (`node-deserialize-preview.png`).
 	get_ok_button()->set_disabled(pending.changes.is_empty());
@@ -622,7 +622,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	add_child(root);
 
 	HBoxContainer *file_row = memnew(HBoxContainer);
-	file_row->add_child(DataTransferStyle::make_label(TTR("File"), DataTransferStyle::text_label(), 110));
+	file_row->add_child(DataTransferStyle::make_label(TTR("File"), DataTransferStyle::label_head(), 110));
 	file_edit = memnew(LineEdit);
 	file_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	DataTransferStyle::apply_input(file_edit);
@@ -636,7 +636,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	root->add_child(file_row);
 
 	HBoxContainer *mode_row = memnew(HBoxContainer);
-	mode_label = DataTransferStyle::make_label(TTR("Mode"), DataTransferStyle::text_label(), 110);
+	mode_label = DataTransferStyle::make_label(TTR("Mode"), DataTransferStyle::label_head(), 110);
 	mode_row->add_child(mode_label);
 	Ref<ButtonGroup> mode_group;
 	mode_group.instantiate();
@@ -655,7 +655,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	root->add_child(mode_row);
 
 	HBoxContainer *list_row = memnew(HBoxContainer);
-	list_label = DataTransferStyle::make_label(TTR("List"), DataTransferStyle::text_label(), 110);
+	list_label = DataTransferStyle::make_label(TTR("List"), DataTransferStyle::label_head(), 110);
 	list_row->add_child(list_label);
 	list_choice = memnew(OptionButton);
 	list_choice->set_tooltip_text(TTR("The file holds several named lists: pick the one to read."));
@@ -664,7 +664,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	root->add_child(list_row);
 
-	preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_label());
+	preview_label = DataTransferStyle::make_label(String(), DataTransferStyle::label_head());
 	root->add_child(preview_label);
 	preview_tree = memnew(Tree);
 	DataTransferStyle::apply_table(preview_tree);
@@ -690,7 +690,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 
 	// `deserialize-preview.png`: the footer line sits left in the button row, [Cancel] [Deserialize] right.
 	DataTransferStyle::arrange_footer(this);
-	footer_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning(), 360);
+	footer_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning(), 360);
 	footer_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	Node *footer = get_ok_button()->get_parent();
 	footer->add_child(footer_label);

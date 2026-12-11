@@ -47,14 +47,10 @@ class FileDataModeSwitch : public PanelContainer {
 	StringName dock; // `edited_in` of the document while this dock edits.
 	String unavailable_note;
 
-	bool updating = false; // An override on self sends THEME_CHANGED again.
 	void _update();
 	void _view_pressed();
 	void _edit_pressed();
 	void _mode_changed(int p_mode) { _update(); }
-
-protected:
-	void _notification(int p_what);
 
 public:
 	// The document the switch controls (null: the switch is hidden, as for SQLite and binary files). `p_dock` names this dock

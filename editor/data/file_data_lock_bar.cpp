@@ -31,7 +31,6 @@
 #include "file_data_lock_bar.h"
 
 #include "core/object/callable_mp.h"
-#include "editor/data/file_data_style.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -45,16 +44,7 @@ void FileDataLockBar::_update() {
 		return;
 	}
 	const String dock = String(document->get_edited_in());
-	updating = true;
 	note->set_text(dock.is_empty() ? TTR("Edited in a dock. Read-only here.") : vformat(TTR("Edited in the %s dock. Read-only here."), dock));
-	add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::NOTICE_BACKGROUND, EDSCALE, 10, 5));
-	note->add_theme_color_override(SceneStringName(font_color), FileDataStyle::NOTICE_TEXT);
-	const Ref<StyleBoxFlat> normal = FileDataStyle::make_box(FileDataStyle::BUTTON, EDSCALE, 7, 3, 3);
-	switch_button->add_theme_style_override(SNAME("normal"), normal);
-	switch_button->add_theme_style_override(SceneStringName(pressed), normal);
-	switch_button->add_theme_style_override(SceneStringName(hover), FileDataStyle::make_box(FileDataStyle::BUTTON.lightened(0.08), EDSCALE, 7, 3, 3));
-	switch_button->add_theme_color_override(SceneStringName(font_color), Color::html("dfe4ec"));
-	updating = false;
 }
 
 void FileDataLockBar::_switch_pressed() {
@@ -74,23 +64,16 @@ void FileDataLockBar::set_document(const Ref<EditorDataDocument> &p_document) {
 	_update();
 }
 
-void FileDataLockBar::_notification(int p_what) {
-	switch (p_what) {
-		case NOTIFICATION_THEME_CHANGED: {
-			if (!updating) {
-				_update();
-			}
-		} break;
-	}
-}
-
 FileDataLockBar::FileDataLockBar() {
+	set_theme_type_variation(SNAME("FileDataNoticeBar"));
 	HBoxContainer *row = memnew(HBoxContainer);
 	row->add_theme_constant_override("separation", 8 * EDSCALE);
 	add_child(row);
 	note = memnew(Label);
+	note->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
 	row->add_child(note);
 	switch_button = memnew(Button);
+	switch_button->set_theme_type_variation(SNAME("FileDataButton"));
 	switch_button->set_text(TTR("Switch to View Mode"));
 	switch_button->set_tooltip_text(TTR("Make the text editable again. The dock shows the file read-only."));
 	switch_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataLockBar::_switch_pressed));

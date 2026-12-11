@@ -44,46 +44,34 @@ class PanelContainer;
 class Tree;
 class Window;
 
-// The look of the SQLite Database dock and its dialogs, as drawn in the mock-ups (#877): flat panels, a title bar, a
-// header bar per list, flat buttons with a blue main button, dark inputs. All colors are here; sizes are scaled with
-// EDSCALE. The dark theme uses the colors of the mock-ups, a light theme derives them from the editor theme.
+// The look of the SQLite Database dock and its dialogs, as drawn in the mock-ups (#877): flat panels, a title bar, a header
+// bar per list, flat buttons with a blue main button, dark inputs. The editor theme owns it (DataFileStyles, #893): the controls
+// get a type variation here, and the palette is read from the theme type "FileData" for the code that colors single items.
 struct SQLiteDatabaseDockStyle {
-private:
-	static SQLiteDatabaseDockStyle _make(const Color &p_base, const Color &p_accent, const Color &p_font);
-
-public:
 	Color panel; // The dock and dialog body.
 	Color title; // The title bar, the status line.
 	Color head; // The header bar of a list, the toolbar.
 	Color table_header; // The column titles of a grid.
-	Color button;
-	Color primary;
-	Color primary_text;
 	Color input;
-	Color selected; // The selected list item.
-	Color border;
 	Color text;
 	Color text_head;
 	Color text_dim;
 	Color text_faint;
 	Color number;
-	Color row_alt;
-	Color type_name; // The declared type in a column title.
-	Color warning_text;
 	Color accent; // A pending cell.
+	Color bad_background; // The row of a failed write.
 
 	static SQLiteDatabaseDockStyle make(const Control *p_for);
 	static SQLiteDatabaseDockStyle make(const Window *p_for);
 
-	Ref<StyleBoxFlat> box(const Color &p_color, int p_radius = 0, int p_margin_x = 0, int p_margin_y = 0) const;
-	void style_button(Button *p_button, bool p_primary = false, bool p_flat = false) const;
-	void style_line_edit(LineEdit *p_edit) const;
-	void style_option_button(OptionButton *p_button) const;
-	void style_tree(Tree *p_tree, bool p_list) const;
-	void style_grid(DataTableGrid *p_grid) const;
-	// A bar: a PanelContainer with the color and the padding.
-	void style_bar(PanelContainer *p_panel, const Color &p_color, int p_margin_x, int p_margin_y) const;
-	// The body, the main button (the OK button) and the Cancel button of a dialog.
-	void style_dialog(ConfirmationDialog *p_dialog) const;
-	void style_label(Label *p_label, const Color &p_color, int p_size_delta = 0) const;
+	static void style_button(Button *p_button, bool p_primary = false, bool p_flat = false);
+	static void style_line_edit(LineEdit *p_edit);
+	static void style_option_button(OptionButton *p_button);
+	static void style_tree(Tree *p_tree, bool p_list);
+	static void style_grid(DataTableGrid *p_grid);
+	// A bar: a PanelContainer with the variation (FileDataPanel, FileDataTabBar, FileDataHeadBar, FileDataTitleBar).
+	static void style_bar(PanelContainer *p_panel, const StringName &p_variation);
+	// The body, the main button (the OK button) and the Cancel button of a dialog. Call it once, in the constructor.
+	static void style_dialog(ConfirmationDialog *p_dialog);
+	static void style_label(Label *p_label, const StringName &p_variation);
 };

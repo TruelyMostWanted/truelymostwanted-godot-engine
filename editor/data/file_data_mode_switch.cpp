@@ -31,7 +31,6 @@
 #include "file_data_mode_switch.h"
 
 #include "core/object/callable_mp.h"
-#include "editor/data/file_data_style.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
@@ -43,7 +42,6 @@ static Button *_make_part(const String &p_text) {
 	button->set_text(p_text);
 	button->set_toggle_mode(true);
 	button->set_focus_mode(Control::FOCUS_NONE); // The keys stay with the table.
-	button->set_theme_type_variation("FlatButton");
 	return button;
 }
 
@@ -60,25 +58,10 @@ void FileDataModeSwitch::_update() {
 	view_button->set_tooltip_text(unavailable ? tip : TTR("View Mode: the text is edited in the script editor. The dock shows it read-only."));
 	edit_button->set_tooltip_text(unavailable ? tip : TTR("Edit Mode: the dock edits the file. The script editor is locked and follows every change."));
 
-	updating = true;
-	add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::BORDER, EDSCALE, 0, 0, 3, FileDataStyle::BORDER, 1));
 	// The parts of the mock-up: gray, the active one blue and bold.
-	const float scale = EDSCALE;
 	for (Button *button : { view_button, edit_button }) {
-		const bool active = button->is_pressed();
-		const Color fill = active ? FileDataStyle::ACCENT : FileDataStyle::BUTTON;
-		Ref<StyleBoxFlat> box = FileDataStyle::make_box(fill, scale, 10, 4);
-		button->add_theme_style_override(SNAME("normal"), box);
-		button->add_theme_style_override(SceneStringName(pressed), box);
-		button->add_theme_style_override(SNAME("disabled"), box);
-		button->add_theme_style_override(SceneStringName(hover), FileDataStyle::make_box(active ? fill : fill.lightened(0.08), scale, 10, 4));
-		button->add_theme_style_override(SNAME("hover_pressed"), box);
-		const Color text = active ? Color(1, 1, 1) : Color::html("dfe4ec");
-		for (const StringName &name : { StringName("font_color"), StringName("font_pressed_color"), StringName("font_hover_color"), StringName("font_hover_pressed_color"), StringName("font_disabled_color") }) {
-			button->add_theme_color_override(name, text);
-		}
+		button->set_theme_type_variation(button->is_pressed() ? SNAME("FileDataActiveModeButton") : SNAME("FileDataModeButton"));
 	}
-	updating = false;
 }
 
 void FileDataModeSwitch::_view_pressed() {
@@ -121,17 +104,8 @@ void FileDataModeSwitch::set_unavailable(const String &p_note) {
 	_update();
 }
 
-void FileDataModeSwitch::_notification(int p_what) {
-	switch (p_what) {
-		case NOTIFICATION_THEME_CHANGED: {
-			if (!updating) {
-				_update();
-			}
-		} break;
-	}
-}
-
 FileDataModeSwitch::FileDataModeSwitch() {
+	set_theme_type_variation(SNAME("FileDataModeSwitch"));
 	HBoxContainer *parts = memnew(HBoxContainer);
 	parts->add_theme_constant_override("separation", 0);
 	add_child(parts);
