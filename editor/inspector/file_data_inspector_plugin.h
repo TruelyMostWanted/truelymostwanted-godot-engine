@@ -50,7 +50,7 @@ public:
 		String file_name;
 		String format; // `JSON`.
 		String size; // `31 KiB`.
-		String content; // `1 list Â· 200 records Â· 10 names`, or the read error.
+		String content; // `1 list · 200 records · 10 names`, or the read error.
 		String layout; // The `<name>_data_layout.<ext>` file next to it, empty when there is none.
 		PackedStringArray columns; // The names of the preview table (the first PREVIEW_COLUMNS names of the first record).
 		Vector<PackedStringArray> rows; // The first PREVIEW_RECORDS records, one text per column.

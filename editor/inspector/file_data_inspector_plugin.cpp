@@ -34,6 +34,7 @@
 #include "core/io/text_file.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/pair.h"
+#include "editor/data/data_serialize_backend.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
@@ -80,10 +81,23 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	if (FileAccess::exists(layout)) {
 		summary.layout = layout.get_file();
 	}
-	if (format.is_null()) {
+	// The content through the serializer of the format, as Deserialize From reads it (the base EditorDataFormat has no reader).
+	const DataSerializeBackend::Format *serializer = nullptr;
+	const String extension = p_path.get_extension().to_lower();
+	for (const DataSerializeBackend::Format &candidate : DataSerializeBackend::get_formats()) {
+		if (extension == candidate.ending || (candidate.name == "YAML" && extension == "yml")) {
+			serializer = &candidate;
+			break;
+		}
+	}
+	Ref<DataResult> result;
+	if (serializer) {
+		result = DataSerializeBackend::read_plain(*serializer, p_path, DataSerializeBackend::create_options(*serializer));
+	} else if (format.is_valid()) {
+		result = format->read_file(p_path);
+	} else {
 		return summary;
 	}
-	const Ref<DataResult> result = format->read_file(p_path);
 	if (result.is_null() || !result->is_ok()) {
 		summary.content = result.is_valid() ? result->get_error_message() : String();
 		return summary;
@@ -104,7 +118,7 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 		}
 	}
 	summary.record_count = records;
-	summary.content = vformat(TTRN("%d list", "%d lists", lists.size()), lists.size()) + String::utf8(" Â· ") + vformat(TTRN("%d record", "%d records", records), records) + String::utf8(" Â· ") + vformat(TTRN("%d name", "%d names", names.size()), names.size());
+	summary.content = vformat(TTRN("%d list", "%d lists", lists.size()), lists.size()) + String(U" · ") + vformat(TTRN("%d record", "%d records", records), records) + String(U" · ") + vformat(TTRN("%d name", "%d names", names.size()), names.size());
 	if (lists.is_empty() || lists[0].is_empty() || lists[0][0].get_type() != Variant::DICTIONARY) {
 		return summary;
 	}
@@ -173,10 +187,13 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 		line->add_child(line_box);
 		Label *name = _make_label(row.first, FileDataStyle::TEXT_LABEL);
 		name->set_h_size_flags(Control::SIZE_FILL);
-		name->set_custom_minimum_size(Size2(120 * EDSCALE, 0));
+		name->set_custom_minimum_size(Size2(90 * EDSCALE, 0));
 		line_box->add_child(name);
+		// One line as drawn (`inspector-data-preview.png`); a narrow Inspector cuts it and the tooltip has it whole.
 		Label *value = _make_label(row.second, FileDataStyle::TEXT);
-		value->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		value->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		value->set_tooltip_text(row.second);
+		value->set_mouse_filter(Control::MOUSE_FILTER_PASS);
 		line_box->add_child(value);
 		column->add_child(line);
 	}
