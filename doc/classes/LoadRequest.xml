@@ -162,6 +162,14 @@
 				Completes [param count] units of a custom step (see [method add_custom]), up to [method get_total_count]. On the main thread the count changes at once; from another thread it is applied on the main thread with the next flush. Fails on steps that are not custom.
 			</description>
 		</method>
+		<method name="finish">
+			<return type="void" />
+			<param index="0" name="error" type="int" enum="Error" default="0" />
+			<param index="1" name="result" type="DataResult" default="null" />
+			<description>
+				Ends a custom step (see [method add_custom]) with [param error] and an optional [param result], for example the [DataResult] of a file that was parsed on a worker. With [constant OK] all units count as completed and the step finishes. With another error the step fails like a built-in load: [method get_state] is [constant STATE_FAILED], [method get_error] returns [param error] and [signal failed] follows. [method get_result] returns [param result] in both cases. Fails on steps that are not custom, on another thread than the main thread and on steps that are done.
+			</description>
+		</method>
 		<method name="get_completed_count" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -221,6 +229,12 @@
 			<return type="Dictionary" />
 			<description>
 				Returns all loaded resources of this request and its steps as a [Dictionary] from path to [Resource]. Files that failed and dependencies are left out.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the [DataResult] given to [method finish], or [code]null[/code].
 			</description>
 		</method>
 		<method name="get_state" qualifiers="const">
