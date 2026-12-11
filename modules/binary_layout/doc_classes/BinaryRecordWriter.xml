@@ -9,12 +9,12 @@
 		[codeblocks]
 		[gdscript]
 		var writer = BinaryRecordWriter.open("user://statistics.bin", layout)
-		writer.write_record({ "id": "kills", "value": 3 })
+		writer.write_record({ "id": "kills", "score": 3 })
 		writer.close()
 		[/gdscript]
 		[csharp]
 		var writer = BinaryRecordWriter.Open("user://statistics.bin", layout);
-		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "value", 3 } });
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "score", 3 } });
 		writer.Close();
 		[/csharp]
 		[/codeblocks]

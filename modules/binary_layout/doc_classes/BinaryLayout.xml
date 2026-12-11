@@ -12,14 +12,14 @@
 		[gdscript]
 		var layout = BinaryLayout.create_from_class(Statistic)
 		layout.set_text_size("id", 16) # bytes
-		var index = layout.find_field("value")
+		var index = layout.find_field("score")
 		layout.set_field_kind(index, BinaryLayout.FIELD_INT32)
 		print(layout.get_record_size()) # 16 + 4 = 20
 		[/gdscript]
 		[csharp]
 		var layout = BinaryLayout.CreateFromClass("Statistic");
 		layout.SetTextSize("id", 16); // bytes
-		int index = layout.FindField("value");
+		int index = layout.FindField("score");
 		layout.SetFieldKind(index, BinaryLayout.FieldKind.Int32);
 		GD.Print(layout.GetRecordSize()); // 16 + 4 = 20
 		[/csharp]

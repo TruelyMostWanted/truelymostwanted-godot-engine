@@ -181,7 +181,7 @@ static void _make_plan(const Ref<BinaryLayout> &p_layout, const Dictionary &p_fi
 				}
 			}
 		}
-		if (field.kind == BinaryLayout::FIELD_OBJECT && source.direct.is_empty()) {
+		if (field.kind == BinaryLayout::FIELD_OBJECT) {
 			for (const KeyValue<String, String> &entry : by_name) {
 				if (entry.key.begins_with(name + ".")) {
 					source.members.push_back(entry.value);
@@ -212,6 +212,22 @@ static Dictionary _prepare_row(const Ref<BinaryLayout> &p_layout, const TablePla
 	for (uint32_t i = 0; i < fields.size(); i++) {
 		const BinaryLayout::Field &field = fields[i];
 		const TablePlan::Source &source = p_plan.sources[i];
+		if (field.kind == BinaryLayout::FIELD_OBJECT) {
+			// The object is there if one of its fields has a value. A null object has `null` in its own column and in all of them.
+			bool present = false;
+			for (const String &member : source.members) {
+				if (p_row[member].get_type() != Variant::NIL) {
+					present = true;
+					break;
+				}
+			}
+			if (source.members.is_empty() && !source.direct.is_empty()) {
+				const Variant &value = p_row[source.direct];
+				present = value.get_type() != Variant::NIL && !(value.get_type() == Variant::BOOL && !bool(value));
+			}
+			record[String(field.name)] = present;
+			continue;
+		}
 		if (!source.direct.is_empty()) {
 			record[String(field.name)] = p_row[source.direct];
 			continue;
@@ -232,17 +248,6 @@ static Dictionary _prepare_row(const Ref<BinaryLayout> &p_layout, const TablePla
 					record[String(field.name)] = Color(values[0], values[1], values[2], values[3]);
 				}
 			}
-			continue;
-		}
-		if (field.kind == BinaryLayout::FIELD_OBJECT) {
-			bool present = false;
-			for (const String &member : source.members) {
-				if (p_row[member].get_type() != Variant::NIL) {
-					present = true;
-					break;
-				}
-			}
-			record[String(field.name)] = present;
 			continue;
 		}
 		if (BinaryLayout::normalize_name(String(field.name)) == "index") {
