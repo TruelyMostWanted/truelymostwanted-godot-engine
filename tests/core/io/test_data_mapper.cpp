@@ -637,3 +637,23 @@ TEST_CASE("[DataMapper] A dictionary key with a dot is escaped in flat column na
 }
 
 } // namespace TestDataMapper
+
+TEST_CASE("[DataMapper] A typed value of the declared type passes through plain_to_value") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings;
+	Ref<DataResult> result;
+	result.instantiate();
+	const PropertyInfo vector_info(Variant::VECTOR2, "position");
+	const Variant vector = mapper->plain_to_value(Vector2(5, 6), vector_info, settings, "position", result.ptr());
+	CHECK(result->is_ok());
+	CHECK(vector == Variant(Vector2(5, 6)));
+	const PropertyInfo color_info(Variant::COLOR, "color");
+	CHECK(mapper->plain_to_value(Color(0.25, 0.5, 0.75, 1), color_info, settings, "color", result.ptr()) == Variant(Color(0.25, 0.5, 0.75, 1)));
+	CHECK(result->is_ok());
+	const PropertyInfo object_info(Variant::OBJECT, "res", PROPERTY_HINT_RESOURCE_TYPE, "Resource");
+	Ref<Resource> resource;
+	resource.instantiate();
+	const Variant object = mapper->plain_to_value(resource, object_info, settings, "res", result.ptr());
+	CHECK(result->is_ok());
+	CHECK(object.get_validated_object() == resource.ptr());
+}
