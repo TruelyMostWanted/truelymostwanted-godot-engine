@@ -407,6 +407,50 @@ TEST_CASE("[SQLiteSerializer] One object alone, an empty list, empty values") {
 	_close(db);
 }
 
+TEST_CASE("[SQLiteSerializer] Columns and inner tables come from the class, not from the data") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_layout.db");
+	_register_classes();
+	// An empty typed list: the engine classes below the top still give their columns and inner tables.
+	TypedArray<SQLiteTestItem> none;
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "empty", none) == OK);
+	CHECK(_declared(db, "empty", "reward") == "<missing>");
+	CHECK(_declared(db, "empty", "objectives") == "<missing>");
+	CHECK(_declared(db, "empty", "reward.gold") == "INTEGER");
+	CHECK(db->has_table("empty.objectives"));
+	CHECK(_declared(db, "empty.objectives", "label") == "TEXT");
+
+	// Records whose engine-class lists are all empty: the inner table exists, and the same columns as with a full list.
+	TypedArray<SQLiteTestItem> bare;
+	bare.push_back(_item("shield", 80, 0));
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "bare", bare, _keyed("id")) == OK);
+	CHECK(db->has_table("bare.objectives"));
+	CHECK(db->get_row_count("bare.objectives") == 0);
+	CHECK(_declared(db, "bare", "objectives") == "<missing>");
+	CHECK(_declared(db, "bare.objectives", "done") == "INTEGER bool");
+	CHECK(_declared(db, "bare.objectives", "parent") == "TEXT");
+	TypedArray<SQLiteTestItem> target;
+	REQUIRE(SQLiteDeserializer::deserialize_table_into(db, "bare", target, _keyed("id")) == OK);
+	REQUIRE(target.size() == 1);
+	CHECK(Ref<SQLiteTestItem>(target[0])->get_objectives().is_empty());
+
+	// Colors as parts: the part columns exist without a row.
+	Ref<SQLiteOptions> parts;
+	parts.instantiate();
+	parts->get_mapping()->set_color_form(DataMapperOptions::COLOR_FORM_PARTS);
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "empty_parts", none, parts) == OK);
+	CHECK(_declared(db, "empty_parts", "tint.r") == "REAL color");
+	CHECK(_declared(db, "empty_parts", "tint") == "<missing>");
+	_close(db);
+}
+
+TEST_CASE("[SQLiteOptions] mapping is never null") {
+	Ref<SQLiteOptions> options;
+	options.instantiate();
+	CHECK(options->get_mapping().is_valid());
+	options->set_mapping(Ref<DataMapperOptions>());
+	CHECK(options->get_mapping().is_valid());
+}
+
 TEST_CASE("[SQLiteSerializer] Enums as numbers, colors as parts") {
 	Ref<SQLiteDatabase> db = _open("sqlite_module_forms.db");
 	Ref<SQLiteOptions> options = _keyed("id");

@@ -392,6 +392,54 @@ static void _rename_generated_key(Array &r_rows) {
 	}
 }
 
+// A record class whose variables become columns: a script class or an engine class that is no Resource (those are paths).
+static bool _is_record_class(const StringName &p_class) {
+	return !p_class.is_empty() && !(ClassDB::class_exists(p_class) && ClassDB::is_parent_class(p_class, "Resource"));
+}
+
+// The shape of the mapper, completed from the class layout where the mapper leaves a variable open: an engine class below the
+// top (a record or a list of records) and a color written as parts. Columns and inner tables come from the class, never from
+// the data, so an empty list or a null object gives the same tables as a full one (#861).
+static Variant _complete_shape(const Variant &p_shape, const Ref<DataLayout> &p_layout, const DataMapper::Settings &p_settings, const Ref<DataMapperOptions> &p_mapping, int p_depth) {
+	if (p_shape.get_type() != Variant::DICTIONARY || p_layout.is_null() || p_depth > 16) {
+		return p_shape;
+	}
+	DataMapper::Settings nested = p_settings;
+	nested.selection = nullptr; // The selection names the variables of the top class only.
+	Dictionary shape = Dictionary(p_shape).duplicate();
+	for (const Variant &name : shape.get_key_list()) {
+		const Ref<DataLayoutColumn> column = _find_column(p_layout, String(name));
+		if (column.is_null()) {
+			continue;
+		}
+		const Variant part = shape[name];
+		const Variant::Type type = column->get_value_type();
+		const StringName object_class = column->get_object_class();
+		if (type == Variant::COLOR && p_settings.color_form == DataMapperOptions::COLOR_FORM_PARTS) {
+			Dictionary parts;
+			parts["r"] = Variant();
+			parts["g"] = Variant();
+			parts["b"] = Variant();
+			parts["a"] = Variant();
+			shape[name] = parts;
+		} else if (type == Variant::OBJECT && column->get_effective_kind() == DataLayoutColumn::KIND_NONE && _is_record_class(object_class)) {
+			const Variant inner = part.get_type() == Variant::DICTIONARY ? part : DataMapper::get_singleton()->get_shape(String(object_class), nested);
+			if (inner.get_type() == Variant::DICTIONARY) {
+				shape[name] = _complete_shape(inner, DataLayout::create_from_class(String(object_class), p_mapping), p_settings, p_mapping, p_depth + 1);
+			}
+		} else if (type == Variant::ARRAY && _is_record_class(object_class)) {
+			const bool known = part.get_type() == Variant::ARRAY && !Array(part).is_empty();
+			const Variant inner = known ? Array(part)[0] : DataMapper::get_singleton()->get_shape(String(object_class), nested);
+			if (inner.get_type() == Variant::DICTIONARY) {
+				Array list;
+				list.push_back(_complete_shape(inner, DataLayout::create_from_class(String(object_class), p_mapping), p_settings, p_mapping, p_depth + 1));
+				shape[name] = list;
+			}
+		}
+	}
+	return shape;
+}
+
 // A column the shape names as one value, while the rows spread it into `<column>.<part>` columns or an inner table
 // `<table>.<column>` (an engine class below the top has no shape).
 static bool _is_spread(const String &p_column, const PackedStringArray &p_columns, const String &p_table, const Dictionary &p_tables) {
@@ -478,8 +526,8 @@ static Ref<DataResult> _make_plan(const Variant &p_value, const String &p_table,
 	}
 
 	const Variant record_class = _record_class(p_value);
-	const Variant shape = record_class.get_type() == Variant::NIL ? Variant() : mapper->get_shape(record_class, settings);
 	const Ref<DataLayout> layout = record_class.get_type() == Variant::NIL ? Ref<DataLayout>() : DataLayout::create_from_class(record_class, mapping);
+	const Variant shape = record_class.get_type() == Variant::NIL ? Variant() : _complete_shape(mapper->get_shape(record_class, settings), layout, settings, mapping, 0);
 	if (r_plan.user_key) {
 		const bool in_rows = !rows.is_empty() && rows[0].get_type() == Variant::DICTIONARY && Dictionary(rows[0]).has(key);
 		if (!in_rows && (!rows.is_empty() || _find_column(layout, key).is_null())) {
@@ -517,6 +565,11 @@ static Ref<DataResult> _make_plan(const Variant &p_value, const String &p_table,
 			column.key = main && (generated || (!key.is_empty() && column_name == key));
 			if (column_name == "index" || column_name == "parent" || generated) {
 				column.declared = _declared_by_values(table.rows, column_name);
+				const bool child_of_main = name.begins_with(p_table + ".") && DataMapper::split_column(name.substr(p_table.length() + 1)).size() == 1;
+				if (column.declared.is_empty() && column_name == "parent" && r_plan.user_key && child_of_main) {
+					// An empty inner table: the parent column takes the type of the key it points to, as a full one would.
+					column.declared = _declared_of_column(layout, key, rows, settings, mapping).get_slicec(' ', 0);
+				}
 				if (column.declared.is_empty()) {
 					column.declared = "INTEGER";
 				}
