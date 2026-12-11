@@ -186,14 +186,29 @@ static Ref<DataResult> _layout_for_read(const String &p_path, const Ref<XMLOptio
 
 // ---- Writing ----
 
+static bool _holds_only_objects(const Dictionary &p_source) {
+	const Array values = p_source.values();
+	for (int i = 0; i < values.size(); i++) {
+		if (values[i].get_type() != Variant::OBJECT) {
+			return false;
+		}
+	}
+	return !values.is_empty();
+}
+
 // The plain values of a call, ready for the writer: a list of records, or one value. A Dictionary is a list of entries with the
-// attribute `key`, plus `value` for a simple value or the attributes and children of the object.
+// attribute `key`, plus `value` for a simple value or the attributes and children of the object. An untyped Dictionary that does
+// not hold only objects is one object.
 static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<XMLOptions> &p_options) {
 	const Ref<DataResult> plain = DataMapper::get_singleton()->try_to_values(p_value, p_options->get_mapping());
 	if (!plain->is_ok() || p_value.get_type() != Variant::DICTIONARY || plain->get_value().get_type() != Variant::DICTIONARY) {
 		return plain;
 	}
 	const Dictionary source = p_value;
+	// An untyped Dictionary that is not made of objects is one object itself: the top element with its attributes.
+	if (!source.is_typed() && !_holds_only_objects(source)) {
+		return plain;
+	}
 	const Dictionary mapped = plain->get_value();
 	Array records;
 	const Array keys = mapped.keys();
