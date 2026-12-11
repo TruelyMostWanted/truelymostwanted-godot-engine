@@ -695,6 +695,15 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	Node *footer = get_ok_button()->get_parent();
 	footer->add_child(footer_label);
 	footer->move_child(footer_label, 0);
+	// The hint takes the free width (the spacers of the button row do not share it); the buttons keep one line height.
+	for (int i = 0; i < footer->get_child_count(); i++) {
+		Control *child = Object::cast_to<Control>(footer->get_child(i));
+		if (Object::cast_to<Button>(child)) {
+			child->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
+		} else if (child && child != footer_label) {
+			child->set_h_size_flags(Control::SIZE_FILL);
+		}
+	}
 
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
