@@ -346,12 +346,11 @@ Ref<DataResult> INIDeserializer::try_deserialize_from_file_into(const String &p_
 
 // ---- Requests ----
 
-// A request is a LoadRequest with one custom step. The work runs on a worker thread (in a slice of the main thread without
-// threads); the DataResult is the meta `result` of the request when the step is complete. Objects are mapped on the main
-// thread unless `build_on_worker` is set.
+// A request is a custom LoadRequest. The work runs on a worker thread (in a slice of the main thread without threads); the
+// DataResult is handed over to the main thread with finish(). Objects are mapped on the main thread unless `build_on_worker`
+// is set.
 struct INIJob {
 	Ref<LoadRequest> request;
-	Ref<LoadRequest> step;
 	Ref<INIOptions> options;
 	String path;
 	Variant value; // The plain values to write, or the target to fill.
@@ -366,8 +365,7 @@ static void _finish_job(int64_t p_job) {
 	if (job->reading && job->read.is_valid()) {
 		job->result = _with_target(job->read, job->value, job->options); // The objects are built on the main thread.
 	}
-	job->request->set_meta("result", job->result);
-	job->step->complete_unit();
+	job->request->finish(job->result->get_error(), job->result);
 	memdelete(job);
 }
 
@@ -402,8 +400,7 @@ static void _job_slice(int64_t p_job) {
 
 static Ref<LoadRequest> _start_job(INIJob *p_job, const Ref<INIOptions> &p_options, const StringName &p_name) {
 	p_job->options = Ref<INIOptions>(p_options->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL));
-	p_job->request.instantiate();
-	p_job->step = p_job->request->add_custom(p_name, 1);
+	p_job->request = LoadRequest::create_custom(p_name, 1);
 	const Ref<LoadRequest> request = p_job->request;
 	request->start();
 #ifdef THREADS_ENABLED

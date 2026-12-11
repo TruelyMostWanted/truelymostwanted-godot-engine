@@ -6,7 +6,7 @@
 	<description>
 		[INISerializer] writes objects, typed arrays, dictionaries and values as INI. It is static; the type is never in the file. An array is a list of numbered sections, one object or dictionary alone is the keys without a section. A resource is written as its path.
 		[method serialize_to_file] also writes the layout file [code]&lt;name&gt;_data_layout.ini[/code] next to the data when the value holds typed objects or [member INIOptions.layout] is set. The layout file holds one record per column with [code]name[/code], [code]type[/code], [code]kind[/code], [code]enum_names[/code] and [code]object_class[/code].
-		The [code]try_[/code] calls return a [DataResult] and print nothing. The [code]request_[/code] call runs on a worker thread (in slices of the main thread on the Web) and returns a [LoadRequest]; its meta [code]result[/code] holds the [DataResult] when the request is finished.
+		The [code]try_[/code] calls return a [DataResult] and print nothing. The [code]request_[/code] call runs on a worker thread (in slices of the main thread on the Web) and returns a [LoadRequest]; [method LoadRequest.get_result] returns the [DataResult] when the request is finished, and [method LoadRequest.get_error] the error of a failure.
 		[codeblocks]
 		[gdscript]
 		var text = INISerializer.serialize(items)

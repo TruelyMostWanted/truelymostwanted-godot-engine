@@ -60,7 +60,7 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="INIOptions" default="null" />
 			<description>
-				Reads the file on a worker thread and fills [param target] on the main thread, or on the worker with [member INIOptions.build_on_worker]. The meta [code]result[/code] of the request holds the [DataResult].
+				Reads the file on a worker thread and fills [param target] on the main thread, or on the worker with [member INIOptions.build_on_worker]. [method LoadRequest.get_result] of the request returns the [DataResult].
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">
