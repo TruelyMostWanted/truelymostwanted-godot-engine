@@ -1,0 +1,190 @@
+/**************************************************************************/
+/*  test_data_serialize_backend.cpp                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_data_serialize_backend)
+
+#ifdef TOOLS_ENABLED
+
+#include "core/io/data_mapper_options.h"
+#include "core/io/property_selection.h"
+#include "core/object/class_db.h"
+#include "core/variant/typed_array.h"
+#include "editor/data/data_serialize_backend.h"
+#include "editor/data/data_transfer_request.h"
+
+namespace TestDataSerializeBackend {
+
+class SerializeBackendTestItem : public Resource {
+	GDCLASS(SerializeBackendTestItem, Resource);
+
+	String item_name;
+	int64_t hp = 10;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &SerializeBackendTestItem::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &SerializeBackendTestItem::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &SerializeBackendTestItem::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &SerializeBackendTestItem::get_hp);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "hp"), "set_hp", "get_hp");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_hp(int64_t p_value) { hp = p_value; }
+	int64_t get_hp() const { return hp; }
+};
+
+static Array _make_items(int p_count) {
+	static bool registered = false;
+	if (!registered) {
+		GDREGISTER_CLASS(SerializeBackendTestItem);
+		registered = true;
+	}
+	Array items;
+	items.set_typed(Variant::OBJECT, "SerializeBackendTestItem", Variant());
+	for (int i = 0; i < p_count; i++) {
+		Ref<SerializeBackendTestItem> item;
+		item.instantiate();
+		item->set_item_name(vformat("item_%d", i));
+		item->set_hp(i);
+		items.push_back(item);
+	}
+	return items;
+}
+
+static Ref<Resource> _new_json_options() {
+	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("JSONOptions")));
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Formats come in the fixed order") {
+	const Vector<DataSerializeBackend::Format> &formats = DataSerializeBackend::get_formats();
+	for (const DataSerializeBackend::Format &format : formats) {
+		CHECK(DataSerializeBackend::find_format(format.name) != nullptr);
+		CHECK(!format.ending.is_empty());
+	}
+	if (formats.size() > 1) {
+		CHECK(formats[0].name == "JSON");
+	}
+	CHECK(DataSerializeBackend::find_format("No Such Format") == nullptr);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Names and sizes") {
+	CHECK(DataSerializeBackend::get_default_name("res://data/Items.tres") == "items");
+	CHECK(DataSerializeBackend::get_default_name(String()) == "data");
+	CHECK(DataSerializeBackend::human_size(100) == "100 B");
+	CHECK(DataSerializeBackend::human_size(38 * 1024) == "38 KiB");
+	CHECK(DataSerializeBackend::human_size(1) == "1 B");
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Record class, source text and variables") {
+	const Array items = _make_items(3);
+	CHECK(DataSerializeBackend::get_record_class(items) == "SerializeBackendTestItem");
+	CHECK(DataSerializeBackend::describe_source("items.tres", "Entries", items) == "items.tres · Entries (Array[SerializeBackendTestItem], size 3)");
+	const Vector<String> variables = DataSerializeBackend::get_variables(items);
+	CHECK(variables.has("item_name"));
+	CHECK(variables.has("hp"));
+	ERR_PRINT_OFF;
+	CHECK(DataSerializeBackend::get_variables(Variant(5)).is_empty());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] JSON plan lists the data and the layout file") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
+	if (!format) {
+		return;
+	}
+	const Array items = _make_items(4);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	Vector<DataSerializeBackend::PlannedFile> files;
+	String message;
+	CHECK(DataSerializeBackend::plan_files(*format, "user://plan_items.json", items, options, Ref<Resource>(), true, true, files, message) == OK);
+	REQUIRE(files.size() == 2);
+	CHECK(files[0].path == "user://plan_items.json");
+	CHECK(!files[0].is_layout);
+	CHECK(files[1].is_layout);
+	CHECK(files[1].path.contains("_data_layout"));
+	files.clear();
+	CHECK(DataSerializeBackend::plan_files(*format, "user://plan_items.json", items, options, Ref<Resource>(), true, false, files, message) == OK);
+	CHECK(files.size() == 1);
+}
+
+TEST_CASE("[Editor][DataTransferMemory] The selection of the mapping survives the memory") {
+	if (!ClassDB::class_exists("JSONOptions")) {
+		return;
+	}
+	Ref<Resource> options = _new_json_options();
+	REQUIRE(options.is_valid());
+	Ref<DataMapperOptions> mapping = options->get("mapping");
+	REQUIRE(mapping.is_valid());
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	PackedStringArray chosen;
+	chosen.push_back("hp");
+	selection->set_properties(chosen);
+	mapping->set_selection(selection);
+
+	const Dictionary stored = DataTransferMemory::options_to_dict(options);
+	REQUIRE(stored.has("mapping"));
+	CHECK(Dictionary(stored["mapping"]).has("selection_properties"));
+
+	Ref<Resource> fresh = _new_json_options();
+	DataTransferMemory::options_from_dict(fresh, stored);
+	Ref<DataMapperOptions> fresh_mapping = fresh->get("mapping");
+	REQUIRE(fresh_mapping.is_valid());
+	REQUIRE(fresh_mapping->get_selection().is_valid());
+	CHECK(fresh_mapping->get_selection()->get_properties() == chosen);
+
+	// No selection: nothing is stored.
+	mapping->set_selection(Ref<PropertySelection>());
+	CHECK(!Dictionary(DataTransferMemory::options_to_dict(options)["mapping"]).has("selection_properties"));
+}
+
+TEST_CASE("[Editor][DataTransferMemory] Unknown keys are skipped") {
+	if (!ClassDB::class_exists("JSONOptions")) {
+		return;
+	}
+	Ref<Resource> options = _new_json_options();
+	Dictionary values;
+	values["indent"] = "  ";
+	values["no_such_option"] = 1;
+	ERR_PRINT_OFF;
+	DataTransferMemory::options_from_dict(options, values);
+	ERR_PRINT_ON;
+	CHECK(String(options->get("indent")) == "  ");
+}
+
+} // namespace TestDataSerializeBackend
+
+#endif // TOOLS_ENABLED

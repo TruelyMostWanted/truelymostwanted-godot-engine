@@ -4,7 +4,7 @@
 		A connection to an SQLite database file.
 	</brief_description>
 	<description>
-		[SQLiteDatabase] opens an SQLite 3 database file and runs SQL on it. All file access goes through [FileAccess], so databases work in [code]user://[/code] (also on the Web, where [code]user://[/code] is stored in IndexedDB), in absolute paths, and read-only in [code]res://[/code] and exported PCK files.
+		[SQLiteDatabase] opens an SQLite 3 database file and runs SQL on it. All file access goes through [FileAccess], so databases work in [code]user://[/code] (also on the Web, where [code]user://[/code] is stored in IndexedDB), in absolute paths, and read-only in [code]res://[/code] of a running or exported project and in PCK files. The editor can also write [code]res://[/code].
 		[codeblock]
 		var db = SQLiteDatabase.new()
 		if db.open("user://save.db") != OK:
@@ -28,7 +28,7 @@
 		[/codeblock]
 		The schema methods ([method get_table_names], [method has_table], [method get_columns], [method get_column_names], [method get_column_count], [method get_row_count]) take plain table names (no schema prefix) and never paste them into SQL unquoted. For an unknown table they return an empty result or [code]-1[/code] and set [method get_last_error] to [constant ERR_DOES_NOT_EXIST].
 		[b]Note:[/b] [method @GDScript.load] returns the same object for the same file while it is in use. For a second, separate connection, create one with [code]SQLiteDatabase.new()[/code] and open the path explicitly.
-		[b]Note:[/b] Databases in [code]res://[/code] are read-only for scripts, also in the editor (the editor's Data Tables dock can still change them). To modify a database shipped with the project, copy it to [code]user://[/code] first, for example with [method DirAccess.copy_absolute].
+		[b]Note:[/b] Databases in [code]res://[/code] are read-only while a project runs and in exported projects. Code that runs inside the editor (tool scripts, the SQLite Database dock) can change them. To modify a database shipped with the project, copy it to [code]user://[/code] first, for example with [method DirAccess.copy_absolute].
 		[b]Note:[/b] On the Web, the rollback journal is kept in memory and the database file is written to IndexedDB on every commit.
 	</description>
 	<tutorials>
@@ -169,7 +169,7 @@
 			<description>
 				Opens the database at [param path], closing a database that is already open. [param path] can be any path [FileAccess] can open, such as [code]user://save.db[/code] or [code]res://data/items.db[/code].
 				If [param path] is empty, opens the file this resource was loaded from (see [member Resource.resource_path]). A loaded file in [code]res://[/code] then always opens with [constant OPEN_MODE_READ_ONLY]. Returns [constant ERR_INVALID_PARAMETER] if the database was not loaded from a file.
-				Returns [constant ERR_FILE_NOT_FOUND] if the file does not exist and [param mode] is not [constant OPEN_MODE_CREATE], [constant ERR_FILE_NO_PERMISSION] for a writable mode on a [code]res://[/code] path, [constant ERR_FILE_CORRUPT] if the file is not an SQLite database, and [constant ERR_FILE_CANT_OPEN] if the file can't be opened.
+				Returns [constant ERR_FILE_NOT_FOUND] if the file does not exist and [param mode] is not [constant OPEN_MODE_CREATE], [constant ERR_FILE_NO_PERMISSION] for a writable mode on a [code]res://[/code] path outside the editor, [constant ERR_FILE_CORRUPT] if the file is not an SQLite database, and [constant ERR_FILE_CANT_OPEN] if the file can't be opened.
 			</description>
 		</method>
 		<method name="prepare">

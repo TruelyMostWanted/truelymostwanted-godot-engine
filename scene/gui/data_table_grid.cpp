@@ -684,7 +684,7 @@ int DataTableGrid::get_column_width(int p_column) const {
 		const float scale = get_theme_default_base_scale();
 		float width = 48 * scale;
 		if (theme_cache.title_button_font.is_valid()) {
-			String title = _get_column_title(p_column);
+			String title = _get_column_title(p_column) + " " + _get_column_title_suffix(p_column);
 			if (column_types_visible) {
 				title += "  " + Variant::get_type_name(table->get_column_type(p_column));
 			}
@@ -865,7 +865,16 @@ DataTableGrid::TitleLayout DataTableGrid::_get_title_layout(int p_column) const 
 			}
 		}
 	}
-	layout.name = Rect2(x, title.position.y, MAX(0, right - x), title.size.y);
+	layout.suffix_text = _get_column_title_suffix(p_column);
+	float name_width = MAX(0, right - x);
+	if (!layout.suffix_text.is_empty()) {
+		// The name keeps its width; the suffix follows it and is cut by the column's edge.
+		const float full = font->get_string_size(_get_column_title(p_column), HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.title_button_font_size).x;
+		name_width = MIN(name_width, full);
+		const float suffix_x = x + name_width + theme_cache.h_separation;
+		layout.suffix = Rect2(suffix_x, title.position.y, MAX(0, right - suffix_x), title.size.y);
+	}
+	layout.name = Rect2(x, title.position.y, name_width, title.size.y);
 	return layout;
 }
 
@@ -974,9 +983,10 @@ void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, con
 	const Color color = custom_color.a > 0 ? custom_color : p_color;
 	if (!table->has_cell(p_row, p_column)) {
 		// Absent: a dimmed dash, so an absent cell differs from an empty text.
-		const String dash = String::chr(0x2013);
-		const float baseline = p_rect.position.y + (p_rect.size.y - theme_cache.font->get_height(theme_cache.font_size)) / 2 + theme_cache.font->get_ascent(theme_cache.font_size);
-		draw_string(theme_cache.font, Point2(p_rect.position.x + margin, baseline), dash, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
+		const String dash = absent_text.is_empty() ? String::chr(0x2013) : absent_text;
+		const Ref<Font> &absent_font = theme_cache.absent_font.is_valid() ? theme_cache.absent_font : theme_cache.font;
+		const float baseline = p_rect.position.y + (p_rect.size.y - absent_font->get_height(theme_cache.font_size)) / 2 + absent_font->get_ascent(theme_cache.font_size);
+		draw_string(absent_font, Point2(p_rect.position.x + margin, baseline), dash, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
 		return;
 	}
 	const Variant::Type type = table->get_column_type(p_column);
@@ -1004,7 +1014,7 @@ void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, con
 		line = *cached;
 	} else {
 		line.instantiate();
-		line->add_string(_get_cell_text(p_row, p_column), theme_cache.font, theme_cache.font_size);
+		line->add_string(_get_cell_text(p_row, p_column), _is_cell_italic(p_row, p_column) && theme_cache.absent_font.is_valid() ? theme_cache.absent_font : theme_cache.font, theme_cache.font_size);
 		line->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		line->set_horizontal_alignment(_data_table_grid_is_number(type) || _data_table_grid_is_number(value.get_type()) ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
 		text_cache.insert(key, line);
@@ -1205,11 +1215,16 @@ void DataTableGrid::_notification(int p_what) {
 						if (layout.type_icon.is_valid()) {
 							draw_texture(layout.type_icon, layout.type.position);
 						} else {
-							draw_string(title_font, Point2(layout.type.position.x, baseline), layout.type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, theme_cache.font_disabled_color);
+							draw_string(title_font, Point2(layout.type.position.x, baseline), layout.type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, theme_cache.title_type_color);
 						}
 					}
 					if (layout.name.has_area()) {
 						draw_string(title_font, Point2(layout.name.position.x, baseline), _get_column_title(column), HORIZONTAL_ALIGNMENT_LEFT, layout.name.size.x, title_size, theme_cache.title_button_color);
+					}
+					if (layout.suffix.has_area()) {
+						const int suffix_size = MAX(1, title_size - 2);
+						const float suffix_baseline = baseline + (title_font->get_ascent(suffix_size) - title_font->get_ascent(title_size)) / 2.0;
+						draw_string(title_font, Point2(layout.suffix.position.x, suffix_baseline), layout.suffix_text, HORIZONTAL_ALIGNMENT_LEFT, layout.suffix.size.x, suffix_size, theme_cache.title_type_color);
 					}
 				}
 				if (number_width > 0 && theme_cache.title_button_style.is_valid()) {
@@ -3195,6 +3210,11 @@ void DataTableGrid::set_column_titles_visible(bool p_visible) {
 	queue_redraw();
 }
 
+void DataTableGrid::set_absent_text(const String &p_text) {
+	absent_text = p_text;
+	queue_redraw();
+}
+
 void DataTableGrid::set_column_types_visible(bool p_visible) {
 	column_types_visible = p_visible;
 	for (ColumnView &view : column_views) {
@@ -3417,10 +3437,12 @@ void DataTableGrid::_bind_methods() {
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, font_size);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, title_button_font);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, title_button_font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, absent_font);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_selected_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_disabled_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_button_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_type_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_header_duplicate_color);
 

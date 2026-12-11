@@ -31,10 +31,11 @@
 #include "sqlite_editor_plugin.h"
 
 #include "../sqlite_database.h"
+#include "sqlite_database_dock.h"
 
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
-#include "editor/data/data_table_editor.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/label.h"
@@ -169,20 +170,22 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 
 void SQLiteEditorPlugin::edit(Object *p_object) {
 	// The dock stays at the last database when something else is edited (ARCHITECTURE.md 7.3).
+	const SQLiteDatabase *database = Object::cast_to<SQLiteDatabase>(p_object);
 	if (handles(p_object)) {
-		DataTableEditor::get_singleton()->edit(Ref<Resource>(Object::cast_to<SQLiteDatabase>(p_object)));
+		dock->edit_path(database->get_path());
 	}
 }
 
 bool SQLiteEditorPlugin::handles(Object *p_object) const {
-	// Double-click on a database file; a database without a file has no tables to edit.
+	// Double-click on a database file, with or without tables; a database without a file has nothing to show.
 	const SQLiteDatabase *database = Object::cast_to<SQLiteDatabase>(p_object);
 	return database && !database->is_built_in() && ResourceFormatLoaderSQLite::is_database_path(database->get_path());
 }
 
 void SQLiteEditorPlugin::make_visible(bool p_visible) {
+	// Opens only: the dock closes with its own close button.
 	if (p_visible) {
-		DataTableEditor::get_singleton()->make_visible();
+		dock->make_visible();
 	}
 }
 
@@ -191,18 +194,22 @@ String SQLiteEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
 	if (!p_for_scene.is_empty()) {
 		return String();
 	}
-	const PackedStringArray paths = DataTableEditor::get_singleton()->get_unsaved_paths();
+	const PackedStringArray paths = dock->get_unsaved_paths();
 	return paths.is_empty() ? String() : TTR("Save the pending edits of these databases before closing?") + "\n" + String("\n").join(paths);
 }
 
 void SQLiteEditorPlugin::save_external_data() {
 	// A failed save keeps the edits pending, so get_unsaved_status() asks again; the dock shows why.
-	if (!DataTableEditor::get_singleton()->save_all()) {
-		DataTableEditor::get_singleton()->make_visible();
+	if (!dock->save_all()) {
+		dock->make_visible();
 	}
 }
 
 SQLiteEditorPlugin::SQLiteEditorPlugin() {
+	dock = memnew(SQLiteDatabaseDock);
+	EditorDockManager::get_singleton()->add_dock(dock);
+	dock->close();
+
 	Ref<EditorInspectorPluginSQLite> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);

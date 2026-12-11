@@ -106,6 +106,8 @@ private:
 		Rect2 name;
 		Ref<Texture2D> type_icon;
 		String type_name;
+		Rect2 suffix;
+		String suffix_text;
 	};
 
 	struct AccessibilityRow {
@@ -128,6 +130,7 @@ private:
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
 	bool applying_filter = false;
+	String absent_text; // Drawn in an absent cell; empty: a dimmed dash.
 
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
@@ -230,10 +233,12 @@ private:
 		int font_size = 0;
 		Ref<Font> title_button_font;
 		int title_button_font_size = 0;
+		Ref<Font> absent_font;
 		Color font_color;
 		Color font_selected_color;
 		Color font_disabled_color;
 		Color title_button_color;
+		Color title_type_color;
 		Color guide_color;
 		Color row_header_duplicate_color;
 
@@ -366,6 +371,10 @@ protected:
 	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
 	// The name drawn in a column title; the default is the column name. A subclass shows readable titles here.
 	virtual String _get_column_title(int p_column) const;
+	// A second text after the name in a column title, drawn small in title_type_color (a type, a key mark); C++ only.
+	virtual String _get_column_title_suffix(int p_column) const { return String(); }
+	// Whether the cell is drawn in the absent_font (italic, as the absent text); C++ only.
+	virtual bool _is_cell_italic(int p_row, int p_column) const { return false; }
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).
@@ -427,6 +436,10 @@ public:
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
 	void set_column_edit(BitField<ColumnPermission> p_edit);
 	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
+
+	// The text drawn in an absent cell (SQLite: NULL); the default is a dimmed dash. C++ only.
+	void set_absent_text(const String &p_text);
+	String get_absent_text() const { return absent_text; }
 
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const { return filter_text; }

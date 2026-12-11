@@ -268,6 +268,7 @@ void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	for (const char *color_name : { "font_color", "font_selected_color", "font_disabled_color", "title_button_color", "guide_color" }) {
 		p_theme->set_color(color_name, grid, p_theme->get_color(color_name, tree));
 	}
+	p_theme->set_color("title_type_color", grid, p_theme->get_color("font_disabled_color", tree));
 	for (const char *font_name : { "font", "title_button_font" }) {
 		p_theme->set_font(font_name, grid, p_theme->get_font(font_name, tree));
 	}
