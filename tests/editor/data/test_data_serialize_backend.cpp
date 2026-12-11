@@ -111,7 +111,7 @@ TEST_CASE("[Editor][DataSerializeBackend] Names and sizes") {
 TEST_CASE("[Editor][DataSerializeBackend] Record class, source text and variables") {
 	const Array items = _make_items(3);
 	CHECK(DataSerializeBackend::get_record_class(items) == "SerializeBackendTestItem");
-	CHECK(DataSerializeBackend::describe_source("items.tres", "Entries", items) == "items.tres · Entries (Array[SerializeBackendTestItem], size 3)");
+	CHECK(DataSerializeBackend::describe_source("items.tres", "Entries", items) == U"items.tres · Entries (Array[SerializeBackendTestItem], size 3)");
 	const Vector<String> variables = DataSerializeBackend::get_variables(items);
 	CHECK(variables.has("item_name"));
 	CHECK(variables.has("hp"));

@@ -79,7 +79,8 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 			header_added = true;
 		}
 		HBoxContainer *row = memnew(HBoxContainer);
-		row->add_child(DataTransferStyle::make_label(String(info.name).capitalize(), DataTransferStyle::text_label(), 150));
+		// Grayed out with the fields while Use Project Defaults is ticked (`serialize-settings-popup.png`).
+		row->add_child(DataTransferStyle::make_label(String(info.name).capitalize(), use_defaults ? DataTransferStyle::text_dim() : DataTransferStyle::text_label(), 150));
 		Control *control = nullptr;
 		const int index = fields.size();
 		const Variant value = p_shown->get(info.name);
@@ -96,6 +97,25 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 				option->add_item(names[i], i);
 			}
 			option->select((int)value);
+			option->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
+			control = option;
+		} else if (info.type == Variant::STRING && String(info.name).contains("indent")) {
+			// Indent as a choice, not the raw "\t" (`serialize-settings-popup.png`: Tab).
+			OptionButton *option = memnew(OptionButton);
+			const String indents[] = { "\t", "  ", "    ", "" };
+			const String names[] = { TTR("Tab"), TTR("2 Spaces"), TTR("4 Spaces"), TTR("None") };
+			int selected = -1;
+			for (int i = 0; i < 4; i++) {
+				option->add_item(names[i], i);
+				option->set_item_metadata(i, indents[i]);
+				selected = String(value) == indents[i] ? i : selected;
+			}
+			if (selected < 0) {
+				option->add_item(String(value).c_escape(), 4);
+				option->set_item_metadata(4, String(value));
+				selected = 4;
+			}
+			option->select(selected);
 			option->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
 			control = option;
 		} else {
@@ -141,7 +161,7 @@ void DataSerializeSettingsPopup::_add_selection_row(const Ref<Resource> &p_mappi
 	const Ref<PropertySelection> selection = p_mapping->get("selection");
 	const PackedStringArray chosen = selection.is_valid() ? selection->get_properties() : PackedStringArray();
 	HBoxContainer *row = memnew(HBoxContainer);
-	row->add_child(DataTransferStyle::make_label(TTR("Selection"), DataTransferStyle::text_label(), 150));
+	row->add_child(DataTransferStyle::make_label(TTR("Selection"), use_defaults ? DataTransferStyle::text_dim() : DataTransferStyle::text_label(), 150));
 	selection_button = memnew(MenuButton);
 	selection_button->set_flat(false);
 	selection_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -215,7 +235,8 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 		value = check->is_pressed();
 		check->set_text(check->is_pressed() ? TTR("On") : TTR("Off"));
 	} else if (OptionButton *option = Object::cast_to<OptionButton>(field.control)) {
-		value = option->get_selected_id();
+		const Variant text = option->get_item_metadata(option->get_selected());
+		value = text.get_type() == Variant::STRING ? text : Variant(option->get_selected_id());
 	} else if (LineEdit *edit = Object::cast_to<LineEdit>(field.control)) {
 		value = edit->get_text().c_unescape();
 	}
@@ -276,11 +297,11 @@ void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p
 	defaults = DataSerializeBackend::create_options(p_format);
 	use_defaults = p_use_defaults;
 	scope_text = p_scope_text;
-	set_title(vformat(TTR("Settings · %s · %s"), p_format.name, p_scope_text));
+	set_title(vformat(TTR(U"Settings · %s · %s"), p_format.name, p_scope_text));
 	defaults_check->set_pressed_no_signal(use_defaults);
 	error_label->set_text(String());
 	_rebuild();
-	popup_centered(Size2(560, 0) * EDSCALE);
+	popup_centered_clamped(Size2(560, 0) * EDSCALE, 0.9);
 }
 
 void DataSerializeSettingsPopup::_bind_methods() {
@@ -308,8 +329,7 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	fields_box->set_custom_minimum_size(Size2(0, 150) * EDSCALE);
 	root->add_child(fields_box);
 
-	note_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
-	note_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
 	root->add_child(note_label);
 	error_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
 	root->add_child(error_label);
@@ -320,6 +340,8 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	DataTransferStyle::apply_button(load_button);
 	DataTransferStyle::apply_button(save_button);
 	connect("custom_action", callable_mp(this, &DataSerializeSettingsPopup::_custom_action));
+	DataTransferStyle::arrange_footer(this);
+	load_button->get_parent()->move_child(load_button, 0);
 
 	save_dialog = memnew(EditorFileDialog);
 	save_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);

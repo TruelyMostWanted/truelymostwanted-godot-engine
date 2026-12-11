@@ -194,7 +194,7 @@ String DataSerializeBackend::describe_source(const String &p_origin, const Strin
 	}
 	String text = p_origin;
 	if (!p_member.is_empty()) {
-		text += (text.is_empty() ? String() : String(" · ")) + p_member;
+		text += (text.is_empty() ? String() : String(U" · ")) + p_member;
 	}
 	return vformat("%s (%s%s)", text, type, size);
 }
@@ -397,7 +397,8 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 				table_class = _get_inner_class(p_value, table.get_slicec('.', table.get_slice_count(".") - 1));
 			}
 			if (p_format.binary) {
-				file.content = vformat(TTR("%d records"), rows);
+				// `serialize-dialog-binary.png`: "200 records of 193 bytes".
+				file.content = vformat(TTR("%d records of %d bytes"), rows, rows > 0 ? int(size / rows) : 0);
 			} else {
 				// `Quest, with index and reward.* as columns`.
 				Vector<String> extras;
@@ -433,7 +434,7 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			PlannedFile file;
 			file.path = p_format.binary ? _layout_path(p_format, p_path) : table_path.get_basename() + "_data_layout." + table_path.get_extension();
 			file.rows = table_columns;
-			file.content = vformat(TTR("columns of %s"), table_path.get_file());
+			file.content = p_format.binary && p_binary_layout.is_valid() ? vformat(TTR("%d fields with type and size"), int(p_binary_layout->call("get_field_count"))) : vformat(TTR("columns of %s"), table_path.get_file());
 			file.size = 256 + table_columns * 64;
 			file.is_layout = true;
 			if (!p_format.binary || r_files.is_empty() || r_files[r_files.size() - 1].path != file.path) {

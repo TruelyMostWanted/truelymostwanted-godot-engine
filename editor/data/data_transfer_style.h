@@ -164,4 +164,45 @@ inline Label *make_label(const String &p_text, const Color &p_color, int p_width
 	return label;
 }
 
+// A wrapping label with a minimum width, so the dialog does not grow to the window height before the first layout.
+inline Label *make_wrap_label(const String &p_text, const Color &p_color, int p_width = 420) {
+	Label *label = make_label(p_text, p_color, p_width);
+	label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	return label;
+}
+
+// Column titles aligned left, as in the mock-ups.
+inline void align_titles_left(Tree *p_tree) {
+	for (int i = 0; i < p_tree->get_columns(); i++) {
+		p_tree->set_column_title_alignment(i, HORIZONTAL_ALIGNMENT_LEFT);
+	}
+}
+
+// A table as tall as its rows: no inner scrolling, no cut last row.
+inline void fit_table_to_rows(Tree *p_tree, bool p_h_scroll = false) {
+	p_tree->set_v_scroll_enabled(false);
+	p_tree->set_h_scroll_enabled(p_h_scroll);
+	p_tree->set_v_size_flags(Control::SIZE_FILL);
+}
+
+// The footer as drawn: extra buttons (Settings..., Load...) left, then [Cancel] [Primary] right.
+// Call it after the last add_button().
+inline void arrange_footer(ConfirmationDialog *p_dialog) {
+	Button *ok = p_dialog->get_ok_button();
+	Button *cancel = p_dialog->get_cancel_button();
+	Node *box = ok->get_parent();
+	Vector<Control *> spacers;
+	for (int i = 0; i < box->get_child_count(); i++) {
+		Control *child = Object::cast_to<Control>(box->get_child(i));
+		if (child && !Object::cast_to<Button>(child)) {
+			spacers.push_back(child);
+		}
+	}
+	for (Control *spacer : spacers) {
+		box->move_child(spacer, -1);
+	}
+	box->move_child(cancel, -1);
+	box->move_child(ok, -1);
+}
+
 } //namespace DataTransferStyle

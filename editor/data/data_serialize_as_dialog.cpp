@@ -197,7 +197,8 @@ void DataSerializeAsDialog::_update_size_hint() {
 
 String DataSerializeAsDialog::_make_default_path() const {
 	const Dictionary memory = DataTransferMemory::load_format(format.name);
-	const String dir = String(memory.get("last_dir", "res://")).trim_suffix("/");
+	// `path_join` keeps "res://" whole; trimming its slash would give "res:/items.json".
+	const String dir = memory.get("last_dir", "res://");
 	return dir.path_join(request.get_target_name() + "." + format.ending);
 }
 
@@ -215,20 +216,28 @@ void DataSerializeAsDialog::_update_plan() {
 
 void DataSerializeAsDialog::_fill_files() {
 	files_tree->clear();
-	const bool several = plan.size() > 1 && format.flat;
-	// Several flat files (`nested-files-dialog.png`): File, Content, Rows, Linked by; else File, Content, Size.
+	int data_files = 0;
+	for (const DataSerializeBackend::PlannedFile &file : plan) {
+		data_files += file.is_layout ? 0 : 1;
+	}
+	// Several flat data files (`nested-files-dialog.png`): File, Content, Rows, Linked by; else File, Content, Size
+	// (`serialize-dialog.png`, `serialize-dialog-binary.png`).
+	const bool several = data_files > 1 && format.flat && !format.binary;
 	files_tree->set_columns(several ? 4 : 3);
 	files_tree->set_column_title(0, TTR("File"));
 	files_tree->set_column_title(1, TTR("Content"));
 	files_tree->set_column_title(2, several ? TTR("Rows") : TTR("Size"));
-	files_tree->set_column_title(3, TTR("Linked by"));
 	files_tree->set_column_expand(0, false);
 	files_tree->set_column_custom_minimum_width(0, 200 * EDSCALE);
 	files_tree->set_column_expand(1, true);
 	files_tree->set_column_expand(2, false);
 	files_tree->set_column_custom_minimum_width(2, (several ? 60 : 80) * EDSCALE);
-	files_tree->set_column_expand(3, several);
-	files_tree->set_column_expand_ratio(3, 1);
+	if (several) {
+		files_tree->set_column_title(3, TTR("Linked by"));
+		files_tree->set_column_expand(3, true);
+		files_tree->set_column_expand_ratio(3, 1);
+	}
+	DataTransferStyle::align_titles_left(files_tree);
 	TreeItem *root = files_tree->create_item();
 	for (const DataSerializeBackend::PlannedFile &file : plan) {
 		TreeItem *item = files_tree->create_item(root);
@@ -243,13 +252,8 @@ void DataSerializeAsDialog::_fill_files() {
 			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 		}
 	}
-	files_tree->set_custom_minimum_size(Size2(0, (30 + 28 * MAX(plan.size(), 1)) * EDSCALE));
 	flat_label->set_visible(several);
 	if (several) {
-		int data_files = 0;
-		for (const DataSerializeBackend::PlannedFile &file : plan) {
-			data_files += file.is_layout ? 0 : 1;
-		}
 		flat_label->set_text(vformat(TTR("%s is flat. This %s has lists of objects inside, so the data is %d files:"), format.name, value.get_type() == Variant::DICTIONARY ? TTR("dictionary") : TTR("array"), data_files));
 	}
 	const String settings_text = request.use_project_defaults ? vformat(TTR("Settings: project defaults%s."), _get_defaults_summary()) : TTR("Settings: remembered for this file.");
@@ -343,12 +347,9 @@ void DataSerializeAsDialog::_scope_toggled(bool p_on, int p_which) {
 	if (building) {
 		return;
 	}
-	if (p_which < 2) {
-		// The two radios exclude each other.
-		building = true;
-		children_radio->set_pressed(p_which == 0 ? p_on : !p_on);
-		below_radio->set_pressed(p_which == 1 ? p_on : !p_on);
-		building = false;
+	if (p_which < 2 && !p_on) {
+		// The two radios share a ButtonGroup: refresh once, on the one turned on.
+		return;
 	}
 	_refresh_node_classes();
 }
@@ -428,6 +429,15 @@ void DataSerializeAsDialog::_refresh_node_variables() {
 	}
 	LocalVector<Node *> nodes;
 	NodeRecordsDialog::collect_nodes(root, _get_scope(), nodes);
+	// Script and class variables (`node-serialize-dialog.png`: position, interval...), not the internals of Node and CanvasItem.
+	HashSet<StringName> internals;
+	for (const StringName &base : { StringName("CanvasItem"), StringName("Node") }) {
+		List<PropertyInfo> base_properties;
+		ClassDB::get_property_list(base, &base_properties);
+		for (const PropertyInfo &info : base_properties) {
+			internals.insert(info.name);
+		}
+	}
 	Vector<String> names;
 	for (Node *node : nodes) {
 		if (!classes.has(node->get_class())) {
@@ -436,7 +446,8 @@ void DataSerializeAsDialog::_refresh_node_variables() {
 		LocalVector<PropertyInfo> properties;
 		DataMapper::get_stored_properties(node, properties);
 		for (const PropertyInfo &info : properties) {
-			if (!names.has(String(info.name)) && !DataMapper::is_reserved_name(info.name) && info.name != "name" && info.name != "owner") {
+			const bool internal = internals.has(info.name) && !(info.usage & PROPERTY_USAGE_SCRIPT_VARIABLE);
+			if (!internal && !names.has(String(info.name)) && !DataMapper::is_reserved_name(info.name)) {
 				names.push_back(info.name);
 			}
 		}
@@ -459,21 +470,14 @@ void DataSerializeAsDialog::_refresh_node_records() {
 	if (!root) {
 		return;
 	}
-	bool all_classes = true;
-	bool all_variables = true;
-	for (TreeItem *item = _first_item(class_tree); item; item = item->get_next()) {
-		all_classes = all_classes && item->is_checked(0);
-	}
-	for (TreeItem *item = _first_item(variable_tree); item; item = item->get_next()) {
-		all_variables = all_variables && item->is_checked(0);
-	}
+	// The ticked classes and variables, always named: an empty selection would only collect script variables.
 	PackedStringArray filter;
-	for (TreeItem *item = _first_item(class_tree); item && !all_classes; item = item->get_next()) {
+	for (TreeItem *item = _first_item(class_tree); item; item = item->get_next()) {
 		if (item->is_checked(0)) {
 			filter.push_back("c:" + String(item->get_metadata(0)));
 		}
 	}
-	for (TreeItem *item = _first_item(variable_tree); item && !all_variables; item = item->get_next()) {
+	for (TreeItem *item = _first_item(variable_tree); item; item = item->get_next()) {
 		if (item->is_checked(0)) {
 			filter.push_back(item->get_metadata(0));
 		}
@@ -541,12 +545,15 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 	scope_row->add_child(_row_label(TTR("Nodes")));
 	children_radio = memnew(CheckBox);
 	children_radio->set_text(TTR("Children"));
-	children_radio->set_theme_type_variation("RadioButton");
 	below_radio = memnew(CheckBox);
 	below_radio->set_text(TTR("All nodes below"));
 	below_radio->set_pressed_no_signal(true);
+	// A shared ButtonGroup makes CheckBox draw the radio icon and keeps one of the two on.
+	Ref<ButtonGroup> scope_group;
+	scope_group.instantiate();
+	children_radio->set_button_group(scope_group);
+	below_radio->set_button_group(scope_group);
 	self_check = memnew(CheckBox);
-	self_check->set_text(TTR("Include the node itself"));
 	children_radio->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeAsDialog::_scope_toggled).bind(0));
 	below_radio->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeAsDialog::_scope_toggled).bind(1));
 	self_check->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeAsDialog::_scope_toggled).bind(2));
@@ -572,7 +579,6 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 		r_tree = memnew(Tree);
 		r_tree->set_hide_root(true);
 		r_tree->set_custom_minimum_size(Size2(0, 130) * EDSCALE);
-		r_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 		const Ref<StyleBoxFlat> none = DataTransferStyle::make_box(Color(0, 0, 0, 0), 0, 0, 0);
 		r_tree->add_theme_style_override("panel", none);
 		r_tree->add_theme_style_override("focus", none);
@@ -595,7 +601,7 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 	node_preview = memnew(Tree);
 	DataTransferStyle::apply_table(node_preview);
 	node_preview->set_select_mode(Tree::SELECT_ROW);
-	node_preview->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	node_preview->set_custom_minimum_size(Size2(0, 130) * EDSCALE);
 	preview_column->add_child(node_preview);
 	lists->add_child(preview_column);
 }
@@ -695,11 +701,11 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 	const bool node = request.target_kind == DataTransferRequest::TARGET_NODE_TREE;
 	value = request.get_value();
 	if (node) {
-		source_edit->set_text(vformat("%s · %s", request.get_origin(), request.get_member()));
+		source_edit->set_text(vformat(U"%s · %s", request.get_origin(), request.get_member()));
 	} else {
 		source_edit->set_text(DataSerializeBackend::describe_source(request.get_origin(), request.target_kind == DataTransferRequest::TARGET_COLLECTION ? request.get_member() : String(), value));
 	}
-	set_title(vformat(TTR("Serialize As · %s"), format.name));
+	set_title(vformat(TTR(U"Serialize As · %s"), format.name));
 	String name = file_memory.get("name", String());
 	if (name.is_empty() && (format.name == "TOML" || format.name == "XML")) {
 		name = request.get_target_name().capitalize().replace(" ", "");
@@ -726,13 +732,15 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 		children_radio->set_pressed_no_signal(children);
 		below_radio->set_pressed_no_signal(!children);
 		self_check->set_pressed_no_signal(self);
+		const Node *holder = Object::cast_to<Node>(request.get_holder());
+		self_check->set_text(vformat(TTR("Include %s itself"), holder ? String(holder->get_name()) : TTR("the node")));
 	}
 	building = false;
 	if (node) {
 		_refresh_node_classes();
 	}
 	_refresh();
-	popup_centered(Size2(node ? 820 : 660, 0) * EDSCALE);
+	popup_centered_clamped(Size2(node ? 820 : 660, 0) * EDSCALE, 0.9);
 }
 
 void DataSerializeAsDialog::_notification(int p_what) {
@@ -834,24 +842,23 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	files_tree->set_column_custom_minimum_width(2, 80 * EDSCALE);
 	files_tree->set_select_mode(Tree::SELECT_ROW);
 	DataTransferStyle::apply_table(files_tree);
+	DataTransferStyle::fit_table_to_rows(files_tree);
 	root->add_child(files_tree);
 
-	size_hint_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
-	size_hint_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	size_hint_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
 	size_hint_label->hide();
 	root->add_child(size_hint_label);
 
-	settings_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
-	settings_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	settings_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
 	root->add_child(settings_label);
-	message_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
-	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
 	root->add_child(message_label);
 
 	settings_button = add_button(TTR("Settings..."), false, "settings");
 	DataTransferStyle::apply_button(settings_button);
 	settings_button->set_tooltip_text(TTR("The options of this format for this export, filled with the Project Settings. It never changes the Project Settings."));
 	connect("custom_action", callable_mp(this, &DataSerializeAsDialog::_custom_action));
+	DataTransferStyle::arrange_footer(this);
 
 	path_dialog = memnew(EditorFileDialog);
 	path_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);

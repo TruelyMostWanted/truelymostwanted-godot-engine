@@ -68,7 +68,7 @@ void DataSerializeLayoutDialog::_fill() {
 		}
 		item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 	}
-	set_title(vformat(TTR("Binary Layout · %d bytes per record"), int64_t(layout->call("get_record_size"))));
+	set_title(vformat(TTR(U"Binary Layout · %d bytes per record"), int64_t(layout->call("get_record_size"))));
 	filling = false;
 }
 
@@ -94,7 +94,7 @@ void DataSerializeLayoutDialog::popup_for(const Ref<Resource> &p_layout) {
 	layout = p_layout;
 	ERR_FAIL_COND(layout.is_null());
 	_fill();
-	popup_centered(Size2(520, 380) * EDSCALE);
+	popup_centered_clamped(Size2(520, 380) * EDSCALE, 0.9);
 }
 
 void DataSerializeLayoutDialog::_bind_methods() {

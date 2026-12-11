@@ -63,7 +63,6 @@ void DataDeserializeFromDialog::_add_note(int p_line, const String &p_where, con
 		item->set_custom_color(1, DataTransferStyle::bad_text());
 		item->set_custom_bg_color(1, DataTransferStyle::bad_background());
 	}
-	notes_tree->set_custom_minimum_size(Size2(0, (30 + 28 * MIN(root->get_child_count(), 4)) * EDSCALE));
 }
 
 void DataDeserializeFromDialog::_set_blocked(const String &p_message) {
@@ -409,7 +408,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	pending.valid = true;
 	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
 	footer_label->set_text(vformat(TTR("Replaces %d variables of %s with the values of the file."), pending.changes.size(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
-	get_ok_button()->set_disabled(false);
+	get_ok_button()->set_disabled(pending.changes.is_empty());
 }
 
 void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
@@ -487,7 +486,7 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 			if (column < 0) {
 				continue;
 			}
-			item->set_text(column + 1, _cell_text(change.old_value) + " → " + _cell_text(change.new_value));
+			item->set_text(column + 1, _cell_text(change.old_value) + U" → " + _cell_text(change.new_value));
 			item->set_custom_color(column + 1, DataTransferStyle::number());
 		}
 	}
@@ -502,7 +501,8 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 	pending.valid = true;
 	footer_label->add_theme_color_override("font_color", DataTransferStyle::text_dim());
 	footer_label->set_text(vformat(TTR("Changes %d values on %d nodes; %d rows have no node and are skipped."), pending.changes.size(), found, missing));
-	get_ok_button()->set_disabled(false);
+	// Grayed when it cannot change anything (`node-deserialize-preview.png`).
+	get_ok_button()->set_disabled(pending.changes.is_empty());
 }
 
 void DataDeserializeFromDialog::_load() {
@@ -531,7 +531,7 @@ void DataDeserializeFromDialog::_load() {
 		_set_blocked(path.is_empty() ? TTR("Pick a file.") : (has_format ? vformat(TTR("\"%s\" does not exist."), path) : vformat(TTR("No format reads \".%s\"."), path.get_extension())));
 		return;
 	}
-	set_title(vformat(TTR("Deserialize From · %s → %s"), path.get_file(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
+	set_title(vformat(TTR(U"Deserialize From · %s → %s"), path.get_file(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
 
 	Ref<Resource> options = DataSerializeBackend::create_options(format);
 	const Dictionary file_memory = DataTransferMemory::load_file(path, format.name);
@@ -545,9 +545,7 @@ void DataDeserializeFromDialog::_load() {
 	} else {
 		_load_resource(options);
 	}
-	if (notes_tree->get_root()->get_child_count() == 0) {
-		notes_tree->set_custom_minimum_size(Size2(0, 0));
-	}
+	DataTransferStyle::align_titles_left(preview_tree);
 	notes_tree->set_visible(notes_tree->get_root()->get_child_count() > 0);
 }
 
@@ -556,7 +554,7 @@ void DataDeserializeFromDialog::_file_selected(const String &p_path) {
 	chosen_list = String();
 	_load();
 	if (!is_visible()) {
-		popup_centered(Size2(780, 0) * EDSCALE);
+		popup_centered_clamped(Size2(780, 0) * EDSCALE, 0.9);
 	}
 }
 
@@ -568,10 +566,10 @@ void DataDeserializeFromDialog::_mode_toggled(bool p_on, int p_which) {
 	if (updating) {
 		return;
 	}
-	updating = true;
-	replace_radio->set_pressed(p_which == 0 ? p_on : !p_on);
-	append_radio->set_pressed(p_which == 1 ? p_on : !p_on);
-	updating = false;
+	if (!p_on) {
+		// The two radios share a ButtonGroup: load once, on the one turned on.
+		return;
+	}
 	_load();
 }
 
@@ -642,13 +640,15 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	HBoxContainer *mode_row = memnew(HBoxContainer);
 	mode_label = DataTransferStyle::make_label(TTR("Mode"), DataTransferStyle::text_label(), 110);
 	mode_row->add_child(mode_label);
+	Ref<ButtonGroup> mode_group;
+	mode_group.instantiate();
 	replace_radio = memnew(CheckBox);
-	replace_radio->set_theme_type_variation("RadioButton");
+	replace_radio->set_button_group(mode_group);
 	replace_radio->set_text(TTR("Replace the entries"));
 	replace_radio->set_pressed_no_signal(true);
 	replace_radio->connect(SceneStringName(toggled), callable_mp(this, &DataDeserializeFromDialog::_mode_toggled).bind(0));
 	append_radio = memnew(CheckBox);
-	append_radio->set_theme_type_variation("RadioButton");
+	append_radio->set_button_group(mode_group);
 	append_radio->set_text(TTR("Append"));
 	append_radio->set_tooltip_text(TTR("Keeps the entries and adds the records of the file. For a Dictionary the value of the file wins on the same key."));
 	append_radio->connect(SceneStringName(toggled), callable_mp(this, &DataDeserializeFromDialog::_mode_toggled).bind(1));
@@ -672,8 +672,8 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	preview_tree = memnew(Tree);
 	DataTransferStyle::apply_table(preview_tree);
 	preview_tree->set_select_mode(Tree::SELECT_ROW);
-	preview_tree->set_custom_minimum_size(Size2(0, 180) * EDSCALE);
-	preview_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	// Preview and notes are as tall as their rows (at most 4 preview records), so the footer stays in the dialog.
+	DataTransferStyle::fit_table_to_rows(preview_tree, true);
 	root->add_child(preview_tree);
 
 	notes_tree = memnew(Tree);
@@ -687,11 +687,17 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	notes_tree->set_column_expand_ratio(1, 1);
 	notes_tree->set_column_expand_ratio(2, 3);
 	notes_tree->set_select_mode(Tree::SELECT_ROW);
+	DataTransferStyle::fit_table_to_rows(notes_tree);
+	DataTransferStyle::align_titles_left(notes_tree);
 	root->add_child(notes_tree);
 
-	footer_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
-	footer_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	root->add_child(footer_label);
+	// `deserialize-preview.png`: the footer line sits left in the button row, [Cancel] [Deserialize] right.
+	DataTransferStyle::arrange_footer(this);
+	footer_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning(), 360);
+	footer_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	Node *footer = get_ok_button()->get_parent();
+	footer->add_child(footer_label);
+	footer->move_child(footer_label, 0);
 
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
