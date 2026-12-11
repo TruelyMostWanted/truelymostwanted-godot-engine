@@ -552,7 +552,7 @@ void DataDeserializeFromDialog::_file_selected(const String &p_path) {
 	chosen_list = String();
 	_load();
 	if (!is_visible()) {
-		popup_centered_clamped(Size2(780, 0) * EDSCALE, 0.9);
+		DataTransferStyle::popup_in_editor(this, Size2(780, 0) * EDSCALE);
 	}
 }
 

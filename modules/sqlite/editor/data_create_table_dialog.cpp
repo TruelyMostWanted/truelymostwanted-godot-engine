@@ -347,7 +347,7 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 	layout.unref();
 	_fill_columns(0);
 	_update();
-	popup_centered_clamped(Size2(640, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(640, 0) * EDSCALE);
 }
 
 DataCreateTableDialog::DataCreateTableDialog() {

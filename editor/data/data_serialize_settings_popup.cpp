@@ -303,7 +303,7 @@ void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p
 	error_label->set_text(String());
 	error_label->set_visible(!error_label->get_text().is_empty());
 	_rebuild();
-	popup_centered_clamped(Size2(560, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(560, 0) * EDSCALE);
 }
 
 void DataSerializeSettingsPopup::_bind_methods() {

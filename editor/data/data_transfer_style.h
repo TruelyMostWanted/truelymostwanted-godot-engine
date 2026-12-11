@@ -37,7 +37,9 @@
 #include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/tree.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/style_box_flat.h"
 
 // The helpers of the Serialize As, Deserialize From and SQLite dialogs (#868, wiki Planned-Version-0.3.3). The look comes from the
@@ -134,6 +136,26 @@ inline void arrange_footer(ConfirmationDialog *p_dialog) {
 	}
 	box->move_child(cancel, -1);
 	box->move_child(ok, -1);
+}
+
+// Pops the dialog up centered on the editor window (popup_centered_clamped() centers a native window on the screen), at
+// least `p_min_size` and at most 90 % of the editor window. With `p_scroll` (holding `p_content`), the content scrolls
+// inside a dialog that fits the editor window.
+inline void popup_in_editor(Window *p_dialog, const Size2 &p_min_size, ScrollContainer *p_scroll = nullptr, Control *p_content = nullptr) {
+	const Window *main = p_dialog->is_inside_tree() ? p_dialog->get_tree()->get_root() : nullptr;
+	if (!main) {
+		p_dialog->popup_centered_clamped(p_min_size, 0.9);
+		return;
+	}
+	const Rect2i area = p_dialog->is_embedded() ? Rect2i(Point2i(), main->get_size()) : Rect2i(main->get_position(), main->get_size());
+	const Size2i max_size = Size2i(Vector2(area.size) * 0.9);
+	if (p_scroll && p_content) {
+		const real_t frame = p_dialog->get_contents_minimum_size().y - p_scroll->get_combined_minimum_size().y;
+		p_scroll->set_custom_minimum_size(Size2(0, MIN(p_content->get_combined_minimum_size().y, MAX(max_size.y - frame, 100 * EDSCALE))));
+	}
+	p_dialog->reset_size();
+	const Size2i size = Size2i(p_min_size).max(Size2i(p_dialog->get_contents_minimum_size())).min(max_size);
+	p_dialog->popup(Rect2i(area.position + (area.size - size) / 2, size));
 }
 
 } //namespace DataTransferStyle

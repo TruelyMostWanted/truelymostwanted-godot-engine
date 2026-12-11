@@ -738,7 +738,7 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 		_refresh_node_classes();
 	}
 	_refresh();
-	popup_centered_clamped(Size2(node ? 820 : 660, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(node ? 820 : 660, 0) * EDSCALE, scroll, content);
 }
 
 void DataSerializeAsDialog::_notification(int p_what) {
@@ -752,9 +752,14 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	DataTransferStyle::apply_dialog(this);
 	connect(SceneStringName(confirmed), callable_mp(this, &DataSerializeAsDialog::_confirmed));
 
+	scroll = memnew(ScrollContainer);
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	add_child(scroll);
 	VBoxContainer *root = memnew(VBoxContainer);
 	root->add_theme_constant_override("separation", 8 * EDSCALE);
-	add_child(root);
+	root->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	scroll->add_child(root);
+	content = root;
 
 	const auto add_row = [&](const String &p_label, Control *p_control, Label **r_label = nullptr) {
 		HBoxContainer *row = memnew(HBoxContainer);

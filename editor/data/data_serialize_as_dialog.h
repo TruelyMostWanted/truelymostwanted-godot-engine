@@ -44,6 +44,7 @@ class HBoxContainer;
 class Label;
 class LineEdit;
 class OptionButton;
+class ScrollContainer;
 class Tree;
 class VBoxContainer;
 
@@ -61,6 +62,8 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	bool building = false;
 	Ref<Resource> custom_options; // The values of this export while Use Project Defaults is unticked.
 
+	ScrollContainer *scroll = nullptr; // Holds `content`: a dialog with many planned files scrolls (#868).
+	VBoxContainer *content = nullptr;
 	LineEdit *source_edit = nullptr;
 	LineEdit *path_edit = nullptr;
 	Button *path_button = nullptr;

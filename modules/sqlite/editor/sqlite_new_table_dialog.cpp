@@ -284,7 +284,7 @@ void SQLiteNewTableDialog::popup_for(const String &p_database_path, const String
 	table_edit->set_text(p_table_name);
 	from_option->select(COLUMNS_FROM_EMPTY);
 	_from_selected(COLUMNS_FROM_EMPTY);
-	popup_centered_clamped(Size2(570, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(570, 0) * EDSCALE);
 	table_edit->grab_focus();
 }
 

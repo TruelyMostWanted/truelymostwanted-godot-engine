@@ -254,7 +254,7 @@ void DataInsertIntoTableDialog::popup_for(const DataTransferRequest &p_request) 
 		database_edit->set_text(get_default_database());
 	}
 	_load_tables();
-	popup_centered_clamped(Size2(640, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(640, 0) * EDSCALE);
 }
 
 DataInsertIntoTableDialog::DataInsertIntoTableDialog() {

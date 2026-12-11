@@ -94,7 +94,7 @@ void DataSerializeLayoutDialog::popup_for(const Ref<Resource> &p_layout) {
 	layout = p_layout;
 	ERR_FAIL_COND(layout.is_null());
 	_fill();
-	popup_centered_clamped(Size2(520, 380) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(520, 380) * EDSCALE);
 }
 
 void DataSerializeLayoutDialog::_bind_methods() {
