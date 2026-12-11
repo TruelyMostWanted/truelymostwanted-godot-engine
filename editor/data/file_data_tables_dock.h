@@ -1,0 +1,302 @@
+/**************************************************************************/
+/*  file_data_tables_dock.h                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/data_layout.h"
+#include "core/io/data_table_validation.h"
+#include "core/io/text_data_file.h"
+#include "core/templates/hash_map.h"
+#include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/gui/editor_data_table_grid.h"
+#include "editor/plugins/editor_plugin.h"
+
+class Button;
+class ConfirmationDialog;
+class EditorFileDialog;
+class FileDataModeSwitch;
+class HBoxContainer;
+class Label;
+class LineEdit;
+class MenuButton;
+class PanelContainer;
+class PopupMenu;
+class Tree;
+class VBoxContainer;
+class VSeparator;
+
+// The grid of the Tables dock (mock-ups `tables-dock-*.png`): the declared type small after the column name, a nested cell
+// as `{…}` or `[3]` in italics, numbers in the number color.
+class FileDataTablesGrid : public EditorDataTableGrid {
+	GDCLASS(FileDataTablesGrid, EditorDataTableGrid);
+
+	PackedStringArray suffixes;
+
+protected:
+	virtual String _get_column_title_suffix(int p_column) const override;
+	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
+	virtual String _get_cell_text(int p_row, int p_column) const override;
+	virtual bool _is_cell_italic(int p_row, int p_column) const override;
+	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
+
+public:
+	// The text after each column name (`int`, `String`, `path`).
+	void set_title_suffixes(const PackedStringArray &p_suffixes);
+};
+
+// The Tables dock (#873, mock-ups `tables-dock-view.png` and `tables-dock-edit.png`): the data files I opened and their
+// tables on the left; the toolbar and the table on the right. It is built on the EditorDataDocument of the file: View Mode
+// shows the text read-only (sort, filter, search and copy still work), Edit Mode edits through DataTableActions on the
+// history of the document, so the Script tab follows every change and Ctrl+Z reaches both. Opens by selecting a file.
+//
+// A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
+// appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. YAML is a plain
+// TextFile: the dock reads and writes it through a parsed copy that follows the text.
+class FileDataTablesDock : public EditorDock {
+	GDCLASS(FileDataTablesDock, EditorDock);
+
+	enum RowMenu {
+		ROW_MENU_ADD,
+		ROW_MENU_DUPLICATE,
+		ROW_MENU_DELETE,
+		ROW_MENU_MOVE_UP,
+		ROW_MENU_MOVE_DOWN,
+	};
+
+	enum FileMenu {
+		FILE_MENU_SHOW_IN_FILESYSTEM,
+		FILE_MENU_COPY_PATH,
+		FILE_MENU_CLOSE,
+	};
+
+	enum TableMenu {
+		TABLE_MENU_CREATE_LAYOUT,
+		TABLE_MENU_COPY_NAME,
+	};
+
+	enum LayoutMenu {
+		LAYOUT_MENU_NONE,
+		LAYOUT_MENU_LOAD,
+		LAYOUT_MENU_CREATE,
+	};
+
+	struct OpenFile {
+		Ref<TextFile> file; // What the Script tab edits.
+		Ref<EditorDataDocument> document;
+		Ref<TextDataFile> data; // `file` itself, or for YAML a parsed copy that follows its text.
+		bool copy = false;
+		int history_id = 0;
+		Vector<DataFileTable::Location> locations;
+		HashMap<String, Ref<DataFileTable>> tables;
+		String table_id; // The shown table.
+		Ref<DataLayout> layout;
+		String layout_path;
+		bool syncing = false; // The copy and the file write each other.
+	};
+
+	static inline FileDataTablesDock *singleton = nullptr;
+	static constexpr int MAX_NAME_LENGTH = 30;
+
+	LocalVector<OpenFile> open_files;
+	int current = -1;
+	String message;
+	bool update_queued = false;
+	bool updating = false;
+	String file_filter;
+	String table_filter;
+	bool layout_saving = false; // The layout dialog saves a new layout (else it loads one).
+	int issue_count = 0; // Cells that do not fit the layout.
+	ObjectID shown_document;
+	HashMap<String, Ref<Texture2D>> kind_icons; // Per file kind, until the theme changes.
+
+	// Left.
+	PanelContainer *left_panel = nullptr;
+	PanelContainer *files_head = nullptr;
+	PanelContainer *tables_head = nullptr;
+	Label *files_head_label = nullptr;
+	Label *tables_head_label = nullptr;
+	LineEdit *files_filter_edit = nullptr;
+	LineEdit *tables_filter_edit = nullptr;
+	Tree *files_tree = nullptr;
+	Tree *tables_tree = nullptr;
+	Label *files_empty_label = nullptr;
+	PopupMenu *file_menu = nullptr;
+	PopupMenu *table_menu = nullptr;
+
+	// Right.
+	PanelContainer *right_panel = nullptr;
+	PanelContainer *toolbar_bar = nullptr;
+	PanelContainer *notice_bar = nullptr;
+	PanelContainer *status_bar = nullptr;
+	Label *notice_label = nullptr;
+	Label *status_label = nullptr;
+	Label *status_issues_label = nullptr;
+	FileDataModeSwitch *mode_switch = nullptr;
+	Button *add_row_button = nullptr;
+	Button *duplicate_button = nullptr;
+	Button *delete_button = nullptr;
+	Button *row_up_button = nullptr;
+	Button *row_down_button = nullptr;
+	Button *add_column_button = nullptr;
+	Button *column_left_button = nullptr;
+	Button *column_right_button = nullptr;
+	Button *apply_sort_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+	MenuButton *layout_button = nullptr;
+	LineEdit *rows_filter_edit = nullptr;
+	Vector<VSeparator *> separators; // After the mode switch, the rows, the columns, the sort order, undo and redo.
+	FileDataTablesGrid *grid = nullptr;
+	VBoxContainer *empty_box = nullptr;
+	Label *empty_label = nullptr;
+	Label *empty_hint_label = nullptr;
+	Button *first_column_button = nullptr;
+	PopupMenu *row_menu = nullptr;
+	ConfirmationDialog *column_dialog = nullptr;
+	LineEdit *column_name_edit = nullptr;
+	EditorFileDialog *layout_dialog = nullptr;
+
+	OpenFile *_get_file();
+	const OpenFile *_get_file() const;
+	Ref<DataFileTable> _get_table() const;
+	bool _is_edit_mode() const;
+	bool _can_edit();
+	void _set_message(const String &p_message);
+
+	void _build_left(VBoxContainer *p_left);
+	void _build_right(VBoxContainer *p_right);
+	void _apply_style();
+	void _queue_update();
+	void _update();
+	void _update_files();
+	void _update_tables();
+	void _update_grid();
+	void _update_toolbar();
+	void _update_status();
+	void _show_empty(const String &p_text, const String &p_hint, bool p_first_column);
+	void _validate();
+	Ref<Texture2D> _get_kind_icon(const String &p_kind);
+
+	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
+	void _close_file(int p_index);
+	void _resource_changed();
+	void _data_changed();
+	void _document_changed(int p_mode);
+	void _file_removed(const String &p_file);
+	void _files_selected();
+	void _tables_selected();
+	void _files_menu_requested(const Vector2 &p_position, int p_mouse_button);
+	void _tables_menu_requested(const Vector2 &p_position, int p_mouse_button);
+	void _file_menu_id_pressed(int p_id);
+	void _table_menu_id_pressed(int p_id);
+	void _files_filter_changed(const String &p_text);
+	void _tables_filter_changed(const String &p_text);
+	void _rows_filter_changed(const String &p_text);
+
+	void _cell_edited(int p_row, int p_column, const Variant &p_value);
+	void _cell_activated(int p_row, int p_column);
+	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	void _cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_mouse_button);
+	void _row_add_requested(int p_row);
+	void _rows_removal_requested(const PackedInt32Array &p_rows);
+	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
+	void _add_row();
+	void _duplicate_rows();
+	void _delete_rows();
+	void _move_rows(int p_direction);
+	void _add_column_requested();
+	void _add_column_confirmed();
+	void _add_first_column();
+	void _move_column(int p_direction);
+	void _apply_sort_order();
+	void _row_menu_id_pressed(int p_id);
+	void _undo();
+	void _redo();
+	void _selection_changed();
+
+	void _layout_menu_id_pressed(int p_id);
+	void _layout_file_selected(const String &p_path);
+	void _set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path);
+	void _create_layout_requested();
+
+	void _sync_copy_from_file(OpenFile &p_file);
+	void _sync_file_from_copy(OpenFile &p_file);
+
+protected:
+	void _notification(int p_what);
+	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
+	static void _bind_methods();
+
+public:
+	static FileDataTablesDock *get_singleton() { return singleton; }
+
+	// The file is a data text file with a document and a table: CSV always (an empty or broken one shows why), the other formats
+	// when they hold a list of records.
+	static bool can_show(const Object *p_object);
+	// The data a dock reads for a text file: the file itself when it is a TextDataFile, for YAML a parsed copy; null otherwise.
+	static Ref<TextDataFile> make_data(const Ref<TextFile> &p_file);
+	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
+	static String elide_middle(const String &p_text, int p_max);
+	// True when the value converts to the type without losing it (a cell "3" fits int, "five" does not).
+	static bool fits_type(const Variant &p_value, Variant::Type p_type);
+	// The text after a column name: the type, `path` for a file path.
+	static String get_type_suffix(Variant::Type p_type, DataLayoutColumn::ColumnKind p_kind);
+	// The columns of a layout as the type hints of DataFileTable.
+	static Ref<DataTableSchema> layout_to_schema(const Ref<DataLayout> &p_layout);
+	// A layout with one column per column of the table (name and type).
+	static Ref<DataLayout> layout_from_table(const Ref<DataTable> &p_table);
+	// The cells that do not fit the layout, one issue each with the reason; null without a layout.
+	static Ref<DataTableValidation> find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout);
+
+	// Shows a data file in the dock (added to the Files list) and selects its first table.
+	void edit(const Ref<TextFile> &p_file);
+	int get_open_file_count() const { return open_files.size(); }
+
+	FileDataTablesDock();
+	~FileDataTablesDock();
+};
+
+// Opens the dock when a data file with a table is selected (the old Data Tables dock keeps catalogs, databases and resources).
+class FileDataTablesDockPlugin : public EditorPlugin {
+	GDCLASS(FileDataTablesDockPlugin, EditorPlugin);
+
+	FileDataTablesDock *dock = nullptr;
+
+public:
+	virtual String get_plugin_name() const override { return "FileDataTables"; }
+	virtual void edit(Object *p_object) override;
+	virtual bool handles(Object *p_object) const override;
+	virtual bool can_auto_hide() const override { return false; }
+	virtual void make_visible(bool p_visible) override;
+
+	FileDataTablesDockPlugin();
+};

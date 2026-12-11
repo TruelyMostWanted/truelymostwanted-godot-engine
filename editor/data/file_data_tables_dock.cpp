@@ -1,0 +1,1681 @@
+/**************************************************************************/
+/*  file_data_tables_dock.cpp                                             */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "file_data_tables_dock.h"
+
+#include "core/error/error_list.h"
+#include "core/input/input_event.h"
+#include "core/io/csv_format.h"
+#include "core/io/data_operation.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/os/keyboard.h"
+#include "editor/data/data_table_actions.h"
+#include "editor/data/editor_data_file.h"
+#include "editor/data/file_data_mode_switch.h"
+#include "editor/docks/editor_dock_manager.h"
+#include "editor/docks/filesystem_dock.h"
+#include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_toaster.h"
+#include "editor/settings/editor_command_palette.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/margin_container.h"
+#include "scene/gui/menu_button.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/separator.h"
+#include "scene/gui/split_container.h"
+#include "scene/gui/tree.h"
+#include "scene/main/viewport.h"
+#include "scene/resources/image_texture.h"
+#include "scene/scene_string_names.h"
+#include "servers/display/display_server.h"
+
+// FileDataTablesGrid
+
+String FileDataTablesGrid::_get_column_title_suffix(int p_column) const {
+	return p_column >= 0 && p_column < suffixes.size() ? suffixes[p_column] : String();
+}
+
+Ref<Texture2D> FileDataTablesGrid::_get_column_type_icon(int p_column) const {
+	return Ref<Texture2D>(); // The type is written after the name, as in the mock-up.
+}
+
+static bool _is_nested(const Variant &p_value) {
+	return p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::ARRAY;
+}
+
+String FileDataTablesGrid::_get_cell_text(int p_row, int p_column) const {
+	const Ref<DataTable> source = get_table();
+	if (source.is_valid() && source->has_cell(p_row, p_column)) {
+		const Variant value = source->get_cell(p_row, p_column);
+		if (value.get_type() == Variant::DICTIONARY) {
+			return U"{…}";
+		}
+		if (value.get_type() == Variant::ARRAY) {
+			return vformat("[%d]", Array(value).size());
+		}
+	}
+	return EditorDataTableGrid::_get_cell_text(p_row, p_column);
+}
+
+bool FileDataTablesGrid::_is_cell_italic(int p_row, int p_column) const {
+	const Ref<DataTable> source = get_table();
+	return source.is_valid() && source->has_cell(p_row, p_column) && _is_nested(source->get_cell(p_row, p_column));
+}
+
+Color FileDataTablesGrid::_get_cell_font_color(int p_row, int p_column) const {
+	const Color color = EditorDataTableGrid::_get_cell_font_color(p_row, p_column);
+	if (color.a > 0) {
+		return color;
+	}
+	const Ref<DataTable> source = get_table();
+	if (source.is_null() || !source->has_cell(p_row, p_column)) {
+		return color;
+	}
+	const Variant value = source->get_cell(p_row, p_column);
+	if (_is_nested(value)) {
+		return get_theme_color(SNAME("text_dim"), SNAME("FileData"));
+	}
+	if (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT) {
+		return get_theme_color(SNAME("number"), SNAME("FileData"));
+	}
+	return color;
+}
+
+void FileDataTablesGrid::set_title_suffixes(const PackedStringArray &p_suffixes) {
+	if (suffixes == p_suffixes) {
+		return;
+	}
+	suffixes = p_suffixes;
+	// A column is at least as wide as its title.
+	reset_auto_column_widths();
+	queue_redraw();
+}
+
+// Static helpers
+
+static String _table_id(const DataFileTable::Location &p_location) {
+	return String(p_location.kind) + ":" + String(p_location.key);
+}
+
+static String _file_extension(const Ref<TextFile> &p_file) {
+	const String path = p_file->get_path().is_empty() ? p_file->get_file_path() : p_file->get_path();
+	return path.get_extension().to_lower();
+}
+
+Ref<TextDataFile> FileDataTablesDock::make_data(const Ref<TextFile> &p_file) {
+	if (p_file.is_null()) {
+		return Ref<TextDataFile>();
+	}
+	if (TextDataFile *data = Object::cast_to<TextDataFile>(p_file.ptr())) {
+		return Ref<TextDataFile>(data);
+	}
+	const String extension = _file_extension(p_file);
+	if (extension != "yaml" && extension != "yml") {
+		return Ref<TextDataFile>();
+	}
+	// The YAML record file is internal: ClassDB does not create it for scripts, the editor may.
+	Object *created = ClassDB::_instantiate_allow_unexposed("YAMLRecordFile");
+	TextDataFile *data = Object::cast_to<TextDataFile>(created);
+	if (!data) {
+		if (created) {
+			memdelete(created);
+		}
+		return Ref<TextDataFile>();
+	}
+	Ref<TextDataFile> result(data);
+	result->parse(p_file->get_text(), true);
+	return result;
+}
+
+bool FileDataTablesDock::can_show(const Object *p_object) {
+	const TextFile *text_file = Object::cast_to<TextFile>(p_object);
+	if (!text_file) {
+		return false;
+	}
+	const Ref<TextFile> file(const_cast<TextFile *>(text_file));
+	if (!EditorDataDocument::is_supported(file)) {
+		return false;
+	}
+	if (Object::cast_to<CSV>(text_file) || _file_extension(file) == "csv") {
+		return true; // A table whatever it holds: an empty or broken CSV says why.
+	}
+	const Ref<TextDataFile> data = make_data(file);
+	return data.is_valid() && !DataFileTable::find_tables(data).is_empty();
+}
+
+String FileDataTablesDock::elide_middle(const String &p_text, int p_max) {
+	if (p_max < 3 || p_text.length() <= p_max) {
+		return p_text;
+	}
+	const int keep = p_max - 1;
+	const int head = (keep + 1) / 2;
+	return p_text.left(head) + U"…" + p_text.right(keep - head);
+}
+
+bool FileDataTablesDock::fits_type(const Variant &p_value, Variant::Type p_type) {
+	const Variant::Type type = p_value.get_type();
+	if (p_type == Variant::NIL || type == Variant::NIL || type == p_type || p_type == Variant::STRING || p_type == Variant::STRING_NAME) {
+		return true;
+	}
+	if (p_type == Variant::FLOAT && type == Variant::INT) {
+		return true;
+	}
+	if (p_type == Variant::INT && type == Variant::FLOAT) {
+		const double number = p_value;
+		return number == Math::floor(number);
+	}
+	if (type == Variant::STRING) {
+		const String text = String(p_value).strip_edges();
+		if (text.is_empty()) {
+			return true; // An empty cell of a text file is a gap.
+		}
+		switch (p_type) {
+			case Variant::INT:
+				return text.is_valid_int();
+			case Variant::FLOAT:
+				return text.is_valid_float();
+			case Variant::BOOL: {
+				const String lower = text.to_lower();
+				return lower == "true" || lower == "false" || lower == "1" || lower == "0";
+			}
+			default:
+				break;
+		}
+	}
+	return Variant::can_convert_strict(type, p_type);
+}
+
+String FileDataTablesDock::get_type_suffix(Variant::Type p_type, DataLayoutColumn::ColumnKind p_kind) {
+	switch (p_kind) {
+		case DataLayoutColumn::KIND_RESOURCE_PATH:
+			return "path";
+		case DataLayoutColumn::KIND_NODE_PATH:
+			return "NodePath";
+		case DataLayoutColumn::KIND_ENUM:
+			return "enum";
+		case DataLayoutColumn::KIND_FLAGS:
+			return "flags";
+		default:
+			break;
+	}
+	return p_type == Variant::NIL ? String() : Variant::get_type_name(p_type);
+}
+
+Ref<DataTableSchema> FileDataTablesDock::layout_to_schema(const Ref<DataLayout> &p_layout) {
+	if (p_layout.is_null()) {
+		return Ref<DataTableSchema>();
+	}
+	Ref<DataTableSchema> schema;
+	schema.instantiate();
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null()) {
+			continue;
+		}
+		Ref<DataTableColumn> field;
+		field.instantiate();
+		field->set_column_name(column->get_name());
+		field->set_value_type(column->get_value_type());
+		switch (column->get_effective_kind()) {
+			case DataLayoutColumn::KIND_ENUM:
+				field->set_hint(PROPERTY_HINT_ENUM);
+				field->set_hint_string(String(",").join(column->get_enum_names()));
+				break;
+			case DataLayoutColumn::KIND_FLAGS:
+				field->set_hint(PROPERTY_HINT_FLAGS);
+				field->set_hint_string(String(",").join(column->get_enum_names()));
+				break;
+			case DataLayoutColumn::KIND_RESOURCE_PATH:
+				field->set_hint(PROPERTY_HINT_FILE);
+				break;
+			default:
+				break;
+		}
+		schema->add_column(field);
+	}
+	return schema;
+}
+
+Ref<DataLayout> FileDataTablesDock::layout_from_table(const Ref<DataTable> &p_table) {
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	TypedArray<DataLayoutColumn> columns;
+	for (int i = 0; p_table.is_valid() && i < p_table->get_column_count(); i++) {
+		Ref<DataLayoutColumn> column;
+		column.instantiate();
+		column->set_name(p_table->get_column_name(i));
+		const Variant::Type type = p_table->get_column_type(i);
+		column->set_value_type(type == Variant::NIL ? Variant::STRING : type);
+		columns.push_back(column);
+	}
+	layout->set_columns(columns);
+	return layout;
+}
+
+Ref<DataTableValidation> FileDataTablesDock::find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout) {
+	if (p_table.is_null() || p_layout.is_null()) {
+		return Ref<DataTableValidation>();
+	}
+	static constexpr int MAX_ISSUES = 10000;
+	Ref<DataTableValidation> issues;
+	issues.instantiate();
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	int count = 0;
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> layout_column = columns[i];
+		const int column = layout_column.is_valid() ? p_table->find_column(layout_column->get_name()) : -1;
+		if (column < 0) {
+			continue;
+		}
+		const Variant::Type type = layout_column->get_value_type();
+		for (int row = 0; row < p_table->get_row_count() && count < MAX_ISSUES; row++) {
+			if (!p_table->has_cell(row, column)) {
+				continue;
+			}
+			const Variant value = p_table->get_cell(row, column);
+			if (!fits_type(value, type)) {
+				issues->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat(TTR("\"%s\" is not a valid %s."), String(value), Variant::get_type_name(type)), layout_column->get_name(), String(), row, column);
+				count++;
+			}
+		}
+	}
+	return issues;
+}
+
+// FileDataTablesDock
+
+FileDataTablesDock::OpenFile *FileDataTablesDock::_get_file() {
+	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+}
+
+const FileDataTablesDock::OpenFile *FileDataTablesDock::_get_file() const {
+	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+}
+
+Ref<DataFileTable> FileDataTablesDock::_get_table() const {
+	const OpenFile *file = _get_file();
+	if (!file || !file->tables.has(file->table_id)) {
+		return Ref<DataFileTable>();
+	}
+	return file->tables[file->table_id];
+}
+
+bool FileDataTablesDock::_is_edit_mode() const {
+	const OpenFile *file = _get_file();
+	return file && file->document.is_valid() && file->document->get_mode() == EditorDataDocument::MODE_EDIT && file->document->get_edited_in() == EditorDataDocument::tables_dock();
+}
+
+void FileDataTablesDock::_set_message(const String &p_message) {
+	message = p_message;
+	_update_status();
+}
+
+bool FileDataTablesDock::_can_edit() {
+	OpenFile *file = _get_file();
+	if (!file || !_is_edit_mode() || _get_table().is_null()) {
+		return false;
+	}
+	// Text typed in the Script tab since its last parse comes first, so the edit works on the current text.
+	const String error = file->copy ? file->data->get_error_message() : DataTableActions::take_over_text(file->data);
+	if (!error.is_empty()) {
+		_set_message(vformat(TTR("Fix the text first: %s"), error));
+		return false;
+	}
+	message = String();
+	return true;
+}
+
+void FileDataTablesDock::_queue_update() {
+	if (update_queued) {
+		return;
+	}
+	update_queued = true;
+	callable_mp(this, &FileDataTablesDock::_update).call_deferred();
+}
+
+void FileDataTablesDock::_sync_copy_from_file(OpenFile &p_file) {
+	if (!p_file.copy || p_file.syncing) {
+		return;
+	}
+	const String text = p_file.file->get_text();
+	if (p_file.data->get_parsed_text() == text) {
+		return;
+	}
+	p_file.syncing = true;
+	p_file.data->parse(text, true);
+	p_file.syncing = false;
+}
+
+void FileDataTablesDock::_sync_file_from_copy(OpenFile &p_file) {
+	if (!p_file.copy || p_file.syncing) {
+		return;
+	}
+	String text = p_file.data->get_parsed_text();
+	if (text.is_empty()) {
+		text = p_file.data->encode_to_text();
+	}
+	if (text == p_file.file->get_text()) {
+		return;
+	}
+	p_file.syncing = true;
+	p_file.file->set_text(text);
+	p_file.syncing = false;
+}
+
+void FileDataTablesDock::_resource_changed() {
+	for (OpenFile &file : open_files) {
+		_sync_copy_from_file(file);
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_data_changed() {
+	for (OpenFile &file : open_files) {
+		_sync_file_from_copy(file);
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_document_changed(int p_mode) {
+	_queue_update();
+}
+
+void FileDataTablesDock::_file_removed(const String &p_file) {
+	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
+		if (open_files[i].file->get_path() == p_file) {
+			_close_file(i);
+		}
+	}
+}
+
+void FileDataTablesDock::_open_table(OpenFile &p_file, const DataFileTable::Location &p_location) {
+	const Ref<DataFileTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<DataFileTable>();
+	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
+		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
+	}
+	const String id = _table_id(p_location);
+	Ref<DataFileTable> opened = p_file.tables.has(id) ? p_file.tables[id] : Ref<DataFileTable>();
+	if (opened.is_null()) {
+		opened = DataFileTable::create_for(p_file.data, p_location);
+		if (opened.is_valid() && p_file.layout.is_valid()) {
+			opened->set_hint_schema(layout_to_schema(p_file.layout));
+		}
+	}
+	if (opened.is_null()) {
+		return;
+	}
+	p_file.tables[id] = opened;
+	p_file.table_id = id;
+	opened->get_table()->connect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
+}
+
+void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
+	if (p_file.is_null()) {
+		return;
+	}
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (open_files[idx].file == p_file) {
+			current = idx;
+			_queue_update();
+			return;
+		}
+	}
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_file);
+	const Ref<TextDataFile> file_data = make_data(p_file);
+	if (document.is_null() || file_data.is_null()) {
+		return;
+	}
+	open_files.push_back(OpenFile());
+	OpenFile &file = open_files[open_files.size() - 1];
+	file.file = p_file;
+	file.document = document;
+	file.data = file_data;
+	file.copy = file_data.ptr() != p_file.ptr();
+	file.history_id = DataTableActions::acquire_history(p_file);
+	file.locations = DataFileTable::find_tables(file_data);
+
+	const Dictionary layouts = EditorSettings::get_singleton() ? Dictionary(EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary())) : Dictionary();
+	const String layout_path = layouts.get(p_file->get_path(), String());
+	if (!layout_path.is_empty() && ResourceLoader::exists(layout_path)) {
+		file.layout = ResourceLoader::load(layout_path);
+		file.layout_path = file.layout.is_valid() ? layout_path : String();
+	}
+	if (!file.locations.is_empty()) {
+		_open_table(file, file.locations[0]);
+	}
+	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
+	if (file.copy) {
+		file_data->connect_changed(callable_mp(this, &FileDataTablesDock::_data_changed));
+	}
+	document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
+	document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
+	current = open_files.size() - 1;
+	_queue_update();
+}
+
+void FileDataTablesDock::_close_file(int p_index) {
+	ERR_FAIL_INDEX(p_index, (int)open_files.size());
+	OpenFile &file = open_files[p_index];
+	const Ref<DataFileTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<DataFileTable>();
+	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
+		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
+	}
+	if (file.file->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_resource_changed))) {
+		file.file->disconnect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
+	}
+	if (file.copy && file.data->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_data_changed))) {
+		file.data->disconnect_changed(callable_mp(this, &FileDataTablesDock::_data_changed));
+	}
+	if (file.document->is_connected(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed))) {
+		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
+		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
+	}
+	DataTableActions::release_history(file.history_id);
+	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
+		grid->set_source(Ref<DataFileTable>());
+	}
+	open_files.remove_at(p_index);
+	if (current >= (int)open_files.size()) {
+		current = (int)open_files.size() - 1;
+	}
+	_queue_update();
+}
+
+// Lists
+
+void FileDataTablesDock::_update_files() {
+	files_tree->clear();
+	TreeItem *root = files_tree->create_item();
+	const Color small_color = files_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		const OpenFile &file = open_files[idx];
+		const String path = file.file->get_path();
+		const String name = path.get_file();
+		if (!file_filter.is_empty() && !name.containsn(file_filter)) {
+			continue;
+		}
+		TreeItem *item = files_tree->create_item(root);
+		item->set_text(0, elide_middle(name + (file.document.is_valid() && file.document->is_unsaved() ? "(*)" : ""), MAX_NAME_LENGTH));
+		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
+		item->set_text(1, path.get_base_dir());
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, small_color);
+		item->set_tooltip_text(0, path);
+		item->set_tooltip_text(1, path);
+		item->set_metadata(0, (int)idx);
+		if ((int)idx == current) {
+			item->select(0);
+		}
+	}
+	const bool empty = open_files.is_empty();
+	files_tree->set_visible(!empty);
+	files_empty_label->set_visible(empty);
+}
+
+void FileDataTablesDock::_update_tables() {
+	tables_tree->clear();
+	TreeItem *root = tables_tree->create_item();
+	const OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const Color small_color = tables_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
+	const String base_name = file->file->get_path().get_file().get_basename();
+	for (const DataFileTable::Location &location : file->locations) {
+		const String name = location.name.is_empty() ? base_name : location.name;
+		if (!table_filter.is_empty() && !name.containsn(table_filter)) {
+			continue;
+		}
+		const String id = _table_id(location);
+		const int rows = file->tables.has(id) && file->tables[id].is_valid() ? file->tables[id]->get_row_count() : location.row_count;
+		TreeItem *item = tables_tree->create_item(root);
+		item->set_text(0, elide_middle(name, MAX_NAME_LENGTH));
+		item->set_icon(0, _get_kind_icon("table"));
+		item->set_text(1, vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, small_color);
+		item->set_tooltip_text(0, name);
+		item->set_metadata(0, id);
+		if (id == file->table_id) {
+			item->select(0);
+		}
+	}
+}
+
+Ref<Texture2D> FileDataTablesDock::_get_kind_icon(const String &p_kind) {
+	if (kind_icons.has(p_kind)) {
+		return kind_icons[p_kind];
+	}
+	// The mock-up marks a file kind with a small rounded square in the color of its format; the colors are theme items.
+	const String key = (p_kind == "yml" ? "yaml" : p_kind);
+	const StringName color_name = StringName("file_" + (key.is_empty() ? String("binary") : key));
+	Color color = get_theme_color(color_name, SNAME("FileData"));
+	const int size = MAX(int(Math::round(14 * EDSCALE)), 4);
+	const int radius = int(Math::round(3 * EDSCALE));
+	Ref<Image> image = Image::create_empty(size, size, false, Image::FORMAT_RGBA8);
+	for (int y = 0; y < size; y++) {
+		for (int x = 0; x < size; x++) {
+			// The corners: distance to the nearest corner circle.
+			const int cx = x < radius ? radius : (x >= size - radius ? size - radius - 1 : x);
+			const int cy = y < radius ? radius : (y >= size - radius ? size - radius - 1 : y);
+			const float distance = Vector2(x - cx, y - cy).length();
+			Color pixel = color;
+			pixel.a = CLAMP(radius + 0.5f - distance, 0.0f, 1.0f);
+			image->set_pixel(x, y, pixel);
+		}
+	}
+	const Ref<Texture2D> icon = ImageTexture::create_from_image(image);
+	kind_icons[p_kind] = icon;
+	return icon;
+}
+
+void FileDataTablesDock::_files_selected() {
+	if (updating) {
+		return;
+	}
+	const TreeItem *item = files_tree->get_selected();
+	if (item) {
+		current = item->get_metadata(0);
+		message = String();
+		_queue_update();
+	}
+}
+
+void FileDataTablesDock::_tables_selected() {
+	if (updating) {
+		return;
+	}
+	const TreeItem *item = tables_tree->get_selected();
+	OpenFile *file = _get_file();
+	if (!item || !file) {
+		return;
+	}
+	const String id = item->get_metadata(0);
+	for (const DataFileTable::Location &location : file->locations) {
+		if (_table_id(location) == id) {
+			_open_table(*file, location);
+			break;
+		}
+	}
+	message = String();
+	grid->set_filter_text(String());
+	_queue_update();
+}
+
+void FileDataTablesDock::_files_menu_requested(const Vector2 &p_position, int p_mouse_button) {
+	if (p_mouse_button != (int)MouseButton::RIGHT || !files_tree->get_selected()) {
+		return;
+	}
+	file_menu->set_position(files_tree->get_screen_position() + p_position);
+	file_menu->reset_size();
+	file_menu->popup();
+}
+
+void FileDataTablesDock::_tables_menu_requested(const Vector2 &p_position, int p_mouse_button) {
+	if (p_mouse_button != (int)MouseButton::RIGHT || !tables_tree->get_selected()) {
+		return;
+	}
+	table_menu->set_position(tables_tree->get_screen_position() + p_position);
+	table_menu->reset_size();
+	table_menu->popup();
+}
+
+void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
+	const OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	switch (p_id) {
+		case FILE_MENU_SHOW_IN_FILESYSTEM:
+			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->navigate_to_path(file->file->get_path());
+			}
+			break;
+		case FILE_MENU_COPY_PATH:
+			DisplayServer::get_singleton()->clipboard_set(file->file->get_path());
+			break;
+		case FILE_MENU_CLOSE:
+			_close_file(current);
+			break;
+	}
+}
+
+void FileDataTablesDock::_table_menu_id_pressed(int p_id) {
+	const TreeItem *item = tables_tree->get_selected();
+	switch (p_id) {
+		case TABLE_MENU_CREATE_LAYOUT:
+			_create_layout_requested();
+			break;
+		case TABLE_MENU_COPY_NAME:
+			if (item) {
+				DisplayServer::get_singleton()->clipboard_set(item->get_text(0));
+			}
+			break;
+	}
+}
+
+void FileDataTablesDock::_files_filter_changed(const String &p_text) {
+	file_filter = p_text;
+	_update_files();
+}
+
+void FileDataTablesDock::_tables_filter_changed(const String &p_text) {
+	table_filter = p_text;
+	_update_tables();
+}
+
+void FileDataTablesDock::_rows_filter_changed(const String &p_text) {
+	grid->set_filter_text(p_text);
+	_update_toolbar();
+}
+
+// The table
+
+void FileDataTablesDock::_show_empty(const String &p_text, const String &p_hint, bool p_first_column) {
+	empty_label->set_text(p_text);
+	empty_hint_label->set_text(p_hint);
+	empty_hint_label->set_visible(!p_hint.is_empty());
+	first_column_button->set_visible(p_first_column);
+}
+
+void FileDataTablesDock::_validate() {
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	issue_count = 0;
+	if (!file || table.is_null()) {
+		return;
+	}
+	const Ref<DataTableValidation> issues = find_misfits(table->get_table(), file->layout);
+	table->set_issues(issues);
+	issue_count = issues.is_valid() ? issues->get_issue_count() : 0;
+}
+
+void FileDataTablesDock::_update_grid() {
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : Ref<DataTable>();
+	if (grid->get_table() != shown) {
+		grid->set_source(table);
+	}
+	const bool edit = _is_edit_mode();
+	grid->set_editable(edit && table.is_valid());
+	grid->set_column_edit(edit ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	PackedStringArray suffixes;
+	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
+		grid->set_column_editable(column, !table->is_column_read_only(column));
+		const Ref<DataLayoutColumn> layout_column = file && file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(column))) : Ref<DataLayoutColumn>();
+		suffixes.push_back(layout_column.is_valid() ? get_type_suffix(layout_column->get_value_type(), layout_column->get_effective_kind()) : get_type_suffix(table->get_column_type(column), DataLayoutColumn::KIND_NONE));
+	}
+	grid->set_title_suffixes(suffixes);
+
+	if (table.is_valid()) {
+		grid->set_visible(true);
+		empty_box->set_visible(false);
+		return;
+	}
+	grid->set_visible(false);
+	empty_box->set_visible(true);
+	if (!file) {
+		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table in the FileSystem dock. It shows here."), false);
+		return;
+	}
+	const String error = file->data->get_error_message();
+	const bool is_csv = Object::cast_to<CSV>(file->data.ptr()) != nullptr;
+	if (!error.is_empty()) {
+		const int line = file->data->get_error_line();
+		_show_empty(line > 0 ? vformat(TTR("The text has an error in line %d."), line + (file->data->is_class("JSON") ? 1 : 0)) : TTR("The text has an error."), error + "\n" + TTR("Fix it in the script editor."), false);
+	} else if (is_csv && file->file->get_text().strip_edges().is_empty()) {
+		_show_empty(TTR("This CSV file is empty."), TTR("Add its first column to start a table. The first line of a CSV file holds the column names."), true);
+	} else {
+		_show_empty(TTR("This file holds no table."), TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML."), false);
+	}
+}
+
+void FileDataTablesDock::_update_toolbar() {
+	OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	const bool edit = _is_edit_mode();
+	const bool has_table = table.is_valid();
+	const ObjectID document_id = file && file->document.is_valid() ? file->document->get_instance_id() : ObjectID();
+	if (document_id != shown_document || (file && !mode_switch->get_document().is_valid())) {
+		shown_document = document_id;
+		mode_switch->set_document(file ? file->document : Ref<EditorDataDocument>(), EditorDataDocument::tables_dock());
+	}
+	const int selected_rows = grid->get_selected_row_count();
+	const bool sorted = grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE;
+	const bool filtered = !grid->get_filter_text().is_empty();
+	add_row_button->set_disabled(!edit || !has_table);
+	duplicate_button->set_disabled(!edit || selected_rows == 0);
+	delete_button->set_disabled(!edit || selected_rows == 0);
+	row_up_button->set_disabled(!edit || selected_rows == 0 || sorted);
+	row_down_button->set_disabled(!edit || selected_rows == 0 || sorted);
+	add_column_button->set_disabled(!edit || !has_table);
+	column_left_button->set_disabled(!edit || grid->get_selected_cell().x <= 0);
+	column_right_button->set_disabled(!edit || !has_table || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
+	apply_sort_button->set_disabled(!edit || !sorted || filtered);
+	undo_button->set_disabled(!edit || !file || !file->document->has_undo());
+	redo_button->set_disabled(!edit || !file || !file->document->has_redo());
+	layout_button->set_disabled(!file);
+	String layout_name = TTR("none");
+	if (file && file->layout.is_valid()) {
+		layout_name = file->layout_path.is_empty() ? TTR("unsaved") : file->layout_path.get_file().get_basename().trim_suffix("_data_layout");
+	}
+	layout_button->set_text(vformat(TTR("Layout: %s"), layout_name));
+
+	// The edit mode adds the buttons that change the file; the view mode adds the row filter.
+	for (Button *button : { row_up_button, row_down_button, column_left_button, column_right_button, apply_sort_button }) {
+		button->set_visible(edit);
+	}
+	for (int i = 1; i <= 3; i++) {
+		separators[i]->set_visible(edit);
+	}
+	separators[4]->set_visible(!edit);
+	rows_filter_edit->set_visible(!edit);
+	if (edit && !grid->get_filter_text().is_empty()) {
+		rows_filter_edit->clear();
+		grid->set_filter_text(String());
+	}
+	notice_bar->set_visible(file && has_table && !edit);
+	if (file) {
+		notice_label->set_text(vformat(TTR("View Mode: this table mirrors %s. Edit the file in the script editor, or switch to Edit Mode."), file->file->get_path().get_file()));
+	}
+}
+
+void FileDataTablesDock::_update_status() {
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	PackedStringArray parts;
+	if (!message.is_empty()) {
+		parts.push_back(message);
+	}
+	if (file) {
+		parts.push_back(file->file->get_path().get_file());
+		if (table.is_valid()) {
+			const DataFileTable::Location &location = table->get_location();
+			parts.push_back(location.name.is_empty() ? file->file->get_path().get_file().get_basename() : location.name);
+			parts.push_back(vformat(TTRN("%s row", "%s rows", table->get_row_count()), DataTableGrid::format_count(table->get_row_count())));
+			if (!_is_edit_mode()) {
+				parts.push_back(TTR("read-only"));
+			}
+		}
+	}
+	status_label->set_text(String(U" · ").join(parts));
+	PackedStringArray right;
+	if (issue_count > 0) {
+		right.push_back(vformat(TTRN("%d cell does not fit its type", "%d cells do not fit their type", issue_count), issue_count));
+	}
+	if (table.is_valid() && _is_edit_mode()) {
+		right.push_back(TTR("file locked in the script editor"));
+	}
+	status_issues_label->set_text(String(U" · ").join(right));
+}
+
+void FileDataTablesDock::_update() {
+	update_queued = false;
+	updating = true;
+	OpenFile *file = _get_file();
+	if (file) {
+		file->locations = DataFileTable::find_tables(file->data);
+		// A table whose last row was removed stays listed: rows can be added again and undo stays reachable.
+		const Ref<DataFileTable> table = _get_table();
+		if (table.is_valid()) {
+			bool listed = false;
+			for (const DataFileTable::Location &location : file->locations) {
+				listed = listed || _table_id(location) == file->table_id;
+			}
+			if (!listed) {
+				file->locations.push_back(table->get_location());
+			}
+		} else if (!file->locations.is_empty()) {
+			_open_table(*file, file->locations[0]);
+		}
+		// The table, undo or redo changed the data: show it in the Script tab.
+		DataTableActions::push_text(file->file);
+		const Ref<DataFileTable> shown = _get_table();
+		if (shown.is_valid()) {
+			const String error = shown->get_last_error_message();
+			const Error last = shown->take_last_error();
+			if (last != OK) {
+				message = error.is_empty() ? TTR("The edit was refused: a key is taken or the file does not accept it.") : error;
+			}
+		}
+	}
+	_validate();
+	_update_files();
+	_update_tables();
+	_update_grid();
+	_update_toolbar();
+	_update_status();
+	updating = false;
+}
+
+// Edits
+
+void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_value) {
+	if (!_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
+		return;
+	}
+	if (table->is_cell_read_only(p_row, p_column)) {
+		_set_message(TTR("This cell is read-only."));
+		return;
+	}
+	if (!DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
+		_set_message(TTR("Nothing changed: the cell has this value already."));
+	}
+}
+
+void FileDataTablesDock::_cell_activated(int p_row, int p_column) {
+	const Ref<DataFileTable> table = _get_table();
+	if (table.is_valid() && p_row < table->get_row_count() && p_column < table->get_column_count() && !table->get_cell_path(p_row, p_column).is_empty()) {
+		_set_message(TTR("A nested value is edited in the Tree dock."));
+	}
+}
+
+void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	if (!_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	PackedInt32Array rows;
+	PackedInt32Array columns;
+	Array values;
+	for (int i = 0; i < p_rows.size(); i++) {
+		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i])) {
+			rows.push_back(p_rows[i]);
+			columns.push_back(p_columns[i]);
+			values.push_back(p_values[i]);
+		}
+	}
+	if (rows.is_empty() || !DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells"))) {
+		_set_message(TTR("Nothing changed: the cells have these values already, or are read-only."));
+	}
+}
+
+void FileDataTablesDock::_cell_clicked(int p_row, int p_column, const Vector2 &p_position, int p_mouse_button) {
+	if (p_mouse_button != (int)MouseButton::RIGHT || !_is_edit_mode()) {
+		return;
+	}
+	if (!grid->is_row_selected(p_row)) {
+		grid->select_row(p_row);
+	}
+	const int selected = grid->get_selected_row_count();
+	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_DUPLICATE), selected == 0);
+	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_DELETE), selected == 0);
+	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_MOVE_UP), selected == 0 || grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE);
+	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_MOVE_DOWN), selected == 0 || grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE);
+	row_menu->set_position(grid->get_screen_position() + p_position);
+	row_menu->reset_size();
+	row_menu->popup();
+}
+
+void FileDataTablesDock::_row_menu_id_pressed(int p_id) {
+	switch (p_id) {
+		case ROW_MENU_ADD:
+			_add_row();
+			break;
+		case ROW_MENU_DUPLICATE:
+			_duplicate_rows();
+			break;
+		case ROW_MENU_DELETE:
+			_delete_rows();
+			break;
+		case ROW_MENU_MOVE_UP:
+			_move_rows(-1);
+			break;
+		case ROW_MENU_MOVE_DOWN:
+			_move_rows(1);
+			break;
+	}
+}
+
+void FileDataTablesDock::_row_add_requested(int p_row) {
+	if (!_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	const int row = DataTableActions::insert_row(file->history_id, table, p_row);
+	if (row >= 0 && row < table->get_row_count()) {
+		grid->select_cell(row, 0);
+		grid->ensure_cell_visible(row, 0);
+	}
+}
+
+void FileDataTablesDock::_rows_removal_requested(const PackedInt32Array &p_rows) {
+	if (_can_edit()) {
+		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), p_rows);
+	}
+}
+
+void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
+	if (!_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	switch (DataTableGrid::ColumnAction(p_action)) {
+		case DataTableGrid::COLUMN_ACTION_RENAME:
+			DataTableActions::rename_column(file->history_id, table, p_column, StringName(p_value));
+			break;
+		case DataTableGrid::COLUMN_ACTION_RETYPE:
+			DataTableActions::retype_column(file->history_id, table, p_column, Variant::Type(int(p_value)));
+			break;
+		case DataTableGrid::COLUMN_ACTION_INSERT: {
+			// CSV cells and XML attributes are text; the other formats take any value.
+			const Dictionary column = p_value;
+			const bool text_only = table->get_location().kind == SNAME("csv") || file->data->is_class("XML");
+			DataTableActions::add_column(file->history_id, table, column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
+		} break;
+		case DataTableGrid::COLUMN_ACTION_REMOVE:
+			DataTableActions::remove_column(file->history_id, table, p_column);
+			break;
+		default:
+			break;
+	}
+}
+
+void FileDataTablesDock::_add_row() {
+	if (!_can_edit()) {
+		return;
+	}
+	const PackedInt32Array selected = grid->get_selected_rows();
+	int at = _get_table()->get_row_count();
+	if (!selected.is_empty()) {
+		at = 0;
+		for (int row : selected) {
+			at = MAX(at, row + 1);
+		}
+	}
+	_row_add_requested(at);
+}
+
+void FileDataTablesDock::_duplicate_rows() {
+	if (!_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	Vector<int> rows;
+	for (int row : grid->get_selected_rows()) {
+		rows.push_back(row);
+	}
+	rows.sort();
+	// From the last row up, so the rows before it keep their place.
+	for (int i = rows.size() - 1; i >= 0; i--) {
+		Dictionary values;
+		for (int column = 0; column < table->get_column_count(); column++) {
+			// The key of a copy is typed in: a taken key is refused.
+			if (table->has_cell(rows[i], column) && table->get_column_name(column) != StringName("Key")) {
+				values[table->get_column_name(column)] = table->get_cell(rows[i], column);
+			}
+		}
+		DataTableActions::insert_row(file->history_id, table, rows[i] + 1, values);
+	}
+}
+
+void FileDataTablesDock::_delete_rows() {
+	if (_can_edit() && grid->get_selected_row_count() > 0) {
+		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), grid->get_selected_rows());
+	}
+}
+
+void FileDataTablesDock::_move_rows(int p_direction) {
+	if (!_can_edit() || grid->get_selected_row_count() == 0 || grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	const int count = table->get_row_count();
+	LocalVector<bool> selected;
+	selected.resize(count);
+	for (int i = 0; i < count; i++) {
+		selected[i] = grid->is_row_selected(i);
+	}
+	PackedInt32Array order;
+	order.resize(count);
+	for (int i = 0; i < count; i++) {
+		order.write[i] = i;
+	}
+	// Each selected row swaps with the unselected row next to it.
+	if (p_direction < 0) {
+		for (int i = 1; i < count; i++) {
+			if (selected[i] && !selected[i - 1]) {
+				SWAP(order.write[i], order.write[i - 1]);
+				selected[i - 1] = true;
+				selected[i] = false;
+			}
+		}
+	} else {
+		for (int i = count - 2; i >= 0; i--) {
+			if (selected[i] && !selected[i + 1]) {
+				SWAP(order.write[i], order.write[i + 1]);
+				selected[i + 1] = true;
+				selected[i] = false;
+			}
+		}
+	}
+	if (!DataTableActions::apply(file->history_id, TTR("Move Rows"), table, DataOperation::order_rows(order))) {
+		return;
+	}
+	grid->deselect_all();
+	for (int i = 0; i < count; i++) {
+		if (selected[i]) {
+			grid->select_row(i, false);
+		}
+	}
+}
+
+void FileDataTablesDock::_add_column_requested() {
+	if (!_can_edit()) {
+		return;
+	}
+	column_name_edit->set_text(String());
+	column_dialog->popup_centered_clamped(Size2(360, 0) * EDSCALE);
+	column_name_edit->grab_focus();
+}
+
+void FileDataTablesDock::_add_column_confirmed() {
+	const String name = column_name_edit->get_text().strip_edges();
+	if (name.is_empty() || !_can_edit()) {
+		return;
+	}
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	if (table->find_column(name) >= 0) {
+		_set_message(vformat(TTR("The column \"%s\" exists already."), name));
+		return;
+	}
+	const int selected = grid->get_selected_cell().x;
+	const bool text_only = table->get_location().kind == SNAME("csv") || file->data->is_class("XML");
+	DataTableActions::add_column(file->history_id, table, name, text_only ? Variant::STRING : Variant::STRING, selected >= 0 ? selected + 1 : table->get_column_count());
+}
+
+void FileDataTablesDock::_add_first_column() {
+	OpenFile *file = _get_file();
+	if (!file || !file->document.is_valid()) {
+		return;
+	}
+	// An empty CSV has no table to edit: the header line is its first column.
+	if (file->document->commit_text(TTR("column") + "\n", TTR("Add First Column"))) {
+		_queue_update();
+	}
+}
+
+void FileDataTablesDock::_move_column(int p_direction) {
+	if (!_can_edit()) {
+		return;
+	}
+	const Ref<DataFileTable> table = _get_table();
+	const int from = grid->get_selected_cell().x;
+	const int to = from + p_direction;
+	if (from < 0 || to < 0 || to >= table->get_column_count()) {
+		return;
+	}
+	if (DataTableActions::apply(_get_file()->history_id, TTR("Move Column"), table, DataOperation::move_column(from, to))) {
+		grid->select_cell(MAX(grid->get_selected_cell().y, 0), to);
+	}
+}
+
+void FileDataTablesDock::_apply_sort_order() {
+	if (!_can_edit() || grid->get_sort_column() == DataTableGrid::SORT_COLUMN_NONE || !grid->get_filter_text().is_empty()) {
+		return;
+	}
+	const Ref<DataFileTable> table = _get_table();
+	PackedInt32Array order;
+	for (int view_row = 0; view_row < grid->get_shown_row_count(); view_row++) {
+		order.push_back(grid->get_table_row(view_row));
+	}
+	if (order.size() != table->get_row_count()) {
+		return;
+	}
+	grid->set_sort_column(DataTableGrid::SORT_COLUMN_NONE);
+	if (!DataTableActions::apply(_get_file()->history_id, TTR("Apply Sort Order"), table, DataOperation::order_rows(order))) {
+		_set_message(TTR("The rows are in this order already."));
+	}
+}
+
+void FileDataTablesDock::_undo() {
+	OpenFile *file = _get_file();
+	if (file && _is_edit_mode() && file->document->has_undo()) {
+		if (!file->document->undo().is_empty()) {
+			_queue_update();
+		}
+	}
+}
+
+void FileDataTablesDock::_redo() {
+	OpenFile *file = _get_file();
+	if (file && _is_edit_mode() && file->document->has_redo()) {
+		if (!file->document->redo().is_empty()) {
+			_queue_update();
+		}
+	}
+}
+
+void FileDataTablesDock::_selection_changed() {
+	_update_toolbar();
+}
+
+// Layouts
+
+void FileDataTablesDock::_set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path) {
+	p_file.layout = p_layout;
+	p_file.layout_path = p_layout.is_valid() ? p_path : String();
+	const Ref<DataTableSchema> schema = layout_to_schema(p_layout);
+	for (KeyValue<String, Ref<DataFileTable>> &kv : p_file.tables) {
+		if (kv.value.is_valid()) {
+			kv.value->set_hint_schema(schema);
+		}
+	}
+	if (EditorSettings::get_singleton()) {
+		Dictionary layouts = EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary());
+		if (p_layout.is_valid() && !p_path.is_empty()) {
+			layouts[p_file.file->get_path()] = p_path;
+		} else {
+			layouts.erase(p_file.file->get_path());
+		}
+		EditorSettings::get_singleton()->set_project_metadata("file_data_tables_dock", "layouts", layouts);
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_create_layout_requested() {
+	if (_get_table().is_null()) {
+		return;
+	}
+	layout_saving = true;
+	layout_dialog->set_title(TTR("Create DataLayout from This Table"));
+	layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	layout_dialog->set_current_path(_get_file()->file->get_path().get_basename() + "_data_layout.tres");
+	layout_dialog->popup_file_dialog();
+}
+
+void FileDataTablesDock::_layout_menu_id_pressed(int p_id) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	switch (p_id) {
+		case LAYOUT_MENU_NONE:
+			_set_layout(*file, Ref<DataLayout>(), String());
+			break;
+		case LAYOUT_MENU_LOAD:
+			layout_saving = false;
+			layout_dialog->set_title(TTR("Load DataLayout"));
+			layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+			layout_dialog->popup_file_dialog();
+			break;
+		case LAYOUT_MENU_CREATE:
+			_create_layout_requested();
+			break;
+	}
+}
+
+void FileDataTablesDock::_layout_file_selected(const String &p_path) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	if (layout_saving) {
+		const Ref<DataLayout> layout = layout_from_table(_get_table()->get_table());
+		const Error err = ResourceSaver::save(layout, p_path);
+		if (err != OK) {
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not save the DataLayout: %s"), error_names[err]), EditorToaster::SEVERITY_ERROR);
+			return;
+		}
+		if (EditorFileSystem::get_singleton()) {
+			EditorFileSystem::get_singleton()->update_file(p_path);
+		}
+		_set_layout(*file, layout, p_path);
+		return;
+	}
+	const Ref<DataLayout> layout = ResourceLoader::load(p_path);
+	if (layout.is_null()) {
+		EditorToaster::get_singleton()->popup_str(TTR("This file is no DataLayout."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	_set_layout(*file, layout, p_path);
+}
+
+// Build
+
+static Button *_make_button(const String &p_text, const String &p_tooltip) {
+	Button *button = memnew(Button);
+	button->set_text(p_text);
+	button->set_tooltip_text(p_tooltip);
+	button->set_focus_mode(Control::FOCUS_ACCESSIBILITY); // The keys stay with the table.
+	button->set_theme_type_variation(SNAME("FileDataButton"));
+	button->set_custom_minimum_size(Size2(24, 24) * EDSCALE);
+	return button;
+}
+
+static PanelContainer *_make_bar(Container *p_parent, const StringName &p_variation) {
+	PanelContainer *bar = memnew(PanelContainer);
+	bar->set_theme_type_variation(p_variation);
+	p_parent->add_child(bar);
+	return bar;
+}
+
+static LineEdit *_make_filter(Container *p_parent, const String &p_placeholder) {
+	MarginContainer *margin = memnew(MarginContainer);
+	margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
+	margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
+	margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
+	margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	p_parent->add_child(margin);
+	LineEdit *edit = memnew(LineEdit);
+	edit->set_placeholder(p_placeholder);
+	edit->set_clear_button_enabled(false);
+	edit->set_theme_type_variation(SNAME("FileDataLineEdit"));
+	margin->add_child(edit);
+	return edit;
+}
+
+static Tree *_make_list() {
+	Tree *tree = memnew(Tree);
+	tree->set_theme_type_variation(SNAME("FileDataList"));
+	tree->set_columns(2);
+	tree->set_hide_root(true);
+	tree->set_column_expand(0, true);
+	tree->set_column_expand(1, false);
+	tree->set_column_custom_minimum_width(1, 90 * EDSCALE);
+	tree->set_select_mode(Tree::SELECT_ROW); // The selection covers the name and the folder or row count.
+	tree->set_allow_rmb_select(true);
+	tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	return tree;
+}
+
+void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
+	// Files.
+	VBoxContainer *files_pane = memnew(VBoxContainer);
+	files_pane->add_theme_constant_override("separation", 0);
+	files_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	p_left->add_child(files_pane);
+	files_head = _make_bar(files_pane, SNAME("FileDataHeadBar"));
+	files_head_label = memnew(Label(TTR("Files").to_upper()));
+	files_head_label->set_theme_type_variation(SNAME("FileDataSmallHeadLabel"));
+	files_head->add_child(files_head_label);
+	files_filter_edit = _make_filter(files_pane, TTR("Filter"));
+	files_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_files_filter_changed));
+	files_tree = _make_list();
+	files_tree->set_tooltip_text(TTR("The data files I opened. Right-click shows more."));
+	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
+	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
+	files_pane->add_child(files_tree);
+	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table in the FileSystem dock.")));
+	files_empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
+	files_empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	files_empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	files_empty_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	files_empty_label->set_custom_minimum_size(Size2(120, 0) * EDSCALE);
+	files_empty_label->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	files_pane->add_child(files_empty_label);
+
+	// Tables.
+	VBoxContainer *tables_pane = memnew(VBoxContainer);
+	tables_pane->add_theme_constant_override("separation", 0);
+	tables_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	p_left->add_child(tables_pane);
+	tables_head = _make_bar(tables_pane, SNAME("FileDataHeadBar"));
+	tables_head_label = memnew(Label(TTR("Tables").to_upper()));
+	tables_head_label->set_theme_type_variation(SNAME("FileDataSmallHeadLabel"));
+	tables_head->add_child(tables_head_label);
+	tables_filter_edit = _make_filter(tables_pane, TTR("Filter"));
+	tables_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_tables_filter_changed));
+	tables_tree = _make_list();
+	tables_tree->set_tooltip_text(TTR("The lists of records in the selected file. Right-click shows more."));
+	tables_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_tables_selected));
+	tables_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_tables_menu_requested));
+	tables_pane->add_child(tables_tree);
+
+	file_menu = memnew(PopupMenu);
+	file_menu->add_item(TTR("Show in FileSystem"), FILE_MENU_SHOW_IN_FILESYSTEM);
+	file_menu->add_item(TTR("Copy Path"), FILE_MENU_COPY_PATH);
+	file_menu->add_separator();
+	file_menu->add_item(TTR("Close"), FILE_MENU_CLOSE);
+	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_file_menu_id_pressed));
+	add_child(file_menu);
+	table_menu = memnew(PopupMenu);
+	table_menu->add_item(TTR("Create DataLayout from This Table..."), TABLE_MENU_CREATE_LAYOUT);
+	table_menu->add_item(TTR("Copy Name"), TABLE_MENU_COPY_NAME);
+	table_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_table_menu_id_pressed));
+	add_child(table_menu);
+}
+
+void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
+	// The toolbar of the mock-up: the mode switch, the rows, the columns, the sort order, undo and redo, the layout; the view
+	// mode shows the filter field instead of the buttons that move things.
+	toolbar_bar = _make_bar(p_right, SNAME("FileDataHeadBar"));
+	HBoxContainer *toolbar = memnew(HBoxContainer);
+	toolbar->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar_bar->add_child(toolbar);
+	const auto add_separator = [&]() {
+		VSeparator *separator = memnew(VSeparator);
+		toolbar->add_child(separator);
+		separators.push_back(separator);
+	};
+	mode_switch = memnew(FileDataModeSwitch);
+	toolbar->add_child(mode_switch);
+	add_separator(); // 0
+	add_row_button = _make_button(String(U"+ ") + TTR("Row"), TTR("Insert a row below the selected one."));
+	add_row_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_add_row));
+	toolbar->add_child(add_row_button);
+	duplicate_button = _make_button(TTR("Duplicate"), TTR("Copy the selected rows. The key of a copy is typed in."));
+	duplicate_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_duplicate_rows));
+	toolbar->add_child(duplicate_button);
+	delete_button = _make_button(TTR("Delete"), TTR("Delete the selected rows."));
+	delete_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_delete_rows));
+	toolbar->add_child(delete_button);
+	row_up_button = _make_button(String(), TTR("Move the selected rows up."));
+	row_up_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_rows).bind(-1));
+	toolbar->add_child(row_up_button);
+	row_down_button = _make_button(String(), TTR("Move the selected rows down."));
+	row_down_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_rows).bind(1));
+	toolbar->add_child(row_down_button);
+	add_separator(); // 1
+	add_column_button = _make_button(String(U"+ ") + TTR("Column"), TTR("Add a column after the selected one."));
+	add_column_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_add_column_requested));
+	toolbar->add_child(add_column_button);
+	column_left_button = _make_button(String(), TTR("Move the selected column to the left."));
+	column_left_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_column).bind(-1));
+	toolbar->add_child(column_left_button);
+	column_right_button = _make_button(String(), TTR("Move the selected column to the right."));
+	column_right_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_move_column).bind(1));
+	toolbar->add_child(column_right_button);
+	add_separator(); // 2
+	apply_sort_button = _make_button(TTR("Apply Sort Order"), TTR("Write the sorted order of the rows into the file. Sorting by a column title only changes the view."));
+	apply_sort_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_apply_sort_order));
+	toolbar->add_child(apply_sort_button);
+	add_separator(); // 3
+	add_separator(); // 4
+	undo_button = _make_button(String(), TTR("Undo"));
+	undo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_undo));
+	toolbar->add_child(undo_button);
+	redo_button = _make_button(String(), TTR("Redo"));
+	redo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_redo));
+	toolbar->add_child(redo_button);
+	Control *spacer = memnew(Control);
+	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	toolbar->add_child(spacer);
+	layout_button = memnew(MenuButton);
+	layout_button->set_theme_type_variation(SNAME("FileDataFlatButton"));
+	layout_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	layout_button->set_tooltip_text(TTR("DataLayout: gives every column a type, so cells get the right editor and a value that does not fit is red."));
+	layout_button->get_popup()->add_item(TTR("No Layout"), LAYOUT_MENU_NONE);
+	layout_button->get_popup()->add_item(TTR("Load Layout..."), LAYOUT_MENU_LOAD);
+	layout_button->get_popup()->add_item(TTR("Create Layout from This Table..."), LAYOUT_MENU_CREATE);
+	layout_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_layout_menu_id_pressed));
+	toolbar->add_child(layout_button);
+	rows_filter_edit = memnew(LineEdit);
+	rows_filter_edit->set_placeholder(TTR("Filter rows"));
+	rows_filter_edit->set_theme_type_variation(SNAME("FileDataLineEdit"));
+	rows_filter_edit->set_custom_minimum_size(Size2(150, 0) * EDSCALE);
+	rows_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_rows_filter_changed));
+	toolbar->add_child(rows_filter_edit);
+
+	// The amber note of the View Mode.
+	notice_bar = _make_bar(p_right, SNAME("FileDataNoticeBar"));
+	notice_label = memnew(Label);
+	notice_label->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
+	notice_label->set_clip_text(true);
+	notice_bar->add_child(notice_label);
+
+	grid = memnew(FileDataTablesGrid);
+	grid->set_theme_type_variation(SNAME("FileDataGrid"));
+	grid->set_commit_edits(false);
+	grid->set_row_header(DataTableGrid::ROW_HEADER_NUMBERS);
+	grid->set_column_types_visible(false);
+	grid->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	grid->connect("cell_edited", callable_mp(this, &FileDataTablesDock::_cell_edited));
+	grid->connect("cell_activated", callable_mp(this, &FileDataTablesDock::_cell_activated));
+	grid->connect("cells_pasted", callable_mp(this, &FileDataTablesDock::_cells_pasted));
+	grid->connect("cell_clicked", callable_mp(this, &FileDataTablesDock::_cell_clicked));
+	grid->connect("row_add_requested", callable_mp(this, &FileDataTablesDock::_row_add_requested));
+	grid->connect("rows_removal_requested", callable_mp(this, &FileDataTablesDock::_rows_removal_requested));
+	grid->connect("column_edit_requested", callable_mp(this, &FileDataTablesDock::_column_edit_requested));
+	grid->connect("selection_changed", callable_mp(this, &FileDataTablesDock::_selection_changed));
+	p_right->add_child(grid);
+
+	// Nothing to show: no file, a parse error, an empty CSV, a file without a table.
+	empty_box = memnew(VBoxContainer);
+	empty_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	empty_box->set_alignment(BoxContainer::ALIGNMENT_CENTER);
+	empty_box->add_theme_constant_override("separation", 10 * EDSCALE);
+	p_right->add_child(empty_box);
+	empty_label = memnew(Label);
+	empty_label->set_theme_type_variation(SNAME("FileDataLabel"));
+	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	empty_label->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	empty_box->add_child(empty_label);
+	empty_hint_label = memnew(Label);
+	empty_hint_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
+	empty_hint_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	empty_hint_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	empty_hint_label->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	empty_box->add_child(empty_hint_label);
+	first_column_button = _make_button(TTR("Add First Column"), TTR("Write a header line with one column into the empty file."));
+	first_column_button->set_theme_type_variation(SNAME("FileDataPrimaryButton"));
+	first_column_button->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
+	first_column_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTablesDock::_add_first_column));
+	empty_box->add_child(first_column_button);
+
+	status_bar = _make_bar(p_right, SNAME("FileDataTitleBar"));
+	HBoxContainer *status = memnew(HBoxContainer);
+	status->add_theme_constant_override("separation", 16 * EDSCALE);
+	status_bar->add_child(status);
+	status_label = memnew(Label);
+	status_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
+	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	status_label->set_clip_text(true);
+	status->add_child(status_label);
+	status_issues_label = memnew(Label);
+	status_issues_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
+	status_issues_label->set_clip_text(true);
+	status->add_child(status_issues_label);
+
+	row_menu = memnew(PopupMenu);
+	row_menu->add_item(String(U"+ ") + TTR("Row"), ROW_MENU_ADD);
+	row_menu->add_item(TTR("Duplicate"), ROW_MENU_DUPLICATE);
+	row_menu->add_item(TTR("Delete"), ROW_MENU_DELETE);
+	row_menu->add_separator();
+	row_menu->add_item(TTR("Move Up"), ROW_MENU_MOVE_UP);
+	row_menu->add_item(TTR("Move Down"), ROW_MENU_MOVE_DOWN);
+	row_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_row_menu_id_pressed));
+	add_child(row_menu);
+
+	column_dialog = memnew(ConfirmationDialog);
+	column_dialog->set_title(TTR("Add Column"));
+	column_dialog->set_theme_type_variation(SNAME("FileDataDialog"));
+	column_dialog->get_ok_button()->set_theme_type_variation(SNAME("FileDataPrimaryButton"));
+	column_dialog->get_cancel_button()->set_theme_type_variation(SNAME("FileDataButton"));
+	VBoxContainer *column_box = memnew(VBoxContainer);
+	column_dialog->add_child(column_box);
+	Label *column_label = memnew(Label(TTR("Name")));
+	column_label->set_theme_type_variation(SNAME("FileDataHeadLabel"));
+	column_box->add_child(column_label);
+	column_name_edit = memnew(LineEdit);
+	column_name_edit->set_theme_type_variation(SNAME("FileDataLineEdit"));
+	column_name_edit->set_custom_minimum_size(Size2(280, 0) * EDSCALE);
+	column_box->add_child(column_name_edit);
+	column_dialog->register_text_enter(column_name_edit);
+	column_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTablesDock::_add_column_confirmed));
+	add_child(column_dialog);
+
+	layout_dialog = memnew(EditorFileDialog);
+	layout_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
+	layout_dialog->clear_filters();
+	layout_dialog->add_filter("*.tres,*.res", TTR("DataLayout"));
+	layout_dialog->connect("file_selected", callable_mp(this, &FileDataTablesDock::_layout_file_selected));
+	add_child(layout_dialog);
+}
+
+void FileDataTablesDock::_apply_style() {
+	// The controls hold their look as type variations of the editor theme; the icons come from the editor theme as well.
+	row_up_button->set_button_icon(get_editor_theme_icon(SNAME("MoveUp")));
+	row_down_button->set_button_icon(get_editor_theme_icon(SNAME("MoveDown")));
+	column_left_button->set_button_icon(get_editor_theme_icon(SNAME("MoveLeft")));
+	column_right_button->set_button_icon(get_editor_theme_icon(SNAME("MoveRight")));
+	undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
+	redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+	layout_button->set_button_icon(get_editor_theme_icon(SNAME("GuiDropdown")));
+	layout_button->set_icon_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+	layout_button->set_expand_icon(false);
+	kind_icons.clear();
+	_queue_update(); // The kind icons.
+}
+
+void FileDataTablesDock::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_READY: {
+			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::_file_removed));
+			}
+		} break;
+		case NOTIFICATION_THEME_CHANGED: {
+			if (grid) {
+				_apply_style();
+			}
+		} break;
+	}
+}
+
+void FileDataTablesDock::shortcut_input(const Ref<InputEvent> &p_event) {
+	if (!is_visible_in_tree() || !p_event->is_pressed()) {
+		return;
+	}
+	const Control *focus = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
+	if (!focus || !is_ancestor_of(focus) || Object::cast_to<LineEdit>(focus)) {
+		return;
+	}
+	if (ED_IS_SHORTCUT("ui_undo", p_event)) {
+		_undo();
+		accept_event();
+	} else if (ED_IS_SHORTCUT("ui_redo", p_event)) {
+		_redo();
+		accept_event();
+	}
+}
+
+void FileDataTablesDock::_bind_methods() {
+}
+
+FileDataTablesDock::FileDataTablesDock() {
+	singleton = this;
+	set_name(TTRC("Tables"));
+	set_icon_name("Grid");
+	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_file_data_tables_bottom_panel", TTRC("Toggle Tables Dock")));
+	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
+	set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
+	set_global(false);
+	set_transient(true);
+	set_custom_minimum_size(Size2(0, 320) * EDSCALE);
+	set_process_shortcut_input(true);
+
+	HSplitContainer *split = memnew(HSplitContainer);
+	add_child(split);
+
+	// Left: Files above Tables.
+	left_panel = memnew(PanelContainer);
+	left_panel->set_theme_type_variation(SNAME("FileDataPanel"));
+	left_panel->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	split->add_child(left_panel);
+	VBoxContainer *left = memnew(VBoxContainer);
+	left->add_theme_constant_override("separation", 0);
+	left_panel->add_child(left);
+	_build_left(left);
+
+	// Right: about 60 %.
+	right_panel = memnew(PanelContainer);
+	right_panel->set_theme_type_variation(SNAME("FileDataPanel"));
+	right_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	split->add_child(right_panel);
+	VBoxContainer *right = memnew(VBoxContainer);
+	right->add_theme_constant_override("separation", 0);
+	right_panel->add_child(right);
+	_build_right(right);
+
+	_apply_style();
+	_update();
+}
+
+FileDataTablesDock::~FileDataTablesDock() {
+	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
+		DataTableActions::release_history(open_files[i].history_id);
+	}
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
+// FileDataTablesDockPlugin
+
+void FileDataTablesDockPlugin::edit(Object *p_object) {
+	TextFile *file = Object::cast_to<TextFile>(p_object);
+	if (file) {
+		dock->edit(Ref<TextFile>(file));
+	}
+}
+
+bool FileDataTablesDockPlugin::handles(Object *p_object) const {
+	return FileDataTablesDock::can_show(p_object);
+}
+
+void FileDataTablesDockPlugin::make_visible(bool p_visible) {
+	// Opens only: the open files stay in the list while other objects are edited.
+	if (p_visible) {
+		dock->make_visible();
+	}
+}
+
+FileDataTablesDockPlugin::FileDataTablesDockPlugin() {
+	dock = memnew(FileDataTablesDock);
+	EditorDockManager::get_singleton()->add_dock(dock);
+	dock->close();
+}

@@ -97,6 +97,18 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		}
 	}
 
+	// The marks of the file kinds in the Files list and of a table in the Tables list: one color per format, the same in every theme.
+	{
+		const HashMap<StringName, Color> kinds = {
+			{ "file_json", Color::html("e5c07b") }, { "file_ini", Color::html("98c379") }, { "file_csv", Color::html("56b6c2") },
+			{ "file_xml", Color::html("e06c75") }, { "file_yaml", Color::html("c678dd") }, { "file_toml", Color::html("d19a66") },
+			{ "file_db", Color::html("61afef") }, { "file_table", Color::html("8d96a5") }, { "file_binary", Color::html("abb2bf") }
+		};
+		for (const KeyValue<StringName, Color> &kv : kinds) {
+			p_theme->set_color(kv.key, file_data, kv.value);
+		}
+	}
+
 	const int font_size = p_theme->get_default_font_size();
 	const int small_size = MAX(font_size - int(EDSCALE_RND(1)), 1);
 

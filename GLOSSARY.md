@@ -506,6 +506,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### T
 
+**Tables dock** (`FileDataTablesDock`, `FileDataTablesGrid`, `FileDataTablesDockPlugin`, #873): the editor dock for data text files that hold tables (JSON, CSV, INI, XML, YAML, TOML), as drawn in `tables-dock-view.png` and `tables-dock-edit.png`: Files and Tables lists with filters on the left, the mode switch, toolbar, table and status line on the right. Files: `editor/data/file_data_tables_dock.*`. Wiki: [Planned-Version-0.3.3](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Planned-Version-0.3.3).
+  Details: Built on `EditorDataDocument`: View Mode shows the text read-only (sort, filter, copy), Edit Mode edits through `DataTableActions` on the history of the document, so the Script tab follows and Ctrl+Z reaches both. Opens when a data file with a table is selected (`can_show()`; no Open-in buttons). A nested cell shows as `{…}` or `[3]`; a `DataLayout` (picker "Layout: ...", created from the open table) types the columns, a cell that does not fit is red with the reason as tooltip (`find_misfits()`). YAML is a plain TextFile: the dock edits a parsed copy that follows the text. Editor only, no API.
+
 **Test project**: separate public repository `truelymostwanted-godot-engine-testing` with one folder per wiki guide (`Audio-Bus-Settings` → `audio-bus-settings/`). Files: `truely/FEATURE-WORKFLOW.md`.
   Details: Each folder has an `Example` (the guide's snippets, hands-on) and a `Test` (the full API, `FeatureTest`), both in GDScript and C#; `new-feature.ps1 -Name <guide>` creates the folder. See `truely/FEATURE-WORKFLOW.md` (section 4).
 
