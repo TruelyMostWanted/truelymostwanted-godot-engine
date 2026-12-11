@@ -55,15 +55,31 @@ static Color _faded(const Color &p_color, float p_alpha) {
 	return Color(p_color.r, p_color.g, p_color.b, p_color.a * p_alpha);
 }
 
+// The WCAG contrast ratio of two colors.
+static float _contrast(const Color &p_a, const Color &p_b) {
+	const float a = p_a.srgb_to_linear().get_luminance();
+	const float b = p_b.srgb_to_linear().get_luminance();
+	return (MAX(a, b) + 0.05f) / (MIN(a, b) + 0.05f);
+}
+
+// Black or white text on a filled surface, whichever reads better.
+static Color _text_on(const Color &p_fill) {
+	return _contrast(p_fill, Color(1, 1, 1)) >= _contrast(p_fill, Color(0, 0, 0)) ? Color(1, 1, 1) : Color(0, 0, 0);
+}
+
 void DataFileStyles::fill_state_colors(Palette &r_palette, const EditorThemeManager::ThemeConfiguration &p_config) {
 	r_palette.primary = p_config.accent_color;
-	r_palette.primary_text = p_config.accent_color.get_luminance() > 0.6 ? Color(0, 0, 0) : Color(1, 1, 1);
+	r_palette.primary_text = _text_on(r_palette.primary);
 	r_palette.selected = p_config.accent_color.lerp(r_palette.panel, 0.65);
+	// Every text tone derives from the main font color of the theme, which is light on dark surfaces and dark on light ones.
+	// Classic leaves the secondary color unset and uses the accent as the pressed color, so neither can be used directly.
 	r_palette.text = p_config.font_color;
-	r_palette.text_strong = p_config.font_pressed_color;
-	r_palette.text_head = p_config.font_secondary_color.lerp(p_config.font_color, 0.5);
-	r_palette.text_dim = p_config.font_secondary_color;
+	r_palette.text_strong = p_config.font_hover_color.a > 0 ? p_config.font_hover_color : p_config.font_color;
+	r_palette.text_dim = p_config.font_secondary_color.a > 0 ? p_config.font_secondary_color : _faded(p_config.font_color, 0.65);
+	r_palette.text_head = r_palette.text_dim.lerp(p_config.font_color, 0.5);
+	// Faint text (placeholders, disabled items) stays readable: at least half of the font color.
 	r_palette.text_faint = p_config.font_disabled_color;
+	r_palette.text_faint.a = MAX(r_palette.text_faint.a, 0.5f);
 	r_palette.number = p_config.success_color;
 	r_palette.type_name = p_config.accent_color.lerp(p_config.font_color, 0.35);
 	r_palette.warning_text = p_config.warning_color;
@@ -216,6 +232,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_color("font_color", "FileDataLineEdit", p.text_strong);
 		p_theme->set_color("font_uneditable_color", "FileDataLineEdit", p.text_strong);
 		p_theme->set_color("font_placeholder_color", "FileDataLineEdit", p.text_faint);
+		p_theme->set_color("font_selected_color", "FileDataLineEdit", p.text_strong);
 
 		p_theme->set_type_variation("FileDataOptionButton", "OptionButton");
 		p_theme->set_stylebox("normal", "FileDataOptionButton", _box(p.input, radius, 8, 4));
@@ -226,6 +243,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		for (const char *name : { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" }) {
 			p_theme->set_color(name, "FileDataOptionButton", p.text);
 		}
+		p_theme->set_color("font_disabled_color", "FileDataOptionButton", p.text_faint);
 
 		p_theme->set_type_variation("FileDataQueryEdit", "CodeEdit");
 		p_theme->set_stylebox("normal", "FileDataQueryEdit", _box(p.input, 0, 10, 8));
@@ -250,7 +268,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		} trees[] = {
 			{ "FileDataList", clear, 4, 7, 10, 0, false },
 			{ "FileDataColumnTree", p.input, 4, 7, 10, 0, false },
-			{ "FileDataTable", p.input, 6, 9, 0, 9, true },
+			{ "FileDataTable", p.input, 6, 9, 9, 9, true },
 			// The attribute table of the Tree dock: the panel color of the dock, the selected row as in the lists.
 			{ "FileDataAttributeTable", p.panel, 5, 9, 9, 9, false },
 		};
@@ -273,7 +291,13 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			}
 			p_theme->set_color("title_button_color", name, p.text_head);
 			p_theme->set_color("font_color", name, p.text);
-			p_theme->set_color("font_selected_color", name, p.primary_text);
+			// The selected row: light text on the accent of a dialog table, the strong text on the soft selection of a list.
+			const Color selected_text = dialog_table ? _text_on(selected) : p.text_strong;
+			for (const char *color : { "font_selected_color", "font_hovered_selected_color" }) {
+				p_theme->set_color(color, name, selected_text);
+			}
+			p_theme->set_color("font_hovered_color", name, p.text_strong);
+			p_theme->set_color("font_disabled_color", name, p.text_faint);
 			p_theme->set_color("guide_color", name, clear);
 			p_theme->set_color("relationship_line_color", name, dialog_table ? p.border : clear);
 			p_theme->set_constant("v_separation", name, EDSCALE_RND(tree.separation_v));
@@ -286,10 +310,14 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_type_variation("FileDataGrid", "DataTableGrid");
 		p_theme->set_stylebox("panel", "FileDataGrid", _box(p.panel));
 		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header));
+		p_theme->set_stylebox("selected", "FileDataGrid", _box(p.selected));
+		p_theme->set_stylebox("selected_focus", "FileDataGrid", _box(p.selected));
+		p_theme->set_stylebox("hovered", "FileDataGrid", _box(p.selected.lerp(p.panel, 0.6)));
 		p_theme->set_color("font_color", "FileDataGrid", p.text);
+		p_theme->set_color("font_selected_color", "FileDataGrid", p.text_strong);
 		p_theme->set_color("title_button_color", "FileDataGrid", p.text_head);
 		p_theme->set_color("title_type_color", "FileDataGrid", p.type_name);
-		p_theme->set_color("font_disabled_color", "FileDataGrid", p.text_faint);
+		p_theme->set_color("font_disabled_color", "FileDataGrid", p.text_dim); // NULL, row numbers, the empty note.
 		p_theme->set_color("guide_color", "FileDataGrid", p.border.lerp(p.panel, 0.5));
 		// NULL is drawn in italics: the font of the cells, slanted.
 		Ref<FontVariation> italic;
@@ -320,8 +348,8 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_type_variation(panel.name, "PanelContainer");
 			p_theme->set_stylebox("panel", panel.name, _box(panel.fill, 0, panel.margin_x, panel.margin_y));
 		}
-		p_theme->set_type_variation("FileDataModeSwitch", "PanelContainer");
-		p_theme->set_stylebox("panel", "FileDataModeSwitch", _bordered_box(p.border, p.border, radius));
+		p_theme->set_type_variation("FileDataModeFrame", "PanelContainer");
+		p_theme->set_stylebox("panel", "FileDataModeFrame", _bordered_box(p.border, p.border, radius));
 		p_theme->set_type_variation("FileDataCard", "PanelContainer");
 		p_theme->set_stylebox("panel", "FileDataCard", _bordered_box(p.panel, p.border, radius + 1));
 		p_theme->set_type_variation("FileDataRowLine", "PanelContainer");

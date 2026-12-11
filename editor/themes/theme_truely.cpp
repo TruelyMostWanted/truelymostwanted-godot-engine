@@ -75,7 +75,8 @@ void ThemeTruely::apply_text_colors(EditorThemeManager::ThemeConfiguration &p_co
 	p_config.font_pressed_color = TEXT_STRONG;
 	p_config.font_hover_pressed_color = Color(1, 1, 1);
 	p_config.font_disabled_color = TEXT_FAINT;
-	p_config.font_readonly_color = TEXT_LABEL;
+	// Read-only text (a locked script) is dimmed through the alpha, as in the mock-up and in Classic.
+	p_config.font_readonly_color = Color(TEXT.r, TEXT.g, TEXT.b, 0.65);
 	p_config.font_placeholder_color = TEXT_FAINT;
 }
 

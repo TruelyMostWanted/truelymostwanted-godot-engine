@@ -103,7 +103,7 @@ Color SQLiteDatabaseDockGrid::_get_cell_font_color(int p_row, int p_column) cons
 	if (p_column == default_column && grid_table.is_valid() && grid_table->has_cell(p_row, p_column)) {
 		const String text = grid_table->get_cell(p_row, p_column);
 		if (text == "none" || text == "NULL") {
-			return style.text_faint;
+			return style.text_dim;
 		}
 	}
 	if (rows.is_valid() && grid_table.is_valid() && grid_table->has_cell(p_row, p_column)) {
