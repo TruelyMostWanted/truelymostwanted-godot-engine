@@ -144,7 +144,8 @@ TEST_CASE("[EditorDataDocument] A committed text is announced, so the Script tab
 	REQUIRE(document.is_valid());
 	SIGNAL_WATCH(document.ptr(), "text_changed");
 	CHECK(document->commit_text(R"({"a": 1, "b": 2})", "Add Attribute"));
-	SIGNAL_CHECK("text_changed", Array{ Array() });
+	const Array empty_signal_args = { {} };
+	SIGNAL_CHECK("text_changed", empty_signal_args);
 	CHECK_FALSE(document->commit_text(R"({"a": 1, "b": 2})"));
 	SIGNAL_CHECK_FALSE("text_changed");
 	SIGNAL_UNWATCH(document.ptr(), "text_changed");
