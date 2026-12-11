@@ -29,6 +29,7 @@
 		</method>
 	</methods>
 	<members>
+		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
 		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;  &quot;">
 			The text of one indentation level when [member TextDataFile.data] is written (spaces; a tab counts as four spaces). An empty text writes flow style on one line.
 		</member>
