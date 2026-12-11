@@ -1314,7 +1314,7 @@ void SQLiteDatabaseDock::_run_script() {
 		query_status_label->set_text(vformat(TTRN("%d row", "%d rows", count), count) + vformat(U" · %s ms · ", String::num(msec, 1)) + TTR("read-only result"));
 	} else {
 		result_grid->set_table(Ref<DataTable>());
-		query_status_label->set_text(vformat(TTR("Done"), changed_rows) + (changes ? String(U" · ") + vformat(TTRN("%d row changed", "%d rows changed", (int)changed_rows), (int)changed_rows) : String()) + vformat(U" · %s ms", String::num(msec, 1)));
+		query_status_label->set_text(TTR("Done") + (changes ? String(U" · ") + vformat(TTRN("%d row changed", "%d rows changed", (int)changed_rows), (int)changed_rows) : String()) + vformat(U" · %s ms", String::num(msec, 1)));
 	}
 	if (changes) {
 		// The statement may have changed any table: the rows are read again.
