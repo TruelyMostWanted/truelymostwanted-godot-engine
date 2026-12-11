@@ -164,7 +164,7 @@ TEST_CASE("[DataMapper] A typed array round-trips without a type marker") {
 	CHECK_FALSE(first.has("$type"));
 	CHECK(first["item_name"] == "sword");
 	CHECK(first["rarity"] == "rare");
-	CHECK(first["tint"] == "#ff0000");
+	CHECK(first["tint"] == "#ff0000ff");
 
 	TypedArray<DmItem> back;
 	CHECK(DataMapper::get_singleton()->from_values_into(values, back) == OK);
@@ -203,6 +203,12 @@ TEST_CASE("[DataMapper] Enum names are lower case without the shared prefix") {
 	item->set_kind(1);
 	const Dictionary values = DataMapper::get_singleton()->try_to_values(item)->get_value();
 	CHECK(values["kind"] == "shield");
+
+	// A GDScript enum export capitalizes the names: "CATEGORY_HEAVY_ARMOR" becomes "Category Heavy Armor".
+	PackedStringArray names;
+	PackedInt64Array numbers;
+	CHECK(DataMapper::get_enum_names(PropertyInfo(Variant::INT, "category", PROPERTY_HINT_ENUM, "Category Weapon:0,Category Heavy Armor:1"), names, numbers));
+	CHECK(names == PackedStringArray({ "weapon", "heavy_armor" }));
 }
 
 TEST_CASE("[DataMapper] A bad value gives a DataResult with the variable") {
@@ -281,7 +287,7 @@ TEST_CASE("[DataMapper] Settings: project, options, converter") {
 	// A hex code keeps 8 bits per channel; only an HDR color is written as parts.
 	item->set_tint(Color(1, 0.5, 0));
 	const Dictionary rounded = mapper->try_to_values(item)->get_value();
-	CHECK(rounded["tint"] == "#ff8000");
+	CHECK(rounded["tint"] == "#ff8000ff");
 	item->set_tint(Color(2, 0, 0));
 	const Dictionary hdr = mapper->try_to_values(item)->get_value();
 	CHECK(hdr["tint"].get_type() == Variant::DICTIONARY);
@@ -490,4 +496,164 @@ TEST_CASE("[DataResult] An error result never carries a value") {
 	CHECK(int(good->get_value()) == 5);
 }
 
+// ---- Value rules (#836, Values-And-Rules) ----
+
+TEST_CASE("[DataMapper] Numbers are the shortest text that reads back, always with a decimal point") {
+	CHECK(DataMapper::number_to_text(3.5) == "3.5");
+	CHECK(DataMapper::number_to_text(128.0) == "128.0");
+	CHECK(DataMapper::number_to_text(0.3, true) == "0.3");
+	CHECK(DataMapper::number_to_text(0.1 + 0.2).to_float() == 0.1 + 0.2);
+	const String big = DataMapper::number_to_text(1.0e20);
+	CHECK(big.contains_char('.'));
+	CHECK(big.to_float() == 1.0e20);
+	CHECK(DataMapper::number_to_text(Math::INF) == "inf");
+	CHECK(DataMapper::number_to_text(-Math::INF) == "-inf");
+	CHECK(DataMapper::number_to_text(Math::NaN) == "nan");
+}
+
+TEST_CASE("[DataMapper] Flags are a list of names, or one text in formats without lists") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	const PropertyInfo info(Variant::INT, "elements", PROPERTY_HINT_FLAGS, "Fire,Water,Earth");
+	DataMapper::Settings settings = mapper->get_project_settings();
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NAME;
+	const Variant list = mapper->value_to_plain(5, info, settings, "elements", nullptr);
+	CHECK(list == Variant(Array({ "fire", "earth" })));
+	CHECK(int64_t(mapper->plain_to_value(list, info, settings, "elements", nullptr)) == 5);
+	CHECK(mapper->value_to_plain(0, info, settings, "elements", nullptr) == Variant(Array()));
+	settings.text = true;
+	const Variant text = mapper->value_to_plain(5, info, settings, "elements", nullptr);
+	CHECK(text == Variant("fire,earth"));
+	CHECK(int64_t(mapper->plain_to_value(text, info, settings, "elements", nullptr)) == 5);
+	CHECK(int64_t(mapper->plain_to_value("Water", info, settings, "elements", nullptr)) == 2);
+	CHECK(int64_t(mapper->plain_to_value("6", info, settings, "elements", nullptr)) == 6);
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
+	CHECK(mapper->value_to_plain(5, info, settings, "elements", nullptr) == Variant(5));
+	Ref<DataResult> result;
+	result.instantiate();
+	mapper->plain_to_value("fire,air", info, settings, "elements", result.ptr());
+	CHECK_FALSE(result->is_ok());
+}
+
+TEST_CASE("[DataMapper] A list of values with parts is one text with the parts joined by a space") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings = mapper->get_project_settings();
+	settings.text = true;
+	const PackedVector2Array points = { Vector2(0, 0), Vector2(16, 0.5) };
+	const PropertyInfo info(Variant::PACKED_VECTOR2_ARRAY, "points");
+	const Variant text = mapper->value_to_plain(points, info, settings, "points", nullptr);
+	CHECK(text == Variant("0.0 0.0,16.0 0.5"));
+	CHECK(mapper->plain_to_value(text, info, settings, "points", nullptr) == Variant(points));
+	Array cells;
+	cells.push_back(Vector2i(0, 0));
+	cells.push_back(Vector2i(16, 0));
+	const Variant cells_text = mapper->value_to_plain(cells, PropertyInfo(Variant::ARRAY, "cells", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), settings, "cells", nullptr);
+	CHECK(cells_text == Variant("0 0,16 0"));
+	const Array back = mapper->plain_to_value(cells_text, PropertyInfo(Variant::ARRAY, "cells", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), settings, "cells", nullptr);
+	REQUIRE(back.size() == 2);
+	CHECK(Vector2i(back[1]) == Vector2i(16, 0));
+}
+
+TEST_CASE("[DataMapper] A resource with a file inside an object is its path") {
+	register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	Ref<DmItem> item = make_item("sword", 10, 0);
+	Ref<DmItem> icon = make_item("icon", 1, 0);
+	icon->set_path_cache("res://icons/dm_icon_836.tres");
+	item->set_child(icon);
+	Dictionary values = mapper->to_values(item);
+	CHECK(values["child"] == Variant("res://icons/dm_icon_836.tres"));
+	// The top-level object is written as a record even when it has a file.
+	const Dictionary top = mapper->to_values(icon);
+	CHECK(top["item_name"] == Variant("icon"));
+	// A path without a file reads back as null, listed as a warning.
+	const Ref<DataResult> result = mapper->try_from_values(values, "DmItem");
+	REQUIRE(result->is_ok());
+	const Ref<DmItem> back = result->get_value();
+	CHECK(back->get_child().is_null());
+	CHECK(String(" ").join(result->get_warnings()).contains("has no file at its path"));
+	// An empty cell of a flat format is a null object.
+	values["child"] = "";
+	const Ref<DmItem> empty = mapper->from_values(values, "DmItem");
+	CHECK(empty->get_child().is_null());
+}
+
+TEST_CASE("[DataMapper] Flat tables take their shape from the declared type") {
+	register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	const DataMapper::Settings settings = mapper->get_project_settings();
+	const Dictionary item_shape = mapper->get_shape("DmItem", settings);
+	CHECK(item_shape.has("item_name"));
+	CHECK(item_shape["tint"].get_type() == Variant::NIL);
+	CHECK(item_shape["child"].get_type() == Variant::NIL); // An engine resource class inside is its path.
+
+	// A list of objects inside: an empty list still gives the inner table and the same columns.
+	Dictionary objective;
+	objective["text"] = Variant();
+	Dictionary grid;
+	grid["x"] = Variant();
+	grid["y"] = Variant();
+	Dictionary reward;
+	reward["gold"] = Variant();
+	Dictionary shape;
+	shape["id"] = Variant();
+	shape["grid_size"] = grid;
+	shape["reward"] = reward;
+	shape["objectives"] = Array({ objective });
+	Dictionary quest;
+	quest["id"] = "q1";
+	quest["grid_size"] = Variant();
+	quest["reward"] = Variant();
+	quest["objectives"] = Array();
+	Dictionary columns;
+	const Dictionary tables = mapper->values_to_tables(Array({ quest }), "quests", String(), shape, &columns);
+	REQUIRE(tables.has("quests.objectives"));
+	CHECK(columns["quests"] == Variant(PackedStringArray({ "index", "id", "grid_size.x", "grid_size.y", "reward.gold" })));
+	CHECK(columns["quests.objectives"] == Variant(PackedStringArray({ "parent", "text" })));
+	Dictionary empty_columns;
+	mapper->values_to_tables(Array(), "quests", String(), shape, &empty_columns);
+	CHECK(empty_columns["quests"] == columns["quests"]);
+
+	// Reading: an object whose cells are all empty is null (the CSV case).
+	const Array back = mapper->tables_to_values(tables, "quests");
+	REQUIRE(back.size() == 1);
+	const Dictionary record = back[0];
+	CHECK(record["reward"].get_type() == Variant::NIL);
+	CHECK(Array(record["objectives"]).is_empty());
+}
+
+TEST_CASE("[DataMapper] A dictionary key with a dot is escaped in flat column names") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	CHECK(DataMapper::escape_name("a.b") == "a\\.b");
+	CHECK(DataMapper::split_column("prices.a\\.b") == Vector<String>({ "prices", "a.b" }));
+	Dictionary prices;
+	prices["iron.sword"] = 120;
+	Dictionary record;
+	record["prices"] = prices;
+	const Dictionary tables = mapper->values_to_tables(Array({ record }), "shop");
+	const Dictionary row = Array(tables["shop"])[0];
+	CHECK(row.has("prices.iron\\.sword"));
+	const Dictionary back = Array(mapper->tables_to_values(tables, "shop"))[0];
+	CHECK(Dictionary(back["prices"])["iron.sword"] == Variant(120));
+}
+
 } // namespace TestDataMapper
+
+TEST_CASE("[DataMapper] A typed value of the declared type passes through plain_to_value") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings;
+	Ref<DataResult> result;
+	result.instantiate();
+	const PropertyInfo vector_info(Variant::VECTOR2, "position");
+	const Variant vector = mapper->plain_to_value(Vector2(5, 6), vector_info, settings, "position", result.ptr());
+	CHECK(result->is_ok());
+	CHECK(vector == Variant(Vector2(5, 6)));
+	const PropertyInfo color_info(Variant::COLOR, "color");
+	CHECK(mapper->plain_to_value(Color(0.25, 0.5, 0.75, 1), color_info, settings, "color", result.ptr()) == Variant(Color(0.25, 0.5, 0.75, 1)));
+	CHECK(result->is_ok());
+	const PropertyInfo object_info(Variant::OBJECT, "res", PROPERTY_HINT_RESOURCE_TYPE, "Resource");
+	Ref<Resource> resource;
+	resource.instantiate();
+	const Variant object = mapper->plain_to_value(resource, object_info, settings, "res", result.ptr());
+	CHECK(result->is_ok());
+	CHECK(object.get_validated_object() == resource.ptr());
+}
