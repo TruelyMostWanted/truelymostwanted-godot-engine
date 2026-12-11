@@ -397,7 +397,7 @@ static ReadResult read_text(const String &p_extension, const String &p_text) {
 	} else if (p_extension == "ini") {
 		return read_with<INIRecordReader>(p_text);
 	} else if (p_extension == "xml") {
-		return read_with<XMLReader>(p_text);
+		return read_with<XMLRecordReader>(p_text);
 	}
 #ifdef MODULE_YAML_ENABLED
 	if (p_extension == "yaml") {

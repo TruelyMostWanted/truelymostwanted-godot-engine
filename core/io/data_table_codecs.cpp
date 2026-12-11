@@ -345,7 +345,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 // readers undo it.
 
 String DataTableXml::escape_name(const String &p_name) {
-	if (XMLWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
+	if (XMLRecordWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
 		return p_name;
 	}
 	if (p_name.is_empty()) {
@@ -355,7 +355,7 @@ String DataTableXml::escape_name(const String &p_name) {
 	for (int i = 0; i < p_name.length(); i++) {
 		const String single = p_name.substr(i, 1);
 		const bool escaped_start = p_name[i] == '_' && i + 7 <= p_name.length() && p_name[i + 1] == 'x' && p_name[i + 6] == '_' && p_name.substr(i + 2, 4).is_valid_hex_number(false);
-		if (escaped_start || !XMLWriter::is_valid_name(i == 0 ? single : "a" + single)) {
+		if (escaped_start || !XMLRecordWriter::is_valid_name(i == 0 ? single : "a" + single)) {
 			name += vformat("_x%04X_", (uint32_t)p_name[i]);
 		} else {
 			name += single;
@@ -497,7 +497,7 @@ void DataTable::_register_core_codecs() {
 	xml.extensions = "xml";
 	xml.text_cells = true;
 	xml.flat = true;
-	xml.create_reader = []() -> Ref<RecordReader> { return memnew(XMLReader); };
-	xml.create_writer = []() -> Ref<RecordWriter> { return memnew(XMLWriter); };
+	xml.create_reader = []() -> Ref<RecordReader> { return memnew(XMLRecordReader); };
+	xml.create_writer = []() -> Ref<RecordWriter> { return memnew(XMLRecordWriter); };
 	register_codec(FORMAT_XML, xml);
 }

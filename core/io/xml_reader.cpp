@@ -34,7 +34,7 @@
 #include "core/object/class_db.h"
 
 // One markup unit from '<' to its '>': a start, end or empty tag, or a comment, CDATA, declaration or instruction.
-XMLReader::Markup XMLReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String *r_name) {
+XMLRecordReader::Markup XMLRecordReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String *r_name) {
 	const int start_line = window.line;
 	auto take = [&]() -> int {
 		const int c = window.next();
@@ -118,7 +118,7 @@ XMLReader::Markup XMLReader::_scan_markup(LocalVector<uint8_t> *r_bytes, String 
 }
 
 // The table below another element (the codec's table name is a child of the root): the whole file once.
-Error XMLReader::_read_whole() {
+Error XMLRecordReader::_read_whole() {
 	Variant document;
 	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
@@ -167,7 +167,7 @@ Error XMLReader::_read_whole() {
 	return OK;
 }
 
-Error XMLReader::_start() {
+Error XMLRecordReader::_start() {
 	if (parser.is_null()) {
 		parser.instantiate();
 	}
@@ -211,7 +211,7 @@ Error XMLReader::_start() {
 		}
 		table_name = DataTableXml::unescape_name(name);
 		empty_root = markup == MARKUP_EMPTY;
-		// The root attribute `key` names the column of the row keys (XMLWriter).
+		// The root attribute `key` names the column of the row keys (XMLRecordWriter).
 		const String tag_text = String::utf8((const char *)tag.ptr(), tag.size());
 		const int attribute = tag_text.find(" key=");
 		if (attribute != -1 && attribute + 5 < tag_text.length() && (tag_text[attribute + 5] == '"' || tag_text[attribute + 5] == '\'')) {
@@ -225,7 +225,7 @@ Error XMLReader::_start() {
 	}
 }
 
-bool XMLReader::_has_next() {
+bool XMLRecordReader::_has_next() {
 	if (empty_root) {
 		return false;
 	}
@@ -259,7 +259,7 @@ bool XMLReader::_has_next() {
 
 // Reads a record of the form `<Row><Cell>text</Cell>...</Row>` (no attributes, no nesting, no CDATA, no comments) into
 // `pending`. The row element is the one the first record named.
-XMLReader::ScanResult XMLReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
+XMLRecordReader::ScanResult XMLRecordReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
 	pending.clear();
 	arena.clear();
 	const char *p = p_begin;
@@ -389,7 +389,7 @@ XMLReader::ScanResult XMLReader::_scan_record(const char *p_begin, const char *p
 }
 
 // The record at the window, read from the window's memory. False: the generic reader takes the record.
-bool XMLReader::_read_flat() {
+bool XMLRecordReader::_read_flat() {
 	constexpr int LOOKAHEAD = 4096;
 	if (row_name.is_empty()) {
 		return false; // The first record names the row element.
@@ -429,7 +429,7 @@ bool XMLReader::_read_flat() {
 	return true;
 }
 
-bool XMLReader::_read_next() {
+bool XMLRecordReader::_read_next() {
 	if (fast_scan && window.is_open() && _read_flat()) {
 		return true;
 	}
@@ -522,15 +522,15 @@ bool XMLReader::_read_next() {
 	return true;
 }
 
-Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	return _open_as<XMLReader>(p_path, nullptr, p_options, p_format);
+Ref<XMLRecordReader> XMLRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<XMLReader> XMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	return _open_as<XMLReader>(String(), &p_bytes, p_options, p_format);
+Ref<XMLRecordReader> XMLRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
-void XMLReader::_bind_methods() {
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open", "path", "options", "format"), &XMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
-	ClassDB::bind_static_method("XMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &XMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+void XMLRecordReader::_bind_methods() {
+	ClassDB::bind_static_method("XMLRecordReader", D_METHOD("open", "path", "options", "format"), &XMLRecordReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLRecordReader", D_METHOD("open_buffer", "bytes", "options", "format"), &XMLRecordReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }
