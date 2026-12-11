@@ -339,7 +339,7 @@ void FileDataTablesDock::_set_message(const String &p_message) {
 	_update_status();
 }
 
-bool FileDataTablesDock::_can_edit() {
+bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 	OpenFile *file = _get_file();
 	if (!file || !_is_edit_mode() || _get_table().is_null()) {
 		return false;
@@ -353,7 +353,8 @@ bool FileDataTablesDock::_can_edit() {
 	const int comments = file->document->get_comments_lost_by_dock_edit();
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
-		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->document->get_file()->get_path().get_file(), comments));
+		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed."), file->document->get_file()->get_path().get_file(), comments));
+		comment_replay = p_replay; // "Edit Anyway" makes the edit (#871).
 		comment_dialog->popup_centered();
 		return false;
 	}
@@ -365,7 +366,12 @@ void FileDataTablesDock::_comment_loss_accepted() {
 	OpenFile *file = _get_file();
 	if (file && file->document.is_valid()) {
 		file->document->accept_comment_loss();
-		_set_message(TTR("Comments will be removed. Repeat the edit."));
+		_set_message(TTR("Comments will be removed."));
+	}
+	const Callable replay = comment_replay;
+	comment_replay = Callable();
+	if (file && replay.is_valid()) {
+		replay.call();
 	}
 }
 
@@ -950,7 +956,7 @@ void FileDataTablesDock::_update() {
 // Edits
 
 void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_value) {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cell_edited).bind(p_row, p_column, p_value))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -975,7 +981,7 @@ void FileDataTablesDock::_cell_activated(int p_row, int p_column) {
 }
 
 void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1033,7 +1039,7 @@ void FileDataTablesDock::_row_menu_id_pressed(int p_id) {
 }
 
 void FileDataTablesDock::_row_add_requested(int p_row) {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_row_add_requested).bind(p_row))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1046,13 +1052,13 @@ void FileDataTablesDock::_row_add_requested(int p_row) {
 }
 
 void FileDataTablesDock::_rows_removal_requested(const PackedInt32Array &p_rows) {
-	if (_can_edit()) {
+	if (_can_edit(callable_mp(this, &FileDataTablesDock::_rows_removal_requested).bind(p_rows))) {
 		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), p_rows);
 	}
 }
 
 void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_column_edit_requested).bind(p_column, p_action, p_value))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1079,7 +1085,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 }
 
 void FileDataTablesDock::_add_row() {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_add_row))) {
 		return;
 	}
 	const PackedInt32Array selected = grid->get_selected_rows();
@@ -1094,7 +1100,7 @@ void FileDataTablesDock::_add_row() {
 }
 
 void FileDataTablesDock::_duplicate_rows() {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_duplicate_rows))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1118,13 +1124,13 @@ void FileDataTablesDock::_duplicate_rows() {
 }
 
 void FileDataTablesDock::_delete_rows() {
-	if (_can_edit() && grid->get_selected_row_count() > 0) {
+	if (_can_edit(callable_mp(this, &FileDataTablesDock::_delete_rows)) && grid->get_selected_row_count() > 0) {
 		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), grid->get_selected_rows());
 	}
 }
 
 void FileDataTablesDock::_move_rows(int p_direction) {
-	if (!_can_edit() || grid->get_selected_row_count() == 0 || grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_move_rows).bind(p_direction)) || grid->get_selected_row_count() == 0 || grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1170,7 +1176,7 @@ void FileDataTablesDock::_move_rows(int p_direction) {
 }
 
 void FileDataTablesDock::_add_column_requested() {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_requested))) {
 		return;
 	}
 	column_name_edit->set_text(String());
@@ -1180,7 +1186,7 @@ void FileDataTablesDock::_add_column_requested() {
 
 void FileDataTablesDock::_add_column_confirmed() {
 	const String name = column_name_edit->get_text().strip_edges();
-	if (name.is_empty() || !_can_edit()) {
+	if (name.is_empty() || !_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_confirmed))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -1206,7 +1212,7 @@ void FileDataTablesDock::_add_first_column() {
 }
 
 void FileDataTablesDock::_move_column(int p_direction) {
-	if (!_can_edit()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_move_column).bind(p_direction))) {
 		return;
 	}
 	const Ref<DataFileTable> table = _get_table();
@@ -1221,7 +1227,7 @@ void FileDataTablesDock::_move_column(int p_direction) {
 }
 
 void FileDataTablesDock::_apply_sort_order() {
-	if (!_can_edit() || grid->get_sort_column() == DataTableGrid::SORT_COLUMN_NONE || !grid->get_filter_text().is_empty()) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_apply_sort_order)) || grid->get_sort_column() == DataTableGrid::SORT_COLUMN_NONE || !grid->get_filter_text().is_empty()) {
 		return;
 	}
 	const Ref<DataFileTable> table = _get_table();

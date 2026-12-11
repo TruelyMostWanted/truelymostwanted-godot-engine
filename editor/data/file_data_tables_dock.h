@@ -191,7 +191,8 @@ class FileDataTablesDock : public EditorDock {
 	const OpenFile *_get_file() const;
 	Ref<DataFileTable> _get_table() const;
 	bool _is_edit_mode() const;
-	bool _can_edit();
+	bool _can_edit(const Callable &p_replay = Callable()); // p_replay: the edit, run again after "Edit Anyway".
+	Callable comment_replay;
 	void _comment_loss_accepted();
 	void _set_message(const String &p_message);
 

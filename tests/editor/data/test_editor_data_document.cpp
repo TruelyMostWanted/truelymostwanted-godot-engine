@@ -183,6 +183,7 @@ TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quo
 	CHECK(EditorDataDocument::count_comments("<a><!-- one --><b/><!-- two --></a>", "XML") == 2);
 	CHECK(EditorDataDocument::count_comments("{\"a\": \"#\"}", "json") == 0);
 	CHECK(EditorDataDocument::count_comments("hp = 100\n", "TOML") == 0);
+	CHECK(EditorDataDocument::count_comments("title: it's done # note\nname: '#a'\n", "YAML") == 1); // An apostrophe in a word opens no string.
 
 	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_comments.json");
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);

@@ -131,8 +131,8 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 			if (c == quote && !(quote == '"' && previous == '\\')) {
 				quote = 0;
 			}
-		} else if (c == '"' || c == '\'') {
-			quote = c;
+		} else if ((c == '"' || c == '\'') && String(" \t\n:=[{,-").contains_char(previous)) {
+			quote = c; // Only at the start of a value: the apostrophe of `it's` opens no string (#871).
 		} else if (c == '#' && (previous == '\n' || previous == ' ' || previous == '\t')) {
 			count++;
 			while (i + 1 < p_text.length() && p_text[i + 1] != '\n') {
