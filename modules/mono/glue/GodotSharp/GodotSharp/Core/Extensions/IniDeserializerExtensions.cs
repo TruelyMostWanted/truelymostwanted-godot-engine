@@ -2,7 +2,7 @@ using System;
 
 namespace Godot
 {
-    public static partial class IniDeserializer
+    public partial class IniDeserializer
     {
         private static Variant TypeOf<T>()
         {
