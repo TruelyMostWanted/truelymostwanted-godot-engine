@@ -48,6 +48,7 @@
 #include "editor/plugins/editor_plugin.h"
 #include "editor/sqlite_database_dock.h"
 #include "editor/sqlite_database_dock_prompts.h"
+#include "editor/sqlite_database_dock_rows.h"
 #include "editor/sqlite_editor_plugin.h"
 #include "editor/sqlite_new_table_dialog.h"
 #endif
@@ -61,6 +62,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		// Internal: no class reference, no scripting API; ClassDB knows their signals (the dialog connects to its own "confirmed").
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockGrid);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDock);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockRows);
 		GDREGISTER_INTERNAL_CLASS(SQLiteNewTableDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockChangeTypeDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockUnsavedDialog);

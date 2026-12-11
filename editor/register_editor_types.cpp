@@ -251,6 +251,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
 	GDREGISTER_INTERNAL_CLASS(PreloadsSettingsEditor); // Fork: the Project Settings tab "Preloads" (#757).
 	GDREGISTER_INTERNAL_CLASS(EditorDataDocument); // Fork: one data file with View Mode and Edit Mode (#871).
+	GDREGISTER_INTERNAL_CLASS(FileDataTablesDock); // Fork: the Tables dock of data files (#873).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
 	GDREGISTER_ABSTRACT_CLASS(EditorUndoRedoManager);
