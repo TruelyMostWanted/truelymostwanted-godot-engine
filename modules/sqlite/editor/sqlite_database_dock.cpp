@@ -1482,7 +1482,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	new_table_dialog->connect("table_created", callable_mp(this, &SQLiteDatabaseDock::_table_created));
 	add_child(new_table_dialog);
 	change_type_dialog = memnew(SQLiteDatabaseDockChangeTypeDialog);
-	change_type_dialog->connect("type_confirmed", callable_mp(this, &SQLiteDatabaseDock::_type_confirmed).unbind(0));
+	change_type_dialog->connect("type_confirmed", callable_mp(this, &SQLiteDatabaseDock::_type_confirmed));
 	add_child(change_type_dialog);
 	unsaved_dialog = memnew(SQLiteDatabaseDockUnsavedDialog);
 	unsaved_dialog->connect("save_requested", callable_mp(this, &SQLiteDatabaseDock::_unsaved_save));
@@ -1737,7 +1737,7 @@ void SQLiteDatabaseDock::_build_columns_page(VBoxContainer *p_page) {
 	columns_grid->set_column_types_visible(false);
 	columns_grid->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	columns_grid->connect("cell_clicked", callable_mp(this, &SQLiteDatabaseDock::_column_cell_clicked));
-	columns_grid->connect("cell_edited", callable_mp(this, &SQLiteDatabaseDock::_column_cell_edited).unbind(0));
+	columns_grid->connect("cell_edited", callable_mp(this, &SQLiteDatabaseDock::_column_cell_edited));
 	columns_grid->connect("selection_changed", callable_mp(this, &SQLiteDatabaseDock::_update_buttons));
 	p_page->add_child(columns_grid);
 
