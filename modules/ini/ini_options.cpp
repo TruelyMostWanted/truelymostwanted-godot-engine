@@ -160,7 +160,7 @@ void INIOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mapping", "mapping"), &INIOptions::set_mapping);
 	ClassDB::bind_method(D_METHOD("get_mapping"), &INIOptions::get_mapping);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_entry_name", "get_entry_name");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name", PROPERTY_HINT_PLACEHOLDER_TEXT, "Sections [0], [1], ..."), "set_entry_name", "get_entry_name");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "blank_line"), "set_blank_line", "is_blank_line");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "layout", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout"), "set_layout", "get_layout");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "build_on_worker"), "set_build_on_worker", "is_build_on_worker");
