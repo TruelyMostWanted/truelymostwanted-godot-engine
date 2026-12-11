@@ -34,6 +34,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
+#include "editor/data/data_transfer_style.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
@@ -124,7 +125,7 @@ void SQLiteNewTableDialog::_rebuild_tree() {
 	// The row to type a new column in.
 	TreeItem *placeholder = column_tree->create_item(root);
 	placeholder->set_metadata(0, columns.size());
-	placeholder->set_text(TREE_COLUMN_NAME, String());
+	placeholder->set_text(TREE_COLUMN_NAME, TTR("new column..."));
 	placeholder->set_editable(TREE_COLUMN_NAME, true);
 	placeholder->set_custom_color(TREE_COLUMN_NAME, style.text_faint);
 	placeholder->set_tooltip_text(TREE_COLUMN_NAME, TTR("Type a name to add a column."));
@@ -140,7 +141,7 @@ void SQLiteNewTableDialog::_item_edited() {
 	if (index >= columns.size()) {
 		// The placeholder: a name makes a column.
 		const String name = item->get_text(TREE_COLUMN_NAME).strip_edges();
-		if (!name.is_empty()) {
+		if (!name.is_empty() && name != TTR("new column...")) {
 			SQLiteDatabaseDockSchema::ColumnSpec spec;
 			spec.name = name;
 			columns.push_back(spec);
@@ -283,7 +284,7 @@ void SQLiteNewTableDialog::popup_for(const String &p_database_path, const String
 	table_edit->set_text(p_table_name);
 	from_option->select(COLUMNS_FROM_EMPTY);
 	_from_selected(COLUMNS_FROM_EMPTY);
-	popup_centered(Size2(570, 400) * EDSCALE);
+	popup_centered_clamped(Size2(570, 0) * EDSCALE, 0.9);
 	table_edit->grab_focus();
 }
 
@@ -376,7 +377,7 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	from_option->set_item_disabled(COLUMNS_FROM_ENTRIES, true);
 	from_option->connect(SceneStringName(item_selected), callable_mp(this, &SQLiteNewTableDialog::_from_selected));
 	from_box->add_child(from_option);
-	from_hint = memnew(Label(TTR("(Empty · DataLayout file · Class · Entries)")));
+	from_hint = memnew(Label(TTR(U"(Empty · DataLayout file · Class · Entries)")));
 	from_box->add_child(from_hint);
 
 	column_tree = memnew(Tree);
@@ -398,8 +399,11 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	column_tree->set_column_custom_minimum_width(TREE_COLUMN_NOT_NULL, 110 * EDSCALE);
 	column_tree->set_column_expand(TREE_COLUMN_DEFAULT, true);
 	column_tree->set_column_custom_minimum_width(TREE_COLUMN_DEFAULT, 90 * EDSCALE);
-	column_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	column_tree->set_custom_minimum_size(Size2(0, 130) * EDSCALE);
+	// As tall as its rows (`sqlite-new-table.png`): the dialog keeps its content size.
+	column_tree->set_v_scroll_enabled(false);
+	for (int i = 0; i < TREE_COLUMN_MAX; i++) {
+		column_tree->set_column_title_alignment(i, HORIZONTAL_ALIGNMENT_LEFT);
+	}
 	column_tree->connect("item_edited", callable_mp(this, &SQLiteNewTableDialog::_item_edited));
 	column_tree->connect("item_mouse_selected", callable_mp(this, &SQLiteNewTableDialog::_item_mouse_selected));
 	vbox->add_child(column_tree);
@@ -419,6 +423,9 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	message_label->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
 	message_label->hide();
 	vbox->add_child(message_label);
+
+	// Footer as drawn: [Cancel] [Create Table] right.
+	DataTransferStyle::arrange_footer(this);
 
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);

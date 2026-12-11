@@ -144,6 +144,11 @@ SQLiteDatabaseDock::Database *SQLiteDatabaseDock::_get_database() {
 	return current >= 0 && current < databases.size() ? &databases.write[current] : nullptr;
 }
 
+String SQLiteDatabaseDock::get_current_path() const {
+	const Database *database = _get_database();
+	return database ? database->path : String();
+}
+
 const SQLiteDatabaseDock::Database *SQLiteDatabaseDock::_get_database() const {
 	return current >= 0 && current < databases.size() ? &databases[current] : nullptr;
 }
@@ -191,7 +196,7 @@ int SQLiteDatabaseDock::_get_pending(const String &p_table) const {
 
 void SQLiteDatabaseDock::_show_error(const String &p_message) {
 	error_dialog->set_text(p_message);
-	error_dialog->popup_centered(Size2(420, 0) * EDSCALE);
+	error_dialog->popup_centered_clamped(Size2(420, 0) * EDSCALE, 0.9);
 }
 
 // Databases and Tables
@@ -448,7 +453,7 @@ void SQLiteDatabaseDock::_delete_table_requested() {
 		return;
 	}
 	delete_dialog->set_text(vformat(TTR("Delete the table %s with its %d rows? This cannot be undone."), table, _is_view(table) ? 0 : (int)_get_rows(table)->get_table()->get_row_count()));
-	delete_dialog->popup_centered();
+	delete_dialog->popup_centered_clamped(Size2(), 0.9);
 }
 
 void SQLiteDatabaseDock::_delete_table_confirmed() {
@@ -483,7 +488,7 @@ void SQLiteDatabaseDock::_open_name_dialog(int p_action, const String &p_title, 
 	name_dialog->set_title(p_title);
 	name_edit->set_text(p_text);
 	_name_text_changed(p_text);
-	name_dialog->popup_centered(Size2(360, 0) * EDSCALE);
+	name_dialog->popup_centered_clamped(Size2(360, 0) * EDSCALE, 0.9);
 	name_edit->select_all();
 	name_edit->grab_focus();
 }
@@ -783,7 +788,7 @@ void SQLiteDatabaseDock::_refresh_rows_status() {
 	} else {
 		const int count = rows->get_table()->get_row_count();
 		const int column_count = rows->get_table()->get_column_count();
-		left = vformat(TTRN("%s · %d row · ", "%s · %d rows · ", count), database->table, count) + vformat(TTRN("%d column", "%d columns", column_count), column_count);
+		left = vformat(TTRN(U"%s · %d row · ", U"%s · %d rows · ", count), database->table, count) + vformat(TTRN("%d column", "%d columns", column_count), column_count);
 		if (rows->is_view()) {
 			left += String(U" · ") + TTR("view, read only");
 		}
@@ -1047,7 +1052,7 @@ void SQLiteDatabaseDock::_delete_column_requested() {
 
 void SQLiteDatabaseDock::_show_delete_column() {
 	delete_column_dialog->set_text(vformat(TTR("Delete the column %s of the table %s with its values? This cannot be undone."), pending_delete_column, _get_table()));
-	delete_column_dialog->popup_centered();
+	delete_column_dialog->popup_centered_clamped(Size2(), 0.9);
 }
 
 void SQLiteDatabaseDock::_delete_column_confirmed() {
@@ -1097,7 +1102,7 @@ void SQLiteDatabaseDock::_prepare_rebuild(const Vector<SQLiteDatabaseDockSchema:
 
 void SQLiteDatabaseDock::_request_rebuild(const String &p_reason) {
 	rebuild_dialog->set_text(p_reason + "\n" + vformat(TTR("This rebuilds the table %s. UNIQUE, CHECK and FOREIGN KEY clauses of the table are lost. This cannot be undone."), _get_table()));
-	rebuild_dialog->popup_centered(Size2(440, 0) * EDSCALE);
+	rebuild_dialog->popup_centered_clamped(Size2(440, 0) * EDSCALE, 0.9);
 }
 
 void SQLiteDatabaseDock::_rebuild_confirmed() {
@@ -1173,7 +1178,7 @@ void SQLiteDatabaseDock::_run_requested() {
 }
 
 void SQLiteDatabaseDock::_ask_run() {
-	run_dialog->popup_centered();
+	run_dialog->popup_centered_clamped(Size2(), 0.9);
 }
 
 void SQLiteDatabaseDock::_run_confirmed() {

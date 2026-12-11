@@ -322,6 +322,8 @@ protected:
 public:
 	static SQLiteDatabaseDock *get_singleton() { return singleton; }
 
+	// The path of the database shown in the dock, empty when none is open.
+	String get_current_path() const;
 	// Shows a database file in the dock (added to the Databases list) and makes the dock visible.
 	void edit_path(const String &p_path);
 	// Pending row changes of the open databases, as paths, for the question before the editor quits.

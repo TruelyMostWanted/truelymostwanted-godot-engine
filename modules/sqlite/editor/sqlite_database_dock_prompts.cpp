@@ -33,6 +33,7 @@
 #include "sqlite_database_dock_rows.h"
 
 #include "core/object/callable_mp.h"
+#include "editor/data/data_transfer_style.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -75,7 +76,7 @@ void SQLiteDatabaseDockChangeTypeDialog::popup_for(const String &p_database_path
 	database_path = p_database_path;
 	table = p_table;
 	column = p_column;
-	set_title(vformat(TTR("Change Type · %s"), p_column));
+	set_title(vformat(TTR(U"Change Type · %s"), p_column));
 	from_edit->set_text(p_type);
 	// The new type defaults to the first one that differs.
 	int select = 0;
@@ -87,7 +88,7 @@ void SQLiteDatabaseDockChangeTypeDialog::popup_for(const String &p_database_path
 	}
 	to_option->select(select);
 	_update();
-	popup_centered(Size2(480, 0) * EDSCALE);
+	popup_centered_clamped(Size2(480, 0) * EDSCALE, 0.9);
 }
 
 void SQLiteDatabaseDockChangeTypeDialog::_apply_style() {
@@ -154,6 +155,7 @@ SQLiteDatabaseDockChangeTypeDialog::SQLiteDatabaseDockChangeTypeDialog() {
 	vbox->add_child(clauses_label);
 	undo_label = memnew(Label(TTR("This cannot be undone.")));
 	vbox->add_child(undo_label);
+	DataTransferStyle::arrange_footer(this);
 }
 
 // SQLiteDatabaseDockUnsavedDialog
@@ -174,7 +176,7 @@ void SQLiteDatabaseDockUnsavedDialog::_discard_pressed() {
 
 void SQLiteDatabaseDockUnsavedDialog::popup_for(const String &p_table, int p_pending) {
 	message_label->set_text(vformat(TTRN("The table %s has %d pending row change.", "The table %s has %d pending row changes.", p_pending), p_table, p_pending));
-	popup_centered(Size2(440, 0) * EDSCALE);
+	popup_centered_clamped(Size2(440, 0) * EDSCALE, 0.9);
 }
 
 void SQLiteDatabaseDockUnsavedDialog::_apply_style() {
@@ -197,11 +199,11 @@ SQLiteDatabaseDockUnsavedDialog::SQLiteDatabaseDockUnsavedDialog() {
 	connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDockUnsavedDialog::_save_confirmed));
 	discard_button = add_button(TTR("Discard"), false);
 	discard_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDockUnsavedDialog::_discard_pressed));
-	// The order of the mock-up: Cancel, Discard, Save and Continue.
+	// The order of the mock-up, all right: Cancel, Discard, Save and Continue.
+	DataTransferStyle::arrange_footer(this);
 	Node *row = get_ok_button()->get_parent();
-	row->move_child(get_cancel_button(), row->get_child_count() - 1);
-	row->move_child(discard_button, row->get_child_count() - 1);
-	row->move_child(get_ok_button(), row->get_child_count() - 1);
+	row->move_child(discard_button, -1);
+	row->move_child(get_ok_button(), -1);
 
 	VBoxContainer *vbox = memnew(VBoxContainer);
 	vbox->add_theme_constant_override("separation", 8 * EDSCALE);
