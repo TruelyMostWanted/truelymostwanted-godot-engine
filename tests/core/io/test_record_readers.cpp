@@ -73,7 +73,7 @@ static LocalVector<ReaderCase> reader_cases() {
 	cases.push_back({ DataTable::FORMAT_CSV, "csv", &_create<CSVReader>, "Id,Name\n1,a\n2,\"b\n" });
 	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIRecordReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
 	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
-	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
+	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
 #ifdef MODULE_YAML_ENABLED
 	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
 #endif
@@ -250,7 +250,7 @@ TEST_CASE("[RecordReader] Shapes that do not stream are read whole once") {
 	CHECK_FALSE(xml->is_streamed());
 	CHECK(int(xml->read_record()["Id"]) == 1);
 	ERR_PRINT_ON;
-	Ref<JSONReader> json = JSONReader::open_buffer(String("{\"Items\": {\"a\": {\"x\": 1}, \"b\": {\"x\": 2}}}").to_utf8_buffer());
+	Ref<JSONRecordReader> json = JSONRecordReader::open_buffer(String("{\"Items\": {\"a\": {\"x\": 1}, \"b\": {\"x\": 2}}}").to_utf8_buffer());
 	REQUIRE(json.is_valid());
 	CHECK(json->is_streamed());
 	CHECK(json->get_table_name() == "Items");
@@ -268,7 +268,7 @@ TEST_CASE("[RecordReader] max_record_size") {
 		big += "a";
 	}
 	big += "\"}]";
-	Ref<JSONReader> json;
+	Ref<JSONRecordReader> json;
 	json.instantiate();
 	ERR_PRINT_OFF;
 	CHECK(json->open_bytes(big.to_utf8_buffer(), options) == OK);
@@ -296,7 +296,7 @@ static int read_all(const Ref<RecordReader> &p_reader) {
 }
 
 TEST_CASE("[RecordReader] JSON accepts a raw line break inside a string like JSON.parse()") {
-	Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"d\": \"line1\nline2\"}, {\"d\": \"x\"}]"));
+	Ref<JSONRecordReader> json = JSONRecordReader::open_buffer(utf8_bytes("[{\"d\": \"line1\nline2\"}, {\"d\": \"x\"}]"));
 	REQUIRE(json.is_valid());
 	CHECK(String(json->read_record()["d"]) == "line1\nline2");
 	CHECK(String(json->read_record()["d"]) == "x");
@@ -363,7 +363,7 @@ TEST_CASE("[RecordReader] count_records of a reader that reads whole once, and o
 	CHECK(ini->count_records() == 2);
 	CHECK(ini->get_record_index() == 0);
 	// The same object opened on another source: no count of the first one is left.
-	Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"a\": 1}, {\"a\": 2}, {\"a\": 3}]"));
+	Ref<JSONRecordReader> json = JSONRecordReader::open_buffer(utf8_bytes("[{\"a\": 1}, {\"a\": 2}, {\"a\": 3}]"));
 	REQUIRE(json.is_valid());
 	CHECK(json->count_records() == 3);
 	REQUIRE(json->open_bytes(utf8_bytes("[{\"a\": 1}]"), Ref<SerializerOptions>()) == OK);
@@ -449,7 +449,7 @@ TEST_CASE("[RecordReader] parse_document() reads the whole document of every for
 		CHECK(Array(root[XML::KEY_CHILDREN]).size() == 2);
 	}
 	{
-		Ref<JSONReader> json;
+		Ref<JSONRecordReader> json;
 		json.instantiate();
 		check_parse_document(json, "[{\"Id\": 1, \"Tags\": {\"a\": [1, 2]}}, {\"Id\": 2}]", "json", Variant::ARRAY);
 		const Array records = json->parse_document();
@@ -488,7 +488,7 @@ TEST_CASE("[RecordReader] parse_document() keeps the text properties of the form
 	CHECK(PackedStringArray(rows[0]).size() == 2);
 	CHECK(format->get_data() == data_before); // The caller's instance is not changed.
 
-	const Ref<JSONReader> json = JSONReader::open_buffer(utf8_bytes("[{\"Id\": 1},\n{\"Id\": 2,]"));
+	const Ref<JSONRecordReader> json = JSONRecordReader::open_buffer(utf8_bytes("[{\"Id\": 1},\n{\"Id\": 2,]"));
 	REQUIRE(json.is_valid());
 	ERR_PRINT_OFF;
 	const Variant document = json->parse_document();

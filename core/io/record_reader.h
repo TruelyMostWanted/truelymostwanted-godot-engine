@@ -113,7 +113,7 @@ public:
 };
 
 // Reads a table file record by record: one record and one chunk in memory, not the file. One subclass per format
-// (CSVReader, INIRecordReader, XMLReader, JSONReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
+// (CSVReader, INIRecordReader, XMLReader, JSONRecordReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
 // DataTableReader read through them. C++ reads records into a DataTableRowSink (read_into()): text cells arrive as UTF-8
 // slices, without a Dictionary per record; read_record() builds a Dictionary on top for scripts.
 class RecordReader : public RefCounted {
@@ -425,8 +425,8 @@ public:
 };
 
 // A JSON table: an array of records, or a dictionary of records, at the root or under one root key.
-class JSONReader : public RecordReader {
-	GDCLASS(JSONReader, RecordReader);
+class JSONRecordReader : public RecordReader {
+	GDCLASS(JSONRecordReader, RecordReader);
 
 	// The container of the records: '[' or '{'.
 	uint8_t container = 0;
@@ -455,8 +455,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<JSONReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
-	static Ref<JSONReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 };
 
 // The rows of a RecordReader as a DataTableReader cursor (#528): the column indices are the cursor's own.

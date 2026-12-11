@@ -36,6 +36,7 @@
 #include "core/object/script_language.h"
 #include "core/os/rw_lock.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/callable.h"
 
@@ -70,6 +71,10 @@ public:
 	// The variables of `p_object` that a mapping call takes (stored, without engine state), with the enum of integer variables
 	// resolved from the getter of an engine class (see DataMapper::_resolve_enum_info).
 	static void get_mapped_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
+	// The same in two steps, for a caller that takes only some variables and looks each class up once (NodeRecords): the stored
+	// variables without the enum, then the enum of one of them; `r_cache` is kept across the calls of one run.
+	static void get_stored_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
+	static void resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache);
 	// The enum of an integer variable: the names as the mapper writes them (lower case, without the shared prefix) and the values.
 	// False if the variable is no enum. `p_hint_flags` also reads PROPERTY_HINT_FLAGS.
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
@@ -82,6 +87,17 @@ public:
 	// outer spaces is written `"..."` with `"` doubled. A format applies only its own quoting around the whole text.
 	static String list_to_text(const Array &p_elements);
 	static Array text_to_list(const String &p_text);
+	// The shortest text that reads back to the same number, always with a decimal point (`3.5`, `128.0`, `1.0e+20`); `inf`,
+	// `-inf`, `nan`. `p_single`: the shortest text for 32 bits (the parts of a Vector2), so 0.3 stays `0.3` (#836).
+	static String number_to_text(double p_number, bool p_single = false);
+	// A name segment of a flat table column: `.`, `/` and `\` get a `\` in front (a dictionary key like `a.b`), and back.
+	static String escape_name(const String &p_name);
+	static Vector<String> split_column(const String &p_column);
+	// A variable name in the form of `p_case` (snake_case is Godot's to_snake_case()).
+	static String convert_name(const String &p_name, DataMapperOptions::NameStyle p_case);
+	// One flat row back to a record: `position.x` and `position.y` become `position: {x, y}`; an object of only empty cells is
+	// null. The step behind tables_to_values(), also used by NodeRecords.apply() (#838).
+	static Dictionary group_columns(const Dictionary &p_row);
 
 private:
 	struct Converter {
@@ -113,6 +129,7 @@ private:
 	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const;
 	Variant _call_converter(const Callable &p_callable, const Variant &p_argument, Context &p_context, const String &p_path) const;
 	Ref<DataMapperOptions> _get_options(Context &p_context) const;
 
@@ -146,11 +163,19 @@ public:
 	void clear_converters();
 
 	Dictionary values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key = String()) const;
+	// C++ only (#836): with the shape of one record (get_shape()), the columns and inner tables come from the declared type, so
+	// an empty list and a null object inside give the same columns as full ones. `r_columns` (may be null) gets the column
+	// names of every table, also of a table without rows: table name -> PackedStringArray.
+	Dictionary values_to_tables(const Variant &p_values, const String &p_table_name, const String &p_key, const Variant &p_shape, Dictionary *r_columns = nullptr) const;
 	Variant tables_to_values(const Dictionary &p_tables, const String &p_table_name, const String &p_key = String()) const;
 
 	// C++ only, for NodeRecords and the flat formats. `r_result` may be null. Failure: null and the error in `r_result`.
 	Variant value_to_plain(const Variant &p_value, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
 	Variant plain_to_value(const Variant &p_values, const PropertyInfo &p_info, const Settings &p_settings, const String &p_path, DataResult *r_result) const;
+	// C++ only (#836): the shape of a type in a flat format. A record is a Dictionary of its variables (an empty Dictionary: parts
+	// not known, like a Dictionary variable), a list of records is an Array holding the record shape, one column is null.
+	// `p_type` as in from_values(); a typed Array gives the shape of its records.
+	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 
 	DataMapper();
 	~DataMapper();

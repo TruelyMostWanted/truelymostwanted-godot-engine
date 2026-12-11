@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JSONWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes a JSON file record by record.
+	</brief_description>
+	<description>
+		[JSONWriter] writes the list of a JSON file one record at a time through a 64 KiB buffer. The file is written as [code]&lt;path&gt;.tmp[/code] and renamed on [method close]. A writer freed without [method close], or after an error, deletes the temp file and leaves an old file untouched.
+
+		With [member JSONOptions.name] the other top entries of an existing file are copied through the buffer in order; the entry of that name is replaced in place, a new one is appended. If the old file is no valid JSON object, [method close] fails with [constant ERR_INVALID_DATA].
+		[codeblocks]
+		[gdscript]
+		var writer := JSONWriter.open("user://statistics.json")
+		writer.write_record({"id": "kills", "value": 3})
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = JsonWriter.Open("user://statistics.json");
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "value", 3 } });
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Finishes the file and renames the temp file. Returns [constant OK] or the first error.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="JSONWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="JSONOptions" default="null" />
+			<description>
+				Opens [param path] for writing and returns a writer; a failed open shows in [method close]. Writing to [code]res://[/code] in an exported game fails with [constant ERR_FILE_CANT_WRITE].
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Writes one record. Returns [constant OK] or the first error.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes every element of [param records] as a record.
+			</description>
+		</method>
+	</methods>
+</class>

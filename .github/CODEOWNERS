@@ -562,6 +562,11 @@
 /modules/yaml/doc_classes/                    @TruelyMostWanted @godotengine/documentation
 /modules/yaml/editor/                         @TruelyMostWanted @godotengine/editor
 /modules/yaml/tests/                          @TruelyMostWanted @godotengine/tests
+/modules/json/                                @TruelyMostWanted
+/modules/json/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
+/modules/json/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
+/modules/json/doc_classes/                    @TruelyMostWanted @godotengine/documentation
+/modules/json/tests/                          @TruelyMostWanted @godotengine/tests
 /modules/sqlite/                              @TruelyMostWanted
 /modules/sqlite/**/*.py                       @TruelyMostWanted @godotengine/buildsystem
 /modules/sqlite/**/SCsub                      @TruelyMostWanted @godotengine/buildsystem

@@ -45,7 +45,7 @@
 #include "core/variant/dictionary.h"
 
 // Writes a table file record by record: one record and a 64 KiB buffer in memory, not the document. One subclass per
-// format (CSVWriter, INIRecordWriter, XMLWriter, JSONWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
+// format (CSVWriter, INIRecordWriter, XMLWriter, JSONRecordWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
 // codecs write through them. A file is written to `<path>.tmp` and renamed on close(); on an error the original file stays
 // untouched. Buffer mode (open_buffer()) keeps the output for get_text() and get_buffer().
 class RecordWriter : public RefCounted {
@@ -252,8 +252,8 @@ public:
 
 // JSON: `[ {...}, ... ]`, or `{ "key": {...}, ... }` with a key column; under the table name with
 // JSON.root_key. Each record is written with JSON.stringify().
-class JSONWriter : public RecordWriter {
-	GDCLASS(JSONWriter, RecordWriter);
+class JSONRecordWriter : public RecordWriter {
+	GDCLASS(JSONRecordWriter, RecordWriter);
 
 	String indent;
 	String end_statement;
@@ -269,7 +269,7 @@ protected:
 	virtual Error _write_end() override;
 
 public:
-	static Ref<JSONWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
-	static Ref<JSONWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
-	virtual ~JSONWriter() override { close(); }
+	static Ref<JSONRecordWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	static Ref<JSONRecordWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
+	virtual ~JSONRecordWriter() override { close(); }
 };

@@ -40,7 +40,6 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Engine);
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -2341,6 +2340,61 @@ void Node::_clean_up_owner() {
 	data.OW = nullptr;
 }
 
+NodePath Node::get_path_from_node(RequiredParam<const Node> p_node) const {
+	EXTRACT_PARAM_OR_FAIL_V(node, p_node, NodePath());
+	return node->get_path_to(this);
+}
+
+// The anchors of the path calls (#837): the root of the tree, the nearest Window and the nearest Viewport above (the node
+// itself counts). Null with an error outside the tree.
+static const Node *_get_path_anchor(const Node *p_node, int p_kind) {
+	ERR_FAIL_COND_V_MSG(!p_node->is_inside_tree(), nullptr, "The node is not inside the scene tree.");
+	switch (p_kind) {
+		case 0:
+			return p_node->get_tree()->get_root();
+		case 1:
+			return p_node->get_window();
+		default:
+			return p_node->get_viewport();
+	}
+}
+
+NodePath Node::get_path_from_root() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 0);
+	return anchor == nullptr ? NodePath() : anchor->get_path_to(this);
+}
+
+NodePath Node::get_path_from_window() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 1);
+	return anchor == nullptr ? NodePath() : anchor->get_path_to(this);
+}
+
+NodePath Node::get_path_from_viewport() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 2);
+	return anchor == nullptr ? NodePath() : anchor->get_path_to(this);
+}
+
+NodePath Node::get_path_to_root() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 0);
+	return anchor == nullptr ? NodePath() : get_path_to(anchor);
+}
+
+NodePath Node::get_path_to_window() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 1);
+	return anchor == nullptr ? NodePath() : get_path_to(anchor);
+}
+
+NodePath Node::get_path_to_viewport() const {
+	ERR_THREAD_GUARD_V(NodePath());
+	const Node *anchor = _get_path_anchor(this, 2);
+	return anchor == nullptr ? NodePath() : get_path_to(anchor);
+}
+
 Node *Node::find_common_parent_with(const Node *p_node) const {
 	if (this == p_node) {
 		return const_cast<Node *>(p_node);
@@ -2369,20 +2423,6 @@ Node *Node::find_common_parent_with(const Node *p_node) const {
 	}
 
 	return const_cast<Node *>(common_parent);
-}
-
-Ref<DataTable> Node::create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter, bool p_use_relative_paths) const {
-	Ref<SerializerOptions> options;
-	if (!p_property_filter.is_empty()) {
-		options.instantiate();
-		options->set_property_filter(p_property_filter);
-	}
-	return DataTable::create_from_nodes(const_cast<Node *>(this), p_mode, options, p_use_relative_paths);
-}
-
-Error Node::apply_node_table(const Ref<DataTable> &p_table) {
-	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
-	return p_table->apply_to_nodes(this);
 }
 
 NodePath Node::get_path_to(RequiredParam<const Node> p_node, bool p_use_unique_path) const {
@@ -3841,8 +3881,13 @@ void Node::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_greater_than", "node"), &Node::is_greater_than);
 	ClassDB::bind_method(D_METHOD("get_path"), &Node::get_path);
 	ClassDB::bind_method(D_METHOD("get_path_to", "node", "use_unique_path"), &Node::get_path_to, DEFVAL(false));
-	ClassDB::bind_method(D_METHOD("create_node_table", "mode", "property_filter", "use_relative_paths"), &Node::create_node_table, DEFVAL(PackedStringArray()), DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("apply_node_table", "table"), &Node::apply_node_table);
+	ClassDB::bind_method(D_METHOD("get_path_from_node", "node"), &Node::get_path_from_node);
+	ClassDB::bind_method(D_METHOD("get_path_from_root"), &Node::get_path_from_root);
+	ClassDB::bind_method(D_METHOD("get_path_from_window"), &Node::get_path_from_window);
+	ClassDB::bind_method(D_METHOD("get_path_from_viewport"), &Node::get_path_from_viewport);
+	ClassDB::bind_method(D_METHOD("get_path_to_root"), &Node::get_path_to_root);
+	ClassDB::bind_method(D_METHOD("get_path_to_window"), &Node::get_path_to_window);
+	ClassDB::bind_method(D_METHOD("get_path_to_viewport"), &Node::get_path_to_viewport);
 	ClassDB::bind_method(D_METHOD("add_to_group", "group", "persistent"), &Node::add_to_group, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("remove_from_group", "group"), &Node::remove_from_group);
 	ClassDB::bind_method(D_METHOD("is_in_group", "group"), &Node::is_in_group);
@@ -4081,11 +4126,6 @@ void Node::_bind_methods() {
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_INHERIT);
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_ALWAYS);
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_DISABLED);
-
-	BIND_ENUM_CONSTANT(NODE_TABLE_CHILDREN);
-	BIND_ENUM_CONSTANT(NODE_TABLE_DESCENDANTS);
-	BIND_ENUM_CONSTANT(NODE_TABLE_SELF_AND_CHILDREN);
-	BIND_ENUM_CONSTANT(NODE_TABLE_SELF_AND_DESCENDANTS);
 
 	ADD_SIGNAL(MethodInfo("ready"));
 	ADD_SIGNAL(MethodInfo("renamed"));

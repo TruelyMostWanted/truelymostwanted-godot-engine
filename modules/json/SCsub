@@ -1,0 +1,10 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_json = env_modules.Clone()
+
+# Own JSON reader and writer on the shared RecordWindow, no third-party code.
+env_json.add_source_files(env.modules_sources, "*.cpp")

@@ -38,7 +38,7 @@
 			The number of the constant.
 		</constant>
 		<constant name="COLOR_FORM_HEX" value="0" enum="ColorStyle">
-			A hex code: [code]"#ff8000"[/code], with the alpha digits only if the alpha is not 1.
+			A hex code with alpha: [code]"#ff8000ff"[/code], also for an opaque color. A color with a part below 0 or above 1 (HDR) is written as its parts.
 		</constant>
 		<constant name="COLOR_FORM_PARTS" value="1" enum="ColorStyle">
 			A dictionary with [code]r[/code], [code]g[/code], [code]b[/code] and [code]a[/code].

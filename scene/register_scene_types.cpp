@@ -146,6 +146,7 @@
 #include "scene/main/load_request_observer.h"
 #include "scene/main/missing_node.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/node_records.h"
 #include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
 #include "scene/main/scene_tree.h"
@@ -561,6 +562,8 @@ void register_scene_types() {
 	OS::get_singleton()->yield(); // may take time to init
 
 	GDREGISTER_CLASS(Node);
+	GDREGISTER_ABSTRACT_CLASS(NodeRecords);
+	NodeRecords::register_hooks();
 	GDREGISTER_CLASS(MissingNode);
 	GDREGISTER_ABSTRACT_CLASS(InstancePlaceholder);
 
@@ -1559,6 +1562,8 @@ void register_scene_types() {
 
 void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
+
+	NodeRecords::unregister_hooks();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();

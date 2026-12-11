@@ -1286,9 +1286,9 @@ Ref<INIRecordReader> INIRecordReader::open_buffer(const PackedByteArray &p_bytes
 void INIRecordReader::_bind_methods() {
 }
 
-// JSONReader: a boundary scanner finds one record, JSON parses it.
+// JSONRecordReader: a boundary scanner finds one record, JSON parses it.
 
-bool JSONReader::_skip_space() {
+bool JSONRecordReader::_skip_space() {
 	int c = window.peek();
 	while (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
 		window.next();
@@ -1297,7 +1297,7 @@ bool JSONReader::_skip_space() {
 	return c >= 0;
 }
 
-bool JSONReader::_scan_string(LocalVector<uint8_t> *r_bytes) {
+bool JSONRecordReader::_scan_string(LocalVector<uint8_t> *r_bytes) {
 	const int start_line = window.line;
 	bool escaped = false;
 	window.next();
@@ -1327,7 +1327,7 @@ bool JSONReader::_scan_string(LocalVector<uint8_t> *r_bytes) {
 	}
 }
 
-bool JSONReader::_scan_value(LocalVector<uint8_t> *r_bytes) {
+bool JSONRecordReader::_scan_value(LocalVector<uint8_t> *r_bytes) {
 	const int start_line = window.line;
 	int c = window.peek();
 	if (c == '"') {
@@ -1375,7 +1375,7 @@ bool JSONReader::_scan_value(LocalVector<uint8_t> *r_bytes) {
 }
 
 // The entries of the object at the window: whether all values are objects (a dictionary of records), and their count.
-bool JSONReader::_scan_entries(bool &r_records, int &r_count) {
+bool JSONRecordReader::_scan_entries(bool &r_records, int &r_count) {
 	r_records = true;
 	r_count = 0;
 	window.next(); // '{'
@@ -1413,7 +1413,7 @@ static String _json_decode_key(const LocalVector<uint8_t> &p_bytes) {
 	return JSON::parse_string(String::utf8(data, p_bytes.size()));
 }
 
-Error JSONReader::_locate() {
+Error JSONRecordReader::_locate() {
 	keyed = false;
 	container = 0;
 	if (!_skip_space()) {
@@ -1511,14 +1511,14 @@ Error JSONReader::_locate() {
 	return OK;
 }
 
-Error JSONReader::_start() {
+Error JSONRecordReader::_start() {
 	if (parser.is_null()) {
 		parser.instantiate();
 	}
 	return _locate();
 }
 
-bool JSONReader::_has_next() {
+bool JSONRecordReader::_has_next() {
 	if (!_skip_space()) {
 		_fail(ERR_PARSE_ERROR, vformat("Line %d: the list of records is not closed.", window.line), window.line);
 		return false;
@@ -1528,7 +1528,7 @@ bool JSONReader::_has_next() {
 }
 
 // Reads the flat record at `p_begin` (an object of strings, numbers, true, false and null, no nesting) into `pending`.
-JSONReader::ScanResult JSONReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
+JSONRecordReader::ScanResult JSONRecordReader::_scan_record(const char *p_begin, const char *p_end, int &r_used) {
 	pending.clear();
 	arena.clear();
 	const char *p = p_begin;
@@ -1716,7 +1716,7 @@ JSONReader::ScanResult JSONReader::_scan_record(const char *p_begin, const char 
 }
 
 // The flat record at the window, read from the window's memory. False: the generic reader takes the record.
-bool JSONReader::_read_flat() {
+bool JSONRecordReader::_read_flat() {
 	constexpr int LOOKAHEAD = 4096;
 	if (!_skip_space()) {
 		return false;
@@ -1752,7 +1752,7 @@ bool JSONReader::_read_flat() {
 	return true;
 }
 
-bool JSONReader::_read_next() {
+bool JSONRecordReader::_read_next() {
 	if (fast_scan && !keyed && window.is_open() && _read_flat()) {
 		_skip_space();
 		if (window.peek() == ',') {
@@ -1795,17 +1795,15 @@ bool JSONReader::_read_next() {
 	return true;
 }
 
-Ref<JSONReader> JSONReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
-	return _open_as<JSONReader>(p_path, nullptr, p_options, p_format);
+Ref<JSONRecordReader> JSONRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<JSONReader> JSONReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
-	return _open_as<JSONReader>(String(), &p_bytes, p_options, p_format);
+Ref<JSONRecordReader> JSONRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<JSON> &p_format) {
+	return _open_as<JSONRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
-void JSONReader::_bind_methods() {
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open", "path", "options", "format"), &JSONReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
-	ClassDB::bind_static_method("JSONReader", D_METHOD("open_buffer", "bytes", "options", "format"), &JSONReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<JSON>()));
+void JSONRecordReader::_bind_methods() {
 }
 
 // RecordReaderCursor.
