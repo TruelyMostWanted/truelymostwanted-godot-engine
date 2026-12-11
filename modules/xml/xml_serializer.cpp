@@ -297,13 +297,10 @@ static XMLShape _shape_of(const Variant &p_type) {
 			break;
 		case Variant::INT: {
 			const int64_t type = p_type;
+			// A plain Dictionary or another builtin type is one record; only a typed Dictionary reads entries.
 			if (type == Variant::ARRAY) {
 				shape.mode = XMLReader::MODE_LIST;
-			} else if (type == Variant::DICTIONARY) {
-				shape.mode = XMLReader::MODE_LIST;
-				shape.keyed = true;
-				shape.unwrap = true;
-			} else {
+			} else if (type == Variant::OBJECT) {
 				shape.mode = XMLReader::MODE_OBJECT;
 			}
 			break;
