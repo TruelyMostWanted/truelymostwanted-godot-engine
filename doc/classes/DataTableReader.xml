@@ -88,7 +88,7 @@
 			<param index="3" name="text_format" type="Resource" default="null" />
 			<description>
 				Opens the file at [param path] in the format of its extension and closes the previous file. [param options] are the options of [method DataTable.load] ([code]null[/code]: the defaults). [param schema] gives the types of the columns of the same name, and the columns of a [constant SerializerOptions.TABLE_LAYOUT_RAW] file. Returns [constant ERR_CANT_OPEN] and prints an error if the file cannot be read.
-				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="read_columns">

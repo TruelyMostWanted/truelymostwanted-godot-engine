@@ -218,7 +218,7 @@
 			<param index="3" name="text_format" type="Resource" default="null" />
 			<description>
 				Opens the file and starts indexing it in the background ([constant STATE_INDEXING]); [signal state_changed] tells when the first page is ready. Returns [constant @GlobalScope.ERR_UNAVAILABLE] if the format cannot be paged, and the error of the file otherwise.
-				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="register_row_alias">

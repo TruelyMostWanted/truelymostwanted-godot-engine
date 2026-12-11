@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAMLOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a YAML file is written and read: indent width, quotes, entry name, layout, mapping.
+	</brief_description>
+	<description>
+		[YAMLOptions] holds what the YAML calls need beyond the value: the [member indent_width], the [member quotes] style, the entry [member name], a [member layout] that types plain values, and the [member mapping] of objects to values. [code]YAMLOptions.new()[/code] has the engine defaults. A call without options uses the Project Settings [code]data_files/yaml/*[/code] and [code]data_files/mapping/*[/code]; [method create_from_project_settings] fills a new object with them.
+		[codeblocks]
+		[gdscript]
+		var options := YAMLOptions.new()
+		options.name = "items"
+		YAMLSerializer.serialize_to_file("user://items.yaml", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new YamlOptions { Name = "items" };
+		YamlSerializer.SerializeToFile("user://items.yaml", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="YAMLOptions" />
+			<description>
+				Returns new options filled from the Project Settings [code]data_files/yaml/indent_width[/code], [code]data_files/yaml/quotes[/code] and [code]data_files/mapping/*[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			Reserved for [code]request_[/code] calls that build resources of classes without a converter on a worker thread. Ignored without threads (Web).
+		</member>
+		<member name="indent_width" type="int" setter="set_indent_width" getter="get_indent_width" default="2">
+			The spaces of one level, [code]2[/code] to [code]8[/code]. YAML allows no tabs; other values are refused with an error. YAML is always written in block style, there is no "one line" value.
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			Types plain values when a call names no type (enum names, colors, [code]vector2i[/code]). A layout file next to the data wins over it.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become plain values: enum form, color form, name case, selection. Setting [code]null[/code] gives a fresh default.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The entry of the top mapping that holds the sequence. Empty: the top of the file is the sequence ([code]- id: kills[/code]). With [code]items[/code]: [code]items:[/code] with the sequence under it. The reader takes exactly that entry or fails with [constant ERR_DOES_NOT_EXIST]; the writer replaces it and copies the other entries.
+		</member>
+		<member name="quotes" type="int" setter="set_quotes" getter="get_quotes" enum="YAMLOptions.QuoteStyle" default="0">
+			The quote character for texts that must be quoted (a text that would read back as a number, [code]true[/code], [code]null[/code] or [code]yes[/code], or that starts with an indicator). A text with a line break or a control character is always double-quoted. See [enum QuoteStyle].
+		</member>
+	</members>
+	<constants>
+		<constant name="QUOTE_STYLE_DOUBLE" value="0" enum="QuoteStyle">
+			Quoted texts are written in double quotes: [code]"no"[/code].
+		</constant>
+		<constant name="QUOTE_STYLE_SINGLE" value="1" enum="QuoteStyle">
+			Quoted texts are written in single quotes: [code]'no'[/code].
+		</constant>
+	</constants>
+</class>

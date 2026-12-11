@@ -32,14 +32,37 @@
 
 #include "core/io/record_reader.h"
 #include "core/io/record_writer.h"
+#include "core/io/resource_text_serializer.h"
+#include "core/io/text_data_file.h"
 
-#include "modules/yaml/yaml.h"
+// The text format of the DataTable codec (the 0.3.2 reader and writer below): parses a document to a tree and writes one.
+// Internal; the data files of games use the YAML module classes.
+class YAMLRecordFile : public TextDataFile {
+	GDCLASS(YAMLRecordFile, TextDataFile);
 
-// A YAML table: a block sequence of records at the root, or a block sequence or mapping of records under one root key
+	String indent = "  ";
+
+protected:
+	static void _bind_methods();
+	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) override;
+	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const override;
+	virtual void _get_extensions(List<String> *r_extensions) const override;
+
+public:
+	// Block style: the text of one level (spaces; a tab counts as four). Empty writes flow style on one line.
+	void set_indent(const String &p_indent);
+	String get_indent() const { return indent; }
+	// Writes a tree as YAML for the DataTable codec.
+	static Error write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+
+	YAMLRecordFile();
+};
+
+// The 0.3.2 reader of the DataTable codec, unbound since #853 (the module reader is YAMLReader). A YAML table: a block sequence of records at the root, or a block sequence or mapping of records under one root key
 // (`Items:`). Each record is cut out by its indentation and parsed with YAML. Other shapes (flow style, several root
 // keys or documents) are read whole once.
-class YAMLReader : public RecordReader {
-	GDCLASS(YAMLReader, RecordReader);
+class YAMLRecordReader : public RecordReader {
+	GDCLASS(YAMLRecordReader, RecordReader);
 
 	// The indentation of the record lines and whether they are sequence items ("- ").
 	int record_indent = 0;
@@ -58,20 +81,19 @@ class YAMLReader : public RecordReader {
 
 protected:
 	static void _bind_methods();
-	virtual Ref<TextDataFile> _new_format() const override { return memnew(YAML); }
+	virtual Ref<TextDataFile> _new_format() const override { return memnew(YAMLRecordFile); }
 	virtual Error _start() override;
 	virtual bool _has_next() override;
 	virtual bool _read_next() override;
 
 public:
-	static Ref<YAMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
-	static Ref<YAMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
+	static Ref<YAMLRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAMLRecordFile> &p_format = Ref<YAMLRecordFile>());
+	static Ref<YAMLRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAMLRecordFile> &p_format = Ref<YAMLRecordFile>());
 };
 
-// Writes `Items:` with a block sequence of records (or a mapping keyed by the key column), each record emitted by YAML
-// the same way as the whole document. Flow style (empty SerializerOptions.indent) writes one line.
-class YAMLWriter : public RecordWriter {
-	GDCLASS(YAMLWriter, RecordWriter);
+// The 0.3.2 writer of the DataTable codec, unbound since #853 (the module writer is YAMLWriter). Writes `Items:` with a block sequence of records (or a mapping keyed by the key column), each record emitted the same way as the whole document. Flow style (empty SerializerOptions.indent) writes one line.
+class YAMLRecordWriter : public RecordWriter {
+	GDCLASS(YAMLRecordWriter, RecordWriter);
 
 	String flow_prefix;
 
@@ -84,7 +106,7 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<YAMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
-	static Ref<YAMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAML> &p_format = Ref<YAML>());
-	virtual ~YAMLWriter() override { close(); }
+	static Ref<YAMLRecordWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAMLRecordFile> &p_format = Ref<YAMLRecordFile>());
+	static Ref<YAMLRecordWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<YAMLRecordFile> &p_format = Ref<YAMLRecordFile>());
+	virtual ~YAMLRecordWriter() override { close(); }
 };

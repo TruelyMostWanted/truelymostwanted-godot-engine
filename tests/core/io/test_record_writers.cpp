@@ -50,7 +50,7 @@ TEST_FORCE_LINK(test_record_writers)
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
 #ifdef MODULE_YAML_ENABLED
-#include "modules/yaml/yaml.h"
+#include "modules/yaml/yaml_records.h"
 #endif
 #ifdef MODULE_TOML_ENABLED
 #include "modules/toml/toml.h"
@@ -133,7 +133,7 @@ static Ref<Resource> format_instance(DataTable::Format p_format, int p_variant) 
 		}
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
-			Ref<YAML> yaml;
+			Ref<YAMLRecordFile> yaml;
 			yaml.instantiate();
 			yaml->set_indent(indent);
 			return yaml;
@@ -210,7 +210,7 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
 			DataTableRecords::write(source, context, records);
-			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
+			YAMLRecordFile::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
 			return text;
 		}
 #endif

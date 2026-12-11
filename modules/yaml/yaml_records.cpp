@@ -30,11 +30,73 @@
 
 #include "yaml_records.h"
 
-#include "yaml.h"
+#include "yaml_text.h"
 
+#include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
 
-// YAMLReader: lines straight from the window; one record is the lines from its first line to the next line at its
+static YAMLText::EmitOptions _emit_options(const ResourceTextSerializer::Options &p_options) {
+	YAMLText::EmitOptions emit;
+	emit.flow = p_options.indent.is_empty();
+	emit.sort_keys = p_options.sort_keys;
+	int width = 0;
+	for (int i = 0; i < p_options.indent.length(); i++) {
+		width += p_options.indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
+	}
+	emit.indent_width = MAX(width, 1);
+	return emit;
+}
+
+static Error _write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	return YAMLText::emit_document(p_data, _emit_options(p_options), r_text, r_error);
+}
+
+Error YAMLRecordFile::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(p_text, parsed);
+	if (parsed.error != OK) {
+		r_data = Variant();
+		r_error = parsed.message;
+		r_line = parsed.line;
+		r_column = parsed.column;
+		return ERR_PARSE_ERROR;
+	}
+	r_data = parsed.documents[0];
+	r_error = String();
+	r_line = 0;
+	r_column = 0;
+	return OK;
+}
+
+Error YAMLRecordFile::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
+	return _write_text(p_data, ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAMLRecordFile *>(this))), r_text, r_error);
+}
+
+void YAMLRecordFile::_get_extensions(List<String> *r_extensions) const {
+	r_extensions->push_back("yaml");
+	r_extensions->push_back("yml");
+}
+
+Error YAMLRecordFile::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	return _write_text(p_data, p_options, r_text, r_error);
+}
+
+void YAMLRecordFile::set_indent(const String &p_indent) {
+	indent = p_indent;
+	emit_changed();
+}
+
+void YAMLRecordFile::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAMLRecordFile::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &YAMLRecordFile::get_indent);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
+}
+
+YAMLRecordFile::YAMLRecordFile() {
+	_get_data_ref() = Dictionary();
+}
+
+// YAMLRecordReader: lines straight from the window; one record is the lines from its first line to the next line at its
 // indentation.
 
 static int _yaml_indent(const LocalVector<uint8_t> &p_line) {
@@ -62,7 +124,7 @@ static bool _yaml_equals(const LocalVector<uint8_t> &p_line, const char *p_text)
 	return (int)p_line.size() >= length && memcmp(p_line.ptr(), p_text, length) == 0 && ((int)p_line.size() == length || p_line[length] == ' ');
 }
 
-bool YAMLReader::_read_line(String &r_line, int &r_indent, bool &r_content) {
+bool YAMLRecordReader::_read_line(String &r_line, int &r_indent, bool &r_content) {
 	bool too_long = false;
 	if (!window.read_line(record_bytes, max_record_size, too_long)) {
 		if (too_long) {
@@ -76,7 +138,7 @@ bool YAMLReader::_read_line(String &r_line, int &r_indent, bool &r_content) {
 	return true;
 }
 
-Error YAMLReader::_read_whole(const String &p_reason) {
+Error YAMLRecordReader::_read_whole(const String &p_reason) {
 	Variant document;
 	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
@@ -85,7 +147,7 @@ Error YAMLReader::_read_whole(const String &p_reason) {
 	return _fall_back(document, p_reason);
 }
 
-Error YAMLReader::_start() {
+Error YAMLRecordReader::_start() {
 	String text;
 	int indent = 0;
 	bool content = false;
@@ -167,7 +229,7 @@ Error YAMLReader::_start() {
 	return OK;
 }
 
-bool YAMLReader::_has_next() {
+bool YAMLRecordReader::_has_next() {
 	while (true) {
 		const int64_t mark = window.get_position();
 		const int mark_line = window.line;
@@ -196,8 +258,8 @@ bool YAMLReader::_has_next() {
 
 // One line of a record that has only plain scalars (RecordScan::classify()): "- key: value", then the lines of its other
 // fields. `p_begin` is after the indentation, `p_indent` the spaces in front of it, counted from the record's indentation.
-// False: YAML::parse_text() reads the record.
-bool YAMLReader::_flat_line(const char *p_begin, const char *p_end, int p_indent, int &r_field_indent) {
+// False: the YAML parser reads the record.
+bool YAMLRecordReader::_flat_line(const char *p_begin, const char *p_end, int p_indent, int &r_field_indent) {
 	const char *b = p_begin;
 	int indent = p_indent;
 	if (r_field_indent < 0) {
@@ -238,8 +300,8 @@ bool YAMLReader::_flat_line(const char *p_begin, const char *p_end, int p_indent
 }
 
 // The record in `p_slice` ("- key: value" and the lines of its fields below) when every field is a plain scalar of
-// RecordScan::classify(). False: YAML::parse_text() reads it.
-bool YAMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
+// RecordScan::classify(). False: the YAML parser reads it.
+bool YAMLRecordReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
 	pending.clear();
 	arena.clear();
 	const char *p = (const char *)p_slice.ptr();
@@ -278,7 +340,7 @@ bool YAMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
 
 // The record at the window in the window's memory: the lines from its "- " line to the next line at the record's
 // indentation. Skipped records are only measured; a read record must have plain fields (the generic code reads others).
-bool YAMLReader::_read_record_view() {
+bool YAMLRecordReader::_read_record_view() {
 	constexpr int LOOKAHEAD = 4096;
 	enum Result {
 		DONE,
@@ -354,7 +416,7 @@ bool YAMLReader::_read_record_view() {
 	}
 }
 
-bool YAMLReader::_read_next() {
+bool YAMLRecordReader::_read_next() {
 	if (fast_scan && sequence && window.is_open() && _read_record_view()) {
 		return true;
 	}
@@ -395,15 +457,14 @@ bool YAMLReader::_read_next() {
 	if (fast_scan && sequence && _read_flat(slice)) {
 		return true;
 	}
-	Variant data;
-	String message;
-	int line = 0;
-	int column = 0;
-	if (YAML::parse_text(String::utf8((const char *)slice.ptr(), slice.size()), data, message, line, column) != OK) {
-		const int error_at = start_line + line - 1;
-		_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", error_at, message), error_at);
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(String::utf8((const char *)slice.ptr(), slice.size()), parsed);
+	if (parsed.error != OK) {
+		const int error_at = start_line + parsed.line - 1;
+		_fail(ERR_PARSE_ERROR, vformat("Line %d: %s", error_at, parsed.message), error_at);
 		return false;
 	}
+	const Variant data = parsed.documents[0];
 	if (sequence) {
 		const Array items = data;
 		if (data.get_type() != Variant::ARRAY || items.size() != 1 || items[0].get_type() != Variant::DICTIONARY) {
@@ -425,29 +486,27 @@ bool YAMLReader::_read_next() {
 	return true;
 }
 
-Ref<YAMLReader> YAMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	return _open_as<YAMLReader>(p_path, nullptr, p_options, p_format);
+Ref<YAMLRecordReader> YAMLRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+	return _open_as<YAMLRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<YAMLReader> YAMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	return _open_as<YAMLReader>(String(), &p_bytes, p_options, p_format);
+Ref<YAMLRecordReader> YAMLRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+	return _open_as<YAMLRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
-void YAMLReader::_bind_methods() {
-	ClassDB::bind_static_method("YAMLReader", D_METHOD("open", "path", "options", "format"), &YAMLReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
-	ClassDB::bind_static_method("YAMLReader", D_METHOD("open_buffer", "bytes", "options", "format"), &YAMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+void YAMLRecordReader::_bind_methods() {
 }
 
-// YAMLWriter: each record is emitted as the document `{ Items: [record] }` and cut out of it, so the text is the same as
+// YAMLRecordWriter: each record is emitted as the document `{ Items: [record] }` and cut out of it, so the text is the same as
 // that of the whole document.
 
-Error YAMLWriter::_emit(const Variant &p_records, String &r_text) {
+Error YAMLRecordWriter::_emit(const Variant &p_records, String &r_text) {
 	Dictionary root;
 	root[_get_table_name_or_default()] = p_records;
-	return YAML::write_text(root, text_options, r_text, error_message);
+	return _write_text(root, text_options, r_text, error_message);
 }
 
-Error YAMLWriter::_write_record() {
+Error YAMLRecordWriter::_write_record() {
 	const bool keyed = key_index >= 0;
 	Variant records;
 	if (keyed) {
@@ -478,7 +537,7 @@ Error YAMLWriter::_write_record() {
 	return OK;
 }
 
-Error YAMLWriter::_write_end() {
+Error YAMLRecordWriter::_write_end() {
 	const bool keyed = key_index >= 0;
 	if (record_count == 0) {
 		String text;
@@ -492,22 +551,20 @@ Error YAMLWriter::_write_end() {
 	return OK;
 }
 
-Error YAMLWriter::_write_comment(const String &p_text) {
+Error YAMLRecordWriter::_write_comment(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(p_text.contains_char('\n'), ERR_INVALID_PARAMETER, "A YAML comment is one line.");
 	ERR_FAIL_COND_V_MSG(text_options.indent.is_empty(), ERR_UNAVAILABLE, "Flow style YAML is one line: it has no comments.");
 	_write("# " + p_text + "\n");
 	return OK;
 }
 
-Ref<YAMLWriter> YAMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	return _open_as<YAMLWriter>(p_path, false, p_options, p_format);
+Ref<YAMLRecordWriter> YAMLRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+	return _open_as<YAMLRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<YAMLWriter> YAMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	return _open_as<YAMLWriter>(String(), true, p_options, p_format);
+Ref<YAMLRecordWriter> YAMLRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+	return _open_as<YAMLRecordWriter>(String(), true, p_options, p_format);
 }
 
-void YAMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open", "path", "options", "format"), &YAMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
-	ClassDB::bind_static_method("YAMLWriter", D_METHOD("open_buffer", "options", "format"), &YAMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+void YAMLRecordWriter::_bind_methods() {
 }

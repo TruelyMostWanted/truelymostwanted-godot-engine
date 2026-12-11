@@ -49,7 +49,6 @@ TEST_FORCE_LINK(test_resource_text_serializer_xml)
 #include "modules/modules_enabled.gen.h" // For yaml.
 
 #ifdef MODULE_YAML_ENABLED
-#include "modules/yaml/yaml.h"
 #endif
 
 namespace TestResourceTextSerializerXML {
@@ -504,11 +503,8 @@ TEST_CASE("[ResourceTextSerializer] register_format() adds a format") {
 	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
 	const Ref<XMLTestEntry> entry = make_xml_entry("Ann", 3);
 
-	// YAML has no implementation in core, so its slot is free for the test; with the YAML module, the module's
-	// functions are registered again at the end.
-#ifndef MODULE_YAML_ENABLED
+	// YAML has no resource format (#853), so its slot is free for the test.
 	REQUIRE_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
-#endif
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_YAML, &_write_test_format, &_parse_test_format);
 	CHECK(serializer->get_available_formats().has(ResourceTextSerializer::FORMAT_YAML));
 	CHECK(serializer->serialize(entry, ResourceTextSerializer::FORMAT_YAML) == "test:XMLTestEntry");
@@ -518,11 +514,6 @@ TEST_CASE("[ResourceTextSerializer] register_format() adds a format") {
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_YAML);
 	CHECK_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
 	CHECK(serializer->is_format_available(ResourceTextSerializer::FORMAT_JSON));
-
-#ifdef MODULE_YAML_ENABLED
-	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_YAML, &YAML::write_resource, &YAML::parse_format);
-	CHECK(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
-#endif
 }
 
 } // namespace TestResourceTextSerializerXML

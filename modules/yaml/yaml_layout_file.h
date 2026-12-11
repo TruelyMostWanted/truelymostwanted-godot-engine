@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  resource_format_yaml.h                                                */
+/*  yaml_layout_file.h                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,33 +30,16 @@
 
 #pragma once
 
-#include "core/io/resource_format_text_tree.h"
+#include "core/io/data_layout.h"
+#include "core/io/data_result.h"
 
-// YAML: one mapping per resource; nested resources are nested mappings. One loader and saver per extension
-// (`yaml` and `yml`).
-class ResourceFormatLoaderResourceYAML : public ResourceFormatLoaderTextTree {
-	GDSOFTCLASS(ResourceFormatLoaderResourceYAML, ResourceFormatLoaderTextTree);
-
-	String extension = "yaml";
-
-protected:
-	virtual String _get_extension() const override { return extension; }
-	virtual Error _parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const override;
-	virtual String _get_marker_type(const String &p_text) const override;
-
+// The layout files `<name>_data_layout.yaml` next to a data file (#833): the record set `DataLayout.columns`, written
+// with fixed mapper settings (enum names, snake_case, no selection), the column key `type` for `DataLayoutColumn.value_type`.
+class YAMLLayoutFile {
 public:
-	void set_extension(const String &p_extension) { extension = p_extension; }
-};
-
-class ResourceFormatSaverResourceYAML : public ResourceFormatSaverTextTree {
-	GDSOFTCLASS(ResourceFormatSaverResourceYAML, ResourceFormatSaverTextTree);
-
-	String extension = "yaml";
-
-protected:
-	virtual String _get_extension() const override { return extension; }
-	virtual Error _write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const override;
-
-public:
-	void set_extension(const String &p_extension) { extension = p_extension; }
+	// `items.yaml` -> `items_data_layout.yaml`; with a table `items.objectives_data_layout.yaml`.
+	static String get_path(const String &p_data_path, const String &p_table = String());
+	static Ref<DataResult> save(const String &p_data_path, const Ref<DataLayout> &p_layout, const String &p_table = String());
+	// The value of the result is the DataLayout. A missing file: ERR_FILE_NOT_FOUND.
+	static Ref<DataResult> load(const String &p_data_path, const String &p_table = String());
 };
