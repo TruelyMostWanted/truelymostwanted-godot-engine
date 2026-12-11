@@ -42,6 +42,9 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data_create_table_dialog.h"
+#include "editor/data_insert_into_table_dialog.h"
+#include "editor/data_save_in_sqlite_database_dialog.h"
 #include "editor/database_table_dialog.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/sqlite_data_table_panel.h"
@@ -67,6 +70,10 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(SQLiteNewTableDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockChangeTypeDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockUnsavedDialog);
+		GDREGISTER_INTERNAL_CLASS(DataSaveInSQLiteDatabaseDialog); // #868
+		GDREGISTER_INTERNAL_CLASS(DataCreateTableDialog);
+		GDREGISTER_INTERNAL_CLASS(DataInsertIntoTableDialog);
+		DataSaveInSQLiteDatabaseDialog::register_handler();
 		DataFileTable::register_source("sqlite", &SQLiteTableFile::find, []() -> Ref<DataFileTable> { return memnew(SQLiteTableFile); });
 		EditorPlugins::add_by_type<SQLiteEditorPlugin>();
 	}

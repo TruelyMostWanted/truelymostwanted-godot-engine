@@ -1,0 +1,306 @@
+/**************************************************************************/
+/*  data_insert_into_table_dialog.cpp                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_insert_into_table_dialog.h"
+
+#include "core/object/callable_mp.h"
+#include "core/string/translation_server.h"
+#include "editor/data/data_serialize_backend.h"
+#include "editor/data/data_transfer_style.h"
+#include "editor/editor_node.h"
+#include "editor/gui/editor_toaster.h"
+#include "scene/gui/check_box.h"
+
+void DataInsertIntoTableDialog::_load_tables() {
+	tables.clear();
+	table_tree->clear();
+	table_tree->create_item();
+	const String path = database_edit->get_text().strip_edges();
+	const String hint = check_database_path(path);
+	if (!hint.is_empty() || !FileAccess::exists(path)) {
+		message_label->set_text(hint.is_empty() ? vformat(TTR("\"%s\" does not exist. Use + in Create New Table to make a database."), path.get_file()) : hint);
+		return;
+	}
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	if (db->open(get_open_path(path), SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
+		message_label->set_text(vformat(TTR("Cannot open \"%s\": %s"), path.get_file(), db->get_last_error_message()));
+		return;
+	}
+	message_label->set_text(String());
+	for (const String &name : db->get_table_names()) {
+		TableInfo info;
+		info.name = name;
+		int key_index = INT_MAX;
+		for (int i = 0; i < db->get_columns(name).size(); i++) {
+			const Ref<SQLiteColumn> column = db->get_columns(name)[i];
+			info.table_columns.push_back(column->get_name());
+			if (column->get_primary_key_index() > 0 && column->get_primary_key_index() < key_index && columns.has(column->get_name())) {
+				info.key = column->get_name();
+				key_index = column->get_primary_key_index();
+			}
+		}
+		PackedStringArray missing;
+		for (const String &variable : columns) {
+			if (!info.table_columns.has(variable)) {
+				missing.push_back(variable);
+			}
+		}
+		info.fits = missing.is_empty();
+		TreeItem *item = table_tree->create_item(table_tree->get_root());
+		item->set_text(0, name);
+		item->set_text(1, itos(db->get_row_count(name)));
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_text(2, info.fits ? TTR("yes") : TTR("no"));
+		if (info.fits) {
+			PackedStringArray extra;
+			for (const String &column : info.table_columns) {
+				if (!columns.has(column)) {
+					extra.push_back(column);
+				}
+			}
+			item->set_text(3, extra.is_empty() ? vformat(TTR("has %s"), String(", ").join(columns)) : vformat(TTR("has all %d, plus %s (stays empty)"), columns.size(), String(", ").join(extra)));
+		} else {
+			item->set_text(3, vformat(TTR("no column: %s"), String(", ").join(missing)));
+			for (int c = 0; c < 4; c++) {
+				item->set_custom_color(c, DataTransferStyle::text_dim());
+				item->set_selectable(c, false);
+			}
+		}
+		tables.push_back(info);
+	}
+	db->close();
+	_update();
+}
+
+PackedStringArray DataInsertIntoTableDialog::_existing_keys(const Ref<SQLiteDatabase> &p_db, const TableInfo &p_table) const {
+	PackedStringArray existing;
+	if (p_table.key.is_empty()) {
+		return existing;
+	}
+	const TypedArray<Dictionary> result = p_db->query("SELECT " + quote_name(p_table.key) + " AS k FROM " + quote_name(p_table.name));
+	for (int i = 0; i < result.size(); i++) {
+		existing.push_back(String(Dictionary(result[i]).get("k", Variant())));
+	}
+	return existing;
+}
+
+void DataInsertIntoTableDialog::_update() {
+	TreeItem *selected = table_tree->get_selected();
+	if (!selected) {
+		summary_label->set_text(vformat(TTR("%d rows to insert."), rows.size()));
+		get_ok_button()->set_text(TTR("Insert"));
+		get_ok_button()->set_disabled(true);
+		return;
+	}
+	const TableInfo *table = nullptr;
+	for (const TableInfo &info : tables) {
+		if (info.name == selected->get_text(0)) {
+			table = &info;
+		}
+	}
+	if (!table || !table->fits) {
+		get_ok_button()->set_disabled(true);
+		return;
+	}
+	int skipped = 0;
+	PackedStringArray skipped_keys;
+	if (!table->key.is_empty()) {
+		Ref<SQLiteDatabase> db;
+		db.instantiate();
+		if (db->open(database_edit->get_text().strip_edges(), SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK) {
+			const PackedStringArray existing = _existing_keys(db, *table);
+			for (int i = 0; i < rows.size(); i++) {
+				const String key = String(Dictionary(rows[i]).get(table->key, Variant()));
+				if (existing.has(key)) {
+					skipped++;
+					if (skipped_keys.size() < 5) {
+						skipped_keys.push_back(key);
+					}
+				}
+			}
+			db->close();
+		}
+	}
+	const int writes = skip_radio->is_pressed() ? rows.size() - skipped : rows.size();
+	String text = vformat(TTR("%d rows to insert."), rows.size());
+	if (skipped > 0) {
+		text += " " + vformat(TTR("%d keys exist already in %s: %s."), skipped, table->name, String(", ").join(skipped_keys) + (skipped > skipped_keys.size() ? String(", ...") : String()));
+	}
+	summary_label->set_text(text);
+	get_ok_button()->set_text(vformat(writes == 1 ? TTR("Insert %d Row") : TTR("Insert %d Rows"), writes));
+	get_ok_button()->set_disabled(writes == 0);
+}
+
+void DataInsertIntoTableDialog::_database_changed() {
+	_load_tables();
+}
+
+void DataInsertIntoTableDialog::_table_selected() {
+	_update();
+}
+
+void DataInsertIntoTableDialog::_mode_toggled(bool p_on, int p_which) {
+	if (updating) {
+		return;
+	}
+	updating = true;
+	skip_radio->set_pressed(p_which == 0 ? p_on : !p_on);
+	replace_radio->set_pressed(p_which == 1 ? p_on : !p_on);
+	updating = false;
+	_update();
+}
+
+void DataInsertIntoTableDialog::_confirmed() {
+	TreeItem *selected = table_tree->get_selected();
+	ERR_FAIL_NULL(selected);
+	const TableInfo *table = nullptr;
+	for (const TableInfo &info : tables) {
+		if (info.name == selected->get_text(0)) {
+			table = &info;
+		}
+	}
+	ERR_FAIL_NULL(table);
+	String message;
+	Ref<SQLiteDatabase> db = _open_database(message);
+	if (db.is_null()) {
+		EditorNode::get_singleton()->show_warning(message);
+		return;
+	}
+	const bool replace = replace_radio->is_pressed();
+	const PackedStringArray existing = _existing_keys(db, *table);
+	PackedStringArray quoted;
+	PackedStringArray marks;
+	for (const String &name : columns) {
+		quoted.push_back(quote_name(name));
+		marks.push_back("?");
+	}
+	const String sql = String(replace ? "INSERT OR REPLACE INTO " : "INSERT INTO ") + quote_name(table->name) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
+	db->begin_transaction();
+	Error err = OK;
+	int inserted = 0;
+	PackedStringArray skipped;
+	for (int i = 0; i < rows.size() && err == OK; i++) {
+		const Dictionary row = rows[i];
+		if (!replace && !table->key.is_empty() && existing.has(String(row.get(table->key, Variant())))) {
+			skipped.push_back(String(row.get(table->key, Variant())));
+			continue;
+		}
+		Array params;
+		for (const String &name : columns) {
+			params.push_back(to_sql_value(row.get(name, Variant())));
+		}
+		err = db->execute(sql, params);
+		inserted++;
+	}
+	if (err != OK) {
+		const String reason = db->get_last_error_message();
+		db->rollback();
+		db->close();
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Nothing was inserted: %s"), reason));
+		return;
+	}
+	db->commit();
+	db->close();
+	String report = vformat(TTR("Inserted %d rows into \"%s\"."), inserted, table->name);
+	if (!skipped.is_empty()) {
+		report += " " + vformat(TTR("Skipped %d keys that exist already: %s."), skipped.size(), String(", ").join(skipped));
+	}
+	EditorToaster::get_singleton()->popup_str(report);
+}
+
+void DataInsertIntoTableDialog::popup_for(const DataTransferRequest &p_request) {
+	DataSaveInSQLiteDatabaseDialog::popup_for(p_request);
+	if (rows.is_empty() && columns.is_empty()) {
+		return;
+	}
+	set_title(TTR("Save In SQLite Database · Insert Into Table"));
+	source_edit->set_text(DataSerializeBackend::describe_source(request.get_origin(), request.target_kind == DataTransferRequest::TARGET_COLLECTION ? request.get_member() : String(), value));
+	skip_radio->set_pressed_no_signal(true);
+	replace_radio->set_pressed_no_signal(false);
+	if (database_edit->get_text().is_empty()) {
+		database_edit->set_text(String("res://data/game.db"));
+	}
+	_load_tables();
+	popup_centered(Size2(640, 0) * EDSCALE);
+}
+
+DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
+	set_title(TTR("Save In SQLite Database · Insert Into Table"));
+	set_ok_button_text(TTR("Insert"));
+	connect(SceneStringName(confirmed), callable_mp(this, &DataInsertIntoTableDialog::_confirmed));
+
+	VBoxContainer *root = memnew(VBoxContainer);
+	root->add_theme_constant_override("separation", 8 * EDSCALE);
+	add_child(root);
+
+	_add_source_row(root);
+	_add_database_row(root, false);
+
+	root->add_child(DataTransferStyle::make_label(TTR("Tables of this database"), DataTransferStyle::text_label()));
+	table_tree = memnew(Tree);
+	table_tree->set_columns(4);
+	table_tree->set_column_titles_visible(true);
+	table_tree->set_column_title(0, TTR("Table"));
+	table_tree->set_column_title(1, TTR("Rows"));
+	table_tree->set_column_title(2, TTR("Fits"));
+	table_tree->set_column_title(3, TTR("Why"));
+	table_tree->set_column_expand_ratio(0, 3);
+	table_tree->set_column_expand_ratio(1, 1);
+	table_tree->set_column_expand_ratio(2, 1);
+	table_tree->set_column_expand_ratio(3, 5);
+	table_tree->set_select_mode(Tree::SELECT_ROW);
+	DataTransferStyle::apply_table(table_tree);
+	table_tree->set_custom_minimum_size(Size2(0, 160) * EDSCALE);
+	table_tree->connect("item_selected", callable_mp(this, &DataInsertIntoTableDialog::_table_selected));
+	root->add_child(table_tree);
+
+	HBoxContainer *mode_row = memnew(HBoxContainer);
+	mode_row->add_child(DataTransferStyle::make_label(TTR("Key exists"), DataTransferStyle::text_label(), 110));
+	skip_radio = memnew(CheckBox);
+	skip_radio->set_theme_type_variation("RadioButton");
+	skip_radio->set_text(TTR("Skip the row and report it"));
+	skip_radio->set_pressed_no_signal(true);
+	skip_radio->connect(SceneStringName(toggled), callable_mp(this, &DataInsertIntoTableDialog::_mode_toggled).bind(0));
+	replace_radio = memnew(CheckBox);
+	replace_radio->set_theme_type_variation("RadioButton");
+	replace_radio->set_text(TTR("Replace the row"));
+	replace_radio->connect(SceneStringName(toggled), callable_mp(this, &DataInsertIntoTableDialog::_mode_toggled).bind(1));
+	mode_row->add_child(skip_radio);
+	mode_row->add_child(replace_radio);
+	root->add_child(mode_row);
+
+	summary_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
+	summary_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(summary_label);
+	message_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(message_label);
+}

@@ -61,6 +61,7 @@
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
 #include "editor/data/data_format_export_plugin.h"
+#include "editor/data/data_serialize_menu_plugin.h" // Truely (#868).
 #include "editor/data/data_table_editor.h" // Truely (#554).
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
@@ -9507,6 +9508,7 @@ EditorNode::EditorNode() {
 
 	memnew(InspectorDock(editor_data));
 	editor_dock_manager->add_dock(InspectorDock::get_singleton());
+	DataSerializeMenuPlugin::create(); // Truely (#868): Serialize As, Deserialize From, Save In SQLite Database.
 
 	memnew(SignalsDock);
 	editor_dock_manager->add_dock(SignalsDock::get_singleton());
