@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  yaml.cpp                                                              */
+/*  yaml_text.cpp                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,19 +28,15 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "yaml.h"
+#include "yaml_text.h"
 
 #include "core/io/number_text.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
-#include "core/object/class_db.h"
 #include "core/string/char_utils.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/vector.h"
-#include "core/variant/array.h"
-#include "core/variant/dictionary.h"
-
-static constexpr const char *YAML_KEY_TYPE = "$type";
 // Nesting limit for reading and writing; keeps the recursion within the small stack of the Web export.
 static constexpr int YAML_MAX_DEPTH = 256;
 
@@ -133,66 +129,77 @@ bool _is_core_float(const String &p_text) {
 	return i == length;
 }
 
-// Types a plain scalar by the YAML 1.2 core schema. Returns false (with r_error) for integers outside 64 bits.
-bool _resolve_plain(const String &p_text, Variant &r_value, String &r_error) {
-	if (p_text.is_empty() || p_text == "~" || p_text == "null" || p_text == "Null" || p_text == "NULL") {
+// Types a plain scalar by the YAML 1.2 core schema with the rules of the data files: only `true` and `false` are
+// booleans, only `null`, `~` and the empty value are null; `+3`, `1_000`, dates and `12:30` are text. An integer outside
+// 64 bits is read as a float and `r_warning` says so.
+void _resolve_plain(const String &p_text, Variant &r_value, String *r_warning = nullptr) {
+	if (p_text.is_empty() || p_text == "~" || p_text == "null") {
 		r_value = Variant();
-		return true;
+		return;
 	}
-	if (p_text == "true" || p_text == "True" || p_text == "TRUE") {
+	if (p_text == "true") {
 		r_value = true;
-		return true;
+		return;
 	}
-	if (p_text == "false" || p_text == "False" || p_text == "FALSE") {
+	if (p_text == "false") {
 		r_value = false;
-		return true;
+		return;
 	}
 	const char32_t first = p_text[0];
-	if (first == '.' || first == '-' || first == '+') {
+	if (first == '+') {
+		r_value = p_text;
+		return;
+	}
+	if (first == '.' || first == '-') {
 		const String rest = first == '.' ? p_text : p_text.substr(1);
-		if (rest == ".inf" || rest == ".Inf" || rest == ".INF") {
+		if (rest == ".inf") {
 			r_value = first == '-' ? -Math::INF : Math::INF;
-			return true;
+			return;
 		}
-		if (first == '.' && (p_text == ".nan" || p_text == ".NaN" || p_text == ".NAN")) {
+		if (first == '.' && p_text == ".nan") {
 			r_value = Math::NaN;
-			return true;
+			return;
 		}
 	}
 	if (first == '0' && p_text.length() > 2 && (p_text[1] == 'x' || p_text[1] == 'o')) {
 		uint64_t value = 0;
 		if (_parse_digits(p_text, 2, p_text[1] == 'x' ? 16 : 8, value)) {
 			if (value > uint64_t(INT64_MAX)) {
-				r_error = vformat("The integer '%s' is outside the 64-bit range.", p_text);
-				return false;
+				r_value = double(value);
+				if (r_warning != nullptr) {
+					*r_warning = vformat("The integer '%s' is outside int64 and is read as float.", p_text);
+				}
+				return;
 			}
 			r_value = int64_t(value);
-			return true;
+			return;
 		}
 	}
 	{
 		const bool negative = first == '-';
-		const int from = (first == '-' || first == '+') ? 1 : 0;
+		const int from = negative ? 1 : 0;
 		uint64_t value = 0;
 		if (_parse_digits(p_text, from, 10, value)) {
 			if (negative ? value > uint64_t(INT64_MAX) + 1 : value > uint64_t(INT64_MAX)) {
-				r_error = vformat("The integer '%s' is outside the 64-bit range.", p_text);
-				return false;
+				r_value = NumberText::to_float(p_text);
+				if (r_warning != nullptr) {
+					*r_warning = vformat("The integer '%s' is outside int64 and is read as float.", p_text);
+				}
+				return;
 			}
 			if (negative) {
 				r_value = value == uint64_t(INT64_MAX) + 1 ? INT64_MIN : -int64_t(value);
 			} else {
 				r_value = int64_t(value);
 			}
-			return true;
+			return;
 		}
 	}
 	if (_is_core_float(p_text)) {
-		r_value = NumberText::to_float(first == '+' ? p_text.substr(1) : p_text);
-		return true;
+		r_value = NumberText::to_float(p_text);
+		return;
 	}
 	r_value = p_text;
-	return true;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -207,10 +214,17 @@ struct YAMLTextParser {
 	int line_start = 0;
 
 	String error;
+	Error error_code = ERR_PARSE_ERROR;
 	int error_line = 0;
 	int error_column = 0;
 
 	Array documents; // At least one; an empty text is one null document.
+	PackedStringArray warnings;
+	HashSet<String> warned;
+	// Anchors of the document being read, and the bytes they and their aliases hold (capped, see YAMLText).
+	HashMap<String, Variant> anchors;
+	int64_t anchor_bytes = 0;
+	int64_t copy_bytes = 0;
 
 	struct State {
 		int pos = 0;
@@ -255,13 +269,43 @@ struct YAMLTextParser {
 		return fail_at(line, column() + 1, p_message);
 	}
 
-	bool fail_at(int p_line, int p_column, const String &p_message) {
+	bool fail_at(int p_line, int p_column, const String &p_message, Error p_code = ERR_PARSE_ERROR) {
 		if (error.is_empty()) {
 			error = p_message;
+			error_code = p_code;
 			error_line = p_line;
 			error_column = p_column;
 		}
 		return false;
+	}
+
+	void warn(int p_line, const String &p_message) {
+		if (warned.has(p_message)) {
+			return;
+		}
+		warned.insert(p_message);
+		warnings.push_back(vformat("Line %d: %s", p_line, p_message));
+	}
+
+	static int64_t estimate(const Variant &p_value, int p_depth = 0) {
+		int64_t bytes = 16;
+		if (p_depth > YAML_MAX_DEPTH) {
+			return bytes;
+		}
+		if (p_value.get_type() == Variant::STRING) {
+			bytes += String(p_value).length();
+		} else if (p_value.get_type() == Variant::ARRAY) {
+			const Array array = p_value;
+			for (int i = 0; i < array.size(); i++) {
+				bytes += estimate(array[i], p_depth + 1);
+			}
+		} else if (p_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary map = p_value;
+			for (const KeyValue<Variant, Variant> &kv : map) {
+				bytes += estimate(kv.key, p_depth + 1) + estimate(kv.value, p_depth + 1);
+			}
+		}
+		return bytes;
 	}
 
 	void skip_blanks() {
@@ -359,14 +403,21 @@ struct YAMLTextParser {
 	bool check_mapping_key(bool &r_is_key);
 	bool parse_key(String &r_key, bool &r_plain);
 	bool parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth);
+	bool parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges);
+	bool take_merge(const Variant &p_value, int p_line, int p_column, Vector<Dictionary> &r_merges);
+	static void apply_merges(Dictionary &r_map, const Vector<Dictionary> &p_merges);
+	bool read_anchor_name(String &r_name);
+	bool store_anchor(const String &p_name, const Variant &p_value, int p_line, int p_column);
+	bool resolve_alias(const String &p_name, int p_line, int p_column, Variant &r_value);
+	bool read_properties(String &r_anchor, int &r_anchor_line, int &r_anchor_column, bool &r_any);
 	bool parse_block_sequence(int p_indent, Array &r_array, int p_depth);
-	bool parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth);
+	bool parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth, bool p_mapping_value = false);
 	bool read_plain_line(String &r_text);
 	bool parse_plain_block(int p_parent_indent, String &r_text);
 	bool parse_quoted(String &r_text);
 	bool parse_block_scalar(int p_parent_indent, String &r_text);
-	bool read_tag(String &r_tag);
-	bool apply_tag(const String &p_tag, const String &p_scalar, bool p_plain, int p_line, int p_column, Variant &r_value);
+	bool read_tag();
+	bool apply_scalar(const String &p_scalar, bool p_plain, Variant &r_value);
 	bool skip_flow_space(int p_parent_indent, int p_open_line, int p_open_column, bool p_map);
 	bool parse_flow_collection(int p_parent_indent, Variant &r_value, int p_depth);
 	bool parse_flow_node(int p_parent_indent, Variant &r_value, int p_depth);
@@ -390,10 +441,7 @@ bool YAMLTextParser::parse(const String &p_text) {
 		if (indent != 0 || peek() != '%') {
 			break;
 		}
-		if (text.substr(pos, 4) == "%TAG") {
-			return fail("The %TAG directive is not supported, because tags other than !!str, !!int, !!float, !!bool and !!null are not supported.");
-		}
-		// %YAML and reserved directives are skipped.
+		// %YAML, %TAG and reserved directives are skipped: tags are ignored.
 		while (!at_end() && peek() != '\n') {
 			advance();
 		}
@@ -420,6 +468,9 @@ bool YAMLTextParser::parse(const String &p_text) {
 			started = true;
 		}
 		Variant document;
+		anchors.clear();
+		anchor_bytes = 0;
+		copy_bytes = 0;
 		if (indent >= 0) {
 			if (!parse_block_node(-1, false, document, 0)) {
 				return false;
@@ -572,6 +623,44 @@ bool YAMLTextParser::parse_key(String &r_key, bool &r_plain) {
 }
 
 bool YAMLTextParser::parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth) {
+	Vector<Dictionary> merges;
+	if (!parse_block_mapping_entries(p_indent, r_map, p_depth, merges)) {
+		return false;
+	}
+	apply_merges(r_map, merges);
+	return true;
+}
+
+bool YAMLTextParser::take_merge(const Variant &p_value, int p_line, int p_column, Vector<Dictionary> &r_merges) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		r_merges.push_back(p_value);
+		return true;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array list = p_value;
+		for (int i = 0; i < list.size(); i++) {
+			if (list[i].get_type() != Variant::DICTIONARY) {
+				return fail_at(p_line, p_column, "A merge key '<<' takes an alias of a mapping or a list of such aliases.");
+			}
+			r_merges.push_back(list[i]);
+		}
+		return true;
+	}
+	return fail_at(p_line, p_column, "A merge key '<<' takes an alias of a mapping or a list of such aliases.");
+}
+
+// The entries of the merged mappings that the mapping does not have: own keys win, earlier aliases win over later ones.
+void YAMLTextParser::apply_merges(Dictionary &r_map, const Vector<Dictionary> &p_merges) {
+	for (int i = 0; i < p_merges.size(); i++) {
+		for (const KeyValue<Variant, Variant> &kv : p_merges[i]) {
+			if (!r_map.has(kv.key)) {
+				r_map[kv.key] = kv.value;
+			}
+		}
+	}
+}
+
+bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges) {
 	while (true) {
 		const int key_line = line;
 		const int key_column = column() + 1;
@@ -579,12 +668,6 @@ bool YAMLTextParser::parse_block_mapping(int p_indent, Dictionary &r_map, int p_
 		bool plain = false;
 		if (!parse_key(key, plain)) {
 			return false;
-		}
-		if (plain && key == "<<") {
-			return fail_at(key_line, key_column, "Merge keys ('<<') are not supported.");
-		}
-		if (r_map.has(key)) {
-			return fail_at(key_line, key_column, vformat("Duplicate key \"%s\".", key));
 		}
 		skip_blanks();
 		Variant value;
@@ -594,10 +677,19 @@ bool YAMLTextParser::parse_block_mapping(int p_indent, Dictionary &r_map, int p_
 			if (!parse_block_node(p_indent, true, value, p_depth)) {
 				return false;
 			}
-		} else if (!parse_inline_value(p_indent, value, p_depth)) {
+		} else if (!parse_inline_value(p_indent, value, p_depth, true)) {
 			return false;
 		}
-		r_map[key] = value;
+		if (plain && key == "<<") {
+			if (!take_merge(value, key_line, key_column, r_merges)) {
+				return false;
+			}
+		} else {
+			if (r_map.has(key)) {
+				warn(key_line, vformat("The key \"%s\" is twice in one mapping, the last one wins.", key));
+			}
+			r_map[key] = value;
+		}
 
 		int indent = 0;
 		if (!next_content_line(indent)) {
@@ -655,75 +747,122 @@ bool YAMLTextParser::parse_block_sequence(int p_indent, Array &r_array, int p_de
 	}
 }
 
-bool YAMLTextParser::read_tag(String &r_tag) {
+// A tag is read and ignored: the value reads as if it had none. One warning per tag.
+bool YAMLTextParser::read_tag() {
 	const int from = pos;
+	const int tag_line = line;
 	while (!_is_ws_or_end(peek()) && !_is_flow_indicator(peek())) {
 		advance();
 	}
-	r_tag = text.substr(from, pos - from);
-	if (r_tag != "!!str" && r_tag != "!!int" && r_tag != "!!float" && r_tag != "!!bool" && r_tag != "!!null") {
-		return fail_at(line, from - line_start + 1, vformat("The tag '%s' is not supported; only !!str, !!int, !!float, !!bool and !!null are.", r_tag));
-	}
+	warn(tag_line, vformat("The tag '%s' is ignored.", text.substr(from, pos - from)));
 	skip_blanks();
 	return true;
 }
 
-bool YAMLTextParser::apply_tag(const String &p_tag, const String &p_scalar, bool p_plain, int p_line, int p_column, Variant &r_value) {
-	if (p_tag.is_empty() && !p_plain) {
+bool YAMLTextParser::apply_scalar(const String &p_scalar, bool p_plain, Variant &r_value) {
+	if (!p_plain) {
 		r_value = p_scalar;
 		return true;
 	}
-	if (p_tag == "!!str") {
-		r_value = p_scalar;
-		return true;
-	}
-	String resolve_error;
-	if (!_resolve_plain(p_scalar, r_value, resolve_error)) {
-		return fail_at(p_line, p_column, resolve_error);
-	}
-	if (p_tag.is_empty()) {
-		return true;
-	}
-	bool matches = false;
-	if (p_tag == "!!null") {
-		matches = r_value.get_type() == Variant::NIL;
-	} else if (p_tag == "!!bool") {
-		matches = r_value.get_type() == Variant::BOOL;
-	} else if (p_tag == "!!int") {
-		matches = r_value.get_type() == Variant::INT;
-	} else if (p_tag == "!!float") {
-		if (r_value.get_type() == Variant::INT) {
-			r_value = double(int64_t(r_value));
-		}
-		matches = r_value.get_type() == Variant::FLOAT;
-	}
-	if (!matches) {
-		return fail_at(p_line, p_column, vformat("'%s' is not a valid %s value.", p_scalar, p_tag));
+	String warning;
+	_resolve_plain(p_scalar, r_value, &warning);
+	if (!warning.is_empty()) {
+		warn(line, warning);
 	}
 	return true;
 }
 
-bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth) {
+bool YAMLTextParser::read_anchor_name(String &r_name) {
+	advance(); // '&' or '*'
+	const int from = pos;
+	while (!_is_ws_or_end(peek()) && !_is_flow_indicator(peek())) {
+		advance();
+	}
+	r_name = text.substr(from, pos - from);
+	if (r_name.is_empty()) {
+		return fail("An anchor or alias needs a name.");
+	}
+	return true;
+}
+
+bool YAMLTextParser::store_anchor(const String &p_name, const Variant &p_value, int p_line, int p_column) {
+	if (p_name.is_empty()) {
+		return true;
+	}
+	anchor_bytes += estimate(p_value);
+	if (anchor_bytes > YAMLText::MAX_ANCHOR_BYTES) {
+		return fail_at(p_line, p_column, "The anchored values of the document are larger than 16 MiB.", ERR_OUT_OF_MEMORY);
+	}
+	anchors[p_name] = p_value;
+	return true;
+}
+
+bool YAMLTextParser::resolve_alias(const String &p_name, int p_line, int p_column, Variant &r_value) {
+	const HashMap<String, Variant>::Iterator found = anchors.find(p_name);
+	if (found == anchors.end()) {
+		return fail_at(p_line, p_column, vformat("The alias '*%s' has no anchor before it.", p_name));
+	}
+	copy_bytes += estimate(found->value);
+	if (copy_bytes > YAMLText::MAX_ANCHOR_BYTES) {
+		return fail_at(p_line, p_column, "The aliases of the document expand to more than 16 MiB.", ERR_OUT_OF_MEMORY);
+	}
+	r_value = found->value.duplicate(true);
+	return true;
+}
+
+// Tags and an anchor in front of a node, in any order; the tags are ignored.
+bool YAMLTextParser::read_properties(String &r_anchor, int &r_anchor_line, int &r_anchor_column, bool &r_any) {
+	r_any = false;
+	while (peek() == '!' || peek() == '&') {
+		r_any = true;
+		if (peek() == '!') {
+			if (!read_tag()) {
+				return false;
+			}
+		} else {
+			r_anchor_line = line;
+			r_anchor_column = column() + 1;
+			if (!read_anchor_name(r_anchor)) {
+				return false;
+			}
+			skip_blanks();
+		}
+	}
+	return true;
+}
+
+bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, int p_depth, bool p_mapping_value) {
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
-	String tag;
-	if (peek() == '!') {
-		if (!read_tag(tag)) {
+	String anchor;
+	int anchor_line = line;
+	int anchor_column = 1;
+	bool has_properties = false;
+	if (!read_properties(anchor, anchor_line, anchor_column, has_properties)) {
+		return false;
+	}
+	if (has_properties) {
+		if (at_end() || peek() == '\n' || peek() == '#') {
+			skip_comment();
+			advance();
+			if (!parse_block_node(p_parent_indent, p_mapping_value, r_value, p_depth + 1)) {
+				return false;
+			}
+		} else if (!parse_node_at(column(), p_parent_indent, r_value, p_depth + 1)) {
 			return false;
 		}
+		return store_anchor(anchor, r_value, anchor_line, anchor_column);
 	}
-	const int value_line = line;
-	const int value_column = column() + 1;
 	const char32_t c = peek();
-	if (c == '&') {
-		return fail("Anchors ('&') are not supported.");
-	}
 	if (c == '*') {
-		return fail("Aliases ('*') are not supported.");
-	}
-	if (c == '!') {
-		return fail("A value can have only one tag.");
+		const int alias_line = line;
+		const int alias_column = column() + 1;
+		String name;
+		if (!read_anchor_name(name) || !resolve_alias(name, alias_line, alias_column, r_value)) {
+			return false;
+		}
+		return finish_line();
 	}
 	String scalar;
 	bool plain = false;
@@ -732,12 +871,9 @@ bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, i
 		if (!parse_block_scalar(p_parent_indent, scalar)) {
 			return false;
 		}
-		return apply_tag(tag, scalar, false, value_line, value_column, r_value);
+		return apply_scalar(scalar, false, r_value);
 	}
 	if (c == '[' || c == '{') {
-		if (!tag.is_empty()) {
-			return fail_at(value_line, value_column, vformat("The tag '%s' can't be used on a collection.", tag));
-		}
 		if (!parse_flow_collection(p_parent_indent, r_value, p_depth + 1)) {
 			return false;
 		}
@@ -750,7 +886,7 @@ bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, i
 	} else if (c == ',' || c == ']' || c == '}' || c == '@' || c == '`') {
 		return fail(vformat("A plain value can't start with '%s'; quote the value.", String::chr(c)));
 	} else if (at_end() || c == '\n' || c == '#') {
-		plain = true; // Empty value after a tag.
+		plain = true; // Empty value.
 	} else {
 		if (!parse_plain_block(p_parent_indent, scalar)) {
 			return false;
@@ -760,7 +896,7 @@ bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, i
 	if (!finish_line()) {
 		return false;
 	}
-	return apply_tag(tag, scalar, plain, value_line, value_column, r_value);
+	return apply_scalar(scalar, plain, r_value);
 }
 
 bool YAMLTextParser::read_plain_line(String &r_text) {
@@ -1167,26 +1303,22 @@ bool YAMLTextParser::parse_flow_node(int p_parent_indent, Variant &r_value, int 
 	if (p_depth > YAML_MAX_DEPTH) {
 		return fail(vformat("The document is nested deeper than %d levels.", YAML_MAX_DEPTH));
 	}
-	String tag;
-	if (peek() == '!') {
-		if (!read_tag(tag)) {
-			return false;
-		}
+	String anchor;
+	int anchor_line = line;
+	int anchor_column = 1;
+	bool has_properties = false;
+	if (!read_properties(anchor, anchor_line, anchor_column, has_properties)) {
+		return false;
 	}
-	const int value_line = line;
-	const int value_column = column() + 1;
 	const char32_t c = peek();
-	if (c == '&') {
-		return fail("Anchors ('&') are not supported.");
-	}
 	if (c == '*') {
-		return fail("Aliases ('*') are not supported.");
+		const int alias_line = line;
+		const int alias_column = column() + 1;
+		String name;
+		return read_anchor_name(name) && resolve_alias(name, alias_line, alias_column, r_value);
 	}
 	if (c == '[' || c == '{') {
-		if (!tag.is_empty()) {
-			return fail_at(value_line, value_column, vformat("The tag '%s' can't be used on a collection.", tag));
-		}
-		return parse_flow_collection(p_parent_indent, r_value, p_depth + 1);
+		return parse_flow_collection(p_parent_indent, r_value, p_depth + 1) && store_anchor(anchor, r_value, anchor_line, anchor_column);
 	}
 	String scalar;
 	bool plain = false;
@@ -1194,18 +1326,18 @@ bool YAMLTextParser::parse_flow_node(int p_parent_indent, Variant &r_value, int 
 		if (!parse_quoted(scalar)) {
 			return false;
 		}
-	} else if (c == '|' || c == '>' || c == '@' || c == '`' || c == '#' || c == '!' || c == '%') {
+	} else if (c == '|' || c == '>' || c == '@' || c == '`' || c == '#' || c == '%') {
 		return fail(vformat("A plain value can't start with '%s'; quote the value.", String::chr(c)));
 	} else {
 		if (!read_plain_flow(scalar)) {
 			return false;
 		}
-		if (scalar.is_empty() && tag.is_empty()) {
+		if (scalar.is_empty() && !has_properties) {
 			return fail("Expected a value.");
 		}
 		plain = true;
 	}
-	return apply_tag(tag, scalar, plain, value_line, value_column, r_value);
+	return apply_scalar(scalar, plain, r_value) && store_anchor(anchor, r_value, anchor_line, anchor_column);
 }
 
 bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value, int p_depth) {
@@ -1219,6 +1351,7 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 	advance();
 	Dictionary map;
 	Array array;
+	Vector<Dictionary> merges;
 	while (true) {
 		if (!skip_flow_space(p_parent_indent, open_line, open_column, is_map)) {
 			return false;
@@ -1235,6 +1368,7 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 			const int key_column = column() + 1;
 			const char32_t c = peek();
 			String key;
+			bool plain_key = false;
 			if (c == '"' || c == '\'') {
 				if (!parse_quoted(key)) {
 					return false;
@@ -1249,12 +1383,7 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 				if (!read_plain_flow(key)) {
 					return false;
 				}
-				if (key == "<<") {
-					return fail_at(key_line, key_column, "Merge keys ('<<') are not supported.");
-				}
-			}
-			if (map.has(key)) {
-				return fail_at(key_line, key_column, vformat("Duplicate key \"%s\".", key));
+				plain_key = true;
 			}
 			if (!skip_flow_space(p_parent_indent, open_line, open_column, is_map)) {
 				return false;
@@ -1271,7 +1400,16 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 					}
 				}
 			}
-			map[key] = value;
+			if (plain_key && key == "<<") {
+				if (!take_merge(value, key_line, key_column, merges)) {
+					return false;
+				}
+			} else {
+				if (map.has(key)) {
+					warn(key_line, vformat("The key \"%s\" is twice in one mapping, the last one wins.", key));
+				}
+				map[key] = value;
+			}
 		} else {
 			Variant item;
 			if (!parse_flow_node(p_parent_indent, item, p_depth)) {
@@ -1299,6 +1437,7 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 		return fail(vformat("Expected ',' or '%s' in the flow %s that starts on line %d, found '%s'.", String::chr(close), is_map ? "mapping" : "sequence", open_line, String::chr(peek())));
 	}
 	if (is_map) {
+		apply_merges(map, merges);
 		r_value = map;
 	} else {
 		r_value = array;
@@ -1315,6 +1454,7 @@ struct YAMLTextEmitter {
 	int indent_width = 2;
 	bool flow = false;
 	bool sort_keys = false;
+	bool single_quotes = false;
 
 	struct Entry {
 		String key;
@@ -1335,20 +1475,19 @@ struct YAMLTextEmitter {
 		return true;
 	}
 
-	// Collections written as blocks over several lines. Empty collections and arrays of only numbers, booleans and
-	// nulls (vectors, colors, packed number arrays) stay on one line in flow style: `[1.5, 2.0]`.
+	// Collections written as blocks over several lines. Empty collections stay on one line: `[]` and `{}`.
 	static bool is_container(const Variant &p_value) {
 		if (p_value.get_type() == Variant::DICTIONARY) {
-			return !Dictionary(p_value).is_empty();
-		}
-		if (p_value.is_array()) {
-			const Array array = p_value;
-			for (int i = 0; i < array.size(); i++) {
-				const Variant::Type type = array[i].get_type();
-				if (type != Variant::NIL && type != Variant::BOOL && type != Variant::INT && type != Variant::FLOAT) {
+			// A record of only null values has no entries (null leaves the name out): it is written `{}`.
+			for (const KeyValue<Variant, Variant> &kv : Dictionary(p_value)) {
+				if (kv.value.get_type() != Variant::NIL) {
 					return true;
 				}
 			}
+			return false;
+		}
+		if (p_value.is_array()) {
+			return !Array(p_value).is_empty();
 		}
 		return false;
 	}
@@ -1357,21 +1496,52 @@ struct YAMLTextEmitter {
 		return p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME || p_value.get_type() == Variant::NODE_PATH;
 	}
 
-	// Whether the text can be written without quotes and reads back as the same string.
+	// Whether the text can be written without quotes and reads back as the same string, also in YAML 1.1 tools.
 	static bool is_plain_safe(const String &p_text, bool p_flow) {
 		if (p_text.is_empty()) {
 			return false;
 		}
 		Variant resolved;
-		String resolve_error;
-		if (!_resolve_plain(p_text, resolved, resolve_error) || resolved.get_type() != Variant::STRING) {
+		_resolve_plain(p_text, resolved);
+		if (resolved.get_type() != Variant::STRING) {
 			return false;
+		}
+		const String lower = p_text.to_lower();
+		if (lower == "true" || lower == "false" || lower == "null" || lower == "~" || lower == "yes" || lower == "no" || lower == "on" || lower == "off" || lower == "y" || lower == "n") {
+			return false;
+		}
+		if (lower == ".inf" || lower == "-.inf" || lower == "+.inf" || lower == ".nan") {
+			return false;
+		}
+		if (p_text == "<<" || p_text == "=" || p_text.begins_with("...")) {
+			return false;
+		}
+		// Number, date and time forms: sign, digits and the characters of such forms only.
+		{
+			int from = 0;
+			if (p_text[0] == '+' || p_text[0] == '-') {
+				from = 1;
+			}
+			const bool starts_number = from < p_text.length() && (is_digit(p_text[from]) || (p_text[from] == '.' && from + 1 < p_text.length() && is_digit(p_text[from + 1])));
+			if (starts_number) {
+				bool only_number_characters = true;
+				for (int i = from; i < p_text.length(); i++) {
+					const char32_t c = p_text[i];
+					if (!(is_hex_digit(c) || c == '_' || c == '.' || c == ':' || c == '-' || c == '+' || c == ',' || c == 'x' || c == 'X' || c == 'o' || c == 'O' || c == 'T' || c == 'Z' || c == 't' || c == 'z' || c == ' ')) {
+						only_number_characters = false;
+						break;
+					}
+				}
+				if (only_number_characters) {
+					return false;
+				}
+			}
 		}
 		const char32_t first = p_text[0];
 		if (String("-?:,[]{}#&*!|>'\"%@`").contains_char(first) || _is_blank(first) || _is_blank(p_text[p_text.length() - 1])) {
 			return false;
 		}
-		if (p_text == "<<" || p_text.begins_with("...")) {
+		if (p_text[p_text.length() - 1] == ':') {
 			return false;
 		}
 		for (int i = 0; i < p_text.length(); i++) {
@@ -1391,6 +1561,17 @@ struct YAMLTextEmitter {
 			}
 		}
 		return true;
+	}
+
+	// A text with a line break or a control character is always double-quoted: single quotes cannot escape it.
+	static bool needs_double_quotes(const String &p_text) {
+		for (int i = 0; i < p_text.length(); i++) {
+			const char32_t c = p_text[i];
+			if (c < 0x20 || c == 0x7F || c == 0x85 || c == 0xFEFF || c == 0x2028 || c == 0x2029) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static String quote(const String &p_text) {
@@ -1446,8 +1627,19 @@ struct YAMLTextEmitter {
 		return result + "\"";
 	}
 
-	static String text_scalar(const String &p_text, bool p_flow) {
-		return is_plain_safe(p_text, p_flow) ? p_text : quote(p_text);
+	static String quote_single(const String &p_text) {
+		return "'" + p_text.replace("'", "''") + "'";
+	}
+
+	String quote_text(const String &p_text) const {
+		if (single_quotes && !needs_double_quotes(p_text)) {
+			return quote_single(p_text);
+		}
+		return quote(p_text);
+	}
+
+	String text_scalar(const String &p_text, bool p_flow) const {
+		return is_plain_safe(p_text, p_flow) ? p_text : quote_text(p_text);
 	}
 
 	static String number(double p_value) {
@@ -1462,43 +1654,6 @@ struct YAMLTextEmitter {
 			return result;
 		}
 		return result + ".0";
-	}
-
-	// Strings with line breaks that a literal block scalar ("|") keeps as they are.
-	static bool is_literal_candidate(const String &p_text) {
-		if (!p_text.contains_char('\n')) {
-			return false;
-		}
-		for (int i = 0; i < p_text.length(); i++) {
-			const char32_t c = p_text[i];
-			if ((c < 0x20 && c != '\n' && c != '\t') || c == 0x7F || c == 0x85 || c == 0xFEFF || c == 0x2028 || c == 0x2029) {
-				return false;
-			}
-		}
-		// The first line gives the indentation of the block, so it must start with text.
-		return !p_text.is_empty() && p_text[0] != '\n' && !_is_blank(p_text[0]);
-	}
-
-	static String literal(const String &p_text, int p_column) {
-		int trailing = 0;
-		while (trailing < p_text.length() && p_text[p_text.length() - 1 - trailing] == '\n') {
-			trailing++;
-		}
-		const String body = p_text.substr(0, p_text.length() - trailing);
-		String result = trailing == 0 ? "|-\n" : (trailing == 1 ? "|\n" : "|+\n");
-		const String indent = String(" ").repeat(p_column);
-		const Vector<String> lines = body.split("\n");
-		for (const String &part : lines) {
-			if (part.is_empty()) {
-				result += "\n";
-			} else {
-				result += indent + part + "\n";
-			}
-		}
-		if (trailing > 1) {
-			result += String("\n").repeat(trailing - 1);
-		}
-		return result;
 	}
 
 	bool collect_entries(const Dictionary &p_map, const String &p_where, Vector<Entry> &r_entries) {
@@ -1550,8 +1705,12 @@ struct YAMLTextEmitter {
 					return false;
 				}
 				r_text += "{";
+				int written = 0;
 				for (int i = 0; i < entries.size(); i++) {
-					if (i > 0) {
+					if (!flow && entries[i].value.get_type() == Variant::NIL) {
+						continue;
+					}
+					if (written++ > 0) {
 						r_text += ", ";
 					}
 					r_text += text_scalar(entries[i].key, true) + ": ";
@@ -1608,10 +1767,6 @@ struct YAMLTextEmitter {
 			r_text += "\n";
 			return write_sequence(p_value, p_column, false, p_where, r_text);
 		}
-		if (is_string(p_value) && is_literal_candidate(String(p_value))) {
-			r_text += " " + literal(String(p_value), p_column);
-			return true;
-		}
 		r_text += " ";
 		if (!write_inline(p_value, p_where, r_text)) {
 			return false;
@@ -1629,10 +1784,15 @@ struct YAMLTextEmitter {
 			return false;
 		}
 		const String indent = String(" ").repeat(p_column);
+		bool first = true;
 		for (int i = 0; i < entries.size(); i++) {
-			if (i > 0 || !p_inline_first) {
+			if (!flow && entries[i].value.get_type() == Variant::NIL) {
+				continue; // null: the name is left out.
+			}
+			if (!first || !p_inline_first) {
 				r_text += indent;
 			}
+			first = false;
 			r_text += text_scalar(entries[i].key, false) + ":";
 			if (!write_value(entries[i].value, p_column + indent_width, p_where.is_empty() ? entries[i].key : p_where + "." + entries[i].key, r_text)) {
 				return false;
@@ -1685,10 +1845,6 @@ struct YAMLTextEmitter {
 			if (p_data.is_array() && is_container(p_data)) {
 				return write_sequence(p_data, 0, false, String(), r_text);
 			}
-			if (is_string(p_data) && is_literal_candidate(String(p_data))) {
-				r_text += literal(String(p_data), indent_width);
-				return true;
-			}
 		}
 		if (!write_inline(p_data, "data", r_text)) {
 			return false;
@@ -1701,340 +1857,60 @@ struct YAMLTextEmitter {
 } // namespace
 
 /////////////////////////////////////////////////////////////////////////////
-// YAML.
+// YAMLText.
 
-Error YAML::parse_text(const String &p_text, Variant &r_data, String &r_error, int &r_line, int &r_column, Array *r_documents) {
-	YAMLTextParser reader;
-	if (!reader.parse(p_text)) {
-		r_data = Variant();
-		if (r_documents) {
-			r_documents->clear();
-		}
-		r_error = reader.error;
-		r_line = reader.error_line;
-		r_column = reader.error_column;
-		return ERR_PARSE_ERROR;
+void YAMLText::parse(const String &p_text, ParseResult &r_result) {
+	YAMLTextParser parser;
+	const bool ok = parser.parse(p_text);
+	r_result.warnings = parser.warnings;
+	if (!ok) {
+		r_result.documents.clear();
+		r_result.error = parser.error_code;
+		r_result.message = parser.error;
+		r_result.line = parser.error_line;
+		r_result.column = parser.error_column;
+		return;
 	}
-	r_data = reader.documents[0];
-	if (r_documents) {
-		*r_documents = reader.documents;
-	}
-	r_error = String();
-	r_line = 0;
-	r_column = 0;
-	return OK;
+	r_result.documents = parser.documents;
+	r_result.error = OK;
+	r_result.message = String();
+	r_result.line = 0;
+	r_result.column = 0;
 }
 
-Error YAML::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	YAMLTextEmitter writer;
-	writer.flow = p_options.indent.is_empty();
-	writer.sort_keys = p_options.sort_keys;
-	int width = 0;
-	for (int i = 0; i < p_options.indent.length(); i++) {
-		width += p_options.indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
-	}
-	writer.indent_width = MAX(width, 1);
+static void _setup_emitter(YAMLTextEmitter &r_emitter, const YAMLText::EmitOptions &p_options) {
+	r_emitter.flow = p_options.flow;
+	r_emitter.sort_keys = p_options.sort_keys;
+	r_emitter.single_quotes = p_options.single_quotes;
+	r_emitter.indent_width = CLAMP(p_options.indent_width, 1, 8);
+}
+
+Error YAMLText::emit_document(const Variant &p_value, const EmitOptions &p_options, String &r_text, String &r_error) {
+	YAMLTextEmitter emitter;
+	_setup_emitter(emitter, p_options);
 	String text;
-	if (!writer.write_document(p_data, text)) {
-		r_error = writer.error;
+	if (!emitter.write_document(p_value, text)) {
+		r_error = emitter.error;
 		return ERR_INVALID_DATA;
 	}
 	r_text = text;
 	return OK;
 }
 
-String YAML::get_marker_type(const String &p_text) {
-	if (!p_text.contains(YAML_KEY_TYPE)) {
-		return String(); // Fast path for plain YAML files.
-	}
-	Variant tree;
-	String error;
-	int line = 0;
-	int column = 0;
-	if (parse_text(p_text, tree, error, line, column) != OK || tree.get_type() != Variant::DICTIONARY) {
-		return String();
-	}
-	const Variant type = Dictionary(tree).get(YAML_KEY_TYPE, Variant());
-	if (type.get_type() != Variant::STRING || !ResourceTextSerializer::is_resource_type(type)) {
-		return String();
-	}
-	return type;
-}
-
-Error YAML::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	Dictionary tree;
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
-	if (err != OK) {
-		return err;
-	}
-	return write_text(tree, p_options, r_text, r_error);
-}
-
-Error YAML::parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
-	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-	Variant tree;
-	String error;
-	int line = 0;
-	int column = 0;
-	if (parse_text(p_text, tree, error, line, column) != OK) {
-		r_error = vformat("YAML parse error on line %d, column %d: %s", line, column, error);
-		// Without a type hint and a type marker the file may belong to another loader.
-		return (hint.is_empty() && !p_text.contains(YAML_KEY_TYPE)) ? ERR_FILE_UNRECOGNIZED : ERR_PARSE_ERROR;
-	}
-	if (tree.get_type() != Variant::DICTIONARY) {
-		r_error = "The YAML document is not a mapping, so it is not a resource.";
-		return hint.is_empty() ? ERR_FILE_UNRECOGNIZED : ERR_INVALID_DATA;
-	}
-	const Dictionary map = tree;
-	if (hint.is_empty()) {
-		const Variant type = map.get(YAML_KEY_TYPE, Variant());
-		if (type.get_type() != Variant::STRING || !ResourceTextSerializer::is_resource_type(type)) {
-			r_error = vformat("The YAML has no key \"%s\" with a Resource type.", YAML_KEY_TYPE);
-			return ERR_FILE_UNRECOGNIZED;
-		}
-	}
-	return ResourceTextSerializer::decode_resource(map, hint, r_resource, r_error);
-}
-
-Error YAML::parse_format(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
-	// Reading has no options yet.
-	return parse_resource(p_text, p_type_hint, r_resource, r_error);
-}
-
-Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
-	Array documents;
-	const Error err = parse_text(p_text, r_data, r_error, r_line, r_column, &documents);
-	extra_documents = documents.slice(1);
-	return err;
-}
-
-Error YAML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAML *>(this)));
-	Error err = write_text(p_data, options, r_text, r_error);
-	for (int i = 0; i < extra_documents.size() && err == OK; i++) {
-		String document;
-		err = write_text(extra_documents[i], options, document, r_error);
-		r_text += "---\n" + document;
-	}
-	return err;
-}
-
-Variant YAML::get_document(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, get_document_count(), Variant());
-	return p_index == 0 ? get_data() : extra_documents[p_index - 1];
-}
-
-void YAML::add_document(const Variant &p_data) {
-	extra_documents.push_back(p_data);
-	_mark_data_changed();
-}
-
-void YAML::remove_document(int p_index) {
-	ERR_FAIL_INDEX(p_index, get_document_count());
-	if (p_index > 0) {
-		extra_documents.remove_at(p_index - 1);
-		_mark_data_changed();
-	} else if (extra_documents.is_empty()) {
-		clear();
-	} else {
-		set_data(extra_documents.pop_front());
-	}
-}
-
-void YAML::_get_extensions(List<String> *r_extensions) const {
-	r_extensions->push_back("yaml");
-	r_extensions->push_back("yml");
-}
-
-Vector<String> YAML::split_path(const String &p_path) {
-	Vector<String> parts;
-	for (const String &part : p_path.split("/", false)) {
-		parts.push_back(part.replace("~1", "/").replace("~0", "~"));
-	}
-	return parts;
-}
-
-String YAML::escape_key(const String &p_key) {
-	return p_key.replace("~", "~0").replace("/", "~1");
-}
-
-bool YAML::_get_child(const Variant &p_node, const String &p_part, Variant &r_child) {
-	if (p_node.get_type() == Variant::DICTIONARY) {
-		const Dictionary map = p_node;
-		if (!map.has(p_part)) {
-			return false;
-		}
-		r_child = map[p_part];
-		return true;
-	}
-	if (p_node.get_type() == Variant::ARRAY && p_part.is_valid_int()) {
-		const Array list = p_node;
-		const int64_t index = NumberText::to_int(p_part);
-		if (index < 0 || index >= list.size()) {
-			return false;
-		}
-		r_child = list[index];
-		return true;
-	}
-	return false;
-}
-
-bool YAML::_resolve_parent(const Vector<String> &p_parts, bool p_create, Variant &r_parent) const {
-	Variant node = get_data();
-	for (int i = 0; i < p_parts.size() - 1; i++) {
-		Variant child;
-		if (!_get_child(node, p_parts[i], child) || (p_create && child.get_type() == Variant::NIL)) {
-			if (!p_create || node.get_type() != Variant::DICTIONARY) {
-				return false;
-			}
-			Dictionary map = node;
-			child = Dictionary();
-			map[p_parts[i]] = child;
-		}
-		node = child;
-	}
-	r_parent = node;
-	return true;
-}
-
-Variant YAML::get_value(const String &p_path, const Variant &p_default) const {
-	Variant node = get_data();
-	for (const String &part : split_path(p_path)) {
-		Variant child;
-		if (!_get_child(node, part, child)) {
-			return p_default;
-		}
-		node = child;
-	}
-	return node;
-}
-
-bool YAML::has_value(const String &p_path) const {
-	Variant node = get_data();
-	for (const String &part : split_path(p_path)) {
-		Variant child;
-		if (!_get_child(node, part, child)) {
-			return false;
-		}
-		node = child;
-	}
-	return true;
-}
-
-void YAML::set_value(const String &p_path, const Variant &p_value) {
-	const Vector<String> parts = split_path(p_path);
-	if (parts.is_empty()) {
-		set_data(p_value);
-		return;
-	}
-	if (get_data().get_type() == Variant::NIL) {
-		_get_data_ref() = Dictionary();
-	}
-	Variant parent;
-	ERR_FAIL_COND_MSG(!_resolve_parent(parts, true, parent), vformat("Can't set \"%s\": a part of the path is not a mapping.", p_path));
-	const String &last = parts[parts.size() - 1];
-	if (parent.get_type() == Variant::DICTIONARY) {
-		Dictionary map = parent;
-		map[last] = p_value;
-	} else if (parent.get_type() == Variant::ARRAY) {
-		Array list = parent;
-		ERR_FAIL_COND_MSG(!last.is_valid_int(), vformat("Can't set \"%s\": \"%s\" is not an array index.", p_path, last));
-		const int64_t index = NumberText::to_int(last);
-		ERR_FAIL_COND_MSG(index < 0 || index > list.size(), vformat("Can't set \"%s\": index %d is out of range.", p_path, index));
-		if (index == list.size()) {
-			list.push_back(p_value);
-		} else {
-			list[index] = p_value;
-		}
-	} else {
-		ERR_FAIL_MSG(vformat("Can't set \"%s\": the parent is not a mapping or a sequence.", p_path));
-	}
-	_mark_data_changed();
-}
-
-void YAML::erase_value(const String &p_path) {
-	const Vector<String> parts = split_path(p_path);
-	if (parts.is_empty()) {
-		clear();
-		return;
-	}
-	Variant parent;
-	ERR_FAIL_COND_MSG(!_resolve_parent(parts, false, parent), vformat("Cannot erase nonexistent value \"%s\".", p_path));
-	const String &last = parts[parts.size() - 1];
-	if (parent.get_type() == Variant::DICTIONARY) {
-		Dictionary map = parent;
-		ERR_FAIL_COND_MSG(!map.erase(last), vformat("Cannot erase nonexistent value \"%s\".", p_path));
-	} else if (parent.get_type() == Variant::ARRAY && last.is_valid_int()) {
-		Array list = parent;
-		const int64_t index = NumberText::to_int(last);
-		ERR_FAIL_INDEX_MSG(index, list.size(), vformat("Cannot erase nonexistent value \"%s\".", p_path));
-		list.remove_at(index);
-	} else {
-		ERR_FAIL_MSG(vformat("Cannot erase nonexistent value \"%s\".", p_path));
-	}
-	_mark_data_changed();
-}
-
-Variant YAML::parse_string(const String &p_text) {
-	Variant result;
-	String error;
-	int line = 0;
-	int column = 0;
-	if (parse_text(p_text, result, error, line, column) != OK) {
-		ERR_PRINT(vformat("YAML parse error on line %d, column %d: %s", line, column, error));
-		return Variant();
-	}
-	return result;
-}
-
-String YAML::stringify(const Variant &p_data, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
+Error YAMLText::emit_items(const Array &p_items, const EmitOptions &p_options, int p_column, String &r_text, String &r_error) {
+	YAMLTextEmitter emitter;
+	_setup_emitter(emitter, p_options);
 	String text;
-	String error;
-	if (write_text(p_data, ResourceTextSerializer::get_options(p_options, p_format), text, error) != OK) {
-		ERR_PRINT(error);
-		return String();
+	if (!emitter.write_sequence(p_items, p_column, false, "records", text)) {
+		r_error = emitter.error;
+		return ERR_INVALID_DATA;
 	}
-	return text;
+	r_text = text;
+	return OK;
 }
 
-String YAML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_YAML, p_options, p_format);
-}
-
-Ref<Resource> YAML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_YAML, p_type_hint, p_options, p_format);
-}
-
-YAML::YAML() {
-	// A new YAML document is an empty mapping ("{}"), not null.
-	_get_data_ref() = Dictionary();
-}
-
-void YAML::set_indent(const String &p_indent) {
-	indent = p_indent;
-	emit_changed();
-}
-
-void YAML::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAML::set_indent);
-	ClassDB::bind_method(D_METHOD("get_indent"), &YAML::get_indent);
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
-
-	ClassDB::bind_method(D_METHOD("get_value", "path", "default"), &YAML::get_value, DEFVAL(Variant()));
-	ClassDB::bind_method(D_METHOD("set_value", "path", "value"), &YAML::set_value);
-	ClassDB::bind_method(D_METHOD("has_value", "path"), &YAML::has_value);
-	ClassDB::bind_method(D_METHOD("erase_value", "path"), &YAML::erase_value);
-	ClassDB::bind_method(D_METHOD("get_document_count"), &YAML::get_document_count);
-	ClassDB::bind_method(D_METHOD("get_document", "index"), &YAML::get_document);
-	ClassDB::bind_method(D_METHOD("add_document", "data"), &YAML::add_document);
-	ClassDB::bind_method(D_METHOD("remove_document", "index"), &YAML::remove_document);
-
-	ClassDB::bind_static_method("YAML", D_METHOD("parse_string", "text"), &YAML::parse_string);
-	ClassDB::bind_static_method("YAML", D_METHOD("stringify", "data", "options", "format"), &YAML::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("serialize", "resource", "options", "format"), &YAML::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
-	ClassDB::bind_static_method("YAML", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &YAML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<YAML>()));
+String YAMLText::key_text(const String &p_key, const EmitOptions &p_options) {
+	YAMLTextEmitter emitter;
+	_setup_emitter(emitter, p_options);
+	return emitter.text_scalar(p_key, false);
 }

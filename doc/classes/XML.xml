@@ -67,7 +67,7 @@
 		xml.FindFirst("item").Text = "Axe";
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] The whole file is kept in memory as dictionaries. For huge files use [XMLParser] to read and [XMLWriter] to write.
+		[b]Note:[/b] The whole file is kept in memory as dictionaries. For huge files use [XMLParser] to read and [XMLReader] and [XMLWriter] for records.
 		[b]Note:[/b] In C# the class is [code]XmlElement[/code], which clashes with [code]System.Xml.XmlElement[/code] when both namespaces are imported. Use the qualified name [code]Godot.XmlElement[/code].
 		[b]Note:[/b] The static methods can be called from any thread. An [XML] instance should be used by one thread at a time.
 	</description>

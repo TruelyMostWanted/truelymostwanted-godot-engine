@@ -2633,7 +2633,7 @@ String DataTable::get_format_issue(Format p_format) const {
 		if (nested) {
 			return vformat("column '%s' is nested, %s is flat", get_column_name(column), get_format_name(p_format));
 		}
-		if (p_format == FORMAT_XML && !XMLWriter::is_valid_name(get_column_name(column))) {
+		if (p_format == FORMAT_XML && !XMLRecordWriter::is_valid_name(get_column_name(column))) {
 			return vformat("column '%s' is no XML name, its invalid characters are written as _xHHHH_", get_column_name(column));
 		}
 	}

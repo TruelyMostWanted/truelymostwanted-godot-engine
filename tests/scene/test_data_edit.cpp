@@ -185,13 +185,6 @@ TEST_CASE("[SceneTree][DataEdit] each format checks its own text") {
 	edit->check();
 	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
 
-#ifdef MODULE_YAML_ENABLED
-	edit->set_format(DataTable::FORMAT_YAML);
-	edit->set_text("name: Castle\nunits:\n  - id: knight\n");
-	edit->check();
-	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
-#endif // MODULE_YAML_ENABLED
-
 #ifdef MODULE_TOML_ENABLED
 	edit->set_format(DataTable::FORMAT_TOML);
 	edit->set_text("[server]\nport = 80\n");

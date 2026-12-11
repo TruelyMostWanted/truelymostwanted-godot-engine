@@ -34,7 +34,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 
-bool XMLWriter::is_valid_name(const String &p_name) {
+bool XMLRecordWriter::is_valid_name(const String &p_name) {
 	if (p_name.is_empty()) {
 		return false;
 	}
@@ -52,23 +52,23 @@ bool XMLWriter::is_valid_name(const String &p_name) {
 	return true;
 }
 
-String XMLWriter::escape_text(const String &p_text) {
+String XMLRecordWriter::escape_text(const String &p_text) {
 	return p_text.xml_escape(false).replace("\r", "&#13;");
 }
 
-String XMLWriter::escape_attribute(const String &p_value) {
+String XMLRecordWriter::escape_attribute(const String &p_value) {
 	return p_value.xml_escape(true).replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;");
 }
 
-void XMLWriter::set_indent(const String &p_indent) {
+void XMLRecordWriter::set_indent(const String &p_indent) {
 	indent = p_indent;
 }
 
-String XMLWriter::get_indent() const {
+String XMLRecordWriter::get_indent() const {
 	return indent;
 }
 
-void XMLWriter::_close_start_tag() {
+void XMLRecordWriter::_close_start_tag() {
 	if (start_tag_open) {
 		_write(">");
 		start_tag_open = false;
@@ -76,7 +76,7 @@ void XMLWriter::_close_start_tag() {
 }
 
 // Starts a child node (element or comment) of the current element, on its own line unless the element has text.
-void XMLWriter::_begin_node() {
+void XMLRecordWriter::_begin_node() {
 	_close_start_tag();
 	const bool inline_node = !stack.is_empty() && stack[stack.size() - 1].has_text;
 	if (!stack.is_empty()) {
@@ -91,7 +91,7 @@ void XMLWriter::_begin_node() {
 	_write(indent.repeat(stack.size()));
 }
 
-Error XMLWriter::write_declaration(const String &p_version, const String &p_encoding) {
+Error XMLRecordWriter::write_declaration(const String &p_version, const String &p_encoding) {
 	ERR_FAIL_COND_V_MSG(bytes_written > 0, ERR_ALREADY_EXISTS, "The XML declaration must come first.");
 	_write("<?xml version=\"" + escape_attribute(p_version) + "\"");
 	if (!p_encoding.is_empty()) {
@@ -104,7 +104,7 @@ Error XMLWriter::write_declaration(const String &p_version, const String &p_enco
 	return OK;
 }
 
-Error XMLWriter::begin_element(const String &p_name) {
+Error XMLRecordWriter::begin_element(const String &p_name) {
 	ERR_FAIL_COND_V_MSG(!is_valid_name(p_name), ERR_INVALID_PARAMETER, vformat("'%s' is not a valid XML element name.", p_name));
 	ERR_FAIL_COND_V_MSG(stack.is_empty() && root_closed, ERR_ALREADY_EXISTS, "An XML document has only one root element.");
 	_begin_node();
@@ -116,7 +116,7 @@ Error XMLWriter::begin_element(const String &p_name) {
 	return OK;
 }
 
-Error XMLWriter::add_attribute(const String &p_name, const String &p_value) {
+Error XMLRecordWriter::add_attribute(const String &p_name, const String &p_value) {
 	ERR_FAIL_COND_V_MSG(!start_tag_open, ERR_UNCONFIGURED, "Attributes must be added right after begin_element(), before any content.");
 	ERR_FAIL_COND_V_MSG(!is_valid_name(p_name), ERR_INVALID_PARAMETER, vformat("'%s' is not a valid XML attribute name.", p_name));
 	Element &element = stack[stack.size() - 1];
@@ -126,7 +126,7 @@ Error XMLWriter::add_attribute(const String &p_name, const String &p_value) {
 	return OK;
 }
 
-Error XMLWriter::write_text(const String &p_text) {
+Error XMLRecordWriter::write_text(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(stack.is_empty(), ERR_UNCONFIGURED, "Text must be inside an element.");
 	_close_start_tag();
 	_write(escape_text(p_text));
@@ -134,7 +134,7 @@ Error XMLWriter::write_text(const String &p_text) {
 	return OK;
 }
 
-Error XMLWriter::write_cdata(const String &p_text) {
+Error XMLRecordWriter::write_cdata(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(stack.is_empty(), ERR_UNCONFIGURED, "CDATA must be inside an element.");
 	_close_start_tag();
 	// "]]>" can't appear inside CDATA: split it over two sections.
@@ -143,7 +143,7 @@ Error XMLWriter::write_cdata(const String &p_text) {
 	return OK;
 }
 
-Error XMLWriter::_write_comment(const String &p_text) {
+Error XMLRecordWriter::_write_comment(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(p_text.contains("--") || p_text.ends_with("-"), ERR_INVALID_PARAMETER, "An XML comment can't contain \"--\" or end with \"-\".");
 	if (record_mode) {
 		_close_root_tag();
@@ -158,7 +158,7 @@ Error XMLWriter::_write_comment(const String &p_text) {
 	return OK;
 }
 
-Error XMLWriter::write_element(const String &p_name, const String &p_text) {
+Error XMLRecordWriter::write_element(const String &p_name, const String &p_text) {
 	const Error err = begin_element(p_name);
 	if (err != OK) {
 		return err;
@@ -169,7 +169,7 @@ Error XMLWriter::write_element(const String &p_name, const String &p_text) {
 	return end_element();
 }
 
-Error XMLWriter::end_element() {
+Error XMLRecordWriter::end_element() {
 	ERR_FAIL_COND_V_MSG(stack.is_empty(), ERR_DOES_NOT_EXIST, "There is no open element to end.");
 	const Element element = stack[stack.size() - 1];
 	stack.resize(stack.size() - 1);
@@ -191,7 +191,7 @@ Error XMLWriter::end_element() {
 	return OK;
 }
 
-Error XMLWriter::end_all() {
+Error XMLRecordWriter::end_all() {
 	while (!stack.is_empty()) {
 		const Error err = end_element();
 		if (err != OK) {
@@ -201,11 +201,11 @@ Error XMLWriter::end_all() {
 	return OK;
 }
 
-int XMLWriter::get_depth() const {
+int XMLRecordWriter::get_depth() const {
 	return stack.size();
 }
 
-String XMLWriter::get_output() const {
+String XMLRecordWriter::get_output() const {
 	if (start_tag_open) {
 		// Show the open start tag as it will be written.
 		return get_text() + ">";
@@ -213,11 +213,11 @@ String XMLWriter::get_output() const {
 	return get_text();
 }
 
-PackedByteArray XMLWriter::get_output_buffer() const {
+PackedByteArray XMLRecordWriter::get_output_buffer() const {
 	return get_output().to_utf8_buffer();
 }
 
-Error XMLWriter::save(const String &p_path) const {
+Error XMLRecordWriter::save(const String &p_path) const {
 	ERR_FAIL_COND_V_MSG(!stack.is_empty(), ERR_UNCONFIGURED, vformat("Can't save '%s': %d element(s) are still open; call end_all() first.", p_path, int(stack.size())));
 	Error err = OK;
 	Ref<FileAccess> target = FileAccess::open(p_path, FileAccess::WRITE, &err);
@@ -229,7 +229,7 @@ Error XMLWriter::save(const String &p_path) const {
 	return OK;
 }
 
-void XMLWriter::clear() {
+void XMLRecordWriter::clear() {
 	if (is_open() && !_is_buffer_mode()) {
 		ERR_FAIL_MSG("clear() works on a buffer writer; this writer writes the file, close() it first.");
 	}
@@ -246,14 +246,14 @@ void XMLWriter::clear() {
 
 // Record mode: the layout of the DataTable XML codec (`<Items><Item><Id>1</Id></Item></Items>`).
 
-void XMLWriter::_close_root_tag() {
+void XMLRecordWriter::_close_root_tag() {
 	if (root_tag_open) {
 		_write_ascii(">");
 		root_tag_open = false;
 	}
 }
 
-void XMLWriter::_write_cell_text(const String &p_text) {
+void XMLRecordWriter::_write_cell_text(const String &p_text) {
 	if (p_text.is_empty()) {
 		return;
 	}
@@ -265,7 +265,7 @@ void XMLWriter::_write_cell_text(const String &p_text) {
 	_write(escape_text(p_text));
 }
 
-Error XMLWriter::_write_begin() {
+Error XMLRecordWriter::_write_begin() {
 	if (!record_mode) {
 		return OK;
 	}
@@ -283,7 +283,7 @@ Error XMLWriter::_write_begin() {
 	return OK;
 }
 
-Error XMLWriter::_write_record() {
+Error XMLRecordWriter::_write_record() {
 	if (escaped_columns.size() != columns.size()) {
 		escaped_columns.clear();
 		for (const String &column : columns) {
@@ -344,7 +344,7 @@ Error XMLWriter::_write_record() {
 	return OK;
 }
 
-Error XMLWriter::_write_end() {
+Error XMLRecordWriter::_write_end() {
 	if (!record_mode) {
 		return OK;
 	}
@@ -363,43 +363,43 @@ Error XMLWriter::_write_end() {
 	return OK;
 }
 
-Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	return _open_as<XMLWriter>(p_path, false, p_options, p_format);
+Ref<XMLRecordWriter> XMLRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<XMLWriter> XMLWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	return _open_as<XMLWriter>(String(), true, p_options, p_format);
+Ref<XMLRecordWriter> XMLRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
+	return _open_as<XMLRecordWriter>(String(), true, p_options, p_format);
 }
 
-XMLWriter::XMLWriter() {
+XMLRecordWriter::XMLRecordWriter() {
 	open_bytes(Ref<SerializerOptions>());
 	record_mode = false;
 }
 
-void XMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open", "path", "options", "format"), &XMLWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("open_buffer", "options", "format"), &XMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("is_valid_name", "name"), &XMLWriter::is_valid_name);
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_text", "text"), &XMLWriter::escape_text);
-	ClassDB::bind_static_method("XMLWriter", D_METHOD("escape_attribute", "value"), &XMLWriter::escape_attribute);
+void XMLRecordWriter::_bind_methods() {
+	ClassDB::bind_static_method("XMLRecordWriter", D_METHOD("open", "path", "options", "format"), &XMLRecordWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLRecordWriter", D_METHOD("open_buffer", "options", "format"), &XMLRecordWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
+	ClassDB::bind_static_method("XMLRecordWriter", D_METHOD("is_valid_name", "name"), &XMLRecordWriter::is_valid_name);
+	ClassDB::bind_static_method("XMLRecordWriter", D_METHOD("escape_text", "text"), &XMLRecordWriter::escape_text);
+	ClassDB::bind_static_method("XMLRecordWriter", D_METHOD("escape_attribute", "value"), &XMLRecordWriter::escape_attribute);
 
-	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &XMLWriter::set_indent);
-	ClassDB::bind_method(D_METHOD("get_indent"), &XMLWriter::get_indent);
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &XMLRecordWriter::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &XMLRecordWriter::get_indent);
 
-	ClassDB::bind_method(D_METHOD("write_declaration", "version", "encoding"), &XMLWriter::write_declaration, DEFVAL("1.0"), DEFVAL("UTF-8"));
-	ClassDB::bind_method(D_METHOD("begin_element", "name"), &XMLWriter::begin_element);
-	ClassDB::bind_method(D_METHOD("add_attribute", "name", "value"), &XMLWriter::add_attribute);
-	ClassDB::bind_method(D_METHOD("write_text", "text"), &XMLWriter::write_text);
-	ClassDB::bind_method(D_METHOD("write_cdata", "text"), &XMLWriter::write_cdata);
-	ClassDB::bind_method(D_METHOD("write_element", "name", "text"), &XMLWriter::write_element, DEFVAL(String()));
-	ClassDB::bind_method(D_METHOD("end_element"), &XMLWriter::end_element);
-	ClassDB::bind_method(D_METHOD("end_all"), &XMLWriter::end_all);
+	ClassDB::bind_method(D_METHOD("write_declaration", "version", "encoding"), &XMLRecordWriter::write_declaration, DEFVAL("1.0"), DEFVAL("UTF-8"));
+	ClassDB::bind_method(D_METHOD("begin_element", "name"), &XMLRecordWriter::begin_element);
+	ClassDB::bind_method(D_METHOD("add_attribute", "name", "value"), &XMLRecordWriter::add_attribute);
+	ClassDB::bind_method(D_METHOD("write_text", "text"), &XMLRecordWriter::write_text);
+	ClassDB::bind_method(D_METHOD("write_cdata", "text"), &XMLRecordWriter::write_cdata);
+	ClassDB::bind_method(D_METHOD("write_element", "name", "text"), &XMLRecordWriter::write_element, DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("end_element"), &XMLRecordWriter::end_element);
+	ClassDB::bind_method(D_METHOD("end_all"), &XMLRecordWriter::end_all);
 
-	ClassDB::bind_method(D_METHOD("get_depth"), &XMLWriter::get_depth);
-	ClassDB::bind_method(D_METHOD("get_output"), &XMLWriter::get_output);
-	ClassDB::bind_method(D_METHOD("get_output_buffer"), &XMLWriter::get_output_buffer);
-	ClassDB::bind_method(D_METHOD("save", "path"), &XMLWriter::save);
-	ClassDB::bind_method(D_METHOD("clear"), &XMLWriter::clear);
+	ClassDB::bind_method(D_METHOD("get_depth"), &XMLRecordWriter::get_depth);
+	ClassDB::bind_method(D_METHOD("get_output"), &XMLRecordWriter::get_output);
+	ClassDB::bind_method(D_METHOD("get_output_buffer"), &XMLRecordWriter::get_output_buffer);
+	ClassDB::bind_method(D_METHOD("save", "path"), &XMLRecordWriter::save);
+	ClassDB::bind_method(D_METHOD("clear"), &XMLRecordWriter::clear);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
 }

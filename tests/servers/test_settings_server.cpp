@@ -891,7 +891,7 @@ TEST_CASE("[SettingsServer] Domain project settings: file name, format override,
 	CHECK(String(project_settings->get_setting(file_name_setting)) == "test_paths");
 	CHECK_FALSE(bool(project_settings->get_setting(override_setting)));
 	CHECK(format_setting_offers(format_setting, "JSON"));
-	CHECK(format_setting_offers(format_setting, "YAML"));
+	CHECK_FALSE(format_setting_offers(format_setting, "YAML")); // The YAML module has no resource format (#853).
 	CHECK_FALSE(format_setting_offers(format_setting, "CSV"));
 	CHECK(server->get_file_path() == "user://settings/test_paths.ini");
 

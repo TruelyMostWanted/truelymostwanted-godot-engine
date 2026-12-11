@@ -40,8 +40,8 @@ void register_yaml_data_table_codec() {
 	DataTableCodec codec;
 	codec.extensions = "yaml,yml";
 	codec.keyed = true;
-	codec.create_reader = []() -> Ref<RecordReader> { return memnew(YAMLReader); };
-	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(YAMLWriter); };
+	codec.create_reader = []() -> Ref<RecordReader> { return memnew(YAMLRecordReader); };
+	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(YAMLRecordWriter); };
 	DataTable::register_codec(DataTable::FORMAT_YAML, codec);
 }
 

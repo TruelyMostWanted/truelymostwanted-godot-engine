@@ -30,7 +30,7 @@
 		[/csharp]
 		[/codeblocks]
 		[b]Note:[/b] In C# the class is [code]XmlElement[/code], which clashes with [code]System.Xml.XmlElement[/code] when both namespaces are imported. Use the qualified name [code]Godot.XmlElement[/code].
-		[b]Note:[/b] The whole tree is kept in memory. For huge files use [XMLParser] and [XMLWriter].
+		[b]Note:[/b] The whole tree is kept in memory. For huge files use [XMLParser] or [XMLReader] and [XMLWriter].
 	</description>
 	<tutorials>
 	</tutorials>

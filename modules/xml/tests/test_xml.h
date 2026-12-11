@@ -1,0 +1,487 @@
+/**************************************************************************/
+/*  test_xml.h                                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../xml_options.h"
+#include "../xml_reader.h"
+#include "../xml_serializer.h"
+#include "../xml_writer.h"
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/object/class_db.h"
+#include "tests/test_macros.h"
+#include "tests/test_utils.h"
+
+namespace TestXML {
+
+static const char *const DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+
+// A resource with an int, a String, a value with parts and a list: one object of a typed array.
+class XMLTestItem : public Resource {
+	GDCLASS(XMLTestItem, Resource);
+
+	int64_t id = 0;
+	String label = "torch";
+	Vector2 position;
+	PackedStringArray tags;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_id", "id"), &XMLTestItem::set_id);
+		ClassDB::bind_method(D_METHOD("get_id"), &XMLTestItem::get_id);
+		ClassDB::bind_method(D_METHOD("set_label", "label"), &XMLTestItem::set_label);
+		ClassDB::bind_method(D_METHOD("get_label"), &XMLTestItem::get_label);
+		ClassDB::bind_method(D_METHOD("set_position", "position"), &XMLTestItem::set_position);
+		ClassDB::bind_method(D_METHOD("get_position"), &XMLTestItem::get_position);
+		ClassDB::bind_method(D_METHOD("set_tags", "tags"), &XMLTestItem::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &XMLTestItem::get_tags);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "id"), "set_id", "get_id");
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "label"), "set_label", "get_label");
+		ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "position"), "set_position", "get_position");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+	}
+
+public:
+	void set_id(int64_t p_id) { id = p_id; }
+	int64_t get_id() const { return id; }
+	void set_label(const String &p_label) { label = p_label; }
+	String get_label() const { return label; }
+	void set_position(const Vector2 &p_position) { position = p_position; }
+	Vector2 get_position() const { return position; }
+	void set_tags(const PackedStringArray &p_tags) { tags = p_tags; }
+	PackedStringArray get_tags() const { return tags; }
+};
+
+// A resource with a variable named `key`, which a dictionary entry of XML uses for the key.
+class XMLTestKeyed : public Resource {
+	GDCLASS(XMLTestKeyed, Resource);
+
+	String key = "k";
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_key", "key"), &XMLTestKeyed::set_key);
+		ClassDB::bind_method(D_METHOD("get_key"), &XMLTestKeyed::get_key);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "key"), "set_key", "get_key");
+	}
+
+public:
+	void set_key(const String &p_key) { key = p_key; }
+	String get_key() const { return key; }
+};
+
+static void _register_classes() {
+	if (!ClassDB::class_exists("XMLTestItem")) {
+		GDREGISTER_CLASS(XMLTestItem);
+	}
+	if (!ClassDB::class_exists("XMLTestKeyed")) {
+		GDREGISTER_CLASS(XMLTestKeyed);
+	}
+}
+
+static Ref<XMLOptions> _named(const String &p_name) {
+	Ref<XMLOptions> options;
+	options.instantiate();
+	options->set_entry_name(p_name);
+	return options;
+}
+
+static Dictionary _record(const String &p_id, int p_value) {
+	Dictionary record;
+	record["id"] = p_id;
+	record["value"] = p_value;
+	return record;
+}
+
+TEST_CASE("[XML] Entries are record elements below the top element named by the options") {
+	Array statistics;
+	statistics.push_back(_record("kills", 3));
+	statistics.push_back(_record("deaths", 1));
+	const Ref<XMLOptions> options = _named("stats");
+	const String text = XMLSerializer::serialize(statistics, options);
+	CHECK(text == String(DECLARATION) + "<stats>\n\t<record id=\"kills\" value=\"3\"/>\n\t<record id=\"deaths\" value=\"1\"/>\n</stats>\n");
+	CHECK(text.find("$type") == -1);
+
+	const Ref<DataResult> back = XMLDeserializer::try_deserialize(text, Variant(), options);
+	REQUIRE(back->is_ok());
+	const Array records = back->get_value();
+	REQUIRE(records.size() == 2);
+	CHECK(Dictionary(records[0])["id"] == "kills");
+	CHECK(Dictionary(records[0])["value"] == "3");
+
+	// The top element is `records` without a name, and the entry name is an option.
+	CHECK(XMLSerializer::serialize(statistics).begins_with(String(DECLARATION) + "<records>\n"));
+	Ref<XMLOptions> entry_options;
+	entry_options.instantiate();
+	entry_options->set_record_name("stat");
+	CHECK(XMLSerializer::serialize(statistics, entry_options).contains("\t<stat id=\"kills\" value=\"3\"/>\n"));
+	// A read ignores the names of the entries and of the top element, unless the options name it.
+	const Ref<DataResult> renamed = XMLDeserializer::try_deserialize(XMLSerializer::serialize(statistics, entry_options), Variant());
+	REQUIRE(renamed->is_ok());
+	CHECK(Array(renamed->get_value()).size() == 2);
+	CHECK(XMLDeserializer::try_deserialize(text, Variant(), _named("quests"))->get_error() == ERR_DOES_NOT_EXIST);
+}
+
+TEST_CASE("[XML] A nested object and a list of objects are child elements, a list of simple values one attribute text") {
+	Dictionary first;
+	first["id"] = "first_blood";
+	first["tags"] = Array({ "melee", "metal" });
+	Dictionary reward;
+	reward["gold"] = 50;
+	first["reward"] = reward;
+	Array objectives;
+	objectives.push_back(_record("a", 1));
+	objectives.push_back(_record("b", 2));
+	first["objectives"] = objectives;
+	Dictionary second;
+	second["id"] = "survivor";
+	Array list;
+	list.push_back(first);
+	list.push_back(second);
+
+	const String text = XMLSerializer::serialize(list);
+	CHECK(text == String(DECLARATION) + "<records>\n\t<record id=\"first_blood\" tags=\"melee,metal\">\n\t\t<reward gold=\"50\"/>\n\t\t<objectives>\n\t\t\t<record id=\"a\" value=\"1\"/>\n\t\t\t<record id=\"b\" value=\"2\"/>\n\t\t</objectives>\n\t</record>\n\t<record id=\"survivor\"/>\n</records>\n");
+
+	const Variant back = XMLDeserializer::deserialize(text, Variant());
+	REQUIRE(back.get_type() == Variant::ARRAY);
+	const Array records = back;
+	REQUIRE(records.size() == 2);
+	const Dictionary first_back = records[0];
+	CHECK(first_back["id"] == "first_blood");
+	CHECK(first_back["tags"] == "melee,metal"); // Without a class every value is text.
+	CHECK(Dictionary(first_back["reward"])["gold"] == "50");
+	const Array objectives_back = first_back["objectives"];
+	REQUIRE(objectives_back.size() == 2);
+	CHECK(Dictionary(objectives_back[1])["id"] == "b");
+}
+
+TEST_CASE("[XML] One object alone is the top element with its attributes") {
+	Dictionary record;
+	record["name"] = "Ada";
+	Dictionary position;
+	position["x"] = 4;
+	position["y"] = 2;
+	record["position"] = position;
+	const String text = XMLSerializer::serialize(record);
+	CHECK(text == String(DECLARATION) + "<records name=\"Ada\">\n\t<position x=\"4\" y=\"2\"/>\n</records>\n");
+
+	const Variant back = XMLDeserializer::deserialize(text, Variant());
+	REQUIRE(back.get_type() == Variant::DICTIONARY);
+	CHECK(Dictionary(back)["name"] == "Ada");
+	CHECK(Dictionary(Dictionary(back)["position"])["y"] == "2");
+}
+
+TEST_CASE("[XML] Attributes escape &, <, quotes and control characters; lists quote an element with a comma") {
+	Dictionary record;
+	record["text"] = "a & b <c> \"q\"\nline\ttab\rend";
+	record["tags"] = Array({ "a,b", "c" });
+	record["none"] = Array();
+	record["blank"] = Array({ "" });
+	record["nothing"] = Variant();
+	Array list;
+	list.push_back(record);
+	const String text = XMLSerializer::serialize(list);
+	CHECK(text.contains("text=\"a &amp; b &lt;c> &quot;q&quot;&#10;line&#9;tab&#13;end\""));
+	CHECK(text.contains("tags=\"&quot;a,b&quot;,c\""));
+	CHECK(text.contains("none=\"\""));
+	CHECK(text.contains("blank=\"&quot;&quot;\""));
+	CHECK(!text.contains("nothing"));
+
+	const Array back = XMLDeserializer::deserialize(text, Variant());
+	REQUIRE(back.size() == 1);
+	CHECK(Dictionary(back[0])["text"] == "a & b <c> \"q\"\nline\ttab\rend");
+	CHECK(Dictionary(back[0])["tags"] == "\"a,b\",c");
+}
+
+TEST_CASE("[XML] The indent is an option, an empty indent writes one line") {
+	Array list;
+	list.push_back(_record("a", 1));
+	Ref<XMLOptions> options;
+	options.instantiate();
+	options->set_indent("");
+	CHECK(XMLSerializer::serialize(list, options) == String(DECLARATION) + "<records><record id=\"a\" value=\"1\"/></records>\n");
+	options->set_indent("  ");
+	CHECK(XMLSerializer::serialize(list, options) == String(DECLARATION) + "<records>\n  <record id=\"a\" value=\"1\"/>\n</records>\n");
+	CHECK(XMLSerializer::serialize(Array()) == String(DECLARATION) + "<records/>\n");
+	const Ref<DataResult> empty = XMLDeserializer::try_deserialize(XMLSerializer::serialize(Array()), Variant());
+	REQUIRE(empty->is_ok());
+	CHECK(Array(empty->get_value()).is_empty());
+}
+
+TEST_CASE("[XML] Reading accepts a value as an attribute and as a child element") {
+	const String text = "<items><record><id>a</id><tags>x,y</tags><reward><gold>5</gold></reward></record><record id=\"b\" tags=\"z\"/></items>";
+	const Ref<DataResult> result = XMLDeserializer::try_deserialize(text, Variant());
+	REQUIRE(result->is_ok());
+	const Array records = result->get_value();
+	REQUIRE(records.size() == 2);
+	CHECK(Dictionary(records[0])["id"] == "a");
+	CHECK(Dictionary(records[0])["tags"] == "x,y");
+	CHECK(Dictionary(Dictionary(records[0])["reward"])["gold"] == "5");
+	CHECK(Dictionary(records[1])["id"] == "b");
+}
+
+TEST_CASE("[XML] Foreign files: text, CDATA, comments, namespaces and a DOCTYPE") {
+	const String text = String::chr(0xFEFF) + "<?xml version=\"1.0\"?>\r\n<!DOCTYPE root [<!ENTITY e \"x\">]>\r\n<!-- c -->\r\n<root xmlns:a=\"urn:a\">\r\n<a:item id=\"1\">hello<![CDATA[ <b> ]]></a:item>\r\n<a:item id=\"2\"/>\r\n</root>";
+	const Ref<DataResult> result = XMLDeserializer::try_deserialize(text, Variant());
+	REQUIRE(result->is_ok());
+	CHECK(result->get_warnings().size() == 1); // The DOCTYPE is skipped, never expanded.
+	const Dictionary root = result->get_value(); // A top element with an attribute is one record.
+	CHECK(root["xmlns:a"] == "urn:a");
+	const Array items = root["a:item"]; // A name used twice is a list.
+	REQUIRE(items.size() == 2);
+	CHECK(Dictionary(items[0])["id"] == "1");
+	CHECK(Dictionary(items[0])["text"] == "hello <b>");
+	CHECK(Dictionary(items[1])["id"] == "2");
+
+	// An element with only text is the text; the entities and character numbers are decoded.
+	const Ref<DataResult> simple = XMLDeserializer::try_deserialize("<l><record>a&amp;b&#65;&#x42;&lt;</record></l>", Variant());
+	REQUIRE(simple->is_ok());
+	CHECK(Array(simple->get_value())[0] == "a&bAB<");
+}
+
+TEST_CASE("[XML] Read errors carry their line") {
+	const Ref<DataResult> mismatch = XMLDeserializer::try_deserialize("<a>\n<b>\n</a>", Variant());
+	CHECK(mismatch->get_error() == ERR_PARSE_ERROR);
+	CHECK(mismatch->get_error_line() == 3);
+	CHECK(mismatch->get_value().get_type() == Variant::NIL);
+
+	CHECK(XMLDeserializer::try_deserialize("<a><b/>", Variant())->get_error() == ERR_PARSE_ERROR);
+	CHECK(XMLDeserializer::try_deserialize("", Variant())->get_error() == ERR_PARSE_ERROR);
+	CHECK(XMLDeserializer::try_deserialize("<a><b c=\"&nbsp;\"/></a>", Variant())->get_error() == ERR_PARSE_ERROR);
+	CHECK(XMLDeserializer::try_deserialize("<a><b c=\"1\" c=\"2\"/></a>", Variant())->get_error() == ERR_PARSE_ERROR);
+	CHECK(XMLDeserializer::try_deserialize("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>", Variant())->get_error() == ERR_INVALID_DATA);
+}
+
+TEST_CASE("[XML] Values XML cannot hold are refused and nothing is written") {
+	Dictionary bad;
+	bad["v"] = String::chr(1);
+	const String path = TestUtils::get_temp_path("test_xml_bad.xml");
+	const Ref<DataResult> control = XMLSerializer::try_serialize_to_file(path, Array({ bad }));
+	CHECK(control->get_error() == ERR_INVALID_DATA);
+	CHECK(control->get_error_variable() == "v");
+	CHECK(!FileAccess::exists(path));
+	CHECK(!FileAccess::exists(path + ".tmp"));
+
+	Dictionary named;
+	named["a b"] = 1;
+	const Ref<DataResult> name = XMLSerializer::try_serialize(Array({ named }));
+	CHECK(name->get_error() == ERR_INVALID_DATA);
+	CHECK(name->get_error_variable() == "a b");
+}
+
+TEST_CASE("[XML] Typed objects round-trip without a type marker, parts and lists included") {
+	_register_classes();
+	Array items;
+	for (int i = 0; i < 3; i++) {
+		Ref<XMLTestItem> item;
+		item.instantiate();
+		item->set_id(i + 1);
+		item->set_label(i == 1 ? "  spaced " : "torch");
+		item->set_position(Vector2(i, 2.5));
+		PackedStringArray tags;
+		tags.push_back("a,b");
+		tags.push_back("c");
+		item->set_tags(tags);
+		items.push_back(item);
+	}
+	const String text = XMLSerializer::serialize(items);
+	CHECK(text.find("$type") == -1);
+	CHECK(text.find("XMLTestItem") == -1);
+	CHECK(text.contains("<position x=\"0.0\" y=\"2.5\"/>"));
+	CHECK(text.contains("tags=\"&quot;a,b&quot;,c\""));
+
+	const Array prototype(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	const Ref<DataResult> back = XMLDeserializer::try_deserialize(text, prototype);
+	REQUIRE(back->is_ok());
+	const Array records = back->get_value();
+	REQUIRE(records.size() == 3);
+	const Ref<XMLTestItem> second = records[1];
+	REQUIRE(second.is_valid());
+	CHECK(second->get_id() == 2);
+	CHECK(second->get_label() == "  spaced ");
+	CHECK(second->get_position() == Vector2(1, 2.5));
+	CHECK(second->get_tags().size() == 2);
+	CHECK(second->get_tags()[0] == "a,b");
+
+	// One object alone is the top element, filled into an existing object too.
+	const Ref<XMLTestItem> one = XMLDeserializer::deserialize(XMLSerializer::serialize(items[0]), "XMLTestItem");
+	REQUIRE(one.is_valid());
+	CHECK(one->get_id() == 1);
+	Ref<XMLTestItem> target;
+	target.instantiate();
+	CHECK(XMLDeserializer::try_deserialize_into(XMLSerializer::serialize(items[2]), target)->is_ok());
+	CHECK(target->get_id() == 3);
+}
+
+TEST_CASE("[XML] A dictionary is a list of entries with the attribute key") {
+	_register_classes();
+	const Dictionary prototype(Dictionary(), Variant::STRING, StringName(), Variant(), Variant::INT, StringName(), Variant());
+	Dictionary prices = prototype.duplicate();
+	prices["sword"] = 12;
+	prices["shield"] = 3;
+	const String text = XMLSerializer::serialize(prices);
+	CHECK(text == String(DECLARATION) + "<records>\n\t<record key=\"sword\" value=\"12\"/>\n\t<record key=\"shield\" value=\"3\"/>\n</records>\n");
+	const Ref<DataResult> back = XMLDeserializer::try_deserialize(text, prototype);
+	REQUIRE(back->is_ok());
+	const Dictionary prices_back = back->get_value();
+	CHECK(prices_back["sword"] == Variant(12));
+	CHECK(prices_back["shield"] == Variant(3));
+
+	// A variable written as `key` clashes with the key of a dictionary entry; the same class in an array is fine.
+	Ref<XMLTestKeyed> keyed;
+	keyed.instantiate();
+	Dictionary entries;
+	entries["a"] = keyed;
+	const Ref<DataResult> clash = XMLSerializer::try_serialize(entries);
+	CHECK(clash->get_error() == ERR_DUPLICATE_SYMBOL);
+	CHECK(clash->get_error_variable() == "key");
+	CHECK(XMLSerializer::try_serialize(Array({ keyed }))->is_ok());
+}
+
+TEST_CASE("[XML] A typed array of simple values is a list of records with the attribute value") {
+	const Array prototype(Array(), Variant::INT, StringName(), Variant());
+	Array numbers = prototype.duplicate();
+	numbers.push_back(3);
+	numbers.push_back(5);
+	const String text = XMLSerializer::serialize(numbers);
+	CHECK(text == String(DECLARATION) + "<records>\n\t<record value=\"3\"/>\n\t<record value=\"5\"/>\n</records>\n");
+	const Ref<DataResult> back = XMLDeserializer::try_deserialize(text, prototype);
+	REQUIRE(back->is_ok());
+	const Array numbers_back = back->get_value();
+	REQUIRE(numbers_back.size() == 2);
+	CHECK(numbers_back[1] == Variant(5));
+}
+
+TEST_CASE("[XML] A write goes through a temp file and replaces the whole file") {
+	const String path = TestUtils::get_temp_path("test_xml_file.xml");
+	Array first;
+	first.push_back(_record("old", 1));
+	REQUIRE(XMLSerializer::serialize_to_file(path, first) == OK);
+	CHECK(!FileAccess::exists(path + ".tmp"));
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text == String(DECLARATION) + "<test_xml_file>\n\t<record id=\"old\" value=\"1\"/>\n</test_xml_file>\n"); // The file name is the top element.
+
+	// A writer that is freed without close() leaves the old file as it was.
+	{
+		Ref<XMLWriter> writer = XMLWriter::open(path);
+		writer->write_record(_record("lost", 9));
+	}
+	CHECK(FileAccess::get_file_as_string(path) == text);
+	CHECK(!FileAccess::exists(path + ".tmp"));
+
+	Array second;
+	second.push_back(_record("new", 2));
+	REQUIRE(XMLSerializer::serialize_to_file(path, second, _named("other")) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == String(DECLARATION) + "<other>\n\t<record id=\"new\" value=\"2\"/>\n</other>\n");
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[XML] The reader returns records one at a time and reports a missing file") {
+	const String path = TestUtils::get_temp_path("test_xml_reader.xml");
+	Array list;
+	for (int i = 0; i < 5; i++) {
+		list.push_back(_record("r" + itos(i), i));
+	}
+	REQUIRE(XMLSerializer::serialize_to_file(path, list) == OK);
+	Ref<XMLReader> reader = XMLReader::open(path);
+	REQUIRE(reader->is_open());
+	CHECK(!reader->is_eof());
+	CHECK(Dictionary(reader->read_record())["id"] == "r0");
+	CHECK(reader->read_records(2).size() == 2);
+	CHECK(!reader->is_eof());
+	CHECK(reader->read_records(10).size() == 2);
+	CHECK(reader->is_eof());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->is_ok());
+	reader->close();
+	DirAccess::remove_absolute(path);
+
+	ERR_PRINT_OFF;
+	Ref<XMLReader> missing = XMLReader::open(TestUtils::get_temp_path("test_xml_missing.xml"));
+	ERR_PRINT_ON;
+	CHECK(!missing->is_open());
+	CHECK(missing->get_result()->get_error() != OK);
+	CHECK(missing->read_record().get_type() == Variant::NIL);
+}
+
+TEST_CASE("[XML] A file call writes and reads the layout file of typed objects") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("test_xml_layout.xml");
+	Array items;
+	Ref<XMLTestItem> item;
+	item.instantiate();
+	item->set_id(7);
+	items.push_back(item);
+	REQUIRE(XMLSerializer::serialize_to_file(path, items) == OK);
+	const String layout_path = XMLSerializer::get_layout_path(path, String());
+	CHECK(layout_path.ends_with("test_xml_layout_data_layout.xml"));
+	REQUIRE(FileAccess::exists(layout_path));
+	const String layout_text = FileAccess::get_file_as_string(layout_path);
+	CHECK(layout_text.contains("type="));
+	CHECK(!layout_text.contains("value_type"));
+
+	// A read without a type is typed by the layout file.
+	const Array records = XMLDeserializer::deserialize_from_file(path, Variant());
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["id"] == Variant(7));
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[XML] The options keep their defaults and refuse what XML cannot hold") {
+	Ref<XMLOptions> options;
+	options.instantiate();
+	CHECK(options->get_indent() == "\t");
+	CHECK(options->get_entry_name().is_empty());
+	CHECK(options->get_record_name() == "record");
+	CHECK(options->get_layout().is_null());
+	CHECK(!options->is_build_on_worker());
+	CHECK(options->get_mapping().is_valid());
+	options->set_mapping(Ref<DataMapperOptions>());
+	CHECK(options->get_mapping().is_valid()); // null becomes a fresh default.
+	CHECK(XMLOptions::create_from_project_settings()->get_indent() == "\t");
+
+	ERR_PRINT_OFF;
+	options->set_indent("x");
+	options->set_entry_name("1a");
+	options->set_record_name("");
+	options->set_record_name("a b");
+	ERR_PRINT_ON;
+	CHECK(options->get_indent() == "\t");
+	CHECK(options->get_entry_name().is_empty());
+	CHECK(options->get_record_name() == "record");
+
+	const Ref<DataResult> result = XMLSerializer::try_serialize_to_file("res://does_not_exist_dir/x.xml", Array());
+	CHECK(!result->is_ok());
+}
+
+} // namespace TestXML
