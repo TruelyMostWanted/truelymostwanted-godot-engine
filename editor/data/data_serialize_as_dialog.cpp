@@ -694,11 +694,19 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 	const Dictionary memory = DataTransferMemory::load_format(format.name);
 	request.write_data = memory.get("write_data", true);
 	request.write_layout = memory.get("write_layout", true);
-	request.use_project_defaults = memory.get("use_project_defaults", true);
+	// Own settings belong to one file: a target never changed uses the project defaults (#868), whatever the format memory says.
+	request.use_project_defaults = true;
 	const String path = _make_default_path();
 	const Dictionary file_memory = DataTransferMemory::load_file(path, format.name);
 	if (!file_memory.is_empty()) {
-		request.use_project_defaults = file_memory.get("use_project_defaults", request.use_project_defaults);
+		request.use_project_defaults = file_memory.get("use_project_defaults", true);
+		if (!request.use_project_defaults) {
+			// The remembered settings of this file, so the sizes and the written file use them.
+			custom_options = DataSerializeBackend::create_options(format);
+			if (custom_options.is_valid()) {
+				DataTransferMemory::options_from_dict(custom_options, file_memory.get("options", Dictionary()));
+			}
+		}
 	}
 	data_check->set_pressed_no_signal(request.write_data);
 	layout_check->set_pressed_no_signal(request.write_layout);

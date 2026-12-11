@@ -291,6 +291,17 @@ static String _table_path(const String &p_path, const String &p_table) {
 	return p_path.get_basename() + p_table.substr(dot) + "." + p_path.get_extension();
 }
 
+// The columns of a layout as the records its layout file holds.
+static Array _data_serialize_layout_records(const Ref<DataLayout> &p_layout) {
+	Array records;
+	Ref<DataMapperOptions> mapping;
+	mapping.instantiate();
+	for (int i = 0; i < p_layout->get_columns().size(); i++) {
+		records.push_back(DataMapper::get_singleton()->to_values(p_layout->get_columns()[i], mapping));
+	}
+	return records;
+}
+
 Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, Vector<PlannedFile> &r_files, String &r_message) {
 	r_files.clear();
 	const String serializer = p_format.prefix + "Serializer";
@@ -338,6 +349,16 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			file.path = _layout_path(p_format, p_path);
 			file.content = vformat(TTR("%d columns with their types"), columns);
 			file.size = 256 + columns * 64;
+			if (layout.is_valid()) {
+				// The text the layout file gets (#868: every layout was listed with the same 448 B).
+				bool ok = false;
+				Variant a0 = _data_serialize_layout_records(layout), a1 = Ref<Resource>();
+				const Variant *argv[2] = { &a0, &a1 };
+				const Ref<DataResult> result = _call_static(serializer, "try_serialize", argv, 2, &ok);
+				if (ok && result.is_valid() && result->is_ok()) {
+					file.size = String(result->get_value()).to_utf8_buffer().size();
+				}
+			}
 			file.is_layout = true;
 			r_files.push_back(file);
 		}
@@ -494,12 +515,7 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 			}
 		} else if (layout.is_valid()) {
 			// The layout is a list of the columns; the same format writes it, so the module reads it back.
-			Array records;
-			Ref<DataMapperOptions> mapping;
-			mapping.instantiate();
-			for (int i = 0; i < layout->get_columns().size(); i++) {
-				records.push_back(DataMapper::get_singleton()->to_values(layout->get_columns()[i], mapping));
-			}
+			const Array records = _data_serialize_layout_records(layout);
 			for (const PlannedFile &file : plan) {
 				if (!file.is_layout) {
 					continue;
