@@ -45,7 +45,7 @@
 			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEndingStyle].
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
-			How objects become values: enum form, color form, name case and selection. [code]null[/code] uses the default options, built from the Project Settings [code]data_files/mapping/*[/code].
+			How objects become values: enum form, color form, name case and selection. Setting [code]null[/code] gives a fresh default.
 		</member>
 		<member name="separator" type="String" setter="set_separator" getter="get_separator" default="&quot;&quot;">
 			One character, not a double quote or a line break. Empty: written [code],[/code] (tab for a [code].tsv[/code] path), detected on reading from the first line ([code],[/code], [code];[/code] or tab). Other text is refused with an error.

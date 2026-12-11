@@ -84,14 +84,12 @@ static void _rename_column(Variant &r_rows, const String &p_from, const String &
 Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSVOptions> &p_options, const String &p_main) {
 	const Ref<CSVOptions> options = p_options.is_valid() ? p_options : CSVOptions::get_default();
 	DataMapper *mapper = DataMapper::get_singleton();
-	DataMapper::Settings settings = mapper->get_project_settings();
+	DataMapper::Settings settings;
 	const Ref<DataMapperOptions> mapping = options->get_mapping();
-	if (mapping.is_valid()) {
-		settings.enum_form = mapping->get_enum_form();
-		settings.color_form = mapping->get_color_form();
-		settings.name_case = mapping->get_name_case();
-		settings.selection = mapping->get_selection().ptr();
-	}
+	settings.enum_form = mapping->get_enum_form();
+	settings.color_form = mapping->get_color_form();
+	settings.name_case = mapping->get_name_case();
+	settings.selection = mapping->get_selection().ptr();
 	settings.text = true;
 
 	// The records: a list, a keyed Dictionary (every value a record) or one record.
