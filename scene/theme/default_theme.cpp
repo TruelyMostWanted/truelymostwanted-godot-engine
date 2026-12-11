@@ -557,6 +557,9 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("member_variable_color", "DataEdit", Color(0.74, 0.88, 1));
 	theme->set_color("base_type_color", "DataEdit", Color(0.26, 1, 0.76));
 
+	// JSONEdit (fork, #841): the background of the error line.
+	theme->set_color("mark_color", "JSONEdit", Color(0.9, 0.29, 0.3, 0.2));
+
 	Ref<Texture2D> empty_icon = memnew(ImageTexture);
 
 	const Ref<StyleBoxFlat> style_h_scrollbar = make_flat_stylebox(style_normal_color, 0, 4, 0, 4, 10);
