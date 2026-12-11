@@ -35,6 +35,7 @@
 #include "core/io/json.h"
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
+#include "editor/data/data_file_table.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
@@ -514,7 +515,7 @@ void FileDataTreeDock::_update_attributes() {
 			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 			item->set_custom_color(2, _get_color(SNAME("number")));
 		} else if (attribute.type == Variant::NIL) {
-			item->set_custom_color(2, _get_color(SNAME("text_faint")));
+			item->set_custom_color(2, _get_color(SNAME("text_dim")));
 		}
 		item->set_editable(2, editing && attribute.type != Variant::BOOL);
 		if (attribute.segment == selected) {
@@ -695,7 +696,14 @@ void FileDataTreeDock::_update_status() {
 	if (!file) {
 		return;
 	}
-	const int count = _get_error(*file).is_empty() ? FileDataTreeModel::count_nodes(file->adapter.ptr(), PackedStringArray()) : 0;
+	int count = 0;
+	if (_get_error(*file).is_empty() && file->adapter.is_valid()) {
+		count = FileDataTreeModel::count_nodes(file->adapter.ptr(), PackedStringArray());
+		// The "(top level)" row of the Nodes list counts as a node too.
+		Vector<FileDataTreeModel::Attribute> top_attributes;
+		FileDataTreeModel::get_attributes(file->adapter.ptr(), PackedStringArray(), top_attributes);
+		count += top_attributes.is_empty() ? 0 : 1;
+	}
 	String text = _file_path_of(file->resource).get_file() + String(U" \u00B7 ") + vformat(TTRN("%d node", "%d nodes", count), count);
 	const bool editing = _is_editing();
 	if (!editing) {
@@ -1171,8 +1179,10 @@ bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
 	if (!resource) {
 		return false;
 	}
-	// The cheap checks first: the adapters are built only for a file the dock would take.
-	return FileDataTreeModel::is_tree_file(Ref<Resource>(const_cast<Resource *>(resource))) && !FileDataTablesDock::can_show(p_object);
+	// The cheap checks first: the adapters are built only for a file the dock would take. A nested file (INI, CFG,
+	// a JSON object) opens here; a file the Tables dock opens by itself (a list of records) opens there.
+	const Ref<Resource> file(const_cast<Resource *>(resource));
+	return FileDataTreeModel::is_tree_file(file) && !DataFileTable::can_open_automatically(file);
 }
 
 void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_node) {

@@ -34,6 +34,8 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
+#include "core/math/math_funcs.h"
+#include "core/string/char_utils.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/variant.h"
 #include "editor/data/editor_data_document.h"
@@ -59,6 +61,35 @@ Ref<DataTreeAdapter> FileDataTreeModel::create_adapter(const Ref<Resource> &p_re
 	return DataTreeAdapter::create_for(p_resource);
 }
 
+bool FileDataTreeModel::json_writes_float(const Resource *p_resource, const String &p_key) {
+	const JSON *json = Object::cast_to<JSON>(p_resource);
+	if (!json) {
+		return false;
+	}
+	const String text = json->get_parsed_text();
+	const String quoted = "\"" + p_key.json_escape() + "\"";
+	const int length = text.length();
+	for (int from = text.find(quoted); from != -1; from = text.find(quoted, from + quoted.length())) {
+		int i = from + quoted.length();
+		while (i < length && is_whitespace(text[i])) {
+			i++;
+		}
+		if (i >= length || text[i] != ':') {
+			continue;
+		}
+		i++;
+		while (i < length && is_whitespace(text[i])) {
+			i++;
+		}
+		for (int end = (i < length && text[i] == '-') ? i + 1 : i; end < length && (is_digit(text[end]) || text[end] == '.' || text[end] == 'e' || text[end] == 'E' || text[end] == '+' || text[end] == '-'); end++) {
+			if (text[end] == '.' || text[end] == 'e' || text[end] == 'E') {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes) {
 	ERR_FAIL_NULL(p_adapter);
 	LocalVector<DataTreeAdapter::Entry> entries;
@@ -74,6 +105,14 @@ void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const P
 		attribute.name = entry.key;
 		attribute.value = p_adapter->get_value(path);
 		attribute.type = attribute.value.get_type();
+		if (attribute.type == Variant::FLOAT) {
+			// A whole JSON number written without a decimal point is an int, as in the Tables dock.
+			const double number = attribute.value;
+			if (Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0 && Object::cast_to<JSON>(p_adapter->get_resource().ptr()) && !json_writes_float(p_adapter->get_resource().ptr(), entry.key)) {
+				attribute.value = int64_t(number);
+				attribute.type = Variant::INT;
+			}
+		}
 		r_attributes.push_back(attribute);
 	}
 }

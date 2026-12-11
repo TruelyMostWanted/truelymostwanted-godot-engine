@@ -54,6 +54,10 @@ public:
 	// The adapter of a file for which is_tree_file() is true; null otherwise.
 	static Ref<DataTreeAdapter> create_adapter(const Ref<Resource> &p_resource);
 
+	// JSON reads every number as a float. True if the JSON text writes a number of the key `p_key` with a decimal point
+	// or an exponent (`"price": 120.0`): its whole numbers then stay floats, the others become ints (the type of the file).
+	static bool json_writes_float(const Resource *p_resource, const String &p_key);
+
 	// The children of the node at `p_path` that are attributes, in file order.
 	static void get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes);
 	// The children that are nodes, in file order.
