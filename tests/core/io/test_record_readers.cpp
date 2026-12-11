@@ -70,7 +70,7 @@ static Ref<RecordReader> _create() {
 
 static LocalVector<ReaderCase> reader_cases() {
 	LocalVector<ReaderCase> cases;
-	cases.push_back({ DataTable::FORMAT_CSV, "csv", &_create<CSVReader>, "Id,Name\n1,a\n2,\"b\n" });
+	cases.push_back({ DataTable::FORMAT_CSV, "csv", &_create<CSVRecordReader>, "Id,Name\n1,a\n2,\"b\n" });
 	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
 	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
 	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
@@ -320,7 +320,7 @@ TEST_CASE("[RecordReader] max_record_size also bounds XML text, CSV quote pairs 
 	}
 	{
 		// Escaped quotes in one quoted cell.
-		Ref<CSVReader> csv;
+		Ref<CSVRecordReader> csv;
 		csv.instantiate();
 		ERR_PRINT_OFF;
 		CHECK(csv->open_bytes(utf8_bytes("Id,Name\n1,\"" + String("\"\"").repeat(100) + "\"\n"), options) == OK);
@@ -338,7 +338,7 @@ TEST_CASE("[RecordReader] Unterminated tag, quote and flow value end with an err
 		CHECK(xml->get_error() != OK);
 	}
 	{
-		Ref<CSVReader> csv = CSVReader::open_buffer(utf8_bytes("Id,Name\n1,\"abc"));
+		Ref<CSVRecordReader> csv = CSVRecordReader::open_buffer(utf8_bytes("Id,Name\n1,\"abc"));
 		REQUIRE(csv.is_valid());
 		CHECK(read_all(csv) == 0);
 		CHECK(csv->get_error() != OK);
@@ -426,7 +426,7 @@ static void check_parse_document(const Ref<RecordReader> &p_reader, const String
 
 TEST_CASE("[RecordReader] parse_document() reads the whole document of every format as a tree") {
 	{
-		Ref<CSVReader> csv;
+		Ref<CSVRecordReader> csv;
 		csv.instantiate();
 		check_parse_document(csv, "Id,Name\n1,a\n2,b\n", "csv", Variant::ARRAY);
 		const Array rows = csv->parse_document();
@@ -481,7 +481,7 @@ TEST_CASE("[RecordReader] parse_document() keeps the text properties of the form
 	format.instantiate();
 	format->set_delimiter(";");
 	const Variant data_before = format->get_data();
-	const Ref<CSVReader> csv = CSVReader::open_buffer(utf8_bytes("Id;Name\n1;a\n"), Ref<SerializerOptions>(), format);
+	const Ref<CSVRecordReader> csv = CSVRecordReader::open_buffer(utf8_bytes("Id;Name\n1;a\n"), Ref<SerializerOptions>(), format);
 	REQUIRE(csv.is_valid());
 	const Array rows = csv->parse_document();
 	REQUIRE(rows.size() == 1);

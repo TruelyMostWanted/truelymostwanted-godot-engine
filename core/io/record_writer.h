@@ -45,7 +45,7 @@
 #include "core/variant/dictionary.h"
 
 // Writes a table file record by record: one record and a 64 KiB buffer in memory, not the document. One subclass per
-// format (CSVWriter, INIWriter, XMLWriter, JSONRecordWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
+// format (CSVRecordWriter, INIWriter, XMLWriter, JSONRecordWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
 // codecs write through them. A file is written to `<path>.tmp` and renamed on close(); on an error the original file stays
 // untouched. Buffer mode (open_buffer()) keeps the output for get_text() and get_buffer().
 class RecordWriter : public RefCounted {
@@ -175,8 +175,8 @@ public:
 
 // CSV (RFC 4180): a header row from the columns (CSV.headers), then one line per record. An absent cell
 // is an empty field, an empty text is "".
-class CSVWriter : public RecordWriter {
-	GDCLASS(CSVWriter, RecordWriter);
+class CSVRecordWriter : public RecordWriter {
+	GDCLASS(CSVRecordWriter, RecordWriter);
 
 	char32_t delimiter = ',';
 	void _write_field(const String &p_field);
@@ -189,9 +189,9 @@ protected:
 	virtual bool _columns_fixed() const override { return _is_begun(); }
 
 public:
-	static Ref<CSVWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
-	static Ref<CSVWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
-	virtual ~CSVWriter() override { close(); }
+	static Ref<CSVRecordWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVRecordWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	virtual ~CSVRecordWriter() override { close(); }
 };
 
 // INI: one section per record, `[Items.0]` or `[Items.<key>]` (the table name and INI.list_separator). A file that exists

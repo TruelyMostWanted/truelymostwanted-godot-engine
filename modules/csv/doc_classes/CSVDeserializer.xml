@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSVDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Turns CSV text and files into typed values.
+	</brief_description>
+	<description>
+		[CSVDeserializer] reads CSV into the type the call names: a script class, a class name, a typed [Array] or [Dictionary], or a typed target that is filled in place. The file never holds the type. Text cells are converted by the type or by [member CSVOptions.layout]; an empty cell leaves the class default. Without a type and a layout all cells stay [String].
+		A type with a list of objects inside a record has inner tables. File calls read [code]items.effects.csv[/code] next to [code]items.csv[/code]; a missing file is [constant @GlobalScope.ERR_FILE_NOT_FOUND]. Text calls refuse such a type: use [method deserialize_tables_into].
+		[codeblocks]
+		[gdscript]
+		var entries: Array[Item] = []
+		CSVDeserializer.deserialize_from_file_into("user://items.csv", entries)
+		[/gdscript]
+		[csharp]
+		var entries = new Godot.Collections.Array&lt;Item&gt;();
+		CsvDeserializer.DeserializeFromFileInto("user://items.csv", entries);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Returns the CSV [param text] as [param type]. A class is one record; a typed [Array] or [Dictionary] holds all lines. [code]null[/code] gives an [Array] of plain records.
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize], from the file at [param path].
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Fills [param target] from the file at [param path].
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Fills [param target] from the CSV [param text].
+			</description>
+		</method>
+		<method name="deserialize_tables_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="tables" type="Dictionary" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Fills [param target] from tables: table name to CSV text. The shortest name is the main table; every other name must start with the main name and a dot.
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], as a [LoadRequest]. Nodes and script objects are built on the main thread. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize_into], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+		<method name="try_deserialize_tables_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="tables" type="Dictionary" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize_tables_into], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+	</methods>
+</class>

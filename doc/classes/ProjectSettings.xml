@@ -597,6 +597,15 @@
 		<member name="compression/formats/zstd/window_log_size" type="int" setter="" getter="" default="27">
 			Largest size limit (in power of 2) allowed when compressing using long-distance matching with Zstandard. Higher values can result in better compression, but will require more memory when compressing and decompressing.
 		</member>
+		<member name="data_files/csv/header" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the first line of a CSV file holds the column names when a call has no options. See [member CSVOptions.header].
+		</member>
+		<member name="data_files/csv/line_ending" type="int" setter="" getter="" default="0">
+			The line ending the CSV writers use when a call has no options: [code]0[/code] LF, [code]1[/code] CRLF. Reading accepts both. See [member CSVOptions.line_ending].
+		</member>
+		<member name="data_files/csv/separator" type="int" setter="" getter="" default="0">
+			The separator between the cells of a CSV file when a call has no options: [code]0[/code] detected on reading and a comma on writing (a tab for a [code].tsv[/code] path), [code]1[/code] comma, [code]2[/code] semicolon, [code]3[/code] tab. See [member CSVOptions.separator].
+		</member>
 		<member name="data_files/json/indent" type="int" setter="" getter="" default="0">
 			The indent of one level that the JSON writers use when a call has no options: [code]0[/code] a tab, [code]1[/code] two spaces, [code]2[/code] four spaces, [code]3[/code] none (the file is written on one line). See [member JSONOptions.indent].
 		</member>

@@ -32,7 +32,7 @@
 
 #include "core/object/class_db.h"
 
-void CSVReader::_add_column_name(const String &p_header) {
+void CSVRecordReader::_add_column_name(const String &p_header) {
 	const uint32_t index = column_names.size();
 	String name = p_header.is_empty() ? vformat("column_%d", index + 1) : p_header;
 	if (used_names.has(name)) {
@@ -50,7 +50,7 @@ void CSVReader::_add_column_name(const String &p_header) {
 
 // The record at the window, scanned in the window's memory: cells are copied in pieces, not byte by byte. False when the
 // record is not complete in the view (or too long): the byte reader below takes it from the same position.
-bool CSVReader::_read_cells_fast() {
+bool CSVRecordReader::_read_cells_fast() {
 	constexpr int LOOKAHEAD = 4096;
 	int available = 0;
 	const char *data = window.view(LOOKAHEAD, available);
@@ -127,7 +127,7 @@ bool CSVReader::_read_cells_fast() {
 	return true;
 }
 
-bool CSVReader::_read_cells() {
+bool CSVRecordReader::_read_cells() {
 	if (fast_scan && window.is_open() && _read_cells_fast()) {
 		return true;
 	}
@@ -193,14 +193,14 @@ bool CSVReader::_read_cells() {
 	return true;
 }
 
-Error CSVReader::_start() {
+Error CSVRecordReader::_start() {
 	String text = text_options.csv_delimiter;
 	if (extension == "tsv" && text == ",") {
 		text = "\t";
 	}
 	delimiter = text.is_empty() ? ',' : text[0];
 	if (delimiter > 0x7F) {
-		_fail(ERR_INVALID_PARAMETER, "CSVReader needs an ASCII delimiter.", 0);
+		_fail(ERR_INVALID_PARAMETER, "CSVRecordReader needs an ASCII delimiter.", 0);
 		return ERR_INVALID_PARAMETER;
 	}
 	header.clear();
@@ -238,7 +238,7 @@ Error CSVReader::_start() {
 	return OK;
 }
 
-bool CSVReader::_has_next() {
+bool CSVRecordReader::_has_next() {
 	while (true) {
 		const int c = window.peek();
 		if (c < 0) {
@@ -258,7 +258,7 @@ bool CSVReader::_has_next() {
 	}
 }
 
-bool CSVReader::_read_next() {
+bool CSVRecordReader::_read_next() {
 	if (!_read_cells()) {
 		return false;
 	}
@@ -291,16 +291,16 @@ bool CSVReader::_read_next() {
 	return true;
 }
 
-Ref<CSVReader> CSVReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	return _open_as<CSVReader>(p_path, nullptr, p_options, p_format);
+Ref<CSVRecordReader> CSVRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<CSVReader> CSVReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	return _open_as<CSVReader>(String(), &p_bytes, p_options, p_format);
+Ref<CSVRecordReader> CSVRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
-PackedStringArray CSVReader::read_row() {
-	ERR_FAIL_COND_V_MSG(!is_open(), PackedStringArray(), "The CSVReader is closed.");
+PackedStringArray CSVRecordReader::read_row() {
+	ERR_FAIL_COND_V_MSG(!is_open(), PackedStringArray(), "The CSVRecordReader is closed.");
 	PackedStringArray cells;
 	row_out = &cells;
 	_next(nullptr);
@@ -308,9 +308,9 @@ PackedStringArray CSVReader::read_row() {
 	return cells;
 }
 
-Array CSVReader::read_rows(int p_count) {
+Array CSVRecordReader::read_rows(int p_count) {
 	ERR_FAIL_COND_V(p_count < 0, Array());
-	ERR_FAIL_COND_V_MSG(!is_open(), Array(), "The CSVReader is closed.");
+	ERR_FAIL_COND_V_MSG(!is_open(), Array(), "The CSVRecordReader is closed.");
 	Array rows;
 	for (int i = 0; i < p_count; i++) {
 		PackedStringArray cells;
@@ -325,10 +325,10 @@ Array CSVReader::read_rows(int p_count) {
 	return rows;
 }
 
-void CSVReader::_bind_methods() {
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open", "path", "options", "format"), &CSVReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
-	ClassDB::bind_static_method("CSVReader", D_METHOD("open_buffer", "bytes", "options", "format"), &CSVReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
-	ClassDB::bind_method(D_METHOD("get_header"), &CSVReader::get_header);
-	ClassDB::bind_method(D_METHOD("read_row"), &CSVReader::read_row);
-	ClassDB::bind_method(D_METHOD("read_rows", "count"), &CSVReader::read_rows);
+void CSVRecordReader::_bind_methods() {
+	ClassDB::bind_static_method("CSVRecordReader", D_METHOD("open", "path", "options", "format"), &CSVRecordReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSVRecordReader", D_METHOD("open_buffer", "bytes", "options", "format"), &CSVRecordReader::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_method(D_METHOD("get_header"), &CSVRecordReader::get_header);
+	ClassDB::bind_method(D_METHOD("read_row"), &CSVRecordReader::read_row);
+	ClassDB::bind_method(D_METHOD("read_rows", "count"), &CSVRecordReader::read_rows);
 }

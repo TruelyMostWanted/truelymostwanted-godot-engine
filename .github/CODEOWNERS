@@ -363,6 +363,12 @@
 /modules/csg/doc_classes/                     @godotengine/3d-nodes @godotengine/documentation
 /modules/csg/editor/                          @godotengine/3d-nodes @godotengine/editor
 /modules/csg/tests/                           @godotengine/3d-nodes @godotengine/tests
+/modules/csv/                                 @TruelyMostWanted
+/modules/csv/**/*.py                          @TruelyMostWanted @godotengine/buildsystem
+/modules/csv/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
+/modules/csv/doc_classes/                     @TruelyMostWanted @godotengine/documentation
+/modules/csv/editor/                          @TruelyMostWanted @godotengine/editor
+/modules/csv/tests/                           @TruelyMostWanted @godotengine/tests
 /modules/gridmap/                             @godotengine/3d-nodes
 /modules/gridmap/**/*.py                      @godotengine/3d-nodes @godotengine/buildsystem
 /modules/gridmap/**/SCsub                     @godotengine/3d-nodes @godotengine/buildsystem
