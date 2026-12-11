@@ -211,6 +211,8 @@ public:
 	String get_text_notice() const { return text_notice; }
 	// The problems the format found in the whole file (shown in the dock status); 0 for the formats without checks.
 	virtual int get_issue_count() const { return 0; }
+	// Why the file cannot be shown or edited (a parse error of a format that has no parsed resource); empty when it can.
+	virtual String get_error_message() const { return String(); }
 	void clear_text_notice() { text_notice = String(); }
 
 	// Sets the format resource; create_for() calls it.

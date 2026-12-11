@@ -67,6 +67,7 @@ private:
 
 	UndoRedo *_get_history() const;
 	void _apply_change(const Array &p_change, bool p_redo);
+	void _notify_text_set();
 	void _after_text_step();
 
 protected:

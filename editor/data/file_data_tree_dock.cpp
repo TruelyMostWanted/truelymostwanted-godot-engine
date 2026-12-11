@@ -1,0 +1,1511 @@
+/**************************************************************************/
+/*  file_data_tree_dock.cpp                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "file_data_tree_dock.h"
+
+#include "core/input/input_event.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/text_file.h"
+#include "core/object/callable_mp.h"
+#include "editor/data/data_table_editor.h"
+#include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_tree_model.h"
+#include "editor/docks/editor_dock_manager.h"
+#include "editor/editor_node.h"
+#include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_toaster.h"
+#include "editor/settings/editor_command_palette.h"
+#include "editor/settings/editor_settings.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/margin_container.h"
+#include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/separator.h"
+#include "scene/gui/split_container.h"
+#include "scene/gui/tree.h"
+#include "scene/main/scene_tree.h"
+#include "scene/scene_string_names.h"
+#include "servers/display/display_server.h"
+
+static String _file_path_of(const Ref<Resource> &p_resource) {
+	if (p_resource->get_path().is_empty()) {
+		const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+		return file ? file->get_file_path() : String();
+	}
+	return p_resource->get_path();
+}
+
+static String _text_of(const Ref<Resource> &p_resource) {
+	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+	return file ? file->get_text() : String();
+}
+
+static PackedStringArray _slice_path(const PackedStringArray &p_path, int p_size) {
+	return p_path.slice(0, p_size);
+}
+
+static Variant _default_value(Variant::Type p_type) {
+	switch (p_type) {
+		case Variant::INT:
+			return int64_t(0);
+		case Variant::FLOAT:
+			return 0.0;
+		case Variant::BOOL:
+			return false;
+		case Variant::ARRAY:
+			return Array();
+		case Variant::NIL:
+			return Variant();
+		default:
+			return String();
+	}
+}
+
+static Button *_make_button(const String &p_text, const String &p_tooltip = String()) {
+	Button *button = memnew(Button);
+	button->set_text(p_text);
+	button->set_tooltip_text(p_tooltip);
+	button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	return button;
+}
+
+static LineEdit *_make_filter(VBoxContainer *p_parent) {
+	MarginContainer *margin = memnew(MarginContainer);
+	margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
+	margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
+	margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
+	margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	p_parent->add_child(margin);
+	LineEdit *filter = memnew(LineEdit);
+	filter->set_placeholder(TTR("Filter"));
+	filter->set_clear_button_enabled(false);
+	margin->add_child(filter);
+	return filter;
+}
+
+FileDataTreeDock::OpenFile *FileDataTreeDock::_get_file() {
+	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+}
+
+const FileDataTreeDock::OpenFile *FileDataTreeDock::_get_file() const {
+	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
+}
+
+bool FileDataTreeDock::_is_editing() const {
+	const OpenFile *file = _get_file();
+	return file && file->document.is_valid() && file->document->get_mode() == EditorDataDocument::MODE_EDIT && _get_error(*file).is_empty();
+}
+
+String FileDataTreeDock::_get_error(const OpenFile &p_file) const {
+	if (p_file.document.is_valid() && p_file.document->has_error()) {
+		return p_file.document->can_edit();
+	}
+	return p_file.adapter.is_valid() ? p_file.adapter->get_error_message() : String();
+}
+
+PackedStringArray FileDataTreeDock::_get_default_node(const OpenFile &p_file) const {
+	Vector<FileDataTreeModel::Attribute> attributes;
+	FileDataTreeModel::get_attributes(p_file.adapter.ptr(), PackedStringArray(), attributes);
+	if (!attributes.is_empty()) {
+		return PackedStringArray();
+	}
+	LocalVector<DataTreeAdapter::Entry> nodes;
+	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), PackedStringArray(), nodes);
+	PackedStringArray path;
+	if (!nodes.is_empty()) {
+		path.push_back(nodes[0].segment);
+	}
+	return path;
+}
+
+Color FileDataTreeDock::_get_color(const StringName &p_name) const {
+	return get_theme_color(p_name, SNAME("FileData"));
+}
+
+Color FileDataTreeDock::_get_kind_color(const String &p_path) const {
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "ini" || extension == "cfg") {
+		return _get_color(SNAME("kind_ini"));
+	} else if (extension == "json") {
+		return _get_color(SNAME("kind_json"));
+	} else if (extension == "xml") {
+		return _get_color(SNAME("kind_xml"));
+	} else if (extension == "toml") {
+		return _get_color(SNAME("kind_toml"));
+	} else if (extension == "yaml" || extension == "yml") {
+		return _get_color(SNAME("kind_yaml"));
+	}
+	return _get_color(SNAME("text_dim"));
+}
+
+// Files
+
+void FileDataTreeDock::_select_file(int p_index) {
+	if (p_index == current) {
+		return;
+	}
+	current = p_index;
+	search_index = -1;
+	message = String();
+	_queue_update();
+}
+
+void FileDataTreeDock::_close_file(int p_index) {
+	ERR_FAIL_INDEX(p_index, (int)open_files.size());
+	OpenFile &file = open_files[p_index];
+	file.resource->disconnect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
+	if (file.document.is_valid()) {
+		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
+		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
+	}
+	open_files.remove_at(p_index);
+	if (open_files.is_empty()) {
+		current = -1;
+	} else if (current > p_index) {
+		current--;
+	} else if (current >= (int)open_files.size()) {
+		current = open_files.size() - 1;
+	}
+	_queue_update();
+}
+
+void FileDataTreeDock::_file_selected() {
+	if (updating) {
+		return;
+	}
+	TreeItem *item = files_tree->get_selected();
+	if (item) {
+		_select_file(item->get_metadata(0));
+	}
+}
+
+void FileDataTreeDock::_file_mouse_selected(const Vector2 &p_position, int p_button) {
+	if (MouseButton(p_button) != MouseButton::RIGHT || updating) {
+		return;
+	}
+	TreeItem *item = files_tree->get_selected();
+	if (!item) {
+		return;
+	}
+	file_menu_file = String(item->get_metadata(0));
+	file_menu->clear();
+	file_menu->add_item(TTR("Close"), 0);
+	file_menu->set_position(files_tree->get_screen_position() + p_position);
+	file_menu->reset_size();
+	file_menu->popup();
+}
+
+void FileDataTreeDock::_file_menu_pressed(int p_id) {
+	const int index = file_menu_file.to_int();
+	if (p_id == 0 && index >= 0 && index < (int)open_files.size()) {
+		_close_file(index);
+	}
+}
+
+void FileDataTreeDock::_files_resized() {
+	_update_names();
+}
+
+void FileDataTreeDock::_update_names() {
+	if (!files_tree || !files_tree->get_root()) {
+		return;
+	}
+	const Ref<Font> font = files_tree->get_theme_font(SceneStringName(font));
+	const int font_size = files_tree->get_theme_font_size(SceneStringName(font_size));
+	// The room of the name: the column minus the icon and the paddings. A name that does not fit is shortened in the middle.
+	const float available = files_tree->get_column_width(0) - 36 * EDSCALE;
+	for (TreeItem *item = files_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+		const int index = item->get_metadata(0);
+		if (index < 0 || index >= (int)open_files.size()) {
+			continue;
+		}
+		const OpenFile &file = open_files[index];
+		String name = _file_path_of(file.resource).get_file();
+		if (file.document.is_valid() && file.document->is_unsaved()) {
+			name += " (*)";
+		}
+		const float width = font->get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
+		if (available > 0 && width > available) {
+			name = FileDataTreeModel::elide_middle(name, MAX(int(name.length() * available / width), 5));
+		}
+		item->set_text(0, name);
+	}
+}
+
+void FileDataTreeDock::_update_files() {
+	files_tree->clear();
+	TreeItem *root = files_tree->create_item();
+	const String filter = files_filter->get_text().to_lower();
+	const Ref<Texture2D> icon = get_editor_theme_icon(SNAME("FileDataKind"));
+	for (int i = 0; i < (int)open_files.size(); i++) {
+		const String path = _file_path_of(open_files[i].resource);
+		if (!filter.is_empty() && !path.get_file().to_lower().contains(filter)) {
+			continue;
+		}
+		TreeItem *item = files_tree->create_item(root);
+		item->set_metadata(0, i);
+		item->set_text(0, path.get_file());
+		item->set_icon(0, icon);
+		item->set_icon_modulate(0, _get_kind_color(path));
+		item->set_tooltip_text(0, path);
+		item->set_text(1, path.get_base_dir());
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, _get_color(SNAME("text_dim")));
+		item->set_text_overrun_behavior(1, TextServer::OVERRUN_TRIM_ELLIPSIS);
+		item->set_tooltip_text(1, path);
+		if (i == current) {
+			item->select(0);
+		}
+	}
+	_update_names();
+}
+
+// Nodes
+
+bool FileDataTreeDock::_subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const DataTreeAdapter::Entry &p_entry, const String &p_filter) const {
+	if (p_entry.key.to_lower().contains(p_filter)) {
+		return true;
+	}
+	PackedStringArray path = p_path;
+	path.push_back(p_entry.segment);
+	LocalVector<DataTreeAdapter::Entry> nodes;
+	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), path, nodes);
+	for (const DataTreeAdapter::Entry &node : nodes) {
+		if (_subtree_matches(p_file, path, node, p_filter)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void FileDataTreeDock::_build_children(OpenFile &p_file, TreeItem *p_parent, const PackedStringArray &p_path, const String &p_filter) {
+	LocalVector<DataTreeAdapter::Entry> nodes;
+	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), p_path, nodes);
+	const Ref<Texture2D> icon = get_editor_theme_icon(SNAME("FileDataKind"));
+	for (const DataTreeAdapter::Entry &entry : nodes) {
+		if (!p_filter.is_empty() && !_subtree_matches(p_file, p_path, entry, p_filter)) {
+			continue;
+		}
+		PackedStringArray path = p_path;
+		path.push_back(entry.segment);
+		const String joined = DataTreeAdapter::join_path(path);
+		TreeItem *item = nodes_tree->create_item(p_parent);
+		item->set_text(0, entry.key);
+		item->set_metadata(0, joined);
+		item->set_icon(0, icon);
+		item->set_icon_modulate(0, _get_color(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("kind_list") : SNAME("kind_object")));
+		item->set_text(1, itos(entry.child_count));
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, _get_color(SNAME("text_dim")));
+		item->set_tooltip_text(0, p_file.adapter->format_path(path));
+		node_items[joined] = item;
+		if (!FileDataTreeModel::has_nodes(p_file.adapter.ptr(), path)) {
+			continue;
+		}
+		if (!p_filter.is_empty() || p_file.expanded.has(joined)) {
+			_build_children(p_file, item, path, p_filter);
+			item->set_collapsed(false);
+		} else {
+			nodes_tree->create_item(item); // A child without metadata: replaced when the node opens.
+			item->set_collapsed(true);
+		}
+	}
+}
+
+void FileDataTreeDock::_build_nodes(OpenFile &p_file) {
+	nodes_tree->clear();
+	node_items.clear();
+	TreeItem *root = nodes_tree->create_item();
+	if (p_file.adapter.is_null() || !_get_error(p_file).is_empty()) {
+		return;
+	}
+	const String filter = nodes_filter->get_text().to_lower();
+	Vector<FileDataTreeModel::Attribute> attributes;
+	FileDataTreeModel::get_attributes(p_file.adapter.ptr(), PackedStringArray(), attributes);
+	if (!attributes.is_empty() && filter.is_empty()) {
+		// Values at the top of the file belong to no node: a row of their own, so they can be reached.
+		TreeItem *item = nodes_tree->create_item(root);
+		item->set_text(0, TTR("(top level)"));
+		item->set_metadata(0, String());
+		item->set_icon(0, get_editor_theme_icon(SNAME("FileDataKind")));
+		item->set_icon_modulate(0, _get_color(SNAME("kind_object")));
+		item->set_text(1, itos(attributes.size()));
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, _get_color(SNAME("text_dim")));
+		node_items[String()] = item;
+	}
+	_build_children(p_file, root, PackedStringArray(), filter);
+	const String selected = DataTreeAdapter::join_path(p_file.node);
+	if (!node_items.has(selected)) {
+		p_file.node = _get_default_node(p_file);
+	}
+	TreeItem **item = node_items.getptr(DataTreeAdapter::join_path(p_file.node));
+	if (item) {
+		(*item)->select(0);
+	}
+}
+
+void FileDataTreeDock::_fill_item(OpenFile &p_file, TreeItem *p_item) {
+	TreeItem *child = p_item->get_first_child();
+	if (!child || child->get_metadata(0).get_type() != Variant::NIL) {
+		return;
+	}
+	p_item->remove_child(child);
+	memdelete(child);
+	const bool was_updating = updating;
+	updating = true; // The collapsed state of the new items is no user action.
+	_build_children(p_file, p_item, DataTreeAdapter::split_path(String(p_item->get_metadata(0))), String());
+	updating = was_updating;
+}
+
+void FileDataTreeDock::_fill_expanded(const String &p_path) {
+	OpenFile *file = _get_file();
+	TreeItem **item = node_items.getptr(p_path);
+	if (file && item) {
+		_fill_item(*file, *item);
+	}
+}
+
+void FileDataTreeDock::_node_collapsed(TreeItem *p_item) {
+	OpenFile *file = _get_file();
+	if (updating || !file || !p_item) {
+		return;
+	}
+	const String path = p_item->get_metadata(0);
+	if (p_item->is_collapsed()) {
+		file->expanded.erase(path);
+	} else {
+		file->expanded.insert(path);
+		// The Tree creates no items during a mouse event: filled after it.
+		callable_mp(this, &FileDataTreeDock::_fill_expanded).call_deferred(path);
+	}
+}
+
+void FileDataTreeDock::_node_selected() {
+	OpenFile *file = _get_file();
+	TreeItem *item = nodes_tree->get_selected();
+	if (updating || !file || !item) {
+		return;
+	}
+	file->node = DataTreeAdapter::split_path(String(item->get_metadata(0)));
+	search_index = -1;
+	message = String();
+	_update_attributes();
+	_update_state();
+}
+
+void FileDataTreeDock::_node_activated() {
+	OpenFile *file = _get_file();
+	TreeItem *item = nodes_tree->get_selected();
+	if (!file || !item) {
+		return;
+	}
+	const String joined = item->get_metadata(0);
+	if (FileDataTreeModel::is_record_list(file->adapter.ptr(), file->node) && DataTableEditor::get_singleton()) {
+		// A list of records is a table: the Tables dock shows it.
+		DataTableEditor::get_singleton()->edit(file->resource, joined);
+		DataTableEditor::get_singleton()->make_visible();
+		return;
+	}
+	if (item->get_first_child()) {
+		item->set_collapsed(!item->is_collapsed());
+	}
+}
+
+void FileDataTreeDock::_node_mouse_selected(const Vector2 &p_position, int p_button) {
+	OpenFile *file = _get_file();
+	if (MouseButton(p_button) != MouseButton::RIGHT || updating || !file) {
+		return;
+	}
+	const bool editing = _is_editing();
+	const bool root = file->node.is_empty();
+	node_menu->clear();
+	node_menu->add_item(TTR("Add Node"), NODE_ADD);
+	node_menu->add_item(TTR("Duplicate"), NODE_DUPLICATE);
+	node_menu->add_item(TTR("Rename"), NODE_RENAME);
+	node_menu->add_item(TTR("Delete"), NODE_DELETE);
+	node_menu->add_separator();
+	node_menu->add_item(TTR("Move Up"), NODE_MOVE_UP);
+	node_menu->add_item(TTR("Move Down"), NODE_MOVE_DOWN);
+	node_menu->add_separator();
+	node_menu->add_item(TTR("Copy Path"), NODE_COPY_PATH);
+	for (const int id : { NODE_ADD, NODE_DUPLICATE, NODE_RENAME, NODE_DELETE, NODE_MOVE_UP, NODE_MOVE_DOWN }) {
+		node_menu->set_item_disabled(node_menu->get_item_index(id), !editing || (root && id != NODE_ADD));
+	}
+	node_menu->set_position(nodes_tree->get_screen_position() + p_position);
+	node_menu->reset_size();
+	node_menu->popup();
+}
+
+void FileDataTreeDock::_select_node(OpenFile &p_file, const PackedStringArray &p_path) {
+	p_file.node = p_path;
+	for (int i = 0; i < p_path.size(); i++) {
+		p_file.expanded.insert(DataTreeAdapter::join_path(_slice_path(p_path, i)));
+	}
+	_update();
+}
+
+// Attributes
+
+String FileDataTreeDock::_get_selected_attribute() const {
+	TreeItem *item = attribute_tree->get_selected();
+	return item ? String(item->get_metadata(0)) : String();
+}
+
+void FileDataTreeDock::_update_attributes() {
+	const String selected = _get_selected_attribute();
+	attribute_tree->clear();
+	TreeItem *root = attribute_tree->create_item();
+	OpenFile *file = _get_file();
+	if (!file || file->adapter.is_null() || !_get_error(*file).is_empty()) {
+		return;
+	}
+	const bool editing = _is_editing();
+	const String query = search_edit->get_text().to_lower();
+	Vector<FileDataTreeModel::Attribute> attributes;
+	FileDataTreeModel::get_attributes(file->adapter.ptr(), file->node, attributes);
+	for (const FileDataTreeModel::Attribute &attribute : attributes) {
+		const String value_text = FileDataTreeModel::get_value_text(attribute.value);
+		if (!query.is_empty() && !attribute.name.to_lower().contains(query) && !value_text.to_lower().contains(query)) {
+			continue;
+		}
+		TreeItem *item = attribute_tree->create_item(root);
+		item->set_metadata(0, attribute.segment);
+		item->set_text(0, attribute.name);
+		item->set_text(1, FileDataTreeModel::get_type_name(attribute.type));
+		item->set_text(2, value_text);
+		item->set_tooltip_text(2, value_text);
+		if (attribute.type == Variant::INT || attribute.type == Variant::FLOAT) {
+			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
+			item->set_custom_color(2, _get_color(SNAME("number")));
+		} else if (attribute.type == Variant::NIL) {
+			item->set_custom_color(2, _get_color(SNAME("text_faint")));
+		}
+		item->set_editable(2, editing && attribute.type != Variant::BOOL);
+		if (attribute.segment == selected) {
+			item->select(2);
+		}
+	}
+}
+
+void FileDataTreeDock::_attribute_edited() {
+	OpenFile *file = _get_file();
+	TreeItem *item = attribute_tree->get_edited();
+	if (updating || !file || !item || attribute_tree->get_edited_column() != 2) {
+		return;
+	}
+	PackedStringArray path = file->node;
+	path.push_back(String(item->get_metadata(0)));
+	const Variant old_value = file->adapter->get_value(path);
+	const Variant::Type type = old_value.get_type() == Variant::NIL ? Variant::STRING : old_value.get_type();
+	Variant value;
+	if (!FileDataTreeModel::parse_value(item->get_text(2), type, value)) {
+		_show_message(vformat(TTR("\"%s\" is not a valid %s."), item->get_text(2), FileDataTreeModel::get_type_name(type)));
+		_queue_update();
+		return;
+	}
+	if (value.get_type() == old_value.get_type() && value == old_value) {
+		_queue_update();
+		return;
+	}
+	String before;
+	if (!_begin_edit(before)) {
+		_queue_update();
+		return;
+	}
+	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, value));
+}
+
+void FileDataTreeDock::_toggle_bool(const String &p_segment) {
+	OpenFile *file = _get_file();
+	String before;
+	if (!file || !_begin_edit(before)) {
+		return;
+	}
+	PackedStringArray path = file->node;
+	path.push_back(p_segment);
+	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(file->adapter->get_value(path))));
+}
+
+void FileDataTreeDock::_attribute_activated() {
+	TreeItem *item = attribute_tree->get_selected();
+	OpenFile *file = _get_file();
+	if (!item || !file || !_is_editing()) {
+		return;
+	}
+	const String segment = item->get_metadata(0);
+	PackedStringArray path = file->node;
+	path.push_back(segment);
+	const int column = attribute_tree->get_selected_column();
+	if (column == 2 && file->adapter->get_value(path).get_type() == Variant::BOOL) {
+		_toggle_bool(segment);
+	} else if (column == 1) {
+		type_menu->clear();
+		for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
+			type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
+			type_menu->set_item_checked(type_menu->get_item_index(type), type == file->adapter->get_value(path).get_type());
+		}
+		type_menu->set_position(DisplayServer::get_singleton()->mouse_get_position());
+		type_menu->reset_size();
+		type_menu->popup();
+	}
+}
+
+void FileDataTreeDock::_attribute_mouse_selected(const Vector2 &p_position, int p_button) {
+	OpenFile *file = _get_file();
+	if (MouseButton(p_button) != MouseButton::RIGHT || updating || !file) {
+		return;
+	}
+	const bool editing = _is_editing();
+	const String segment = _get_selected_attribute();
+	attribute_menu->clear();
+	attribute_menu->add_item(TTR("Add Attribute"), ATTRIBUTE_ADD);
+	attribute_menu->add_item(TTR("Rename"), ATTRIBUTE_RENAME);
+	attribute_menu->add_item(TTR("Delete"), ATTRIBUTE_DELETE);
+	attribute_menu->add_separator();
+	PackedStringArray path = file->node;
+	path.push_back(segment);
+	type_menu->clear();
+	for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
+		type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
+		type_menu->set_item_checked(type_menu->get_item_index(type), type == file->adapter->get_value(path).get_type());
+	}
+	attribute_menu->add_submenu_node_item(TTR("Change Type"), type_menu, ATTRIBUTE_TYPE_BASE);
+	attribute_menu->add_separator();
+	attribute_menu->add_item(TTR("Copy Path"), ATTRIBUTE_COPY_PATH);
+	attribute_menu->add_item(TTR("Copy Value"), ATTRIBUTE_COPY_VALUE);
+	for (const int id : { ATTRIBUTE_ADD, ATTRIBUTE_RENAME, ATTRIBUTE_DELETE, ATTRIBUTE_TYPE_BASE }) {
+		attribute_menu->set_item_disabled(attribute_menu->get_item_index(id), !editing || (id != ATTRIBUTE_ADD && segment.is_empty()));
+	}
+	attribute_menu->set_position(attribute_tree->get_screen_position() + p_position);
+	attribute_menu->reset_size();
+	attribute_menu->popup();
+}
+
+void FileDataTreeDock::_search_changed(const String &p_text) {
+	search_index = -1;
+	_update_attributes();
+}
+
+void FileDataTreeDock::_search_submitted(const String &p_text) {
+	OpenFile *file = _get_file();
+	if (!file || p_text.is_empty()) {
+		return;
+	}
+	// Enter goes to the next node that holds the text in a name or a value.
+	const Vector<PackedStringArray> found = file->adapter->find(p_text, 500);
+	if (found.is_empty()) {
+		_show_message(TTR("No match."));
+		return;
+	}
+	search_index = (search_index + 1) % found.size();
+	PackedStringArray node = found[search_index];
+	if (!node.is_empty() && file->adapter->get_kind(node) == DataTreeAdapter::NODE_KIND_VALUE) {
+		node = _slice_path(node, node.size() - 1);
+	}
+	_select_node(*file, node);
+}
+
+// State
+
+void FileDataTreeDock::_update_state() {
+	OpenFile *file = _get_file();
+	const bool has_file = file != nullptr;
+	content_box->set_visible(has_file);
+	empty_box->set_visible(!has_file);
+	if (!has_file) {
+		mode_switch->set_document(Ref<EditorDataDocument>(), EditorDataDocument::tree_dock());
+		return;
+	}
+	if (mode_switch->get_document() != file->document) {
+		mode_switch->set_document(file->document, EditorDataDocument::tree_dock());
+	}
+	const bool editing = _is_editing();
+	const String error = _get_error(*file);
+	const bool root = file->node.is_empty();
+	const String segment = _get_selected_attribute();
+
+	// The node buttons, off in View Mode (`tree-dock-view.png`).
+	node_add_button->set_disabled(!editing);
+	node_duplicate_button->set_disabled(!editing || root);
+	node_delete_button->set_disabled(!editing || root);
+	bool can_rename = editing && !root;
+	if (can_rename) {
+		can_rename = file->adapter->get_kind(_slice_path(file->node, file->node.size() - 1)) != DataTreeAdapter::NODE_KIND_INDEXED;
+	}
+	node_rename_button->set_disabled(!can_rename);
+	node_up_button->set_disabled(!editing || root || _get_sibling_target(*file, true) < 0);
+	node_down_button->set_disabled(!editing || root || _get_sibling_target(*file, false) < 0);
+	attribute_add_button->set_disabled(!editing);
+	attribute_rename_button->set_disabled(!editing || segment.is_empty() || file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED);
+	attribute_delete_button->set_disabled(!editing || segment.is_empty());
+	undo_button->set_disabled(!editing || !file->document->has_undo());
+	redo_button->set_disabled(!editing || !file->document->has_redo());
+
+	const String path = file->adapter->format_path(file->node);
+	path_label->set_text(path.is_empty() ? TTR("(top level)") : path);
+
+	const String name = _file_path_of(file->resource).get_file();
+	notice_bar->set_visible(!editing);
+	if (!error.is_empty()) {
+		notice_label->set_text(error);
+	} else {
+		notice_label->set_text(vformat(TTR("View Mode: this tree mirrors %s. Edit the file in the script editor, or switch to Edit Mode."), name));
+	}
+	_update_status();
+}
+
+void FileDataTreeDock::_update_status() {
+	const OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const int count = _get_error(*file).is_empty() ? FileDataTreeModel::count_nodes(file->adapter.ptr(), PackedStringArray()) : 0;
+	String text = _file_path_of(file->resource).get_file() + String(U" \u00B7 ") + vformat(TTRN("%d node", "%d nodes", count), count);
+	const bool editing = _is_editing();
+	if (!editing) {
+		text += String(U" \u00B7 ") + TTR("read-only");
+	}
+	if (!message.is_empty()) {
+		text += String(U" \u00B7 ") + message;
+	}
+	status_label->set_text(text);
+	String note = file->adapter->get_text_notice();
+	if (note.is_empty() && editing) {
+		note = TTR("file locked in the script editor");
+	}
+	lock_label->set_text(note);
+}
+
+void FileDataTreeDock::_update() {
+	update_queued = false;
+	updating = true;
+	OpenFile *file = _get_file();
+	_update_files();
+	if (file) {
+		_build_nodes(*file);
+	} else {
+		nodes_tree->clear();
+		node_items.clear();
+	}
+	_update_attributes();
+	updating = false;
+	_update_state();
+}
+
+void FileDataTreeDock::_queue_update() {
+	if (update_queued) {
+		return;
+	}
+	update_queued = true;
+	callable_mp(this, &FileDataTreeDock::_update).call_deferred();
+}
+
+void FileDataTreeDock::_document_changed() {
+	_queue_update();
+}
+
+void FileDataTreeDock::_show_message(const String &p_message) {
+	message = p_message;
+	_update_status();
+}
+
+// Edits
+
+bool FileDataTreeDock::_begin_edit(String &r_before) {
+	OpenFile *file = _get_file();
+	if (!file || !_is_editing()) {
+		return false;
+	}
+	r_before = _text_of(file->resource);
+	return true;
+}
+
+void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before, Error p_error) {
+	OpenFile *file = _get_file();
+	ERR_FAIL_NULL(file);
+	Ref<TextFile> text_file = file->resource;
+	const String after = _text_of(file->resource);
+	if (p_error != OK) {
+		if (after != p_before) {
+			text_file->set_text(p_before);
+		}
+		_show_message(vformat(TTR("Not done: %s"), error_names[p_error]));
+		_queue_update();
+		return;
+	}
+	if (after == p_before) {
+		_show_message(TTR("Nothing changed."));
+		_queue_update();
+		return;
+	}
+	// The edit was made on the data of the file. Its text goes back, and the document takes the new text as one undo step.
+	text_file->set_text(p_before);
+	file->document->commit_text(after, p_name);
+	message = p_name;
+	_queue_update();
+}
+
+int FileDataTreeDock::_get_sibling_target(const OpenFile &p_file, bool p_up) const {
+	if (p_file.node.is_empty()) {
+		return -1;
+	}
+	const PackedStringArray parent = _slice_path(p_file.node, p_file.node.size() - 1);
+	LocalVector<DataTreeAdapter::Entry> siblings;
+	p_file.adapter->get_children(parent, 0, -1, siblings);
+	int index = -1;
+	for (int i = 0; i < (int)siblings.size(); i++) {
+		if (siblings[i].segment == p_file.node[p_file.node.size() - 1]) {
+			index = i;
+			break;
+		}
+	}
+	if (index < 0) {
+		return -1;
+	}
+	// The neighbor is the next node; attributes in between do not count.
+	for (int i = index + (p_up ? -1 : 1); i >= 0 && i < (int)siblings.size(); i += p_up ? -1 : 1) {
+		if (siblings[i].kind != DataTreeAdapter::NODE_KIND_VALUE) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void FileDataTreeDock::_node_action(int p_action) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const String segment = file->node.is_empty() ? String() : file->node[file->node.size() - 1];
+	const PackedStringArray parent = file->node.is_empty() ? PackedStringArray() : _slice_path(file->node, file->node.size() - 1);
+	switch (p_action) {
+		case NODE_COPY_PATH: {
+			DisplayServer::get_singleton()->clipboard_set(file->adapter->format_path(file->node));
+			_show_message(TTR("Path copied."));
+		} break;
+		case NODE_ADD: {
+			if (_is_editing()) {
+				const bool indexed = file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED;
+				_name_dialog_requested(NAME_ADD_NODE, DataTreeAdapter::join_path(file->node), indexed ? String() : FileDataTreeModel::get_unique_name(file->adapter.ptr(), file->node, "node"));
+			}
+		} break;
+		case NODE_RENAME: {
+			if (_is_editing() && !file->node.is_empty()) {
+				_name_dialog_requested(NAME_RENAME_NODE, DataTreeAdapter::join_path(file->node), segment);
+			}
+		} break;
+		case NODE_DELETE: {
+			String before;
+			if (file->node.is_empty() || !_begin_edit(before)) {
+				return;
+			}
+			const PackedStringArray removed = file->node;
+			const Error error = file->adapter->remove(removed);
+			if (error == OK) {
+				file->node = parent;
+			}
+			_finish_edit(TTR("Delete Node"), before, error);
+		} break;
+		case NODE_DUPLICATE: {
+			String before;
+			if (file->node.is_empty() || !_begin_edit(before)) {
+				return;
+			}
+			const Variant copy = file->adapter->get_container(file->node);
+			Error error = ERR_DOES_NOT_EXIST;
+			PackedStringArray duplicate_path = parent;
+			if (copy.get_type() != Variant::NIL) {
+				if (file->adapter->get_kind(parent) == DataTreeAdapter::NODE_KIND_INDEXED) {
+					const int count = file->adapter->get_child_count(parent);
+					error = file->adapter->add_value(parent, String(), copy);
+					duplicate_path.push_back(itos(count));
+					if (error == OK && segment.is_valid_int()) {
+						error = file->adapter->move(duplicate_path, segment.to_int() + 1);
+						duplicate_path.set(duplicate_path.size() - 1, itos(segment.to_int() + 1));
+					}
+				} else {
+					const String key = FileDataTreeModel::get_unique_name(file->adapter.ptr(), parent, segment);
+					error = file->adapter->add_value(parent, key, copy);
+					duplicate_path.push_back(key);
+				}
+			}
+			if (error == OK) {
+				file->node = duplicate_path;
+			}
+			_finish_edit(TTR("Duplicate Node"), before, error);
+		} break;
+		case NODE_MOVE_UP:
+		case NODE_MOVE_DOWN: {
+			String before;
+			const int target = _get_sibling_target(*file, p_action == NODE_MOVE_UP);
+			if (target < 0 || !_begin_edit(before)) {
+				return;
+			}
+			const Error error = file->adapter->move(file->node, target);
+			if (error == OK) {
+				PackedStringArray moved = parent;
+				moved.push_back(segment.is_valid_int() ? itos(target) : segment); // A list renumbers; a named node keeps its name.
+				file->node = moved;
+			}
+			_finish_edit(p_action == NODE_MOVE_UP ? TTR("Move Node Up") : TTR("Move Node Down"), before, error);
+		} break;
+	}
+}
+
+void FileDataTreeDock::_attribute_action(int p_action) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const String segment = _get_selected_attribute();
+	PackedStringArray path = file->node;
+	path.push_back(segment);
+	switch (p_action) {
+		case ATTRIBUTE_COPY_PATH: {
+			DisplayServer::get_singleton()->clipboard_set(file->adapter->format_path(segment.is_empty() ? file->node : path));
+			_show_message(TTR("Path copied."));
+		} break;
+		case ATTRIBUTE_COPY_VALUE: {
+			if (!segment.is_empty()) {
+				const Variant value = file->adapter->get_value(path);
+				DisplayServer::get_singleton()->clipboard_set(value.get_type() == Variant::ARRAY ? JSON::stringify(value) : String(value));
+				_show_message(TTR("Value copied."));
+			}
+		} break;
+		case ATTRIBUTE_ADD: {
+			if (_is_editing()) {
+				const bool indexed = file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED;
+				_name_dialog_requested(NAME_ADD_ATTRIBUTE, DataTreeAdapter::join_path(file->node), indexed ? String() : FileDataTreeModel::get_unique_name(file->adapter.ptr(), file->node, "attribute"));
+			}
+		} break;
+		case ATTRIBUTE_RENAME: {
+			if (_is_editing() && !segment.is_empty()) {
+				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, DataTreeAdapter::join_path(path), segment);
+			}
+		} break;
+		case ATTRIBUTE_DELETE: {
+			String before;
+			if (segment.is_empty() || !_begin_edit(before)) {
+				return;
+			}
+			_finish_edit(TTR("Delete Attribute"), before, file->adapter->remove(path));
+		} break;
+	}
+}
+
+void FileDataTreeDock::_type_chosen(int p_id) {
+	const String segment = _get_selected_attribute();
+	if (!segment.is_empty()) {
+		_set_attribute_type(segment, Variant::Type(p_id));
+	}
+}
+
+void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Type p_type) {
+	OpenFile *file = _get_file();
+	String before;
+	if (!file || !_begin_edit(before)) {
+		return;
+	}
+	PackedStringArray path = file->node;
+	path.push_back(p_segment);
+	const Variant old_value = file->adapter->get_value(path);
+	if (old_value.get_type() == p_type) {
+		return;
+	}
+	Variant value;
+	if (!FileDataTreeModel::convert_value(old_value, p_type, value)) {
+		_show_message(vformat(TTR("\"%s\" cannot become a %s."), FileDataTreeModel::get_value_text(old_value), FileDataTreeModel::get_type_name(p_type)));
+		return;
+	}
+	_finish_edit(TTR("Change Attribute Type"), before, file->adapter->set_value(path, value));
+}
+
+void FileDataTreeDock::_name_dialog_requested(NameDialogAction p_action, const String &p_target, const String &p_text) {
+	const OpenFile *file = _get_file();
+	ERR_FAIL_NULL(file);
+	name_action = p_action;
+	name_target = p_target;
+	const bool adds = p_action == NAME_ADD_NODE || p_action == NAME_ADD_ATTRIBUTE;
+	const bool indexed = adds && file->adapter->get_kind(DataTreeAdapter::split_path(p_target)) == DataTreeAdapter::NODE_KIND_INDEXED;
+	name_dialog->set_ok_button_text(adds ? TTR("Add") : TTR("Rename"));
+	switch (p_action) {
+		case NAME_ADD_NODE:
+			name_dialog->set_title(TTR("Add Node"));
+			break;
+		case NAME_RENAME_NODE:
+			name_dialog->set_title(TTR("Rename Node"));
+			break;
+		case NAME_ADD_ATTRIBUTE:
+			name_dialog->set_title(TTR("Add Attribute"));
+			break;
+		case NAME_RENAME_ATTRIBUTE:
+			name_dialog->set_title(TTR("Rename Attribute"));
+			break;
+	}
+	name_edit->get_parent_control()->set_visible(!indexed);
+	name_type->get_parent_control()->set_visible(adds);
+	name_type->clear();
+	if (p_action == NAME_ADD_NODE) {
+		name_type->add_item(TTR("Object"), DataTreeAdapter::NODE_KIND_NAMED);
+		name_type->add_item(TTR("List"), DataTreeAdapter::NODE_KIND_INDEXED);
+	} else if (p_action == NAME_ADD_ATTRIBUTE) {
+		for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), DataTreeAdapter::split_path(p_target))) {
+			name_type->add_item(FileDataTreeModel::get_type_name(type), type);
+		}
+		name_type->select(0);
+	}
+	name_edit->set_text(p_text);
+	name_dialog->reset_size();
+	name_dialog->popup_centered_clamped(Size2(380, 0) * EDSCALE);
+	name_edit->select_all();
+	name_edit->grab_focus();
+	_name_text_changed(p_text);
+}
+
+void FileDataTreeDock::_name_text_changed(const String &p_text) {
+	const OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const String text = p_text.strip_edges();
+	const bool indexed = !name_edit->get_parent_control()->is_visible();
+	String note;
+	if (!indexed) {
+		if (text.is_empty()) {
+			note = TTR("Enter a name.");
+		} else {
+			const bool renames = name_action == NAME_RENAME_NODE || name_action == NAME_RENAME_ATTRIBUTE;
+			const PackedStringArray target = DataTreeAdapter::split_path(name_target);
+			const PackedStringArray parent = renames ? _slice_path(target, target.size() - 1) : target;
+			LocalVector<DataTreeAdapter::Entry> siblings;
+			file->adapter->get_children(parent, 0, -1, siblings);
+			for (const DataTreeAdapter::Entry &sibling : siblings) {
+				if ((sibling.key == text || sibling.segment == text) && !(renames && sibling.segment == target[target.size() - 1])) {
+					note = TTR("A child with this name exists.");
+					break;
+				}
+			}
+			if (renames && note.is_empty() && text == target[target.size() - 1]) {
+				note = TTR("This is the name already.");
+			}
+		}
+	}
+	name_message->set_text(note);
+	name_dialog->get_ok_button()->set_disabled(!note.is_empty());
+}
+
+void FileDataTreeDock::_name_confirmed() {
+	OpenFile *file = _get_file();
+	String before;
+	if (!file || !_begin_edit(before)) {
+		return;
+	}
+	const String text = name_edit->get_text().strip_edges();
+	const PackedStringArray target = DataTreeAdapter::split_path(name_target);
+	switch (name_action) {
+		case NAME_ADD_NODE: {
+			const int kind = name_type->get_selected_id();
+			const Error error = file->adapter->add_container(target, text, DataTreeAdapter::NodeKind(kind));
+			if (error == OK && file->adapter->get_kind(target) == DataTreeAdapter::NODE_KIND_NAMED) {
+				PackedStringArray added = target;
+				added.push_back(text);
+				file->node = added;
+				file->expanded.insert(name_target);
+			}
+			_finish_edit(TTR("Add Node"), before, error);
+		} break;
+		case NAME_RENAME_NODE: {
+			const Error error = file->adapter->rename(target, text);
+			if (error == OK) {
+				PackedStringArray renamed = _slice_path(target, target.size() - 1);
+				renamed.push_back(text);
+				file->node = renamed;
+			}
+			_finish_edit(TTR("Rename Node"), before, error);
+		} break;
+		case NAME_ADD_ATTRIBUTE: {
+			const Variant::Type type = Variant::Type(name_type->get_selected_id());
+			_finish_edit(TTR("Add Attribute"), before, file->adapter->add_value(target, text, _default_value(type)));
+		} break;
+		case NAME_RENAME_ATTRIBUTE: {
+			_finish_edit(TTR("Rename Attribute"), before, file->adapter->rename(target, text));
+		} break;
+	}
+}
+
+void FileDataTreeDock::_undo() {
+	OpenFile *file = _get_file();
+	if (file && _is_editing()) {
+		const String name = file->document->undo();
+		_show_message(name.is_empty() ? TTR("Nothing to undo.") : vformat(TTR("Undo: %s"), name));
+		_queue_update();
+	}
+}
+
+void FileDataTreeDock::_redo() {
+	OpenFile *file = _get_file();
+	if (file && _is_editing()) {
+		const String name = file->document->redo();
+		_show_message(name.is_empty() ? TTR("Nothing to redo.") : vformat(TTR("Redo: %s"), name));
+		_queue_update();
+	}
+}
+
+// Setup
+
+void FileDataTreeDock::_apply_style() {
+	// The controls get their look from the editor theme (type variations of DataFileStyles); items are colored from its palette.
+	for (Button *button : { node_add_button, node_duplicate_button, node_rename_button, node_delete_button, node_up_button, node_down_button, attribute_add_button, attribute_rename_button, attribute_delete_button, undo_button, redo_button }) {
+		button->set_theme_type_variation(SNAME("FileDataButton"));
+		button->set_custom_minimum_size(Size2(24, 24) * EDSCALE);
+	}
+	layout_button->set_theme_type_variation(SNAME("FileDataFlatButton"));
+	for (LineEdit *edit : { files_filter, nodes_filter, search_edit, name_edit }) {
+		edit->set_theme_type_variation(SNAME("FileDataLineEdit"));
+	}
+	name_type->set_theme_type_variation(SNAME("FileDataOptionButton"));
+	files_tree->set_theme_type_variation(SNAME("FileDataList"));
+	nodes_tree->set_theme_type_variation(SNAME("FileDataList"));
+	attribute_tree->set_theme_type_variation(SNAME("FileDataAttributeTable"));
+	for (PanelContainer *bar : { files_head, nodes_head, toolbar }) {
+		bar->set_theme_type_variation(SNAME("FileDataHeadBar"));
+	}
+	path_bar->set_theme_type_variation(SNAME("FileDataHeaderCell"));
+	notice_bar->set_theme_type_variation(SNAME("FileDataNoticeBar"));
+	status_bar->set_theme_type_variation(SNAME("FileDataTitleBar"));
+	left_panel->set_theme_type_variation(SNAME("FileDataPanel"));
+	right_panel->set_theme_type_variation(SNAME("FileDataPanel"));
+	for (Label *label : { files_head_label, nodes_head_label }) {
+		label->set_theme_type_variation(SNAME("FileDataSmallHeadLabel"));
+	}
+	path_label->set_theme_type_variation(SNAME("FileDataTypeLabel"));
+	path_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("source"), SNAME("EditorFonts")));
+	notice_label->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
+	status_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
+	lock_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
+	empty_label->set_theme_type_variation(SNAME("FileDataLabel"));
+	name_message->set_theme_type_variation(SNAME("FileDataWarningLabel"));
+	undo_button->set_button_icon(get_editor_theme_icon(SNAME("UndoRedo")));
+	redo_button->set_button_icon(get_editor_theme_icon(SNAME("Redo")));
+	if (updating) {
+		return;
+	}
+	_queue_update();
+}
+
+void FileDataTreeDock::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			if (attribute_tree) {
+				_apply_style();
+			}
+		} break;
+	}
+}
+
+void FileDataTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
+	if (!is_visible_in_tree() || !p_event->is_pressed() || !_is_editing()) {
+		return;
+	}
+	Control *focus = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
+	if (!focus || !is_ancestor_of(focus) || Object::cast_to<LineEdit>(focus)) {
+		return;
+	}
+	if (ED_IS_SHORTCUT("ui_undo", p_event)) {
+		_undo();
+		accept_event();
+	} else if (ED_IS_SHORTCUT("ui_redo", p_event)) {
+		_redo();
+		accept_event();
+	}
+}
+
+void FileDataTreeDock::_filesystem_changed() {
+	// A file that was deleted or moved away closes.
+	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
+		const String path = open_files[i].resource->get_path();
+		if (path.is_resource_file() && !FileAccess::exists(path)) {
+			_close_file(i);
+		}
+	}
+}
+
+bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
+	const Resource *resource = Object::cast_to<Resource>(p_object);
+	if (!resource) {
+		return false;
+	}
+	// The cheap checks first: the adapters are built only for a file the dock would take.
+	return FileDataTreeModel::is_tree_file(Ref<Resource>(const_cast<Resource *>(resource))) && !DataTableEditor::can_open_automatically(p_object);
+}
+
+void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_node) {
+	if (p_resource.is_null()) {
+		return;
+	}
+	int index = -1;
+	for (int i = 0; i < (int)open_files.size(); i++) {
+		if (open_files[i].resource == p_resource) {
+			index = i;
+			break;
+		}
+	}
+	if (index < 0) {
+		const Ref<DataTreeAdapter> adapter = FileDataTreeModel::create_adapter(p_resource);
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_resource);
+		if (adapter.is_null() || document.is_null()) {
+			return;
+		}
+		open_files.push_back(OpenFile());
+		OpenFile &file = open_files[open_files.size() - 1];
+		file.resource = p_resource;
+		file.adapter = adapter;
+		file.document = document;
+		file.node = _get_default_node(file);
+		p_resource->connect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
+		document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
+		document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
+		index = open_files.size() - 1;
+	}
+	current = index;
+	OpenFile &opened = open_files[index];
+	if (!p_node.is_empty()) {
+		const PackedStringArray path = DataTreeAdapter::split_path(p_node);
+		for (int i = 0; i < path.size(); i++) {
+			opened.expanded.insert(DataTreeAdapter::join_path(_slice_path(path, i)));
+		}
+		opened.node = path;
+	}
+	message = String();
+	_queue_update();
+}
+
+FileDataTreeDock::FileDataTreeDock() {
+	singleton = this;
+	set_name(TTRC("Tree"));
+	set_icon_name("Tree");
+	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("bottom_panels/toggle_file_data_tree_bottom_panel", TTRC("Toggle Tree Dock")));
+	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
+	set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
+	set_global(false);
+	set_transient(true);
+	set_custom_minimum_size(Size2(0, 320) * EDSCALE);
+	set_process_shortcut_input(true);
+
+	HSplitContainer *split = memnew(HSplitContainer);
+	add_child(split);
+
+	// Left: Files above Nodes.
+	left_panel = memnew(PanelContainer);
+	left_panel->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
+	split->add_child(left_panel);
+	VBoxContainer *left = memnew(VBoxContainer);
+	left->add_theme_constant_override("separation", 0);
+	left_panel->add_child(left);
+
+	VBoxContainer *files_pane = memnew(VBoxContainer);
+	files_pane->add_theme_constant_override("separation", 0);
+	files_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	left->add_child(files_pane);
+	files_head = memnew(PanelContainer);
+	files_pane->add_child(files_head);
+	HBoxContainer *files_row = memnew(HBoxContainer);
+	files_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	files_head->add_child(files_row);
+	files_head_label = memnew(Label(TTR("Files").to_upper()));
+	files_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	files_row->add_child(files_head_label);
+	files_filter = _make_filter(files_pane);
+	files_filter->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_filter_changed));
+	files_tree = memnew(Tree);
+	files_tree->set_columns(2);
+	files_tree->set_hide_root(true);
+	files_tree->set_column_expand(0, true);
+	files_tree->set_column_expand(1, false);
+	files_tree->set_column_custom_minimum_width(1, 100 * EDSCALE);
+	files_tree->set_column_clip_content(0, true);
+	files_tree->set_select_mode(Tree::SELECT_ROW);
+	files_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	files_tree->connect("item_selected", callable_mp(this, &FileDataTreeDock::_file_selected));
+	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTreeDock::_file_mouse_selected));
+	files_tree->connect(SceneStringName(resized), callable_mp(this, &FileDataTreeDock::_files_resized));
+	files_pane->add_child(files_tree);
+
+	VBoxContainer *nodes_pane = memnew(VBoxContainer);
+	nodes_pane->add_theme_constant_override("separation", 0);
+	nodes_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	left->add_child(nodes_pane);
+	nodes_head = memnew(PanelContainer);
+	nodes_pane->add_child(nodes_head);
+	HBoxContainer *nodes_row = memnew(HBoxContainer);
+	nodes_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	nodes_head->add_child(nodes_row);
+	nodes_head_label = memnew(Label(TTR("Nodes").to_upper()));
+	nodes_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	nodes_row->add_child(nodes_head_label);
+	node_add_button = _make_button(U"+", TTR("Add a node below the selected one."));
+	node_add_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_ADD)));
+	nodes_row->add_child(node_add_button);
+	node_duplicate_button = _make_button(TTR("Duplicate"), TTR("Copy the selected node next to itself."));
+	node_duplicate_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_DUPLICATE)));
+	nodes_row->add_child(node_duplicate_button);
+	node_rename_button = _make_button(TTR("Rename"), TTR("Rename the selected node."));
+	node_rename_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_RENAME)));
+	nodes_row->add_child(node_rename_button);
+	node_delete_button = _make_button(TTR("Delete"), TTR("Delete the selected node."));
+	node_delete_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_DELETE)));
+	nodes_row->add_child(node_delete_button);
+	node_up_button = _make_button(U"↑", TTR("Move the selected node up."));
+	node_up_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_MOVE_UP)));
+	nodes_row->add_child(node_up_button);
+	node_down_button = _make_button(U"↓", TTR("Move the selected node down."));
+	node_down_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_node_action).bind(int(NODE_MOVE_DOWN)));
+	nodes_row->add_child(node_down_button);
+	nodes_filter = _make_filter(nodes_pane);
+	nodes_filter->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_filter_changed));
+	nodes_tree = memnew(Tree);
+	nodes_tree->set_columns(2);
+	nodes_tree->set_hide_root(true);
+	nodes_tree->set_column_expand(0, true);
+	nodes_tree->set_column_expand(1, false);
+	nodes_tree->set_column_custom_minimum_width(1, 40 * EDSCALE);
+	nodes_tree->set_select_mode(Tree::SELECT_ROW);
+	nodes_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	nodes_tree->connect("item_selected", callable_mp(this, &FileDataTreeDock::_node_selected));
+	nodes_tree->connect("item_collapsed", callable_mp(this, &FileDataTreeDock::_node_collapsed));
+	nodes_tree->connect("item_activated", callable_mp(this, &FileDataTreeDock::_node_activated));
+	nodes_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTreeDock::_node_mouse_selected));
+	nodes_pane->add_child(nodes_tree);
+
+	// Right: toolbar, path, attribute table, status; or the empty state.
+	right_panel = memnew(PanelContainer);
+	right_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	split->add_child(right_panel);
+	VBoxContainer *right = memnew(VBoxContainer);
+	right->add_theme_constant_override("separation", 0);
+	right_panel->add_child(right);
+
+	content_box = memnew(VBoxContainer);
+	content_box->add_theme_constant_override("separation", 0);
+	content_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	right->add_child(content_box);
+
+	toolbar = memnew(PanelContainer);
+	content_box->add_child(toolbar);
+	HBoxContainer *tools = memnew(HBoxContainer);
+	tools->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar->add_child(tools);
+	mode_switch = memnew(FileDataModeSwitch);
+	tools->add_child(mode_switch);
+	tools->add_child(memnew(VSeparator));
+	attribute_add_button = _make_button(String(U"+ ") + TTR("Attribute"), TTR("Add an attribute to the selected node."));
+	attribute_add_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_attribute_action).bind(int(ATTRIBUTE_ADD)));
+	tools->add_child(attribute_add_button);
+	attribute_rename_button = _make_button(TTR("Rename"), TTR("Rename the selected attribute."));
+	attribute_rename_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_attribute_action).bind(int(ATTRIBUTE_RENAME)));
+	tools->add_child(attribute_rename_button);
+	attribute_delete_button = _make_button(TTR("Delete"), TTR("Delete the selected attribute."));
+	attribute_delete_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_attribute_action).bind(int(ATTRIBUTE_DELETE)));
+	tools->add_child(attribute_delete_button);
+	tools->add_child(memnew(VSeparator));
+	undo_button = _make_button(String(), TTR("Undo"));
+	undo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_undo));
+	tools->add_child(undo_button);
+	redo_button = _make_button(String(), TTR("Redo"));
+	redo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_redo));
+	tools->add_child(redo_button);
+	Control *spacer = memnew(Control);
+	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	tools->add_child(spacer);
+	layout_button = memnew(MenuButton);
+	layout_button->set_text(TTR("Layout: none") + String(U" \u25BE"));
+	layout_button->set_tooltip_text(TTR("The DataLayout of the selected node. It gives the types of its attributes."));
+	layout_button->set_flat(false);
+	layout_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	layout_button->get_popup()->add_radio_check_item(TTR("none"), 0);
+	layout_button->get_popup()->set_item_checked(0, true);
+	tools->add_child(layout_button);
+	search_edit = memnew(LineEdit);
+	search_edit->set_placeholder(TTR("Search"));
+	search_edit->set_tooltip_text(TTR("Shows the attributes whose name or value contains the text. Enter goes to the next node that has it."));
+	search_edit->set_clear_button_enabled(false);
+	search_edit->set_custom_minimum_size(Size2(120, 0) * EDSCALE);
+	search_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_search_changed));
+	search_edit->connect(SceneStringName(text_submitted), callable_mp(this, &FileDataTreeDock::_search_submitted));
+	tools->add_child(search_edit);
+
+	path_bar = memnew(PanelContainer);
+	content_box->add_child(path_bar);
+	path_label = memnew(Label);
+	path_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	path_label->set_tooltip_text(TTR("The path of the selected node, written the way the file writes it."));
+	path_bar->add_child(path_label);
+
+	notice_bar = memnew(PanelContainer);
+	content_box->add_child(notice_bar);
+	notice_label = memnew(Label);
+	notice_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	notice_bar->add_child(notice_label);
+
+	attribute_tree = memnew(Tree);
+	attribute_tree->set_columns(3);
+	attribute_tree->set_hide_root(true);
+	attribute_tree->set_column_titles_visible(true);
+	attribute_tree->set_column_title(0, TTR("Name"));
+	attribute_tree->set_column_title(1, TTR("Type"));
+	attribute_tree->set_column_title(2, TTR("Value"));
+	attribute_tree->set_column_title_alignment(0, HORIZONTAL_ALIGNMENT_LEFT);
+	attribute_tree->set_column_title_alignment(1, HORIZONTAL_ALIGNMENT_LEFT);
+	attribute_tree->set_column_title_alignment(2, HORIZONTAL_ALIGNMENT_LEFT);
+	attribute_tree->set_column_expand_ratio(0, 3);
+	attribute_tree->set_column_expand_ratio(1, 2);
+	attribute_tree->set_column_expand_ratio(2, 2);
+	attribute_tree->set_select_mode(Tree::SELECT_SINGLE);
+	attribute_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	attribute_tree->connect("item_edited", callable_mp(this, &FileDataTreeDock::_attribute_edited));
+	attribute_tree->connect("item_activated", callable_mp(this, &FileDataTreeDock::_attribute_activated));
+	attribute_tree->connect("item_selected", callable_mp(this, &FileDataTreeDock::_update_state));
+	attribute_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTreeDock::_attribute_mouse_selected));
+	content_box->add_child(attribute_tree);
+
+	status_bar = memnew(PanelContainer);
+	content_box->add_child(status_bar);
+	HBoxContainer *status_row = memnew(HBoxContainer);
+	status_bar->add_child(status_row);
+	status_label = memnew(Label);
+	status_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	status_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	status_row->add_child(status_label);
+	lock_label = memnew(Label);
+	lock_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
+	status_row->add_child(lock_label);
+
+	empty_box = memnew(VBoxContainer);
+	empty_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	empty_box->set_alignment(BoxContainer::ALIGNMENT_CENTER);
+	right->add_child(empty_box);
+	empty_label = memnew(Label);
+	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	empty_label->set_text(TTR("Select a JSON, INI, XML, YAML or TOML file to see its tree."));
+	empty_box->add_child(empty_label);
+
+	// Menus and the name dialog.
+	file_menu = memnew(PopupMenu);
+	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_file_menu_pressed));
+	add_child(file_menu);
+	node_menu = memnew(PopupMenu);
+	node_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_node_action));
+	add_child(node_menu);
+	attribute_menu = memnew(PopupMenu);
+	attribute_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_attribute_action));
+	add_child(attribute_menu);
+	type_menu = memnew(PopupMenu);
+	type_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_type_chosen));
+	attribute_menu->add_child(type_menu);
+
+	name_dialog = memnew(ConfirmationDialog);
+	name_dialog->set_theme_type_variation(SNAME("FileDataDialog"));
+	name_dialog->get_ok_button()->set_theme_type_variation(SNAME("FileDataPrimaryButton"));
+	name_dialog->get_cancel_button()->set_theme_type_variation(SNAME("FileDataButton"));
+	name_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTreeDock::_name_confirmed));
+	add_child(name_dialog);
+	VBoxContainer *name_box = memnew(VBoxContainer);
+	name_box->add_theme_constant_override("separation", 8 * EDSCALE);
+	name_dialog->add_child(name_box);
+	HBoxContainer *name_row = memnew(HBoxContainer);
+	name_box->add_child(name_row);
+	Label *name_label = memnew(Label(TTR("Name")));
+	name_label->set_custom_minimum_size(Size2(80, 0) * EDSCALE);
+	name_row->add_child(name_label);
+	name_edit = memnew(LineEdit);
+	name_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	name_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_name_text_changed));
+	name_dialog->register_text_enter(name_edit);
+	name_row->add_child(name_edit);
+	name_row->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	HBoxContainer *type_row = memnew(HBoxContainer);
+	name_box->add_child(type_row);
+	Label *type_label = memnew(Label(TTR("Type")));
+	type_label->set_custom_minimum_size(Size2(80, 0) * EDSCALE);
+	type_row->add_child(type_label);
+	name_type = memnew(OptionButton);
+	name_type->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	type_row->add_child(name_type);
+	name_message = memnew(Label);
+	name_box->add_child(name_message);
+
+	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &FileDataTreeDock::_filesystem_changed));
+
+	_update_state();
+}
+
+FileDataTreeDock::~FileDataTreeDock() {
+	for (const OpenFile &file : open_files) {
+		file.resource->disconnect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
+	}
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
+// FileDataTreeDockPlugin
+
+void FileDataTreeDockPlugin::edit(Object *p_object) {
+	Resource *resource = Object::cast_to<Resource>(p_object);
+	if (resource) {
+		dock->edit(Ref<Resource>(resource));
+	}
+}
+
+bool FileDataTreeDockPlugin::handles(Object *p_object) const {
+	return FileDataTreeDock::can_open_automatically(p_object);
+}
+
+void FileDataTreeDockPlugin::make_visible(bool p_visible) {
+	// Opens only: the open files stay in the list while other objects are edited.
+	if (p_visible) {
+		dock->make_visible();
+	}
+}
+
+FileDataTreeDockPlugin::FileDataTreeDockPlugin() {
+	dock = memnew(FileDataTreeDock);
+	EditorDockManager::get_singleton()->add_dock(dock);
+	dock->close();
+}

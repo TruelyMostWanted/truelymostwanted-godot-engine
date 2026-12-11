@@ -53,6 +53,7 @@
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
@@ -297,7 +298,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<AnimationTreeEditorPlugin>();
 	EditorPlugins::add_by_type<DataTableEditorPlugin>();
 	EditorPlugins::add_by_type<FileDataTablesDockPlugin>();
-	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
+	EditorPlugins::add_by_type<FileDataTreeDockPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();

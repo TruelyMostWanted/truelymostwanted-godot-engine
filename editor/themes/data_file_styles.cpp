@@ -112,6 +112,14 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 	const int font_size = p_theme->get_default_font_size();
 	const int small_size = MAX(font_size - int(EDSCALE_RND(1)), 1);
 
+	// The colors of the file kinds and node kinds in the lists of the Tree dock (`tree-dock-edit.png`): one square per kind.
+	for (const KeyValue<StringName, Color> &kv : HashMap<StringName, Color>{
+				 { "kind_ini", Color::html("98c379") }, { "kind_json", Color::html("e5c07b") }, { "kind_xml", Color::html("e06c75") },
+				 { "kind_toml", Color::html("d19a66") }, { "kind_yaml", Color::html("c678dd") }, { "kind_object", Color::html("699ce8") },
+				 { "kind_list", Color::html("c678dd") } }) {
+		p_theme->set_color(kv.key, file_data, kv.value);
+	}
+
 	// Labels.
 	{
 		const struct {
@@ -238,14 +246,17 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			int separation_h;
 			int margin_x;
 			int title_margin_x;
+			bool dialog;
 		} trees[] = {
-			{ "FileDataList", clear, 4, 7, 10, 0 },
-			{ "FileDataColumnTree", p.input, 4, 7, 10, 0 },
-			{ "FileDataTable", p.input, 6, 9, 0, 9 },
+			{ "FileDataList", clear, 4, 7, 10, 0, false },
+			{ "FileDataColumnTree", p.input, 4, 7, 10, 0, false },
+			{ "FileDataTable", p.input, 6, 9, 0, 9, true },
+			// The attribute table of the Tree dock: the panel color of the dock, the selected row as in the lists.
+			{ "FileDataAttributeTable", p.panel, 5, 9, 9, 9, false },
 		};
 		for (const auto &tree : trees) {
 			const StringName name = tree.name;
-			const bool dialog_table = tree.title_margin_x > 0;
+			const bool dialog_table = tree.dialog;
 			p_theme->set_type_variation(name, "Tree");
 			p_theme->set_stylebox("panel", name, _box(tree.panel));
 			p_theme->set_stylebox("focus", name, _box(clear));
@@ -258,7 +269,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_stylebox("hovered_selected", name, _box(selected));
 			p_theme->set_stylebox("hovered_selected_focus", name, _box(selected));
 			for (const char *title : { "title_button_normal", "title_button_hover", "title_button_pressed" }) {
-				p_theme->set_stylebox(title, name, _box(p.table_header, 0, dialog_table ? 9 : 8, 5));
+				p_theme->set_stylebox(title, name, _box(p.table_header, 0, tree.title_margin_x > 0 ? tree.title_margin_x : 8, 5));
 			}
 			p_theme->set_color("title_button_color", name, p.text_head);
 			p_theme->set_color("font_color", name, p.text);

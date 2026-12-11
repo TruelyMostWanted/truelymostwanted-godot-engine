@@ -1,0 +1,250 @@
+/**************************************************************************/
+/*  file_data_tree_dock.h                                                 */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "editor/data/data_tree_adapter.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/docks/editor_dock.h"
+#include "editor/plugins/editor_plugin.h"
+
+class Button;
+class ConfirmationDialog;
+class FileDataModeSwitch;
+class Label;
+class LineEdit;
+class MenuButton;
+class OptionButton;
+class PanelContainer;
+class PopupMenu;
+class Tree;
+class TreeItem;
+class VBoxContainer;
+
+// The Tree dock (#875, mock-ups `tree-dock-view.png` and `tree-dock-edit.png`): the nested structure of JSON, INI, XML, YAML
+// and TOML files. Left, Files above Nodes, each with a filter; right, the mode switch and the toolbar, the path of the node
+// and the table of its attributes (Name, Type, Value). The dock works on the EditorDataDocument of each file: View Mode shows
+// what the Script tab has typed and is read-only; in Edit Mode every edit is one step of the document (`commit_text()`), the
+// Script tab follows and Ctrl+Z undoes it. The data and its edits are the adapters (DataTreeAdapter); what is a node and
+// what an attribute is FileDataTreeModel. The look comes from the editor theme (DataFileStyles, type "FileData").
+// Opens when a file it takes is selected; double-clicking a list of records shows it in the Tables dock.
+class FileDataTreeDock : public EditorDock {
+	GDCLASS(FileDataTreeDock, EditorDock);
+
+	enum NodeAction {
+		NODE_ADD,
+		NODE_DUPLICATE,
+		NODE_RENAME,
+		NODE_DELETE,
+		NODE_MOVE_UP,
+		NODE_MOVE_DOWN,
+		NODE_COPY_PATH,
+	};
+
+	enum AttributeAction {
+		ATTRIBUTE_ADD,
+		ATTRIBUTE_RENAME,
+		ATTRIBUTE_DELETE,
+		ATTRIBUTE_COPY_PATH,
+		ATTRIBUTE_COPY_VALUE,
+		ATTRIBUTE_TYPE_BASE, // The type items follow: ATTRIBUTE_TYPE_BASE + Variant::Type.
+	};
+
+	enum NameDialogAction {
+		NAME_ADD_NODE,
+		NAME_RENAME_NODE,
+		NAME_ADD_ATTRIBUTE,
+		NAME_RENAME_ATTRIBUTE,
+	};
+
+	struct OpenFile {
+		Ref<Resource> resource;
+		Ref<EditorDataDocument> document;
+		Ref<DataTreeAdapter> adapter;
+		PackedStringArray node; // The selected node.
+		HashSet<String> expanded; // join_path() of the expanded nodes.
+	};
+
+	static inline FileDataTreeDock *singleton = nullptr;
+
+	LocalVector<OpenFile> open_files;
+	int current = -1;
+	bool update_queued = false;
+	bool updating = false; // The lists are built: their signals are no user actions.
+	HashMap<String, TreeItem *> node_items; // join_path() -> item of the Nodes tree.
+	String message; // The last result of an action, shown in the status line.
+	int search_index = -1;
+	NameDialogAction name_action = NAME_ADD_NODE;
+	String name_target; // The segment of the node or attribute the name dialog works on.
+	String file_menu_file; // The path of the file of the file menu.
+
+	// Left.
+	PanelContainer *left_panel = nullptr;
+	PanelContainer *files_head = nullptr;
+	Label *files_head_label = nullptr;
+	LineEdit *files_filter = nullptr;
+	Tree *files_tree = nullptr;
+	PanelContainer *nodes_head = nullptr;
+	Label *nodes_head_label = nullptr;
+	Button *node_add_button = nullptr;
+	Button *node_duplicate_button = nullptr;
+	Button *node_rename_button = nullptr;
+	Button *node_delete_button = nullptr;
+	Button *node_up_button = nullptr;
+	Button *node_down_button = nullptr;
+	LineEdit *nodes_filter = nullptr;
+	Tree *nodes_tree = nullptr;
+
+	// Right.
+	PanelContainer *right_panel = nullptr;
+	VBoxContainer *content_box = nullptr;
+	PanelContainer *toolbar = nullptr;
+	FileDataModeSwitch *mode_switch = nullptr;
+	Button *attribute_add_button = nullptr;
+	Button *attribute_rename_button = nullptr;
+	Button *attribute_delete_button = nullptr;
+	Button *undo_button = nullptr;
+	Button *redo_button = nullptr;
+	MenuButton *layout_button = nullptr;
+	LineEdit *search_edit = nullptr;
+	PanelContainer *path_bar = nullptr;
+	Label *path_label = nullptr;
+	PanelContainer *notice_bar = nullptr;
+	Label *notice_label = nullptr;
+	Tree *attribute_tree = nullptr;
+	PanelContainer *status_bar = nullptr;
+	Label *status_label = nullptr;
+	Label *lock_label = nullptr;
+	VBoxContainer *empty_box = nullptr;
+	Label *empty_label = nullptr;
+
+	PopupMenu *file_menu = nullptr;
+	PopupMenu *node_menu = nullptr;
+	PopupMenu *attribute_menu = nullptr;
+	PopupMenu *type_menu = nullptr;
+	ConfirmationDialog *name_dialog = nullptr;
+	LineEdit *name_edit = nullptr;
+	OptionButton *name_type = nullptr; // The kind of a new node, the type of a new attribute.
+	Label *name_message = nullptr;
+
+	OpenFile *_get_file();
+	const OpenFile *_get_file() const;
+	bool _is_editing() const;
+	String _get_error(const OpenFile &p_file) const;
+	PackedStringArray _get_default_node(const OpenFile &p_file) const;
+	Color _get_color(const StringName &p_name) const;
+	Color _get_kind_color(const String &p_path) const;
+
+	void _select_file(int p_index);
+	void _close_file(int p_index);
+	void _file_selected();
+	void _file_mouse_selected(const Vector2 &p_position, int p_button);
+	void _file_menu_pressed(int p_id);
+	void _files_resized();
+	void _filter_changed(const String &p_text) { _queue_update(); }
+
+	void _update_files();
+	void _build_nodes(OpenFile &p_file);
+	void _build_children(OpenFile &p_file, TreeItem *p_parent, const PackedStringArray &p_path, const String &p_filter);
+	bool _subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const DataTreeAdapter::Entry &p_entry, const String &p_filter) const;
+	void _fill_item(OpenFile &p_file, TreeItem *p_item);
+	void _fill_expanded(const String &p_path);
+	void _node_collapsed(TreeItem *p_item);
+	void _node_selected();
+	void _node_activated();
+	void _node_mouse_selected(const Vector2 &p_position, int p_button);
+	void _select_node(OpenFile &p_file, const PackedStringArray &p_path);
+	void _update_attributes();
+	void _attribute_edited();
+	void _attribute_activated();
+	void _attribute_mouse_selected(const Vector2 &p_position, int p_button);
+	void _update_state();
+	void _update_status();
+	void _update();
+	void _queue_update();
+	void _update_names();
+
+	void _search_changed(const String &p_text);
+	void _search_submitted(const String &p_text);
+
+	// Edits: each one is one step of the document.
+	bool _begin_edit(String &r_before);
+	void _finish_edit(const String &p_name, const String &p_before, Error p_error);
+	void _node_action(int p_action);
+	void _attribute_action(int p_action);
+	void _type_chosen(int p_id);
+	void _name_dialog_requested(NameDialogAction p_action, const String &p_target, const String &p_text);
+	void _name_text_changed(const String &p_text);
+	void _name_confirmed();
+	void _set_attribute_type(const String &p_segment, Variant::Type p_type);
+	void _undo();
+	void _redo();
+	void _toggle_bool(const String &p_segment);
+	void _show_message(const String &p_message);
+
+	String _get_selected_attribute() const;
+	int _get_sibling_target(const OpenFile &p_file, bool p_up) const;
+	void _apply_style();
+	void _document_changed();
+	void _filesystem_changed();
+	void _resource_changed() { _queue_update(); }
+
+protected:
+	void _notification(int p_what);
+	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
+
+public:
+	static FileDataTreeDock *get_singleton() { return singleton; }
+	// A resource the dock opens on selection: FileDataTreeModel::is_tree_file(), and not a file the Tables dock takes.
+	static bool can_open_automatically(const Object *p_object);
+	// Opens the file in the Files list, or selects it there. With `p_node` (join_path()) the node is selected.
+	void edit(const Ref<Resource> &p_resource, const String &p_node = String());
+
+	FileDataTreeDock();
+	~FileDataTreeDock();
+};
+
+class FileDataTreeDockPlugin : public EditorPlugin {
+	GDCLASS(FileDataTreeDockPlugin, EditorPlugin);
+
+	FileDataTreeDock *dock = nullptr;
+
+public:
+	virtual String get_plugin_name() const override { return "FileDataTree"; }
+	virtual void edit(Object *p_object) override;
+	virtual bool handles(Object *p_object) const override;
+	virtual bool can_auto_hide() const override { return false; }
+	virtual void make_visible(bool p_visible) override;
+
+	FileDataTreeDockPlugin();
+};
