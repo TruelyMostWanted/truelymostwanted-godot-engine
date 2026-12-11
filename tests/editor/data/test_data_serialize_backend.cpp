@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/data_mapper_options.h"
+#include "core/io/dir_access.h"
 #include "core/io/property_selection.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
@@ -149,6 +150,36 @@ TEST_CASE("[Editor][DataSerializeBackend] JSON plan lists the data and the layou
 	files.clear();
 	CHECK(DataSerializeBackend::plan_files(*format, "user://plan_items.json", items, options, Ref<Resource>(), true, false, files, message) == OK);
 	CHECK(files.size() == 1);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Only the planned layout file is written next to the data") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("TOML");
+	if (!format) {
+		return;
+	}
+	const String folder = "user://serialize_layout_files";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const String path = folder.path_join("items.toml");
+	const Array items = _make_items(3);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	DataSerializeBackend::set_field(options, "name", "Items");
+	Vector<DataSerializeBackend::PlannedFile> plan;
+	String message;
+	REQUIRE(DataSerializeBackend::plan_files(*format, path, items, options, Ref<Resource>(), true, true, plan, message) == OK);
+	PackedStringArray written;
+	CHECK(DataSerializeBackend::write_files(*format, path, items, options, Ref<Resource>(), true, true, written, message) == OK);
+	int layouts = 0;
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		if (file.get_basename().ends_with("_data_layout")) {
+			layouts++;
+			CHECK_MESSAGE(written.has(folder.path_join(file)), file); // No stray `items.Items_data_layout.toml` (#868).
+		}
+	}
+	CHECK(layouts == 1);
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
+	}
+	DirAccess::remove_absolute(folder);
 }
 
 TEST_CASE("[Editor][DataTransferMemory] The selection of the mapping survives the memory") {

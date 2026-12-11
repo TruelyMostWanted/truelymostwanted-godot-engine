@@ -30,6 +30,7 @@
 
 #include "data_serialize_as_dialog.h"
 
+#include "core/io/data_layout.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -83,23 +84,21 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 	if (working_layout.is_valid()) {
 		return working_layout;
 	}
-	// New from the class: `BinaryLayout.create_from_class(type)`.
-	const MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_class");
+	// New from the value: `BinaryLayout.create_from_data_layout()` of the layout the text formats write, so a Resource,
+	// a Dictionary and a node tree get one like an Array of records (#868).
+	const MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_data_layout");
 	if (!method || value.get_type() == Variant::NIL) {
 		return Ref<Resource>();
 	}
-	Variant type = value;
-	if (value.get_type() == Variant::ARRAY && Array(value).is_typed() == false && request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
+	Ref<DataLayout> source = DataSerializeBackend::make_layout(value);
+	if (source.is_null() && value.get_type() == Variant::OBJECT) {
+		source = DataLayout::create_from_array(Array{ value }); // An instance whose class gives no layout: its properties.
+	}
+	if (source.is_null() || source->get_columns().is_empty()) {
 		return Ref<Resource>();
 	}
-	if (value.get_type() == Variant::DICTIONARY) {
-		return Ref<Resource>(); // No class to make a layout from; asking would print an error on every refresh (#868).
-	}
-	if (const Object *object = value.get_type() == Variant::OBJECT ? value.operator Object *() : nullptr) {
-		const Ref<Script> script = object->get_script();
-		type = script.is_valid() ? Variant(script) : Variant(String(object->get_class_name()));
-	}
-	const Variant *args[1] = { &type };
+	const Variant layout_arg = source;
+	const Variant *args[1] = { &layout_arg };
 	Callable::CallError error;
 	const_cast<DataSerializeAsDialog *>(this)->working_layout = method->call(nullptr, args, 1, error);
 	return working_layout;

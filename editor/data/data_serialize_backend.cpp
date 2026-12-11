@@ -32,11 +32,13 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/data_mapper.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
 
 static Variant _call_static(const StringName &p_class, const StringName &p_method, const Variant **p_args, int p_count, bool *r_ok = nullptr) {
@@ -302,6 +304,31 @@ static Array _data_serialize_layout_records(const Ref<DataLayout> &p_layout) {
 	return records;
 }
 
+// The size of the text a layout file gets, `p_fallback` when the format cannot write it (#868, #873: every layout row
+// was listed with the same 448 B).
+static int64_t _layout_text_size(const String &p_serializer, const Ref<DataLayout> &p_layout, int64_t p_fallback) {
+	if (p_layout.is_null()) {
+		return p_fallback;
+	}
+	bool ok = false;
+	Variant a0 = _data_serialize_layout_records(p_layout), a1 = Ref<Resource>();
+	const Variant *argv[2] = { &a0, &a1 };
+	const Ref<DataResult> result = _call_static(p_serializer, "try_serialize", argv, 2, &ok);
+	return ok && result.is_valid() && result->is_ok() ? int64_t(String(result->get_value()).to_utf8_buffer().size()) : p_fallback;
+}
+
+// The `*_data_layout.*` files in the folder of p_path.
+static HashSet<String> _layout_files_at(const String &p_path) {
+	HashSet<String> files;
+	const String dir = p_path.get_base_dir();
+	for (const String &file : DirAccess::get_files_at(dir)) {
+		if (file.get_basename().ends_with("_data_layout")) {
+			files.insert(dir.path_join(file));
+		}
+	}
+	return files;
+}
+
 Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, Vector<PlannedFile> &r_files, String &r_message) {
 	r_files.clear();
 	const String serializer = p_format.prefix + "Serializer";
@@ -348,17 +375,7 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			PlannedFile file;
 			file.path = _layout_path(p_format, p_path);
 			file.content = vformat(TTR("%d columns with their types"), columns);
-			file.size = 256 + columns * 64;
-			if (layout.is_valid()) {
-				// The text the layout file gets (#868: every layout was listed with the same 448 B).
-				bool ok = false;
-				Variant a0 = _data_serialize_layout_records(layout), a1 = Ref<Resource>();
-				const Variant *argv[2] = { &a0, &a1 };
-				const Ref<DataResult> result = _call_static(serializer, "try_serialize", argv, 2, &ok);
-				if (ok && result.is_valid() && result->is_ok()) {
-					file.size = String(result->get_value()).to_utf8_buffer().size();
-				}
-			}
+			file.size = _layout_text_size(serializer, layout, 256 + columns * 64);
 			file.is_layout = true;
 			r_files.push_back(file);
 		}
@@ -390,6 +407,8 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 		return result->get_error();
 	}
 	const Dictionary tables = result->get_value();
+	// Every table gets the same layout text (write_files()): one size for every layout row.
+	const int64_t layout_size = p_layout && !p_format.binary ? _layout_text_size(serializer, layout, -1) : -1;
 	for (const Variant &name : tables.get_key_list()) {
 		const String table = name;
 		const Variant content = tables[name];
@@ -462,7 +481,7 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			file.path = p_format.binary ? _layout_path(p_format, p_path) : table_path.get_basename() + "_data_layout." + table_path.get_extension();
 			file.rows = table_columns;
 			file.content = p_format.binary && p_binary_layout.is_valid() ? vformat(TTR("%d fields with type and size"), int(p_binary_layout->call("get_field_count"))) : vformat(TTR("columns of %s"), table_path.get_file());
-			file.size = 256 + table_columns * 64;
+			file.size = layout_size >= 0 ? layout_size : 256 + table_columns * 64;
 			file.is_layout = true;
 			if (!p_format.binary || r_files.is_empty() || r_files[r_files.size() - 1].path != file.path) {
 				r_files.push_back(file);
@@ -479,6 +498,13 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 		return plan_error;
 	}
 	const String serializer = p_format.prefix + "Serializer";
+	// The modules write a layout file of their own next to the data, named after the entry or the table
+	// (`items.Items_data_layout.toml`, `nodes.loose_data_layout.loose_data_layout.csv`): only the planned ones stay (#868).
+	const HashSet<String> layouts_before = _layout_files_at(p_path);
+	HashSet<String> planned;
+	for (const PlannedFile &file : plan) {
+		planned.insert(file.path.simplify_path());
+	}
 	if (p_data) {
 		bool ok = false;
 		Variant a0 = p_path, a1 = p_value, a2 = p_binary_layout, a3 = p_options;
@@ -529,6 +555,11 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 					return result->get_error();
 				}
 			}
+		}
+	}
+	for (const String &file : _layout_files_at(p_path)) {
+		if (!layouts_before.has(file) && !planned.has(file.simplify_path())) {
+			DirAccess::remove_absolute(file);
 		}
 	}
 	for (const PlannedFile &file : plan) {
