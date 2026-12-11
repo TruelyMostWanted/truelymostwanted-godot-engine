@@ -1,0 +1,106 @@
+/**************************************************************************/
+/*  sqlite_database_dock_schema.h                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../sqlite_database.h"
+
+// The structure logic of the SQLite Database dock (#877), without any UI: tables and columns as SQL, the rebuild of a
+// table, and the classification of statements. Every call that writes runs in one transaction and rolls back on an
+// error; `r_message` is then SQLite's message. Identifiers are quoted, values are bound.
+class SQLiteDatabaseDockSchema {
+public:
+	// One column of a table as the dock edits it. `default_sql` is SQL text as in `DEFAULT <default_sql>`; empty: none.
+	struct ColumnSpec {
+		String name;
+		String type = "TEXT";
+		bool key = false;
+		bool not_null = false;
+		String default_sql;
+	};
+
+	// How many values a type change cannot convert, and some of them as text ("n/a" quoted).
+	struct ConversionReport {
+		int64_t total = 0;
+		int64_t lost = 0;
+		PackedStringArray examples;
+	};
+
+	struct Statement {
+		String sql;
+		bool changes = false; // Writes data or structure.
+		bool transaction = false; // BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE, END.
+	};
+
+	// The type names the dock offers, in the order of its menus.
+	static PackedStringArray get_type_names();
+	static String quote(const String &p_identifier);
+	// The file extensions of a database, without the dot: db, sqlite, sqlite3, db3.
+	static PackedStringArray get_database_extensions();
+	static bool is_database_file(const String &p_path);
+
+	// A default typed in a cell as SQL: numbers, NULL, TRUE, FALSE, CURRENT_* and quoted text stay as they are, other text is
+	// quoted as a string. Empty text: no default.
+	static String default_text_to_sql(const String &p_text);
+	// The reverse for display: `'abc'` as `abc`.
+	static String default_sql_to_text(const String &p_sql);
+
+	static String build_create_sql(const String &p_table, const Vector<ColumnSpec> &p_columns);
+	static Vector<ColumnSpec> get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table);
+	// A reason a table name or the columns cannot be created, empty when they can.
+	static String validate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns);
+	// The views, sorted by name; indexes and triggers of one table (names only).
+	static PackedStringArray get_view_names(const Ref<SQLiteDatabase> &p_database);
+	static PackedStringArray get_index_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
+	static PackedStringArray get_trigger_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
+
+	static Error create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message);
+	static Error rename_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
+	static Error duplicate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
+	static Error delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message);
+	static Error add_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const ColumnSpec &p_column, String &r_message);
+	static Error rename_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_new_name, String &r_message);
+	static Error delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, String &r_message);
+	// Builds the table again with `p_columns` (in the new order, with new keys, not empty and defaults) in one transaction. A
+	// column with the `old_names` entry at the same index keeps its values: the old name, empty for a new column. `p_convert`
+	// casts the values to the new type, values that do not convert become NULL.
+	static Error rebuild_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names, String &r_message);
+
+	// What changing a column to p_type loses (nothing is changed).
+	static ConversionReport check_conversion(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_type);
+	// SQL for a value of the column cast to the type, NULL where it does not convert.
+	static String build_conversion_sql(const String &p_column, const String &p_type);
+	static String build_convertible_sql(const String &p_column, const String &p_type);
+
+	// Splits a script at the semicolons that end a statement (not those in text, quoted names, comments or a trigger body).
+	static Vector<Statement> split_statements(const String &p_script);
+	// True when the script needs the question "this changes data": a statement that changes and is no transaction control.
+	static bool script_changes_data(const Vector<Statement> &p_statements);
+};

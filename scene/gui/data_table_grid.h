@@ -128,6 +128,7 @@ private:
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
 	bool applying_filter = false;
+	String absent_text; // Drawn in an absent cell; empty: a dimmed dash.
 
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
@@ -427,6 +428,10 @@ public:
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
 	void set_column_edit(BitField<ColumnPermission> p_edit);
 	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
+
+	// The text drawn in an absent cell (SQLite: NULL); the default is a dimmed dash. C++ only.
+	void set_absent_text(const String &p_text);
+	String get_absent_text() const { return absent_text; }
 
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const { return filter_text; }

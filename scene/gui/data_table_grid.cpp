@@ -974,7 +974,7 @@ void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, con
 	const Color color = custom_color.a > 0 ? custom_color : p_color;
 	if (!table->has_cell(p_row, p_column)) {
 		// Absent: a dimmed dash, so an absent cell differs from an empty text.
-		const String dash = String::chr(0x2013);
+		const String dash = absent_text.is_empty() ? String::chr(0x2013) : absent_text;
 		const float baseline = p_rect.position.y + (p_rect.size.y - theme_cache.font->get_height(theme_cache.font_size)) / 2 + theme_cache.font->get_ascent(theme_cache.font_size);
 		draw_string(theme_cache.font, Point2(p_rect.position.x + margin, baseline), dash, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
 		return;
@@ -3192,6 +3192,11 @@ void DataTableGrid::set_column_titles_visible(bool p_visible) {
 	column_titles_visible = p_visible;
 	_update_scrollbars();
 	update_minimum_size();
+	queue_redraw();
+}
+
+void DataTableGrid::set_absent_text(const String &p_text) {
+	absent_text = p_text;
 	queue_redraw();
 }
 
