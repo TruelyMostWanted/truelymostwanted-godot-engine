@@ -145,7 +145,8 @@ static bool _is_fixed_key(const String &p_name) {
 }
 
 // What one call knows about a kind of node (native class and script): the property list and the selection are read from the
-// first node of the kind, not once per node (#838 measurements). apply() reads a node's own list for a key the kind lacks.
+// first node of the kind, not once per node (#838 measurements); a node whose script has _get_property_list() is its own kind.
+// apply() reads a node's own list for a key the kind lacks.
 struct NodeRecordsKind {
 	String type;
 	String script_path;
@@ -160,6 +161,18 @@ struct NodeRecordsKind {
 
 typedef HashMap<StringName, HashMap<ObjectID, NodeRecordsKind>> NodeRecordsKinds;
 
+static void _init_kind(NodeRecordsKind &r_kind, const Node *p_node) {
+	r_kind.type = p_node->get_class();
+	const Ref<Script> script = p_node->get_script();
+	r_kind.script_path = script.is_valid() ? script->get_path() : String();
+}
+
+// A script with `_get_property_list()` gives a node variables of its own: its list is read per node, not once per kind.
+static bool _has_own_property_list(const Node *p_node) {
+	const ScriptInstance *instance = p_node->get_script_instance();
+	return instance != nullptr && instance->has_method(SNAME("_get_property_list"));
+}
+
 static NodeRecordsKind *_find_kind(NodeRecordsKinds &r_kinds, const Node *p_node, bool &r_created) {
 	const Variant script = p_node->get_script();
 	const Object *script_object = script.get_validated_object();
@@ -169,9 +182,7 @@ static NodeRecordsKind *_find_kind(NodeRecordsKinds &r_kinds, const Node *p_node
 	r_created = kind == nullptr;
 	if (kind == nullptr) {
 		kind = &by_script.insert(id, NodeRecordsKind())->value;
-		kind->type = p_node->get_class();
-		const Ref<Script> as_script = script;
-		kind->script_path = as_script.is_valid() ? as_script->get_path() : String();
+		_init_kind(*kind, p_node);
 	}
 	return kind;
 }
@@ -229,7 +240,15 @@ TypedArray<Dictionary> NodeRecords::collect(Node *p_node, const Ref<PropertySele
 	PackedStringArray warnings;
 	for (Node *node : nodes) {
 		bool created = false;
-		NodeRecordsKind *kind = _find_kind(kinds, node, created);
+		NodeRecordsKind own_kind;
+		NodeRecordsKind *kind = nullptr;
+		if (_has_own_property_list(node)) {
+			kind = &own_kind;
+			created = true;
+			_init_kind(own_kind, node);
+		} else {
+			kind = _find_kind(kinds, node, created);
+		}
 		if (created) {
 			kind->passes = _passes_classes(node, selection);
 			LocalVector<PropertyInfo> properties;
