@@ -42,7 +42,7 @@ class CSVOptions : public Resource {
 	GDCLASS(CSVOptions, Resource);
 
 public:
-	enum LineEnding {
+	enum LineEndingStyle {
 		LINE_ENDING_LF,
 		LINE_ENDING_CRLF,
 	};
@@ -55,7 +55,7 @@ private:
 	String key;
 	String separator;
 	bool header = true;
-	LineEnding line_ending = LINE_ENDING_LF;
+	LineEndingStyle line_ending = LINE_ENDING_LF;
 	Ref<DataLayout> layout;
 	bool build_on_worker = false;
 	Ref<DataMapperOptions> mapping;
@@ -79,8 +79,8 @@ public:
 	String get_separator() const;
 	void set_header(bool p_header);
 	bool has_header() const;
-	void set_line_ending(LineEnding p_line_ending);
-	LineEnding get_line_ending() const;
+	void set_line_ending(LineEndingStyle p_line_ending);
+	LineEndingStyle get_line_ending() const;
 	void set_layout(const Ref<DataLayout> &p_layout);
 	Ref<DataLayout> get_layout() const;
 	void set_build_on_worker(bool p_enable);
@@ -94,4 +94,4 @@ public:
 	CSVOptions();
 };
 
-VARIANT_ENUM_CAST(CSVOptions::LineEnding);
+VARIANT_ENUM_CAST(CSVOptions::LineEndingStyle);

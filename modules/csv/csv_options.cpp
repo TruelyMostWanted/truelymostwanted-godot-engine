@@ -55,7 +55,7 @@ Ref<CSVOptions> CSVOptions::create_from_project_settings() {
 	const int separator_index = CLAMP(int(settings->get_setting_with_override(SETTING_SEPARATOR)), 0, 3);
 	options->separator = separators[separator_index];
 	options->header = settings->get_setting_with_override(SETTING_HEADER);
-	options->line_ending = LineEnding(CLAMP(int(settings->get_setting_with_override(SETTING_LINE_ENDING)), 0, int(LINE_ENDING_CRLF)));
+	options->line_ending = LineEndingStyle(CLAMP(int(settings->get_setting_with_override(SETTING_LINE_ENDING)), 0, int(LINE_ENDING_CRLF)));
 	options->mapping = DataMapperOptions::create_from_project_settings();
 	return options;
 }
@@ -121,13 +121,13 @@ bool CSVOptions::has_header() const {
 	return header;
 }
 
-void CSVOptions::set_line_ending(LineEnding p_line_ending) {
+void CSVOptions::set_line_ending(LineEndingStyle p_line_ending) {
 	ERR_FAIL_INDEX(int(p_line_ending), 2);
 	line_ending = p_line_ending;
 	emit_changed();
 }
 
-CSVOptions::LineEnding CSVOptions::get_line_ending() const {
+CSVOptions::LineEndingStyle CSVOptions::get_line_ending() const {
 	return line_ending;
 }
 

@@ -42,7 +42,12 @@ struct Job {
 
 static void _finish(uint64_t p_job) {
 	Job *job = (Job *)(uintptr_t)p_job;
-	job->request->complete_unit();
+	const Ref<DataResult> &result = job->work->result;
+	if (result.is_valid()) {
+		job->request->finish(result->get_error(), result);
+	} else {
+		job->request->complete_unit();
+	}
 	memdelete(job->work);
 	memdelete(job);
 }

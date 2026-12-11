@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/object/ref_counted.h"
 #include "scene/main/load_request.h"
 
@@ -38,6 +39,8 @@
 // the options say `build_on_worker`. C++ only.
 class CSVRequestWork {
 public:
+	// The outcome, set by run_worker() or run_main(); handed to LoadRequest.finish() on the main thread.
+	Ref<DataResult> result;
 	// True: run_main() follows on the main thread.
 	virtual bool run_worker() = 0;
 	virtual void run_main() {}

@@ -28,7 +28,7 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Like [method serialize_to_file], but the files are written on a worker thread and the call returns a [LoadRequest] at once.
+				Like [method serialize_to_file], but the files are written on a worker thread and the call returns a [LoadRequest] at once. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
 			</description>
 		</method>
 		<method name="serialize" qualifiers="static">

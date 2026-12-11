@@ -491,10 +491,7 @@ class DeserializeWork : public CSVRequestWork {
 
 public:
 	virtual bool run_worker() override {
-		const Ref<DataResult> result = _from_file(path, target, true, options);
-		if (!result->is_ok()) {
-			ERR_PRINT(_deserializer_message("request_deserialize_from_file_into", result));
-		}
+		result = _from_file(path, target, true, options);
 		return false;
 	}
 	DeserializeWork(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options) :

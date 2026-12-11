@@ -71,7 +71,7 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Like [method deserialize_from_file_into], as a [LoadRequest]. Nodes and script objects are built on the main thread.
+				Like [method deserialize_from_file_into], as a [LoadRequest]. Nodes and script objects are built on the main thread. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">

@@ -319,15 +319,22 @@ class SerializeWork : public CSVRequestWork {
 
 public:
 	virtual bool run_worker() override {
+		if (result.is_valid()) {
+			return false;
+		}
 		String message;
 		const Error err = CSVSerializer::write_files(path, tables, message);
 		if (err != OK) {
-			ERR_PRINT(vformat("CSVSerializer.request_serialize_to_file(): %s", message));
+			result = DataResult::create(Variant(), err, vformat("CSVSerializer.request_serialize_to_file(): %s", message));
+		} else {
+			result = DataResult::create(Variant(), OK);
 		}
 		return false;
 	}
-	SerializeWork(const String &p_path, const Dictionary &p_tables) :
-			path(p_path), tables(p_tables) {}
+	SerializeWork(const String &p_path, const Dictionary &p_tables, const Ref<DataResult> &p_failed = Ref<DataResult>()) :
+			path(p_path), tables(p_tables) {
+		result = p_failed;
+	}
 };
 } //namespace
 
@@ -337,9 +344,7 @@ Ref<LoadRequest> CSVSerializer::request_serialize_to_file(const String &p_path, 
 	const Ref<DataResult> tables = make_tables(p_value, options, base.is_empty() ? String(MAIN_TABLE) : base);
 	if (!tables->is_ok()) {
 		ERR_PRINT(_serializer_message("request_serialize_to_file", tables));
-		Ref<LoadRequest> request = CSVRequest::start(p_path, memnew(SerializeWork(String(), Dictionary())), false);
-		request->set_status_text(tables->get_error_message());
-		return request;
+		return CSVRequest::start(p_path, memnew(SerializeWork(String(), Dictionary(), tables)), false);
 	}
 	return CSVRequest::start(p_path, memnew(SerializeWork(p_path, tables->get_value())), true);
 }

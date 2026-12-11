@@ -41,8 +41,8 @@
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout" default="null">
 			The names and types of the columns. It types the text cells when a call names no type; without a type and a layout all cells stay [String].
 		</member>
-		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" default="0" enum="LineEnding">
-			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEnding].
+		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" default="0" enum="LineEndingStyle">
+			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEndingStyle].
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="DataMapperOptions">
 			How objects become values: enum form, color form, name case and selection. Setting [code]null[/code] gives a fresh default.
@@ -52,10 +52,10 @@
 		</member>
 	</members>
 	<constants>
-		<constant name="LINE_ENDING_LF" value="0" enum="LineEnding">
+		<constant name="LINE_ENDING_LF" value="0" enum="LineEndingStyle">
 			Lines end with [code]\n[/code].
 		</constant>
-		<constant name="LINE_ENDING_CRLF" value="1" enum="LineEnding">
+		<constant name="LINE_ENDING_CRLF" value="1" enum="LineEndingStyle">
 			Lines end with [code]\r\n[/code], as spreadsheet tools on Windows expect.
 		</constant>
 	</constants>
