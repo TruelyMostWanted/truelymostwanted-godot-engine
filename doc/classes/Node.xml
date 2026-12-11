@@ -201,13 +201,6 @@
 				[b]Note:[/b] [SceneTree]'s group methods will [i]not[/i] work on this node if not inside the tree (see [method is_inside_tree]).
 			</description>
 		</method>
-		<method name="apply_node_table">
-			<return type="int" enum="Error" />
-			<param index="0" name="table" type="DataTable" />
-			<description>
-				Writes the changed cells of a node table back to the nodes, finding each row's node by its [code]node_path[/code] from this node. Same as [code]table.apply_to_nodes(self)[/code], see [method DataTable.apply_to_nodes].
-			</description>
-		</method>
 		<method name="atr" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="message" type="String" />
@@ -264,28 +257,6 @@
 				- If set to [constant PROCESS_MODE_DISABLED], always returns [code]false[/code];
 				- If set to [constant PROCESS_MODE_INHERIT], use the parent node's [member process_mode] to determine the result.
 				If the node is not inside the tree, returns [code]false[/code] no matter the value of [member process_mode].
-			</description>
-		</method>
-		<method name="create_node_table" qualifiers="const">
-			<return type="DataTable" />
-			<param index="0" name="mode" type="int" enum="Node.NodeTableMode" />
-			<param index="1" name="property_filter" type="PackedStringArray" default="PackedStringArray()" />
-			<param index="2" name="use_relative_paths" type="bool" default="true" />
-			<description>
-				Creates a table of this node's children or descendants (see [enum NodeTableMode]): one row per node, the first column [code]node_path[/code], then one column per property that [param property_filter] selects ([code]p:visible[/code], [code]c:Control[/code], [code]t:Color[/code]; empty = every stored property). With [param use_relative_paths] the paths are relative to this node ([code]"."[/code] for itself). Same as [method DataTable.create_from_nodes] with a [SerializerOptions] that holds [param property_filter]. Write it back with [method apply_node_table].
-				[codeblocks]
-				[gdscript]
-				var table = $Level.create_node_table(Node.NODE_TABLE_DESCENDANTS, ["p:visible", "c:Control"])
-				table.set_value("HUD", "visible", false)
-				$Level.apply_node_table(table)
-				[/gdscript]
-				[csharp]
-				var level = GetNode("Level");
-				var table = level.CreateNodeTable(Node.NodeTableMode.Descendants, ["p:visible", "c:Control"]);
-				table.SetValue("HUD", "visible", false);
-				level.ApplyNodeTable(table);
-				[/csharp]
-				[/codeblocks]
 			</description>
 		</method>
 		<method name="create_tween">
@@ -1494,18 +1465,6 @@
 		<constant name="AUTO_TRANSLATE_MODE_DISABLED" value="2" enum="AutoTranslateMode">
 			Never automatically translate. This is the inverse of [constant AUTO_TRANSLATE_MODE_ALWAYS].
 			String parsing for translation template generation will be skipped for this node and children that are set to [constant AUTO_TRANSLATE_MODE_INHERIT].
-		</constant>
-		<constant name="NODE_TABLE_CHILDREN" value="0" enum="NodeTableMode">
-			The node table has one row per child of the node.
-		</constant>
-		<constant name="NODE_TABLE_DESCENDANTS" value="1" enum="NodeTableMode">
-			The node table has one row per descendant of the node, in tree order.
-		</constant>
-		<constant name="NODE_TABLE_SELF_AND_CHILDREN" value="2" enum="NodeTableMode">
-			The node table has one row for the node itself, then one per child.
-		</constant>
-		<constant name="NODE_TABLE_SELF_AND_DESCENDANTS" value="3" enum="NodeTableMode">
-			The node table has one row for the node itself, then one per descendant, in tree order.
 		</constant>
 	</constants>
 </class>

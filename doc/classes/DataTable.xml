@@ -94,14 +94,6 @@
 				Applies [param operation] (do and redo) and emits the usual signals ([signal cells_changed], [signal rows_inserted], [signal rows_removed], [signal columns_changed]). The operation is checked first: on an error nothing changes. Returns [constant ERR_BUSY] while a background load fills the table (see [method DataTableContainer.load_table]), [constant ERR_ALREADY_IN_USE] if the operation is applied already. Undo it with [method revert_operation].
 			</description>
 		</method>
-		<method name="apply_to_nodes" qualifiers="const">
-			<return type="int" enum="Error" />
-			<param index="0" name="root" type="Node" />
-			<description>
-				Writes the cells of a node table (see [method create_from_nodes]) back to the nodes. Each row's node is found by its [code]node_path[/code] cell from [param root]: a relative path, or an absolute one when [param root] is inside the tree. A table without a [code]node_path[/code] column uses its [member key_column] (a CSV file reads the key column back as [code]Key[/code]). Only present cells whose value differs from the property are set; an absent cell leaves the property unchanged, and a column the node does not have is ignored. A cell is converted to the type of the property; a resource cell is loaded from its path or created from its fields (a [Dictionary]); a dotted column ([code]material.albedo_color[/code]) sets the field of the nested resource.
-				A row whose node does not exist prints one warning and is skipped. Returns [constant ERR_INVALID_DATA] if the table has neither a [code]node_path[/code] column nor a key column.
-			</description>
-		</method>
 		<method name="clear_rows">
 			<return type="void" />
 			<description>
@@ -148,32 +140,6 @@
 			<description>
 				Like [method create_from_text], from bytes: the database image for [constant FORMAT_SQLITE], the file for [constant FORMAT_BINARY], UTF-8 text for the text formats.
 				[param text_format]: A [JSON] (or [CSV], [INI], [XML] or [YAML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
-			</description>
-		</method>
-		<method name="create_from_nodes" qualifiers="static">
-			<return type="DataTable" />
-			<param index="0" name="root" type="Node" />
-			<param index="1" name="mode" type="int" enum="Node.NodeTableMode" />
-			<param index="2" name="options" type="SerializerOptions" default="null" />
-			<param index="3" name="use_relative_paths" type="bool" default="true" />
-			<description>
-				Creates a table with one row per node of [param root] that [param mode] selects (its children or all descendants, with or without [param root] itself), in tree order. The first column [code]node_path[/code] is the [member key_column]: with [param use_relative_paths] the path from [param root] ([code]"."[/code] for [param root] itself), otherwise the absolute path, which needs [param root] inside the tree.
-				The other columns are the stored properties of the nodes, in the order they are first seen (without [code]script[/code]). [member SerializerOptions.property_filter] and [member SerializerOptions.filter_mode] of [param options] choose and order them, as in [method create_from_array]: [code]p:visible[/code] (a property, or a dotted path such as [code]p:material.albedo_color[/code]), [code]c:Control[/code] (the properties a class declares itself, also a script [code]class_name[/code]) and [code]t:Color[/code] (the properties of a [Variant] type). A node without a column's property has an absent cell; a column has the type of its first present value. A resource is a [Dictionary] of its fields ([constant SerializerOptions.NESTED_DEFAULT], [constant SerializerOptions.NESTED_OBJECT]), one column per field ([constant SerializerOptions.NESTED_FLATTEN], e.g. [code]material.albedo_color[/code], up to 4 levels) or its path ([constant SerializerOptions.NESTED_PATH]; a resource without a path is an absent cell). A table has no file format yet, so the default is the object layout; [method save] and [method to_text] of a table made here write it as dotted columns when the file is CSV or TSV and [member SerializerOptions.nested_mode] is default (a loaded CSV applies back with [method apply_to_nodes]). Other tables are not changed. Other objects are absent cells.
-				Write the table back with [method apply_to_nodes]. [method Node.create_node_table] is the short form.
-				[codeblocks]
-				[gdscript]
-				var options = SerializerOptions.new()
-				options.property_filter = PackedStringArray(["p:visible", "c:Node2D"])
-				var table = DataTable.create_from_nodes($Level, Node.NODE_TABLE_DESCENDANTS, options)
-				table.save("user://level.csv")
-				[/gdscript]
-				[csharp]
-				var options = new SerializerOptions();
-				options.PropertyFilter = ["p:visible", "c:Node2D"];
-				var table = DataTable.CreateFromNodes(GetNode("Level"), Node.NodeTableMode.Descendants, options);
-				table.Save("user://level.csv");
-				[/csharp]
-				[/codeblocks]
 			</description>
 		</method>
 		<method name="create_from_records" qualifiers="static">

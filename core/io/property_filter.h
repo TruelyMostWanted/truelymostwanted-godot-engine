@@ -35,7 +35,7 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/variant.h"
 
-// Chooses the properties of a table, a file or a node table from the `property_filter` of a SerializerOptions (#611).
+// Chooses the properties of a table or a file from the `property_filter` of a SerializerOptions (#611).
 // Entries are `prefix:value`; no prefix means `p:`.
 // - `p:visible`: one property; `p:data.price` a property of a nested resource.
 // - `c:Control`: every property the class itself declares (ClassDB without inheritance; script classes by `class_name`).

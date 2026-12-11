@@ -44,7 +44,6 @@
 // column marks absent cells with one bit per row, allocated with its first absent cell.
 struct DataTableChunk;
 class DataOperation;
-class Node;
 
 class DataTable : public Resource {
 	GDCLASS(DataTable, Resource);
@@ -179,10 +178,6 @@ private:
 
 protected:
 	static void _bind_methods();
-	static void _bind_node_methods(); // data_table_nodes.cpp: the bindings that name Node (#614).
-	// A table of create_from_nodes() with Dictionary cells, as dotted columns for a CSV file (nested_mode DEFAULT writes
-	// flat there); null if the table or the options need no change.
-	Ref<DataTable> _get_flat_node_table(Format p_format, const Ref<SerializerOptions> &p_options) const;
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:
@@ -275,17 +270,6 @@ public:
 	// Like save() and load_table() + fill_array(), without the intermediate table.
 	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
 	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-
-	// Node tables (#614, data_table_nodes.cpp). `p_mode` is a Node::NodeTableMode. The first column `node_path` (the key)
-	// holds the path of each node: relative to `p_root` (`p_root` itself is ".") or absolute. The other columns are the
-	// stored properties of the nodes, chosen by the options like create_from_array(); a node without a property leaves
-	// its cell absent.
-	static Ref<DataTable> create_from_nodes(Node *p_root, int p_mode, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_use_relative_paths = true);
-	// The same for the given nodes (they should be `p_root` and its descendants; the paths are relative to `p_root`).
-	static Ref<DataTable> create_from_node_list(Node *p_root, const LocalVector<Node *> &p_nodes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_use_relative_paths = true);
-	// Writes the present cells that differ from the node's value back, finding each row's node by `node_path` (or the
-	// key column) from `p_root`. A missing node is skipped with one warning.
-	Error apply_to_nodes(Node *p_root) const;
 
 	// Formats. The text written is canonical: no comments, the order and indent of the options.
 	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;

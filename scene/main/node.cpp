@@ -40,7 +40,6 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Engine);
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/io/data_table.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -2426,20 +2425,6 @@ Node *Node::find_common_parent_with(const Node *p_node) const {
 	return const_cast<Node *>(common_parent);
 }
 
-Ref<DataTable> Node::create_node_table(NodeTableMode p_mode, const PackedStringArray &p_property_filter, bool p_use_relative_paths) const {
-	Ref<SerializerOptions> options;
-	if (!p_property_filter.is_empty()) {
-		options.instantiate();
-		options->set_property_filter(p_property_filter);
-	}
-	return DataTable::create_from_nodes(const_cast<Node *>(this), p_mode, options, p_use_relative_paths);
-}
-
-Error Node::apply_node_table(const Ref<DataTable> &p_table) {
-	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
-	return p_table->apply_to_nodes(this);
-}
-
 NodePath Node::get_path_to(RequiredParam<const Node> p_node, bool p_use_unique_path) const {
 	EXTRACT_PARAM_OR_FAIL_V(node, p_node, NodePath());
 
@@ -3903,8 +3888,6 @@ void Node::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_path_to_root"), &Node::get_path_to_root);
 	ClassDB::bind_method(D_METHOD("get_path_to_window"), &Node::get_path_to_window);
 	ClassDB::bind_method(D_METHOD("get_path_to_viewport"), &Node::get_path_to_viewport);
-	ClassDB::bind_method(D_METHOD("create_node_table", "mode", "property_filter", "use_relative_paths"), &Node::create_node_table, DEFVAL(PackedStringArray()), DEFVAL(true));
-	ClassDB::bind_method(D_METHOD("apply_node_table", "table"), &Node::apply_node_table);
 	ClassDB::bind_method(D_METHOD("add_to_group", "group", "persistent"), &Node::add_to_group, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("remove_from_group", "group"), &Node::remove_from_group);
 	ClassDB::bind_method(D_METHOD("is_in_group", "group"), &Node::is_in_group);
@@ -4143,11 +4126,6 @@ void Node::_bind_methods() {
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_INHERIT);
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_ALWAYS);
 	BIND_ENUM_CONSTANT(AUTO_TRANSLATE_MODE_DISABLED);
-
-	BIND_ENUM_CONSTANT(NODE_TABLE_CHILDREN);
-	BIND_ENUM_CONSTANT(NODE_TABLE_DESCENDANTS);
-	BIND_ENUM_CONSTANT(NODE_TABLE_SELF_AND_CHILDREN);
-	BIND_ENUM_CONSTANT(NODE_TABLE_SELF_AND_DESCENDANTS);
 
 	ADD_SIGNAL(MethodInfo("ready"));
 	ADD_SIGNAL(MethodInfo("renamed"));
