@@ -149,11 +149,14 @@ static Ref<DataTable> make_apply_table() {
 	TypedArray<Dictionary> rows;
 	Dictionary a;
 	a["node_path"] = "A";
-	a["position"] = Vector2(5, 6);
+	// Text cells as a CSV file gives them: a Vector2 is the columns position.x and position.y.
+	a["position.x"] = "5";
+	a["position.y"] = "6";
 	rows.push_back(a);
 	Dictionary missing;
 	missing["node_path"] = "Missing";
-	missing["position"] = Vector2(9, 9);
+	missing["position.x"] = "9";
+	missing["position.y"] = "9";
 	rows.push_back(missing);
 	Dictionary b;
 	b["node_path"] = "B";
@@ -198,7 +201,8 @@ TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply of a table without chang
 	TypedArray<Dictionary> rows;
 	Dictionary row;
 	row["node_path"] = "A";
-	row["position"] = Vector2(1, 2);
+	row["position.x"] = "1";
+	row["position.y"] = "2";
 	rows.push_back(row);
 	Vector<NodeRecords::Change> changes;
 	CHECK(NodeRecordsDialog::plan_apply_table(root, DataTable::create_from_records(rows), changes) == OK);
