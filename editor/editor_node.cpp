@@ -10001,6 +10001,7 @@ EditorNode::~EditorNode() {
 	EditorInspector::cleanup_plugins();
 	EditorTranslationParser::get_singleton()->clean_parsers();
 	ResourceImporterScene::clean_up_importer_plugins();
+	DataSerializeMenuPlugin::cleanup(); // Truely (#868): before the manager, the static list frees the plugins.
 	EditorContextMenuPluginManager::cleanup();
 
 	remove_print_handler(&print_handler);
