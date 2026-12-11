@@ -36,6 +36,7 @@
 #include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
+#include "editor/themes/theme_truely.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/resources/dpi_texture.h"
 #include "scene/resources/image_texture.h"
@@ -131,6 +132,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_config.font_readonly_color = Color(p_config.mono_color_font.r, p_config.mono_color_font.g, p_config.mono_color_font.b, 0.65);
 		p_config.font_placeholder_color = p_config.font_disabled_color;
 		p_config.font_outline_color = Color(1, 1, 1, 0);
+		if (p_config.style == ThemeTruely::STYLE_NAME) {
+			ThemeTruely::apply_text_colors(p_config);
+		}
 
 		// Colors designed for dark backgrounds, even when using a light theme.
 		// This is used for 3D editor overlay texts.
@@ -213,6 +217,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_config.shadow_color = Color(0, 0, 0, p_config.dark_theme ? 0.3 : 0.1);
 		p_config.selection_color = p_config.accent_color * Color(1, 1, 1, 0.4);
 		p_config.disabled_border_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.7);
+		if (p_config.style == ThemeTruely::STYLE_NAME) {
+			ThemeTruely::apply_surface_colors(p_config);
+		}
 		p_config.disabled_bg_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.9);
 		p_config.separator_color = p_config.dark_theme ? Color(0, 0, 0, 0.4) : Color(0, 0, 0, 0.2);
 
