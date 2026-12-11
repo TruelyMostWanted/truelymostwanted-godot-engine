@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAML" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A YAML data file as a resource.
+	</brief_description>
+	<description>
+		[YAML] holds one [code].yaml[/code] or [code].yml[/code] file, like [JSON], [CSV], [INI], [XML] and [TOML] hold theirs. [method ResourceLoader.load] of such a file returns a [YAML]; [member TextDataFile.data] is the tree of the first document ([Dictionary], [Array] and plain values), and the text is kept, so an unchanged file saves exactly as it was read. A change of [member TextDataFile.data] writes the whole file again in block style, without comments.
+		In the editor, a [YAML] file opens in the Script tab, the Tables dock, the Tree dock and the Inspector preview.
+		To read and write records or objects with layouts and options, use [YAMLReader], [YAMLWriter], [YAMLSerializer] and [YAMLDeserializer].
+		[codeblocks]
+		[gdscript]
+		var units = load("res://data/units.yaml") as YAML
+		print(units.data["items"][0]["name"])
+		[/gdscript]
+		[csharp]
+		var units = GD.Load&lt;Yaml&gt;("res://data/units.yaml");
+		GD.Print(units.Data.AsGodotDictionary()["items"].AsGodotArray()[0].AsGodotDictionary()["name"]);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_document_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of documents (separated by [code]---[/code]) of the text read last. [member TextDataFile.data] is the first document. Returns [code]0[/code] for an empty text or after a parse error.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;  &quot;">
+			The text of one indentation level when [member TextDataFile.data] is written (spaces; a tab counts as four spaces). An empty text writes flow style on one line.
+		</member>
+	</members>
+</class>

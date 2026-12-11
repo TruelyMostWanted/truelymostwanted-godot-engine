@@ -149,22 +149,7 @@ Ref<TextDataFile> FileDataTablesDock::make_data(const Ref<TextFile> &p_file) {
 	if (TextDataFile *data = Object::cast_to<TextDataFile>(p_file.ptr())) {
 		return Ref<TextDataFile>(data);
 	}
-	const String extension = _file_extension(p_file);
-	if (extension != "yaml" && extension != "yml") {
-		return Ref<TextDataFile>();
-	}
-	// The YAML record file is internal: ClassDB does not create it for scripts, the editor may.
-	Object *created = ClassDB::_instantiate_allow_unexposed("YAMLRecordFile");
-	TextDataFile *data = Object::cast_to<TextDataFile>(created);
-	if (!data) {
-		if (created) {
-			memdelete(created);
-		}
-		return Ref<TextDataFile>();
-	}
-	Ref<TextDataFile> result(data);
-	result->parse(p_file->get_text(), true);
-	return result;
+	return Ref<TextDataFile>();
 }
 
 bool FileDataTablesDock::can_show(const Object *p_object) {

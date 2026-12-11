@@ -51,48 +51,51 @@ static Error _write_text(const Variant &p_data, const ResourceTextSerializer::Op
 	return YAMLText::emit_document(p_data, _emit_options(p_options), r_text, r_error);
 }
 
-Error YAMLRecordFile::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
+Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
 	YAMLText::ParseResult parsed;
 	YAMLText::parse(p_text, parsed);
 	if (parsed.error != OK) {
+		document_count = 0;
 		r_data = Variant();
 		r_error = parsed.message;
 		r_line = parsed.line;
 		r_column = parsed.column;
 		return ERR_PARSE_ERROR;
 	}
-	r_data = parsed.documents[0];
+	document_count = parsed.documents.size();
+	r_data = parsed.documents.is_empty() ? Variant(Dictionary()) : parsed.documents[0]; // An empty file is an empty mapping.
 	r_error = String();
 	r_line = 0;
 	r_column = 0;
 	return OK;
 }
 
-Error YAMLRecordFile::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	return _write_text(p_data, ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAMLRecordFile *>(this))), r_text, r_error);
+Error YAML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
+	return _write_text(p_data, ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAML *>(this))), r_text, r_error);
 }
 
-void YAMLRecordFile::_get_extensions(List<String> *r_extensions) const {
+void YAML::_get_extensions(List<String> *r_extensions) const {
 	r_extensions->push_back("yaml");
 	r_extensions->push_back("yml");
 }
 
-Error YAMLRecordFile::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+Error YAML::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
 	return _write_text(p_data, p_options, r_text, r_error);
 }
 
-void YAMLRecordFile::set_indent(const String &p_indent) {
+void YAML::set_indent(const String &p_indent) {
 	indent = p_indent;
 	emit_changed();
 }
 
-void YAMLRecordFile::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAMLRecordFile::set_indent);
-	ClassDB::bind_method(D_METHOD("get_indent"), &YAMLRecordFile::get_indent);
+void YAML::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_indent", "indent"), &YAML::set_indent);
+	ClassDB::bind_method(D_METHOD("get_indent"), &YAML::get_indent);
+	ClassDB::bind_method(D_METHOD("get_document_count"), &YAML::get_document_count);
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "indent"), "set_indent", "get_indent");
 }
 
-YAMLRecordFile::YAMLRecordFile() {
+YAML::YAML() {
 	_get_data_ref() = Dictionary();
 }
 
@@ -486,11 +489,11 @@ bool YAMLRecordReader::_read_next() {
 	return true;
 }
 
-Ref<YAMLRecordReader> YAMLRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+Ref<YAMLRecordReader> YAMLRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	return _open_as<YAMLRecordReader>(p_path, nullptr, p_options, p_format);
 }
 
-Ref<YAMLRecordReader> YAMLRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+Ref<YAMLRecordReader> YAMLRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	return _open_as<YAMLRecordReader>(String(), &p_bytes, p_options, p_format);
 }
 
@@ -558,11 +561,11 @@ Error YAMLRecordWriter::_write_comment(const String &p_text) {
 	return OK;
 }
 
-Ref<YAMLRecordWriter> YAMLRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+Ref<YAMLRecordWriter> YAMLRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	return _open_as<YAMLRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<YAMLRecordWriter> YAMLRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<YAMLRecordFile> &p_format) {
+Ref<YAMLRecordWriter> YAMLRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<YAML> &p_format) {
 	return _open_as<YAMLRecordWriter>(String(), true, p_options, p_format);
 }
 

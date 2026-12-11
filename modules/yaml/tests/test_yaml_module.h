@@ -33,6 +33,7 @@
 #include "../yaml_deserializer.h"
 #include "../yaml_options.h"
 #include "../yaml_reader.h"
+#include "../yaml_records.h"
 #include "../yaml_serializer.h"
 #include "../yaml_writer.h"
 
@@ -40,6 +41,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 #include "tests/test_macros.h"
@@ -620,6 +622,34 @@ TEST_CASE("[YAMLDeserializer] request_ reads a typed array and reports the resul
 	REQUIRE(request->get_result().is_valid());
 	CHECK(request->get_result()->is_ok());
 	CHECK(target.size() == 2);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[YAML] A .yaml file loads as a YAML resource with its text kept (#871)") {
+	CHECK(ClassDB::can_instantiate("YAML"));
+	CHECK(ClassDB::is_parent_class("YAML", "TextDataFile"));
+	const String path = TestUtils::get_temp_path("yaml_resource_871.yaml");
+	const String text = "# Units\nitems:\n  - name: knight\n    hp: 100\n";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	const Ref<YAML> yaml = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(yaml.is_valid());
+	CHECK(yaml->get_document_count() == 1);
+	CHECK(yaml->get_text() == text);
+	const Dictionary data = yaml->get_data();
+	REQUIRE(data.has("items"));
+	CHECK(int(Dictionary(Array(data["items"])[0])["hp"]) == 100);
+	const Ref<Resource> copy = yaml->duplicate();
+	CHECK(copy.is_valid());
+
+	Ref<YAML> empty;
+	empty.instantiate();
+	CHECK(empty->parse("") == OK);
+	CHECK(empty->get_data().get_type() == Variant::DICTIONARY);
+	CHECK(empty->get_document_count() == 0);
 	DirAccess::remove_file_or_error(path);
 }
 

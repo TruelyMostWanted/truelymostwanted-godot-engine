@@ -44,12 +44,12 @@
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/yaml_inspector_plugin.h"
 #include "editor/yaml_syntax_highlighter.h"
 #include "editor/yaml_tree_adapter.h"
 
@@ -57,6 +57,12 @@ static void _register_yaml_syntax_highlighter() {
 	Ref<EditorYAMLSyntaxHighlighter> highlighter;
 	highlighter.instantiate();
 	ScriptEditor::get_singleton()->register_syntax_highlighter(highlighter);
+}
+
+static void _register_yaml_inspector_plugin() {
+	Ref<EditorInspectorPluginYAML> plugin;
+	plugin.instantiate();
+	EditorInspector::add_inspector_plugin(plugin);
 }
 #endif // TOOLS_ENABLED
 
@@ -75,6 +81,7 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorNode::add_init_callback(&_register_yaml_syntax_highlighter);
+		EditorNode::add_init_callback(&_register_yaml_inspector_plugin);
 		return;
 	}
 #endif // TOOLS_ENABLED
@@ -88,8 +95,8 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(YAMLWriter);
 	GDREGISTER_ABSTRACT_CLASS(YAMLSerializer);
 	GDREGISTER_ABSTRACT_CLASS(YAMLDeserializer);
-	// The 0.3.2 reader and writer of the DataTable codec, until #879.
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordFile);
+	GDREGISTER_CLASS(YAML); // The .yaml/.yml data file resource (#871).
+	// The record reader and writer of the DataTable codec.
 	GDREGISTER_INTERNAL_CLASS(YAMLRecordReader);
 	GDREGISTER_INTERNAL_CLASS(YAMLRecordWriter);
 #ifndef ADVANCED_GUI_DISABLED
@@ -98,16 +105,16 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 #endif // ADVANCED_GUI_DISABLED
 
 #ifdef TOOLS_ENABLED
-	DataTreeAdapter::register_adapter("TextFile", &YAMLTreeAdapter::create); // The Tree dock reads .yaml and .yml text files.
+	DataTreeAdapter::register_adapter("YAML", &YAMLTreeAdapter::create);
 #endif // TOOLS_ENABLED
 
 	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
 	register_yaml_data_table_codec();
 
-	// .yaml and .yml open as TextFile like the other text formats (#870, #871): the Script tab and the data docks edit the text.
-	resource_loader_text_data_yaml.instantiate("TextFile", Vector<String>{ "yaml", "yml" });
+	// .yaml and .yml open as YAML resources like the other data formats (#871): the Script tab and the data docks edit the text.
+	resource_loader_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
-	resource_saver_text_data_yaml.instantiate("TextFile", Vector<String>{ "yaml", "yml" });
+	resource_saver_text_data_yaml.instantiate("YAML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
 }
 

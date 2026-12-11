@@ -30,18 +30,14 @@
 
 #include "yaml_tree_adapter.h"
 
+#include "../yaml_records.h"
 #include "../yaml_text.h"
 
 #include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
 
 Ref<DataTreeAdapter> YAMLTreeAdapter::create(const Ref<Resource> &p_resource) {
-	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-	if (!file || Object::cast_to<TextDataFile>(file) || file->get_class() != "TextFile") {
-		return Ref<DataTreeAdapter>();
-	}
-	const String extension = (p_resource->get_path().is_empty() ? file->get_file_path() : p_resource->get_path()).get_extension().to_lower();
-	if (extension != "yaml" && extension != "yml") {
+	if (!Object::cast_to<YAML>(p_resource.ptr())) {
 		return Ref<DataTreeAdapter>();
 	}
 	return Ref<DataTreeAdapter>(memnew(YAMLTreeAdapter));

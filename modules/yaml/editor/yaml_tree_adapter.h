@@ -32,7 +32,7 @@
 
 #include "editor/data/data_tree_adapter.h"
 
-// YAML as a plain TextFile (#875): the tree of one document. The text is parsed when it changed; an edit changes the tree in
+// A YAML resource (#875, #871): the tree of one document. The text is parsed when it changed; an edit changes the tree in
 // place and writes the whole text again (block style, final newline), so comments are lost and the notice says so. A text
 // with an error or with several documents shows its error and offers no edits.
 class YAMLTreeAdapter : public DataTreeAdapter {
@@ -51,6 +51,6 @@ protected:
 
 public:
 	virtual String get_error_message() const override;
-	// For a `.yaml` or `.yml` TextFile; null for any other resource.
+	// For a YAML resource; null for any other resource.
 	static Ref<DataTreeAdapter> create(const Ref<Resource> &p_resource);
 };

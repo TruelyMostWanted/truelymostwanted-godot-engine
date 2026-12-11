@@ -133,7 +133,7 @@ static Ref<Resource> format_instance(DataTable::Format p_format, int p_variant) 
 		}
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
-			Ref<YAMLRecordFile> yaml;
+			Ref<YAML> yaml;
 			yaml.instantiate();
 			yaml->set_indent(indent);
 			return yaml;
@@ -210,7 +210,7 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 #ifdef MODULE_YAML_ENABLED
 		case DataTable::FORMAT_YAML: {
 			DataTableRecords::write(source, context, records);
-			YAMLRecordFile::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
+			YAML::write_text(Dictionary{ { "Items", records } }, ResourceTextSerializer::get_options(p_options, p_text_format), text, error);
 			return text;
 		}
 #endif
