@@ -674,9 +674,8 @@ Variant JSONReader::read_record() {
 	if (!_parse_value(value, 0)) {
 		return Variant();
 	}
-	if (!_advance_list(false)) {
-		return Variant();
-	}
+	// The end or an error behind the record shows in is_eof() and get_result(); the record itself was read.
+	_advance_list(false);
 	return value;
 }
 
