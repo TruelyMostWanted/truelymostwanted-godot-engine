@@ -102,6 +102,7 @@
     <Compile Include="Core\Extensions\IniDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\XmlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\YamlDeserializerExtensions.cs" />
+    <Compile Include="Core\Extensions\TomlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\DataTableRows.cs" />
     <Compile Include="Core\Attributes\DataTableRowAttribute.cs" />
     <Compile Include="Core\Extensions\GodotObjectExtensions.cs" />

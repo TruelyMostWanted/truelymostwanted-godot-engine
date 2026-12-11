@@ -45,7 +45,7 @@
 #include "core/variant/dictionary.h"
 
 // Writes a table file record by record: one record and a 64 KiB buffer in memory, not the document. One subclass per
-// format (CSVRecordWriter, INIRecordWriter, XMLRecordWriter, JSONRecordWriter, and YAMLWriter and TOMLWriter in their modules); the DataTable
+// format (CSVRecordWriter, INIRecordWriter, XMLRecordWriter, JSONRecordWriter, and YAMLWriter and TOMLRecordWriter in their modules); the DataTable
 // codecs write through them. A file is written to `<path>.tmp` and renamed on close(); on an error the original file stays
 // untouched. Buffer mode (open_buffer()) keeps the output for get_text() and get_buffer().
 class RecordWriter : public RefCounted {

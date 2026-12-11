@@ -406,7 +406,7 @@ static ReadResult read_text(const String &p_extension, const String &p_text) {
 #endif
 #ifdef MODULE_TOML_ENABLED
 	if (p_extension == "toml") {
-		return read_with<TOMLReader>(p_text);
+		return read_with<TOMLRecordReader>(p_text);
 	}
 #endif
 	return ReadResult();

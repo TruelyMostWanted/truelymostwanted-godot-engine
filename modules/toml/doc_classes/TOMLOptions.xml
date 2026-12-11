@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOMLOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a TOML file is written and read.
+	</brief_description>
+	<description>
+		[TOMLOptions] holds the settings of one TOML call: the list [member name], the blank line between tables, the [member layout] that types plain text and the [member mapping] of objects to values. [code]TOMLOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/toml/...[/code] and [code]data_files/mapping/...[/code]; a call without options uses these.
+		The file holds no type. A list of records is [code][[name]][/code] tables, a record alone is the values at the top of the file (or under [code][name][/code] with a name), a nested object is a table such as [code][items.position][/code]:
+		[codeblock lang=text]
+		[[items]]
+		id = "first_blood"
+		tags = ["melee", "metal"]
+
+		[items.position]
+		x = 4
+		y = 2
+
+		[[items]]
+		id = "survivor"
+		[/codeblock]
+		[codeblocks]
+		[gdscript]
+		var options = TOMLOptions.new()
+		options.name = "items"
+		TOMLSerializer.serialize_to_file("user://items.toml", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new TomlOptions();
+		options.Name = "items";
+		TomlSerializer.SerializeToFile("user://items.toml", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="TOMLOptions" />
+			<description>
+				Returns options with the values of the Project Settings under [code skip-lint]data_files/toml/[/code] and [code skip-lint]data_files/mapping/[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="blank_line" type="bool" setter="set_blank_line" getter="is_blank_line" default="true">
+			If [code]true[/code], an empty line is written before every table header except at the start of the file. Reading ignores empty lines either way.
+		</member>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. [code skip-lint]Node[/code] targets are always built on the main thread. Ignored without threads (Web).
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The name of the list in the file, one key. Empty: the file name without its ending, else [code]records[/code] in text calls. [code]items[/code]: [code][[items]][/code]; one record alone is written under [code][items][/code]. A read takes exactly that entry or fails with [constant @GlobalScope.ERR_DOES_NOT_EXIST]. A write replaces only that entry and copies the other entries and their comments of the file as they are; a write without a name replaces the whole file.
+		</member>
+	</members>
+</class>
