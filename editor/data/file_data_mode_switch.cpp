@@ -60,6 +60,7 @@ void FileDataModeSwitch::_update() {
 	view_button->set_tooltip_text(unavailable ? tip : TTR("View Mode: the text is edited in the script editor. The dock shows it read-only."));
 	edit_button->set_tooltip_text(unavailable ? tip : TTR("Edit Mode: the dock edits the file. The script editor is locked and follows every change."));
 
+	updating = true;
 	add_theme_style_override(SceneStringName(panel), FileDataStyle::make_box(FileDataStyle::BORDER, EDSCALE, 0, 0, 3, FileDataStyle::BORDER, 1));
 	// The parts of the mock-up: gray, the active one blue and bold.
 	const float scale = EDSCALE;
@@ -77,6 +78,7 @@ void FileDataModeSwitch::_update() {
 			button->add_theme_color_override(name, text);
 		}
 	}
+	updating = false;
 }
 
 void FileDataModeSwitch::_view_pressed() {
@@ -122,7 +124,9 @@ void FileDataModeSwitch::set_unavailable(const String &p_note) {
 void FileDataModeSwitch::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
-			_update();
+			if (!updating) {
+				_update();
+			}
 		} break;
 	}
 }

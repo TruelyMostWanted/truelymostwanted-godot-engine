@@ -45,6 +45,7 @@ class FileDataLockBar : public PanelContainer {
 	Button *switch_button = nullptr;
 	Ref<EditorDataDocument> document;
 
+	bool updating = false; // An override on self sends THEME_CHANGED again.
 	void _update();
 	void _switch_pressed();
 	void _mode_changed(int p_mode) { _update(); }
