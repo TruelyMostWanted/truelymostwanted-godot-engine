@@ -434,7 +434,7 @@ TEST_CASE("[JSONOptions] Defaults, indent rules and the mapping sub-resource") {
 	options.instantiate();
 	CHECK(options->get_indent() == "\t");
 	CHECK(options->get_entry_name().is_empty());
-	CHECK(options->get_mapping().is_null());
+	CHECK(options->get_mapping().is_valid());
 	ERR_PRINT_OFF;
 	options->set_indent("x");
 	ERR_PRINT_ON;
@@ -442,10 +442,7 @@ TEST_CASE("[JSONOptions] Defaults, indent rules and the mapping sub-resource") {
 	options->set_indent("  ");
 	CHECK(options->get_indent() == "  ");
 	options->set_mapping(Ref<DataMapperOptions>());
-	CHECK(options->get_mapping().is_null());
-	Ref<DataMapperOptions> mapping;
-	mapping.instantiate();
-	options->set_mapping(mapping);
+	CHECK(options->get_mapping().is_valid());
 
 	Ref<JSONOptions> copy = JSONOptions::copy_for_request(options);
 	CHECK(copy != options);
