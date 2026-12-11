@@ -33,22 +33,41 @@
 #include "../sqlite_options.h"
 #include "data_create_table_dialog.h"
 #include "data_insert_into_table_dialog.h"
+#include "sqlite_database_dock.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_serialize_menu_plugin.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/editor_node.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/gui/box_container.h"
 #include "scene/main/node.h"
 
 static DataCreateTableDialog *create_dialog = nullptr;
 static DataInsertIntoTableDialog *insert_dialog = nullptr;
+
+String DataSaveInSQLiteDatabaseDialog::get_default_database() {
+	const String last = EditorSettings::get_singleton() ? String(EditorSettings::get_singleton()->get_project_metadata("sqlite_save", "last_database", String())) : String();
+	if (!last.is_empty() && FileAccess::exists(last)) {
+		return last;
+	}
+	const SQLiteDatabaseDock *dock = SQLiteDatabaseDock::get_singleton();
+	const String open = dock ? dock->get_current_path() : String();
+	return open.is_empty() ? String("res://data/game.db") : open;
+}
+
+void DataSaveInSQLiteDatabaseDialog::remember_database(const String &p_path) {
+	if (EditorSettings::get_singleton() && !p_path.is_empty()) {
+		EditorSettings::get_singleton()->set_project_metadata("sqlite_save", "last_database", p_path);
+	}
+}
 
 String DataSaveInSQLiteDatabaseDialog::check_database_path(const String &p_path) {
 	if (p_path.strip_edges().is_empty()) {
@@ -285,7 +304,7 @@ void DataSaveInSQLiteDatabaseDialog::popup_for(const DataTransferRequest &p_requ
 		return;
 	}
 	if (source_edit) {
-		source_edit->set_text(vformat("%s · %s (%d)", request.get_origin(), request.get_member(), rows.size()));
+		source_edit->set_text(vformat(U"%s · %s (%d)", request.get_origin(), request.get_member(), rows.size()));
 	}
 }
 

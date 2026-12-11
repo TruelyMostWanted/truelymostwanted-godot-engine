@@ -69,6 +69,9 @@ protected:
 	void _add_database_row(VBoxContainer *p_parent, bool p_with_new);
 	// Fills value, rows and columns; the message says why not.
 	bool _collect(String &r_message);
+	// The database to start with: the last one used here, else the one open in the SQLite Database dock.
+	static String get_default_database();
+	static void remember_database(const String &p_path);
 	// The hint for a path that cannot hold the database; empty if it can.
 	static String check_database_path(const String &p_path);
 	Ref<SQLiteDatabase> _open_database(String &r_message) const;

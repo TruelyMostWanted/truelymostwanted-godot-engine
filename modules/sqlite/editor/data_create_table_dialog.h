@@ -86,6 +86,10 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 	void _add_column();
 	void _delete_column();
 	void _item_edited();
+	void _item_mouse_selected(const Vector2 &p_position, MouseButton p_button);
+	// Key and Not empty are drawn as glyphs like the New Table dialog of the dock: the state is the cell metadata.
+	static bool _is_on(const TreeItem *p_item, int p_column);
+	static void _set_on(TreeItem *p_item, int p_column, bool p_on);
 	void _confirmed();
 
 public:

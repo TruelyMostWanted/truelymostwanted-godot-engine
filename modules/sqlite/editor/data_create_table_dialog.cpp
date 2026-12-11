@@ -75,17 +75,43 @@ TreeItem *DataCreateTableDialog::_add_column_item(const String &p_name, const St
 	item->set_text(COLUMN_TYPE, TYPES);
 	item->set_range(COLUMN_TYPE, String(TYPES).split(",").find(p_type));
 	item->set_editable(COLUMN_TYPE, true);
-	item->set_cell_mode(COLUMN_KEY, TreeItem::CELL_MODE_CHECK);
-	item->set_checked(COLUMN_KEY, p_key);
-	item->set_editable(COLUMN_KEY, true);
-	item->set_text_alignment(COLUMN_KEY, HORIZONTAL_ALIGNMENT_CENTER);
-	item->set_cell_mode(COLUMN_NOT_EMPTY, TreeItem::CELL_MODE_CHECK);
-	item->set_checked(COLUMN_NOT_EMPTY, p_not_empty);
-	item->set_editable(COLUMN_NOT_EMPTY, true);
-	item->set_text_alignment(COLUMN_NOT_EMPTY, HORIZONTAL_ALIGNMENT_CENTER);
+	_set_on(item, COLUMN_KEY, p_key);
+	_set_on(item, COLUMN_NOT_EMPTY, p_not_empty || p_key);
 	item->set_text(COLUMN_DEFAULT, p_default);
 	item->set_editable(COLUMN_DEFAULT, true);
 	return item;
+}
+
+bool DataCreateTableDialog::_is_on(const TreeItem *p_item, int p_column) {
+	return bool(p_item->get_metadata(p_column));
+}
+
+void DataCreateTableDialog::_set_on(TreeItem *p_item, int p_column, bool p_on) {
+	p_item->set_metadata(p_column, p_on);
+	if (p_column == COLUMN_KEY) {
+		p_item->set_text(p_column, p_on ? U"●" : U"○");
+	} else {
+		p_item->set_text(p_column, p_on ? String(U"✓") : String());
+	}
+}
+
+void DataCreateTableDialog::_item_mouse_selected(const Vector2 &p_position, MouseButton p_button) {
+	TreeItem *clicked = column_tree->get_item_at_position(p_position);
+	const int column = column_tree->get_column_at_position(p_position);
+	if (p_button != MouseButton::LEFT || !clicked || _is_placeholder(clicked)) {
+		return;
+	}
+	if (column == COLUMN_KEY) {
+		const bool on = !_is_on(clicked, COLUMN_KEY);
+		// One key; a key is never empty.
+		for (TreeItem *item : _get_column_items()) {
+			_set_on(item, COLUMN_KEY, item == clicked && on);
+		}
+		_set_on(clicked, COLUMN_NOT_EMPTY, on || _is_on(clicked, COLUMN_NOT_EMPTY));
+	} else if (column == COLUMN_NOT_EMPTY && !_is_on(clicked, COLUMN_KEY)) {
+		_set_on(clicked, COLUMN_NOT_EMPTY, !_is_on(clicked, COLUMN_NOT_EMPTY));
+	}
+	_update();
 }
 
 void DataCreateTableDialog::_fill_columns(int p_source) {
@@ -227,14 +253,6 @@ void DataCreateTableDialog::_item_edited() {
 		_update();
 		return;
 	}
-	if (edited && column_tree->get_edited_column() == COLUMN_KEY && edited->is_checked(COLUMN_KEY)) {
-		// One key.
-		for (TreeItem *item : _get_column_items()) {
-			if (item != edited) {
-				item->set_checked(COLUMN_KEY, false);
-			}
-		}
-	}
 	_update();
 }
 
@@ -260,10 +278,10 @@ void DataCreateTableDialog::_confirmed() {
 		}
 		names.push_back(name);
 		String definition = quote_name(name) + " " + String(TYPES).split(",")[(int)item->get_range(COLUMN_TYPE)];
-		if (item->is_checked(COLUMN_KEY)) {
+		if (_is_on(item, COLUMN_KEY)) {
 			definition += " PRIMARY KEY";
 		}
-		if (item->is_checked(COLUMN_NOT_EMPTY)) {
+		if (_is_on(item, COLUMN_NOT_EMPTY)) {
 			definition += " NOT NULL";
 		}
 		const String default_value = item->get_text(COLUMN_DEFAULT).strip_edges();
@@ -306,6 +324,7 @@ void DataCreateTableDialog::_confirmed() {
 		return;
 	}
 	db->commit();
+	remember_database(database_edit->get_text().strip_edges());
 	db->close();
 	EditorToaster::get_singleton()->popup_str(vformat(TTR("Created the table \"%s\" with %d rows."), table, inserted));
 }
@@ -315,9 +334,9 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 	if (rows.is_empty() && columns.is_empty()) {
 		return;
 	}
-	set_title(TTR("Save In SQLite Database · Create New Table"));
+	set_title(TTR(U"Save In SQLite Database · Create New Table"));
 	table_edit->set_text(target_name.to_snake_case());
-	database_edit->set_text(String("res://data/game.db"));
+	database_edit->set_text(get_default_database());
 	source_choice->clear();
 	source_choice->add_item(vformat(TTR("Entries of %s"), request.get_origin().is_empty() ? request.get_member() : request.get_origin()), 0);
 	source_choice->add_item(TTR("DataLayout file..."), SOURCE_LAYOUT);
@@ -327,11 +346,11 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 	layout.unref();
 	_fill_columns(0);
 	_update();
-	popup_centered(Size2(640, 0) * EDSCALE);
+	popup_centered_clamped(Size2(640, 0) * EDSCALE, 0.9);
 }
 
 DataCreateTableDialog::DataCreateTableDialog() {
-	set_title(TTR("Save In SQLite Database · Create New Table"));
+	set_title(TTR(U"Save In SQLite Database · Create New Table"));
 	set_ok_button_text(TTR("Create and Insert"));
 	connect(SceneStringName(confirmed), callable_mp(this, &DataCreateTableDialog::_confirmed));
 
@@ -356,7 +375,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	source_choice->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	source_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataCreateTableDialog::_source_selected));
 	from_row->add_child(source_choice);
-	from_row->add_child(DataTransferStyle::make_label(TTR("(Empty · DataLayout file · Class · Entries)"), DataTransferStyle::text_dim()));
+	from_row->add_child(DataTransferStyle::make_label(TTR(U"(Empty · DataLayout file · Class · Entries)"), DataTransferStyle::text_dim()));
 	root->add_child(from_row);
 
 	column_tree = memnew(Tree);
@@ -367,14 +386,19 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	column_tree->set_column_title(COLUMN_KEY, TTR("Key"));
 	column_tree->set_column_title(COLUMN_NOT_EMPTY, TTR("Not empty"));
 	column_tree->set_column_title(COLUMN_DEFAULT, TTR("Default"));
-	column_tree->set_column_expand_ratio(COLUMN_NAME, 3);
-	column_tree->set_column_expand_ratio(COLUMN_TYPE, 2);
-	column_tree->set_column_expand_ratio(COLUMN_KEY, 1);
-	column_tree->set_column_expand_ratio(COLUMN_NOT_EMPTY, 1);
-	column_tree->set_column_expand_ratio(COLUMN_DEFAULT, 2);
+	// The columns of the New Table dialog of the dock (`sqlite-new-table.png`, `array-create-table.png`).
+	column_tree->set_column_custom_minimum_width(COLUMN_NAME, 140 * EDSCALE);
+	column_tree->set_column_custom_minimum_width(COLUMN_TYPE, 120 * EDSCALE);
+	column_tree->set_column_expand(COLUMN_KEY, false);
+	column_tree->set_column_custom_minimum_width(COLUMN_KEY, 60 * EDSCALE);
+	column_tree->set_column_expand(COLUMN_NOT_EMPTY, false);
+	column_tree->set_column_custom_minimum_width(COLUMN_NOT_EMPTY, 110 * EDSCALE);
+	column_tree->set_column_custom_minimum_width(COLUMN_DEFAULT, 90 * EDSCALE);
 	DataTransferStyle::apply_table(column_tree);
-	column_tree->set_custom_minimum_size(Size2(0, 200) * EDSCALE);
+	DataTransferStyle::align_titles_left(column_tree);
+	DataTransferStyle::fit_table_to_rows(column_tree);
 	column_tree->connect("item_edited", callable_mp(this, &DataCreateTableDialog::_item_edited));
+	column_tree->connect("item_mouse_selected", callable_mp(this, &DataCreateTableDialog::_item_mouse_selected));
 	root->add_child(column_tree);
 
 	HBoxContainer *buttons = memnew(HBoxContainer);
@@ -402,7 +426,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 
 	info_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
 	root->add_child(info_label);
-	message_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
-	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
 	root->add_child(message_label);
+	DataTransferStyle::arrange_footer(this);
 }

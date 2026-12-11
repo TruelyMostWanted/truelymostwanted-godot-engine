@@ -77,7 +77,6 @@ void DataInsertIntoTableDialog::_load_tables() {
 		TreeItem *item = table_tree->create_item(table_tree->get_root());
 		item->set_text(0, name);
 		item->set_text(1, itos(db->get_row_count(name)));
-		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		item->set_text(2, info.fits ? TTR("yes") : TTR("no"));
 		if (info.fits) {
 			PackedStringArray extra;
@@ -171,10 +170,10 @@ void DataInsertIntoTableDialog::_mode_toggled(bool p_on, int p_which) {
 	if (updating) {
 		return;
 	}
-	updating = true;
-	skip_radio->set_pressed(p_which == 0 ? p_on : !p_on);
-	replace_radio->set_pressed(p_which == 1 ? p_on : !p_on);
-	updating = false;
+	if (!p_on) {
+		// The two radios share a ButtonGroup: update once, on the one turned on.
+		return;
+	}
 	_update();
 }
 
@@ -228,6 +227,7 @@ void DataInsertIntoTableDialog::_confirmed() {
 		return;
 	}
 	db->commit();
+	remember_database(database_edit->get_text().strip_edges());
 	db->close();
 	String report = vformat(TTR("Inserted %d rows into \"%s\"."), inserted, table->name);
 	if (!skipped.is_empty()) {
@@ -241,19 +241,19 @@ void DataInsertIntoTableDialog::popup_for(const DataTransferRequest &p_request) 
 	if (rows.is_empty() && columns.is_empty()) {
 		return;
 	}
-	set_title(TTR("Save In SQLite Database · Insert Into Table"));
+	set_title(TTR(U"Save In SQLite Database · Insert Into Table"));
 	source_edit->set_text(DataSerializeBackend::describe_source(request.get_origin(), request.target_kind == DataTransferRequest::TARGET_COLLECTION ? request.get_member() : String(), value));
 	skip_radio->set_pressed_no_signal(true);
 	replace_radio->set_pressed_no_signal(false);
 	if (database_edit->get_text().is_empty()) {
-		database_edit->set_text(String("res://data/game.db"));
+		database_edit->set_text(get_default_database());
 	}
 	_load_tables();
-	popup_centered(Size2(640, 0) * EDSCALE);
+	popup_centered_clamped(Size2(640, 0) * EDSCALE, 0.9);
 }
 
 DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
-	set_title(TTR("Save In SQLite Database · Insert Into Table"));
+	set_title(TTR(U"Save In SQLite Database · Insert Into Table"));
 	set_ok_button_text(TTR("Insert"));
 	connect(SceneStringName(confirmed), callable_mp(this, &DataInsertIntoTableDialog::_confirmed));
 
@@ -272,35 +272,41 @@ DataInsertIntoTableDialog::DataInsertIntoTableDialog() {
 	table_tree->set_column_title(1, TTR("Rows"));
 	table_tree->set_column_title(2, TTR("Fits"));
 	table_tree->set_column_title(3, TTR("Why"));
-	table_tree->set_column_expand_ratio(0, 3);
-	table_tree->set_column_expand_ratio(1, 1);
-	table_tree->set_column_expand_ratio(2, 1);
-	table_tree->set_column_expand_ratio(3, 5);
+	// `insert-into-table.png`: Table, Rows and Fits narrow, Why takes the rest.
+	table_tree->set_column_expand(0, false);
+	table_tree->set_column_custom_minimum_width(0, 165 * EDSCALE);
+	table_tree->set_column_expand(1, false);
+	table_tree->set_column_custom_minimum_width(1, 70 * EDSCALE);
+	table_tree->set_column_expand(2, false);
+	table_tree->set_column_custom_minimum_width(2, 55 * EDSCALE);
+	table_tree->set_column_expand(3, true);
 	table_tree->set_select_mode(Tree::SELECT_ROW);
 	DataTransferStyle::apply_table(table_tree);
-	table_tree->set_custom_minimum_size(Size2(0, 160) * EDSCALE);
+	DataTransferStyle::align_titles_left(table_tree);
+	DataTransferStyle::fit_table_to_rows(table_tree);
 	table_tree->connect("item_selected", callable_mp(this, &DataInsertIntoTableDialog::_table_selected));
 	root->add_child(table_tree);
 
 	HBoxContainer *mode_row = memnew(HBoxContainer);
 	mode_row->add_child(DataTransferStyle::make_label(TTR("Key exists"), DataTransferStyle::text_label(), 110));
+	Ref<ButtonGroup> mode_group;
+	mode_group.instantiate();
 	skip_radio = memnew(CheckBox);
-	skip_radio->set_theme_type_variation("RadioButton");
+	skip_radio->set_button_group(mode_group);
 	skip_radio->set_text(TTR("Skip the row and report it"));
 	skip_radio->set_pressed_no_signal(true);
 	skip_radio->connect(SceneStringName(toggled), callable_mp(this, &DataInsertIntoTableDialog::_mode_toggled).bind(0));
 	replace_radio = memnew(CheckBox);
-	replace_radio->set_theme_type_variation("RadioButton");
+	replace_radio->set_button_group(mode_group);
 	replace_radio->set_text(TTR("Replace the row"));
 	replace_radio->connect(SceneStringName(toggled), callable_mp(this, &DataInsertIntoTableDialog::_mode_toggled).bind(1));
 	mode_row->add_child(skip_radio);
 	mode_row->add_child(replace_radio);
 	root->add_child(mode_row);
 
-	summary_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
-	summary_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	summary_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::text_dim());
 	root->add_child(summary_label);
-	message_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
-	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::warning());
 	root->add_child(message_label);
+	DataTransferStyle::arrange_footer(this);
 }
