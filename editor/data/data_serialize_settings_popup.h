@@ -1,0 +1,91 @@
+/**************************************************************************/
+/*  data_serialize_settings_popup.h                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/resource.h"
+#include "editor/data/data_serialize_backend.h"
+#include "scene/gui/dialogs.h"
+
+class CheckBox;
+class EditorFileDialog;
+class GridContainer;
+class Label;
+class VBoxContainer;
+
+// `Settings...` of Serialize As (#868, `serialize-settings-popup.png`): the options of one export. Use Project Defaults is ticked at
+// first: the fields are grayed out and show the Project Settings. Unticked, they are editable and the dialog remembers them.
+// Save As... writes the options resource, Load... reads one. The Project Settings are never changed.
+class DataSerializeSettingsPopup : public ConfirmationDialog {
+	GDCLASS(DataSerializeSettingsPopup, ConfirmationDialog);
+
+	struct Field {
+		Object *owner = nullptr; // The options object or its `mapping`.
+		StringName property;
+		Control *control = nullptr;
+	};
+
+	DataSerializeBackend::Format format;
+	String scope_text;
+	Ref<Resource> custom; // The values of this export; `use_defaults` ticked keeps them but shows the defaults.
+	Ref<Resource> defaults;
+	Ref<Resource> result;
+	bool use_defaults = true;
+
+	CheckBox *defaults_check = nullptr;
+	VBoxContainer *fields_box = nullptr;
+	Label *note_label = nullptr;
+	Label *error_label = nullptr;
+	Button *load_button = nullptr;
+	Button *save_button = nullptr;
+	EditorFileDialog *save_dialog = nullptr;
+	EditorFileDialog *load_dialog = nullptr;
+	Vector<Field> fields;
+
+	void _rebuild();
+	void _add_group(const String &p_title, Object *p_object, const Ref<Resource> &p_shown, bool p_mapping);
+	void _add_header(const String &p_title);
+	void _defaults_toggled(bool p_on);
+	void _field_changed(const Variant &p_signal_value, int p_index);
+	void _custom_action(const String &p_action);
+	void _save_as_selected(const String &p_path);
+	void _load_selected(const String &p_path);
+	void _confirmed();
+
+protected:
+	static void _bind_methods();
+
+public:
+	// `p_custom` is the working copy of the dialog; it receives the values on OK. `p_use_defaults` is the tick.
+	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text);
+	bool get_use_defaults() const { return use_defaults; }
+
+	DataSerializeSettingsPopup();
+};

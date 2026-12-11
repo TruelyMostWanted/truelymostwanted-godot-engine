@@ -1,0 +1,451 @@
+/**************************************************************************/
+/*  data_serialize_backend.cpp                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_serialize_backend.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/data_mapper.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
+#include "core/object/script_language.h"
+#include "core/string/translation_server.h"
+#include "core/variant/typed_array.h"
+
+static Variant _call_static(const StringName &p_class, const StringName &p_method, const Variant **p_args, int p_count, bool *r_ok = nullptr) {
+	if (r_ok) {
+		*r_ok = false;
+	}
+	MethodBind *method = ClassDB::get_method(p_class, p_method);
+	if (!method) {
+		return Variant();
+	}
+	Callable::CallError error;
+	const Variant result = method->call(nullptr, p_args, p_count, error);
+	if (r_ok) {
+		*r_ok = error.error == Callable::CallError::CALL_OK;
+	}
+	return result;
+}
+
+const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() {
+	static Vector<Format> formats;
+	if (formats.is_empty()) {
+		struct Spec {
+			const char *name;
+			const char *prefix;
+			const char *ending;
+			bool has_name;
+			bool has_entry;
+			bool flat;
+			bool binary;
+		};
+		static const Spec specs[] = {
+			{ "JSON", "JSON", "json", true, false, false, false },
+			{ "YAML", "YAML", "yaml", true, false, false, false },
+			{ "TOML", "TOML", "toml", true, false, false, false },
+			{ "XML", "XML", "xml", true, true, false, false },
+			{ "INI", "INI", "ini", true, false, false, false },
+			{ "CSV", "CSV", "csv", false, false, true, false },
+			{ "Binary Layout", "BinaryRecord", "bin", false, false, true, true },
+		};
+		for (const Spec &spec : specs) {
+			if (!ClassDB::class_exists(String(spec.prefix) + "Serializer")) {
+				continue;
+			}
+			Format format;
+			format.name = spec.name;
+			format.prefix = spec.prefix;
+			format.ending = spec.ending;
+			format.has_name = spec.has_name;
+			format.has_entry_name = spec.has_entry;
+			format.flat = spec.flat;
+			format.binary = spec.binary;
+			formats.push_back(format);
+		}
+	}
+	return formats;
+}
+
+const DataSerializeBackend::Format *DataSerializeBackend::find_format(const String &p_name) {
+	for (const Format &format : get_formats()) {
+		if (format.name == p_name) {
+			return &format;
+		}
+	}
+	return nullptr;
+}
+
+String DataSerializeBackend::get_format_filter(const Format &p_format) {
+	return vformat("*.%s ; %s", p_format.ending, p_format.name);
+}
+
+Ref<Resource> DataSerializeBackend::create_options(const Format &p_format) {
+	const String options_class = p_format.prefix + "Options";
+	if (!ClassDB::class_exists(options_class)) {
+		return Ref<Resource>();
+	}
+	bool ok = false;
+	const Variant created = _call_static(options_class, "create_from_project_settings", nullptr, 0, &ok);
+	Ref<Resource> options = created;
+	if (options.is_null()) {
+		options = ClassDB::instantiate(options_class);
+	}
+	return options;
+}
+
+bool DataSerializeBackend::has_property(const Object *p_object, const StringName &p_property) {
+	if (!p_object) {
+		return false;
+	}
+	List<PropertyInfo> properties;
+	p_object->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		if (info.name == p_property) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void DataSerializeBackend::set_field(const Ref<Resource> &p_options, const StringName &p_property, const Variant &p_value) {
+	if (p_options.is_valid() && has_property(p_options.ptr(), p_property)) {
+		p_options->set(p_property, p_value);
+	}
+}
+
+String DataSerializeBackend::get_record_class(const Variant &p_value) {
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		if (array.is_typed()) {
+			const Ref<Script> script = array.get_typed_script();
+			if (script.is_valid() && !script->get_global_name().is_empty()) {
+				return script->get_global_name();
+			}
+			if (array.get_typed_class_name() != StringName()) {
+				return array.get_typed_class_name();
+			}
+		}
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		if (dictionary.is_typed_value()) {
+			const Ref<Script> script = dictionary.get_typed_value_script();
+			if (script.is_valid() && !script->get_global_name().is_empty()) {
+				return script->get_global_name();
+			}
+			if (dictionary.get_typed_value_class_name() != StringName()) {
+				return dictionary.get_typed_value_class_name();
+			}
+		}
+	} else if (p_value.get_type() == Variant::OBJECT) {
+		const Object *object = p_value;
+		if (object) {
+			const Ref<Script> script = object->get_script();
+			if (script.is_valid() && !script->get_global_name().is_empty()) {
+				return script->get_global_name();
+			}
+			return object->get_class();
+		}
+	}
+	return String();
+}
+
+String DataSerializeBackend::describe_source(const String &p_origin, const String &p_member, const Variant &p_value) {
+	String type;
+	String size;
+	const String record_class = get_record_class(p_value);
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		type = record_class.is_empty() ? String("Array") : vformat("Array[%s]", record_class);
+		size = vformat(", size %d", array.size());
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		type = record_class.is_empty() ? String("Dictionary") : vformat("Dictionary[..., %s]", record_class);
+		size = vformat(", size %d", dictionary.size());
+	} else {
+		type = record_class;
+	}
+	String text = p_origin;
+	if (!p_member.is_empty()) {
+		text += (text.is_empty() ? String() : String(" · ")) + p_member;
+	}
+	return vformat("%s (%s%s)", text, type, size);
+}
+
+String DataSerializeBackend::get_default_name(const String &p_member) {
+	String name = p_member.get_file().get_basename();
+	return name.is_empty() ? String("data") : name.to_snake_case();
+}
+
+Ref<DataLayout> DataSerializeBackend::make_layout(const Variant &p_value) {
+	Ref<DataLayout> layout;
+	if (p_value.get_type() == Variant::ARRAY) {
+		layout = DataLayout::create_from_array(p_value);
+	} else if (p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::OBJECT) {
+		layout = DataLayout::create_from_class(p_value);
+	}
+	return layout;
+}
+
+String DataSerializeBackend::human_size(int64_t p_bytes) {
+	if (p_bytes < 1024) {
+		return vformat("%d B", p_bytes);
+	}
+	return vformat("%d KiB", MAX(1, (int)((p_bytes + 512) / 1024)));
+}
+
+static String _layout_path(const DataSerializeBackend::Format &p_format, const String &p_path, const String &p_table_name = String()) {
+	const String base = p_path.get_basename();
+	if (p_format.binary) {
+		return base + "_binary_layout.tres";
+	}
+	return base + p_table_name + "_data_layout." + p_path.get_extension();
+}
+
+// The path of table `data.effects` of a flat write: `<base>.effects.<ending>`, as the serializer names it.
+static String _table_path(const String &p_path, const String &p_table) {
+	const int dot = p_table.find_char('.');
+	if (dot < 0) {
+		return p_path;
+	}
+	return p_path.get_basename() + p_table.substr(dot) + "." + p_path.get_extension();
+}
+
+Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, Vector<PlannedFile> &r_files, String &r_message) {
+	r_files.clear();
+	const String serializer = p_format.prefix + "Serializer";
+	const Ref<DataLayout> layout = make_layout(p_value);
+	const int columns = layout.is_valid() ? layout->get_columns().size() : 0;
+
+	int count = 1;
+	if (p_value.get_type() == Variant::ARRAY) {
+		count = Array(p_value).size();
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		count = Dictionary(p_value).size();
+	}
+	const String record_class = get_record_class(p_value);
+	const String entry = p_value.get_type() == Variant::OBJECT ? String("1 record") : vformat(count == 1 ? "%d entry" : "%d entries", count);
+
+	if (!p_format.flat) {
+		if (p_data) {
+			bool ok = false;
+			Variant args[2] = { p_value, p_options };
+			const Variant *argv[2] = { &args[0], &args[1] };
+			Ref<DataResult> result = _call_static(serializer, "try_serialize", argv, 2, &ok);
+			if (!ok || result.is_null()) {
+				r_message = vformat(TTR("%s cannot write this value."), p_format.name);
+				return ERR_UNAVAILABLE;
+			}
+			if (!result->is_ok()) {
+				r_message = result->get_error_message();
+				return result->get_error();
+			}
+			PlannedFile file;
+			file.path = p_path;
+			const String text = result->get_value();
+			file.size = text.to_utf8_buffer().size();
+			if (p_format.name == "XML") {
+				String root = p_options.is_valid() && has_property(p_options.ptr(), "name") ? String(p_options->get("name")) : String();
+				String record = p_options.is_valid() && has_property(p_options.ptr(), "record_name") ? String(p_options->get("record_name")) : String();
+				file.content = vformat("<%s> with %s <%s>, %d variables", root.is_empty() ? p_path.get_file().get_basename().capitalize() : root, entry, record.is_empty() ? (record_class.is_empty() ? String("record") : record_class) : record, columns);
+			} else {
+				file.content = vformat("%s, %d variables", entry, columns);
+			}
+			r_files.push_back(file);
+		}
+		if (p_layout) {
+			PlannedFile file;
+			file.path = _layout_path(p_format, p_path);
+			file.content = vformat(TTR("%d columns with their types"), columns);
+			file.size = 256 + columns * 64;
+			file.is_layout = true;
+			r_files.push_back(file);
+		}
+		return OK;
+	}
+
+	// Flat: one file per table.
+	bool ok = false;
+	Vector<const Variant *> argv_list;
+	Variant a0 = p_value, a1 = p_options, a2 = p_binary_layout;
+	Variant tables_value;
+	if (p_format.binary) {
+		if (p_binary_layout.is_null()) {
+			r_message = TTR("Pick a Binary Layout first.");
+			return ERR_UNCONFIGURED;
+		}
+		const Variant *argv[3] = { &a0, &a2, &a1 };
+		tables_value = _call_static(serializer, "try_serialize_tables", argv, 3, &ok);
+	} else {
+		const Variant *argv[2] = { &a0, &a1 };
+		tables_value = _call_static(serializer, "try_serialize_tables", argv, 2, &ok);
+	}
+	Ref<DataResult> result = tables_value;
+	if (!ok || result.is_null()) {
+		r_message = vformat(TTR("%s cannot write this value."), p_format.name);
+		return ERR_UNAVAILABLE;
+	}
+	if (!result->is_ok()) {
+		r_message = result->get_error_message();
+		return result->get_error();
+	}
+	const Dictionary tables = result->get_value();
+	for (const Variant &name : tables.get_key_list()) {
+		const String table = name;
+		const Variant content = tables[name];
+		int64_t size = 0;
+		int rows = 0;
+		int table_columns = 0;
+		if (content.get_type() == Variant::PACKED_BYTE_ARRAY) {
+			size = PackedByteArray(content).size();
+			rows = count;
+			table_columns = columns;
+		} else {
+			const String text = content;
+			size = text.to_utf8_buffer().size();
+			const Vector<String> lines = text.split("\n", false);
+			rows = MAX(0, lines.size() - 1);
+			table_columns = lines.is_empty() ? 0 : lines[0].split(",").size();
+		}
+		const String table_path = _table_path(p_path, table);
+		if (p_data) {
+			PlannedFile file;
+			file.path = table_path;
+			file.size = size;
+			file.content = p_format.binary ? vformat(TTR("%d records"), rows) : vformat(TTR("%d rows, %d columns"), rows, table_columns);
+			r_files.push_back(file);
+		}
+		if (p_layout) {
+			PlannedFile file;
+			file.path = p_format.binary ? _layout_path(p_format, p_path) : table_path.get_basename() + "_data_layout." + table_path.get_extension();
+			file.content = vformat(TTR("%d columns of %s"), table_columns, table_path.get_file());
+			file.size = 256 + table_columns * 64;
+			file.is_layout = true;
+			if (!p_format.binary || r_files.is_empty() || r_files[r_files.size() - 1].path != file.path) {
+				r_files.push_back(file);
+			}
+		}
+	}
+	return OK;
+}
+
+Error DataSerializeBackend::write_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, PackedStringArray &r_written, String &r_message) {
+	Vector<PlannedFile> plan;
+	const Error plan_error = plan_files(p_format, p_path, p_value, p_options, p_binary_layout, p_data, p_layout, plan, r_message);
+	if (plan_error != OK) {
+		return plan_error;
+	}
+	const String serializer = p_format.prefix + "Serializer";
+	if (p_data) {
+		bool ok = false;
+		Variant a0 = p_path, a1 = p_value, a2 = p_binary_layout, a3 = p_options;
+		Variant result_value;
+		if (p_format.binary) {
+			const Variant *argv[4] = { &a0, &a1, &a2, &a3 };
+			result_value = _call_static(serializer, "try_serialize_to_file", argv, 4, &ok);
+		} else {
+			const Variant *argv[3] = { &a0, &a1, &a3 };
+			result_value = _call_static(serializer, "try_serialize_to_file", argv, 3, &ok);
+		}
+		Ref<DataResult> result = result_value;
+		if (!ok || result.is_null()) {
+			r_message = vformat(TTR("%s cannot write this value."), p_format.name);
+			return ERR_UNAVAILABLE;
+		}
+		if (!result->is_ok()) {
+			r_message = result->get_error_message();
+			return result->get_error();
+		}
+	}
+	if (p_layout) {
+		const Ref<DataLayout> layout = make_layout(p_value);
+		if (p_format.binary) {
+			Ref<Resource> binary = p_binary_layout;
+			if (binary.is_null()) {
+				r_message = TTR("Pick a Binary Layout first.");
+				return ERR_UNCONFIGURED;
+			}
+			const Error err = ResourceSaver::save(binary, _layout_path(p_format, p_path));
+			if (err != OK) {
+				r_message = TTR("Cannot save the Binary Layout.");
+				return err;
+			}
+		} else if (layout.is_valid()) {
+			// The layout is a list of the columns; the same format writes it, so the module reads it back.
+			Array records;
+			Ref<DataMapperOptions> mapping;
+			mapping.instantiate();
+			for (int i = 0; i < layout->get_columns().size(); i++) {
+				records.push_back(DataMapper::get_singleton()->to_values(layout->get_columns()[i], mapping));
+			}
+			for (const PlannedFile &file : plan) {
+				if (!file.is_layout) {
+					continue;
+				}
+				bool ok = false;
+				Variant a0 = file.path, a1 = records, a2 = Ref<Resource>();
+				const Variant *argv[3] = { &a0, &a1, &a2 };
+				Ref<DataResult> result = _call_static(serializer, "try_serialize_to_file", argv, 3, &ok);
+				if (ok && result.is_valid() && !result->is_ok()) {
+					r_message = result->get_error_message();
+					return result->get_error();
+				}
+			}
+		}
+	}
+	for (const PlannedFile &file : plan) {
+		r_written.push_back(file.path);
+	}
+	return OK;
+}
+
+Ref<DataResult> DataSerializeBackend::read_file(const Format &p_format, const String &p_path, const Variant &p_type, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout) {
+	const String deserializer = p_format.prefix + "Deserializer";
+	bool ok = false;
+	Variant a0 = p_path, a1 = p_type, a2 = p_binary_layout, a3 = p_options;
+	Variant value;
+	if (p_format.binary) {
+		const Variant *argv[4] = { &a0, &a1, &a2, &a3 };
+		value = _call_static(deserializer, "try_deserialize_from_file", argv, 4, &ok);
+	} else if (ClassDB::get_method(deserializer, "try_deserialize_from_file")) {
+		const Variant *argv[3] = { &a0, &a1, &a3 };
+		value = _call_static(deserializer, "try_deserialize_from_file", argv, 3, &ok);
+	} else {
+		// CSV has no `try_deserialize_from_file`: read the text and use `try_deserialize`.
+		Variant text = FileAccess::get_file_as_string(p_path);
+		const Variant *argv[3] = { &text, &a1, &a3 };
+		value = _call_static(deserializer, "try_deserialize", argv, 3, &ok);
+	}
+	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
+}
+
+Ref<DataResult> DataSerializeBackend::read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options) {
+	return read_file(p_format, p_path, Variant(), p_options, Ref<Resource>());
+}

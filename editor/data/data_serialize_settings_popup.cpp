@@ -1,0 +1,269 @@
+/**************************************************************************/
+/*  data_serialize_settings_popup.cpp                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_serialize_settings_popup.h"
+
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
+#include "core/string/translation_server.h"
+#include "editor/data/data_transfer_style.h"
+#include "editor/gui/editor_file_dialog.h"
+#include "editor/settings/editor_settings.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/separator.h"
+
+static bool _is_shown_property(const PropertyInfo &p_info, bool p_mapping) {
+	if (!(p_info.usage & PROPERTY_USAGE_EDITOR) || p_info.type == Variant::OBJECT) {
+		return false;
+	}
+	static const char *hidden[] = { "name", "record_name", "key", "build_on_worker", "resource_local_to_scene", "resource_name", "resource_path", nullptr };
+	for (int i = 0; hidden[i]; i++) {
+		if (p_info.name == hidden[i]) {
+			return false;
+		}
+	}
+	return p_info.type == Variant::STRING || p_info.type == Variant::BOOL || p_info.type == Variant::INT || p_info.type == Variant::FLOAT || p_mapping;
+}
+
+void DataSerializeSettingsPopup::_add_header(const String &p_title) {
+	Label *label = DataTransferStyle::make_label(p_title, DataTransferStyle::text_label());
+	label->add_theme_font_size_override("font_size", 14 * EDSCALE);
+	label->set_theme_type_variation("HeaderSmall");
+	fields_box->add_child(label);
+}
+
+void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_object, const Ref<Resource> &p_shown, bool p_mapping) {
+	if (!p_object || p_shown.is_null()) {
+		return;
+	}
+	List<PropertyInfo> properties;
+	p_shown->get_property_list(&properties);
+	bool header_added = false;
+	for (const PropertyInfo &info : properties) {
+		if (!_is_shown_property(info, p_mapping) || info.name == "selection") {
+			continue;
+		}
+		if (!header_added) {
+			_add_header(p_title);
+			header_added = true;
+		}
+		HBoxContainer *row = memnew(HBoxContainer);
+		row->add_child(DataTransferStyle::make_label(String(info.name).capitalize(), DataTransferStyle::text_label(), 150));
+		Control *control = nullptr;
+		const int index = fields.size();
+		const Variant value = p_shown->get(info.name);
+		if (info.type == Variant::BOOL) {
+			CheckBox *check = memnew(CheckBox);
+			check->set_text(value ? TTR("On") : TTR("Off"));
+			check->set_pressed_no_signal(value);
+			check->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
+			control = check;
+		} else if (info.type == Variant::INT && info.hint == PROPERTY_HINT_ENUM) {
+			OptionButton *option = memnew(OptionButton);
+			const Vector<String> names = info.hint_string.split(",");
+			for (int i = 0; i < names.size(); i++) {
+				option->add_item(names[i], i);
+			}
+			option->select((int)value);
+			option->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
+			control = option;
+		} else {
+			LineEdit *edit = memnew(LineEdit);
+			edit->set_text(String(value).c_escape());
+			DataTransferStyle::apply_input(edit);
+			edit->set_placeholder(info.hint == PROPERTY_HINT_PLACEHOLDER_TEXT ? info.hint_string : String());
+			control = edit;
+		}
+		control->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		row->add_child(control);
+		fields_box->add_child(row);
+		Field field;
+		field.owner = p_object;
+		field.property = info.name;
+		field.control = control;
+		fields.push_back(field);
+		if (use_defaults) {
+			if (Button *button = Object::cast_to<Button>(control)) {
+				button->set_disabled(true);
+			} else if (LineEdit *edit = Object::cast_to<LineEdit>(control)) {
+				edit->set_editable(false);
+			}
+		}
+	}
+}
+
+void DataSerializeSettingsPopup::_rebuild() {
+	for (int i = fields_box->get_child_count() - 1; i >= 0; i--) {
+		Node *child = fields_box->get_child(i);
+		fields_box->remove_child(child);
+		child->queue_free();
+	}
+	fields.clear();
+	// Grayed out: the Project Settings; editable: the values of this export.
+	const Ref<Resource> shown = use_defaults ? defaults : custom;
+	_add_group(format.name, shown.ptr(), shown, false);
+	if (shown.is_valid()) {
+		const Ref<Resource> mapping = shown->get("mapping");
+		_add_group(TTR("Mapping"), mapping.ptr(), mapping, true);
+	}
+	note_label->set_text(use_defaults ? TTR("The fields show the current Project Settings (Data Files). Untick the box to edit them.") : TTR("The values are remembered for this file and this format. The Project Settings stay as they are."));
+	load_button->set_disabled(use_defaults);
+	save_button->set_disabled(false);
+}
+
+void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
+	// The signal argument is ignored: the value is read from the control itself.
+	ERR_FAIL_INDEX(p_index, fields.size());
+	if (use_defaults) {
+		return;
+	}
+	const Field &field = fields[p_index];
+	Variant value;
+	if (CheckBox *check = Object::cast_to<CheckBox>(field.control)) {
+		value = check->is_pressed();
+		check->set_text(check->is_pressed() ? TTR("On") : TTR("Off"));
+	} else if (OptionButton *option = Object::cast_to<OptionButton>(field.control)) {
+		value = option->get_selected_id();
+	} else if (LineEdit *edit = Object::cast_to<LineEdit>(field.control)) {
+		value = edit->get_text().c_unescape();
+	}
+	field.owner->set(field.property, value);
+}
+
+void DataSerializeSettingsPopup::_defaults_toggled(bool p_on) {
+	use_defaults = p_on;
+	_rebuild();
+}
+
+void DataSerializeSettingsPopup::_save_as_selected(const String &p_path) {
+	// Dialog fields (`name`, `layout`) stay with the dialog: the resource holds the format options of this export.
+	const Ref<Resource> shown = use_defaults ? defaults : custom;
+	ERR_FAIL_COND(shown.is_null());
+	const Error err = ResourceSaver::save(shown->duplicate(true), p_path);
+	error_label->set_text(err == OK ? String() : vformat(TTR("Cannot save \"%s\"."), p_path.get_file()));
+}
+
+void DataSerializeSettingsPopup::_load_selected(const String &p_path) {
+	const Ref<Resource> loaded = ResourceLoader::load(p_path);
+	if (loaded.is_null() || loaded->get_class() != custom->get_class()) {
+		error_label->set_text(vformat(TTR("\"%s\" is not a %s resource."), p_path.get_file(), custom->get_class()));
+		return;
+	}
+	error_label->set_text(String());
+	Ref<Resource> copy = loaded->duplicate(true);
+	List<PropertyInfo> properties;
+	copy->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != "resource_path" && info.name != "layout" && info.name != "name" && info.name != "record_name" && info.name != "key") {
+			custom->set(info.name, copy->get(info.name));
+		}
+	}
+	use_defaults = false;
+	defaults_check->set_pressed_no_signal(false);
+	_rebuild();
+}
+
+void DataSerializeSettingsPopup::_custom_action(const String &p_action) {
+	if (p_action == "save_as") {
+		save_dialog->set_current_dir("res://");
+		save_dialog->set_current_file(format.ending + "_options.tres");
+		save_dialog->popup_file_dialog();
+	} else if (p_action == "load") {
+		load_dialog->popup_file_dialog();
+	}
+}
+
+void DataSerializeSettingsPopup::_confirmed() {
+	emit_signal(SNAME("settings_confirmed"), use_defaults);
+}
+
+void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text) {
+	format = p_format;
+	custom = p_custom;
+	defaults = DataSerializeBackend::create_options(p_format);
+	use_defaults = p_use_defaults;
+	scope_text = p_scope_text;
+	set_title(vformat(TTR("Settings · %s · %s"), p_format.name, p_scope_text));
+	defaults_check->set_pressed_no_signal(use_defaults);
+	error_label->set_text(String());
+	_rebuild();
+	popup_centered(Size2(560, 0) * EDSCALE);
+}
+
+void DataSerializeSettingsPopup::_bind_methods() {
+	ADD_SIGNAL(MethodInfo("settings_confirmed", PropertyInfo(Variant::BOOL, "use_project_defaults")));
+}
+
+DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
+	set_ok_button_text(TTR("OK"));
+	DataTransferStyle::apply_dialog(this);
+	connect(SceneStringName(confirmed), callable_mp(this, &DataSerializeSettingsPopup::_confirmed));
+
+	VBoxContainer *root = memnew(VBoxContainer);
+	root->add_theme_constant_override("separation", 8 * EDSCALE);
+	add_child(root);
+
+	defaults_check = memnew(CheckBox);
+	defaults_check->set_text(TTR("Use Project Defaults"));
+	defaults_check->set_tooltip_text(TTR("Ticked: the fields are grayed out and show the current Project Settings data_files/mapping/* and data_files/<format>/*. Unticked: the fields are editable; the values are remembered per file and per format."));
+	defaults_check->add_theme_color_override("font_color", DataTransferStyle::text_strong());
+	defaults_check->connect(SceneStringName(toggled), callable_mp(this, &DataSerializeSettingsPopup::_defaults_toggled));
+	root->add_child(defaults_check);
+
+	fields_box = memnew(VBoxContainer);
+	fields_box->add_theme_constant_override("separation", 8 * EDSCALE);
+	fields_box->set_custom_minimum_size(Size2(0, 150) * EDSCALE);
+	root->add_child(fields_box);
+
+	note_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
+	note_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(note_label);
+	error_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	root->add_child(error_label);
+
+	// Left of Cancel: Load... and Save As... (the mock-up draws them as one pair).
+	load_button = add_button(TTR("Load..."), false, "load");
+	save_button = add_button(TTR("Save As..."), false, "save_as");
+	DataTransferStyle::apply_button(load_button);
+	DataTransferStyle::apply_button(save_button);
+	connect("custom_action", callable_mp(this, &DataSerializeSettingsPopup::_custom_action));
+
+	save_dialog = memnew(EditorFileDialog);
+	save_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	save_dialog->add_filter("*.tres", TTR("Options resource"));
+	save_dialog->connect("file_selected", callable_mp(this, &DataSerializeSettingsPopup::_save_as_selected));
+	add_child(save_dialog);
+	load_dialog = memnew(EditorFileDialog);
+	load_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+	load_dialog->add_filter("*.tres,*.res", TTR("Options resource"));
+	load_dialog->connect("file_selected", callable_mp(this, &DataSerializeSettingsPopup::_load_selected));
+	add_child(load_dialog);
+}
