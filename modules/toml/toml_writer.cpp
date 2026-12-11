@@ -92,7 +92,8 @@ Ref<TOMLWriter> TOMLWriter::open_text(const Ref<TOMLOptions> &p_options) {
 }
 
 Error TOMLWriter::_flush(bool p_force) {
-	if (text_mode || file.is_null() || has_old) {
+	// With an old file the text stays in memory until close() composes it with the other entries.
+	if (text_mode || file.is_null() || (has_old && !p_force)) {
 		return error;
 	}
 	if (emitter.text.length() < TOMLText::CHUNK_SIZE && !p_force) {
