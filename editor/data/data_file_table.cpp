@@ -1160,6 +1160,21 @@ void DataFileTable::_fill(const LocalVector<StringName> &p_names, const LocalVec
 		}
 		fields.push_back(_make_field(p_names[column], type));
 	}
+	// A column without any cell is not in the file (no format writes an empty column): a reload keeps it at its place,
+	// so the table keeps the shape its operations were applied to and undo/redo stay in order (#873).
+	for (int column = 0; column < table->get_column_count(); column++) {
+		const StringName name = table->get_column_name(column);
+		if (p_names.find(name) != -1) {
+			continue;
+		}
+		bool empty = true;
+		for (int row = 0; row < table->get_row_count() && empty; row++) {
+			empty = !table->has_cell(row, column);
+		}
+		if (empty) {
+			fields.insert(MIN(column, fields.size()), _make_field(name, table->get_column_type(column)));
+		}
+	}
 	Ref<DataTableSchema> own;
 	own.instantiate();
 	own->set_columns(fields);

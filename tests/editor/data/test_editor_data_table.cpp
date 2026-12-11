@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_editor_data_table)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/csv_format.h"
+#include "core/io/data_operation.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
@@ -626,6 +627,37 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	catalog->add_locale("it");
 	catalog->emit_changed();
 	CHECK(table->find_column("it") != -1);
+}
+
+TEST_CASE("[EditorDataTable] An empty column stays over a reload, so column operations undo in order (#873)") {
+	Ref<JSON> json;
+	json.instantiate();
+	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n", true) == OK);
+	Ref<DataFileTable> table = open_table(json);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_column_count() == 2);
+	const Ref<DataOperation> insert = DataOperation::insert_column("extra", Variant::STRING, 1);
+	REQUIRE(table->get_table()->apply_operation(insert) == OK);
+	table->flush();
+	table->reload(); // The file has no "extra": no format writes an empty column.
+	REQUIRE(table->get_column_count() == 3);
+	CHECK(table->get_column_name(1) == StringName("extra"));
+	const Ref<DataOperation> retype = DataOperation::set_column_type(2, Variant::FLOAT);
+	REQUIRE(table->get_table()->apply_operation(retype) == OK);
+	table->flush();
+	table->reload();
+	REQUIRE(table->get_column_count() == 3);
+	// Undo in reverse order: the shape still matches each operation.
+	CHECK(table->get_table()->revert_operation(retype) == OK);
+	CHECK(table->get_table()->revert_operation(insert) == OK);
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_column_name(1) == StringName("hp"));
+	CHECK(table->get_cell(0, 1) == Variant(100));
+
+	// A column whose cells were removed from the file is gone after the reload.
+	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\" }\n]\n", true) == OK);
+	table->reload();
+	CHECK(table->get_column_count() == 1);
 }
 
 } // namespace TestEditorDataTable
