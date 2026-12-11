@@ -123,11 +123,7 @@ bool INIOptions::is_build_on_worker() const {
 }
 
 void INIOptions::set_mapping(const Ref<DataMapperOptions> &p_mapping) {
-	if (p_mapping.is_valid()) {
-		mapping = p_mapping;
-	} else {
-		mapping.instantiate();
-	}
+	mapping = p_mapping;
 	emit_changed();
 }
 
@@ -136,7 +132,7 @@ Ref<DataMapperOptions> INIOptions::get_mapping() const {
 }
 
 DataMapper::Settings INIOptions::get_mapper_settings() const {
-	DataMapper::Settings settings;
+	DataMapper::Settings settings = DataMapper::get_singleton()->get_project_settings();
 	if (mapping.is_valid()) {
 		settings.enum_form = mapping->get_enum_form();
 		settings.color_form = mapping->get_color_form();
@@ -168,5 +164,4 @@ void INIOptions::_bind_methods() {
 }
 
 INIOptions::INIOptions() {
-	mapping.instantiate();
 }

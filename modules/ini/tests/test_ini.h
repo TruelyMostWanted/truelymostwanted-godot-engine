@@ -357,9 +357,13 @@ TEST_CASE("[INI] The try_ calls return the error instead of printing it and the 
 	CHECK(options->is_blank_line());
 	CHECK(options->get_layout().is_null());
 	CHECK(!options->is_build_on_worker());
-	CHECK(options->get_mapping().is_valid());
+	CHECK(options->get_mapping().is_null()); // null uses the default mapping.
+	Ref<DataMapperOptions> mapping;
+	mapping.instantiate();
+	options->set_mapping(mapping);
+	CHECK(options->get_mapping() == mapping);
 	options->set_mapping(Ref<DataMapperOptions>());
-	CHECK(options->get_mapping().is_valid()); // null becomes a fresh default.
+	CHECK(options->get_mapping().is_null());
 	CHECK(INIOptions::create_from_project_settings()->is_blank_line());
 
 	const Ref<DataResult> result = INISerializer::try_serialize_to_file("res://does_not_exist_dir/x.ini", Array());

@@ -53,7 +53,7 @@
 			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
-			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+			How objects become plain values. [code]null[/code] uses the default options, built from the Project Settings [code]data_files/mapping/*[/code].
 		</member>
 		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
 			The name of the list in the file. Empty: the records are [code][0][/code], [code][1][/code]; one record alone is the keys without a section. [code]items[/code]: [code][items/0][/code], [code][items/0/reward][/code]. A read takes exactly the sections below this name or fails with [constant @GlobalScope.ERR_DOES_NOT_EXIST]. A write replaces only that block and copies the other sections of the file as they are.
