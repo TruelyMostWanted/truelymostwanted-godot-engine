@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSVOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How the CSV classes read and write a file.
+	</brief_description>
+	<description>
+		[CSVOptions] holds what a CSV call needs: the [member key] column, the [member separator], whether the first line holds the column names ([member header]) and the [member line_ending]. [member layout], [member build_on_worker] and [member mapping] are the parts every data file format has. [code]CSVOptions.new()[/code] has the defaults of the engine, the same in every project; [method create_from_project_settings] gives the values of the Project Settings [code]data_files/csv/*[/code] and [code]data_files/mapping/*[/code]. A call without options uses the project values.
+		[codeblocks]
+		[gdscript]
+		var options := CSVOptions.new()
+		options.key = "id"
+		options.separator = ";"
+		CSVSerializer.serialize_to_file("user://items.csv", items.entries, options)
+		[/gdscript]
+		[csharp]
+		var options = new CsvOptions { Key = "id", Separator = ";" };
+		CsvSerializer.SerializeToFile("user://items.csv", items.Entries, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="CSVOptions" />
+			<description>
+				Returns options filled from the Project Settings [code]data_files/csv/*[/code] and [code]data_files/mapping/*[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call builds objects of classes without a converter on the worker thread. Nodes are always built on the main thread. Ignored without threads (Web).
+		</member>
+		<member name="header" type="bool" setter="set_header" getter="has_header" default="true">
+			If [code]true[/code], the first line holds the column names. If [code]false[/code], the names come from [member layout]; a deserializer builds it from the type of the call when [member layout] is [code]null[/code].
+		</member>
+		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
+			The name of the key column. With a typed [Dictionary] target the file is keyed by that column; with an [Array] target the lines are read in order and a key that appears twice is [constant @GlobalScope.ERR_DUPLICATE_SYMBOL]. Empty with a [Dictionary]: the generated column [code skip-lint]key[/code]. A name that is no variable is [constant @GlobalScope.ERR_INVALID_PARAMETER].
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout" default="null">
+			The names and types of the columns. It types the text cells when a call names no type; without a type and a layout all cells stay [String].
+		</member>
+		<member name="line_ending" type="int" setter="set_line_ending" getter="get_line_ending" default="0" enum="LineEndingStyle">
+			The line ending that is written between lines and after the last one. Reading accepts both. See [enum LineEndingStyle].
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="DataMapperOptions">
+			How objects become values: enum form, color form, name case and selection. Setting [code]null[/code] gives a fresh default.
+		</member>
+		<member name="separator" type="String" setter="set_separator" getter="get_separator" default="&quot;&quot;">
+			One character, not a double quote or a line break. Empty: written [code],[/code] (tab for a [code].tsv[/code] path), detected on reading from the first line ([code],[/code], [code];[/code] or tab). Other text is refused with an error.
+		</member>
+	</members>
+	<constants>
+		<constant name="LINE_ENDING_LF" value="0" enum="LineEndingStyle">
+			Lines end with [code]\n[/code].
+		</constant>
+		<constant name="LINE_ENDING_CRLF" value="1" enum="LineEndingStyle">
+			Lines end with [code]\r\n[/code], as spreadsheet tools on Windows expect.
+		</constant>
+	</constants>
+</class>

@@ -437,7 +437,7 @@ TEST_CASE("[SerializerOptions][Nested] The flatten depth stops at MAX_FLATTEN_DE
 }
 
 TEST_CASE("[SerializerOptions][Format] The format argument of a reader and writer is typed with its own format class") {
-	// A script that passes another class (a JSON to a CSVReader) is rejected by the analyzer (GDScript) or the compiler (C#).
+	// A script that passes another class (a JSON to a CSVRecordReader) is rejected by the analyzer (GDScript) or the compiler (C#).
 	// A dynamic call cannot check the class of a Ref argument, so the bound type is the contract.
 	const char *classes[][2] = { { "CSV", "CSVReader" }, { "CSV", "CSVWriter" }, { "XML", "XMLReader" }, { "XML", "XMLWriter" }, { "YAML", "YAMLReader" }, { "YAML", "YAMLWriter" } };
 	for (const char *const(&pair)[2] : classes) {

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSVWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes flat records as CSV lines.
+	</brief_description>
+	<description>
+		[CSVWriter] writes records, one [Dictionary] per line, to a CSV file. The columns are the names of the [member CSVOptions.layout], or else the keys of the first record in order. A later record with an unknown key is [constant @GlobalScope.ERR_INVALID_DATA]; missing keys are empty cells. A cell is quoted as a whole when it holds the separator, a double quote, a line break or a space at its start or end. A [Dictionary] or [Object] cell is [constant @GlobalScope.ERR_INVALID_DATA]: use [CSVSerializer].
+		The writer writes [code]&lt;path&gt;.tmp[/code] and renames it on [method close]. A writer that is freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. Memory use is one 64 KiB buffer.
+		[codeblocks]
+		[gdscript]
+		var writer := CSVWriter.open("user://scores.csv")
+		writer.write_record({"id": "kills", "score": 3})
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = CsvWriter.Open("user://scores.csv");
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "score", 3 } });
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes the rest, closes the temp file and renames it. Returns the first error of the writer.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="CSVWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Opens [param path] for writing. The result is always a writer; [method close] returns the error if the file could not be opened.
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Writes one record. Returns [constant @GlobalScope.OK] or the first error.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes every record of [param records].
+			</description>
+		</method>
+	</methods>
+</class>

@@ -1,0 +1,276 @@
+/**************************************************************************/
+/*  test_csv.h                                                            */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../csv_deserializer.h"
+#include "../csv_layout_file.h"
+#include "../csv_reader.h"
+#include "../csv_serializer.h"
+#include "../csv_writer.h"
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource.h"
+#include "core/object/class_db.h"
+#include "tests/test_macros.h"
+
+namespace TestCSV {
+
+// A typed class for the round trip: a text, a number and an enum.
+class CsvItem : public Resource {
+	GDCLASS(CsvItem, Resource);
+
+	String item_name;
+	int power = 1;
+	int rarity = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &CsvItem::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &CsvItem::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_power", "value"), &CsvItem::set_power);
+		ClassDB::bind_method(D_METHOD("get_power"), &CsvItem::get_power);
+		ClassDB::bind_method(D_METHOD("set_rarity", "value"), &CsvItem::set_rarity);
+		ClassDB::bind_method(D_METHOD("get_rarity"), &CsvItem::get_rarity);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "power"), "set_power", "get_power");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "rarity", PROPERTY_HINT_ENUM, "Common,Rare,Epic"), "set_rarity", "get_rarity");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_power(int p_value) { power = p_value; }
+	int get_power() const { return power; }
+	void set_rarity(int p_value) { rarity = p_value; }
+	int get_rarity() const { return rarity; }
+};
+
+static void _register_test_classes() {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(CsvItem);
+	}
+}
+
+static Ref<CsvItem> _make_item(const String &p_name, int p_power, int p_rarity) {
+	Ref<CsvItem> item;
+	item.instantiate();
+	item->set_item_name(p_name);
+	item->set_power(p_power);
+	item->set_rarity(p_rarity);
+	return item;
+}
+
+static Dictionary _record(const String &p_id, int p_power) {
+	Dictionary record;
+	record["id"] = p_id;
+	record["power"] = p_power;
+	return record;
+}
+
+TEST_CASE("[CSV] The reader reads quoted cells, a BOM, CRLF and empty lines") {
+	const Ref<CSVReader> reader = CSVReader::open_text(String::utf8("\xEF\xBB\xBFid,note\r\n\r\nsword,\"a,b\"\"c\"\r\nshield,\"two\nlines\"\r\n"));
+	REQUIRE(reader->is_open());
+	CHECK(reader->get_column_names() == PackedStringArray({ "id", "note" }));
+	Dictionary first = reader->read_record();
+	CHECK(String(first["note"]) == "a,b\"c");
+	Dictionary second = reader->read_record();
+	CHECK(String(second["note"]) == "two\nlines");
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->is_ok());
+}
+
+TEST_CASE("[CSV] The reader detects the separator") {
+	CHECK(CSVReader::open_text("a;b;c\n1;2;3\n")->get_separator() == ";");
+	CHECK(CSVReader::open_text("a\tb\n1\t2\n")->get_separator() == "\t");
+	CHECK(CSVReader::open_text("a,b\n1,2\n")->get_separator() == ",");
+}
+
+TEST_CASE("[CSV] The reader reports errors with line and column") {
+	Ref<CSVReader> unclosed = CSVReader::open_text("a,b\n1,\"open\n");
+	unclosed->read_record();
+	CHECK(unclosed->get_result()->get_error() == ERR_PARSE_ERROR);
+	CHECK(unclosed->get_result()->get_error_line() == 2);
+	Ref<CSVReader> duplicate = CSVReader::open_text("Grid_Size,gridSize\n1,2\n");
+	CHECK_FALSE(duplicate->is_open());
+	CHECK(duplicate->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+	Ref<CSVReader> wide = CSVReader::open_text("a\n1,2\n");
+	wide->read_record();
+	CHECK(wide->get_result()->get_error() == ERR_INVALID_DATA);
+	Ref<CSVOptions> no_layout;
+	no_layout.instantiate();
+	no_layout->set_header(false);
+	CHECK(CSVReader::open_text("1,2\n", no_layout)->get_result()->get_error() == ERR_UNCONFIGURED);
+}
+
+TEST_CASE("[CSV] The writer quotes whole cells and refuses nested values") {
+	Ref<CSVWriter> writer = CSVWriter::open_text();
+	Dictionary record = _record("a,b", 1);
+	record["note"] = " padded";
+	CHECK(writer->write_record(record) == OK);
+	CHECK(writer->close() == OK);
+	CHECK(writer->get_text() == "id,power,note\n\"a,b\",1,\" padded\"\n");
+	Ref<CSVWriter> nested = CSVWriter::open_text();
+	Dictionary bad;
+	bad["inner"] = Dictionary();
+	CHECK(nested->write_record(bad) == ERR_INVALID_DATA);
+}
+
+TEST_CASE("[CSV] Records round trip without a type marker") {
+	Array records;
+	records.push_back(_record("sword", 3));
+	records.push_back(_record("shield", 5));
+	const String text = CSVSerializer::serialize(records);
+	CHECK(text == "id,power\nsword,3\nshield,5\n");
+	CHECK_FALSE(text.contains("$type"));
+	Array back = CSVDeserializer::deserialize(text);
+	REQUIRE(back.size() == 2);
+	CHECK(String(Dictionary(back[1])["power"]) == "5");
+}
+
+TEST_CASE("[CSV] A reserved column name stops the call and names the variable") {
+	Array records;
+	Dictionary record;
+	record["index"] = 1;
+	records.push_back(record);
+	const Ref<DataResult> result = CSVSerializer::try_serialize(records);
+	CHECK(result->get_error() == ERR_DUPLICATE_SYMBOL);
+	CHECK(result->get_error_variable() == "index");
+	CHECK(result->get_value().get_type() == Variant::NIL);
+}
+
+TEST_CASE("[CSV] A list of objects is its own table") {
+	Array effects;
+	effects.push_back(_record("burn", 2));
+	Dictionary item = _record("sword", 3);
+	item["effects"] = effects;
+	Array records;
+	records.push_back(item);
+	CHECK(CSVSerializer::try_serialize(records)->get_error() == ERR_INVALID_PARAMETER);
+	const Dictionary tables = CSVSerializer::serialize_tables(records);
+	REQUIRE(tables.has("data"));
+	REQUIRE(tables.has("data.effects"));
+	CHECK(String(tables["data.effects"]).begins_with("parent,id,power\n0,burn,2\n"));
+	Array target;
+	CHECK(CSVDeserializer::deserialize_tables_into(tables, target) == OK);
+	REQUIRE(target.size() == 1);
+	CHECK(Array(Dictionary(target[0])["effects"]).size() == 1);
+}
+
+TEST_CASE("[CSV] Files: the main file and the inner file are written together") {
+	const String path = "user://csv_test_items.csv";
+	Array effects;
+	effects.push_back(_record("burn", 2));
+	Dictionary item = _record("sword", 3);
+	item["effects"] = effects;
+	Array records;
+	records.push_back(item);
+	CHECK(CSVSerializer::serialize_to_file(path, records) == OK);
+	CHECK(FileAccess::exists(path));
+	CHECK(FileAccess::exists("user://csv_test_items.effects.csv"));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute("user://csv_test_items.effects.csv");
+}
+
+TEST_CASE("[CSV] A layout file round trips") {
+	const String data_path = "user://csv_test_layout.csv";
+	Dictionary record;
+	record["id"] = "x";
+	record["grid"] = 1;
+	Ref<DataLayout> layout = DataLayout::create_from_record(record);
+	REQUIRE(layout.is_valid());
+	CHECK(CSVLayoutFile::save(data_path, layout) == OK);
+	CHECK(CSVLayoutFile::exists(data_path));
+	const Ref<DataResult> loaded = CSVLayoutFile::load(data_path);
+	REQUIRE(loaded->is_ok());
+	const Ref<DataLayout> back = loaded->get_value();
+	CHECK(back->get_columns().size() == layout->get_columns().size());
+	DirAccess::remove_absolute(CSVLayoutFile::get_path(data_path));
+}
+
+TEST_CASE("[CSV] CSVOptions refuses a bad separator") {
+	Ref<CSVOptions> options;
+	options.instantiate();
+	ERR_PRINT_OFF;
+	options->set_separator("ab");
+	options->set_separator("\"");
+	ERR_PRINT_ON;
+	CHECK(options->get_separator() == "");
+	options->set_separator(";");
+	CHECK(options->get_separator() == ";");
+}
+
+TEST_CASE("[CSV] A typed array of objects round trips through text") {
+	_register_test_classes();
+	TypedArray<CsvItem> items;
+	items.push_back(_make_item("sword", 3, 1));
+	items.push_back(_make_item("", 5, 2));
+	const Ref<DataResult> written = CSVSerializer::try_serialize(items);
+	REQUIRE(written->is_ok());
+	const String text = written->get_value();
+	CHECK(text.begins_with("item_name,power,rarity\n"));
+	CHECK_FALSE(text.contains("$type"));
+
+	TypedArray<CsvItem> back;
+	CHECK(CSVDeserializer::deserialize_into(text, back) == OK);
+	REQUIRE(back.size() == 2);
+	Ref<CsvItem> first = back[0];
+	Ref<CsvItem> second = back[1];
+	CHECK(first->get_item_name() == "sword");
+	CHECK(first->get_power() == 3);
+	CHECK(first->get_rarity() == 1);
+	CHECK(second->get_item_name() == "");
+	CHECK(second->get_rarity() == 2);
+}
+
+TEST_CASE("[CSV] One object alone round trips by class name") {
+	_register_test_classes();
+	const Ref<DataResult> written = CSVSerializer::try_serialize(_make_item("bow", 7, 0));
+	REQUIRE(written->is_ok());
+	const Variant back = CSVDeserializer::deserialize(written->get_value(), "CsvItem");
+	Ref<CsvItem> item = back;
+	REQUIRE(item.is_valid());
+	CHECK(item->get_item_name() == "bow");
+	CHECK(item->get_power() == 7);
+}
+
+TEST_CASE("[CSV] A missing file is an error result, not a crash") {
+	_register_test_classes();
+	TypedArray<CsvItem> target;
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file_into("user://csv_test_missing.csv", target);
+	CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(result->get_value().get_type() == Variant::NIL);
+}
+
+} // namespace TestCSV

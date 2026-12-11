@@ -399,9 +399,9 @@ void RecordWriter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_buffer"), &RecordWriter::get_buffer);
 }
 
-// CSVWriter.
+// CSVRecordWriter.
 
-void CSVWriter::_write_field(const String &p_field) {
+void CSVRecordWriter::_write_field(const String &p_field) {
 	bool quote = p_field.is_empty() || p_field[0] == ' ' || p_field[p_field.length() - 1] == ' ';
 	for (int i = 0; i < p_field.length() && !quote; i++) {
 		const char32_t c = p_field[i];
@@ -416,19 +416,19 @@ void CSVWriter::_write_field(const String &p_field) {
 	_write_ascii("\"");
 }
 
-void CSVWriter::_write_delimiter() {
+void CSVRecordWriter::_write_delimiter() {
 	const char text = char(delimiter);
 	_write_utf8(&text, 1);
 }
 
-Error CSVWriter::_write_begin() {
+Error CSVRecordWriter::_write_begin() {
 	const String text = text_options.csv_delimiter;
 	delimiter = text.is_empty() ? ',' : text[0];
 	if (extension == "tsv" && text == ",") {
 		delimiter = '\t';
 	}
 	if (delimiter > 0x7F) {
-		error_message = "CSVWriter needs an ASCII delimiter (the CSVReader reads no other).";
+		error_message = "CSVRecordWriter needs an ASCII delimiter (the CSVRecordReader reads no other).";
 		return ERR_INVALID_PARAMETER;
 	}
 	if (!text_options.csv_headers) {
@@ -447,7 +447,7 @@ Error CSVWriter::_write_begin() {
 	return OK;
 }
 
-Error CSVWriter::_write_record() {
+Error CSVRecordWriter::_write_record() {
 	for (uint32_t column = 0; column < columns.size(); column++) {
 		if (column > 0) {
 			_write_delimiter();
@@ -460,17 +460,17 @@ Error CSVWriter::_write_record() {
 	return OK;
 }
 
-Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	return _open_as<CSVWriter>(p_path, false, p_options, p_format);
+Ref<CSVRecordWriter> CSVRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVRecordWriter>(p_path, false, p_options, p_format);
 }
 
-Ref<CSVWriter> CSVWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	return _open_as<CSVWriter>(String(), true, p_options, p_format);
+Ref<CSVRecordWriter> CSVRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
+	return _open_as<CSVRecordWriter>(String(), true, p_options, p_format);
 }
 
-void CSVWriter::_bind_methods() {
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open", "path", "options", "format"), &CSVWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
-	ClassDB::bind_static_method("CSVWriter", D_METHOD("open_buffer", "options", "format"), &CSVWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+void CSVRecordWriter::_bind_methods() {
+	ClassDB::bind_static_method("CSVRecordWriter", D_METHOD("open", "path", "options", "format"), &CSVRecordWriter::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
+	ClassDB::bind_static_method("CSVRecordWriter", D_METHOD("open_buffer", "options", "format"), &CSVRecordWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }
 
 // INIRecordWriter.

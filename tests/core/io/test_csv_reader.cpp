@@ -48,10 +48,10 @@ static String write_csv(const String &p_name, const String &p_text) {
 	return path;
 }
 
-TEST_CASE("[CSVReader] Rows, quotes, header and byte order mark") {
+TEST_CASE("[CSVRecordReader] Rows, quotes, header and byte order mark") {
 	const String text = String::utf8("\xEF\xBB\xBFname,note\r\nAnn,\"a, b\"\r\n\r\n\"Bob\",\"line1\nline2 \"\"q\"\"\"\n\xC3\x84rger,\nlast,x");
 	const String path = write_csv("csv_reader_basic.csv", text);
-	Ref<CSVReader> reader = CSVReader::open(path);
+	Ref<CSVRecordReader> reader = CSVRecordReader::open(path);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->is_open());
 	CHECK(reader->get_path() == path);
@@ -79,13 +79,13 @@ TEST_CASE("[CSVReader] Rows, quotes, header and byte order mark") {
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[CSVReader] Options: no header, other delimiter") {
+TEST_CASE("[CSVRecordReader] Options: no header, other delimiter") {
 	const String path = write_csv("csv_reader_options.csv", "a;b\nc;d\n");
 	Ref<CSV> csv_format;
 	csv_format.instantiate();
 	csv_format->set_delimiter(";");
 	csv_format->set_headers(false);
-	Ref<CSVReader> reader = CSVReader::open(path, Ref<SerializerOptions>(), csv_format);
+	Ref<CSVRecordReader> reader = CSVRecordReader::open(path, Ref<SerializerOptions>(), csv_format);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->get_header().is_empty());
 	CHECK(reader->read_rows(10).size() == 2);
@@ -97,7 +97,7 @@ TEST_CASE("[CSVReader] Options: no header, other delimiter") {
 	CHECK(reader->get_record_index() == 2);
 }
 
-TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and index blocks") {
+TEST_CASE("[CSVRecordReader] Large file matches CSV, seek and count across buffers and index blocks") {
 	const int row_count = 3500;
 	String text = "id,payload\n";
 	for (int row = 0; row < row_count; row++) {
@@ -109,7 +109,7 @@ TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and
 	REQUIRE(csv->parse(text) == OK);
 	REQUIRE(csv->get_row_count() == row_count);
 
-	Ref<CSVReader> reader = CSVReader::open(path);
+	Ref<CSVRecordReader> reader = CSVRecordReader::open(path);
 	REQUIRE(reader.is_valid());
 	for (int row = 0; row < row_count; row++) {
 		CHECK(reader->get_record_index() == row);
@@ -129,11 +129,11 @@ TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and
 	CHECK(reader->seek_record(row_count + 1) == ERR_FILE_EOF);
 
 	// A fresh reader jumps far ahead and counts without reading in order first.
-	Ref<CSVReader> fresh = CSVReader::open(path);
+	Ref<CSVRecordReader> fresh = CSVRecordReader::open(path);
 	REQUIRE(fresh.is_valid());
 	CHECK(fresh->seek_record(3200) == OK);
 	CHECK(fresh->read_row() == csv->get_row(3200));
-	Ref<CSVReader> counter = CSVReader::open(path);
+	Ref<CSVRecordReader> counter = CSVRecordReader::open(path);
 	REQUIRE(counter.is_valid());
 	CHECK(counter->read_row() == csv->get_row(0));
 	CHECK(counter->count_records() == row_count);
@@ -143,13 +143,13 @@ TEST_CASE("[CSVReader] Large file matches CSV, seek and count across buffers and
 	CHECK(counter->read_row() == csv->get_row(12));
 }
 
-TEST_CASE("[CSVReader] Malformed quotes parse like CSV") {
+TEST_CASE("[CSVRecordReader] Malformed quotes parse like CSV") {
 	const String text = "h1,h2,h3\na\"b,\"x\"y,z\n\"\"\"q\"\"\",,\n";
 	const String path = write_csv("csv_reader_quotes.csv", text);
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse(text) == OK);
-	Ref<CSVReader> reader = CSVReader::open(path);
+	Ref<CSVRecordReader> reader = CSVRecordReader::open(path);
 	REQUIRE(reader.is_valid());
 	for (int row = 0; row < csv->get_row_count(); row++) {
 		CHECK(reader->read_row() == csv->get_row(row));
@@ -157,13 +157,13 @@ TEST_CASE("[CSVReader] Malformed quotes parse like CSV") {
 	CHECK(reader->read_row().is_empty());
 }
 
-TEST_CASE("[CSVReader] Errors") {
+TEST_CASE("[CSVRecordReader] Errors") {
 	ERR_PRINT_OFF;
-	CHECK(CSVReader::open(TestUtils::get_temp_path("csv_reader_missing.csv")).is_null());
+	CHECK(CSVRecordReader::open(TestUtils::get_temp_path("csv_reader_missing.csv")).is_null());
 	ERR_PRINT_ON;
 
 	const String path = write_csv("csv_reader_error.csv", "a,b\n1,2\n3,4,5\n6,7\n");
-	Ref<CSVReader> reader = CSVReader::open(path);
+	Ref<CSVRecordReader> reader = CSVRecordReader::open(path);
 	REQUIRE(reader.is_valid());
 	CHECK(reader->read_row() == PackedStringArray({ "1", "2" }));
 	// More cells than the header: a new column, as in the CSV codec.
@@ -176,7 +176,7 @@ TEST_CASE("[CSVReader] Errors") {
 	CHECK(reader->read_row() == PackedStringArray({ "6", "7" }));
 
 	const String open_quote = write_csv("csv_reader_quote.csv", "a,b\n1,\"2\n3,4\n");
-	Ref<CSVReader> quoted = CSVReader::open(open_quote);
+	Ref<CSVRecordReader> quoted = CSVRecordReader::open(open_quote);
 	REQUIRE(quoted.is_valid());
 	CHECK(quoted->read_row().is_empty());
 	CHECK(quoted->get_error() == ERR_PARSE_ERROR);
@@ -186,7 +186,7 @@ TEST_CASE("[CSVReader] Errors") {
 	// An invalid header row: open() fails with the cause.
 	const String bad_header = write_csv("csv_reader_bad_header.csv", "a,\"b\n1,2\n");
 	ERR_PRINT_OFF;
-	CHECK(CSVReader::open(bad_header).is_null());
+	CHECK(CSVRecordReader::open(bad_header).is_null());
 	ERR_PRINT_ON;
 }
 

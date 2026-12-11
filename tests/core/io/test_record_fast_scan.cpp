@@ -391,7 +391,7 @@ static ReadResult read_with(const String &p_text) {
 
 static ReadResult read_text(const String &p_extension, const String &p_text) {
 	if (p_extension == "csv") {
-		return read_with<CSVReader>(p_text);
+		return read_with<CSVRecordReader>(p_text);
 	} else if (p_extension == "json") {
 		return read_with<JSONRecordReader>(p_text);
 	} else if (p_extension == "ini") {

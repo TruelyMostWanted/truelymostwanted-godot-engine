@@ -113,7 +113,7 @@ public:
 };
 
 // Reads a table file record by record: one record and one chunk in memory, not the file. One subclass per format
-// (CSVReader, INIRecordReader, XMLReader, JSONRecordReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
+// (CSVRecordReader, INIRecordReader, XMLReader, JSONRecordReader, and YAMLReader and TOMLReader in their modules). The DataTable codecs and
 // DataTableReader read through them. C++ reads records into a DataTableRowSink (read_into()): text cells arrive as UTF-8
 // slices, without a Dictionary per record; read_record() builds a Dictionary on top for scripts.
 class RecordReader : public RefCounted {

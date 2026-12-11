@@ -469,8 +469,8 @@ void DataTable::_register_core_codecs() {
 	csv.extensions = "csv,tsv";
 	csv.text_cells = true;
 	csv.flat = true;
-	csv.create_reader = []() -> Ref<RecordReader> { return memnew(CSVReader); };
-	csv.create_writer = []() -> Ref<RecordWriter> { return memnew(CSVWriter); };
+	csv.create_reader = []() -> Ref<RecordReader> { return memnew(CSVRecordReader); };
+	csv.create_writer = []() -> Ref<RecordWriter> { return memnew(CSVRecordWriter); };
 	register_codec(FORMAT_CSV, csv);
 
 	DataTableCodec ini;

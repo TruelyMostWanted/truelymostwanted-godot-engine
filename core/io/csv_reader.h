@@ -38,8 +38,8 @@
 // of its cells keyed by the header (read_record()), or all cells as text (read_row()). An empty cell that is not quoted
 // is absent, "" is an empty text; blank lines are skipped (in a table of one column they are rows without a cell). Empty
 // header names become column_N, repeated ones name_2, name_3, ...
-class CSVReader : public RecordReader {
-	GDCLASS(CSVReader, RecordReader);
+class CSVRecordReader : public RecordReader {
+	GDCLASS(CSVRecordReader, RecordReader);
 
 	PackedStringArray header;
 	LocalVector<CharString> column_names;
@@ -65,8 +65,8 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<CSVReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
-	static Ref<CSVReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
+	static Ref<CSVRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
 	PackedStringArray get_header() const { return header; }
 	PackedStringArray read_row();
 	Array read_rows(int p_count);

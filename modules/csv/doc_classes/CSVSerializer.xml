@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSVSerializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Turns values into CSV text and files.
+	</brief_description>
+	<description>
+		[CSVSerializer] writes an array of objects, a typed [Dictionary] or one object as CSV. No type marker is written: the caller names the type when reading. A nested object becomes columns such as [code]reward.gold[/code]; a list of simple values becomes one cell joined by commas; a list of objects becomes its own table [code]data.effects[/code] with a [code]parent[/code] column. The names [code]key[/code], [code]index[/code], [code]parent[/code] and [code]value[/code] are generated columns: a variable of such a name stops the call with an error that names it.
+		[method serialize_to_file] writes [code]items.csv[/code] and one file per inner table ([code]items.effects.csv[/code]); all files are renamed together. [method serialize] of a value with inner tables fails and names [method serialize_tables].
+		[codeblocks]
+		[gdscript]
+		CSVSerializer.serialize_to_file("user://items.csv", items.entries)
+		var result := CSVSerializer.try_serialize(items.entries)
+		if not result.is_ok():
+			print(result.get_error_message())
+		[/gdscript]
+		[csharp]
+		CsvSerializer.SerializeToFile("user://items.csv", items.Entries);
+		var result = CsvSerializer.TrySerialize(items.Entries);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="request_serialize_to_file" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], but the files are written on a worker thread and the call returns a [LoadRequest] at once. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
+			</description>
+		</method>
+		<method name="serialize" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Returns [param value] as CSV text. Prints an error and returns an empty text on failure.
+			</description>
+		</method>
+		<method name="serialize_tables" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Returns a [Dictionary] from table name ([code]data[/code], [code]data.effects[/code]) to CSV text.
+			</description>
+		</method>
+		<method name="serialize_to_file" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Writes [param value] to [param path] and one file next to it per inner table. The files are written as [code].tmp[/code] files and renamed together.
+			</description>
+		</method>
+		<method name="try_serialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method serialize], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+		<method name="try_serialize_tables" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method serialize_tables], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+		<method name="try_serialize_to_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], but returns a [DataResult] and prints nothing.
+			</description>
+		</method>
+	</methods>
+</class>
