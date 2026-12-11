@@ -1,0 +1,290 @@
+/**************************************************************************/
+/*  data_create_table_dialog.cpp                                          */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "data_create_table_dialog.h"
+
+#include "core/object/callable_mp.h"
+#include "core/string/translation_server.h"
+#include "editor/data/data_transfer_style.h"
+#include "editor/editor_node.h"
+#include "editor/gui/editor_toaster.h"
+#include "scene/gui/option_button.h"
+
+static const char *TYPES = "TEXT,INTEGER,REAL,BLOB";
+
+TreeItem *DataCreateTableDialog::_add_column_item(const String &p_name, const String &p_type, bool p_key, bool p_not_empty, const String &p_default) {
+	TreeItem *item = column_tree->create_item(column_tree->get_root());
+	item->set_text(COLUMN_NAME, p_name);
+	item->set_editable(COLUMN_NAME, true);
+	item->set_cell_mode(COLUMN_TYPE, TreeItem::CELL_MODE_RANGE);
+	item->set_text(COLUMN_TYPE, TYPES);
+	item->set_range(COLUMN_TYPE, String(TYPES).split(",").find(p_type));
+	item->set_editable(COLUMN_TYPE, true);
+	item->set_cell_mode(COLUMN_KEY, TreeItem::CELL_MODE_CHECK);
+	item->set_checked(COLUMN_KEY, p_key);
+	item->set_editable(COLUMN_KEY, true);
+	item->set_text_alignment(COLUMN_KEY, HORIZONTAL_ALIGNMENT_CENTER);
+	item->set_cell_mode(COLUMN_NOT_EMPTY, TreeItem::CELL_MODE_CHECK);
+	item->set_checked(COLUMN_NOT_EMPTY, p_not_empty);
+	item->set_editable(COLUMN_NOT_EMPTY, true);
+	item->set_text_alignment(COLUMN_NOT_EMPTY, HORIZONTAL_ALIGNMENT_CENTER);
+	item->set_text(COLUMN_DEFAULT, p_default);
+	item->set_editable(COLUMN_DEFAULT, true);
+	return item;
+}
+
+void DataCreateTableDialog::_fill_columns(int p_source) {
+	column_tree->clear();
+	column_tree->create_item();
+	if (p_source == 1) {
+		return; // Empty.
+	}
+	for (const String &name : columns) {
+		Variant sample;
+		for (int i = 0; i < rows.size() && sample.get_type() == Variant::NIL; i++) {
+			sample = Dictionary(rows[i]).get(name, Variant());
+		}
+		const bool key = (!key_column.is_empty() && name == key_column) || (key_column.is_empty() && name == "id");
+		_add_column_item(name, get_sql_type(sample), key, key, String());
+	}
+	info_label->set_text(vformat(TTR("%d entries of %s will be inserted as rows."), rows.size(), request.get_member()));
+}
+
+void DataCreateTableDialog::_update() {
+	String hint;
+	if (!database_edit->get_text().strip_edges().is_empty()) {
+		hint = check_database_path(database_edit->get_text());
+	}
+	if (hint.is_empty() && table_edit->get_text().strip_edges().is_empty()) {
+		hint = TTR("Enter a table name.");
+	}
+	if (hint.is_empty() && column_tree->get_root()->get_child_count() == 0) {
+		hint = TTR("A table needs at least one column.");
+	}
+	message_label->set_text(hint);
+	get_ok_button()->set_disabled(!hint.is_empty() || database_edit->get_text().strip_edges().is_empty());
+}
+
+void DataCreateTableDialog::_database_changed() {
+	_update();
+}
+
+void DataCreateTableDialog::_table_changed(const String &) {
+	_update();
+}
+
+void DataCreateTableDialog::_source_selected(int p_index) {
+	_fill_columns(p_index);
+	_update();
+}
+
+void DataCreateTableDialog::_add_column() {
+	TreeItem *item = _add_column_item(TTR("column"), "TEXT", false, false, String());
+	column_tree->set_selected(item, COLUMN_NAME);
+	_update();
+}
+
+void DataCreateTableDialog::_delete_column() {
+	TreeItem *item = column_tree->get_selected();
+	if (item) {
+		item->get_parent()->remove_child(item);
+		memdelete(item);
+	}
+	_update();
+}
+
+void DataCreateTableDialog::_item_edited() {
+	TreeItem *edited = column_tree->get_edited();
+	if (edited && column_tree->get_edited_column() == COLUMN_KEY && edited->is_checked(COLUMN_KEY)) {
+		// One key.
+		for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+			if (item != edited) {
+				item->set_checked(COLUMN_KEY, false);
+			}
+		}
+	}
+	_update();
+}
+
+void DataCreateTableDialog::_confirmed() {
+	String message;
+	Ref<SQLiteDatabase> db = _open_database(message);
+	if (db.is_null()) {
+		EditorNode::get_singleton()->show_warning(message);
+		return;
+	}
+	const String table = table_edit->get_text().strip_edges();
+	if (db->has_table(table)) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), table));
+		return;
+	}
+	PackedStringArray definitions;
+	PackedStringArray names;
+	for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+		const String name = item->get_text(COLUMN_NAME).strip_edges();
+		if (name.is_empty() || names.has(name)) {
+			EditorNode::get_singleton()->show_warning(vformat(TTR("The column name \"%s\" is empty or used twice."), name));
+			return;
+		}
+		names.push_back(name);
+		String definition = quote_name(name) + " " + String(TYPES).split(",")[(int)item->get_range(COLUMN_TYPE)];
+		if (item->is_checked(COLUMN_KEY)) {
+			definition += " PRIMARY KEY";
+		}
+		if (item->is_checked(COLUMN_NOT_EMPTY)) {
+			definition += " NOT NULL";
+		}
+		const String default_value = item->get_text(COLUMN_DEFAULT).strip_edges();
+		if (!default_value.is_empty()) {
+			definition += " DEFAULT " + (default_value.is_valid_float() ? default_value : "'" + default_value.replace("'", "''") + "'");
+		}
+		definitions.push_back(definition);
+	}
+	db->begin_transaction();
+	Error err = db->execute("CREATE TABLE " + quote_name(table) + " (" + String(", ").join(definitions) + ")");
+	int inserted = 0;
+	if (err == OK) {
+		PackedStringArray used;
+		for (const String &name : names) {
+			if (columns.has(name)) {
+				used.push_back(name);
+			}
+		}
+		PackedStringArray quoted;
+		PackedStringArray marks;
+		for (const String &name : used) {
+			quoted.push_back(quote_name(name));
+			marks.push_back("?");
+		}
+		const String sql = "INSERT INTO " + quote_name(table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
+		for (int i = 0; i < rows.size() && err == OK && !used.is_empty(); i++) {
+			Array params;
+			for (const String &name : used) {
+				params.push_back(to_sql_value(Dictionary(rows[i]).get(name, Variant())));
+			}
+			err = db->execute(sql, params);
+			inserted++;
+		}
+	}
+	if (err != OK) {
+		const String reason = db->get_last_error_message();
+		db->rollback();
+		db->close();
+		EditorNode::get_singleton()->show_warning(vformat(TTR("The table was not created: %s"), reason));
+		return;
+	}
+	db->commit();
+	db->close();
+	EditorToaster::get_singleton()->popup_str(vformat(TTR("Created the table \"%s\" with %d rows."), table, inserted));
+}
+
+void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
+	DataSaveInSQLiteDatabaseDialog::popup_for(p_request);
+	if (rows.is_empty() && columns.is_empty()) {
+		return;
+	}
+	set_title(TTR("Save In SQLite Database · Create New Table"));
+	table_edit->set_text(target_name.to_snake_case());
+	database_edit->set_text(String("user://") + target_name + ".db3");
+	source_choice->clear();
+	source_choice->add_item(vformat(TTR("Entries of %s"), request.get_origin().is_empty() ? request.get_member() : request.get_origin()), 0);
+	source_choice->add_item(TTR("Empty"), 1);
+	source_choice->select(0);
+	_fill_columns(0);
+	_update();
+	popup_centered(Size2(640, 0) * EDSCALE);
+}
+
+DataCreateTableDialog::DataCreateTableDialog() {
+	set_title(TTR("Save In SQLite Database · Create New Table"));
+	set_ok_button_text(TTR("Create and Insert"));
+	connect(SceneStringName(confirmed), callable_mp(this, &DataCreateTableDialog::_confirmed));
+
+	VBoxContainer *root = memnew(VBoxContainer);
+	root->add_theme_constant_override("separation", 8 * EDSCALE);
+	add_child(root);
+
+	_add_database_row(root, true);
+
+	HBoxContainer *table_row = memnew(HBoxContainer);
+	table_row->add_child(DataTransferStyle::make_label(TTR("Table name"), DataTransferStyle::text_label(), 110));
+	table_edit = memnew(LineEdit);
+	table_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	DataTransferStyle::apply_input(table_edit);
+	table_edit->connect(SceneStringName(text_changed), callable_mp(this, &DataCreateTableDialog::_table_changed));
+	table_row->add_child(table_edit);
+	root->add_child(table_row);
+
+	HBoxContainer *from_row = memnew(HBoxContainer);
+	from_row->add_child(DataTransferStyle::make_label(TTR("Columns from"), DataTransferStyle::text_label(), 110));
+	source_choice = memnew(OptionButton);
+	source_choice->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	source_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataCreateTableDialog::_source_selected));
+	from_row->add_child(source_choice);
+	from_row->add_child(DataTransferStyle::make_label(TTR("(Empty · Entries)"), DataTransferStyle::text_dim()));
+	root->add_child(from_row);
+
+	column_tree = memnew(Tree);
+	column_tree->set_columns(COLUMN_MAX);
+	column_tree->set_column_titles_visible(true);
+	column_tree->set_column_title(COLUMN_NAME, TTR("Name"));
+	column_tree->set_column_title(COLUMN_TYPE, TTR("Type"));
+	column_tree->set_column_title(COLUMN_KEY, TTR("Key"));
+	column_tree->set_column_title(COLUMN_NOT_EMPTY, TTR("Not empty"));
+	column_tree->set_column_title(COLUMN_DEFAULT, TTR("Default"));
+	column_tree->set_column_expand_ratio(COLUMN_NAME, 3);
+	column_tree->set_column_expand_ratio(COLUMN_TYPE, 2);
+	column_tree->set_column_expand_ratio(COLUMN_KEY, 1);
+	column_tree->set_column_expand_ratio(COLUMN_NOT_EMPTY, 1);
+	column_tree->set_column_expand_ratio(COLUMN_DEFAULT, 2);
+	DataTransferStyle::apply_table(column_tree);
+	column_tree->set_custom_minimum_size(Size2(0, 200) * EDSCALE);
+	column_tree->connect("item_edited", callable_mp(this, &DataCreateTableDialog::_item_edited));
+	root->add_child(column_tree);
+
+	HBoxContainer *buttons = memnew(HBoxContainer);
+	add_button_column = memnew(Button);
+	add_button_column->set_text(TTR("+ Column"));
+	DataTransferStyle::apply_button(add_button_column);
+	add_button_column->connect(SceneStringName(pressed), callable_mp(this, &DataCreateTableDialog::_add_column));
+	delete_button_column = memnew(Button);
+	delete_button_column->set_text(TTR("Delete"));
+	DataTransferStyle::apply_button(delete_button_column);
+	delete_button_column->connect(SceneStringName(pressed), callable_mp(this, &DataCreateTableDialog::_delete_column));
+	buttons->add_child(add_button_column);
+	buttons->add_child(delete_button_column);
+	root->add_child(buttons);
+
+	info_label = DataTransferStyle::make_label(String(), DataTransferStyle::text_dim());
+	root->add_child(info_label);
+	message_label = DataTransferStyle::make_label(String(), DataTransferStyle::warning());
+	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	root->add_child(message_label);
+}

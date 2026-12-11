@@ -43,7 +43,7 @@ static Variant _call_static(const StringName &p_class, const StringName &p_metho
 	if (r_ok) {
 		*r_ok = false;
 	}
-	MethodBind *method = ClassDB::get_method(p_class, p_method);
+	const MethodBind *method = ClassDB::get_method(p_class, p_method);
 	if (!method) {
 		return Variant();
 	}
@@ -293,7 +293,6 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 
 	// Flat: one file per table.
 	bool ok = false;
-	Vector<const Variant *> argv_list;
 	Variant a0 = p_value, a1 = p_options, a2 = p_binary_layout;
 	Variant tables_value;
 	if (p_format.binary) {

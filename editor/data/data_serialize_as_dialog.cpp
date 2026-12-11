@@ -31,6 +31,7 @@
 #include "data_serialize_as_dialog.h"
 
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_serialize_settings_popup.h"
@@ -78,7 +79,7 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 		return ResourceLoader::load(layout_choice->get_item_metadata(selected));
 	}
 	// New from the class: `BinaryLayout.create_from_class(type)`.
-	MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_class");
+	const MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_class");
 	if (!method || value.get_type() == Variant::NIL) {
 		return Ref<Resource>();
 	}

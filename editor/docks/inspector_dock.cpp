@@ -33,6 +33,8 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/data/data_serialize_backend.h"
+#include "editor/data/data_serialize_menu_plugin.h"
 #include "editor/data/resource_data_transfer.h"
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -107,6 +109,11 @@ void InspectorDock::_menu_option_confirm(int p_option, bool p_confirmed) {
 		} break;
 		case RESOURCE_IMPORT_DATA: {
 			data_transfer->import_data(_get_current_resource());
+		} break;
+		case RESOURCE_DESERIALIZE_FROM: {
+			if (DataSerializeMenuPlugin::get_singleton()) {
+				DataSerializeMenuPlugin::get_singleton()->deserialize_resource(_get_current_resource().ptr());
+			}
 		} break;
 		case RESOURCE_SHOW_IN_FILESYSTEM: {
 			Ref<Resource> current_res = _get_current_resource();
@@ -307,6 +314,18 @@ void InspectorDock::_paste_resource() {
 	Ref<Resource> r = EditorSettings::get_singleton()->get_resource_clipboard();
 	if (r.is_valid()) {
 		EditorNode::get_singleton()->push_item(EditorSettings::get_singleton()->get_resource_clipboard().ptr(), String());
+	}
+}
+
+void InspectorDock::_serialize_format_pressed(int p_index) {
+	if (DataSerializeMenuPlugin::get_singleton()) {
+		DataSerializeMenuPlugin::get_singleton()->serialize_resource(_get_current_resource().ptr(), p_index);
+	}
+}
+
+void InspectorDock::_sqlite_action_pressed(int p_action) {
+	if (DataSerializeMenuPlugin::get_singleton()) {
+		DataSerializeMenuPlugin::get_singleton()->save_resource_in_sqlite(_get_current_resource().ptr(), p_action);
 	}
 }
 
@@ -604,6 +623,13 @@ void InspectorDock::update(Object *p_object) {
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_MAKE_BUILT_IN), !is_resource || is_text_file);
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_IMPORT_DATA), !is_resource || is_text_file);
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_EXPORT_DATA), !is_resource || is_text_file);
+	if (!DataSerializeBackend::get_formats().is_empty()) {
+		resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_SERIALIZE_AS), !is_resource || is_text_file);
+		resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_DESERIALIZE_FROM), !is_resource || is_text_file);
+	}
+	if (!DataSerializeBackend::get_formats().is_empty() && DataSerializeMenuPlugin::has_sqlite()) {
+		resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_SAVE_IN_SQLITE), !is_resource || is_text_file);
+	}
 
 	if (!is_object || is_text_file) {
 		info->hide();
@@ -827,6 +853,31 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	resource_extra_popup->set_item_tooltip(-1, TTRC("Save the currently edited resource."));
 	resource_extra_popup->add_shortcut(ED_SHORTCUT("property_editor/save_resource_as", TTRC("Save Resource As...")), RESOURCE_SAVE_AS);
 	resource_extra_popup->set_item_disabled(-1, true);
+	// Serialize As, Deserialize From... and Save In SQLite Database (#868, `resource-menu.png`).
+	if (!DataSerializeBackend::get_formats().is_empty()) {
+		PopupMenu *serialize_menu = memnew(PopupMenu);
+		const Vector<DataSerializeBackend::Format> &data_formats = DataSerializeBackend::get_formats();
+		for (int i = 0; i < data_formats.size(); i++) {
+			if (data_formats[i].binary) {
+				serialize_menu->add_separator();
+			}
+			serialize_menu->add_item(data_formats[i].name, i);
+		}
+		serialize_menu->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_serialize_format_pressed));
+		resource_extra_popup->add_submenu_node_item(TTRC("Serialize As"), serialize_menu, RESOURCE_SERIALIZE_AS);
+		resource_extra_popup->set_item_disabled(-1, true);
+		resource_extra_popup->add_item(TTRC("Deserialize From..."), RESOURCE_DESERIALIZE_FROM);
+		resource_extra_popup->set_item_disabled(-1, true);
+		if (DataSerializeMenuPlugin::has_sqlite()) {
+			PopupMenu *sqlite_menu = memnew(PopupMenu);
+			sqlite_menu->add_item(TTRC("Create New Table..."), DataSerializeMenuPlugin::SQLITE_CREATE_TABLE);
+			sqlite_menu->add_item(TTRC("Insert Into Table..."), DataSerializeMenuPlugin::SQLITE_INSERT_INTO_TABLE);
+			sqlite_menu->connect(SceneStringName(id_pressed), callable_mp(this, &InspectorDock::_sqlite_action_pressed));
+			resource_extra_popup->add_submenu_node_item(TTRC("Save In SQLite Database"), sqlite_menu, RESOURCE_SAVE_IN_SQLITE);
+			resource_extra_popup->set_item_disabled(-1, true);
+		}
+		resource_extra_popup->add_separator();
+	}
 	// Data in and out of the resource (#497).
 	data_transfer = memnew(ResourceDataTransfer);
 	add_child(data_transfer);
