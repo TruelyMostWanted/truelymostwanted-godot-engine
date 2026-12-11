@@ -213,6 +213,8 @@ class FileDataTablesDock : public EditorDock {
 	void _resource_changed();
 	void _data_changed();
 	void _document_changed(int p_mode);
+	// The file was read from disk again: its tables are found and built again (the old ones may be gone).
+	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
 	void _file_removed(const String &p_file);
 	void _files_selected();
 	void _tables_selected();

@@ -294,13 +294,24 @@ void EditorDataDocument::reloaded() {
 		edited_in = StringName();
 		emit_signal(SNAME("mode_changed"), int(mode));
 	}
+	emit_signal(SNAME("reloaded"));
 	emit_signal(SNAME("text_changed"));
+	file->emit_changed(); // The Inspector preview reads the file again.
+}
+
+Ref<EditorDataDocument> EditorDataDocument::find(const Ref<Resource> &p_resource) {
+	if (p_resource.is_null()) {
+		return Ref<EditorDataDocument>();
+	}
+	EditorDataDocument **existing = registry.getptr(p_resource->get_instance_id());
+	return existing ? Ref<EditorDataDocument>(*existing) : Ref<EditorDataDocument>();
 }
 
 void EditorDataDocument::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("mode_changed", PropertyInfo(Variant::INT, "mode")));
 	ADD_SIGNAL(MethodInfo("text_changed"));
 	ADD_SIGNAL(MethodInfo("flush_requested"));
+	ADD_SIGNAL(MethodInfo("reloaded"));
 }
 
 EditorDataDocument::EditorDataDocument(const Ref<TextFile> &p_file) {

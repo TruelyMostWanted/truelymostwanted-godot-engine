@@ -32,6 +32,7 @@
 
 #include "../sqlite_statement.h"
 
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "editor/editor_node.h"
@@ -1402,8 +1403,45 @@ void SQLiteDatabaseDock::_apply_style() {
 	_refresh_tables(_get_table());
 }
 
+void SQLiteDatabaseDock::_check_disk_changes() {
+	for (int i = 0; i < databases.size(); i++) {
+		const Database &database = databases[i];
+		if (database.modified_time == 0 || FileAccess::get_modified_time(database.path) == database.modified_time) {
+			continue;
+		}
+		bool pending = false;
+		for (const KeyValue<String, Ref<SQLiteDatabaseDockRows>> &entry : database.rows) {
+			pending = pending || entry.value->has_pending();
+		}
+		if (!pending) {
+			_reload_database(i);
+		} else if (i == current) {
+			databases.write[i].modified_time = 0; // Asked once; the answer reloads.
+			_ensure_saved(String(), callable_mp(this, &SQLiteDatabaseDock::_reload_database).bind(i));
+		}
+	}
+}
+
+void SQLiteDatabaseDock::_reload_database(int p_index) {
+	ERR_FAIL_INDEX(p_index, databases.size());
+	Database &database = databases.write[p_index];
+	database.rows.clear();
+	database.modified_time = FileAccess::get_modified_time(database.path);
+	if (p_index == current) {
+		_refresh_tables(database.table);
+	}
+}
+
 void SQLiteDatabaseDock::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			for (Database &database : databases) {
+				database.modified_time = FileAccess::exists(database.path) ? FileAccess::get_modified_time(database.path) : 0;
+			}
+		} break;
+		case NOTIFICATION_APPLICATION_FOCUS_IN: {
+			_check_disk_changes();
+		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			if (database_tree) {
 				updating = true;

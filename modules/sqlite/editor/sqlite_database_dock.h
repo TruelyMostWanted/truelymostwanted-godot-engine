@@ -117,6 +117,7 @@ class SQLiteDatabaseDock : public EditorDock {
 		String path;
 		String table; // The shown table or view.
 		HashMap<String, Ref<SQLiteDatabaseDockRows>> rows; // Tables with rows read, their pending changes stay.
+		uint64_t modified_time = 0; // The time of the file when the editor lost the focus; 0 before.
 	};
 
 	static constexpr int HISTORY_SIZE = 20;
@@ -274,6 +275,10 @@ class SQLiteDatabaseDock : public EditorDock {
 
 	// Pending rows: runs p_then after the pending rows of p_table (empty: of the database) were saved or discarded.
 	void _ensure_saved(const String &p_table, const Callable &p_then);
+	// Focus in (like scenes and scripts): a database written outside since the focus out reads its rows again; pending
+	// rows of the shown database ask first (save or discard).
+	void _check_disk_changes();
+	void _reload_database(int p_index);
 	void _unsaved_save();
 	void _unsaved_discard();
 	bool _save_database(Database &p_database, String &r_message, String &r_failed_table);

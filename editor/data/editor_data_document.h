@@ -128,7 +128,10 @@ public:
 	bool is_unsaved() const;
 	void mark_saved();
 	// The file was read from disk again (an external change, D9): the history ends, the text is saved, the Script tab shows it.
+	// Emits `reloaded` (the docks build their tables again) and `text_changed`.
 	void reloaded();
+	// The document of a file if one exists; never creates one.
+	static Ref<EditorDataDocument> find(const Ref<Resource> &p_resource);
 
 	EditorDataDocument(const Ref<TextFile> &p_file);
 	~EditorDataDocument();

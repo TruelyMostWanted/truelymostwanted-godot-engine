@@ -421,6 +421,38 @@ void FileDataTablesDock::_document_changed(int p_mode) {
 	_queue_update();
 }
 
+void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_document) {
+	for (OpenFile &file : open_files) {
+		if (file.document != p_document) {
+			continue;
+		}
+		const Ref<DataFileTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<DataFileTable>();
+		if (shown.is_valid()) {
+			if (shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
+				shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
+			}
+			if (grid->get_table() == shown->get_table()) {
+				grid->set_source(Ref<DataFileTable>());
+			}
+		}
+		_sync_copy_from_file(file);
+		const String old_id = file.table_id;
+		file.tables.clear();
+		file.table_id = String();
+		file.locations = DataFileTable::find_tables(file.data);
+		int index = file.locations.is_empty() ? -1 : 0;
+		for (int i = 0; i < file.locations.size(); i++) {
+			if (_table_id(file.locations[i]) == old_id) {
+				index = i; // The same table if the new text still has it.
+			}
+		}
+		if (index >= 0) {
+			_open_table(file, file.locations[index]);
+		}
+	}
+	_queue_update();
+}
+
 void FileDataTablesDock::_file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
 		if (open_files[i].file->get_path() == p_file) {
@@ -490,6 +522,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	}
 	document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 	document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
+	document->connect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded).bind(document));
 	current = open_files.size() - 1;
 	_queue_update();
 }
@@ -510,6 +543,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 	if (file.document->is_connected(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed))) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
+		file.document->disconnect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded));
 	}
 	DataTableActions::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {

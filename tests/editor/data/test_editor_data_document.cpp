@@ -190,6 +190,36 @@ TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quo
 	CHECK(document->get_comments_lost_by_dock_edit() == 0); // JSON keeps its text: no question.
 }
 
+TEST_CASE("[EditorDataDocument] A reload from disk ends the history and announces the new text (#871)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_reloaded.json");
+	CHECK(EditorDataDocument::find(json).is_null()); // find() never creates a document.
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK(EditorDataDocument::find(json) == document);
+	CHECK(document->commit_text(R"({"a": 2})", "Set Value"));
+	CHECK(document->is_unsaved());
+
+	json->parse(R"({"b": 3})", true); // The text read from disk.
+	SIGNAL_WATCH(document.ptr(), "reloaded");
+	SIGNAL_WATCH(document.ptr(), "text_changed");
+	SIGNAL_WATCH(json.ptr(), "changed");
+	document->reloaded();
+	const Array empty_signal_args = { {} };
+	SIGNAL_CHECK("reloaded", empty_signal_args);
+	SIGNAL_CHECK("text_changed", empty_signal_args);
+	SIGNAL_CHECK("changed", empty_signal_args);
+	SIGNAL_UNWATCH(json.ptr(), "changed");
+	SIGNAL_UNWATCH(document.ptr(), "text_changed");
+	SIGNAL_UNWATCH(document.ptr(), "reloaded");
+	CHECK_FALSE(document->is_unsaved());
+	CHECK_FALSE(document->has_undo());
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 } // namespace TestEditorDataDocument
 
 #endif // TOOLS_ENABLED
