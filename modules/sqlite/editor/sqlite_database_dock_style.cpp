@@ -205,7 +205,10 @@ void SQLiteDatabaseDockStyle::style_label(Label *p_label, const Color &p_color, 
 }
 
 void SQLiteDatabaseDockStyle::style_dialog(ConfirmationDialog *p_dialog) const {
-	p_dialog->add_theme_style_override(SceneStringName(panel), box(panel, 5, 12, 12));
+	// An override on the dialog itself sends THEME_CHANGED to it again, so the panel is set once.
+	if (!p_dialog->has_theme_stylebox_override(SceneStringName(panel))) {
+		p_dialog->add_theme_style_override(SceneStringName(panel), box(panel, 5, 12, 12));
+	}
 	style_button(p_dialog->get_ok_button(), true);
 	style_button(p_dialog->get_cancel_button());
 }
