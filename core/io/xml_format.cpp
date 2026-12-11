@@ -138,7 +138,7 @@ void _xml_write_text(const String &p_text, String &r_text) {
 		r_text += "<![CDATA[" + p_text.replace("]]>", "]]]]><![CDATA[>") + "]]>";
 		return;
 	}
-	r_text += XMLWriter::escape_text(p_text);
+	r_text += XMLRecordWriter::escape_text(p_text);
 }
 
 Error _xml_write_element(const Dictionary &p_element, const ResourceTextSerializer::Options &p_options, int p_depth, bool p_inline, String &r_text, String &r_error) {
@@ -152,7 +152,7 @@ Error _xml_write_element(const Dictionary &p_element, const ResourceTextSerializ
 		r_error = vformat("An element needs the key \"%s\" with the tag name.", XML::KEY_NAME);
 		return ERR_INVALID_DATA;
 	}
-	if (!XMLWriter::is_valid_name(element_name)) {
+	if (!XMLRecordWriter::is_valid_name(element_name)) {
 		r_error = vformat("\"%s\" is not a valid XML element name.", element_name);
 		return ERR_INVALID_DATA;
 	}
@@ -169,12 +169,12 @@ Error _xml_write_element(const Dictionary &p_element, const ResourceTextSerializ
 			attribute_names.sort();
 		}
 		for (const String &attribute : attribute_names) {
-			if (!XMLWriter::is_valid_name(attribute)) {
+			if (!XMLRecordWriter::is_valid_name(attribute)) {
 				r_error = vformat("\"%s\" is not a valid XML attribute name (element <%s>).", attribute, element_name);
 				return ERR_INVALID_DATA;
 			}
 			const Variant value = attributes.get(attribute, Variant());
-			r_text += " " + attribute + "=\"" + XMLWriter::escape_attribute(value) + "\"";
+			r_text += " " + attribute + "=\"" + XMLRecordWriter::escape_attribute(value) + "\"";
 		}
 	} else if (attributes_value.get_type() != Variant::NIL) {
 		r_error = vformat("The key \"%s\" of <%s> must be a Dictionary.", XML::KEY_ATTRIBUTES, element_name);
@@ -855,7 +855,7 @@ static String _xml_scalar_text(const Variant &p_value) {
 }
 
 static bool _xml_is_element_name(const String &p_key) {
-	return XMLWriter::is_valid_name(p_key) && !p_key.contains_char(':');
+	return XMLRecordWriter::is_valid_name(p_key) && !p_key.contains_char(':');
 }
 
 // "$type", "$format_version" and "$script" (and other "$" keys with a text or integer value) are attributes.
@@ -883,10 +883,10 @@ static bool _xml_is_compact_array(const Array &p_array) {
 	return true;
 }
 
-static void _xml_write_value(XMLWriter *p_writer, const Variant &p_value);
+static void _xml_write_value(XMLRecordWriter *p_writer, const Variant &p_value);
 
 // Writes the keys of a map into the element that was just begun.
-static void _xml_write_map(XMLWriter *p_writer, const Dictionary &p_map) {
+static void _xml_write_map(XMLRecordWriter *p_writer, const Dictionary &p_map) {
 	int children = 0;
 	for (const KeyValue<Variant, Variant> &kv : p_map) {
 		String name;
@@ -918,7 +918,7 @@ static void _xml_write_map(XMLWriter *p_writer, const Dictionary &p_map) {
 }
 
 // Writes a value into the element that was just begun.
-static void _xml_write_value(XMLWriter *p_writer, const Variant &p_value) {
+static void _xml_write_value(XMLRecordWriter *p_writer, const Variant &p_value) {
 	switch (p_value.get_type()) {
 		case Variant::NIL: {
 			p_writer->add_attribute(XML_ATTR_KIND, XML_KIND_NULL);
@@ -1114,7 +1114,7 @@ Error XML::write_resource(const Ref<Resource> &p_resource, const ResourceTextSer
 	if (err != OK) {
 		return err;
 	}
-	Ref<XMLWriter> writer;
+	Ref<XMLRecordWriter> writer;
 	writer.instantiate();
 	writer->set_indent(p_options.indent);
 	if (p_options.xml_declaration) {

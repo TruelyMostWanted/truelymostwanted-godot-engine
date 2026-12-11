@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="XMLOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How an XML file is written and read.
+	</brief_description>
+	<description>
+		[XMLOptions] holds the settings of one XML call: the [member indent], the name of the top element ([member name]) and of the entries ([member record_name]), the [member layout] that types plain text and the [member mapping] of objects to values. [code]XMLOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/xml/...[/code] and [code]data_files/mapping/...[/code]; a call without options uses these.
+		The file holds no type and the class name is not used. A simple value is an attribute; a nested object or a value with parts is a child element; a list of simple values is one attribute text. Reading accepts both a text-only child element and an attribute:
+		[codeblock lang=text]
+		&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+		&lt;items&gt;
+			&lt;record id="first_blood" tags="melee,metal"&gt;
+				&lt;reward gold="50"/&gt;
+			&lt;/record&gt;
+			&lt;record id="survivor"/&gt;
+		&lt;/items&gt;
+		[/codeblock]
+		[codeblocks]
+		[gdscript]
+		var options = XMLOptions.new()
+		options.name = "items"
+		XMLSerializer.serialize_to_file("user://items.xml", items, options)
+		[/gdscript]
+		[csharp]
+		var options = new XmlOptions();
+		options.Name = "items";
+		XmlSerializer.SerializeToFile("user://items.xml", items, options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="XMLOptions" />
+			<description>
+				Returns options with the values of the Project Settings under [code skip-lint]data_files/xml/[/code] and [code skip-lint]data_files/mapping/[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. [code skip-lint]Node[/code] targets are always built on the main thread. Ignored without threads (Web).
+		</member>
+		<member name="indent" type="String" setter="set_indent" getter="get_indent" default="&quot;\t&quot;">
+			The indent of one level: tabs or spaces only, other characters print an error and are refused. Empty: the elements are written on one line.
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The name of the top element. Empty: the file name when it is an XML name, else [code]records[/code] (text calls: [code]records[/code]). A read with a name takes only a top element of that name, else it fails with [constant @GlobalScope.ERR_DOES_NOT_EXIST]. A name that is no XML name prints an error and is refused.
+		</member>
+		<member name="record_name" type="String" setter="set_record_name" getter="get_record_name" default="&quot;record&quot;">
+			The name of every list entry element, at the top and nested. Empty or no XML name: an error is printed and the value is refused. A read ignores the names of the entries.
+		</member>
+	</members>
+</class>

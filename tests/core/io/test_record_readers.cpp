@@ -72,7 +72,7 @@ static LocalVector<ReaderCase> reader_cases() {
 	LocalVector<ReaderCase> cases;
 	cases.push_back({ DataTable::FORMAT_CSV, "csv", &_create<CSVRecordReader>, "Id,Name\n1,a\n2,\"b\n" });
 	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIRecordReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
-	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
+	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLRecordReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
 	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
 #ifdef MODULE_YAML_ENABLED
 	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLRecordReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
@@ -243,7 +243,7 @@ TEST_CASE("[RecordReader] Shapes that do not stream are read whole once") {
 	REQUIRE(ini.is_valid());
 	CHECK_FALSE(ini->is_streamed());
 	CHECK(ini->read_records(5).size() == 2);
-	Ref<XMLReader> xml;
+	Ref<XMLRecordReader> xml;
 	xml.instantiate();
 	xml->set_table_hint("Items");
 	CHECK(xml->open_bytes(String("<Root><Items><Item Id=\"1\"/></Items></Root>").to_utf8_buffer(), Ref<SerializerOptions>()) == OK);
@@ -310,7 +310,7 @@ TEST_CASE("[RecordReader] max_record_size also bounds XML text, CSV quote pairs 
 	const String filler = String("a").repeat(500);
 	{
 		// Text without '<' after a start tag.
-		Ref<XMLReader> xml;
+		Ref<XMLRecordReader> xml;
 		xml.instantiate();
 		ERR_PRINT_OFF;
 		CHECK(xml->open_bytes(utf8_bytes("<Items><Row>" + filler), options) == OK);
@@ -332,7 +332,7 @@ TEST_CASE("[RecordReader] max_record_size also bounds XML text, CSV quote pairs 
 
 TEST_CASE("[RecordReader] Unterminated tag, quote and flow value end with an error") {
 	{
-		Ref<XMLReader> xml = XMLReader::open_buffer(utf8_bytes("<Items><Item Id=\"1"));
+		Ref<XMLRecordReader> xml = XMLRecordReader::open_buffer(utf8_bytes("<Items><Item Id=\"1"));
 		REQUIRE(xml.is_valid());
 		CHECK(read_all(xml) == 0);
 		CHECK(xml->get_error() != OK);
@@ -441,7 +441,7 @@ TEST_CASE("[RecordReader] parse_document() reads the whole document of every for
 		CHECK(sections.has("Items.0.Stats"));
 	}
 	{
-		Ref<XMLReader> xml;
+		Ref<XMLRecordReader> xml;
 		xml.instantiate();
 		check_parse_document(xml, "<Items><Item Id=\"1\"><Tags><Tag>a</Tag></Tags></Item><Item Id=\"2\"/></Items>", "xml", Variant::DICTIONARY);
 		const Dictionary root = xml->parse_document();

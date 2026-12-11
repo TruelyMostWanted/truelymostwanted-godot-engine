@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="XMLWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes records as XML elements.
+	</brief_description>
+	<description>
+		[XMLWriter] writes records as [code]record[/code] elements (or [member XMLOptions.record_name]) below one top element ([member XMLOptions.name]). A simple value is an attribute, a nested object or a list of objects a child element, a list of simple values one attribute text. The declaration [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code] is always written; line breaks in an attribute are written [code]&amp;#10;[/code]. No type marker, no text, CDATA or comment is written. A text with a character that XML 1.0 cannot hold fails with [constant @GlobalScope.ERR_INVALID_DATA] and writes nothing.
+		The writer writes to [code]&lt;path&gt;.tmp[/code] and renames the file on [method close]. A writer freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. An XML file has one top element, so a write replaces the whole file.
+		[codeblocks]
+		[gdscript]
+		var writer = XMLWriter.open("user://items.xml")
+		writer.write_records(items)
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = XmlWriter.Open("user://items.xml");
+		writer.WriteRecords(items);
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes what is left, renames the temp file and returns the first error of the writer.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="XMLWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="XMLOptions" default="null" />
+			<description>
+				Opens [param path] for writing. Always returns a writer; an error shows at the first write or at [method close].
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Writes one record: a [Dictionary] of plain values, or an object that [DataMapper] maps.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes the records one after the other.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -436,28 +436,6 @@ TEST_CASE("[SerializerOptions][Nested] The flatten depth stops at MAX_FLATTEN_DE
 	CHECK(warnings.last.contains("4 levels"));
 }
 
-TEST_CASE("[SerializerOptions][Format] The format argument of a reader and writer is typed with its own format class") {
-	// A script that passes another class (a CSV to an XMLReader) is rejected by the analyzer (GDScript) or the compiler (C#).
-	// A dynamic call cannot check the class of a Ref argument, so the bound type is the contract. The format modules (CSV, INI,
-	// JSON, YAML) take their own options class instead.
-	const char *classes[][2] = { { "XML", "XMLReader" }, { "XML", "XMLWriter" } };
-	for (const char *const(&pair)[2] : classes) {
-		for (const char *name : { "open", "open_buffer" }) {
-			const MethodBind *method = ClassDB::get_method(pair[1], name);
-			if (method == nullptr) {
-				continue; // YAML is a module and may be disabled.
-			}
-			const PropertyInfo last = method->get_argument_info(method->get_argument_count() - 1);
-#ifdef DEBUG_ENABLED
-			// I can check the name only in debug builds: MethodBind stores argument names only there.
-			CHECK(last.name == "format");
-#endif // DEBUG_ENABLED
-			CHECK(last.type == Variant::OBJECT);
-			CHECK(last.class_name == StringName(pair[0]));
-		}
-	}
-}
-
 TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {
 	Ref<CSV> csv;
 	csv.instantiate();

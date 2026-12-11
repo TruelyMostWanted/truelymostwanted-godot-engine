@@ -37,8 +37,8 @@ TEST_FORCE_LINK(test_xml_writer)
 
 namespace TestXMLWriter {
 
-TEST_CASE("[XMLWriter] Document layout") {
-	Ref<XMLWriter> writer;
+TEST_CASE("[XMLRecordWriter] Document layout") {
+	Ref<XMLRecordWriter> writer;
 	writer.instantiate();
 	CHECK(writer->write_declaration() == OK);
 	CHECK(writer->begin_element("inventory") == OK);
@@ -64,8 +64,8 @@ TEST_CASE("[XMLWriter] Document layout") {
 	CHECK(writer->get_output() == expected);
 }
 
-TEST_CASE("[XMLWriter] Compact output and escaping") {
-	Ref<XMLWriter> writer;
+TEST_CASE("[XMLRecordWriter] Compact output and escaping") {
+	Ref<XMLRecordWriter> writer;
 	writer.instantiate();
 	writer->set_indent("");
 	writer->begin_element("a");
@@ -76,8 +76,8 @@ TEST_CASE("[XMLWriter] Compact output and escaping") {
 	CHECK(writer->get_output() == "<a q=\"say &quot;hi&quot;&#10;&apos;now&apos;\"><b><![CDATA[x ]]]]><![CDATA[> y]]></b></a>");
 }
 
-TEST_CASE("[XMLWriter] Invalid calls") {
-	Ref<XMLWriter> writer;
+TEST_CASE("[XMLRecordWriter] Invalid calls") {
+	Ref<XMLRecordWriter> writer;
 	writer.instantiate();
 	ERR_PRINT_OFF;
 	CHECK(writer->begin_element("1abc") == ERR_INVALID_PARAMETER);
@@ -98,18 +98,18 @@ TEST_CASE("[XMLWriter] Invalid calls") {
 	CHECK(writer->begin_element("second_root") == ERR_ALREADY_EXISTS);
 	ERR_PRINT_ON;
 
-	CHECK(XMLWriter::is_valid_name("ns:item-2.b_c"));
-	CHECK(XMLWriter::is_valid_name("_x"));
-	CHECK_FALSE(XMLWriter::is_valid_name(""));
-	CHECK_FALSE(XMLWriter::is_valid_name("-x"));
+	CHECK(XMLRecordWriter::is_valid_name("ns:item-2.b_c"));
+	CHECK(XMLRecordWriter::is_valid_name("_x"));
+	CHECK_FALSE(XMLRecordWriter::is_valid_name(""));
+	CHECK_FALSE(XMLRecordWriter::is_valid_name("-x"));
 
 	writer->clear();
 	CHECK(writer->get_output().is_empty());
 	CHECK(writer->begin_element("again") == OK);
 }
 
-TEST_CASE("[XMLWriter] Output can be read by XMLParser") {
-	Ref<XMLWriter> writer;
+TEST_CASE("[XMLRecordWriter] Output can be read by XMLParser") {
+	Ref<XMLRecordWriter> writer;
 	writer.instantiate();
 	writer->begin_element("top");
 	writer->add_attribute("attr", "a < b & \"c\"");

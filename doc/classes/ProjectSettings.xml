@@ -621,6 +621,9 @@
 		<member name="data_files/mapping/name_case" type="int" setter="" getter="" default="0">
 			The case of variable names written by [DataMapper] and the data files when a call has no options: [code]0[/code] snake_case, [code]1[/code] as declared, [code]2[/code] camelCase, [code]3[/code] PascalCase. See [enum DataMapperOptions.NameStyle]. Reading accepts every form.
 		</member>
+		<member name="data_files/xml/indent" type="int" setter="" getter="" default="0">
+			The indent of one level that the XML writers use when a call has no options: [code]0[/code] a tab, [code]1[/code] two spaces, [code]2[/code] four spaces, [code]3[/code] none (the file is written on one line). See [member XMLOptions.indent].
+		</member>
 		<member name="data_files/yaml/indent_width" type="int" setter="" getter="" default="2">
 			The spaces of one level that the YAML writers use when a call has no options, [code]2[/code] to [code]8[/code]. See [member YAMLOptions.indent_width].
 		</member>

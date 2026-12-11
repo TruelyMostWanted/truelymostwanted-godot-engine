@@ -302,8 +302,8 @@ TEST_CASE("[RecordWriter] Atomic file, freed writer, errors, close twice, buffer
 		CHECK(writer->get_record_count() == 2);
 	}
 	{
-		// XMLWriter keeps its element API.
-		Ref<XMLWriter> writer;
+		// XMLRecordWriter keeps its element API.
+		Ref<XMLRecordWriter> writer;
 		writer.instantiate();
 		writer->begin_element("a");
 		writer->write_element("b", "1");
@@ -370,7 +370,7 @@ TEST_CASE("[RecordWriter] Misuse: row without columns, freed CSV writer with col
 		file->store_string("old");
 	}
 	{
-		Ref<XMLWriter> writer;
+		Ref<XMLRecordWriter> writer;
 		writer.instantiate();
 		CHECK(writer->open_file(xml_path, Ref<SerializerOptions>()) == OK);
 		ERR_PRINT_OFF;
