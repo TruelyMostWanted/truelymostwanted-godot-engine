@@ -76,9 +76,6 @@ String SQLiteNewTableDialog::get_problem() const {
 	if (path.is_empty()) {
 		return TTR("Enter the path of the database.");
 	}
-	if (path.begins_with("res://")) {
-		return TTR("Databases in res:// cannot be changed. Pick a path in user://, for example user://game.db.");
-	}
 	if (!SQLiteDatabaseDockSchema::is_database_file(path)) {
 		return TTR("The database file must end in .db, .sqlite, .sqlite3 or .db3.");
 	}

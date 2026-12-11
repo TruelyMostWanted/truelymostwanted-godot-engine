@@ -106,6 +106,8 @@ private:
 		Rect2 name;
 		Ref<Texture2D> type_icon;
 		String type_name;
+		Rect2 suffix;
+		String suffix_text;
 	};
 
 	struct AccessibilityRow {
@@ -231,10 +233,12 @@ private:
 		int font_size = 0;
 		Ref<Font> title_button_font;
 		int title_button_font_size = 0;
+		Ref<Font> absent_font;
 		Color font_color;
 		Color font_selected_color;
 		Color font_disabled_color;
 		Color title_button_color;
+		Color title_type_color;
 		Color guide_color;
 		Color row_header_duplicate_color;
 
@@ -367,6 +371,10 @@ protected:
 	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
 	// The name drawn in a column title; the default is the column name. A subclass shows readable titles here.
 	virtual String _get_column_title(int p_column) const;
+	// A second text after the name in a column title, drawn small in title_type_color (a type, a key mark); C++ only.
+	virtual String _get_column_title_suffix(int p_column) const { return String(); }
+	// Whether the cell is drawn in the absent_font (italic, as the absent text); C++ only.
+	virtual bool _is_cell_italic(int p_row, int p_column) const { return false; }
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).

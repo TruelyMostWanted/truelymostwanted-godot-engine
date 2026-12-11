@@ -61,11 +61,14 @@ class SQLiteDatabaseDockGrid : public DataTableGrid {
 
 	Ref<SQLiteDatabaseDockRows> rows;
 	PackedStringArray titles;
+	PackedStringArray title_suffixes; // The type and the key mark, drawn small after the name.
 	SQLiteDatabaseDockStyle style;
 	int default_column = -1; // The Columns tab: the column with the defaults, "none" and "NULL" drawn dim.
 
 protected:
 	virtual String _get_column_title(int p_column) const override;
+	virtual String _get_column_title_suffix(int p_column) const override;
+	virtual bool _is_cell_italic(int p_row, int p_column) const override;
 	virtual bool _is_cell_editable(int p_row, int p_column) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
@@ -73,8 +76,9 @@ protected:
 
 public:
 	void set_rows(const Ref<SQLiteDatabaseDockRows> &p_rows) { rows = p_rows; }
-	void set_titles(const PackedStringArray &p_titles) {
+	void set_titles(const PackedStringArray &p_titles, const PackedStringArray &p_suffixes = PackedStringArray()) {
 		titles = p_titles;
+		title_suffixes = p_suffixes;
 		queue_redraw();
 	}
 	void set_style(const SQLiteDatabaseDockStyle &p_style) { style = p_style; }

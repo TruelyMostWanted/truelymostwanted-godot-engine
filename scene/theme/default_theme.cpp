@@ -1027,10 +1027,12 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_font_size(SceneStringName(font_size), "DataTableGrid", -1);
 	theme->set_font("title_button_font", "DataTableGrid", Ref<Font>());
 	theme->set_font_size("title_button_font_size", "DataTableGrid", -1);
+	theme->set_font("absent_font", "DataTableGrid", Ref<Font>());
 	theme->set_color(SceneStringName(font_color), "DataTableGrid", control_font_low_color);
 	theme->set_color("font_selected_color", "DataTableGrid", control_font_pressed_color);
 	theme->set_color("font_disabled_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
+	theme->set_color("title_type_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
 	theme->set_color("row_header_duplicate_color", "DataTableGrid", Color(1, 0.45, 0.4));
 	theme->set_icon("checked", "DataTableGrid", icons["checked"]);

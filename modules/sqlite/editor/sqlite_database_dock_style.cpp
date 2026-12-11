@@ -40,6 +40,7 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/font.h"
 #include "scene/scene_string_names.h"
 
 SQLiteDatabaseDockStyle SQLiteDatabaseDockStyle::make(const Control *p_for) {
@@ -180,6 +181,13 @@ void SQLiteDatabaseDockStyle::style_grid(DataTableGrid *p_grid) const {
 	p_grid->add_theme_style_override(SNAME("title_button_normal"), box(table_header));
 	p_grid->add_theme_color_override(SNAME("font_color"), text);
 	p_grid->add_theme_color_override(SNAME("title_button_color"), text_head);
+	p_grid->add_theme_color_override(SNAME("title_type_color"), type_name);
+	// NULL is drawn in italics: the font of the cells, slanted.
+	Ref<FontVariation> italic;
+	italic.instantiate();
+	italic->set_base_font(p_grid->get_theme_font(SNAME("font")));
+	italic->set_variation_transform(Transform2D(Vector2(1, 0), Vector2(0.2, 1), Vector2()));
+	p_grid->add_theme_font_override(SNAME("absent_font"), italic);
 	p_grid->add_theme_color_override(SNAME("font_disabled_color"), text_faint);
 	p_grid->add_theme_color_override(SNAME("guide_color"), border.lerp(panel, 0.5));
 }

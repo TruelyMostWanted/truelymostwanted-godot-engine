@@ -228,7 +228,7 @@ Error SQLiteDatabase::open(const String &p_path, OpenMode p_mode) {
 
 	const CharString utf8_path = file_path.utf8();
 	if (mode != OPEN_MODE_READ_ONLY && SQLiteVFS::is_read_only_path(utf8_path.get_data())) {
-		return set_error(ERR_FILE_NO_PERMISSION, "Databases in res:// are read-only. Open them with OPEN_MODE_READ_ONLY, or copy them to user:// first.");
+		return set_error(ERR_FILE_NO_PERMISSION, "Databases in res:// are read-only outside the editor. Open them with OPEN_MODE_READ_ONLY, or copy them to user:// first.");
 	}
 	if (mode != OPEN_MODE_CREATE && !FileAccess::exists(file_path)) {
 		return set_error(ERR_FILE_NOT_FOUND, vformat("Database file not found: \"%s\".", file_path));

@@ -66,6 +66,20 @@ String SQLiteDatabaseDockGrid::_get_column_title(int p_column) const {
 	return DataTableGrid::_get_column_title(p_column);
 }
 
+String SQLiteDatabaseDockGrid::_get_column_title_suffix(int p_column) const {
+	return p_column >= 0 && p_column < title_suffixes.size() ? title_suffixes[p_column] : String();
+}
+
+bool SQLiteDatabaseDockGrid::_is_cell_italic(int p_row, int p_column) const {
+	// "none" and "NULL" in the Default column of the Columns tab.
+	const Ref<DataTable> grid_table = get_table();
+	if (p_column == default_column && grid_table.is_valid() && grid_table->has_cell(p_row, p_column)) {
+		const String text = grid_table->get_cell(p_row, p_column);
+		return text == "none" || text == "NULL";
+	}
+	return false;
+}
+
 bool SQLiteDatabaseDockGrid::_is_cell_editable(int p_row, int p_column) const {
 	return rows.is_valid() ? rows->is_cell_editable(p_row, p_column) : true;
 }
@@ -141,7 +155,7 @@ String SQLiteDatabaseDock::_get_table() const {
 
 bool SQLiteDatabaseDock::_is_read_only() const {
 	const Database *database = _get_database();
-	return !database || database->path.begins_with("res://");
+	return !database;
 }
 
 bool SQLiteDatabaseDock::_is_view(const String &p_table) const {
@@ -386,10 +400,6 @@ void SQLiteDatabaseDock::_database_file_selected(const String &p_path) {
 		if (!SQLiteDatabaseDockSchema::is_database_file(path)) {
 			path += ".db";
 		}
-		if (path.begins_with("res://")) {
-			_show_error(TTR("Databases in res:// cannot be changed. Create the database in user://."));
-			return;
-		}
 		if (!FileAccess::exists(path)) {
 			Ref<SQLiteDatabase> database;
 			database.instantiate();
@@ -575,10 +585,6 @@ bool SQLiteDatabaseDock::_save_database(Database &p_database, String &r_message,
 	if (changed.is_empty()) {
 		return true;
 	}
-	if (p_database.path.begins_with("res://")) {
-		r_message = TTR("Databases in res:// are read-only. Copy the database to user:// to change it.");
-		return false;
-	}
 	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(p_database.path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
 	if (connection.is_null()) {
 		r_message = TTR("The database can't be opened for writing. It may be busy or locked.");
@@ -709,14 +715,17 @@ void SQLiteDatabaseDock::_refresh_content() {
 			connection->close();
 		}
 		PackedStringArray titles;
+		PackedStringArray suffixes;
 		for (const SQLiteDatabaseDockSchema::ColumnSpec &spec : column_specs) {
-			String column_title = spec.name;
-			if (!spec.type.is_empty()) {
-				column_title += "  " + spec.type;
+			titles.push_back(spec.name);
+			// "TEXT · key": the type and the key mark, small and in the type color.
+			String suffix = spec.type;
+			if (spec.key) {
+				suffix += (suffix.is_empty() ? String() : String(U" · ")) + TTR("key");
 			}
-			titles.push_back(spec.key ? column_title + String(U" · ") + TTR("key") : column_title);
+			suffixes.push_back(suffix);
 		}
-		rows_grid->set_titles(titles);
+		rows_grid->set_titles(titles, suffixes);
 		_refresh_columns();
 		_refresh_rows_status();
 	}
@@ -778,9 +787,7 @@ void SQLiteDatabaseDock::_refresh_rows_status() {
 		if (rows->is_view()) {
 			left += String(U" · ") + TTR("view, read only");
 		}
-		if (database->path.begins_with("res://")) {
-			left += String(U" · ") + TTR("read-only: databases in res:// cannot be changed");
-		} else if (database->path.begins_with("user://")) {
+		if (database->path.begins_with("user://")) {
 			left += String(U" · ") + TTR("in user://");
 		}
 	}
@@ -1159,7 +1166,6 @@ void SQLiteDatabaseDock::_run_requested() {
 		return;
 	}
 	if (_is_read_only()) {
-		_show_error(TTR("Databases in res:// are read-only. Copy the database to user:// to change it."));
 		return;
 	}
 	// Pending rows are settled first, then the question.
