@@ -167,7 +167,7 @@ TEST_CASE("[DataTableActions] INI: a one-section table keeps its row, Delete and
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[DataTableActions] INI: Data Tree root rows, Insert and Delete are undone with the exact text") {
+TEST_CASE("[DataTableActions] INI: Tree dock root rows, Insert and Delete are undone with the exact text") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	DataTableActions::test_undo_redo = undo_redo;
 	const String text = "[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\n\n[Window]\nwidth=1280\nheight=720\n";
@@ -176,7 +176,7 @@ TEST_CASE("[DataTableActions] INI: Data Tree root rows, Insert and Delete are un
 	REQUIRE(ini->parse(text, true) == OK);
 	DataFileTable::Location location;
 	location.kind = SNAME("document");
-	location.key = String(); // The file root, as the Data Tree dock opens it.
+	location.key = String(); // The file root, as the Tree dock opens it.
 	Ref<DataFileTable> root = DataFileTable::create_for(ini, location);
 	REQUIRE(root.is_valid());
 	const int rows = root->get_row_count();
@@ -209,7 +209,7 @@ TEST_CASE("[DataTableActions] A plain value on the file root stays plain when un
 	REQUIRE(json->parse("{ \"title\": \"Sample\", \"stats\": { \"knight\": { \"hp\": 100 } } }", true) == OK);
 	DataFileTable::Location location;
 	location.kind = SNAME("document");
-	location.key = String(); // The file root, as the Data Tree dock opens it.
+	location.key = String(); // The file root, as the Tree dock opens it.
 	Ref<DataFileTable> root = DataFileTable::create_for(json, location);
 	REQUIRE(root.is_valid());
 	REQUIRE(root->get_row_count() == 2);

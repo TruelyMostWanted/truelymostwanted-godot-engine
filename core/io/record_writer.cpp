@@ -610,7 +610,7 @@ String INIRecordWriter::_section_of_record() const {
 
 // The lines of a section of the file with the keys of the record: a key whose value is the same keeps its line, a
 // changed one gets the new value after its `=`, a key the record does not have goes, a new one follows the last key.
-// Comment and blank lines stay, so the comments around a changed key do too (#578 edits the Data Tree's INI the same way).
+// Comment and blank lines stay, so the comments around a changed key do too (#578 edits the Tree dock's INI the same way).
 String INIRecordWriter::_patch_block(const Vector<String> &p_lines, const LocalVector<int> &p_columns) const {
 	HashMap<String, int> wanted;
 	for (const int column : p_columns) {

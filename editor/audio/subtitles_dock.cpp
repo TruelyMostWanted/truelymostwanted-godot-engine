@@ -2015,7 +2015,7 @@ void SubtitlesDock::_notification(int p_what) {
 			add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 			remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
 			save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
-			DataTableActions::style_toolbar(table_view, this); // Undo and Redo as in the Data Table dock.
+			DataTableActions::style_toolbar(table_view, this); // Undo and Redo as in the Tables dock.
 			video_text_label->add_theme_color_override(SceneStringName(font_color), Color(1, 1, 1));
 			video_text_label->add_theme_color_override("font_outline_color", Color(0, 0, 0));
 			time_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("status_source"), EditorStringName(EditorFonts)));

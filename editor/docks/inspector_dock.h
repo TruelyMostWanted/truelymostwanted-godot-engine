@@ -42,7 +42,6 @@
 
 class EditorFileDialog;
 class EditorObjectSelector;
-class ResourceDataTransfer;
 
 class InspectorDock : public EditorDock {
 	GDCLASS(InspectorDock, EditorDock);
@@ -56,8 +55,6 @@ class InspectorDock : public EditorDock {
 		RESOURCE_MAKE_BUILT_IN,
 		RESOURCE_COPY,
 		RESOURCE_EDIT_CLIPBOARD,
-		RESOURCE_EXPORT_DATA,
-		RESOURCE_IMPORT_DATA,
 		RESOURCE_SERIALIZE_AS, // Serialize As, Deserialize From and Save In SQLite Database (#868).
 		RESOURCE_DESERIALIZE_FROM,
 		RESOURCE_SAVE_IN_SQLITE,
@@ -92,7 +89,6 @@ class InspectorDock : public EditorDock {
 	CreateDialog *new_resource_dialog = nullptr;
 	Button *resource_save_button = nullptr;
 	MenuButton *resource_extra_button = nullptr;
-	ResourceDataTransfer *data_transfer = nullptr;
 	void _serialize_format_pressed(int p_index);
 	void _sqlite_action_pressed(int p_action);
 	LineEdit *search = nullptr;

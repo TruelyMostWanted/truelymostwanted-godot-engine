@@ -329,7 +329,7 @@ public:
 	int insert_row(int p_page_row, const Dictionary &p_values = Dictionary());
 	// Removes rows of the page; returns their row ids.
 	PackedInt32Array remove_rows(const PackedInt32Array &p_page_rows);
-	// Removes rows by row id, on a page or not (C++: the undo history of the Data Tables dock); returns the ids removed.
+	// Removes rows by row id, on a page or not (C++: the undo history of the Tables dock); returns the ids removed.
 	PackedInt32Array remove_row_ids(const PackedInt32Array &p_row_ids);
 	// The same by row id (the operations of an undo history): any row of the view, on a page or not.
 	Error set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present = true);

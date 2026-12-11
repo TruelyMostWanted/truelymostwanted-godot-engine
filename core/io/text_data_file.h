@@ -47,7 +47,7 @@ class DataTableSchema;
 // properties of the format class.
 // Responsibility (#421, #434): the text document only — parse with kept text, errors with line/column, options,
 // load/save, validate, extensions. No data model shared by the formats: each class types `data` and has its own
-// editing API and inspector; docks by use (Data Tree for structure, the shared Data Tables dock). New virtuals
+// editing API and inspector; docks by use (Tree dock for structure, the shared Tables dock). New virtuals
 // here only for this lifecycle (truely/ARCHITECTURE.md 2.7).
 class TextDataFile : public TextFile {
 	GDCLASS(TextDataFile, TextFile);

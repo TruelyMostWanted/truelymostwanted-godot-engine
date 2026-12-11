@@ -84,7 +84,7 @@ void SQLiteTableOverview::_update() {
 		}
 
 		TreeItem *item = tree->create_item(root);
-		// "name (rows)", like the side bar of the Data Tables dock; the columns are in the tooltip.
+		// "name (rows)", like the side bar of the SQLite Database dock; the columns are in the tooltip.
 		item->set_text(0, vformat("%s (%s)", table, count_on_demand ? String("?") : itos(database->get_row_count(table))));
 		item->set_metadata(0, table);
 		String tooltip = String("\n").join(lines);
@@ -114,7 +114,7 @@ void SQLiteTableOverview::_count_rows() {
 void SQLiteTableOverview::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			// The tables change in the Data Tables dock or outside of the editor.
+			// The tables change in the SQLite Database dock or outside of the editor.
 			if (EditorFileSystem::get_singleton()) {
 				EditorFileSystem::get_singleton()->connect(SNAME("filesystem_changed"), callable_mp(this, &SQLiteTableOverview::_update));
 			}
@@ -137,7 +137,7 @@ SQLiteTableOverview::SQLiteTableOverview(const String &p_path) {
 	summary_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	add_child(summary_label);
 
-	// No dock button: the Data Tables dock opens with the file (SQLiteEditorPlugin::handles(), #464).
+	// No dock button: the SQLite Database dock opens with the file (SQLiteEditorPlugin::handles(), #464).
 	tree = memnew(Tree);
 	tree->set_hide_root(true);
 	tree->set_custom_minimum_size(Size2(0, 120) * EDSCALE);
@@ -162,7 +162,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 	Label *hint = memnew(Label);
 	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
-	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the Data Tables dock."));
+	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the SQLite Database dock."));
 	add_custom_control(hint);
 }
 

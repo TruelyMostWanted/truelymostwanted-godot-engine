@@ -43,7 +43,7 @@ class ConfirmationDialog;
 class Timer;
 class Tree;
 
-// The texts for the issue count and the missing translations of a catalog, shared by the Inspector and the Data Tables dock.
+// The texts for the issue count and the missing translations of a catalog, shared by the Inspector and the catalog editor.
 class LocalizationCatalogSummary {
 public:
 	// "No issues", or "3 issues" with `: hint` when a hint is given.
@@ -74,7 +74,7 @@ public:
 };
 
 // Missing keys per locale and the validation result above the catalog's properties (#346). Editing and "Save POT..."
-// are in the Data Tables dock, which opens with the catalog.
+// is not part of this plugin.
 class EditorInspectorPluginLocalizationCatalog : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginLocalizationCatalog, EditorInspectorPlugin);
 

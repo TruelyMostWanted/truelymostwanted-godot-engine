@@ -552,7 +552,7 @@ TEST_CASE("[EditorDataTable] Localization catalog") {
 	catalog->add_key("apple");
 	catalog->set_plural_key("apple", "apples");
 	catalog->set_plural_texts("apple", "en", PackedStringArray({ "apple", "apples" }));
-	CHECK(DataFileTable::can_open_automatically(catalog)); // In the Data Tables dock (#481).
+	CHECK(DataFileTable::can_open_automatically(catalog)); // In the Tables dock (#481).
 
 	Ref<DataFileTable> table = open_table(catalog);
 	CHECK(table->get_column_name(0) == StringName("key"));

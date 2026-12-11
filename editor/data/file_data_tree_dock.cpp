@@ -35,8 +35,8 @@
 #include "core/io/json.h"
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
-#include "editor/data/data_table_editor.h"
 #include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
@@ -435,11 +435,11 @@ void FileDataTreeDock::_node_activated() {
 	if (!file || !item) {
 		return;
 	}
-	const String joined = item->get_metadata(0);
-	if (FileDataTreeModel::is_record_list(file->adapter.ptr(), file->node) && DataTableEditor::get_singleton()) {
-		// A list of records is a table: the Tables dock shows it.
-		DataTableEditor::get_singleton()->edit(file->resource, joined);
-		DataTableEditor::get_singleton()->make_visible();
+	const Ref<TextFile> text_file = file->resource;
+	if (FileDataTreeModel::is_record_list(file->adapter.ptr(), file->node) && text_file.is_valid() && FileDataTablesDock::get_singleton()) {
+		// A list of records is a table: the Tables dock shows the file.
+		FileDataTablesDock::get_singleton()->edit(text_file);
+		FileDataTablesDock::get_singleton()->make_visible();
 		return;
 	}
 	if (item->get_first_child()) {
@@ -1172,7 +1172,7 @@ bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
 		return false;
 	}
 	// The cheap checks first: the adapters are built only for a file the dock would take.
-	return FileDataTreeModel::is_tree_file(Ref<Resource>(const_cast<Resource *>(resource))) && !DataTableEditor::can_open_automatically(p_object);
+	return FileDataTreeModel::is_tree_file(Ref<Resource>(const_cast<Resource *>(resource))) && !FileDataTablesDock::can_show(p_object);
 }
 
 void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_node) {

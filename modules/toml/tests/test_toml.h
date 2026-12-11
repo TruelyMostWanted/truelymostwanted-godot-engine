@@ -704,7 +704,7 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	// The view shows the format and the top-level rows only; the Data Tree dock shows the tree of the TOML adapter.
+	// The view shows the format and the top-level rows only; the Tree dock shows the tree of the TOML adapter.
 	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
 	CHECK(DataFileInspectorView::get_summary_text(toml) == "3 rows");
 	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
@@ -817,7 +817,7 @@ TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comment
 	REQUIRE(toml->parse("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n", true) == OK);
 	DataFileTable::Location location;
 	location.kind = SNAME("document");
-	location.key = String(); // The file root, as the Data Tree dock opens it.
+	location.key = String(); // The file root, as the Tree dock opens it.
 	Ref<DataFileTable> root = DataFileTable::create_for(toml, location);
 	REQUIRE(root.is_valid());
 	const int title = root->get_table()->find_row("title");

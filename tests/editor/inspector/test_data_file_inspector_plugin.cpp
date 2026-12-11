@@ -44,9 +44,9 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/data_table_editor.h"
 #include "editor/data/data_tree_adapter.h"
-#include "editor/data/data_tree_editor.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/ini_inspector_plugin.h"
@@ -81,7 +81,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
 	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
 
-	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
+	// A path CSV (Path,Key,Value) counts its top-level paths, as the Tree dock does.
 	Ref<CSV> path_csv;
 	path_csv.instantiate();
 	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
@@ -145,36 +145,29 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 		memdelete(view);
 	}
 
-	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
-	CHECK(DataFileTable::can_open_automatically(data_csv));
-	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
-	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
-	CHECK(DataFileTable::can_open_automatically(translation_csv));
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Tables dock for every table.
+	CHECK(FileDataTablesDock::can_show(data_csv.ptr()));
+	CHECK(FileDataTablesDock::can_show(translation_csv.ptr()));
 	CHECK(DataFileTable::can_open_automatically(xml));
 	CHECK(DataFileTable::can_open_automatically(json));
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	CHECK(DataTableEditor::can_edit(catalog.ptr()));
 
-	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
+	// INI: the Tree dock for every INI file with a recognized path, never the Tables dock.
 	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
-	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	CHECK_FALSE_MESSAGE(FileDataTreeDock::can_open_automatically(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
-	CHECK(DataTreeEditor::can_edit(ini.ptr()));
-	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
-	// CFG: a flat file in the Data Tree dock, never auto-opened as a table.
+	CHECK(FileDataTreeDock::can_open_automatically(ini.ptr()));
+	// CFG: a flat file in the Tree dock, never auto-opened as a table.
 	Ref<CFG> cfg;
 	cfg.instantiate();
 	cfg->set_path_cache("res://override.cfg");
-	CHECK(DataTreeEditor::can_edit(cfg.ptr()));
+	CHECK(FileDataTreeDock::can_open_automatically(cfg.ptr()));
 	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
-	// JSON: a tree too, but table-shaped data opens in Data Tables.
-	CHECK(DataTreeEditor::can_edit(json.ptr()));
-	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+	// JSON: a tree too, but table-shaped data opens in the Tables dock.
+	CHECK_FALSE(FileDataTreeDock::can_open_automatically(json.ptr()));
 }
 
 TEST_CASE("[DataFileTable] find_tables() cost on large files") {
-	// The Data Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
+	// The Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);

@@ -39,7 +39,7 @@ class SQLiteDatabaseDock;
 class Tree;
 
 // The tables of a database file in the Inspector: "name (rows)", the columns in the tooltip. A read-only summary that
-// follows the file system; the Data Tables dock opens with the file (#437, #464).
+// follows the file system; the SQLite Database dock opens with the file (#437, #464).
 class SQLiteTableOverview : public VBoxContainer {
 	GDCLASS(SQLiteTableOverview, VBoxContainer);
 

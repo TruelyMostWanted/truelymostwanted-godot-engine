@@ -807,7 +807,7 @@ LocalizationSettingsEditor::LocalizationSettingsEditor() {
 	catalogs_tree->set_column_title(4, TTRC("Keys"));
 	catalogs_tree->set_column_expand(4, false);
 	catalogs_tree->set_column_custom_minimum_width(4, 60 * EDSCALE);
-	catalogs_section = _add_section(TTRC("Catalogs"), TTRC("Text and resource catalogs of the project with their locales and channels, from \"Catalog Manifests\" in the General tab (read-only). Edit a catalog in the Data Tables dock."), catalogs_tree);
+	catalogs_section = _add_section(TTRC("Catalogs"), TTRC("Text and resource catalogs of the project with their locales and channels, from \"Catalog Manifests\" in the General tab (read-only). Edit a catalog in the Tables dock."), catalogs_tree);
 	catalogs_section->connect("folding_changed", callable_mp(this, &LocalizationSettingsEditor::_catalogs_folding_changed));
 
 	// Resource remaps (Godot's, deprecated, editable as before).
@@ -876,7 +876,7 @@ LocalizationSettingsEditor::LocalizationSettingsEditor() {
 	pot_add_title->connect(SceneStringName(toggled), callable_mp(this, &LocalizationSettingsEditor::_pot_option_toggled).bind(SETTING_POT_ADD_TITLE));
 	pot_options->add_child(pot_add_title);
 
-	_add_section(TTRC("POT Generation"), TTRC("A POT template of the strings in scenes, scripts and resources, as in Godot; drag to reorder. The POT of a text catalog is saved with \"Save POT\" in the Data Tables dock."), pot_box);
+	_add_section(TTRC("POT Generation"), TTRC("A POT template of the strings in scenes, scripts and resources, as in Godot; drag to reorder. The POT of a text catalog is saved with \"Save POT\" in the Tables dock."), pot_box);
 
 	pot_files_dialog = memnew(EditorFileDialog);
 	pot_files_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILES);

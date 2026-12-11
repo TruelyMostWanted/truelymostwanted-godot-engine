@@ -198,7 +198,7 @@ public:
 // keeps its other tables (#728): the sections of this table are replaced where the first of them was, every other line
 // stays. The separator of the file's sections is kept; a table that was one section `[Window]` stays one while it has one
 // row and no key column. A section that was in the file keeps its lines: only the lines of changed, added and removed keys
-// change, its comments and blank lines stay (as the Data Tree's INI edits, #578).
+// change, its comments and blank lines stay (as the Tree dock's INI edits, #578).
 class INIRecordWriter : public RecordWriter {
 	GDCLASS(INIRecordWriter, RecordWriter);
 
@@ -242,7 +242,7 @@ public:
 	};
 	// C++: false if the text has no section of the table.
 	static bool split_table_text(const String &p_text, const String &p_table, TableText &r_text);
-	// C++: the text the table is written into in buffer mode, like the file that exists in file mode (the Data Tables dock).
+	// C++: the text the table is written into in buffer mode, like the file that exists in file mode (the Tables dock).
 	void set_base_text(const String &p_text) {
 		base_text = p_text;
 		has_base_text = true;

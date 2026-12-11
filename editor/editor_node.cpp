@@ -62,7 +62,6 @@
 #include "editor/audio/editor_audio_buses.h"
 #include "editor/data/data_format_export_plugin.h"
 #include "editor/data/data_serialize_menu_plugin.h" // Truely (#868).
-#include "editor/data/data_table_editor.h" // Truely (#554).
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -1769,12 +1768,6 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 	dependency_errors.clear();
 
 	Error err;
-
-	// Truely (#554): a table file above the document limit loads in the background in the Data Tables dock (FileSystem
-	// double-click, Quick Open, ...) instead of as a text document.
-	if (DataTableEditor::open_large(p_resource)) {
-		return OK;
-	}
 
 	Ref<Resource> res;
 	// Truely (#403): a data file listed in a localization catalog manifest opens as its catalog.

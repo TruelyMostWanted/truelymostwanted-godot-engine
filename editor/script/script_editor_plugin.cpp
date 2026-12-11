@@ -46,9 +46,7 @@
 #include "core/string/localization_catalog.h"
 #include "core/variant/dictionary.h"
 #include "core/version.h"
-#include "editor/data/data_table_editor.h"
 #include "editor/data/editor_data_document.h"
-#include "editor/data/editor_data_file.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/doc/editor_help.h"
@@ -2499,12 +2497,6 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 	if (p_resource.is_null() || Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
 		return false;
 	}
-	// Truely (#554): every other way into the Script editor (Find in Files, File > Open, drag and drop, edit_resource())
-	// shows a table file above the document limit in the Data Tables dock: the text editor never gets it.
-	if (Object::cast_to<TextDataFile>(p_resource.ptr()) && DataTableEditor::open_large(p_resource->get_path())) {
-		return true;
-	}
-
 	Ref<Script> scr = p_resource;
 
 	// Don't open dominant script if using an external editor.
@@ -3549,13 +3541,6 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 			} else {
 				continue;
 			}
-		}
-
-		// Truely (#554): a data file above the document limit is never restored as a text tab (script or TextFile); it
-		// loads in the background in the Data Tables dock instead of blocking the editor start.
-		if (EditorDataFile::is_large(path)) {
-			callable_mp_static(&DataTableEditor::open_large).call_deferred(path, false);
-			continue;
 		}
 
 		if (is_script) {

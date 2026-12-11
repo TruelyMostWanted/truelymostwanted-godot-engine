@@ -189,7 +189,7 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	}
 	const DataFileTable *source = file.ptr();
 	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
-		return TTR("Nested data, read-only. Double-click selects it in the Data Tree.");
+		return TTR("Nested data, read-only. Double-click selects it in the Tree dock.");
 	}
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }

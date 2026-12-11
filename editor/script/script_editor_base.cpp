@@ -655,7 +655,7 @@ void TextEditorBase::reload_text() {
 		te->set_text(text_file->get_text());
 	}
 
-	// Truely (#481): set_data() drops the kept text (a table edit in the Data Tables dock): show the data.
+	// Truely (#481): set_data() drops the kept text (a table edit in the Tables dock): show the data.
 	Ref<TextDataFile> data_file = edited_res;
 	if (data_file.is_valid()) {
 		const String data_text = data_file->get_parsed_text();

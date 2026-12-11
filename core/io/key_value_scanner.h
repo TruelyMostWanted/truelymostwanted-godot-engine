@@ -35,7 +35,7 @@
 
 // Internal line scanner of the `key=value` text of INI and CFG files (no class, not bound). The one place that decides
 // what a line is: INI and CFG documents (scan()), the streaming INIRecordReader (classify() and classify_bytes() per line)
-// and the Data Tree's INI text edits use it. The callers turn the value text into Variants (INI::text_to_value())
+// and the Tree dock's INI text edits use it. The callers turn the value text into Variants (INI::text_to_value())
 // and decide what a section means (INI: a Dictionary of keys; CFG: an error).
 class KeyValueScanner {
 public:

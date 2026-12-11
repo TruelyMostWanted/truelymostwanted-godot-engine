@@ -190,7 +190,7 @@ bool is_tree_node(const Variant &p_value);
 // A non-empty Dictionary whose values are all plain (no is_tree_node()): a single node, such as an XML element with
 // attributes, an INI section or a JSON object of values.
 bool is_single_record(const Variant &p_container);
-// The shape rule of every container the editor shows as a table (Data Tree, Data Table): an Array is one row per element, a
+// The shape rule of every container the editor shows as a table (Tree dock, Data Table): an Array is one row per element, a
 // Dictionary one row per entry with its key in the column `Key`. An element that is no record becomes the record `{ value: element }`,
 // so plain values are the column `value`. With `p_single_as_row`, a single node (is_single_record()) is one row instead, its
 // keys the columns (#729). Returns the Array or Dictionary of records that read_records() reads; anything else is returned
@@ -203,7 +203,7 @@ Error read(const Variant &p_document, DataTableCodecContext &r_context, DataTabl
 Error read_records(const Variant &p_records, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
 } //namespace DataTableRecords
 
-// The XML names of columns (shared with the Data Tables dock): characters that are no XML name characters are written as
+// The XML names of columns (shared with the Tables dock): characters that are no XML name characters are written as
 // _xHHHH_ (Max HP is Max_x0020_HP), and read back.
 namespace DataTableXml {
 String escape_name(const String &p_name);

@@ -285,7 +285,7 @@ public:
 	~FileDataTablesDock();
 };
 
-// Opens the dock when a data file with a table is selected (the old Data Tables dock keeps catalogs, databases and resources).
+// Opens the dock when a data file with a table is selected (the old Tables dock keeps catalogs, databases and resources).
 class FileDataTablesDockPlugin : public EditorPlugin {
 	GDCLASS(FileDataTablesDockPlugin, EditorPlugin);
 

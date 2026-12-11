@@ -156,7 +156,7 @@ void DataTableRowCountLabel::_update() {
 void DataTableRowCountLabel::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			// The Data Tables dock edits the table; the count follows.
+			// The Tables dock edits the table; the count follows.
 			table->connect("cells_changed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(4));
 			table->connect("rows_inserted", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
 			table->connect("rows_removed", callable_mp(this, &DataTableRowCountLabel::_update).unbind(2));
@@ -191,7 +191,7 @@ String EditorInspectorPluginDataTable::get_row_count_text(const Ref<DataTable> &
 void EditorInspectorPluginDataTable::parse_begin(Object *p_object) {
 	Ref<DataTable> table = Object::cast_to<DataTable>(p_object);
 	DataTableRowCountLabel *label = memnew(DataTableRowCountLabel(table));
-	label->set_tooltip_text(TTR("Browse and edit the rows in the Data Tables dock."));
+	label->set_tooltip_text(TTR("Browse and edit the rows in the Tables dock."));
 	add_custom_control(label);
 }
 

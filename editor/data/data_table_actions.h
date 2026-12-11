@@ -46,7 +46,7 @@ class UndoRedo;
 // The edits of the data docks (#481) as undo actions: each edit of a DataTableGrid (a cell, a paste, a row added or
 // removed, a column action) becomes one DataOperation (#555) and one action in the history of its file or database:
 // do applies it, undo reverts it, so an action keeps only what it changes. Whole-file actions (a container edit of the
-// Data Tree, Revert Edits of SQLite) are undone with the snapshot of the file (DataFileTable::get_undo_snapshot()). The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
+// Tree dock, Revert Edits of SQLite) are undone with the snapshot of the file (DataFileTable::get_undo_snapshot()). The docks run their grids with DataTableGrid.commit_edits off, so every edit goes through
 // here. Also keeps the open Script tab of a text file in sync with the table, in both directions.
 class DataTableActions {
 	friend class EditorDataDocument; // Uses the text diff and splice of its undo steps.
@@ -107,7 +107,7 @@ public:
 	// A new history id for a file or database. One counter for all data docks, so their histories never mix.
 	static int create_history_id() { return next_history_id--; }
 	// The history of a file, shared by every dock that has it open (#456): an edit in Data Tables and one in the
-	// Data Tree are steps of one history, so undo, `(*)` and Save agree. Keyed by the resource instance: a moved or
+	// Tree dock are steps of one history, so undo, `(*)` and Save agree. Keyed by the resource instance: a moved or
 	// renamed file keeps its history, a new file at the old path gets a new one. Each call is one user; release it
 	// with release_history().
 	static int acquire_history(const Ref<Resource> &p_resource);
@@ -124,7 +124,7 @@ public:
 	// applies it. Without an editor (unit tests) nothing asks.
 	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false);
 	// A whole-file action: runs `p_do` on the table and records it with snapshots of the file when the source has them,
-	// else with `p_undo` (Data Tree container edits, SQLite Revert Edits). Records nothing and returns false when a
+	// else with `p_undo` (Tree dock container edits, SQLite Revert Edits). Records nothing and returns false when a
 	// snapshot shows that nothing changed.
 	static bool run(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Callable &p_do, const Callable &p_undo);
 

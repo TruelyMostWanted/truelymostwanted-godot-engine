@@ -33,30 +33,13 @@
 #include "core/io/data_table.h"
 #include "core/io/property_selection.h"
 #include "core/templates/local_vector.h"
-#include "scene/gui/dialogs.h"
 #include "scene/main/node_records.h"
 
-class Button;
-class CheckBox;
-class EditorDataTableGrid;
-class EditorFileDialog;
-class Label;
-class LineEdit;
 class Node;
-class OptionButton;
-class Timer;
-class Tree;
-class TreeItem;
 
-// "Create Node Records..." and "Apply Node Records..." of the Scene dock (#838). The dialog builds the PropertySelection
-// of NodeRecords::collect() from the classes found under a node (`c:Class`, selection.classes) and the variables of a class
-// (`p:name`, selection.properties). The selection is also a text that can be edited and copied; the first rows of
-// collect() are the preview. "Open as Table" opens the whole result unsaved in the Data Tables dock. The last choice per
-// scene and node is kept in the project's editor metadata. Apply reads a table file and writes its rows back as one undo
-// action of the edited scene, from NodeRecords::plan_apply().
-class NodeRecordsDialog : public ConfirmationDialog {
-	GDCLASS(NodeRecordsDialog, ConfirmationDialog);
-
+// The node helpers of the Serialize As and Deserialize From dialogs (#868): which nodes and classes a scope reads, the
+// filter text of the selection and the changes of an apply. The 0.3.2 dialog of the Scene dock is gone (#879).
+class NodeRecordsDialog {
 public:
 	// One class of the tree: native classes up to Node, script classes (`class_name`) under their base.
 	struct ClassEntry {
@@ -65,58 +48,6 @@ public:
 		int count = 0; // The nodes of this class, derived classes included.
 	};
 
-	static constexpr int PREVIEW_ROWS = 10;
-
-private:
-	static constexpr const char *METADATA_SECTION = "node_records";
-
-	ObjectID node_id;
-	ObjectID apply_node_id;
-	bool updating = false;
-	LocalVector<ClassEntry> classes;
-	// Cached per node set (rebuilt when an option changes), not per keystroke.
-	LocalVector<Node *> nodes;
-	Timer *filter_timer = nullptr;
-
-	OptionButton *scope_button = nullptr;
-	CheckBox *include_check = nullptr;
-	Tree *class_tree = nullptr;
-	Tree *property_tree = nullptr;
-	Label *property_label = nullptr;
-	LineEdit *filter_edit = nullptr;
-	Button *copy_button = nullptr;
-	EditorDataTableGrid *preview = nullptr;
-	Label *preview_label = nullptr;
-	EditorFileDialog *apply_dialog = nullptr;
-
-	Node *_get_node() const;
-	NodeRecords::Scope _get_scope() const;
-	// The table of collect(); null without a record. `p_message` gets the reason of an error.
-	Ref<DataTable> _create_table(String *r_message = nullptr) const;
-	void _collect();
-	String _get_metadata_key(const Node *p_node) const;
-	void _save_choice() const;
-	void _load_choice(const Node *p_node);
-	void _rebuild_classes();
-	void _rebuild_properties();
-	void _update_checks();
-	void _update_preview();
-	void _set_entry(const String &p_entry, bool p_on);
-	void _class_selected();
-	void _class_edited();
-	void _property_edited();
-	void _options_changed();
-	void _filter_changed(const String &);
-	void _copy_filter();
-	static String _filter_tooltip();
-	void _confirmed();
-	void _visibility_changed();
-	void _apply_file_selected(const String &p_path);
-
-protected:
-	void _notification(int p_what);
-
-public:
 	// The nodes collect() reads for the scope, in its order.
 	static void collect_nodes(Node *p_root, NodeRecords::Scope p_scope, LocalVector<Node *> &r_nodes);
 	// The classes of the nodes in tree order (parents first, siblings sorted by name) with their counts.
@@ -143,9 +74,4 @@ public:
 			p_undo_redo->add_undo_property(holder, change.property, change.old_value);
 		}
 	}
-
-	void popup_create(Node *p_node);
-	void popup_apply(Node *p_node);
-
-	NodeRecordsDialog();
 };

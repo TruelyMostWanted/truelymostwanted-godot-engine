@@ -352,7 +352,7 @@ TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[Achievements][Editor] a refused edit in the Data Table dock reverts the cell and keeps the reason") {
+TEST_CASE("[Achievements][Editor] a refused edit in the Tables dock reverts the cell and keeps the reason") {
 	Ref<Achievements> achievements;
 	achievements.instantiate();
 	Ref<Achievement> achievement;

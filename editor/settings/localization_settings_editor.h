@@ -51,7 +51,7 @@ class Tree;
 //   built while unfolded, each file loaded again only when it changed).
 // - Resource Remaps: Godot's `translation_remaps`, editable as before, marked deprecated (ResourceLocalizationCatalog).
 // - POT Generation: Godot's `translations_pot_files` (add, remove, drag), options and "Generate"; plus a pointer to
-//   "Save POT" of the Data Tables dock for catalogs.
+//   "Save POT" of the Tables dock for catalogs.
 // - Insertions: the `internationalization/text_insertion/*` values, edited like in the General tab.
 // - Legacy Translations: Godot's `.po`/`.translation` files (add, remove, drag), still loaded, collapsed.
 class LocalizationSettingsEditor : public VBoxContainer {

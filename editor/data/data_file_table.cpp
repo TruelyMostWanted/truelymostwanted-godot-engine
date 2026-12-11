@@ -998,7 +998,7 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		return false;
 	}
 	if (Object::cast_to<CSV>(p_resource.ptr())) {
-		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Data Tree (#456).
+		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Tree dock (#456).
 		return !CSVTreeAdapter::is_path_form(Ref<CSV>(p_resource));
 	}
 	const bool xml = Object::cast_to<XML>(p_resource.ptr());

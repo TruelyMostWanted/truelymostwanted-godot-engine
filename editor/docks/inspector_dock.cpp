@@ -35,7 +35,6 @@
 #include "core/object/class_db.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_serialize_menu_plugin.h"
-#include "editor/data/resource_data_transfer.h"
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
@@ -106,9 +105,6 @@ void InspectorDock::_menu_option_confirm(int p_option, bool p_confirmed) {
 		} break;
 		case RESOURCE_EDIT_CLIPBOARD: {
 			_paste_resource();
-		} break;
-		case RESOURCE_IMPORT_DATA: {
-			data_transfer->import_data(_get_current_resource());
 		} break;
 		case RESOURCE_DESERIALIZE_FROM: {
 			if (DataSerializeMenuPlugin::get_singleton()) {
@@ -621,8 +617,6 @@ void InspectorDock::update(Object *p_object) {
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_COPY), !is_resource || is_text_file);
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(OBJECT_REQUEST_HELP), (!is_resource && !is_node) || is_text_file);
 	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_MAKE_BUILT_IN), !is_resource || is_text_file);
-	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_IMPORT_DATA), !is_resource || is_text_file);
-	resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_EXPORT_DATA), !is_resource || is_text_file);
 	if (!DataSerializeBackend::get_formats().is_empty()) {
 		resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_SERIALIZE_AS), !is_resource || is_text_file);
 		resource_extra_popup->set_item_disabled(resource_extra_popup->get_item_index(RESOURCE_DESERIALIZE_FROM), !is_resource || is_text_file);
@@ -876,16 +870,7 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 			resource_extra_popup->add_submenu_node_item(TTRC("Save In SQLite Database"), sqlite_menu, RESOURCE_SAVE_IN_SQLITE);
 			resource_extra_popup->set_item_disabled(-1, true);
 		}
-		resource_extra_popup->add_separator();
 	}
-	// Data in and out of the resource (#497).
-	data_transfer = memnew(ResourceDataTransfer);
-	add_child(data_transfer);
-	resource_extra_popup->add_submenu_node_item(TTRC("Export Data As..."), data_transfer->get_export_menu(), RESOURCE_EXPORT_DATA);
-	resource_extra_popup->set_item_disabled(-1, true);
-	resource_extra_popup->add_item(TTRC("Import Data From..."), RESOURCE_IMPORT_DATA);
-	resource_extra_popup->set_item_disabled(-1, true);
-	resource_extra_popup->set_item_tooltip(-1, TTRC("Apply the values of a data file (JSON, CSV, INI, XML, YAML, TOML) to the resource, with a preview."));
 	resource_extra_popup->add_separator();
 	resource_extra_popup->add_shortcut(ED_SHORTCUT("property_editor/paste_resource", TTRC("Edit Resource from Clipboard")), RESOURCE_EDIT_CLIPBOARD);
 	resource_extra_popup->add_shortcut(ED_SHORTCUT("property_editor/copy_resource", TTRC("Copy Resource")), RESOURCE_COPY);

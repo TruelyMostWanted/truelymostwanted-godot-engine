@@ -67,7 +67,7 @@ public:
 		String name;
 		int row_count = 0;
 		// A document container that is a single node with plain values (DataTableRecords::is_single_record()) is one row,
-		// its keys the columns; false: one row per value (`Key`, `value`), "As Record" of the Data Tree (#729).
+		// its keys the columns; false: one row per value (`Key`, `value`), "As Record" of the Tree dock (#729).
 		bool single_as_row = true;
 	};
 
@@ -138,7 +138,7 @@ public:
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
 	// Opened with the file on double-click (#420): resources with to_data_table() and set_from_data_table() (not
 	// subtitles, they have their own dock; at any size), CSVs, records with a shared key, at least two XML elements of
-	// one tag; not INI, path CSVs (the Data Tree) or databases, not above AUTO_OPEN_SIZE.
+	// one tag; not INI, path CSVs (the Tree dock) or databases, not above AUTO_OPEN_SIZE.
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
@@ -213,7 +213,7 @@ public:
 		}
 	}
 
-	// Snapshots for whole-file actions only (DataTableActions::run(): a container edit of the Data Tree, SQLite
+	// Snapshots for whole-file actions only (DataTableActions::run(): a container edit of the Tree dock, SQLite
 	// Revert Edits); cell, row and column edits are DataOperations. Documents return the file text and restore it,
 	// SQLite its pending edits, the others null. Both flush first.
 	virtual Variant get_undo_snapshot() { return Variant(); }
