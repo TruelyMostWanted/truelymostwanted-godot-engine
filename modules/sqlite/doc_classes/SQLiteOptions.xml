@@ -36,7 +36,7 @@
 		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
 			The variable whose column is the primary key, such as [code]id[/code]. An [int] key is declared [code]INTEGER int[/code], any other [code]TEXT[/code]; the key is never the hidden row number, and the rows keep their order. Empty: no key; a [Dictionary] of records then gets the generated primary key column [code skip-lint]key[/code]. A key that names no variable gives [constant ERR_INVALID_PARAMETER]; an existing table with another primary key gives [constant ERR_INVALID_DATA].
 		</member>
-		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping">
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become values: the form of enums and colors, the case of names and the selection of variables. Never [code]null[/code]: setting [code]null[/code] gives new default options.
 		</member>
 	</members>
