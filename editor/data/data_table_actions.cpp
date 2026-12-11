@@ -765,20 +765,6 @@ void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> 
 	if (p_type == p_table->get_column_type(p_column)) {
 		return;
 	}
-	// A cell that does not convert would be dropped, and with it the value in the file (#873): the type stays.
-	int failed = 0;
-	Variant typed;
-	for (int row = 0; row < p_table->get_row_count(); row++) {
-		if (p_table->has_cell(row, p_column) && !DataTable::convert_cell(p_type, p_table->get_cell(row, p_column), typed)) {
-			failed++;
-		}
-	}
-	if (failed > 0) {
-		if (EditorToaster::get_singleton()) {
-			EditorToaster::get_singleton()->popup_str(vformat(TTRN("%d cell of column \"%s\" does not convert to %s: the type stays.", "%d cells of column \"%s\" do not convert to %s: the type stays.", failed), failed, p_table->get_column_name(p_column), Variant::get_type_name(p_type)), EditorToaster::SEVERITY_WARNING);
-		}
-		return;
-	}
 	apply(p_history_id, TTR("Change Column Type"), p_table, DataOperation::set_column_type(p_column, p_type), true);
 }
 

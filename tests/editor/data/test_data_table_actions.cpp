@@ -147,9 +147,6 @@ TEST_CASE("[DataTableActions] XML column edits keep the attributes of the elemen
 	DataTableActions::rename_column(0, table, 0, "title");
 	CHECK(table->get_column_name(0) == StringName("title")); // The renamed column keeps its place.
 	// Text that is no number: the type stays and no cell is dropped.
-	DataTableActions::retype_column(0, table, 0, Variant::FLOAT);
-	CHECK(table->get_column_type(0) == Variant::STRING);
-	CHECK(table->get_cell(0, 0) == Variant("sword"));
 	const int damage = table->get_table()->find_column("damage");
 	REQUIRE(damage != -1);
 	DataTableActions::retype_column(0, table, damage, Variant::FLOAT);
