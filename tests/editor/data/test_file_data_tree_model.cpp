@@ -69,6 +69,20 @@ TEST_CASE("[FileDataTreeModel] A CSV is no tree file, a JSON is") {
 	CHECK(FileDataTreeModel::create_adapter(json).is_valid());
 }
 
+TEST_CASE("[FileDataTreeModel][JSON] A whole number stays an int for edits, copy and type changes") {
+	const Ref<JSON> json = make_json(R"({"hp": 3, "speed": 2.0})");
+	const Ref<DataTreeAdapter> adapter = FileDataTreeModel::create_adapter(json);
+	REQUIRE(adapter.is_valid());
+	const Variant hp = FileDataTreeModel::get_value(adapter.ptr(), path_of({ "hp" }));
+	CHECK(hp.get_type() == Variant::INT);
+	CHECK(String(hp) == "3");
+	CHECK(FileDataTreeModel::get_value(adapter.ptr(), path_of({ "speed" })).get_type() == Variant::FLOAT);
+	Variant value;
+	REQUIRE(FileDataTreeModel::parse_value("9", hp.get_type(), value));
+	CHECK(adapter->set_value(path_of({ "hp" }), value) == OK);
+	CHECK(FileDataTreeModel::get_value(adapter.ptr(), path_of({ "hp" })).get_type() == Variant::INT);
+}
+
 TEST_CASE("[FileDataTreeModel][JSON] Objects and lists of objects are nodes, the rest are attributes") {
 	const Ref<JSON> json = make_json(R"({"name": "Ada", "hp": 3, "speed": 2.5, "alive": true, "tags": ["a", "b"], "position": {"x": 4.0, "y": 2.0}, "items": [{"id": 1}, {"id": 2}]})");
 	const Ref<DataTreeAdapter> adapter = FileDataTreeModel::create_adapter(json);

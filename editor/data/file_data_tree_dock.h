@@ -153,6 +153,7 @@ class FileDataTreeDock : public EditorDock {
 	PopupMenu *attribute_menu = nullptr;
 	PopupMenu *type_menu = nullptr;
 	ConfirmationDialog *name_dialog = nullptr;
+	ConfirmationDialog *delete_dialog = nullptr;
 	LineEdit *name_edit = nullptr;
 	OptionButton *name_type = nullptr; // The kind of a new node, the type of a new attribute.
 	Label *name_message = nullptr;
@@ -201,6 +202,7 @@ class FileDataTreeDock : public EditorDock {
 	bool _begin_edit(String &r_before);
 	void _finish_edit(const String &p_name, const String &p_before, Error p_error);
 	void _node_action(int p_action);
+	void _delete_node();
 	void _attribute_action(int p_action);
 	void _type_chosen(int p_id);
 	void _name_dialog_requested(NameDialogAction p_action, const String &p_target, const String &p_text);

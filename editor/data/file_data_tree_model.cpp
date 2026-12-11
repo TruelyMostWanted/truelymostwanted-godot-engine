@@ -90,6 +90,21 @@ bool FileDataTreeModel::json_writes_float(const Resource *p_resource, const Stri
 	return false;
 }
 
+Variant FileDataTreeModel::get_value(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path) {
+	ERR_FAIL_NULL_V(p_adapter, Variant());
+	const Variant value = p_adapter->get_value(p_path);
+	if (value.get_type() != Variant::FLOAT || p_path.is_empty()) {
+		return value;
+	}
+	// A whole JSON number written without a decimal point is an int, as in the Tables dock; edits keep it an int.
+	const double number = value;
+	const Resource *resource = p_adapter->get_resource().ptr();
+	if (Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0 && Object::cast_to<JSON>(resource) && !json_writes_float(resource, p_path[p_path.size() - 1])) {
+		return int64_t(number);
+	}
+	return value;
+}
+
 void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes) {
 	ERR_FAIL_NULL(p_adapter);
 	LocalVector<DataTreeAdapter::Entry> entries;
@@ -103,16 +118,8 @@ void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const P
 		Attribute attribute;
 		attribute.segment = entry.segment;
 		attribute.name = entry.key;
-		attribute.value = p_adapter->get_value(path);
+		attribute.value = get_value(p_adapter, path);
 		attribute.type = attribute.value.get_type();
-		if (attribute.type == Variant::FLOAT) {
-			// A whole JSON number written without a decimal point is an int, as in the Tables dock.
-			const double number = attribute.value;
-			if (Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0 && Object::cast_to<JSON>(p_adapter->get_resource().ptr()) && !json_writes_float(p_adapter->get_resource().ptr(), entry.key)) {
-				attribute.value = int64_t(number);
-				attribute.type = Variant::INT;
-			}
-		}
 		r_attributes.push_back(attribute);
 	}
 }

@@ -532,7 +532,7 @@ void FileDataTreeDock::_attribute_edited() {
 	}
 	PackedStringArray path = file->node;
 	path.push_back(String(item->get_metadata(0)));
-	const Variant old_value = file->adapter->get_value(path);
+	const Variant old_value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
 	const Variant::Type type = old_value.get_type() == Variant::NIL ? Variant::STRING : old_value.get_type();
 	Variant value;
 	if (!FileDataTreeModel::parse_value(item->get_text(2), type, value)) {
@@ -560,7 +560,7 @@ void FileDataTreeDock::_toggle_bool(const String &p_segment) {
 	}
 	PackedStringArray path = file->node;
 	path.push_back(p_segment);
-	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(file->adapter->get_value(path))));
+	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(FileDataTreeModel::get_value(file->adapter.ptr(), path))));
 }
 
 void FileDataTreeDock::_attribute_activated() {
@@ -573,13 +573,13 @@ void FileDataTreeDock::_attribute_activated() {
 	PackedStringArray path = file->node;
 	path.push_back(segment);
 	const int column = attribute_tree->get_selected_column();
-	if (column == 2 && file->adapter->get_value(path).get_type() == Variant::BOOL) {
+	if (column == 2 && FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type() == Variant::BOOL) {
 		_toggle_bool(segment);
 	} else if (column == 1) {
 		type_menu->clear();
 		for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
 			type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
-			type_menu->set_item_checked(type_menu->get_item_index(type), type == file->adapter->get_value(path).get_type());
+			type_menu->set_item_checked(type_menu->get_item_index(type), type == FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type());
 		}
 		type_menu->set_position(DisplayServer::get_singleton()->mouse_get_position());
 		type_menu->reset_size();
@@ -605,7 +605,7 @@ void FileDataTreeDock::_attribute_mouse_selected(const Vector2 &p_position, int 
 	type_menu->clear();
 	for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
 		type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
-		type_menu->set_item_checked(type_menu->get_item_index(type), type == file->adapter->get_value(path).get_type());
+		type_menu->set_item_checked(type_menu->get_item_index(type), type == FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type());
 	}
 	attribute_menu->add_submenu_node_item(TTR("Change Type"), type_menu, ATTRIBUTE_TYPE_BASE);
 	attribute_menu->add_separator();
@@ -790,6 +790,20 @@ void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before
 	_queue_update();
 }
 
+void FileDataTreeDock::_delete_node() {
+	OpenFile *file = _get_file();
+	String before;
+	if (!file || file->node.is_empty() || !_begin_edit(before)) {
+		return;
+	}
+	const PackedStringArray removed = file->node;
+	const Error error = file->adapter->remove(removed);
+	if (error == OK) {
+		file->node = _slice_path(removed, removed.size() - 1);
+	}
+	_finish_edit(TTR("Delete Node"), before, error);
+}
+
 int FileDataTreeDock::_get_sibling_target(const OpenFile &p_file, bool p_up) const {
 	if (p_file.node.is_empty()) {
 		return -1;
@@ -840,16 +854,18 @@ void FileDataTreeDock::_node_action(int p_action) {
 			}
 		} break;
 		case NODE_DELETE: {
-			String before;
-			if (file->node.is_empty() || !_begin_edit(before)) {
+			if (file->node.is_empty() || !_is_editing()) {
 				return;
 			}
-			const PackedStringArray removed = file->node;
-			const Error error = file->adapter->remove(removed);
-			if (error == OK) {
-				file->node = parent;
+			LocalVector<DataTreeAdapter::Entry> siblings;
+			file->adapter->get_children(parent, 0, 2, siblings);
+			if (parent.is_empty() && siblings.size() <= 1) {
+				// The only top-level node (the XML root element) holds the whole file: ask first.
+				delete_dialog->set_text(vformat(TTR("Delete \"%s\"? It holds the whole file, which becomes empty."), segment));
+				delete_dialog->popup_centered();
+				return;
 			}
-			_finish_edit(TTR("Delete Node"), before, error);
+			_delete_node();
 		} break;
 		case NODE_DUPLICATE: {
 			String before;
@@ -912,7 +928,7 @@ void FileDataTreeDock::_attribute_action(int p_action) {
 		} break;
 		case ATTRIBUTE_COPY_VALUE: {
 			if (!segment.is_empty()) {
-				const Variant value = file->adapter->get_value(path);
+				const Variant value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
 				DisplayServer::get_singleton()->clipboard_set(value.get_type() == Variant::ARRAY ? JSON::stringify(value) : String(value));
 				_show_message(TTR("Value copied."));
 			}
@@ -953,7 +969,7 @@ void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Typ
 	}
 	PackedStringArray path = file->node;
 	path.push_back(p_segment);
-	const Variant old_value = file->adapter->get_value(path);
+	const Variant old_value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
 	if (old_value.get_type() == p_type) {
 		return;
 	}
@@ -1449,6 +1465,13 @@ FileDataTreeDock::FileDataTreeDock() {
 	type_menu = memnew(PopupMenu);
 	type_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_type_chosen));
 	attribute_menu->add_child(type_menu);
+
+	delete_dialog = memnew(ConfirmationDialog);
+	delete_dialog->set_title(TTR("Delete Node"));
+	delete_dialog->set_ok_button_text(TTR("Delete"));
+	delete_dialog->set_theme_type_variation(SNAME("FileDataDialog"));
+	delete_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTreeDock::_delete_node));
+	add_child(delete_dialog);
 
 	name_dialog = memnew(ConfirmationDialog);
 	name_dialog->set_theme_type_variation(SNAME("FileDataDialog"));

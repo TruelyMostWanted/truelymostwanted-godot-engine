@@ -59,6 +59,8 @@ public:
 	static bool json_writes_float(const Resource *p_resource, const String &p_key);
 
 	// The children of the node at `p_path` that are attributes, in file order.
+	// The value as the docks show it: a whole JSON number without a decimal point is an int.
+	static Variant get_value(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
 	static void get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes);
 	// The children that are nodes, in file order.
 	static void get_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, LocalVector<DataTreeAdapter::Entry> &r_nodes);
