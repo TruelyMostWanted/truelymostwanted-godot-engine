@@ -392,6 +392,21 @@ static void _rename_generated_key(Array &r_rows) {
 	}
 }
 
+// A column the shape names as one value, while the rows spread it into `<column>.<part>` columns or an inner table
+// `<table>.<column>` (an engine class below the top has no shape).
+static bool _is_spread(const String &p_column, const PackedStringArray &p_columns, const String &p_table, const Dictionary &p_tables) {
+	if (p_tables.has(p_table + "." + p_column)) {
+		return true;
+	}
+	const String prefix = p_column + ".";
+	for (const String &column : p_columns) {
+		if (column.begins_with(prefix)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The tables, columns and declared types of a value. Main thread: objects and scripts are read here.
 static Ref<DataResult> _make_plan(const Variant &p_value, const String &p_table, const Ref<SQLiteOptions> &p_options, WritePlan &r_plan) {
 	DataMapper *mapper = DataMapper::get_singleton();
@@ -490,6 +505,9 @@ static Ref<DataResult> _make_plan(const Variant &p_value, const String &p_table,
 		const Ref<DataLayout> table_layout = _layout_of_table(layout, p_table, name, mapping);
 		const PackedStringArray names = columns.get(name_variant, PackedStringArray());
 		for (String column_name : names) {
+			if (_is_spread(column_name, names, name, tables)) {
+				continue;
+			}
 			TableColumn column;
 			const bool generated = column_name == GENERATED_KEY && main;
 			if (generated) {
@@ -742,19 +760,24 @@ Ref<DataResult> SQLiteSerializer::try_serialize_to_table(const Ref<SQLiteDatabas
 
 // ---- Reading ----
 
-static void _shape_inner(const Dictionary &p_shape, const String &p_table, const String &p_prefix, PackedStringArray &r_names) {
-	for (const Variant &key : p_shape.get_key_list()) {
-		const String column = p_prefix + DataMapper::escape_name(String(key));
-		const Variant &part = p_shape[key];
-		if (part.get_type() == Variant::DICTIONARY) {
-			_shape_inner(part, p_table, column + ".", r_names);
-		} else if (part.get_type() == Variant::ARRAY) {
-			const String name = p_table + "." + column;
-			r_names.push_back(name);
-			const Array list = part;
-			if (!list.is_empty() && list[0].get_type() == Variant::DICTIONARY) {
-				_shape_inner(list[0], name, String(), r_names);
-			}
+// The inner tables of a type: every list of objects, also inside an object, as `<table>.<variable>`.
+static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table, const String &p_prefix, const Ref<DataMapperOptions> &p_mapping, int p_depth, PackedStringArray &r_names) {
+	if (p_layout.is_null() || p_depth > 8) {
+		return;
+	}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null() || column->get_object_class() == StringName()) {
+			continue;
+		}
+		const Ref<DataLayout> inner = DataLayout::create_from_class(String(column->get_object_class()), p_mapping);
+		const String name = p_prefix + DataMapper::escape_name(String(column->get_name()));
+		if (column->get_value_type() == Variant::ARRAY) {
+			r_names.push_back(p_table + "." + name);
+			_layout_inner(inner, p_table + "." + name, String(), p_mapping, p_depth + 1, r_names);
+		} else if (column->get_value_type() == Variant::OBJECT) {
+			_layout_inner(inner, p_table, name + ".", p_mapping, p_depth + 1, r_names);
 		}
 	}
 }
@@ -803,10 +826,10 @@ static Ref<DataResult> _make_read_spec(const Variant &p_type, bool p_into, const
 			return _fail(ERR_INVALID_PARAMETER, "The type is not a script class, a class name, a typed Array or Dictionary, or a typed target.");
 	}
 	if (record_class.get_type() != Variant::NIL) {
-		const Variant shape = DataMapper::get_singleton()->get_shape(record_class, p_options->get_mapper_settings());
-		if (shape.get_type() == Variant::DICTIONARY) {
+		const Ref<DataLayout> layout = DataLayout::create_from_class(record_class, p_options->get_mapping());
+		if (layout.is_valid()) {
 			r_spec.all_inner = false;
-			_shape_inner(shape, p_table, String(), r_spec.inner);
+			_layout_inner(layout, p_table, String(), p_options->get_mapping(), 0, r_spec.inner);
 		}
 	}
 	return Ref<DataResult>();
