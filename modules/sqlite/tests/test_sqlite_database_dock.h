@@ -140,6 +140,8 @@ TEST_CASE("[SQLiteDatabaseDock] Rows: pending count, undo and redo") {
 	rows.instantiate();
 	REQUIRE(rows->load(path, "stats") == OK);
 	REQUIRE(rows->get_table()->get_row_count() == 2);
+	// Rows in rowid order (`sqlite-dock-rows.png`), not sorted by the key.
+	CHECK(String(rows->get_table()->get_cell(0, 0)) == "kills");
 	CHECK(rows->get_pending_count() == 0);
 	CHECK_FALSE(rows->can_undo());
 
@@ -158,14 +160,14 @@ TEST_CASE("[SQLiteDatabaseDock] Rows: pending count, undo and redo") {
 	CHECK(rows->undo());
 	CHECK(rows->undo());
 	CHECK(rows->get_pending_count() == 0);
-	CHECK(int64_t(rows->get_table()->get_cell(0, 1)) == 1);
+	CHECK(int64_t(rows->get_table()->get_cell(0, 1)) == 3);
 	CHECK_FALSE(rows->can_undo());
 	CHECK(rows->can_redo());
 	CHECK(rows->redo());
 	CHECK(int64_t(rows->get_table()->get_cell(0, 1)) == 9);
 	CHECK(rows->get_pending_count() == 1);
 
-	// Rows are read in key order: deaths (1) is row 0. A new edit clears the redo history; NULL is an absent cell.
+	// Rows are read in rowid order: kills (3) is row 0. A new edit clears the redo history; NULL is an absent cell.
 	PackedInt32Array first;
 	first.push_back(0);
 	rows->set_null(first, 1);
