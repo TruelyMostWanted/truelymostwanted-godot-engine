@@ -34,7 +34,7 @@
 
 #include "core/object/class_db.h"
 
-// TOMLReader: lines straight from the window; one record is its header line and the lines up to the next record header.
+// TOMLRecordReader: lines straight from the window; one record is its header line and the lines up to the next record header.
 
 static String _toml_unquote(const String &p_part) {
 	if (p_part.length() >= 2 && (p_part[0] == '"' || p_part[0] == '\'') && p_part[p_part.length() - 1] == p_part[0]) {
@@ -72,7 +72,7 @@ static bool _toml_array_start(const char *p_begin, const char *p_end) {
 	return false;
 }
 
-bool TOMLReader::_header(const char *p_begin, const char *p_end, bool &r_array, Vector<String> &r_parts) {
+bool TOMLRecordReader::_header(const char *p_begin, const char *p_end, bool &r_array, Vector<String> &r_parts) {
 	r_parts.clear();
 	const char *start = p_begin;
 	while (start < p_end && (*start == ' ' || *start == '\t')) {
@@ -107,7 +107,7 @@ bool TOMLReader::_header(const char *p_begin, const char *p_end, bool &r_array, 
 	return false;
 }
 
-TOMLReader::HeaderKind TOMLReader::_scan_header(const char *p_begin, const char *p_end, HeaderParts &r_parts) const {
+TOMLRecordReader::HeaderKind TOMLRecordReader::_scan_header(const char *p_begin, const char *p_end, HeaderParts &r_parts) const {
 	const char *start = p_begin;
 	while (start < p_end && (*start == ' ' || *start == '\t')) {
 		start++;
@@ -153,7 +153,7 @@ TOMLReader::HeaderKind TOMLReader::_scan_header(const char *p_begin, const char 
 
 // Follows the strings of one line: a comment and a single-line string hide triple quotes, a backslash escapes in a basic
 // string; `multiline` carries an open multi-line string to the next line.
-void TOMLReader::_track_multiline(const char *p_begin, const char *p_end) {
+void TOMLRecordReader::_track_multiline(const char *p_begin, const char *p_end) {
 	const int size = int(p_end - p_begin);
 	if (multiline == 0) {
 		// Outside a multi-line string only a triple quote on this line can start one.
@@ -219,7 +219,7 @@ void TOMLReader::_track_multiline(const char *p_begin, const char *p_end) {
 }
 
 // A header that starts a record: `[[T]]`, or `[T.key]` / `[T.key.sub]` with another key than the record being read.
-bool TOMLReader::_is_record_start(const char *p_begin, const char *p_end, String *r_key) {
+bool TOMLRecordReader::_is_record_start(const char *p_begin, const char *p_end, String *r_key) {
 	if (!keyed) {
 		return multiline == 0 && _toml_array_start(p_begin, p_end);
 	}
@@ -238,11 +238,11 @@ bool TOMLReader::_is_record_start(const char *p_begin, const char *p_end, String
 	return key != record_key;
 }
 
-Ref<TextDataFile> TOMLReader::_new_format() const {
+Ref<TextDataFile> TOMLRecordReader::_new_format() const {
 	return memnew(TOML);
 }
 
-Error TOMLReader::_read_whole(const String &p_reason) {
+Error TOMLRecordReader::_read_whole(const String &p_reason) {
 	Variant document;
 	const Error err = _parse_document_text(_read_all_text(), document);
 	if (err != OK) {
@@ -251,7 +251,7 @@ Error TOMLReader::_read_whole(const String &p_reason) {
 	return _fall_back(document, p_reason);
 }
 
-Error TOMLReader::_start() {
+Error TOMLRecordReader::_start() {
 	// One pass over the lines (in the window's memory, no String for a plain line): one table name, either `[[T]]` or
 	// `[T.key]` records, no keys outside the records.
 	multiline = 0;
@@ -372,7 +372,7 @@ Error TOMLReader::_start() {
 	return OK;
 }
 
-bool TOMLReader::_has_next() {
+bool TOMLRecordReader::_has_next() {
 	bool too_long = false;
 	while (true) {
 		const int64_t mark = window.get_position();
@@ -393,7 +393,7 @@ bool TOMLReader::_has_next() {
 
 // One trimmed line of a record that has only plain scalars (RecordScan::classify()): its `[[T]]` header first, then
 // `key = value`. False: TOML::parse_text() reads the record.
-bool TOMLReader::_flat_line(const char *p_begin, const char *p_end, bool &r_header) {
+bool TOMLRecordReader::_flat_line(const char *p_begin, const char *p_end, bool &r_header) {
 	if (!r_header) {
 		r_header = p_end - p_begin >= 5 && p_begin[0] == '[' && p_begin[1] == '[' && p_end[-1] == ']' && p_end[-2] == ']';
 		return r_header;
@@ -423,7 +423,7 @@ bool TOMLReader::_flat_line(const char *p_begin, const char *p_end, bool &r_head
 
 // The record in `p_slice` (`[[T]]` and its `key = value` lines) when every value is a plain scalar of
 // RecordScan::classify(). False: TOML::parse_text() reads it.
-bool TOMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
+bool TOMLRecordReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
 	pending.clear();
 	arena.clear();
 	if (keyed) {
@@ -463,7 +463,7 @@ bool TOMLReader::_read_flat(const LocalVector<uint8_t> &p_slice) {
 
 // The record at the window in the window's memory: its `[[T]]` line and the plain `key = value` lines up to the next
 // `[[T]]` line. A line of any other shape (so no open multi-line string either) makes the generic code read the record.
-bool TOMLReader::_read_record_view() {
+bool TOMLRecordReader::_read_record_view() {
 	constexpr int LOOKAHEAD = 4096;
 	enum Result {
 		DONE,
@@ -535,7 +535,7 @@ bool TOMLReader::_read_record_view() {
 	}
 }
 
-bool TOMLReader::_read_next() {
+bool TOMLRecordReader::_read_next() {
 	if (fast_scan && !keyed && window.is_open() && _read_record_view()) {
 		return true;
 	}
@@ -611,28 +611,26 @@ bool TOMLReader::_read_next() {
 	return true;
 }
 
-Ref<TOMLReader> TOMLReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<TOMLReader>(p_path, nullptr, p_options);
+Ref<TOMLRecordReader> TOMLRecordReader::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
+	return _open_as<TOMLRecordReader>(p_path, nullptr, p_options);
 }
 
-Ref<TOMLReader> TOMLReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
-	return _open_as<TOMLReader>(String(), &p_bytes, p_options);
+Ref<TOMLRecordReader> TOMLRecordReader::open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options) {
+	return _open_as<TOMLRecordReader>(String(), &p_bytes, p_options);
 }
 
-void TOMLReader::_bind_methods() {
-	ClassDB::bind_static_method("TOMLReader", D_METHOD("open", "path", "options"), &TOMLReader::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("TOMLReader", D_METHOD("open_buffer", "bytes", "options"), &TOMLReader::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+void TOMLRecordReader::_bind_methods() {
 }
 
-// TOMLWriter: each record is emitted as the document `{ Items: [record] }`; the whole document is the same text.
+// TOMLRecordWriter: each record is emitted as the document `{ Items: [record] }`; the whole document is the same text.
 
-Error TOMLWriter::_emit(const Variant &p_records, String &r_text) {
+Error TOMLRecordWriter::_emit(const Variant &p_records, String &r_text) {
 	Dictionary root;
 	root[_get_table_name_or_default()] = p_records;
 	return TOML::write_text(root, r_text, error_message);
 }
 
-Error TOMLWriter::_write_record() {
+Error TOMLRecordWriter::_write_record() {
 	String text;
 	if (key_index >= 0) {
 		Dictionary map;
@@ -653,7 +651,7 @@ Error TOMLWriter::_write_record() {
 	return OK;
 }
 
-Error TOMLWriter::_write_end() {
+Error TOMLRecordWriter::_write_end() {
 	if (record_count > 0) {
 		return OK;
 	}
@@ -663,21 +661,19 @@ Error TOMLWriter::_write_end() {
 	return err;
 }
 
-Error TOMLWriter::_write_comment(const String &p_text) {
+Error TOMLRecordWriter::_write_comment(const String &p_text) {
 	ERR_FAIL_COND_V_MSG(p_text.contains_char('\n'), ERR_INVALID_PARAMETER, "A TOML comment is one line.");
 	_write("# " + p_text + "\n");
 	return OK;
 }
 
-Ref<TOMLWriter> TOMLWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	return _open_as<TOMLWriter>(p_path, false, p_options);
+Ref<TOMLRecordWriter> TOMLRecordWriter::open(const String &p_path, const Ref<SerializerOptions> &p_options) {
+	return _open_as<TOMLRecordWriter>(p_path, false, p_options);
 }
 
-Ref<TOMLWriter> TOMLWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
-	return _open_as<TOMLWriter>(String(), true, p_options);
+Ref<TOMLRecordWriter> TOMLRecordWriter::open_buffer(const Ref<SerializerOptions> &p_options) {
+	return _open_as<TOMLRecordWriter>(String(), true, p_options);
 }
 
-void TOMLWriter::_bind_methods() {
-	ClassDB::bind_static_method("TOMLWriter", D_METHOD("open", "path", "options"), &TOMLWriter::open, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("TOMLWriter", D_METHOD("open_buffer", "options"), &TOMLWriter::open_buffer, DEFVAL(Ref<SerializerOptions>()));
+void TOMLRecordWriter::_bind_methods() {
 }

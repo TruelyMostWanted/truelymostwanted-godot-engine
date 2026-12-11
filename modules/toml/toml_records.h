@@ -36,8 +36,8 @@
 // A TOML table: `[[Items]]` tables, or `[Items.<key>]` tables keyed by the column Key, with their sub-tables. Each record
 // is cut out at its header line and parsed with TOML. Other shapes (inline arrays, keys at the root, several tables) are
 // read whole once.
-class TOMLReader : public RecordReader {
-	GDCLASS(TOMLReader, RecordReader);
+class TOMLRecordReader : public RecordReader {
+	GDCLASS(TOMLRecordReader, RecordReader);
 
 	// The key of the record being read (keyed tables).
 	String record_key;
@@ -78,14 +78,14 @@ protected:
 	virtual bool _read_next() override;
 
 public:
-	static Ref<TOMLReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<TOMLReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<TOMLRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<TOMLRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 };
 
 // Writes `[[Items]]` tables (or `[Items.<key>]` with a key column), each emitted by TOML the same way as the whole
 // document. TOML has no null: null cells are left out.
-class TOMLWriter : public RecordWriter {
-	GDCLASS(TOMLWriter, RecordWriter);
+class TOMLRecordWriter : public RecordWriter {
+	GDCLASS(TOMLRecordWriter, RecordWriter);
 
 	Error _emit(const Variant &p_records, String &r_text);
 
@@ -96,7 +96,7 @@ protected:
 	virtual Error _write_comment(const String &p_text) override;
 
 public:
-	static Ref<TOMLWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<TOMLWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	virtual ~TOMLWriter() override { close(); }
+	static Ref<TOMLRecordWriter> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<TOMLRecordWriter> open_buffer(const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	virtual ~TOMLRecordWriter() override { close(); }
 };

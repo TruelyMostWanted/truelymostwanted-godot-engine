@@ -78,7 +78,7 @@ static LocalVector<ReaderCase> reader_cases() {
 	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
 #endif
 #ifdef MODULE_TOML_ENABLED
-	cases.push_back({ DataTable::FORMAT_TOML, "toml", &_create<TOMLReader>, "[[Items]]\nId = 1\n\n[[Items]]\nId = = 2\n" });
+	cases.push_back({ DataTable::FORMAT_TOML, "toml", &_create<TOMLRecordReader>, "[[Items]]\nId = 1\n\n[[Items]]\nId = = 2\n" });
 #endif
 	return cases;
 }
@@ -386,7 +386,7 @@ TEST_CASE("[RecordReader] TOML: quotes in comments and strings, and sub-tables a
 				"[[Items]]\nId = 3\nb = '\"\"\"'\n"
 				"[[Items]]\nId = 4\ns = \"\"\"x \\\"\"\" y\"\"\"\n"
 				"[[Items]]\nId = 5\n";
-		Ref<TOMLReader> toml = TOMLReader::open_buffer(utf8_bytes(text));
+		Ref<TOMLRecordReader> toml = TOMLRecordReader::open_buffer(utf8_bytes(text));
 		REQUIRE(toml.is_valid());
 		CHECK(toml->is_streamed());
 		CHECK(toml->count_records() == 5);
@@ -399,7 +399,7 @@ TEST_CASE("[RecordReader] TOML: quotes in comments and strings, and sub-tables a
 	{
 		// [Items.a], [Items.b], [Items.a.sub] is valid TOML: read whole once, a keeps its sub-table.
 		ERR_PRINT_OFF;
-		Ref<TOMLReader> toml = TOMLReader::open_buffer(utf8_bytes("[Items.a]\nx = 1\n[Items.b]\nx = 2\n[Items.a.sub]\ny = 3\n"));
+		Ref<TOMLRecordReader> toml = TOMLRecordReader::open_buffer(utf8_bytes("[Items.a]\nx = 1\n[Items.b]\nx = 2\n[Items.a.sub]\ny = 3\n"));
 		ERR_PRINT_ON;
 		REQUIRE(toml.is_valid());
 		CHECK_FALSE(toml->is_streamed());
@@ -467,7 +467,7 @@ TEST_CASE("[RecordReader] parse_document() reads the whole document of every for
 #endif
 #ifdef MODULE_TOML_ENABLED
 	{
-		Ref<TOMLReader> toml;
+		Ref<TOMLRecordReader> toml;
 		toml.instantiate();
 		check_parse_document(toml, "[[Items]]\nId = 1\nTags = [\"a\"]\n\n[[Items]]\nId = 2\n", "toml", Variant::DICTIONARY);
 		const Dictionary document = toml->parse_document();

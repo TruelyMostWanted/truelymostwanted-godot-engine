@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOMLDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads TOML text or files as objects and values.
+	</brief_description>
+	<description>
+		[TOMLDeserializer] reads TOML text. It is static; the caller names the type (a class, a script, a typed array such as [code]Array[Item][/code]). Without a type ([code]null[/code]) every value is text, or typed by [member TOMLOptions.layout]; a layout file [code]&lt;name&gt;_data_layout.toml[/code] next to the file is used before it. A file that is one record (the top table, or the table of [member TOMLOptions.name]) gives a [Dictionary], else an [Array] of records.
+		Values keep their TOML type: [code]3[/code] is an [int], [code]["melee", "metal"][/code] an array. Dates and times are text. Names of 0.3.2 files ([code]$type[/code]) are unknown names.
+		[codeblocks]
+		[gdscript]
+		var items = TOMLDeserializer.deserialize_from_file("user://items.toml", Array[Item])
+		[/gdscript]
+		[csharp]
+		var items = TomlDeserializer.DeserializeFromFile("user://items.toml", typeof(Item[]));
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Reads [param text] as [param type]. Prints the error and returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Like [method deserialize] for a file.
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Fills [param target] (an object, a typed array or a dictionary) from a file.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Fills [param target] from [param text].
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Reads the file on a worker thread and fills [param target] on the main thread, or on the worker with [member TOMLOptions.build_on_worker]. [method LoadRequest.get_result] of the request returns the [DataResult].
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Like [method deserialize]; the result holds the value, or the error with its line, and the warnings.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], with the details in the result.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="TOMLOptions" default="null" />
+			<description>
+				Like [method deserialize_into], with the details in the result.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -40,8 +40,8 @@ void register_toml_data_table_codec() {
 	DataTableCodec codec;
 	codec.extensions = "toml";
 	codec.keyed = true;
-	codec.create_reader = []() -> Ref<RecordReader> { return memnew(TOMLReader); };
-	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(TOMLWriter); };
+	codec.create_reader = []() -> Ref<RecordReader> { return memnew(TOMLRecordReader); };
+	codec.create_writer = []() -> Ref<RecordWriter> { return memnew(TOMLRecordWriter); };
 	DataTable::register_codec(DataTable::FORMAT_TOML, codec);
 }
 
