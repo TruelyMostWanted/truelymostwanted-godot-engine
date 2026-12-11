@@ -680,6 +680,16 @@ void DataSerializeAsDialog::_confirmed() {
 			dock->navigate_to_path(written[0]);
 		}
 	}
+	// The written file opens like a double-click in the FileSystem dock: its data docks and the Inspector show it (#868).
+	if (!written.is_empty() && ResourceLoader::exists(written[0])) {
+		const Ref<Resource> written_resource = ResourceLoader::load(written[0]);
+		if (written_resource.is_valid()) {
+			if (written_resource->editor_can_reload_from_file()) {
+				written_resource->reload_from_file(); // A cached copy would show the text before the write.
+			}
+			EditorNode::get_singleton()->edit_resource(written_resource);
+		}
+	}
 }
 
 void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, const String &p_format) {
