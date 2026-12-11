@@ -168,7 +168,7 @@ String SQLiteDatabaseDockSchema::validate_table(const Ref<SQLiteDatabase> &p_dat
 PackedStringArray SQLiteDatabaseDockSchema::get_view_names(const Ref<SQLiteDatabase> &p_database) {
 	PackedStringArray names;
 	ERR_FAIL_COND_V(p_database.is_null(), names);
-	const TypedArray<Dictionary> info = p_database->query("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name;");
+	const TypedArray<Dictionary> info = p_database->query("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY rowid;");
 	for (int i = 0; i < info.size(); i++) {
 		names.push_back(String(Dictionary(info[i])["name"]));
 	}

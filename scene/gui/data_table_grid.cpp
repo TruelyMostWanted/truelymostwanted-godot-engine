@@ -3215,12 +3215,17 @@ void DataTableGrid::set_absent_text(const String &p_text) {
 	queue_redraw();
 }
 
-void DataTableGrid::set_column_types_visible(bool p_visible) {
-	column_types_visible = p_visible;
+void DataTableGrid::reset_auto_column_widths() {
 	for (ColumnView &view : column_views) {
 		view.auto_width = -1;
 	}
 	_queue_layout();
+	queue_redraw();
+}
+
+void DataTableGrid::set_column_types_visible(bool p_visible) {
+	column_types_visible = p_visible;
+	reset_auto_column_widths();
 	_update_scrollbars();
 	queue_redraw();
 }

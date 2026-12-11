@@ -437,6 +437,8 @@ public:
 	void set_column_edit(BitField<ColumnPermission> p_edit);
 	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
 
+	// Measures the automatic column widths again, after a subclass changed its titles. C++ only.
+	void reset_auto_column_widths();
 	// The text drawn in an absent cell (SQLite: NULL); the default is a dimmed dash. C++ only.
 	void set_absent_text(const String &p_text);
 	String get_absent_text() const { return absent_text; }

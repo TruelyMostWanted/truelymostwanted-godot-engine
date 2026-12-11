@@ -79,7 +79,8 @@ public:
 	void set_titles(const PackedStringArray &p_titles, const PackedStringArray &p_suffixes = PackedStringArray()) {
 		titles = p_titles;
 		title_suffixes = p_suffixes;
-		queue_redraw();
+		// A column is at least as wide as its title (`sqlite-dock-rows.png`: "unit TEXT" whole).
+		reset_auto_column_widths();
 	}
 	void set_style(const SQLiteDatabaseDockStyle &p_style) { style = p_style; }
 	void set_default_column(int p_column) { default_column = p_column; }
@@ -247,6 +248,7 @@ class SQLiteDatabaseDock : public EditorDock {
 	void _refresh_databases();
 	void _refresh_tables(const String &p_select = String());
 	void _refresh_content();
+	void _clear_query_result();
 	void _refresh_rows_status();
 	void _refresh_columns();
 	void _update_buttons();

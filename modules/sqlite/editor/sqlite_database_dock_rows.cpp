@@ -164,6 +164,22 @@ Error SQLiteDatabaseDockRows::load(const String &p_path, const String &p_table) 
 				order.push_back(itos(i + 1)); // A view: by all its columns.
 			}
 		}
+		if (!view) {
+			// Rows in the order they were inserted (`sqlite-dock-rows.png`): by rowid, unless the table has none.
+			const TypedArray<Dictionary> list = connection->query("SELECT wr FROM pragma_table_list WHERE schema = 'main' AND name = ?;", varray(sql_table));
+			const bool without_rowid = !list.is_empty() && int64_t(Dictionary(list[0]).get("wr", 0)) != 0;
+			for (const String alias : { "rowid", "_rowid_", "oid" }) {
+				bool shadowed = false;
+				for (const String &name : sql_names) {
+					shadowed = shadowed || name.to_lower() == alias;
+				}
+				if (!without_rowid && !shadowed) {
+					order.clear();
+					order.push_back(alias);
+					break;
+				}
+			}
+		}
 		const String order_sql = order.is_empty() ? String() : " ORDER BY " + String(", ").join(order);
 		Ref<SQLiteStatement> statement = connection->prepare(vformat("SELECT %s FROM %s%s;", String(", ").join(select), SQLiteDatabaseDockSchema::quote(sql_table), order_sql));
 		const int keys = key_columns.size();

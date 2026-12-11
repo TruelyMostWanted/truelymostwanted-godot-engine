@@ -235,7 +235,21 @@ void SQLiteDatabaseDock::_refresh_tables(const String &p_select) {
 	TreeItem *root = table_tree->create_item();
 	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
 	if (connection.is_valid()) {
-		const PackedStringArray tables = connection->get_table_names();
+		// The tables in database order (`sqlite-dock-rows.png`), not sorted by name.
+		const PackedStringArray sorted = connection->get_table_names();
+		PackedStringArray tables;
+		const TypedArray<Dictionary> created = connection->query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid;");
+		for (int i = 0; i < created.size(); i++) {
+			const String name = Dictionary(created[i]).get("name", String());
+			if (sorted.has(name)) {
+				tables.push_back(name);
+			}
+		}
+		for (const String &name : sorted) {
+			if (!tables.has(name)) {
+				tables.push_back(name);
+			}
+		}
 		view_names = SQLiteDatabaseDockSchema::get_view_names(connection);
 		table_names = tables;
 		table_names.append_array(view_names);
@@ -297,8 +311,17 @@ void SQLiteDatabaseDock::_database_selected() {
 	if (!item) {
 		return;
 	}
-	current = item->get_metadata(0);
+	if (current != int(item->get_metadata(0))) {
+		current = item->get_metadata(0);
+		_clear_query_result();
+	}
 	_refresh_tables();
+}
+
+// A result belongs to the database it ran on: another database starts with an empty Query tab.
+void SQLiteDatabaseDock::_clear_query_result() {
+	result_grid->set_table(Ref<DataTable>());
+	query_status_label->set_text(String());
 }
 
 void SQLiteDatabaseDock::_table_selected() {
@@ -371,6 +394,7 @@ void SQLiteDatabaseDock::edit_path(const String &p_path) {
 	}
 	if (current != index) {
 		current = index;
+		_clear_query_result();
 		updating = true;
 		_refresh_databases();
 		updating = false;
@@ -731,6 +755,10 @@ void SQLiteDatabaseDock::_refresh_content() {
 			suffixes.push_back(suffix);
 		}
 		rows_grid->set_titles(titles, suffixes);
+		// The columns share the full width (`sqlite-dock-rows.png`), each at least as wide as its title.
+		for (int i = 0; i < rows->get_table()->get_column_count(); i++) {
+			rows_grid->set_column_expand(i, true);
+		}
 		_refresh_columns();
 		_refresh_rows_status();
 	}
@@ -765,10 +793,15 @@ void SQLiteDatabaseDock::_refresh_columns() {
 	titles.push_back(TTR("Not empty"));
 	titles.push_back(TTR("Default"));
 	columns_grid->set_titles(titles);
-	columns_grid->set_column_width(0, 160 * EDSCALE);
-	columns_grid->set_column_width(1, 170 * EDSCALE);
-	columns_grid->set_column_width(2, 90 * EDSCALE);
-	columns_grid->set_column_width(3, 120 * EDSCALE);
+	// Name, Type and Default fit their content and share the free width; Key and Not empty stay narrow, so a default
+	// like CURRENT_TIMESTAMP is not cut (`sqlite-dock-columns.png`).
+	columns_grid->set_column_width(0, 0);
+	columns_grid->set_column_expand(0, true);
+	columns_grid->set_column_width(1, 0);
+	columns_grid->set_column_expand(1, true);
+	columns_grid->set_column_width(2, 60 * EDSCALE);
+	columns_grid->set_column_width(3, 100 * EDSCALE);
+	columns_grid->set_column_width(4, 0);
 	columns_grid->set_column_expand(4, true);
 	for (int i = 0; i < 5; i++) {
 		columns_grid->set_column_editable(i, i == 0 || i == 4);
@@ -1276,6 +1309,7 @@ void SQLiteDatabaseDock::_run_script() {
 		const int count = result->get_row_count();
 		for (int i = 0; i < result->get_column_count(); i++) {
 			result_grid->set_column_width(i, 0);
+			result_grid->set_column_expand(i, true); // Full width, as drawn.
 		}
 		query_status_label->set_text(vformat(TTRN("%d row", "%d rows", count), count) + vformat(U" · %s ms · ", String::num(msec, 1)) + TTR("read-only result"));
 	} else {
@@ -1360,6 +1394,8 @@ void SQLiteDatabaseDock::_apply_style() {
 	query_edit->add_theme_color_override(SNAME("background_color"), style.input);
 	query_edit->add_theme_font_override(SNAME("font"), get_theme_font(SNAME("source"), SNAME("EditorFonts")));
 	query_edit->add_theme_font_size_override(SNAME("font_size"), get_theme_font_size(SNAME("source_size"), SNAME("EditorFonts")));
+	// Three lines of SQL and their padding without a scroll bar (`sqlite-dock-query.png`); the result starts below.
+	query_edit->set_custom_minimum_size(Size2(0, query_edit->get_line_height() * 3 + 24 * EDSCALE));
 	_update_highlighter();
 
 	database_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
@@ -1589,6 +1625,7 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 	database_tree->set_column_expand(0, true);
 	database_tree->set_column_expand(1, false);
 	database_tree->set_column_custom_minimum_width(1, 90 * EDSCALE);
+	database_tree->set_select_mode(Tree::SELECT_ROW); // The selection covers the name and the path or row count.
 	database_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	database_tree->connect("item_selected", callable_mp(this, &SQLiteDatabaseDock::_database_selected));
 	database_pane->add_child(database_tree);
@@ -1635,6 +1672,7 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 	table_tree->set_column_expand(0, true);
 	table_tree->set_column_expand(1, false);
 	table_tree->set_column_custom_minimum_width(1, 90 * EDSCALE);
+	table_tree->set_select_mode(Tree::SELECT_ROW); // The selection covers the name and the path or row count.
 	table_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	table_tree->connect("item_selected", callable_mp(this, &SQLiteDatabaseDock::_table_selected));
 	table_tree->connect(SceneStringName(gui_input), callable_mp(this, &SQLiteDatabaseDock::_table_gui_input));
