@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  resource_format_yaml.cpp                                              */
+/*  yaml_serializer.h                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,20 +28,31 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "resource_format_yaml.h"
+#pragma once
 
-#include "yaml.h"
+#include "yaml_options.h"
 
-#include "core/io/resource_text_serializer.h"
+#include "core/io/data_layout.h"
+#include "core/io/data_result.h"
+#include "core/object/object.h"
+#include "scene/main/load_request.h"
 
-Error ResourceFormatLoaderResourceYAML::_parse_text(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) const {
-	return YAML::parse_resource(p_text, p_type_hint, r_resource, r_error);
-}
+// Objects, typed arrays and plain values to YAML text or a file (#840). Static; the mapping is DataMapper's.
+class YAMLSerializer : public Object {
+	GDCLASS(YAMLSerializer, Object);
 
-String ResourceFormatLoaderResourceYAML::_get_marker_type(const String &p_text) const {
-	return _scan_key_marker(p_text);
-}
+	static Ref<DataResult> _serialize(const Variant &p_value, const Ref<YAMLOptions> &p_options, const String *p_path);
 
-Error ResourceFormatSaverResourceYAML::_write_text(const Ref<Resource> &p_resource, String &r_text, String &r_error) const {
-	return YAML::write_resource(p_resource, ResourceTextSerializer::get_file_options(), r_text, r_error);
-}
+protected:
+	static void _bind_methods();
+
+public:
+	static String serialize(const Variant &p_value, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	static Error serialize_to_file(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	static Ref<DataResult> try_serialize(const Variant &p_value, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	static Ref<DataResult> try_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	static Ref<LoadRequest> request_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	static Error save_layout(const String &p_data_path, const Ref<DataLayout> &p_layout, const String &p_table = String());
+	static Ref<DataResult> try_save_layout(const String &p_data_path, const Ref<DataLayout> &p_layout, const String &p_table = String());
+	static String get_layout_path(const String &p_data_path, const String &p_table = String());
+};

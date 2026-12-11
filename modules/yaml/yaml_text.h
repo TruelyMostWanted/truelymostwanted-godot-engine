@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  yaml_inspector_plugin.cpp                                             */
+/*  yaml_text.h                                                           */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,10 +28,46 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "yaml_inspector_plugin.h"
+#pragma once
 
-#include "../yaml.h"
+#include "core/string/ustring.h"
+#include "core/variant/array.h"
+#include "core/variant/variant.h"
 
-bool EditorInspectorPluginYAML::can_handle(Object *p_object) {
-	return Object::cast_to<YAML>(p_object) != nullptr;
-}
+// The YAML text of the module (#853): a parser for the YAML 1.2 subset of the data files and a block-style printer.
+// Tags are ignored, anchors and aliases are read (the value is copied), merge keys `<<` are read; the printer never writes
+// tags, anchors, merge keys, comments or several documents.
+namespace YAMLText {
+
+// All anchored values of one document together, and all copies of them, are capped.
+constexpr int64_t MAX_ANCHOR_BYTES = 16 * 1024 * 1024;
+
+struct ParseResult {
+	// At least one document when the text is valid; an empty text is one null document.
+	Array documents;
+	Error error = OK;
+	String message;
+	int line = 0; // 1-based, 0 = none.
+	int column = 0;
+	PackedStringArray warnings;
+};
+
+// Parses every document of the text.
+void parse(const String &p_text, ParseResult &r_result);
+
+struct EmitOptions {
+	int indent_width = 2;
+	bool single_quotes = false;
+	// The flow style (`{a: 1}` on one line) and sorted keys are for the DataTable codec only.
+	bool flow = false;
+	bool sort_keys = false;
+};
+
+// One value as a document at column 0 (block style, final newline).
+Error emit_document(const Variant &p_value, const EmitOptions &p_options, String &r_text, String &r_error);
+// The items as a block sequence at `p_column` spaces.
+Error emit_items(const Array &p_items, const EmitOptions &p_options, int p_column, String &r_text, String &r_error);
+// A mapping key, quoted when it would read back as something else.
+String key_text(const String &p_key, const EmitOptions &p_options);
+
+} // namespace YAMLText

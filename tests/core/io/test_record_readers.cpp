@@ -75,7 +75,7 @@ static LocalVector<ReaderCase> reader_cases() {
 	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLRecordReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
 	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
 #ifdef MODULE_YAML_ENABLED
-	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
+	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLRecordReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
 #endif
 #ifdef MODULE_TOML_ENABLED
 	cases.push_back({ DataTable::FORMAT_TOML, "toml", &_create<TOMLReader>, "[[Items]]\nId = 1\n\n[[Items]]\nId = = 2\n" });
@@ -345,7 +345,7 @@ TEST_CASE("[RecordReader] Unterminated tag, quote and flow value end with an err
 	}
 #ifdef MODULE_YAML_ENABLED
 	{
-		Ref<YAMLReader> yaml = YAMLReader::open_buffer(utf8_bytes("Items:\n  - Name: \"abc\n  - Name: b\n"));
+		Ref<YAMLRecordReader> yaml = YAMLRecordReader::open_buffer(utf8_bytes("Items:\n  - Name: \"abc\n  - Name: b\n"));
 		REQUIRE(yaml.is_valid());
 		CHECK(read_all(yaml) == 0);
 		CHECK(yaml->get_error() != OK);
@@ -458,7 +458,7 @@ TEST_CASE("[RecordReader] parse_document() reads the whole document of every for
 	}
 #ifdef MODULE_YAML_ENABLED
 	{
-		Ref<YAMLReader> yaml;
+		Ref<YAMLRecordReader> yaml;
 		yaml.instantiate();
 		check_parse_document(yaml, "Items:\n  - Id: 1\n    Tags: [a, b]\n  - Id: 2\n", "yaml", Variant::DICTIONARY);
 		const Dictionary document = yaml->parse_document();

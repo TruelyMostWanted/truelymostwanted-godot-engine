@@ -4,7 +4,7 @@
 		Describes the columns of a data file and validates data against them, for any format.
 	</brief_description>
 	<description>
-		A [DataTableSchema] is an ordered list of [DataTableColumn]s that describes the keys, columns or attributes of a data file, independent of its format: [CSV], [INI], [JSON], [TOML], [YAML] and [XML]. [method validate] checks parsed data and returns a [DataTableValidation] with every issue and its position. Save a schema as a [code].tres[/code] file and edit it in the inspector, or create one in code with [method create_from_data].
+		A [DataTableSchema] is an ordered list of [DataTableColumn]s that describes the keys, columns or attributes of a data file, independent of its format: [CSV], [INI], [JSON], [TOML], YAML and [XML]. [method validate] checks parsed data and returns a [DataTableValidation] with every issue and its position. Save a schema as a [code].tres[/code] file and edit it in the inspector, or create one in code with [method create_from_data].
 		[method validate] understands three shapes of data: a [Dictionary] (columns by key, such as a JSON object or the sections of an [INI] file), an [Array] of [Dictionary] records (such as a JSON array; the index is the issue row) and an [Array] of rows ([PackedStringArray], columns by position). [method TextDataFile.validate] validates the data of a format resource and adds lines; [CSV] matches its columns to the columns by header name.
 		Nested data is validated through [member DataTableColumn.schema] ([Dictionary] values) and [member DataTableColumn.element_schema] or [member DataTableColumn.element_type] ([Array] values), at any depth.
 		[codeblocks]

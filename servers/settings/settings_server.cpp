@@ -249,7 +249,7 @@ void SettingsServer::register_settings() {
 	// No folder picker: PROPERTY_HINT_DIR browses only `res://`, and the folder belongs in `user://` (#404).
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_PLACEHOLDER_TEXT, "user://settings"), "user://settings");
 	// Values of ResourceTextSerializer::Format.
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML,YAML"), ResourceTextSerializer::FORMAT_INI);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML"), ResourceTextSerializer::FORMAT_INI);
 	GLOBAL_DEF(SETTING_ONLY_CHANGED, true);
 	GLOBAL_DEF(SETTING_AUTOSAVE, true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, SETTING_CONFIRMATION_TIMEOUT, PROPERTY_HINT_RANGE, "1,120,0.5,or_greater,suffix:s"), 15.0);
@@ -280,7 +280,7 @@ void SettingsServer::register_domain_settings(const StringName &p_domain, bool p
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, get_domain_setting_name(p_domain, SETTING_KEY_FILE_NAME)), String(p_domain));
 	GLOBAL_DEF(get_domain_setting_name(p_domain, SETTING_KEY_OVERRIDE_FORMAT), false);
 	// Values of ResourceTextSerializer::Format. CSV only for list domains.
-	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4,YAML:5" : "JSON:0,INI:1,XML:3,TOML:4,YAML:5";
+	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4" : "JSON:0,INI:1,XML:3,TOML:4";
 	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), ResourceTextSerializer::FORMAT_INI);
 	// The optional project defaults of the domain (read by _initialize()), with a file picker (#404).
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, get_domain_setting_name(p_domain, SETTING_KEY_DEFAULTS), PROPERTY_HINT_FILE, "*.tres,*.res"), String());

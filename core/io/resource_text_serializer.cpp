@@ -175,7 +175,7 @@ static void _apply_format_options(ResourceTextSerializer::Options &r_options, co
 		r_options.indent = xml->get_indent();
 		r_options.xml_declaration = xml->has_declaration();
 		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
-	} else if (p_format->is_class("YAML")) {
+	} else if (p_format->is_class("YAMLRecordFile")) {
 		r_options.indent = p_format->get("indent");
 	}
 }

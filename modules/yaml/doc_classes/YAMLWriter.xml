@@ -1,44 +1,54 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="YAMLWriter" inherits="RecordWriter" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="YAMLWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		Writes a YAML table file record by record.
+		Writes a YAML file record by record.
 	</brief_description>
 	<description>
-		[YAMLWriter] writes a YAML file: [code]Items:[/code] with a block sequence of records, or a mapping keyed by the key column ([method RecordWriter.set_key_column]). Each record is emitted by [YAML] the same way as in a whole document. An empty [member YAML.indent] writes flow style, which is one line and has no comments. [method RecordWriter.write_comment] writes a [code]# text[/code] line.
+		[YAMLWriter] writes the sequence of a YAML file one record at a time through a 64 KiB buffer, in block style with [member YAMLOptions.indent_width] spaces. It never writes tags, anchors, merge keys, comments of its own, [code]---[/code] or inline style. [code]null[/code] leaves the name of a record out; an empty list is [code][][/code] and an empty record [code]{}[/code]; a text that would read back as a number, [code]true[/code], [code]null[/code] or [code]yes[/code] is quoted. The file is written as [code]&lt;path&gt;.tmp[/code] and renamed on [method close]. A writer freed without [method close], or after an error, deletes the temp file and leaves an old file untouched.
+
+		With [member YAMLOptions.name] the other top entries of an existing file are copied line by line with their [code]#[/code] comments; the entry of that name is replaced in place (the comment lines directly above [code]name:[/code] stay), a new one is appended. The write fails with [constant ERR_INVALID_DATA] and the old file stays untouched if it is no valid YAML, has more than one document, has a top mapping in inline style or a top that is no mapping, or holds an anchor inside the replaced entry.
 		[codeblocks]
 		[gdscript]
-		var writer = YAMLWriter.open("user://items.yaml")
-		writer.write_record({"Name": "Sword", "Level": 3})
+		var writer := YAMLWriter.open("user://statistics.yaml")
+		writer.write_record({"id": "kills", "value": 3})
 		writer.close()
 		[/gdscript]
 		[csharp]
-		var writer = YamlWriter.Open("user://items.yaml");
-		writer.WriteRecord(new Godot.Collections.Dictionary { { "Name", "Sword" }, { "Level", 3 } });
+		var writer = YamlWriter.Open("user://statistics.yaml");
+		writer.WriteRecord(new Godot.Collections.Dictionary { { "id", "kills" }, { "value", 3 } });
 		writer.Close();
 		[/csharp]
 		[/codeblocks]
-		See [RecordWriter] for the writing methods, the temporary file and errors.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Finishes the file and renames the temp file. Returns [constant OK] or the first error.
+			</description>
+		</method>
 		<method name="open" qualifiers="static">
 			<return type="YAMLWriter" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="format" type="YAML" default="null" />
+			<param index="1" name="options" type="YAMLOptions" default="null" />
 			<description>
-				Opens [param path] for writing. The records go to [code]path.tmp[/code]; [method RecordWriter.close] replaces the file at [param path] with it. [param options] [code]null[/code] uses the defaults. Returns [code]null[/code] and prints an error if the file cannot be opened.
-				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+				Opens [param path] for writing and returns a writer; a failed open shows in [method close]. Writing to [code]res://[/code] in an exported game fails with [constant ERR_FILE_CANT_WRITE].
 			</description>
 		</method>
-		<method name="open_buffer" qualifiers="static">
-			<return type="YAMLWriter" />
-			<param index="0" name="options" type="SerializerOptions" default="null" />
-			<param index="1" name="format" type="YAML" default="null" />
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
 			<description>
-				Opens a writer that keeps the output in memory: read it with [method RecordWriter.get_text] or [method RecordWriter.get_buffer] after [method RecordWriter.close].
-				[param format]: A [YAML] whose properties set the text, for example [member YAML.indent]; [code]null[/code] uses the project settings.
+				Writes one record. Returns [constant OK] or the first error.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Writes every element of [param records] as a record.
 			</description>
 		</method>
 	</methods>

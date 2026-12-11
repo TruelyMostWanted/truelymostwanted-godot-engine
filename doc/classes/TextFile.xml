@@ -4,7 +4,7 @@
 		A resource that holds the text of a file.
 	</brief_description>
 	<description>
-		Holds the text of a plain text file ([code].txt[/code], [code].log[/code]) as it is. [method load] reads a file, [method save] writes one. A text that is parsed into values is held by [TextDataFile] and its classes ([JSON], [CSV], [INI], [CFG], [XML], [TOML], [YAML]). Text files are never stored inside a [code].tres[/code] or [code].res[/code] file: a scene saves only the path.
+		Holds the text of a plain text file ([code].txt[/code], [code].log[/code]) as it is. [method load] reads a file, [method save] writes one. A text that is parsed into values is held by [TextDataFile] and its classes ([JSON], [CSV], [INI], [CFG], [XML], [TOML], YAML). Text files are never stored inside a [code].tres[/code] or [code].res[/code] file: a scene saves only the path.
 	</description>
 	<tutorials>
 	</tutorials>
