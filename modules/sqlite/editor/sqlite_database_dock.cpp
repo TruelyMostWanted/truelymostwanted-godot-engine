@@ -235,7 +235,23 @@ void SQLiteDatabaseDock::_refresh_tables(const String &p_select) {
 	}
 	TreeItem *root = table_tree->create_item();
 	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
-	if (connection.is_valid()) {
+	// A locked or broken file opens but cannot be read: say so instead of showing an empty database (#877).
+	String read_error;
+	if (connection.is_null()) {
+		read_error = FileAccess::exists(database->path) ? TTR("The database file cannot be opened.") : String();
+	} else if (connection->query("SELECT count(*) AS n FROM sqlite_master;").is_empty()) {
+		read_error = connection->get_last_error_message();
+		if (read_error.is_empty()) {
+			read_error = TTR("The database cannot be read.");
+		}
+	}
+	if (read_error != database->read_error) {
+		database->read_error = read_error;
+		if (!read_error.is_empty()) {
+			_show_error(vformat(TTR("%s cannot be read: %s\nIt may be locked by another program (a running game, a database tool). Close it, then select the database again."), database->path.get_file(), read_error));
+		}
+	}
+	if (connection.is_valid() && read_error.is_empty()) {
 		// The tables in database order (`sqlite-dock-rows.png`), not sorted by name.
 		const PackedStringArray sorted = connection->get_table_names();
 		PackedStringArray tables;
@@ -1257,8 +1273,16 @@ void SQLiteDatabaseDock::_run_script() {
 		Ref<DataTable> rows_table;
 		rows_table.instantiate();
 		const int column_count = prepared->get_column_count();
+		// A join can give two columns one name (`id`): the later ones are named `id (2)`, ... so every column is shown (#877).
+		PackedStringArray column_names;
 		for (int i = 0; i < column_count; i++) {
-			rows_table->add_column(prepared->get_column_name(i), Variant::NIL);
+			const String base = prepared->get_column_name(i);
+			String name = base;
+			for (int n = 2; column_names.has(name); n++) {
+				name = vformat("%s (%d)", base, n);
+			}
+			column_names.push_back(name);
+			rows_table->add_column(name, Variant::NIL);
 		}
 		TypedArray<Dictionary> rows;
 		SQLiteStatement::StepResult step = prepared->step();
@@ -1267,7 +1291,7 @@ void SQLiteDatabaseDock::_run_script() {
 			for (int i = 0; i < column_count; i++) {
 				const Variant value = prepared->get_column_value(i);
 				if (value.get_type() != Variant::NIL) {
-					row[prepared->get_column_name(i)] = value;
+					row[column_names[i]] = value;
 				}
 			}
 			rows.push_back(row);

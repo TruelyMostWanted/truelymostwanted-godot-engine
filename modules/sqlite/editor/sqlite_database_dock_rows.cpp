@@ -534,9 +534,36 @@ Error SQLiteDatabaseDockRows::write(const Ref<SQLiteDatabase> &p_connection, Str
 		err = p_connection->execute("UPDATE " + table_sql + " SET " + assignments + " WHERE " + where + ";", params);
 		failed_row = err == OK ? -1 : row;
 	}
+	// A primary key SQLite does not fill itself (all but a single INTEGER PRIMARY KEY) must be typed in a new row:
+	// SQLite would store NULL in it (#877).
+	PackedStringArray typed_keys;
+	if (err == OK) {
+		const TypedArray<Dictionary> info = p_connection->query("SELECT name, type, pk FROM pragma_table_info(?);", varray(sql_table));
+		int pk_count = 0;
+		for (int i = 0; i < info.size(); i++) {
+			pk_count += int64_t(Dictionary(info[i])["pk"]) > 0 ? 1 : 0;
+		}
+		for (int i = 0; i < info.size(); i++) {
+			const Dictionary column = info[i];
+			if (int64_t(column["pk"]) > 0 && !(pk_count == 1 && String(column["type"]).to_upper() == "INTEGER")) {
+				typed_keys.push_back(column["name"]);
+			}
+		}
+	}
+	String refusal;
 	for (int row = 0; err == OK && row < table->get_row_count(); row++) {
 		if (origin[row] >= 0 && origin[row] < stored.size()) {
 			continue;
+		}
+		for (int column = 0; column < table->get_column_count() && refusal.is_empty(); column++) {
+			if (typed_keys.has(sql_names[column]) && (!table->has_cell(row, column) || table->get_cell(row, column).get_type() == Variant::NIL)) {
+				refusal = vformat(TTR("Row %d has no value in the key column \"%s\". Type a key, then save again."), row + 1, sql_names[column]);
+			}
+		}
+		if (!refusal.is_empty()) {
+			err = ERR_INVALID_DATA;
+			failed_row = row;
+			break;
 		}
 		PackedStringArray names;
 		PackedStringArray marks;
@@ -553,7 +580,7 @@ Error SQLiteDatabaseDockRows::write(const Ref<SQLiteDatabase> &p_connection, Str
 		failed_row = err == OK ? -1 : row;
 	}
 	if (err != OK) {
-		r_message = p_connection->get_last_error_message();
+		r_message = refusal.is_empty() ? p_connection->get_last_error_message() : refusal;
 		failed_message = r_message;
 		table->emit_signal(SNAME("cells_changed"), 0, 0, table->get_row_count(), table->get_column_count());
 		_changed();

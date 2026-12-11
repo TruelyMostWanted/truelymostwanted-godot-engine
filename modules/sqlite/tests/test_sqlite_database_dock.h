@@ -188,6 +188,52 @@ TEST_CASE("[SQLiteDatabaseDock] Rows: pending count, undo and redo") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[SQLiteDatabaseDock] Rows: a new row without a TEXT key is refused, an INTEGER key is filled by SQLite") {
+	const String path = TestUtils::get_temp_path("dock_rows_keys.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);") == OK);
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+	REQUIRE(database->execute("INSERT INTO kv VALUES ('a', '1');") == OK);
+	database->close();
+
+	Ref<SQLiteDatabaseDockRows> kv;
+	kv.instantiate();
+	REQUIRE(kv->load(path, "kv") == OK);
+	PackedInt32Array first;
+	first.push_back(0);
+	kv->duplicate_rows(first); // The copy has no key.
+	Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	REQUIRE(connection.is_valid());
+	String message;
+	REQUIRE(connection->execute("BEGIN;") == OK);
+	CHECK(kv->write(connection, message) == ERR_INVALID_DATA);
+	CHECK(message.contains("key"));
+	REQUIRE(connection->execute("ROLLBACK;") == OK);
+	CHECK(connection->get_row_count("kv") == 1);
+
+	CHECK(kv->set_cell(1, 0, "b"));
+	REQUIRE(connection->execute("BEGIN;") == OK);
+	CHECK(kv->write(connection, message) == OK);
+	REQUIRE(connection->execute("COMMIT;") == OK);
+	CHECK(connection->get_row_count("kv") == 2);
+
+	Ref<SQLiteDatabaseDockRows> items;
+	items.instantiate();
+	REQUIRE(items->load(path, "items") == OK);
+	items->add_row(0);
+	REQUIRE(connection->execute("BEGIN;") == OK);
+	CHECK(items->write(connection, message) == OK);
+	REQUIRE(connection->execute("COMMIT;") == OK);
+	CHECK(connection->get_row_count("items") == 1);
+	connection->close();
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[SQLiteDatabaseDock] res:// is writable in the editor and read-only in a game") {
 	const String project_dir = "res://sqlite_dock_editor_test.db";
 	Ref<SQLiteDatabase> database;
