@@ -92,6 +92,11 @@ static Ref<DataLayoutColumn> _column_from_property(const PropertyInfo &p_info, c
 			if (p_current.get_type() == Variant::ARRAY && Array(p_current).is_typed()) {
 				element = Variant::Type(Array(p_current).get_typed_builtin());
 				element_class = Array(p_current).get_typed_class_name();
+				// A list of script objects names its script class, not the native base (else the inner fields are lost).
+				const Ref<Script> script = Array(p_current).get_typed_script();
+				if (script.is_valid() && !script->get_global_name().is_empty()) {
+					element_class = script->get_global_name();
+				}
 			} else if (p_info.hint == PROPERTY_HINT_ARRAY_TYPE) {
 				const Variant::Type named = Variant::get_type_by_name(p_info.hint_string);
 				if (named != Variant::VARIANT_MAX && named != Variant::NIL) {

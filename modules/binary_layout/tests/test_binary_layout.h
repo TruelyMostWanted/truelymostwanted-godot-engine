@@ -40,8 +40,15 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For gdscript.
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
 
 namespace TestBinaryLayout {
 
@@ -258,6 +265,41 @@ TEST_CASE("[BinaryLayout] A layout from a class: kinds, an object inside and a l
 	CHECK(BinaryLayout::create_from_class(Variant()).is_null());
 	ERR_PRINT_ON;
 }
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+TEST_CASE("[BinaryLayout] A layout from a script class keeps the fields of its inner list of script objects") {
+	// The list is typed with a script class: its inner layout takes the variables of that class, not of Resource.
+	GDScriptLanguage::get_singleton()->init();
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String effect_path = "user://test_binary_layout_effect.gd";
+	{
+		Ref<FileAccess> file = FileAccess::open(effect_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("class_name BinaryTestScriptEffect\nextends Resource\n@export var label: String\n@export var power: int\n");
+	}
+	ScriptServer::add_global_class("BinaryTestScriptEffect", "Resource", "GDScript", effect_path, false, false);
+	Ref<GDScript> item = memnew(GDScript);
+	item->set_source_code("extends Resource\n@export var id: int\n@export var effects: Array[BinaryTestScriptEffect] = []\n");
+	ERR_PRINT_OFF;
+	const Error error = item->reload();
+	ERR_PRINT_ON;
+	CHECK(error == OK);
+	if (error == OK) {
+		const Ref<BinaryLayout> layout = BinaryLayout::create_from_class(item);
+		REQUIRE(layout.is_valid());
+		CHECK(layout->find_field("id") >= 0);
+		REQUIRE(layout->get_inner_layouts().has(StringName("effects")));
+		const Ref<BinaryLayout> effects = layout->get_inner_layouts()[StringName("effects")];
+		REQUIRE(effects.is_valid());
+		CHECK(effects->find_field("parent") >= 0);
+		CHECK(effects->get_field_kind(effects->find_field("label")) == BinaryLayout::FIELD_TEXT);
+		CHECK(effects->get_field_kind(effects->find_field("power")) == BinaryLayout::FIELD_INT64);
+		CHECK(effects->get_field_count() == 3);
+	}
+	ScriptServer::remove_global_class("BinaryTestScriptEffect");
+	DirAccess::remove_absolute(effect_path);
+}
+#endif // MODULE_GDSCRIPT_ENABLED
 
 TEST_CASE("[BinaryLayout] A layout from records leaves out a variable of type Nil with a warning (#868 no. 19)") {
 	// Node records without a script carry `script` = null: no field kind holds it, the other variables stay.
