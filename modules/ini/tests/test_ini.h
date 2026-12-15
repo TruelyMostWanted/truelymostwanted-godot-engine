@@ -366,4 +366,34 @@ TEST_CASE("[INI] The try_ calls return the error instead of printing it and the 
 	CHECK(!result->is_ok());
 }
 
+TEST_CASE("[INI] A Dictionary with a list and a nested Dictionary reads back as that Dictionary (#868)") {
+	Dictionary bow;
+	bow["id"] = 1;
+	bow["name"] = "bow";
+	Dictionary axe;
+	axe["id"] = 2;
+	axe["name"] = "axe";
+	Dictionary stats;
+	stats["hp"] = 10;
+	Dictionary value;
+	value["title"] = "Armory";
+	value["weapons"] = Array{ bow, axe };
+	value["stats"] = stats;
+	const String text = INISerializer::serialize(value);
+	CHECK(text.contains("[weapons/0]"));
+	const Variant back = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(back.get_type() == Variant::DICTIONARY);
+	const Dictionary dictionary = back;
+	CHECK(dictionary["title"] == "Armory");
+	REQUIRE(dictionary["weapons"].get_type() == Variant::ARRAY);
+	const Array weapons = dictionary["weapons"];
+	REQUIRE(weapons.size() == 2);
+	CHECK(Dictionary(weapons[1])["name"] == "axe");
+	CHECK(Dictionary(dictionary["stats"])["hp"] == "10");
+
+	// A list of records keeps reading as records.
+	const Array records = INIDeserializer::deserialize("[0]\nid=a\n[1]\nid=b\n", Variant());
+	CHECK(records.size() == 2);
+}
+
 } // namespace TestINI

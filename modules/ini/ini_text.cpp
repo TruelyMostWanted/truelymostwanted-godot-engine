@@ -531,4 +531,62 @@ bool place_value(Dictionary &r_root, const LocalVector<Segment> &p_path, const V
 	return true;
 }
 
+bool is_document(const String &p_text) {
+	const Vector<String> lines = p_text.split("\n");
+	for (const String &line : lines) {
+		String head;
+		String value;
+		String message;
+		if (classify(line.trim_suffix("\r"), head, value, message) != LINE_SECTION) {
+			continue;
+		}
+		LocalVector<Segment> path;
+		if (split_path(head, '/', path, message) && !path.is_empty() && !_is_index(path[0])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, int &r_line) {
+	LocalVector<Segment> section;
+	const Vector<String> lines = p_text.trim_prefix(String::chr(0xFEFF)).split("\n");
+	for (int i = 0; i < lines.size(); i++) {
+		r_line = i + 1;
+		String head;
+		String value;
+		const LineKind kind = classify(lines[i].trim_suffix("\r"), head, value, r_error);
+		if (kind == LINE_SKIP) {
+			continue;
+		}
+		if (kind == LINE_ERROR) {
+			return false;
+		}
+		bool replaced = false;
+		if (kind == LINE_SECTION) {
+			section.clear();
+			if (!split_path(head, '/', section, r_error) || !place_value(r_root, section, Variant(), true, replaced, r_error)) {
+				return false;
+			}
+			continue;
+		}
+		LocalVector<Segment> key;
+		if (!split_path(head, '.', key, r_error)) {
+			return false;
+		}
+		LocalVector<Segment> full;
+		for (const Segment &segment : section) {
+			full.push_back(segment);
+		}
+		for (const Segment &segment : key) {
+			full.push_back(segment);
+		}
+		if (!place_value(r_root, full, decode_value(value), false, replaced, r_error)) {
+			return false;
+		}
+	}
+	r_line = 0;
+	return true;
+}
+
 } // namespace INIText

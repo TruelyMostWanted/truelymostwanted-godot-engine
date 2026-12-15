@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/io/file_access.h"
 #include "core/io/property_selection.h"
 #include "core/object/class_db.h"
+#include "core/object/method_bind.h"
 #include "core/variant/typed_array.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
@@ -237,6 +238,70 @@ TEST_CASE("[Editor][DataSerializeBackend] An empty file or one without records h
 		CHECK_FALSE_MESSAGE(DataSerializeBackend::has_no_records(*format, path, options), text);
 	}
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Data off and DataLayout on plans only the layout file; both off plan nothing (#868 S9)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
+	if (!format) {
+		return;
+	}
+	const Array items = _make_items(2);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	Vector<DataSerializeBackend::PlannedFile> files;
+	String message;
+	REQUIRE(DataSerializeBackend::plan_files(*format, "user://plan_layout_only.json", items, options, Ref<Resource>(), false, true, files, message) == OK);
+	REQUIRE(files.size() == 1);
+	CHECK(files[0].is_layout);
+	REQUIRE(DataSerializeBackend::plan_files(*format, "user://plan_layout_only.json", items, options, Ref<Resource>(), false, false, files, message) == OK);
+	CHECK(files.is_empty());
+}
+
+// A BinaryLayout of a class, made through ClassDB: the module may be off.
+static Ref<Resource> _binary_layout_of(const String &p_class) {
+	const MethodBind *method = ClassDB::get_method("BinaryLayout", "create_from_class");
+	if (!method) {
+		return Ref<Resource>();
+	}
+	Variant type = p_class;
+	Variant mapping = Ref<Resource>();
+	const Variant *argv[2] = { &type, &mapping };
+	Callable::CallError error;
+	return method->call(nullptr, argv, 2, error);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Binary Layout writes a Resource, a Dictionary and a typed array with the picked layout (#868 S13)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("Binary Layout");
+	if (!format) {
+		return;
+	}
+	const Array items = _make_items(3);
+	const Ref<Resource> layout = _binary_layout_of("SerializeBackendTestItem");
+	if (layout.is_null()) {
+		return;
+	}
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	Vector<DataSerializeBackend::PlannedFile> plan;
+	String message;
+	CHECK(DataSerializeBackend::plan_files(*format, "user://binary_none.bin", items, options, Ref<Resource>(), true, true, plan, message) == ERR_UNCONFIGURED);
+	CHECK_FALSE(message.is_empty()); // No layout picked: the write is blocked with a reason.
+
+	Dictionary record;
+	record["item_name"] = "Sword";
+	record["hp"] = 2;
+	const String folder = "user://serialize_binary_targets";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const Variant targets[] = { items, items[0], record };
+	for (const Variant &target : targets) {
+		const String path = folder.path_join("items.bin");
+		PackedStringArray written;
+		CHECK_MESSAGE(DataSerializeBackend::write_files(*format, path, target, options, layout, true, true, written, message) == OK, message);
+		CHECK(FileAccess::exists(path));
+		CHECK(FileAccess::exists(folder.path_join("items_binary_layout.tres")));
+		for (const String &file : DirAccess::get_files_at(folder)) {
+			DirAccess::remove_absolute(folder.path_join(file));
+		}
+	}
+	DirAccess::remove_absolute(folder);
 }
 
 TEST_CASE("[Editor][DataTransferMemory] The selection of the mapping survives the memory") {

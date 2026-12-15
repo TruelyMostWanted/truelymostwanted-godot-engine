@@ -31,10 +31,12 @@
 #include "ini_serializer.h"
 
 #include "ini_reader.h"
+#include "ini_text.h"
 #include "ini_writer.h"
 
 #include "core/io/data_layout_column.h"
 #include "core/io/data_mapper.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -262,6 +264,19 @@ static Ref<DataResult> _read_values(const Ref<INIReader> &p_reader) {
 }
 
 static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options) {
+	if (p_options->get_entry_name().is_empty()) {
+		// A Dictionary written as one document (`[weapons/0]`, `[stats]`) reads back as that Dictionary, not as records.
+		const String text = !p_file ? p_text_or_path : (FileAccess::exists(p_text_or_path) ? FileAccess::get_file_as_string(p_text_or_path) : String());
+		if (INIText::is_document(text)) {
+			Dictionary root;
+			String message;
+			int line = 0;
+			if (!INIText::parse_document(text, root, message, line)) {
+				return _failure(ERR_PARSE_ERROR, message, line);
+			}
+			return DataResult::create(root, OK);
+		}
+	}
 	return _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
 }
 
