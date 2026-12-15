@@ -152,9 +152,26 @@ TEST_CASE("[CSV] The reader reports errors with line and column") {
 	unclosed->read_record();
 	CHECK(unclosed->get_result()->get_error() == ERR_PARSE_ERROR);
 	CHECK(unclosed->get_result()->get_error_line() == 2);
-	Ref<CSVReader> duplicate = CSVReader::open_text("Grid_Size,gridSize\n1,2\n");
+	Ref<CSVReader> duplicate = CSVReader::open_text("size,size\n1,2\n");
 	CHECK_FALSE(duplicate->is_open());
 	CHECK(duplicate->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+	// Names that differ only in case are two columns (#879), but both fit the same variable of a class or layout.
+	CHECK(CSVReader::open_text("Grid_Size,gridSize\n1,2\n")->is_open());
+	Ref<DataLayoutColumn> grid_size;
+	grid_size.instantiate();
+	grid_size->set_name("grid_size");
+	TypedArray<DataLayoutColumn> layout_columns;
+	layout_columns.push_back(grid_size);
+	Ref<CSVOptions> with_layout;
+	with_layout.instantiate();
+	Ref<DataLayout> one_column;
+	one_column.instantiate();
+	one_column->set_columns(layout_columns);
+	with_layout->set_layout(one_column);
+	Ref<CSVReader> ambiguous = CSVReader::open_text("Grid_Size,gridSize\n1,2\n", with_layout);
+	CHECK_FALSE(ambiguous->is_open());
+	CHECK(ambiguous->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+	CHECK(ambiguous->get_result()->get_error_column() == 11);
 	Ref<CSVReader> wide = CSVReader::open_text("a\n1,2\n");
 	wide->read_record();
 	CHECK(wide->get_result()->get_error() == ERR_INVALID_DATA);
@@ -450,6 +467,12 @@ TEST_CASE("[CSV] The data of the resource is one dictionary per line, the header
 	csv->set_text("index;name\n0;\"Ann; B\"\n\n1;\n2\n");
 	REQUIRE(csv->get_error_message().is_empty());
 	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "index", "0" }, { "name", "Ann; B" } }, Dictionary{ { "index", "1" }, { "name", "" } }, Dictionary{ { "index", "2" }, { "name", "" } } }));
+
+	// Only a repeated name is refused: two names that differ in case or underscores are two columns.
+	csv->set_text("Name,name,na_me\nAnn,Bob,Lee\n");
+	CHECK(csv->get_error_message().is_empty());
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "Name", "Ann" }, { "name", "Bob" }, { "na_me", "Lee" } } }));
+	CHECK(CSVDeserializer::deserialize("Name,name\nAnn,Bob\n") == Array{ Dictionary{ { "Name", "Ann" }, { "name", "Bob" } } });
 
 	struct Case {
 		const char *text;

@@ -36,7 +36,7 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		These files do not load; [method @GDScript.load] prints the error with its line and returns [code]null[/code]: a column without a name, two columns with the same name (names that differ only in case or underscores are the same), and a line with more cells than columns. For a file without a header line, use [CSVReader] or [CSVDeserializer] with [member CSVOptions.header] turned off and a [member CSVOptions.layout].
+		These files do not load; [method @GDScript.load] prints the error with its line and returns [code]null[/code]: a column without a name, two columns with the same name, and a line with more cells than columns. For a file without a header line, use [CSVReader] or [CSVDeserializer] with [member CSVOptions.header] turned off and a [member CSVOptions.layout].
 		[b]Note:[/b] Every line becomes a [Dictionary] in memory. [CSVReader] reads a large file line by line.
 		[b]Note:[/b] A translation file is not a [CSV] resource: it is imported as [Translation], see [ResourceImporterCSVTranslation].
 		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]items.load(items.resource_path)[/code]. The editor does this when the file changes on disk.

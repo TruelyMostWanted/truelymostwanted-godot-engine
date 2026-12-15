@@ -50,6 +50,8 @@ private:
 	CharString text_backing;
 	char separator = ',';
 	PackedStringArray column_names;
+	String similar_name; // The first column whose name differs from another one only in case or underscores.
+	int similar_column = 0;
 	bool opened = false;
 	bool eof = false;
 	int column = 1;
@@ -75,6 +77,9 @@ public:
 	static Ref<CSVReader> open(const String &p_path, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	// C++ only: the same reader over a text.
 	static Ref<CSVReader> open_text(const String &p_text, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
+
+	// C++ only: for a read into a class or a layout. Fails when two columns fit the same variable, such as `Name` and `name`.
+	bool refuse_similar_names();
 
 	bool is_open() const { return opened; }
 	PackedStringArray get_column_names() const { return column_names; }

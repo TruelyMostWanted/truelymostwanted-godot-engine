@@ -182,6 +182,9 @@ static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layo
 // All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
 // any other empty cell is left out (the variable keeps its class default).
 static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
+	if (p_layout.is_valid() && !p_reader->refuse_similar_names()) {
+		return p_reader->get_result();
+	}
 	const HashMap<String, Variant> empty_values = _empty_cell_values(p_layout);
 	while (true) {
 		const Array batch = p_reader->read_records(1024);

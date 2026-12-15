@@ -85,7 +85,8 @@ public:
 		row = 0;
 		has_pending = false;
 		reader = CSVReader::open(p_path);
-		if (reader.is_null() || !reader->is_open()) {
+		// The rows of a table go into classes and layouts, which take a column by its name in any case.
+		if (reader.is_null() || !reader->refuse_similar_names() || !reader->is_open()) {
 			r_context.error = reader.is_valid() && !reader->get_result()->is_ok() ? reader->get_result()->get_error_message() : vformat("Cannot open \"%s\".", p_path);
 			return ERR_CANT_OPEN;
 		}

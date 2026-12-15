@@ -199,22 +199,37 @@ bool CSVReader::_read_header() {
 		return true;
 	}
 	HashSet<String> seen;
+	HashSet<String> seen_normal;
 	for (uint32_t i = 0; i < cells.size(); i++) {
 		const String &name = cells[i];
 		if (name.is_empty()) {
 			_fail(ERR_INVALID_DATA, vformat("The header has an empty column name (column %d).", i + 1), 1, cell_columns[i]);
 			return false;
 		}
-		const String normal = name.to_lower().replace("_", "");
-		if (seen.has(normal)) {
-			_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" appears twice in the header (names that differ only in case are the same column).", name), 1, cell_columns[i]);
+		if (seen.has(name)) {
+			_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" appears twice in the header.", name), 1, cell_columns[i]);
 			return false;
 		}
-		seen.insert(normal);
+		seen.insert(name);
+		const String normal = name.to_lower().replace("_", "");
+		if (seen_normal.has(normal) && similar_name.is_empty()) {
+			similar_name = name;
+			similar_column = cell_columns[i];
+		}
+		seen_normal.insert(normal);
 		column_names.push_back(name);
 	}
 	record_line = 1;
 	return true;
+}
+
+bool CSVReader::refuse_similar_names() {
+	if (similar_name.is_empty()) {
+		return true;
+	}
+	_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" is ambiguous: another column has the same name except for case and underscores, and both fit the same variable.", similar_name), 1, similar_column);
+	close();
+	return false;
 }
 
 void CSVReader::_start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_options) {
@@ -235,6 +250,8 @@ void CSVReader::_start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_o
 	if (!_read_header()) {
 		opened = false;
 		window.close();
+	} else if (options->get_layout().is_valid()) {
+		refuse_similar_names();
 	}
 }
 
