@@ -30,6 +30,8 @@
 
 #include "sqlite_new_table_dialog.h"
 
+#include "data_save_in_sqlite_database_dialog.h"
+
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -80,6 +82,10 @@ String SQLiteNewTableDialog::get_problem() const {
 	}
 	if (!SQLiteDatabaseDockSchema::is_database_file(path)) {
 		return TTR("The database file must end in .db, .sqlite, .sqlite3 or .db3.");
+	}
+	const String write_problem = DataSaveInSQLiteDatabaseDialog::check_write_access(path);
+	if (!write_problem.is_empty()) {
+		return write_problem;
 	}
 	Ref<SQLiteDatabase> database;
 	if (FileAccess::exists(path)) {

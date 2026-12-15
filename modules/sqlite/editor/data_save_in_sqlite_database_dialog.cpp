@@ -81,6 +81,33 @@ String DataSaveInSQLiteDatabaseDialog::check_database_path(const String &p_path)
 	if (extension != "db3" && extension != "db" && extension != "sqlite" && extension != "sqlite3") {
 		return TTR("A database file ends in .db3, .db, .sqlite or .sqlite3.");
 	}
+	return check_write_access(p_path);
+}
+
+String DataSaveInSQLiteDatabaseDialog::check_write_access(const String &p_path) {
+	// Said before the write, with OK disabled: a refused write never fails silently (#868).
+	const String path = p_path.strip_edges();
+	const String disk = path.begins_with("res://") ? ProjectSettings::get_singleton()->globalize_path(path) : path;
+	if (FileAccess::exists(disk)) {
+		if (FileAccess::get_read_only_attribute(disk) || FileAccess::open(disk, FileAccess::READ_WRITE).is_null()) {
+			return vformat(TTR("\"%s\" is read-only: no table can be written into it. Pick another file or make it writable."), path.get_file());
+		}
+		return String();
+	}
+	// A new file: the nearest folder that exists must take a new file.
+	String folder = disk.get_base_dir();
+	while (!DirAccess::dir_exists_absolute(folder)) {
+		const String up = folder.get_base_dir();
+		if (up == folder || up.is_empty()) {
+			break;
+		}
+		folder = up;
+	}
+	const String probe = folder.path_join(".sqlite_write_probe.tmp");
+	if (FileAccess::open(probe, FileAccess::WRITE).is_null()) {
+		return vformat(TTR("The folder of \"%s\" is read-only: the database cannot be made there. Pick another folder, for example in user://."), path.get_file());
+	}
+	DirAccess::remove_absolute(probe);
 	return String();
 }
 

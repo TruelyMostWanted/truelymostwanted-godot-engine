@@ -72,8 +72,6 @@ protected:
 	// The database to start with: the last one used here, else the one open in the SQLite Database dock.
 	static String get_default_database();
 	static void remember_database(const String &p_path);
-	// The hint for a path that cannot hold the database; empty if it can.
-	static String check_database_path(const String &p_path);
 	Ref<SQLiteDatabase> _open_database(String &r_message) const;
 	static String get_sql_type(const Variant &p_sample);
 	// The path SQLiteDatabase opens: res:// is globalized (editor only); the folder is made.
@@ -90,6 +88,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The hint for a path that cannot hold the database; empty if it can.
+	static String check_database_path(const String &p_path);
+	// Why the database file (or, for a new file, its folder) takes no write; empty if it does.
+	static String check_write_access(const String &p_path);
 	// Starts the dialog of the menu: `p_action` is DataSerializeMenuPlugin::SQLiteAction.
 	static void open_from_menu(int p_kind, int64_t p_object, const StringName &p_property, int p_action);
 	static void register_handler();

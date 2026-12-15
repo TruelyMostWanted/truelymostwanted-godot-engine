@@ -32,6 +32,7 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "../editor/data_save_in_sqlite_database_dialog.h"
 #include "../editor/sqlite_database_dock_rows.h"
 #include "../editor/sqlite_database_dock_schema.h"
 #include "../editor/sqlite_new_table_dialog.h"
@@ -41,6 +42,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -690,6 +692,34 @@ TEST_CASE("[SQLiteDatabaseDock] A write-protected file is read but not written w
 	REQUIRE(FileAccess::set_read_only_attribute(path, false) == OK);
 	CHECK(SQLiteDatabaseDockRows::check_access(path).write_error.is_empty());
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table and Save In SQLite Database say before the write that a file is read-only (#868)") {
+	// A new file in a folder that takes files: no problem, and the check leaves no file behind.
+	const String folder = OS::get_singleton()->get_user_data_dir();
+	CHECK(DataSaveInSQLiteDatabaseDialog::check_write_access(folder.path_join("dock_new_file.db")).is_empty());
+	CHECK_FALSE(FileAccess::exists(folder.path_join(".sqlite_write_probe.tmp")));
+	CHECK_FALSE(FileAccess::exists(folder.path_join("dock_new_file.db")));
+
+	const String path = _make_database("dock_write_access.db", "CREATE TABLE items (id INTEGER PRIMARY KEY);");
+	CHECK(DataSaveInSQLiteDatabaseDialog::check_write_access(path).is_empty());
+	if (FileAccess::set_read_only_attribute(path, true) != OK) {
+		DirAccess::remove_absolute(path);
+		return; // The platform has no read-only attribute.
+	}
+	ERR_PRINT_OFF;
+	const String problem = DataSaveInSQLiteDatabaseDialog::check_write_access(path);
+	const String path_problem = DataSaveInSQLiteDatabaseDialog::check_database_path(path);
+	ERR_PRINT_ON;
+	CHECK(problem.contains("dock_write_access.db"));
+	CHECK(problem.contains("read-only"));
+	CHECK(path_problem == problem); // Save In SQLite Database: Create disabled with the reason.
+	REQUIRE(FileAccess::set_read_only_attribute(path, false) == OK);
+	CHECK(DataSaveInSQLiteDatabaseDialog::check_database_path(path).is_empty());
+	DirAccess::remove_absolute(path);
+
+	// A game: res:// is read-only, said before any write.
+	CHECK_FALSE(DataSaveInSQLiteDatabaseDialog::check_database_path("res://dock_game.db").is_empty());
 }
 
 TEST_CASE("[SQLiteDatabaseDock] A failed rebuild of a table with UNIQUE, CHECK and a foreign key changes nothing (#877 S6)") {
