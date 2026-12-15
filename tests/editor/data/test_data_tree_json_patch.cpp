@@ -46,6 +46,10 @@ TEST_FORCE_LINK(test_data_tree_json_patch)
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 
+#include "modules/modules_enabled.gen.h" // For json.
+
+#ifdef MODULE_JSON_ENABLED
+
 namespace TestDataTreeJSONPatch {
 
 // The edits of the Tree dock on a JSON resource: each one goes through the edit_text() of the JSON format and the new text is
@@ -491,5 +495,7 @@ TEST_CASE("[EditorDataFormat][JSON][Patch] A table edit keeps the spelling of th
 }
 
 } // namespace TestDataTreeJSONPatch
+
+#endif // MODULE_JSON_ENABLED
 
 #endif // TOOLS_ENABLED

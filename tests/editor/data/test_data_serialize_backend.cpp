@@ -54,6 +54,8 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "scene/2d/node_2d.h"
 #include "scene/main/node_records.h"
 
+#include "modules/modules_enabled.gen.h" // For json.
+
 namespace TestDataSerializeBackend {
 
 class SerializeBackendTestItem : public Resource {
@@ -850,6 +852,7 @@ TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its s
 	memdelete(root);
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticked, Use Project Defaults ticked (#869 S11, M1)") {
 	MemoryScope scope;
 	REQUIRE(scope.settings);
@@ -882,6 +885,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticke
 		DirAccess::remove_absolute(file);
 	}
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come back when unticked and after a reopen (#869 M2, M3)") {
 	MemoryScope scope;

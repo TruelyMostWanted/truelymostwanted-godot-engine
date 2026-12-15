@@ -42,6 +42,8 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/resource_loader.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For json.
+
 #include <cstdlib>
 
 namespace TestDataTableFormats {
@@ -290,6 +292,7 @@ TEST_CASE("[DataTable][Formats] An int key keeps its type through a .gdtable fil
 	DirAccess::remove_absolute(path);
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableReader] The key column of a keyed file") {
 	// A dictionary of records in JSON and a .gdtable with a key column are keyed, a CSV file is not.
 	const String json_path = TestUtils::get_temp_path("keyed_reader.json");
@@ -322,6 +325,7 @@ TEST_CASE("[DataTableReader] The key column of a keyed file") {
 	reader->close();
 	DirAccess::remove_absolute(plain);
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTable][Formats] create_matrix() with duplicate and non-convertible keys") {
 	const Ref<DataTable> twice = DataTable::create_matrix(Array{ 1, 1, 2 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
