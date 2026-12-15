@@ -113,6 +113,7 @@ DataSerializeLayoutDialog::DataSerializeLayoutDialog() {
 	fields_tree->set_column_title(0, TTR("Field"));
 	fields_tree->set_column_title(1, TTR("Type"));
 	fields_tree->set_column_title(2, TTR("Size"));
+	DataTransferStyle::align_titles_left(fields_tree); // As the table titles of the mock-ups.
 	fields_tree->set_column_expand_ratio(0, 3);
 	fields_tree->set_column_expand_ratio(1, 2);
 	fields_tree->set_column_expand_ratio(2, 2);
