@@ -246,31 +246,64 @@ void DataSerializeSettingsPopup::_defaults_toggled(bool p_on) {
 	_rebuild();
 }
 
+static bool _is_dialog_field(const String &p_name) {
+	return p_name == "name" || p_name == "record_name" || p_name == "key" || p_name == "layout";
+}
+
+String DataSerializeSettingsPopup::get_default_save_path(const String &p_data_path) {
+	return p_data_path.is_empty() ? String() : p_data_path.get_basename() + "_options.tres";
+}
+
+Ref<Resource> DataSerializeSettingsPopup::make_saved(const Ref<Resource> &p_shown, const Ref<Resource> &p_resolved) {
+	ERR_FAIL_COND_V(p_shown.is_null(), Ref<Resource>());
+	Ref<Resource> saved = p_shown->duplicate(true);
+	if (p_resolved.is_valid() && p_resolved->get_class() == saved->get_class()) {
+		List<PropertyInfo> properties;
+		saved->get_property_list(&properties);
+		for (const PropertyInfo &info : properties) {
+			if (_is_dialog_field(info.name)) {
+				const Variant field = p_resolved->get(info.name);
+				saved->set(info.name, field.get_type() == Variant::OBJECT ? Variant(Ref<Resource>(field).is_valid() ? Ref<Resource>(field)->duplicate(true) : Ref<Resource>()) : field);
+			}
+		}
+	}
+	return saved;
+}
+
+Error DataSerializeSettingsPopup::load_into(const Ref<Resource> &p_custom, const String &p_path, String &r_message) {
+	ERR_FAIL_COND_V(p_custom.is_null(), ERR_INVALID_PARAMETER);
+	const Ref<Resource> loaded = ResourceLoader::load(p_path);
+	if (loaded.is_null() || loaded->get_class() != p_custom->get_class()) {
+		r_message = vformat(TTR("\"%s\" is not a %s resource."), p_path.get_file(), p_custom->get_class());
+		return ERR_INVALID_DATA;
+	}
+	const Ref<Resource> copy = loaded->duplicate(true);
+	List<PropertyInfo> properties;
+	copy->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != "resource_path" && !_is_dialog_field(info.name)) {
+			p_custom->set(info.name, copy->get(info.name));
+		}
+	}
+	r_message = String();
+	return OK;
+}
+
 void DataSerializeSettingsPopup::_save_as_selected(const String &p_path) {
-	// Dialog fields (`name`, `layout`) stay with the dialog: the resource holds the format options of this export.
 	const Ref<Resource> shown = use_defaults ? defaults : custom;
 	ERR_FAIL_COND(shown.is_null());
-	const Error err = ResourceSaver::save(shown->duplicate(true), p_path);
+	const Error err = ResourceSaver::save(make_saved(shown, resolved), p_path);
 	error_label->set_text(err == OK ? String() : vformat(TTR("Cannot save \"%s\"."), p_path.get_file()));
 	error_label->set_visible(!error_label->get_text().is_empty());
 }
 
 void DataSerializeSettingsPopup::_load_selected(const String &p_path) {
-	const Ref<Resource> loaded = ResourceLoader::load(p_path);
-	if (loaded.is_null() || loaded->get_class() != custom->get_class()) {
-		error_label->set_text(vformat(TTR("\"%s\" is not a %s resource."), p_path.get_file(), custom->get_class()));
-		error_label->set_visible(!error_label->get_text().is_empty());
-		return;
-	}
-	error_label->set_text(String());
+	String message;
+	const Error err = load_into(custom, p_path, message);
+	error_label->set_text(message);
 	error_label->set_visible(!error_label->get_text().is_empty());
-	Ref<Resource> copy = loaded->duplicate(true);
-	List<PropertyInfo> properties;
-	copy->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != "resource_path" && info.name != "layout" && info.name != "name" && info.name != "record_name" && info.name != "key") {
-			custom->set(info.name, copy->get(info.name));
-		}
+	if (err != OK) {
+		return;
 	}
 	use_defaults = false;
 	defaults_check->set_pressed_no_signal(false);
@@ -279,8 +312,9 @@ void DataSerializeSettingsPopup::_load_selected(const String &p_path) {
 
 void DataSerializeSettingsPopup::_custom_action(const String &p_action) {
 	if (p_action == "save_as") {
-		save_dialog->set_current_dir("res://");
-		save_dialog->set_current_file(format.ending + "_options.tres");
+		const String path = get_default_save_path(data_path);
+		save_dialog->set_current_dir(path.is_empty() ? String("res://") : path.get_base_dir());
+		save_dialog->set_current_file(path.is_empty() ? format.ending + "_options.tres" : path.get_file());
 		save_dialog->popup_file_dialog();
 	} else if (p_action == "load") {
 		load_dialog->popup_file_dialog();
@@ -291,8 +325,10 @@ void DataSerializeSettingsPopup::_confirmed() {
 	emit_signal(SNAME("settings_confirmed"), use_defaults);
 }
 
-void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables) {
+void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables, const String &p_data_path, const Ref<Resource> &p_resolved) {
 	format = p_format;
+	data_path = p_data_path;
+	resolved = p_resolved;
 	variables = p_variables;
 	custom = p_custom;
 	defaults = DataSerializeBackend::create_options(p_format);

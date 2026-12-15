@@ -37,6 +37,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
@@ -335,6 +336,39 @@ static int64_t _layout_text_size(const String &p_serializer, const Ref<DataLayou
 	return ok && result.is_valid() && result->is_ok() ? int64_t(String(result->get_value()).to_utf8_buffer().size()) : p_fallback;
 }
 
+// The size of the file `try_serialize_to_file` writes at p_path, `p_fallback` if it fails. The same call writes to a scratch folder
+// under the same file name: the module names the top after the file there too (TOML `[[items]]`, XML `<items>`, a text has
+// `records`), and a named entry merges into a copy of the file that exists (#869 S12, playtest bugs 34, 35). A write the module
+// refuses there (a named entry into a file whose top is a list) is refused by the plan with the same message.
+static Error _written_size(const String &p_serializer, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, int64_t p_fallback, int64_t &r_size, String &r_message) {
+	r_size = p_fallback;
+	const String scratch = OS::get_singleton()->get_temp_path().path_join(vformat("godot_serialize_plan_%d", OS::get_singleton()->get_process_id()));
+	if (DirAccess::make_dir_recursive_absolute(scratch) != OK) {
+		return OK;
+	}
+	const String path = scratch.path_join(p_path.get_file());
+	const String name = p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "name") ? String(p_options->get("name")) : String();
+	if (!name.is_empty() && FileAccess::exists(p_path)) {
+		DirAccess::copy_absolute(ProjectSettings::get_singleton()->globalize_path(p_path), path);
+	}
+	bool ok = false;
+	Variant a0 = path, a1 = p_value, a2 = p_options;
+	const Variant *argv[3] = { &a0, &a1, &a2 };
+	const Ref<DataResult> result = _call_static(p_serializer, "try_serialize_to_file", argv, 3, &ok);
+	Error err = OK;
+	if (ok && result.is_valid() && !result->is_ok()) {
+		err = result->get_error();
+		r_message = result->get_error_message().replace(path, p_path);
+	} else if (ok && result.is_valid() && FileAccess::exists(path)) {
+		r_size = FileAccess::get_size(path);
+	}
+	for (const String &file : DirAccess::get_files_at(scratch)) {
+		DirAccess::remove_absolute(scratch.path_join(file));
+	}
+	DirAccess::remove_absolute(scratch);
+	return err;
+}
+
 // The `*_data_layout.*` files in the folder of p_path.
 static HashSet<String> _layout_files_at(const String &p_path) {
 	HashSet<String> files;
@@ -379,7 +413,10 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			PlannedFile file;
 			file.path = p_path;
 			const String text = result->get_value();
-			file.size = text.to_utf8_buffer().size();
+			const Error size_error = _written_size(serializer, p_path, p_value, p_options, text.to_utf8_buffer().size(), file.size, r_message);
+			if (size_error != OK) {
+				return size_error;
+			}
 			if (p_format.name == "XML") {
 				String root = p_options.is_valid() && has_property(p_options.ptr(), "name") ? String(p_options->get("name")) : String();
 				String record = p_options.is_valid() && has_property(p_options.ptr(), "record_name") ? String(p_options->get("record_name")) : String();
@@ -393,7 +430,11 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			PlannedFile file;
 			file.path = _layout_path(p_format, p_path);
 			file.content = vformat(TTR("%d columns with their types"), columns);
-			file.size = _layout_text_size(serializer, layout, 256 + columns * 64);
+			file.size = 256 + columns * 64;
+			if (layout.is_valid()) {
+				String ignored; // The layout file is written over whole: no merge to refuse.
+				_written_size(serializer, file.path, _data_serialize_layout_records(layout), Ref<Resource>(), file.size, file.size, ignored);
+			}
 			file.is_layout = true;
 			r_files.push_back(file);
 		}

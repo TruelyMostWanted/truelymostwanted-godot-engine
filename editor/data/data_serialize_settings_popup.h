@@ -58,6 +58,8 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 	Ref<Resource> custom; // The values of this export; `use_defaults` ticked keeps them but shows the defaults.
 	Ref<Resource> defaults;
 	Ref<Resource> result;
+	String data_path; // The file of the export: Save As... starts next to it.
+	Ref<Resource> resolved; // The options of the write with the dialog fields: Save As... saves those fields too.
 	bool use_defaults = true;
 
 	CheckBox *defaults_check = nullptr;
@@ -90,8 +92,17 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Save As... starts with `<data file name>_options.tres` next to the data (#869 M11).
+	static String get_default_save_path(const String &p_data_path);
+	// What Save As... writes: a deep copy of the shown options with the dialog fields (`name`, `record_name`, `key`, `layout`)
+	// of the write; an unsaved layout is embedded.
+	static Ref<Resource> make_saved(const Ref<Resource> &p_shown, const Ref<Resource> &p_resolved);
+	// Load...: the options of the file as a deep copy into `p_custom` (nothing stays linked to the file); dialog fields are not
+	// taken. A resource of another class changes nothing and gives the message.
+	static Error load_into(const Ref<Resource> &p_custom, const String &p_path, String &r_message);
+
 	// `p_custom` is the working copy of the dialog; it receives the values on OK. `p_use_defaults` is the tick.
-	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables = Vector<String>());
+	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables = Vector<String>(), const String &p_data_path = String(), const Ref<Resource> &p_resolved = Ref<Resource>());
 	bool get_use_defaults() const { return use_defaults; }
 
 	DataSerializeSettingsPopup();

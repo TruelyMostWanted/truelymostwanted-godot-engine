@@ -55,22 +55,86 @@ static TreeItem *_first_item(Tree *p_tree) {
 	return p_tree->get_root() ? p_tree->get_root()->get_first_child() : nullptr;
 }
 
-Ref<Resource> DataSerializeAsDialog::_resolve_options() const {
-	Ref<Resource> options = DataSerializeBackend::create_options(format);
+void DataSerializeAsDialog::load_start(const DataSerializeBackend::Format &p_format, const String &p_path, DataTransferRequest &r_request, Ref<Resource> &r_custom, Dictionary &r_file_memory) {
+	const Dictionary memory = DataTransferMemory::load_format(p_format.name);
+	r_request.write_data = memory.get("write_data", true);
+	r_request.write_layout = memory.get("write_layout", true);
+	r_file_memory = DataTransferMemory::load_file(p_path, p_format.name);
+	// Own settings belong to one file: a target never changed uses the project defaults (#868), whatever the format memory says.
+	r_request.use_project_defaults = r_file_memory.get("use_project_defaults", true);
+	r_custom = DataSerializeBackend::create_options(p_format);
+	if (r_custom.is_valid()) {
+		const Dictionary own = r_file_memory.get("options", Dictionary());
+		DataTransferMemory::options_from_dict(r_custom, own.is_empty() ? Dictionary(memory.get("options", Dictionary())) : own);
+	}
+}
+
+Ref<Resource> DataSerializeAsDialog::resolve_options(const DataSerializeBackend::Format &p_format, bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields) {
+	Ref<Resource> options = DataSerializeBackend::create_options(p_format);
 	if (options.is_null()) {
 		return options;
 	}
-	if (!request.use_project_defaults && custom_options.is_valid()) {
-		DataTransferMemory::options_from_dict(options, DataTransferMemory::options_to_dict(custom_options));
+	if (!p_use_defaults && p_custom.is_valid()) {
+		DataTransferMemory::options_from_dict(options, DataTransferMemory::options_to_dict(p_custom));
 	}
-	// The dialog fields win: found by property name.
-	if (format.has_name) {
-		DataSerializeBackend::set_field(options, "name", name_edit->get_text().strip_edges());
-	}
-	if (format.has_entry_name && !entry_edit->get_text().strip_edges().is_empty()) {
-		DataSerializeBackend::set_field(options, "record_name", entry_edit->get_text().strip_edges());
+	// The dialog fields win: found by property name. An empty entry name or key keeps the default of the format.
+	for (const Variant &field : p_fields.get_key_list()) {
+		const String text = String(p_fields[field]).strip_edges();
+		if (field == "name" || !text.is_empty()) {
+			DataSerializeBackend::set_field(options, StringName(field), text);
+		}
 	}
 	return options;
+}
+
+Dictionary DataSerializeAsDialog::make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as) {
+	Dictionary file = p_fields.duplicate();
+	file["use_project_defaults"] = p_use_defaults;
+	file["options"] = DataTransferMemory::options_to_dict(p_custom); // Also while ticked: unticking brings them back (#867).
+	String layout;
+	if (p_layout.is_valid()) {
+		layout = p_layout->get_path().is_resource_file() ? p_layout->get_path() : p_saved_as;
+		if (layout.is_empty()) {
+			WARN_PRINT("Serialize As: the layout is not saved, so it is not remembered for this file. Save it, or tick the layout file.");
+		}
+	}
+	file["layout"] = layout;
+	return file;
+}
+
+bool DataSerializeAsDialog::shows_name(const DataSerializeBackend::Format &p_format) {
+	return p_format.has_name;
+}
+
+bool DataSerializeAsDialog::shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind) {
+	return p_format.has_entry_name && p_kind != DataTransferRequest::TARGET_RESOURCE;
+}
+
+bool DataSerializeAsDialog::shows_key(const DataSerializeBackend::Format &p_format) {
+	const Ref<Resource> options = DataSerializeBackend::create_options(p_format);
+	return DataSerializeBackend::has_property(options.ptr(), "key");
+}
+
+bool DataSerializeAsDialog::shows_settings(const DataSerializeBackend::Format &p_format) {
+	return DataSerializeBackend::create_options(p_format).is_valid();
+}
+
+Dictionary DataSerializeAsDialog::_get_fields() const {
+	Dictionary fields;
+	if (format.has_name) {
+		fields["name"] = name_edit->get_text();
+	}
+	if (entry_edit->is_visible()) {
+		fields["record_name"] = entry_edit->get_text();
+	}
+	if (key_edit->is_visible()) {
+		fields["key"] = key_edit->get_text();
+	}
+	return fields;
+}
+
+Ref<Resource> DataSerializeAsDialog::_resolve_options() const {
+	return resolve_options(format, request.use_project_defaults, custom_options, _get_fields());
 }
 
 Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
@@ -277,10 +341,13 @@ void DataSerializeAsDialog::_refresh() {
 	if (building) {
 		return;
 	}
-	name_label->set_visible(format.has_name);
-	name_edit->set_visible(format.has_name);
-	entry_label->set_visible(format.has_entry_name && request.target_kind != DataTransferRequest::TARGET_RESOURCE);
+	name_label->set_visible(shows_name(format));
+	name_edit->set_visible(name_label->is_visible());
+	entry_label->set_visible(shows_entry_name(format, request.target_kind));
 	entry_edit->set_visible(entry_label->is_visible());
+	key_label->set_visible(shows_key(format));
+	key_edit->set_visible(key_label->is_visible());
+	settings_button->set_visible(shows_settings(format));
 	layout_label->set_visible(format.binary);
 	layout_choice->get_parent_control()->set_visible(format.binary);
 	layout_check->set_text(format.binary ? TTR("BinaryLayout") : TTR("DataLayout"));
@@ -330,12 +397,8 @@ void DataSerializeAsDialog::_custom_action(const String &p_action) {
 	if (p_action != "settings") {
 		return;
 	}
-	if (custom_options.is_null()) {
-		custom_options = DataSerializeBackend::create_options(format);
-		DataTransferMemory::options_from_dict(custom_options, DataTransferMemory::load_format(format.name).get("options", Dictionary()));
-	}
 	if (custom_options.is_valid()) {
-		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value));
+		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value), path_edit->get_text().strip_edges(), _resolve_options());
 	}
 }
 
@@ -630,11 +693,9 @@ void DataSerializeAsDialog::_remember() {
 	}
 	DataTransferMemory::store_format(format.name, memory);
 
-	Dictionary file;
-	file["name"] = name_edit->get_text();
-	file["use_project_defaults"] = request.use_project_defaults;
-	file["options"] = request.use_project_defaults ? Dictionary() : DataTransferMemory::options_to_dict(custom_options);
-	file["layout"] = String();
+	const Ref<Resource> layout = _get_binary_layout();
+	const String saved_as = format.binary && layout_check->is_pressed() ? path_edit->get_text().strip_edges().get_basename() + "_binary_layout.tres" : String();
+	Dictionary file = make_file_memory(request.use_project_defaults, custom_options, _get_fields(), layout, saved_as);
 	if (request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
 		file["scope"] = (int)_get_scope();
 		// The picker of this scene: what is unticked and the scope, offered again the next time.
@@ -716,24 +777,10 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 	format = *found;
 	custom_options.unref();
 
-	// The memory of the format (last folder, checkboxes, tick), then of the file.
-	const Dictionary memory = DataTransferMemory::load_format(format.name);
-	request.write_data = memory.get("write_data", true);
-	request.write_layout = memory.get("write_layout", true);
-	// Own settings belong to one file: a target never changed uses the project defaults (#868), whatever the format memory says.
-	request.use_project_defaults = true;
+	// The memory of the format (last folder, checkboxes), then of the file (tick, own values, dialog fields).
 	const String path = _make_default_path();
-	const Dictionary file_memory = DataTransferMemory::load_file(path, format.name);
-	if (!file_memory.is_empty()) {
-		request.use_project_defaults = file_memory.get("use_project_defaults", true);
-		if (!request.use_project_defaults) {
-			// The remembered settings of this file, so the sizes and the written file use them.
-			custom_options = DataSerializeBackend::create_options(format);
-			if (custom_options.is_valid()) {
-				DataTransferMemory::options_from_dict(custom_options, file_memory.get("options", Dictionary()));
-			}
-		}
-	}
+	Dictionary file_memory;
+	load_start(format, path, request, custom_options, file_memory);
 	data_check->set_pressed_no_signal(request.write_data);
 	layout_check->set_pressed_no_signal(request.write_layout);
 	path_edit->set_text(path);
@@ -751,7 +798,8 @@ void DataSerializeAsDialog::popup_for(const DataTransferRequest &p_request, cons
 		name = request.get_target_name().capitalize().replace(" ", "");
 	}
 	name_edit->set_text(name);
-	entry_edit->set_text(String());
+	entry_edit->set_text(file_memory.get("record_name", String()));
+	key_edit->set_text(file_memory.get("key", String()));
 
 	layout_choice->clear();
 	const String record_class = DataSerializeBackend::get_record_class(value);
@@ -851,6 +899,12 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	entry_edit->set_tooltip_text(TTR("XML only, when the source is a list. Empty means record. The engine never fills in a class name."));
 	entry_edit->connect(SceneStringName(text_changed), callable_mp(this, &DataSerializeAsDialog::_text_changed));
 	add_row(TTR("Entry name"), entry_edit, &entry_label);
+	key_edit = memnew(LineEdit);
+	DataTransferStyle::apply_input(key_edit);
+	key_edit->set_placeholder(TTR("None"));
+	key_edit->set_tooltip_text(TTR("The variable whose value names each row. Empty: none; a Dictionary gets a generated key column. Remembered for this file; Use Project Defaults does not cover it."));
+	key_edit->connect(SceneStringName(text_changed), callable_mp(this, &DataSerializeAsDialog::_text_changed));
+	add_row(TTR("Key"), key_edit, &key_label);
 
 	layout_choice = memnew(OptionButton);
 	layout_choice->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeAsDialog::_layout_choice_selected));

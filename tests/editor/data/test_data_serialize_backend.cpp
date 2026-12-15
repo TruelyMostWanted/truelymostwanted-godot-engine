@@ -34,15 +34,21 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/property_selection.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/method_bind.h"
 #include "core/variant/typed_array.h"
+#include "editor/data/data_serialize_as_dialog.h"
 #include "editor/data/data_serialize_backend.h"
+#include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/docks/node_records_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
 #include "scene/main/node_records.h"
@@ -564,6 +570,445 @@ TEST_CASE("[Editor][DataTransferMemory] Unknown keys are skipped") {
 	DataTransferMemory::options_from_dict(options, values);
 	ERR_PRINT_ON;
 	CHECK(String(options->get("indent")) == "  ");
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] The planned size is the size of the written file in every format (#869 S12)") {
+	const Array items = _make_items(3);
+	const String folder = "user://serialize_planned_size";
+	DirAccess::make_dir_recursive_absolute(folder);
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (format.binary) {
+			continue; // Binary Layout needs a picked BinaryLayout.
+		}
+		const Ref<Resource> options = DataSerializeBackend::create_options(format);
+		const String path = folder.path_join("items." + format.ending);
+		// Round 0: a new file without a list name. Round 1: a new file with a list name. Round 2 reopens that file: it exists,
+		// and the named list merges into it.
+		PackedStringArray written;
+		for (int round = 0; round < 3; round++) {
+			if (round == 1) {
+				DirAccess::remove_absolute(path);
+				DataSerializeBackend::set_field(options, "name", "Items");
+			}
+			Vector<DataSerializeBackend::PlannedFile> planned;
+			String message;
+			REQUIRE(DataSerializeBackend::plan_files(format, path, items, options, Ref<Resource>(), true, true, planned, message) == OK);
+			written.clear();
+			CHECK_MESSAGE(DataSerializeBackend::write_files(format, path, items, options, Ref<Resource>(), true, true, written, message) == OK, message);
+			CHECK_MESSAGE(planned.size() == written.size(), format.name);
+			for (const DataSerializeBackend::PlannedFile &file : planned) {
+				CHECK_MESSAGE(FileAccess::get_size(file.path) == file.size, vformat("%s round %d: %s", format.name, round, file.path.get_file()));
+			}
+		}
+		for (const String &file : written) {
+			DirAccess::remove_absolute(file);
+		}
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] A list name the file cannot take is refused by the plan, not first by the write (#869 S12)") {
+	const Array items = _make_items(2);
+	const String folder = "user://serialize_planned_refusal";
+	DirAccess::make_dir_recursive_absolute(folder);
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (!format.has_name) {
+			continue;
+		}
+		// The file holds a list at its top; then the same file gets a list name.
+		const Ref<Resource> options = DataSerializeBackend::create_options(format);
+		const String path = folder.path_join("items." + format.ending);
+		PackedStringArray written;
+		String message;
+		REQUIRE(DataSerializeBackend::write_files(format, path, items, options, Ref<Resource>(), true, false, written, message) == OK);
+		const int64_t size_before = FileAccess::get_size(path);
+		DataSerializeBackend::set_field(options, "name", "Items");
+		Vector<DataSerializeBackend::PlannedFile> planned;
+		String plan_message;
+		ERR_PRINT_OFF;
+		const Error plan_error = DataSerializeBackend::plan_files(format, path, items, options, Ref<Resource>(), true, false, planned, plan_message);
+		String write_message;
+		PackedStringArray written_again;
+		const Error write_error = DataSerializeBackend::write_files(format, path, items, options, Ref<Resource>(), true, false, written_again, write_message);
+		ERR_PRINT_ON;
+		CHECK_MESSAGE((plan_error == OK) == (write_error == OK), format.name);
+		CHECK_MESSAGE(plan_message == write_message, format.name);
+		if (write_error != OK) {
+			CHECK_MESSAGE(FileAccess::get_size(path) == size_before, format.name);
+		} else if (!planned.is_empty()) {
+			CHECK_MESSAGE(FileAccess::get_size(path) == planned[0].size, format.name);
+		}
+		DirAccess::remove_absolute(path);
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+// The names of the items in a list, in order.
+static PackedStringArray _item_names(const Array &p_values) {
+	PackedStringArray names;
+	for (const Variant &value : p_values) {
+		const SerializeBackendTestItem *item = Object::cast_to<SerializeBackendTestItem>(value);
+		names.push_back(item ? item->get_item_name() : String("<not an item>"));
+	}
+	return names;
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records of a file in every format (#869 D1)") {
+	const Array items = _make_items(3);
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (format.binary) {
+			continue; // Binary Layout needs a picked BinaryLayout.
+		}
+		const String path = "user://deserialize_preview." + format.ending;
+		const Ref<Resource> options = DataSerializeBackend::create_options(format);
+		PackedStringArray written;
+		String message;
+		REQUIRE(DataSerializeBackend::write_files(format, path, items, options, Ref<Resource>(), true, false, written, message) == OK);
+		// The type is the typed Array of the property, as the dialog passes it; a class name stands for one object.
+		const Array type = _make_items(0);
+		const Ref<DataResult> result = DataSerializeBackend::read_file(format, path, type, options, Ref<Resource>());
+		REQUIRE(result.is_valid());
+		CHECK_MESSAGE(result->is_ok(), vformat("%s: %s", format.name, result->get_error_message()));
+		const PackedStringArray names = _item_names(result->get_value());
+		CHECK_MESSAGE(names == PackedStringArray({ "item_0", "item_1", "item_2" }), format.name);
+		// The same records as the call in code.
+		const StringName deserializer = format.prefix + "Deserializer";
+		if (ClassDB::get_method(deserializer, "try_deserialize_from_file_into")) {
+			Array target = _make_items(0);
+			Variant a0 = path, a1 = target, a2 = options;
+			const Variant *argv[3] = { &a0, &a1, &a2 };
+			Callable::CallError error;
+			const Ref<DataResult> into = ClassDB::get_method(deserializer, "try_deserialize_from_file_into")->call(nullptr, argv, 3, error);
+			REQUIRE(into.is_valid());
+			CHECK_MESSAGE(into->is_ok(), format.name);
+			CHECK_MESSAGE(_item_names(target) == names, format.name);
+		}
+		for (const String &file : written) {
+			DirAccess::remove_absolute(file);
+		}
+	}
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#869 S2)") {
+	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
+	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout" };
+	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord" };
+	int last = -1;
+	for (int i = 0; i < 7; i++) {
+		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
+		CHECK_MESSAGE((format != nullptr) == ClassDB::class_exists(String(prefixes[i]) + "Serializer"), names[i]);
+		if (format) {
+			const int index = int(format - DataSerializeBackend::get_formats().ptr());
+			CHECK_MESSAGE(index > last, names[i]);
+			last = index;
+		}
+	}
+	CHECK(DataSerializeBackend::get_formats().size() == last + 1);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the call in code for every kind of value (#869 S3)") {
+	Dictionary sword;
+	sword["name"] = "Sword";
+	sword["damage"] = 12;
+	Array untyped;
+	untyped.push_back(sword.duplicate());
+	untyped.push_back(sword.duplicate());
+	Dictionary nested;
+	Array weapons;
+	weapons.push_back(sword.duplicate());
+	nested["weapons"] = weapons;
+	nested["gold"] = 30;
+	Array numbers;
+	numbers.set_typed(Variant::INT, StringName(), Variant());
+	numbers.push_back(1);
+	numbers.push_back(2);
+	numbers.push_back(3);
+	const Array items = _make_items(3);
+	const Variant values[] = { items, untyped, nested, numbers, items[0] };
+	const char *kinds[] = { "Array[Item]", "untyped Array", "nested Dictionary", "Array[int]", "Resource" };
+	const String folder_a = "user://serialize_bytes_a";
+	const String folder_b = "user://serialize_bytes_b";
+	DirAccess::make_dir_recursive_absolute(folder_a);
+	DirAccess::make_dir_recursive_absolute(folder_b);
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (format.binary) {
+			continue; // Covered with a picked BinaryLayout by S13.
+		}
+		for (int i = 0; i < 5; i++) {
+			const String label = vformat("%s, %s", format.name, kinds[i]);
+			const Ref<Resource> options = DataSerializeBackend::create_options(format);
+			const String path_a = folder_a.path_join("data." + format.ending);
+			const String path_b = folder_b.path_join("data." + format.ending);
+			PackedStringArray written;
+			String message;
+			ERR_PRINT_OFF;
+			const Error err = DataSerializeBackend::write_files(format, path_a, values[i], options, Ref<Resource>(), true, false, written, message);
+			bool ok = false;
+			Variant a0 = path_b, a1 = values[i], a2 = options;
+			const Variant *argv[3] = { &a0, &a1, &a2 };
+			Callable::CallError call_error;
+			const Ref<DataResult> direct = ClassDB::get_method(format.prefix + "Serializer", "try_serialize_to_file")->call(nullptr, argv, 3, call_error);
+			ok = direct.is_valid() && direct->is_ok();
+			ERR_PRINT_ON;
+			// The dialog refuses what the call refuses, with its message.
+			CHECK_MESSAGE((err == OK) == ok, label);
+			if (err == OK && ok) {
+				CHECK_MESSAGE(FileAccess::get_file_as_bytes(path_a) == FileAccess::get_file_as_bytes(path_b), label);
+				ERR_PRINT_OFF;
+				const Ref<DataResult> back = DataSerializeBackend::read_plain(format, path_a, options);
+				ERR_PRINT_ON;
+				REQUIRE_MESSAGE(back.is_valid(), label);
+				if (format.flat && i == 2) {
+					// Known gap: without a type CSV cannot find the inner table files of an untyped Dictionary; it says so.
+					CHECK_MESSAGE((back->is_ok() || !back->get_error_message().is_empty()), label);
+				} else {
+					CHECK_MESSAGE(back->is_ok(), label);
+				}
+			} else if (!ok) {
+				CHECK_MESSAGE(message == direct->get_error_message(), label);
+			}
+			for (const String &folder : { folder_a, folder_b }) {
+				for (const String &file : DirAccess::get_files_at(folder)) {
+					DirAccess::remove_absolute(folder.path_join(file));
+				}
+			}
+		}
+	}
+	DirAccess::remove_absolute(folder_a);
+	DirAccess::remove_absolute(folder_b);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its scope and filter; CSV names one layout file per table (#869 S7)") {
+	Node2D *root = memnew(Node2D);
+	root->set_name("Level");
+	Node2D *player = memnew(Node2D);
+	player->set_name("Player");
+	root->add_child(player);
+	Node *loose = memnew(Node);
+	loose->set_name("Loose");
+	root->add_child(loose);
+	Node2D *sword = memnew(Node2D);
+	sword->set_name("Sword");
+	player->add_child(sword);
+
+	const auto paths = [&](NodeRecords::Scope p_scope, const PackedStringArray &p_filter) {
+		PackedStringArray found;
+		const TypedArray<Dictionary> records = NodeRecords::collect(root, NodeRecordsDialog::make_selection(p_filter), p_scope);
+		for (int i = 0; i < records.size(); i++) {
+			found.push_back(Dictionary(records[i]).get("node_path", ""));
+		}
+		return found;
+	};
+	// A node gives a row when it has a chosen variable: `Loose` has `process_priority`, not `position`.
+	const PackedStringArray all = { "c:Node2D", "c:Node", "position", "process_priority" };
+	CHECK(paths(NodeRecords::SCOPE_CHILDREN, all) == PackedStringArray({ "Player", "Loose" }));
+	CHECK(paths(NodeRecords::SCOPE_DESCENDANTS, all) == PackedStringArray({ "Player", "Player/Sword", "Loose" }));
+	CHECK(paths(NodeRecords::SCOPE_SELF_AND_DESCENDANTS, all) == PackedStringArray({ ".", "Player", "Player/Sword", "Loose" }));
+	// The class filter is "is a": Node2D keeps the Node2D nodes only.
+	CHECK(paths(NodeRecords::SCOPE_SELF_AND_DESCENDANTS, { "c:Node2D", "position" }) == PackedStringArray({ ".", "Player", "Player/Sword" }));
+	CHECK(paths(NodeRecords::SCOPE_SELF_AND_DESCENDANTS, { "c:Node2D", "c:Node", "position" }) == PackedStringArray({ ".", "Player", "Player/Sword" }));
+
+	// CSV of the records: each table gets one layout file, never `nodes.loose_data_layout.loose_data_layout.csv` (bug 20).
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (csv) {
+		const String folder = "user://serialize_node_tree";
+		DirAccess::make_dir_recursive_absolute(folder);
+		const Array records = NodeRecords::collect(root, NodeRecordsDialog::make_selection(all), NodeRecords::SCOPE_SELF_AND_DESCENDANTS);
+		PackedStringArray written;
+		String message;
+		CHECK_MESSAGE(DataSerializeBackend::write_files(*csv, folder.path_join("nodes.csv"), records, DataSerializeBackend::create_options(*csv), Ref<Resource>(), true, true, written, message) == OK, message);
+		for (const String &file : DirAccess::get_files_at(folder)) {
+			CHECK_MESSAGE(file.count("_data_layout") <= 1, file);
+			CHECK_MESSAGE(written.has(folder.path_join(file)), file);
+			DirAccess::remove_absolute(folder.path_join(file));
+		}
+		DirAccess::remove_absolute(folder);
+	}
+	memdelete(root);
+}
+
+TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticked, Use Project Defaults ticked (#869 S11, M1)") {
+	MemoryScope scope;
+	REQUIRE(scope.settings);
+	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
+	REQUIRE(json);
+	DataTransferRequest request;
+	request.write_data = false;
+	request.write_layout = false;
+	request.use_project_defaults = false;
+	Ref<Resource> custom;
+	Dictionary file_memory;
+	DataSerializeAsDialog::load_start(*json, "res://data/new_items.json", request, custom, file_memory);
+	CHECK(request.write_data);
+	CHECK(request.write_layout);
+	CHECK(request.use_project_defaults);
+	CHECK(file_memory.is_empty());
+
+	// Ticked, the options are the Project Settings, whatever the own values say; the Project Settings are never written.
+	REQUIRE(custom.is_valid());
+	const Variant indent_setting = ProjectSettings::get_singleton()->get_setting("data_files/json/indent", Variant());
+	custom->set("indent", "\t\t\t");
+	const Ref<Resource> resolved = DataSerializeAsDialog::resolve_options(*json, true, custom, Dictionary());
+	CHECK(resolved->get("indent") == DataSerializeBackend::create_options(*json)->get("indent"));
+	CHECK(DataSerializeAsDialog::resolve_options(*json, false, custom, Dictionary())->get("indent") == Variant("\t\t\t"));
+	PackedStringArray written;
+	String message;
+	CHECK(DataSerializeBackend::write_files(*json, "user://serialize_defaults.json", _make_items(1), DataSerializeAsDialog::resolve_options(*json, false, custom, Dictionary()), Ref<Resource>(), true, false, written, message) == OK);
+	CHECK(ProjectSettings::get_singleton()->get_setting("data_files/json/indent", Variant()) == indent_setting);
+	for (const String &file : written) {
+		DirAccess::remove_absolute(file);
+	}
+}
+
+TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come back when unticked and after a reopen (#869 M2, M3)") {
+	MemoryScope scope;
+	REQUIRE(scope.settings);
+	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
+	REQUIRE(json);
+	const String path = "res://data/items.json";
+	Ref<Resource> custom = DataSerializeBackend::create_options(*json);
+	custom->set("indent", "   ");
+	Dictionary fields;
+	fields["name"] = "Items";
+
+	// M2: written while ticked, the own values are kept in the memory.
+	DataTransferMemory::store_file(path, json->name, DataSerializeAsDialog::make_file_memory(true, custom, fields, Ref<Resource>(), String()));
+	DataTransferRequest request;
+	Ref<Resource> loaded;
+	Dictionary file_memory;
+	DataSerializeAsDialog::load_start(*json, path, request, loaded, file_memory);
+	CHECK(request.use_project_defaults);
+	CHECK(loaded->get("indent") == Variant("   "));
+	CHECK(DataSerializeAsDialog::resolve_options(*json, false, loaded, file_memory)->get("indent") == Variant("   "));
+
+	// M3: written unticked, the reopen starts unticked with the values and the name.
+	DataTransferMemory::store_file(path, json->name, DataSerializeAsDialog::make_file_memory(false, custom, fields, Ref<Resource>(), String()));
+	DataSerializeAsDialog::load_start(*json, path, request, loaded, file_memory);
+	CHECK_FALSE(request.use_project_defaults);
+	CHECK(loaded->get("indent") == Variant("   "));
+	CHECK(file_memory.get("name", "") == Variant("Items"));
+	// Another file of the same format was never changed: project defaults.
+	DataSerializeAsDialog::load_start(*json, "res://data/other.json", request, loaded, file_memory);
+	CHECK(request.use_project_defaults);
+}
+
+TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an empty path with one warning (#869 M6)") {
+	const Ref<Resource> unsaved = memnew(Resource);
+	Dictionary file;
+	ERR_PRINT_OFF;
+	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), unsaved, String());
+	ERR_PRINT_ON;
+	CHECK(file.get("layout", "x") == Variant(""));
+	// Written next to the data, it is remembered by that path; a saved one by its own.
+	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), unsaved, "res://data/items_binary_layout.tres");
+	CHECK(file.get("layout", "") == Variant("res://data/items_binary_layout.tres"));
+	const Ref<Resource> saved = memnew(Resource);
+	saved->set_path_cache("res://layouts/items.tres");
+	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), saved, String());
+	CHECK(file.get("layout", "") == Variant("res://layouts/items.tres"));
+}
+
+TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; entry name for an XML list; key where the options have it (#869 S15, S16)") {
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		const bool named = format.name == "JSON" || format.name == "YAML" || format.name == "TOML" || format.name == "XML" || format.name == "INI";
+		CHECK_MESSAGE(DataSerializeAsDialog::shows_name(format) == named, format.name);
+		CHECK_MESSAGE(DataSerializeAsDialog::shows_entry_name(format, DataTransferRequest::TARGET_COLLECTION) == (format.name == "XML"), format.name);
+		CHECK_FALSE(DataSerializeAsDialog::shows_entry_name(format, DataTransferRequest::TARGET_RESOURCE));
+		CHECK_MESSAGE(DataSerializeAsDialog::shows_key(format) == DataSerializeBackend::has_property(DataSerializeBackend::create_options(format).ptr(), "key"), format.name);
+	}
+	const DataSerializeBackend::Format *xml = DataSerializeBackend::find_format("XML");
+	if (xml) {
+		Dictionary fields;
+		fields["name"] = "Inventory";
+		fields["record_name"] = "Weapon";
+		const Ref<Resource> options = DataSerializeAsDialog::resolve_options(*xml, true, Ref<Resource>(), fields);
+		PackedStringArray written;
+		String message;
+		REQUIRE(DataSerializeBackend::write_files(*xml, "user://serialize_entry.xml", _make_items(2), options, Ref<Resource>(), true, false, written, message) == OK);
+		const String text = FileAccess::get_file_as_string("user://serialize_entry.xml");
+		CHECK(text.contains("<Inventory"));
+		CHECK(text.contains("<Weapon"));
+		DirAccess::remove_absolute("user://serialize_entry.xml");
+	}
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (csv) {
+		REQUIRE(DataSerializeAsDialog::shows_key(*csv));
+		Ref<Resource> custom = DataSerializeBackend::create_options(*csv);
+		Dictionary fields;
+		fields["key"] = "item_name";
+		// The tick does not cover the key: it reaches the options ticked or not, and the memory keeps it per file.
+		CHECK(DataSerializeAsDialog::resolve_options(*csv, true, custom, fields)->get("key") == Variant("item_name"));
+		CHECK(DataSerializeAsDialog::resolve_options(*csv, false, custom, fields)->get("key") == Variant("item_name"));
+		CHECK(DataSerializeAsDialog::make_file_memory(true, custom, fields, Ref<Resource>(), String()).get("key", "") == Variant("item_name"));
+	}
+}
+
+TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with the dialog fields; Load takes a copy or refuses another class (#869 M11)") {
+	CHECK(DataSerializeSettingsPopup::get_default_save_path("res://data/items.json") == "res://data/items_options.tres");
+	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
+	REQUIRE(json);
+	Ref<Resource> shown = DataSerializeBackend::create_options(*json);
+	shown->set("indent", "  ");
+	Dictionary fields;
+	fields["name"] = "Items";
+	const Ref<Resource> resolved = DataSerializeAsDialog::resolve_options(*json, false, shown, fields);
+	const String path = "user://serialize_items_options.tres";
+	REQUIRE(ResourceSaver::save(DataSerializeSettingsPopup::make_saved(shown, resolved), path) == OK);
+
+	const Ref<Resource> saved = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(saved.is_valid());
+	CHECK(saved->get("name") == Variant("Items"));
+	CHECK(saved->get("indent") == Variant("  "));
+
+	// Load: the values arrive, the dialog fields stay with the dialog, nothing is linked to the file.
+	Ref<Resource> custom = DataSerializeBackend::create_options(*json);
+	String message;
+	CHECK(DataSerializeSettingsPopup::load_into(custom, path, message) == OK);
+	CHECK(custom->get("indent") == Variant("  "));
+	CHECK(custom->get("name") == Variant(""));
+	const Ref<Resource> mapping = custom->get("mapping");
+	const Ref<Resource> loaded = ResourceLoader::load(path);
+	if (mapping.is_valid() && loaded.is_valid()) {
+		CHECK(mapping != Ref<Resource>(loaded->get("mapping")));
+	}
+
+	// Another class: an error line, nothing changes.
+	const DataSerializeBackend::Format *yaml = DataSerializeBackend::find_format("YAML");
+	if (yaml) {
+		Ref<Resource> other = DataSerializeBackend::create_options(*yaml);
+		const Dictionary before = DataTransferMemory::options_to_dict(other);
+		CHECK(DataSerializeSettingsPopup::load_into(other, path, message) != OK);
+		CHECK_FALSE(message.is_empty());
+		CHECK(DataTransferMemory::options_to_dict(other) == before);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#869 M12)") {
+	DataSerializeBackend::Format fake;
+	fake.name = "No Options";
+	fake.prefix = "NoSuchFormat";
+	fake.ending = "nof";
+	CHECK(DataSerializeBackend::create_options(fake).is_null());
+	CHECK_FALSE(DataSerializeAsDialog::shows_settings(fake));
+	CHECK(DataSerializeAsDialog::resolve_options(fake, false, Ref<Resource>(), Dictionary()).is_null());
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		CHECK_MESSAGE(DataSerializeAsDialog::shows_settings(format) == DataSerializeBackend::create_options(format).is_valid(), format.name);
+	}
+}
+
+TEST_CASE("[Editor][DataTransferMemory] The 0.3.2 NodeTableDialog memory is ignored, not migrated (#869 M13)") {
+	MemoryScope scope;
+	REQUIRE(scope.settings);
+	Dictionary old_entry;
+	old_entry["format"] = "JSON";
+	old_entry["path"] = "res://data/nodes.json";
+	scope.settings->set_project_metadata("NodeTableDialog", "0123456789abcdef", old_entry);
+	CHECK(DataTransferMemory::load_format("JSON").is_empty());
+	CHECK(DataTransferMemory::load_file("res://data/nodes.json", "JSON").is_empty());
+	CHECK(DataTransferMemory::find_format_for_file("res://data/nodes.json").is_empty());
+	CHECK(Dictionary(scope.settings->get_project_metadata(DataTransferMemory::SECTION, "files", Dictionary())).is_empty());
+	scope.settings->set_project_metadata("NodeTableDialog", "0123456789abcdef", Variant());
 }
 
 } // namespace TestDataSerializeBackend

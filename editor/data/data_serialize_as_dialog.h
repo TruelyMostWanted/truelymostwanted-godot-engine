@@ -72,6 +72,8 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	LineEdit *name_edit = nullptr;
 	Label *entry_label = nullptr;
 	LineEdit *entry_edit = nullptr;
+	Label *key_label = nullptr;
+	LineEdit *key_edit = nullptr;
 	Label *layout_label = nullptr;
 	OptionButton *layout_choice = nullptr;
 	CheckBox *data_check = nullptr;
@@ -108,6 +110,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	String _get_scene_key() const;
 
 	Ref<Resource> _resolve_options() const;
+	Dictionary _get_fields() const;
 	String _make_default_path() const;
 	void _refresh();
 	void _update_plan();
@@ -141,6 +144,22 @@ protected:
 	void _notification(int p_what);
 
 public:
+	// What the dialog starts with for a file (#869 S11, M1-M3): Data and DataLayout from the format memory (both ticked at
+	// first); Use Project Defaults ticked unless the file remembers it unticked; r_custom gets the own values remembered for
+	// the file (else for the format), also while the tick is set, so unticking brings them back. Null for a format without options.
+	static void load_start(const DataSerializeBackend::Format &p_format, const String &p_path, DataTransferRequest &r_request, Ref<Resource> &r_custom, Dictionary &r_file_memory);
+	// The options of a write: fresh from the Project Settings, the own values unless the tick is set, then the dialog fields
+	// (`name`, `record_name`, `key`) found by property name, which the tick never covers. The Project Settings are never written.
+	static Ref<Resource> resolve_options(const DataSerializeBackend::Format &p_format, bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields);
+	// The FileMemory a write leaves: the dialog fields, the tick, the own values (kept while ticked) and the path of the layout.
+	// A layout that is not saved and not written next to the data (`p_saved_as` empty) gives `layout = ""` and one warning (#869 M6).
+	static Dictionary make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as);
+	// The fields the dialog shows for a format (#869 S15, S16, M12).
+	static bool shows_name(const DataSerializeBackend::Format &p_format);
+	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);
+	static bool shows_key(const DataSerializeBackend::Format &p_format);
+	static bool shows_settings(const DataSerializeBackend::Format &p_format);
+
 	void popup_for(const DataTransferRequest &p_request, const String &p_format);
 
 	DataSerializeAsDialog();
