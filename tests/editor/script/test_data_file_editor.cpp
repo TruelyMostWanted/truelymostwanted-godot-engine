@@ -35,11 +35,12 @@ TEST_FORCE_LINK(test_data_file_editor)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_saver.h"
+#include "core/io/text_file.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
@@ -64,6 +65,16 @@ TEST_FORCE_LINK(test_data_file_editor)
 #endif
 
 namespace TestDataFileEditor {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
 
 // Colors of one line, by column, from a highlighter attached to a TextEdit with `p_text`.
 [[maybe_unused]] static Vector<Dictionary> highlight_lines(const Ref<EditorSyntaxHighlighter> &p_highlighter, const String &p_text) {
@@ -221,7 +232,7 @@ TEST_CASE("[Editor][DataFileEditor] Each format names the line of the first erro
 		CHECK(edit->is_class("JSONEdit") == json);
 		Ref<TextFile> file;
 		if (String(test_case.ending) == "tsv") {
-			file = Ref<TextFile>(memnew(CSV)); // No format takes this ending: the class of the file decides.
+			file = make_csv(String()); // No format takes this ending: the class of the file decides.
 		} else {
 			file.instantiate();
 		}
@@ -270,8 +281,7 @@ TEST_CASE("[Editor][DataFileEditor] A data file that is not saved yet is checked
 	TestTextEditor *editor = memnew(TestTextEditor(false));
 	SceneTree::get_singleton()->get_root()->add_child(editor);
 	CodeEdit *edit = editor->get_code_editor()->get_text_editor();
-	Ref<CSV> csv;
-	csv.instantiate();
+	const Ref<TextFile> csv = make_csv(String());
 	editor->set_edited_resource(csv);
 	edit->set_text("a,b\n\"x\n");
 	editor->validate();

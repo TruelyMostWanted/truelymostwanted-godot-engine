@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSV" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A CSV file as a resource, with its text and its rows.
+	</brief_description>
+	<description>
+		A [code].csv[/code] or [code].tsv[/code] file loads as a [CSV] resource. [member text] is the text of the file, and [member data] gives one read-only [Dictionary] per line, from the name of the column to the cell. The first line names the columns. CSV has no types, so every cell is a [String]. Typed values come from [CSVDeserializer].
+		The separator is a tab in a [code].tsv[/code] file. In other files it is the one of comma, semicolon and tab that appears most often in the first line. The Project Settings under [code]data_files/csv/[/code] do not change how the resource reads a file.
+		To change a value, change a deep copy of [member data] and write it with [CSVSerializer].
+		[codeblocks]
+		[gdscript]
+		@export var items: CSV # Accepts only CSV files.
+
+		func _ready():
+			for row in items.data:
+				print(row["name"], " costs ", row["price"].to_int())
+
+			var rows = items.data.duplicate(true)
+			rows[0]["price"] = 25
+			CSVSerializer.serialize_to_file("user://items.csv", rows)
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Csv Items { get; set; } // Accepts only CSV files.
+
+		public override void _Ready()
+		{
+			foreach (var row in Items.Data.AsGodotArray())
+			{
+				GD.Print(row.AsGodotDictionary()["name"], " costs ", row.AsGodotDictionary()["price"].AsString().ToInt());
+			}
+
+			var rows = Items.Data.AsGodotArray().Duplicate(true);
+			rows[0].AsGodotDictionary()["price"] = 25;
+			CsvSerializer.SerializeToFile("user://items.csv", rows);
+		}
+		[/csharp]
+		[/codeblocks]
+		These files do not load; [method @GDScript.load] prints the error with its line and returns [code]null[/code]: a column without a name, two columns with the same name (names that differ only in case or underscores are the same), and a line with more cells than columns. For a file without a header line, use [CSVReader] or [CSVDeserializer] with [member CSVOptions.header] turned off and a [member CSVOptions.layout].
+		[b]Note:[/b] Every line becomes a [Dictionary] in memory. [CSVReader] reads a large file line by line.
+		[b]Note:[/b] A translation file is not a [CSV] resource: it is imported as [Translation], see [ResourceImporterCSVTranslation].
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]items.load(items.resource_path)[/code]. The editor does this when the file changes on disk.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The lines of the file as an [Array] with one [Dictionary] per line, read-only at every level. Every line has every column; an empty or missing cell is an empty [String]. Empty lines are left out. It is empty without a text and after an error. Use [method Array.duplicate] for a copy that can be changed.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text of the file. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message], [method TextFile.get_error_line] and [method TextFile.get_error_column] tell why.
+		</member>
+	</members>
+</class>

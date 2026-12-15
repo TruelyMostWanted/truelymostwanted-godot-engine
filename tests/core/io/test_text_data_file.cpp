@@ -35,7 +35,6 @@ TEST_FORCE_LINK(test_text_data_file)
 #include "core/config/project_settings.h"
 #include "core/core_string_names.h"
 #include "core/io/config_file.h"
-#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -87,97 +86,6 @@ static void write_file(const String &p_path, const String &p_text) {
 	file->store_string(p_text);
 }
 
-TEST_CASE("[CSV] Rows, cells and columns by index") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("id,name,team\n1,Ann,red\n2,Bob,blue\n3,Cleo,red\n") == OK);
-	CHECK(csv->get_header() == PackedStringArray({ "id", "name", "team" }));
-	CHECK(csv->get_row_count() == 3);
-	CHECK(csv->get_column_count() == 3);
-	const int team = csv->find_column("team");
-	CHECK(team == 2);
-	CHECK(csv->find_column("missing") == -1);
-	CHECK(csv->find_rows(team, "red") == PackedInt32Array({ 0, 2 }));
-	CHECK(csv->get_column(1) == PackedStringArray({ "Ann", "Bob", "Cleo" }));
-	CHECK(csv->get_row(1) == PackedStringArray({ "2", "Bob", "blue" }));
-	CHECK(csv->get_row_values(0)["name"] == "Ann");
-
-	csv->set_cell(0, 4, "x"); // Extends the row.
-	CHECK(csv->get_row(0).size() == 5);
-	CHECK(csv->get_cell(0, 3) == "");
-	csv->append_row(PackedStringArray({ "4", "Dan", "blue" }));
-	csv->insert_row(0, PackedStringArray({ "0", "Zed", "green" }));
-	CHECK(csv->get_cell(0, 1) == "Zed");
-	csv->remove_row(0);
-	csv->set_row(0, PackedStringArray({ "1", "Ann", "red" }));
-	CHECK(csv->get_row_count() == 4);
-	CHECK(csv->encode_to_text() == "id,name,team\n1,Ann,red\n2,Bob,blue\n3,Cleo,red\n4,Dan,blue\n");
-
-	// Without headers, every line is a row.
-	csv->set_headers(false);
-	csv->set_delimiter(";");
-	REQUIRE(csv->parse("a;b\n1;2\n") == OK);
-	CHECK(csv->get_header().is_empty());
-	CHECK(csv->get_row_count() == 2);
-	CHECK(csv->encode_to_text() == "a;b\n1;2\n");
-}
-
-TEST_CASE("[CSV] Insert and remove columns") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("id,name\n1,Ann\n2\n", true) == OK);
-	Array once;
-	once.push_back(Array());
-	SIGNAL_WATCH(*csv, CoreStringName(changed));
-
-	csv->insert_column(1, "team", "red");
-	SIGNAL_CHECK("changed", once);
-	CHECK(csv->get_parsed_text().is_empty()); // The kept text is dropped.
-	CHECK(csv->get_header() == PackedStringArray({ "id", "team", "name" }));
-	CHECK(csv->get_row(0) == PackedStringArray({ "1", "red", "Ann" }));
-	CHECK(csv->get_row(1) == PackedStringArray({ "2", "red" })); // A short row gets the value at its column.
-	csv->insert_column(3, "note"); // Appended without a value: short rows stay short.
-	CHECK(csv->get_header() == PackedStringArray({ "id", "team", "name", "note" }));
-	CHECK(csv->get_row(1) == PackedStringArray({ "2", "red" }));
-	CHECK(csv->encode_to_text() == "id,team,name,note\n1,red,Ann\n2,red\n");
-	csv->insert_column(4); // Appended without a name: the header still counts it.
-	CHECK(csv->get_column_count() == 5);
-	CHECK(csv->get_header() == PackedStringArray({ "id", "team", "name", "note", "" }));
-	csv->remove_column(4);
-
-	SIGNAL_DISCARD("changed");
-	csv->remove_column(3);
-	SIGNAL_CHECK("changed", once);
-	csv->remove_column(0);
-	CHECK(csv->get_header() == PackedStringArray({ "team", "name" }));
-	CHECK(csv->get_row(0) == PackedStringArray({ "red", "Ann" }));
-	CHECK(csv->get_row(1) == PackedStringArray({ "red" }));
-	SIGNAL_DISCARD("changed");
-
-	ERR_PRINT_OFF;
-	csv->insert_column(3);
-	csv->insert_column(-1);
-	csv->remove_column(2);
-	ERR_PRINT_ON;
-	SIGNAL_CHECK_FALSE("changed"); // Invalid indices change nothing.
-	SIGNAL_UNWATCH(*csv, CoreStringName(changed));
-	CHECK(csv->get_column_count() == 2);
-
-	// Without a header and without a name, only the rows change.
-	csv->set_headers(false);
-	REQUIRE(csv->parse("a,b\n") == OK);
-	csv->insert_column(0, String(), "x");
-	CHECK(csv->get_header().is_empty());
-	CHECK(csv->get_row(0) == PackedStringArray({ "x", "a", "b" }));
-	// A new, empty CSV gets its header from the names.
-	Ref<CSV> created;
-	created.instantiate();
-	created->insert_column(0, "id");
-	created->insert_column(1, "name");
-	CHECK(created->get_header() == PackedStringArray({ "id", "name" }));
-	CHECK(created->encode_to_text() == "id,name\n");
-}
-
 TEST_CASE("[XML] XMLElement view over the stored tree") {
 	Ref<XML> xml;
 	xml.instantiate();
@@ -221,15 +129,6 @@ TEST_CASE("[XML] XMLElement view over the stored tree") {
 TEST_CASE("[TextDataFile] Plain files load as format resources") {
 	register_text_data_test_types();
 
-	const String csv_path = TestUtils::get_temp_path("text_data_plain.csv");
-	write_file(csv_path, "name,level\nAnn,3\n");
-	const Ref<CSV> csv = ResourceLoader::load(csv_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(csv.is_valid());
-	CHECK(csv->get_cell(0, 1) == "3");
-	csv->append_row(PackedStringArray({ "Bob", "4" }));
-	REQUIRE(ResourceSaver::save(csv, csv_path) == OK);
-	CHECK(FileAccess::get_file_as_string(csv_path) == "name,level\nAnn,3\nBob,4\n");
-
 	const String xml_path = TestUtils::get_temp_path("text_data_plain.xml");
 	write_file(xml_path, "<list><entry/></list>");
 	CHECK(ResourceLoader::get_resource_type(xml_path) == "XML");
@@ -264,57 +163,6 @@ TEST_CASE("[TextDataFile] Type check reads only the head of big files") {
 	const Ref<Resource> ini = ResourceLoader::load(big_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(ini.is_valid());
 	CHECK(Dictionary(Dictionary(ini->get("data"))["data"]).size() == 20000);
-}
-
-TEST_CASE("[CSV] Blocks of cells for copy, paste and undo") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp,speed\nknight,100,4\narcher,60\n") == OK);
-
-	// Missing cells read as empty, rows past the end are left out.
-	const Array block = csv->get_cells(0, 1, 5, 2);
-	REQUIRE(block.size() == 2);
-	CHECK(PackedStringArray(block[0]) == PackedStringArray({ "100", "4" }));
-	CHECK(PackedStringArray(block[1]) == PackedStringArray({ "60", "" }));
-
-	// A pasted tab-separated block overwrites cells and appends rows.
-	Ref<CSV> tsv_format;
-	tsv_format.instantiate();
-	tsv_format->set_delimiter("\t");
-	tsv_format->set_headers(false);
-	const Array tsv = CSV::parse_string("70\t5\r\n50\t3\r\n", Ref<SerializerOptions>(), tsv_format);
-	csv->set_cells(1, 1, tsv);
-	CHECK(csv->get_row_count() == 3);
-	CHECK(csv->get_row(1) == PackedStringArray({ "archer", "70", "5" }));
-	CHECK(csv->get_row(2) == PackedStringArray({ "", "50", "3" }));
-
-	// Writing the old block back and removing the appended row restores the data (the table editor's undo).
-	Array old_block;
-	old_block.push_back(PackedStringArray({ "60", "" }));
-	csv->set_cells(1, 1, old_block);
-	csv->remove_row(2);
-	CHECK(csv->get_cell(1, 1) == "60");
-	CHECK(csv->get_row_count() == 2);
-
-	ERR_PRINT_OFF;
-	csv->set_cells(5, 0, tsv);
-	ERR_PRINT_ON;
-	CHECK(csv->get_row_count() == 2);
-}
-
-TEST_CASE("[CSV] Cells wider than the header survive a text round trip") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\n") == OK);
-	Array block;
-	block.push_back(PackedStringArray({ "90", "4", "fast" }));
-	csv->set_cells(0, 1, block);
-
-	// The text gets unnamed header columns, so parsing it again keeps every cell.
-	const String text = csv->encode_to_text();
-	CHECK(text == "name,hp,,\nknight,90,4,fast\n");
-	REQUIRE(csv->parse(text) == OK);
-	CHECK(csv->get_row(0) == PackedStringArray({ "knight", "90", "4", "fast" }));
 }
 
 } // namespace TestTextDataFile

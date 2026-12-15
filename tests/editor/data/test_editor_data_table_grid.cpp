@@ -34,8 +34,9 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/csv_format.h"
+#include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
@@ -56,10 +57,23 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 
 namespace TestEditorDataTableGrid {
 
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
+
+static String get_csv_cell(const Ref<TextFile> &p_csv, int p_row, const String &p_column) {
+	return Dictionary(Array(p_csv->get("data"))[p_row])[p_column];
+}
+
 // name, hp: Archer 40, Knight 55, Mage 30, Rogue 35, Monk 50.
-static Ref<FileDataTable> make_table(Ref<CSV> &r_csv) {
-	r_csv.instantiate();
-	CHECK(r_csv->parse("name,hp\nArcher,40\nKnight,55\nMage,30\nRogue,35\nMonk,50\n", true) == OK);
+static Ref<FileDataTable> make_table(Ref<TextFile> &r_csv) {
+	r_csv = make_csv("name,hp\nArcher,40\nKnight,55\nMage,30\nRogue,35\nMonk,50\n");
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(r_csv);
 	CHECK_FALSE(locations.is_empty());
 	return locations.is_empty() ? Ref<FileDataTable>() : FileDataTable::create(r_csv, locations[0]);
@@ -101,14 +115,12 @@ static String column_title(const Ref<Resource> &p_resource, const StringName &p_
 }
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] A file table shows its column names as titles") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	CHECK(csv->parse("display_name,hp\nArcher,40\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("display_name,hp\nArcher,40\n");
 	CHECK(column_title(csv, "display_name") == "display_name");
 }
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {
-	Ref<CSV> csv;
+	Ref<TextFile> csv;
 	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 
@@ -162,7 +174,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hit the table rows") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
+	Ref<TextFile> csv;
 	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_filter_text("m"); // Mage, Monk.
@@ -172,8 +184,8 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	const int row = grid->get_table_row(1);
 	CHECK_EQ(row, 4);
 	FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "51" });
-	CHECK(csv->get_cell(4, 1) == "51");
-	CHECK(csv->get_cell(1, 1) == "55");
+	CHECK(get_csv_cell(csv, 4, "hp") == "51");
+	CHECK(get_csv_cell(csv, 1, "hp") == "55");
 
 	// A removed row comes back shown, at its place.
 	FileDataTablesDock::edit_remove_rows(0, table, PackedInt32Array({ 2 }));
@@ -183,10 +195,10 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	CHECK_EQ(grid->get_shown_row_count(), 2);
 	CHECK_EQ(grid->get_table_row(0), 2);
 	CHECK(undo_redo->undo());
-	CHECK(csv->get_cell(4, 1) == "50");
+	CHECK(get_csv_cell(csv, 4, "hp") == "50");
 
 	// Another table starts without a filter.
-	Ref<CSV> other_csv;
+	Ref<TextFile> other_csv;
 	grid->set_source(make_table(other_csv));
 	CHECK(grid->get_filter_text().is_empty());
 	CHECK_EQ(grid->get_shown_row_count(), 5);
@@ -386,7 +398,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of t
 	grid->cancel_cell_edit();
 	memdelete(grid);
 
-	Ref<CSV> csv;
+	Ref<TextFile> csv;
 	Ref<FileDataTable> file = make_table(csv);
 	grid = make_grid(file);
 	CHECK(grid->edit_cell(2, 0));
@@ -398,14 +410,14 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of t
 }
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
-	Ref<CSV> csv;
+	Ref<TextFile> csv;
 	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->select_cell(4, 1);
 	CHECK_EQ(grid->get_selected_cell(), Vector2i(1, 4));
 	// The Script tab parses a shorter text: the table reloads without rows_removed.
-	CHECK(csv->parse("name,hp\nArcher,40\nKnight,55\n", true) == OK);
+	csv->set_text("name,hp\nArcher,40\nKnight,55\n");
 	CHECK_EQ(table->get_row_count(), 2);
 	CHECK(grid->get_selected_cell().y < table->get_row_count());
 	memdelete(grid);

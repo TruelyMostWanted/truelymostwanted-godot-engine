@@ -67,6 +67,7 @@ static const Sample samples[] = {
 	{ "YAML", "yaml", "# the server\nserver:\n  port: 8080\n  names: [a, { x: 1 }]\n", "{\"server\": {\"names\": [\"a\", {\"x\": 1}],\"port\": 8080}}", "a: 1\n", "a: 1\nb: [1\n", 2, "null" },
 #endif
 	{ "INI", "ini", "; the server\n[server]\nport=8080\n\n[items/0]\nx=1\n", "{\"items\": [{\"x\": \"1\"}],\"server\": {\"port\": \"8080\"}}", "a=1\n", "a=1\n[b\n", 2, "{}" },
+	{ "CSV", "csv", "id,note\n007,\"a, b\"\n8,\n9\n", "[{\"id\": \"007\",\"note\": \"a, b\"}, {\"id\": \"8\",\"note\": \"\"}, {\"id\": \"9\",\"note\": \"\"}]", "a\n1\n", "a\n1\n2,3\n", 3, "[]" },
 	{ "", "", "", "", "", "", 0, "" },
 };
 

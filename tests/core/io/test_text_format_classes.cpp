@@ -32,7 +32,7 @@
 
 TEST_FORCE_LINK(test_text_format_classes)
 
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
@@ -305,90 +305,25 @@ TEST_CASE("[ResourceTreeMapper] INI values: errors with line numbers") {
 	CHECK(ResourceTreeMapper::write_ini_values(invalid, ResourceTreeMapper::Options(), text, error) == ERR_INVALID_DATA);
 }
 
-TEST_CASE("[CSV] Parse with and without headers") {
-	const String text = "name,note\nAnn,\"a, b\"\r\nBob,\"line\nbreak \"\"quoted\"\"\"\nCleo\n";
-	Ref<CSV> headers_format;
-	headers_format.instantiate();
-	headers_format->set_headers(true);
-	Ref<SerializerOptions> headers = make_options();
-	Ref<CSV> csv;
-	csv.instantiate();
-	csv->set_headers(true);
-	REQUIRE(csv->parse(text) == OK);
-	CHECK(csv->get_header() == PackedStringArray({ "name", "note" }));
-	REQUIRE(csv->get_row_count() == 3);
-	CHECK(csv->get_cell(0, 1) == "a, b");
-	CHECK(csv->get_cell(1, 1) == "line\nbreak \"quoted\"");
-	CHECK(csv->get_row_values(2)["name"] == "Cleo");
-	CHECK(csv->get_row_values(2)["note"] == ""); // Missing cells are empty.
+TEST_CASE("[CSVText] Cells with separators, quotes and line breaks") {
+	Vector<Vector<String>> rows;
+	String error;
+	int line = 0;
+	REQUIRE(CSVText::parse_rows("name;note\nAnn;\"a; b\"\r\n007;\"line\nbreak \"\"quoted\"\"\"\n\nCleo\n", ';', rows, error, line) == OK);
+	REQUIRE(rows.size() == 4);
+	CHECK(rows[1] == Vector<String>{ "Ann", "a; b" });
+	CHECK(rows[2] == Vector<String>{ "007", "line\nbreak \"quoted\"" });
+	CHECK(rows[3] == Vector<String>{ "Cleo" });
+	CHECK(CSVText::write_row(rows[1], ';') == "Ann;\"a; b\"\n");
+	CHECK(CSVText::write_row(rows[2], ';') == "007;\"line\nbreak \"\"quoted\"\"\"\n");
+	CHECK(CSVText::write_row({ "a", "b c", "" }, '\t') == "a\tb c\t\n");
+	// A row of one empty cell is no blank line.
+	CHECK(CSVText::write_row({ "" }, ',') == "\"\"\n");
+	CHECK(CSVText::parse_rows("a\n\"\"\nb\n", ',').size() == 3);
 
-	const Array records = CSV::parse_string(text, headers, headers_format);
-	REQUIRE(records.size() == 3);
-	CHECK(Dictionary(records[0])["note"] == "a, b");
-
-	Ref<CSV> rows_format;
-	rows_format.instantiate();
-	rows_format->set_headers(false);
-	rows_format->set_delimiter(";");
-	Ref<SerializerOptions> rows_only = make_options();
-	const Array rows = CSV::parse_string("007;x\n1;2\n", rows_only, rows_format);
-	REQUIRE(rows.size() == 2);
-	CHECK(rows[0].get_type() == Variant::PACKED_STRING_ARRAY);
-	CHECK(PackedStringArray(rows[0])[0] == "007"); // Cells stay strings.
-	CHECK(PackedStringArray(rows[1])[1] == "2");
-}
-
-TEST_CASE("[CSV] Stringify and parse again") {
-	Array records;
-	Dictionary first;
-	first["name"] = "Ann";
-	first["note"] = "a, \"b\"";
-	records.push_back(first);
-	Dictionary second;
-	second["name"] = "Bob";
-	second["level"] = 3;
-	records.push_back(second);
-
-	Ref<CSV> headers_format;
-	headers_format.instantiate();
-	headers_format->set_headers(true);
-	Ref<SerializerOptions> headers = make_options();
-	const String text = CSV::stringify(records, headers, headers_format);
-	CHECK(text.begins_with("name,note,level\n"));
-	CHECK(text.contains("Ann,\"a, \"\"b\"\"\",\n"));
-	const Array back = CSV::parse_string(text, headers, headers_format);
-	REQUIRE(back.size() == 2);
-	CHECK(Dictionary(back[0])["note"] == "a, \"b\"");
-	CHECK(Dictionary(back[1])["level"] == "3");
-
-	Array rows;
-	rows.push_back(PackedStringArray({ "a", "b c", "" }));
-	rows.push_back(PackedStringArray({ "1", "2", "3" }));
-	Ref<CSV> plain_format;
-	plain_format.instantiate();
-	plain_format->set_headers(false);
-	plain_format->set_delimiter("\t");
-	Ref<SerializerOptions> plain = make_options();
-	const String tabbed = CSV::stringify(rows, plain, plain_format);
-	CHECK(tabbed == "a\tb c\t\n1\t2\t3\n");
-	CHECK(CSV::parse_string(tabbed, plain, plain_format) == rows);
-}
-
-TEST_CASE("[CSV] Errors with line numbers") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	csv->set_headers(true);
-	CHECK(csv->parse("a,b\n1,2\n3,\"open\n") == ERR_PARSE_ERROR);
-	CHECK(csv->get_error_line() == 3);
-	CHECK(csv->parse("a,b\n1,2,3\n") == ERR_PARSE_ERROR);
-	CHECK(csv->get_error_line() == 2);
-
-	Array mixed;
-	mixed.push_back(Dictionary());
-	mixed.push_back(5);
-	ERR_PRINT_OFF;
-	CHECK(CSV::stringify(mixed).is_empty());
-	ERR_PRINT_ON;
+	CHECK(CSVText::parse_rows("a,b\n1,2\n3,\"open\n", ',', rows, error, line) == ERR_PARSE_ERROR);
+	CHECK(line == 3);
+	CHECK_FALSE(error.is_empty());
 }
 
 } // namespace TestTextFormatClasses

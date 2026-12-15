@@ -36,12 +36,14 @@
 #include "../csv_serializer.h"
 #include "../csv_writer.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/data_layout.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/resource.h"
+#include "core/io/resource_loader.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -438,6 +440,66 @@ TEST_CASE("[CSV][DataTableReader] The row cursor reads text cells, leaves empty 
 	CHECK(reader->get_row_index() == 3);
 	reader.unref();
 	CHECK(DirAccess::remove_absolute(path) == OK);
+}
+
+TEST_CASE("[CSV] The data of the resource is one dictionary per line, the header decides (#879)") {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	REQUIRE(csv.is_valid());
+
+	// A column named "index" is a column like any other, every line has every column.
+	csv->set_text("index;name\n0;\"Ann; B\"\n\n1;\n2\n");
+	REQUIRE(csv->get_error_message().is_empty());
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "index", "0" }, { "name", "Ann; B" } }, Dictionary{ { "index", "1" }, { "name", "" } }, Dictionary{ { "index", "2" }, { "name", "" } } }));
+
+	struct Case {
+		const char *text;
+		int line;
+		int column;
+	};
+	const Case cases[] = {
+		{ "id,,hp\n1,2,3\n", 1, 4 }, // An empty name.
+		{ "id,\"hp\",hp\n1,2,3\n", 1, 9 }, // A repeated name.
+		{ "id,hp\n1,2\n3,4,5\n", 3, 0 }, // More cells than columns.
+		{ "id,hp\n1,\"2\n", 2, 3 }, // A quote that is not closed.
+	};
+	for (const Case &c : cases) {
+		csv->set_text(c.text);
+		CHECK_FALSE_MESSAGE(csv->get_error_message().is_empty(), c.text);
+		CHECK_MESSAGE(csv->get_error_line() == c.line, c.text);
+		CHECK_MESSAGE(csv->get_error_column() == c.column, c.text);
+		CHECK_MESSAGE(csv->get("data") == Variant(Array()), c.text);
+	}
+}
+
+TEST_CASE("[CSV] The resource of a .tsv file is separated by tabs, the Project Settings change no resource (#879)") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant header = settings->get_setting(CSVOptions::SETTING_HEADER);
+	const Variant separator = settings->get_setting(CSVOptions::SETTING_SEPARATOR);
+	settings->set_setting(CSVOptions::SETTING_HEADER, false);
+	settings->set_setting(CSVOptions::SETTING_SEPARATOR, ";");
+	const String path = TestUtils::get_temp_path("csv_resource.tsv");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("id\tfirst, middle, last\n1\tAnn, B, Lee\n"); // More commas than tabs.
+	}
+	const Variant expected = Array{ Dictionary{ { "id", "1" }, { "first, middle, last", "Ann, B, Lee" } } };
+	const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get("data") == expected);
+	const Ref<TextFile> tsv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	REQUIRE(tsv.is_valid());
+	CHECK(tsv->load(path) == OK);
+	CHECK(tsv->get("data") == expected);
+	tsv->set_text(tsv->get_text()); // An edit in a tab of the editor.
+	CHECK(tsv->get("data") == expected);
+	DirAccess::remove_absolute(path);
+
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	csv->set_text("id,name\n1,Ann\n");
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "id", "1" }, { "name", "Ann" } } }));
+	settings->set_setting(CSVOptions::SETTING_HEADER, header);
+	settings->set_setting(CSVOptions::SETTING_SEPARATOR, separator);
 }
 
 } // namespace TestCSV

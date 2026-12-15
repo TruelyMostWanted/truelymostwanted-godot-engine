@@ -32,7 +32,7 @@
 
 TEST_FORCE_LINK(test_translation)
 
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -197,47 +197,25 @@ TEST_CASE("[Translation] Plural rules parsing") {
 	}
 }
 
-TEST_CASE("[TranslationCSV] validate_translation() reports header problems, duplicate keys and missing translations") {
-	Ref<CSV> csv;
-	csv.instantiate();
+TEST_CASE("[TranslationCSV] The header tells a translation table from data and names its problems") {
+	CSVText::TranslationHeader header;
+	PackedStringArray messages;
 	// Column 2 is empty (invalid), 'xx' is an unknown language, '_notes' is ignored, '?context' is special.
-	REQUIRE(csv->parse("keys,en,,de,xx,_notes,?context\nHELLO,Hello,,Hallo,hi,note,\nBYE,Bye,,,bye,,\nHELLO,Hi again,,Hallo,hi,,\nHELLO,Hello,,Hallo,hi,,formal\n?pluralrule,,,,,,\n,,,,,,\n") == OK);
+	CSVText::check_translation_header({ "keys", "en", "", "de", "xx", "_notes", "?context" }, header, &messages);
+	CHECK(header.invalid_columns == Vector<int>{ 2 });
+	CHECK(header.unknown_columns == Vector<int>{ 4 });
+	CHECK(header.context_column == 6);
+	CHECK_FALSE(header.is_translation_table());
+	REQUIRE(messages.size() == 2);
+	CHECK(messages[0].begins_with("Invalid locale format"));
+	CHECK(messages[1].begins_with("Unknown language code"));
 
-	const Ref<DataResult> result = csv->validate_translation();
-	int invalid_locales = 0;
-	int duplicates = 0;
-	int missing = 0;
-	for (const String &message : result->get_warnings()) {
-		if (message.begins_with("Invalid locale format") || message.begins_with("Unknown language code")) {
-			invalid_locales++;
-		} else if (message == "Row 3: Key 'HELLO' is used twice.") {
-			duplicates++;
-		} else if (message == "Row 2: Missing translation of 'BYE' for locale 'de'.") {
-			missing++;
-		} else {
-			FAIL("Unexpected issue: ", message);
-		}
-	}
-	CHECK(invalid_locales == 2);
-	CHECK_MESSAGE(duplicates == 1, "The same key in another context is no duplicate.");
-	CHECK(missing == 1);
-}
-
-TEST_CASE("[TranslationCSV] validate_translation() of a data CSV and a CSV without header") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,health,speed\nknight,100,4\n") == OK);
-	Ref<DataResult> result = csv->validate_translation();
-	CHECK_MESSAGE(result->get_warnings().size() == 3, "Two unknown language codes and one 'not a translation table' issue, no row checks.");
-	CHECK(result->get_warnings()[2].begins_with("No column of the header starts with a known language code"));
-
-	csv->set_header(PackedStringArray());
-	result = csv->validate_translation();
-	CHECK(result->get_warnings().size() == 1);
-	CHECK(result->get_error_message().begins_with("A translation CSV needs a header row"));
-
-	REQUIRE(csv->parse("keys,en,fr\nHELLO,Hello,Bonjour\n") == OK);
-	CHECK(csv->validate_translation()->is_ok());
+	CSVText::TranslationHeader data_header;
+	CSVText::check_translation_header({ "name", "health", "speed" }, data_header);
+	CHECK_FALSE(data_header.is_translation_table());
+	CSVText::TranslationHeader good_header;
+	CSVText::check_translation_header({ "keys", "en", "fr" }, good_header);
+	CHECK(good_header.is_translation_table());
 }
 
 #ifdef TOOLS_ENABLED

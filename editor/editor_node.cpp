@@ -8846,10 +8846,12 @@ EditorNode::EditorNode() {
 		import_csv_translation.instantiate();
 		ResourceFormatImporter::get_singleton()->add_importer(import_csv_translation);
 
-		// Truely: data CSVs (#393).
-		Ref<ResourceImporterCSVDataset> import_csv_dataset;
-		import_csv_dataset.instantiate();
-		ResourceFormatImporter::get_singleton()->add_importer(import_csv_dataset);
+		// Truely: data CSVs (#393), with the class of the csv module.
+		if (ClassDB::class_exists("CSV")) {
+			Ref<ResourceImporterCSVDataset> import_csv_dataset;
+			import_csv_dataset.instantiate();
+			ResourceFormatImporter::get_singleton()->add_importer(import_csv_dataset);
+		}
 
 		Ref<ResourceImporterWAV> import_wav;
 		import_wav.instantiate();

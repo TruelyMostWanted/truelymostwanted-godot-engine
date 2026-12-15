@@ -35,7 +35,6 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/cfg_format.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
@@ -55,6 +54,16 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
 
 // The buttons anywhere below `p_node`.
 static void collect_buttons(const Node *p_node, int &r_count) {
@@ -76,12 +85,8 @@ static Ref<TextFile> make_ini(const String &p_text) {
 }
 
 TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: read-only, no dock buttons, the docks open with the file") {
-	Ref<CSV> data_csv;
-	data_csv.instantiate();
-	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
-	Ref<CSV> translation_csv;
-	translation_csv.instantiate();
-	REQUIRE(translation_csv->parse("keys,en,de\nHELLO,Hello,Hallo\n") == OK);
+	const Ref<TextFile> data_csv = make_csv("name,hp\nknight,100\narcher,80\n");
+	const Ref<TextFile> translation_csv = make_csv("keys,en,de\nHELLO,Hello,Hallo\n");
 	const Ref<TextFile> ini = make_ini("[player]\nhp=100\n\n[enemy]\nhp=50\n");
 	Ref<XML> xml;
 	xml.instantiate();
@@ -136,9 +141,7 @@ TEST_CASE("[FileDataTable] find() cost on large files") {
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
 	}
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse(csv_text) == OK);
+	const Ref<TextFile> csv = make_csv(csv_text);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
 	CHECK(FileDataTable::find(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;

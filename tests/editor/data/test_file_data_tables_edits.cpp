@@ -35,7 +35,6 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
@@ -50,6 +49,20 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "tests/test_utils.h"
 
 namespace TestFileDataTablesEdits {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
+
+static String get_csv_cell(const Ref<TextFile> &p_csv, int p_row, const String &p_column) {
+	return Dictionary(Array(p_csv->get("data"))[p_row])[p_column];
+}
 
 static Ref<FileDataTable> open_table(const Ref<Resource> &p_resource) {
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(p_resource);
@@ -70,9 +83,7 @@ static Ref<TextFile> make_ini(const String &p_text) {
 TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("name,hp\nknight,100\narcher,80\n");
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 
@@ -82,7 +93,7 @@ TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
 	CHECK(FileDataTablesDock::edit_insert_row(0, table, 1) == 1);
 	CHECK(table->get_row_count() == 3);
 	CHECK_FALSE(table->has_cell(1, 0));
-	CHECK(csv->get_row(1).size() == 2); // Empty cells, so the row is no blank line.
+	CHECK(Array(csv->get("data")).size() == 3); // Empty cells, so the row is no blank line.
 	FileDataTablesDock::edit_remove_rows(0, table, PackedInt32Array({ 2, 0, 2 }));
 	CHECK(table->get_row_count() == 1);
 	FileDataTablesDock::edit_rename_column(0, table, 1, "health");
@@ -100,7 +111,7 @@ TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
 	CHECK(table->get_cell(0, 0) == Variant("knight"));
 	CHECK(table->get_cell(1, 0) == Variant("archer"));
 	CHECK(table->get_cell(1, 1) == Variant("80"));
-	CHECK(csv->get_cell(0, 1) == "100");
+	CHECK(get_csv_cell(csv, 0, "hp") == "100");
 
 	while (undo_redo->redo()) {
 	}
@@ -245,9 +256,7 @@ TEST_CASE("[FileDataTablesDock] A plain value on the file root stays plain when 
 TEST_CASE("[FileDataTablesDock] Unchanged cells record nothing") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("name,hp\nknight,100\n");
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK_FALSE(FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "100" }));
@@ -270,16 +279,15 @@ TEST_CASE("[FileDataTablesDock] Unchanged cells record nothing") {
 TEST_CASE("[FileDataTablesDock] A row inserted into a CSV survives parsing its text again") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("name,hp\nknight,100\n");
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK(FileDataTablesDock::edit_insert_row(0, table, 1) == 1);
 	const String text = EditorDataDocument::get_text_of(csv.ptr());
 	// The Script tab parses the pushed text again (take_over_text()): the new row is a line of empty cells.
-	REQUIRE(csv->parse(text, true) == OK);
-	CHECK(csv->get_row_count() == 2);
+	csv->set_text(text);
+	REQUIRE(csv->get_error_message().is_empty());
+	CHECK(Array(csv->get("data")).size() == 2);
 	CHECK(table->get_row_count() == 2);
 
 	EditorDataDocument::test_undo_redo = nullptr;
@@ -296,9 +304,7 @@ TEST_CASE("[FileDataTablesDock] History ids come from one counter") {
 TEST_CASE("[FileDataTablesDock] Typing in one cell is one undo step") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("name,hp\nknight,100\narcher,80\n");
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	const int history = EditorDataDocument::create_history_id();
@@ -321,9 +327,7 @@ TEST_CASE("[FileDataTablesDock] Typing in one cell is one undo step") {
 TEST_CASE("[FileDataTablesDock] Column actions are undone, refused edits record nothing") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> source;
-	source.instantiate();
-	REQUIRE(source->parse("name,hp\nknight,100\narcher,many\n", true) == OK);
+	const Ref<TextFile> source = make_csv("name,hp\nknight,100\narcher,many\n");
 	Ref<FileDataTable> table = open_table(source);
 	REQUIRE(table.is_valid());
 
@@ -369,9 +373,7 @@ TEST_CASE("[FileDataTablesDock] Column actions are undone, refused edits record 
 TEST_CASE("[FileDataTablesDock] A row inserted with values is one undo step") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
+	const Ref<TextFile> csv = make_csv("name,hp\nknight,100\n");
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 
@@ -424,13 +426,11 @@ TEST_CASE("[FileDataTablesDock] A large edit is applied without asking when no e
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/undo_confirm_mb", 1);
-	Ref<CSV> csv;
-	csv.instantiate();
 	String text = "id,name\n";
 	for (int row = 0; row < 20000; row++) {
 		text += vformat("%d,Unit %d\n", row, row);
 	}
-	REQUIRE(csv->parse(text, true) == OK);
+	const Ref<TextFile> csv = make_csv(text);
 	Ref<FileDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	const int history = EditorDataDocument::create_history_id();

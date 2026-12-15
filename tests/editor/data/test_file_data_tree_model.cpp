@@ -34,14 +34,25 @@ TEST_FORCE_LINK(test_file_data_tree_model)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/csv_format.h"
 #include "core/io/data_layout_column.h"
 #include "core/io/json.h"
+#include "core/io/text_file.h"
+#include "core/object/class_db.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tree_model.h"
 
 namespace TestFileDataTreeModel {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
 
 static PackedStringArray path_of(std::initializer_list<String> p_segments) {
 	PackedStringArray path;
@@ -78,8 +89,7 @@ static Ref<JSON> make_json(const String &p_text) {
 }
 
 TEST_CASE("[FileDataTreeModel] A CSV is no tree file, a JSON is") {
-	Ref<CSV> csv;
-	csv.instantiate();
+	const Ref<TextFile> csv = make_csv(String());
 	csv->set_path_cache("res://test_file_data_tree_model.csv");
 	CHECK_FALSE(FileDataTreeModel::is_tree_file(csv));
 	CHECK_FALSE(FileDataTreeModel::is_tree_file(Ref<Resource>()));

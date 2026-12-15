@@ -35,7 +35,6 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/dir_access.h"
@@ -43,6 +42,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -71,6 +71,16 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #endif
 
 namespace TestFileDataTablesDock {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
 
 static Ref<DataLayout> make_layout(const StringName &p_name, Variant::Type p_type) {
 	Ref<DataLayoutColumn> column;
@@ -113,9 +123,8 @@ static void check_opens_in_tables(const Ref<Resource> &p_file, bool p_tables) {
 TEST_CASE("[FileDataTablesDock][CSV] Every CSV opens in the Tables dock, a CSV with a path column too, never in the Tree dock") {
 	const char *texts[] = { "id,name\n1,Knight\n", "Path,Key,Value\nunits/knight,hp,100\nunits/archer,hp,60\n", "", "a,b\n\"open,1\n" };
 	for (const char *text : texts) {
-		Ref<CSV> csv;
-		csv.instantiate();
-		csv->parse(String(text), true);
+		const Ref<TextFile> csv = make_csv(String());
+		csv->set_text(text);
 		csv->set_path_cache("res://test_file_data_tables_dock_open.csv");
 		CHECK(FileDataTablesDock::can_open_automatically(csv.ptr()));
 		CHECK_FALSE(FileDataTreeDock::can_open_automatically(csv.ptr()));
@@ -281,8 +290,7 @@ TEST_CASE("[FileDataTablesDock] The dock shows files that hold a table") {
 	CHECK(FileDataTablesDock::can_show(json.ptr()));
 	REQUIRE(json->parse(R"(3)") == OK);
 	CHECK_FALSE(FileDataTablesDock::can_show(json.ptr())); // A scalar is no table.
-	Ref<CSV> csv;
-	csv.instantiate();
+	const Ref<TextFile> csv = make_csv(String());
 	CHECK(FileDataTablesDock::can_show(csv.ptr())); // An empty CSV says why it is empty.
 }
 
@@ -419,8 +427,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 		CHECK_FALSE(first_column);
 	}
 	// An empty CSV is a table without columns: it opens here and offers its first column.
-	Ref<CSV> csv;
-	csv.instantiate();
+	const Ref<TextFile> csv = make_csv(String());
 	check_opens_in_tables(make_format("CSV", ""), true);
 	String hint;
 	bool first_column = false;

@@ -34,7 +34,6 @@ TEST_FORCE_LINK(test_file_data_table)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/csv_format.h"
 #include "core/io/data_operation.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -49,6 +48,20 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "tests/test_utils.h"
 
 namespace TestFileDataTable {
+
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
+}
+
+static String get_csv_cell(const Ref<TextFile> &p_csv, int p_row, const String &p_column) {
+	return Dictionary(Array(p_csv->get("data"))[p_row])[p_column];
+}
 
 typedef FileDataTable::Location Location;
 
@@ -190,16 +203,14 @@ TEST_CASE("[FileDataTable] Document of JSON: Key column, plain values, the rest 
 
 TEST_CASE("[FileDataTable] CSV: cells are text as written, a layout types the columns, an edit writes only its cell") {
 	const String text = "id,name\n007,Knight\n2\n";
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse(text, true) == OK);
+	const Ref<TextFile> csv = make_csv(text);
 	Ref<FileDataTable> table = open_table(csv);
 	CHECK(table->is_csv());
 	CHECK(table->get_column_type(0) == Variant::STRING);
 	CHECK(table->get_cell(0, 0) == Variant("007")); // No layout: the text as written.
 	CHECK(table->get_cell(0, 1) == Variant("Knight"));
 	CHECK_FALSE(table->has_cell(1, 1)); // Past the end of a short row.
-	CHECK(csv->get_parsed_text() == text);
+	CHECK(csv->get_text() == text);
 
 	// The layout types the column when every cell converts; the layout itself is not taken into the file.
 	Ref<DataLayout> layout;
@@ -219,34 +230,32 @@ TEST_CASE("[FileDataTable] CSV: cells are text as written, a layout types the co
 	// One edit elsewhere: the spelling `007` of the untouched cell stays in the file.
 	table->get_table()->set_cell(1, 1, "Archer");
 	table->flush();
-	CHECK(csv->get_parsed_text().contains("007,Knight"));
-	CHECK(csv->get_parsed_text().contains("2,Archer"));
-	CHECK(csv->get_cell(1, 1) == "Archer");
+	CHECK(csv->get_text().contains("007,Knight"));
+	CHECK(csv->get_text().contains("2,Archer"));
+	CHECK(get_csv_cell(csv, 1, "name") == "Archer");
 	table->get_table()->erase_cell(1, 1);
 	table->flush();
 	CHECK_FALSE(table->has_cell(1, 1));
-	CHECK(csv->get_parsed_text().contains("007,Knight"));
+	CHECK(csv->get_text().contains("007,Knight"));
 	table->get_table()->set_cell(1, 1, "Archer");
 	table->get_table()->add_column("hp", Variant::STRING);
 	table->get_table()->set_cell(1, 2, "80");
 	table->flush();
-	CHECK(csv->get_header() == PackedStringArray({ "id", "name", "hp" }));
+	CHECK(csv->get_text().begins_with("id,name,hp\n"));
 	table->get_table()->rename_column(2, "health");
 	table->flush();
-	CHECK(csv->get_header()[2] == "health");
+	CHECK(csv->get_text().begins_with("id,name,health\n"));
 	table->get_table()->add_row(Dictionary{ { "id", 3 } });
 	table->flush();
-	CHECK(csv->get_row_count() == 3);
-	CHECK(csv->get_cell(2, 0) == "3");
+	CHECK(Array(csv->get("data")).size() == 3);
+	CHECK(get_csv_cell(csv, 2, "id") == "3");
 	table->get_table()->remove_rows(0);
 	table->flush();
-	CHECK(csv->get_cell(0, 0) == "2");
+	CHECK(get_csv_cell(csv, 0, "id") == "2");
 	CHECK(table->get_row_count() == 2);
 
 	// A header without a row is a table with its columns (#874 A8): the first column of an empty file is a header line.
-	Ref<CSV> header_only;
-	header_only.instantiate();
-	REQUIRE(header_only->parse("id;name\n", true) == OK);
+	const Ref<TextFile> header_only = make_csv("id;name\n");
 	Ref<FileDataTable> empty = open_table(header_only);
 	REQUIRE(empty.is_valid());
 	CHECK(empty->get_row_count() == 0);
@@ -254,7 +263,7 @@ TEST_CASE("[FileDataTable] CSV: cells are text as written, a layout types the co
 	CHECK(empty->get_column_name(1) == StringName("name"));
 	empty->get_table()->add_column("hp", Variant::STRING);
 	empty->flush();
-	CHECK(header_only->get_parsed_text() == "id;name;hp\n");
+	CHECK(header_only->get_text() == "id;name;hp\n");
 }
 
 TEST_CASE("[FileDataTable] TSV: the tab separates whatever the cells hold, an edit keeps it") {
@@ -274,7 +283,7 @@ TEST_CASE("[FileDataTable] TSV: the tab separates whatever the cells hold, an ed
 	CHECK(Dictionary(rows[0]).get("first, middle, last", Variant()) == Variant("Ann, B, Lee"));
 	CHECK(Array(format->read_file(path)->get_value()).size() == 2);
 
-	const Ref<CSV> tsv = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	const Ref<TextFile> tsv = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(tsv.is_valid());
 	tsv->set_path_cache(path);
 	const Ref<FileDataTable> table = open_table(tsv);

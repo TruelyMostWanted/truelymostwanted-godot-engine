@@ -31,7 +31,6 @@
 #pragma once
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
@@ -55,6 +54,18 @@ public:
 	};
 
 	bool ini_plain_values = false; // INI values without type syntax.
+	String csv_delimiter; // Empty: the one of the Project Settings.
+	bool csv_headers = true;
+
+	ResourceTreeMapper::Options get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
+		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, p_text_format);
+		options.ini_plain_values = ini_plain_values;
+		if (!csv_delimiter.is_empty()) {
+			options.csv_delimiter = csv_delimiter;
+		}
+		options.csv_headers = csv_headers;
+		return options;
+	}
 
 	static String get_format_file_extension(Format p_format) {
 		if (int(p_format) < 0 || p_format >= FORMAT_MAX) {
@@ -150,9 +161,7 @@ public:
 	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
 		String text;
 		String error;
-		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, p_text_format);
-		options.ini_plain_values = ini_plain_values;
-		if (write_format(p_format, p_resource, options, text, error) != OK) {
+		if (write_format(p_format, p_resource, get_options(p_options, p_text_format), text, error) != OK) {
 			ERR_PRINT(error);
 			return String();
 		}
@@ -162,7 +171,7 @@ public:
 	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
 		Ref<Resource> resource;
 		String error;
-		if (parse_format(p_format, p_text, p_type_hint, SerializerOptions::get_text_options(p_options, p_text_format), resource, error) != OK) {
+		if (parse_format(p_format, p_text, p_type_hint, get_options(p_options, p_text_format), resource, error) != OK) {
 			ERR_PRINT(error);
 			return Ref<Resource>();
 		}

@@ -32,7 +32,6 @@
 
 TEST_FORCE_LINK(test_resource_tree_mapper)
 
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -470,12 +469,11 @@ TEST_CASE("[ResourceTreeMapper] CSV round trip") {
 	check_entry(loaded_entries[1], "Cleo, \"the\" 2nd", 2, 6);
 
 	SUBCASE("Other delimiter") {
-		Ref<CSV> semicolon_csv;
-		semicolon_csv.instantiate();
-		semicolon_csv->set_delimiter(";");
-		const String semicolons = serializer->serialize(list, TextTreeShim::FORMAT_CSV, Ref<SerializerOptions>(), semicolon_csv);
+		TextTreeShim semicolon_csv;
+		semicolon_csv.csv_delimiter = ";";
+		const String semicolons = semicolon_csv.serialize(list, TextTreeShim::FORMAT_CSV);
 		CHECK(semicolons.begins_with("name;level;"));
-		const Ref<TextFormatList> back = serializer->deserialize(semicolons, TextTreeShim::FORMAT_CSV, "TextFormatList", Ref<SerializerOptions>(), semicolon_csv);
+		const Ref<TextFormatList> back = semicolon_csv.deserialize(semicolons, TextTreeShim::FORMAT_CSV, "TextFormatList");
 		REQUIRE(back.is_valid());
 		CHECK(back->get_entries().size() == 2);
 	}
@@ -588,10 +586,6 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	CHECK_FALSE(options->is_sort_keys());
 	CHECK_FALSE(options->is_full_precision_floats());
 	// The formats carry the text defaults.
-	Ref<CSV> csv_format;
-	csv_format.instantiate();
-	CHECK(csv_format->get_delimiter() == ",");
-	CHECK(csv_format->has_headers());
 	Ref<XML> xml_format;
 	xml_format.instantiate();
 	CHECK(xml_format->has_declaration());
@@ -702,14 +696,13 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		TypedArray<TextFormatEntry> entries;
 		entries.push_back(make_entry("Bob", 1, 0));
 		list->set_entries(entries);
-		Ref<CSV> csv_format;
-		csv_format.instantiate();
-		csv_format->set_delimiter(";");
-		CHECK(serializer->serialize(list, TextTreeShim::FORMAT_CSV, options, csv_format).begins_with("name;level;"));
-		csv_format->set_headers(false);
-		const String text = serializer->serialize(list, TextTreeShim::FORMAT_CSV, options, csv_format);
+		TextTreeShim csv_format;
+		csv_format.csv_delimiter = ";";
+		CHECK(csv_format.serialize(list, TextTreeShim::FORMAT_CSV, options).begins_with("name;level;"));
+		csv_format.csv_headers = false;
+		const String text = csv_format.serialize(list, TextTreeShim::FORMAT_CSV, options);
 		CHECK(text.begins_with("Bob;1;"));
-		const Ref<TextFormatList> back = serializer->deserialize(text, TextTreeShim::FORMAT_CSV, "TextFormatList", options, csv_format);
+		const Ref<TextFormatList> back = csv_format.deserialize(text, TextTreeShim::FORMAT_CSV, "TextFormatList", options);
 		REQUIRE(back.is_valid());
 		REQUIRE(back->get_entries().size() == 1);
 		check_entry(back->get_entries()[0], "Bob", 1, 0);

@@ -63,7 +63,7 @@ private:
 
 	void _fail(Error p_error, const String &p_message, int p_line, int p_column);
 	// 1: a record was read, 0: the end of the file, -1: an error (set).
-	int _read_cells(LocalVector<String> &r_cells);
+	int _read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cell_columns = nullptr);
 	char _detect_separator();
 	bool _read_header();
 	void _start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_options);

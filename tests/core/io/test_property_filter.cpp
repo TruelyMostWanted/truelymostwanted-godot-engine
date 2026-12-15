@@ -33,7 +33,6 @@
 TEST_FORCE_LINK(test_property_filter)
 
 #include "core/error/error_macros.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
@@ -315,26 +314,12 @@ TEST_CASE("[PropertyFilter] Null options, an empty entry and a missing nested fi
 	CHECK_FALSE(column_names(table).has(""));
 }
 
-TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	CHECK(csv->get_delimiter() == ",");
-	CHECK(csv->has_headers());
-	csv->set_delimiter(";");
+TEST_CASE("[SerializerOptions] The defaults filter nothing") {
 	Ref<SerializerOptions> options;
 	options.instantiate();
 	CHECK(options->get_property_filter().is_empty());
 	CHECK(options->get_filter_mode() == SerializerOptions::FILTER_INCLUDE_ONLY);
 	CHECK(options->get_nested_mode() == SerializerOptions::NESTED_DEFAULT);
-	Array rows;
-	rows.push_back(Dictionary{ { "a", 1 }, { "b", 2 } });
-	CHECK(CSV::stringify(rows, options, csv).begins_with("a;b"));
-	csv->apply_path_defaults("x.tsv");
-	CHECK(csv->get_delimiter() == ";"); // Only a default comma becomes a tab.
-	Ref<CSV> tsv;
-	tsv.instantiate();
-	tsv->apply_path_defaults("x.tsv");
-	CHECK(tsv->get_delimiter() == "\t");
 }
 
 } // namespace TestPropertyFilter

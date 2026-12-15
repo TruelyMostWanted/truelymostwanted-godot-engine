@@ -33,7 +33,6 @@
 TEST_FORCE_LINK(test_localization_catalog)
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"

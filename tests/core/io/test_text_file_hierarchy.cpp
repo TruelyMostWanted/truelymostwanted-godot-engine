@@ -34,7 +34,6 @@ TEST_FORCE_LINK(test_text_file_hierarchy)
 
 #include "core/config/engine.h"
 #include "core/io/cfg_format.h"
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -52,7 +51,7 @@ namespace TestTextFileHierarchy {
 TEST_CASE("[TextFile] Class tree") {
 	CHECK(ClassDB::is_parent_class("TextDataFile", "TextFile"));
 	CHECK(ClassDB::is_parent_class("TextFile", "Resource"));
-	for (const String type : { "CSV", "CFG", "XML" }) {
+	for (const String type : { "CFG", "XML" }) {
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextDataFile"), type);
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextFile"), type);
 	}
@@ -159,9 +158,9 @@ TEST_CASE("[TextFile] Each type saves only with its own extension") {
 }
 
 TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
-	for (const String extension : { "csv" }) {
+	for (const String extension : { "cfg" }) {
 		const String file = TestUtils::get_temp_path("text_file_reload." + extension);
-		const String old_text = "a\n1\n";
+		const String old_text = "a=1\n";
 		const String new_text = old_text.replace("1", "2");
 		{
 			Ref<FileAccess> access = FileAccess::open(file, FileAccess::WRITE);

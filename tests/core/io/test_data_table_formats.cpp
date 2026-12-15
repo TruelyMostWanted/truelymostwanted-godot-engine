@@ -33,7 +33,6 @@
 
 TEST_FORCE_LINK(test_data_table_formats)
 
-#include "core/io/csv_format.h"
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
@@ -65,15 +64,6 @@ TEST_CASE("[DataTable][Formats] validate() checks the key column") {
 	REQUIRE(result->get_warnings().size() == 2);
 	CHECK(result->get_warnings()[0].begins_with("Row 3:")); // The key "a" of row 3 is used by row 1.
 	CHECK(result->get_warnings()[1].begins_with("Row 4:")); // Row 4 has no key.
-}
-
-TEST_CASE("[DataTable][Formats] A one-column CSV keeps an empty row") {
-	const String text = CSV::stringify(Array{ Array{ "a" }, Array{ "" }, Array{ "b" } });
-	CHECK(text == "a\n\"\"\nb\n");
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse(text) == OK);
-	CHECK(csv->get_row_count() == 2); // The first line is the header.
 }
 
 TEST_CASE("[DataTable] Shape rule: containers as records") {

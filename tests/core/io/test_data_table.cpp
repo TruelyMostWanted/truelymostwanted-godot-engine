@@ -33,7 +33,6 @@
 
 TEST_FORCE_LINK(test_data_table)
 
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_format_binary.h"

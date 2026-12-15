@@ -33,7 +33,6 @@
 #include "core/config/project_settings.h"
 #include "core/error/error_list.h"
 #include "core/input/input_event.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"

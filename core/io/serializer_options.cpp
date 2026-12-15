@@ -30,20 +30,16 @@
 
 #include "serializer_options.h"
 
-#include "core/io/csv_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 
-// Text options of the format resources (XML.indent, CSV.delimiter, ...): the typed getters of the classes.
+// Text options of the format resources (XML.indent, ...): the typed getters of the classes.
 static void _apply_format_options(ResourceTreeMapper::Options &r_options, const Ref<Resource> &p_format) {
 	if (p_format.is_null()) {
 		return;
 	}
-	if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
-		r_options.csv_delimiter = csv->get_delimiter();
-		r_options.csv_headers = csv->has_headers();
-	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
+	if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
 		r_options.indent = xml->get_indent();
 		r_options.xml_declaration = xml->has_declaration();
 		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;

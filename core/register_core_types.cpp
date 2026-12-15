@@ -50,7 +50,6 @@
 #include "core/input/shortcut.h"
 #include "core/io/cfg_format.h"
 #include "core/io/config_file.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_layout.h"
 #include "core/io/data_mapper.h"
 #include "core/io/data_operation.h"
@@ -153,8 +152,6 @@ static Ref<ResourceFormatSaverJSON> resource_saver_json;
 static Ref<ResourceFormatLoaderJSON> resource_loader_json;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
-static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_csv;
-static Ref<ResourceFormatSaverTextData> resource_saver_text_data_csv;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_xml;
 static Ref<ResourceFormatLoaderPck> resource_loader_pck;
@@ -344,15 +341,11 @@ void register_core_types() {
 		ResourceLoader::add_resource_format_loader(resource_loader_json);
 	}
 
-	// Plain data files (no type marker) as CSV and XML resources, after the text-tree loaders above.
+	// Plain data files (no type marker) as XML resources, after the text-tree loaders above.
 	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
 	resource_saver_text_data_cfg.instantiate("CFG");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_cfg);
-	resource_loader_text_data_csv.instantiate("CSV", Vector<String>{ "csv", "tsv" });
-	ResourceLoader::add_resource_format_loader(resource_loader_text_data_csv);
-	resource_saver_text_data_csv.instantiate("CSV");
-	ResourceSaver::add_resource_format_saver(resource_saver_text_data_csv);
 	resource_loader_text_data_xml.instantiate("XML", Vector<String>{ "xml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_xml);
 	resource_saver_text_data_xml.instantiate("XML");
@@ -419,7 +412,6 @@ void register_core_types() {
 	GDREGISTER_CLASS(XMLElement);
 	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(CFG);
-	GDREGISTER_CLASS(CSV);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);
@@ -728,10 +720,6 @@ void unregister_core_types() {
 	resource_loader_text_data_cfg.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);
 	resource_saver_text_data_cfg.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_csv);
-	resource_loader_text_data_csv.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_csv);
-	resource_saver_text_data_csv.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_xml);
 	resource_loader_text_data_xml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_xml);

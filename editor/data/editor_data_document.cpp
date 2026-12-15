@@ -32,7 +32,6 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/cfg_format.h"
-#include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_load_task.h"
