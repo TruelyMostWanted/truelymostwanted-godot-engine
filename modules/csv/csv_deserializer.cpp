@@ -39,6 +39,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 
 namespace {
@@ -154,8 +155,34 @@ static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layo
 	}
 }
 
-// All records of a reader as rows; an empty cell is left out (the variable keeps its class default).
-static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows) {
+// The empty value of a column the layout types as a text or a list: CSV writes that value as an empty cell (#814).
+static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layout) {
+	HashMap<String, Variant> values;
+	if (p_layout.is_null()) {
+		return values;
+	}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null()) {
+			continue;
+		}
+		const Variant::Type type = column->get_value_type();
+		const bool text_or_list = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
+		if (text_or_list) {
+			Variant empty;
+			Callable::CallError call_error;
+			Variant::construct(type, empty, nullptr, 0, call_error);
+			values.insert(String(column->get_name()), empty);
+		}
+	}
+	return values;
+}
+
+// All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
+// any other empty cell is left out (the variable keeps its class default).
+static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
+	const HashMap<String, Variant> empty_values = _empty_cell_values(p_layout);
 	while (true) {
 		const Array batch = p_reader->read_records(1024);
 		if (batch.is_empty()) {
@@ -167,6 +194,8 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows)
 			for (const Variant &key : record.get_key_list()) {
 				if (!String(record[key]).is_empty()) {
 					row[key] = record[key];
+				} else if (const Variant *empty = empty_values.getptr(String(key))) {
+					row[key] = *empty;
 				}
 			}
 			r_rows.push_back(row);
@@ -175,7 +204,7 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows)
 	return p_reader->get_result();
 }
 
-static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, Array &r_rows, PackedStringArray &r_warnings) {
+static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, Array &r_rows, PackedStringArray &r_warnings) {
 	if (p_table.get_type() == Variant::ARRAY) {
 		r_rows = p_table;
 		return DataResult::create(Variant(), OK);
@@ -184,7 +213,7 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 		return _fail(ERR_INVALID_DATA, vformat("The table \"%s\" is neither CSV text nor a list of records.", p_name));
 	}
 	const Ref<CSVReader> reader = CSVReader::open_text(p_table, p_options);
-	const Ref<DataResult> result = _read_rows(reader, r_rows);
+	const Ref<DataResult> result = _read_rows(reader, p_typing, r_rows);
 	r_warnings.append_array(result->get_warnings());
 	if (!result->is_ok()) {
 		return DataResult::create(Variant(), result->get_error(), vformat("Table \"%s\": %s", p_name, result->get_error_message()), result->get_error_line(), result->get_error_column());
@@ -226,8 +255,13 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			table_options = p_options->duplicate();
 			table_options->set_layout(p_layout.is_valid() ? p_layout : p_request.element_layout);
 		}
+		// The layout that types the empty cells: the given one, else the one of the type (#814).
+		Ref<DataLayout> typing;
+		if (name == main_name) {
+			typing = p_layout.is_valid() ? p_layout : (p_options->get_layout().is_valid() ? p_options->get_layout() : p_request.element_layout);
+		}
 		Array rows;
-		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, rows, warnings);
+		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, rows, warnings);
 		if (!result->is_ok()) {
 			return result;
 		}
@@ -382,7 +416,7 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	}
 	const Ref<CSVReader> reader = CSVReader::open(p_path, main_options);
 	Array main_rows;
-	const Ref<DataResult> read = _read_rows(reader, main_rows);
+	const Ref<DataResult> read = _read_rows(reader, layout.is_valid() ? layout : request.element_layout, main_rows);
 	if (!read->is_ok()) {
 		return DataResult::create(Variant(), read->get_error(), vformat("\"%s\": %s", p_path, read->get_error_message()), read->get_error_line(), read->get_error_column());
 	}
@@ -397,7 +431,7 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		inner_options->set_header(true);
 		const Ref<CSVReader> inner_reader = CSVReader::open(inner_path, inner_options);
 		Array inner_rows;
-		const Ref<DataResult> inner_read = _read_rows(inner_reader, inner_rows);
+		const Ref<DataResult> inner_read = _read_rows(inner_reader, Ref<DataLayout>(), inner_rows);
 		if (!inner_read->is_ok()) {
 			return DataResult::create(Variant(), inner_read->get_error(), vformat("\"%s\": %s", inner_path, inner_read->get_error_message()), inner_read->get_error_line(), inner_read->get_error_column());
 		}

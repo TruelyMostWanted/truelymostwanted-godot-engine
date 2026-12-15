@@ -330,6 +330,49 @@ TEST_CASE("[CSV] Without a header line, the layout names the columns: a round tr
 	CHECK(first_back->get_tags() == PackedStringArray({ "sharp", "steel" }));
 	CHECK(second_back->get_item_name().is_empty());
 	CHECK(second_back->get_tags().is_empty());
+	// Read without a type: the empty list of the second record must not turn into null.
+	const Ref<DataResult> plain = CSVDeserializer::try_deserialize(text, Variant(), options);
+	REQUIRE(plain->is_ok());
+	const Array records = plain->get_value();
+	REQUIRE(records.size() == 2);
+	const Variant tags = Dictionary(records[1]).get("tags", Variant());
+	CHECK_MESSAGE(tags.get_type() != Variant::NIL, "The empty list reads back as null.");
+	CHECK(tags.get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(Dictionary(records[1]).get("item_name", Variant()) == Variant(String()));
+	CHECK_MESSAGE(plain->get_warnings().is_empty(), "An empty cell of a typed column is not missing.");
+}
+
+TEST_CASE("[CSV] With a header line, an empty cell of a typed column reads as the empty value; without a layout it stays absent") {
+	_register_test_classes();
+	const String text = "item_name,tags\nsword,\"sharp,steel\"\n,\n";
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_layout(DataLayout::create_from_class(String("CsvTagged")));
+	REQUIRE(options->get_layout().is_valid());
+	const Ref<DataResult> typed = CSVDeserializer::try_deserialize(text, Variant(), options);
+	REQUIRE(typed->is_ok());
+	const Array records = typed->get_value();
+	REQUIRE(records.size() == 2);
+	const Dictionary second = records[1];
+	CHECK(second.get("tags", Variant()).get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(PackedStringArray(second.get("tags", Variant())).is_empty());
+	CHECK(second.get("item_name", Variant()) == Variant(String()));
+	CHECK_MESSAGE(typed->get_warnings().is_empty(), "An empty cell of a typed column is not missing.");
+
+	// Into a class: the class layout types the empty cells.
+	TypedArray<CsvTagged> back;
+	const Ref<DataResult> into = CSVDeserializer::try_deserialize_into(text, back);
+	CHECK_MESSAGE(into->is_ok(), into->get_error_message());
+	REQUIRE(back.size() == 2);
+	CHECK(Ref<CsvTagged>(back[1])->get_tags().is_empty());
+
+	// No layout: the empty cells stay absent.
+	const Ref<DataResult> plain = CSVDeserializer::try_deserialize(text);
+	REQUIRE(plain->is_ok());
+	const Array plain_records = plain->get_value();
+	REQUIRE(plain_records.size() == 2);
+	CHECK_FALSE(Dictionary(plain_records[1]).has("tags"));
+	CHECK_FALSE(Dictionary(plain_records[1]).has("item_name"));
 }
 
 } // namespace TestCSV
