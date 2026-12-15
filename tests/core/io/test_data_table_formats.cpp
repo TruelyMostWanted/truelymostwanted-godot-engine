@@ -490,9 +490,9 @@ TEST_CASE("[DataTable] A number beyond double or 64 bits infers as text and prin
 	CHECK(table->get_cell(0, 2) == Variant("99999999999999999999"));
 
 	Variant value;
-	CHECK_FALSE(DataTableColumn::text_to_type(Variant::FLOAT, "1e999", value));
-	CHECK_FALSE(DataTableColumn::text_to_type(Variant::INT, "99999999999999999999", value));
-	CHECK(DataTableColumn::text_to_type(Variant::FLOAT, "1e-999", value));
+	CHECK_FALSE(DataTable::text_to_type(Variant::FLOAT, "1e999", value));
+	CHECK_FALSE(DataTable::text_to_type(Variant::INT, "99999999999999999999", value));
+	CHECK(DataTable::text_to_type(Variant::FLOAT, "1e-999", value));
 	CHECK(double(value) == 0.0);
 	CHECK(errors.messages.is_empty());
 }

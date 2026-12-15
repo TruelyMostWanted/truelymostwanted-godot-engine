@@ -30,6 +30,7 @@
 
 #include "record_writer.h"
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/io/dir_access.h"
 #include "core/io/ini_format.h"
@@ -194,7 +195,7 @@ PackedStringArray RecordWriter::get_columns() const {
 }
 
 String RecordWriter::_key_text() const {
-	return key_index >= 0 ? DataTableColumn::value_to_text(cells[key_index]) : String();
+	return key_index >= 0 ? DataTable::value_to_text(cells[key_index]) : String();
 }
 
 Dictionary RecordWriter::_record_tree(bool p_skip_null) const {
@@ -453,7 +454,7 @@ Error CSVRecordWriter::_write_record() {
 			_write_delimiter();
 		}
 		if (present[column]) {
-			_write_field(DataTableColumn::value_to_text(cells[column]));
+			_write_field(DataTable::value_to_text(cells[column]));
 		}
 	}
 	_write_ascii("\n");

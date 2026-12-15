@@ -71,7 +71,7 @@ static Variant::Type _sqlite_type_of_declared(const String &p_declared) {
 	}
 	// The Godot type names first: `PackedInt32Array` contains "INT".
 	for (int type = 0; type < Variant::VARIANT_MAX; type++) {
-		if (DataTableColumn::is_data_type(Variant::Type(type)) && Variant::get_type_name(Variant::Type(type)) == p_declared) {
+		if (DataTable::is_data_type(Variant::Type(type)) && Variant::get_type_name(Variant::Type(type)) == p_declared) {
 			return Variant::Type(type);
 		}
 	}
@@ -168,7 +168,7 @@ static Error _sqlite_write_rows(sqlite3 *p_db, const DataTableRowSource &p_sourc
 					sqlite3_bind_null(statement, column + 1);
 					break;
 				default: {
-					const CharString text = DataTableColumn::value_to_text(value).utf8();
+					const CharString text = DataTable::value_to_text(value).utf8();
 					sqlite3_bind_text(statement, column + 1, text.get_data(), text.length(), SQLITE_TRANSIENT);
 				} break;
 			}
@@ -524,7 +524,7 @@ static void _sqlite_literal(StringBuilder &r_sql, const Variant &p_value) {
 			}
 		} break;
 		default:
-			r_sql += "'" + DataTableColumn::value_to_text(p_value).replace("'", "''") + "'";
+			r_sql += "'" + DataTable::value_to_text(p_value).replace("'", "''") + "'";
 			break;
 	}
 }

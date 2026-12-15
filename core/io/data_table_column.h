@@ -109,13 +109,6 @@ public:
 	DataTableValidation::IssueKind check_hint(const Variant &p_value, String &r_message) const;
 	// Typed value for `p_text` (empty text: default_value). Returns false if the text does not convert.
 	bool convert_text(const String &p_text, Variant &r_value) const;
-	// The value as cell text: numbers, bools and strings plainly, other types with var_to_str().
-	static String value_to_text(const Variant &p_value);
-	// Converts `p_value` to `p_type` if it has that type, is text of that type, or is a compatible number or
-	// array (an int field takes a float without fraction, as JSON numbers are floats). NIL = any type.
-	static bool coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value);
-	static bool text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value);
-	static bool is_data_type(Variant::Type p_type);
 
 	DataTableColumn();
 	~DataTableColumn();

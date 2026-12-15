@@ -195,7 +195,7 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 						continue;
 					}
 					const String name = DataTableXml::escape_name(source.get_column_name(column));
-					const String cell_text = DataTableColumn::value_to_text(value);
+					const String cell_text = DataTable::value_to_text(value);
 					if (attributes) {
 						cell_attributes[name] = cell_text;
 					} else {

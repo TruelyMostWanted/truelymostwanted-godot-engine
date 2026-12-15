@@ -30,6 +30,7 @@
 
 #include "data_table_schema.h"
 
+#include "core/io/data_table.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
@@ -69,7 +70,7 @@ bool DataTableSchema::_check_value(const DataTableColumn *p_field, const StringN
 		r_typed = p_field->get_default_value();
 		return false;
 	}
-	if (!DataTableColumn::coerce(p_field->get_value_type(), p_value, r_typed)) {
+	if (!DataTable::coerce(p_field->get_value_type(), p_value, r_typed)) {
 		r_validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("\"%s\" must be of type %s, not \"%s\".", p_name, Variant::get_type_name(p_field->get_value_type()), String(p_value)), p_name, DataTableValidation::join_path(p_parent_path, p_name), p_row, p_column);
 		return false;
 	}
@@ -91,7 +92,7 @@ bool DataTableSchema::_check_value(const DataTableColumn *p_field, const StringN
 			const Array elements = r_typed;
 			Variant element;
 			for (int i = 0; i < elements.size() && !r_validation->is_full(); i++) {
-				if (!DataTableColumn::coerce(p_field->get_element_type(), elements[i], element)) {
+				if (!DataTable::coerce(p_field->get_element_type(), elements[i], element)) {
 					r_validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("\"%s\": element %d must be of type %s, not \"%s\".", p_name, i, Variant::get_type_name(p_field->get_element_type()), String(elements[i])), p_name, DataTableValidation::join_path(path, itos(i)), p_row, p_column);
 				}
 			}
@@ -153,7 +154,7 @@ void DataTableSchema::_validate_records(const Array &p_records, const String &p_
 		for (int j = 0; j < fields.size(); j++) {
 			const DataTableColumn *field = _get_field_ptr(j);
 			const Variant *value = field && field->is_unique() ? record.getptr(String(field->get_column_name())) : nullptr;
-			if (value && DataTableColumn::coerce(field->get_value_type(), *value, typed)) {
+			if (value && DataTable::coerce(field->get_value_type(), *value, typed)) {
 				_data_schema_check_unique(seen[j], typed, i, field->get_column_name(), DataTableValidation::join_path(item_path, field->get_column_name()), row, DataTableValidation::POSITION_NONE, r_validation);
 			}
 		}
@@ -369,7 +370,7 @@ static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array
 		}
 	}
 	if (element_type != Variant::OBJECT) {
-		if (DataTableColumn::is_data_type(element_type)) {
+		if (DataTable::is_data_type(element_type)) {
 			p_field->set_element_type(element_type);
 		}
 		return;
@@ -400,7 +401,7 @@ static void _schema_set_element(const Ref<DataTableColumn> &p_field, const Array
 
 static Ref<DataTableColumn> _schema_field_from_property(const Object *p_object, const PropertyInfo &p_info, bool p_enums_as_names, int p_depth) {
 	Variant::Type type = p_info.type;
-	if (type != Variant::OBJECT && !DataTableColumn::is_data_type(type)) {
+	if (type != Variant::OBJECT && !DataTable::is_data_type(type)) {
 		return Ref<DataTableColumn>();
 	}
 	Ref<DataTableColumn> field;
@@ -519,7 +520,7 @@ Ref<DataTableSchema> DataTableSchema::create_from_class(const Variant &p_type) {
 			continue;
 		}
 		seen.insert(info.name);
-		if (info.type != Variant::OBJECT && !DataTableColumn::is_data_type(info.type)) {
+		if (info.type != Variant::OBJECT && !DataTable::is_data_type(info.type)) {
 			continue;
 		}
 		Ref<DataTableColumn> column;

@@ -44,6 +44,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/sort_array.h"
+#include "core/variant/variant_utility.h"
 
 #include <thirdparty/grisu2/grisu2.h>
 
@@ -156,14 +157,141 @@ static void _data_table_remove_absent(LocalVector<uint64_t> &r_bits, int &r_abse
 
 // DataTableColumn.coerce(), and any data value as text in a String column.
 static bool _data_table_convert(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
-	if (DataTableColumn::coerce(p_type, p_value, r_value)) {
+	if (DataTable::coerce(p_type, p_value, r_value)) {
 		return true;
 	}
-	if (p_type == Variant::STRING && DataTableColumn::is_data_type(p_value.get_type())) {
-		r_value = DataTableColumn::value_to_text(p_value);
+	if (p_type == Variant::STRING && DataTable::is_data_type(p_value.get_type())) {
+		r_value = DataTable::value_to_text(p_value);
 		return true;
 	}
 	return false;
+}
+
+static bool _data_field_is_array_type(Variant::Type p_type) {
+	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX);
+}
+
+String DataTable::value_to_text(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+			return String();
+		case Variant::FLOAT: {
+			// The shortest text that reads back as the same double.
+			const double number = p_value;
+			if (Math::is_nan(number)) {
+				return "nan";
+			}
+			if (Math::is_inf(number)) {
+				return number > 0 ? "inf" : "-inf";
+			}
+			return String::num_scientific(number);
+		}
+		case Variant::BOOL:
+		case Variant::INT:
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+		case Variant::NODE_PATH:
+			return String(p_value);
+		default:
+			return VariantUtilityFunctions::var_to_str(p_value);
+	}
+}
+
+bool DataTable::coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
+	const Variant::Type value_type = p_value.get_type();
+	if (p_type == Variant::NIL || value_type == p_type) {
+		r_value = p_value;
+		return true;
+	}
+	if (value_type == Variant::STRING || value_type == Variant::STRING_NAME) {
+		return text_to_type(p_type, p_value, r_value);
+	}
+	if (p_type == Variant::INT && value_type == Variant::FLOAT) {
+		const double number = p_value;
+		if (Math::is_finite(number) && number == Math::floor(number)) {
+			r_value = (int64_t)number;
+			return true;
+		}
+		return false;
+	}
+	if (p_type == Variant::FLOAT && value_type == Variant::INT) {
+		r_value = (double)(int64_t)p_value;
+		return true;
+	}
+	if (_data_field_is_array_type(p_type) && _data_field_is_array_type(value_type)) {
+		r_value = VariantUtilityFunctions::type_convert(p_value, p_type);
+		return true;
+	}
+	return false;
+}
+
+bool DataTable::text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value) {
+	switch (p_type) {
+		case Variant::NIL:
+		case Variant::STRING:
+			r_value = p_text;
+			return true;
+		case Variant::STRING_NAME:
+			r_value = StringName(p_text);
+			return true;
+		case Variant::NODE_PATH:
+			r_value = NodePath(p_text);
+			return true;
+		default:
+			break;
+	}
+	const String text = p_text.strip_edges();
+	switch (p_type) {
+		case Variant::BOOL: {
+			const String lower = text.to_lower();
+			if (lower == "true" || lower == "1" || lower == "false" || lower == "0") {
+				r_value = lower == "true" || lower == "1";
+				return true;
+			}
+			return false;
+		}
+		case Variant::INT:
+			if (text.is_valid_int()) {
+				// to_int() clamps a number beyond 64 bits to a limit: only a limit needs the digit count.
+				const int64_t number = NumberText::to_int(text);
+				if ((number != INT64_MAX && number != INT64_MIN) || NumberText::int_fits(text)) {
+					r_value = number;
+					return true;
+				}
+			}
+			return false;
+		case Variant::FLOAT:
+			if (text.is_valid_float()) {
+				// Beyond double (`1e999`) the text does not convert (#721).
+				double number = 0.0;
+				if (!NumberText::to_float(text, number)) {
+					return false;
+				}
+				r_value = number;
+				return true;
+			}
+			if (text == "inf" || text == "-inf") {
+				r_value = text == "inf" ? Math::INF : -Math::INF;
+				return true;
+			}
+			if (text == "nan") {
+				r_value = Math::NaN;
+				return true;
+			}
+			return false;
+		default: {
+			// Other types in Godot syntax ("Vector2(1, 2)"), as written by value_to_text().
+			const Variant parsed = VariantUtilityFunctions::str_to_var(text);
+			if (parsed.get_type() == Variant::STRING || parsed.get_type() == Variant::STRING_NAME) {
+				return false;
+			}
+			return coerce(p_type, parsed, r_value);
+		}
+	}
+}
+
+bool DataTable::is_data_type(Variant::Type p_type) {
+	return p_type >= Variant::NIL && p_type < Variant::VARIANT_MAX && p_type != Variant::OBJECT && p_type != Variant::RID && p_type != Variant::CALLABLE && p_type != Variant::SIGNAL;
 }
 
 bool DataTable::convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
@@ -465,7 +593,7 @@ void DataTable::_restore_cells(int p_column, const ColumnCells &p_cells, DataTab
 		if (_data_table_convert(column_type, p_cells.values[i], typed)) {
 			_set_cell(p_cells.rows[i], p_column, typed);
 		} else {
-			r_validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataTableColumn::value_to_text(p_cells.values[i]), Variant::get_type_name(column_type)), p_cells.name, String(), p_cells.rows[i], p_column);
+			r_validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat("The value %s does not convert to %s.", DataTable::value_to_text(p_cells.values[i]), Variant::get_type_name(column_type)), p_cells.name, String(), p_cells.rows[i], p_column);
 		}
 	}
 }
@@ -608,7 +736,7 @@ int DataTable::find_column(const StringName &p_name) const {
 void DataTable::add_column(const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND_MSG(p_name == StringName(), "A column needs a name.");
 	ERR_FAIL_COND_MSG(find_column(p_name) != -1, vformat("The table already has a column \"%s\".", p_name));
-	ERR_FAIL_COND_MSG(!DataTableColumn::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_MSG(!DataTable::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	const int at = p_at < 0 ? get_column_count() : p_at;
 	ERR_FAIL_INDEX(at, get_column_count() + 1);
 	Ref<DataTableColumn> field;
@@ -626,7 +754,7 @@ void DataTable::add_columns(const Dictionary &p_columns) {
 		const StringName column_name = entry.key;
 		ERR_FAIL_COND_MSG(column_name == StringName(), "A column needs a name.");
 		ERR_FAIL_COND_MSG(find_column(column_name) != -1 || names.has(column_name), vformat("The table already has a column \"%s\".", column_name));
-		ERR_FAIL_COND_MSG(entry.value.get_type() != Variant::INT || !DataTableColumn::is_data_type(Variant::Type(int(entry.value))), vformat("The type of column \"%s\" must be a data type of Variant.Type.", column_name));
+		ERR_FAIL_COND_MSG(entry.value.get_type() != Variant::INT || !DataTable::is_data_type(Variant::Type(int(entry.value))), vformat("The type of column \"%s\" must be a data type of Variant.Type.", column_name));
 		names.insert(column_name);
 	}
 	if (p_columns.is_empty()) {
@@ -687,7 +815,7 @@ void DataTable::rename_column(int p_column, const StringName &p_name) {
 Ref<DataTableValidation> DataTable::set_column_type(int p_column, Variant::Type p_type) {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), Ref<DataTableValidation>());
 	ERR_FAIL_COND_V_MSG(columns[p_column].field.is_null(), Ref<DataTableValidation>(), "The column has no field in the schema.");
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataTableValidation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataTableValidation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	updating_schema = true;
 	columns[p_column].field->set_value_type(p_type);
 	updating_schema = false;
@@ -713,7 +841,7 @@ bool DataTable::_write_row(int p_row, const Dictionary &p_values, bool p_erase_m
 				_set_cell(p_row, column, typed);
 				continue;
 			}
-			ERR_PRINT(vformat("The value %s does not convert to the type %s of column \"%s\".", DataTableColumn::value_to_text(*value), Variant::get_type_name(columns[column].type), get_column_name(column)));
+			ERR_PRINT(vformat("The value %s does not convert to the type %s of column \"%s\".", DataTable::value_to_text(*value), Variant::get_type_name(columns[column].type), get_column_name(column)));
 		}
 		if (p_erase_missing && _has_cell(p_row, column)) {
 			_erase_cell(p_row, column);
@@ -867,7 +995,7 @@ void DataTable::set_cell(int p_row, int p_column, const Variant &p_value) {
 	ERR_FAIL_INDEX(p_row, get_row_count());
 	ERR_FAIL_INDEX(p_column, get_column_count());
 	Variant typed;
-	ERR_FAIL_COND_MSG(!_data_table_convert(columns[p_column].type, p_value, typed), vformat("The value %s does not convert to the type %s of column \"%s\".", DataTableColumn::value_to_text(p_value), Variant::get_type_name(columns[p_column].type), get_column_name(p_column)));
+	ERR_FAIL_COND_MSG(!_data_table_convert(columns[p_column].type, p_value, typed), vformat("The value %s does not convert to the type %s of column \"%s\".", DataTable::value_to_text(p_value), Variant::get_type_name(columns[p_column].type), get_column_name(p_column)));
 	_set_cell(p_row, p_column, typed);
 	emit_signal(SNAME("cells_changed"), p_row, p_column, 1, 1);
 	emit_changed();
@@ -1123,7 +1251,7 @@ void DataTable::set_value(const Variant &p_row_key, const StringName &p_column, 
 Ref<DataTable> DataTable::create_matrix(const Array &p_row_keys, const PackedStringArray &p_column_keys, Variant::Type p_type, const Variant &p_default, const StringName &p_key_column, Variant::Type p_key_type) {
 	const StringName key_name = p_key_column == StringName() ? StringName(DataTableCodecContext::KEY_COLUMN) : p_key_column;
 	ERR_FAIL_COND_V_MSG(!is_key_type(p_key_type) || p_key_type == Variant::NIL, Ref<DataTable>(), vformat("%s cannot be a key type; a key column is String or int.", Variant::get_type_name(p_key_type)));
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataTable>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataTable>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	ERR_FAIL_COND_V_MSG(p_column_keys.has(key_name), Ref<DataTable>(), vformat("The column key \"%s\" is the name of the key column.", key_name));
 	TypedArray<DataTableColumn> fields;
 	Ref<DataTableColumn> key_field;
@@ -1314,7 +1442,7 @@ Ref<DataTable> DataTable::create_from_records(const Array &p_records) {
 		for (const KeyValue<Variant, Variant> &entry : values) {
 			const StringName key = String(entry.key);
 			Variant::Type value_type = entry.value.get_type();
-			if (!DataTableColumn::is_data_type(value_type)) {
+			if (!DataTable::is_data_type(value_type)) {
 				value_type = Variant::NIL;
 			}
 			const uint32_t *index = indices.getptr(key);
@@ -1379,12 +1507,12 @@ static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Va
 static Variant::Type _data_table_literal_type(const String &p_text);
 
 // The text of a number in a column that inferred FLOAT when the column turns to text: whole numbers as integers, the rest
-// as DataTableColumn::value_to_text() writes them. A cell whose own text differs keeps it (RowSink::Cells::float_texts).
+// as DataTable::value_to_text() writes them. A cell whose own text differs keeps it (RowSink::Cells::float_texts).
 static String _data_table_float_text(double p_number) {
 	if (p_number == Math::floor(p_number) && Math::abs(p_number) < 1e15) {
 		return String::num_int64((int64_t)p_number);
 	}
-	return DataTableColumn::value_to_text(p_number);
+	return DataTable::value_to_text(p_number);
 }
 
 // The type of a cell text as _data_table_literal_type() decides it, without a String for the plain forms (digits with a
@@ -1620,7 +1748,7 @@ public:
 			}
 		}
 		Variant value;
-		if (!DataTableColumn::text_to_type(type, String::utf8(p_utf8, p_length), value)) {
+		if (!DataTable::text_to_type(type, String::utf8(p_utf8, p_length), value)) {
 			failures++;
 			return true;
 		}
@@ -1956,15 +2084,15 @@ public:
 						column.integral = Math::is_finite(value) && value == Math::floor(value) && Math::abs(value) < 9007199254740992.0;
 					}
 					if (text_cells && value == Math::floor(value) && Math::abs(value) < 1e15) {
-						keep_float_text(column, value, DataTableColumn::value_to_text(value));
+						keep_float_text(column, value, DataTable::value_to_text(value));
 					}
 				}
 				column.floats.push_back(value);
 				break;
 			}
 			default: {
-				// The column is text: the number as DataTableColumn::value_to_text() writes it.
-				const CharString utf8 = (p_type == Variant::INT ? String::num_int64(p_int) : (p_type == Variant::BOOL ? String(p_int != 0 ? "true" : "false") : DataTableColumn::value_to_text(p_float))).utf8();
+				// The column is text: the number as DataTable::value_to_text() writes it.
+				const CharString utf8 = (p_type == Variant::INT ? String::num_int64(p_int) : (p_type == Variant::BOOL ? String(p_int != 0 ? "true" : "false") : DataTable::value_to_text(p_float))).utf8();
 				if (!column.texts.append(utf8.get_data(), utf8.length())) {
 					column.texts.append(nullptr, 0);
 				}
@@ -2140,7 +2268,7 @@ static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values
 			const double number = value;
 			integral = Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0;
 		}
-		if (!DataTableColumn::is_data_type(type)) {
+		if (!DataTable::is_data_type(type)) {
 			return Variant::NIL;
 		}
 		if (i == 0 || result == type) {
@@ -2163,9 +2291,9 @@ static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values
 static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
 	const Variant::Type value_type = p_value.get_type();
 	if ((p_type == Variant::STRING || p_type == Variant::STRING_NAME) && value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
-		return DataTableColumn::coerce(p_type, DataTableColumn::value_to_text(p_value), r_value);
+		return DataTable::coerce(p_type, DataTable::value_to_text(p_value), r_value);
 	}
-	return DataTableColumn::coerce(p_type, p_value, r_value);
+	return DataTable::coerce(p_type, p_value, r_value);
 }
 
 DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {

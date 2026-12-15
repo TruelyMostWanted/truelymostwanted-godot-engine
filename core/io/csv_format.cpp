@@ -31,6 +31,7 @@
 #include "csv_format.h"
 
 #include "core/io/csv_text.h"
+#include "core/io/data_table.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/resource_text_serializer.h"
@@ -572,10 +573,10 @@ Error CSV::append_typed_row(const Dictionary &p_values, const Ref<DataTableSchem
 			typed = field ? field->get_default_value() : Variant();
 		} else if (!field) {
 			typed = *value;
-		} else if (!DataTableColumn::coerce(field->get_value_type(), *value, typed)) {
+		} else if (!DataTable::coerce(field->get_value_type(), *value, typed)) {
 			return ERR_INVALID_DATA;
 		}
-		cells.push_back(DataTableColumn::value_to_text(typed));
+		cells.push_back(DataTable::value_to_text(typed));
 	}
 	append_row(cells);
 	return OK;

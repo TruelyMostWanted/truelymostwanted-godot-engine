@@ -353,7 +353,7 @@ bool _array_object_from_cell(const Variant &p_cell, const PropertyInfo &p_info, 
 			r_value = loaded;
 			return loaded.is_valid();
 		}
-		if (!DataTableColumn::text_to_type(Variant::DICTIONARY, text, record)) {
+		if (!DataTable::text_to_type(Variant::DICTIONARY, text, record)) {
 			return false;
 		}
 	}
@@ -509,7 +509,7 @@ class ArrayRowSource : public DataTableRowSource {
 		if (path_parts.size() == 1) {
 			const Variant::Type *base = p_base.getptr(p_path);
 			type = base != nullptr ? *base : Variant::NIL;
-		} else if (DataTableColumn::is_data_type(sample.get_type())) {
+		} else if (DataTable::is_data_type(sample.get_type())) {
 			type = sample.get_type();
 		}
 		// The kind of a resource column is decided over all elements, never by the first one alone.
@@ -687,7 +687,7 @@ public:
 				non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
 				const StringName key = String(entry.key);
 				Variant::Type type = entry.value.get_type();
-				if (!DataTableColumn::is_data_type(type)) {
+				if (!DataTable::is_data_type(type)) {
 					type = Variant::NIL;
 				}
 				const uint32_t *index = indices.getptr(key);
@@ -771,7 +771,7 @@ public:
 			r_value = value;
 			return true;
 		}
-		return DataTableColumn::coerce(type, value, r_value);
+		return DataTable::coerce(type, value, r_value);
 	}
 };
 
@@ -931,7 +931,7 @@ class ArrayFiller : public DataTableRowSink {
 		}
 		const Variant::Type target = object->get(field).get_type();
 		Variant value = p_value;
-		if (target != Variant::NIL && target != p_value.get_type() && !DataTableColumn::coerce(target, p_value, value)) {
+		if (target != Variant::NIL && target != p_value.get_type() && !DataTable::coerce(target, p_value, value)) {
 			_fail(r_column);
 			return;
 		}
@@ -1047,9 +1047,9 @@ public:
 			value = *enum_value; // An enum by name.
 			converted = true;
 		} else if ((column.type == Variant::STRING || column.type == Variant::STRING_NAME) && cell_type != Variant::STRING && cell_type != Variant::STRING_NAME) {
-			converted = DataTableColumn::coerce(column.type, DataTableColumn::value_to_text(p_value), value);
+			converted = DataTable::coerce(column.type, DataTable::value_to_text(p_value), value);
 		} else {
-			converted = DataTableColumn::coerce(column.type, p_value, value);
+			converted = DataTable::coerce(column.type, p_value, value);
 			if (converted && (column.type == Variant::ARRAY || column.type == Variant::DICTIONARY)) {
 				value = _array_from_cell_value(value, properties[column.name], current->get(column.name), state);
 			}

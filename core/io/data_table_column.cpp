@@ -31,15 +31,12 @@
 #include "data_table_column.h"
 
 #include "core/core_constants.h"
+#include "core/io/data_table.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/number_text.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/variant_utility.h"
-
-static bool _data_field_is_array_type(Variant::Type p_type) {
-	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX);
-}
 
 void DataTableColumn::_update_hint_cache() {
 	has_range = false;
@@ -80,7 +77,7 @@ void DataTableColumn::set_column_name(const StringName &p_name) {
 }
 
 void DataTableColumn::set_value_type(Variant::Type p_type) {
-	ERR_FAIL_COND_MSG(!is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_MSG(!DataTable::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	type = p_type;
 	emit_changed();
 }
@@ -148,7 +145,7 @@ Ref<DataTableSchema> DataTableColumn::get_element_schema() const {
 }
 
 void DataTableColumn::set_element_type(Variant::Type p_type) {
-	ERR_FAIL_COND_MSG(!is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_MSG(!DataTable::is_data_type(p_type), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	element_type = p_type;
 	emit_changed();
 }
@@ -190,130 +187,7 @@ bool DataTableColumn::convert_text(const String &p_text, Variant &r_value) const
 		r_value = default_value;
 		return true;
 	}
-	return text_to_type(type, p_text, r_value);
-}
-
-String DataTableColumn::value_to_text(const Variant &p_value) {
-	switch (p_value.get_type()) {
-		case Variant::NIL:
-			return String();
-		case Variant::FLOAT: {
-			// The shortest text that reads back as the same double.
-			const double number = p_value;
-			if (Math::is_nan(number)) {
-				return "nan";
-			}
-			if (Math::is_inf(number)) {
-				return number > 0 ? "inf" : "-inf";
-			}
-			return String::num_scientific(number);
-		}
-		case Variant::BOOL:
-		case Variant::INT:
-		case Variant::STRING:
-		case Variant::STRING_NAME:
-		case Variant::NODE_PATH:
-			return String(p_value);
-		default:
-			return VariantUtilityFunctions::var_to_str(p_value);
-	}
-}
-
-bool DataTableColumn::coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value) {
-	const Variant::Type value_type = p_value.get_type();
-	if (p_type == Variant::NIL || value_type == p_type) {
-		r_value = p_value;
-		return true;
-	}
-	if (value_type == Variant::STRING || value_type == Variant::STRING_NAME) {
-		return text_to_type(p_type, p_value, r_value);
-	}
-	if (p_type == Variant::INT && value_type == Variant::FLOAT) {
-		const double number = p_value;
-		if (Math::is_finite(number) && number == Math::floor(number)) {
-			r_value = (int64_t)number;
-			return true;
-		}
-		return false;
-	}
-	if (p_type == Variant::FLOAT && value_type == Variant::INT) {
-		r_value = (double)(int64_t)p_value;
-		return true;
-	}
-	if (_data_field_is_array_type(p_type) && _data_field_is_array_type(value_type)) {
-		r_value = VariantUtilityFunctions::type_convert(p_value, p_type);
-		return true;
-	}
-	return false;
-}
-
-bool DataTableColumn::text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value) {
-	switch (p_type) {
-		case Variant::NIL:
-		case Variant::STRING:
-			r_value = p_text;
-			return true;
-		case Variant::STRING_NAME:
-			r_value = StringName(p_text);
-			return true;
-		case Variant::NODE_PATH:
-			r_value = NodePath(p_text);
-			return true;
-		default:
-			break;
-	}
-	const String text = p_text.strip_edges();
-	switch (p_type) {
-		case Variant::BOOL: {
-			const String lower = text.to_lower();
-			if (lower == "true" || lower == "1" || lower == "false" || lower == "0") {
-				r_value = lower == "true" || lower == "1";
-				return true;
-			}
-			return false;
-		}
-		case Variant::INT:
-			if (text.is_valid_int()) {
-				// to_int() clamps a number beyond 64 bits to a limit: only a limit needs the digit count.
-				const int64_t number = NumberText::to_int(text);
-				if ((number != INT64_MAX && number != INT64_MIN) || NumberText::int_fits(text)) {
-					r_value = number;
-					return true;
-				}
-			}
-			return false;
-		case Variant::FLOAT:
-			if (text.is_valid_float()) {
-				// Beyond double (`1e999`) the text does not convert (#721).
-				double number = 0.0;
-				if (!NumberText::to_float(text, number)) {
-					return false;
-				}
-				r_value = number;
-				return true;
-			}
-			if (text == "inf" || text == "-inf") {
-				r_value = text == "inf" ? Math::INF : -Math::INF;
-				return true;
-			}
-			if (text == "nan") {
-				r_value = Math::NaN;
-				return true;
-			}
-			return false;
-		default: {
-			// Other types in Godot syntax ("Vector2(1, 2)"), as written by value_to_text().
-			const Variant parsed = VariantUtilityFunctions::str_to_var(text);
-			if (parsed.get_type() == Variant::STRING || parsed.get_type() == Variant::STRING_NAME) {
-				return false;
-			}
-			return coerce(p_type, parsed, r_value);
-		}
-	}
-}
-
-bool DataTableColumn::is_data_type(Variant::Type p_type) {
-	return p_type >= Variant::NIL && p_type < Variant::VARIANT_MAX && p_type != Variant::OBJECT && p_type != Variant::RID && p_type != Variant::CALLABLE && p_type != Variant::SIGNAL;
+	return DataTable::text_to_type(type, p_text, r_value);
 }
 
 void DataTableColumn::_bind_methods() {
@@ -349,7 +223,7 @@ void DataTableColumn::_bind_methods() {
 	// Inspector lists: data types only, and the PropertyHint values.
 	String types;
 	for (int i = 0; i < Variant::VARIANT_MAX; i++) {
-		if (is_data_type(Variant::Type(i))) {
+		if (DataTable::is_data_type(Variant::Type(i))) {
 			types += vformat("%s%s:%d", types.is_empty() ? "" : ",", i == Variant::NIL ? String("Any") : Variant::get_type_name(Variant::Type(i)), i);
 		}
 	}

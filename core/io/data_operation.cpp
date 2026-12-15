@@ -30,6 +30,7 @@
 
 #include "data_operation.h"
 
+#include "core/io/data_table.h"
 #include "core/object/class_db.h"
 
 // Constructors.
@@ -95,7 +96,7 @@ Ref<DataOperation> DataOperation::order_rows(const PackedInt32Array &p_order) {
 
 Ref<DataOperation> DataOperation::insert_column(const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND_V_MSG(p_name == StringName(), Ref<DataOperation>(), "A column needs a name.");
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_INSERT_COLUMN;
@@ -137,7 +138,7 @@ Ref<DataOperation> DataOperation::rename_column(int p_column, const StringName &
 
 Ref<DataOperation> DataOperation::set_column_type(int p_column, Variant::Type p_type) {
 	ERR_FAIL_COND_V_MSG(p_column < 0, Ref<DataOperation>(), "The column must not be negative.");
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_SET_COLUMN_TYPE;
@@ -250,7 +251,7 @@ Error DataOperation::check(const DataTable *p_table, String *r_message) const {
 			for (uint32_t i = 0; i < rows.size(); i++) {
 				DATA_OPERATION_REFUSE_IF(rows[i] >= row_count || columns[i] >= column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Cell (%d, %d) is out of range (%d rows, %d columns).", rows[i], columns[i], row_count, column_count));
 				Variant typed;
-				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTableColumn::value_to_text(values[i]), p_table->get_column_name(columns[i])));
+				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTable::value_to_text(values[i]), p_table->get_column_name(columns[i])));
 			}
 			break;
 		case KIND_ROWS:

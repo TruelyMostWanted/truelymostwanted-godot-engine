@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_data_table_schema)
 
 #include "core/io/csv_format.h"
+#include "core/io/data_table.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -111,15 +112,15 @@ TEST_CASE("[DataTableSchema] DataTableColumn hint parsing and text conversion") 
 	CHECK(field->convert_text(" 42 ", value));
 	CHECK(value == Variant(42));
 	CHECK_FALSE(field->convert_text("4x", value));
-	CHECK(DataTableColumn::text_to_type(Variant::VECTOR2, "Vector2(1, 2)", value));
+	CHECK(DataTable::text_to_type(Variant::VECTOR2, "Vector2(1, 2)", value));
 	CHECK(value == Variant(Vector2(1, 2)));
-	CHECK(DataTableColumn::text_to_type(Variant::BOOL, "TRUE", value));
+	CHECK(DataTable::text_to_type(Variant::BOOL, "TRUE", value));
 	CHECK(value == Variant(true));
 	// JSON numbers are floats: a float without fraction is a valid int.
-	CHECK(DataTableColumn::coerce(Variant::INT, 3.0, value));
+	CHECK(DataTable::coerce(Variant::INT, 3.0, value));
 	CHECK(value.get_type() == Variant::INT);
-	CHECK_FALSE(DataTableColumn::coerce(Variant::INT, 3.5, value));
-	CHECK(DataTableColumn::value_to_text(Vector2(1, 2)) == "Vector2(1, 2)");
+	CHECK_FALSE(DataTable::coerce(Variant::INT, 3.5, value));
+	CHECK(DataTable::value_to_text(Vector2(1, 2)) == "Vector2(1, 2)");
 }
 
 TEST_CASE("[DataTableSchema] create_from_data() and field access") {

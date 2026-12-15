@@ -546,11 +546,11 @@ String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 	if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
 		return String(U" \u00B7 ").join(value.operator PackedStringArray()); // One line in the cell (middle dot between the forms), one per item in tooltip and copy.
 	}
-	return DataTableColumn::value_to_text(value);
+	return DataTable::value_to_text(value);
 }
 
 static String _data_table_grid_value_lines(const Variant &p_value) {
-	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTableColumn::value_to_text(p_value);
+	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTable::value_to_text(p_value);
 }
 
 // Layout.
@@ -609,7 +609,7 @@ int DataTableGrid::_get_row_header_column() const {
 }
 
 String DataTableGrid::_get_row_header_text(int p_row, int p_header_column) const {
-	return p_row >= 0 && table->has_cell(p_row, p_header_column) ? DataTableColumn::value_to_text(table->get_cell(p_row, p_header_column)) : String();
+	return p_row >= 0 && table->has_cell(p_row, p_header_column) ? DataTable::value_to_text(table->get_cell(p_row, p_header_column)) : String();
 }
 
 // A column step that never lands on the hidden key column (its width is 0): in `p_direction`, else the other way.
@@ -1456,7 +1456,7 @@ void DataTableGrid::_accessibility_action_set_value(const Variant &p_data, int p
 	}
 	const Ref<DataTableColumn> field = _get_field(p_column);
 	Variant value;
-	if (field.is_valid() ? field->convert_text(p_data, value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_data, value)) {
+	if (field.is_valid() ? field->convert_text(p_data, value) : DataTable::text_to_type(table->get_column_type(p_column), p_data, value)) {
 		_write_cell(p_row, p_column, value);
 	}
 }
@@ -1747,7 +1747,7 @@ void DataTableGrid::deselect_all() {
 void DataTableGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	Variant value = p_value;
 	const Variant::Type type = table->get_column_type(p_column);
-	if (type != Variant::NIL && !DataTableColumn::coerce(type, p_value, value)) {
+	if (type != Variant::NIL && !DataTable::coerce(type, p_value, value)) {
 		ERR_FAIL_MSG(vformat("DataTableGrid: the value \"%s\" does not convert to the type %s of column \"%s\".", p_value, Variant::get_type_name(type), table->get_column_name(p_column)));
 	}
 	if (table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column) == value) {
@@ -1907,7 +1907,7 @@ void DataTableGrid::_editor_text_changed(const String &p_text) {
 		set_cell_edit_value(value);
 	} else if (type == Variant::STRING || type == Variant::STRING_NAME) {
 		set_cell_edit_value(p_text);
-	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTableColumn::text_to_type(type, p_text, value)) {
+	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTable::text_to_type(type, p_text, value)) {
 		set_cell_edit_value(value);
 	} else {
 		edit_value_set = false; // Not a value of the column type (yet).
@@ -2091,7 +2091,7 @@ String DataTableGrid::_describe_refused(const PackedInt32Array &p_columns, const
 bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) const {
 	const Ref<DataTableColumn> field = _get_field(p_column);
 	Variant converted;
-	if (!DataTableColumn::coerce(table->get_column_type(p_column), p_path, converted)) {
+	if (!DataTable::coerce(table->get_column_type(p_column), p_path, converted)) {
 		return false;
 	}
 	if (field.is_null()) {
@@ -2195,7 +2195,7 @@ PackedInt32Array DataTableGrid::_get_type_choices(int p_column) const {
 	PackedInt32Array types = _get_column_types(p_column);
 	if (types.is_empty()) {
 		for (int type = Variant::NIL; type < Variant::VARIANT_MAX; type++) {
-			if (DataTableColumn::is_data_type(Variant::Type(type))) {
+			if (DataTable::is_data_type(Variant::Type(type))) {
 				types.push_back(type);
 			}
 		}
@@ -2222,7 +2222,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 		case COLUMN_ACTION_RETYPE: {
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			const Variant::Type type = Variant::Type(int(p_value));
-			ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
+			ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
 			if (!_can_edit_header(COLUMN_PERMISSION_RETYPE, p_column) || type == table->get_column_type(p_column)) {
 				return false;
 			}
@@ -2241,7 +2241,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 				name = vformat("column_%d", number);
 			}
 			const Variant::Type type = Variant::Type(int(options.get("type", Variant::NIL)));
-			ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
+			ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
 			Dictionary column_value;
 			column_value["name"] = name;
 			column_value["type"] = int(type);
@@ -2292,7 +2292,7 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 	int lost = 0;
 	for (int row = 0; row < table->get_row_count(); row++) {
 		Variant converted;
-		if (table->has_cell(row, p_column) && !DataTableColumn::coerce(p_type, table->get_cell(row, p_column), converted)) {
+		if (table->has_cell(row, p_column) && !DataTable::coerce(p_type, table->get_cell(row, p_column), converted)) {
 			lost++;
 		}
 	}
@@ -2644,7 +2644,7 @@ bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p
 			return true;
 		}
 	}
-	return view.field.is_valid() ? view.field->convert_text(p_text, r_value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_text, r_value);
+	return view.field.is_valid() ? view.field->convert_text(p_text, r_value) : DataTable::text_to_type(table->get_column_type(p_column), p_text, r_value);
 }
 
 void DataTableGrid::_paste() {

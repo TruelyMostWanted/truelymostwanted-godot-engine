@@ -30,6 +30,7 @@
 
 #include "xml_writer.h"
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
@@ -311,7 +312,7 @@ Error XMLRecordWriter::_write_record() {
 			}
 		}
 		for (const int column : order) {
-			text += " " + escaped_columns[column] + "=\"" + escape_attribute(DataTableColumn::value_to_text(cells[column])) + "\"";
+			text += " " + escaped_columns[column] + "=\"" + escape_attribute(DataTable::value_to_text(cells[column])) + "\"";
 		}
 		_write(text + "/>");
 		return OK;
@@ -330,7 +331,7 @@ Error XMLRecordWriter::_write_record() {
 		}
 		text += "<" + escaped_columns[column] + ">";
 		_write(text);
-		_write_cell_text(DataTableColumn::value_to_text(cells[column]));
+		_write_cell_text(DataTable::value_to_text(cells[column]));
 		text = "</" + escaped_columns[column] + ">";
 	}
 	if (!has_cells) {

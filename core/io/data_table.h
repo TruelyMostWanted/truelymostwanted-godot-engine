@@ -303,6 +303,13 @@ public:
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);
+	// The value as cell text: numbers, bools and strings plainly, other types with var_to_str().
+	static String value_to_text(const Variant &p_value);
+	// Converts `p_value` to `p_type` if it has that type, is text of that type, or is a compatible number or
+	// array (an int field takes a float without fraction, as JSON numbers are floats). NIL = any type.
+	static bool coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value);
+	static bool text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value);
+	static bool is_data_type(Variant::Type p_type);
 	// A value as a cell of a column of `p_type` (set_cell() rules); false if it does not convert.
 	static bool convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
 	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column

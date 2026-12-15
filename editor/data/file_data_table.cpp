@@ -162,7 +162,7 @@ public:
 	virtual void set_cell(int p_column, const Variant &p_value) override {
 		Dictionary record = rows[rows.size() - 1];
 		record[String(names[p_column])] = p_value;
-		const Variant::Type type = DataTableColumn::is_data_type(p_value.get_type()) ? p_value.get_type() : Variant::NIL;
+		const Variant::Type type = DataTable::is_data_type(p_value.get_type()) ? p_value.get_type() : Variant::NIL;
 		if (!typed[p_column] || types[p_column] == type) {
 			types[p_column] = type;
 		} else {
@@ -370,7 +370,7 @@ static void _infer_text_columns(FileDataRowSink &r_sink) {
 		LocalVector<Variant> values;
 		for (const Variant &text : texts) {
 			Variant value;
-			if (!DataTable::convert_cell(type, text, value) || DataTableColumn::value_to_text(value) != String(text)) {
+			if (!DataTable::convert_cell(type, text, value) || DataTable::value_to_text(value) != String(text)) {
 				break;
 			}
 			values.push_back(value);
@@ -682,10 +682,10 @@ static Variant _cell_value(const Variant &p_value) {
 		}
 		return written;
 	}
-	if (!DataTableColumn::is_data_type(p_value.get_type())) {
+	if (!DataTable::is_data_type(p_value.get_type())) {
 		return p_value;
 	}
-	return DataTableColumn::value_to_text(p_value);
+	return DataTable::value_to_text(p_value);
 }
 
 // The text an INI value takes after the `=`: text that reads as a number or a bool stays bare, other text is quoted as the
@@ -713,7 +713,7 @@ static Variant _ini_literal(const Variant &p_value) {
 		}
 		return "\"" + text + "\"";
 	}
-	if (!DataTableColumn::is_data_type(p_value.get_type()) || p_value.get_type() == Variant::ARRAY) {
+	if (!DataTable::is_data_type(p_value.get_type()) || p_value.get_type() == Variant::ARRAY) {
 		return Variant();
 	}
 	return _var_literal(p_value);
@@ -729,7 +729,7 @@ static bool _same_cell(const Variant &p_before, const Variant &p_after, bool p_t
 		return false;
 	}
 	Variant converted;
-	return DataTableColumn::coerce(p_after.get_type(), p_before, converted) && converted == p_after;
+	return DataTable::coerce(p_after.get_type(), p_before, converted) && converted == p_after;
 }
 
 // One edit of the text under construction. False when the format refuses it (the edit is undone, the file is read again).
@@ -968,9 +968,9 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 		Dictionary fields;
 		for (const KeyValue<Variant, Variant> &kv : Dictionary(p_records[row])) {
 			if (element_columns.has(String(kv.key))) {
-				fields[kv.key] = DataTableColumn::value_to_text(kv.value);
+				fields[kv.key] = DataTable::value_to_text(kv.value);
 			} else {
-				attributes[DataTableXml::escape_name(String(kv.key))] = DataTableColumn::value_to_text(kv.value);
+				attributes[DataTableXml::escape_name(String(kv.key))] = DataTable::value_to_text(kv.value);
 			}
 		}
 		Dictionary child;
@@ -1279,7 +1279,7 @@ PackedStringArray FileDataTable::get_cell_path(int p_row, int p_column) const {
 		return PackedStringArray();
 	}
 	PackedStringArray cell_path = path;
-	cell_path.push_back(keyed ? DataTableColumn::value_to_text(table->get_cell(p_row, 0)) : itos(p_row));
+	cell_path.push_back(keyed ? DataTable::value_to_text(table->get_cell(p_row, 0)) : itos(p_row));
 	if (p_row >= (int)plain.size() || !plain[p_row]) {
 		cell_path.push_back(String(table->get_column_name(p_column))); // A plain element is the container itself.
 	}
@@ -1426,7 +1426,7 @@ void FileDataTable::_fill(const LocalVector<StringName> &p_names, const LocalVec
 				const Dictionary record = p_rows[row];
 				const Variant *value = record.getptr(key);
 				Variant converted;
-				converts = !value || (text_cells && value->get_type() == Variant::STRING && String(*value).is_empty()) || DataTableColumn::coerce(typed->get_value_type(), *value, converted);
+				converts = !value || (text_cells && value->get_type() == Variant::STRING && String(*value).is_empty()) || DataTable::coerce(typed->get_value_type(), *value, converted);
 			}
 			if (converts) {
 				type = typed->get_value_type();
@@ -1472,7 +1472,7 @@ void FileDataTable::_name_new_keys() {
 	HashSet<String> used;
 	for (int row = 0; row < table->get_row_count(); row++) {
 		if (table->has_cell(row, 0)) {
-			used.insert(DataTableColumn::value_to_text(table->get_cell(row, 0)));
+			used.insert(DataTable::value_to_text(table->get_cell(row, 0)));
 		}
 	}
 	loading = true; // Not an edit of the user.

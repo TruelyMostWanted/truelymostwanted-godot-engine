@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_json_round_trip)
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/file_access.h"
@@ -431,7 +432,7 @@ TEST_CASE("[JSON][RoundTrip] int and float without a type hint and with a schema
 	schema->add_column(r_column);
 	CHECK(json->validate(schema)->is_valid());
 	Variant typed;
-	REQUIRE(DataTableColumn::coerce(Variant::INT, row["n"], typed));
+	REQUIRE(DataTable::coerce(Variant::INT, row["n"], typed));
 	CHECK(typed.get_type() == Variant::INT);
 	CHECK(int64_t(typed) == 3);
 	REQUIRE(json->parse("[{\"n\": 3.5, \"r\": 1}]") == OK);

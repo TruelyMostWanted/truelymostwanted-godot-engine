@@ -73,7 +73,7 @@ Variant DataTableRecords::to_tree_value(const Variant &p_value) {
 		case Variant::STRING_NAME:
 			return String(p_value);
 		default:
-			return DataTableColumn::value_to_text(p_value);
+			return DataTable::value_to_text(p_value);
 	}
 }
 
@@ -88,7 +88,7 @@ String DataTableRecords::get_key_issue(const DataTableRowSource &p_source, const
 		if (!p_source.get_cell(row, key_index, value)) {
 			return vformat("row %d has no Key, a dictionary of records needs one", row);
 		}
-		const String key = DataTableColumn::value_to_text(value);
+		const String key = DataTable::value_to_text(value);
 		if (keys.has(key)) {
 			return vformat("the Key \"%s\" of row %d is repeated, a dictionary of records needs unique keys", key, row);
 		}
@@ -134,7 +134,7 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 			list[row] = record;
 		} else {
 			p_source.get_cell(row, key_index, value);
-			map[DataTableColumn::value_to_text(value)] = record;
+			map[DataTable::value_to_text(value)] = record;
 		}
 	}
 	if (keyed) {

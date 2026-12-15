@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/data_table.h"
 #include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/io/logger.h"
@@ -523,7 +524,7 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 				return ERR_CANT_RESOLVE;
 			}
 			// A number for a text column becomes its text.
-			if (!DataTableColumn::coerce(type, resolved, value) && !DataTableColumn::text_to_type(type, DataTableColumn::value_to_text(resolved), value)) {
+			if (!DataTable::coerce(type, resolved, value) && !DataTable::text_to_type(type, DataTable::value_to_text(resolved), value)) {
 				r_message = vformat("%s expects %s, \"%s\" is %s.", column_name, Variant::get_type_name(type), text, Variant::get_type_name(resolved.get_type()));
 				return ERR_INVALID_DATA;
 			}
@@ -547,7 +548,7 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 					}
 				}
 			}
-			if (!(is_enum_value && type == Variant::INT) && !DataTableColumn::text_to_type(type, text, value)) {
+			if (!(is_enum_value && type == Variant::INT) && !DataTable::text_to_type(type, text, value)) {
 				r_message = vformat("%s expects %s, got \"%s\".", column_name, Variant::get_type_name(type), text);
 				return ERR_INVALID_DATA;
 			}
