@@ -131,8 +131,12 @@ Error DataInsertIntoTableDialog::insert_rows(const Ref<SQLiteDatabase> &p_db, co
 	}
 	const String sql = String(p_replace ? "INSERT OR REPLACE INTO " : "INSERT INTO ") + quote_name(p_table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
 	const PackedStringArray existing = get_existing_keys(p_db, p_table, p_key);
-	p_db->begin_transaction();
-	Error err = OK;
+	// A database held by a data request, or in a transaction of its own, writes nothing (#869 Q7).
+	Error err = p_db->begin_transaction();
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		return err;
+	}
 	for (int i = 0; i < p_rows.size() && err == OK; i++) {
 		const Dictionary row = p_rows[i];
 		if (!p_replace && !p_key.is_empty() && existing.has(String(row.get(p_key, Variant())))) {
@@ -155,8 +159,13 @@ Error DataInsertIntoTableDialog::insert_rows(const Ref<SQLiteDatabase> &p_db, co
 		p_db->rollback();
 		return err;
 	}
-	p_db->commit();
-	return OK;
+	err = p_db->commit();
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		r_inserted = 0;
+		p_db->rollback();
+	}
+	return err;
 }
 
 PackedStringArray DataInsertIntoTableDialog::_existing_keys(const Ref<SQLiteDatabase> &p_db, const TableInfo &p_table) const {

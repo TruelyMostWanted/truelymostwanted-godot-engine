@@ -375,4 +375,41 @@ TEST_CASE("[CSV] With a header line, an empty cell of a typed column reads as th
 	CHECK_FALSE(Dictionary(plain_records[1]).has("item_name"));
 }
 
+TEST_CASE("[CSV] Without a type, a file call finds the inner tables next to the file and ignores other files of the name") {
+	Dictionary sword;
+	sword["name"] = "Sword";
+	sword["damage"] = 12;
+	Array weapons;
+	weapons.push_back(sword);
+	Dictionary nested;
+	nested["weapons"] = weapons;
+	nested["gold"] = 30;
+	const String folder = "user://csv_test_inner";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const String path = folder.path_join("data.csv");
+	REQUIRE(CSVSerializer::try_serialize_to_file(path, nested)->is_ok());
+	REQUIRE(FileAccess::exists(folder.path_join("data.weapons.csv")));
+	// A careless copy next to it: no `parent` column, so it is no inner table.
+	Ref<FileAccess> old = FileAccess::open(folder.path_join("data.old.csv"), FileAccess::WRITE);
+	old->store_string("gold\n5\n");
+	old.unref();
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file(path);
+	CHECK_MESSAGE(result->is_ok(), result->get_error_message());
+	const Array records = result->get_value();
+	REQUIRE(records.size() == 1);
+	const Dictionary record = records[0];
+	CHECK(record.get("gold", Variant()) == Variant("30")); // Without a type or layout file the cells are text.
+	const Array inner = record.get("weapons", Array());
+	REQUIRE(inner.size() == 1);
+	CHECK(Dictionary(inner[0]).get("name", "") == Variant("Sword"));
+	// The text call cannot see the files next to it: it gives an error, not half the value.
+	const Ref<DataResult> text_result = CSVDeserializer::try_deserialize(FileAccess::get_file_as_string(path));
+	CHECK(text_result->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(text_result->get_error_message().contains("inner tables are missing"));
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
+	}
+	DirAccess::remove_absolute(folder);
+}
+
 } // namespace TestCSV

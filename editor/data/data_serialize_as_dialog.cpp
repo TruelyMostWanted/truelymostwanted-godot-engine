@@ -94,12 +94,16 @@ Dictionary DataSerializeAsDialog::make_file_memory(bool p_use_defaults, const Re
 	String layout;
 	if (p_layout.is_valid()) {
 		layout = p_layout->get_path().is_resource_file() ? p_layout->get_path() : p_saved_as;
-		if (layout.is_empty()) {
-			WARN_PRINT("Serialize As: the layout is not saved, so it is not remembered for this file. Save it, or tick the layout file.");
-		}
 	}
 	file["layout"] = layout;
 	return file;
+}
+
+String DataSerializeAsDialog::get_layout_note(const Ref<Resource> &p_layout, const String &p_saved_as) {
+	if (p_layout.is_null() || p_layout->get_path().is_resource_file() || !p_saved_as.is_empty()) {
+		return String();
+	}
+	return TTR("The layout is not saved, so it is not remembered for this file. Save it, or tick BinaryLayout to write it next to the data.");
 }
 
 bool DataSerializeAsDialog::shows_name(const DataSerializeBackend::Format &p_format) {
@@ -266,6 +270,10 @@ void DataSerializeAsDialog::_update_size_hint() {
 	size_hint_label->show();
 }
 
+String DataSerializeAsDialog::_get_layout_saved_as() const {
+	return format.binary && layout_check->is_pressed() ? path_edit->get_text().strip_edges().get_basename() + "_binary_layout.tres" : String();
+}
+
 String DataSerializeAsDialog::_make_default_path() const {
 	const Dictionary memory = DataTransferMemory::load_format(format.name);
 	// `path_join` keeps "res://" whole; trimming its slash would give "res:/items.json".
@@ -282,6 +290,8 @@ void DataSerializeAsDialog::_update_plan() {
 		message_label->set_text(TTR("Tick Data, DataLayout or both."));
 	}
 	message_label->set_visible(!message_label->get_text().is_empty()); // An empty line would leave a gap above the footer.
+	layout_note_label->set_text(format.binary ? get_layout_note(_get_binary_layout(), _get_layout_saved_as()) : String());
+	layout_note_label->set_visible(!layout_note_label->get_text().is_empty());
 	_fill_files();
 	_update_size_hint();
 }
@@ -694,8 +704,7 @@ void DataSerializeAsDialog::_remember() {
 	DataTransferMemory::store_format(format.name, memory);
 
 	const Ref<Resource> layout = _get_binary_layout();
-	const String saved_as = format.binary && layout_check->is_pressed() ? path_edit->get_text().strip_edges().get_basename() + "_binary_layout.tres" : String();
-	Dictionary file = make_file_memory(request.use_project_defaults, custom_options, _get_fields(), layout, saved_as);
+	Dictionary file = make_file_memory(request.use_project_defaults, custom_options, _get_fields(), layout, _get_layout_saved_as());
 	if (request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
 		file["scope"] = (int)_get_scope();
 		// The picker of this scene: what is unticked and the scope, offered again the next time.
@@ -958,6 +967,9 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	root->add_child(settings_label);
 	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
+	layout_note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
+	layout_note_label->hide();
+	root->add_child(layout_note_label);
 
 	settings_button = add_button(TTR("Settings..."), false, "settings");
 	DataTransferStyle::apply_button(settings_button);

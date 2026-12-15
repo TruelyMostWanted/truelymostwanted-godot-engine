@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
+#include "core/io/data_mapper.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -706,7 +707,12 @@ TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose modu
 	CHECK(DataSerializeBackend::get_formats().size() == last + 1);
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the call in code for every kind of value (#869 S3)") {
+// The plain values of `p_value` (objects as Dictionaries), as a read without a type gives them back.
+static Variant _plain_of(const Variant &p_value) {
+	return DataMapper::get_singleton()->to_values(p_value);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the call in code and reads every kind of value back equal (#869 S3)") {
 	Dictionary sword;
 	sword["name"] = "Sword";
 	sword["damage"] = 12;
@@ -724,8 +730,22 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 	numbers.push_back(2);
 	numbers.push_back(3);
 	const Array items = _make_items(3);
-	const Variant values[] = { items, untyped, nested, numbers, items[0] };
-	const char *kinds[] = { "Array[Item]", "untyped Array", "nested Dictionary", "Array[int]", "Resource" };
+	// A node target writes the records of its tree, as the dialog collects them.
+	Node2D *root = memnew(Node2D);
+	root->set_name("Level");
+	Node2D *player = memnew(Node2D);
+	player->set_name("Player");
+	player->set_position(Vector2(3, 4));
+	root->add_child(player);
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	selection->set_properties(PackedStringArray({ "position" }));
+	const Array records = NodeRecords::collect(root, selection, NodeRecords::SCOPE_SELF_AND_DESCENDANTS);
+
+	const Variant values[] = { items, untyped, nested, numbers, items[0], records };
+	const char *kinds[] = { "Array[Item]", "untyped Array", "nested Dictionary", "Array[int]", "Resource", "Node" };
+	// The type the Deserialize From dialog reads with: the current value of a list, the class of a resource; none for the rest.
+	const Variant types[] = { _make_items(0), Variant(), Variant(), numbers, "SerializeBackendTestItem", Variant() };
 	const String folder_a = "user://serialize_bytes_a";
 	const String folder_b = "user://serialize_bytes_b";
 	DirAccess::make_dir_recursive_absolute(folder_a);
@@ -734,38 +754,40 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 		if (format.binary) {
 			continue; // Covered with a picked BinaryLayout by S13.
 		}
-		for (int i = 0; i < 5; i++) {
+		for (int i = 0; i < 6; i++) {
 			const String label = vformat("%s, %s", format.name, kinds[i]);
 			const Ref<Resource> options = DataSerializeBackend::create_options(format);
 			const String path_a = folder_a.path_join("data." + format.ending);
 			const String path_b = folder_b.path_join("data." + format.ending);
 			PackedStringArray written;
 			String message;
-			ERR_PRINT_OFF;
-			const Error err = DataSerializeBackend::write_files(format, path_a, values[i], options, Ref<Resource>(), true, false, written, message);
-			bool ok = false;
+			// Data and DataLayout ticked, as the dialog opens (S11).
+			const Error err = DataSerializeBackend::write_files(format, path_a, values[i], options, Ref<Resource>(), true, true, written, message);
 			Variant a0 = path_b, a1 = values[i], a2 = options;
 			const Variant *argv[3] = { &a0, &a1, &a2 };
 			Callable::CallError call_error;
 			const Ref<DataResult> direct = ClassDB::get_method(format.prefix + "Serializer", "try_serialize_to_file")->call(nullptr, argv, 3, call_error);
-			ok = direct.is_valid() && direct->is_ok();
-			ERR_PRINT_ON;
+			REQUIRE_MESSAGE(direct.is_valid(), label);
 			// The dialog refuses what the call refuses, with its message.
-			CHECK_MESSAGE((err == OK) == ok, label);
-			if (err == OK && ok) {
-				CHECK_MESSAGE(FileAccess::get_file_as_bytes(path_a) == FileAccess::get_file_as_bytes(path_b), label);
-				ERR_PRINT_OFF;
-				const Ref<DataResult> back = DataSerializeBackend::read_plain(format, path_a, options);
-				ERR_PRINT_ON;
-				REQUIRE_MESSAGE(back.is_valid(), label);
-				if (format.flat && i == 2) {
-					// Known gap: without a type CSV cannot find the inner table files of an untyped Dictionary; it says so.
-					CHECK_MESSAGE((back->is_ok() || !back->get_error_message().is_empty()), label);
-				} else {
-					CHECK_MESSAGE(back->is_ok(), label);
-				}
-			} else if (!ok) {
+			CHECK_MESSAGE((err == OK) == direct->is_ok(), label, ": ", message);
+			if (!direct->is_ok()) {
 				CHECK_MESSAGE(message == direct->get_error_message(), label);
+			} else if (err == OK) {
+				CHECK_MESSAGE(FileAccess::get_file_as_bytes(path_a) == FileAccess::get_file_as_bytes(path_b), label);
+				const Ref<DataResult> back = types[i].get_type() == Variant::NIL ? DataSerializeBackend::read_plain(format, path_a, options) : DataSerializeBackend::read_file(format, path_a, types[i], options, Ref<Resource>());
+				REQUIRE_MESSAGE(back.is_valid(), label);
+				CHECK_MESSAGE(back->is_ok(), label, ": ", back->get_error_message());
+				if (i == 5 && back->is_ok()) {
+					// The dialog applies the records of a node tree to the nodes: the types come from the properties.
+					player->set_position(Vector2());
+					const Ref<DataResult> applied = NodeRecords::apply(root, back->get_value());
+					CHECK_MESSAGE(applied->is_ok(), label, ": ", applied->get_error_message());
+					CHECK_MESSAGE(player->get_position() == Vector2(3, 4), label);
+				} else {
+					const Variant expected = _plain_of(values[i]);
+					const Variant got = _plain_of(back->get_value());
+					CHECK_MESSAGE(got == expected, label, ": ", got, " != ", expected);
+				}
 			}
 			for (const String &folder : { folder_a, folder_b }) {
 				for (const String &file : DirAccess::get_files_at(folder)) {
@@ -774,6 +796,7 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 			}
 		}
 	}
+	memdelete(root);
 	DirAccess::remove_absolute(folder_a);
 	DirAccess::remove_absolute(folder_b);
 }
@@ -892,20 +915,59 @@ TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come ba
 	CHECK(request.use_project_defaults);
 }
 
-TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an empty path with one warning (#869 M6)") {
+// The warnings and errors printed to the console while it is alive.
+struct ConsoleCollector {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ConsoleCollector *>(p_self)->messages.push_back(String::utf8(p_error) + " " + String::utf8(p_message));
+	}
+	ConsoleCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ConsoleCollector() { remove_error_handler(&handler); }
+};
+
+TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an empty path; the dialog notes it, the console stays quiet (#869 M6)") {
+	// Decision of 2026-12-15 in #821: a normal Binary Layout write with the layout box unticked prints no console warning.
 	const Ref<Resource> unsaved = memnew(Resource);
 	Dictionary file;
-	ERR_PRINT_OFF;
-	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), unsaved, String());
-	ERR_PRINT_ON;
+	{
+		ConsoleCollector console;
+		file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), unsaved, String());
+		CHECK_MESSAGE(console.messages.is_empty(), String("\n").join(console.messages));
+	}
 	CHECK(file.get("layout", "x") == Variant(""));
-	// Written next to the data, it is remembered by that path; a saved one by its own.
+	CHECK_FALSE(DataSerializeAsDialog::get_layout_note(unsaved, String()).is_empty());
+	// Written next to the data, it is remembered by that path; a saved one by its own. Neither gets a note.
 	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), unsaved, "res://data/items_binary_layout.tres");
 	CHECK(file.get("layout", "") == Variant("res://data/items_binary_layout.tres"));
+	CHECK(DataSerializeAsDialog::get_layout_note(unsaved, "res://data/items_binary_layout.tres").is_empty());
 	const Ref<Resource> saved = memnew(Resource);
 	saved->set_path_cache("res://layouts/items.tres");
 	file = DataSerializeAsDialog::make_file_memory(true, Ref<Resource>(), Dictionary(), saved, String());
 	CHECK(file.get("layout", "") == Variant("res://layouts/items.tres"));
+	CHECK(DataSerializeAsDialog::get_layout_note(saved, String()).is_empty());
+	CHECK(DataSerializeAsDialog::get_layout_note(Ref<Resource>(), String()).is_empty());
+
+	// The whole write of the dialog: Data ticked, BinaryLayout unticked, a layout that was never saved.
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("Binary Layout");
+	const Ref<Resource> layout = format ? _binary_layout_of("SerializeBackendTestItem") : Ref<Resource>();
+	if (layout.is_valid()) {
+		const String path = "user://serialize_m6.bin";
+		PackedStringArray written;
+		String message;
+		ConsoleCollector console;
+		CHECK_MESSAGE(DataSerializeBackend::write_files(*format, path, _make_items(2), DataSerializeBackend::create_options(*format), layout, true, false, written, message) == OK, message);
+		file = DataSerializeAsDialog::make_file_memory(false, DataSerializeBackend::create_options(*format), Dictionary(), layout, String());
+		CHECK_MESSAGE(console.messages.is_empty(), String("\n").join(console.messages));
+		CHECK(file.get("layout", "x") == Variant(""));
+		CHECK_FALSE(FileAccess::exists("user://serialize_m6_binary_layout.tres"));
+		DirAccess::remove_absolute(path);
+	}
 }
 
 TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; entry name for an XML list; key where the options have it (#869 S15, S16)") {

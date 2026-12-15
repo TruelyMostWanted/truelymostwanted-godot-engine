@@ -31,6 +31,7 @@
 #include "data_deserialize_from_dialog.h"
 
 #include "core/io/data_mapper.h"
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -148,11 +149,76 @@ int DataDeserializeFromDialog::get_list_index(const PackedStringArray &p_names, 
 	return MAX((int)p_names.find(p_chosen), 0);
 }
 
-int DataDeserializeFromDialog::get_bad_line(bool p_flat, int p_record, int p_error_line, int p_index) {
+static bool _is_key_char(char32_t p_char) {
+	return is_unicode_identifier_continue(p_char) || p_char == '-';
+}
+
+int DataDeserializeFromDialog::find_key_line(const String &p_text, const String &p_key, int p_occurrence, int p_from_line) {
+	if (p_key.is_empty() || p_occurrence < 0) {
+		return 0;
+	}
+	const Vector<String> lines = p_text.split("\n");
+	int seen = 0;
+	for (int line = MAX(p_from_line, 1) - 1; line < lines.size(); line++) {
+		const String &text = lines[line];
+		for (int at = text.find(p_key); at >= 0; at = text.find(p_key, at + 1)) {
+			const char32_t before = at > 0 ? text[at - 1] : ' ';
+			if (_is_key_char(before)) {
+				continue;
+			}
+			int after = at + p_key.length();
+			if (after < text.length() && _is_key_char(text[after])) {
+				continue;
+			}
+			bool is_key = false;
+			if (before == '<') {
+				is_key = after < text.length() && (text[after] == '>' || text[after] == ' ' || text[after] == '/');
+			} else {
+				if (after < text.length() && (text[after] == '"' || text[after] == '\'')) {
+					after++;
+				}
+				while (after < text.length() && (text[after] == ' ' || text[after] == '\t')) {
+					after++;
+				}
+				is_key = after < text.length() && (text[after] == ':' || text[after] == '=');
+			}
+			if (is_key && seen++ == p_occurrence) {
+				return line + 1;
+			}
+		}
+	}
+	return 0;
+}
+
+int DataDeserializeFromDialog::get_bad_line(bool p_flat, const String &p_text, const Array &p_records, int p_record, const String &p_variable, const String &p_list) {
 	if (p_flat) {
 		return p_record + 2;
 	}
-	return p_index == 0 ? p_error_line : 0;
+	if (p_record < 0 || p_record >= p_records.size()) {
+		return 0;
+	}
+	// The key as the file writes it, and how many records before this one have it.
+	const auto key_of = [&](int p_index) {
+		if (p_records[p_index].get_type() != Variant::DICTIONARY) {
+			return String();
+		}
+		for (const Variant &key : Dictionary(p_records[p_index]).get_key_list()) {
+			if (String(key) == p_variable || String(key).to_snake_case() == p_variable) {
+				return String(key);
+			}
+		}
+		return String();
+	};
+	const String key = key_of(p_record);
+	if (key.is_empty()) {
+		return 0;
+	}
+	int before = 0;
+	for (int i = 0; i < p_record; i++) {
+		before += key_of(i) == key ? 1 : 0;
+	}
+	const int from_line = p_list.is_empty() ? 1 : MAX(find_key_line(p_text, p_list, 0), 1);
+	return find_key_line(p_text, key, before, from_line);
 }
 
 Dictionary DataDeserializeFromDialog::make_format_memory(const Dictionary &p_memory, const String &p_dir) {
@@ -300,6 +366,8 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	HashSet<String> unknown;
 	HashSet<String> bad_cells;
 	if (!result->is_ok()) {
+		const String text = format.binary ? String() : FileAccess::get_file_as_string(path);
+		const String list_name = p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "name") ? String(p_options->get("name")) : String();
 		if (current.get_type() == Variant::ARRAY) {
 			collect_bad(records, current, p_options, bad, unknown);
 		}
@@ -308,7 +376,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			return;
 		}
 		for (int i = 0; i < bad.size(); i++) {
-			const int line = get_bad_line(format.flat, bad[i].record, result->get_error_line(), i);
+			const int line = get_bad_line(format.flat, text, records, bad[i].record, bad[i].variable, list_name);
 			_add_note(line, bad[i].variable, bad[i].message + (bad[i].message.ends_with(".") ? String() : String(".")) + TTR(" The file is not read."), true);
 			bad_cells.insert(itos(bad[i].record) + "\n" + bad[i].variable);
 		}

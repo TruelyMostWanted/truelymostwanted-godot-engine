@@ -82,6 +82,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Tree *files_tree = nullptr;
 	Label *settings_label = nullptr;
 	Label *message_label = nullptr;
+	Label *layout_note_label = nullptr; // A note that does not block the write (#869 M6).
 	Button *settings_button = nullptr;
 	EditorFileDialog *path_dialog = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
@@ -112,6 +113,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Ref<Resource> _resolve_options() const;
 	Dictionary _get_fields() const;
 	String _make_default_path() const;
+	String _get_layout_saved_as() const;
 	void _refresh();
 	void _update_plan();
 	void _update_size_hint();
@@ -152,8 +154,11 @@ public:
 	// (`name`, `record_name`, `key`) found by property name, which the tick never covers. The Project Settings are never written.
 	static Ref<Resource> resolve_options(const DataSerializeBackend::Format &p_format, bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields);
 	// The FileMemory a write leaves: the dialog fields, the tick, the own values (kept while ticked) and the path of the layout.
-	// A layout that is not saved and not written next to the data (`p_saved_as` empty) gives `layout = ""` and one warning (#869 M6).
+	// A layout that is not saved and not written next to the data (`p_saved_as` empty) gives `layout = ""`, without a console
+	// warning: the dialog shows get_layout_note() instead (#869 M6, decision of 2026-12-15 in #821).
 	static Dictionary make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as);
+	// The note of the dialog for such a layout; empty when the layout is saved, written next to the data or absent.
+	static String get_layout_note(const Ref<Resource> &p_layout, const String &p_saved_as);
 	// The fields the dialog shows for a format (#869 S15, S16, M12).
 	static bool shows_name(const DataSerializeBackend::Format &p_format);
 	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);

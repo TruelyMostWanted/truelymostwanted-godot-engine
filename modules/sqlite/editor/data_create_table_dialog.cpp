@@ -281,8 +281,13 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 			used.push_back(name);
 		}
 	}
-	p_db->begin_transaction();
-	Error err = p_db->execute("CREATE TABLE " + quote_name(p_table) + " (" + String(", ").join(p_definitions) + ")");
+	// A database held by a data request, or in a transaction of its own, writes nothing (#869 Q7).
+	Error err = p_db->begin_transaction();
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		return err;
+	}
+	err = p_db->execute("CREATE TABLE " + quote_name(p_table) + " (" + String(", ").join(p_definitions) + ")");
 	if (err == OK) {
 		PackedStringArray quoted;
 		PackedStringArray marks;
@@ -308,8 +313,13 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 		p_db->rollback();
 		return err;
 	}
-	p_db->commit();
-	return OK;
+	err = p_db->commit();
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		r_inserted = 0;
+		p_db->rollback();
+	}
+	return err;
 }
 
 void DataCreateTableDialog::_confirmed() {

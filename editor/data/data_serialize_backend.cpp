@@ -636,10 +636,11 @@ Ref<DataResult> DataSerializeBackend::read_file(const Format &p_format, const St
 		const Variant *argv[4] = { &a0, &a1, &a2, &a3 };
 		value = _call_static(deserializer, "try_deserialize_from_file", argv, 4, &ok);
 	} else if (ClassDB::get_method(deserializer, "try_deserialize_from_file")) {
+		// A file call: CSV finds the inner tables of a nested value next to the file.
 		const Variant *argv[3] = { &a0, &a1, &a3 };
 		value = _call_static(deserializer, "try_deserialize_from_file", argv, 3, &ok);
 	} else {
-		// CSV has no `try_deserialize_from_file`: read the text and use `try_deserialize`.
+		// A format without `try_deserialize_from_file`: read the text and use `try_deserialize`.
 		Variant text = FileAccess::get_file_as_string(p_path);
 		const Variant *argv[3] = { &text, &a1, &a3 };
 		value = _call_static(deserializer, "try_deserialize", argv, 3, &ok);

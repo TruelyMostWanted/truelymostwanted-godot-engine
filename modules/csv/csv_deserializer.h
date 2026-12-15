@@ -53,6 +53,7 @@ public:
 	static Error deserialize_tables_into(const Dictionary &p_tables, const Variant &p_target, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	static Ref<DataResult> try_deserialize(const String &p_text, const Variant &p_type = Variant(), const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	static Ref<DataResult> try_deserialize_into(const String &p_text, const Variant &p_target, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
+	static Ref<DataResult> try_deserialize_from_file(const String &p_path, const Variant &p_type = Variant(), const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	static Ref<DataResult> try_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	static Ref<DataResult> try_deserialize_tables_into(const Dictionary &p_tables, const Variant &p_target, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	static Ref<LoadRequest> request_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());

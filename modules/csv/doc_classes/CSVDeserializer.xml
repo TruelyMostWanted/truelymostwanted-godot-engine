@@ -83,6 +83,15 @@
 				Like [method deserialize], but returns a [DataResult] and prints nothing.
 			</description>
 		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="CSVOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], but returns a [DataResult] and prints nothing. Without a [param type], the inner tables are the files [code]&lt;name&gt;.&lt;variable&gt;.csv[/code] next to the file whose rows carry an [code]index[/code] column.
+			</description>
+		</method>
 		<method name="try_deserialize_from_file_into" qualifiers="static">
 			<return type="DataResult" />
 			<param index="0" name="path" type="String" />

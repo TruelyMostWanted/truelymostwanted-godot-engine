@@ -134,10 +134,61 @@ TEST_CASE("[Editor][DataDeserializeFrom] A value that does not fit is found with
 	CHECK(bad[0].record == 1);
 	CHECK(bad[0].variable == "hp");
 	CHECK(!bad[0].message.is_empty());
-	// Bug 39: the note of a flat row points at the file line; a nested file gets the error line for the first value only.
-	CHECK(DataDeserializeFromDialog::get_bad_line(true, 1, 0, 0) == 3);
-	CHECK(DataDeserializeFromDialog::get_bad_line(false, 1, 7, 0) == 7);
-	CHECK(DataDeserializeFromDialog::get_bad_line(false, 1, 7, 1) == 0);
+	// Bug 39: the note of a flat row points at the file line of its row.
+	CHECK(DataDeserializeFromDialog::get_bad_line(true, String(), records, 1, "hp") == 3);
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] A bad value in a nested file names the real line of that value (#869 D3, bug 39)") {
+	// Decision of 2026-12-15 in #821: every bad value names its own line, not line 0 and not the line of the first one.
+	Dictionary first;
+	first["item_name"] = "a";
+	first["hp"] = 1;
+	Dictionary second;
+	second["item_name"] = "b";
+	second["hp"] = 2;
+	Array records;
+	records.push_back(first);
+	records.push_back(second);
+	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI" };
+	// The line of `hp` of the second record in the text the format writes for these records.
+	const int lines[] = { 3, 4, 7, 4, 7 };
+	for (int i = 0; i < 5; i++) {
+		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
+		if (format == nullptr) {
+			continue;
+		}
+		bool ok = false;
+		Variant a0 = records, a1 = Ref<Resource>();
+		const Variant *argv[2] = { &a0, &a1 };
+		Callable::CallError call_error;
+		const Ref<DataResult> written = ClassDB::get_method(format->prefix + "Serializer", "try_serialize")->call(nullptr, argv, 2, call_error);
+		ok = written.is_valid() && written->is_ok();
+		REQUIRE_MESSAGE(ok, names[i]);
+		const String text = written->get_value();
+		CHECK_MESSAGE(DataDeserializeFromDialog::get_bad_line(false, text, records, 1, "hp") == lines[i], names[i], "\n", text);
+		// The first record has its own line, before the second.
+		const int line_first = DataDeserializeFromDialog::get_bad_line(false, text, records, 0, "hp");
+		CHECK_MESSAGE(line_first > 0, names[i]);
+		CHECK_MESSAGE(line_first < lines[i], names[i]);
+	}
+
+	// A record without the variable does not shift the count; a value, a longer name and a missing key are no key.
+	const String json = "[\n{\"item_name\": \"hp\"},\n{\"hp_max\": 1, \"hp\": [],\n\"other\": 2}\n]";
+	Array uneven;
+	uneven.push_back(Dictionary({ { "item_name", "hp" } }));
+	uneven.push_back(Dictionary({ { "hp_max", 1 }, { "hp", Array() }, { "other", 2 } }));
+	CHECK(DataDeserializeFromDialog::get_bad_line(false, json, uneven, 1, "hp") == 3);
+	CHECK(DataDeserializeFromDialog::get_bad_line(false, json, uneven, 1, "other") == 4);
+	CHECK(DataDeserializeFromDialog::get_bad_line(false, json, uneven, 0, "hp") == 0);
+	CHECK(DataDeserializeFromDialog::get_bad_line(false, json, uneven, 5, "hp") == 0);
+
+	// A picked list: the search starts at the list, the same key in an earlier list is not counted.
+	const String named = "{\n\"a\": [{\"hp\": 1}],\n\"b\": [\n{\"hp\": 2},\n{\"hp\": \"x\"}\n]\n}";
+	Array list_b;
+	list_b.push_back(Dictionary({ { "hp", 2 } }));
+	list_b.push_back(Dictionary({ { "hp", "x" } }));
+	CHECK(DataDeserializeFromDialog::get_bad_line(false, named, list_b, 1, "hp", "b") == 5);
+	CHECK(DataDeserializeFromDialog::find_key_line("<record>\n\t<hp>3</hp>\n</record>", "hp", 0) == 2);
 }
 
 TEST_CASE("[Editor][DataDeserializeFrom] Several named lists: the picker lists them and picking one reads that list (#869 D4)") {

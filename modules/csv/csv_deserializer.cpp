@@ -221,6 +221,15 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 	return result;
 }
 
+static bool _has_column(const Array &p_rows, const String &p_column) {
+	for (int i = 0; i < p_rows.size(); i++) {
+		if (Dictionary(p_rows[i]).has(p_column)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The plain values of the tables (name -> CSV text or rows). `p_layout` types the text cells of the main table.
 static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_request, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_layout) {
 	if (p_tables.is_empty()) {
@@ -268,6 +277,10 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 		rows_by_table[name] = rows;
 	}
 	Array main_rows = rows_by_table[main_name];
+	if (!has_inner && _has_column(main_rows, "index")) {
+		// `index` links the rows to inner tables (`<name>.<variable>.csv`); text alone does not hold them.
+		return _fail(ERR_FILE_NOT_FOUND, vformat("The table \"%s\" has an index column, but its inner tables are missing: read the file, or pass the tables.", main_name));
+	}
 
 	// The layout types the cells when the call names no type.
 	if (p_request.shape == SHAPE_PLAIN && p_layout.is_valid()) {
@@ -421,6 +434,17 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		return DataResult::create(Variant(), read->get_error(), vformat("\"%s\": %s", p_path, read->get_error_message()), read->get_error_line(), read->get_error_column());
 	}
 	tables[base] = main_rows;
+	// Without a type the inner tables are the files `<base>.<variable>.<ext>` next to the data, when its rows carry an index.
+	HashSet<String> found_names;
+	if (names.is_empty() && request.element_layout.is_null() && _has_column(main_rows, "index")) {
+		for (const String &file : DirAccess::get_files_at(directory.is_empty() ? String(".") : directory)) {
+			if (file != p_path.get_file() && file.begins_with(base + ".") && file.get_extension() == extension && !file.get_basename().ends_with("_data_layout")) {
+				names.push_back(file.get_basename());
+				found_names.insert(file.get_basename());
+			}
+		}
+		names.sort();
+	}
 	for (const String &name : names) {
 		const String inner_path = (directory.is_empty() ? String() : directory + "/") + name + "." + extension;
 		if (!FileAccess::exists(inner_path)) {
@@ -434,6 +458,9 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		const Ref<DataResult> inner_read = _read_rows(inner_reader, Ref<DataLayout>(), inner_rows);
 		if (!inner_read->is_ok()) {
 			return DataResult::create(Variant(), inner_read->get_error(), vformat("\"%s\": %s", inner_path, inner_read->get_error_message()), inner_read->get_error_line(), inner_read->get_error_column());
+		}
+		if (found_names.has(name) && !_has_column(inner_rows, "parent")) {
+			continue; // A file of the same name that is no inner table, such as `data.old.csv`.
 		}
 		tables[name] = inner_rows;
 	}
@@ -507,6 +534,10 @@ Ref<DataResult> CSVDeserializer::try_deserialize_into(const String &p_text, cons
 	return _from_text(p_text, p_target, true, p_options);
 }
 
+Ref<DataResult> CSVDeserializer::try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<CSVOptions> &p_options) {
+	return _from_file(p_path, p_type, false, p_options);
+}
+
 Ref<DataResult> CSVDeserializer::try_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options) {
 	return _from_file(p_path, p_target, true, p_options);
 }
@@ -548,6 +579,7 @@ void CSVDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("deserialize_tables_into", "tables", "target", "options"), &CSVDeserializer::deserialize_tables_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize", "text", "type", "options"), &CSVDeserializer::try_deserialize, DEFVAL(Variant()), DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_into", "text", "target", "options"), &CSVDeserializer::try_deserialize_into, DEFVAL(Ref<CSVOptions>()));
+	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_from_file", "path", "type", "options"), &CSVDeserializer::try_deserialize_from_file, DEFVAL(Variant()), DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_from_file_into", "path", "target", "options"), &CSVDeserializer::try_deserialize_from_file_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_tables_into", "tables", "target", "options"), &CSVDeserializer::try_deserialize_tables_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &CSVDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<CSVOptions>()));

@@ -92,8 +92,12 @@ public:
 	static PackedStringArray get_list_names(const Variant &p_plain);
 	// The index of the list to select: the chosen name, else the first list.
 	static int get_list_index(const PackedStringArray &p_names, const String &p_chosen);
-	// The line of a note about a bad value: the file line of its row (flat formats), else the error line for the first one.
-	static int get_bad_line(bool p_flat, int p_record, int p_error_line, int p_index);
+	// The line of a note about a bad value (bug 39): the file line of its row (flat formats); in a nested file the line of the
+	// key of `p_variable` in record `p_record` of `p_records`, searched in `p_text` after the list `p_list` (0: not found).
+	static int get_bad_line(bool p_flat, const String &p_text, const Array &p_records, int p_record, const String &p_variable, const String &p_list = String());
+	// The 1-based line of occurrence `p_occurrence` of `p_key` used as a key (`key:`, `"key":`, `key =`, `key="`, `<key>`),
+	// counted from line `p_from_line`; 0 if there is none.
+	static int find_key_line(const String &p_text, const String &p_key, int p_occurrence, int p_from_line = 1);
 	// The records of a file that do not fit `p_type`; one entry per failing value (`r_unknown`: names not in the class).
 	static void collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown);
 	// The changes of a resource: each mapped property whose value in the file differs from the holder.
