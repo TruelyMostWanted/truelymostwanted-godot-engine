@@ -76,6 +76,7 @@ public:
 	static Error deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
 	static Ref<DataResult> try_deserialize(const String &p_text, const Variant &p_type, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
 	static Ref<DataResult> try_deserialize_into(const String &p_text, const Variant &p_target, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
+	static Ref<DataResult> try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
 	static Ref<DataResult> try_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
 	static Ref<LoadRequest> request_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
 };

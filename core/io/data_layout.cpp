@@ -36,6 +36,8 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 
+#include <functional>
+
 static Ref<DataLayoutColumn> _make_column(const String &p_name, Variant::Type p_type) {
 	Ref<DataLayoutColumn> column;
 	column.instantiate();
@@ -224,16 +226,30 @@ static Variant::Type _guess_text_type(const String &p_text) {
 	return Variant::STRING;
 }
 
-Ref<DataLayout> DataLayout::create_from_record(const Dictionary &p_record) {
-	TypedArray<DataLayoutColumn> list;
+// The columns of a record; the keys of the records inside a list or a Dictionary value follow as `<name>.<key>`, so the values
+// of a nested record are typed by their own columns (#868 S3).
+static void _add_record_columns(const Dictionary &p_record, const String &p_prefix, TypedArray<DataLayoutColumn> &r_list) {
 	for (const Variant &key : p_record.get_key_list()) {
 		const Variant &value = p_record[key];
 		Variant::Type type = value.get_type();
 		if (type == Variant::STRING || type == Variant::STRING_NAME) {
 			type = _guess_text_type(value);
 		}
-		list.push_back(_make_column(String(key), type));
+		const String name = p_prefix + String(key);
+		r_list.push_back(_make_column(name, type));
+		Variant inner = value;
+		if (inner.get_type() == Variant::ARRAY && !Array(inner).is_empty()) {
+			inner = Array(inner)[0];
+		}
+		if (inner.get_type() == Variant::DICTIONARY) {
+			_add_record_columns(inner, name + ".", r_list);
+		}
 	}
+}
+
+Ref<DataLayout> DataLayout::create_from_record(const Dictionary &p_record) {
+	TypedArray<DataLayoutColumn> list;
+	_add_record_columns(p_record, String(), list);
 	return _finish_layout(list);
 }
 
@@ -316,6 +332,42 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 	const DataMapper::Settings settings = mapper->get_project_settings();
 	HashMap<String, CellWarning> warnings;
 	LocalVector<String> order;
+	// The text cells of the records inside a list or a Dictionary value: typed by the column `<prefix>.<key>` when the layout has one.
+	std::function<Variant(const Variant &, const String &)> convert_nested = [&](const Variant &p_cell, const String &p_prefix) -> Variant {
+		if (p_cell.get_type() == Variant::ARRAY) {
+			Array nested_list;
+			for (const Variant &item : Array(p_cell)) {
+				nested_list.push_back(convert_nested(item, p_prefix));
+			}
+			return nested_list;
+		}
+		if (p_cell.get_type() != Variant::DICTIONARY) {
+			return p_cell;
+		}
+		Dictionary nested_record;
+		for (const Variant &nested_key : Dictionary(p_cell).get_key_list()) {
+			const Variant value = Dictionary(p_cell)[nested_key];
+			const String nested_name = p_prefix + "." + String(nested_key);
+			const int nested_index = find_column(nested_name);
+			Variant result = value;
+			if (value.get_type() == Variant::ARRAY || value.get_type() == Variant::DICTIONARY) {
+				result = convert_nested(value, nested_name);
+			} else if (value.get_type() == Variant::STRING && nested_index >= 0 && _normalize(Ref<DataLayoutColumn>(columns[nested_index])->get_name()) == _normalize(nested_name)) {
+				const Ref<DataLayoutColumn> column = columns[nested_index];
+				const PropertyInfo info = column->to_property_info();
+				const DataLayoutColumn::ColumnKind kind = column->get_effective_kind();
+				if (info.type != Variant::NIL && info.type != Variant::STRING && !String(value).is_empty() && kind != DataLayoutColumn::KIND_ENUM && kind != DataLayoutColumn::KIND_FLAGS) {
+					const Ref<DataResult> converted = DataResult::create(Variant(), OK);
+					const Variant typed_value = mapper->plain_to_value(value, info, settings, nested_name, converted.ptr());
+					if (converted->is_ok()) {
+						result = typed_value;
+					}
+				}
+			}
+			nested_record[nested_key] = result;
+		}
+		return nested_record;
+	};
 	Array out;
 	for (int r = 0; r < records.size(); r++) {
 		if (records[r].get_type() != Variant::DICTIONARY) {
@@ -327,6 +379,10 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 			const String column_name = String(key);
 			const Variant &cell = record[key];
 			const int index = find_column(column_name);
+			if (cell.get_type() == Variant::ARRAY || cell.get_type() == Variant::DICTIONARY) {
+				typed[key] = convert_nested(cell, column_name); // The records of an inner list have columns `<name>.<key>`.
+				continue;
+			}
 			if (index < 0 || cell.get_type() != Variant::STRING) {
 				typed[key] = cell; // No column, or a value that is typed already.
 				continue;

@@ -769,6 +769,29 @@ bool DataMapper::has_integer_parts(Variant::Type p_type) {
 	return _math_is_integer(p_type);
 }
 
+Variant DataMapper::unwrap_value_records(const Variant &p_values, const Variant &p_type) {
+	if (p_type.get_type() != Variant::ARRAY || p_values.get_type() != Variant::ARRAY) {
+		return p_values;
+	}
+	const Array type = p_type;
+	if (!type.is_typed()) {
+		return p_values;
+	}
+	const Variant::Type element = Variant::Type(type.get_typed_builtin());
+	if (element == Variant::NIL || element == Variant::OBJECT || element == Variant::DICTIONARY || element == Variant::ARRAY || has_parts(element)) {
+		return p_values;
+	}
+	const Array records = p_values;
+	Array unwrapped;
+	for (const Variant &record : records) {
+		if (record.get_type() != Variant::DICTIONARY || Dictionary(record).size() != 1 || !Dictionary(record).has("value")) {
+			return p_values; // Not all records of one value: nothing to unwrap.
+		}
+		unwrapped.push_back(Dictionary(record)["value"]);
+	}
+	return unwrapped;
+}
+
 static bool _dm_is_packed_type(Variant::Type p_type) {
 	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX;
 }

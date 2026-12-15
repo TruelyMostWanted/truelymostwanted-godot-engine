@@ -355,12 +355,12 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 	if (p_request.shape == SHAPE_PLAIN) {
 		converted = p_values;
 	} else if (p_request.into) {
-		converted = mapper->try_from_values_into(p_values->get_value(), p_request.type, p_options->get_mapping());
+		converted = mapper->try_from_values_into(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
 		if (converted->is_ok()) {
 			converted = DataResult::create(Variant(), OK, String(), 0, 0, String(), converted->get_warnings());
 		}
 	} else {
-		converted = mapper->try_from_values(p_values->get_value(), p_request.type, p_options->get_mapping());
+		converted = mapper->try_from_values(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
 	}
 	if (!converted->is_ok()) {
 		return DataResult::create(Variant(), converted->get_error(), converted->get_error_message(), converted->get_error_line(), converted->get_error_column(), converted->get_error_variable(), converted->get_warnings());
@@ -462,13 +462,31 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		if (found_names.has(name) && !_has_column(inner_rows, "parent")) {
 			continue; // A file of the same name that is no inner table, such as `data.old.csv`.
 		}
+		if (request.shape == SHAPE_PLAIN && options->get_layout().is_null() && CSVLayoutFile::exists(inner_path)) {
+			// The layout file of the inner table types its cells, as the one of the main table does.
+			const Ref<DataResult> inner_layout = CSVLayoutFile::load(inner_path);
+			if (!inner_layout->is_ok()) {
+				return inner_layout;
+			}
+			const Ref<DataResult> typed = Ref<DataLayout>(inner_layout->get_value())->convert_values(inner_rows);
+			if (!typed->is_ok()) {
+				return _fail(typed->get_error(), vformat("\"%s\": %s", inner_path, typed->get_error_message()), typed->get_error_variable());
+			}
+			warnings.append_array(typed->get_warnings());
+			inner_rows = typed->get_value();
+		}
 		tables[name] = inner_rows;
 	}
 	Ref<DataResult> values = _values_of(tables, request, options, request.shape == SHAPE_PLAIN ? layout : Ref<DataLayout>());
 	if (values->is_ok()) {
 		warnings.append_array(read->get_warnings());
 		warnings.append_array(values->get_warnings());
-		values = DataResult::create(values->get_value(), OK, String(), 0, 0, String(), warnings);
+		Variant value = values->get_value();
+		if (request.shape == SHAPE_PLAIN && tables.size() > 1 && value.get_type() == Variant::ARRAY && Array(value).size() == 1 && Array(value)[0].get_type() == Variant::DICTIONARY) {
+			// One row with inner tables, read without a type, is a Dictionary with lists inside (`{ "weapons": [...], "gold": 30 }`).
+			value = Array(value)[0];
+		}
+		values = DataResult::create(value, OK, String(), 0, 0, String(), warnings);
 	}
 	return _apply(values, request, options);
 }

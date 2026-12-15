@@ -312,6 +312,48 @@ static String _table_path(const String &p_path, const String &p_table) {
 	return p_path.get_basename() + p_table.substr(dot) + "." + p_path.get_extension();
 }
 
+// The layout of the inner table behind `p_segments` (the variable names after the data name) of a flat write: the columns of the
+// first inner record found. A Dictionary that holds only objects is a list of records, any other Dictionary is one record.
+static Ref<DataLayout> _inner_layout(const Variant &p_value, const Vector<String> &p_segments) {
+	Array records;
+	if (p_value.get_type() == Variant::ARRAY) {
+		records = p_value;
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		bool only_objects = !dictionary.is_empty();
+		for (const Variant &entry : dictionary.values()) {
+			only_objects = only_objects && entry.get_type() == Variant::OBJECT;
+		}
+		if (only_objects) {
+			records = dictionary.values();
+		} else {
+			records.push_back(dictionary);
+		}
+	} else {
+		records.push_back(p_value);
+	}
+	for (const String &segment : p_segments) {
+		Array inner;
+		for (const Variant &record : records) {
+			Variant found;
+			if (record.get_type() == Variant::DICTIONARY) {
+				found = Dictionary(record).get(segment, Variant());
+			} else if (record.get_type() == Variant::OBJECT) {
+				const Object *object = record;
+				bool valid = false;
+				found = object ? object->get(segment, &valid) : Variant();
+			}
+			if (found.get_type() == Variant::ARRAY) {
+				inner.append_array(found);
+			} else if (found.get_type() == Variant::DICTIONARY || found.get_type() == Variant::OBJECT) {
+				inner.push_back(found);
+			}
+		}
+		records = inner;
+	}
+	return records.is_empty() ? Ref<DataLayout>() : DataSerializeBackend::make_layout(records[0]);
+}
+
 // The columns of a layout as the records its layout file holds.
 static Array _data_serialize_layout_records(const Ref<DataLayout> &p_layout) {
 	Array records;
@@ -601,12 +643,35 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 		} else if (layout.is_valid()) {
 			// The layout is a list of the columns; the same format writes it, so the module reads it back.
 			const Array records = _data_serialize_layout_records(layout);
+			const String data_name = p_path.get_file().get_basename();
 			for (const PlannedFile &file : plan) {
 				if (!file.is_layout) {
 					continue;
 				}
+				// The layout file of an inner table (`data.weapons_data_layout.csv`) holds the columns of that table.
+				Array file_records = records;
+				const String table = file.path.get_file().get_basename().trim_suffix("_data_layout");
+				if (p_format.flat && table.begins_with(data_name + ".")) {
+					// The serializer would take the dots of the name for a table name: it gives the text, the file is written here.
+					const Ref<DataLayout> inner = _inner_layout(p_value, table.substr(data_name.length() + 1).split("."));
+					if (inner.is_valid() && inner->get_columns().size() > 0) {
+						bool text_ok = false;
+						Variant t0 = _data_serialize_layout_records(inner), t1 = Ref<Resource>();
+						const Variant *text_argv[2] = { &t0, &t1 };
+						const Ref<DataResult> text = _call_static(serializer, "try_serialize", text_argv, 2, &text_ok);
+						if (text_ok && text.is_valid() && text->is_ok()) {
+							const Ref<FileAccess> out = FileAccess::open(file.path, FileAccess::WRITE);
+							if (out.is_null()) {
+								r_message = vformat(TTR("Cannot write \"%s\"."), file.path);
+								return FileAccess::get_open_error();
+							}
+							out->store_string(text->get_value());
+							continue;
+						}
+					}
+				}
 				bool ok = false;
-				Variant a0 = file.path, a1 = records, a2 = Ref<Resource>();
+				Variant a0 = file.path, a1 = file_records, a2 = Ref<Resource>();
 				const Variant *argv[3] = { &a0, &a1, &a2 };
 				Ref<DataResult> result = _call_static(serializer, "try_serialize_to_file", argv, 3, &ok);
 				if (ok && result.is_valid() && !result->is_ok()) {

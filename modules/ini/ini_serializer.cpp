@@ -305,7 +305,7 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 		return p_read;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read->get_value(), p_type, p_options->get_mapping());
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(DataMapper::unwrap_value_records(p_read->get_value(), p_type), p_type, p_options->get_mapping());
 		PackedStringArray warnings = p_read->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
@@ -335,7 +335,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 	if (!p_read->is_ok()) {
 		return p_read;
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read->get_value(), p_target, p_options->get_mapping());
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(DataMapper::unwrap_value_records(p_read->get_value(), p_target), p_target, p_options->get_mapping());
 	PackedStringArray warnings = p_read->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
@@ -367,6 +367,11 @@ Error INIDeserializer::deserialize_from_file_into(const String &p_path, const Va
 Ref<DataResult> INIDeserializer::try_deserialize(const String &p_text, const Variant &p_type, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
 	return _with_type(_read(p_text, false, options, _wants_dictionary(p_type)), p_type, options, String());
+}
+
+Ref<DataResult> INIDeserializer::try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<INIOptions> &p_options) {
+	const Ref<INIOptions> options = INIOptions::resolve(p_options);
+	return _with_type(_read(p_path, true, options, _wants_dictionary(p_type)), p_type, options, p_path);
 }
 
 Ref<DataResult> INIDeserializer::try_deserialize_into(const String &p_text, const Variant &p_target, const Ref<INIOptions> &p_options) {
@@ -482,6 +487,7 @@ void INIDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("deserialize_into", "text", "target", "options"), &INIDeserializer::deserialize_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize", "text", "type", "options"), &INIDeserializer::try_deserialize, DEFVAL(Ref<INIOptions>()));
+	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_from_file", "path", "type", "options"), &INIDeserializer::try_deserialize_from_file, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_into", "text", "target", "options"), &INIDeserializer::try_deserialize_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::try_deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));

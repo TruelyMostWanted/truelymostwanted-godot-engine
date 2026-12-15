@@ -395,9 +395,9 @@ TEST_CASE("[CSV] Without a type, a file call finds the inner tables next to the 
 	old.unref();
 	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file(path);
 	CHECK_MESSAGE(result->is_ok(), result->get_error_message());
-	const Array records = result->get_value();
-	REQUIRE(records.size() == 1);
-	const Dictionary record = records[0];
+	// One row with inner tables, read without a type, is the Dictionary with its lists (#826, #868 S3), not a list of one record.
+	REQUIRE(result->get_value().get_type() == Variant::DICTIONARY);
+	const Dictionary record = result->get_value();
 	CHECK(record.get("gold", Variant()) == Variant("30")); // Without a type or layout file the cells are text.
 	const Array inner = record.get("weapons", Array());
 	REQUIRE(inner.size() == 1);
