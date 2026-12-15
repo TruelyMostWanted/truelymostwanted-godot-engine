@@ -1006,6 +1006,10 @@ void FileDataTreeDock::_node_action(int p_action) {
 		case NODE_MOVE_DOWN: {
 			String before;
 			const int target = _get_sibling_target(*file, p_action == NODE_MOVE_UP);
+			if (target < 0 && !file->node.is_empty()) {
+				_show_message(p_action == NODE_MOVE_UP ? TTR("The node is already the first one.") : TTR("The node is already the last one.")); // Bug 37.
+				return;
+			}
 			if (target < 0 || !_begin_edit(before)) {
 				return;
 			}
