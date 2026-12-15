@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/callable_mp.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
@@ -41,6 +42,7 @@
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/style_box_flat.h"
+#include "scene/scene_string_names.h"
 
 // The helpers of the Serialize As, Deserialize From and SQLite dialogs (#868, wiki Planned-Version-0.3.3). The look comes from the
 // editor theme (DataFileStyles, #893): these set the type variations of the theme type "FileData" and lay out the controls.
@@ -138,24 +140,79 @@ inline void arrange_footer(ConfirmationDialog *p_dialog) {
 	box->move_child(ok, -1);
 }
 
-// Pops the dialog up centered on the editor window (popup_centered_clamped() centers a native window on the screen), at
-// least `p_min_size` and at most 90 % of the editor window. With `p_scroll` (holding `p_content`), the content scrolls
-// inside a dialog that fits the editor window.
+// The part of the screen a dialog may use: the editor window (popup_centered_clamped() centers a native window on the
+// screen instead), at most 90 % of it.
+inline Rect2i editor_area(const Window *p_dialog) {
+	const Window *main = p_dialog->get_tree()->get_root();
+	return p_dialog->is_embedded() ? Rect2i(Point2i(), main->get_size()) : Rect2i(main->get_position(), main->get_size());
+}
+
+inline Size2i editor_max_size(const Window *p_dialog) {
+	return Size2i(Vector2(editor_area(p_dialog).size) * 0.9);
+}
+
+// The scroll container shows the whole content, or as much as fits a dialog of `p_max_size`.
+inline void fit_scroll(Window *p_dialog, ScrollContainer *p_scroll, Control *p_content, const Size2i &p_max_size) {
+	const real_t frame = p_dialog->get_contents_minimum_size().y - p_scroll->get_combined_minimum_size().y;
+	p_scroll->set_custom_minimum_size(Size2(0, MIN(p_content->get_combined_minimum_size().y, MAX(p_max_size.y - frame, 100 * EDSCALE))));
+}
+
+// The content of an open dialog changed (another file, source or database): its height follows, centered where it was.
+inline void refit_scrolled_body(Window *p_dialog, ScrollContainer *p_scroll, Control *p_content) {
+	if (!p_dialog->is_visible() || !p_dialog->is_inside_tree()) {
+		return;
+	}
+	const Size2i max_size = editor_max_size(p_dialog);
+	fit_scroll(p_dialog, p_scroll, p_content, max_size);
+	const Size2i old_size = p_dialog->get_size();
+	const Size2i size = Size2i(old_size.x, p_dialog->get_contents_minimum_size().y).max(Size2i(p_dialog->get_contents_minimum_size())).min(max_size);
+	if (size != old_size) {
+		p_dialog->set_size(size);
+		p_dialog->set_position(p_dialog->get_position() + (old_size - size) / 2);
+	}
+}
+
+// The body of a dialog whose tables grow with the data (records, columns, notes): a box inside a scroll container, so
+// popup_in_editor() keeps the dialog inside the editor window and the body scrolls.
+inline VBoxContainer *make_scrolled_body(Window *p_dialog) {
+	ScrollContainer *scroll = memnew(ScrollContainer);
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	p_dialog->add_child(scroll);
+	VBoxContainer *body = memnew(VBoxContainer);
+	body->set_theme_type_variation(SNAME("FileDataDialogBody"));
+	body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	scroll->add_child(body);
+	body->connect(SceneStringName(minimum_size_changed), callable_mp_static(&refit_scrolled_body).bind(p_dialog, scroll, body), Object::CONNECT_DEFERRED);
+	return body;
+}
+
+// Pops the dialog up centered on the editor window, at least `p_min_size` and at most 90 % of the editor window. With
+// `p_scroll` (holding `p_content`), or a body made by make_scrolled_body(), the content scrolls inside a dialog that fits.
 inline void popup_in_editor(Window *p_dialog, const Size2 &p_min_size, ScrollContainer *p_scroll = nullptr, Control *p_content = nullptr) {
-	const Window *main = p_dialog->is_inside_tree() ? p_dialog->get_tree()->get_root() : nullptr;
-	if (!main) {
+	if (!p_scroll) {
+		for (int i = 0; i < p_dialog->get_child_count(false); i++) {
+			ScrollContainer *scroll = Object::cast_to<ScrollContainer>(p_dialog->get_child(i, false));
+			if (scroll && scroll->get_child_count(false) > 0) {
+				p_scroll = scroll;
+				p_content = Object::cast_to<Control>(scroll->get_child(0, false)); // Not the internal scroll bars.
+				break;
+			}
+		}
+	}
+	if (!p_dialog->is_inside_tree()) {
 		p_dialog->popup_centered_clamped(p_min_size, 0.9);
 		return;
 	}
-	const Rect2i area = p_dialog->is_embedded() ? Rect2i(Point2i(), main->get_size()) : Rect2i(main->get_position(), main->get_size());
-	const Size2i max_size = Size2i(Vector2(area.size) * 0.9);
+	const Rect2i area = editor_area(p_dialog);
+	const Size2i max_size = editor_max_size(p_dialog);
 	if (p_scroll && p_content) {
-		const real_t frame = p_dialog->get_contents_minimum_size().y - p_scroll->get_combined_minimum_size().y;
-		p_scroll->set_custom_minimum_size(Size2(0, MIN(p_content->get_combined_minimum_size().y, MAX(max_size.y - frame, 100 * EDSCALE))));
+		fit_scroll(p_dialog, p_scroll, p_content, max_size);
 	}
 	p_dialog->reset_size();
 	const Size2i size = Size2i(p_min_size).max(Size2i(p_dialog->get_contents_minimum_size())).min(max_size);
 	p_dialog->popup(Rect2i(area.position + (area.size - size) / 2, size));
+	// Window::popup() may still change the size (content minimum, screen fit): center what is shown.
+	p_dialog->set_position(area.position + (area.size - p_dialog->get_size()) / 2);
 }
 
 } //namespace DataTransferStyle

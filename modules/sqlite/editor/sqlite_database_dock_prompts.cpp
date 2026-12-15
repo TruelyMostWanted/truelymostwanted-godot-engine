@@ -88,7 +88,7 @@ void SQLiteDatabaseDockChangeTypeDialog::popup_for(const String &p_database_path
 	}
 	to_option->select(select);
 	_update();
-	popup_centered_clamped(Size2(480, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(480, 0) * EDSCALE);
 }
 
 void SQLiteDatabaseDockChangeTypeDialog::_apply_style() {
@@ -116,13 +116,12 @@ SQLiteDatabaseDockChangeTypeDialog::SQLiteDatabaseDockChangeTypeDialog() {
 	connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDockChangeTypeDialog::_confirmed));
 
 	VBoxContainer *vbox = memnew(VBoxContainer);
-	vbox->add_theme_constant_override("separation", 8 * EDSCALE);
+	vbox->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	add_child(vbox);
 
 	GridContainer *grid = memnew(GridContainer);
 	grid->set_columns(2);
-	grid->add_theme_constant_override("h_separation", 8 * EDSCALE);
-	grid->add_theme_constant_override("v_separation", 8 * EDSCALE);
+	grid->set_theme_type_variation(SNAME("FileDataFormGrid"));
 	vbox->add_child(grid);
 
 	from_label = memnew(Label(TTR("From")));
@@ -176,7 +175,7 @@ void SQLiteDatabaseDockUnsavedDialog::_discard_pressed() {
 
 void SQLiteDatabaseDockUnsavedDialog::popup_for(const String &p_table, int p_pending) {
 	message_label->set_text(vformat(TTRN("The table %s has %d pending row change.", "The table %s has %d pending row changes.", p_pending), p_table, p_pending));
-	popup_centered_clamped(Size2(440, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(this, Size2(440, 0) * EDSCALE);
 }
 
 void SQLiteDatabaseDockUnsavedDialog::_apply_style() {
@@ -206,7 +205,7 @@ SQLiteDatabaseDockUnsavedDialog::SQLiteDatabaseDockUnsavedDialog() {
 	row->move_child(get_ok_button(), -1);
 
 	VBoxContainer *vbox = memnew(VBoxContainer);
-	vbox->add_theme_constant_override("separation", 8 * EDSCALE);
+	vbox->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	add_child(vbox);
 	message_label = memnew(Label);
 	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);

@@ -365,8 +365,7 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 
 	GridContainer *grid = memnew(GridContainer);
 	grid->set_columns(2);
-	grid->add_theme_constant_override("h_separation", 8 * EDSCALE);
-	grid->add_theme_constant_override("v_separation", 8 * EDSCALE);
+	grid->set_theme_type_variation(SNAME("FileDataFormGrid"));
 	vbox->add_child(grid);
 
 	Label *label = memnew(Label(TTR("Database")));
@@ -385,7 +384,7 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 
 	grid->add_child(memnew(Label(TTR("Columns from"))));
 	HBoxContainer *from_box = memnew(HBoxContainer);
-	from_box->add_theme_constant_override("separation", 8 * EDSCALE);
+	from_box->set_theme_type_variation(SNAME("FileDataFieldRow"));
 	grid->add_child(from_box);
 	from_option = memnew(OptionButton);
 	from_option->add_item(TTR("Empty"), COLUMNS_FROM_EMPTY);
@@ -427,7 +426,7 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	vbox->add_child(column_tree);
 
 	HBoxContainer *buttons = memnew(HBoxContainer);
-	buttons->add_theme_constant_override("separation", 4 * EDSCALE);
+	buttons->set_theme_type_variation(SNAME("FileDataTightRow"));
 	vbox->add_child(buttons);
 	add_button = memnew(Button(String(U"+ ") + TTR("Column")));
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteNewTableDialog::_add_column));

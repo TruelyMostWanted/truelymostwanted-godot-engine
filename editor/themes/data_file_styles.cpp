@@ -363,6 +363,61 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_stylebox("panel", "FileDataRowLine", line);
 	}
 
+	// The spacing of the containers that lay out the docks, dialogs and the Inspector preview (as drawn in the mock-ups).
+	{
+		const struct {
+			const char *name;
+			const char *base;
+			int separation;
+		} boxes[] = {
+			{ "FileDataStack", "VBoxContainer", 0 }, // Panes and bars stacked without a gap.
+			{ "FileDataGapStack", "VBoxContainer", 6 },
+			{ "FileDataDialogBody", "VBoxContainer", 8 }, // The body of a dialog or prompt.
+			{ "FileDataEmptyBox", "VBoxContainer", 10 }, // The empty state of a dock.
+			{ "FileDataJoinedRow", "HBoxContainer", 0 }, // The two halves of the mode switch.
+			{ "FileDataTightRow", "HBoxContainer", 4 }, // Tabs, small buttons side by side.
+			{ "FileDataToolRow", "HBoxContainer", 6 }, // Toolbars and list headers.
+			{ "FileDataFieldRow", "HBoxContainer", 8 },
+			{ "FileDataListsRow", "HBoxContainer", 12 },
+			{ "FileDataStatusRow", "HBoxContainer", 16 },
+		};
+		for (const auto &box : boxes) {
+			p_theme->set_type_variation(box.name, box.base);
+			p_theme->set_constant("separation", box.name, EDSCALE_RND(box.separation));
+		}
+
+		const struct {
+			const char *name;
+			int left;
+			int top;
+			int right;
+			int bottom;
+		} margins[] = {
+			{ "FileDataFilterMargin", 8, 6, 8, 6 }, // The filter line under a list header.
+			{ "FileDataCardMargin", 10, 10, 10, 8 }, // The table inside the Inspector preview card.
+		};
+		for (const auto &margin : margins) {
+			p_theme->set_type_variation(margin.name, "MarginContainer");
+			p_theme->set_constant("margin_left", margin.name, EDSCALE_RND(margin.left));
+			p_theme->set_constant("margin_top", margin.name, EDSCALE_RND(margin.top));
+			p_theme->set_constant("margin_right", margin.name, EDSCALE_RND(margin.right));
+			p_theme->set_constant("margin_bottom", margin.name, EDSCALE_RND(margin.bottom));
+		}
+
+		p_theme->set_type_variation("FileDataFormGrid", "GridContainer"); // Label and field pairs of a dialog.
+		p_theme->set_constant("h_separation", "FileDataFormGrid", EDSCALE_RND(8));
+		p_theme->set_constant("v_separation", "FileDataFormGrid", EDSCALE_RND(8));
+		p_theme->set_type_variation("FileDataCellGrid", "GridContainer"); // Cells that touch, as in a table.
+		p_theme->set_constant("h_separation", "FileDataCellGrid", 0);
+		p_theme->set_constant("v_separation", "FileDataCellGrid", 0);
+	}
+
+	// The path line of the Tree dock in the code font; the marks of the file kinds in the Tables dock lists.
+	p_theme->set_type_variation("FileDataPathLabel", "FileDataTypeLabel");
+	p_theme->set_font("font", "FileDataPathLabel", p_theme->get_font(SNAME("source"), EditorStringName(EditorFonts)));
+	p_theme->set_constant("kind_mark_size", file_data, EDSCALE_RND(14));
+	p_theme->set_constant("kind_mark_radius", file_data, EDSCALE_RND(3));
+
 	// The dialogs: the body panel; their buttons use FileDataPrimaryButton and FileDataButton.
 	p_theme->set_type_variation("FileDataDialog", "ConfirmationDialog");
 	p_theme->set_stylebox("panel", "FileDataDialog", _box(p.panel, radius + 2, 12, 12));

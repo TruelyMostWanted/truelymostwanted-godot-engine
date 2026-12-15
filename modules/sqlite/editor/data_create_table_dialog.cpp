@@ -384,9 +384,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	set_ok_button_text(TTR("Create and Insert"));
 	connect(SceneStringName(confirmed), callable_mp(this, &DataCreateTableDialog::_confirmed));
 
-	VBoxContainer *root = memnew(VBoxContainer);
-	root->add_theme_constant_override("separation", 8 * EDSCALE);
-	add_child(root);
+	VBoxContainer *root = DataTransferStyle::make_scrolled_body(this); // Long previews and tables scroll inside.
 
 	_add_database_row(root, true);
 

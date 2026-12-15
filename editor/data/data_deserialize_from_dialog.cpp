@@ -666,9 +666,7 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	DataTransferStyle::apply_dialog(this);
 	connect(SceneStringName(confirmed), callable_mp(this, &DataDeserializeFromDialog::_confirmed));
 
-	VBoxContainer *root = memnew(VBoxContainer);
-	root->add_theme_constant_override("separation", 8 * EDSCALE);
-	add_child(root);
+	VBoxContainer *root = DataTransferStyle::make_scrolled_body(this); // Long previews and tables scroll inside.
 
 	HBoxContainer *file_row = memnew(HBoxContainer);
 	file_row->add_child(DataTransferStyle::make_label(TTR("File"), DataTransferStyle::label_head(), 110));

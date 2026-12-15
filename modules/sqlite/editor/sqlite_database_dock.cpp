@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "editor/data/data_transfer_style.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
@@ -198,7 +199,7 @@ int SQLiteDatabaseDock::_get_pending(const String &p_table) const {
 
 void SQLiteDatabaseDock::_show_error(const String &p_message) {
 	error_dialog->set_text(p_message);
-	error_dialog->popup_centered_clamped(Size2(420, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(error_dialog, Size2(420, 0) * EDSCALE);
 }
 
 // Databases and Tables
@@ -509,7 +510,7 @@ void SQLiteDatabaseDock::_delete_table_requested() {
 		return;
 	}
 	delete_dialog->set_text(vformat(TTR("Delete the table %s with its %d rows? This cannot be undone."), table, _is_view(table) ? 0 : (int)_get_rows(table)->get_table()->get_row_count()));
-	delete_dialog->popup_centered_clamped(Size2(), 0.9);
+	DataTransferStyle::popup_in_editor(delete_dialog, Size2());
 }
 
 void SQLiteDatabaseDock::_delete_table_confirmed() {
@@ -544,7 +545,7 @@ void SQLiteDatabaseDock::_open_name_dialog(int p_action, const String &p_title, 
 	name_dialog->set_title(p_title);
 	name_edit->set_text(p_text);
 	_name_text_changed(p_text);
-	name_dialog->popup_centered_clamped(Size2(360, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(name_dialog, Size2(360, 0) * EDSCALE);
 	name_edit->select_all();
 	name_edit->grab_focus();
 }
@@ -1143,7 +1144,7 @@ void SQLiteDatabaseDock::_delete_column_requested() {
 
 void SQLiteDatabaseDock::_show_delete_column() {
 	delete_column_dialog->set_text(vformat(TTR("Delete the column %s of the table %s with its values? This cannot be undone."), pending_delete_column, _get_table()));
-	delete_column_dialog->popup_centered_clamped(Size2(), 0.9);
+	DataTransferStyle::popup_in_editor(delete_column_dialog, Size2());
 }
 
 void SQLiteDatabaseDock::_delete_column_confirmed() {
@@ -1193,7 +1194,7 @@ void SQLiteDatabaseDock::_prepare_rebuild(const Vector<SQLiteDatabaseDockSchema:
 
 void SQLiteDatabaseDock::_request_rebuild(const String &p_reason) {
 	rebuild_dialog->set_text(p_reason + "\n" + vformat(TTR("This rebuilds the table %s. UNIQUE, CHECK and FOREIGN KEY clauses of the table are lost. This cannot be undone."), _get_table()));
-	rebuild_dialog->popup_centered_clamped(Size2(440, 0) * EDSCALE, 0.9);
+	DataTransferStyle::popup_in_editor(rebuild_dialog, Size2(440, 0) * EDSCALE);
 }
 
 void SQLiteDatabaseDock::_rebuild_confirmed() {
@@ -1271,7 +1272,7 @@ void SQLiteDatabaseDock::_run_requested() {
 }
 
 void SQLiteDatabaseDock::_ask_run() {
-	run_dialog->popup_centered_clamped(Size2(), 0.9);
+	DataTransferStyle::popup_in_editor(run_dialog, Size2());
 }
 
 void SQLiteDatabaseDock::_run_confirmed() {
@@ -1538,7 +1539,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	left_panel->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
 	split->add_child(left_panel);
 	VBoxContainer *left = memnew(VBoxContainer);
-	left->add_theme_constant_override("separation", 0);
+	left->set_theme_type_variation(SNAME("FileDataStack"));
 	left_panel->add_child(left);
 	_build_left(left);
 
@@ -1547,18 +1548,18 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	right_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	split->add_child(right_panel);
 	VBoxContainer *right = memnew(VBoxContainer);
-	right->add_theme_constant_override("separation", 0);
+	right->set_theme_type_variation(SNAME("FileDataStack"));
 	right_panel->add_child(right);
 
 	content_box = memnew(VBoxContainer);
-	content_box->add_theme_constant_override("separation", 0);
+	content_box->set_theme_type_variation(SNAME("FileDataStack"));
 	content_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	right->add_child(content_box);
 
 	tab_bar = memnew(PanelContainer);
 	content_box->add_child(tab_bar);
 	HBoxContainer *tabs = memnew(HBoxContainer);
-	tabs->add_theme_constant_override("separation", 4 * EDSCALE);
+	tabs->set_theme_type_variation(SNAME("FileDataTightRow"));
 	tab_bar->add_child(tabs);
 	tab_group.instantiate();
 	const String tab_names[PAGE_MAX] = { TTR("Rows"), TTR("Columns"), TTR("Query") };
@@ -1569,7 +1570,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 		tab_buttons[i]->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_set_page).bind(i));
 		tabs->add_child(tab_buttons[i]);
 		pages[i] = memnew(VBoxContainer);
-		pages[i]->add_theme_constant_override("separation", 0);
+		pages[i]->set_theme_type_variation(SNAME("FileDataStack"));
 		pages[i]->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 		content_box->add_child(pages[i]);
 	}
@@ -1580,7 +1581,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	empty_box = memnew(VBoxContainer);
 	empty_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_box->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-	empty_box->add_theme_constant_override("separation", 10 * EDSCALE);
+	empty_box->set_theme_type_variation(SNAME("FileDataEmptyBox"));
 	right->add_child(empty_box);
 	empty_label = memnew(Label);
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
@@ -1665,12 +1666,12 @@ PanelContainer *SQLiteDatabaseDock::_make_bar(VBoxContainer *p_parent) {
 void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 	// Databases.
 	VBoxContainer *database_pane = memnew(VBoxContainer);
-	database_pane->add_theme_constant_override("separation", 0);
+	database_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	database_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	p_left->add_child(database_pane);
 	database_head = _make_bar(database_pane);
 	HBoxContainer *database_row = memnew(HBoxContainer);
-	database_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	database_row->set_theme_type_variation(SNAME("FileDataToolRow"));
 	database_head->add_child(database_row);
 	database_head_label = memnew(Label(TTR("Databases").to_upper()));
 	database_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1683,10 +1684,7 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 	database_row->add_child(database_open_button);
 
 	MarginContainer *database_filter_margin = memnew(MarginContainer);
-	database_filter_margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
-	database_filter_margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
-	database_filter_margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
-	database_filter_margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	database_filter_margin->set_theme_type_variation(SNAME("FileDataFilterMargin"));
 	database_pane->add_child(database_filter_margin);
 	database_filter_edit = memnew(LineEdit);
 	database_filter_edit->set_placeholder(TTR("Filter"));
@@ -1707,12 +1705,12 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 
 	// Tables.
 	VBoxContainer *table_pane = memnew(VBoxContainer);
-	table_pane->add_theme_constant_override("separation", 0);
+	table_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	table_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	p_left->add_child(table_pane);
 	table_head = _make_bar(table_pane);
 	HBoxContainer *table_row = memnew(HBoxContainer);
-	table_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	table_row->set_theme_type_variation(SNAME("FileDataToolRow"));
 	table_head->add_child(table_row);
 	table_head_label = memnew(Label(TTR("Tables").to_upper()));
 	table_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1731,10 +1729,7 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 	table_row->add_child(table_delete_button);
 
 	MarginContainer *table_filter_margin = memnew(MarginContainer);
-	table_filter_margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
-	table_filter_margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
-	table_filter_margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
-	table_filter_margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	table_filter_margin->set_theme_type_variation(SNAME("FileDataFilterMargin"));
 	table_pane->add_child(table_filter_margin);
 	table_filter_edit = memnew(LineEdit);
 	table_filter_edit->set_placeholder(TTR("Filter"));
@@ -1770,7 +1765,7 @@ void SQLiteDatabaseDock::_build_left(VBoxContainer *p_left) {
 void SQLiteDatabaseDock::_build_rows_page(VBoxContainer *p_page) {
 	rows_toolbar = _make_bar(p_page);
 	HBoxContainer *toolbar = memnew(HBoxContainer);
-	toolbar->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar->set_theme_type_variation(SNAME("FileDataToolRow"));
 	rows_toolbar->add_child(toolbar);
 	add_row_button = _sqlite_dock_button(String(U"+ ") + TTR("Row"), TTR("Insert a row below the selected one."));
 	add_row_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_add_row));
@@ -1828,7 +1823,7 @@ void SQLiteDatabaseDock::_build_rows_page(VBoxContainer *p_page) {
 void SQLiteDatabaseDock::_build_columns_page(VBoxContainer *p_page) {
 	columns_toolbar = _make_bar(p_page);
 	HBoxContainer *toolbar = memnew(HBoxContainer);
-	toolbar->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar->set_theme_type_variation(SNAME("FileDataToolRow"));
 	columns_toolbar->add_child(toolbar);
 	add_column_button = _sqlite_dock_button(String(U"+ ") + TTR("Column"), TTR("Add a column at the end."));
 	add_column_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_add_column));
@@ -1870,7 +1865,7 @@ void SQLiteDatabaseDock::_build_columns_page(VBoxContainer *p_page) {
 void SQLiteDatabaseDock::_build_query_page(VBoxContainer *p_page) {
 	query_toolbar = _make_bar(p_page);
 	HBoxContainer *toolbar = memnew(HBoxContainer);
-	toolbar->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar->set_theme_type_variation(SNAME("FileDataToolRow"));
 	query_toolbar->add_child(toolbar);
 	run_button = _sqlite_dock_button(TTR("Run"), TTR("Run the statements (Ctrl+Enter)."));
 	run_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_run_requested));

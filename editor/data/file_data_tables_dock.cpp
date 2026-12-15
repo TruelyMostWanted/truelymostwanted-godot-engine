@@ -40,6 +40,7 @@
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
 #include "editor/data/data_table_actions.h"
+#include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_tree_dock.h"
@@ -356,7 +357,7 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
 		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed."), file->document->get_file()->get_path().get_file(), comments));
 		comment_replay = p_replay; // "Edit Anyway" makes the edit (#871).
-		comment_dialog->popup_centered();
+		DataTransferStyle::popup_in_editor(comment_dialog, Size2());
 		return false;
 	}
 	message = String();
@@ -646,8 +647,8 @@ Ref<Texture2D> FileDataTablesDock::_get_kind_icon(const String &p_kind) {
 	const String key = (p_kind == "yml" ? "yaml" : p_kind);
 	const StringName color_name = StringName("file_" + (key.is_empty() ? String("binary") : key));
 	Color color = get_theme_color(color_name, SNAME("FileData"));
-	const int size = MAX(int(Math::round(14 * EDSCALE)), 4);
-	const int radius = int(Math::round(3 * EDSCALE));
+	const int size = MAX(get_theme_constant(SNAME("kind_mark_size"), SNAME("FileData")), 4);
+	const int radius = CLAMP(get_theme_constant(SNAME("kind_mark_radius"), SNAME("FileData")), 0, size / 2);
 	Ref<Image> image = Image::create_empty(size, size, false, Image::FORMAT_RGBA8);
 	for (int y = 0; y < size; y++) {
 		for (int x = 0; x < size; x++) {
@@ -1189,7 +1190,7 @@ void FileDataTablesDock::_add_column_requested() {
 		return;
 	}
 	column_name_edit->set_text(String());
-	column_dialog->popup_centered_clamped(Size2(360, 0) * EDSCALE);
+	DataTransferStyle::popup_in_editor(column_dialog, Size2(360, 0) * EDSCALE);
 	column_name_edit->grab_focus();
 }
 
@@ -1377,10 +1378,7 @@ static PanelContainer *_make_bar(Container *p_parent, const StringName &p_variat
 
 static LineEdit *_make_filter(Container *p_parent, const String &p_placeholder) {
 	MarginContainer *margin = memnew(MarginContainer);
-	margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
-	margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
-	margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
-	margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	margin->set_theme_type_variation(SNAME("FileDataFilterMargin"));
 	p_parent->add_child(margin);
 	LineEdit *edit = memnew(LineEdit);
 	edit->set_placeholder(p_placeholder);
@@ -1407,7 +1405,7 @@ static Tree *_make_list() {
 void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	// Files.
 	VBoxContainer *files_pane = memnew(VBoxContainer);
-	files_pane->add_theme_constant_override("separation", 0);
+	files_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	files_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	p_left->add_child(files_pane);
 	files_head = _make_bar(files_pane, SNAME("FileDataHeadBar"));
@@ -1435,7 +1433,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 
 	// Tables.
 	VBoxContainer *tables_pane = memnew(VBoxContainer);
-	tables_pane->add_theme_constant_override("separation", 0);
+	tables_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	tables_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	p_left->add_child(tables_pane);
 	tables_head = _make_bar(tables_pane, SNAME("FileDataHeadBar"));
@@ -1469,7 +1467,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	// mode shows the filter field instead of the buttons that move things.
 	toolbar_bar = _make_bar(p_right, SNAME("FileDataHeadBar"));
 	HBoxContainer *toolbar = memnew(HBoxContainer);
-	toolbar->add_theme_constant_override("separation", 6 * EDSCALE);
+	toolbar->set_theme_type_variation(SNAME("FileDataToolRow"));
 	toolbar_bar->add_child(toolbar);
 	const auto add_separator = [&]() {
 		VSeparator *separator = memnew(VSeparator);
@@ -1563,7 +1561,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	empty_box = memnew(VBoxContainer);
 	empty_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	empty_box->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-	empty_box->add_theme_constant_override("separation", 10 * EDSCALE);
+	empty_box->set_theme_type_variation(SNAME("FileDataEmptyBox"));
 	p_right->add_child(empty_box);
 	empty_label = memnew(Label);
 	empty_label->set_theme_type_variation(SNAME("FileDataLabel"));
@@ -1585,7 +1583,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 
 	status_bar = _make_bar(p_right, SNAME("FileDataTitleBar"));
 	HBoxContainer *status = memnew(HBoxContainer);
-	status->add_theme_constant_override("separation", 16 * EDSCALE);
+	status->set_theme_type_variation(SNAME("FileDataStatusRow"));
 	status_bar->add_child(status);
 	status_label = memnew(Label);
 	status_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
@@ -1704,7 +1702,7 @@ FileDataTablesDock::FileDataTablesDock() {
 	left_panel->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
 	split->add_child(left_panel);
 	VBoxContainer *left = memnew(VBoxContainer);
-	left->add_theme_constant_override("separation", 0);
+	left->set_theme_type_variation(SNAME("FileDataStack"));
 	left_panel->add_child(left);
 	_build_left(left);
 
@@ -1714,7 +1712,7 @@ FileDataTablesDock::FileDataTablesDock() {
 	right_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	split->add_child(right_panel);
 	VBoxContainer *right = memnew(VBoxContainer);
-	right->add_theme_constant_override("separation", 0);
+	right->set_theme_type_variation(SNAME("FileDataStack"));
 	right_panel->add_child(right);
 	_build_right(right);
 	// The style and the first update run on NOTIFICATION_THEME_CHANGED: the theme is not reachable before the dock is in the tree.

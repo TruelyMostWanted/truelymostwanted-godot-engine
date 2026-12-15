@@ -754,11 +754,17 @@ void EditorThemeManager::set_theme_outdated() {
 }
 
 bool EditorThemeManager::is_dark_theme() {
+	if (String(EDITOR_GET("interface/theme/style")) == ThemeTruely::STYLE_NAME) {
+		return true; // A dark style whatever the color preset (ThemeTruely::configure()).
+	}
 	Color base_color = EDITOR_GET("interface/theme/base_color");
 	return base_color.get_luminance() < 0.5;
 }
 
 bool EditorThemeManager::is_dark_icon_and_font() {
+	if (String(EDITOR_GET("interface/theme/style")) == ThemeTruely::STYLE_NAME) {
+		return true;
+	}
 	int icon_font_color_setting = EDITOR_GET("interface/theme/icon_and_font_color");
 	if (icon_font_color_setting == ColorMode::AUTO_COLOR) {
 		return is_dark_theme();
