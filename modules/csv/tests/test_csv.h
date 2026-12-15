@@ -36,6 +36,7 @@
 #include "../csv_serializer.h"
 #include "../csv_writer.h"
 
+#include "core/io/data_layout.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
@@ -74,11 +75,36 @@ public:
 	int get_rarity() const { return rarity; }
 };
 
+// A list of texts in a cell: an empty list must come back empty, not null.
+class CsvTagged : public Resource {
+	GDCLASS(CsvTagged, Resource);
+
+	String item_name;
+	PackedStringArray tags;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &CsvTagged::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &CsvTagged::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_tags", "value"), &CsvTagged::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &CsvTagged::get_tags);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_tags(const PackedStringArray &p_value) { tags = p_value; }
+	PackedStringArray get_tags() const { return tags; }
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
+		GDREGISTER_CLASS(CsvTagged);
 	}
 }
 
@@ -271,6 +297,39 @@ TEST_CASE("[CSV] A missing file is an error result, not a crash") {
 	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file_into("user://csv_test_missing.csv", target);
 	CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
 	CHECK(result->get_value().get_type() == Variant::NIL);
+}
+
+TEST_CASE("[CSV] Without a header line, the layout names the columns: a round trip keeps empty texts and lists") {
+	_register_test_classes();
+	TypedArray<CsvTagged> items;
+	Ref<CsvTagged> first;
+	first.instantiate();
+	first->set_item_name("sword");
+	first->set_tags(PackedStringArray({ "sharp", "steel" }));
+	items.push_back(first);
+	Ref<CsvTagged> second;
+	second.instantiate(); // Empty name, empty list.
+	items.push_back(second);
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_header(false);
+	options->set_layout(DataLayout::create_from_class(String("CsvTagged")));
+	REQUIRE(options->get_layout().is_valid());
+	const Ref<DataResult> written = CSVSerializer::try_serialize(items, options);
+	REQUIRE(written->is_ok());
+	const String text = written->get_value();
+	CHECK_FALSE(text.begins_with("item_name"));
+
+	TypedArray<CsvTagged> back;
+	const Ref<DataResult> read = CSVDeserializer::try_deserialize_into(text, back, options);
+	CHECK_MESSAGE(read->is_ok(), read->get_error_message());
+	REQUIRE(back.size() == 2);
+	const Ref<CsvTagged> first_back = back[0];
+	const Ref<CsvTagged> second_back = back[1];
+	CHECK(first_back->get_item_name() == "sword");
+	CHECK(first_back->get_tags() == PackedStringArray({ "sharp", "steel" }));
+	CHECK(second_back->get_item_name().is_empty());
+	CHECK(second_back->get_tags().is_empty());
 }
 
 } // namespace TestCSV
