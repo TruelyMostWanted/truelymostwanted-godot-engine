@@ -304,6 +304,7 @@
 				- A key without text in a locale (only with [param missing_translations]): [code]"hello" has no "de" translation.[/code]
 				- A key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry): [code]"hello" is defined more than once; the definitions are merged.[/code]
 				- A locale that is not a standard locale code of a known language.
+				After [method load_from_file] with a text file, the error line is the line of the first problem and every warning starts with its line, for example [code]Line 4: "hello" has no "de" translation.[/code] Lines start at 1. Without a file ([method load_from_text], a binary [code].lcat[/code], keys added later) the error line is [code]0[/code] and the warnings name no line.
 				The name of an entry is [code]key[/code] or [code]key@context[/code]. [method get_translated_count] counts the missing texts.
 				[codeblocks]
 				[gdscript]

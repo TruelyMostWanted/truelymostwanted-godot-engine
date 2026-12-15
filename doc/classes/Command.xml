@@ -10,7 +10,7 @@
 		[gdscript]
 		var amount = DataLayoutColumn.new()
 		amount.name = &amp;"ItemAmount"
-		amount.type = TYPE_INT
+		amount.value_type = TYPE_INT
 		var layout = DataLayout.new()
 		layout.columns = [amount]
 
@@ -23,7 +23,7 @@
 		print(command.get_usage()) # Prints "/item add [ItemAmount: int = 1]".
 		[/gdscript]
 		[csharp]
-		var amount = new DataLayoutColumn { Name = "ItemAmount", Type = Variant.Type.Int };
+		var amount = new DataLayoutColumn { Name = "ItemAmount", ValueType = Variant.Type.Int };
 		var layout = new DataLayout();
 		layout.Columns = new Godot.Collections.Array&lt;DataLayoutColumn&gt; { amount };
 

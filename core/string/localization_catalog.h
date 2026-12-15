@@ -78,6 +78,7 @@ private:
 	bool skip_notes = false; // Set by the loader outside the editor: runtime lookups don't need notes.
 	PackedStringArray duplicates; // Entry names found more than once by the last load from text (validate()).
 	String source_path; // Binary file the unloaded columns are read from.
+	String text_path; // Text file the catalog was loaded from, for the lines of validate().
 	StringName channel;
 	mutable Mutex load_mutex;
 
@@ -202,6 +203,8 @@ public:
 
 	// Keys defined twice in the loaded text, locales that are not standard locale codes and, with `p_missing_translations`,
 	// missing translations. ERR_INVALID_DATA with the first problem as message and every problem as a warning.
+	// A catalog loaded from a text file gives the line of the first problem as error line and the line in every warning; without a
+	// file, or when the key is no longer in it, the line is 0.
 	Ref<DataResult> validate(bool p_missing_translations = true) const;
 
 	// The text formats of a catalog. The numbers are the ones of the removed `Format` enum of the old text serializer.

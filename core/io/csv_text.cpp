@@ -45,13 +45,14 @@ Vector<Vector<String>> parse_rows(const String &p_text, char32_t p_delimiter) {
 	return rows;
 }
 
-Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line) {
+Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line, LocalVector<int> *r_row_lines) {
 	r_rows.clear();
 	Vector<String> row;
 	String cell;
 	bool in_quotes = false;
 	bool row_has_content = false;
 	int line = 1;
+	int row_line = 1;
 	int quote_line = 0;
 	int start = 0;
 	if (!p_text.is_empty() && p_text[0] == 0xFEFF) {
@@ -92,7 +93,11 @@ Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<Strin
 			if (row_has_content || !cell.is_empty()) {
 				row.push_back(cell);
 				r_rows.push_back(row);
+				if (r_row_lines != nullptr) {
+					r_row_lines->push_back(row_line);
+				}
 			}
+			row_line = line;
 			row.clear();
 			cell = String();
 			row_has_content = false;
@@ -103,6 +108,9 @@ Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<Strin
 	if (row_has_content || !cell.is_empty()) {
 		row.push_back(cell);
 		r_rows.push_back(row);
+		if (r_row_lines != nullptr) {
+			r_row_lines->push_back(row_line);
+		}
 	}
 	if (in_quotes) {
 		r_error = vformat("Line %d: the quoted cell is not closed.", quote_line);

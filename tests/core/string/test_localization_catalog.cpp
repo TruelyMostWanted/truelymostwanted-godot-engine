@@ -49,6 +49,8 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h"
+
 namespace TestLocalizationCatalog {
 
 static const char *PLURAL_RULE = "nplurals=2; plural=(n != 1);";
@@ -713,6 +715,56 @@ TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplic
 	REQUIRE(result->get_warnings().size() == 1);
 	CHECK(result->get_error_message() == "\"qqq\" is not a known locale code.");
 }
+
+TEST_CASE("[LocalizationCatalog] validate() gives lines for catalogs loaded from text files") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	const auto load = [&](const String &p_extension, const String &p_text) {
+		const String path = TestUtils::get_temp_path("validate_catalog." + p_extension);
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_text);
+		file->close();
+		REQUIRE(catalog->load_from_file(path) == OK);
+		const Ref<DataResult> result = catalog->validate();
+		DirAccess::remove_absolute(path);
+		return result;
+	};
+	// CSV: the line of the key row, also after quoted line breaks and plural rows.
+	const String csv = "keys,?plural,en,de\nA,,a,\"Zeile\nzwei\"\nAPPLE,APPLES,apple,\n,,apples,\nB,,b,\n";
+	Ref<DataResult> result = load("csv", csv);
+	CHECK(result->get_error_line() == 4);
+	CHECK(result->get_error_message() == "\"APPLE\" has no \"de\" translation.");
+	CHECK(result->get_warnings() == PackedStringArray({ "Line 4: \"APPLE\" has no \"de\" translation.", "Line 6: \"B\" has no \"de\" translation." }));
+
+	// A duplicate: the line of the later definition. A locale of the header: line 1.
+	result = load("csv", "keys,?context,en,qqq\nA,,a,a\nB,x,b,b\n\nB,x,b2,b2\n");
+	CHECK(result->get_error_line() == 5);
+	CHECK(result->get_warnings() == PackedStringArray({ "Line 5: \"B@x\" is defined more than once; the definitions are merged.", "Line 1: \"qqq\" is not a known locale code." }));
+
+	// JSON: the line of the entry, not of a text that is the same word.
+	result = load("json", "{\n\t\"A\": {\n\t\t\"en\": \"B\",\n\t\t\"de\": \"a\"\n\t},\n\t\"B\": {\n\t\t\"en\": \"b\"\n\t}\n}\n");
+	CHECK(result->get_error_line() == 6);
+	REQUIRE(result->get_warnings().size() == 1);
+
+	result = load("ini", "[A]\nen=\"B\"\nde=\"a\"\n\n[B]\nen=\"b\"\n");
+	CHECK(result->get_error_line() == 5);
+#ifdef MODULE_XML_ENABLED
+	result = load("xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<catalog locales=\"en,de\">\n\t<message key=\"A\">\n\t\t<text locale=\"en\">B</text>\n\t\t<text locale=\"de\">a</text>\n\t</message>\n\t<message key=\"B\">\n\t\t<text locale=\"en\">b</text>\n\t</message>\n</catalog>\n");
+	CHECK(result->get_error_line() == 7);
+#endif
+#ifdef MODULE_YAML_ENABLED
+	result = load("yaml", "A:\n  en: B\n  de: a\nB:\n  en: b\n");
+	CHECK(result->get_error_line() == 4);
+#endif
+
+	// Without a file there is no line.
+	REQUIRE(catalog->load_from_text(csv, LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
+	result = catalog->validate();
+	CHECK(result->get_error_line() == 0);
+	CHECK(result->get_warnings()[0] == "\"APPLE\" has no \"de\" translation.");
+}
+
 TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();

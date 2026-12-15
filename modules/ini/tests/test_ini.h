@@ -350,6 +350,33 @@ TEST_CASE("[INI] A file call writes and reads the layout file of typed objects")
 	DirAccess::remove_absolute(layout_path);
 }
 
+TEST_CASE("[INI] The sections below a name are records the layout types; a whole file of sections stays text") {
+	const String text = "[Audiobus/Master]\nvolume_db=0.5\nmuted=true\n\n[Audiobus/Music]\nvolume_db=-6.0\nmuted=false\n";
+	Ref<DataLayoutColumn> volume;
+	volume.instantiate();
+	volume->set_name("volume_db");
+	volume->set_value_type(Variant::FLOAT);
+	Ref<DataLayoutColumn> muted;
+	muted.instantiate();
+	muted->set_name("muted");
+	muted->set_value_type(Variant::BOOL);
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns({ volume, muted });
+	Ref<INIOptions> options;
+	options.instantiate();
+	options->set_layout(layout);
+	options->set_entry_name("Audiobus");
+	const Array buses = INIDeserializer::deserialize(text, Variant(), options);
+	REQUIRE(buses.size() == 2);
+	CHECK(Dictionary(buses[1])["volume_db"] == Variant(-6.0));
+	CHECK(Dictionary(buses[0])["muted"] == Variant(true));
+
+	options->set_entry_name(String());
+	const Dictionary whole = INIDeserializer::deserialize(text, Variant(), options);
+	CHECK(Dictionary(Dictionary(whole["Audiobus"])["Music"])["volume_db"] == Variant("-6.0"));
+}
+
 TEST_CASE("[INI] The try_ calls return the error instead of printing it and the options keep their defaults") {
 	Ref<INIOptions> options;
 	options.instantiate();

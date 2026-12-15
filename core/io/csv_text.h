@@ -32,6 +32,7 @@
 
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 #include "core/variant/typed_array.h"
 
@@ -43,7 +44,8 @@ namespace CSVText {
 // the start is dropped. An unclosed quote takes the rest of the text as its cell.
 Vector<Vector<String>> parse_rows(const String &p_text, char32_t p_delimiter);
 // Like the first form, but fails with ERR_PARSE_ERROR on a quote that is not closed (r_error_line is 1-based).
-Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line);
+// `r_row_lines` gets the 1-based line every row starts in.
+Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line, LocalVector<int> *r_row_lines = nullptr);
 // One row with its line break; a cell is quoted where it holds the delimiter, a quote, a line break or outer spaces.
 String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
 
