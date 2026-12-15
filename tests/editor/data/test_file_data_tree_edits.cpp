@@ -43,6 +43,8 @@ TEST_FORCE_LINK(test_file_data_tree_edits)
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tree_model.h"
 
+#include "modules/modules_enabled.gen.h" // For toml, yaml.
+
 namespace TestFileDataTreeEdits {
 
 static PackedStringArray path_of(std::initializer_list<String> p_segments) {
@@ -126,7 +128,41 @@ TEST_CASE("[FileDataTreeModel][XML] An edit of an attribute, a text field and an
 	model.setup(get_format("XML"), removed);
 	CHECK(model.get_value(path_of({ "0", "@id" })) == Variant("8"));
 	CHECK_FALSE(removed.contains("rank"));
+
+	// An attribute and the root element get a new name in place (#879).
+	const String renamed = edit("XML", text, model.make_rename(path_of({ "0", "@id" }), "key"));
+	CHECK(renamed.contains("<npc key=\"7\">"));
+	model.setup(get_format("XML"), renamed);
+	CHECK(edit("XML", renamed, model.make_rename(path_of({ "0" }), "unit")) == renamed.replace("<npc", "<unit").replace("/npc>", "/unit>"));
 }
+
+#ifdef MODULE_TOML_ENABLED
+TEST_CASE("[FileDataTreeModel][TOML] An edit adds no headers for tables that only hold tables (#879)") {
+	const String text = "title = \"Sample\"\n\n# Knight\n[stats.knight]\nhp = 100 # health\n\n[stats.knight.gear.weapon]\ndmg = 5\n\n[stats.archer]\nhp = 60\n";
+	const FileDataTreeModel model = make_model("TOML", text);
+	const String added = edit("TOML", text, model.make_add_value(path_of({ "stats", "knight" }), "mana", ""));
+	CHECK(added == text.replace("# health\n", "# health\nmana = \"\"\n"));
+	// A header the user wrote stays.
+	const String own = "[stats]\n\n[stats.knight]\nhp = 100\n";
+	CHECK(edit("TOML", own, make_model("TOML", own).make_add_value(path_of({ "stats", "knight" }), "mana", 1)) == own + "mana = 1\n");
+}
+#endif // MODULE_TOML_ENABLED
+
+#ifdef MODULE_YAML_ENABLED
+TEST_CASE("[FileDataTreeModel][YAML] A list written on one line stays on one line (#879)") {
+	const String text = "knight:\n  hp: 100\n  tags: [a,  b] # kept\nitems:\n  - tags: [x]\n    n: 1\n  - tags: [y, z]\n    n: 2\n";
+	const FileDataTreeModel model = make_model("YAML", text);
+	const String added = edit("YAML", text, model.make_add_value(path_of({ "knight" }), "mana", 5));
+	CHECK(added.contains("\n  tags: [a,  b] # kept\n"));
+	CHECK(added.contains("mana: 5"));
+	CHECK(added.contains("- tags: [x]\n"));
+	CHECK(added.contains("- tags: [y, z]\n"));
+	// The edited list itself.
+	const String item = edit("YAML", text, model.make_set_value(path_of({ "items", "1", "tags", "0" }), "new"));
+	CHECK(item.contains("- tags: [new, z]\n"));
+	CHECK(item.contains("- tags: [x]\n"));
+}
+#endif // MODULE_YAML_ENABLED
 
 TEST_CASE("[FileDataTreeModel][XML] Move Up and Down count the attributes: the child index is the target minus the attributes") {
 	const String text = "<r id=\"1\" kind=\"x\"><a/><b/><c/></r>";

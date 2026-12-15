@@ -179,6 +179,108 @@ Ref<Resource> YAMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }
 
+// One `key: value` of block lines, or a key with the block below it: its value. The `- ` of a list item is ignored.
+static bool _read_single_entry(const PackedStringArray &p_lines, String &r_key, Variant &r_value) {
+	PackedStringArray lines = p_lines;
+	int start = 0;
+	while (start < lines[0].length() && (lines[0][start] == ' ' || (lines[0][start] == '-' && start + 1 < lines[0].length() && lines[0][start + 1] == ' '))) {
+		start++;
+	}
+	lines.set(0, String(" ").repeat(start) + lines[0].substr(start));
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(String("\n").join(lines) + "\n", parsed);
+	if (parsed.error != OK || parsed.documents.size() != 1 || parsed.documents[0].get_type() != Variant::DICTIONARY || Dictionary(parsed.documents[0]).size() != 1) {
+		return false;
+	}
+	const Dictionary entry = parsed.documents[0];
+	r_key = entry.keys()[0];
+	r_value = entry.values()[0];
+	return r_value.get_type() == Variant::ARRAY || r_value.get_type() == Variant::DICTIONARY;
+}
+
+// The writer gives every list and mapping as a block. Those that the user wrote on one line (`tags: [a, b]`) get their line back:
+// as it was when the value is the same, else with the new value.
+static String _keep_flow_lines(const String &p_old, const String &p_new) {
+	struct FlowLine {
+		String key;
+		Variant value;
+		String line; // From the key on.
+	};
+	LocalVector<FlowLine> flows;
+	HashMap<String, int> next_flow; // Key -> its first flow line that is not used yet.
+	int indent = 0;
+	int column = 0;
+	bool item = false;
+	String key;
+	for (const String &line : p_old.split("\n")) {
+		if ((!line.contains(": [") && !line.contains(": {")) || !_yaml_tree_line_key(line, indent, column, item, key)) {
+			continue;
+		}
+		FlowLine flow;
+		if (_read_single_entry(PackedStringArray({ line }), flow.key, flow.value)) {
+			flow.line = line.substr(column);
+			flows.push_back(flow);
+		}
+	}
+	if (flows.is_empty()) {
+		return p_new;
+	}
+
+	const Vector<String> lines = p_new.split("\n");
+	PackedStringArray kept;
+	for (int i = 0; i < lines.size(); i++) {
+		if (!lines[i].strip_edges().ends_with(":") || !_yaml_tree_line_key(lines[i], indent, column, item, key)) {
+			kept.push_back(lines[i]);
+			continue;
+		}
+		const int key_column = column;
+		PackedStringArray block = { lines[i] };
+		int last = i;
+		for (int j = i + 1; j < lines.size(); j++) {
+			int line_indent = 0;
+			int line_column = 0;
+			bool line_item = false;
+			String line_key;
+			if (!_yaml_tree_line_key(lines[j], line_indent, line_column, line_item, line_key) || (line_indent <= key_column && !(line_item && line_indent == key_column))) {
+				break;
+			}
+			block.push_back(lines[j]);
+			last = j;
+		}
+		String block_key;
+		Variant value;
+		bool used = false;
+		if (last > i && _read_single_entry(block, block_key, value)) {
+			const int *first = next_flow.getptr(block_key);
+			for (uint32_t f = first ? *first : 0; f < flows.size() && !used; f++) {
+				if (flows[f].key != block_key || flows[f].value.get_type() != value.get_type()) {
+					continue;
+				}
+				used = true;
+				next_flow[block_key] = f + 1;
+				String text = flows[f].line;
+				if (flows[f].value != value) {
+					YAMLText::EmitOptions options;
+					options.flow = true;
+					String value_text;
+					String error;
+					if (YAMLText::emit_document(value, options, value_text, error) != OK) {
+						used = false;
+						break;
+					}
+					text = lines[i].substr(key_column).strip_edges() + " " + value_text.trim_suffix("\n");
+				}
+				kept.push_back(lines[i].substr(0, key_column) + text);
+				i = last;
+			}
+		}
+		if (!used) {
+			kept.push_back(lines[i]);
+		}
+	}
+	return String("\n").join(kept);
+}
+
 Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
@@ -214,8 +316,15 @@ Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Diction
 		return DataResult::create(Variant(), ERR_UNAVAILABLE, "This edit would write the file again and lose its other documents. Edit it in the script editor.");
 	}
 	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, true);
-	if (result->is_ok()) {
-		r_patch.text = result->get_value();
+	if (!result->is_ok()) {
+		return result;
 	}
+	const String text = result->get_value();
+	const String with_flow = _keep_flow_lines(p_text, text);
+	if (with_flow != text && get_tree_from_text(with_flow, p_options) == get_tree_from_text(text, p_options)) {
+		r_patch.text = with_flow;
+		return DataResult::create(with_flow, OK, String(), 0, 0, String(), result->get_warnings());
+	}
+	r_patch.text = text;
 	return result;
 }

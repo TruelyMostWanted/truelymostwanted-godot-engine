@@ -641,7 +641,7 @@ String FileDataTreeModel::get_renamed_segment(const PackedStringArray &p_path, c
 
 String FileDataTreeModel::get_refusal(const PackedStringArray &p_path, bool p_remove) const {
 	if (xml && p_path.size() <= 1) {
-		return p_remove ? TTR("The root element cannot be deleted: the file would be empty.") : TTR("The root element cannot be moved, renamed or duplicated: a file has one root element.");
+		return p_remove ? TTR("The root element cannot be deleted: the file would be empty.") : TTR("The root element cannot be moved or duplicated: a file has one root element.");
 	}
 	return String();
 }

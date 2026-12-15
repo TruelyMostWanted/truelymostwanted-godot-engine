@@ -142,6 +142,41 @@ Ref<Resource> TOMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }
 
+// The writer gives every table its header. A header that the user did not write and that only opens a table for its sub-tables
+// (`[stats]` above `[stats.knight]`) goes again.
+static String _drop_new_empty_headers(const String &p_old, const String &p_new) {
+	HashSet<String> old_headers;
+	for (const String &line : p_old.split("\n")) {
+		PackedStringArray names;
+		bool array = false;
+		if (_toml_tree_header(line, names, array)) {
+			old_headers.insert(String("\n").join(names));
+		}
+	}
+	const Vector<String> lines = p_new.split("\n");
+	PackedStringArray kept;
+	for (int i = 0; i < lines.size(); i++) {
+		PackedStringArray names;
+		bool array = false;
+		if (_toml_tree_header(lines[i], names, array) && !array && !old_headers.has(String("\n").join(names))) {
+			int next = i + 1;
+			while (next < lines.size() && (lines[next].strip_edges().is_empty() || lines[next].strip_edges().begins_with("#"))) {
+				next++;
+			}
+			PackedStringArray below;
+			bool below_array = false;
+			if (next < lines.size() && _toml_tree_header(lines[next], below, below_array) && below.size() > names.size() && below.slice(0, names.size()) == names) {
+				if (!kept.is_empty() && kept[kept.size() - 1].is_empty() && i + 1 < lines.size() && lines[i + 1].is_empty()) {
+					i++; // One blank line stays where the header was between two.
+				}
+				continue;
+			}
+		}
+		kept.push_back(lines[i]);
+	}
+	return String("\n").join(kept);
+}
+
 Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
@@ -174,8 +209,15 @@ Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Diction
 		}
 	}
 	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, false);
-	if (result->is_ok()) {
-		r_patch.text = result->get_value();
+	if (!result->is_ok()) {
+		return result;
 	}
+	const String text = result->get_value();
+	const String shorter = _drop_new_empty_headers(p_text, text);
+	if (shorter != text && get_tree_from_text(shorter, p_options) == get_tree_from_text(text, p_options)) {
+		r_patch.text = shorter;
+		return DataResult::create(shorter, OK, String(), 0, 0, String(), result->get_warnings());
+	}
+	r_patch.text = text;
 	return result;
 }
