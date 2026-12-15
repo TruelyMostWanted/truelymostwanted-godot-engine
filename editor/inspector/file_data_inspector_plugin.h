@@ -59,7 +59,8 @@ public:
 		bool ok = false;
 	};
 
-	static Summary summarize(const String &p_path);
+	// `p_unsaved_text`: the text of the document while it has unsaved edits (#871, U13); read instead of the disk.
+	static Summary summarize(const String &p_path, const String &p_unsaved_text = String(), bool p_unsaved = false);
 	static String format_size(int64_t p_bytes);
 	// The preview as a control; the Inspector shows it in place of the properties.
 	static Control *create_preview(const Summary &p_summary);

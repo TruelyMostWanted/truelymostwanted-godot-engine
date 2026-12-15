@@ -252,6 +252,10 @@ String EditorDataDocument::redo() {
 	return name;
 }
 
+bool EditorDataDocument::is_held_by_dock() const {
+	return DataTableActions::get_history_users(history_id) > 0;
+}
+
 bool EditorDataDocument::has_undo() const {
 	const UndoRedo *history = _get_history();
 	return history && history->has_undo();

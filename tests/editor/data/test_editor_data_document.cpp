@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_editor_data_document)
 #include "core/object/undo_redo.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/inspector/file_data_inspector_plugin.h"
 
 namespace TestEditorDataDocument {
 
@@ -219,6 +220,97 @@ TEST_CASE("[EditorDataDocument] A reload from disk ends the history and announce
 
 	DataTableActions::test_undo_redo = nullptr;
 	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] Edit Mode is announced; a refusal names the line of the error (#871)") {
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_announce.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	SIGNAL_WATCH(document.ptr(), "mode_changed");
+	document->set_edited_in(EditorDataDocument::tables_dock());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	const Array edit_args = { { int(EditorDataDocument::MODE_EDIT) } };
+	SIGNAL_CHECK("mode_changed", edit_args);
+	CHECK(document->get_edited_in() == EditorDataDocument::tables_dock());
+	// The Tree dock reads the same document, so it agrees on the mode.
+	CHECK(EditorDataDocument::get_for(json)->get_mode() == EditorDataDocument::MODE_EDIT);
+	document->set_mode(EditorDataDocument::MODE_VIEW);
+	SIGNAL_DISCARD("mode_changed");
+
+	json->set_text("{\n\"a\": 1,\n\"b\": }");
+	REQUIRE(document->has_error());
+	const int line = document->get_error_line();
+	CHECK(line == 3);
+	CHECK(document->can_edit().contains(itos(line)));
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	SIGNAL_CHECK_FALSE("mode_changed");
+	SIGNAL_UNWATCH(document.ptr(), "mode_changed");
+}
+
+TEST_CASE("[EditorDataDocument] The last released Ref ends the document; the next one starts in View Mode (#871)") {
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_released.json");
+	{
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+		REQUIRE(document.is_valid());
+		document->set_mode(EditorDataDocument::MODE_EDIT);
+		CHECK(EditorDataDocument::find(json) == document);
+	}
+	CHECK(EditorDataDocument::find(json).is_null());
+	const Ref<EditorDataDocument> again = EditorDataDocument::get_for(json);
+	REQUIRE(again.is_valid());
+	CHECK(again->get_mode() == EditorDataDocument::MODE_VIEW);
+}
+
+TEST_CASE("[EditorDataDocument] Undo and redo on an empty history do nothing and print nothing (#871)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_empty_history.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->mark_saved(); // Without the EditorUndoRedoManager the saved step is set here, as after a load.
+	CHECK_FALSE(document->has_undo());
+	CHECK(document->undo().is_empty());
+	CHECK(document->redo().is_empty());
+	CHECK(json->get_text() == R"({"a": 1})");
+	CHECK_FALSE(document->is_unsaved());
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] Empty, empty-container and scalar texts get a document without errors (#871)") {
+	for (const String &text : { String(), String("{}"), String("[]"), String("42") }) {
+		const Ref<JSON> json = make_json(text, "res://test_document_shapes.json");
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+		REQUIRE(document.is_valid());
+		document->set_mode(EditorDataDocument::MODE_EDIT);
+		document->set_mode(EditorDataDocument::MODE_VIEW);
+		CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
+	}
+}
+
+TEST_CASE("[EditorDataDocument] A dock that holds the file keeps it: closing the Script tab asks nothing (#871)") {
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_held.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK_FALSE(document->is_held_by_dock());
+	const int history_id = DataTableActions::acquire_history(json);
+	CHECK(history_id == document->get_history_id()); // The dock shares the history of the document.
+	CHECK(document->is_held_by_dock());
+	// The Script tab still has the document, so the history stays when the dock lets go.
+	CHECK_FALSE(DataTableActions::release_history(history_id));
+	CHECK_FALSE(document->is_held_by_dock());
+}
+
+TEST_CASE("[EditorDataDocument] The Inspector preview reads the unsaved text of the document (#871)") {
+	const String path = "res://test_document_preview_missing.json"; // Not on disk: only the text can give records.
+	const FileDataInspectorPlugin::Summary disk = FileDataInspectorPlugin::summarize(path);
+	CHECK_FALSE(disk.ok);
+	const FileDataInspectorPlugin::Summary unsaved = FileDataInspectorPlugin::summarize(path, R"({"items": [{"id": 1, "name": "Sword"}, {"id": 2, "name": "Shield"}]})", true);
+	REQUIRE(unsaved.ok);
+	CHECK(unsaved.record_count == 2);
+	REQUIRE(unsaved.rows.size() == 2);
+	CHECK(unsaved.rows[1][1] == "Shield");
 }
 
 } // namespace TestEditorDataDocument

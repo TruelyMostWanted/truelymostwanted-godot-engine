@@ -338,6 +338,8 @@ class DocumentEditorContainer : public MarginContainer {
 	void _copy_script_path();
 	void _copy_script_uid();
 
+	// Truely (#871): false for a data file a dock still holds (D5).
+	bool _asks_before_close(ScriptEditorBase *p_seb);
 	void _ask_close_current_unsaved_tab(ScriptEditorBase *p_seb);
 
 	bool pending_auto_reload = false;

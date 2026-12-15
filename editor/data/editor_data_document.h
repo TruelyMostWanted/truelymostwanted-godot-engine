@@ -140,6 +140,9 @@ public:
 	static void ask_reload_from_disk(const Ref<Resource> &p_resource);
 	// The document of a file if one exists; never creates one.
 	static Ref<EditorDataDocument> find(const Ref<Resource> &p_resource);
+	// A data dock holds the file (it took the history with DataTableActions::acquire_history()). Closing the Script tab
+	// then asks nothing and keeps the unsaved text: only the last user asks (D5).
+	bool is_held_by_dock() const;
 
 	EditorDataDocument(const Ref<TextFile> &p_file);
 	~EditorDataDocument();

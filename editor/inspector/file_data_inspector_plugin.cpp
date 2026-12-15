@@ -70,7 +70,7 @@ static void _collect_lists(const Variant &p_value, Vector<Array> &r_lists) {
 	}
 }
 
-FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String &p_path) {
+FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String &p_path, const String &p_unsaved_text, bool p_unsaved) {
 	Summary summary;
 	summary.file_name = p_path.get_file();
 	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
@@ -90,7 +90,9 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 		}
 	}
 	Ref<DataResult> result;
-	if (serializer) {
+	if (serializer && p_unsaved) {
+		result = DataSerializeBackend::read_plain_text(*serializer, p_unsaved_text, DataSerializeBackend::create_options(*serializer));
+	} else if (serializer) {
 		result = DataSerializeBackend::read_plain(*serializer, p_path, DataSerializeBackend::create_options(*serializer));
 	} else if (format.is_valid()) {
 		result = format->read_file(p_path);
@@ -233,5 +235,8 @@ bool FileDataInspectorPlugin::can_handle(Object *p_object) {
 void FileDataInspectorPlugin::parse_begin(Object *p_object) {
 	const Resource *resource = Object::cast_to<Resource>(p_object);
 	ERR_FAIL_NULL(resource);
-	add_custom_control(create_preview(summarize(resource->get_path())));
+	// A dock or the Script tab holds unsaved edits: the preview shows the text of the document, not the disk (#871).
+	const Ref<EditorDataDocument> document = EditorDataDocument::find(Ref<Resource>(const_cast<Resource *>(resource)));
+	const bool unsaved = document.is_valid() && document->is_unsaved();
+	add_custom_control(create_preview(summarize(resource->get_path(), unsaved ? document->get_text() : String(), unsaved)));
 }

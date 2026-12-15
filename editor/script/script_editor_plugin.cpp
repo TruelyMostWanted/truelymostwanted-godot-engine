@@ -1403,7 +1403,7 @@ void DocumentEditorContainer::_queue_close_tabs() {
 		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(idx));
 		if (seb) {
 			// Maybe there are unsaved changes.
-			if (seb->is_unsaved()) {
+			if (_asks_before_close(seb)) {
 				_ask_close_current_unsaved_tab(seb);
 				erase_tab_confirm->connect(SceneStringName(visibility_changed), callable_mp(this, &DocumentEditorContainer::_queue_close_tabs), CONNECT_ONE_SHOT);
 				break;
@@ -1413,6 +1413,19 @@ void DocumentEditorContainer::_queue_close_tabs() {
 		_close_current_tab(false);
 	}
 	_update_find_replace_bar();
+}
+
+bool DocumentEditorContainer::_asks_before_close(ScriptEditorBase *p_seb) {
+	if (!p_seb->is_unsaved()) {
+		return false;
+	}
+	// Truely (#871, D5): a data dock still holds the file, so its unsaved text stays in the document; only the last user asks.
+	const Ref<EditorDataDocument> document = EditorDataDocument::find(p_seb->get_edited_resource());
+	if (document.is_valid() && document->is_held_by_dock()) {
+		p_seb->apply_code(); // The typed text not yet committed goes into the document too.
+		return false;
+	}
+	return true;
 }
 
 void DocumentEditorContainer::_ask_close_current_unsaved_tab(ScriptEditorBase *p_seb) {
@@ -1949,7 +1962,7 @@ void DocumentEditorContainer::_menu_option(int p_option) {
 			sort_document_editors();
 		} break;
 		case FILE_MENU_CLOSE: {
-			if (seb && seb->is_unsaved()) {
+			if (seb && _asks_before_close(seb)) {
 				_ask_close_current_unsaved_tab(seb);
 			} else {
 				_close_current_tab(false);
