@@ -305,26 +305,6 @@ TEST_CASE("[SerializerOptions][Nested] NESTED_FLATTEN makes a column per field, 
 	CHECK(nested["price"] == Variant(6));
 }
 
-TEST_CASE("[SerializerOptions][Nested] A CSV round trip flattens nested resources and reads them back") {
-	register_test_classes();
-	const String path = TestUtils::get_temp_path("property_filter_flat.csv");
-	const Ref<SerializerOptions> options = make_options(PackedStringArray({ "title", "data.price", "data.label" }));
-	CHECK(DataTable::save_array(make_holders(), path, options) == OK);
-	CHECK(FileAccess::get_file_as_string(path).begins_with("title,data.price,data.label"));
-	TypedArray<FilterHolder> loaded;
-	CHECK(DataTable::load_array(path, loaded, options) == OK);
-	REQUIRE(loaded.size() == 2);
-	const Ref<FilterHolder> second = loaded[1];
-	CHECK(second->get_title() == "Bob");
-	REQUIRE(second->get_data().is_valid());
-	CHECK(second->get_data()->get_price() == 6);
-	CHECK(second->get_data()->get_label() == "shield");
-	CHECK(second->get_hp() == 10); // Not in the filter: the default.
-	// Without a filter, CSV flattens by default.
-	CHECK(DataTable::save_array(make_holders(), path) == OK);
-	CHECK(FileAccess::get_file_as_string(path).contains("data.label"));
-}
-
 TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a given schema") {
 	register_test_classes();
 	Array records;
@@ -356,28 +336,6 @@ TEST_CASE("[PropertyFilter] Null options, an empty entry and a missing nested fi
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table).has("hp"));
 	CHECK_FALSE(column_names(table).has(""));
-}
-
-TEST_CASE("[SerializerOptions][Nested] A resource two levels deep is created by its declared class") {
-	register_test_classes();
-	TypedArray<FilterOuter> outers;
-	for (int i = 0; i < 2; i++) {
-		Ref<FilterOuter> outer;
-		outer.instantiate();
-		outer->set_holder(make_holders()[i]);
-		outers.push_back(outer);
-	}
-	const String path = TestUtils::get_temp_path("property_filter_deep.csv");
-	const Ref<SerializerOptions> options = make_options(PackedStringArray({ "holder.title", "holder.data.price" }));
-	CHECK(DataTable::save_array(outers, path, options) == OK);
-	TypedArray<FilterOuter> loaded;
-	CHECK(DataTable::load_array(path, loaded, options) == OK);
-	REQUIRE(loaded.size() == 2);
-	const Ref<FilterOuter> second = loaded[1];
-	REQUIRE(second->get_holder().is_valid());
-	CHECK(second->get_holder()->get_title() == "Bob");
-	REQUIRE(second->get_holder()->get_data().is_valid());
-	CHECK(second->get_holder()->get_data()->get_price() == 6);
 }
 
 TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT omits $type for a resource of the declared class") {

@@ -2501,11 +2501,10 @@ static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataT
 	}
 }
 
-Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name) {
+Ref<DataTable> DataTable::_create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
 	const DataTableCodec *codec = get_codec(p_format);
 	ERR_FAIL_NULL_V_MSG(codec, Ref<DataTable>(), vformat("The format %s has no codec in this build.", get_format_name(p_format)));
 	DataTableCodecContext context = _make_context(p_options, p_text_format);
-	context.table_name = p_table_name;
 	_data_table_expect(context, p_schema);
 	RowSink sink;
 	sink.hint = p_schema;
@@ -2713,10 +2712,6 @@ Ref<DataTable> DataTable::load_table(const String &p_path, const Ref<DataTableSc
 		return Ref<DataTable>();
 	}
 	return table;
-}
-
-Ref<DataTable> DataTable::create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format) {
-	return _create_from(p_text, p_format, Ref<DataTableSchema>(), Ref<SerializerOptions>(), p_text_format, p_table_name);
 }
 
 PackedStringArray DataTable::get_file_table_names(const String &p_path) {

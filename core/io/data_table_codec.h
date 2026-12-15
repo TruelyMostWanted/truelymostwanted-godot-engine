@@ -84,7 +84,7 @@ struct DataTableCodecContext {
 	Ref<Resource> format;
 	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
 	String extension;
-	// The columns the caller expects, in order (a schema, or the class of load_array()): column name to Variant.Type.
+	// The columns the caller expects, in order (a schema): column name to Variant.Type.
 	// Layouts without a header read them (binary RAW).
 	Dictionary expected_columns;
 	String error;
