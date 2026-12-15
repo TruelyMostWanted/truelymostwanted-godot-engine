@@ -49,7 +49,6 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
@@ -444,7 +443,7 @@ public:
 
 	DockScope(const StringName &p_class, const String &p_text) {
 		undo_redo = memnew(UndoRedo);
-		DataTableActions::test_undo_redo = undo_redo;
+		EditorDataDocument::test_undo_redo = undo_redo;
 		dock = memnew(FileDataTablesDock);
 		SceneTree::get_singleton()->get_root()->add_child(dock);
 		file = make_format(p_class, p_text);
@@ -458,7 +457,7 @@ public:
 		if (EditorCommandPalette::get_singleton()) {
 			memdelete(EditorCommandPalette::get_singleton()); // Made by the dock shortcut; the EditorNode owns it in the editor.
 		}
-		DataTableActions::test_undo_redo = nullptr;
+		EditorDataDocument::test_undo_redo = nullptr;
 		memdelete(undo_redo);
 	}
 

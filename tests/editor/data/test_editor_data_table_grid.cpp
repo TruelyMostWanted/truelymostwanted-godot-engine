@@ -38,7 +38,8 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/data_table_actions.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/file_data_tables_dock.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/themes/data_file_styles.h"
@@ -175,7 +176,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to th
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hit the table rows") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
-	DataTableActions::test_undo_redo = undo_redo;
+	EditorDataDocument::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
 	Ref<DataFileTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
@@ -185,12 +186,12 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	// The dock edits the table row of the shown row.
 	const int row = grid->get_table_row(1);
 	CHECK_EQ(row, 4);
-	DataTableActions::set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "51" });
+	FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ row }), PackedInt32Array({ 1 }), Array{ "51" });
 	CHECK(csv->get_cell(4, 1) == "51");
 	CHECK(csv->get_cell(1, 1) == "55");
 
 	// A removed row comes back shown, at its place.
-	DataTableActions::remove_rows(0, table, PackedInt32Array({ 2 }));
+	FileDataTablesDock::edit_remove_rows(0, table, PackedInt32Array({ 2 }));
 	CHECK_EQ(grid->get_shown_row_count(), 1);
 	CHECK_EQ(grid->get_table_row(0), 3);
 	CHECK(undo_redo->undo());
@@ -206,7 +207,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	CHECK_EQ(grid->get_shown_row_count(), 5);
 
 	memdelete(grid);
-	DataTableActions::test_undo_redo = nullptr;
+	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
 }
 

@@ -30,6 +30,7 @@
 
 #include "file_data_tables_dock.h"
 
+#include "core/config/project_settings.h"
 #include "core/error/error_list.h"
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
@@ -40,8 +41,8 @@
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/undo_redo.h"
 #include "core/os/keyboard.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/file_data_mode_switch.h"
@@ -49,6 +50,7 @@
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
@@ -369,12 +371,353 @@ Ref<Resource> FileDataTablesDock::_get_resource(const OpenFile &p_file) {
 	return p_file.binary.is_valid() ? p_file.binary : Ref<Resource>(p_file.data);
 }
 
+// ---- The edits of the dock (#481): a cell, a paste, a row or a column edit is one DataOperation (#555) and one action in the
+// history of its file. do applies it, undo reverts it, so an action keeps only what it changes. The docks run their grids
+// with DataTableGrid.commit_edits off, so every edit goes through here.
+
+struct CellEditKey {
+	int history = 0;
+	ObjectID table;
+	int row = -1;
+	int column = -1;
+	bool operator==(const CellEditKey &p_other) const { return history == p_other.history && table == p_other.table && row == p_other.row && column == p_other.column; }
+};
+
+// The cell of the last one-cell edit: the next edit of the same cell merges into its step (UndoRedo MERGE_ENDS).
+static CellEditKey last_cell_edit;
+static ObjectID large_edit_dialog;
+
+static UndoRedo *_begin_action(int p_history_id, const String &p_name, UndoRedo::MergeMode p_merge = UndoRedo::MERGE_DISABLE) {
+	EditorUndoRedoManager *undo_redo = EditorDataDocument::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		undo_redo->create_action_for_history(p_name, p_history_id, p_merge);
+		undo_redo->force_fixed_history();
+		return undo_redo->get_history_undo_redo(p_history_id);
+	}
+	UndoRedo *history = EditorDataDocument::test_undo_redo;
+	ERR_FAIL_NULL_V(history, nullptr);
+	history->create_action(p_name, p_merge);
+	return history;
+}
+
+static void _commit_action(UndoRedo *p_history) {
+	if (EditorDataDocument::test_undo_redo) {
+		p_history->commit_action(false);
+	} else {
+		EditorUndoRedoManager::get_singleton()->commit_action(false);
+	}
+}
+
+static void _apply_step(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
+	p_table->flush();
+	String text;
+	const bool exact = EditorDataDocument::splice_text(p_table->get_kept_text(), p_text_change, true, text);
+	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		return;
+	}
+	p_table->flush();
+	if (exact && p_table->get_kept_text() != text) {
+		p_table->set_kept_text(text);
+	}
+}
+
+// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
+static void _revert_step(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
+	p_table->flush();
+	String text;
+	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
+	const bool dropped = p_text_change.size() == 1;
+	if (dropped) {
+		text = p_text_change[0];
+	}
+	const bool exact = dropped ? !text.is_empty() : EditorDataDocument::splice_text(p_table->get_kept_text(), p_text_change, false, text);
+	if (p_table->get_table()->revert_operation(p_operation) != OK) {
+		return; // Nothing changed: the origins and the file stay as they are.
+	}
+	const LocalVector<int32_t> &rows = p_operation->get_rows();
+	for (int i = 0; i < p_origin.size() && i < (int)rows.size(); i++) {
+		p_table->set_row_origin(rows[i], p_origin[i]);
+	}
+	p_table->flush();
+	if (exact && p_table->get_kept_text() != text) {
+		p_table->set_kept_text(text);
+	}
+	if (dropped && exact) {
+		p_table->clear_text_notice();
+	}
+}
+
+// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
+static void _set_text_step(const Ref<DataFileTable> &p_table, const String &p_text) {
+	p_table->flush();
+	if (p_table->get_kept_text() != p_text) {
+		p_table->set_kept_text(p_text);
+	}
+}
+
+// One cell set to an absolute value and text, so that a merged step (MERGE_ENDS keeps the first undo and the last do) needs no
+// state of the steps it replaced. An empty text: the source keeps none. `p_dropped`: the edit dropped the text, undo gives it back.
+static void _set_cell_step(const Ref<DataFileTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped) {
+	p_table->flush();
+	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
+	if (p_table->get_table()->apply_operation(operation) != OK) {
+		return;
+	}
+	p_table->flush();
+	if (!p_text.is_empty() && p_table->get_kept_text() != p_text) {
+		p_table->set_kept_text(p_text);
+	}
+	if (p_dropped) {
+		p_table->clear_text_notice();
+	}
+}
+
+static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after, const Callable &p_do_also, const Callable &p_undo_also) {
+	UndoRedo *history = _begin_action(p_history_id, p_name);
+	ERR_FAIL_NULL_V(history, false);
+	if (p_do_also.is_valid()) {
+		history->add_do_method(p_do_also);
+		history->add_undo_method(p_undo_also);
+	}
+	history->add_do_method(callable_mp_static(&_set_text_step).bind(p_table, p_after));
+	history->add_undo_method(callable_mp_static(&_set_text_step).bind(p_table, p_before));
+	_commit_action(history);
+	last_cell_edit = CellEditKey();
+	return true;
+}
+
+static void _large_edit_confirmed() {
+	ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(ObjectDB::get_instance(large_edit_dialog));
+	if (!dialog) {
+		return;
+	}
+	const Callable edit = dialog->get_meta(SNAME("_pending_edit"), Callable());
+	dialog->remove_meta(SNAME("_pending_edit"));
+	edit.call();
+}
+
+static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
+	FileDataTablesDock::edit_apply(p_history_id, p_name, p_table, p_operation, false, p_do_also, p_undo_also);
+}
+
+// The undo cap (filesystem/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog. True when the
+// dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
+static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
+	const int64_t limit = int64_t(int(GLOBAL_GET("filesystem/data_tables/undo_confirm_mb"))) * 1024 * 1024;
+	if (limit <= 0 || !EditorNode::get_singleton()) {
+		return false;
+	}
+	const int64_t bytes = p_operation->estimate_kept_bytes(p_table->get_table().ptr());
+	if (bytes < limit) {
+		return false;
+	}
+	ConfirmationDialog *dialog = Object::cast_to<ConfirmationDialog>(ObjectDB::get_instance(large_edit_dialog));
+	if (!dialog) {
+		dialog = memnew(ConfirmationDialog);
+		dialog->set_title(TTR("Large Edit"));
+		dialog->set_ok_button_text(TTR("Continue"));
+		dialog->connect(SceneStringName(confirmed), callable_mp_static(&_large_edit_confirmed));
+		EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
+		large_edit_dialog = dialog->get_instance_id();
+	}
+	// The dialog holds the edit until OK: a static Ref would outlive ObjectDB at exit.
+	dialog->set_meta(SNAME("_pending_edit"), callable_mp_static(&_apply_confirmed).bind(p_history_id, p_name, p_table, p_operation, p_do_also, p_undo_also));
+	dialog->set_text(vformat(TTR("\"%s\" keeps %s for undo, more than %s (filesystem/data_tables/undo_confirm_mb).\nContinue?"), p_name, String::humanize_size(bytes), String::humanize_size(limit)));
+	DataTransferStyle::popup_in_editor(dialog, Size2());
+	return true;
+}
+
+bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask, const Callable &p_do_also, const Callable &p_undo_also) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_operation.is_null(), false);
+	p_table->flush();
+	// A refused edit of the user is told in a toast, not printed (scripts calling DataTable.apply_operation() get the error).
+	String message;
+	if (p_operation->check(p_table->get_table().ptr(), &message) != OK) {
+		if (EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+		}
+		return false;
+	}
+	if (p_ask && _ask_large_edit(p_history_id, p_name, p_table, p_operation, p_do_also, p_undo_also)) {
+		return false; // Applied when the user confirms.
+	}
+	// Removed rows keep their origin in the action, next to the operation (the operation knows no origin).
+	PackedInt32Array origin;
+	if (p_operation->get_kind() == DataOperation::KIND_ROWS && p_operation->is_removal()) {
+		for (int row : p_operation->get_rows()) {
+			origin.push_back(p_table->get_row_origin(row));
+		}
+	}
+	const String text_before = p_table->get_kept_text();
+	const Error error_before = p_table->get_last_error();
+	if (p_do_also.is_valid()) {
+		p_do_also.call();
+	}
+	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		if (p_undo_also.is_valid()) {
+			p_undo_also.call();
+		}
+		return false;
+	}
+	const int rows_applied = p_table->get_row_count();
+	const int columns_applied = p_table->get_column_count();
+	p_table->flush();
+	if (error_before == OK && p_table->get_last_error() != OK) {
+		if (p_undo_also.is_valid()) {
+			p_undo_also.call();
+		}
+		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
+	}
+	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+		// The source read the file again in another shape (an INI section without keys is no row): the operation
+		// cannot be reverted on this table any more, so the action keeps the text before and after it (#729).
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), p_do_also, p_undo_also);
+	}
+	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
+	// keeps the whole text before it, [text], so undo restores it exactly.
+	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
+	const Array text_change = text_before.is_empty() ? Array() : (text_after.is_empty() ? Array{ text_before } : EditorDataDocument::text_change(text_before, text_after));
+	UndoRedo *history = _begin_action(p_history_id, p_name);
+	ERR_FAIL_NULL_V(history, false);
+	// The bound Refs keep the table and the operation alive while the history refers to them.
+	if (p_do_also.is_valid()) {
+		history->add_do_method(p_do_also);
+		history->add_undo_method(p_undo_also);
+	}
+	history->add_do_method(callable_mp_static(&_apply_step).bind(p_table, p_operation, text_change));
+	history->add_undo_method(callable_mp_static(&_revert_step).bind(p_table, p_operation, origin, text_change));
+	_commit_action(history);
+	last_cell_edit = CellEditKey();
+	return true;
+}
+
+// One cell: the step sets absolute values, and an edit of the cell of the newest step merges into it (typing in one cell is one
+// undo step, as far as UndoRedo merges: the same name within a short time).
+static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, int p_row, int p_column, const Variant &p_value) {
+	p_table->flush();
+	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
+	String message;
+	if (operation->check(p_table->get_table().ptr(), &message) != OK) {
+		if (EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+		}
+		return false;
+	}
+	const Variant old_value = p_table->has_cell(p_row, p_column) ? p_table->get_cell(p_row, p_column) : Variant();
+	const String text_before = p_table->get_kept_text();
+	const Error error_before = p_table->get_last_error();
+	if (p_table->get_table()->apply_operation(operation) != OK) {
+		return false;
+	}
+	const int rows_applied = p_table->get_row_count();
+	const int columns_applied = p_table->get_column_count();
+	p_table->flush();
+	if (error_before == OK && p_table->get_last_error() != OK) {
+		return false; // The source refused the value (a taken Key) and read the file again: nothing to record.
+	}
+	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), Callable(), Callable());
+	}
+	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
+	const bool dropped = !text_before.is_empty() && text_after.is_empty();
+
+	const CellEditKey key{ p_history_id, p_table->get_instance_id(), p_row, p_column };
+	// A saved step stays as it was saved: the edit after a save is a step of its own.
+	EditorUndoRedoManager *undo_redo = EditorDataDocument::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	const bool saved = undo_redo && undo_redo->has_history(p_history_id) && !undo_redo->is_history_unsaved(p_history_id);
+	UndoRedo *history = _begin_action(p_history_id, p_name, key == last_cell_edit && !saved ? UndoRedo::MERGE_ENDS : UndoRedo::MERGE_DISABLE);
+	ERR_FAIL_NULL_V(history, false);
+	history->add_do_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, p_value, text_after, false));
+	history->add_undo_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, old_value, text_before, dropped));
+	_commit_action(history);
+	last_cell_edit = key;
+	return true;
+}
+
+bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
+	// Only the cells whose value (or type) changes.
+	PackedInt32Array rows;
+	PackedInt32Array columns;
+	Array values;
+	for (int i = 0; i < p_rows.size(); i++) {
+		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
+		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
+			rows.push_back(p_rows[i]);
+			columns.push_back(p_columns[i]);
+			values.push_back(p_values[i]);
+		}
+	}
+	if (rows.is_empty()) {
+		return false;
+	}
+	if (rows.size() == 1) {
+		return _edit_one_cell(p_history_id, p_name.is_empty() ? TTR("Set Cell") : p_name, p_table, rows[0], columns[0], values[0]);
+	}
+	return edit_apply(p_history_id, p_name.is_empty() ? TTR("Paste Cells") : p_name, p_table, DataOperation::set_cells(rows, columns, values), true);
+}
+
+int FileDataTablesDock::edit_insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values) {
+	ERR_FAIL_COND_V(p_table.is_null(), -1);
+	const int row = CLAMP(p_row, 0, p_table->get_row_count());
+	TypedArray<Dictionary> rows;
+	rows.push_back(p_values);
+	edit_apply(p_history_id, TTR("Insert Row"), p_table, DataOperation::insert_rows(row, rows));
+	return row;
+}
+
+void FileDataTablesDock::edit_remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows) {
+	ERR_FAIL_COND(p_table.is_null());
+	PackedInt32Array rows;
+	for (int row : p_rows) {
+		if (row >= 0 && row < p_table->get_row_count()) {
+			rows.push_back(row);
+		}
+	}
+	if (rows.is_empty()) {
+		return;
+	}
+	const Ref<DataOperation> operation = DataOperation::remove_rows(rows);
+	edit_apply(p_history_id, operation->get_rows().size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, operation, true);
+}
+
+void FileDataTablesDock::edit_add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
+	ERR_FAIL_COND(p_table.is_null() || p_name.is_empty());
+	const int at = p_at < 0 ? p_table->get_column_count() : MIN(p_at, p_table->get_column_count());
+	edit_apply(p_history_id, TTR("Add Column"), p_table, DataOperation::insert_column(p_name, p_type, at));
+}
+
+void FileDataTablesDock::edit_remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column) {
+	ERR_FAIL_COND(p_table.is_null());
+	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
+	edit_apply(p_history_id, TTR("Remove Column"), p_table, DataOperation::remove_column(p_column), true);
+}
+
+void FileDataTablesDock::edit_rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name) {
+	ERR_FAIL_COND(p_table.is_null());
+	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
+	if (p_name.is_empty() || p_name == p_table->get_column_name(p_column)) {
+		return;
+	}
+	edit_apply(p_history_id, TTR("Rename Column"), p_table, DataOperation::rename_column(p_column, p_name));
+}
+
+void FileDataTablesDock::edit_retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also, const Callable &p_undo_also) {
+	ERR_FAIL_COND(p_table.is_null());
+	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
+	if (p_type == p_table->get_column_type(p_column)) {
+		return;
+	}
+	edit_apply(p_history_id, TTR("Change Column Type"), p_table, DataOperation::set_column_type(p_column, p_type), true, p_do_also, p_undo_also);
+}
+
 bool FileDataTablesDock::_has_step(const OpenFile *p_file, bool p_redo) const {
 	if (!p_file) {
 		return false;
 	}
 	if (p_file->binary.is_valid()) {
-		return DataTableActions::has_step(p_file->history_id, p_redo);
+		const UndoRedo *history = EditorDataDocument::get_history(p_file->history_id);
+		return history && (p_redo ? history->has_redo() : history->has_undo()); // A binary file has no document: the dock owns its history.
 	}
 	return p_file->document.is_valid() && (p_redo ? p_file->document->has_redo() : p_file->document->has_undo());
 }
@@ -422,7 +765,7 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		return true;
 	}
 	// Text typed in the Script tab since its last parse comes first, so the edit works on the current text.
-	const String error = DataTableActions::take_over_text(file->data);
+	const String error = EditorDataDocument::take_over_text(file->data);
 	if (!error.is_empty()) {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
@@ -554,7 +897,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	file.file = p_file;
 	file.document = document;
 	file.data = file_data;
-	file.history_id = DataTableActions::acquire_history(p_file);
+	file.history_id = EditorDataDocument::acquire_history(p_file);
 	file.too_large = DataFileTable::is_too_large(p_file);
 	if (!file.too_large) {
 		file.locations = DataFileTable::find_tables(file_data);
@@ -596,8 +939,8 @@ void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	}
 	p_file.tables.clear();
 	p_file.table_id = String();
-	DataTableActions::release_history(p_file.history_id);
-	p_file.history_id = DataTableActions::acquire_history(p_file.binary);
+	EditorDataDocument::release_history(p_file.history_id);
+	p_file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history of a binary file.
 	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > DataFileTable::get_max_file_size();
 	p_file.locations = p_file.too_large ? Vector<DataFileTable::Location>() : DataFileTable::find_tables(p_file.binary);
 	if (!p_file.locations.is_empty()) {
@@ -622,7 +965,7 @@ void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.binary = p_file;
-	file.history_id = DataTableActions::acquire_history(p_file);
+	file.history_id = EditorDataDocument::acquire_history(p_file);
 	_reload_binary(file);
 	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
 	current = open_files.size() - 1;
@@ -691,7 +1034,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 		file.document->disconnect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit));
 		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved));
 	}
-	DataTableActions::release_history(file.history_id);
+	EditorDataDocument::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
 		grid->set_source(Ref<DataFileTable>());
 	}
@@ -1087,7 +1430,7 @@ void FileDataTablesDock::_update() {
 		}
 		// The table, undo or redo changed the data: show it in the Script tab.
 		if (file->file.is_valid()) {
-			DataTableActions::push_text(file->file);
+			EditorDataDocument::push_text(file->file);
 		}
 		const Ref<DataFileTable> shown = _get_table();
 		if (shown.is_valid()) {
@@ -1126,7 +1469,7 @@ void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_
 		_set_message(TTR("This cell is read-only."));
 		return;
 	}
-	if (!DataTableActions::set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
+	if (!edit_set_cells(file->history_id, table, PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value })) {
 		_set_message(TTR("Nothing changed: the cell has this value already."));
 	}
 }
@@ -1158,7 +1501,7 @@ void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 			values.push_back(p_values[i]);
 		}
 	}
-	if (rows.is_empty() || !DataTableActions::set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells"))) {
+	if (rows.is_empty() || !edit_set_cells(file->history_id, table, rows, columns, values, TTR("Paste Cells"))) {
 		_set_message(TTR("Nothing changed: the cells have these values already, or are read-only."));
 	}
 }
@@ -1206,7 +1549,7 @@ void FileDataTablesDock::_row_add_requested(int p_row) {
 	}
 	const OpenFile *file = _get_file();
 	const Ref<DataFileTable> table = _get_table();
-	const int row = DataTableActions::insert_row(file->history_id, table, p_row);
+	const int row = edit_insert_row(file->history_id, table, p_row);
 	if (row >= 0 && row < table->get_row_count()) {
 		grid->select_cell(row, 0);
 		grid->ensure_cell_visible(row, 0);
@@ -1215,7 +1558,7 @@ void FileDataTablesDock::_row_add_requested(int p_row) {
 
 void FileDataTablesDock::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (_can_edit(callable_mp(this, &FileDataTablesDock::_rows_removal_requested).bind(p_rows))) {
-		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), p_rows);
+		edit_remove_rows(_get_file()->history_id, _get_table(), p_rows);
 	}
 }
 
@@ -1230,7 +1573,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 	const Ref<DataFileTable> table = _get_table();
 	switch (DataTableGrid::ColumnAction(p_action)) {
 		case DataTableGrid::COLUMN_ACTION_RENAME:
-			DataTableActions::rename_column(file->history_id, table, p_column, StringName(p_value));
+			edit_rename_column(file->history_id, table, p_column, StringName(p_value));
 			break;
 		case DataTableGrid::COLUMN_ACTION_RETYPE: {
 			// With a DataLayout the layout declares the type: its column follows, else the next reload would take the old
@@ -1246,7 +1589,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 				layout_do = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(type), path);
 				layout_undo = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(layout_column->get_value_type()), path);
 			}
-			DataTableActions::retype_column(file->history_id, table, p_column, type, layout_do, layout_undo);
+			edit_retype_column(file->history_id, table, p_column, type, layout_do, layout_undo);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
@@ -1255,7 +1598,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 			_insert_column(column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
-			DataTableActions::remove_column(file->history_id, table, p_column);
+			edit_remove_column(file->history_id, table, p_column);
 			break;
 		default:
 			break;
@@ -1297,13 +1640,13 @@ void FileDataTablesDock::_duplicate_rows() {
 				values[table->get_column_name(column)] = table->get_cell(rows[i], column);
 			}
 		}
-		DataTableActions::insert_row(file->history_id, table, rows[i] + 1, values);
+		edit_insert_row(file->history_id, table, rows[i] + 1, values);
 	}
 }
 
 void FileDataTablesDock::_delete_rows() {
 	if (_can_edit(callable_mp(this, &FileDataTablesDock::_delete_rows)) && grid->get_selected_row_count() > 0) {
-		DataTableActions::remove_rows(_get_file()->history_id, _get_table(), grid->get_selected_rows());
+		edit_remove_rows(_get_file()->history_id, _get_table(), grid->get_selected_rows());
 	}
 }
 
@@ -1342,7 +1685,7 @@ void FileDataTablesDock::_move_rows(int p_direction) {
 			}
 		}
 	}
-	if (!DataTableActions::apply(file->history_id, TTR("Move Rows"), table, DataOperation::order_rows(order))) {
+	if (!edit_apply(file->history_id, TTR("Move Rows"), table, DataOperation::order_rows(order))) {
 		return;
 	}
 	grid->deselect_all();
@@ -1403,7 +1746,7 @@ void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type 
 		}
 		operations.push_back(DataOperation::set_cells(rows, columns, values));
 	}
-	DataTableActions::apply(file->history_id, TTR("Add Column"), table, DataOperation::group(operations));
+	edit_apply(file->history_id, TTR("Add Column"), table, DataOperation::group(operations));
 }
 
 void FileDataTablesDock::_add_first_column() {
@@ -1427,7 +1770,7 @@ void FileDataTablesDock::_move_column(int p_direction) {
 	if (from < 0 || to < 0 || to >= table->get_column_count()) {
 		return;
 	}
-	if (DataTableActions::apply(_get_file()->history_id, TTR("Move Column"), table, DataOperation::move_column(from, to))) {
+	if (edit_apply(_get_file()->history_id, TTR("Move Column"), table, DataOperation::move_column(from, to))) {
 		grid->select_cell(MAX(grid->get_selected_cell().y, 0), to);
 	}
 }
@@ -1445,7 +1788,7 @@ void FileDataTablesDock::_apply_sort_order() {
 		return;
 	}
 	grid->set_sort_column(DataTableGrid::SORT_COLUMN_NONE);
-	if (!DataTableActions::apply(_get_file()->history_id, TTR("Apply Sort Order"), table, DataOperation::order_rows(order))) {
+	if (!edit_apply(_get_file()->history_id, TTR("Apply Sort Order"), table, DataOperation::order_rows(order))) {
 		_set_message(TTR("The rows are in this order already."));
 	}
 }
@@ -1453,7 +1796,7 @@ void FileDataTablesDock::_apply_sort_order() {
 void FileDataTablesDock::_undo() {
 	OpenFile *file = _get_file();
 	if (file && file->binary.is_valid()) {
-		if (!DataTableActions::step_history(file->history_id, false).is_empty()) {
+		if (!EditorDataDocument::step_history(file->history_id, false).is_empty()) {
 			_queue_update();
 		}
 		return;
@@ -1468,7 +1811,7 @@ void FileDataTablesDock::_undo() {
 void FileDataTablesDock::_redo() {
 	OpenFile *file = _get_file();
 	if (file && file->binary.is_valid()) {
-		if (!DataTableActions::step_history(file->history_id, true).is_empty()) {
+		if (!EditorDataDocument::step_history(file->history_id, true).is_empty()) {
 			_queue_update();
 		}
 		return;
@@ -2045,7 +2388,7 @@ FileDataTablesDock::FileDataTablesDock() {
 
 FileDataTablesDock::~FileDataTablesDock() {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		DataTableActions::release_history(open_files[i].history_id);
+		EditorDataDocument::release_history(open_files[i].history_id);
 	}
 	if (singleton == this) {
 		singleton = nullptr;

@@ -37,14 +37,153 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/script/script_editor_base.h"
+#include "editor/script/script_editor_plugin.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
+
+static String _lf(const String &p_text) {
+	return p_text.replace("\r\n", "\n");
+}
+
+Array EditorDataDocument::text_change(const String &p_before, const String &p_after) {
+	const int common = MIN(p_before.length(), p_after.length());
+	int from = 0;
+	while (from < common && p_before[from] == p_after[from]) {
+		from++;
+	}
+	int tail = 0;
+	while (tail < common - from && p_before[p_before.length() - 1 - tail] == p_after[p_after.length() - 1 - tail]) {
+		tail++;
+	}
+	return Array{ from, p_before.substr(from, p_before.length() - from - tail), p_after.substr(from, p_after.length() - from - tail) };
+}
+
+bool EditorDataDocument::splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text) {
+	if (p_change.size() != 3 || p_text.is_empty()) {
+		return false;
+	}
+	const int from = p_change[0];
+	const String remove = p_change[p_redo ? 1 : 2];
+	const String insert = p_change[p_redo ? 2 : 1];
+	if (from + remove.length() > p_text.length() || p_text.substr(from, remove.length()) != remove) {
+		return false; // The text is not the one the change was made on.
+	}
+	r_text = p_text.substr(0, from) + insert + p_text.substr(from + remove.length());
+	return !r_text.is_empty();
+}
+
+int EditorDataDocument::acquire_history(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND_V(p_resource.is_null(), create_history_id());
+	const uint64_t key = p_resource->get_instance_id();
+	SharedHistory *history = shared_histories.getptr(key);
+	if (!history) {
+		// A data text file has one history with its Script tab: the one of its document (#871).
+		Ref<EditorDataDocument> document = get_for(p_resource);
+		history = &shared_histories.insert(key, SharedHistory{ document.is_valid() ? document->get_history_id() : create_history_id(), 0, document })->value;
+	}
+	history->users++;
+	return history->id;
+}
+
+bool EditorDataDocument::release_history(int p_history_id) {
+	for (KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			if (--kv.value.users > 0) {
+				return false;
+			}
+			const Ref<EditorDataDocument> document = kv.value.document;
+			shared_histories.erase(kv.key);
+			// The Script tab may still have the document: it keeps the history (its last user discards it).
+			return document.is_null() || document->get_reference_count() <= 1;
+		}
+	}
+	return true;
+}
+
+int EditorDataDocument::get_history_users(int p_history_id) {
+	for (const KeyValue<uint64_t, SharedHistory> &kv : shared_histories) {
+		if (kv.value.id == p_history_id) {
+			return kv.value.users;
+		}
+	}
+	return 0;
+}
+
+UndoRedo *EditorDataDocument::get_history(int p_history_id) {
+	if (test_undo_redo) {
+		return test_undo_redo;
+	}
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	return undo_redo && undo_redo->has_history(p_history_id) ? undo_redo->get_history_undo_redo(p_history_id) : nullptr;
+}
+
+String EditorDataDocument::step_history(int p_history_id, bool p_redo) {
+	UndoRedo *history = get_history(p_history_id);
+	if (!history || (p_redo ? !history->has_redo() : !history->has_undo())) {
+		return String();
+	}
+	const String action = p_redo ? history->get_action_name(history->get_current_action() + 1) : history->get_current_action_name();
+	bool done = false;
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		done = p_redo ? undo_redo->redo_history(p_history_id) : undo_redo->undo_history(p_history_id);
+	} else {
+		done = p_redo ? history->redo() : history->undo();
+	}
+	return done ? action : String();
+}
+
+String EditorDataDocument::get_text_of(const Resource *p_resource) {
+	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
+		const String text = format->get_parsed_text();
+		return text.is_empty() ? format->encode_to_text() : text;
+	}
+	if (const TextFile *file = Object::cast_to<TextFile>(p_resource)) {
+		return file->get_text(); // Markdown (#617).
+	}
+	return String();
+}
+
+TextEditorBase *EditorDataDocument::_get_text_editor(const Ref<Resource> &p_resource) {
+	if (p_resource.is_null() || !ScriptEditor::get_singleton()) {
+		return nullptr;
+	}
+	return Object::cast_to<TextEditorBase>(ScriptEditor::get_singleton()->get_script_container()->get_resource_editor(p_resource));
+}
+
+String EditorDataDocument::take_over_text(const Ref<Resource> &p_resource) {
+	TextEditorBase *text_editor = _get_text_editor(p_resource);
+	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
+	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (text_edit && text_edit->get_text() != _lf(get_text_of(p_resource.ptr()))) {
+		if (format) {
+			format->parse(text_edit->get_text(), true); // Emits `changed`.
+		}
+	}
+	if (text_edit && !format) {
+		TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+		if (file && text_edit->get_text() != file->get_text()) {
+			file->set_text(text_edit->get_text()); // Markdown (#617): the text typed since the last idle check.
+		}
+	}
+	return format ? format->get_error_message() : String();
+}
+
+void EditorDataDocument::push_text(const Ref<Resource> &p_resource) {
+	TextEditorBase *text_editor = _get_text_editor(p_resource);
+	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
+	// Reloading the same text would parse it again and emit `changed`: only a different text is pushed.
+	if (text_edit && text_edit->get_text() != _lf(get_text_of(p_resource.ptr()))) {
+		text_editor->reload_text();
+	}
+}
 
 const StringName &EditorDataDocument::tables_dock() {
 	static const StringName name = StringName("Tables");
@@ -85,11 +224,7 @@ Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resou
 }
 
 UndoRedo *EditorDataDocument::_get_history() const {
-	if (DataTableActions::test_undo_redo) {
-		return DataTableActions::test_undo_redo;
-	}
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	return undo_redo && undo_redo->has_history(history_id) ? undo_redo->get_history_undo_redo(history_id) : nullptr;
+	return get_history(history_id);
 }
 
 String EditorDataDocument::get_text() const {
@@ -191,10 +326,10 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 		return false;
 	}
 	_notify_text_set();
-	const Array change = DataTableActions::_text_change(before, after);
+	const Array change = text_change(before, after);
 	const String name = p_name.is_empty() ? TTR("Edit Text") : p_name;
-	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
-	UndoRedo *history = DataTableActions::test_undo_redo;
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	UndoRedo *history = test_undo_redo;
 	if (undo_redo) {
 		undo_redo->create_action_for_history(name, history_id);
 		undo_redo->force_fixed_history();
@@ -219,7 +354,7 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash) {
 	const String current = file->get_text();
 	String text;
-	if (current.hash() != p_text_hash || !DataTableActions::_splice_text(current, p_change, p_redo, text)) {
+	if (current.hash() != p_text_hash || !splice_text(current, p_change, p_redo, text)) {
 		ERR_PRINT_ED(TTR("The text changed outside the history of this file: the undo step is skipped."));
 		return; // The text is not the one the step was made on.
 	}
@@ -243,20 +378,20 @@ void EditorDataDocument::_after_text_step() {
 
 String EditorDataDocument::undo() {
 	emit_signal(SNAME("flush_requested"));
-	const String name = DataTableActions::step_history(history_id, false);
+	const String name = step_history(history_id, false);
 	_after_text_step();
 	return name;
 }
 
 String EditorDataDocument::redo() {
 	emit_signal(SNAME("flush_requested"));
-	const String name = DataTableActions::step_history(history_id, true);
+	const String name = step_history(history_id, true);
 	_after_text_step();
 	return name;
 }
 
 bool EditorDataDocument::is_held_by_dock() const {
-	return DataTableActions::get_history_users(history_id) > 0;
+	return get_history_users(history_id) > 0;
 }
 
 bool EditorDataDocument::has_undo() const {
@@ -270,7 +405,7 @@ bool EditorDataDocument::has_redo() const {
 }
 
 bool EditorDataDocument::is_unsaved() const {
-	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		return undo_redo->has_history(history_id) && undo_redo->is_history_unsaved(history_id);
 	}
@@ -279,7 +414,7 @@ bool EditorDataDocument::is_unsaved() const {
 }
 
 void EditorDataDocument::mark_saved() {
-	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		if (undo_redo->has_history(history_id)) {
 			undo_redo->set_history_as_saved(history_id);
@@ -349,7 +484,7 @@ PackedStringArray EditorDataDocument::get_unsaved_paths() {
 }
 
 void EditorDataDocument::reloaded() {
-	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo && undo_redo->has_history(history_id)) {
 		undo_redo->clear_history(history_id);
 		undo_redo->set_history_as_saved(history_id);
@@ -440,7 +575,7 @@ void EditorDataDocument::_bind_methods() {
 
 EditorDataDocument::EditorDataDocument(const Ref<TextFile> &p_file) {
 	file = p_file;
-	history_id = DataTableActions::create_history_id();
+	history_id = create_history_id();
 	registry.insert(file->get_instance_id(), this);
 }
 
@@ -448,7 +583,7 @@ EditorDataDocument::~EditorDataDocument() {
 	if (file.is_valid()) {
 		registry.erase(file->get_instance_id());
 	}
-	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo && undo_redo->has_history(history_id)) {
 		undo_redo->discard_history(history_id);
 	}

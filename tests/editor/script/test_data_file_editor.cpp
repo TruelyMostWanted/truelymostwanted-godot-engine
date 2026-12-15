@@ -41,7 +41,6 @@ TEST_FORCE_LINK(test_data_file_editor)
 #include "core/io/json.h"
 #include "core/io/resource_saver.h"
 #include "core/object/undo_redo.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/gui/code_editor.h"
 #include "editor/script/data_table_schema_lookup.h"
@@ -222,7 +221,7 @@ TEST_CASE("[Editor][DataFileEditor] the TextEditor of a data file checks its Dat
 
 TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keeps its time and history: no reload (#871)") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
-	DataTableActions::test_undo_redo = undo_redo;
+	EditorDataDocument::test_undo_redo = undo_redo;
 	ED_SHORTCUT("script_text_editor/goto_line", TTRC("Go to Line..."), KeyModifierMask::CMD_OR_CTRL | Key::G);
 	const String path = "user://test_script_tab_save_all.json";
 	{
@@ -241,7 +240,7 @@ TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keep
 	editor->edited_file_data.last_modified_time = 0; // Older than the disk: only a save of this file may move it on.
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
 	REQUIRE(document.is_valid());
-	const int history_id = DataTableActions::acquire_history(json);
+	const int history_id = EditorDataDocument::acquire_history(json);
 	document->mark_saved();
 	REQUIRE(document->commit_text("[2]\n"));
 	REQUIRE(document->is_unsaved());
@@ -255,9 +254,9 @@ TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keep
 	CHECK(editor->get_code_editor()->get_text_editor()->get_text() == "[2]\n");
 
 	memdelete(editor);
-	DataTableActions::release_history(history_id);
+	EditorDataDocument::release_history(history_id);
 	DirAccess::remove_absolute(path);
-	DataTableActions::test_undo_redo = nullptr;
+	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
 }
 

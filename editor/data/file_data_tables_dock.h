@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/data_layout.h"
+#include "core/io/data_operation.h"
 #include "core/io/data_table_validation.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
@@ -77,7 +78,7 @@ public:
 
 // The Tables dock (#873, mock-ups `tables-dock-view.png` and `tables-dock-edit.png`): the data files I opened and their
 // tables on the left; the toolbar and the table on the right. It is built on the EditorDataDocument of the file: View Mode
-// shows the text read-only (sort, filter, search and copy still work), Edit Mode edits through DataTableActions on the
+// shows the text read-only (sort, filter, search and copy still work), Edit Mode edits through the DataOperation steps of the dock on the
 // history of the document, so the Script tab follows every change and Ctrl+Z reaches both. Opens by selecting a file.
 //
 // A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
@@ -318,6 +319,24 @@ public:
 	static Ref<DataLayout> layout_from_table(const Ref<DataTable> &p_table);
 	// The cells that do not fit the layout, one issue each with the reason; null without a layout.
 	static Ref<DataTableValidation> find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout);
+
+	// The edits of the dock (#481), static so the tests can call them without a dock. Each one applies a DataOperation (#555) to
+	// the table and records one action in the history of its file: do applies it, undo reverts it. False (nothing recorded)
+	// when the operation does not apply (the reason shows in a toast), when the source refuses it or, with `p_ask`, when it
+	// keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK applies it. Without an editor
+	// (unit tests) nothing asks. `p_do_also` runs before the operation and `p_undo_also` after a refused one; both join the same
+	// action (a DataLayout column that follows Change Type, #823).
+	static bool edit_apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
+	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; false (nothing recorded)
+	// when there are none. An edit of the cell of the newest step merges into that step (UndoRedo MERGE_ENDS).
+	static bool edit_set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
+	static int edit_insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
+	static void edit_remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
+	static void edit_add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
+	static void edit_remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);
+	static void edit_rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
+	static void edit_retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);

@@ -42,7 +42,7 @@
 // back into the resource when the table was edited, so the resource always holds the edits (written to disk on Save).
 // The table is a copy: the storage of DataTable is its own, no source overrides it.
 //
-// A write-back is one flush(), run after an operation (DataTableActions) or before the resource is read. `origin`
+// A write-back is one flush(), run after an operation (the edits of the Tables dock) or before the resource is read. `origin`
 // follows the rows through inserts and removals, so a source knows which row of the resource each table row was.
 //
 // The columns are the table's own schema, built from the file. A source never takes a user schema as its own, so
@@ -159,7 +159,7 @@ public:
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
 	// The text a JSON or text format resource keeps (its parsed text, as patched by the edits), empty otherwise.
-	// DataTableActions keeps the text change of each edit, so undo gives the file its exact text back.
+	// The Tables dock keeps the text change of each edit, so undo gives the file its exact text back.
 	String get_kept_text() const;
 	bool set_kept_text(const String &p_text) { return _set_text(p_text); }
 	const Location &get_location() const { return location; }
@@ -220,7 +220,7 @@ public:
 		}
 	}
 
-	// Snapshots for whole-file actions only (DataTableActions::run(): a container edit of the Tree dock, SQLite
+	// Snapshots for whole-file actions only (a container edit of the Tree dock, SQLite
 	// Revert Edits); cell, row and column edits are DataOperations. Documents return the file text and restore it,
 	// SQLite its pending edits, the others null. Both flush first.
 	virtual Variant get_undo_snapshot() { return Variant(); }

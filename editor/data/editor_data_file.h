@@ -33,8 +33,8 @@
 #include "core/io/data_table_view.h"
 #include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
+#include "editor/data/data_file_table.h"
 
-class DataFileTable;
 class DataTable;
 class DataTableLoadTask;
 class SerializerOptions;

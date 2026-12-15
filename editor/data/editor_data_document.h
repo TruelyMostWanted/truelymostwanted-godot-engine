@@ -34,13 +34,14 @@
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 
+class TextEditorBase;
 class UndoRedo;
 
 // One data file of the editor (#870, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML) with a mode, shared
 // by the Script tab and the data docks. Editor only, main thread, not bound to scripts.
 //
 // - The unsaved text lives in the TextFile (`file.text`): the Script tab commits what is typed after each typing pause
-//   with commit_text(), a dock edit changes the file through DataTableActions on the same history. Disk is written only on
+//   with commit_text(), a dock edit changes the file through the Tables dock on the same history. Disk is written only on
 //   Ctrl+S and Save All.
 // - The mode belongs to the file, so every dock agrees. MODE_VIEW (default): the Script tab edits the text, the docks show it
 //   read-only. MODE_EDIT: the Script tab is locked, the docks edit and the text follows.
@@ -58,6 +59,16 @@ public:
 
 private:
 	static inline HashMap<ObjectID, EditorDataDocument *> registry; // TextFile instance -> its document (no reference held).
+	// The histories of the data docks: one id per file or database, shared by every dock that has it open (#456).
+	struct SharedHistory {
+		int id = 0;
+		int users = 0;
+		Ref<EditorDataDocument> document; // Owns the history of a data text file; the Script tab shares it.
+	};
+	static inline int next_history_id = -1000; // Below the scene, global, remote and invalid histories.
+	static inline HashMap<uint64_t, SharedHistory> shared_histories; // Resource instance id -> its history.
+	static TextEditorBase *_get_text_editor(const Ref<Resource> &p_resource);
+
 	static inline ObjectID reload_dialog; // ask_reload_from_disk(): one dialog for every file it waits for.
 	static inline Vector<String> reload_pending;
 
@@ -80,6 +91,38 @@ protected:
 	static void _bind_methods();
 
 public:
+	// Unit tests record into this UndoRedo instead of EditorUndoRedoManager (which the test runner does not create).
+	static inline UndoRedo *test_undo_redo = nullptr;
+
+	// A new history id for a file or database. One counter for all data docks, so their histories never mix.
+	static int create_history_id() { return next_history_id--; }
+	// The history of a file, shared by every dock that has it open: an edit in Data Tables and one in the Tree dock are steps
+	// of one history, so undo, `(*)` and Save agree. Keyed by the resource instance: a moved or renamed file keeps its
+	// history, a new file at the old path gets a new one. A data text file shares the history of its document. Each call is
+	// one user; release it with release_history().
+	static int acquire_history(const Ref<Resource> &p_resource);
+	// Ends one use of the history; true when it was the last one (then the dock discards the history).
+	static bool release_history(int p_history_id);
+	// How many docks have the history open (0 for an unknown id).
+	static int get_history_users(int p_history_id);
+	// Undoes or redoes one step of a history; returns the action's name, empty when there was nothing to undo or redo
+	// (EditorUndoRedoManager::undo_history() must not be called on an empty history).
+	static String step_history(int p_history_id, bool p_redo);
+	// The UndoRedo of a history, null when it has none yet.
+	static UndoRedo *get_history(int p_history_id);
+
+	// The text change of an edit of a text source as [from, old text, new text], only the part that differs. Undo and redo
+	// splice it in when the text is the one it was made on, so the file gets its exact text back.
+	static Array text_change(const String &p_before, const String &p_after);
+	static bool splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
+	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
+	static String get_text_of(const Resource *p_resource);
+	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works on the
+	// current text. Returns the parse error of the resource, or an empty String.
+	static String take_over_text(const Ref<Resource> &p_resource);
+	// After a table edit, an undo or a redo: shows the resource's text in the open Script tab right away.
+	static void push_text(const Ref<Resource> &p_resource);
+
 	// The names of `edited_in`: the docks that can switch to MODE_EDIT.
 	static const StringName &tables_dock();
 	static const StringName &tree_dock();
@@ -151,7 +194,7 @@ public:
 	static bool must_ask_before_reload(const Ref<Resource> &p_resource);
 	// The document of a file if one exists; never creates one.
 	static Ref<EditorDataDocument> find(const Ref<Resource> &p_resource);
-	// A data dock holds the file (it took the history with DataTableActions::acquire_history()). Closing the Script tab
+	// A data dock holds the file (it took the history with acquire_history()). Closing the Script tab
 	// then asks nothing and keeps the unsaved text: only the last user asks (D5).
 	bool is_held_by_dock() const;
 

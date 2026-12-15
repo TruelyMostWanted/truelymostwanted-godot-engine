@@ -33,6 +33,8 @@
 #include "editor/data/data_file_table.h"
 #include "scene/gui/data_table_grid.h"
 
+class Control;
+class DataTableContainer;
 class EditorProperty;
 
 // DataTableGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
@@ -76,6 +78,10 @@ public:
 	void set_table(const Ref<DataTable> &p_table);
 	// Shows the table of a data file, with its cell states.
 	void set_source(const Ref<DataFileTable> &p_file);
+
+	// The add, remove, undo and redo buttons of a container's toolbar as flat icon buttons whose tooltip names the key (the
+	// look of the toolbars of the data docks). Call it again when the theme changes.
+	static void style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner);
 
 	// Defines the DataTableGrid theme items in the editor theme from its Tree items, so every data dock looks like the
 	// other editor trees and themes can still style DataTableGrid.

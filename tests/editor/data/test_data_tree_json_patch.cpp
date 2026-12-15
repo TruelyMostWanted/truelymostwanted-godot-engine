@@ -41,8 +41,9 @@ TEST_FORCE_LINK(test_data_tree_json_patch)
 #include "core/object/undo_redo.h"
 #include "core/os/os.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/file_data_tables_dock.h"
 
 namespace TestDataTreeJSONPatch {
 
@@ -444,7 +445,7 @@ TEST_CASE("[DataTreeAdapter][JSON][Patch] Too big a text is dropped before it is
 
 TEST_CASE("[DataTreeAdapter][JSON][Patch] A table edit keeps the spelling of the other cells") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
-	DataTableActions::test_undo_redo = undo_redo;
+	EditorDataDocument::test_undo_redo = undo_redo;
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\", \"hp\": 1.50 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n", true) == OK);
@@ -452,13 +453,13 @@ TEST_CASE("[DataTreeAdapter][JSON][Patch] A table edit keeps the spelling of the
 	REQUIRE_FALSE(locations.is_empty());
 	Ref<DataFileTable> table = DataFileTable::create_for(json, locations[0]);
 	REQUIRE(table.is_valid());
-	DataTableActions::set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 0 }), Array{ "ranger" });
+	FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 0 }), Array{ "ranger" });
 	const String text = json->get_parsed_text();
 	CHECK(text.contains("\"hp\": 1.50"));
 	CHECK(text.contains("\"ranger\""));
 	CHECK_FALSE(text.contains("\"archer\""));
 	CHECK(text.begins_with("[\n\t{ \"name\": \"knight\""));
-	DataTableActions::test_undo_redo = nullptr;
+	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
 }
 

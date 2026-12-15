@@ -37,7 +37,6 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/audio/subtitle_segment_panel.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/inspector_dock.h"
@@ -46,6 +45,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/gui/editor_zoom_widget.h"
 #include "editor/inspector/editor_resource_picker.h"
@@ -2015,7 +2015,7 @@ void SubtitlesDock::_notification(int p_what) {
 			add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 			remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
 			save_button->set_button_icon(get_editor_theme_icon(SNAME("Save")));
-			DataTableActions::style_toolbar(table_view, this); // Undo and Redo as in the Tables dock.
+			EditorDataTableGrid::style_toolbar(table_view, this); // Undo and Redo as in the Tables dock.
 			video_text_label->add_theme_color_override(SceneStringName(font_color), Color(1, 1, 1));
 			video_text_label->add_theme_color_override("font_outline_color", Color(0, 0, 0));
 			time_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("status_source"), EditorStringName(EditorFonts)));
