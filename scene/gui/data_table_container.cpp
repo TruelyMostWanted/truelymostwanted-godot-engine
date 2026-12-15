@@ -417,6 +417,7 @@ void DataTableContainer::_remove_pressed() {
 }
 
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
+	_clear_refusal();
 	if (view.is_valid()) {
 		if (_applies_edits()) {
 			view->set_cell(p_row, p_column, p_value); // Else the owner of the view answers the signal (the dock: undo steps).
@@ -445,9 +446,19 @@ void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_
 
 void DataTableContainer::_cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message) {
 	set_status_message(p_message); // The refused cells keep their values; the status bar says why.
+	refusal_message = p_message;
+}
+
+void DataTableContainer::_clear_refusal() {
+	// Only the refusal goes: a message of the owner (such as "saved") stays.
+	if (!refusal_message.is_empty() && message_label->get_text() == refusal_message) {
+		set_status_message(String());
+	}
+	refusal_message = String();
 }
 
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	_clear_refusal(); // A paste with refused cells says so again right after (cells_refused follows cells_pasted).
 	if (view.is_valid()) {
 		for (int i = 0; _applies_edits() && i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
 			view->set_cell(p_rows[i], p_columns[i], p_values[i]);

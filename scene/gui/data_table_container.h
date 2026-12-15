@@ -74,6 +74,7 @@ private:
 	HBoxContainer *status_bar = nullptr;
 	Label *status_label = nullptr;
 	Label *message_label = nullptr;
+	String refusal_message; // The shown message is a refusal: the next accepted edit clears it.
 	LineEdit *goto_edit = nullptr;
 	Label *empty_label = nullptr;
 
@@ -157,6 +158,7 @@ private:
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	void _cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message);
+	void _clear_refusal();
 	void _row_add_requested(int p_row);
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);

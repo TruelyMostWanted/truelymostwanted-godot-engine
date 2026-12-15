@@ -100,6 +100,13 @@ public:
 	// The primary key columns of a table in key order, else the rowid name (empty when all three names are columns).
 	static Vector<String> get_key_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table);
 	static Ref<SQLiteDatabase> open_connection(const String &p_path, SQLiteDatabase::OpenMode p_mode);
+	// Why the file cannot be read (not a database, locked) and why it cannot be written (write-protected, another
+	// program writes to it); empty when it can. A missing file has neither: the dock lists nothing (#877 O8 to O10).
+	struct Access {
+		String read_error;
+		String write_error;
+	};
+	static Access check_access(const String &p_path);
 
 	// Reads the rows. Without the file or the table: ERR_CANT_OPEN, an empty table.
 	Error load(const String &p_path, const String &p_table);

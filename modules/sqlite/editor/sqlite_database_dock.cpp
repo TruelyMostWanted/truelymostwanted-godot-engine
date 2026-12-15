@@ -162,7 +162,7 @@ String SQLiteDatabaseDock::_get_table() const {
 
 bool SQLiteDatabaseDock::_is_read_only() const {
 	const Database *database = _get_database();
-	return !database;
+	return !database || !database->write_error.is_empty();
 }
 
 bool SQLiteDatabaseDock::_is_view(const String &p_table) const {
@@ -235,17 +235,11 @@ void SQLiteDatabaseDock::_refresh_tables(const String &p_select) {
 		return;
 	}
 	TreeItem *root = table_tree->create_item();
-	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
 	// A locked or broken file opens but cannot be read: say so instead of showing an empty database (#877).
-	String read_error;
-	if (connection.is_null()) {
-		read_error = FileAccess::exists(database->path) ? TTR("The database file cannot be opened.") : String();
-	} else if (connection->query("SELECT count(*) AS n FROM sqlite_master;").is_empty()) {
-		read_error = connection->get_last_error_message();
-		if (read_error.is_empty()) {
-			read_error = TTR("The database cannot be read.");
-		}
-	}
+	const SQLiteDatabaseDockRows::Access access = SQLiteDatabaseDockRows::check_access(database->path);
+	const String read_error = access.read_error;
+	database->write_error = access.write_error;
+	const Ref<SQLiteDatabase> connection = read_error.is_empty() ? SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY) : Ref<SQLiteDatabase>();
 	if (read_error != database->read_error) {
 		database->read_error = read_error;
 		if (!read_error.is_empty()) {
@@ -866,6 +860,9 @@ void SQLiteDatabaseDock::_refresh_rows_status() {
 		if (database->path.begins_with("user://")) {
 			left += String(U" · ") + TTR("in user://");
 		}
+	}
+	if (!database->write_error.is_empty() && database->read_error.is_empty()) {
+		left += String(U" · ") + vformat(TTR("read only while it lasts: %s"), database->write_error);
 	}
 	rows_status_label->set_text(left);
 	const int pending = _get_pending();

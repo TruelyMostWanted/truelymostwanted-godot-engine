@@ -89,6 +89,41 @@ Ref<SQLiteDatabase> SQLiteDatabaseDockRows::open_connection(const String &p_path
 	return connection->open(p_path, p_mode) == OK ? connection : Ref<SQLiteDatabase>();
 }
 
+SQLiteDatabaseDockRows::Access SQLiteDatabaseDockRows::check_access(const String &p_path) {
+	Access access;
+	if (p_path.is_empty() || !FileAccess::exists(p_path)) {
+		return access;
+	}
+	// Opened here, not through open_connection(): the message of a failed open names the reason (#877 O8).
+	Ref<SQLiteDatabase> reader;
+	reader.instantiate();
+	if (reader->open(p_path, SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
+		access.read_error = reader->get_last_error_message();
+	} else if (reader->query("SELECT count(*) AS n FROM sqlite_master;").is_empty()) {
+		access.read_error = reader->get_last_error_message();
+	}
+	reader->close();
+	if (!access.read_error.is_empty()) {
+		access.write_error = access.read_error;
+		return access;
+	}
+	// The write lock is taken and given back at once: a write-protected file or another writer refuses it (#877 O9, O10).
+	Ref<SQLiteDatabase> writer;
+	writer.instantiate();
+	if (writer->open(p_path, SQLiteDatabase::OPEN_MODE_READ_WRITE) != OK) {
+		access.write_error = writer->get_last_error_message();
+	} else if (writer->execute("BEGIN IMMEDIATE;") != OK) {
+		access.write_error = writer->get_last_error_message();
+	} else {
+		writer->execute("ROLLBACK;");
+	}
+	writer->close();
+	if (access.write_error.is_empty() && FileAccess::get_read_only_attribute(p_path)) {
+		access.write_error = TTR("The file is read-only.");
+	}
+	return access;
+}
+
 void SQLiteDatabaseDockRows::_changed() {
 	pending_count = -1;
 	if (changed_callback.is_valid()) {

@@ -41,6 +41,9 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "scene/gui/data_table_grid.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -587,6 +590,211 @@ TEST_CASE("[SQLiteDatabaseDock] Rows of a table without a key are edited and del
 	CHECK(Dictionary(left[0])["what"] == "changed");
 	CHECK(Dictionary(left[1])["what"] == "other");
 	database->close();
+}
+
+static String _make_database(const String &p_name, const String &p_sql) {
+	const String path = TestUtils::get_temp_path(p_name);
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute(p_sql) == OK);
+	database->close();
+	return path;
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A new empty database gets a table from the New Table columns and lists it (#877 O2)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_new_empty.db");
+	CHECK(database->get_table_names().is_empty());
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns;
+	SQLiteDatabaseDockSchema::ColumnSpec id;
+	id.name = "id";
+	id.type = "INTEGER";
+	id.key = true;
+	columns.push_back(id);
+	SQLiteDatabaseDockSchema::ColumnSpec name;
+	name.name = "name";
+	columns.push_back(name);
+	REQUIRE(SQLiteDatabaseDockSchema::validate_table(database, "items", columns).is_empty());
+	String message;
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::create_table(database, "items", columns, message) == OK, message);
+	CHECK(database->get_table_names().has("items"));
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> read = SQLiteDatabaseDockSchema::get_columns(database, "items");
+	REQUIRE(read.size() == 2);
+	CHECK(read[0].key);
+	CHECK(read[1].name == "name");
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A broken or truncated file names its error, not an empty database (#877 O8)") {
+	const String garbage = TestUtils::get_temp_path("dock_garbage.db");
+	{
+		const Ref<FileAccess> file = FileAccess::open(garbage, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("This is no database, only some text that is long enough to fill a header.");
+	}
+	ERR_PRINT_OFF;
+	const SQLiteDatabaseDockRows::Access broken = SQLiteDatabaseDockRows::check_access(garbage);
+	ERR_PRINT_ON;
+	CHECK_FALSE(broken.read_error.is_empty());
+	CHECK_FALSE(broken.write_error.is_empty()); // Nothing can be edited either.
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(rows->load(garbage, "items") == ERR_CANT_OPEN);
+	ERR_PRINT_ON;
+	CHECK_FALSE(rows->is_loaded());
+
+	// The first 50 bytes of a real database: the header is cut off.
+	const String path = _make_database("dock_truncated.db", "CREATE TABLE items (id INTEGER PRIMARY KEY);");
+	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
+	REQUIRE(bytes.size() > 50);
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		file->store_buffer(bytes.slice(0, 50));
+	}
+	ERR_PRINT_OFF;
+	const SQLiteDatabaseDockRows::Access truncated = SQLiteDatabaseDockRows::check_access(path);
+	ERR_PRINT_ON;
+	CHECK_FALSE(truncated.read_error.is_empty());
+
+	// A good file and a missing one have no error: the missing one lists nothing.
+	const String good = _make_database("dock_good.db", "CREATE TABLE items (id INTEGER PRIMARY KEY);");
+	CHECK(SQLiteDatabaseDockRows::check_access(good).read_error.is_empty());
+	CHECK(SQLiteDatabaseDockRows::check_access(good).write_error.is_empty());
+	CHECK(SQLiteDatabaseDockRows::check_access(TestUtils::get_temp_path("dock_missing.db")).read_error.is_empty());
+	DirAccess::remove_absolute(garbage);
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(good);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A write-protected file is read but not written while it lasts (#877 O9, O10)") {
+	const String path = _make_database("dock_read_only.db", "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items (name) VALUES ('Sword');");
+	if (FileAccess::set_read_only_attribute(path, true) != OK) {
+		DirAccess::remove_absolute(path);
+		return; // The platform has no read-only attribute.
+	}
+	ERR_PRINT_OFF;
+	const SQLiteDatabaseDockRows::Access access = SQLiteDatabaseDockRows::check_access(path);
+	ERR_PRINT_ON;
+	CHECK(access.read_error.is_empty());
+	CHECK_FALSE(access.write_error.is_empty()); // The dock turns editing off and says why in the status line.
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	CHECK(rows->load(path, "items") == OK); // The rows are still shown.
+	CHECK(rows->get_table()->get_row_count() == 1);
+
+	// Writable again: the next check turns editing back on.
+	REQUIRE(FileAccess::set_read_only_attribute(path, false) == OK);
+	CHECK(SQLiteDatabaseDockRows::check_access(path).write_error.is_empty());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A failed rebuild of a table with UNIQUE, CHECK and a foreign key changes nothing (#877 S6)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_rebuild_rollback.db");
+	REQUIRE(database->execute("CREATE TABLE teams (id INTEGER PRIMARY KEY);") == OK);
+	REQUIRE(database->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT UNIQUE, hp INTEGER CHECK (hp >= 0), team INTEGER REFERENCES teams(id));") == OK);
+	REQUIRE(database->execute("INSERT INTO teams VALUES (1); INSERT INTO t VALUES (1, 'a', 5, 1), (2, 'b', NULL, 1);") == OK);
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> before = SQLiteDatabaseDockSchema::get_columns(database, "t");
+	REQUIRE(before.size() == 4);
+	const String sql_before = Dictionary(database->query("SELECT sql FROM sqlite_master WHERE name = 't';")[0])["sql"];
+
+	// hp becomes NOT NULL: the copy of row 2 fails, the whole rebuild is rolled back.
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> rebuilt = before;
+	rebuilt.write[2].not_null = true;
+	PackedStringArray old_names;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : before) {
+		old_names.push_back(column.name);
+	}
+	String message;
+	CHECK(SQLiteDatabaseDockSchema::rebuild_table(database, "t", rebuilt, old_names, message) != OK);
+	CHECK_FALSE(message.is_empty());
+	CHECK_FALSE(database->is_in_transaction());
+	CHECK(Dictionary(database->query("SELECT sql FROM sqlite_master WHERE name = 't';")[0])["sql"] == Variant(sql_before));
+	CHECK(database->get_table_names().size() == 2); // No table of the rebuild is left.
+	CHECK(database->query("SELECT * FROM t;").size() == 2);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Only a script that changes data asks first (#877 Y3)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("SELECT * FROM t;")));
+	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("SELECT 1; VALUES (2); EXPLAIN SELECT 3;")));
+	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("BEGIN; COMMIT;")));
+	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("PRAGMA user_version;")));
+	CHECK(Schema::script_changes_data(Schema::split_statements("PRAGMA user_version = 3;")));
+	CHECK(Schema::script_changes_data(Schema::split_statements("SELECT 1; DELETE FROM t;")));
+	CHECK(Schema::script_changes_data(Schema::split_statements("WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x;")));
+	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("WITH x AS (SELECT 1) SELECT * FROM x;")));
+	CHECK(Schema::script_changes_data(Schema::split_statements("CREATE TABLE u (a); DROP TABLE u;")));
+}
+
+TEST_CASE("[SQLiteDatabaseDock] CREATE and DROP in a script change the listed tables (#877 Y8)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_script_tables.db");
+	REQUIRE(database->execute("CREATE TABLE old (id INTEGER PRIMARY KEY);") == OK);
+	const Vector<SQLiteDatabaseDockSchema::Statement> statements = SQLiteDatabaseDockSchema::split_statements("CREATE TABLE loot (id INTEGER PRIMARY KEY, name TEXT); DROP TABLE old;");
+	CHECK(SQLiteDatabaseDockSchema::script_changes_data(statements)); // The dock reads the tables again after it.
+	const SQLiteDatabaseDockSchema::ScriptResult result = SQLiteDatabaseDockSchema::run_script(database, statements);
+	CHECK_MESSAGE(result.error.is_empty(), result.error);
+	CHECK(database->get_table_names().has("loot"));
+	CHECK_FALSE(database->get_table_names().has("old"));
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Rows read a file changed outside again; a save writes only the edited cells (#877 R9)") {
+	const String path = _make_database("dock_outside.db", "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, hp INTEGER); INSERT INTO items (name, hp) VALUES ('Sword', 10);");
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "items") == OK);
+	{
+		Ref<SQLiteDatabase> outside = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+		REQUIRE(outside.is_valid());
+		REQUIRE(outside->execute("UPDATE items SET hp = 99;") == OK);
+		outside->close();
+	}
+	rows->reload(); // Nothing pending: the dock reloads on focus.
+	CHECK(int64_t(rows->get_table()->get_cell(0, 2)) == 99);
+
+	// With a pending edit the dock asks first; a save never writes the older values of the other cells.
+	CHECK(rows->set_cell(0, 1, "Axe"));
+	{
+		Ref<SQLiteDatabase> outside = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+		REQUIRE(outside->execute("UPDATE items SET hp = 7;") == OK);
+		outside->close();
+	}
+	Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	REQUIRE(connection.is_valid());
+	String message;
+	CHECK_MESSAGE(rows->write(connection, message) == OK, message);
+	const TypedArray<Dictionary> stored = connection->query("SELECT name, hp FROM items;");
+	REQUIRE(stored.size() == 1);
+	CHECK(Dictionary(stored[0])["name"] == Variant("Axe"));
+	CHECK(int64_t(Dictionary(stored[0])["hp"]) == 7);
+	connection->close();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] The Rows filter shows the matching rows of the table (#877 R10)") {
+	const String path = _make_database("dock_filter.db", "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items (name) VALUES ('Sword'), ('Shield'), ('Bow');");
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "items") == OK);
+	DataTableGrid *grid = memnew(DataTableGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(rows->get_table());
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	CHECK(grid->get_shown_row_count() == 3);
+	grid->set_filter("s"); // Sword, Shield, not Bow.
+	CHECK(grid->get_shown_row_count() == 2);
+	grid->set_filter("bow");
+	CHECK(grid->get_shown_row_count() == 1);
+	CHECK(grid->get_table_row(0) == 2);
+	grid->set_filter("");
+	CHECK(grid->get_shown_row_count() == 3);
+	memdelete(grid);
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestSQLiteDatabaseDock

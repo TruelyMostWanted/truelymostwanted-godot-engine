@@ -806,6 +806,29 @@ TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes i
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
 
+TEST_CASE("[SceneTree][DataTableContainer] A refusal message goes with the next accepted edit, a message of the owner stays (#877)") {
+	DataTableContainer *box = make_container(make_table());
+	Label *message = Object::cast_to<Label>(box->get_status_bar()->get_child(2));
+	REQUIRE(message != nullptr);
+	DataTableGrid *grid = box->get_grid();
+	grid->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), PackedStringArray({ "lots" }), "\"lots\" is no whole number.");
+	CHECK(message->get_text() == "\"lots\" is no whole number.");
+	grid->emit_signal(SNAME("cell_edited"), 0, 1, 60);
+	CHECK(message->get_text().is_empty());
+
+	// A paste with refused cells: the message of the paste stays.
+	grid->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ 70 });
+	grid->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 2 }), PackedInt32Array({ 1 }), PackedStringArray({ "x" }), "1 cell refused.");
+	CHECK(message->get_text() == "1 cell refused.");
+	grid->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ 75 });
+	CHECK(message->get_text().is_empty());
+
+	box->set_status_message("saved");
+	grid->emit_signal(SNAME("cell_edited"), 0, 1, 61);
+	CHECK(message->get_text() == "saved");
+	memdelete(box);
+}
+
 } // namespace TestDataTableContainer
 
 #endif // ADVANCED_GUI_DISABLED
