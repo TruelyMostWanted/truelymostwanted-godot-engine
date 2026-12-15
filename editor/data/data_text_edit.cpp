@@ -53,7 +53,6 @@ bool DataTextEdit::parse(const Dictionary &p_edit, Edit &r_edit) {
 	r_edit.key = p_edit.has("key") ? String(p_edit["key"]) : String();
 	r_edit.value = p_edit.has("value") ? p_edit["value"] : Variant();
 	r_edit.index = p_edit.has("index") ? int(p_edit["index"]) : -1;
-	r_edit.literal = p_edit.has("literal") ? p_edit["literal"] : Variant();
 	return true;
 }
 

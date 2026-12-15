@@ -172,21 +172,12 @@ String _ini_value_text(const Variant &p_value, const Ref<Resource> &p_options) {
 	return String();
 }
 
-// The text of the value of an edit: the literal the edit carries, else the module's writer.
-String _ini_edit_text(const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options) {
-	if (p_edit.literal.get_type() == Variant::STRING) {
-		return p_edit.literal;
-	}
-	return _ini_value_text(p_edit.value, p_options);
-}
-
-// A new section at the end of the text, `p_literal` (or the plain values) its keys; empty when a name or value cannot be a line.
+// A new section at the end of the text, the values of the edit its keys; empty when a name or value cannot be a line.
 String _ini_new_section(const String &p_text, const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options) {
 	if (p_edit.key.is_empty() || p_edit.value.get_type() != Variant::DICTIONARY || p_edit.key.contains_char(']') || p_edit.key.contains_char('"') || p_edit.key.contains_char('\n')) {
 		return String();
 	}
 	const Dictionary values = p_edit.value;
-	const Dictionary literals = p_edit.literal.get_type() == Variant::DICTIONARY ? Dictionary(p_edit.literal) : Dictionary();
 	INILines lines(p_text);
 	String block = "[" + p_edit.key + "]" + lines.eol;
 	for (const KeyValue<Variant, Variant> &kv : values) {
@@ -194,7 +185,7 @@ String _ini_new_section(const String &p_text, const DataTextEdit::Edit &p_edit, 
 			return String();
 		}
 		const String name = kv.key;
-		const String value = literals.has(kv.key) && literals[kv.key].get_type() == Variant::STRING ? String(literals[kv.key]) : _ini_value_text(kv.value, p_options);
+		const String value = _ini_value_text(kv.value, p_options);
 		if (name.is_empty() || name.contains_char('=') || name.contains_char('[') || (value.is_empty() && kv.value.get_type() != Variant::STRING)) {
 			return String();
 		}
@@ -352,7 +343,7 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 	}
 
 	if (adds) {
-		const String value = _ini_edit_text(p_edit, p_options);
+		const String value = _ini_value_text(p_edit.value, p_options);
 		const bool section_ok = node.get_type() == Variant::DICTIONARY;
 		if (value.is_empty() || p_edit.key.is_empty() || !section_ok || p_edit.index >= 0) {
 			return String();
@@ -458,9 +449,12 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 		if (content.contains(";") || content.contains("#")) {
 			return String();
 		}
-		const String value = _ini_edit_text(p_edit, p_options);
+		String value = _ini_value_text(p_edit.value, p_options);
 		if (value.is_empty() && !(p_edit.value.get_type() == Variant::STRING)) {
 			return String();
+		}
+		if (p_edit.value.get_type() == Variant::STRING && content.begins_with("\"") && !value.begins_with("\"")) {
+			value = "\"" + value + "\""; // The value was quoted: the new text is quoted too.
 		}
 		const int lead = rest.length() - rest.strip_edges(true, false).length();
 		const String tail = old.substr(old.length() - (old.length() - old.strip_edges(false, true).length()));

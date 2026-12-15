@@ -660,12 +660,6 @@ void FileDataTable::_load() {
 	}
 }
 
-static String _var_literal(const Variant &p_value) {
-	String text;
-	VariantWriter::write_to_string(p_value, text);
-	return text;
-}
-
 // A cell of a CSV holds the text as written: a value of a typed column is the text it writes as.
 static Variant _cell_value(const Variant &p_value) {
 	if (p_value.get_type() == Variant::DICTIONARY) {
@@ -686,37 +680,6 @@ static Variant _cell_value(const Variant &p_value) {
 		return p_value;
 	}
 	return DataTable::value_to_text(p_value);
-}
-
-// The text an INI value takes after the `=`: text that reads as a number or a bool stays bare, other text is quoted as the
-// file does (`name="bow"`), any other value is its literal (`-3.0`). Void when the value has no line form.
-static Variant _ini_literal(const Variant &p_value) {
-	if (p_value.get_type() == Variant::DICTIONARY) {
-		Dictionary written;
-		for (const KeyValue<Variant, Variant> &kv : Dictionary(p_value)) {
-			const Variant literal = _ini_literal(kv.value);
-			if (literal.get_type() != Variant::STRING) {
-				return Variant();
-			}
-			written[kv.key] = literal;
-		}
-		return written;
-	}
-	if (p_value.get_type() == Variant::STRING) {
-		const String text = p_value;
-		const String stripped = text.strip_edges();
-		if (text.is_empty() || stripped != text || text.contains_char('"') || text.contains_char('\n') || text.begins_with(";") || text.begins_with("#")) {
-			return Variant();
-		}
-		if (text == "true" || text == "false" || text.is_valid_float()) {
-			return text;
-		}
-		return "\"" + text + "\"";
-	}
-	if (!DataTable::is_data_type(p_value.get_type()) || p_value.get_type() == Variant::ARRAY) {
-		return Variant();
-	}
-	return _var_literal(p_value);
 }
 
 // Whether the cell of the text (`p_before`) and the cell of the table (`p_after`) are the same value: `007` and the int 7 of a
@@ -753,13 +716,7 @@ bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_vi
 			return false; // The whole table is no section.
 		}
 	}
-	Dictionary edit = EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value) : p_value, p_index);
-	if (text_cells && !csv) {
-		const Variant literal = _ini_literal(p_value);
-		if (literal.get_type() == Variant::STRING || literal.get_type() == Variant::DICTIONARY) {
-			edit["literal"] = literal;
-		}
-	}
+	const Dictionary edit = EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value) : p_value, p_index);
 	const Ref<DataResult> result = format->edit_text(pending_text, edit, Ref<Resource>());
 	if (result.is_null() || !result->is_ok() || result->get_value().get_type() != Variant::STRING) {
 		return false;
