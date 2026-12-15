@@ -139,8 +139,8 @@ void FileDataTablesGrid::set_title_suffixes(const PackedStringArray &p_suffixes)
 
 // Static helpers
 
-static String _table_id(const EditorDataTable::Location &p_location) {
-	return String(p_location.kind) + ":" + String(p_location.key);
+static String _table_id(const FileDataTable::Location &p_location) {
+	return p_location.key;
 }
 
 static String _file_extension(const Ref<TextFile> &p_file) {
@@ -174,7 +174,7 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 		return true; // The dock says that the file is too large, without reading it (#873).
 	}
 	const Ref<TextDataFile> data = make_data(file);
-	return data.is_valid() && !EditorDataTable::find_tables(data).is_empty();
+	return data.is_valid() && !FileDataTable::find(data).is_empty();
 }
 
 bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
@@ -279,42 +279,6 @@ String FileDataTablesDock::get_type_suffix(Variant::Type p_type, DataLayoutColum
 	return p_type == Variant::NIL ? String() : Variant::get_type_name(p_type);
 }
 
-Ref<DataTableSchema> FileDataTablesDock::layout_to_schema(const Ref<DataLayout> &p_layout) {
-	if (p_layout.is_null()) {
-		return Ref<DataTableSchema>();
-	}
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
-	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataLayoutColumn> column = columns[i];
-		if (column.is_null()) {
-			continue;
-		}
-		Ref<DataTableColumn> field;
-		field.instantiate();
-		field->set_column_name(column->get_name());
-		field->set_value_type(column->get_value_type());
-		switch (column->get_effective_kind()) {
-			case DataLayoutColumn::KIND_ENUM:
-				field->set_hint(PROPERTY_HINT_ENUM);
-				field->set_hint_string(String(",").join(column->get_enum_names()));
-				break;
-			case DataLayoutColumn::KIND_FLAGS:
-				field->set_hint(PROPERTY_HINT_FLAGS);
-				field->set_hint_string(String(",").join(column->get_enum_names()));
-				break;
-			case DataLayoutColumn::KIND_RESOURCE_PATH:
-				field->set_hint(PROPERTY_HINT_FILE);
-				break;
-			default:
-				break;
-		}
-		schema->add_column(field);
-	}
-	return schema;
-}
-
 Ref<DataLayout> FileDataTablesDock::layout_from_table(const Ref<DataTable> &p_table) {
 	Ref<DataLayout> layout;
 	layout.instantiate();
@@ -408,7 +372,7 @@ static void _commit_action(UndoRedo *p_history) {
 	}
 }
 
-static void _apply_step(const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
+static void _apply_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
 	p_table->flush();
 	String text;
 	const bool exact = EditorDataDocument::splice_text(p_table->get_kept_text(), p_text_change, true, text);
@@ -421,8 +385,8 @@ static void _apply_step(const Ref<EditorDataTable> &p_table, const Ref<DataOpera
 	}
 }
 
-// Reverts and gives removed rows their `origin` back (SQLite: a stored row comes back as stored, not as new).
-static void _revert_step(const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change) {
+// Reverts the operation and gives the file its exact text back.
+static void _revert_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
 	p_table->flush();
 	String text;
 	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
@@ -434,10 +398,6 @@ static void _revert_step(const Ref<EditorDataTable> &p_table, const Ref<DataOper
 	if (p_table->get_table()->revert_operation(p_operation) != OK) {
 		return; // Nothing changed: the origins and the file stay as they are.
 	}
-	const LocalVector<int32_t> &rows = p_operation->get_rows();
-	for (int i = 0; i < p_origin.size() && i < (int)rows.size(); i++) {
-		p_table->set_row_origin(rows[i], p_origin[i]);
-	}
 	p_table->flush();
 	if (exact && p_table->get_kept_text() != text) {
 		p_table->set_kept_text(text);
@@ -448,7 +408,7 @@ static void _revert_step(const Ref<EditorDataTable> &p_table, const Ref<DataOper
 }
 
 // An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
-static void _set_text_step(const Ref<EditorDataTable> &p_table, const String &p_text) {
+static void _set_text_step(const Ref<FileDataTable> &p_table, const String &p_text) {
 	p_table->flush();
 	if (p_table->get_kept_text() != p_text) {
 		p_table->set_kept_text(p_text);
@@ -457,7 +417,7 @@ static void _set_text_step(const Ref<EditorDataTable> &p_table, const String &p_
 
 // One cell set to an absolute value and text, so that a merged step (MERGE_ENDS keeps the first undo and the last do) needs no
 // state of the steps it replaced. An empty text: the source keeps none. `p_dropped`: the edit dropped the text, undo gives it back.
-static void _set_cell_step(const Ref<EditorDataTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped) {
+static void _set_cell_step(const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped) {
 	p_table->flush();
 	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
 	if (p_table->get_table()->apply_operation(operation) != OK) {
@@ -472,7 +432,7 @@ static void _set_cell_step(const Ref<EditorDataTable> &p_table, int p_row, int p
 	}
 }
 
-static bool _record_text(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const String &p_before, const String &p_after, const Callable &p_do_also, const Callable &p_undo_also) {
+static bool _record_text(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const String &p_before, const String &p_after, const Callable &p_do_also, const Callable &p_undo_also) {
 	UndoRedo *history = _begin_action(p_history_id, p_name);
 	ERR_FAIL_NULL_V(history, false);
 	if (p_do_also.is_valid()) {
@@ -496,13 +456,13 @@ static void _large_edit_confirmed() {
 	edit.call();
 }
 
-static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
+static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
 	FileDataTablesDock::edit_apply(p_history_id, p_name, p_table, p_operation, false, p_do_also, p_undo_also);
 }
 
 // The undo cap (filesystem/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog. True when the
 // dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
-static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
+static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
 	const int64_t limit = int64_t(int(GLOBAL_GET("filesystem/data_tables/undo_confirm_mb"))) * 1024 * 1024;
 	if (limit <= 0 || !EditorNode::get_singleton()) {
 		return false;
@@ -527,7 +487,7 @@ static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<Ed
 	return true;
 }
 
-bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask, const Callable &p_do_also, const Callable &p_undo_also) {
+bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask, const Callable &p_do_also, const Callable &p_undo_also) {
 	ERR_FAIL_COND_V(p_table.is_null() || p_operation.is_null(), false);
 	p_table->flush();
 	// A refused edit of the user is told in a toast, not printed (scripts calling DataTable.apply_operation() get the error).
@@ -540,13 +500,6 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 	}
 	if (p_ask && _ask_large_edit(p_history_id, p_name, p_table, p_operation, p_do_also, p_undo_also)) {
 		return false; // Applied when the user confirms.
-	}
-	// Removed rows keep their origin in the action, next to the operation (the operation knows no origin).
-	PackedInt32Array origin;
-	if (p_operation->get_kind() == DataOperation::KIND_ROWS && p_operation->is_removal()) {
-		for (int row : p_operation->get_rows()) {
-			origin.push_back(p_table->get_row_origin(row));
-		}
 	}
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
@@ -585,7 +538,7 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 		history->add_undo_method(p_undo_also);
 	}
 	history->add_do_method(callable_mp_static(&_apply_step).bind(p_table, p_operation, text_change));
-	history->add_undo_method(callable_mp_static(&_revert_step).bind(p_table, p_operation, origin, text_change));
+	history->add_undo_method(callable_mp_static(&_revert_step).bind(p_table, p_operation, text_change));
 	_commit_action(history);
 	last_cell_edit = CellEditKey();
 	return true;
@@ -593,7 +546,7 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 
 // One cell: the step sets absolute values, and an edit of the cell of the newest step merges into it (typing in one cell is one
 // undo step, as far as UndoRedo merges: the same name within a short time).
-static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, int p_row, int p_column, const Variant &p_value) {
+static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value) {
 	p_table->flush();
 	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
 	String message;
@@ -634,7 +587,7 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Edi
 	return true;
 }
 
-bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
+bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
 	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
 	// Only the cells whose value (or type) changes.
 	PackedInt32Array rows;
@@ -657,7 +610,7 @@ bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<EditorDataTa
 	return edit_apply(p_history_id, p_name.is_empty() ? TTR("Paste Cells") : p_name, p_table, DataOperation::set_cells(rows, columns, values), true);
 }
 
-int FileDataTablesDock::edit_insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row, const Dictionary &p_values) {
+int FileDataTablesDock::edit_insert_row(int p_history_id, const Ref<FileDataTable> &p_table, int p_row, const Dictionary &p_values) {
 	ERR_FAIL_COND_V(p_table.is_null(), -1);
 	const int row = CLAMP(p_row, 0, p_table->get_row_count());
 	TypedArray<Dictionary> rows;
@@ -666,7 +619,7 @@ int FileDataTablesDock::edit_insert_row(int p_history_id, const Ref<EditorDataTa
 	return row;
 }
 
-void FileDataTablesDock::edit_remove_rows(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows) {
+void FileDataTablesDock::edit_remove_rows(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows) {
 	ERR_FAIL_COND(p_table.is_null());
 	PackedInt32Array rows;
 	for (int row : p_rows) {
@@ -681,19 +634,19 @@ void FileDataTablesDock::edit_remove_rows(int p_history_id, const Ref<EditorData
 	edit_apply(p_history_id, operation->get_rows().size() == 1 ? TTR("Remove Row") : TTR("Remove Rows"), p_table, operation, true);
 }
 
-void FileDataTablesDock::edit_add_column(int p_history_id, const Ref<EditorDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
+void FileDataTablesDock::edit_add_column(int p_history_id, const Ref<FileDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND(p_table.is_null() || p_name.is_empty());
 	const int at = p_at < 0 ? p_table->get_column_count() : MIN(p_at, p_table->get_column_count());
 	edit_apply(p_history_id, TTR("Add Column"), p_table, DataOperation::insert_column(p_name, p_type, at));
 }
 
-void FileDataTablesDock::edit_remove_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column) {
+void FileDataTablesDock::edit_remove_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
 	edit_apply(p_history_id, TTR("Remove Column"), p_table, DataOperation::remove_column(p_column), true);
 }
 
-void FileDataTablesDock::edit_rename_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name) {
+void FileDataTablesDock::edit_rename_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column, const StringName &p_name) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
 	if (p_name.is_empty() || p_name == p_table->get_column_name(p_column)) {
@@ -702,7 +655,7 @@ void FileDataTablesDock::edit_rename_column(int p_history_id, const Ref<EditorDa
 	edit_apply(p_history_id, TTR("Rename Column"), p_table, DataOperation::rename_column(p_column, p_name));
 }
 
-void FileDataTablesDock::edit_retype_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also, const Callable &p_undo_also) {
+void FileDataTablesDock::edit_retype_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also, const Callable &p_undo_also) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
 	if (p_type == p_table->get_column_type(p_column)) {
@@ -730,14 +683,14 @@ const FileDataTablesDock::OpenFile *FileDataTablesDock::_get_file() const {
 	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
 }
 
-Ref<EditorDataTable> FileDataTablesDock::_get_table() const {
+Ref<FileDataTable> FileDataTablesDock::_get_table() const {
 	const OpenFile *file = _get_file();
 	if (!file || file->too_large || !file->tables.has(file->table_id)) {
-		return Ref<EditorDataTable>();
+		return Ref<FileDataTable>();
 	}
-	const Ref<EditorDataTable> table = file->tables[file->table_id];
-	if (table.is_valid() && table->get_column_count() == 0 && table->get_location().kind == SNAME("csv")) {
-		return Ref<EditorDataTable>(); // An empty CSV: its first column comes first (#874 A8), no row without a column.
+	const Ref<FileDataTable> table = file->tables[file->table_id];
+	if (table.is_valid() && table->get_column_count() == 0 && table->is_csv()) {
+		return Ref<FileDataTable>(); // An empty CSV: its first column comes first (#874 A8), no row without a column.
 	}
 	return table;
 }
@@ -820,19 +773,19 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 		if (file.too_large) {
 			continue; // A notice only: _get_table() gives no table.
 		}
-		const Ref<EditorDataTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<EditorDataTable>();
+		const Ref<FileDataTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<FileDataTable>();
 		if (shown.is_valid()) {
 			if (shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 				shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 			}
 			if (grid->get_table() == shown->get_table()) {
-				grid->set_source(Ref<EditorDataTable>());
+				grid->set_source(Ref<FileDataTable>());
 			}
 		}
 		const String old_id = file.table_id;
 		file.tables.clear();
 		file.table_id = String();
-		file.locations = EditorDataTable::find_tables(file.data);
+		file.locations = FileDataTable::find(file.data);
 		int index = file.locations.is_empty() ? -1 : 0;
 		for (int i = 0; i < file.locations.size(); i++) {
 			if (_table_id(file.locations[i]) == old_id) {
@@ -854,18 +807,15 @@ void FileDataTablesDock::_file_removed(const String &p_file) {
 	}
 }
 
-void FileDataTablesDock::_open_table(OpenFile &p_file, const EditorDataTable::Location &p_location) {
-	const Ref<EditorDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<EditorDataTable>();
+void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Location &p_location) {
+	const Ref<FileDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<FileDataTable>();
 	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
 	const String id = _table_id(p_location);
-	Ref<EditorDataTable> opened = p_file.tables.has(id) ? p_file.tables[id] : Ref<EditorDataTable>();
+	Ref<FileDataTable> opened = p_file.tables.has(id) ? p_file.tables[id] : Ref<FileDataTable>();
 	if (opened.is_null()) {
-		opened = EditorDataTable::create_for(_get_resource(p_file), p_location);
-		if (opened.is_valid() && p_file.layout.is_valid()) {
-			opened->set_hint_schema(layout_to_schema(p_file.layout));
-		}
+		opened = FileDataTable::create(_get_resource(p_file), p_location, p_file.layout);
 	}
 	if (opened.is_null()) {
 		return;
@@ -900,7 +850,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	file.history_id = EditorDataDocument::acquire_history(p_file);
 	file.too_large = EditorDataDocument::is_too_large(p_file);
 	if (!file.too_large) {
-		file.locations = EditorDataTable::find_tables(file_data);
+		file.locations = FileDataTable::find(file_data);
 	}
 
 	const Dictionary layouts = EditorSettings::get_singleton() ? Dictionary(EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary())) : Dictionary();
@@ -928,13 +878,13 @@ bool FileDataTablesDock::is_binary_file(const Object *p_object) {
 
 void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	// The old tables and their history belong to the old layout: both go, the records are read with the new one.
-	const Ref<EditorDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<EditorDataTable>();
+	const Ref<FileDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<FileDataTable>();
 	if (shown.is_valid()) {
 		if (shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 			shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 		}
 		if (grid->get_table() == shown->get_table()) {
-			grid->set_source(Ref<EditorDataTable>());
+			grid->set_source(Ref<FileDataTable>());
 		}
 	}
 	p_file.tables.clear();
@@ -942,7 +892,7 @@ void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	EditorDataDocument::release_history(p_file.history_id);
 	p_file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history of a binary file.
 	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > EditorDataDocument::get_max_file_size();
-	p_file.locations = p_file.too_large ? Vector<EditorDataTable::Location>() : EditorDataTable::find_tables(p_file.binary);
+	p_file.locations = p_file.too_large ? Vector<FileDataTable::Location>() : FileDataTable::find(p_file.binary);
 	if (!p_file.locations.is_empty()) {
 		_open_table(p_file, p_file.locations[0]);
 	}
@@ -1019,7 +969,7 @@ void FileDataTablesDock::show_opened_elsewhere(const Ref<Resource> &p_resource) 
 void FileDataTablesDock::_close_file(int p_index) {
 	ERR_FAIL_INDEX(p_index, (int)open_files.size());
 	OpenFile &file = open_files[p_index];
-	const Ref<EditorDataTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<EditorDataTable>();
+	const Ref<FileDataTable> shown = file.tables.has(file.table_id) ? file.tables[file.table_id] : Ref<FileDataTable>();
 	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
@@ -1036,7 +986,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 	}
 	EditorDataDocument::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
-		grid->set_source(Ref<EditorDataTable>());
+		grid->set_source(Ref<FileDataTable>());
 	}
 	open_files.remove_at(p_index);
 	if (current >= (int)open_files.size()) {
@@ -1086,7 +1036,7 @@ void FileDataTablesDock::_update_tables() {
 	}
 	const Color small_color = tables_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
 	const String base_name = _get_path(*file).get_file().get_basename();
-	for (const EditorDataTable::Location &location : file->locations) {
+	for (const FileDataTable::Location &location : file->locations) {
 		const String name = location.name.is_empty() ? base_name : location.name;
 		if (!table_filter.is_empty() && !name.containsn(table_filter)) {
 			continue;
@@ -1157,7 +1107,7 @@ void FileDataTablesDock::_tables_selected() {
 		return;
 	}
 	const String id = item->get_metadata(0);
-	for (const EditorDataTable::Location &location : file->locations) {
+	for (const FileDataTable::Location &location : file->locations) {
 		if (_table_id(location) == id) {
 			_open_table(*file, location);
 			break;
@@ -1250,7 +1200,7 @@ void FileDataTablesDock::_show_empty(const String &p_text, const String &p_hint,
 
 void FileDataTablesDock::_validate() {
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	issue_count = 0;
 	if (!file || table.is_null()) {
 		return;
@@ -1262,7 +1212,7 @@ void FileDataTablesDock::_validate() {
 
 void FileDataTablesDock::_update_grid() {
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	const Ref<DataTable> shown = table.is_valid() ? table->get_table() : Ref<DataTable>();
 	if (grid->get_table() != shown) {
 		grid->set_source(table);
@@ -1320,7 +1270,7 @@ void FileDataTablesDock::_update_grid() {
 
 void FileDataTablesDock::_update_toolbar() {
 	OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	const bool edit = _is_edit_mode();
 	const bool has_table = table.is_valid();
 	const ObjectID document_id = file && file->document.is_valid() ? file->document->get_instance_id() : ObjectID();
@@ -1375,7 +1325,7 @@ void FileDataTablesDock::_update_toolbar() {
 
 void FileDataTablesDock::_update_status() {
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	PackedStringArray parts;
 	if (!message.is_empty()) {
 		parts.push_back(message);
@@ -1383,7 +1333,7 @@ void FileDataTablesDock::_update_status() {
 	if (file) {
 		parts.push_back(_get_path(*file).get_file());
 		if (table.is_valid()) {
-			const EditorDataTable::Location &location = table->get_location();
+			const FileDataTable::Location &location = table->get_location();
 			parts.push_back(location.name.is_empty() ? _get_path(*file).get_file().get_basename() : location.name);
 			parts.push_back(vformat(TTRN("%s row", "%s rows", table->get_row_count()), DataTableGrid::format_count(table->get_row_count())));
 			if (!_is_edit_mode()) {
@@ -1414,12 +1364,12 @@ void FileDataTablesDock::_update() {
 		_reload_binary(*file); // Written again on disk (Serialize As): its new records, nothing of the old view to keep.
 	}
 	if (file) {
-		file->locations = EditorDataTable::find_tables(_get_resource(*file));
+		file->locations = FileDataTable::find(_get_resource(*file));
 		// A table whose last row was removed stays listed: rows can be added again and undo stays reachable.
-		const Ref<EditorDataTable> table = _get_table();
+		const Ref<FileDataTable> table = _get_table();
 		if (table.is_valid()) {
 			bool listed = false;
-			for (const EditorDataTable::Location &location : file->locations) {
+			for (const FileDataTable::Location &location : file->locations) {
 				listed = listed || _table_id(location) == file->table_id;
 			}
 			if (!listed) {
@@ -1432,7 +1382,7 @@ void FileDataTablesDock::_update() {
 		if (file->file.is_valid()) {
 			EditorDataDocument::push_text(file->file);
 		}
-		const Ref<EditorDataTable> shown = _get_table();
+		const Ref<FileDataTable> shown = _get_table();
 		if (shown.is_valid()) {
 			const String error = shown->get_last_error_message();
 			const Error last = shown->take_last_error();
@@ -1457,7 +1407,7 @@ void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return;
 	}
@@ -1475,7 +1425,7 @@ void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_
 }
 
 void FileDataTablesDock::_cell_activated(int p_row, int p_column) {
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	if (table.is_valid() && p_row < table->get_row_count() && p_column < table->get_column_count() && !table->get_cell_path(p_row, p_column).is_empty()) {
 		_set_message(TTR("A nested value is edited in the Tree dock."));
 	}
@@ -1490,7 +1440,7 @@ void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
@@ -1548,7 +1498,7 @@ void FileDataTablesDock::_row_add_requested(int p_row) {
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	const int row = edit_insert_row(file->history_id, table, p_row);
 	if (row >= 0 && row < table->get_row_count()) {
 		grid->select_cell(row, 0);
@@ -1570,7 +1520,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	switch (DataTableGrid::ColumnAction(p_action)) {
 		case DataTableGrid::COLUMN_ACTION_RENAME:
 			edit_rename_column(file->history_id, table, p_column, StringName(p_value));
@@ -1594,7 +1544,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
-			const bool text_only = table->get_location().kind == SNAME("csv") || file->data->is_class("XML");
+			const bool text_only = table->is_csv() || file->data->is_class("XML");
 			_insert_column(column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
@@ -1625,7 +1575,7 @@ void FileDataTablesDock::_duplicate_rows() {
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	Vector<int> rows;
 	for (int row : grid->get_selected_rows()) {
 		rows.push_back(row);
@@ -1655,7 +1605,7 @@ void FileDataTablesDock::_move_rows(int p_direction) {
 		return;
 	}
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	const int count = table->get_row_count();
 	LocalVector<bool> selected;
 	selected.resize(count);
@@ -1710,7 +1660,7 @@ void FileDataTablesDock::_add_column_confirmed() {
 	if (name.is_empty() || !_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_confirmed))) {
 		return;
 	}
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	if (table->find_column(name) >= 0) {
 		_set_message(vformat(TTR("The column \"%s\" exists already."), name));
 		return;
@@ -1721,7 +1671,7 @@ void FileDataTablesDock::_add_column_confirmed() {
 
 void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type p_type, int p_at) {
 	const OpenFile *file = _get_file();
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	if (p_name.is_empty()) {
 		return;
 	}
@@ -1730,7 +1680,7 @@ void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type 
 	operations.push_back(DataOperation::insert_column(p_name, p_type, at));
 	// Every record gets the key with the empty value of its type at once, so the column is in the file (#874 A3). A CSV
 	// writes its header line anyway.
-	if (table->get_location().kind != SNAME("csv") && table->get_row_count() > 0) {
+	if (!table->is_csv() && table->get_row_count() > 0) {
 		Variant value = String();
 		if (p_type != Variant::NIL) {
 			Callable::CallError error;
@@ -1764,7 +1714,7 @@ void FileDataTablesDock::_move_column(int p_direction) {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_move_column).bind(p_direction))) {
 		return;
 	}
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	const int from = grid->get_selected_cell().x;
 	const int to = from + p_direction;
 	if (from < 0 || to < 0 || to >= table->get_column_count()) {
@@ -1779,7 +1729,7 @@ void FileDataTablesDock::_apply_sort_order() {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_apply_sort_order)) || grid->get_sort_column() == DataTableGrid::SORT_COLUMN_NONE || !grid->get_filter_text().is_empty()) {
 		return;
 	}
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	PackedInt32Array order;
 	for (int view_row = 0; view_row < grid->get_shown_row_count(); view_row++) {
 		order.push_back(grid->get_table_row(view_row));
@@ -1835,10 +1785,9 @@ void FileDataTablesDock::_set_layout(OpenFile &p_file, const Ref<DataLayout> &p_
 	}
 	p_file.layout = p_layout;
 	p_file.layout_path = p_layout.is_valid() ? p_path : String();
-	const Ref<DataTableSchema> schema = layout_to_schema(p_layout);
-	for (KeyValue<String, Ref<EditorDataTable>> &kv : p_file.tables) {
+	for (KeyValue<String, Ref<FileDataTable>> &kv : p_file.tables) {
 		if (kv.value.is_valid()) {
-			kv.value->set_hint_schema(schema);
+			kv.value->set_layout(p_layout);
 		}
 	}
 	if (EditorSettings::get_singleton()) {
@@ -1857,15 +1806,14 @@ void FileDataTablesDock::_set_layout_column_type(const Ref<DataLayout> &p_layout
 	const Ref<DataLayoutColumn> column = p_layout.is_valid() ? p_layout->get_column(p_column) : Ref<DataLayoutColumn>();
 	ERR_FAIL_COND(column.is_null());
 	column->set_value_type(Variant::Type(p_type));
-	const Ref<DataTableSchema> schema = layout_to_schema(p_layout);
 	for (OpenFile &file : open_files) {
 		if (file.layout != p_layout) {
 			continue;
 		}
 		file.layout_dirty = file.layout_dirty || _get_path(file) == p_path;
-		for (KeyValue<String, Ref<EditorDataTable>> &kv : file.tables) {
+		for (KeyValue<String, Ref<FileDataTable>> &kv : file.tables) {
 			if (kv.value.is_valid()) {
-				kv.value->set_hint_schema(schema);
+				kv.value->set_layout(p_layout);
 			}
 		}
 	}
@@ -1988,7 +1936,7 @@ void FileDataTablesDock::load_layout(const String &p_path) {
 		_set_message(vformat(TTR("%s is no DataLayout."), p_path.get_file()));
 		return;
 	}
-	const Ref<EditorDataTable> table = _get_table();
+	const Ref<FileDataTable> table = _get_table();
 	bool fits = false;
 	for (int column = 0; table.is_valid() && column < table->get_column_count() && !fits; column++) {
 		fits = layout->get_column(String(table->get_column_name(column))).is_valid();

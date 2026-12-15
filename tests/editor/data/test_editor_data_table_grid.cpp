@@ -57,12 +57,12 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 namespace TestEditorDataTableGrid {
 
 // name, hp: Archer 40, Knight 55, Mage 30, Rogue 35, Monk 50.
-static Ref<EditorDataTable> make_table(Ref<CSV> &r_csv) {
+static Ref<FileDataTable> make_table(Ref<CSV> &r_csv) {
 	r_csv.instantiate();
 	CHECK(r_csv->parse("name,hp\nArcher,40\nKnight,55\nMage,30\nRogue,35\nMonk,50\n", true) == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(r_csv);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(r_csv);
 	CHECK_FALSE(locations.is_empty());
-	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(r_csv, locations[0]);
+	return locations.is_empty() ? Ref<FileDataTable>() : FileDataTable::create(r_csv, locations[0]);
 }
 
 static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
@@ -73,7 +73,7 @@ static EditorDataTableGrid *make_grid(const Ref<DataTable> &p_table) {
 	return grid;
 }
 
-static EditorDataTableGrid *make_grid(const Ref<EditorDataTable> &p_file) {
+static EditorDataTableGrid *make_grid(const Ref<FileDataTable> &p_file) {
 	EditorDataTableGrid *grid = make_grid(p_file->get_table());
 	grid->set_source(p_file);
 	return grid;
@@ -87,12 +87,12 @@ public:
 
 // The title of a column of the first table of a resource.
 static String column_title(const Ref<Resource> &p_resource, const StringName &p_column) {
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(p_resource);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(p_resource);
 	CHECK_FALSE(locations.is_empty());
 	if (locations.is_empty()) {
 		return String();
 	}
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(p_resource, locations[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(p_resource, locations[0]);
 	TitledEditorDataTableGrid *grid = memnew(TitledEditorDataTableGrid);
 	grid->set_source(file);
 	const String title = grid->_get_column_title(file->find_column(p_column));
@@ -109,7 +109,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] A file table shows its column names 
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] The filter maps the shown rows to the table rows") {
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 
 	grid->set_filter_text("K"); // Case-insensitive: Knight, Monk.
@@ -163,7 +163,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Edits and undo in a filtered view hi
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_filter_text("m"); // Mage, Monk.
 	REQUIRE_EQ(grid->get_shown_row_count(), 2);
@@ -389,7 +389,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of t
 	memdelete(grid);
 
 	Ref<CSV> csv;
-	Ref<EditorDataTable> file = make_table(csv);
+	Ref<FileDataTable> file = make_table(csv);
 	grid = make_grid(file);
 	CHECK(grid->edit_cell(2, 0));
 	lines = grid->find_children("*", "LineEdit", true, false);
@@ -401,7 +401,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] The cell editor shows the value of t
 
 TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the cursor on a row") {
 	Ref<CSV> csv;
-	Ref<EditorDataTable> table = make_table(csv);
+	Ref<FileDataTable> table = make_table(csv);
 	EditorDataTableGrid *grid = make_grid(table);
 	grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
 	grid->select_cell(4, 1);

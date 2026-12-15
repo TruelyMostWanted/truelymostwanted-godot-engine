@@ -772,10 +772,7 @@ page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per
 
 **Truely** · `editor/data/file_data_tables_dock.cpp`, `editor/data/file_data_tree_dock.cpp` (#873, #875): the two data docks, **Tables** and **Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one step of the history of the file's `EditorDataDocument`.
 
-- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `EditorDataTable` (editor, internal) links a file to its table. Its kinds are registered with `EditorDataTable::register_source()`:
-  - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
-  - `csv`: a whole CSV file (data and translation CSVs)
-  - `sqlite` (module): pending edits, one transaction for Save
+- **One data holder:** `DataTable` (core) holds the rows. `FileDataTable` (editor, internal, one class, no kinds) links a file to its table: it reads the text of the file through its `EditorDataFormat` (CSV, INI, JSON, YAML, TOML, CFG, XML; the tree container at a path, or the whole CSV), types the columns with the `DataLayout` of the file (no layout: CSV and INI cells stay text as written), and writes every changed cell back as one `edit_text()`, so the rest of the file stays. A `.bin` file is read by the binary mode (the Binary format is the next step).
 - **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
 - **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
 - **Extension hook:** a module registers an `EditorDataFormat` (#830); the editor never includes a module.

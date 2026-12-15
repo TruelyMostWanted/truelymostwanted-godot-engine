@@ -43,7 +43,7 @@ TEST_FORCE_LINK(test_editor_data_document)
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
 
@@ -379,9 +379,9 @@ TEST_CASE("[EditorDataDocument] A dock edit in Edit Mode changes the text at onc
 	document->mark_saved();
 	document->set_edited_in(EditorDataDocument::tables_dock());
 	document->set_mode(EditorDataDocument::MODE_EDIT);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(json);
 	REQUIRE_FALSE(locations.is_empty());
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(json, locations[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(json, locations[0]);
 	REQUIRE(table.is_valid());
 	FileDataTablesDock::edit_set_cells(document->get_history_id(), table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
 	CHECK(json->get_text().contains("120"));
@@ -477,7 +477,7 @@ TEST_CASE("[EditorDataDocument] A disk change asks first only while a dock holds
 class PendingCellEdit : public Object {
 public:
 	int history_id = 0;
-	Ref<EditorDataTable> table;
+	Ref<FileDataTable> table;
 	void commit() {
 		if (table.is_valid()) {
 			FileDataTablesDock::edit_set_cells(history_id, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 250.0 });
@@ -507,7 +507,7 @@ TEST_CASE("[EditorDataDocument] Save writes a file open only in a dock and marks
 	document->mark_saved();
 	document->set_edited_in(EditorDataDocument::tables_dock());
 	document->set_mode(EditorDataDocument::MODE_EDIT);
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(json, EditorDataTable::find_tables(json)[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(json, FileDataTable::find(json)[0]);
 	REQUIRE(table.is_valid());
 	FileDataTablesDock::edit_set_cells(history_id, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
 	REQUIRE(document->is_unsaved());
@@ -538,7 +538,7 @@ TEST_CASE("[EditorDataDocument] Save commits a pending cell edit first (#871 U7)
 	document->mark_saved();
 	PendingCellEdit pending;
 	pending.history_id = document->get_history_id();
-	pending.table = EditorDataTable::create_for(json, EditorDataTable::find_tables(json)[0]);
+	pending.table = FileDataTable::create(json, FileDataTable::find(json)[0]);
 	REQUIRE(pending.table.is_valid());
 	document->connect(SNAME("flush_requested"), callable_mp(&pending, &PendingCellEdit::commit));
 	SIGNAL_WATCH(document.ptr(), "saved");

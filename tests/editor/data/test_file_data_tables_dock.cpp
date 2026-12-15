@@ -49,7 +49,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/settings/editor_command_palette.h"
@@ -100,6 +100,20 @@ static void check_opens_in_tables(const Ref<TextDataFile> &p_file, bool p_tables
 	CHECK(FileDataTreeDock::can_open_automatically(p_file.ptr()) == !p_tables);
 }
 
+TEST_CASE("[FileDataTablesDock][CSV] Every CSV opens in the Tables dock, a CSV with a path column too, never in the Tree dock") {
+	const char *texts[] = { "id,name\n1,Knight\n", "Path,Key,Value\nunits/knight,hp,100\nunits/archer,hp,60\n", "", "a,b\n\"open,1\n" };
+	for (const char *text : texts) {
+		Ref<CSV> csv;
+		csv.instantiate();
+		csv->parse(String(text), true);
+		csv->set_path_cache("res://test_file_data_tables_dock_open.csv");
+		CHECK(FileDataTablesDock::can_open_automatically(csv.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(csv.ptr()));
+		CHECK(FileDataTablesDock::can_show(csv.ptr()));
+		CHECK(EditorDataDocument::can_open_automatically(csv));
+	}
+}
+
 TEST_CASE("[FileDataTablesDock] Names are cut in the middle") {
 	CHECK(FileDataTablesDock::elide_middle("items.csv", 30) == "items.csv");
 	const String elided = FileDataTablesDock::elide_middle("ed_json_serializer_options_long_name.json", 20);
@@ -126,9 +140,9 @@ TEST_CASE("[FileDataTablesDock] A cell that does not fit the layout is an issue"
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": "kills", "value": 3}, {"id": "play_time", "value": "five"}, {"id": "coins"}])") == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(json);
 	REQUIRE(locations.size() == 1);
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(json, locations[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(json, locations[0]);
 	REQUIRE(file.is_valid());
 
 	CHECK(FileDataTablesDock::find_misfits(file->get_table(), Ref<DataLayout>()).is_null());
@@ -144,9 +158,9 @@ TEST_CASE("[FileDataTablesDock] Columns come in order of first appearance") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": 1}, {"id": 2, "hp": 5}, {"name": "x", "id": 3}])") == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(json);
 	REQUIRE(locations.size() == 1);
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(json, locations[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(json, locations[0]);
 	REQUIRE(file.is_valid());
 	REQUIRE(file->get_column_count() == 3);
 	CHECK(file->get_column_name(0) == StringName("id"));
@@ -159,7 +173,7 @@ TEST_CASE("[FileDataTablesDock] A file with three tables lists all three") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"({"units": [{"id": 1}, {"id": 2}], "items": [{"id": 1}], "levels": [{"n": 1}, {"n": 2}, {"n": 3}], "version": 2})") == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(json);
 	REQUIRE(locations.size() == 3);
 	CHECK(locations[2].row_count == 3);
 }
@@ -168,9 +182,9 @@ TEST_CASE("[FileDataTablesDock] Attributes of XML elements are the columns") {
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer" armor="2"/></units>)") == OK);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(xml);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(xml);
 	REQUIRE(locations.size() == 1);
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(xml, locations[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(xml, locations[0]);
 	REQUIRE(file.is_valid());
 	REQUIRE(file->get_column_count() == 3);
 	CHECK(file->get_column_name(0) == StringName("id"));
@@ -242,9 +256,9 @@ TEST_CASE("[FileDataTablesDock] A one-record file opens as a table of one row") 
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": 1, "name": "solo"}])", true) == OK);
 	CHECK(EditorDataDocument::can_open_automatically(json));
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(json);
 	REQUIRE(locations.size() == 1);
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(json, locations[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(json, locations[0]);
 	REQUIRE(file.is_valid());
 	CHECK(file->get_row_count() == 1);
 	REQUIRE(json->parse("[]", true) == OK);
@@ -268,12 +282,10 @@ TEST_CASE("[FileDataTablesDock] A layout is made from a table and gives the type
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": "a", "value": 1}])") == OK);
-	const Ref<EditorDataTable> file = EditorDataTable::create_for(json, EditorDataTable::find_tables(json)[0]);
+	const Ref<FileDataTable> file = FileDataTable::create(json, FileDataTable::find(json)[0]);
 	const Ref<DataLayout> layout = FileDataTablesDock::layout_from_table(file->get_table());
 	REQUIRE(layout->get_columns().size() == 2);
-	const Ref<DataTableSchema> schema = FileDataTablesDock::layout_to_schema(layout);
-	REQUIRE(schema.is_valid());
-	CHECK(schema->get_column("value").is_valid());
+	CHECK(layout->get_column("value").is_valid());
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::INT, DataLayoutColumn::KIND_NONE) == "int");
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::STRING, DataLayoutColumn::KIND_NONE) == "String");
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::STRING, DataLayoutColumn::KIND_RESOURCE_PATH) == "path");
@@ -284,17 +296,17 @@ TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a ke
 	REQUIRE(top.is_valid());
 	CHECK(top->get_error_message().is_empty());
 	CHECK(FileDataTablesDock::make_data(top) == top); // A data file of its own, no parsed copy.
-	Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(top);
+	Vector<FileDataTable::Location> locations = FileDataTable::find(top);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 2);
 	check_opens_in_tables(top, true);
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(top, locations[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(top, locations[0]);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_column_count() == 2);
 	CHECK(table->get_cell(1, table->find_column("name")) == Variant("shield"));
 
 	const Ref<TextDataFile> keyed = make_format("YAML", "items:\n  - id: 1\n    name: sword\n  - id: 2\n    name: shield\n");
-	locations = EditorDataTable::find_tables(keyed);
+	locations = FileDataTable::find(keyed);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].name.contains("items"));
 	CHECK(locations[0].row_count == 2);
@@ -306,7 +318,7 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n"), String("[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n") }) {
 		INFO(text);
 		const Ref<TextDataFile> ini = make_format("INI", text);
-		const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(ini);
+		const Vector<FileDataTable::Location> locations = FileDataTable::find(ini);
 		REQUIRE(locations.size() == 1);
 		CHECK(locations[0].row_count == 2);
 		CHECK(FileDataTablesDock::can_show(ini.ptr()));
@@ -317,10 +329,10 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 
 	// An edit in the dock keeps the section names `[item_1]`, `[item_2]`.
 	const Ref<TextDataFile> ini = make_format("INI", "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n");
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(ini);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 1);
 	CHECK(String(locations[0].key) == "item");
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(ini, locations[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(ini, locations[0]);
 	REQUIRE(table.is_valid());
 	REQUIRE(table->get_row_count() == 2);
 	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
@@ -333,11 +345,11 @@ TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") 
 	const Ref<TextDataFile> toml = make_format("TOML", "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n");
 	REQUIRE(toml.is_valid());
 	CHECK(toml->get_error_message().is_empty());
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(toml);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(toml);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 2);
 	check_opens_in_tables(toml, true);
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(toml, locations[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(toml, locations[0]);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_cell(0, table->find_column("name")) == Variant("sword"));
 }
@@ -361,7 +373,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 		INFO(c.format, " ", c.text);
 		const Ref<TextDataFile> file = make_format(c.format, c.text);
 		REQUIRE(file.is_valid());
-		CHECK(EditorDataTable::find_tables(file).is_empty());
+		CHECK(FileDataTable::find(file).is_empty());
 		// #823 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
 		check_opens_in_tables(file, false);
 		String hint;
@@ -384,10 +396,10 @@ TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record
 	check_opens_in_tables(make_format("JSON", R"({"settings": {"audio": {"volume": 1}, "video": {"vsync": true}}})"), false);
 	const Ref<TextDataFile> record = make_format("JSON", R"({"id": 1, "name": "solo"})");
 	check_opens_in_tables(record, true);
-	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(record);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(record);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 1);
-	const Ref<EditorDataTable> table = EditorDataTable::create_for(record, locations[0]);
+	const Ref<FileDataTable> table = FileDataTable::create(record, locations[0]);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_row_count() == 1);
 	CHECK(table->get_column_count() == 2);
@@ -615,7 +627,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo st
 	const String before = scope.text();
 	scope.dock->get_grid()->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 0, 0, 1, 1 }), PackedInt32Array({ 0, 1, 0, 1 }), Array({ "axe", 9, "spear", 4 }));
 	DockScope::flush();
-	Ref<EditorDataTable> table = scope.dock->get_shown_table();
+	Ref<FileDataTable> table = scope.dock->get_shown_table();
 	REQUIRE(table.is_valid());
 	CHECK(table->get_row_count() == 3);
 	CHECK(table->get_cell(0, 0) == Variant("axe"));
@@ -673,7 +685,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataL
 	REQUIRE(hp >= 0);
 	scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
 	DockScope::flush();
-	Ref<EditorDataTable> table = scope.dock->get_shown_table();
+	Ref<FileDataTable> table = scope.dock->get_shown_table();
 	CHECK(table->get_column_type(hp) == Variant::INT);
 	CHECK(table->get_cell(0, hp) == Variant(5));
 	CHECK_FALSE(table->has_cell(1, hp));
@@ -771,7 +783,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A layout without a matching c
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…} or [3] and is not edited here (#874 K6)") {
 	DockScope scope("JSON", R"([{"name": "sword", "stats": {"hp": 5}, "tags": ["a", "b", "c"]}])");
-	const Ref<EditorDataTable> table = scope.dock->get_shown_table();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
 	REQUIRE(table.is_valid());
 	const int stats = table->find_column("stats");
 	const int tags = table->find_column("tags");
@@ -855,11 +867,11 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A cell that does not fit the 
 	DockScope scope("JSON", R"([{"name": "sword", "hp": 5}, {"name": "shield", "hp": "many"}])");
 	load_layout_file(scope.dock, make_layout("hp", Variant::INT), "tables_dock_misfit_data_layout.tres");
 	DockScope::flush();
-	const Ref<EditorDataTable> table = scope.dock->get_shown_table();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
 	const int hp = table->find_column("hp");
-	CHECK(table->get_cell_state(1, hp) == EditorDataTable::CELL_STATE_INVALID);
+	CHECK(table->get_cell_state(1, hp) == FileDataTable::CELL_STATE_INVALID);
 	CHECK(table->get_cell_message(1, hp).contains("many"));
-	CHECK(table->get_cell_state(0, hp) == EditorDataTable::CELL_STATE_NONE);
+	CHECK(table->get_cell_state(0, hp) == FileDataTable::CELL_STATE_NONE);
 	CHECK(scope.dock->get_status_text().contains("1 cell does not fit its type"));
 }
 
@@ -969,7 +981,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as
 		DockScope::flush();
 
 		// Open, show the rows: one column per field, typed by its kind; no mode switch, the dock is the editor.
-		const Ref<EditorDataTable> table = dock->get_shown_table();
+		const Ref<FileDataTable> table = dock->get_shown_table();
 		REQUIRE(table.is_valid());
 		CHECK(table->get_row_count() == 2);
 		REQUIRE(table->get_column_count() == 2);

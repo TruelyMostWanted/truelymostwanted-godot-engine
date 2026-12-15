@@ -313,10 +313,8 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 	if (!format || Object::cast_to<CFG>(format) || is_too_large(p_resource)) {
 		return false;
 	}
-	if (const CSV *csv = Object::cast_to<CSV>(format)) {
-		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Tree dock (#456).
-		const PackedStringArray header = csv->get_header();
-		return !(header.size() == 3 && header[0].strip_edges().to_lower() == "path" && header[1].strip_edges().to_lower() == "key" && header[2].strip_edges().to_lower() == "value");
+	if (Object::cast_to<CSV>(format)) {
+		return true; // Every CSV is a table, also one with a path column (#824 decision of 2026-12-15): the Tree dock never opens CSV.
 	}
 	if (const INI *ini = Object::cast_to<INI>(format)) {
 		// Numbered sections (`[items/0]`, `[items.1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.

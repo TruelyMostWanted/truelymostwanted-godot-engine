@@ -52,6 +52,8 @@ void BinaryRecordFile::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_modified"), &BinaryRecordFile::is_modified);
 	ClassDB::bind_method(D_METHOD("is_changed_on_disk"), &BinaryRecordFile::is_changed_on_disk);
 	ClassDB::bind_method(D_METHOD("save_records"), &BinaryRecordFile::save_records_bind);
+	ClassDB::bind_method(D_METHOD("get_records_copy"), &BinaryRecordFile::get_records_copy);
+	ClassDB::bind_method(D_METHOD("set_records_bind", "records"), &BinaryRecordFile::set_records_bind);
 }
 
 int64_t BinaryRecordFile::get_file_size() const {
@@ -233,76 +235,7 @@ bool ResourceFormatLoaderBinaryRecordFile::recognize_path(const String &p_path, 
 	return ResourceFormatLoader::recognize_path(p_path, p_for_type) && FileAccess::exists(BinaryRecordFile::get_default_layout_path(p_path));
 }
 
-// BinaryRecordTable
-
-Variant::Type BinaryRecordTable::get_kind_type(BinaryLayout::FieldKind p_kind) {
-	switch (p_kind) {
-		case BinaryLayout::FIELD_FLOAT32:
-		case BinaryLayout::FIELD_FLOAT64:
-			return Variant::FLOAT;
-		case BinaryLayout::FIELD_BOOL:
-		case BinaryLayout::FIELD_OBJECT: // Its presence: true or empty.
-			return Variant::BOOL;
-		case BinaryLayout::FIELD_TEXT:
-			return Variant::STRING;
-		case BinaryLayout::FIELD_VECTOR2:
-			return Variant::VECTOR2;
-		case BinaryLayout::FIELD_VECTOR3:
-			return Variant::VECTOR3;
-		case BinaryLayout::FIELD_COLOR:
-			return Variant::COLOR;
-		default:
-			return Variant::INT;
-	}
-}
-
-void BinaryRecordTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
-	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(p_resource.ptr());
-	if (!file || file->get_file_size() > EditorDataDocument::get_max_file_size() || !file->is_readable()) {
-		return; // Too large to read here, no layout, or one that does not read the file: the dock says why.
-	}
-	Location found;
-	found.kind = SNAME("binary");
-	found.name = file->get_path().get_file().get_basename();
-	found.row_count = file->get_records().size();
-	r_locations.push_back(found);
-}
-
-void BinaryRecordTable::_load() {
-	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(resource.ptr());
-	LocalVector<StringName> names;
-	LocalVector<Variant::Type> types;
-	BinaryRecordPlan plan;
+String BinaryRecordFile::set_records_bind(const Array &p_records) {
 	String message;
-	if (file && file->is_readable() && plan.make(file->get_layout(), message) == OK) {
-		for (uint32_t i = 0; i < plan.fields.size(); i++) {
-			names.push_back(plan.names[i]);
-			types.push_back(get_kind_type(BinaryLayout::FieldKind(plan.fields[i].kind)));
-		}
-	}
-	_fill(names, types, file ? file->get_records() : Array());
-}
-
-void BinaryRecordTable::_commit() {
-	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(resource.ptr());
-	ERR_FAIL_NULL(file);
-	Array rows;
-	for (int row = 0; row < table->get_row_count(); row++) {
-		Dictionary record;
-		for (int column = 0; column < table->get_column_count(); column++) {
-			if (table->has_cell(row, column)) {
-				record[table->get_column_name(column)] = table->get_cell(row, column);
-			}
-		}
-		rows.push_back(record);
-	}
-	writing = true;
-	const Error err = file->set_records(rows, last_error_message);
-	writing = false;
-	if (err != OK) {
-		last_error = err; // The table shows the records again: the refused value goes back.
-		reload_after_commit = true;
-	} else {
-		last_error_message = String();
-	}
+	return set_records(p_records, message) == OK ? String() : message;
 }
