@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/variant/typed_array.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
 #include "scene/main/node_records.h"
 
@@ -355,6 +356,142 @@ TEST_CASE("[Editor][DataSerializeBackend] Binary Layout writes a Resource, a Dic
 		for (const String &file : DirAccess::get_files_at(folder)) {
 			DirAccess::remove_absolute(folder.path_join(file));
 		}
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+// Runs a memory test on empty `data_transfer` metadata and puts the metadata of the project back afterwards.
+struct MemoryScope {
+	EditorSettings *settings = EditorSettings::get_singleton();
+	Variant files;
+	Variant formats;
+	MemoryScope() {
+		if (settings) {
+			files = settings->get_project_metadata(DataTransferMemory::SECTION, "files", Dictionary());
+			formats = settings->get_project_metadata(DataTransferMemory::SECTION, "formats", Dictionary());
+			settings->set_project_metadata(DataTransferMemory::SECTION, "files", Dictionary());
+			settings->set_project_metadata(DataTransferMemory::SECTION, "formats", Dictionary());
+		}
+	}
+	~MemoryScope() {
+		if (settings) {
+			settings->set_project_metadata(DataTransferMemory::SECTION, "files", files);
+			settings->set_project_metadata(DataTransferMemory::SECTION, "formats", formats);
+		}
+	}
+};
+
+TEST_CASE("[Editor][DataTransferMemory] At most 256 files are remembered, the oldest use goes first (#868 M8)") {
+	MemoryScope scope;
+	if (!scope.settings) {
+		return;
+	}
+	for (int i = 0; i < DataTransferMemory::MAX_FILES; i++) {
+		DataTransferMemory::store_file(vformat("res://data/file_%d.json", i), "JSON", Dictionary());
+	}
+	DataTransferMemory::store_file("res://data/file_0.json", "JSON", Dictionary()); // Used again: now the newest.
+	DataTransferMemory::store_file("res://data/file_new.json", "JSON", Dictionary());
+	const Dictionary files = scope.settings->get_project_metadata(DataTransferMemory::SECTION, "files", Dictionary());
+	CHECK(files.size() == DataTransferMemory::MAX_FILES);
+	CHECK(files.has("res://data/file_new.json"));
+	CHECK(files.has("res://data/file_0.json"));
+	CHECK_FALSE(files.has("res://data/file_1.json")); // The oldest use.
+	CHECK(files.has("res://data/file_2.json"));
+}
+
+TEST_CASE("[Editor][DataTransferMemory] A moved file or folder takes its memory along (#868 M9)") {
+	MemoryScope scope;
+	if (!scope.settings) {
+		return;
+	}
+	Dictionary memory;
+	memory["layout"] = "res://data/items_data_layout.tres";
+	DataTransferMemory::store_file("res://data/items.json", "JSON", memory);
+	Dictionary format;
+	format["last_dir"] = "res://data/sub";
+	DataTransferMemory::store_format("JSON", format);
+
+	DataTransferMemory::paths_moved("res://data/", "res://moved/");
+	CHECK(DataTransferMemory::load_file("res://data/items.json", "JSON").is_empty());
+	const Dictionary moved = DataTransferMemory::load_file("res://moved/items.json", "JSON");
+	CHECK(String(moved.get("layout", String())) == "res://moved/items_data_layout.tres");
+	CHECK(String(DataTransferMemory::load_format("JSON").get("last_dir", String())) == "res://moved/sub");
+
+	// A file of the same prefix that is not inside the folder stays.
+	DataTransferMemory::store_file("res://moved_other.json", "JSON", Dictionary());
+	DataTransferMemory::paths_moved("res://moved/items.json", "res://items.json");
+	CHECK_FALSE(DataTransferMemory::load_file("res://items.json", "JSON").is_empty());
+	CHECK_FALSE(DataTransferMemory::load_file("res://moved_other.json", "JSON").is_empty());
+}
+
+TEST_CASE("[Editor][DataTransferMemory] Two formats of one file: the newest use is taken (#868 M10)") {
+	MemoryScope scope;
+	if (!scope.settings) {
+		return;
+	}
+	CHECK(DataTransferMemory::find_format_for_file("res://data/items.yml").is_empty()); // No memory: the first of the order.
+	Dictionary older;
+	older["used"] = 100;
+	Dictionary newer;
+	newer["used"] = 200;
+	Dictionary per_file;
+	per_file["YAML"] = newer;
+	per_file["JSON"] = older;
+	Dictionary files;
+	files["res://data/items.yml"] = per_file;
+	scope.settings->set_project_metadata(DataTransferMemory::SECTION, "files", files);
+	CHECK(DataTransferMemory::find_format_for_file("res://data/items.yml") == "YAML");
+	per_file["JSON"] = Dictionary({ { "used", 300 } });
+	files["res://data/items.yml"] = per_file;
+	scope.settings->set_project_metadata(DataTransferMemory::SECTION, "files", files);
+	CHECK(DataTransferMemory::find_format_for_file("res://data/items.yml") == "JSON");
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Nested lists: CSV writes a file per list with the parent index, INI a section per record (#868 S5)") {
+	Array items;
+	for (int i = 0; i < 2; i++) {
+		Dictionary weapon;
+		weapon["name"] = vformat("sword_%d", i);
+		Dictionary effect;
+		effect["kind"] = "fire";
+		effect["power"] = i + 1;
+		weapon["effects"] = Array({ effect });
+		items.push_back(weapon);
+	}
+	const String folder = "user://serialize_nested";
+	DirAccess::make_dir_recursive_absolute(folder);
+	if (const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV")) {
+		const Ref<Resource> options = DataSerializeBackend::create_options(*csv);
+		PackedStringArray written;
+		String message;
+		CHECK_MESSAGE(DataSerializeBackend::write_files(*csv, folder.path_join("weapons.csv"), items, options, Ref<Resource>(), true, false, written, message) == OK, message);
+		CHECK(written.size() == 2); // weapons.csv and the list of effects.
+		bool parent = false;
+		for (const String &file : written) {
+			if (file != folder.path_join("weapons.csv")) {
+				parent = FileAccess::get_file_as_string(file).get_slicec('\n', 0).contains("parent");
+			}
+		}
+		CHECK(parent);
+	}
+	if (const DataSerializeBackend::Format *ini = DataSerializeBackend::find_format("INI")) {
+		const Ref<Resource> options = DataSerializeBackend::create_options(*ini);
+		DataSerializeBackend::set_field(options, "name", "weapons");
+		PackedStringArray written;
+		String message;
+		CHECK_MESSAGE(DataSerializeBackend::write_files(*ini, folder.path_join("weapons.ini"), items, options, Ref<Resource>(), true, false, written, message) == OK, message);
+		const String text = FileAccess::get_file_as_string(folder.path_join("weapons.ini"));
+		CHECK_MESSAGE(text.contains("[weapons/0]"), text);
+		CHECK(text.contains("[weapons/1]"));
+		// Deserialize From into a Dictionary property passes the Dictionary as the target: one Dictionary (#815 decision).
+		// Unnamed, as the dialog reads a file into a Dictionary property.
+		const Ref<DataResult> read = DataSerializeBackend::read_file(*ini, folder.path_join("weapons.ini"), Dictionary(), DataSerializeBackend::create_options(*ini), Ref<Resource>());
+		REQUIRE(read.is_valid());
+		CHECK_MESSAGE(read->is_ok(), read->get_error_message());
+		CHECK(read->get_value().get_type() == Variant::DICTIONARY);
+	}
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
 	}
 	DirAccess::remove_absolute(folder);
 }

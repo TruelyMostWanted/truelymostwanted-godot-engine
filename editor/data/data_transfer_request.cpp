@@ -129,6 +129,7 @@ void DataTransferMemory::store_file(const String &p_path, const String &p_format
 	p_memory["used"] = (int64_t)OS::get_singleton()->get_unix_time();
 	Dictionary per_file = files.get(p_path, Dictionary());
 	per_file[p_format] = p_memory;
+	files.erase(p_path); // Last in the order too: within one second (`used` ties) the oldest use still goes first.
 	files[p_path] = per_file;
 	// At most MAX_FILES paths: the oldest `used` goes first.
 	while (files.size() > MAX_FILES) {
