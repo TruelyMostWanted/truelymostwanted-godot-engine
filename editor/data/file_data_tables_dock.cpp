@@ -779,6 +779,14 @@ void FileDataTablesDock::_file_removed(const String &p_file) {
 	}
 }
 
+void FileDataTablesDock::_folder_removed(const String &p_folder) {
+	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
+		if (_get_path(open_files[i]).begins_with(p_folder.trim_suffix("/") + "/")) {
+			_close_file(i);
+		}
+	}
+}
+
 void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Location &p_location, const Ref<FileDataTable> &p_prepared) {
 	const Ref<FileDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<FileDataTable>();
 	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
@@ -838,6 +846,7 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	document->connect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded).bind(document));
 	document->connect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit)); // U7: Save takes the open cell.
 	document->connect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved).bind(document));
+	document->connect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	current = open_files.size() - 1;
 	_queue_update();
 }
@@ -1016,6 +1025,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 		file.document->disconnect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded));
 		file.document->disconnect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit));
 		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved));
+		file.document->disconnect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
 	EditorDataDocument::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
@@ -1881,7 +1891,7 @@ void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_docume
 void FileDataTablesDock::resource_saved(Object *p_resource) {
 	for (const OpenFile &file : open_files) {
 		if (file.file.ptr() == p_resource) {
-			_document_saved(file.document);
+			file.document->mark_saved(); // Emits `saved`.
 			return;
 		}
 	}
@@ -2286,6 +2296,7 @@ void FileDataTablesDock::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::_file_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTablesDock::_folder_removed));
 			}
 			if (EditorNode::get_singleton()) {
 				// The Script tab saves a data file through the editor, not through its document.
@@ -2393,7 +2404,7 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 	if (!p_for_scene.is_empty()) {
 		return String();
 	}
-	const PackedStringArray in_script_tabs = ScriptEditor::get_singleton() ? ScriptEditor::get_singleton()->get_script_container()->get_unsaved_scripts() : PackedStringArray();
+	const PackedStringArray in_script_tabs = ScriptEditor::get_singleton() ? ScriptEditor::get_singleton()->get_script_container()->get_unsaved_files() : PackedStringArray();
 	PackedStringArray message;
 	for (const String &path : EditorDataDocument::get_unsaved_paths()) {
 		if (!in_script_tabs.has(path)) {
@@ -2409,6 +2420,9 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 }
 
 void FileDataTablesDockPlugin::save_external_data() {
+	if (EditorNode::get_singleton()->is_exiting()) {
+		return; // Quitting without saving drops the pending changes.
+	}
 	EditorDataDocument::save_all();
 	dock->save_binary_files();
 }

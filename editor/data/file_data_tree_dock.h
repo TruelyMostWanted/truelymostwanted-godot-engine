@@ -239,7 +239,8 @@ class FileDataTreeDock : public EditorDock {
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _commit_cell_edit();
-	void _filesystem_changed();
+	void _file_removed(const String &p_file);
+	void _folder_removed(const String &p_folder);
 	void _resource_changed() { _queue_update(); }
 
 protected:

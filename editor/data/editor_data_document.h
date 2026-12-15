@@ -83,12 +83,16 @@ private:
 	int history_id = 0;
 	StringName edited_in;
 	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
+	bool last_unsaved = false; // What `unsaved_changed` announced last.
+	bool missing = false; // Deleted on disk by another program; see check_missing().
 	bool comment_loss_accepted = false; // Asked once per document: a dock edit may drop the comments.
 
 	UndoRedo *_get_history() const;
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
 	void _check_error() const;
 	void _after_text_step();
+	void _update_unsaved();
+	void _filesystem_changed();
 	bool _has_own_path() const;
 	static void _reload_confirmed();
 	static void _reload_canceled();
@@ -205,14 +209,20 @@ public:
 	bool has_undo() const;
 	bool has_redo() const;
 
-	// Unsaved changes: the history is not at the saved step. Save and Save All call mark_saved() after writing the file.
+	// Unsaved changes: the history is not at the saved step, or the file was deleted on disk. The one answer for `(*)` in the
+	// Script tab and the docks; `unsaved_changed` is emitted when it changes. Whoever wrote the file calls mark_saved(), which
+	// emits `saved`.
 	bool is_unsaved() const;
 	void mark_saved();
+	// True while the file is deleted on disk (not through the FileSystem dock, which closes the file): the text stays open as
+	// unsaved, a toast says so once, and saving writes the file again.
+	bool check_missing();
 	// Ctrl+S and Save All for a file open only in a dock (U7, U9): emits `flush_requested` (the Script tab and the docks
-	// commit what they hold), writes the text to the path of the file, calls mark_saved() and emits `saved`. Refused
-	// without a path.
+	// commit what they hold), writes the text to the path of the file and calls mark_saved(). Refused without a path.
 	Error save();
-	// Shows why `p_path` is not saved: it holds a text file that could not be read (TextFile::get_save_refusal()). False when that is not the reason.
+	// Why `p_path` must not be overwritten with the text: it holds a file that could not be read. Empty when it can be saved.
+	static String get_save_refusal(const Ref<Resource> &p_resource, const String &p_path);
+	// Shows get_save_refusal(). False when that is not the reason.
 	static bool show_save_refusal(const Ref<Resource> &p_resource, const String &p_path);
 	// Saves every document with unsaved edits and a path; returns how many were written.
 	static int save_all();

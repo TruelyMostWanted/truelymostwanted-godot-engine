@@ -1846,6 +1846,9 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 	if (saving_resources_in_path.has(p_resource)) {
 		return;
 	}
+	if (EditorDataDocument::show_save_refusal(p_resource, ProjectSettings::get_singleton()->localize_path(p_path))) {
+		return; // Truely (#879): a text file that could not be read is never overwritten.
+	}
 	saving_resources_in_path.insert(p_resource);
 
 	int flg = 0;
@@ -1857,9 +1860,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 	Error err = ResourceSaver::save(p_resource, path, flg | ResourceSaver::FLAG_REPLACE_SUBRESOURCE_PATHS);
 
 	if (err != OK) {
-		if (EditorDataDocument::show_save_refusal(p_resource, path)) {
-			// Truely (#879): a text file that could not be read is never overwritten.
-		} else if (ResourceLoader::is_imported(p_resource->get_path())) {
+		if (ResourceLoader::is_imported(p_resource->get_path())) {
 			show_warning(vformat(TTR("Cannot save resource at path \"%s\", as it is imported.\nImported resources can't be saved. Instead, modify the source file or change options in the Import dock."), path));
 		} else {
 			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[err])));
@@ -2545,6 +2546,9 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		if (Object::cast_to<AudioStream>(res.ptr()) && FileAccess::exists(E + ".import")) {
 			continue;
 		}
+		if (EditorDataDocument::show_save_refusal(res, E)) {
+			continue; // Truely (#879).
+		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;
 			script_was_saved = scr.is_valid();
@@ -2562,7 +2566,7 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 			EditorPlugin *plugin = editor_data.get_editor_plugin(i);
 			if (!plugin->get_unsaved_status().is_empty()) {
 				plugin->save_external_data();
-				saved++;
+				saved += plugin->get_unsaved_status().is_empty() ? 1 : 0; // Truely (#879): a refused file is not counted.
 			}
 		}
 	}

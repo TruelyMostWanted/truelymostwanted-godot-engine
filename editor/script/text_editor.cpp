@@ -150,6 +150,10 @@ void TextEditor::_document_text_changed() {
 	emit_signal(SNAME("name_changed"));
 }
 
+void TextEditor::_document_unsaved_changed() {
+	emit_signal(SNAME("name_changed")); // The tab title shows or drops (*).
+}
+
 void TextEditor::_document_saved() {
 	// Saved outside this tab (Save All, Ctrl+S in a dock): the time on disk is this tab's own, not a change from outside.
 	// A stale time would reload the file on the next focus and end the undo history.
@@ -288,6 +292,7 @@ void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
 		document->connect(SNAME("text_changed"), callable_mp(this, &TextEditor::_document_text_changed));
 		document->connect(SNAME("flush_requested"), callable_mp(this, &TextEditor::_commit_pending));
 		document->connect(SNAME("saved"), callable_mp(this, &TextEditor::_document_saved));
+		document->connect(SNAME("unsaved_changed"), callable_mp(this, &TextEditor::_document_unsaved_changed));
 		_document_mode_changed(document->get_mode());
 	}
 	// CodeTextEditor applies the indent type setting again on each theme change: apply the override after it.

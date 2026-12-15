@@ -1570,6 +1570,12 @@ bool DocumentEditorContainer::_test_script_times_on_disk(Ref<Resource> p_for_scr
 			continue; // Internal script, who cares.
 		}
 
+		// Truely (#871): a data file deleted on disk keeps its text as unsaved, there is nothing to read again.
+		const Ref<EditorDataDocument> data_document = EditorDataDocument::find(edited_res);
+		if (data_document.is_valid() && data_document->check_missing()) {
+			continue;
+		}
+
 		uint64_t last_date = seb->edited_file_data.last_modified_time;
 		uint64_t date = FileAccess::get_modified_time(seb->edited_file_data.path);
 
@@ -2022,7 +2028,7 @@ void DocumentEditorContainer::_menu_option(int p_option) {
 					List<String> extensions;
 					ResourceLoader::get_recognized_extensions_for_type("Script", &extensions);
 					file_dialog->clear_filters();
-					file_dialog->set_current_dir(text_file->get_path().get_base_dir());
+					file_dialog->set_current_dir(ProjectSettings::get_singleton()->globalize_path(text_file->get_path().get_base_dir())); // The dialog shows the file system, not res://.
 					file_dialog->set_current_file(text_file->get_path().get_file());
 					file_dialog->set_title(TTRC("Save File As..."));
 					file_dialog->popup_file_dialog();
@@ -2484,9 +2490,11 @@ Error DocumentEditorContainer::_save_text_file(Ref<TextFile> p_text_file, const 
 	ERR_FAIL_COND_V(sqscr.is_null(), ERR_INVALID_PARAMETER);
 
 	// TextFile writes the file, so one rule holds everywhere: a file that could not be read is not overwritten (#879).
+	if (EditorDataDocument::show_save_refusal(sqscr, p_path)) {
+		return ERR_FILE_CANT_WRITE;
+	}
 	const Error err = sqscr->save(p_path);
 	if (err != OK) {
-		EditorDataDocument::show_save_refusal(sqscr, p_path);
 		return err;
 	}
 
@@ -2908,7 +2916,8 @@ void DocumentEditorContainer::_reload_scripts(bool p_refresh_only) {
 			uint64_t last_date = seb->edited_file_data.last_modified_time;
 			uint64_t date = FileAccess::get_modified_time(edited_res->get_path());
 
-			if (last_date == date) {
+			const Ref<EditorDataDocument> deleted_document = EditorDataDocument::find(edited_res);
+			if (last_date == date || (deleted_document.is_valid() && deleted_document->check_missing())) {
 				continue;
 			}
 			seb->edited_file_data.last_modified_time = date;

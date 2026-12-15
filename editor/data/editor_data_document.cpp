@@ -48,6 +48,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
 #include "scene/gui/dialogs.h"
@@ -143,6 +144,12 @@ String EditorDataDocument::step_history(int p_history_id, bool p_redo) {
 	} else {
 		done = p_redo ? history->redo() : history->undo();
 	}
+	for (const KeyValue<ObjectID, EditorDataDocument *> &E : registry) {
+		if (E.value->history_id == p_history_id) {
+			E.value->_update_unsaved();
+			break;
+		}
+	}
 	return done ? action : String();
 }
 
@@ -154,6 +161,29 @@ String EditorDataDocument::get_text_of(const Resource *p_resource) {
 	}
 	const TextFile *file = Object::cast_to<TextFile>(p_resource);
 	return file ? file->get_text() : String();
+}
+
+// True when the file holds bytes that are no UTF-8.
+static bool _is_not_utf8(const String &p_path) {
+	if (p_path.is_empty() || p_path.contains("::") || !FileAccess::exists(p_path)) {
+		return false;
+	}
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path);
+	// The check of TextFile: every byte sequence of UTF-8, no text is made.
+	for (int64_t i = 0; i < bytes.size();) {
+		const uint8_t c = bytes[i];
+		const int more = c < 0x80 ? 0 : (c >= 0xC2 && c < 0xE0 ? 1 : ((c & 0xF0) == 0xE0 ? 2 : (c >= 0xF0 && c < 0xF5 ? 3 : -1)));
+		if (more < 0 || i + more >= bytes.size()) {
+			return true;
+		}
+		for (int j = 1; j <= more; j++) {
+			if ((bytes[i + j] & 0xC0) != 0x80) {
+				return true;
+			}
+		}
+		i += more + 1;
+	}
+	return false;
 }
 
 Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const String &p_text) {
@@ -175,6 +205,12 @@ Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const Str
 String EditorDataDocument::get_error_of(const Ref<Resource> &p_resource, int &r_line) {
 	r_line = 0;
 	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
+		// Godot reads bytes that are no UTF-8 as U+FFFD and reports nothing.
+		const int replaced = json->get_parsed_text().find_char(0xFFFD);
+		if (replaced >= 0 && _is_not_utf8(json->get_path())) {
+			r_line = json->get_parsed_text().substr(0, replaced).count("\n") + 1;
+			return vformat(TTR("\"%s\" is not valid UTF-8."), json->get_path());
+		}
 		// Godot keeps the message after a later good text, so the text is asked again.
 		Ref<JSON> check;
 		check.instantiate();
@@ -601,6 +637,7 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 	}
 	// The Script tab, the docks and the Inspector preview follow every committed text.
 	emit_signal(SNAME("text_changed"));
+	_update_unsaved();
 	return true;
 }
 
@@ -649,7 +686,36 @@ bool EditorDataDocument::has_redo() const {
 	return history && history->has_redo();
 }
 
+void EditorDataDocument::_update_unsaved() {
+	// The undo history counts a step only after it ran, so `text_changed` comes too early for `(*)`.
+	const bool unsaved = is_unsaved();
+	if (unsaved != last_unsaved) {
+		last_unsaved = unsaved;
+		emit_signal(SNAME("unsaved_changed"));
+	}
+}
+
+bool EditorDataDocument::check_missing() {
+	const bool now_missing = _has_own_path() && !FileAccess::exists(file->get_path());
+	if (now_missing == missing) {
+		return missing;
+	}
+	missing = now_missing;
+	_update_unsaved();
+	if (missing && EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("%s was deleted on disk. Its text stays open; saving writes the file again."), file->get_path().get_file()), EditorToaster::SEVERITY_WARNING);
+	}
+	return missing;
+}
+
+void EditorDataDocument::_filesystem_changed() {
+	check_missing();
+}
+
 bool EditorDataDocument::is_unsaved() const {
+	if (missing) {
+		return true; // The text is nowhere on disk.
+	}
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		return undo_redo->has_history(history_id) && undo_redo->is_history_unsaved(history_id);
@@ -659,16 +725,17 @@ bool EditorDataDocument::is_unsaved() const {
 }
 
 void EditorDataDocument::mark_saved() {
+	missing = false;
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		if (undo_redo->has_history(history_id)) {
 			undo_redo->set_history_as_saved(history_id);
 		}
-		return;
-	}
-	if (const UndoRedo *history = _get_history()) {
+	} else if (const UndoRedo *history = _get_history()) {
 		saved_version = history->get_version();
 	}
+	_update_unsaved();
+	emit_signal(SNAME("saved"));
 }
 
 bool EditorDataDocument::_has_own_path() const {
@@ -680,11 +747,13 @@ Error EditorDataDocument::save() {
 	const String path = file->get_path();
 	ERR_FAIL_COND_V_MSG(!_has_own_path(), ERR_FILE_BAD_PATH, "EditorDataDocument: the file has no path to save to.");
 	emit_signal(SNAME("flush_requested"));
+	if (show_save_refusal(file, path)) {
+		return ERR_FILE_CANT_WRITE;
+	}
 	Error err = OK;
 	if (TextFile *text_file = Object::cast_to<TextFile>(file.ptr())) {
 		err = text_file->save(path);
 		if (err != OK) {
-			show_save_refusal(file, path);
 			return err;
 		}
 	} else {
@@ -702,17 +771,36 @@ Error EditorDataDocument::save() {
 		EditorFileSystem::get_singleton()->update_file(path);
 	}
 	mark_saved();
-	emit_signal(SNAME("saved"));
 	return OK;
 }
 
-bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
-	const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr());
-	const String refusal = text_file ? text_file->get_save_refusal(p_path) : String();
-	if (!refusal.is_empty() && EditorNode::get_singleton()) {
-		EditorNode::get_singleton()->show_warning(refusal);
+String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
+	if (const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr())) {
+		return text_file->get_save_refusal(p_path);
 	}
-	return !refusal.is_empty();
+	// JSON is Godot's class and does not know that it lost bytes: the file on disk tells.
+	if (Object::cast_to<JSON>(p_resource.ptr()) && p_path == p_resource->get_path() && _is_not_utf8(p_path)) {
+		return vformat(TTR("\"%s\" could not be read, so it is not overwritten. Convert the file to UTF-8 and reload it, or save to another path."), p_path);
+	}
+	return String();
+}
+
+bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
+	const String refusal = get_save_refusal(p_resource, p_path);
+	if (refusal.is_empty()) {
+		return false;
+	}
+	if (EditorNode::get_singleton()) {
+		// Ctrl+S saves the script and then everything else, so the same file is refused more than once.
+		const Window *open = EditorNode::get_singleton()->get_last_exclusive_window();
+		const AcceptDialog *dialog = Object::cast_to<AcceptDialog>(open);
+		if (!open || open == EditorNode::get_singleton()->get_window()) {
+			EditorNode::get_singleton()->show_warning(refusal);
+		} else if ((!dialog || dialog->get_text() != refusal) && EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(refusal, EditorToaster::SEVERITY_ERROR);
+		}
+	}
+	return true;
 }
 
 int EditorDataDocument::save_all() {
@@ -752,6 +840,8 @@ void EditorDataDocument::reloaded() {
 		history->clear_history();
 		saved_version = history->get_version();
 	}
+	missing = false;
+	_update_unsaved();
 	if (mode == MODE_EDIT && has_error()) {
 		mode = MODE_VIEW;
 		edited_in = StringName();
@@ -759,7 +849,8 @@ void EditorDataDocument::reloaded() {
 	}
 	emit_signal(SNAME("reloaded"));
 	emit_signal(SNAME("text_changed"));
-	file->emit_changed(); // The Inspector preview reads the file again.
+	file->emit_changed();
+	file->notify_property_list_changed(); // The Inspector preview reads the file again.
 }
 
 void EditorDataDocument::reload_from_disk(const Ref<Resource> &p_resource) {
@@ -831,12 +922,21 @@ void EditorDataDocument::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("flush_requested"));
 	ADD_SIGNAL(MethodInfo("reloaded"));
 	ADD_SIGNAL(MethodInfo("saved"));
+	ADD_SIGNAL(MethodInfo("unsaved_changed"));
 }
 
 EditorDataDocument::EditorDataDocument(const Ref<Resource> &p_file) {
 	file = p_file;
 	history_id = create_history_id();
 	registry.insert(file->get_instance_id(), this);
+	if (EditorUndoRedoManager::get_singleton()) {
+		// Both come after a step is done: a new one, an undo or a redo.
+		EditorUndoRedoManager::get_singleton()->connect(SNAME("history_changed"), callable_mp(this, &EditorDataDocument::_update_unsaved));
+		EditorUndoRedoManager::get_singleton()->connect(SNAME("version_changed"), callable_mp(this, &EditorDataDocument::_update_unsaved));
+	}
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->connect(SNAME("filesystem_changed"), callable_mp(this, &EditorDataDocument::_filesystem_changed));
+	}
 }
 
 EditorDataDocument::~EditorDataDocument() {

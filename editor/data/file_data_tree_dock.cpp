@@ -43,8 +43,8 @@
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
 #include "editor/docks/editor_dock_manager.h"
+#include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
-#include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/settings/editor_command_palette.h"
@@ -186,7 +186,7 @@ void FileDataTreeDock::_close_file(int p_index) {
 	if (file.document.is_valid()) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
-		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTreeDock::_document_changed));
+		file.document->disconnect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
 		file.document->disconnect(SNAME("flush_requested"), callable_mp(this, &FileDataTreeDock::_commit_cell_edit));
 	}
 	open_files.remove_at(p_index);
@@ -1254,6 +1254,12 @@ void FileDataTreeDock::_apply_style() {
 
 void FileDataTreeDock::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_READY: {
+			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTreeDock::_file_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTreeDock::_folder_removed));
+			}
+		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			if (attribute_tree) {
 				_apply_style();
@@ -1279,11 +1285,20 @@ void FileDataTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
-void FileDataTreeDock::_filesystem_changed() {
-	// A file that was deleted or moved away closes.
+// Deleted in the FileSystem dock: the file closes, as in the Script tab. A file that another program deleted stays open as
+// unsaved (EditorDataDocument::check_missing()).
+
+void FileDataTreeDock::_file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		const String path = open_files[i].resource->get_path();
-		if (path.is_resource_file() && !FileAccess::exists(path)) {
+		if (open_files[i].resource->get_path() == p_file) {
+			_close_file(i);
+		}
+	}
+}
+
+void FileDataTreeDock::_folder_removed(const String &p_folder) {
+	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
+		if (open_files[i].resource->get_path().begins_with(p_folder.trim_suffix("/") + "/")) {
 			_close_file(i);
 		}
 	}
@@ -1337,7 +1352,7 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		p_resource->connect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
 		document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
-		document->connect(SNAME("saved"), callable_mp(this, &FileDataTreeDock::_document_changed)); // "(*)" goes (#870).
+		document->connect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTreeDock::_document_changed)); // "(*)" comes and goes (#870).
 		document->connect(SNAME("flush_requested"), callable_mp(this, &FileDataTreeDock::_commit_cell_edit)); // Save takes an open cell edit.
 		index = open_files.size() - 1;
 	}
@@ -1615,10 +1630,6 @@ FileDataTreeDock::FileDataTreeDock() {
 	type_row->add_child(name_type);
 	name_message = memnew(Label);
 	name_box->add_child(name_message);
-
-	if (EditorFileSystem::get_singleton()) {
-		EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &FileDataTreeDock::_filesystem_changed));
-	}
 
 	_update_state();
 }

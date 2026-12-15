@@ -61,6 +61,7 @@ class TextEditor : public TextEditorBase {
 	void _document_mode_changed(int p_mode);
 	void _document_text_changed();
 	void _document_saved();
+	void _document_unsaved_changed();
 	static CodeEdit *_create_text_edit(bool p_json);
 	void _clear_marks();
 	void _mark_line(int p_line);

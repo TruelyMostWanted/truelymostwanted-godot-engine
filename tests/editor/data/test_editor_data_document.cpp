@@ -30,6 +30,7 @@
 
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 TEST_FORCE_LINK(test_editor_data_document)
 
@@ -123,6 +124,89 @@ TEST_CASE("[EditorDataDocument] One undo step per commit, shared undo and unsave
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] The unsaved state is announced after the step is counted: save, undo, redo, save (#879)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	{
+		const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_saved_step.json");
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+		REQUIRE(document.is_valid());
+		SIGNAL_WATCH(document.ptr(), "unsaved_changed");
+		SIGNAL_WATCH(document.ptr(), "saved");
+		document->mark_saved(); // Without the manager of the editor the saved step is set here, as after a load.
+		SIGNAL_DISCARD("saved");
+		SIGNAL_DISCARD("unsaved_changed");
+		const Array once = { {} };
+		CHECK(document->commit_text(R"({"a": 2})"));
+		CHECK(document->is_unsaved());
+		SIGNAL_CHECK("unsaved_changed", once);
+
+		document->mark_saved(); // Also what a save of the Script tab calls.
+		CHECK_FALSE(document->is_unsaved());
+		SIGNAL_CHECK("unsaved_changed", once);
+		SIGNAL_CHECK("saved", once);
+
+		CHECK_FALSE(document->undo().is_empty());
+		CHECK(document->is_unsaved()); // The file on disk has the newer text.
+		SIGNAL_CHECK("unsaved_changed", once);
+		CHECK_FALSE(document->redo().is_empty());
+		CHECK_FALSE(document->is_unsaved());
+		SIGNAL_CHECK("unsaved_changed", once);
+		SIGNAL_UNWATCH(document.ptr(), "saved");
+		SIGNAL_UNWATCH(document.ptr(), "unsaved_changed");
+	}
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A file deleted on disk is unsaved, saving writes it again (#879)") {
+	const String path = TestUtils::get_temp_path("test_document_deleted.json");
+	const String text = R"({"a": 1})";
+	FileAccess::open(path, FileAccess::WRITE)->store_string(text);
+	const Ref<JSON> json = make_json(text, path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK_FALSE(document->check_missing());
+	CHECK_FALSE(document->is_unsaved());
+
+	REQUIRE(DirAccess::remove_absolute(path) == OK);
+	CHECK(document->check_missing());
+	CHECK(document->is_unsaved());
+	CHECK(EditorDataDocument::get_unsaved_paths().has(path));
+	CHECK(document->save() == OK);
+	CHECK(FileAccess::get_file_as_string(path) == text);
+	CHECK_FALSE(document->check_missing());
+	CHECK_FALSE(document->is_unsaved());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[EditorDataDocument] A JSON file that is not UTF-8 shows its error and is never overwritten (#879)") {
+	const String path = TestUtils::get_temp_path("test_document_latin.json");
+	const Vector<uint8_t> latin = { '[', '\n', '"', 'c', 0xE9, '"', ']' };
+	FileAccess::open(path, FileAccess::WRITE)->store_buffer(latin.ptr(), latin.size());
+	ERR_PRINT_OFF;
+	const String lossy = FileAccess::get_file_as_string(path); // How Godot reads a .json file.
+	ERR_PRINT_ON;
+	const Ref<JSON> json = make_json(lossy, path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK(document->get_error_message().contains("UTF-8"));
+	CHECK(document->get_error_line() == 2);
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
+	CHECK(document->save() != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == latin);
+	CHECK_FALSE(EditorDataDocument::get_save_refusal(json, path).is_empty());
+	CHECK(EditorDataDocument::get_save_refusal(json, path + "2").is_empty()); // Another path is free.
+
+	// Converted: the same file can be read and saved.
+	FileAccess::open(path, FileAccess::WRITE)->store_string(String::utf8("[\n\"c\u00e9\"]"));
+	EditorDataDocument::set_text_of(json, FileAccess::get_file_as_string(path));
+	CHECK_FALSE(document->has_error());
+	CHECK(document->save() == OK);
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[EditorDataDocument] An undo that lands on an error leaves Edit Mode") {

@@ -257,6 +257,7 @@ private:
 	// The file was saved: a layout that Change Type changed for it is saved too.
 	void _document_saved(const Ref<EditorDataDocument> &p_document);
 	void _file_removed(const String &p_file);
+	void _folder_removed(const String &p_folder);
 	void _files_selected();
 	void _tables_selected();
 	void _files_menu_requested(const Vector2 &p_position, int p_mouse_button);
