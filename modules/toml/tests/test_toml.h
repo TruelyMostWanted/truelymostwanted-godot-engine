@@ -44,9 +44,10 @@
 
 #ifdef TOOLS_ENABLED
 #include "../editor/toml_inspector_plugin.h"
-#include "../editor/toml_tree_adapter.h"
 
 #include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tree_model.h"
 #endif
 
 namespace TestTOML {
@@ -704,153 +705,110 @@ TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
 			CHECK_FALSE(plugin->can_handle(format.ptr()));
 		}
 	}
-	// The view shows the format and the top-level rows only; the Tree dock shows the tree of the TOML adapter.
+	// The view shows the format and the top-level rows only; the Tree dock shows the tree of the TOML format.
 	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
 	CHECK(DataFileInspectorView::get_summary_text(toml) == "3 rows");
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
-	LocalVector<DataTreeAdapter::Entry> rows;
-	adapter->get_children(PackedStringArray(), 0, -1, rows);
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("TOML"), toml->get_text());
+	REQUIRE(model.is_valid());
+	LocalVector<FileDataTreeModel::Entry> rows;
+	model.get_children(PackedStringArray(), 0, -1, rows);
 	REQUIRE(rows.size() == 3);
 	CHECK(rows[0].key == "title");
-	CHECK(rows[0].type == "String");
-	CHECK(rows[1].type == "Table");
-	CHECK(rows[1].value == "1 key");
-	CHECK(rows[2].type == "Array of Tables");
-	CHECK(rows[2].kind == DataTreeAdapter::NODE_KIND_INDEXED);
-
-	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array()));
-	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array({ 1, 2 })));
+	CHECK(rows[0].kind == FileDataTreeModel::NODE_KIND_VALUE);
+	CHECK(rows[1].kind == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(rows[1].child_count == 1);
+	CHECK(rows[2].kind == FileDataTreeModel::NODE_KIND_INDEXED);
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
-	Ref<TOML> toml;
-	toml.instantiate();
-	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
+// The text after one edit of the model; the edit must be done.
+static String toml_edit(const String &p_text, const Dictionary &p_edit, Error *r_error = nullptr) {
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("TOML")->edit_text(p_text, p_edit);
+	REQUIRE(result.is_valid());
+	if (r_error) {
+		*r_error = result->get_error();
+		return result->get_error() == OK ? String(result->get_value()) : p_text;
+	}
+	REQUIRE(result->get_error() == OK);
+	return result->get_value();
+}
+
+static FileDataTreeModel toml_model(const String &p_text) {
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("TOML"), p_text);
+	REQUIRE(model.is_valid());
+	return model;
+}
+
+TEST_CASE("[TOML][EditorDataFormat] Paths and edits through the format") {
+	String text = "title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n";
+	FileDataTreeModel model = toml_model(text);
 
 	// Tables are named, an array of tables is indexed; TOML dotted keys as path text.
-	CHECK(adapter->get_kind(PackedStringArray({ "server" })) == DataTreeAdapter::NODE_KIND_NAMED);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("archer"));
-	CHECK(adapter->format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
-	CHECK(adapter->format_path(PackedStringArray({ "server", "host name" })) == "server.\"host name\"");
-	CHECK(adapter->get_value_types(PackedStringArray()).has(Variant::INT));
+	CHECK(model.get_kind(PackedStringArray({ "server" })) == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(model.get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("archer"));
+	CHECK(model.format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
+	CHECK(model.format_path(PackedStringArray({ "server", "host name" })) == "server.\"host name\"");
 
-	// In tables: TOML.set_value() and erase_table_key().
-	CHECK(adapter->set_value(PackedStringArray({ "server", "port" }), 9090) == OK);
-	CHECK(int(toml->get_value("server", "port")) == 9090);
-	CHECK(adapter->set_value(PackedStringArray({ "server", "port" }), Variant()) == ERR_INVALID_PARAMETER);
-	CHECK(adapter->add_value(PackedStringArray({ "server" }), "host", "localhost") == OK);
-	CHECK(adapter->add_value(PackedStringArray({ "server" }), "host", "again") == ERR_ALREADY_EXISTS);
-	CHECK(String(toml->get_value("server", "host")) == "localhost");
-	CHECK(adapter->remove(PackedStringArray({ "server", "host" })) == OK);
-	CHECK_FALSE(toml->has_table_key("server", "host"));
+	text = toml_edit(text, model.make_set_value(PackedStringArray({ "server", "port" }), 9090));
+	model = toml_model(text);
+	CHECK(int(model.get_value(PackedStringArray({ "server", "port" }))) == 9090);
+	text = toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "localhost"));
+	Error error = OK;
+	model = toml_model(text);
+	toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "again"), &error);
+	CHECK(error == ERR_ALREADY_EXISTS);
+	CHECK(String(toml_model(text).get_value(PackedStringArray({ "server", "host" }))) == "localhost");
+	text = toml_edit(text, model.make_remove(PackedStringArray({ "server", "host" })));
+	CHECK_FALSE(text.contains("host"));
 
-	// Inside an array of tables: through `data`; the text is encoded again.
-	CHECK(adapter->set_value(PackedStringArray({ "unit", "0", "name" }), "paladin") == OK);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("paladin"));
-	CHECK(adapter->move(PackedStringArray({ "unit", "1" }), 0) == OK);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("archer"));
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("paladin"));
-	CHECK(adapter->remove(PackedStringArray({ "server" })) == OK);
-	CHECK_FALSE(toml->has_table("server"));
-	CHECK(toml->encode_to_text().contains("paladin"));
+	// Inside an array of tables, a move of an item and a table removed.
+	text = toml_edit(text, model.make_set_value(PackedStringArray({ "unit", "0", "name" }), "paladin"));
+	model = toml_model(text);
+	CHECK(model.get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("paladin"));
+	text = toml_edit(text, model.make_move(PackedStringArray({ "unit", "1" }), 0));
+	model = toml_model(text);
+	CHECK(model.get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("archer"));
+	CHECK(model.get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("paladin"));
+	text = toml_edit(text, model.make_remove(PackedStringArray({ "server" })));
+	CHECK_FALSE(text.contains("[server]"));
+	CHECK(text.contains("paladin"));
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] A value edit replaces only the value; tables show as their header") {
+TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables show as their header") {
 	const String text = "# Game\ntitle = \"Game\" # name\npoint.x = 1\n\n[stats.knight]\nhp = 100 # health\ntags = [\"a\", \"b\"]\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n";
-	Ref<TOML> toml;
-	toml.instantiate();
-	REQUIRE(toml->parse(text, true) == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-	REQUIRE(adapter.is_valid());
+	FileDataTreeModel model = toml_model(text);
 
 	// M5: a table and an array of tables are nodes, a dotted key a node with its key; M2: a short list is one attribute.
-	CHECK(adapter->get_kind(PackedStringArray({ "stats", "knight" })) == DataTreeAdapter::NODE_KIND_NAMED);
-	CHECK(adapter->get_kind(PackedStringArray({ "unit" })) == DataTreeAdapter::NODE_KIND_INDEXED);
-	CHECK(int(adapter->get_value(PackedStringArray({ "point", "x" }))) == 1);
-	CHECK(adapter->get_kind(PackedStringArray({ "stats", "knight", "tags" })) == DataTreeAdapter::NODE_KIND_VALUE);
+	CHECK(model.get_kind(PackedStringArray({ "stats", "knight" })) == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(model.get_kind(PackedStringArray({ "unit" })) == FileDataTreeModel::NODE_KIND_INDEXED);
+	CHECK(int(model.get_value(PackedStringArray({ "point", "x" }))) == 1);
+	CHECK(model.get_kind(PackedStringArray({ "stats", "knight", "tags" })) == FileDataTreeModel::NODE_KIND_VALUE);
 	// M8: a table as its header, a key as a dotted key.
-	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
-	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
 	// An array of tables as the file writes it (#824): `[[unit]]`, its second table `[[unit]][1]`.
-	CHECK(adapter->format_path(PackedStringArray({ "unit" })) == "[[unit]]");
-	CHECK(adapter->format_path(PackedStringArray({ "unit", "1" })) == "[[unit]][1]");
-	CHECK(adapter->format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
+	CHECK(model.format_path(PackedStringArray({ "unit" })) == "[[unit]]");
+	CHECK(model.format_path(PackedStringArray({ "unit", "1" })) == "[[unit]][1]");
+	CHECK(model.format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
 
-	// R4: comments stay, no empty header `[stats]` appears, no notice.
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 120) == OK);
-	CHECK(toml->get_parsed_text() == text.replace("hp = 100", "hp = 120"));
-	CHECK(adapter->set_value(PackedStringArray({ "unit", "1", "name" }), "paladin") == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "point", "x" }), 2) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a" })) == OK);
-	CHECK(toml->get_parsed_text() == text.replace("hp = 100", "hp = 120").replace("\"archer\"", "\"paladin\"").replace("point.x = 1", "point.x = 2").replace("[\"a\", \"b\"]", "[\"a\"]"));
-	CHECK_FALSE(toml->get_parsed_text().contains("[stats]"));
-	CHECK(adapter->get_text_notice().is_empty());
+	// R4: comments stay, no empty header `[stats]` appears.
+	String edited = toml_edit(text, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 120));
+	CHECK(edited == text.replace("hp = 100", "hp = 120"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "unit", "1", "name" }), "paladin"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "point", "x" }), 2));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a" })));
+	CHECK(edited == text.replace("hp = 100", "hp = 120").replace("\"archer\"", "\"paladin\"").replace("point.x = 1", "point.x = 2").replace("[\"a\", \"b\"]", "[\"a\"]"));
+	CHECK_FALSE(edited.contains("[stats]"));
 
 	// R6: the inverse edits give the text back.
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 100) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "unit", "1", "name" }), "archer") == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "point", "x" }), 1) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })) == OK);
-	CHECK(toml->get_parsed_text() == text);
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 100));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "unit", "1", "name" }), "archer"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "point", "x" }), 1));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })));
+	CHECK(edited == text);
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
-	for (int with_comment = 0; with_comment < 2; with_comment++) {
-		Ref<TOML> toml;
-		toml.instantiate();
-		const String text = String("title = \"Game\"\n\n[server]\n") + (with_comment ? "# the port\n" : "") + "port = 8080\n\n[other]\nx = 1\n";
-		REQUIRE(toml->parse(text, true) == OK);
-		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-		Dictionary server;
-		server["port"] = 9090;
-		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
-		CHECK(int(toml->get_value("server", "port")) == 9090);
-		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
-	}
-}
-
-TEST_CASE("[TOML][DataTreeAdapter] A key edit sets the notice when the text had a comment") {
-	// Per case: a comment line, a '#' only inside strings (no comment), a trailing comment.
-	const char *texts[3] = { "# note\n[server]\nport = 8080\n", "[server]\nport = 8080\nname = \"a#b\"\n", "[server]\nport = 8080 # the port\n" };
-	const bool lost[3] = { true, false, true };
-	for (int edit = 0; edit < 3; edit++) {
-		for (int c = 0; c < 3; c++) {
-			Ref<TOML> toml;
-			toml.instantiate();
-			REQUIRE(toml->parse(texts[c], true) == OK);
-			const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-			Error err = FAILED;
-			if (edit == 0) {
-				err = adapter->set_value(PackedStringArray({ "server", "port" }), 9090);
-			} else if (edit == 1) {
-				err = adapter->add_value(PackedStringArray({ "server" }), "host", "x");
-			} else {
-				err = adapter->remove(PackedStringArray({ "server", "port" }));
-			}
-			CHECK(err == OK);
-			// A value edit replaces only the value: the comments stay (#824, decision of 2026-12-15).
-			CHECK(adapter->get_text_notice().is_empty() == (edit == 0 || !lost[c]));
-		}
-	}
-}
-
-TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
-	for (int with_blank = 0; with_blank < 2; with_blank++) {
-		Ref<TOML> toml;
-		toml.instantiate();
-		REQUIRE(toml->parse(String("[server]\nport = 8080\n") + (with_blank ? "\n" : "") + "host = \"a\"\n\n[other]\nx = 1\n", true) == OK);
-		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-		Dictionary server;
-		server["port"] = 9090;
-		server["host"] = "a";
-		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
-		CHECK(toml->get_parsed_text().ends_with("[other]\nx = 1\n"));
-		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
-	}
-}
 TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();

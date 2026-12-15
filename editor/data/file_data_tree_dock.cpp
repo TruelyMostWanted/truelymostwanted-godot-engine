@@ -36,7 +36,6 @@
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
-#include "editor/data/data_file_table.h"
 #include "editor/data/data_transfer_request.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/file_data_mode_switch.h"
@@ -73,11 +72,6 @@ static String _file_path_of(const Ref<Resource> &p_resource) {
 		return file ? file->get_file_path() : String();
 	}
 	return p_resource->get_path();
-}
-
-static String _text_of(const Ref<Resource> &p_resource) {
-	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-	return file ? file->get_text() : String();
 }
 
 static PackedStringArray _slice_path(const PackedStringArray &p_path, int p_size) {
@@ -137,17 +131,17 @@ String FileDataTreeDock::_get_error(const OpenFile &p_file) const {
 	if (p_file.document.is_valid() && p_file.document->has_error()) {
 		return p_file.document->can_edit();
 	}
-	return p_file.adapter.is_valid() ? p_file.adapter->get_error_message() : String();
+	return p_file.model.is_valid() ? String() : TTR("The text cannot be read as a tree of this file type.");
 }
 
 PackedStringArray FileDataTreeDock::_get_default_node(const OpenFile &p_file) const {
 	Vector<FileDataTreeModel::Attribute> attributes;
-	FileDataTreeModel::get_attributes(p_file.adapter.ptr(), PackedStringArray(), attributes);
+	p_file.model.get_attributes(PackedStringArray(), attributes);
 	if (!attributes.is_empty()) {
 		return PackedStringArray();
 	}
-	LocalVector<DataTreeAdapter::Entry> nodes;
-	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), PackedStringArray(), nodes);
+	LocalVector<FileDataTreeModel::Entry> nodes;
+	p_file.model.get_nodes(PackedStringArray(), nodes);
 	PackedStringArray path;
 	if (!nodes.is_empty()) {
 		path.push_back(nodes[0].segment);
@@ -301,15 +295,15 @@ void FileDataTreeDock::_update_files() {
 
 // Nodes
 
-bool FileDataTreeDock::_subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const DataTreeAdapter::Entry &p_entry, const String &p_filter) const {
+bool FileDataTreeDock::_subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const FileDataTreeModel::Entry &p_entry, const String &p_filter) const {
 	if (p_entry.key.to_lower().contains(p_filter)) {
 		return true;
 	}
 	PackedStringArray path = p_path;
 	path.push_back(p_entry.segment);
-	LocalVector<DataTreeAdapter::Entry> nodes;
-	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), path, nodes);
-	for (const DataTreeAdapter::Entry &node : nodes) {
+	LocalVector<FileDataTreeModel::Entry> nodes;
+	p_file.model.get_nodes(path, nodes);
+	for (const FileDataTreeModel::Entry &node : nodes) {
 		if (_subtree_matches(p_file, path, node, p_filter)) {
 			return true;
 		}
@@ -318,27 +312,27 @@ bool FileDataTreeDock::_subtree_matches(const OpenFile &p_file, const PackedStri
 }
 
 void FileDataTreeDock::_build_children(OpenFile &p_file, TreeItem *p_parent, const PackedStringArray &p_path, const String &p_filter) {
-	LocalVector<DataTreeAdapter::Entry> nodes;
-	FileDataTreeModel::get_nodes(p_file.adapter.ptr(), p_path, nodes);
+	LocalVector<FileDataTreeModel::Entry> nodes;
+	p_file.model.get_nodes(p_path, nodes);
 	const Ref<Texture2D> icon = get_editor_theme_icon(SNAME("FileDataKind"));
-	for (const DataTreeAdapter::Entry &entry : nodes) {
+	for (const FileDataTreeModel::Entry &entry : nodes) {
 		if (!p_filter.is_empty() && !_subtree_matches(p_file, p_path, entry, p_filter)) {
 			continue;
 		}
 		PackedStringArray path = p_path;
 		path.push_back(entry.segment);
-		const String joined = DataTreeAdapter::join_path(path);
+		const String joined = FileDataTreeModel::join_path(path);
 		TreeItem *item = nodes_tree->create_item(p_parent);
 		item->set_text(0, entry.key);
 		item->set_metadata(0, joined);
 		item->set_icon(0, icon);
-		item->set_icon_modulate(0, _get_color(entry.kind == DataTreeAdapter::NODE_KIND_INDEXED ? SNAME("kind_list") : SNAME("kind_object")));
+		item->set_icon_modulate(0, _get_color(entry.kind == FileDataTreeModel::NODE_KIND_INDEXED ? SNAME("kind_list") : SNAME("kind_object")));
 		item->set_text(1, itos(entry.child_count));
 		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		item->set_custom_color(1, _get_color(SNAME("text_dim")));
-		item->set_tooltip_text(0, p_file.adapter->format_path(path));
+		item->set_tooltip_text(0, p_file.model.format_path(path));
 		node_items[joined] = item;
-		if (!FileDataTreeModel::has_nodes(p_file.adapter.ptr(), path)) {
+		if (!p_file.model.has_nodes(path)) {
 			continue;
 		}
 		if (!p_filter.is_empty() || p_file.expanded.has(joined)) {
@@ -355,12 +349,12 @@ void FileDataTreeDock::_build_nodes(OpenFile &p_file) {
 	nodes_tree->clear();
 	node_items.clear();
 	TreeItem *root = nodes_tree->create_item();
-	if (p_file.adapter.is_null() || !_get_error(p_file).is_empty()) {
+	if (!p_file.model.is_valid() || !_get_error(p_file).is_empty()) {
 		return;
 	}
 	const String filter = nodes_filter->get_text().to_lower();
 	Vector<FileDataTreeModel::Attribute> attributes;
-	FileDataTreeModel::get_attributes(p_file.adapter.ptr(), PackedStringArray(), attributes);
+	p_file.model.get_attributes(PackedStringArray(), attributes);
 	if (!attributes.is_empty() && filter.is_empty()) {
 		// Values at the top of the file belong to no node: a row of their own, so they can be reached.
 		TreeItem *item = nodes_tree->create_item(root);
@@ -374,11 +368,11 @@ void FileDataTreeDock::_build_nodes(OpenFile &p_file) {
 		node_items[String()] = item;
 	}
 	_build_children(p_file, root, PackedStringArray(), filter);
-	const String selected = DataTreeAdapter::join_path(p_file.node);
+	const String selected = FileDataTreeModel::join_path(p_file.node);
 	if (!node_items.has(selected)) {
 		p_file.node = _get_default_node(p_file);
 	}
-	TreeItem **item = node_items.getptr(DataTreeAdapter::join_path(p_file.node));
+	TreeItem **item = node_items.getptr(FileDataTreeModel::join_path(p_file.node));
 	if (item) {
 		(*item)->select(0);
 	}
@@ -393,7 +387,7 @@ void FileDataTreeDock::_fill_item(OpenFile &p_file, TreeItem *p_item) {
 	memdelete(child);
 	const bool was_updating = updating;
 	updating = true; // The collapsed state of the new items is no user action.
-	_build_children(p_file, p_item, DataTreeAdapter::split_path(String(p_item->get_metadata(0))), String());
+	_build_children(p_file, p_item, FileDataTreeModel::split_path(String(p_item->get_metadata(0))), String());
 	updating = was_updating;
 }
 
@@ -426,7 +420,7 @@ void FileDataTreeDock::_node_selected() {
 	if (updating || !file || !item) {
 		return;
 	}
-	file->node = DataTreeAdapter::split_path(String(item->get_metadata(0)));
+	file->node = FileDataTreeModel::split_path(String(item->get_metadata(0)));
 	search_index = -1;
 	message = String();
 	_update_attributes();
@@ -440,7 +434,7 @@ void FileDataTreeDock::_node_activated() {
 		return;
 	}
 	const Ref<TextFile> text_file = file->resource;
-	if (FileDataTreeModel::is_record_list(file->adapter.ptr(), file->node) && text_file.is_valid() && FileDataTablesDock::get_singleton()) {
+	if (file->model.is_record_list(file->node) && text_file.is_valid() && FileDataTablesDock::get_singleton()) {
 		// A list of records is a table: the Tables dock shows the file.
 		FileDataTablesDock::get_singleton()->edit(text_file);
 		FileDataTablesDock::get_singleton()->make_visible();
@@ -479,7 +473,7 @@ void FileDataTreeDock::_node_mouse_selected(const Vector2 &p_position, int p_but
 void FileDataTreeDock::_select_node(OpenFile &p_file, const PackedStringArray &p_path) {
 	p_file.node = p_path;
 	for (int i = 0; i < p_path.size(); i++) {
-		p_file.expanded.insert(DataTreeAdapter::join_path(_slice_path(p_path, i)));
+		p_file.expanded.insert(FileDataTreeModel::join_path(_slice_path(p_path, i)));
 	}
 	_update();
 }
@@ -496,7 +490,7 @@ void FileDataTreeDock::_update_attributes() {
 	attribute_tree->clear();
 	TreeItem *root = attribute_tree->create_item();
 	OpenFile *file = _get_file();
-	if (!file || file->adapter.is_null() || !_get_error(*file).is_empty()) {
+	if (!file || !file->model.is_valid() || !_get_error(*file).is_empty()) {
 		return;
 	}
 	const bool editing = _is_editing();
@@ -505,7 +499,7 @@ void FileDataTreeDock::_update_attributes() {
 	const Ref<DataLayout> layout = _get_layout(*file, file->node);
 	layout_button->set_text(vformat(TTR("Layout: %s"), layout.is_valid() ? layout->get_path().get_file().get_basename() : TTR("none")) + String(U" \u25BE"));
 	layout_button->get_popup()->set_item_checked(0, layout.is_null());
-	FileDataTreeModel::get_attributes(file->adapter.ptr(), file->node, attributes, layout);
+	file->model.get_attributes(file->node, attributes, layout);
 	// A node found by its own name shows all its attributes.
 	bool any_match = false;
 	for (const FileDataTreeModel::Attribute &attribute : attributes) {
@@ -553,7 +547,7 @@ void FileDataTreeDock::_attribute_edited() {
 	}
 	PackedStringArray path = file->node;
 	path.push_back(String(item->get_metadata(0)));
-	const Variant old_value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
+	const Variant old_value = file->model.get_value(path);
 	Variant value;
 	// A value that does not fit the type (of the DataLayout of the node, #876 L3a) is refused; nothing is written.
 	const String refusal = FileDataTreeModel::read_typed_value(_get_layout(*file, file->node), item->get_text(0), old_value, item->get_text(2), value);
@@ -566,29 +560,25 @@ void FileDataTreeDock::_attribute_edited() {
 		_queue_update();
 		return;
 	}
-	String before;
-	if (!_begin_edit(before, true)) {
+	if (!_run_edits(TTR("Edit Value"), { file->model.make_set_value(path, value) }, true)) {
 		_queue_update();
-		return;
 	}
-	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, value));
 }
 
 void FileDataTreeDock::_toggle_bool(const String &p_segment) {
 	OpenFile *file = _get_file();
-	String before;
-	if (!file || !_begin_edit(before, true)) {
+	if (!file) {
 		return;
 	}
 	PackedStringArray path = file->node;
 	path.push_back(p_segment);
 	// A bool by the DataLayout may be held as text (`false` in XML): it toggles by what it reads as.
-	Variant flag = FileDataTreeModel::get_value(file->adapter.ptr(), path);
+	Variant flag = file->model.get_value(path);
 	Variant typed;
 	if (flag.get_type() == Variant::STRING && FileDataTreeModel::parse_value(flag, Variant::BOOL, typed)) {
 		flag = typed;
 	}
-	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(flag)));
+	_run_edits(TTR("Edit Value"), { file->model.make_set_value(path, !bool(flag)) }, true);
 }
 
 void FileDataTreeDock::_attribute_activated() {
@@ -601,13 +591,13 @@ void FileDataTreeDock::_attribute_activated() {
 	PackedStringArray path = file->node;
 	path.push_back(segment);
 	const int column = attribute_tree->get_selected_column();
-	if (column == 2 && FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type() == Variant::BOOL) {
+	if (column == 2 && file->model.get_value(path).get_type() == Variant::BOOL) {
 		_toggle_bool(segment);
 	} else if (column == 1) {
 		type_menu->clear();
-		for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
+		for (const Variant::Type type : file->model.get_attribute_types(path)) {
 			type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
-			type_menu->set_item_checked(type_menu->get_item_index(type), type == FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type());
+			type_menu->set_item_checked(type_menu->get_item_index(type), type == file->model.get_value(path).get_type());
 		}
 		type_menu->set_position(DisplayServer::get_singleton()->mouse_get_position());
 		type_menu->reset_size();
@@ -631,9 +621,9 @@ void FileDataTreeDock::_attribute_mouse_selected(const Vector2 &p_position, int 
 	PackedStringArray path = file->node;
 	path.push_back(segment);
 	type_menu->clear();
-	for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), path)) {
+	for (const Variant::Type type : file->model.get_attribute_types(path)) {
 		type_menu->add_radio_check_item(FileDataTreeModel::get_type_name(type), type);
-		type_menu->set_item_checked(type_menu->get_item_index(type), type == FileDataTreeModel::get_value(file->adapter.ptr(), path).get_type());
+		type_menu->set_item_checked(type_menu->get_item_index(type), type == file->model.get_value(path).get_type());
 	}
 	attribute_menu->add_submenu_node_item(TTR("Change Type"), type_menu, ATTRIBUTE_TYPE_BASE);
 	attribute_menu->add_separator();
@@ -661,7 +651,7 @@ void FileDataTreeDock::_search_submitted(const String &p_text) {
 	PackedStringArray node;
 	String attribute;
 	search_index++;
-	if (!FileDataTreeModel::find_match(file->adapter.ptr(), p_text, search_index, node, attribute)) {
+	if (!file->model.find_match(p_text, search_index, node, attribute)) {
 		search_index = -1;
 		_show_message(vformat(TTR("No match for \"%s\"."), p_text));
 		return;
@@ -695,18 +685,18 @@ void FileDataTreeDock::_update_state() {
 	node_delete_button->set_disabled(!editing || root);
 	bool can_rename = editing && !root;
 	if (can_rename) {
-		can_rename = file->adapter->get_kind(_slice_path(file->node, file->node.size() - 1)) != DataTreeAdapter::NODE_KIND_INDEXED;
+		can_rename = file->model.get_kind(_slice_path(file->node, file->node.size() - 1)) != FileDataTreeModel::NODE_KIND_INDEXED;
 	}
 	node_rename_button->set_disabled(!can_rename);
 	node_up_button->set_disabled(!editing || root || _get_sibling_target(*file, true) < 0);
 	node_down_button->set_disabled(!editing || root || _get_sibling_target(*file, false) < 0);
 	attribute_add_button->set_disabled(!editing);
-	attribute_rename_button->set_disabled(!editing || segment.is_empty() || file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED);
+	attribute_rename_button->set_disabled(!editing || segment.is_empty() || file->model.get_kind(file->node) == FileDataTreeModel::NODE_KIND_INDEXED);
 	attribute_delete_button->set_disabled(!editing || segment.is_empty());
 	undo_button->set_disabled(!editing || !file->document->has_undo());
 	redo_button->set_disabled(!editing || !file->document->has_redo());
 
-	const String path = file->adapter->format_path(file->node);
+	const String path = file->model.format_path(file->node);
 	path_label->set_text(path.is_empty() ? TTR("(top level)") : path);
 
 	const String name = _file_path_of(file->resource).get_file();
@@ -725,11 +715,11 @@ void FileDataTreeDock::_update_status() {
 		return;
 	}
 	int count = 0;
-	if (_get_error(*file).is_empty() && file->adapter.is_valid()) {
-		count = FileDataTreeModel::count_nodes(file->adapter.ptr(), PackedStringArray());
+	if (_get_error(*file).is_empty() && file->model.is_valid()) {
+		count = file->model.count_nodes(PackedStringArray());
 		// The "(top level)" row of the Nodes list counts as a node too.
 		Vector<FileDataTreeModel::Attribute> top_attributes;
-		FileDataTreeModel::get_attributes(file->adapter.ptr(), PackedStringArray(), top_attributes);
+		file->model.get_attributes(PackedStringArray(), top_attributes);
 		count += top_attributes.is_empty() ? 0 : 1;
 	}
 	String text = _file_path_of(file->resource).get_file() + String(U" \u00B7 ") + vformat(TTRN("%d node", "%d nodes", count), count);
@@ -741,7 +731,7 @@ void FileDataTreeDock::_update_status() {
 		text += String(U" \u00B7 ") + message;
 	}
 	status_label->set_text(text);
-	String note = file->adapter->get_text_notice();
+	String note = file->notice;
 	if (note.is_empty() && editing) {
 		note = TTR("file locked in the script editor");
 	}
@@ -752,6 +742,9 @@ void FileDataTreeDock::_update() {
 	update_queued = false;
 	updating = true;
 	OpenFile *file = _get_file();
+	if (file) {
+		_sync(*file);
+	}
 	_update_files();
 	if (file) {
 		_build_nodes(*file);
@@ -777,13 +770,13 @@ void FileDataTreeDock::_document_changed() {
 }
 
 Ref<DataLayout> FileDataTreeDock::_get_layout(const OpenFile &p_file, const PackedStringArray &p_path) const {
-	const Ref<DataLayout> *own = p_file.layouts.getptr(DataTreeAdapter::join_path(p_path));
+	const Ref<DataLayout> *own = p_file.layouts.getptr(FileDataTreeModel::join_path(p_path));
 	if (own) {
 		return *own;
 	}
 	const PackedStringArray parent = p_path.is_empty() ? PackedStringArray() : _slice_path(p_path, p_path.size() - 1);
-	if (!p_path.is_empty() && p_file.adapter->get_kind(parent) == DataTreeAdapter::NODE_KIND_INDEXED) {
-		const Ref<DataLayout> *list = p_file.layouts.getptr(DataTreeAdapter::join_path(parent));
+	if (!p_path.is_empty() && p_file.model.get_kind(parent) == FileDataTreeModel::NODE_KIND_INDEXED) {
+		const Ref<DataLayout> *list = p_file.layouts.getptr(FileDataTreeModel::join_path(parent));
 		return list ? *list : Ref<DataLayout>();
 	}
 	return Ref<DataLayout>();
@@ -809,7 +802,7 @@ void FileDataTreeDock::_layout_menu_id_pressed(int p_id) {
 		return;
 	}
 	if (p_id == 0) {
-		file->layouts.erase(DataTreeAdapter::join_path(file->node));
+		file->layouts.erase(FileDataTreeModel::join_path(file->node));
 		_store_layouts(*file);
 		_update_attributes();
 	} else {
@@ -827,7 +820,7 @@ void FileDataTreeDock::_layout_file_selected(const String &p_path) {
 		_show_message(vformat(TTR("%s is no DataLayout."), p_path.get_file()));
 		return;
 	}
-	file->layouts[DataTreeAdapter::join_path(file->node)] = layout;
+	file->layouts[FileDataTreeModel::join_path(file->node)] = layout;
 	_store_layouts(*file);
 	_show_message(vformat(TTR("Layout %s: the types of the attributes come from it."), p_path.get_file()));
 	_update_attributes();
@@ -860,26 +853,20 @@ bool FileDataTreeDock::_ask_comment_loss(bool p_value_edit) {
 	const int comments = file && file->document.is_valid() ? file->document->get_comments_lost_by_dock_edit() : 0;
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
-		const String node = p_value_edit ? file->adapter->format_path(file->node) : String();
+		const String node = p_value_edit ? file->model.format_path(file->node) : String();
 		comment_dialog->set_text(FileDataTreeModel::get_comment_question(_file_path_of(file->resource).get_file(), comments, node.is_empty() && p_value_edit ? TTR("the root") : node));
 		DataTransferStyle::popup_in_editor(comment_dialog, Size2());
 	}
 	return comments > 0;
 }
 
-bool FileDataTreeDock::_begin_edit(String &r_before, bool p_value_edit) {
-	OpenFile *file = _get_file();
-	if (!file || !_is_editing()) {
-		return false;
+void FileDataTreeDock::_sync(OpenFile &p_file) {
+	// The tree is read again only when the text of the document changed (a typing pause, an undo, an edit of this dock).
+	const String text = p_file.document.is_valid() ? p_file.document->get_text() : String();
+	if (!p_file.synced || p_file.model.get_source() != text) {
+		p_file.model.setup(p_file.format, text);
+		p_file.synced = true;
 	}
-	// A value edit replaces only its value in the text (#824): it asks only when that is not possible (ERR_SKIP).
-	const bool comments = file->document.is_valid() && file->document->get_comments_lost_by_dock_edit() > 0;
-	if (!p_value_edit && _ask_comment_loss()) {
-		return false;
-	}
-	file->adapter->set_rewrite_allowed(!comments);
-	r_before = _text_of(file->resource);
-	return true;
 }
 
 void FileDataTreeDock::_comment_loss_accepted() {
@@ -890,49 +877,56 @@ void FileDataTreeDock::_comment_loss_accepted() {
 	}
 }
 
-void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before, Error p_error) {
+bool FileDataTreeDock::_run_edits(const String &p_name, const Vector<Dictionary> &p_edits, bool p_value_edit) {
 	OpenFile *file = _get_file();
-	ERR_FAIL_NULL(file);
-	Ref<TextFile> text_file = file->resource;
-	const String after = _text_of(file->resource);
-	file->adapter->set_rewrite_allowed(true);
-	if (p_error != OK) {
-		if (after != p_before) {
-			text_file->set_text(p_before);
-		}
-		const String refusal = file->adapter->take_refusal();
-		if (p_error == ERR_SKIP && _ask_comment_loss(true)) {
-			_queue_update(); // The value cannot be replaced alone: the file would be written again.
-			return;
-		}
-		_show_message(refusal.is_empty() ? vformat(TTR("Not done: %s"), error_names[p_error]) : refusal);
-		_queue_update();
-		return;
+	if (!file || !_is_editing()) {
+		return false;
 	}
-	if (after == p_before) {
+	_sync(*file);
+	const String before = file->document->get_text();
+	String text = before;
+	bool rewritten = false;
+	for (const Dictionary &edit : p_edits) {
+		const Ref<DataResult> result = file->format->edit_text(text, edit);
+		if (result.is_null() || result->get_error() != OK) {
+			_show_message(result.is_valid() && !result->get_error_message().is_empty() ? result->get_error_message() : vformat(TTR("Not done: %s"), error_names[result.is_valid() ? result->get_error() : ERR_BUG]));
+			_queue_update();
+			return false;
+		}
+		rewritten = rewritten || !result->get_warnings().is_empty();
+		text = result->get_value();
+	}
+	if (text == before) {
 		_show_message(TTR("Nothing changed."));
 		_queue_update();
-		return;
+		return false;
 	}
-	// The edit was made on the data of the file. Its text goes back, and the document takes the new text as one undo step.
-	text_file->set_text(p_before);
-	file->document->commit_text(after, p_name);
+	// The format could not keep the comments and the spelling of the text: ask once per file before they are lost (#824).
+	if (rewritten && _ask_comment_loss(p_value_edit)) {
+		_queue_update();
+		return false;
+	}
+	file->notice = rewritten ? TTR("Comments and formatting were rewritten by the last edit.") : String();
+	file->document->commit_text(text, p_name);
 	message = p_name;
 	_queue_update();
+	return true;
 }
 
 void FileDataTreeDock::_delete_node() {
 	OpenFile *file = _get_file();
-	String before;
-	if (!file || file->node.is_empty() || !_begin_edit(before)) {
+	if (!file || file->node.is_empty() || !_is_editing()) {
 		return;
 	}
 	const PackedStringArray removed = file->node;
-	const Error error = file->adapter->remove(removed);
-	if (error == OK) {
+	const String refusal = file->model.get_refusal(removed, true);
+	if (!refusal.is_empty()) {
+		_show_message(refusal);
+		return;
+	}
+	if (_run_edits(TTR("Delete Node"), { file->model.make_remove(removed) })) {
 		file->node = _slice_path(removed, removed.size() - 1);
 	}
-	_finish_edit(TTR("Delete Node"), before, error);
 }
 
 int FileDataTreeDock::_get_sibling_target(const OpenFile &p_file, bool p_up) const {
@@ -940,8 +934,8 @@ int FileDataTreeDock::_get_sibling_target(const OpenFile &p_file, bool p_up) con
 		return -1;
 	}
 	const PackedStringArray parent = _slice_path(p_file.node, p_file.node.size() - 1);
-	LocalVector<DataTreeAdapter::Entry> siblings;
-	p_file.adapter->get_children(parent, 0, -1, siblings);
+	LocalVector<FileDataTreeModel::Entry> siblings;
+	p_file.model.get_children(parent, 0, -1, siblings);
 	int index = -1;
 	for (int i = 0; i < (int)siblings.size(); i++) {
 		if (siblings[i].segment == p_file.node[p_file.node.size() - 1]) {
@@ -954,7 +948,7 @@ int FileDataTreeDock::_get_sibling_target(const OpenFile &p_file, bool p_up) con
 	}
 	// The neighbor is the next node; attributes in between do not count.
 	for (int i = index + (p_up ? -1 : 1); i >= 0 && i < (int)siblings.size(); i += p_up ? -1 : 1) {
-		if (siblings[i].kind != DataTreeAdapter::NODE_KIND_VALUE) {
+		if (siblings[i].kind != FileDataTreeModel::NODE_KIND_VALUE) {
 			return i;
 		}
 	}
@@ -970,25 +964,25 @@ void FileDataTreeDock::_node_action(int p_action) {
 	const PackedStringArray parent = file->node.is_empty() ? PackedStringArray() : _slice_path(file->node, file->node.size() - 1);
 	switch (p_action) {
 		case NODE_COPY_PATH: {
-			DisplayServer::get_singleton()->clipboard_set(file->adapter->format_path(file->node));
+			DisplayServer::get_singleton()->clipboard_set(file->model.format_path(file->node));
 			_show_message(TTR("Path copied."));
 		} break;
 		case NODE_ADD: {
 			if (_is_editing()) {
-				const bool indexed = file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED;
-				_name_dialog_requested(NAME_ADD_NODE, DataTreeAdapter::join_path(file->node), indexed ? String() : FileDataTreeModel::get_unique_name(file->adapter.ptr(), file->node, "node"));
+				const bool indexed = file->model.get_kind(file->node) == FileDataTreeModel::NODE_KIND_INDEXED;
+				_name_dialog_requested(NAME_ADD_NODE, FileDataTreeModel::join_path(file->node), indexed ? String() : file->model.get_unique_name(file->node, "node"));
 			}
 		} break;
 		case NODE_RENAME: {
 			if (_is_editing() && !file->node.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_NODE, DataTreeAdapter::join_path(file->node), segment);
+				_name_dialog_requested(NAME_RENAME_NODE, FileDataTreeModel::join_path(file->node), segment);
 			}
 		} break;
 		case NODE_DELETE: {
 			if (file->node.is_empty() || !_is_editing()) {
 				return;
 			}
-			const String question = FileDataTreeModel::get_delete_question(file->adapter.ptr(), file->node);
+			const String question = file->model.get_delete_question(file->node);
 			if (!question.is_empty()) {
 				delete_dialog->set_text(question); // A node with children: ask first (#876 E5).
 				DataTransferStyle::popup_in_editor(delete_dialog, Size2());
@@ -997,51 +991,57 @@ void FileDataTreeDock::_node_action(int p_action) {
 			_delete_node();
 		} break;
 		case NODE_DUPLICATE: {
-			String before;
-			if (file->node.is_empty() || !_begin_edit(before)) {
+			if (file->node.is_empty() || !_is_editing()) {
 				return;
 			}
-			const Variant copy = file->adapter->get_container(file->node);
-			Error error = ERR_DOES_NOT_EXIST;
-			PackedStringArray duplicate_path = parent;
-			if (copy.get_type() != Variant::NIL) {
-				if (file->adapter->get_kind(parent) == DataTreeAdapter::NODE_KIND_INDEXED) {
-					const int count = file->adapter->get_child_count(parent);
-					error = file->adapter->add_value(parent, String(), copy);
-					duplicate_path.push_back(itos(count));
-					if (error == OK && segment.is_valid_int()) {
-						error = file->adapter->move(duplicate_path, segment.to_int() + 1);
-						duplicate_path.set(duplicate_path.size() - 1, itos(segment.to_int() + 1));
-					}
-				} else {
-					const String key = FileDataTreeModel::get_unique_name(file->adapter.ptr(), parent, segment);
-					error = file->adapter->add_value(parent, key, copy);
-					duplicate_path.push_back(key);
-				}
+			const String refusal = file->model.get_refusal(file->node, false);
+			if (!refusal.is_empty()) {
+				_show_message(refusal);
+				return;
 			}
-			if (error == OK) {
+			const Variant copy = file->model.get_container(file->node);
+			if (copy.get_type() == Variant::NIL) {
+				return;
+			}
+			Vector<Dictionary> edits;
+			PackedStringArray duplicate_path = parent;
+			if (file->model.get_kind(parent) == FileDataTreeModel::NODE_KIND_INDEXED) {
+				const String added = file->model.get_new_segment(parent, String());
+				edits.push_back(file->model.make_add_value(parent, String(), copy));
+				duplicate_path.push_back(added);
+				if (segment.is_valid_int()) {
+					edits.push_back(file->model.make_move(duplicate_path, segment.to_int() + 1));
+					duplicate_path.set(duplicate_path.size() - 1, itos(segment.to_int() + 1));
+				}
+			} else {
+				const String key = file->model.get_unique_name(parent, segment);
+				duplicate_path.push_back(file->model.get_new_segment(parent, key));
+				edits.push_back(file->model.make_add_value(parent, key, copy));
+			}
+			if (_run_edits(TTR("Duplicate Node"), edits)) {
 				file->node = duplicate_path;
 			}
-			_finish_edit(TTR("Duplicate Node"), before, error);
 		} break;
 		case NODE_MOVE_UP:
 		case NODE_MOVE_DOWN: {
-			String before;
 			const int target = _get_sibling_target(*file, p_action == NODE_MOVE_UP);
 			if (target < 0 && !file->node.is_empty()) {
 				_show_message(p_action == NODE_MOVE_UP ? TTR("The node is already the first one.") : TTR("The node is already the last one.")); // Bug 37.
 				return;
 			}
-			if (target < 0 || !_begin_edit(before)) {
+			if (target < 0 || !_is_editing()) {
 				return;
 			}
-			const Error error = file->adapter->move(file->node, target);
-			if (error == OK) {
+			const String refusal = file->model.get_refusal(file->node, false);
+			if (!refusal.is_empty()) {
+				_show_message(refusal);
+				return;
+			}
+			if (_run_edits(p_action == NODE_MOVE_UP ? TTR("Move Node Up") : TTR("Move Node Down"), { file->model.make_move(file->node, target) })) {
 				PackedStringArray moved = parent;
 				moved.push_back(segment.is_valid_int() ? itos(target) : segment); // A list renumbers; a named node keeps its name.
 				file->node = moved;
 			}
-			_finish_edit(p_action == NODE_MOVE_UP ? TTR("Move Node Up") : TTR("Move Node Down"), before, error);
 		} break;
 	}
 }
@@ -1056,33 +1056,31 @@ void FileDataTreeDock::_attribute_action(int p_action) {
 	path.push_back(segment);
 	switch (p_action) {
 		case ATTRIBUTE_COPY_PATH: {
-			DisplayServer::get_singleton()->clipboard_set(file->adapter->format_path(segment.is_empty() ? file->node : path));
+			DisplayServer::get_singleton()->clipboard_set(file->model.format_path(segment.is_empty() ? file->node : path));
 			_show_message(TTR("Path copied."));
 		} break;
 		case ATTRIBUTE_COPY_VALUE: {
 			if (!segment.is_empty()) {
-				const Variant value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
+				const Variant value = file->model.get_value(path);
 				DisplayServer::get_singleton()->clipboard_set(value.get_type() == Variant::ARRAY ? JSON::stringify(value) : String(value));
 				_show_message(TTR("Value copied."));
 			}
 		} break;
 		case ATTRIBUTE_ADD: {
 			if (_is_editing()) {
-				const bool indexed = file->adapter->get_kind(file->node) == DataTreeAdapter::NODE_KIND_INDEXED;
-				_name_dialog_requested(NAME_ADD_ATTRIBUTE, DataTreeAdapter::join_path(file->node), indexed ? String() : FileDataTreeModel::get_unique_name(file->adapter.ptr(), file->node, "attribute"));
+				const bool indexed = file->model.get_kind(file->node) == FileDataTreeModel::NODE_KIND_INDEXED;
+				_name_dialog_requested(NAME_ADD_ATTRIBUTE, FileDataTreeModel::join_path(file->node), indexed ? String() : file->model.get_unique_name(file->node, "attribute"));
 			}
 		} break;
 		case ATTRIBUTE_RENAME: {
 			if (_is_editing() && !segment.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, DataTreeAdapter::join_path(path), segment);
+				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, FileDataTreeModel::join_path(path), segment);
 			}
 		} break;
 		case ATTRIBUTE_DELETE: {
-			String before;
-			if (segment.is_empty() || !_begin_edit(before)) {
-				return;
+			if (!segment.is_empty()) {
+				_run_edits(TTR("Delete Attribute"), { file->model.make_remove(path) });
 			}
-			_finish_edit(TTR("Delete Attribute"), before, file->adapter->remove(path));
 		} break;
 	}
 }
@@ -1096,13 +1094,12 @@ void FileDataTreeDock::_type_chosen(int p_id) {
 
 void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Type p_type) {
 	OpenFile *file = _get_file();
-	String before;
-	if (!file || !_begin_edit(before, true)) {
+	if (!file) {
 		return;
 	}
 	PackedStringArray path = file->node;
 	path.push_back(p_segment);
-	const Variant old_value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
+	const Variant old_value = file->model.get_value(path);
 	if (old_value.get_type() == p_type) {
 		return;
 	}
@@ -1111,7 +1108,7 @@ void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Typ
 		_show_message(vformat(TTR("\"%s\" cannot become a %s."), FileDataTreeModel::get_value_text(old_value), FileDataTreeModel::get_type_name(p_type)));
 		return;
 	}
-	_finish_edit(TTR("Change Attribute Type"), before, file->adapter->set_value(path, value));
+	_run_edits(TTR("Change Attribute Type"), { file->model.make_set_value(path, value) }, true);
 }
 
 void FileDataTreeDock::_name_dialog_requested(NameDialogAction p_action, const String &p_target, const String &p_text) {
@@ -1120,7 +1117,7 @@ void FileDataTreeDock::_name_dialog_requested(NameDialogAction p_action, const S
 	name_action = p_action;
 	name_target = p_target;
 	const bool adds = p_action == NAME_ADD_NODE || p_action == NAME_ADD_ATTRIBUTE;
-	const bool indexed = adds && file->adapter->get_kind(DataTreeAdapter::split_path(p_target)) == DataTreeAdapter::NODE_KIND_INDEXED;
+	const bool indexed = adds && file->model.get_kind(FileDataTreeModel::split_path(p_target)) == FileDataTreeModel::NODE_KIND_INDEXED;
 	name_dialog->set_ok_button_text(adds ? TTR("Add") : TTR("Rename"));
 	switch (p_action) {
 		case NAME_ADD_NODE:
@@ -1140,10 +1137,10 @@ void FileDataTreeDock::_name_dialog_requested(NameDialogAction p_action, const S
 	name_type->get_parent_control()->set_visible(adds);
 	name_type->clear();
 	if (p_action == NAME_ADD_NODE) {
-		name_type->add_item(TTR("Object"), DataTreeAdapter::NODE_KIND_NAMED);
-		name_type->add_item(TTR("List"), DataTreeAdapter::NODE_KIND_INDEXED);
+		name_type->add_item(TTR("Object"), FileDataTreeModel::NODE_KIND_NAMED);
+		name_type->add_item(TTR("List"), FileDataTreeModel::NODE_KIND_INDEXED);
 	} else if (p_action == NAME_ADD_ATTRIBUTE) {
-		for (const Variant::Type type : FileDataTreeModel::get_attribute_types(file->adapter.ptr(), DataTreeAdapter::split_path(p_target))) {
+		for (const Variant::Type type : file->model.get_attribute_types(FileDataTreeModel::split_path(p_target))) {
 			name_type->add_item(FileDataTreeModel::get_type_name(type), type);
 		}
 		name_type->select(0);
@@ -1169,11 +1166,11 @@ void FileDataTreeDock::_name_text_changed(const String &p_text) {
 			note = TTR("Enter a name.");
 		} else {
 			const bool renames = name_action == NAME_RENAME_NODE || name_action == NAME_RENAME_ATTRIBUTE;
-			const PackedStringArray target = DataTreeAdapter::split_path(name_target);
+			const PackedStringArray target = FileDataTreeModel::split_path(name_target);
 			const PackedStringArray parent = renames ? _slice_path(target, target.size() - 1) : target;
-			LocalVector<DataTreeAdapter::Entry> siblings;
-			file->adapter->get_children(parent, 0, -1, siblings);
-			for (const DataTreeAdapter::Entry &sibling : siblings) {
+			LocalVector<FileDataTreeModel::Entry> siblings;
+			file->model.get_children(parent, 0, -1, siblings);
+			for (const FileDataTreeModel::Entry &sibling : siblings) {
 				if ((sibling.key == text || sibling.segment == text) && !(renames && sibling.segment == target[target.size() - 1])) {
 					note = TTR("A child with this name exists.");
 					break;
@@ -1190,41 +1187,41 @@ void FileDataTreeDock::_name_text_changed(const String &p_text) {
 
 void FileDataTreeDock::_name_confirmed() {
 	OpenFile *file = _get_file();
-	String before;
-	if (!file || !_begin_edit(before)) {
+	if (!file || !_is_editing()) {
 		return;
 	}
+	_sync(*file);
 	const String text = name_edit->get_text().strip_edges();
-	const PackedStringArray target = DataTreeAdapter::split_path(name_target);
+	const PackedStringArray target = FileDataTreeModel::split_path(name_target);
 	switch (name_action) {
 		case NAME_ADD_NODE: {
 			const int kind = name_type->get_selected_id();
 			// A new entry of a list with a DataLayout starts with all its variables (#876 L2).
-			const Ref<DataLayout> layout = file->adapter->get_kind(target) == DataTreeAdapter::NODE_KIND_INDEXED ? _get_layout(*file, target) : Ref<DataLayout>();
-			const Error error = layout.is_valid() ? file->adapter->add_value(target, String(), FileDataTreeModel::make_record(layout)) : file->adapter->add_container(target, text, DataTreeAdapter::NodeKind(kind));
-			if (error == OK && file->adapter->get_kind(target) == DataTreeAdapter::NODE_KIND_NAMED) {
-				PackedStringArray added = target;
-				added.push_back(text);
-				file->node = added;
+			const FileDataTreeModel::NodeKind target_kind = file->model.get_kind(target);
+			const Ref<DataLayout> layout = target_kind == FileDataTreeModel::NODE_KIND_INDEXED ? _get_layout(*file, target) : Ref<DataLayout>();
+			const String added = file->model.get_new_segment(target, text);
+			const Dictionary edit = layout.is_valid() ? file->model.make_add_value(target, String(), FileDataTreeModel::make_record(layout)) : file->model.make_add_container(target, text, FileDataTreeModel::NodeKind(kind));
+			if (_run_edits(TTR("Add Node"), { edit }) && target_kind == FileDataTreeModel::NODE_KIND_NAMED) {
+				PackedStringArray node = target;
+				node.push_back(added);
+				file->node = node;
 				file->expanded.insert(name_target);
 			}
-			_finish_edit(TTR("Add Node"), before, error);
 		} break;
 		case NAME_RENAME_NODE: {
-			const Error error = file->adapter->rename(target, text);
-			if (error == OK) {
+			const String renamed_segment = file->model.get_renamed_segment(target, text);
+			if (_run_edits(TTR("Rename Node"), { file->model.make_rename(target, text) })) {
 				PackedStringArray renamed = _slice_path(target, target.size() - 1);
-				renamed.push_back(text);
+				renamed.push_back(renamed_segment);
 				file->node = renamed;
 			}
-			_finish_edit(TTR("Rename Node"), before, error);
 		} break;
 		case NAME_ADD_ATTRIBUTE: {
 			const Variant::Type type = Variant::Type(name_type->get_selected_id());
-			_finish_edit(TTR("Add Attribute"), before, file->adapter->add_value(target, text, _default_value(type)));
+			_run_edits(TTR("Add Attribute"), { file->model.make_add_value(target, text, _default_value(type)) });
 		} break;
 		case NAME_RENAME_ATTRIBUTE: {
-			_finish_edit(TTR("Rename Attribute"), before, file->adapter->rename(target, text));
+			_run_edits(TTR("Rename Attribute"), { file->model.make_rename(target, text) });
 		} break;
 	}
 }
@@ -1328,11 +1325,16 @@ bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
 	if (!resource) {
 		return false;
 	}
-	// The cheap checks first: the adapters are built only for a file the dock would take. A nested file (INI, CFG,
+	// The cheap checks first: the tree is read only for a file the dock would take. A nested file (INI, CFG,
 	// a JSON object) opens here; a file the Tables dock opens by itself (a list of records) opens there.
 	const Ref<Resource> file(const_cast<Resource *>(resource));
 	// A file too large to read opens in the Tables dock, which says so (#873).
-	return !DataFileTable::is_too_large(file) && FileDataTreeModel::is_tree_file(file) && !DataFileTable::can_open_automatically(file);
+	if (FileDataTreeModel::is_too_large(file) || !FileDataTreeModel::is_tree_file(file)) {
+		return false;
+	}
+	FileDataTreeModel model;
+	model.setup(FileDataTreeModel::get_format_of(file), EditorDataDocument::get_text_of(file.ptr()));
+	return !model.holds_table();
 }
 
 void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_node) {
@@ -1347,16 +1349,17 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		}
 	}
 	if (index < 0) {
-		const Ref<DataTreeAdapter> adapter = FileDataTreeModel::create_adapter(p_resource);
+		const Ref<EditorDataFormat> format = FileDataTreeModel::is_tree_file(p_resource) ? FileDataTreeModel::get_format_of(p_resource) : Ref<EditorDataFormat>();
 		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_resource);
-		if (adapter.is_null() || document.is_null()) {
+		if (format.is_null() || document.is_null()) {
 			return;
 		}
 		open_files.push_back(OpenFile());
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
-		file.adapter = adapter;
+		file.format = format;
 		file.document = document;
+		_sync(file);
 		file.node = _get_default_node(file);
 		// The layouts chosen for this file before, also in an earlier session (#824).
 		const Dictionary remembered = DataTransferMemory::load_tree_layouts(_file_path_of(p_resource));
@@ -1377,9 +1380,9 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 	current = index;
 	OpenFile &opened = open_files[index];
 	if (!p_node.is_empty()) {
-		const PackedStringArray path = DataTreeAdapter::split_path(p_node);
+		const PackedStringArray path = FileDataTreeModel::split_path(p_node);
 		for (int i = 0; i < path.size(); i++) {
-			opened.expanded.insert(DataTreeAdapter::join_path(_slice_path(path, i)));
+			opened.expanded.insert(FileDataTreeModel::join_path(_slice_path(path, i)));
 		}
 		opened.node = path;
 	}

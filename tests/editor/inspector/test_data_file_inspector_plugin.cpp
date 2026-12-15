@@ -44,7 +44,6 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
-#include "editor/data/data_tree_adapter.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/inspector/csv_inspector_plugin.h"
@@ -81,11 +80,11 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
 	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
 	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
 
-	// A path CSV (Path,Key,Value) counts its top-level paths, as the Tree dock does.
+	// A path CSV (Path,Key,Value) is a table like every CSV: it counts its rows (the Tree dock no longer reads a CSV).
 	Ref<CSV> path_csv;
 	path_csv.instantiate();
 	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(path_csv) == DataTreeAdapter::create_for(path_csv)->get_child_count(PackedStringArray()));
+	CHECK(DataFileInspectorView::get_row_count(path_csv) == 3);
 
 	Ref<INI> ini;
 	ini.instantiate();

@@ -36,9 +36,11 @@
 #include "core/io/data_table_schema.h"
 #include "core/io/json.h"
 #include "core/io/text_data_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
-#include "editor/data/data_tree_adapter.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tree_model.h"
 #include "editor/inspector/cfg_inspector_plugin.h"
 #include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
@@ -52,18 +54,23 @@
 // DataFileInspectorView
 
 int DataFileInspectorView::get_row_count(const Ref<Resource> &p_resource) {
-	const Ref<XML> xml = p_resource;
-	if (xml.is_valid()) {
-		const Dictionary root = xml->get_data();
-		return Array(root.get(XML::KEY_CHILDREN, Array())).size();
-	}
-	// Every format has an adapter, except a CSV that is a table (a path CSV has one: its top-level paths are the rows).
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(p_resource);
-	if (adapter.is_valid()) {
-		return adapter->get_child_count(PackedStringArray());
-	}
+	// A table CSV counts its rows; every other format its top-level entries, read from the text through its EditorDataFormat.
 	const Ref<CSV> csv = p_resource;
-	return csv.is_valid() ? csv->get_row_count() : 0;
+	if (csv.is_valid()) {
+		return csv->get_row_count();
+	}
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	const TextDataFile *data = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!formats || !data) {
+		return 0;
+	}
+	Ref<EditorDataFormat> format = formats->get_format_for_file(p_resource->get_path());
+	if (format.is_null()) {
+		format = formats->get_format(p_resource->get_class()); // A file without a path: the class is the format (`JSON`).
+	}
+	FileDataTreeModel model;
+	model.setup(format, EditorDataDocument::get_text_of(p_resource.ptr()));
+	return model.get_row_count();
 }
 
 String DataFileInspectorView::get_summary_text(const Ref<Resource> &p_resource) {

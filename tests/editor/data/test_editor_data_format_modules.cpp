@@ -304,7 +304,7 @@ static const CommentSample comment_samples[] = {
 																																	 "; END\n",
 																																	 "; TOP\n"
 																																	 "[core]\n"
-																																	 "renamed=knight\n"
+																																	 "renamed=\"knight\"\n"
 																																	 "hp   =   12\n"
 																																	 "; NEAR\n"
 																																	 "[extra]\n"

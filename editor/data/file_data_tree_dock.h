@@ -34,8 +34,9 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
-#include "editor/data/data_tree_adapter.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/file_data_tree_model.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
 
@@ -57,7 +58,7 @@ class VBoxContainer;
 // and TOML files. Left, Files above Nodes, each with a filter; right, the mode switch and the toolbar, the path of the node
 // and the table of its attributes (Name, Type, Value). The dock works on the EditorDataDocument of each file: View Mode shows
 // what the Script tab has typed and is read-only; in Edit Mode every edit is one step of the document (`commit_text()`), the
-// Script tab follows and Ctrl+Z undoes it. The data and its edits are the adapters (DataTreeAdapter); what is a node and
+// Script tab follows and Ctrl+Z undoes it. The tree and its edits are the format of the file (EditorDataFormat); what is a node and
 // what an attribute is FileDataTreeModel. The look comes from the editor theme (DataFileStyles, type "FileData").
 // Opens when a file it takes is selected; double-clicking a list of records shows it in the Tables dock.
 class FileDataTreeDock : public EditorDock {
@@ -92,7 +93,10 @@ class FileDataTreeDock : public EditorDock {
 	struct OpenFile {
 		Ref<Resource> resource;
 		Ref<EditorDataDocument> document;
-		Ref<DataTreeAdapter> adapter;
+		Ref<EditorDataFormat> format;
+		FileDataTreeModel model; // The tree of the text of the document, read again when the text changes.
+		bool synced = false;
+		String notice; // Set when an edit could not keep the comments and the spelling of the text.
 		PackedStringArray node; // The selected node.
 		HashSet<String> expanded; // join_path() of the expanded nodes.
 		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#876 L1), remembered per file (#824).
@@ -183,7 +187,7 @@ class FileDataTreeDock : public EditorDock {
 	void _update_files();
 	void _build_nodes(OpenFile &p_file);
 	void _build_children(OpenFile &p_file, TreeItem *p_parent, const PackedStringArray &p_path, const String &p_filter);
-	bool _subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const DataTreeAdapter::Entry &p_entry, const String &p_filter) const;
+	bool _subtree_matches(const OpenFile &p_file, const PackedStringArray &p_path, const FileDataTreeModel::Entry &p_entry, const String &p_filter) const;
 	void _fill_item(OpenFile &p_file, TreeItem *p_item);
 	void _fill_expanded(const String &p_path);
 	void _node_collapsed(TreeItem *p_item);
@@ -205,11 +209,13 @@ class FileDataTreeDock : public EditorDock {
 	void _search_submitted(const String &p_text);
 
 	// Edits: each one is one step of the document.
+	// Reads the tree again when the text of the document changed.
+	void _sync(OpenFile &p_file);
 	// Asks before the comments of the file are lost; false if there are none to lose (or the loss was accepted).
 	bool _ask_comment_loss(bool p_value_edit = false);
-	// p_value_edit: a value edit, which keeps the comments when it can and asks only when it cannot (#824).
-	bool _begin_edit(String &r_before, bool p_value_edit = false);
-	void _finish_edit(const String &p_name, const String &p_before, Error p_error);
+	// Applies the edits of the format one after the other to the text of the document and commits the result as one step.
+	// p_value_edit: a value edit, which asks about comments only when the format had to write the text again (#824).
+	bool _run_edits(const String &p_name, const Vector<Dictionary> &p_edits, bool p_value_edit = false);
 	void _node_action(int p_action);
 	void _delete_node();
 	void _comment_loss_accepted();

@@ -38,11 +38,14 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/os/os.h"
+#ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tree_model.h"
+#endif
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
-#include "../editor/markdown_tree_adapter.h"
 #endif
 
 namespace TestMarkdown {
@@ -409,38 +412,28 @@ TEST_CASE("[Markdown] Measurements of a 1 MB file") {
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[Markdown][Editor] MarkdownTreeAdapter edits the sections") {
-	const Ref<Markdown> markdown = make("# A\nbody\n## A1\n## A1\n# B\n");
-	Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(markdown);
-	REQUIRE(adapter.is_valid());
-	CHECK(adapter->get_child_count(PackedStringArray()) == 2);
+TEST_CASE("[Markdown][Editor] The format reads the sections as a tree and has no edits") {
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton()->get_format("Markdown");
+	REQUIRE(format.is_valid());
+	FileDataTreeModel model;
+	model.setup(format, "# A\nbody\n## A1\n## A1\n# B\n");
+	REQUIRE(model.is_valid());
+	CHECK(model.get_child_count(PackedStringArray()) == 2);
 
-	LocalVector<DataTreeAdapter::Entry> entries;
+	LocalVector<FileDataTreeModel::Entry> entries;
 	PackedStringArray path;
 	path.push_back("A");
-	adapter->get_children(path, 0, -1, entries);
+	model.get_children(path, 0, -1, entries);
 	REQUIRE(entries.size() == 2);
 	CHECK(entries[0].segment == "A1");
-	CHECK(entries[1].segment == "A1 (2)");
-	CHECK(entries[1].key == "A1");
-	CHECK(entries[0].kind == DataTreeAdapter::NODE_KIND_NAMED);
-	CHECK(adapter->format_path(path) == "A");
+	CHECK(entries[1].segment == "A1 (2)"); // A heading of the same name gets a number.
+	CHECK(entries[0].kind == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(model.format_path(path) == "A");
 
-	path.push_back("A1 (2)");
-	CHECK(adapter->rename(path, "Second") == OK);
-	CHECK(markdown->get_text() == "# A\nbody\n## A1\n## Second\n# B\n");
-	path.set(1, "Second");
-	CHECK(adapter->move(path, 0) == OK);
-	CHECK(markdown->get_text() == "# A\nbody\n## Second\n## A1\n# B\n");
-	CHECK(adapter->remove(path) == OK);
-	CHECK(markdown->get_text() == "# A\nbody\n## A1\n# B\n");
-	PackedStringArray parent;
-	parent.push_back("B");
-	CHECK(adapter->add_container(parent, "New", DataTreeAdapter::NODE_KIND_NAMED) == OK);
-	CHECK(markdown->get_text() == "# A\nbody\n## A1\n# B\n## New\n\n");
-	path.set(1, "Missing");
-	CHECK(adapter->rename(path, "X") == ERR_DOES_NOT_EXIST);
-	CHECK(adapter->set_value(parent, 1) == ERR_UNAVAILABLE);
+	// A section is a mapping, so a heading holds its sub-headings; the text has no patch.
+	const Ref<DataResult> result = format->edit_text("# A\n", EditorDataFormat::make_edit("remove", path));
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() != OK);
 }
 #endif // TOOLS_ENABLED
 
