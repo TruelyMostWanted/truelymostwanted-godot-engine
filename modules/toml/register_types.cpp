@@ -125,7 +125,7 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	// Plain TOML files as TOML resources.
 	resource_loader_text_data_toml.instantiate("TOML", Vector<String>{ "toml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_toml);
-	resource_saver_text_data_toml.instantiate("TOML");
+	resource_saver_text_data_toml.instantiate("TOML", Vector<String>{ "toml" });
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 
 	TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);

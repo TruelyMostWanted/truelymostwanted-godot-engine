@@ -1,172 +1,59 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="TOML" inherits="TextDataFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+<class name="TOML" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		Reads and writes TOML, and any [Resource] as a TOML file.
+		A TOML file as a resource, with its text and its values.
 	</brief_description>
 	<description>
-		[TOML] reads and writes [url=https://toml.io/en/v1.0.0]TOML 1.0[/url] documents, a configuration format that is easy for people to read and edit. A document is read into a [Dictionary] whose keys keep the order of the file; tables become nested [Dictionary]s, arrays and arrays of tables become [Array]s.
+		A [code].toml[/code] file loads as a [TOML] resource. [member text] is the text of the file with its comments, and [member data] gives the whole file as a read-only [Dictionary].
+		To change a value, change a deep copy of [member data] and write it with [TOMLSerializer]. The new text has no comments. To keep them, change [member text] and call [method TextFile.save].
 		[codeblocks]
 		[gdscript]
-		var settings = AudioBusSetting.new() # A Resource with class_name AudioBusSetting.
-		settings.master_volume = 0.8
-		ResourceSaver.save(settings, "user://audio.toml")
-		var loaded = ResourceLoader.load("user://audio.toml") as AudioBusSetting
-		print(loaded.master_volume) # Prints 0.8
+		@export var config: TOML # Accepts only TOML files.
 
-		# Any TOML document as a Dictionary:
-		var toml = TOML.new()
-		if toml.parse("[window]\nwidth = 1280\n") == OK:
-			print(toml.get_data()["window"]["width"]) # Prints 1280
-		else:
-			print("Line %d: %s" % [toml.get_error_line(), toml.get_error_message()])
+		func _ready():
+			print(config.data["server"]["port"]) # Prints 8080
+
+			var values = config.data.duplicate(true)
+			values["server"]["port"] = 9000
+			TOMLSerializer.serialize_to_file("user://server.toml", values)
+
+			var custom = TOML.new()
+			if custom.load("user://server.toml") != OK:
+				print("Line %d: %s" % [custom.get_error_line(), custom.get_error_message()])
 		[/gdscript]
 		[csharp]
-		var settings = new AudioBusSetting(); // A [GlobalClass] Resource.
-		settings.MasterVolume = 0.8f;
-		ResourceSaver.Save(settings, "user://audio.toml");
-		var loaded = ResourceLoader.Load&lt;AudioBusSetting&gt;("user://audio.toml");
-		GD.Print(loaded.MasterVolume); // Prints 0.8
+		[Export]
+		public Toml Config { get; set; } // Accepts only TOML files.
 
-		// Any TOML document as a Dictionary:
-		var toml = new Toml();
-		if (toml.Parse("[window]\nwidth = 1280\n") == Error.Ok)
+		public override void _Ready()
 		{
-			GD.Print(toml.GetData()["window"].AsGodotDictionary()["width"]); // Prints 1280
-		}
-		else
-		{
-			GD.Print($"Line {toml.GetErrorLine()}: {toml.GetErrorMessage()}");
+			var server = Config.Data.AsGodotDictionary()["server"].AsGodotDictionary();
+			GD.Print(server["port"]); // Prints 8080
+
+			var values = Config.Data.AsGodotDictionary().Duplicate(true);
+			values["server"].AsGodotDictionary()["port"] = 9000;
+			TomlSerializer.SerializeToFile("user://server.toml", values);
+
+			var custom = new Toml();
+			if (custom.Load("user://server.toml") != Error.Ok)
+			{
+				GD.Print($"Line {custom.GetErrorLine()}: {custom.GetErrorMessage()}");
+			}
 		}
 		[/csharp]
 		[/codeblocks]
-		A resource file looks like this:
-		[codeblock lang=text]
-		"$type" = "AudioBusSetting"
-		"$format_version" = 1
-		master_volume = 0.8
-		mode = "Stereo"
-
-		[[buses]]
-		name = "Music"
-		volume = 0.5
-		[/codeblock]
-		[b]Reading:[/b] all of TOML 1.0 is supported: tables, dotted keys, arrays of tables, inline tables, basic, literal and multi-line strings, integers in decimal, hexadecimal ([code]0x[/code]), octal ([code]0o[/code]) and binary ([code]0b[/code]), floats including [code]inf[/code] and [code]nan[/code], booleans and comments. Dates and times have no [Variant] type and are returned as [String]s, as written in the file. Errors stop the parsing and are reported with line and column.
-		[b]Writing:[/b] keys keep their order. In each table the plain keys come first, then its sub-tables and arrays of tables, because TOML does not allow a key of a table after the header of one of its sub-tables. Strings with line breaks are written as multi-line strings. Arrays that contain tables together with other values are written with inline tables.
-		[b]Note:[/b] TOML has no [code]null[/code]. A key whose value is [code]null[/code] is left out, so it reads back as missing (a resource property keeps its default value); inside an array, [code]null[/code] is written as an empty string [code]""[/code]. When a resource is loaded, an empty string sets an object property to [code]null[/code] and keeps the default value of a number or [bool] property.
-		[b]Resource and files:[/b] [TOML] is a [Resource] (see [TextDataFile]). [code]load("res://x.toml")[/code] of a plain file returns an instance, while files with a [code]$type[/code] marker load as the serialized resource. Plain files load with the project default options. The instance methods [method TextFile.load] and [method TextFile.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
-		[b]Changes:[/b] changing the data ([member TextDataFile.data] in the inspector, [member TextDataFile.data], [method set_value], [method erase_table] ...) drops the kept parsed text, so comments and formatting of the file are lost on the next save. the format properties set to [code]null[/code] uses the project settings.
-		[b]Paths:[/b] a table path is dotted ([code]"window.size"[/code]); the empty path [code]""[/code] is the root table. A table name that contains [code].[/code] or [code]\[/code] is escaped with [code]\[/code] in the path ([code]"a\.b"[/code] is the one table [code]a.b[/code]).
-		[codeblocks]
-		[gdscript]
-		var toml = TOML.new()
-		toml.set_value("window", "width", 1280)
-		toml.set_value("window.mode", "fullscreen", false)
-		toml.save("user://settings.toml")
-		print(toml.get_value("window", "width")) # Prints 1280
-		[/gdscript]
-		[csharp]
-		var toml = new Toml();
-		toml.SetValue("window", "width", 1280);
-		toml.SetValue("window.mode", "fullscreen", false);
-		toml.Save("user://settings.toml");
-		GD.Print(toml.GetValue("window", "width")); // Prints 1280
-		[/csharp]
-		[/codeblocks]
-		[b]Note:[/b] The static methods can be called from any thread. A [TOML] instance should be used by one thread at a time.
+		A file that is not valid [url=https://toml.io/en/v1.0.0]TOML 1.0[/url] does not load: [method @GDScript.load] prints the error with its line and returns [code]null[/code]. Dates and times are [String]s, as they are written in the file.
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]config.load(config.resource_path)[/code]. The editor does this when the file changes on disk.
 	</description>
 	<tutorials>
 		<link title="TOML 1.0 specification">https://toml.io/en/v1.0.0</link>
 	</tutorials>
-	<methods>
-		<method name="erase_table">
-			<return type="void" />
-			<param index="0" name="table_path" type="String" />
-			<description>
-				Erases the table at [param table_path] with all its keys and sub-tables. Prints an error if it does not exist; the root table can't be erased (use [method TextDataFile.clear]). Drops the kept parsed text.
-			</description>
-		</method>
-		<method name="erase_table_key">
-			<return type="void" />
-			<param index="0" name="table_path" type="String" />
-			<param index="1" name="key" type="String" />
-			<description>
-				Erases the key [param key] of the table at [param table_path]. Prints an error if it does not exist. Drops the kept parsed text.
-			</description>
-		</method>
-		<method name="get_table_keys" qualifiers="const">
-			<return type="PackedStringArray" />
-			<param index="0" name="table_path" type="String" />
-			<description>
-				Returns the keys of the table at [param table_path] in file order, or an empty array if the table does not exist.
-			</description>
-		</method>
-		<method name="get_tables" qualifiers="const">
-			<return type="PackedStringArray" />
-			<description>
-				Returns the dotted paths of all tables, including nested ones, in file order. The root table is not included. Names with [code].[/code] or [code]\[/code] are escaped as described in the class description.
-			</description>
-		</method>
-		<method name="get_value" qualifiers="const">
-			<return type="Variant" />
-			<param index="0" name="table_path" type="String" />
-			<param index="1" name="key" type="String" />
-			<param index="2" name="default" type="Variant" default="null" />
-			<description>
-				Returns the value of [param key] in the table at [param table_path], or [param default] if the table or key does not exist. Use [code]""[/code] as [param table_path] for the root table.
-			</description>
-		</method>
-		<method name="has_table" qualifiers="const">
-			<return type="bool" />
-			<param index="0" name="table_path" type="String" />
-			<description>
-				Returns [code]true[/code] if the table at [param table_path] exists.
-			</description>
-		</method>
-		<method name="has_table_key" qualifiers="const">
-			<return type="bool" />
-			<param index="0" name="table_path" type="String" />
-			<param index="1" name="key" type="String" />
-			<description>
-				Returns [code]true[/code] if the table at [param table_path] has the key [param key].
-			</description>
-		</method>
-		<method name="parse_string" qualifiers="static">
-			<return type="Dictionary" />
-			<param index="0" name="text" type="String" />
-			<description>
-				Reads the TOML document [param text] and returns it as a [Dictionary]. Returns an empty [Dictionary] and prints an error with line and column if the text is not valid TOML.
-			</description>
-		</method>
-		<method name="set_value">
-			<return type="void" />
-			<param index="0" name="table_path" type="String" />
-			<param index="1" name="key" type="String" />
-			<param index="2" name="value" type="Variant" />
-			<description>
-				Sets the value of [param key] in the table at [param table_path]; missing tables are created. TOML has no [code]null[/code], so a [code]null[/code] [param value] erases the key. Use [code]""[/code] as [param table_path] for the root table. Drops the kept parsed text.
-			</description>
-		</method>
-		<method name="stringify" qualifiers="static">
-			<return type="String" />
-			<param index="0" name="data" type="Dictionary" />
-			<description>
-				Returns [param data] as a TOML document. Values can be [bool], [int], [float], [String], [StringName], [NodePath], [Array], packed arrays and [Dictionary]; keys with a [code]null[/code] value are left out, [code]null[/code] in an array is written as [code]""[/code]. Returns an empty string and prints an error for other types (for example [Vector2] or [Object]) and for containers that contain themselves.
-				[codeblocks]
-				[gdscript]
-				var text = TOML.stringify({ "name": "Game", "window": { "width": 1280 } })
-				# name = "Game"
-				#
-				# [window]
-				# width = 1280
-				[/gdscript]
-				[csharp]
-				string text = Toml.Stringify(new Godot.Collections.Dictionary { { "name", "Game" }, { "window", new Godot.Collections.Dictionary { { "width", 1280 } } } });
-				[/csharp]
-				[/codeblocks]
-			</description>
-		</method>
-	</methods>
 	<members>
-		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The values of the whole file as a [Dictionary] in the order of the file, read-only at every level. It is empty without a text and after an error. Use [method Dictionary.duplicate] for a copy that can be changed.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message] and [method TextFile.get_error_line] tell why.
+		</member>
 	</members>
 </class>
