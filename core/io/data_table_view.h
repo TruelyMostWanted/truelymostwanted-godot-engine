@@ -219,6 +219,7 @@ private:
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
+	bool read_only = false; // A text file (CSV, JSON): paged, sorted, filtered and searched, never edited or saved.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
 	int32_t source_rows = 0; // The rows of the file.
@@ -292,6 +293,8 @@ public:
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
+	// True for a CSV or JSON file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
+	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
 	float get_progress() const;
 	// Stops a running scan (an indexing pass closes the view).

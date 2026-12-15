@@ -946,7 +946,7 @@ void DataTableContainer::_close_view() {
 
 void DataTableContainer::_view_state_changed(int p_state) {
 	const bool ready = p_state == DataTableView::STATE_READY;
-	grid->set_editable(ready && editable_before_view);
+	grid->set_editable(ready && editable_before_view && !view->is_read_only());
 	if (ready) {
 		// A cancelled or failed scan leaves the view as it was: the sort arrow and the search text show what the view applies.
 		if (grid->get_sort_column() != view->get_sort_column()) {
@@ -1005,7 +1005,7 @@ void DataTableContainer::_load_end(Error p_error) {
 void DataTableContainer::set_editable(bool p_editable) {
 	if (view.is_valid()) {
 		editable_before_view = p_editable; // Applied while the view is ready.
-		grid->set_editable(p_editable && view->get_state() == DataTableView::STATE_READY);
+		grid->set_editable(p_editable && view->get_state() == DataTableView::STATE_READY && !view->is_read_only());
 		return;
 	}
 	if (is_loading()) {

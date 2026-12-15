@@ -47,7 +47,6 @@
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_document.h"
-#include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_table.h"
@@ -242,7 +241,6 @@ void register_editor_types() {
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(FileDataTable);
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
-	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_INTERNAL_CLASS(DataSerializeMenuPlugin); // #868
 	GDREGISTER_INTERNAL_CLASS(DataSerializeAsDialog);

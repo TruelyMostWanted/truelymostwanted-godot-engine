@@ -33,19 +33,20 @@
 #include "core/config/project_settings.h"
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/record_reader.h"
 #include "core/io/resource.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
-#include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -344,13 +345,25 @@ const StringName &EditorDataDocument::tree_dock() {
 	return name;
 }
 
+// A text data file above the document limit is no document of the docks; it opens as plain text.
+static bool _is_large_data_file(const String &p_path) {
+	if (p_path.contains("::") || DataTableLoadTask::check_path(p_path) != OK) {
+		return false;
+	}
+	const String type = ResourceLoader::get_resource_type(p_path);
+	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
+		return false; // .gdtable, SQLite, translation CSVs and catalogs load as they are.
+	}
+	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();
+}
+
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
 	const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr());
 	if (!text_file) {
 		return false;
 	}
 	const String path = p_resource->get_path();
-	if (EditorDataFile::is_large(path)) {
+	if (_is_large_data_file(path)) {
 		return false;
 	}
 	if (Object::cast_to<TextDataFile>(text_file)) {

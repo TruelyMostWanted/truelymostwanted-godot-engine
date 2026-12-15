@@ -44,7 +44,6 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
-#include "editor/data/editor_data_file.h"
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "tests/test_utils.h"
@@ -434,27 +433,6 @@ TEST_CASE("[FileDataTablesDock] A large edit is applied without asking when no e
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/undo_confirm_mb", 32);
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
-}
-
-TEST_CASE("[EditorDataFile] Closing a paged file twice is fine") {
-	const String path = TestUtils::get_temp_path("view_close_twice.csv");
-	{
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("id,name\n");
-		for (int row = 0; row < 30000; row++) {
-			file->store_string(vformat("%d,Unit %d\n", row, row));
-		}
-	}
-	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
-	{
-		Ref<EditorDataFile> data_file = EditorDataFile::open(path);
-		REQUIRE(data_file.is_valid());
-		CHECK(data_file->get_view().is_valid());
-		data_file->close();
-		data_file->close(); // The destructor closes once more: no error about a missing connection.
-	}
-	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
 
 } // namespace TestFileDataTablesEdits

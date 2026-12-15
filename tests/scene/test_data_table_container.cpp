@@ -699,9 +699,13 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	CHECK(sizes->get_item_count() == 4);
 	CHECK(sizes->get_selected_id() == 1000);
 	CHECK(sizes->is_item_disabled(sizes->get_item_index(0)));
-	// An edit of the grid goes to the view.
+	// A paged CSV file is read-only: the grid takes no edit and the view refuses one that arrives anyway.
+	CHECK(view->is_read_only());
+	CHECK_FALSE(box->get_grid()->is_editable());
+	ERR_PRINT_OFF;
 	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
-	CHECK(view->is_modified());
+	ERR_PRINT_ON;
+	CHECK_FALSE(view->is_modified());
 	// Back to a small file: a full load.
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 	REQUIRE(box->load_table(path) == OK);

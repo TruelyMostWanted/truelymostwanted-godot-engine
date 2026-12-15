@@ -800,6 +800,8 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 		return ERR_UNAVAILABLE;
 	}
 	path = p_path;
+	const DataTable::Format format = DataTable::get_format_from_path(p_path);
+	read_only = format == DataTable::FORMAT_CSV || format == DataTable::FORMAT_JSON;
 	options = p_options;
 	text_format = p_text_format;
 	schema = p_schema;
@@ -847,6 +849,7 @@ void DataTableView::close() {
 	text_format.unref();
 	schema.unref();
 	path = String();
+	read_only = false;
 	source_rows = 0;
 	next_row_id = 0;
 	identity = true;
@@ -1267,6 +1270,10 @@ Error DataTableView::_check_editable() const {
 		return ERR_UNCONFIGURED;
 	}
 	if (state == STATE_ERROR) {
+		return ERR_UNAVAILABLE;
+	}
+	if (read_only) {
+		ERR_PRINT(vformat("\"%s\" is a text file opened in pages: it is read-only, because no writer keeps its text. Raise filesystem/data_tables/memory_budget_mb to edit it, or convert it to a .gdtable.", path));
 		return ERR_UNAVAILABLE;
 	}
 	return state == STATE_READY ? OK : ERR_BUSY;
@@ -1723,6 +1730,7 @@ void DataTableView::_bind_methods() {
 	ClassDB::bind_static_method("DataTableView", D_METHOD("is_pageable", "path", "options"), &DataTableView::is_pageable, DEFVAL(Ref<SerializerOptions>()));
 	ClassDB::bind_static_method("DataTableView", D_METHOD("needs_view", "path", "options"), &DataTableView::needs_view, DEFVAL(Ref<SerializerOptions>()));
 
+	ClassDB::bind_method(D_METHOD("is_read_only"), &DataTableView::is_read_only);
 	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableView::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableView::close);
 	ClassDB::bind_method(D_METHOD("get_path"), &DataTableView::get_path);
