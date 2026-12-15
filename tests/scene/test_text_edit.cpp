@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_text_edit)
 
 #include "core/input/input_map.h"
 #include "core/math/random_pcg.h"
+#include "core/object/callable_mp.h"
 #include "scene/gui/code_edit.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
@@ -8575,19 +8576,30 @@ TEST_CASE("[SceneTree][TextEdit] gutters") {
 	memdelete(text_edit);
 }
 
+// Updates the wrapping width and the scroll bars, they depend on each other.
+static void update_text_edit_layout(TextEdit *p_text_edit) {
+	const Size2 size = p_text_edit->get_size();
+	p_text_edit->set_size(size + Size2(1, 0));
+	p_text_edit->set_size(size);
+}
+
 // Large texts without line wrapping lay out their lines on demand, short texts lay out every line at once.
 // Compares a large text with the same lines in short texts.
-static void check_large_text(TextEdit *p_text_edit, int p_hidden_line_count = 0) {
+static void check_large_text(CodeEdit *p_text_edit, int p_hidden_line_count = 0, const Callable &p_inline_object_parser = Callable()) {
 	constexpr int PART_SIZE = 1000;
 	const int line_count = p_text_edit->get_line_count();
 	REQUIRE(line_count > PART_SIZE * 2);
 
-	TextEdit *part = memnew(TextEdit);
+	CodeEdit *part = memnew(CodeEdit);
 	SceneTree::get_singleton()->get_root()->add_child(part);
 	part->set_size(p_text_edit->get_size());
+	part->set_layout_direction(p_text_edit->get_layout_direction());
+	part->set_inline_object_handlers(p_inline_object_parser, Callable(), Callable());
 	part->set_tab_size(p_text_edit->get_tab_size());
 	part->add_theme_font_size_override("font_size", p_text_edit->get_theme_font_size("font_size"));
 	part->set_line_wrapping_mode(p_text_edit->get_line_wrapping_mode());
+
+	update_text_edit_layout(p_text_edit);
 
 	// Read the values of the whole text first, reading single lines lays them out.
 	const int total_visible_line_count = p_text_edit->get_total_visible_line_count();
@@ -8608,6 +8620,7 @@ static void check_large_text(TextEdit *p_text_edit, int p_hidden_line_count = 0)
 		}
 		part->set_text(String("\n").join(lines));
 		REQUIRE(part->get_line_count() == to - from);
+		update_text_edit_layout(part);
 
 		expected_visible_line_count += part->get_total_visible_line_count();
 		expected_line_height = MAX(expected_line_height, part->get_line_height());
@@ -8625,6 +8638,8 @@ static void check_large_text(TextEdit *p_text_edit, int p_hidden_line_count = 0)
 			const int line = from + PART_SIZE / 2;
 			p_text_edit->set_line_as_first_visible(line);
 			part->set_line_as_first_visible(line - from);
+			p_text_edit->set_h_scroll(0);
+			part->set_h_scroll(0);
 			for (int i = 0; i < 5; i++) {
 				const int column = p_text_edit->get_line(line + i).length() / 2;
 				wrong_rects += p_text_edit->get_rect_at_line_column(line + i, column) != part->get_rect_at_line_column(line - from + i, column);
@@ -8647,10 +8662,25 @@ static void check_large_text(TextEdit *p_text_edit, int p_hidden_line_count = 0)
 	CHECK(p_text_edit->get_total_visible_line_count() == total_visible_line_count);
 	CHECK(p_text_edit->get_line_height() == line_height);
 	if (p_hidden_line_count == 0 && p_text_edit->get_line_wrapping_mode() == TextEdit::LINE_WRAPPING_NONE) {
-		p_text_edit->set_size(p_text_edit->get_size() + Size2(1, 0));
-		p_text_edit->set_size(p_text_edit->get_size() - Size2(1, 0));
-		CHECK(int(p_text_edit->get_h_scroll_bar()->get_max()) == expected_max_width);
+		update_text_edit_layout(p_text_edit);
+		if (p_text_edit->get_h_scroll_bar()->is_visible()) {
+			CHECK(int(p_text_edit->get_h_scroll_bar()->get_max()) == expected_max_width);
+		} else {
+			CHECK(expected_max_width < p_text_edit->get_size().x);
+		}
 	}
+}
+
+static Array parse_large_text_objects(const String &p_text) {
+	Array objects;
+	const int column = p_text.find_char('X');
+	if (column > 0) {
+		Dictionary info;
+		info["column"] = column;
+		info["width_ratio"] = 1.5;
+		objects.push_back(info);
+	}
+	return objects;
 }
 
 TEST_CASE("[SceneTree][TextEdit] large text") {
@@ -8770,6 +8800,21 @@ TEST_CASE("[SceneTree][TextEdit] large text") {
 		text_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
 		check_large_text(text_edit);
 		text_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_NONE);
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] inline objects") {
+		const Callable parser = callable_mp_static(&parse_large_text_objects);
+		text_edit->set_inline_object_handlers(parser, Callable(), Callable());
+		text_edit->set_text(random_text(2500, true));
+		check_large_text(text_edit, 0, parser);
+		text_edit->add_theme_font_size_override("font_size", 27);
+		check_large_text(text_edit, 0, parser);
+	}
+
+	SUBCASE("[TextEdit] right-to-left layout") {
+		text_edit->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		text_edit->set_text(random_text(2500, true));
 		check_large_text(text_edit);
 	}
 
