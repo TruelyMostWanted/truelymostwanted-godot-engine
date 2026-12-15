@@ -64,6 +64,8 @@ public:
 	static const Vector<Format> &get_formats();
 	static const Format *find_format(const String &p_name);
 	static String get_format_filter(const Format &p_format);
+	// True for an ending of the format, upper or lower case; YAML has two (`yaml`, `yml`).
+	static bool is_ending_of(const Format &p_format, const String &p_ending);
 
 	// A fresh options object filled from the Project Settings; null if the format has none.
 	static Ref<Resource> create_options(const Format &p_format);
@@ -90,6 +92,8 @@ public:
 	// True for a file of 0 bytes or only white space, and for a text file whose value is an empty list or mapping, or a
 	// mapping of empty lists only (zero records). Deserialize From then says "The file is empty." (#868).
 	static bool has_no_records(const Format &p_format, const String &p_path, const Ref<Resource> &p_options);
+	// Why a file that exists cannot be written over: it is read-only or in use. Empty if nothing is known against it.
+	static String get_write_problem(const String &p_path);
 	// The planned files that exist already (Serialize As asks before it writes over them, #868).
 	static PackedStringArray get_existing_files(const Vector<PlannedFile> &p_plan);
 	static Error write_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, PackedStringArray &r_written, String &r_message);

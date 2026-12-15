@@ -53,6 +53,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
 #include "scene/main/node_records.h"
+#include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For json.
 
@@ -1008,6 +1009,58 @@ TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; 
 		CHECK(DataSerializeAsDialog::make_file_memory(true, custom, fields, Ref<Resource>(), String()).get("key", "") == Variant("item_name"));
 	}
 }
+
+TEST_CASE("[Editor][DataSerializeAsDialog] Save to: the ending of the format is added, a foreign one gets a hint, no name is no file (#879)") {
+	DataSerializeBackend::Format json;
+	json.name = "JSON";
+	json.ending = "json";
+	CHECK(DataSerializeAsDialog::get_target_path(json, " res://out/noext ") == "res://out/noext.json");
+	CHECK(DataSerializeAsDialog::get_target_path(json, "res://out/dot.") == "res://out/dot.json");
+	CHECK(DataSerializeAsDialog::get_target_path(json, "res://v1.2/noext") == "res://v1.2/noext.json");
+	CHECK(DataSerializeAsDialog::get_target_path(json, "res://out/x.txt") == "res://out/x.txt");
+	CHECK(DataSerializeAsDialog::get_target_path(json, "res://out/UP.JSON") == "res://out/UP.JSON");
+	for (const String &text : PackedStringArray({ "", "  ", "res://", "res://out/", "res://out/.json" })) {
+		CHECK_MESSAGE(DataSerializeAsDialog::get_target_path(json, text) == "", text);
+	}
+	CHECK(DataSerializeAsDialog::get_ending_note(json, "res://out/UP.JSON") == "");
+#ifdef MODULE_YAML_ENABLED
+	DataSerializeBackend::Format yaml;
+	yaml.name = "YAML";
+	yaml.ending = "yaml";
+	CHECK(DataSerializeAsDialog::get_ending_note(yaml, "res://out/a.yml") == "");
+#endif // MODULE_YAML_ENABLED
+	CHECK(DataSerializeAsDialog::get_ending_note(json, "") == "");
+	CHECK(DataSerializeAsDialog::get_ending_note(json, "res://out/x.txt").contains("x.txt"));
+	CHECK(DataSerializeAsDialog::get_ending_note(json, "res://out/x.yaml").contains(".json"));
+}
+
+#ifdef MODULE_JSON_ENABLED
+TEST_CASE("[Editor][DataSerializeBackend] A read-only target names the file and the reason and stays as it was (#879)") {
+	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
+	REQUIRE(json);
+	const String path = TestUtils::get_temp_path("serialize_read_only.json");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("old");
+	}
+	CHECK(DataSerializeBackend::get_write_problem(path) == "");
+	CHECK(DataSerializeBackend::get_write_problem(path + ".missing") == "");
+	if (FileAccess::set_read_only_attribute(path, true) == OK) { // Linux has no such attribute.
+		PackedStringArray written;
+		String message;
+		CHECK(DataSerializeBackend::write_files(*json, path, _make_items(2), _new_json_options(), Ref<Resource>(), true, true, written, message) == ERR_FILE_CANT_WRITE);
+		CHECK(message.contains(path));
+		CHECK(message.contains("read-only"));
+		CHECK_FALSE(message.contains(".tmp"));
+		CHECK(written.is_empty());
+		CHECK(FileAccess::get_file_as_string(path) == "old");
+		CHECK_FALSE(FileAccess::exists(path.get_basename() + "_data_layout.json"));
+		FileAccess::set_read_only_attribute(path, false);
+	}
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with the dialog fields; Load takes a copy or refuses another class (#869 M11)") {
 	CHECK(DataSerializeSettingsPopup::get_default_save_path("res://data/items.json") == "res://data/items_options.tres");

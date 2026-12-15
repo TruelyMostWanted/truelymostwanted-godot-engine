@@ -60,6 +60,7 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	DataSerializeBackend::Format format;
 	bool has_format = false;
 	Pending pending;
+	Ref<Resource> created; // The new resource for a property that holds none (`request.property` of a TARGET_RESOURCE).
 
 	LineEdit *file_edit = nullptr;
 	Button *file_button = nullptr;
@@ -79,6 +80,10 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	String chosen_list;
 
 public:
+	// The class a resource property without a value takes: one known class that can be created, else empty (an abstract class, a
+	// list of classes, a plain Resource, a property that has a value).
+	static String get_empty_resource_class(const Object *p_owner, const StringName &p_property);
+
 	// A value of a record that does not fit its variable, found by reading the records one by one.
 	struct BadValue {
 		int record = 0;
@@ -109,6 +114,8 @@ public:
 
 private:
 	void _load();
+	Object *_get_holder() const;
+	String _get_member() const;
 	void _show_failure(const String &p_message, int p_line, const String &p_variable);
 	void _add_note(int p_line, const String &p_where, const String &p_note, bool p_bad);
 	void _pick_list(const Ref<Resource> &p_options);

@@ -44,9 +44,12 @@ TEST_FORCE_LINK(test_data_deserialize_from)
 #include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
+#include "scene/2d/path_2d.h"
 #include "scene/main/node_records.h"
+#include "tests/test_utils.h"
 
 namespace TestDataDeserializeFrom {
 
@@ -284,6 +287,39 @@ TEST_CASE("[Editor][DataDeserializeFrom] A read stores the format memory with on
 	CHECK(int64_t(stored.get("used", 0)) > 0);
 	settings->set_project_metadata(DataTransferMemory::SECTION, "files", files_before);
 	// TODO(#869 M7): "failed read and Cancel store nothing" is in _confirmed (reached only with pending.valid): playtest.
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] A file that is not UTF-8 is found without a console line (#879)") {
+	const String path = TestUtils::get_temp_path("deserialize_latin1.csv");
+	const auto store = [&](const PackedByteArray &p_bytes) {
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(p_bytes);
+	};
+	store({ 'n', '\n', 0xE4, 0xF6, '\n' }); // Latin-1.
+	CHECK(EditorDataDocument::is_not_utf8(path));
+	store({ 0xFF, 0xFE, 'n', 0, '\n', 0 }); // UTF-16.
+	CHECK(EditorDataDocument::is_not_utf8(path));
+	store({ 0xEF, 0xBB, 0xBF, 'n', '\n', 0xC3, 0xA4, '\n' }); // UTF-8 with a byte order mark.
+	CHECK_FALSE(EditorDataDocument::is_not_utf8(path));
+	store({});
+	CHECK_FALSE(EditorDataDocument::is_not_utf8(path));
+	DirAccess::remove_absolute(path);
+	CHECK_FALSE(EditorDataDocument::is_not_utf8(path));
+}
+
+TEST_CASE("[Editor][SceneTree][DataDeserializeFrom] A resource property without a value takes a file when its class is known (#879)") {
+	Path2D *path = memnew(Path2D);
+	CHECK(DataDeserializeFromDialog::get_empty_resource_class(path, "curve") == "Curve2D");
+	CHECK_MESSAGE(DataDeserializeFromDialog::get_empty_resource_class(path, "material") == "", "Several classes: none is predictable.");
+	CHECK(DataDeserializeFromDialog::get_empty_resource_class(path, "position") == "");
+	CHECK(DataDeserializeFromDialog::get_empty_resource_class(path, "no_such_property") == "");
+	CHECK(DataDeserializeFromDialog::get_empty_resource_class(nullptr, "curve") == "");
+	Ref<Curve2D> curve;
+	curve.instantiate();
+	path->set_curve(curve);
+	CHECK_MESSAGE(DataDeserializeFromDialog::get_empty_resource_class(path, "curve") == "", "A property with a value is changed, not created.");
+	memdelete(path);
 }
 
 } // namespace TestDataDeserializeFrom

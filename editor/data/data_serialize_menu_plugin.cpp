@@ -69,6 +69,13 @@ Dictionary DataSerializeMenuPlugin::_target_from_property(Object *p_object, cons
 			return _target_for_resource(resource);
 		}
 	}
+	if (!DataDeserializeFromDialog::get_empty_resource_class(p_object, p_property).is_empty()) {
+		// Nothing to write, but a file can fill it: the property gets a new resource.
+		target["kind"] = (int)DataTransferRequest::TARGET_RESOURCE;
+		target["object"] = (int64_t)p_object->get_instance_id();
+		target["property"] = p_property;
+		target["empty"] = true;
+	}
 	return target;
 }
 
@@ -155,9 +162,12 @@ void DataSerializeMenuPlugin::_add_entries(const Dictionary &p_target) {
 	if (p_target.is_empty() || DataSerializeBackend::get_formats().is_empty()) {
 		return;
 	}
-	add_context_submenu_item(TTR("Serialize As"), create_format_menu(p_target), Ref<Texture2D>());
+	const bool empty = p_target.get("empty", false);
+	if (!empty) {
+		add_context_submenu_item(TTR("Serialize As"), create_format_menu(p_target), Ref<Texture2D>());
+	}
 	add_context_menu_item(TTR("Deserialize From..."), callable_mp(this, &DataSerializeMenuPlugin::_deserialize_item).bind(p_target), Ref<Texture2D>());
-	if (sqlite_handler.is_valid()) {
+	if (!empty && sqlite_handler.is_valid()) {
 		add_context_submenu_item(TTR("Save In SQLite Database"), create_sqlite_menu(p_target), Ref<Texture2D>());
 	}
 }

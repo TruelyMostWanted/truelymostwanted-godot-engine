@@ -38,6 +38,7 @@
 #include "core/object/script_language.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_transfer_style.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/docks/node_records_dialog.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -105,6 +106,37 @@ static Array _plain_rows(const Variant &p_plain) {
 		}
 	}
 	return records;
+}
+
+String DataDeserializeFromDialog::get_empty_resource_class(const Object *p_owner, const StringName &p_property) {
+	if (!p_owner) {
+		return String();
+	}
+	List<PropertyInfo> properties;
+	p_owner->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		if (info.name != p_property) {
+			continue;
+		}
+		const String name = info.hint_string;
+		if (info.type != Variant::OBJECT || info.hint != PROPERTY_HINT_RESOURCE_TYPE || name == "Resource" || Object::cast_to<Object>(p_owner->get(p_property))) {
+			return String();
+		}
+		const bool is_script = ScriptServer::is_global_class(name);
+		if (is_script ? ScriptServer::is_global_class_abstract(name) : !ClassDB::class_exists(name) || !ClassDB::can_instantiate(name)) {
+			return String();
+		}
+		return ClassDB::is_parent_class(is_script ? ScriptServer::get_global_class_native_base(name) : StringName(name), "Resource") ? name : String();
+	}
+	return String();
+}
+
+Object *DataDeserializeFromDialog::_get_holder() const {
+	return created.is_valid() ? created.ptr() : request.get_holder();
+}
+
+String DataDeserializeFromDialog::_get_member() const {
+	return created.is_valid() ? String(request.property).capitalize() : request.get_member();
 }
 
 static String _unknown_name(const String &p_warning) {
@@ -465,13 +497,13 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	}
 	pending.valid = true;
 	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
-	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, request.get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, request.get_member(), count_file));
+	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, _get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, _get_member(), count_file));
 	get_ok_button()->set_disabled(false);
 }
 
 void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	const String path = file_edit->get_text().strip_edges();
-	Object *holder = request.get_holder();
+	Object *holder = _get_holder();
 	ERR_FAIL_NULL(holder);
 	Variant type;
 	const Ref<Script> script = holder->get_script();
@@ -507,7 +539,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		const Variant in_file = loaded ? loaded->get(info.name) : Variant();
 		TreeItem *item = preview_tree->create_item(root);
 		item->set_text(0, info.name);
-		item->set_text(1, _cell_text(now));
+		item->set_text(1, created.is_valid() ? String() : _cell_text(now)); // There is no value yet.
 		item->set_text(2, _cell_text(in_file));
 		if (now != in_file) {
 			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
@@ -516,8 +548,11 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
 	pending.valid = true;
 	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
-	footer_label->set_text(vformat(TTR("Replaces %d variables of %s with the values of the file."), pending.changes.size(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
-	get_ok_button()->set_disabled(pending.changes.is_empty());
+	footer_label->set_text(vformat(TTR("Replaces %d variables of %s with the values of the file."), pending.changes.size(), _get_member().is_empty() ? request.get_origin() : _get_member()));
+	if (created.is_valid()) {
+		footer_label->set_text(vformat(TTR("Creates a new %s in %s with the values of the file."), DataSerializeBackend::get_record_class(created), _get_member()));
+	}
+	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty());
 }
 
 void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
@@ -624,7 +659,7 @@ void DataDeserializeFromDialog::_load() {
 	const String path = file_edit->get_text().strip_edges();
 	has_format = false;
 	for (const DataSerializeBackend::Format &candidate : DataSerializeBackend::get_formats()) {
-		if (path.get_extension().to_lower() == candidate.ending || (candidate.name == "YAML" && path.get_extension().to_lower() == "yml")) {
+		if (DataSerializeBackend::is_ending_of(candidate, path.get_extension())) {
 			format = candidate;
 			has_format = true;
 			break;
@@ -640,7 +675,15 @@ void DataDeserializeFromDialog::_load() {
 		_set_blocked(path.is_empty() ? TTR("Pick a file.") : (has_format ? vformat(TTR("\"%s\" does not exist."), path) : vformat(TTR("No format reads \".%s\"."), path.get_extension())));
 		return;
 	}
-	set_title(vformat(TTR(U"Deserialize From · %s → %s"), path.get_file(), request.get_member().is_empty() ? request.get_origin() : request.get_member()));
+	set_title(vformat(TTR(U"Deserialize From · %s → %s"), path.get_file(), _get_member().is_empty() ? request.get_origin() : _get_member()));
+
+	// Read as text, such bytes would become replacement characters and end up in the values.
+	if (!format.binary && EditorDataDocument::is_not_utf8(path)) {
+		preview_label->set_text(String());
+		_set_blocked(vformat(TTR("\"%s\" is not valid UTF-8."), path) + " " + TTR("Convert the file to UTF-8 first."));
+		notes_tree->set_visible(false);
+		return;
+	}
 
 	Ref<Resource> options = DataSerializeBackend::create_options(format);
 	const Dictionary file_memory = DataTransferMemory::load_file(path, format.name);
@@ -701,10 +744,17 @@ void DataDeserializeFromDialog::_confirmed() {
 	if (request.target_kind == DataTransferRequest::TARGET_COLLECTION) {
 		undo_redo->add_do_property(holder, request.property, pending.new_value);
 		undo_redo->add_undo_property(holder, request.property, holder->get(request.property));
+	} else if (created.is_valid()) {
+		for (const NodeRecords::Change &change : pending.changes) {
+			created->set(change.property, change.new_value);
+		}
+		undo_redo->add_do_property(holder, request.property, created);
+		undo_redo->add_undo_property(holder, request.property, Variant());
 	} else {
 		NodeRecordsDialog::add_apply_changes(pending.changes, undo_redo);
 	}
 	undo_redo->commit_action();
+	created.unref();
 
 	const String path = file_edit->get_text().strip_edges();
 	DataTransferMemory::store_format(format.name, make_format_memory(DataTransferMemory::load_format(format.name), path.get_base_dir()));
@@ -713,6 +763,12 @@ void DataDeserializeFromDialog::_confirmed() {
 
 void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request) {
 	request = p_request;
+	created.unref();
+	if (request.target_kind == DataTransferRequest::TARGET_RESOURCE && request.property != StringName()) {
+		const String name = get_empty_resource_class(request.get_holder(), request.property);
+		created = ScriptServer::is_global_class(name) ? EditorNode::get_editor_data().script_class_instance(name) : Variant(ClassDB::instantiate(name));
+		ERR_FAIL_COND_MSG(created.is_null(), vformat("Cannot create a \"%s\" for the property \"%s\".", name, request.property));
+	}
 	updating = true;
 	replace_radio->set_pressed(true);
 	append_radio->set_pressed(false);

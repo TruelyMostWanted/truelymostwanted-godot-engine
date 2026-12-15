@@ -110,6 +110,11 @@ String DataSerializeBackend::get_format_filter(const Format &p_format) {
 	return vformat("*.%s ; %s", p_format.ending, p_format.name);
 }
 
+bool DataSerializeBackend::is_ending_of(const Format &p_format, const String &p_ending) {
+	const String ending = p_ending.to_lower();
+	return ending == p_format.ending || (p_format.name == "YAML" && ending == "yml");
+}
+
 Ref<Resource> DataSerializeBackend::create_options(const Format &p_format) {
 	const String options_class = p_format.prefix + "Options";
 	if (!ClassDB::class_exists(options_class)) {
@@ -592,11 +597,42 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 	return OK;
 }
 
+String DataSerializeBackend::get_write_problem(const String &p_path) {
+	if (!FileAccess::exists(p_path)) {
+		return String();
+	}
+	if (FileAccess::get_read_only_attribute(p_path)) {
+		return vformat(TTR("\"%s\" is read-only, so it was not changed."), p_path);
+	}
+	// READ_WRITE keeps the content; only a program that locks the file or missing rights refuse it.
+	if (FileAccess::open(p_path, FileAccess::READ_WRITE).is_null()) {
+		return vformat(TTR("\"%s\" is open in another program or you have no right to write it, so it was not changed."), p_path);
+	}
+	return String();
+}
+
+// The modules write `<file>.tmp` and rename it. A rename that fails is told about the file, not about the helper file.
+static String _hide_temp_file(const String &p_message, const Vector<DataSerializeBackend::PlannedFile> &p_plan) {
+	for (const DataSerializeBackend::PlannedFile &file : p_plan) {
+		if (p_message.contains(file.path + ".tmp")) {
+			return vformat(TTR("\"%s\" cannot be written. Another program may have it open, or the folder is missing or read-only."), file.path);
+		}
+	}
+	return p_message;
+}
+
 Error DataSerializeBackend::write_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, PackedStringArray &r_written, String &r_message) {
 	Vector<PlannedFile> plan;
 	const Error plan_error = plan_files(p_format, p_path, p_value, p_options, p_binary_layout, p_data, p_layout, plan, r_message);
 	if (plan_error != OK) {
 		return plan_error;
+	}
+	// Asked before the first write, so no file of several is written alone.
+	for (const PlannedFile &file : plan) {
+		r_message = get_write_problem(file.path);
+		if (!r_message.is_empty()) {
+			return ERR_FILE_CANT_WRITE;
+		}
 	}
 	const String serializer = p_format.prefix + "Serializer";
 	// The modules write a layout file of their own next to the data, named after the entry or the table
@@ -623,7 +659,7 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 			return ERR_UNAVAILABLE;
 		}
 		if (!result->is_ok()) {
-			r_message = result->get_error_message();
+			r_message = _hide_temp_file(result->get_error_message(), plan);
 			return result->get_error();
 		}
 	}
@@ -675,7 +711,7 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 				const Variant *argv[3] = { &a0, &a1, &a2 };
 				Ref<DataResult> result = _call_static(serializer, "try_serialize_to_file", argv, 3, &ok);
 				if (ok && result.is_valid() && !result->is_ok()) {
-					r_message = result->get_error_message();
+					r_message = _hide_temp_file(result->get_error_message(), plan);
 					return result->get_error();
 				}
 			}

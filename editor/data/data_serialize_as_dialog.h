@@ -82,6 +82,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Tree *files_tree = nullptr;
 	Label *settings_label = nullptr;
 	Label *message_label = nullptr;
+	Label *ending_label = nullptr; // The ending is not one of the format: a hint, the write stays possible.
 	Label *layout_note_label = nullptr; // A note that does not block the write (#869 M6).
 	Button *settings_button = nullptr;
 	EditorFileDialog *path_dialog = nullptr;
@@ -113,6 +114,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Ref<Resource> _resolve_options() const;
 	Dictionary _get_fields() const;
 	String _make_default_path() const;
+	String _get_path() const;
 	String _get_layout_saved_as() const;
 	void _refresh();
 	void _update_plan();
@@ -159,6 +161,10 @@ public:
 	static Dictionary make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as);
 	// The note of the dialog for such a layout; empty when the layout is saved, written next to the data or absent.
 	static String get_layout_note(const Ref<Resource> &p_layout, const String &p_saved_as);
+	// The file a text of `Save to` means: without an ending it gets the one of the format. Empty when it names no file.
+	static String get_target_path(const DataSerializeBackend::Format &p_format, const String &p_text);
+	// The hint for an ending that is not one of the format; empty when it fits.
+	static String get_ending_note(const DataSerializeBackend::Format &p_format, const String &p_path);
 	// The fields the dialog shows for a format (#869 S15, S16, M12).
 	static bool shows_name(const DataSerializeBackend::Format &p_format);
 	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);

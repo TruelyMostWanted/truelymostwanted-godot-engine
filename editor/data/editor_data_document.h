@@ -138,6 +138,8 @@ public:
 	static String get_text_of(const Resource *p_resource);
 	// Gives the file a new text, with exactly one `changed`. ERR_PARSE_ERROR when the text has an error (it is kept).
 	static Error set_text_of(const Ref<Resource> &p_resource, const String &p_text);
+	// True when the file holds bytes that are no UTF-8. Reads the bytes only: nothing goes to the console.
+	static bool is_not_utf8(const String &p_path);
 	// The error of the text with its line (1-based, 0 = unknown); empty when there is none.
 	static String get_error_of(const Ref<Resource> &p_resource, int &r_line);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works on the

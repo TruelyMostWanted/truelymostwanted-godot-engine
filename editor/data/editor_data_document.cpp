@@ -163,8 +163,7 @@ String EditorDataDocument::get_text_of(const Resource *p_resource) {
 	return file ? file->get_text() : String();
 }
 
-// True when the file holds bytes that are no UTF-8.
-static bool _is_not_utf8(const String &p_path) {
+bool EditorDataDocument::is_not_utf8(const String &p_path) {
 	if (p_path.is_empty() || p_path.contains("::") || !FileAccess::exists(p_path)) {
 		return false;
 	}
@@ -207,7 +206,7 @@ String EditorDataDocument::get_error_of(const Ref<Resource> &p_resource, int &r_
 	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
 		// Godot reads bytes that are no UTF-8 as U+FFFD and reports nothing.
 		const int replaced = json->get_parsed_text().find_char(0xFFFD);
-		if (replaced >= 0 && _is_not_utf8(json->get_path())) {
+		if (replaced >= 0 && is_not_utf8(json->get_path())) {
 			r_line = json->get_parsed_text().substr(0, replaced).count("\n") + 1;
 			return vformat(TTR("\"%s\" is not valid UTF-8."), json->get_path());
 		}
@@ -779,7 +778,7 @@ String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, con
 		return text_file->get_save_refusal(p_path);
 	}
 	// JSON is Godot's class and does not know that it lost bytes: the file on disk tells.
-	if (Object::cast_to<JSON>(p_resource.ptr()) && p_path == p_resource->get_path() && _is_not_utf8(p_path)) {
+	if (Object::cast_to<JSON>(p_resource.ptr()) && p_path == p_resource->get_path() && is_not_utf8(p_path)) {
 		return vformat(TTR("\"%s\" could not be read, so it is not overwritten. Convert the file to UTF-8 and reload it, or save to another path."), p_path);
 	}
 	return String();

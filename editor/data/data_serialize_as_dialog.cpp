@@ -106,6 +106,22 @@ String DataSerializeAsDialog::get_layout_note(const Ref<Resource> &p_layout, con
 	return TTR("The layout is not saved, so it is not remembered for this file. Save it, or tick BinaryLayout to write it next to the data.");
 }
 
+String DataSerializeAsDialog::get_target_path(const DataSerializeBackend::Format &p_format, const String &p_text) {
+	const String path = p_text.strip_edges();
+	if (path.get_file().get_basename().is_empty()) {
+		return String(); // Nothing, only a folder, or only an ending.
+	}
+	const String ending = path.get_extension();
+	return ending.is_empty() ? path.trim_suffix(".") + "." + p_format.ending : path;
+}
+
+String DataSerializeAsDialog::get_ending_note(const DataSerializeBackend::Format &p_format, const String &p_path) {
+	if (p_path.is_empty() || DataSerializeBackend::is_ending_of(p_format, p_path.get_extension())) {
+		return String();
+	}
+	return vformat(TTR("\"%s\" will hold %s, but its ending is not \".%s\": other tools and the editor may not read it as %s."), p_path.get_file(), p_format.name, p_format.ending, p_format.name);
+}
+
 bool DataSerializeAsDialog::shows_name(const DataSerializeBackend::Format &p_format) {
 	return p_format.has_name;
 }
@@ -271,7 +287,11 @@ void DataSerializeAsDialog::_update_size_hint() {
 }
 
 String DataSerializeAsDialog::_get_layout_saved_as() const {
-	return format.binary && layout_check->is_pressed() ? path_edit->get_text().strip_edges().get_basename() + "_binary_layout.tres" : String();
+	return format.binary && layout_check->is_pressed() ? _get_path().get_basename() + "_binary_layout.tres" : String();
+}
+
+String DataSerializeAsDialog::_get_path() const {
+	return get_target_path(format, path_edit->get_text());
 }
 
 String DataSerializeAsDialog::_make_default_path() const {
@@ -284,7 +304,13 @@ String DataSerializeAsDialog::_make_default_path() const {
 void DataSerializeAsDialog::_update_plan() {
 	plan.clear();
 	String message;
-	const Error err = DataSerializeBackend::plan_files(format, path_edit->get_text().strip_edges(), value, _resolve_options(), _get_binary_layout(), data_check->is_pressed(), layout_check->is_pressed(), plan, message);
+	const String path = _get_path();
+	const Error err = path.is_empty() ? ERR_FILE_BAD_PATH : DataSerializeBackend::plan_files(format, path, value, _resolve_options(), _get_binary_layout(), data_check->is_pressed(), layout_check->is_pressed(), plan, message);
+	if (path.is_empty()) {
+		message = TTR("\"Save to\" needs a file name.");
+	}
+	ending_label->set_text(get_ending_note(format, path));
+	ending_label->set_visible(!ending_label->get_text().is_empty());
 	message_label->set_text(err == OK ? String() : message);
 	if (err == OK && !data_check->is_pressed() && !layout_check->is_pressed()) {
 		message_label->set_text(TTR("Tick Data, DataLayout or both."));
@@ -341,7 +367,7 @@ void DataSerializeAsDialog::_fill_files() {
 	const String settings_text = request.use_project_defaults ? vformat(TTR("Settings: project defaults%s."), _get_defaults_summary()) : TTR("Settings: remembered for this file.");
 	settings_label->set_text(format.flat && !format.binary ? vformat(TTR("%s has no Name field: the file name is the name. %s"), format.name, settings_text) : settings_text);
 	settings_label->set_visible(!format.binary);
-	const bool ok = !plan.is_empty() && message_label->get_text().is_empty() && !path_edit->get_text().strip_edges().is_empty();
+	const bool ok = !plan.is_empty() && message_label->get_text().is_empty();
 	get_ok_button()->set_disabled(!ok);
 	// "Save" for one data file and its layout (`serialize-dialog.png`); the count only for several data files.
 	get_ok_button()->set_text(several ? vformat(TTR("Save %d Files"), plan.size()) : TTR("Save"));
@@ -408,7 +434,7 @@ void DataSerializeAsDialog::_custom_action(const String &p_action) {
 		return;
 	}
 	if (custom_options.is_valid()) {
-		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value), path_edit->get_text().strip_edges(), _resolve_options());
+		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value), _get_path(), _resolve_options());
 	}
 }
 
@@ -694,7 +720,7 @@ String DataSerializeAsDialog::_get_scene_key() const {
 
 void DataSerializeAsDialog::_remember() {
 	Dictionary memory = DataTransferMemory::load_format(format.name);
-	memory["last_dir"] = path_edit->get_text().get_base_dir();
+	memory["last_dir"] = _get_path().get_base_dir();
 	memory["write_data"] = data_check->is_pressed();
 	memory["write_layout"] = layout_check->is_pressed();
 	memory["use_project_defaults"] = request.use_project_defaults;
@@ -726,11 +752,14 @@ void DataSerializeAsDialog::_remember() {
 		picks["scope"] = (int)_get_scope();
 		DataTransferMemory::store_file(_get_scene_key(), "Nodes", picks);
 	}
-	DataTransferMemory::store_file(path_edit->get_text().strip_edges(), format.name, file);
+	DataTransferMemory::store_file(_get_path(), format.name, file);
 }
 
 void DataSerializeAsDialog::_confirmed() {
 	_update_plan(); // The disk may have changed since the dialog opened.
+	if (get_ok_button()->is_disabled()) {
+		return;
+	}
 	const PackedStringArray existing = DataSerializeBackend::get_existing_files(plan);
 	if (existing.is_empty()) {
 		_write();
@@ -745,7 +774,7 @@ void DataSerializeAsDialog::_confirmed() {
 }
 
 void DataSerializeAsDialog::_write() {
-	const String path = path_edit->get_text().strip_edges();
+	const String path = _get_path();
 	PackedStringArray written;
 	String message;
 	const Error err = DataSerializeBackend::write_files(format, path, value, _resolve_options(), _get_binary_layout(), data_check->is_pressed(), layout_check->is_pressed(), written, message);
@@ -967,6 +996,9 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	root->add_child(settings_label);
 	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
+	ending_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
+	ending_label->hide();
+	root->add_child(ending_label);
 	layout_note_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
 	layout_note_label->hide();
 	root->add_child(layout_note_label);
