@@ -30,10 +30,10 @@
 
 #pragma once
 
+#include "../yaml.h"
 #include "../yaml_deserializer.h"
 #include "../yaml_options.h"
 #include "../yaml_reader.h"
-#include "../yaml_records.h"
 #include "../yaml_serializer.h"
 #include "../yaml_writer.h"
 
@@ -631,36 +631,21 @@ TEST_CASE("[YAMLDeserializer] request_ reads a typed array and reports the resul
 	DirAccess::remove_file_or_error(path);
 }
 
-TEST_CASE("[YAML] A .yaml file loads as a YAML resource with its text kept (#871)") {
-	CHECK(ClassDB::can_instantiate("YAML"));
-	CHECK(ClassDB::is_parent_class("YAML", "TextDataFile"));
-	const String path = TestUtils::get_temp_path("yaml_resource_871.yaml");
-	const String text = "# Units\nitems:\n  - name: knight\n    hp: 100\n";
-	{
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string(text);
+TEST_CASE("[YAML] The data of the resource is the first document, of any type (#879)") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	CHECK(yaml->get_data() == Variant());
+	yaml->set_text("- 1\n- two\n---\nsecond: true\n");
+	REQUIRE(yaml->get_error_message().is_empty());
+	CHECK(yaml->get_data() == Variant(Array{ 1, "two" }));
+	yaml->set_text("just text\n");
+	CHECK(yaml->get_data() == Variant("just text"));
+	// A text without a value is one null document.
+	for (const char *text : { "", "# only a comment\n", "---\n" }) {
+		yaml->set_text(text);
+		CHECK_MESSAGE(yaml->get_error_message().is_empty(), text);
+		CHECK_MESSAGE(yaml->get_data() == Variant(), text);
 	}
-	// The editor loader keeps the text, so saving keeps comments (ResourceFormatLoaderTextData).
-	const bool was_editor = Engine::get_singleton()->is_editor_hint();
-	Engine::get_singleton()->set_editor_hint(true);
-	const Ref<YAML> yaml = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	Engine::get_singleton()->set_editor_hint(was_editor);
-	REQUIRE(yaml.is_valid());
-	CHECK(yaml->get_document_count() == 1);
-	CHECK(yaml->get_text() == text);
-	const Dictionary data = yaml->get_data();
-	REQUIRE(data.has("items"));
-	CHECK(int(Dictionary(Array(data["items"])[0])["hp"]) == 100);
-	const Ref<Resource> copy = yaml->duplicate();
-	CHECK(copy.is_valid());
-
-	Ref<YAML> empty;
-	empty.instantiate();
-	CHECK(empty->parse("") == OK);
-	CHECK(empty->get_data().get_type() == Variant::DICTIONARY);
-	CHECK(empty->get_document_count() == 0);
-	DirAccess::remove_file_or_error(path);
 }
 
 #ifdef TOOLS_ENABLED

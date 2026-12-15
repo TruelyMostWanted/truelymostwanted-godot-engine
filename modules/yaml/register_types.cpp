@@ -30,13 +30,14 @@
 
 #include "register_types.h"
 
+#include "yaml.h"
 #include "yaml_data_syntax_highlighter.h"
 #include "yaml_deserializer.h"
 #include "yaml_options.h"
 #include "yaml_reader.h"
-#include "yaml_records.h"
 #include "yaml_request.h"
 #include "yaml_serializer.h"
+#include "yaml_text.h"
 #include "yaml_writer.h"
 
 #include "core/io/data_table.h"
@@ -69,7 +70,15 @@ static Ref<DataSyntaxHighlighter> _create_yaml_data_highlighter() {
 #endif // ADVANCED_GUI_DISABLED
 
 static Error _write_yaml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
-	return YAML::write_text(p_values, p_indent.is_empty() ? TextValues::get_default_indent() : p_indent, r_text, r_error);
+	const String indent = p_indent.is_empty() ? TextValues::get_default_indent() : p_indent;
+	YAMLText::EmitOptions options;
+	options.flow = indent.is_empty();
+	int width = 0;
+	for (int i = 0; i < indent.length(); i++) {
+		width += indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
+	}
+	options.indent_width = MAX(width, 1);
+	return YAMLText::emit_document(p_values, options, r_text, r_error);
 }
 
 static Error _read_yaml_values(const String &p_text, Variant &r_values, String &r_error) {
@@ -118,7 +127,7 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	// .yaml and .yml open as YAML resources like the other data formats (#871): the Script tab and the data docks edit the text.
 	resource_loader_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
-	resource_saver_text_data_yaml.instantiate("YAML");
+	resource_saver_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
 
 	TextValues::register_format(TextValues::FORMAT_YAML, &_write_yaml_values, &_read_yaml_values);
