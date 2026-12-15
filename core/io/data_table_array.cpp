@@ -33,6 +33,7 @@
 
 #include "core/io/data_table_array.h"
 
+#include "core/io/data_mapper.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/property_filter.h"
@@ -367,8 +368,9 @@ bool _array_object_from_cell(const Variant &p_cell, const PropertyInfo &p_info, 
 }
 
 // The layout of a typed array of resources. A resource column is a path (resource in a file); it takes any value
-// (path or record) only where the array holds a built-in resource.
-Ref<DataLayout> _array_make_layout(const Array &p_array) {
+// (path or record) only where the array holds a built-in resource. `p_sample`: an element, whose variables name the columns in
+// the case `p_case`.
+Ref<DataLayout> _array_make_layout(const Array &p_array, const Object *p_sample, DataMapperOptions::NameStyle p_case) {
 	Ref<DataLayout> layout = DataLayout::create_from_array(p_array);
 	if (layout.is_null()) {
 		return layout;
@@ -376,13 +378,15 @@ Ref<DataLayout> _array_make_layout(const Array &p_array) {
 	const TypedArray<DataLayoutColumn> columns = layout->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
 		const Ref<DataLayoutColumn> column = columns[i];
+		const StringName property = DataMapper::find_variable(p_sample, column->get_name());
+		column->set_name(DataMapper::convert_name(property, p_case));
 		if (column->get_value_type() != Variant::OBJECT && column->get_kind() != DataLayoutColumn::KIND_RESOURCE_PATH) {
 			continue;
 		}
 		column->set_value_type(Variant::STRING); // A resource column is its path.
 		for (const Variant &element : p_array) {
 			const Object *object = element;
-			const Ref<Resource> value = object != nullptr ? Ref<Resource>(object->get(column->get_name())) : Ref<Resource>();
+			const Ref<Resource> value = object != nullptr ? Ref<Resource>(object->get(property)) : Ref<Resource>();
 			if (value.is_valid() && value->is_built_in()) {
 				column->set_value_type(Variant::NIL);
 				column->set_kind(DataLayoutColumn::KIND_NONE);
@@ -400,8 +404,10 @@ class ArrayRowSource : public DataTableRowSource {
 	bool non_string_keys = false; // Some record has a key that is no String or StringName: found by its text.
 	LocalVector<StringName> names;
 	LocalVector<Variant::Type> types;
-	// Per column, the path into nested resources (`data.price`); empty for a property of the element itself.
+	// Per column of objects, the property of the element, or the path into nested resources (`data.price`). The names are the
+	// declared ones (`ItemName`), the columns have the name case of the options (`item_name`).
 	LocalVector<LocalVector<StringName>> parts;
+	DataMapperOptions::NameStyle name_case = DataMapperOptions::NAME_CASE_SNAKE;
 	bool customized = false; // The columns come from a filter or a nested mode, not from the class.
 	// Per column, the class a nested resource is declared as, to write `$type` only when the real type differs.
 	LocalVector<StringName> declared;
@@ -487,8 +493,14 @@ class ArrayRowSource : public DataTableRowSource {
 
 	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, const HashSet<String> &p_excluded, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts, LocalVector<StringName> &r_declared) {
 		LocalVector<StringName> path_parts;
+		String column_name;
 		for (const String &part : p_path.split(".")) {
-			path_parts.push_back(part);
+			const Variant parent = _sample(path_parts);
+			const Object *object = parent.get_type() == Variant::OBJECT ? parent.operator Object *() : nullptr;
+			const StringName property = object != nullptr ? DataMapper::find_variable(object, part) : StringName(part);
+			// The element itself has its column name already (a layout may name it).
+			column_name = path_parts.is_empty() ? part : column_name + "." + DataMapper::convert_name(property, name_case);
+			path_parts.push_back(property);
 		}
 		const Variant sample = _sample(path_parts);
 		if (path_parts.size() > 1 && !field_warned) {
@@ -548,7 +560,7 @@ class ArrayRowSource : public DataTableRowSource {
 			}
 			type = path_parts.size() == 1 || !declared_only ? type : Variant::STRING;
 		}
-		r_names.push_back(p_path);
+		r_names.push_back(column_name);
 		r_types.push_back(type);
 		r_parts.push_back(path_parts);
 		r_declared.push_back(declared_class);
@@ -625,6 +637,7 @@ class ArrayRowSource : public DataTableRowSource {
 
 public:
 	StringName class_name;
+	Ref<DataLayout> layout; // Of the caller or of the class; null for records without one.
 
 	bool is_customized() const { return customized; }
 
@@ -635,9 +648,23 @@ public:
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_array, kind), ERR_INVALID_PARAMETER, "The array must be typed with a class or Dictionary, or untyped.");
 		records = kind.records;
 		class_name = kind.class_name;
-		Ref<DataLayout> layout = p_layout;
+		layout = p_layout;
+		name_case = p_options.is_valid() ? p_options->get_name_case() : DataMapper::get_singleton()->get_project_settings().name_case;
+		Ref<RefCounted> created;
+		const Object *sample = nullptr;
+		if (!records) {
+			for (int i = 0; i < array.size() && sample == nullptr; i++) {
+				sample = array[i];
+			}
+			if (sample == nullptr) {
+				String error;
+				created = _array_instantiate(kind, error);
+				ERR_FAIL_COND_V_MSG(created.is_null(), ERR_CANT_CREATE, error);
+				sample = created.ptr();
+			}
+		}
 		if (layout.is_null() && !records) {
-			layout = _array_make_layout(p_array);
+			layout = _array_make_layout(p_array, sample, name_case);
 			ERR_FAIL_COND_V(layout.is_null(), ERR_INVALID_PARAMETER);
 		}
 		if (layout.is_valid()) {
@@ -646,6 +673,11 @@ public:
 				const Ref<DataLayoutColumn> column = columns[i];
 				names.push_back(column->get_name());
 				types.push_back(column->get_value_type());
+				if (!records) {
+					LocalVector<StringName> part;
+					part.push_back(DataMapper::find_variable(sample, column->get_name()));
+					parts.push_back(part);
+				}
 			}
 			for (int i = 0; records && i < array.size(); i++) {
 				if (array[i].get_type() != Variant::DICTIONARY) {
@@ -767,6 +799,7 @@ String _array_enum_key(const String &p_name) {
 class ArrayFiller : public DataTableRowSink {
 	struct Column {
 		StringName name;
+		StringName property; // The declared name: `ItemName` for the column `item_name`.
 		Variant::Type type = Variant::NIL;
 		bool ignored = false;
 		LocalVector<StringName> path; // `data.price`: the field of a nested resource; empty for a property.
@@ -815,7 +848,7 @@ class ArrayFiller : public DataTableRowSink {
 	// A property can reject a value (a typed array, a resource of another class). A setter that adjusts the value
 	// (a clamp) is accepted: the type stays.
 	void _check(Column &r_column, const Variant &p_value) {
-		if (p_value.get_type() != Variant::NIL && current->get(r_column.name).get_type() != p_value.get_type()) {
+		if (p_value.get_type() != Variant::NIL && current->get(r_column.property).get_type() != p_value.get_type()) {
 			_fail(r_column);
 		}
 	}
@@ -829,13 +862,16 @@ class ArrayFiller : public DataTableRowSink {
 				return;
 			}
 		}
-		current->set(r_column.name, p_value);
+		current->set(r_column.property, p_value);
 	}
 
 	// Writes `p_value` into the field at the path of a column, creating the nested resources on the way.
 	void _set_nested(Column &r_column, const Variant &p_value) {
 		Object *object = current.ptr();
 		for (uint32_t i = 0; i + 1 < r_column.path.size(); i++) {
+			if (!r_column.field_known) {
+				r_column.path[i] = DataMapper::find_variable(object, r_column.path[i]);
+			}
 			Variant child = object->get(r_column.path[i]);
 			if (child.get_type() != Variant::OBJECT || child.operator Object *() == nullptr) {
 				// The class is the declared type of the property in the parent, at every level.
@@ -881,8 +917,9 @@ class ArrayFiller : public DataTableRowSink {
 				return;
 			}
 		}
-		const StringName &field = r_column.path[r_column.path.size() - 1];
+		StringName &field = r_column.path[r_column.path.size() - 1];
 		if (!r_column.field_known) {
+			field = DataMapper::find_variable(object, field);
 			// The nested resources are created from the declared classes: the property is the same in every row.
 			r_column.field_known = true;
 			List<PropertyInfo> field_properties;
@@ -925,7 +962,7 @@ class ArrayFiller : public DataTableRowSink {
 			const void *args[1] = { &p_value };
 			r_column.setter->ptrcall(current.ptr(), args, nullptr);
 		} else {
-			current->set(r_column.name, variant);
+			current->set(r_column.property, variant);
 		}
 		_check(r_column, variant);
 	}
@@ -957,6 +994,19 @@ public:
 		return OK;
 	}
 
+	// The property of a column, in any name case; the exact name wins.
+	StringName _find_property(const StringName &p_name) const {
+		if (!properties.has(p_name)) {
+			const String snake = String(p_name).to_snake_case();
+			for (const KeyValue<StringName, PropertyInfo> &entry : properties) {
+				if (String(entry.key).to_snake_case() == snake) {
+					return entry.key;
+				}
+			}
+		}
+		return p_name;
+	}
+
 	virtual int add_column(const StringName &p_name, Variant::Type) override {
 		for (uint32_t i = 0; i < columns.size(); i++) {
 			if (columns[i].name == p_name) {
@@ -970,15 +1020,17 @@ public:
 			for (const String &part : String(p_name).split(".")) {
 				column.path.push_back(part);
 			}
+			column.path[0] = _find_property(column.path[0]);
 			column.ignored = !properties.has(column.path[0]);
 			columns.push_back(column);
 			return columns.size() - 1;
 		}
-		const PropertyInfo *info = properties.getptr(p_name);
+		column.property = _find_property(p_name);
+		const PropertyInfo *info = properties.getptr(column.property);
 		column.ignored = info == nullptr;
 		column.type = info != nullptr ? info->type : Variant::NIL;
 		if (info != nullptr) {
-			column.setter = _find_setter(p_name, info->type);
+			column.setter = _find_setter(column.property, info->type);
 			Dictionary values;
 			if (info->type == Variant::INT && ResourceTreeMapper::get_enum_values(*info, values)) {
 				for (const KeyValue<Variant, Variant> &entry : values) {
@@ -1019,7 +1071,7 @@ public:
 		const Variant::Type cell_type = p_value.get_type();
 		ArrayConvertState state;
 		if (column.type == Variant::OBJECT) {
-			converted = _array_object_from_cell(p_value, properties[column.name], state, value);
+			converted = _array_object_from_cell(p_value, properties[column.property], state, value);
 		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
 			value = *enum_value; // An enum by name.
 			converted = true;
@@ -1028,7 +1080,7 @@ public:
 		} else {
 			converted = DataTable::coerce(column.type, p_value, value);
 			if (converted && (column.type == Variant::ARRAY || column.type == Variant::DICTIONARY)) {
-				value = _array_from_cell_value(value, properties[column.name], current->get(column.name), state);
+				value = _array_from_cell_value(value, properties[column.property], current->get(column.property), state);
 			}
 		}
 		if (!converted) {
@@ -1116,11 +1168,7 @@ Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<Data
 	Ref<DataTable> table;
 	table.instantiate();
 	if (!source.is_customized() && (p_layout.is_valid() || source.class_name != StringName())) {
-		Ref<DataLayout> layout = p_layout;
-		if (layout.is_null()) {
-			layout = _array_make_layout(p_array);
-		}
-		table->set_layout(layout);
+		table->set_layout(source.layout);
 	} else {
 		for (int column = 0; column < source.get_column_count(); column++) {
 			table->add_column(source.get_column_name(column), source.get_column_type(column));
@@ -1181,12 +1229,19 @@ void DataTableArrayIndex::_build() {
 	index.clear();
 	built_size = array.size();
 	for (int i = 0; i < built_size; i++) {
+		const Object *object = array[i];
+		if (object != nullptr) {
+			key_property = DataMapper::find_variable(object, key_column);
+			break;
+		}
+	}
+	for (int i = 0; i < built_size; i++) {
 		Object *object = array[i];
 		if (object == nullptr) {
 			continue;
 		}
 		bool valid = false;
-		const Variant key = object->get(key_column, &valid);
+		const Variant key = object->get(key_property, &valid);
 		if (valid && !index.has(String(key))) {
 			index.insert(String(key), i); // The first element of a key wins.
 		}
@@ -1211,7 +1266,7 @@ int DataTableArrayIndex::_find(const String &p_key) {
 		if (*found < array.size()) {
 			object = array[*found];
 		}
-		if (object != nullptr && String(object->get(key_column)) == p_key) {
+		if (object != nullptr && String(object->get(key_property)) == p_key) {
 			return *found;
 		}
 		built = false;

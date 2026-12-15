@@ -206,9 +206,14 @@ namespace Godot
             {
                 byName.TryAdd(table.GetColumnName(i).ToString(), i);
             }
+            // A column matches its member in any name case: `item_name` is ItemName. The exact name wins.
+            for (int i = 0; i < count; i++)
+            {
+                byName.TryAdd(table.GetColumnName(i).ToString().ToSnakeCase(), i);
+            }
             for (int slot = 0; slot < slots.Length; slot++)
             {
-                if (!byName.TryGetValue(slots[slot].Name, out int column))
+                if (!byName.TryGetValue(slots[slot].Name, out int column) && !byName.TryGetValue(slots[slot].Name.ToSnakeCase(), out column))
                 {
                     continue;
                 }
@@ -242,8 +247,8 @@ namespace Godot
                         break;
                 }
             }
-            // The key column, under the name the file has (columns match ignoring case).
-            if (T.RowKeyColumn.Length != 0 && byName.TryGetValue(T.RowKeyColumn, out int keyColumn))
+            // The key column, under the name the file has (columns match in any name case).
+            if (T.RowKeyColumn.Length != 0 && (byName.TryGetValue(T.RowKeyColumn, out int keyColumn) || byName.TryGetValue(T.RowKeyColumn.ToSnakeCase(), out keyColumn)))
             {
                 table.SetKeyColumn(table.GetColumnName(keyColumn));
                 _hasKey = true;

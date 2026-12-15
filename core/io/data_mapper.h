@@ -98,6 +98,9 @@ public:
 	static Vector<String> split_column(const String &p_column);
 	// A variable name in the form of `p_case` (snake_case is Godot's to_snake_case()).
 	static String convert_name(const String &p_name, DataMapperOptions::NameStyle p_case);
+	// The variable of `p_object` that a column or key `p_name` stands for, in any name case (the rule of from_values_into()).
+	// The exact name wins; `p_name` itself when there is no such variable.
+	static StringName find_variable(const Object *p_object, const StringName &p_name);
 	// One flat row back to a record: `position.x` and `position.y` become `position: {x, y}`; an object of only empty cells is
 	// null. The step behind tables_to_values(), also used by NodeRecords.apply() (#838).
 	static Dictionary group_columns(const Dictionary &p_row);

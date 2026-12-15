@@ -35,11 +35,15 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/error/error_macros.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_array.h"
+#include "core/io/data_table_reader.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/serializer_options.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
+#include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
@@ -279,10 +283,59 @@ struct ErrorCollector {
 	~ErrorCollector() { remove_error_handler(&handler); }
 };
 
+// Property names as C# classes declare them.
+class ArrayTestPascalCost : public Resource {
+	GDCLASS(ArrayTestPascalCost, Resource);
+
+	int unit_price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_unit_price", "value"), &ArrayTestPascalCost::set_unit_price);
+		ClassDB::bind_method(D_METHOD("get_unit_price"), &ArrayTestPascalCost::get_unit_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "UnitPrice"), "set_unit_price", "get_unit_price");
+	}
+
+public:
+	void set_unit_price(int p_value) { unit_price = p_value; }
+	int get_unit_price() const { return unit_price; }
+};
+
+class ArrayTestPascal : public Resource {
+	GDCLASS(ArrayTestPascal, Resource);
+
+	String item_name = "unnamed";
+	int hp = 10;
+	Ref<ArrayTestPascalCost> base_cost;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &ArrayTestPascal::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &ArrayTestPascal::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &ArrayTestPascal::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &ArrayTestPascal::get_hp);
+		ClassDB::bind_method(D_METHOD("set_base_cost", "value"), &ArrayTestPascal::set_base_cost);
+		ClassDB::bind_method(D_METHOD("get_base_cost"), &ArrayTestPascal::get_base_cost);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "ItemName"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "Hp"), "set_hp", "get_hp");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "BaseCost", PROPERTY_HINT_RESOURCE_TYPE, "ArrayTestPascalCost"), "set_base_cost", "get_base_cost");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_hp(int p_value) { hp = p_value; }
+	int get_hp() const { return hp; }
+	void set_base_cost(const Ref<ArrayTestPascalCost> &p_value) { base_cost = p_value; }
+	Ref<ArrayTestPascalCost> get_base_cost() const { return base_cost; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(ArrayTestItem);
+		GDREGISTER_CLASS(ArrayTestPascalCost);
+		GDREGISTER_CLASS(ArrayTestPascal);
 		GDREGISTER_CLASS(ArrayTestCapped);
 		GDREGISTER_CLASS(ArrayTestCondition);
 		GDREGISTER_CLASS(ArrayTestEliteCondition);
@@ -604,7 +657,9 @@ TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one w
 	condition->set_next(condition);
 	{
 		ErrorCollector errors;
+		ERR_PRINT_OFF;
 		const Ref<DataTable> table = DataTable::create_from_array(achievements);
+		ERR_PRINT_ON;
 		CHECK(table.is_valid());
 		int cuts = 0;
 		for (const String &message : errors.messages) {
@@ -613,6 +668,128 @@ TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one w
 		CHECK(cuts == 1);
 	}
 	condition->set_next(Ref<Resource>()); // Free the cycle.
+}
+
+static TypedArray<ArrayTestPascal> make_pascal_items() {
+	register_test_classes();
+	TypedArray<ArrayTestPascal> items;
+	for (int i = 0; i < 2; i++) {
+		Ref<ArrayTestPascalCost> cost;
+		cost.instantiate();
+		cost->set_unit_price(5 + i);
+		Ref<ArrayTestPascal> item;
+		item.instantiate();
+		item->set_item_name(i == 0 ? "Sword" : "Shield");
+		item->set_hp(40 + i);
+		item->set_base_cost(cost);
+		items.push_back(item);
+	}
+	return items;
+}
+
+static PackedStringArray get_column_names(const Ref<DataTable> &p_table) {
+	PackedStringArray names;
+	for (int i = 0; i < p_table->get_column_count(); i++) {
+		names.push_back(p_table->get_column_name(i));
+	}
+	return names;
+}
+
+TEST_CASE("[DataTable][Array] Properties in PascalCase are columns in snake_case and back") {
+	const TypedArray<ArrayTestPascal> items = make_pascal_items();
+	const Ref<DataTable> table = DataTable::create_from_array(items);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "item_name", "hp", "base_cost" }));
+	CHECK(table->get_cell(1, 0) == Variant("Shield"));
+	CHECK(table->get_cell(1, 1) == Variant(41));
+	CHECK(table->has_cell(0, 2));
+
+	TypedArray<ArrayTestPascal> back;
+	REQUIRE(table->fill_array(back) == OK);
+	REQUIRE(back.size() == 2);
+	const Ref<ArrayTestPascal> shield = back[1];
+	CHECK(shield->get_item_name() == "Shield");
+	CHECK(shield->get_hp() == 41);
+	REQUIRE(shield->get_base_cost().is_valid());
+	CHECK(shield->get_base_cost()->get_unit_price() == 6);
+
+	const TypedArray<ArrayTestPascal> none;
+	CHECK(get_column_names(DataTable::create_from_array(none)) == PackedStringArray({ "item_name", "hp", "base_cost" }));
+	CHECK(Ref<ArrayTestPascal>(DataTableArrayIndex::create(items, "item_name")->get_by_key("Shield")) == Ref<ArrayTestPascal>(items[1]));
+}
+
+TEST_CASE("[DataTable][Array] The options give the name case and the selection of PascalCase properties") {
+	const TypedArray<ArrayTestPascal> items = make_pascal_items();
+	Ref<DataMapperOptions> options;
+	options.instantiate();
+	options->set_name_case(DataMapperOptions::NAME_CASE_AS_DECLARED);
+	Ref<DataTable> table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "ItemName", "Hp", "BaseCost" }));
+	CHECK(table->get_cell(0, 0) == Variant("Sword"));
+	options->set_name_case(DataMapperOptions::NAME_CASE_CAMEL);
+	table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+	CHECK(get_column_names(table) == PackedStringArray({ "itemName", "hp", "baseCost" }));
+	TypedArray<ArrayTestPascal> back;
+	REQUIRE(table->fill_array(back) == OK);
+	REQUIRE(back.size() == 2);
+	CHECK(Ref<ArrayTestPascal>(back[0])->get_item_name() == "Sword");
+
+	// The selection takes the declared name and every other case form; the columns keep the name case.
+	options->set_name_case(DataMapperOptions::NAME_CASE_SNAKE);
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	options->set_selection(selection);
+	for (const char *name : { "ItemName", "item_name", "itemName" }) {
+		selection->set_properties(PackedStringArray({ name, "BaseCost.UnitPrice" }));
+		table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+		REQUIRE(table.is_valid());
+		CHECK(get_column_names(table) == PackedStringArray({ "item_name", "base_cost.unit_price" }));
+		CHECK(table->get_cell(1, 0) == Variant("Shield"));
+		CHECK(table->get_cell(1, 1) == Variant(6));
+	}
+	TypedArray<ArrayTestPascal> nested;
+	REQUIRE(table->fill_array(nested) == OK);
+	REQUIRE(nested.size() == 2);
+	REQUIRE(Ref<ArrayTestPascal>(nested[1])->get_base_cost().is_valid());
+	CHECK(Ref<ArrayTestPascal>(nested[1])->get_base_cost()->get_unit_price() == 6);
+
+	// A layout of the caller names the columns.
+	const Ref<DataLayout> layout = DataLayout::create_from_record(Dictionary{ { "item_name", "" }, { "hp", 1 } });
+	table = DataTable::create_from_array(items, layout);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "item_name", "hp" }));
+	CHECK(table->get_cell(1, 1) == Variant(41));
+	CHECK(table->get_cell(0, 0) == Variant("Sword"));
+}
+
+static bool stop_at_shield(Object *p_target) {
+	return String(p_target->get("ItemName")) == "Shield";
+}
+
+TEST_CASE("[DataTable][Array] A file fills objects with properties in PascalCase") {
+	const Ref<DataTable> table = DataTable::create_from_array(make_pascal_items());
+	REQUIRE(table.is_valid());
+	const String path = TestUtils::get_temp_path("pascal.gdtable");
+	REQUIRE(table->save(path) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	Ref<ArrayTestPascal> item;
+	item.instantiate();
+	CHECK(reader->read_object(item.ptr()) == OK);
+	CHECK(item->get_item_name() == "Sword");
+	CHECK(item->get_hp() == 40);
+	// Another class in the same reader finds its own properties.
+	Ref<ArrayTestItem> snake;
+	snake.instantiate();
+	CHECK(reader->read_object(snake.ptr()) == OK);
+	CHECK(snake->get_item_name() == "Shield");
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->read_each_into(item.ptr(), callable_mp_static(&stop_at_shield)) == 2);
+	CHECK(item->get_item_name() == "Shield");
+	reader->close();
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestDataTableArray

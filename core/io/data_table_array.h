@@ -41,6 +41,7 @@ class DataTableArrayIndex : public RefCounted {
 
 	Array array;
 	StringName key_column;
+	StringName key_property; // The declared name of the key column in the elements (`ItemId` for `item_id`).
 	HashMap<String, int> index;
 	bool built = false;
 	int built_size = 0;

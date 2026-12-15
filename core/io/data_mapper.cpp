@@ -199,6 +199,24 @@ static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r
 	}
 }
 
+StringName DataMapper::find_variable(const Object *p_object, const StringName &p_name) {
+	ERR_FAIL_NULL_V(p_object, p_name);
+	List<PropertyInfo> list;
+	p_object->get_property_list(&list);
+	for (const PropertyInfo &info : list) {
+		if (info.name == p_name) {
+			return p_name;
+		}
+	}
+	const String snake = String(p_name).to_snake_case();
+	for (const PropertyInfo &info : list) {
+		if (_is_mapped_property(info) && info.name.to_snake_case() == snake) {
+			return info.name;
+		}
+	}
+	return p_name;
+}
+
 static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValue> &r_values) {
 	const int dot = p_class_enum.rfind_char('.');
 	if (dot > 0) {

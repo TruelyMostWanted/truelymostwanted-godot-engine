@@ -94,6 +94,11 @@ class DataTableReader : public RefCounted {
 	// The columns so far; a cursor may add columns while reading. Their names, as the keys of the row dictionaries, and
 	// the types the cells convert to (the layout, else what the file declares).
 	LocalVector<StringName> names;
+	// The columns as properties of the objects read_object() and read_each_into() fill; looked up once per class and column.
+	LocalVector<StringName> target_columns;
+	LocalVector<StringName> target_properties;
+	StringName target_class;
+	ObjectID target_script;
 	LocalVector<Variant> keys;
 	LocalVector<Variant::Type> types;
 	DataTableRowCapture capture{ names };
@@ -110,6 +115,7 @@ class DataTableReader : public RefCounted {
 	// The next row into `capture`, converted to the column types unless `p_convert` is false (skipped). A read error closes the
 	// reader.
 	Error _read_next(bool p_convert);
+	void _find_target_properties(Object *p_target);
 	// The cells of the row in `capture`.
 	Dictionary _get_row() const;
 	// Opens the cursor again and reads forward to `p_row` (cursors that cannot seek).

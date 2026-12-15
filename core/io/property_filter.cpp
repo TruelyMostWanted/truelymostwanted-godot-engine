@@ -106,10 +106,21 @@ bool PropertyFilter::select(const LocalVector<Property> &p_available, const Pack
 	if (p_filter.is_empty()) {
 		return false;
 	}
-	HashSet<String> available;
+	// An entry matches in any name case (`ItemName` is the column `item_name`); the exact name wins.
+	HashMap<String, String> available;
 	for (const Property &property : p_available) {
-		available.insert(property.name);
+		available.insert(property.name, property.name);
 	}
+	for (const Property &property : p_available) {
+		const String snake = property.name.to_snake_case();
+		if (!available.has(snake)) {
+			available.insert(snake, property.name);
+		}
+	}
+	const auto find = [&available](const String &p_name) {
+		const String *found = available.getptr(p_name);
+		return found != nullptr ? found : available.getptr(p_name.to_snake_case());
+	};
 	LocalVector<String> matches; // In filter order, with duplicates.
 	for (const String &entry : p_filter) {
 		String prefix, value;
@@ -120,8 +131,9 @@ bool PropertyFilter::select(const LocalVector<Property> &p_available, const Pack
 		}
 		if (prefix == "p") {
 			const String root = value.get_slicec('.', 0);
-			if (available.has(root)) {
-				matches.push_back(value);
+			const String *found = find(root);
+			if (found != nullptr) {
+				matches.push_back(*found + value.substr(root.length()));
 			} else {
 				WARN_PRINT(vformat("The property filter entry \"%s\": there is no stored property \"%s\".", entry, root));
 			}
@@ -132,8 +144,9 @@ bool PropertyFilter::select(const LocalVector<Property> &p_available, const Pack
 				continue;
 			}
 			for (const String &name : declared) {
-				if (available.has(name)) {
-					matches.push_back(name);
+				const String *found = find(name);
+				if (found != nullptr) {
+					matches.push_back(*found);
 				}
 			}
 		} else {

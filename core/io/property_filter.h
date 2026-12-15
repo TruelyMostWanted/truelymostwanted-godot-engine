@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/serializer_options.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/variant.h"

@@ -30,6 +30,7 @@
 
 #include "data_table_reader.h"
 
+#include "core/io/data_mapper.h"
 #include "core/io/data_table.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -113,7 +114,7 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
 	const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path);
 	if (opener == nullptr) {
-		context.error = "No DataTable format reads the file.";
+		context.error = "A DataTableReader reads .gdtable, SQLite, CSV and JSON files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
 		return nullptr;
 	}
 	DataTableRowCursor *opened = opener(path, context);
@@ -355,15 +356,38 @@ Error DataTableReader::read_rows(const Ref<DataTable> &p_table, int p_max_rows, 
 	return err;
 }
 
+void DataTableReader::_find_target_properties(Object *p_target) {
+	const StringName class_name = p_target->get_class_name();
+	const Variant script = p_target->get_script();
+	const ObjectID script_id = script.get_type() == Variant::OBJECT && script.operator Object *() != nullptr ? script.operator Object *()->get_instance_id() : ObjectID();
+	if (class_name != target_class || script_id != target_script) {
+		target_class = class_name;
+		target_script = script_id;
+		target_columns.clear();
+		target_properties.clear();
+	}
+	for (uint32_t i = 0; i < names.size(); i++) {
+		if (i == target_columns.size()) {
+			target_columns.push_back(StringName());
+			target_properties.push_back(StringName());
+		}
+		if (target_columns[i] != names[i]) {
+			target_columns[i] = names[i];
+			target_properties[i] = DataMapper::find_variable(p_target, names[i]);
+		}
+	}
+}
+
 Error DataTableReader::read_object(Object *p_target) {
 	ERR_FAIL_NULL_V(p_target, ERR_INVALID_PARAMETER);
 	const Error err = _read_next(true);
 	if (err != OK) {
 		return err;
 	}
+	_find_target_properties(p_target);
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
 		if (capture.present[i]) {
-			p_target->set(names[i], capture.values[i]);
+			p_target->set(target_properties[i], capture.values[i]);
 		}
 	}
 	return OK;
@@ -380,11 +404,14 @@ int64_t DataTableReader::read_each_into(Object *p_target, const Callable &p_call
 		if (_read_next(true) != OK) {
 			break;
 		}
+		if (initial.size() < capture.values.size()) {
+			_find_target_properties(p_target);
+		}
 		for (uint32_t i = initial.size(); i < capture.values.size(); i++) {
-			initial.push_back(p_target->get(names[i]));
+			initial.push_back(p_target->get(target_properties[i]));
 		}
 		for (uint32_t i = 0; i < capture.values.size(); i++) {
-			p_target->set(names[i], capture.present[i] ? capture.values[i] : initial[i]);
+			p_target->set(target_properties[i], capture.present[i] ? capture.values[i] : initial[i]);
 		}
 		rows++;
 		const Variant target_arg(p_target);
