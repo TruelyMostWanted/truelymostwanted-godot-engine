@@ -44,6 +44,8 @@
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/io/resource_text_serializer.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -74,6 +76,27 @@ static Ref<DataSyntaxHighlighter> _create_yaml_data_highlighter() {
 	return highlighter;
 }
 #endif // ADVANCED_GUI_DISABLED
+
+static Error _write_yaml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	if (!p_indent.is_empty()) {
+		options.indent = p_indent;
+	}
+	return YAML::write_text(p_values, options, r_text, r_error);
+}
+
+static Error _read_yaml_values(const String &p_text, Variant &r_values, String &r_error) {
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(p_text, parsed);
+	if (parsed.error != OK) {
+		r_error = vformat("line %d, column %d: %s", parsed.line, parsed.column, parsed.message);
+		return ERR_PARSE_ERROR;
+	}
+	// An empty file (or one with only comments) is an empty mapping; a file of several documents gives the first.
+	const bool empty = p_text.strip_edges().is_empty() || parsed.documents.is_empty() || parsed.documents[0].get_type() == Variant::NIL;
+	r_values = empty ? Variant(Dictionary()) : parsed.documents[0];
+	return OK;
+}
 
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_yaml;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_yaml;
@@ -117,6 +140,8 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
 	resource_saver_text_data_yaml.instantiate("YAML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
+
+	TextValues::register_format(TextValues::FORMAT_YAML, &_write_yaml_values, &_read_yaml_values);
 }
 
 void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
@@ -132,6 +157,7 @@ void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	TextValues::unregister_format(TextValues::FORMAT_YAML);
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_yaml);
 	resource_loader_text_data_yaml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_yaml);

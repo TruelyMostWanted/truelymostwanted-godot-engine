@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_sprite_sheet)
 
+#include "core/config/project_settings.h"
 #include "core/io/image.h"
 #include "core/io/json.h"
 #include "scene/resources/gradient_texture.h"
@@ -173,7 +174,7 @@ TEST_CASE("[SceneTree][SpriteSheet] JSON round-trips with order and a prefixed t
 	Ref<SpriteSheet> atlas = make_atlas(sheet, "mods://icons/sheet.png");
 	atlas->set_region_margin("Gem", Rect2i(1, 2, 3, 4));
 
-	const String json = atlas->to_text(ResourceTextSerializer::FORMAT_JSON);
+	const String json = atlas->to_text(SpriteSheet::TEXT_FORMAT_JSON);
 	CHECK(json.contains("\"TexturePath\": \"mods://icons/sheet.png\""));
 	CHECK(json.find("My_Sprite") < json.find("Coin"));
 	CHECK(json.find("Coin") < json.find("Gem"));
@@ -184,10 +185,10 @@ TEST_CASE("[SceneTree][SpriteSheet] JSON round-trips with order and a prefixed t
 	copy.instantiate();
 	copy->set_texture(sheet);
 	copy->set_texture_path("mods://icons/sheet.png");
-	CHECK(copy->load_from_text(json, ResourceTextSerializer::FORMAT_JSON) == OK);
+	CHECK(copy->load_from_text(json, SpriteSheet::TEXT_FORMAT_JSON) == OK);
 	check_same_regions(atlas, copy);
 	CHECK(copy->get_texture_path() == "mods://icons/sheet.png");
-	CHECK(copy->to_text(ResourceTextSerializer::FORMAT_JSON) == json);
+	CHECK(copy->to_text(SpriteSheet::TEXT_FORMAT_JSON) == json);
 
 	// Unknown keys are ignored.
 	String path;
@@ -208,23 +209,26 @@ TEST_CASE("[SceneTree][SpriteSheet] to_text uses a JSON format and rejects other
 	Ref<ImageTexture> sheet = make_sheet();
 	Ref<SpriteSheet> atlas = make_atlas(sheet);
 
-	Ref<JSON> json_format;
-	json_format.instantiate();
-	json_format->set_indent("\t");
-	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format).contains("\n\t\"AtlasImages\""));
-	json_format->set_indent("");
-	const String one_line = atlas->to_text(ResourceTextSerializer::FORMAT_JSON, json_format);
+	// The indentation is the Project Setting of the text formats.
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String indent_setting = "filesystem/resources/text_formats/indent";
+	const Variant old_indent = settings->get_setting(indent_setting);
+	settings->set_setting(indent_setting, "\t");
+	CHECK(atlas->to_text(SpriteSheet::TEXT_FORMAT_JSON).contains("\n\t\"AtlasImages\""));
+	settings->set_setting(indent_setting, "");
+	const String one_line = atlas->to_text(SpriteSheet::TEXT_FORMAT_JSON);
+	settings->set_setting(indent_setting, old_indent);
 	CHECK_FALSE(one_line.contains("\n"));
 
 	Ref<SpriteSheet> copy = make_atlas(sheet);
 	copy->clear_regions();
-	CHECK(copy->load_from_text(one_line, ResourceTextSerializer::FORMAT_JSON) == OK);
+	CHECK(copy->load_from_text(one_line, SpriteSheet::TEXT_FORMAT_JSON) == OK);
 	check_same_regions(atlas, copy);
 
 	ERR_PRINT_OFF;
-	CHECK(atlas->to_text(ResourceTextSerializer::FORMAT_XML).is_empty());
-	CHECK(copy->load_from_text("<SpriteSheet/>", ResourceTextSerializer::FORMAT_XML) == ERR_UNAVAILABLE);
-	CHECK(copy->load_from_text("", ResourceTextSerializer::FORMAT_TOML) == ERR_UNAVAILABLE);
+	CHECK(atlas->to_text(SpriteSheet::TextFormat(3)).is_empty());
+	CHECK(copy->load_from_text("<SpriteSheet/>", SpriteSheet::TextFormat(3)) == ERR_UNAVAILABLE);
+	CHECK(copy->load_from_text("", SpriteSheet::TextFormat(4)) == ERR_UNAVAILABLE);
 	ERR_PRINT_ON;
 	check_same_regions(atlas, copy);
 }
@@ -235,33 +239,33 @@ TEST_CASE("[SceneTree][SpriteSheet] CSV and INI round-trip") {
 	atlas->set_region("Name, with comma", Rect2i(0, 40, 10, 10));
 
 	SUBCASE("CSV without margins") {
-		const String csv = atlas->to_text(ResourceTextSerializer::FORMAT_CSV);
+		const String csv = atlas->to_text(SpriteSheet::TEXT_FORMAT_CSV);
 		CHECK(csv.begins_with("TexturePath,res://ui/icons.png\nName,X,Y,Width,Height\nMy_Sprite,0,0,100,40\n"));
 		Ref<SpriteSheet> copy = make_atlas(sheet);
 		copy->clear_regions();
-		CHECK(copy->load_from_text(csv, ResourceTextSerializer::FORMAT_CSV) == OK);
+		CHECK(copy->load_from_text(csv, SpriteSheet::TEXT_FORMAT_CSV) == OK);
 		check_same_regions(atlas, copy);
-		CHECK(copy->to_text(ResourceTextSerializer::FORMAT_CSV) == csv);
+		CHECK(copy->to_text(SpriteSheet::TEXT_FORMAT_CSV) == csv);
 	}
 
 	SUBCASE("CSV with margins") {
 		atlas->set_region_margin("Coin", Rect2i(1, 1, 2, 2));
-		const String csv = atlas->to_text(ResourceTextSerializer::FORMAT_CSV);
+		const String csv = atlas->to_text(SpriteSheet::TEXT_FORMAT_CSV);
 		CHECK(csv.contains("Name,X,Y,Width,Height,MarginX,MarginY,SourceWidth,SourceHeight\n"));
 		Ref<SpriteSheet> copy = make_atlas(sheet);
-		CHECK(copy->load_from_text(csv, ResourceTextSerializer::FORMAT_CSV) == OK);
+		CHECK(copy->load_from_text(csv, SpriteSheet::TEXT_FORMAT_CSV) == OK);
 		check_same_regions(atlas, copy);
 	}
 
 	SUBCASE("INI") {
 		atlas->set_region_margin("Gem", Rect2i(0, 0, 4, 0));
-		const String ini = atlas->to_text(ResourceTextSerializer::FORMAT_INI);
+		const String ini = atlas->to_text(SpriteSheet::TEXT_FORMAT_INI);
 		CHECK(ini.begins_with("[Atlas]\nTexturePath=res://ui/icons.png\n\n[My_Sprite]\nX=0\nY=0\nWidth=100\nHeight=40\n"));
 		Ref<SpriteSheet> copy = make_atlas(sheet);
 		copy->clear_regions();
-		CHECK(copy->load_from_text(ini, ResourceTextSerializer::FORMAT_INI) == OK);
+		CHECK(copy->load_from_text(ini, SpriteSheet::TEXT_FORMAT_INI) == OK);
 		check_same_regions(atlas, copy);
-		CHECK(copy->to_text(ResourceTextSerializer::FORMAT_INI) == ini);
+		CHECK(copy->to_text(SpriteSheet::TEXT_FORMAT_INI) == ini);
 	}
 }
 

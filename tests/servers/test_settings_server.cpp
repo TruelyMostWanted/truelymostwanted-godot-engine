@@ -260,7 +260,7 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/folder"));
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/apply_on_startup"));
 	CHECK(manager->get_storage_folder() == "user://settings");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_INI);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_INI);
 
 	TestDomainServer *server = memnew(TestDomainServer);
 	CHECK(manager->register_server(server) == OK);
@@ -271,10 +271,10 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 
 	// The format is an enum; a name written by hand into project.godot is accepted too.
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_JSON);
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
 	CHECK(server->get_file_path() == "user://settings/test_domain.json");
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", "json");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
 
 	TestDomainServer *duplicate = memnew(TestDomainServer);

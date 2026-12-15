@@ -35,7 +35,6 @@
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/os/mutex.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
@@ -207,9 +206,20 @@ public:
 	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
-	// CSV text without options uses the delimiter (`,`, `;` or tab) found in its header row.
-	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>());
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	// The text formats of a catalog. The numbers are the ones of the former ResourceTextSerializer.Format.
+	enum TextFormat {
+		TEXT_FORMAT_JSON = 0,
+		TEXT_FORMAT_INI = 1,
+		TEXT_FORMAT_CSV = 2,
+		TEXT_FORMAT_XML = 3,
+		TEXT_FORMAT_TOML = 4,
+		TEXT_FORMAT_YAML = 5,
+	};
+
+	// The text options are the Project Settings of the format. CSV text reads the delimiter (`,`, `;` or tab) found in its
+	// header row and writes the delimiter of the Project Settings. TOML and YAML need their module (ERR_UNAVAILABLE without).
+	Error load_from_text(const String &p_text, TextFormat p_format);
+	String to_text(TextFormat p_format) const;
 	Error load_from_file(const String &p_path);
 	Error save_to_file(const String &p_path);
 
@@ -290,3 +300,5 @@ public:
 	// Also the text formats, so catalogs edited in the editor save back to their file.
 	virtual bool recognize_path(const Ref<Resource> &p_resource, const String &p_path) const override;
 };
+
+VARIANT_ENUM_CAST(LocalizationCatalog::TextFormat);

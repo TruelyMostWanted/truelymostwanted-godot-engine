@@ -14,7 +14,7 @@
 		catalog.set_text("HELLO", "de", "Hallo!", "menu")
 		catalog.set_plural_texts("APPLE", "de", ["%d Apfel", "%d Äpfel"])
 		print(catalog.get_plural_text("APPLE", "de", 3) % 3) # 3 Äpfel
-		print(catalog.to_text(ResourceTextSerializer.FORMAT_JSON))
+		print(catalog.to_text(LocalizationCatalog.TEXT_FORMAT_JSON))
 		[/gdscript]
 		[csharp]
 		var catalog = new TextLocalizationCatalog();
@@ -23,7 +23,7 @@
 		catalog.SetText("HELLO", "de", "Hallo!", "menu");
 		catalog.SetPluralTexts("APPLE", "de", ["%d Apfel", "%d Äpfel"]);
 		GD.Print(catalog.GetPluralText("APPLE", "de", 3)); // %d Äpfel
-		GD.Print(catalog.ToText(ResourceTextSerializer.Format.Json));
+		GD.Print(catalog.ToText(LocalizationCatalog.TextFormat.Json));
 		[/csharp]
 		[/codeblocks]
 	</description>

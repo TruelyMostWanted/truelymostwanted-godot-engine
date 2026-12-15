@@ -30,6 +30,7 @@
 
 #include "csv_format.h"
 
+#include "core/io/csv_text.h"
 #include "core/io/data_table_schema.h"
 #include "core/io/ini_format.h"
 #include "core/io/resource_text_serializer.h"
@@ -764,79 +765,11 @@ void CSV::_bind_methods() {
 // CSV.
 
 Vector<Vector<String>> CSV::parse_rows(const String &p_text, char32_t p_delimiter) {
-	// An unclosed quote takes the rest of the text as its cell.
-	Vector<Vector<String>> rows;
-	String error;
-	int error_line = 0;
-	CSV::parse_rows(p_text, p_delimiter, rows, error, error_line);
-	return rows;
+	return CSVText::parse_rows(p_text, p_delimiter);
 }
 
 Error CSV::parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line) {
-	r_rows.clear();
-	Vector<String> row;
-	String cell;
-	bool in_quotes = false;
-	bool row_has_content = false;
-	int line = 1;
-	int quote_line = 0;
-	int start = 0;
-	if (!p_text.is_empty() && p_text[0] == 0xFEFF) {
-		start = 1; // UTF-8 byte order mark.
-	}
-	const int length = p_text.length();
-	for (int i = start; i < length; i++) {
-		const char32_t c = p_text[i];
-		if (c == '\n') {
-			line++;
-		}
-		if (in_quotes) {
-			if (c == '"') {
-				if (i + 1 < length && p_text[i + 1] == '"') {
-					cell += '"';
-					i++;
-				} else {
-					in_quotes = false;
-				}
-			} else {
-				cell += c;
-			}
-			continue;
-		}
-		if (c == '"' && cell.is_empty()) {
-			in_quotes = true;
-			quote_line = line;
-			row_has_content = true;
-		} else if (c == p_delimiter) {
-			row.push_back(cell);
-			cell = String();
-			row_has_content = true;
-		} else if (c == '\n' || c == '\r') {
-			if (c == '\r' && i + 1 < length && p_text[i + 1] == '\n') {
-				i++;
-				line++;
-			}
-			if (row_has_content || !cell.is_empty()) {
-				row.push_back(cell);
-				r_rows.push_back(row);
-			}
-			row.clear();
-			cell = String();
-			row_has_content = false;
-		} else {
-			cell += c;
-		}
-	}
-	if (row_has_content || !cell.is_empty()) {
-		row.push_back(cell);
-		r_rows.push_back(row);
-	}
-	if (in_quotes) {
-		r_error = vformat("Line %d: the quoted cell is not closed.", quote_line);
-		r_error_line = quote_line;
-		return ERR_PARSE_ERROR;
-	}
-	return OK;
+	return CSVText::parse_rows(p_text, p_delimiter, r_rows, r_error, r_error_line);
 }
 
 char32_t CSV::get_delimiter_char(const ResourceTextSerializer::Options &p_options) {
@@ -851,22 +784,7 @@ char32_t CSV::get_delimiter_char(const ResourceTextSerializer::Options &p_option
 }
 
 String CSV::write_row(const Vector<String> &p_cells, char32_t p_delimiter) {
-	String line;
-	if (p_cells.size() == 1 && p_cells[0].is_empty()) {
-		return "\"\"\n"; // An empty line is no row when reading.
-	}
-	for (int i = 0; i < p_cells.size(); i++) {
-		if (i > 0) {
-			line += p_delimiter;
-		}
-		const String &cell = p_cells[i];
-		if (cell.contains_char(p_delimiter) || cell.contains_char('"') || cell.contains_char('\n') || cell.contains_char('\r') || cell != cell.strip_edges()) {
-			line += "\"" + cell.replace("\"", "\"\"") + "\"";
-		} else {
-			line += cell;
-		}
-	}
-	return line + "\n";
+	return CSVText::write_row(p_cells, p_delimiter);
 }
 
 static bool _is_simple_csv_type(Variant::Type p_type) {

@@ -1108,22 +1108,54 @@ String XML::get_marker_type(const String &p_text) {
 	return ResourceTextSerializer::is_resource_type(type) ? type : String();
 }
 
+static String _xml_write_tree(const Dictionary &p_tree, const String &p_indent, bool p_declaration) {
+	Ref<XMLRecordWriter> writer;
+	writer.instantiate();
+	writer->set_indent(p_indent);
+	if (p_declaration) {
+		writer->write_declaration();
+	}
+	writer->begin_element(XML_ROOT);
+	_xml_write_map(writer.ptr(), p_tree);
+	writer->end_all();
+	return writer->get_output();
+}
+
+Error XML::write_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The values of an XML file must be a Dictionary.";
+		return ERR_INVALID_DATA;
+	}
+	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	r_text = _xml_write_tree(p_values, p_indent.is_empty() ? options.indent : p_indent, options.xml_declaration);
+	return OK;
+}
+
+Error XML::read_tree(const String &p_text, Variant &r_values, String &r_error) {
+	XMLTreeReader reader;
+	if (_xml_open(p_text, reader.parser) != OK || !_xml_find_root(reader.parser)) {
+		r_error = "The XML has no root element.";
+		return ERR_PARSE_ERROR;
+	}
+	String key;
+	if (!reader.read_element(0, key, r_values)) {
+		r_error = "XML parse error: " + reader.error;
+		return ERR_PARSE_ERROR;
+	}
+	if (r_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The root element of the XML must contain one element per property.";
+		return ERR_INVALID_DATA;
+	}
+	return OK;
+}
+
 Error XML::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
 	Dictionary tree;
 	const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
 	if (err != OK) {
 		return err;
 	}
-	Ref<XMLRecordWriter> writer;
-	writer.instantiate();
-	writer->set_indent(p_options.indent);
-	if (p_options.xml_declaration) {
-		writer->write_declaration();
-	}
-	writer->begin_element(XML_ROOT);
-	_xml_write_map(writer.ptr(), tree);
-	writer->end_all();
-	r_text = writer->get_output();
+	r_text = _xml_write_tree(tree, p_options.indent, p_options.xml_declaration);
 	return OK;
 }
 
@@ -1134,20 +1166,10 @@ Error XML::parse_resource(const String &p_text, const String &p_type_hint, Ref<R
 		return ERR_FILE_UNRECOGNIZED;
 	}
 
-	XMLTreeReader reader;
-	if (_xml_open(p_text, reader.parser) != OK || !_xml_find_root(reader.parser)) {
-		r_error = "The XML has no root element.";
-		return ERR_PARSE_ERROR;
-	}
-	String key;
 	Variant tree;
-	if (!reader.read_element(0, key, tree)) {
-		r_error = "XML parse error: " + reader.error;
-		return ERR_PARSE_ERROR;
-	}
-	if (tree.get_type() != Variant::DICTIONARY) {
-		r_error = "The root element of the XML must contain one element per property.";
-		return ERR_INVALID_DATA;
+	const Error err = read_tree(p_text, tree, r_error);
+	if (err != OK) {
+		return err;
 	}
 	return ResourceTextSerializer::decode_resource(tree, hint, r_resource, r_error);
 }

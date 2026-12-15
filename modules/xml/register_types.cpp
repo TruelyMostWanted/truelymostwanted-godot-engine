@@ -35,12 +35,34 @@
 #include "xml_serializer.h"
 #include "xml_writer.h"
 
+#include "core/io/text_values.h"
+#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/data/editor_data_formats.h"
 #include "editor/xml_editor_format.h"
 #endif // TOOLS_ENABLED
+
+// The values of XML are the element tree of an XML document (name, attributes, children, text).
+static Error _write_xml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The values of an XML file must be a Dictionary.";
+		return ERR_INVALID_DATA;
+	}
+	return XML::write_text(p_values, Ref<SerializerOptions>(), Ref<XML>(), r_text, r_error);
+}
+
+static Error _read_xml_values(const String &p_text, Variant &r_values, String &r_error) {
+	Dictionary data;
+	int line = 0;
+	if (XML::parse_text(p_text, data, r_error, line) != OK) {
+		r_error = vformat("line %d: %s", line, r_error);
+		return ERR_PARSE_ERROR;
+	}
+	r_values = data;
+	return OK;
+}
 
 void initialize_xml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
@@ -63,6 +85,8 @@ void initialize_xml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(XMLWriter);
 	GDREGISTER_ABSTRACT_CLASS(XMLSerializer);
 	GDREGISTER_ABSTRACT_CLASS(XMLDeserializer);
+
+	TextValues::register_format(TextValues::FORMAT_XML, &_write_xml_values, &_read_xml_values);
 }
 
 void uninitialize_xml_module(ModuleInitializationLevel p_level) {
@@ -78,5 +102,6 @@ void uninitialize_xml_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	TextValues::unregister_format(TextValues::FORMAT_XML);
 	XMLOptions::unregister_settings();
 }
