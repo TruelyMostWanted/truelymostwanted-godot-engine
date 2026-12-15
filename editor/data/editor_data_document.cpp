@@ -203,12 +203,12 @@ int64_t EditorDataDocument::get_max_file_size() {
 }
 
 bool EditorDataDocument::is_too_large(const Ref<Resource> &p_resource) {
-	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
-	if (!format) {
+	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+	if (!file) {
 		return false;
 	}
 	const int64_t limit = get_max_file_size();
-	if (format->get_parsed_text().length() > limit) {
+	if (get_text_of(file).length() > limit) {
 		return true;
 	}
 	const String path = p_resource->get_path();

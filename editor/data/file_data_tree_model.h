@@ -88,7 +88,6 @@ private:
 	void _get_children(const Variant &p_node, LocalVector<Child> &r_children, bool p_list_items = false) const;
 	Variant _get_root() const;
 	bool _resolve(const PackedStringArray &p_path, Variant &r_node) const;
-	bool _has_table_in(const Variant &p_node, int p_depth) const;
 	void _find_in(const Variant &p_node, const String &p_query, int p_max, PackedStringArray &r_path, Vector<PackedStringArray> &r_paths) const;
 	// The path of the format tree for a path of the model (XML: "@id" is attributes/id, an index is children/<index>).
 	PackedStringArray _to_edit_path(const PackedStringArray &p_path) const;
@@ -100,8 +99,6 @@ public:
 	static Ref<EditorDataFormat> get_format_of(const Ref<Resource> &p_resource);
 	// A resource the dock takes: a data text file with a format that nests or holds sections, not a CSV.
 	static bool is_tree_file(const Ref<Resource> &p_resource);
-	// True above the largest file the docks read (Project Setting `data_files/docks/max_file_size_mb`).
-	static bool is_too_large(const Ref<Resource> &p_resource);
 
 	// JSON reads every number as a float. True if the JSON text writes a number of the key `p_key` with a decimal point
 	// or an exponent (`"price": 120.0`): its whole numbers then stay floats, the others become ints (the type of the file).
@@ -140,9 +137,6 @@ public:
 	String format_path(const PackedStringArray &p_path) const;
 	// Paths of the nodes whose key or value contains `p_query` (case-insensitive), depth-first in file order, at most `p_max`.
 	Vector<PackedStringArray> find(const String &p_query, int p_max) const;
-	// True if the file holds a table that the Tables dock shows: numbered INI sections, a single record of plain values, a list of
-	// records with a shared key, an XML element with two or more elements of one tag.
-	bool holds_table() const;
 
 	// The children of the node at `p_path` that are attributes, in file order.
 	// With a DataLayout on the node (#876 L1), an attribute that has a column in it takes the column type, and its value

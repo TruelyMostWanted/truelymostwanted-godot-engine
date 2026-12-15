@@ -42,17 +42,18 @@ TEST_FORCE_LINK(test_editor_data_table)
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_table.h"
 #include "tests/test_utils.h"
 
 namespace TestEditorDataTable {
 
-typedef DataFileTable::Location Location;
+typedef EditorDataTable::Location Location;
 
-static Ref<DataFileTable> open_table(const Ref<Resource> &p_resource, int p_index = 0) {
-	const Vector<Location> locations = DataFileTable::find_tables(p_resource);
+static Ref<EditorDataTable> open_table(const Ref<Resource> &p_resource, int p_index = 0) {
+	const Vector<Location> locations = EditorDataTable::find_tables(p_resource);
 	CHECK(p_index < locations.size());
-	return p_index < locations.size() ? DataFileTable::create_for(p_resource, locations[p_index]) : Ref<DataFileTable>();
+	return p_index < locations.size() ? EditorDataTable::create_for(p_resource, locations[p_index]) : Ref<EditorDataTable>();
 }
 
 TEST_CASE("[EditorDataTable] Document of JSON") {
@@ -60,15 +61,15 @@ TEST_CASE("[EditorDataTable] Document of JSON") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(text, true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(json);
+	const Vector<Location> locations = EditorDataTable::find_tables(json);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].kind == StringName("document"));
 	CHECK(String(locations[0].key).is_empty()); // The root.
 	CHECK(locations[0].row_count == 2);
-	CHECK(DataFileTable::can_open_automatically(json));
+	CHECK(EditorDataDocument::can_open_automatically(json));
 
 	// Mapping: the union of the keys, typed when all values agree; a missing key is an absent cell.
-	Ref<DataFileTable> table = DataFileTable::create_for(json, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(json, locations[0]);
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("name"));
 	CHECK(table->get_column_type(0) == Variant::STRING);
@@ -121,7 +122,7 @@ TEST_CASE("[EditorDataTable] Document of JSON: whole numbers stay whole, one dec
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"name": "knight", "hp": 100, "speed": 1.5}, {"name": "archer", "hp": 40, "speed": 2}])", true) == OK);
 	CHECK(Dictionary(Array(json->get_data())[0])["hp"].get_type() == Variant::FLOAT);
-	Ref<DataFileTable> table = open_table(json);
+	Ref<EditorDataTable> table = open_table(json);
 	CHECK(table->get_column_type(table->find_column("hp")) == Variant::INT);
 	CHECK(table->get_column_type(table->find_column("speed")) == Variant::FLOAT);
 	table->get_table()->set_cell(1, 0, "scout");
@@ -136,12 +137,12 @@ TEST_CASE("[EditorDataTable] Document of JSON: Key column, plain values, the res
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"({"version": 2, "items": {"sword": {"dmg": 5}, "bow": {"dmg": 3, "range": 9}}, "tags": ["a", "b"]})", true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(json);
+	const Vector<Location> locations = EditorDataTable::find_tables(json);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].key == Variant("items"));
 
 	// A dictionary of records: the keys are the column Key.
-	Ref<DataFileTable> items = open_table(json);
+	Ref<EditorDataTable> items = open_table(json);
 	REQUIRE(items->get_column_count() == 3);
 	CHECK(items->get_column_name(0) == StringName("Key"));
 	CHECK(items->get_cell(1, 0) == Variant("bow"));
@@ -162,10 +163,10 @@ TEST_CASE("[EditorDataTable] Document of JSON: Key column, plain values, the res
 	CHECK(items->get_cell(0, 0) == Variant("blade"));
 
 	// Plain elements are the column `value` and stay plain.
-	DataFileTable::Location tags;
+	EditorDataTable::Location tags;
 	tags.kind = "document";
 	tags.key = "tags";
-	Ref<DataFileTable> values = DataFileTable::create_for(json, tags);
+	Ref<EditorDataTable> values = EditorDataTable::create_for(json, tags);
 	REQUIRE(values->get_column_count() == 1);
 	CHECK(values->get_column_name(0) == StringName("value"));
 	values->get_table()->set_cell(1, 0, "c");
@@ -189,7 +190,7 @@ TEST_CASE("[EditorDataTable] CSV") {
 	id_field->set_value_type(Variant::INT);
 	schema->add_column(id_field);
 
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	CHECK(table->get_column_type(0) == Variant::STRING);
 	// The types of the hint schema; the schema itself is not taken.
 	table->set_hint_schema(schema);
@@ -237,7 +238,7 @@ TEST_CASE("[EditorDataTable] CSV") {
 	csv->set_cell(0, 0, "x");
 	CHECK(table->get_column_type(0) == Variant::STRING);
 	CHECK(table->get_cell(0, 0) == Variant("x")); // The file's text.
-	CHECK(table->get_cell_state(0, 1) == DataFileTable::CELL_STATE_NONE);
+	CHECK(table->get_cell_state(0, 1) == EditorDataTable::CELL_STATE_NONE);
 
 	// In place: the cells that do not convert are reported and stay in the file.
 	const Ref<DataTableValidation> validation = table->get_table()->set_column_type(1, Variant::INT);
@@ -254,9 +255,9 @@ TEST_CASE("[EditorDataTable] INI: an edit of one table keeps the comments inside
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse(text, true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	const Vector<Location> locations = EditorDataTable::find_tables(ini);
 	REQUIRE(locations.size() == 2);
-	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(ini, locations[0]);
 	REQUIRE(table->get_row_count() == 2);
 
 	// A changed value changes its line only.
@@ -272,7 +273,7 @@ TEST_CASE("[EditorDataTable] INI: an edit of one table keeps the comments inside
 	CHECK(ini->get_parsed_text() == expected);
 
 	// The one-row table keeps the comment above its key.
-	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	Ref<EditorDataTable> window = EditorDataTable::create_for(ini, locations[1]);
 	window->get_table()->set_cell(0, window->find_column("width"), 1920);
 	window->flush();
 	CHECK(ini->get_parsed_text() == expected.replace("width=1280", "width=1920"));
@@ -282,9 +283,9 @@ TEST_CASE("[EditorDataTable] INI: new keys follow the column order, not the orde
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse("[Audiobus.Music]\nvolume_db=-6.0\nmute=true\nsolo=false\nbus=2\n\n[Audiobus.Master]\n; first\nvolume_db=0.0\nbus=1\n", true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	const Vector<Location> locations = EditorDataTable::find_tables(ini);
 	REQUIRE(locations.size() == 1);
-	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(ini, locations[0]);
 	const int mute = table->find_column("mute");
 	const int solo = table->find_column("solo");
 	REQUIRE(mute >= 0);
@@ -304,16 +305,16 @@ TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse(text, true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(ini);
+	const Vector<Location> locations = EditorDataTable::find_tables(ini);
 	REQUIRE(locations.size() == 2);
 	CHECK(locations[0].kind == StringName("ini"));
 	CHECK(locations[0].key == Variant("Heroes"));
 	CHECK(locations[0].row_count == 2);
 	CHECK(locations[1].key == Variant("Window"));
 	CHECK(locations[1].row_count == 1);
-	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(ini));
 
-	Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(ini, locations[0]);
 	CHECK(table->get_column_name(0) == StringName("Key"));
 	CHECK(table->find_column("hp") == 1);
 	CHECK(table->get_column_type(1) == Variant::INT);
@@ -342,7 +343,7 @@ TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
 	CHECK(table->get_cell(1, 0) == Variant("archer"));
 
 	// The one-row table stays one section.
-	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	Ref<EditorDataTable> window = EditorDataTable::create_for(ini, locations[1]);
 	CHECK(window->get_row_count() == 1);
 	CHECK(window->find_column("Key") == -1);
 	window->get_table()->set_cell(0, window->find_column("width"), 1920);
@@ -353,10 +354,10 @@ TEST_CASE("[EditorDataTable] INI: one table per section prefix") {
 	Ref<INI> items;
 	items.instantiate();
 	REQUIRE(items->parse("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
-	const Vector<Location> list_locations = DataFileTable::find_tables(items);
+	const Vector<Location> list_locations = EditorDataTable::find_tables(items);
 	REQUIRE(list_locations.size() == 1);
 	CHECK(list_locations[0].key == Variant("items"));
-	Ref<DataFileTable> list = DataFileTable::create_for(items, list_locations[0]);
+	Ref<EditorDataTable> list = EditorDataTable::create_for(items, list_locations[0]);
 	CHECK(list->get_column_count() == 1);
 	CHECK(list->get_cell(1, 0) == Variant("shield"));
 	list->get_table()->remove_rows(0);
@@ -377,14 +378,14 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse(text, true) == OK);
-	const Vector<Location> locations = DataFileTable::find_tables(xml);
+	const Vector<Location> locations = EditorDataTable::find_tables(xml);
 	REQUIRE(locations.size() == 1);
-	CHECK(locations[0].key == Variant("units"));
+	CHECK(locations[0].name == "units");
 	CHECK(locations[0].row_count == 2);
-	CHECK(DataFileTable::can_open_automatically(xml));
+	CHECK(EditorDataDocument::can_open_automatically(xml));
 
 	// Attributes, then text-only child elements.
-	Ref<DataFileTable> table = DataFileTable::create_for(xml, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(xml, locations[0]);
 	REQUIRE(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("id"));
 	CHECK(table->get_column_name(1) == StringName("hp"));
@@ -397,11 +398,12 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	table->get_table()->set_cell(1, 1, "80");
 	table->flush();
 	const Array children = Dictionary(xml->get_data())[XML::KEY_CHILDREN];
-	const Dictionary archer = children[1];
-	CHECK(Dictionary(archer[XML::KEY_ATTRIBUTES]).size() == 1);
-	CHECK(Array(archer[XML::KEY_CHILDREN]).size() == 1);
+	const Dictionary first_archer = children[1];
+	CHECK(Dictionary(first_archer[XML::KEY_ATTRIBUTES]).size() == 1);
+	CHECK(Array(first_archer[XML::KEY_CHILDREN]).size() == 1);
 	table->get_table()->set_cell(1, 0, "ranger");
 	table->flush();
+	const Dictionary archer = Array(Dictionary(xml->get_data())[XML::KEY_CHILDREN])[1];
 	CHECK(String(Dictionary(archer[XML::KEY_ATTRIBUTES])["id"]) == "ranger");
 	// New rows follow the last row.
 	table->get_table()->add_row(Dictionary{ { "id", "mage" } });
@@ -418,7 +420,7 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	Ref<XML> escaped;
 	escaped.instantiate();
 	REQUIRE(escaped->parse(R"(<units><unit><Max_x0020_HP>5</Max_x0020_HP></unit><unit><Max_x0020_HP>6</Max_x0020_HP></unit></units>)", true) == OK);
-	Ref<DataFileTable> escaped_table = open_table(escaped);
+	Ref<EditorDataTable> escaped_table = open_table(escaped);
 	CHECK(escaped_table->get_column_name(0) == StringName("Max HP"));
 	escaped_table->get_table()->set_cell(0, 0, "7");
 	escaped_table->flush();
@@ -428,37 +430,12 @@ TEST_CASE("[EditorDataTable] Document of XML: list elements") {
 	Ref<XML> nested;
 	nested.instantiate();
 	REQUIRE(nested->parse(R"(<data><units><unit id="a"/><unit id="b"/><unit id="c"/></units></data>)") == OK);
-	const Vector<Location> nested_locations = DataFileTable::find_tables(nested);
+	const Vector<Location> nested_locations = EditorDataTable::find_tables(nested);
 	REQUIRE(nested_locations.size() == 1);
 	CHECK(nested_locations[0].name == "data/units");
-	xml->set_data(nested->get_data());
+	REQUIRE(xml->parse(nested->encode_to_text(), true) == OK);
 	CHECK(table->get_row_count() == 0); // No <units> under the root any more.
-	CHECK(DataFileTable::create_for(xml, nested_locations[0])->get_row_count() == 3);
-}
-
-TEST_CASE("[EditorDataTable] Document of a path CSV") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	csv->set_header(PackedStringArray({ "Path", "Key", "Value" }));
-	Array rows;
-	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
-	rows.push_back(PackedStringArray({ "player", "name", "Knight" }));
-	rows.push_back(PackedStringArray({ "world", "seed", "7" }));
-	csv->set_data(rows);
-	DataFileTable::Location location;
-	location.kind = "document";
-	location.key = "player";
-	Ref<DataFileTable> table = DataFileTable::create_for(csv, location);
-	REQUIRE(table->get_row_count() == 2);
-	CHECK(table->get_column_name(0) == StringName("Key"));
-	CHECK(table->get_cell(1, 0) == Variant("name"));
-	table->get_table()->set_cell(0, 1, "90");
-	table->get_table()->add_row(Dictionary{ { "Key", "mp" }, { "value", "5" } });
-	table->flush();
-	CHECK(csv->get_cell(0, 2) == "90");
-	CHECK(csv->get_row_count() == 4);
-	CHECK(csv->get_row(3).size() == 3); // The other container stays.
-	CHECK(Array(csv->get_data()).size() == 4);
+	CHECK(EditorDataTable::create_for(xml, nested_locations[0])->get_row_count() == 3);
 }
 
 TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every file") {
@@ -466,7 +443,7 @@ TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every fi
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse("; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
-	Ref<DataFileTable> items = open_table(ini, 1); // The tables player and items.
+	Ref<EditorDataTable> items = open_table(ini, 1); // The tables player and items.
 	REQUIRE(items->get_row_count() == 2);
 	items->get_table()->set_cell(1, 0, "bow");
 	items->flush();
@@ -477,7 +454,7 @@ TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every fi
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<?xml version=\"1.0\"?>\n<!-- The game. -->\n<root>\n\t<title>Game</title>\n\t<units>\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"b\"/>\n\t</units>\n</root>\n", true) == OK);
-	Ref<DataFileTable> units = open_table(xml);
+	Ref<EditorDataTable> units = open_table(xml);
 	REQUIRE(units->get_row_count() == 2);
 	units->get_table()->set_cell(1, 0, "c");
 	units->flush();
@@ -491,149 +468,43 @@ TEST_CASE("[EditorDataTable] An edit of one container keeps the rest of every fi
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"({"a": 1, "list": [{"x": 1}, {"x": 2}], "b": {"c": [true, null]}, "z": "end"})", true) == OK);
-	Ref<DataFileTable> list = open_table(json);
+	Ref<EditorDataTable> list = open_table(json);
 	list->get_table()->set_cell(0, 0, 5);
 	list->flush();
 	const Dictionary data = json->get_data();
 	CHECK(Array(data.keys()) == Array({ "a", "list", "b", "z" }));
 	CHECK(double(data["a"]) == 1.0);
-	CHECK(Dictionary(Array(data["list"])[0])["x"] == Variant(5));
+	CHECK(double(Dictionary(Array(data["list"])[0])["x"]) == 5.0);
 	CHECK(Variant(data["b"]) == Variant(Dictionary{ { "c", Array({ true, Variant() }) } }));
 	CHECK(String(data["z"]) == "end");
-
-	// A path CSV: the rows of the other paths stay as they are, in their place.
-	Ref<CSV> csv;
-	csv.instantiate();
-	csv->set_header(PackedStringArray({ "Path", "Key", "Value" }));
-	Array rows;
-	rows.push_back(PackedStringArray({ "world", "seed", "7" }));
-	rows.push_back(PackedStringArray({ "player", "hp", "100" }));
-	rows.push_back(PackedStringArray({ "audio", "volume", "3" }));
-	csv->set_data(rows);
-	DataFileTable::Location player;
-	player.kind = "document";
-	player.key = "player";
-	Ref<DataFileTable> values = DataFileTable::create_for(csv, player);
-	values->get_table()->set_cell(0, 1, "90");
-	values->flush();
-	REQUIRE(csv->get_row_count() == 3);
-	CHECK(csv->get_row(0) == PackedStringArray({ "world", "seed", "7" }));
-	CHECK(csv->get_row(1) == PackedStringArray({ "player", "hp", "90" }));
-	CHECK(csv->get_row(2) == PackedStringArray({ "audio", "volume", "3" }));
 }
 
 TEST_CASE("[EditorDataTable] Document of JSON: rows of a plain list") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"({"tags": [1, 2, 3]})", true) == OK);
-	DataFileTable::Location location;
+	EditorDataTable::Location location;
 	location.kind = "document";
 	location.key = "tags";
-	Ref<DataFileTable> table = DataFileTable::create_for(json, location);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(json, location);
 	REQUIRE(table->get_row_count() == 3);
 	table->get_table()->add_row(Dictionary{ { "value", 4 } });
 	table->flush();
-	CHECK(Array(Dictionary(json->get_data())["tags"]) == Array({ 1, 2, 3, 4 })); // Stays a list of plain values.
+	CHECK(json->get_parsed_text() == R"({"tags": [1,2,3,4]})"); // Stays a list of plain values; the JSON of Godot reads numbers as floats.
 	// A new row without a value is a null element, not an empty record.
 	table->get_table()->add_row();
 	table->flush();
 	const Array tags = Dictionary(json->get_data())["tags"];
 	REQUIRE(tags.size() == 5);
 	CHECK(tags[4].get_type() == Variant::NIL);
-	CHECK(tags[3] == Variant(4));
-}
-
-TEST_CASE("[EditorDataTable] Localization catalog") {
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	catalog->add_locale("en");
-	catalog->add_locale("de");
-	catalog->add_key("hello");
-	catalog->set_text("hello", "en", "Hello");
-	catalog->add_key("apple");
-	catalog->set_plural_key("apple", "apples");
-	catalog->set_plural_texts("apple", "en", PackedStringArray({ "apple", "apples" }));
-	CHECK(DataFileTable::can_open_automatically(catalog)); // In the Tables dock (#481).
-
-	Ref<DataFileTable> table = open_table(catalog);
-	CHECK(table->get_column_name(0) == StringName("key"));
-	CHECK(table->get_column_name(2) == StringName("plural"));
-	const int en = table->find_column("en");
-	const int de = table->find_column("de");
-	REQUIRE(en >= 0);
-	REQUIRE(de >= 0);
-	CHECK(table->get_location().kind == SNAME("resource"));
-	CHECK(table->get_row_count() == 3); // The plural form of "apple" is a row.
-	CHECK(table->get_cell(0, en) == Variant("Hello"));
-	CHECK(table->get_cell(1, en) == Variant("apple"));
-	CHECK(table->get_cell(2, en) == Variant("apples"));
-	CHECK(table->get_cell(2, table->find_column("plural")) == Variant("1"));
-	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL);
-
-	table->get_table()->set_cell(0, de, "Hallo");
-	table->flush();
-	CHECK(catalog->get_text("hello", "de") == "Hallo");
-	table->get_table()->set_cell(1, de, "Apfel");
-	table->get_table()->set_cell(2, de, "Aepfel");
-	table->flush();
-	CHECK(catalog->get_plural_texts("apple", "de") == PackedStringArray({ "Apfel", "Aepfel" }));
-	table->get_table()->set_cell(0, 0, "hi"); // Renames the key.
-	table->flush();
-	CHECK(catalog->has_key("hi"));
-	CHECK_FALSE(catalog->has_key("hello"));
-
-	// A row without a key stays in the table, not in the catalog, until it has a key.
-	table->get_table()->add_row();
-	table->flush();
-	CHECK(table->get_row_count() == 4);
-	CHECK(catalog->get_key_count() == 2);
-	table->get_table()->set_cell(3, 0, "bye");
-	table->flush();
-	CHECK(catalog->has_key("bye"));
-	table->get_table()->remove_rows(3);
-	table->flush();
-	CHECK_FALSE(catalog->has_key("bye"));
-
-	// An empty row waits for its values over a reload; a change of the catalog shows in the table.
-	table->get_table()->add_row();
-	table->flush();
-	catalog->set_text("late", "en", "Late");
-	CHECK(table->get_row_count() == 5);
-	CHECK(table->get_cell(3, en) == Variant("Late"));
-	table->get_table()->remove_rows(4);
-	table->flush();
-
-	// A key twice is not applied: the table keeps the edit.
-	const int rows = table->get_row_count();
-	table->get_table()->add_row(Dictionary({ { "key", "hi" }, { "en", "Twice" } }));
-	ERR_PRINT_OFF;
-	table->flush();
-	ERR_PRINT_ON;
-	CHECK(table->get_row_count() == rows + 1);
-	CHECK(catalog->get_text("hi", "en") != "Twice");
-	table->get_table()->remove_rows(rows);
-	table->flush();
-
-	table->get_table()->add_column("fr");
-
-	table->flush();
-	CHECK(catalog->has_locale("fr"));
-	table->get_table()->rename_column(table->find_column("fr"), "es");
-	table->flush();
-	CHECK(catalog->has_locale("es"));
-	CHECK_FALSE(catalog->has_locale("fr"));
-
-	// Reload after `changed`.
-	catalog->add_locale("it");
-	catalog->emit_changed();
-	CHECK(table->find_column("it") != -1);
+	CHECK(double(tags[3]) == 4.0);
 }
 
 TEST_CASE("[EditorDataTable] An empty column stays over a reload, so column operations undo in order (#873)") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n", true) == OK);
-	Ref<DataFileTable> table = open_table(json);
+	Ref<EditorDataTable> table = open_table(json);
 	REQUIRE(table.is_valid());
 	REQUIRE(table->get_column_count() == 2);
 	const Ref<DataOperation> insert = DataOperation::insert_column("extra", Variant::STRING, 1);

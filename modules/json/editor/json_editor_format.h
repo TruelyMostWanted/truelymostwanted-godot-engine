@@ -38,9 +38,10 @@ class JSONEditorFormat : public EditorDataFormat {
 	GDCLASS(JSONEditorFormat, EditorDataFormat);
 
 	static Ref<DataResult> _failed();
+	Ref<DataResult> _patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const;
 
 public:
-	// Above this size an edit is verified on its changed part only (the caller decides; see the Tree dock adapter).
+	// Above this size an edit is verified on its changed part only (patch_text() verifies a text up to this size as a whole).
 	static constexpr int WHOLE_VERIFY_SIZE = 256 * 1024;
 
 	virtual String get_format_name() const override { return "JSON"; }

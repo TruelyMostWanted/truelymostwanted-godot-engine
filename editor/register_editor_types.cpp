@@ -41,7 +41,6 @@
 #include "editor/audio/subtitles_dock.h"
 #include "editor/data/cfg_editor_format.h"
 #include "editor/data/data_deserialize_from_dialog.h"
-#include "editor/data/data_file_table.h"
 #include "editor/data/data_serialize_as_dialog.h"
 #include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_menu_plugin.h"
@@ -241,7 +240,6 @@ void register_editor_types() {
 	// Fork: connects its own `confirmed` signal in the constructor, which needs the class in ClassDB (#754).
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
-	GDREGISTER_INTERNAL_CLASS(DataFileTable);
 	GDREGISTER_INTERNAL_CLASS(EditorDataTable);
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).

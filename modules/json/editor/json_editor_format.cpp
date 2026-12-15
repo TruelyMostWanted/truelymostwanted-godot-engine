@@ -260,8 +260,13 @@ static bool _json_tree_has_non_finite(const Variant &p_value) {
 			}
 			return false;
 		}
-		default:
+		case Variant::NIL:
+		case Variant::BOOL:
+		case Variant::INT:
+		case Variant::STRING:
 			return false;
+		default:
+			return true; // A type JSON cannot spell (Vector2, Color): the caller writes the file again.
 	}
 }
 
@@ -306,6 +311,37 @@ Ref<Resource> JSONEditorFormat::create_options() const {
 }
 
 Ref<DataResult> JSONEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
+	// A byte order mark stays in front of the text; the patch is made on the text after it.
+	if (p_text.begins_with(String::chr(0xFEFF))) {
+		Ref<DataResult> result = patch_text(p_text.substr(1), p_edit, p_options, r_patch);
+		if (result.is_valid() && result->get_error() == OK) {
+			r_patch.text = String::chr(0xFEFF) + r_patch.text;
+			r_patch.from = r_patch.from < 0 ? r_patch.from : r_patch.from + 1;
+			r_patch.to = r_patch.to < 0 ? r_patch.to : r_patch.to + 1;
+			return DataResult::create(r_patch.text, OK);
+		}
+		return result;
+	}
+	const Ref<DataResult> result = _patch(p_text, p_edit, p_options, r_patch);
+	DataTextEdit::Edit edit;
+	// A value edit finds the entry the reader keeps (the last of a repeated key); above 256 KiB only the changed fragment
+	// was verified.
+	if (result.is_null() || result->get_error() != OK || p_text.length() > WHOLE_VERIFY_SIZE || (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE)) {
+		return result;
+	}
+	// Other edits: the text must read back as the tree with the edit applied (a removed last `a` shows the first one).
+	Variant expected = get_tree_from_text(p_text, p_options);
+	if (!DataTextEdit::parse(p_edit, edit) || expected.get_type() == Variant::NIL || DataTextEdit::apply(expected, edit) != OK) {
+		return _failed();
+	}
+	const Variant read = get_tree_from_text(result->get_value(), p_options);
+	if (JSON::stringify(read, "", false, true) != JSON::stringify(expected, "", false, true)) {
+		return _failed();
+	}
+	return result;
+}
+
+Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	enum PatchKind {
 		PATCH_SET_VALUE,
 		PATCH_RENAME,
@@ -371,6 +407,14 @@ Ref<DataResult> JSONEditorFormat::patch_text(const String &p_text, const Diction
 	String result = text;
 	switch (p_kind) {
 		case PATCH_SET_VALUE: {
+			// The same value (`1.50` is 1.5): the text stays as it is.
+			const Variant current = JSON::parse_string(text.substr(member.val_from, member.val_to - member.val_from));
+			const bool numbers = (current.get_type() == Variant::INT || current.get_type() == Variant::FLOAT) && (p_value.get_type() == Variant::INT || p_value.get_type() == Variant::FLOAT);
+			if (current.get_type() != Variant::NIL && (numbers ? double(current) == double(p_value) : (current.get_type() == p_value.get_type() && current == p_value))) {
+				r_patch.text = text;
+				r_patch.from = r_patch.to = member.val_from;
+				return DataResult::create(text, OK);
+			}
 			const int length = _splice(result, member.val_from, member.val_to, _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, member.from)));
 			if (result.length() != text.length() - (member.val_to - member.val_from) + length) {
 				return _failed();

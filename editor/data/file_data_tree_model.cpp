@@ -82,24 +82,6 @@ bool FileDataTreeModel::is_tree_file(const Ref<Resource> &p_resource) {
 	return Object::cast_to<TextFile>(p_resource.ptr()) && EditorDataDocument::is_supported(p_resource) && get_format_of(p_resource).is_valid();
 }
 
-bool FileDataTreeModel::is_too_large(const Ref<Resource> &p_resource) {
-	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-	if (!file) {
-		return false;
-	}
-	const ProjectSettings *settings = ProjectSettings::get_singleton();
-	const char *setting = "data_files/docks/max_file_size_mb";
-	const int megabytes = settings && settings->has_setting(setting) ? int(settings->get_setting(setting)) : 4;
-	int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
-	const int64_t document_limit = DataTableLoadTask::get_document_limit();
-	limit = document_limit > 0 ? MIN(limit, document_limit) : limit;
-	if (EditorDataDocument::get_text_of(file).length() > limit) {
-		return true;
-	}
-	const String path = p_resource->get_path();
-	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > limit;
-}
-
 bool FileDataTreeModel::text_writes_float(const String &p_text, const String &p_key) {
 	const String &text = p_text;
 	const String quoted = "\"" + p_key.json_escape() + "\"";
@@ -493,110 +475,6 @@ Vector<PackedStringArray> FileDataTreeModel::find(const String &p_query, int p_m
 }
 
 // Tables
-
-bool FileDataTreeModel::_has_table_in(const Variant &p_node, int p_depth) const {
-	if (p_depth > 8) {
-		return false;
-	}
-	LocalVector<Child> children;
-	_get_children(p_node, children);
-	if (children.is_empty()) {
-		return false;
-	}
-	bool all_named = true;
-	bool has_field = false;
-	for (const Child &child : children) {
-		all_named = all_named && child.kind == NODE_KIND_NAMED;
-		if (child.kind == NODE_KIND_NAMED) {
-			LocalVector<Child> fields;
-			_get_children(child.node, fields);
-			has_field = has_field || !fields.is_empty();
-		}
-	}
-	const bool is_list = p_node.get_type() == Variant::ARRAY;
-	if (all_named && has_field) {
-		if (xml) {
-			// Two or more elements of one tag below an element: its rows.
-			bool same = children.size() >= 2;
-			for (const Child &child : children) {
-				same = same && child.key == children[0].key;
-			}
-			if (same) {
-				return true;
-			}
-		} else if (is_list) {
-			// A list of records with a key that every record has.
-			const Dictionary first = children[0].node;
-			for (const Variant &key : first.get_key_list()) {
-				bool shared = true;
-				for (const Child &child : children) {
-					shared = shared && Dictionary(child.node).has(key);
-				}
-				if (shared) {
-					return true;
-				}
-			}
-			return false; // The rows of a list are not tables.
-		}
-	}
-	// The rows of a map of records are no tables, but a list inside them may be.
-	const bool rows = all_named && has_field && !is_list;
-	for (const Child &child : children) {
-		if (child.kind == NODE_KIND_INDEXED || (child.kind == NODE_KIND_NAMED && !rows)) {
-			if (_has_table_in(child.node, p_depth + 1)) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-bool FileDataTreeModel::holds_table() const {
-	if (!format.is_valid() || tree.get_type() == Variant::NIL) {
-		return false;
-	}
-	const String name = format->get_format_name();
-	if (name == "CSV") {
-		return true;
-	}
-	if (name == "CFG") {
-		return false;
-	}
-	if (name == "INI") {
-		// Numbered sections (`[items/0]`, `[items.1]`, `[item_1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.
-		const Dictionary sections = tree;
-		for (const Variant &key : sections.get_key_list()) {
-			const String name = key;
-			const int cut = MAX(name.rfind_char('_'), MAX(name.rfind_char('.'), name.rfind_char('/')));
-			if (cut > 0 && name.substr(cut + 1).is_valid_int()) {
-				return true;
-			}
-			if (_is_container(sections[key]) && sections[key].get_type() == Variant::ARRAY) {
-				return true; // The numbered sections of one name are read as a list.
-			}
-			if (sections[key].get_type() == Variant::DICTIONARY) {
-				for (const Variant &child : Dictionary(sections[key]).get_key_list()) {
-					if (String(child).is_valid_int() && Dictionary(sections[key])[child].get_type() == Variant::DICTIONARY) {
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
-	if (!xml && tree.get_type() == Variant::DICTIONARY) {
-		// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
-		const Dictionary record = tree;
-		bool plain = !record.is_empty();
-		for (const Variant &key : record.get_key_list()) {
-			plain = plain && !_is_container(record[key]);
-		}
-		if (plain) {
-			return true;
-		}
-	}
-	return _has_table_in(_get_root(), 0);
-}
 
 // Attributes and nodes
 

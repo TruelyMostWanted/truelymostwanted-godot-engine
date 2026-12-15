@@ -772,10 +772,9 @@ page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per
 
 **Truely** · `editor/data/file_data_tables_dock.cpp`, `editor/data/file_data_tree_dock.cpp` (#873, #875): the two data docks, **Tables** and **Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one step of the history of the file's `EditorDataDocument`.
 
-- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
+- **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `EditorDataTable` (editor, internal) links a file to its table. Its kinds are registered with `EditorDataTable::register_source()`:
   - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
   - `csv`: a whole CSV file (data and translation CSVs)
-  - `resource`: a resource with `to_data_table()` / `set_from_data_table()` (catalogs, insertion values, your own)
   - `sqlite` (module): pending edits, one transaction for Save
 - **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
 - **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
