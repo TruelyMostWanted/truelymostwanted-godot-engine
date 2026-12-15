@@ -670,7 +670,7 @@ TEST_CASE("[SQLiteDatabaseDock] A broken or truncated file names its error, not 
 	DirAccess::remove_absolute(good);
 }
 
-TEST_CASE("[SQLiteDatabaseDock] A write-protected file is read but not written while it lasts (#877 O9, O10)") {
+TEST_CASE("[SQLiteDatabaseDock] A write-protected file is read but not written while it lasts (#877 O10)") {
 	const String path = _make_database("dock_read_only.db", "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items (name) VALUES ('Sword');");
 	if (FileAccess::set_read_only_attribute(path, true) != OK) {
 		DirAccess::remove_absolute(path);

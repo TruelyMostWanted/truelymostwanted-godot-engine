@@ -1262,6 +1262,8 @@ void SQLiteDatabaseDock::_run_requested() {
 		return;
 	}
 	if (_is_read_only()) {
+		const Database *database = _get_database();
+		query_status_label->set_text(database ? vformat(TTR("Not run: the database is read only while it lasts: %s"), database->write_error) : String());
 		return;
 	}
 	// Pending rows are settled first, then the question.

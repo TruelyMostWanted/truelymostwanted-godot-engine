@@ -108,6 +108,10 @@ SQLiteDatabaseDockRows::Access SQLiteDatabaseDockRows::check_access(const String
 		return access;
 	}
 	// The write lock is taken and given back at once: a write-protected file or another writer refuses it (#877 O9, O10).
+	if (FileAccess::get_read_only_attribute(p_path)) {
+		access.write_error = TTR("The file is read-only.");
+		return access;
+	}
 	Ref<SQLiteDatabase> writer;
 	writer.instantiate();
 	if (writer->open(p_path, SQLiteDatabase::OPEN_MODE_READ_WRITE) != OK) {
@@ -118,9 +122,6 @@ SQLiteDatabaseDockRows::Access SQLiteDatabaseDockRows::check_access(const String
 		writer->execute("ROLLBACK;");
 	}
 	writer->close();
-	if (access.write_error.is_empty() && FileAccess::get_read_only_attribute(p_path)) {
-		access.write_error = TTR("The file is read-only.");
-	}
 	return access;
 }
 
