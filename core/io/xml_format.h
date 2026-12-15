@@ -163,6 +163,10 @@ public:
 
 	// A Resource as XML (`<resource type="..." format_version="1">`, one child element per property), and back.
 	static String get_marker_type(const String &p_text);
+	// The tree of plain values as an XML text (root `<resource>`, one element per key), and back: the layout of the settings
+	// files. `p_indent` empty: the indentation of the Project Settings.
+	static Error write_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error);
+	static Error read_tree(const String &p_text, Variant &r_values, String &r_error);
 	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
 	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
 	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);

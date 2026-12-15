@@ -49,6 +49,8 @@ TEST_FORCE_LINK(test_settings_server)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For yaml.
+
 namespace TestSettingsServer {
 
 // The "engine" of the test domain: a value pushed through a callback binding and one through _apply_settings().
@@ -260,7 +262,7 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/folder"));
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/apply_on_startup"));
 	CHECK(manager->get_storage_folder() == "user://settings");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_INI);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_INI);
 
 	TestDomainServer *server = memnew(TestDomainServer);
 	CHECK(manager->register_server(server) == OK);
@@ -271,10 +273,10 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 
 	// The format is an enum; a name written by hand into project.godot is accepted too.
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_JSON);
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
 	CHECK(server->get_file_path() == "user://settings/test_domain.json");
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", "json");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
 
 	TestDomainServer *duplicate = memnew(TestDomainServer);
@@ -1212,5 +1214,39 @@ TEST_CASE("[SettingsServer] _notify_value_applied() runs once per value that rea
 	CHECK(restarted->notified == PackedStringArray({ "quality=2" }));
 	memdelete(restarted);
 }
+
+#ifdef MODULE_YAML_ENABLED
+TEST_CASE("[SettingsServer] A .yaml and .yml path is written and read through the values table") {
+	TestSetup setup;
+	for (const String &extension : { String("yaml"), String("yml") }) {
+		const String path = temp_file("by_extension_yaml." + extension);
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		{
+			TestDomainServer *server = memnew(TestDomainServer);
+			server->domain = "test_formats";
+			server->set_file_path(path);
+			server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+			server->set_value("volume", 0.25);
+			server->set_value("quality", 2);
+			CHECK(server->apply() == OK);
+			CHECK(server->save() == OK);
+			memdelete(server);
+		}
+		const String text = FileAccess::get_file_as_string(path).strip_edges();
+		CHECK_FALSE(text.begins_with("{"));
+		CHECK_FALSE(text.begins_with("<"));
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		TestDomainServer *server = memnew(TestDomainServer);
+		server->domain = "test_formats";
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		CHECK(double(server->get_value("volume")) == doctest::Approx(0.25));
+		CHECK(int(server->get_value("quality")) == 2);
+		memdelete(server);
+	}
+}
+#endif // MODULE_YAML_ENABLED
 
 } // namespace TestSettingsServer

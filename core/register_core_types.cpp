@@ -108,6 +108,7 @@
 #include "core/io/tcp_server.h"
 #include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
+#include "core/io/text_values.h"
 #include "core/io/translation_loader_po.h"
 #include "core/io/udp_server.h"
 #include "core/io/uds_server.h"
@@ -496,6 +497,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(SerializerOptions);
 	GDREGISTER_ABSTRACT_CLASS(ResourceTextSerializer);
 	_resource_text_serializer = memnew(ResourceTextSerializer);
+	TextValues::register_builtin_formats();
 	GDREGISTER_CLASS(PropertySelection);
 	GDREGISTER_CLASS(DataMapperOptions);
 	GDREGISTER_CLASS(DataResult);
@@ -740,6 +742,7 @@ void unregister_core_types() {
 	memdelete(command_server);
 	memdelete(callable_server);
 	memdelete(_data_mapper);
+	TextValues::clear_formats();
 	memdelete(_resource_text_serializer);
 
 	memdelete(ip);

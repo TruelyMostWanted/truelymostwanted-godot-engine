@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "ini_text.h"
+#include "core/io/ini_text.h"
 
 #include "core/io/data_mapper.h"
 #include "core/math/math_funcs.h"

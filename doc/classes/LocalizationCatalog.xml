@@ -7,7 +7,7 @@
 		A [LocalizationCatalog] is a table: one row per key (a key and an optional context) and one column per locale. [TextLocalizationCatalog] stores texts, [ResourceLocalizationCatalog] stores localized resource paths. Rows are addressed by key and context, or by their row number (see [method find_key]).
 		The data is stored compactly: every locale is one column of UTF-8 text with one 4-byte offset per row, so a message costs its text plus 4 bytes (instead of an interned [StringName] per message like in [Translation]).
 		[b]Files:[/b] [method load_from_file] and [method save_to_file] choose the format by the file extension. The binary [code].lcat[/code] format stores one block per locale: a catalog loaded from it (also with [method @GDScript.load]) reads only the keys and the locale table; the text of a locale is read when it is first used, or with [method load_locale]. This keeps unused locales out of memory and works from the PCK and [code]user://[/code] on every platform, including the Web.
-		[b]Text formats[/b] ([method load_from_text], [method to_text], [enum ResourceTextSerializer.Format]):
+		[b]Text formats[/b] ([method load_from_text], [method to_text], [enum LocalizationCatalog.TextFormat]):
 		- CSV: the layout of Godot's CSV translation importer. Column 0 holds the keys, every other column a locale. A [code]?context[/code] column holds the context, a [code]?plural[/code] column the plural key (text catalogs) and starts plural rows, a [code]?type[/code] column holds the expected type (resource catalogs). Columns starting with [code]_[/code] are translator notes (the importer ignores them), a row starting with [code]?pluralrule[/code] holds the plural rule per locale. Translations are unescaped with [method String.c_unescape], keys are not. Without [SerializerOptions], the delimiter ([code],[/code], [code];[/code] or tab) is the one found most often in the header row. Empty cells and empty locale columns are missing translations, not errors. An empty catalog is written as [code]keys,?context,&lt;locale&gt;[/code] with the locale of [method TranslationServer.get_tool_locale] (in the editor, its language).
 		- JSON, YAML, TOML, INI: one entry per key, [code]key: {locale: text}[/code]; plural forms are an array. Fields starting with [code]_[/code] are not locales: [code]_context[/code], [code]_key[/code] (the key, when the entry name differs from it, as for [code]"BACK@menu"[/code]), [code]_plural[/code] (text catalogs) or [code]_type[/code] (resource catalogs); other fields starting with [code]_[/code] are translator notes. The entry [code]?catalog[/code] holds [code skip-lint]locales[/code] (their order), [code]plural_rules[/code], [code skip-lint]channel[/code] and [code skip-lint]notes[/code] (the note columns, also those without notes yet). In INI, every key is a [code][section][/code].
 		- XML: [code]&lt;catalog locales="en,de"&gt;&lt;message key="HELLO" context="menu"&gt;&lt;text locale="de"&gt;Hallo&lt;/text&gt;&lt;/message&gt;&lt;/catalog&gt;[/code], one [code]&lt;text&gt;[/code] per plural form, [code]&lt;plural_rule locale="de"&gt;[/code] elements for the plural rules, [code]&lt;note name="notes"&gt;[/code] elements in a message for translator notes.
@@ -161,11 +161,9 @@
 		<method name="load_from_text">
 			<return type="int" enum="Error" />
 			<param index="0" name="text" type="String" />
-			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="2" name="text_format" type="Resource" default="null" />
+			<param index="1" name="format" type="int" enum="LocalizationCatalog.TextFormat" />
 			<description>
-				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. [param text_format] sets the CSV delimiter ([member CSV.delimiter]); without it, CSV text uses the delimiter found in its header row. Its header setting is ignored: a catalog CSV always has a header row.
-				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				Replaces the content of this catalog with [param text] in the text format [param format]. See the class description for the layout of each format. CSV text uses the delimiter found in its header row; a catalog CSV always has a header row. The other text options are the Project Settings [code]filesystem/resources/text_formats/*[/code].
 			</description>
 		</method>
 		<method name="load_locale">
@@ -286,11 +284,9 @@
 		</method>
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
-			<param index="0" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="1" name="text_format" type="Resource" default="null" />
+			<param index="0" name="format" type="int" enum="LocalizationCatalog.TextFormat" />
 			<description>
-				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. [param text_format] sets for example the CSV delimiter or the indentation of JSON and XML (JSON without it is indented with tabs).
-				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
+				Returns the catalog as text in [param format], or an empty [String] on error (for example a disabled module). Loads all locales. The CSV delimiter is the Project Setting [member ProjectSettings.filesystem/resources/text_formats/csv_delimiter]; JSON is indented with tabs.
 			</description>
 		</method>
 		<method name="unload_locale">
@@ -348,4 +344,24 @@
 			</description>
 		</signal>
 	</signals>
+	<constants>
+		<constant name="TEXT_FORMAT_JSON" value="0" enum="TextFormat">
+			JSON: an object of entries by key.
+		</constant>
+		<constant name="TEXT_FORMAT_INI" value="1" enum="TextFormat">
+			INI: a section per entry.
+		</constant>
+		<constant name="TEXT_FORMAT_CSV" value="2" enum="TextFormat">
+			CSV: the localization table, one row per key and one column per locale.
+		</constant>
+		<constant name="TEXT_FORMAT_XML" value="3" enum="TextFormat">
+			XML: a [code]catalog[/code] element with one [code]message[/code] element per key.
+		</constant>
+		<constant name="TEXT_FORMAT_TOML" value="4" enum="TextFormat">
+			TOML. It needs the TOML module.
+		</constant>
+		<constant name="TEXT_FORMAT_YAML" value="5" enum="TextFormat">
+			YAML. It needs the YAML module.
+		</constant>
+	</constants>
 </class>

@@ -45,6 +45,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -72,6 +73,27 @@ static Ref<ResourceFormatLoaderResourceTOML> resource_loader_toml;
 static Ref<ResourceFormatSaverResourceTOML> resource_saver_toml;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_toml;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_toml;
+
+static Error _write_toml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The values of a TOML file must be a Dictionary.";
+		return ERR_INVALID_DATA;
+	}
+	return TOML::write_text(p_values, r_text, r_error);
+}
+
+static Error _read_toml_values(const String &p_text, Variant &r_values, String &r_error) {
+	Dictionary tree;
+	String error;
+	int line = 0;
+	int column = 0;
+	if (TOML::parse_text(p_text, tree, error, line, column) != OK) {
+		r_error = vformat("line %d, column %d: %s", line, column, error);
+		return ERR_PARSE_ERROR;
+	}
+	r_values = tree;
+	return OK;
+}
 
 static Error _parse_toml_format(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
 	return TOML::parse_resource(p_text, p_type_hint, r_resource, r_error);
@@ -132,6 +154,7 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 
 	// ResourceTextSerializer.serialize(resource, FORMAT_TOML) and deserialize(text, FORMAT_TOML).
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
+	TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);
 }
 
 void uninitialize_toml_module(ModuleInitializationLevel p_level) {
@@ -149,6 +172,7 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 
 	TOMLOptions::unregister_default_watch();
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_TOML);
+	TextValues::unregister_format(TextValues::FORMAT_TOML);
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
 	unregister_toml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);

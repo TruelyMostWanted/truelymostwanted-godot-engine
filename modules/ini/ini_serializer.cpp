@@ -31,12 +31,12 @@
 #include "ini_serializer.h"
 
 #include "ini_reader.h"
-#include "ini_text.h"
 #include "ini_writer.h"
 
 #include "core/io/data_layout_column.h"
 #include "core/io/data_mapper.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_text.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"

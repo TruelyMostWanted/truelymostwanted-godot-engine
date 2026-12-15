@@ -33,11 +33,13 @@
 #include "core/config/engine.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
+#include "core/io/text_values.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
@@ -1054,12 +1056,12 @@ Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValida
 
 	// Lines from the text file the catalog was loaded from.
 	const String path = get_path();
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(path.get_extension());
-	if (result->is_valid() || format == ResourceTextSerializer::FORMAT_MAX || !FileAccess::exists(path)) {
+	const TextValues::Format format = TextValues::get_format_for_extension(path.get_extension());
+	if (result->is_valid() || format == TextValues::FORMAT_MAX || !FileAccess::exists(path)) {
 		return result;
 	}
 	const String text = FileAccess::get_file_as_string(path);
-	if (format != ResourceTextSerializer::FORMAT_CSV) {
+	if (format != TextValues::FORMAT_CSV) {
 		result->resolve_lines(text);
 	} else if (duplicates.is_empty()) {
 		// The catalog rows are the key rows of the file in order.
@@ -1490,40 +1492,27 @@ static String _detect_csv_delimiter(const String &p_text) {
 	return delimiter;
 }
 
-// CSV is read and written as rows: no header mode. A new JSON indents with a tab, as catalogs always did.
-static Ref<TextDataFile> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
-	Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
-	const Ref<JSON> json = format;
-	if (json.is_valid() && Ref<JSON>(p_text_format).is_null()) {
-		json->set_indent("\t");
-	}
-	const Ref<CSV> csv = format;
-	if (csv.is_valid()) {
-		csv->set_headers(false);
-		if (p_text_format.is_null() && !p_text.is_empty()) {
-			csv->set_delimiter(_detect_csv_delimiter(p_text));
-		}
-	}
-	return format;
-}
-
-Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) {
-	Variant data;
-	Error err = OK;
+Error LocalizationCatalog::load_from_text(const String &p_text, TextFormat p_format) {
+	ERR_FAIL_INDEX_V(p_format, int(TextValues::FORMAT_MAX), ERR_INVALID_PARAMETER);
 	String error;
-	int line = 0;
-	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format, p_text);
-	ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
-	err = format->parse(p_text);
-	data = format->get_data();
-	error = format->get_error_message();
-	line = format->get_error_line();
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
+	Error err = OK;
+	if (p_format == TEXT_FORMAT_CSV) {
+		// Rows, no header mode.
+		Vector<Vector<String>> rows;
+		int line = 0;
+		err = CSVText::parse_rows(p_text, _detect_csv_delimiter(p_text)[0], rows, error, line);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
+		Array data;
+		for (const Vector<String> &row : rows) {
+			data.push_back(PackedStringArray(row));
+		}
 		err = _load_rows(data);
 	} else {
+		Variant data;
+		err = TextValues::read(TextValues::Format(p_format), p_text, data, error);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (%s): %s", TextValues::get_name(TextValues::Format(p_format)), error));
 		ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
-		_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
+		_set_data(p_format == TEXT_FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
 	}
 	// Built by appending (here and in _set_data()): drop the spare capacity. The catalog is not shared yet.
 	ids.compact();
@@ -1533,18 +1522,26 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 	return err;
 }
 
-String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
-	Variant data;
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		data = _get_rows();
-	} else {
-		data = p_format == ResourceTextSerializer::FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
+String LocalizationCatalog::to_text(TextFormat p_format) const {
+	ERR_FAIL_INDEX_V(p_format, int(TextValues::FORMAT_MAX), String());
+	String text;
+	if (p_format == TEXT_FORMAT_CSV) {
+		const char32_t delimiter = CSVText::get_default_delimiter();
+		const Array rows = _get_rows();
+		for (int i = 0; i < rows.size(); i++) {
+			const PackedStringArray row = rows[i];
+			Vector<String> cells;
+			for (const String &cell : row) {
+				cells.push_back(cell);
+			}
+			text += CSVText::write_row(cells, delimiter);
+		}
+		return text;
 	}
-	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format);
-	ERR_FAIL_COND_V(format.is_null(), String());
-	format->set_data(data);
-	String text, error;
-	const Error err = format->get_save_text(text, error);
+	const Dictionary data = p_format == TEXT_FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
+	String error;
+	// A new JSON indents with a tab, as catalogs always did.
+	const Error err = TextValues::write(TextValues::Format(p_format), data, p_format == TEXT_FORMAT_JSON ? String("\t") : String(), text, error);
 	ERR_FAIL_COND_V_MSG(err != OK, String(), error);
 	return text;
 }
@@ -1641,11 +1638,11 @@ Error LocalizationCatalog::load_from_file(const String &p_path) {
 		ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Can't open the localization catalog '%s'.", p_path));
 		return _read_binary(file, p_path);
 	}
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-	ERR_FAIL_COND_V_MSG(format == ResourceTextSerializer::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
+	const TextValues::Format format = TextValues::get_format_for_extension(extension);
+	ERR_FAIL_COND_V_MSG(format == TextValues::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
 	const String text = FileAccess::get_file_as_string(p_path, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't read the localization catalog '%s'.", p_path));
-	return load_from_text(text, format);
+	return load_from_text(text, TextFormat(format));
 }
 
 Error LocalizationCatalog::save_to_file(const String &p_path) {
@@ -1655,9 +1652,9 @@ Error LocalizationCatalog::save_to_file(const String &p_path) {
 	ERR_FAIL_COND_V(err != OK, err);
 	String text;
 	if (extension != BINARY_EXTENSION) {
-		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-		ERR_FAIL_COND_V_MSG(format == ResourceTextSerializer::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
-		text = to_text(format);
+		const TextValues::Format format = TextValues::get_format_for_extension(extension);
+		ERR_FAIL_COND_V_MSG(format == TextValues::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
+		text = to_text(TextFormat(format));
 		ERR_FAIL_COND_V(text.is_empty(), ERR_INVALID_DATA);
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
@@ -1721,8 +1718,8 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
 	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 
-	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "text_format"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &LocalizationCatalog::to_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &LocalizationCatalog::load_from_text);
+	ClassDB::bind_method(D_METHOD("to_text", "format"), &LocalizationCatalog::to_text);
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &LocalizationCatalog::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &LocalizationCatalog::save_to_file);
 
@@ -1732,6 +1729,13 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_channel", "channel"), &LocalizationCatalog::set_channel);
 	ClassDB::bind_method(D_METHOD("get_channel"), &LocalizationCatalog::get_channel);
 	ClassDB::bind_static_method("LocalizationCatalog", D_METHOD("get_file_extensions"), &LocalizationCatalog::get_file_extensions);
+
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_JSON);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_INI);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_CSV);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_XML);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_TOML);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_YAML);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "channel"), "set_channel", "get_channel");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");

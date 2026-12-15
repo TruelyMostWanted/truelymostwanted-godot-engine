@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/io/resource_text_serializer.h"
+#include "core/io/text_values.h"
 #include "core/object/gdvirtual.gen.h"
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
@@ -68,6 +69,16 @@ class SettingsServer : public Object {
 	GDCLASS(SettingsServer, Object);
 
 public:
+	// The text formats of project.godot (`settings/general/default_format`, `settings/<domain>/format`). The numbers are the ones of the
+	// former ResourceTextSerializer.Format. A file path with the extension .yaml or .yml is read and written as YAML as well.
+	enum TextFormat {
+		TEXT_FORMAT_JSON = 0,
+		TEXT_FORMAT_INI = 1,
+		TEXT_FORMAT_CSV = 2,
+		TEXT_FORMAT_XML = 3,
+		TEXT_FORMAT_TOML = 4,
+	};
+
 	enum ApplyMode {
 		APPLY_MODE_IMMEDIATE,
 		APPLY_MODE_MANUAL,
@@ -161,7 +172,7 @@ private:
 	// `settings/<domain>/file_name` (a relative path without extension); the domain name if empty or invalid.
 	String _get_file_name() const;
 	// The format of a settings file from its extension; the global format if the extension is unknown or not available.
-	ResourceTextSerializer::Format _get_format_for_path(const String &p_path);
+	TextValues::Format _get_format_for_path(const String &p_path);
 	void _emit_settings_changed(const PackedStringArray &p_names);
 
 protected:
@@ -175,9 +186,9 @@ protected:
 	virtual Dictionary _migrate_settings(int p_from_version, const Dictionary &p_data);
 	// Text format of the file when no file path is set: _get_configured_format(), or INI if the domain can't use it
 	// (CSV is only for RecordSettingsServer, a format whose module is missing).
-	virtual ResourceTextSerializer::Format _get_file_format();
+	virtual TextValues::Format _get_file_format();
 	// `settings/<domain>/format` with `settings/<domain>/override_format`, otherwise `settings/general/default_format`.
-	ResourceTextSerializer::Format _get_configured_format() const;
+	TextValues::Format _get_configured_format() const;
 	// Storage form (#172): the resource that is written to the settings file and read back from it. By default the
 	// settings resource itself. A domain whose settings hold values without a readable text form (sub-resources such
 	// as input events) returns a resource with the same value names and plain values, and converts it back.
@@ -185,10 +196,10 @@ protected:
 	virtual Ref<Resource> _settings_from_storage(const Ref<Resource> &p_storage) const { return p_storage; }
 	// The storage form for one text format (#193): a domain whose list does not fit CSV as it is (nested records)
 	// returns flat rows for FORMAT_CSV. By default _settings_to_storage() for every format.
-	virtual Ref<Resource> _settings_to_storage_for_format(const Ref<Resource> &p_settings, ResourceTextSerializer::Format p_format) const { return _settings_to_storage(p_settings); }
+	virtual Ref<Resource> _settings_to_storage_for_format(const Ref<Resource> &p_settings, TextValues::Format p_format) const { return _settings_to_storage(p_settings); }
 	// The type name of the storage form that a file with this text is read as (a CSV header of an older layout can
 	// name another type). By default the type of _settings_to_storage_for_format() of the defaults.
-	virtual String _get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const;
+	virtual String _get_storage_type_for_text(const String &p_text, TextValues::Format p_format) const;
 	// The file name (without extension) the domain used before it was renamed (#243). If the settings file does not
 	// exist yet, load() reads this file from the same folder once; startup() then writes the new file. Empty: none.
 	virtual String _get_legacy_file_name() const { return String(); }
@@ -254,7 +265,9 @@ public:
 	static void register_settings();
 	// The project settings `settings/general/folder` and `settings/general/default_format`. Bound on SettingsServerManager.
 	static String get_storage_folder();
-	static ResourceTextSerializer::Format get_storage_format();
+	static TextFormat get_storage_format();
+	// True if the format has an implementation: CSV is always there, the others when their module is in the build.
+	static bool _is_format_available(TextValues::Format p_format);
 	// `settings/<domain>/<key>`: a project setting of one domain (`file_name`, `override_format`, `format`).
 	static String get_domain_setting_name(const StringName &p_domain, const String &p_key);
 	// Defines `settings/<domain>/file_name`, `override_format` and `format` (called by SettingsServerManager::register_server()).
@@ -329,6 +342,7 @@ public:
 	~SettingsServer();
 };
 
+VARIANT_ENUM_CAST(SettingsServer::TextFormat);
 VARIANT_ENUM_CAST(SettingsServer::ApplyMode);
 VARIANT_ENUM_CAST(SettingsServer::ViewportTargetMode);
 VARIANT_BITFIELD_CAST(SettingsServer::SettingFlags);

@@ -35,7 +35,7 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
 
-// The text rules of the INI module (#847): lines, quoting, name paths and the section layout of a record. Internal, not bound.
+// The text rules of INI files (#847, core since #879): lines, quoting, name paths and the section layout of a record. Internal, not bound.
 namespace INIText {
 
 constexpr int CHUNK_SIZE = 65536;

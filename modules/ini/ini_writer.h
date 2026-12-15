@@ -31,9 +31,9 @@
 #pragma once
 
 #include "ini_options.h"
-#include "ini_text.h"
 
 #include "core/io/file_access.h"
+#include "core/io/ini_text.h"
 #include "core/object/ref_counted.h"
 
 // Writes records as INI sections (#847): `[0]`, `[0/reward]`, `[0/objectives/0]` or `[<name>/0]`. The file is written to

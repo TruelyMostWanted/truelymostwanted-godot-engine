@@ -56,21 +56,21 @@ StringName RecordSettingsServer::get_record_key() const {
 	return ret;
 }
 
-ResourceTextSerializer::Format RecordSettingsServer::_get_file_format() {
-	if (_get_configured_format() != ResourceTextSerializer::FORMAT_CSV) {
+TextValues::Format RecordSettingsServer::_get_file_format() {
+	if (_get_configured_format() != TextValues::FORMAT_CSV) {
 		return SettingsServer::_get_file_format();
 	}
 	String error;
 	const Ref<Resource> default_settings = get_default_settings();
-	const Ref<Resource> storage = default_settings.is_valid() ? _settings_to_storage_for_format(default_settings, ResourceTextSerializer::FORMAT_CSV) : Ref<Resource>();
+	const Ref<Resource> storage = default_settings.is_valid() ? _settings_to_storage_for_format(default_settings, TextValues::FORMAT_CSV) : Ref<Resource>();
 	if (storage.is_valid() && CSV::check_resource(storage, error) == OK) {
-		return ResourceTextSerializer::FORMAT_CSV;
+		return TextValues::FORMAT_CSV;
 	}
 	if (!format_warned_csv) {
 		format_warned_csv = true;
 		WARN_PRINT(vformat("Settings domain \"%s\" can't be stored as CSV (%s); INI is used.", get_domain(), error));
 	}
-	return ResourceTextSerializer::FORMAT_INI;
+	return TextValues::FORMAT_INI;
 }
 
 Array RecordSettingsServer::_get_list() const {
