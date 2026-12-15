@@ -628,6 +628,7 @@ One table per feature area; the first column is the term to search for.
 | YAML module | `YAMLOptions`, `YAMLReader`, `YAMLWriter`, `YAMLSerializer`, `YAMLDeserializer` | `modules/yaml/` | `modules/yaml/tests/` (#854) |
 | TOML module | `TOMLOptions`, `TOMLReader`, `TOMLWriter`, `TOMLSerializer`, `TOMLDeserializer` | `modules/toml/` | `modules/toml/tests/test_toml.h` (#857) |
 | Binary layout module | `BinaryLayout`, `BinaryRecordOptions`, `BinaryRecordReader`, `BinaryRecordWriter`, `BinaryRecordSerializer`, `BinaryRecordDeserializer` | `modules/binary_layout/` | `modules/binary_layout/tests/` (#860) |
+| Binary record file (Tables dock) | `BinaryRecordFile`, `BinaryFileTable` (internal, editor) | `modules/binary_layout/editor/` | `tests/editor/data/test_file_data_tables_dock.cpp` (#873) |
 | Node records | `NodeRecords`, `Node` path calls | `scene/main/node_records.*`, `editor/docks/node_records_dialog.*`, `scene/main/node.*` | `tests/scene/test_node_records.cpp` (#839), `tests/editor/scene/test_node_records_dialog.cpp` |
 | Markdown | `Markdown`, `MarkdownSection`, `MarkdownEdit`, `MarkdownTreeAdapter` | `modules/markdown/`, `core/io/data_table_validation.*` (issue kinds) | `modules/markdown/tests/` |
 | Data schemas and validation | `DataTableSchema`, `DataTableColumn`, `DataTableValidation`, `DataTableValidationOptions`, typed `CSV` access | `core/io/data_table_schema.*`, `core/io/data_table_column.*`, `core/io/data_table_validation.*` | `tests/core/io/test_data_table_schema.cpp` |

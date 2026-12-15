@@ -49,6 +49,10 @@ class BinaryRecordFile : public Resource {
 	Array saved_records;
 	bool read = false;
 	String read_error;
+	uint64_t read_time = 0; // Modified time and size of the file when it was read or saved.
+	int64_t read_size = -1;
+
+	void _stamp();
 
 protected:
 	static void _bind_methods();
@@ -71,9 +75,11 @@ public:
 	// Takes the records when every value fits its field (the writer's rules: range, text bytes, kind); else ERR_INVALID_DATA
 	// with the reason, and the records stay as they were.
 	Error set_records(const Array &p_records, String &r_message);
+	// True when the file on disk changed since its records were read or saved (Serialize As wrote it again).
+	bool is_changed_on_disk() const;
 	// True while the records differ from the file (undo back to the saved records is unmodified).
 	bool is_modified() const { return read && records != saved_records; }
-	// Writes the records to the file. Refused (nothing written) without readable records.
+	// Writes the records to the file. Refused (nothing written) without readable records, or when the file changed on disk.
 	Error save_records(String &r_message);
 	String save_records_bind();
 };

@@ -45,15 +45,33 @@ void BinaryRecordFile::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_layout", "layout", "path"), &BinaryRecordFile::set_layout, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("get_layout"), &BinaryRecordFile::get_layout);
 	ClassDB::bind_method(D_METHOD("get_layout_path"), &BinaryRecordFile::get_layout_path);
+	ClassDB::bind_method(D_METHOD("read_records"), &BinaryRecordFile::read_records);
 	ClassDB::bind_method(D_METHOD("is_readable"), &BinaryRecordFile::is_readable);
 	ClassDB::bind_method(D_METHOD("get_read_error"), &BinaryRecordFile::get_read_error);
 	ClassDB::bind_method(D_METHOD("is_modified"), &BinaryRecordFile::is_modified);
+	ClassDB::bind_method(D_METHOD("is_changed_on_disk"), &BinaryRecordFile::is_changed_on_disk);
 	ClassDB::bind_method(D_METHOD("save_records"), &BinaryRecordFile::save_records_bind);
 }
 
 int64_t BinaryRecordFile::get_file_size() const {
 	const String path = get_path();
 	return path.is_empty() || !FileAccess::exists(path) ? 0 : int64_t(FileAccess::get_size(path));
+}
+
+void BinaryRecordFile::_stamp() {
+	const String path = get_path();
+	const bool exists = !path.is_empty() && FileAccess::exists(path);
+	read_time = exists ? FileAccess::get_modified_time(path) : 0;
+	read_size = exists ? int64_t(FileAccess::get_size(path)) : -1;
+}
+
+bool BinaryRecordFile::is_changed_on_disk() const {
+	const String path = get_path();
+	if (!read || path.is_empty()) {
+		return false;
+	}
+	const bool exists = FileAccess::exists(path);
+	return (exists ? int64_t(FileAccess::get_size(path)) : -1) != read_size || (exists ? FileAccess::get_modified_time(path) : 0) != read_time;
 }
 
 void BinaryRecordFile::set_layout(const Ref<BinaryLayout> &p_layout, const String &p_path) {
@@ -74,6 +92,7 @@ Error BinaryRecordFile::read_records() {
 	if (layout.is_null()) {
 		return ERR_UNCONFIGURED;
 	}
+	_stamp();
 	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(get_path(), layout);
 	Ref<DataResult> result = reader.is_valid() ? reader->get_result() : Ref<DataResult>();
 	if (reader.is_null() || !reader->is_open() || (result.is_valid() && !result->is_ok())) {
@@ -141,6 +160,10 @@ Error BinaryRecordFile::save_records(String &r_message) {
 		r_message = layout.is_null() ? String("The file has no BinaryLayout.") : read_error;
 		return ERR_UNCONFIGURED;
 	}
+	if (is_changed_on_disk()) {
+		r_message = "The file changed on disk since it was read; saving would overwrite that change. Undo the edits to read it again.";
+		return ERR_FILE_CANT_WRITE;
+	}
 	const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(get_path(), layout);
 	Error err = writer.is_valid() ? writer->write_records(records) : ERR_CANT_CREATE;
 	if (writer.is_valid()) {
@@ -153,6 +176,7 @@ Error BinaryRecordFile::save_records(String &r_message) {
 		return err;
 	}
 	saved_records = records.duplicate(true);
+	_stamp();
 	emit_changed();
 	return OK;
 }
@@ -223,8 +247,8 @@ Variant::Type BinaryFileTable::get_kind_type(BinaryLayout::FieldKind p_kind) {
 
 void BinaryFileTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
 	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(p_resource.ptr());
-	if (!file || !file->is_readable()) {
-		return; // No layout, or one that does not read the file: the dock says why.
+	if (!file || file->get_file_size() > get_max_file_size() || !file->is_readable()) {
+		return; // Too large to read here, no layout, or one that does not read the file: the dock says why.
 	}
 	Location found;
 	found.kind = SNAME("binary");

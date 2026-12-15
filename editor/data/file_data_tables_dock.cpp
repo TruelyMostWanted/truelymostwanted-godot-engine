@@ -857,6 +857,10 @@ void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
 			DisplayServer::get_singleton()->clipboard_set(_get_path(*file));
 			break;
 		case FILE_MENU_CLOSE:
+			if (file->binary.is_valid() && bool(file->binary->call(SNAME("is_modified")))) {
+				_set_message(TTR("Save or undo the edits of this file before it is closed."));
+				break;
+			}
 			_close_file(current);
 			break;
 	}
@@ -1060,6 +1064,10 @@ void FileDataTablesDock::_update() {
 	OpenFile *file = _get_file();
 	if (file && file->too_large) {
 		file = nullptr; // Listed with its notice only (_update_grid()).
+	}
+	if (file && file->binary.is_valid() && !bool(file->binary->call(SNAME("is_modified"))) && bool(file->binary->call(SNAME("is_changed_on_disk")))) {
+		file->binary->call(SNAME("read_records"));
+		_reload_binary(*file); // Written again on disk (Serialize As): its new records, nothing of the old view to keep.
 	}
 	if (file) {
 		file->locations = DataFileTable::find_tables(_get_resource(*file));
@@ -1478,6 +1486,9 @@ void FileDataTablesDock::_selection_changed() {
 // Layouts
 
 void FileDataTablesDock::_set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path) {
+	if (p_file.binary.is_valid()) {
+		return; // Its BinaryLayout types it (load_layout()).
+	}
 	p_file.layout = p_layout;
 	p_file.layout_path = p_layout.is_valid() ? p_path : String();
 	const Ref<DataTableSchema> schema = layout_to_schema(p_layout);
@@ -1550,6 +1561,10 @@ void FileDataTablesDock::resource_saved(Object *p_resource) {
 
 void FileDataTablesDock::_create_layout_requested() {
 	if (_get_table().is_null()) {
+		return;
+	}
+	if (_get_file()->binary.is_valid()) {
+		_set_message(TTR("A binary file has its BinaryLayout; a DataLayout is made from text files."));
 		return;
 	}
 	layout_saving = true;

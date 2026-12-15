@@ -1063,6 +1063,75 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its lay
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(wrong_path);
 }
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved, a file changed on disk is never overwritten, an empty file is a table of 0 rows (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_rows.bin");
+	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, layout_path) == OK);
+	const auto write = [&](const Array &p_records) {
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		REQUIRE(writer.is_valid());
+		REQUIRE(writer->write_records(p_records) == OK);
+		REQUIRE(writer->close() == OK);
+	};
+	write(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } });
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+		REQUIRE(dock->get_shown_table().is_valid());
+		const int name = dock->get_shown_table()->find_column("name");
+		const int hp = dock->get_shown_table()->find_column("hp");
+
+		// + Row, fill it, save: three records on disk.
+		scope.press(FileDataTablesDock::TOOL_ADD_ROW);
+		REQUIRE(dock->get_shown_table()->get_row_count() == 3);
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 2, name, "bow");
+		DockScope::flush();
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 2, hp, 7);
+		DockScope::flush();
+		dock->save_binary_files();
+		DockScope::flush();
+		const Array saved = read_binary(path, layout);
+		CHECK(saved.size() == 3);
+		CHECK(saved.has(Dictionary{ { "name", "bow" }, { "hp", 7 } }));
+
+		// Serialize As writes the file again while an edit waits: Save is refused and the new file stays.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 1);
+		DockScope::flush();
+		REQUIRE(bool(file->call("is_modified")));
+		write(Array{ Dictionary{ { "name", "axe" }, { "hp", 2 } } });
+		const PackedByteArray rewritten = FileAccess::get_file_as_bytes(path);
+		dock->save_binary_files();
+		DockScope::flush();
+		CHECK(dock->get_status_text().contains("changed on disk"));
+		CHECK(FileAccess::get_file_as_bytes(path) == rewritten);
+		CHECK(dock->get_unsaved_binary_paths().size() == 1);
+
+		// Undo the edit: nothing of mine is left, the dock reads the new file.
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		DockScope::flush();
+		REQUIRE(dock->get_shown_table().is_valid());
+		CHECK(dock->get_shown_table()->get_row_count() == 1);
+		CHECK(dock->get_shown_table()->get_cell(0, name) == Variant("axe"));
+	}
+	{
+		// A 0-byte file with its layout: a table without rows.
+		REQUIRE(FileAccess::open(path, FileAccess::WRITE).is_valid());
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DockScope scope("JSON", ITEMS);
+		scope.dock->edit_binary(file);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_shown_table().is_valid());
+		CHECK(scope.dock->get_shown_table()->get_row_count() == 0);
+		CHECK(scope.dock->get_shown_table()->get_column_count() == 2);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
 #endif // MODULE_BINARY_LAYOUT_ENABLED
 
 } // namespace TestFileDataTablesDock
