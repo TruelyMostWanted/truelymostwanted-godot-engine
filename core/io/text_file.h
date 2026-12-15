@@ -79,7 +79,7 @@ public:
 	// Reads the file into the text (like ConfigFile.load(); no resource cache, resource_path unchanged). The data
 	// files parse it.
 	virtual Error load(const String &p_path);
-	// Writes the text to a file. The data files write their kept text or their data. A file that load() could not read is not
+	// Writes the text to a file. A file that load() could not read is not
 	// overwritten until it was read.
 	virtual Error save(const String &p_path);
 	// Why save() refuses `p_path`, empty when it does not. Not bound.

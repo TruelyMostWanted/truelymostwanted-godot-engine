@@ -111,7 +111,7 @@ Each feature picks the right kind for each part. Something that is played or run
 | `RefCounted` (Playback) | Runtime state of one use | `AudioStreamPlayback`, `Tween` | `FlowGraphPlayback` |
 | `Node` | Thin link to the scene | `AudioStreamPlayer`, `AnimationPlayer` | `FlowGraphPlayer`, `SubtitlePlayer` |
 | Server (singleton) | Shared state across scenes | `AudioServer`, `DisplayServer` | `PathPrefixServer`, settings server |
-| Registry | Exchangeable implementations | `TextServerManager`, `ResourceLoader` | `ResourceTextSerializer::register_format` |
+| Registry | Exchangeable implementations | `TextServerManager`, `ResourceLoader` | `EditorDataFormats::register_format`, `TextValues::register_format` |
 | Editor plugin, dock | Operation in the editor | `EditorInspectorPlugin`, `AnimationPlayerEditor` | Catalog, CSV, flow and sprite sheet editors |
 
 ### 2.1 Resource: data, no runtime
@@ -227,11 +227,11 @@ ResourceSaver::add_resource_format_saver(resource_saver_png);
 **Truely** · `modules/toml/register_types.cpp`
 
 ```cpp
-ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
-ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
+TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);
+EditorDataFormats::get_singleton()->register_format(Ref<TOMLEditorFormat>(memnew(TOMLEditorFormat)));
 ```
 
-**Truely** · `core/io/data_table_codec.h` (#526): `DataTable` is the hub of table data and knows no file format. A `DataTableCodec` per `DataTable::Format` (function pointers for text, bytes, file) reads into a `DataTableRowSink` and writes from a `DataTableRowSource`; the core registers JSON, CSV, INI and XML, modules register theirs next to their own code (`register_yaml_data_table_codec()`). A table keeps its own cells (no storage virtuals): editors hold a plain `DataTable` and write it back through the codec rules. A data file whose extension another `ResourceFormatLoader` owns is read with `DataTable.load_table()`, not through the `ResourceLoader`: the loader cache is keyed by path only, so a table and a `CSV` of one path would replace each other.
+**Truely** · `core/io/data_table_codec.h` (#526, #879): `DataTable` is the hub of table data and knows no text format. A `DataTableCodec` (function pointers for bytes and files) reads into a `DataTableRowSink` and writes from a `DataTableRowSource`; the core registers the binary `.gdtable`. A format that streams rows registers a cursor with `DataTable::register_row_cursor()` for `DataTableReader` (`modules/csv`, `modules/json`, `modules/sqlite`). Other text files go through the serializers of their module into an array or a table. A table keeps its own cells (no storage virtuals).
 
 ### 2.6 Editor plugin: operation only
 
@@ -270,20 +270,21 @@ class Script : public Resource {
 	GDCLASS(Script, Resource);
 ```
 
-**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
+**Truely** · `core/io/text_file.h` (#612, #879): `TextFile` is the file as a text resource. `INI`, `CSV`, `XML`, `YAML`, `TOML` (each in its module) and `Markdown` extend it directly; there is no class between them.
 
-- What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
-- `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
+- What the base provides: the text, the file path, `load()`/`save()` with the byte order mark, the error with line and column, `changed`. A file that could not be read is never overwritten.
+- The base has one hook: `_text_changed()` runs after every new text. A data file parses there, sets the error and fills `data`.
+- The text is the truth; `data` is a read-only view with the shape that fits the format (the frozen model of #879). Writing and typed objects are in the serializers of the module.
 - One inspector plugin shows every data file (section 6.2).
-- Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Table dock shared by all formats that have a table (also translation CSVs and catalogs).
-- Both docks share one undo history per file.
+- Docks by use: the Tree dock for nested files and the Tables dock for files with a table. Both work on the text through the `EditorDataFormat` of the file ending and share one undo history per file (`EditorDataDocument`).
 
 ```cpp
-class TextDataFile : public TextFile {
-	GDCLASS(TextDataFile, TextFile);
+class TOML : public TextFile {
+	GDCLASS(TOML, TextFile);
+
+	Dictionary data;
 	...
-	virtual Error _parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column);
-	virtual Error _encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const;
+	virtual Error _text_changed() override;
 ```
 
 ---
@@ -503,7 +504,7 @@ ResourceSaver::add_resource_format_saver(resource_saver_png);
 **Truely** · `modules/toml/register_types.cpp`: TOML registers itself. The resources stay unchanged.
 
 ```cpp
-ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
+TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);
 ```
 
 ### 5.4 Check contracts at the start
