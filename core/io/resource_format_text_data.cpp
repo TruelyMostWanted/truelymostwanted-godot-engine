@@ -125,11 +125,15 @@ bool ResourceFormatLoaderTextData::handles_type(const String &p_type) const {
 	return p_type == String(format_class) || ClassDB::is_parent_class(format_class, p_type);
 }
 
+bool ResourceFormatLoaderTextData::is_engine_file(const String &p_path) {
+	const String file = p_path.get_file();
+	return file == "export_presets.cfg" || file == "override.cfg";
+}
+
 String ResourceFormatLoaderTextData::get_resource_type(const String &p_path) const {
 	// Godot's own ConfigFile files are no INI resources in the FileSystem (not exported or opened as INI);
 	// an explicit load() still reads them.
-	const String file = p_path.get_file();
-	if (file == "export_presets.cfg" || file == "override.cfg") {
+	if (is_engine_file(p_path)) {
 		return String();
 	}
 	return _has_extension(p_path) ? String(format_class) : String();

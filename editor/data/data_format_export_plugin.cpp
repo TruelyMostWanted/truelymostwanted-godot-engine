@@ -31,11 +31,15 @@
 #include "data_format_export_plugin.h"
 
 #include "core/io/file_access.h"
+#include "core/io/resource_format_text_data.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/export/editor_export_preset.h"
 #include "editor/file_system/editor_file_system.h"
 
 bool DataFormatExportPlugin::is_data_file(const String &p_path) {
+	if (ResourceFormatLoaderTextData::is_engine_file(p_path)) {
+		return false; // A packed `override.cfg` changes the settings of the game.
+	}
 	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
 	return formats != nullptr && formats->get_format_for_file(p_path).is_valid();
 }

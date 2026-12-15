@@ -56,6 +56,9 @@ public:
 	virtual ResourceUID::ID get_resource_uid(const String &p_path) const override { return ResourceUID::INVALID_ID; }
 	virtual bool has_custom_uid_support() const override { return true; }
 
+	// `export_presets.cfg` and `override.cfg`: files of Godot itself, never data files of the project (not exported as such).
+	static bool is_engine_file(const String &p_path);
+
 	// `p_class` must be a subclass of TextFile (registered before the first load), `p_extensions` its file extensions.
 	ResourceFormatLoaderTextData(const StringName &p_class, const Vector<String> &p_extensions);
 };

@@ -77,6 +77,12 @@ TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered form
 		CHECK(DataFormatExportPlugin::is_data_file("res://data/items.JSON"));
 	}
 	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://items"));
+	// Godot's own files: a packed `override.cfg` would change the settings of the game.
+	if (formats->has_format("CFG")) {
+		CHECK(DataFormatExportPlugin::is_data_file("res://settings.cfg"));
+	}
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://override.cfg"));
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://export_presets.cfg"));
 }
 
 class TestPluginFormat : public EditorDataFormat {
