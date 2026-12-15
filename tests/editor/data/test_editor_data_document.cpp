@@ -473,6 +473,98 @@ TEST_CASE("[EditorDataDocument] A disk change asks first only while a dock holds
 	memdelete(undo_redo);
 }
 
+// A cell editor of a dock that is still open when Save is pressed: it commits on `flush_requested`.
+class PendingCellEdit : public Object {
+public:
+	int history_id = 0;
+	Ref<DataFileTable> table;
+	void commit() {
+		if (table.is_valid()) {
+			DataTableActions::set_cells(history_id, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 250.0 });
+			table.unref(); // Once, like a closed cell editor.
+		}
+	}
+};
+
+static Ref<JSON> make_json_on_disk(const String &p_text, const String &p_path) {
+	const Ref<FileAccess> disk = FileAccess::open(p_path, FileAccess::WRITE);
+	if (disk.is_valid()) {
+		disk->store_string(p_text);
+	}
+	return make_json(p_text, p_path);
+}
+
+TEST_CASE("[EditorDataDocument] Save writes a file open only in a dock and marks it saved (#871 U9, U10)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String path = "user://test_document_u9.json";
+	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 }\n]\n";
+	const Ref<JSON> json = make_json_on_disk(original, path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	const int history_id = DataTableActions::acquire_history(json); // Only the dock holds the file: no Script tab.
+	REQUIRE(history_id == document->get_history_id());
+	document->mark_saved();
+	document->set_edited_in(EditorDataDocument::tables_dock());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	const Ref<DataFileTable> table = DataFileTable::create_for(json, DataFileTable::find_tables(json)[0]);
+	REQUIRE(table.is_valid());
+	DataTableActions::set_cells(history_id, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
+	REQUIRE(document->is_unsaved());
+	CHECK(EditorDataDocument::get_unsaved_paths().has(path));
+
+	CHECK(EditorDataDocument::save_all() == 1); // Save All; Ctrl+S in the dock saves through the same call.
+	CHECK(FileAccess::get_file_as_string(path) == json->get_text());
+	CHECK(FileAccess::get_file_as_string(path).contains("120"));
+	CHECK_FALSE(document->is_unsaved());
+	CHECK_FALSE(EditorDataDocument::get_unsaved_paths().has(path));
+	CHECK(EditorDataDocument::save_all() == 0); // Nothing unsaved is left.
+
+	DataTableActions::release_history(history_id);
+	DirAccess::remove_absolute(path);
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] Save commits a pending cell edit first (#871 U7)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String path = "user://test_document_u7.json";
+	const Ref<JSON> json = make_json_on_disk("[\n\t{ \"name\": \"knight\", \"hp\": 100 }\n]\n", path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->set_edited_in(EditorDataDocument::tables_dock());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	PendingCellEdit pending;
+	pending.history_id = document->get_history_id();
+	pending.table = DataFileTable::create_for(json, DataFileTable::find_tables(json)[0]);
+	REQUIRE(pending.table.is_valid());
+	document->connect(SNAME("flush_requested"), callable_mp(&pending, &PendingCellEdit::commit));
+	SIGNAL_WATCH(document.ptr(), "saved");
+
+	CHECK(document->save() == OK);
+	CHECK(FileAccess::get_file_as_string(path).contains("250")); // The open cell is in the written bytes.
+	CHECK_FALSE(document->is_unsaved());
+	const Array empty_signal_args = { {} };
+	SIGNAL_CHECK("saved", empty_signal_args);
+
+	SIGNAL_UNWATCH(document.ptr(), "saved");
+	document->disconnect(SNAME("flush_requested"), callable_mp(&pending, &PendingCellEdit::commit));
+	DirAccess::remove_absolute(path);
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] Save is refused for a file without a path (#871 U9)") {
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_no_path.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	json->set_path_cache(String());
+	ERR_PRINT_OFF;
+	CHECK(document->save() == ERR_FILE_BAD_PATH);
+	ERR_PRINT_ON;
+}
+
 } // namespace TestEditorDataDocument
 
 #endif // TOOLS_ENABLED

@@ -2044,6 +2044,13 @@ void DataTableGrid::_viewport_focus_changed(Control *p_control) {
 	if (!cell_editor || (p_control && (p_control == cell_editor || cell_editor->is_ancestor_of(p_control)))) {
 		return;
 	}
+	finish_cell_edit();
+}
+
+void DataTableGrid::finish_cell_edit() {
+	if (!cell_editor) {
+		return;
+	}
 	if (edit_value_set) {
 		submit_cell_edit(edit_value);
 	} else {

@@ -495,6 +495,8 @@ public:
 	bool edit_cell(int p_row, int p_column);
 	void submit_cell_edit(const Variant &p_value);
 	void cancel_cell_edit();
+	// Ends an open cell edit as a focus change does: writes the value when the text is one of the column, else cancels.
+	void finish_cell_edit();
 	bool is_editing() const { return cell_editor != nullptr; }
 	int get_edit_column() const { return edit_column; }
 	void set_cell_edit_value(const Variant &p_value);

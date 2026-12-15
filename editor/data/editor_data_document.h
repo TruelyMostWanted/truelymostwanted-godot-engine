@@ -72,6 +72,7 @@ private:
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
 	void _notify_text_set();
 	void _after_text_step();
+	bool _has_own_path() const;
 	static void _reload_confirmed();
 	static void _reload_canceled();
 
@@ -131,6 +132,14 @@ public:
 	// Unsaved changes: the history is not at the saved step. Save and Save All call mark_saved() after writing the file.
 	bool is_unsaved() const;
 	void mark_saved();
+	// Ctrl+S and Save All for a file open only in a dock (U7, U9): emits `flush_requested` (the Script tab and the docks
+	// commit what they hold), writes the text to the path of the file, calls mark_saved() and emits `saved`. Refused
+	// without a path.
+	Error save();
+	// Saves every document with unsaved edits and a path; returns how many were written.
+	static int save_all();
+	// The paths of the documents with unsaved edits, for the question before quitting.
+	static PackedStringArray get_unsaved_paths();
 	// The file was read from disk again (an external change, D9): the history ends, the text is saved, the Script tab shows it.
 	// Emits `reloaded` (the docks build their tables again) and `text_changed`.
 	void reloaded();

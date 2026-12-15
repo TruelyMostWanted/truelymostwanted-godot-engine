@@ -2855,6 +2855,7 @@ void DocumentEditorContainer::save_all_scripts() {
 	if (!scenes_to_save.is_empty()) {
 		EditorNode::get_singleton()->save_scene_list(scenes_to_save);
 	}
+	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock.
 
 	_update_filenames();
 }

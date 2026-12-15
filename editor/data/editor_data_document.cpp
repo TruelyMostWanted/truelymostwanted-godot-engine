@@ -30,7 +30,9 @@
 
 #include "editor_data_document.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource.h"
+#include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -40,6 +42,7 @@
 #include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/file_system/editor_file_system.h"
 #include "scene/gui/dialogs.h"
 #include "scene/scene_string_names.h"
 
@@ -288,6 +291,60 @@ void EditorDataDocument::mark_saved() {
 	}
 }
 
+bool EditorDataDocument::_has_own_path() const {
+	const String path = file->get_path();
+	return !path.is_empty() && !path.contains("::"); // Not a new file and not a built-in resource.
+}
+
+Error EditorDataDocument::save() {
+	const String path = file->get_path();
+	ERR_FAIL_COND_V_MSG(!_has_own_path(), ERR_FILE_BAD_PATH, "EditorDataDocument: the file has no path to save to.");
+	emit_signal(SNAME("flush_requested"));
+	Error err = OK;
+	{
+		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE, &err);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the data file '%s'.", path));
+		disk->store_string(file->get_text());
+		if (disk->get_error() != OK && disk->get_error() != ERR_FILE_EOF) {
+			return ERR_CANT_CREATE;
+		}
+	}
+	if (ResourceSaver::get_timestamp_on_save()) {
+		file->set_last_modified_time(FileAccess::get_modified_time(path)); // Not read back as a change from outside.
+	}
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(path);
+	}
+	mark_saved();
+	emit_signal(SNAME("saved"));
+	return OK;
+}
+
+int EditorDataDocument::save_all() {
+	Vector<Ref<EditorDataDocument>> unsaved; // Copied first: a flush may change the registry.
+	for (const KeyValue<ObjectID, EditorDataDocument *> &E : registry) {
+		if (E.value->is_unsaved() && E.value->_has_own_path()) {
+			unsaved.push_back(Ref<EditorDataDocument>(E.value));
+		}
+	}
+	int saved = 0;
+	for (const Ref<EditorDataDocument> &document : unsaved) {
+		saved += document->save() == OK ? 1 : 0;
+	}
+	return saved;
+}
+
+PackedStringArray EditorDataDocument::get_unsaved_paths() {
+	PackedStringArray paths;
+	for (const KeyValue<ObjectID, EditorDataDocument *> &E : registry) {
+		if (E.value->is_unsaved() && E.value->_has_own_path()) {
+			paths.push_back(E.value->file->get_path());
+		}
+	}
+	paths.sort();
+	return paths;
+}
+
 void EditorDataDocument::reloaded() {
 	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo && undo_redo->has_history(history_id)) {
@@ -375,6 +432,7 @@ void EditorDataDocument::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("text_changed"));
 	ADD_SIGNAL(MethodInfo("flush_requested"));
 	ADD_SIGNAL(MethodInfo("reloaded"));
+	ADD_SIGNAL(MethodInfo("saved"));
 }
 
 EditorDataDocument::EditorDataDocument(const Ref<TextFile> &p_file) {

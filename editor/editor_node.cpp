@@ -2773,6 +2773,7 @@ void EditorNode::_save_all_scenes() {
 		}
 	}
 	save_default_environment();
+	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock, also when no scene is unsaved.
 
 	if (!scenes_to_save_as.is_empty()) {
 		_proceed_save_asing_scene_tabs();

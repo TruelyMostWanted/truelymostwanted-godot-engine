@@ -49,6 +49,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -539,6 +540,8 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 	document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	document->connect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded).bind(document));
+	document->connect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit)); // U7: Save takes the open cell.
+	document->connect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	current = open_files.size() - 1;
 	_queue_update();
 }
@@ -560,6 +563,8 @@ void FileDataTablesDock::_close_file(int p_index) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 		file.document->disconnect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded));
+		file.document->disconnect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit));
+		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
 	DataTableActions::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
@@ -1744,6 +1749,30 @@ void FileDataTablesDockPlugin::make_visible(bool p_visible) {
 	if (p_visible) {
 		dock->make_visible();
 	}
+}
+
+String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) const {
+	// A data file open only in a dock is saved by Ctrl+S and Save All and asked for before quitting (U9). Files of a
+	// Script tab are listed by the script editor.
+	if (!p_for_scene.is_empty()) {
+		return String();
+	}
+	const PackedStringArray in_script_tabs = ScriptEditor::get_singleton() ? ScriptEditor::get_singleton()->get_script_container()->get_unsaved_scripts() : PackedStringArray();
+	PackedStringArray message;
+	for (const String &path : EditorDataDocument::get_unsaved_paths()) {
+		if (!in_script_tabs.has(path)) {
+			message.push_back(path);
+		}
+	}
+	if (message.is_empty()) {
+		return String();
+	}
+	message.insert(0, TTR("Save changes to the following data file(s) before quitting?"));
+	return String("\n").join(message);
+}
+
+void FileDataTablesDockPlugin::save_external_data() {
+	EditorDataDocument::save_all();
 }
 
 FileDataTablesDockPlugin::FileDataTablesDockPlugin() {

@@ -303,6 +303,8 @@ public:
 	virtual bool handles(Object *p_object) const override;
 	virtual bool can_auto_hide() const override { return false; }
 	virtual void make_visible(bool p_visible) override;
+	virtual String get_unsaved_status(const String &p_for_scene) const override;
+	virtual void save_external_data() override;
 
 	FileDataTablesDockPlugin();
 };
