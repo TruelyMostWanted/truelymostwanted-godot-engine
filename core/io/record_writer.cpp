@@ -568,6 +568,7 @@ Error INIRecordWriter::_write_begin() {
 	held_body = String();
 	old_sections.clear();
 	old_blocks.clear();
+	number_base = 0;
 	rest_after = -1;
 	last_block = -2;
 	last_blank = false;
@@ -588,6 +589,15 @@ Error INIRecordWriter::_write_begin() {
 			old_sections.insert(text.names[k], int(k));
 		}
 	}
+	// A file that counts its records from 1 keeps doing so: an edit does not rename every section.
+	const String table = _get_table_name_or_default();
+	for (const String &name : text.names) {
+		const String id = name.length() > table.length() ? name.substr(table.length() + 1).get_slicec('.', 0).get_slicec('/', 0) : String();
+		if (id.is_valid_int()) {
+			number_base = id.to_int() == 1 ? 1 : 0;
+			break;
+		}
+	}
 	old_blocks = text.blocks;
 	rest_after = text.rest_after;
 	String before = text.before;
@@ -605,7 +615,7 @@ String INIRecordWriter::_section_of_record() const {
 	if (key_index >= 0) {
 		return _get_table_name_or_default() + text_options.ini_list_separator + _key_text();
 	}
-	return _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
+	return _get_table_name_or_default() + text_options.ini_list_separator + itos(number_base + record_count);
 }
 
 // The lines of a section of the file with the keys of the record: a key whose value is the same keeps its line, a

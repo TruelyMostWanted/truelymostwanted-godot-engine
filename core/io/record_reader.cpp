@@ -777,6 +777,29 @@ bool INIRecordReader::_read_line_bytes(int &r_line) {
 	return true;
 }
 
+// The `_` before a row number in a section name without `.` or `/` (`item_1` is row 1 of the table `item`, #823 decision
+// of 2026-12-15), else null. The name before it and the digits after it are not empty.
+static const char *_ini_number_underscore(const char *p_begin, const char *p_end) {
+	const char *underscore = nullptr;
+	for (const char *p = p_begin; p < p_end; p++) {
+		if (*p == '.' || *p == '/') {
+			return nullptr;
+		}
+		if (*p == '_') {
+			underscore = p;
+		}
+	}
+	if (underscore == nullptr || underscore == p_begin || underscore + 1 == p_end) {
+		return nullptr;
+	}
+	for (const char *p = underscore + 1; p < p_end; p++) {
+		if (*p < '0' || *p > '9') {
+			return nullptr;
+		}
+	}
+	return underscore;
+}
+
 bool INIRecordReader::_section_range(const char *p_name, const char *p_name_end, const char *&r_id, const char *&r_id_end, const char *&r_sub, const char *&r_sub_end) const {
 	r_sub = p_name_end;
 	r_sub_end = p_name_end;
@@ -788,7 +811,19 @@ bool INIRecordReader::_section_range(const char *p_name, const char *p_name_end,
 		r_id_end = p_name_end;
 		return length > 0 && length == prefix_length && memcmp(p_name, prefix_utf8.get_data(), prefix_length) == 0;
 	}
-	if (length <= prefix_length + 1 || memcmp(p_name, prefix_utf8.get_data(), prefix_length) != 0 || (p_name[prefix_length] != '.' && p_name[prefix_length] != '/')) {
+	if (length <= prefix_length + 1 || memcmp(p_name, prefix_utf8.get_data(), prefix_length) != 0) {
+		return false;
+	}
+	if (p_name[prefix_length] == '_') {
+		// `item_1`: the number is the id, there is no sub-section.
+		if (_ini_number_underscore(p_name, p_name_end) != p_name + prefix_length) {
+			return false;
+		}
+		r_id = p_name + prefix_length + 1;
+		r_id_end = p_name_end;
+		return true;
+	}
+	if (p_name[prefix_length] != '.' && p_name[prefix_length] != '/') {
 		return false;
 	}
 	r_id = p_name + prefix_length + 1;
@@ -827,7 +862,9 @@ String INIRecordReader::get_section_table(const String &p_section) {
 			return i > 0 ? p_section.substr(0, i) : p_section;
 		}
 	}
-	return p_section;
+	const CharString name = p_section.utf8();
+	const char *underscore = _ini_number_underscore(name.get_data(), name.get_data() + name.length());
+	return underscore ? String::utf8(name.get_data(), int(underscore - name.get_data())) : p_section;
 }
 
 Error INIRecordReader::_start() {
@@ -862,6 +899,10 @@ Error INIRecordReader::_start() {
 		const char *separator = name;
 		while (separator < name_end && *separator != '.' && *separator != '/') {
 			separator++;
+		}
+		if (separator == name_end) {
+			const char *underscore = _ini_number_underscore(name, name_end);
+			separator = underscore ? underscore : name_end;
 		}
 		const bool has_separator = separator > name && separator < name_end;
 		const size_t length = size_t((has_separator ? separator : name_end) - name);

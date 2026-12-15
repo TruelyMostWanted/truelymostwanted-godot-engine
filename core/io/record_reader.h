@@ -373,8 +373,8 @@ public:
 	virtual ~RecordReader() override;
 };
 
-// An INI table: one record per section `[Items.0]` or `[Items.<key>]` (the prefix is the table name), its sub-sections
-// `[Items.0.Stats]` as nested cells; or one record per section, its name in Key. Values like ConfigFile or plain text.
+// An INI table: one record per section `[Items.0]`, `[Items.<key>]` or `[Items_0]` (the prefix is the table name), its
+// sub-sections `[Items.0.Stats]` as nested cells; or one record per section, its name in Key. Values like ConfigFile or plain text.
 class INIRecordReader : public RecordReader {
 	GDCLASS(INIRecordReader, RecordReader);
 
@@ -420,7 +420,8 @@ public:
 	static Ref<INIRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<INI> &p_format = Ref<INI>());
 	// C++: the tables of the opened file in file order (DataTable.get_file_table_names()).
 	PackedStringArray get_file_tables() const { return file_tables; }
-	// The table of a section name: the text before the first '.' or '/', or the whole name.
+	// The table of a section name: the text before the first '.' or '/'; for a name without them that ends in `_<digits>`
+	// the text before that underscore (`item_1` is row 1 of `item`); else the whole name.
 	static String get_section_table(const String &p_section);
 };
 

@@ -211,6 +211,7 @@ class INIRecordWriter : public RecordWriter {
 	String base_text; // set_base_text(): the text the table is written into (buffer mode).
 	bool has_base_text = false;
 	HashMap<String, int> old_sections; // The sections of this table in the file: the index in `old_blocks`.
+	int64_t number_base = 0; // The number of the first record section: 1 when the file counts `[item_1]`, `[items.1]` from 1.
 	LocalVector<Vector<String>> old_blocks;
 	int rest_after = -1; // The block of the file directly above `rest`.
 	int last_block = -2; // The block written last (-1: a new section).
