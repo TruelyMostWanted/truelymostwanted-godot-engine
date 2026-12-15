@@ -416,12 +416,7 @@ static DataTableRowCursor *open_counting_cursor(const String &p_path, DataTableC
 }
 
 TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot seek is opened again") {
-	const DataTableCodec *existing = DataTable::get_codec(DataTable::FORMAT_TOML);
-	const DataTableCodec saved = existing ? *existing : DataTableCodec();
-	DataTableCodec counting;
-	counting.extensions = "counting";
-	counting.open_cursor = &open_counting_cursor;
-	DataTable::register_codec(DataTable::FORMAT_TOML, counting);
+	DataTable::register_row_cursor("counting", &open_counting_cursor);
 
 	Ref<DataTableReader> reader;
 	reader.instantiate();
@@ -451,11 +446,7 @@ TEST_CASE("[DataTableReader] The reader owns its cursor; a cursor that cannot se
 	reader.unref();
 	CHECK(live_cursors() == 0);
 
-	if (existing) {
-		DataTable::register_codec(DataTable::FORMAT_TOML, saved);
-	} else {
-		DataTable::unregister_codec(DataTable::FORMAT_TOML);
-	}
+	DataTable::unregister_row_cursor("counting");
 }
 
 TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anything is allocated") {

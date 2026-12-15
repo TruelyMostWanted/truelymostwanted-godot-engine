@@ -2784,6 +2784,23 @@ const DataTableCodec *DataTable::get_codec(Format p_format) {
 	return codec.extensions != nullptr ? &codec : nullptr;
 }
 
+void DataTable::register_row_cursor(const String &p_endings, DataTableRowCursorOpen p_open) {
+	for (const String &ending : p_endings.to_lower().split(",", false)) {
+		row_cursors[ending] = p_open;
+	}
+}
+
+void DataTable::unregister_row_cursor(const String &p_endings) {
+	for (const String &ending : p_endings.to_lower().split(",", false)) {
+		row_cursors.erase(ending);
+	}
+}
+
+DataTableRowCursorOpen DataTable::get_row_cursor_opener(const String &p_path) {
+	const DataTableRowCursorOpen *found = row_cursors.getptr(p_path.get_extension().to_lower());
+	return found ? *found : nullptr;
+}
+
 DataTable::Format DataTable::get_format_from_path(const String &p_path) {
 	const String extension = p_path.get_extension().to_lower();
 	if (extension.is_empty()) {

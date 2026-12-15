@@ -563,11 +563,12 @@ void register_sqlite_data_table_codec() {
 	codec.write_bytes = &_sqlite_write_bytes;
 	codec.read_file = &_sqlite_read_file;
 	codec.write_file = &_sqlite_write_file;
-	codec.open_cursor = &_sqlite_open_cursor;
 	codec.get_table_names = &_sqlite_get_table_names;
 	DataTable::register_codec(DataTable::FORMAT_SQLITE, codec);
+	DataTable::register_row_cursor(codec.extensions, &_sqlite_open_cursor);
 }
 
 void unregister_sqlite_data_table_codec() {
+	DataTable::unregister_row_cursor("db,sqlite,sqlite3");
 	DataTable::unregister_codec(DataTable::FORMAT_SQLITE);
 }

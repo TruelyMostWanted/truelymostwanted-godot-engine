@@ -37,11 +37,14 @@
 #include "../csv_writer.h"
 
 #include "core/io/data_layout.h"
+#include "core/io/data_table.h"
+#include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 namespace TestCSV {
 
@@ -410,6 +413,31 @@ TEST_CASE("[CSV] Without a type, a file call finds the inner tables next to the 
 		DirAccess::remove_absolute(folder.path_join(file));
 	}
 	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[CSV][DataTableReader] The row cursor reads text cells, leaves empty cells absent and seeks both ways") {
+	const String path = TestUtils::get_temp_path("csv_row_cursor.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("Id,Name\n1,Anna\n2,\n3,Cleo\n");
+	}
+	REQUIRE(DataTable::get_row_cursor_opener(path) != nullptr);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 1 }, { "Name", "Anna" } });
+	CHECK(reader->read_row() == Dictionary{ { "Id", 2 } });
+	CHECK(reader->seek_row(0) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 1 }, { "Name", "Anna" } });
+	CHECK(reader->seek_row(2) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 3 }, { "Name", "Cleo" } });
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(9) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->get_row_index() == 3);
+	reader.unref();
+	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
 } // namespace TestCSV

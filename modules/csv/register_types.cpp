@@ -33,6 +33,7 @@
 #include "csv_deserializer.h"
 #include "csv_options.h"
 #include "csv_reader.h"
+#include "csv_row_cursor.h"
 #include "csv_serializer.h"
 #include "csv_writer.h"
 
@@ -63,6 +64,7 @@ void initialize_csv_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(CSVWriter);
 	GDREGISTER_ABSTRACT_CLASS(CSVSerializer);
 	GDREGISTER_ABSTRACT_CLASS(CSVDeserializer);
+	register_csv_row_cursor();
 }
 
 void uninitialize_csv_module(ModuleInitializationLevel p_level) {
@@ -77,5 +79,6 @@ void uninitialize_csv_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	unregister_csv_row_cursor();
 	CSVOptions::clear_default();
 }

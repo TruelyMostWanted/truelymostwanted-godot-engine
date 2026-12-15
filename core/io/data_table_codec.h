@@ -102,8 +102,9 @@ struct DataTableCodecContext {
 	bool is_keyed(const DataTableRowSource &p_source) const { return get_key_index(p_source) != -1; }
 };
 
-// Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A codec that can stream sets
-// DataTableCodec::open_cursor. The cursor owns its file; deleting it closes the file and frees its buffers.
+// Reads the rows of a file one at a time (DataTableReader): bounded memory for large files. A format that can stream
+// registers its opener with DataTable::register_row_cursor(). The cursor owns its file; deleting it closes the file and
+// frees its buffers.
 class DataTableRowCursor {
 public:
 	virtual int get_column_count() const = 0;
@@ -114,6 +115,10 @@ public:
 	virtual int64_t get_row_count() const = 0;
 	// The bytes of the file read so far, -1 if the cursor does not tell (progress by rows then).
 	virtual int64_t get_byte_position() const { return -1; }
+	// The reader passes the cells as text (CSV): converted to the column type, or inferred with `infer_types`.
+	virtual bool has_text_cells() const { return false; }
+	// The reader passes every number as a float (JSON): a column of integral numbers becomes an INT column.
+	virtual bool has_float_numbers() const { return false; }
 	virtual bool is_eof() const = 0;
 	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
@@ -123,6 +128,9 @@ public:
 	DataTableRowCursor() { live_count.increment(); }
 	virtual ~DataTableRowCursor() { live_count.decrement(); }
 };
+
+// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure.
+typedef DataTableRowCursor *(*DataTableRowCursorOpen)(const String &p_path, DataTableCodecContext &r_context);
 
 // One file format of DataTable. Registered per DataTable::Format with DataTable::register_codec(); modules register theirs
 // (YAML, TOML, SQLite). Text codecs set read_text/write_text; the bytes and file functions are optional (null: the text as
@@ -145,9 +153,6 @@ struct DataTableCodec {
 	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;
 	Error (*read_file)(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_file)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) = nullptr;
-	// Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure. Null
-	// function: DataTableReader reads the whole file once.
-	DataTableRowCursor *(*open_cursor)(const String &p_path, DataTableCodecContext &r_context) = nullptr;
 	// The tables of a file in file order (INI section prefixes, SQLite tables), for DataTable.get_file_table_names() (#728).
 	// Null: the format holds one table per file.
 	Error (*get_table_names)(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) = nullptr;

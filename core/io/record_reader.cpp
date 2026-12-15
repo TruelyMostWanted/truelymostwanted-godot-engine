@@ -1859,8 +1859,8 @@ int RecordReaderCursor::Columns::add_column(const StringName &p_name, Variant::T
 	return names.size() - 1;
 }
 
-RecordReaderCursor::RecordReaderCursor(const Ref<RecordReader> &p_reader) :
-		reader(p_reader) {}
+RecordReaderCursor::RecordReaderCursor(const Ref<RecordReader> &p_reader, bool p_float_numbers) :
+		reader(p_reader), float_numbers(p_float_numbers) {}
 
 Error RecordReaderCursor::read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) {
 	columns.target = &r_sink;

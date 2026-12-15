@@ -82,7 +82,7 @@ struct DataTableChunk {
 class DataTableReader : public RefCounted {
 	GDCLASS(DataTableReader, RefCounted);
 
-	// The row source behind the reader: a codec cursor (DataTableCodec::open_cursor), the CSV cursor or the whole table.
+	// The row source behind the reader: a row cursor (DataTable::register_row_cursor()) or the whole table.
 	DataTableRowCursor *cursor = nullptr;
 	DataTableCodecContext context;
 	String path;

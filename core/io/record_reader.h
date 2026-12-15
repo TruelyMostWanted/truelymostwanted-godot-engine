@@ -477,15 +477,17 @@ class RecordReaderCursor : public DataTableRowCursor {
 	};
 	Ref<RecordReader> reader;
 	Columns columns;
+	bool float_numbers = false;
 
 public:
-	explicit RecordReaderCursor(const Ref<RecordReader> &p_reader);
+	explicit RecordReaderCursor(const Ref<RecordReader> &p_reader, bool p_float_numbers = false);
 	virtual int get_column_count() const override { return columns.names.size(); }
 	virtual StringName get_column_name(int p_column) const override { return columns.names[p_column]; }
 	virtual Variant::Type get_column_type(int p_column) const override { return Variant::NIL; }
 	virtual int64_t get_row_count() const override { return reader->is_eof() ? reader->get_record_index() : -1; }
 	virtual int64_t get_byte_position() const override { return reader->get_byte_position(); }
 	virtual bool is_eof() const override { return reader->is_eof(); }
+	virtual bool has_float_numbers() const override { return float_numbers; }
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override;
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override;
 	virtual ~RecordReaderCursor() override;

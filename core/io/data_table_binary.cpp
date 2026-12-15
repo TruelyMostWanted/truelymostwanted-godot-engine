@@ -1028,6 +1028,6 @@ void DataTable::_register_binary_codec() {
 	binary.write_bytes = &DataTableBinary::write_bytes;
 	binary.write_file = &DataTableBinary::write_file;
 	binary.read_file = &DataTableBinary::read_file;
-	binary.open_cursor = &DataTableBinary::open_cursor;
 	register_codec(FORMAT_BINARY, binary);
+	register_row_cursor(binary.extensions, &DataTableBinary::open_cursor);
 }

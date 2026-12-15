@@ -151,6 +151,20 @@ Variant::Type DataTableReader::_get_column_type(int p_column) const {
 
 DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
+	if (const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path)) {
+		DataTableRowCursor *opened = opener(path, context);
+		if (opened) {
+			text_cells = opened->has_text_cells();
+			float_numbers = opened->has_float_numbers();
+		}
+		// A file the opener cannot read may still be a legacy file of a codec (a CSV with a key corner cell).
+		const DataTable::Format legacy_format = DataTable::get_format_from_path(path);
+		const DataTableCodec *legacy = legacy_format == DataTable::FORMAT_MAX ? nullptr : DataTable::get_codec(legacy_format);
+		if (opened || legacy == nullptr || !legacy->create_reader) {
+			return opened;
+		}
+		context.error = String();
+	}
 	const DataTable::Format format = DataTable::get_format_from_path(path);
 	const DataTableCodec *codec = DataTable::get_codec(format);
 	if (codec == nullptr) {
@@ -159,9 +173,6 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	}
 	text_cells = codec->text_cells;
 	float_numbers = codec->float_numbers;
-	if (codec->open_cursor) {
-		return codec->open_cursor(path, context);
-	}
 	if (codec->create_reader) {
 		Ref<RecordReader> reader = codec->create_reader();
 		reader->set_extension(path.get_extension().to_lower());

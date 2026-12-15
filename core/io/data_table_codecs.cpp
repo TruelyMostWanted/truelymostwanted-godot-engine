@@ -456,7 +456,24 @@ Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource 
 	return err;
 }
 
+// The cursor of a JSON file: records one at a time through JSONRecordReader.
+static DataTableRowCursor *_open_json_cursor(const String &p_path, DataTableCodecContext &r_context) {
+	Ref<JSONRecordReader> reader;
+	reader.instantiate();
+	reader->set_extension(p_path.get_extension().to_lower());
+	if (reader->open_file(p_path, r_context.options, r_context.format) != OK) {
+		r_context.error = reader->get_error_message();
+		return nullptr;
+	}
+	if (reader->is_keyed()) {
+		r_context.key_column = reader->get_key_name();
+	}
+	return memnew(RecordReaderCursor(reader, true));
+}
+
 void DataTable::_register_core_codecs() {
+	register_row_cursor("json", &_open_json_cursor);
+
 	DataTableCodec json;
 	json.extensions = "json";
 	json.float_numbers = true;

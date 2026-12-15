@@ -74,6 +74,7 @@ private:
 	class RowSource;
 
 	static inline DataTableCodec codecs[FORMAT_MAX];
+	static inline HashMap<String, DataTableRowCursorOpen> row_cursors;
 	static void _register_core_codecs();
 	static void _register_binary_codec();
 	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format = Ref<Resource>());
@@ -300,6 +301,12 @@ public:
 	static void unregister_codec(Format p_format);
 	// Null if the format has no codec in this build.
 	static const DataTableCodec *get_codec(Format p_format);
+	// Row cursors (C++ only): `p_endings` is comma separated ("csv,tsv"). The module that reads a file type registers its
+	// opener at initialization and removes it at uninitialization; DataTableReader opens the file through it.
+	static void register_row_cursor(const String &p_endings, DataTableRowCursorOpen p_open);
+	static void unregister_row_cursor(const String &p_endings);
+	// The opener of the file ending of `p_path`, or null.
+	static DataTableRowCursorOpen get_row_cursor_opener(const String &p_path);
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);
