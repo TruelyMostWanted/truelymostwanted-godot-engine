@@ -2959,6 +2959,9 @@ void DocumentEditorContainer::apply_scripts() const {
 			continue;
 		}
 
+		if (EditorDataDocument::is_data_file(seb->get_edited_resource()) && !seb->is_unsaved()) {
+			continue; // Truely (#879): a final newline would mark a data file that nobody edited as unsaved.
+		}
 		_auto_format_text(seb);
 		if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(seb)) {
 			teb->insert_final_newline();
