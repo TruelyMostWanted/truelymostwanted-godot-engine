@@ -607,7 +607,10 @@ void TextEditorBase::set_edited_resource(const Ref<Resource> &p_res) {
 	ERR_FAIL_COND(p_res.is_null());
 
 	edited_res = p_res;
+	_show_edited_text();
+}
 
+void TextEditorBase::_show_edited_text() {
 	// A TextFile or a JSON: its text, or the data as text when no text is kept.
 	code_editor->get_text_editor()->set_text(EditorDataDocument::get_text_of(edited_res.ptr()));
 	code_editor->get_text_editor()->clear_undo_history();

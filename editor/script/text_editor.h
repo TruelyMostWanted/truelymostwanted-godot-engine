@@ -55,6 +55,7 @@ class TextEditor : public TextEditorBase {
 	FileDataLockBar *lock_bar = nullptr;
 	bool commit_pending = false;
 	bool reloading = false;
+	bool text_pending = false; // The text is shown when the editor enters the tree.
 
 	void _text_typed();
 	void _commit_pending();
@@ -81,6 +82,8 @@ protected:
 		EditMenusTEB(DocumentEditorContainer *p_document_editor_container) : EditMenus(p_document_editor_container) {}
 	};
 
+	void _notification(int p_what);
+	virtual void _show_edited_text() override;
 	virtual void _validate_script() override;
 	virtual void _text_edit_gui_input(const Ref<InputEvent> &p_ev) override;
 	virtual bool _edit_option(int p_op) override;

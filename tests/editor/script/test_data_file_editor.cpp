@@ -53,6 +53,7 @@ TEST_FORCE_LINK(test_data_file_editor)
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For csv, toml, xml, yaml.
@@ -329,6 +330,25 @@ TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keep
 	DirAccess::remove_absolute(path);
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
+}
+
+TEST_CASE("[SceneTree][Editor][DataFileEditor] The text is shown once, when the editor is in the tree") {
+	Ref<TextFile> file;
+	file.instantiate();
+	file->set_text("a\nb\n");
+	ED_SHORTCUT("script_text_editor/goto_line", "Go to Line"); // The Script tab makes it in the editor.
+	TextEditor *editor = memnew(TextEditor);
+	CodeEdit *text_edit = editor->get_code_editor()->get_text_editor();
+	SIGNAL_WATCH(text_edit, "text_set");
+	editor->set_edited_resource(file);
+	SIGNAL_CHECK_FALSE("text_set"); // Without the code font every line would be laid out twice.
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	const Array once = { {} };
+	SIGNAL_CHECK("text_set", once);
+	CHECK(text_edit->get_text() == "a\nb\n");
+	CHECK_FALSE(text_edit->has_undo());
+	SIGNAL_UNWATCH(text_edit, "text_set");
+	memdelete(editor);
 }
 
 } // namespace TestDataFileEditor

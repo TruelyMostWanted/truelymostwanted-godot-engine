@@ -188,6 +188,7 @@ protected:
 	virtual bool _edit_option(int p_op);
 
 	virtual void _load_theme_settings();
+	virtual void _show_edited_text();
 	virtual void _validate_script();
 	void _saved_update();
 

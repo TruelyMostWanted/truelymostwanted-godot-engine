@@ -137,7 +137,24 @@ void TextEditor::_document_mode_changed(int p_mode) {
 	emit_signal(SNAME("name_changed")); // The tab says "(locked)".
 }
 
+void TextEditor::_show_edited_text() {
+	// Outside the tree the code font is not known: every line would be laid out now and again when it is.
+	text_pending = !is_inside_tree();
+	if (!text_pending) {
+		TextEditorBase::_show_edited_text();
+	}
+}
+
+void TextEditor::_notification(int p_what) {
+	if (p_what == NOTIFICATION_READY && text_pending) {
+		_show_edited_text(); // The text control is in the tree and has its font.
+	}
+}
+
 void TextEditor::_document_text_changed() {
+	if (text_pending) {
+		return;
+	}
 	CodeEdit *te = code_editor->get_text_editor();
 	if (te->get_text() == document->get_text()) {
 		return;
