@@ -414,13 +414,13 @@ void PathPrefixServer::_emit_deferred(const StringName &p_signal, const String &
 	callable_mp(this, &CanvasItem::_redraw_callback).call_deferred();
 ```
 
-**Truely** · `editor/data/data_table_editor.cpp`
+**Truely** · `editor/data/file_data_tables_dock.cpp`
 
 ```cpp
-void DataTableEditor::_queue_update() {
+void FileDataTablesDock::_queue_update() {
 	if (!update_queued) {
 		update_queued = true;
-		callable_mp(this, &DataTableEditor::_update).call_deferred();
+		callable_mp(this, &FileDataTablesDock::_update).call_deferred();
 	}
 }
 ```
@@ -654,7 +654,7 @@ set_default_slot(EditorDock::DOCK_SLOT_BOTTOM);
 set_available_layouts(EditorDock::DOCK_LAYOUT_HORIZONTAL | EditorDock::DOCK_LAYOUT_FLOATING);
 ```
 
-**Truely** · `editor/data/data_table_editor.cpp`
+**Truely** · `editor/data/file_data_tables_dock.cpp`
 
 ```cpp
 set_name(TTRC("Data Tables"));
@@ -737,10 +737,10 @@ void SpriteSheetEditorPlugin::edit(Object *p_object) {
 FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &InspectorDock::_files_moved));
 ```
 
-**Truely** · `editor/data/data_table_editor.cpp`
+**Truely** · `editor/data/file_data_tables_dock.cpp`
 
 ```cpp
-void DataTableEditor::_file_removed(const String &p_file) {
+void FileDataTablesDock::_file_removed(const String &p_file) {
 	for (int idx = (int)open_files.size() - 1; idx >= 0; idx--) {
 		if (open_files[idx].resource->get_path() == p_file) {
 			_close_file(idx);
@@ -770,7 +770,7 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/data_table_editor.cpp`, `editor/data/data_tree_editor.cpp` (#481, #466): the two data docks, **Data Table** and **Data Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
+**Truely** · `editor/data/file_data_tables_dock.cpp`, `editor/data/file_data_tree_dock.cpp` (#873, #875): the two data docks, **Tables** and **Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
 
 - **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
   - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
@@ -779,7 +779,7 @@ page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per
   - `sqlite` (module): pending edits, one transaction for Save
 - **Shape rule:** an Array is one row per element, a Dictionary one row per entry with its key in the column `Key`; plain elements are the column `value`. Data Tree and Data Table use the same rule.
 - **Docks:** Data Table lists the files with their tables on the left; Data Tree shows only containers as tree nodes (`Items (5 rows)`). A nested container in a row is a read-only cell (`{3 keys}`); double-click selects it in the tree. "Open as Table" opens the same path in Data Table.
-- **Extension hook:** a module adds tabs, menus and its own Save to Data Table with `DataTableEditor::register_extension()` and a `DataTableEditorExtension` (SQLite: tabs SQL and Keys). The editor never includes a module.
+- **Extension hook:** a module registers an `EditorDataFormat` (#830); the editor never includes a module.
 - **Layout:** each dock saves its split offsets in the editor layout (`save_layout_to_config()`), and the docks have no buttons that open them; they open with their files.
 
 ```cpp
