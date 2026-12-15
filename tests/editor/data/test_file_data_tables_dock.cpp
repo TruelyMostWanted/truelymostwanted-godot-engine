@@ -87,17 +87,26 @@ static Ref<DataLayout> make_layout(const StringName &p_name, Variant::Type p_typ
 }
 
 // A data file of a format class, also of a module (YAML, TOML), parsed from the text.
-static Ref<TextDataFile> make_format(const StringName &p_class, const String &p_text) {
-	Ref<TextDataFile> file = Object::cast_to<TextDataFile>(ClassDB::instantiate(p_class));
+static Ref<Resource> make_format(const StringName &p_class, const String &p_text) {
+	Ref<Resource> file = Object::cast_to<Resource>(ClassDB::instantiate(p_class));
 	if (file.is_valid()) {
-		file->parse(p_text, true);
+		EditorDataDocument::set_text_of(file, p_text);
 		file->set_path_cache("res://test_file_data_tables_dock." + String(p_class).to_lower()); // The Tree dock edits a file with a path.
 	}
 	return file;
 }
 
+static String text_of(const Ref<Resource> &p_file) {
+	return EditorDataDocument::get_text_of(p_file.ptr());
+}
+
+static String error_of(const Ref<Resource> &p_file) {
+	int line = 0;
+	return EditorDataDocument::get_error_of(p_file, line);
+}
+
 // Opens in the Tables dock, not in the Tree dock.
-static void check_opens_in_tables(const Ref<TextDataFile> &p_file, bool p_tables) {
+static void check_opens_in_tables(const Ref<Resource> &p_file, bool p_tables) {
 	CHECK(FileDataTablesDock::can_open_automatically(p_file.ptr()) == p_tables);
 	CHECK(FileDataTreeDock::can_open_automatically(p_file.ptr()) == !p_tables);
 }
@@ -292,9 +301,9 @@ TEST_CASE("[FileDataTablesDock] A layout is made from a table and gives the type
 }
 
 TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a key is a table (#874 T3)") {
-	const Ref<TextDataFile> top = make_format("YAML", "- id: 1\n  name: sword\n- id: 2\n  name: shield\n");
+	const Ref<Resource> top = make_format("YAML", "- id: 1\n  name: sword\n- id: 2\n  name: shield\n");
 	REQUIRE(top.is_valid());
-	CHECK(top->get_error_message().is_empty());
+	CHECK(error_of(top).is_empty());
 	Vector<FileDataTable::Location> locations = FileDataTable::find(top);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 2);
@@ -304,7 +313,7 @@ TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a ke
 	CHECK(table->get_column_count() == 2);
 	CHECK(table->get_cell(1, table->find_column("name")) == Variant("shield"));
 
-	const Ref<TextDataFile> keyed = make_format("YAML", "items:\n  - id: 1\n    name: sword\n  - id: 2\n    name: shield\n");
+	const Ref<Resource> keyed = make_format("YAML", "items:\n  - id: 1\n    name: sword\n  - id: 2\n    name: shield\n");
 	locations = FileDataTable::find(keyed);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].name.contains("items"));
@@ -316,7 +325,7 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	// #823 decision of 2026-12-15: `[item_1]`, `[item_2]` are the rows of the table `item`, like `[items/0]` and `[items.0]`.
 	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n"), String("[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n") }) {
 		INFO(text);
-		const Ref<TextDataFile> ini = make_format("INI", text);
+		const Ref<Resource> ini = make_format("INI", text);
 		const Vector<FileDataTable::Location> locations = FileDataTable::find(ini);
 		REQUIRE(locations.size() == 1);
 		CHECK(locations[0].row_count == 2);
@@ -327,7 +336,7 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	check_opens_in_tables(make_format("INI", "[knight]\nhp=100\n\n[archer]\nhp=60\n"), false);
 
 	// An edit in the dock keeps the section names `[item_1]`, `[item_2]`.
-	const Ref<TextDataFile> ini = make_format("INI", "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n");
+	const Ref<Resource> ini = make_format("INI", "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n");
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 1);
 	CHECK(String(locations[0].key) == "item");
@@ -337,13 +346,13 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
 	table->flush();
 	CHECK(table->take_last_error() == OK);
-	CHECK(ini->get_parsed_text() == "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"buckler\"\n");
+	CHECK(text_of(ini) == "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"buckler\"\n");
 }
 
 TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") {
-	const Ref<TextDataFile> toml = make_format("TOML", "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n");
+	const Ref<Resource> toml = make_format("TOML", "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n");
 	REQUIRE(toml.is_valid());
-	CHECK(toml->get_error_message().is_empty());
+	CHECK(error_of(toml).is_empty());
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(toml);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 2);
@@ -363,7 +372,7 @@ TEST_CASE("[FileDataTablesDock] TOML: the only list of a file keeps its name (#8
 	REQUIRE(tree.get_type() == Variant::DICTIONARY);
 	CHECK(Dictionary(tree).has("items"));
 
-	const Ref<TextDataFile> toml = make_format("TOML", text);
+	const Ref<Resource> toml = make_format("TOML", text);
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(toml);
 	REQUIRE(locations.size() == 1);
 	CHECK(String(locations[0].name) == "items");
@@ -372,12 +381,12 @@ TEST_CASE("[FileDataTablesDock] TOML: the only list of a file keeps its name (#8
 	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
 	table->flush();
 	CHECK(table->take_last_error() == OK);
-	CHECK(toml->get_text() == text.replace("shield", "buckler"));
+	CHECK(text_of(toml) == text.replace("shield", "buckler"));
 	table->get_table()->remove_rows(0);
 	table->flush();
 	CHECK(table->take_last_error() == OK);
-	CHECK(toml->get_text().begins_with("[[items]]\n"));
-	const Dictionary after = format->get_tree_from_text(toml->get_text());
+	CHECK(text_of(toml).begins_with("[[items]]\n"));
+	const Dictionary after = format->get_tree_from_text(text_of(toml));
 	REQUIRE(Array(after["items"]).size() == 1);
 	CHECK(Dictionary(Array(after["items"])[0])["name"] == Variant("buckler"));
 }
@@ -399,7 +408,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 	};
 	for (const Case &c : cases) {
 		INFO(c.format, " ", c.text);
-		const Ref<TextDataFile> file = make_format(c.format, c.text);
+		const Ref<Resource> file = make_format(c.format, c.text);
 		REQUIRE(file.is_valid());
 		CHECK(FileDataTable::find(file).is_empty());
 		// #823 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
@@ -422,7 +431,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 
 TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record with plain values here (#874 T10, T8)") {
 	check_opens_in_tables(make_format("JSON", R"({"settings": {"audio": {"volume": 1}, "video": {"vsync": true}}})"), false);
-	const Ref<TextDataFile> record = make_format("JSON", R"({"id": 1, "name": "solo"})");
+	const Ref<Resource> record = make_format("JSON", R"({"id": 1, "name": "solo"})");
 	check_opens_in_tables(record, true);
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(record);
 	REQUIRE(locations.size() == 1);
@@ -433,20 +442,20 @@ TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record
 	CHECK(table->get_column_count() == 2);
 	table->get_table()->set_cell(0, table->find_column("name"), "duo");
 	table->flush();
-	CHECK(record->get_data().get_type() == Variant::DICTIONARY); // Still one object.
-	CHECK(String(Dictionary(record->get_data())["name"]) == "duo");
+	CHECK(Variant(record->get("data")).get_type() == Variant::DICTIONARY); // Still one object.
+	CHECK(String(Dictionary(record->get("data"))["name"]) == "duo");
 	table->get_table()->insert_row(1);
 	table->flush();
 	CHECK(table->take_last_error() == ERR_INVALID_PARAMETER); // One object is one row: refused, read again.
-	CHECK(record->get_data().get_type() == Variant::DICTIONARY);
+	CHECK(Variant(record->get("data")).get_type() == Variant::DICTIONARY);
 }
 
 TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree dock shows it (#874 T10)") {
 	for (const String &text : { String("<items>\n\t<item>sword</item>\n\t<item>shield</item>\n</items>\n"), String("<items>\n\t<item id=\"1\">sword</item>\n\t<item id=\"2\">shield</item>\n</items>\n") }) {
 		INFO(text);
-		const Ref<TextDataFile> xml = make_format("XML", text);
+		const Ref<Resource> xml = make_format("XML", text);
 		REQUIRE(xml.is_valid());
-		CHECK(xml->get_error_message().is_empty());
+		CHECK(error_of(xml).is_empty());
 		CHECK_FALSE(FileDataTablesDock::can_show(xml.ptr()));
 		check_opens_in_tables(xml, false);
 	}
@@ -477,7 +486,7 @@ class DockScope {
 public:
 	UndoRedo *undo_redo = nullptr;
 	FileDataTablesDock *dock = nullptr;
-	Ref<TextDataFile> file;
+	Ref<Resource> file;
 
 	static void flush() { MessageQueue::get_singleton()->flush(); }
 
@@ -502,7 +511,7 @@ public:
 	}
 
 	Ref<EditorDataDocument> document() const { return EditorDataDocument::get_for(file); }
-	String text() const { return file->get_parsed_text(); }
+	String text() const { return text_of(file); }
 	bool enabled(FileDataTablesDock::Tool p_tool) const { return !dock->get_tool_button(p_tool)->is_disabled(); }
 	void press(FileDataTablesDock::Tool p_tool) {
 		dock->get_tool_button(p_tool)->emit_signal(SceneStringName(pressed));
@@ -561,7 +570,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replac
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes never leaves the previous table shown (bug 23, #874 T9)") {
 	DockScope scope("JSON", ITEMS);
 	REQUIRE(scope.dock->get_shown_table().is_valid());
-	const Ref<TextDataFile> nested = make_format("JSON", R"({"settings": {"audio": {"volume": 1}}})");
+	const Ref<Resource> nested = make_format("JSON", R"({"settings": {"audio": {"volume": 1}}})");
 	nested->set_path_cache("res://nested_settings.json");
 	check_opens_in_tables(nested, false);
 
@@ -582,7 +591,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes ne
 	CHECK(scope.dock->get_empty_text().is_empty());
 
 	// A file that is in the list is shown with its own state (here: its table), not the empty state.
-	const Ref<TextDataFile> empty = make_format("JSON", "[]");
+	const Ref<Resource> empty = make_format("JSON", "[]");
 	empty->set_path_cache("res://empty_list.json");
 	scope.dock->edit(empty);
 	DockScope::flush();
@@ -604,10 +613,10 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] One DataLayout shared by two 
 	};
 	{
 		DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "3"}])");
-		const Ref<TextDataFile> a = scope.file;
+		const Ref<Resource> a = scope.file;
 		a->set_path_cache(a_path);
 		scope.dock->load_layout(layout_path);
-		const Ref<TextDataFile> b = make_format("JSON", R"([{"name": "bow", "hp": "7"}])");
+		const Ref<Resource> b = make_format("JSON", R"([{"name": "bow", "hp": "7"}])");
 		b->set_path_cache(b_path);
 		scope.dock->edit(b);
 		DockScope::flush();

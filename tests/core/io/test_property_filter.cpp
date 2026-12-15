@@ -336,10 +336,6 @@ TEST_CASE("[SerializerOptions][Format] The text options of a format instance rea
 	tsv.instantiate();
 	tsv->apply_path_defaults("x.tsv");
 	CHECK(tsv->get_delimiter() == "\t");
-	Ref<JSON> json;
-	json.instantiate();
-	CHECK(json->get_indent() == "  ");
-	CHECK_FALSE(json->is_root_key());
 	Ref<INI> ini;
 	ini.instantiate();
 	CHECK(ini->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);

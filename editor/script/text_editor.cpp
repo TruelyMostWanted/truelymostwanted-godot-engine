@@ -255,9 +255,8 @@ void TextEditor::_validate_data() {
 
 void TextEditor::apply_code() {
 	_commit_pending();
-	Ref<TextFile> text_file = edited_res;
-	if (document.is_null() && text_file.is_valid()) {
-		text_file->set_text(code_editor->get_text_editor()->get_text());
+	if (document.is_null() && EditorDataDocument::is_text_resource(edited_res.ptr())) {
+		EditorDataDocument::set_text_of(edited_res, code_editor->get_text_editor()->get_text());
 	}
 
 	code_editor->get_text_editor()->get_syntax_highlighter()->update_cache();
@@ -316,7 +315,7 @@ void TextEditor::convert_indent() {
 }
 
 ScriptEditorBase *TextEditor::create_editor(const Ref<Resource> &p_resource) {
-	if (Object::cast_to<TextFile>(*p_resource)) {
+	if (EditorDataDocument::is_text_resource(p_resource.ptr())) {
 		return memnew(TextEditor(p_resource->is_class("JSON")));
 	}
 	return nullptr;

@@ -78,9 +78,9 @@ struct Adapter {
 		}
 		// The parser takes no byte order mark: the text keeps it.
 		const String bom = String::chr(0xFEFF);
-		const Error err = json->parse(edited.trim_prefix(bom), true);
+		const Error err = EditorDataDocument::set_text_of(json, edited.trim_prefix(bom)); // One `changed`.
 		if (err == OK && edited.begins_with(bom)) {
-			json->set_parsed_text(edited);
+			json->parse(edited, true); // Keeps the text, also when it does not parse.
 		}
 		return err;
 	}
@@ -98,7 +98,7 @@ struct Adapter {
 	}
 	void end_batch() {
 		if (--batch == 0 && pending != json->get_parsed_text()) {
-			json->parse(pending, true);
+			EditorDataDocument::set_text_of(json, pending);
 		}
 	}
 };
@@ -285,7 +285,7 @@ TEST_CASE("[EditorDataFormat][JSON][Patch] CRLF files keep their line endings") 
 
 TEST_CASE("[EditorDataFormat][JSON][Patch] A byte order mark stays in the text") {
 	Fixture f;
-	f.json->set_parsed_text(String::chr(0xFEFF) + String(fixture));
+	f.json->parse(String::chr(0xFEFF) + String(fixture), true); // Keeps the text, also when it does not parse.
 	CHECK(f.adapter.set_value(path_of({ "stats", "atk" }), 7) == OK);
 	CHECK(f.text() == String::chr(0xFEFF) + String(fixture).replace("\"atk\": 5", "\"atk\": 7"));
 	CHECK(f.adapter.get_text_notice().is_empty());

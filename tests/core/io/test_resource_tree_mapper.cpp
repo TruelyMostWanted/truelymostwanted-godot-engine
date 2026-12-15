@@ -296,12 +296,8 @@ TEST_CASE("[ResourceTreeMapper] JSON round trip as text") {
 	Ref<SerializerOptions> numbers_options;
 	numbers_options.instantiate();
 	numbers_options->set_enums_as_names(false);
-	Ref<JSON> numbers_json;
-	numbers_json.instantiate();
-	numbers_json->set_indent("");
-	const String numbers = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, numbers_options, numbers_json);
-	CHECK(numbers.contains("\"quality\":2"));
-	CHECK_FALSE(numbers.contains("\n"));
+	const String numbers = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, numbers_options);
+	CHECK(numbers.contains("\"quality\": 2"));
 	check_settings(serializer->deserialize(numbers, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
 }
 
@@ -596,9 +592,6 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	CHECK_FALSE(options->is_sort_keys());
 	CHECK_FALSE(options->is_full_precision_floats());
 	// The formats carry the text defaults.
-	Ref<JSON> json_format;
-	json_format.instantiate();
-	CHECK(json_format->get_indent() == "  ");
 	Ref<CSV> csv_format;
 	csv_format.instantiate();
 	CHECK(csv_format->get_delimiter() == ",");
@@ -632,10 +625,6 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	options.instantiate();
 
 	SUBCASE("indent") {
-		Ref<JSON> json_format;
-		json_format.instantiate();
-		json_format->set_indent("\t");
-		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_JSON, metadata_options(), json_format).contains("\n\t\"$type\""));
 #ifdef MODULE_XML_ENABLED
 		Ref<XML> xml_format;
 		xml_format.instantiate();

@@ -76,13 +76,9 @@ bool TextValues::has_format(Format p_format) {
 }
 
 static Error _write_json(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
-	Ref<JSON> json;
-	json.instantiate();
-	if (!p_indent.is_empty()) {
-		json->set_indent(p_indent);
-	}
-	json->set_data(p_values);
-	return json->get_save_text(r_text, r_error);
+	// No value is an empty object, not "null". The keys keep their order and the floats all their digits.
+	r_text = p_values.get_type() == Variant::NIL ? String("{}\n") : JSON::stringify(p_values, p_indent.is_empty() ? String("  ") : p_indent, false, true);
+	return OK;
 }
 
 static Error _read_json(const String &p_text, Variant &r_values, String &r_error) {

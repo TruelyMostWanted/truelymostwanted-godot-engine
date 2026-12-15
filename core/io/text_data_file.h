@@ -35,7 +35,7 @@
 #include "core/templates/list.h"
 #include "core/variant/variant.h"
 
-// Base of the data file classes JSON, CSV, INI, CFG, XML, TOML and YAML (and of formats added by modules or extensions). A TextFile
+// Base of the data file classes CSV, INI, CFG, XML, TOML and YAML (and of formats added by modules or extensions). A TextFile
 // (the text, load, save, error with line/column) with parsed `data` on top.
 // One instance holds the parsed `data` of one text file. Like JSON, the classes are Resources: load() of a
 // plain file returns them, and the static parse_string()/stringify() of every format stay available.

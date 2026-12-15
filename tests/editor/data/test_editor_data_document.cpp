@@ -88,12 +88,12 @@ TEST_CASE("[EditorDataDocument] Edit Mode is refused while the text has an error
 	document->set_mode(EditorDataDocument::MODE_VIEW);
 	CHECK(document->get_edited_in() == StringName());
 
-	json->set_text("{");
+	EditorDataDocument::set_text_of(json, "{");
 	CHECK(document->has_error());
 	CHECK_FALSE(document->can_edit().is_empty());
 	document->set_mode(EditorDataDocument::MODE_EDIT);
 	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
-	CHECK(json->get_text() == "{"); // The unsaved text stays as it is.
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == "{"); // The unsaved text stays as it is.
 }
 
 TEST_CASE("[EditorDataDocument] One undo step per commit, shared undo and unsaved state") {
@@ -109,15 +109,15 @@ TEST_CASE("[EditorDataDocument] One undo step per commit, shared undo and unsave
 	const String edited = R"({"a": 2})";
 	CHECK(document->commit_text(edited));
 	CHECK_FALSE(document->commit_text(edited)); // Unchanged: no step.
-	CHECK(json->get_text() == edited);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == edited);
 	CHECK(document->is_unsaved());
 	CHECK(document->has_undo());
 
 	CHECK_FALSE(document->undo().is_empty());
-	CHECK(json->get_text() == original);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == original);
 	CHECK_FALSE(document->is_unsaved()); // Back at the saved step.
 	CHECK_FALSE(document->redo().is_empty());
-	CHECK(json->get_text() == edited);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == edited);
 	CHECK_FALSE(document->undo().is_empty());
 	CHECK(document->undo().is_empty()); // Nothing left to undo.
 
@@ -173,15 +173,15 @@ TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is 
 	REQUIRE(document.is_valid());
 	CHECK(document->commit_text(R"({"hp": 100, "x": ""})", "Add Attribute"));
 	CHECK_FALSE(document->undo().is_empty());
-	CHECK(json->get_text() == original);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == original);
 
 	// Another text arrives without a step (the case of the old silent revert); the redo must not insert into it.
 	const String outside = R"({"hp": 100, "mp": 5})";
-	json->set_text(outside);
+	EditorDataDocument::set_text_of(json, outside);
 	ERR_PRINT_OFF;
 	(void)document->redo();
 	ERR_PRINT_ON;
-	CHECK(json->get_text() == outside);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == outside);
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -246,7 +246,7 @@ TEST_CASE("[EditorDataDocument] Edit Mode is announced; a refusal names the line
 	document->set_mode(EditorDataDocument::MODE_VIEW);
 	SIGNAL_DISCARD("mode_changed");
 
-	json->set_text("{\n\"a\": 1,\n\"b\": }");
+	EditorDataDocument::set_text_of(json, "{\n\"a\": 1,\n\"b\": }");
 	REQUIRE(document->has_error());
 	const int line = document->get_error_line();
 	CHECK(line == 3);
@@ -280,7 +280,7 @@ TEST_CASE("[EditorDataDocument] Undo and redo on an empty history do nothing and
 	CHECK_FALSE(document->has_undo());
 	CHECK(document->undo().is_empty());
 	CHECK(document->redo().is_empty());
-	CHECK(json->get_text() == R"({"a": 1})");
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == R"({"a": 1})");
 	CHECK_FALSE(document->is_unsaved());
 
 	EditorDataDocument::test_undo_redo = nullptr;
@@ -358,7 +358,7 @@ TEST_CASE("[EditorDataDocument] Switching to Edit Mode carries the typed text ov
 	document->connect(SNAME("flush_requested"), callable_mp(tab, &TestTypingScriptTab::flush));
 	document->set_mode(EditorDataDocument::MODE_EDIT);
 	CHECK(document->get_mode() == EditorDataDocument::MODE_EDIT);
-	CHECK(json->get_text() == tab->typed);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == tab->typed);
 	CHECK(document->is_unsaved());
 	document->disconnect(SNAME("flush_requested"), callable_mp(tab, &TestTypingScriptTab::flush));
 	memdelete(tab);
@@ -388,7 +388,7 @@ TEST_CASE("[EditorDataDocument] A dock edit in Edit Mode changes the text at onc
 	const Ref<FileDataTable> table = FileDataTable::create(json, locations[0]);
 	REQUIRE(table.is_valid());
 	FileDataTablesDock::edit_set_cells(document->get_history_id(), table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
-	CHECK(json->get_text().contains("120"));
+	CHECK(EditorDataDocument::get_text_of(json.ptr()).contains("120"));
 	CHECK(document->is_unsaved());
 	CHECK(FileAccess::get_file_as_string(path) == original);
 	DirAccess::remove_absolute(path);
@@ -413,9 +413,9 @@ TEST_CASE("[EditorDataDocument] Undo and redo of a step in a large text give the
 	const String edited = original.insert(middle, "\t{ \"id\": 9999, \"name\": \"item\" },\n");
 	REQUIRE(document->commit_text(edited));
 	CHECK_FALSE(document->undo().is_empty());
-	CHECK(json->get_text() == original);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == original);
 	CHECK_FALSE(document->redo().is_empty());
-	CHECK(json->get_text() == edited);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == edited);
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -518,7 +518,7 @@ TEST_CASE("[EditorDataDocument] Save writes a file open only in a dock and marks
 	CHECK(EditorDataDocument::get_unsaved_paths().has(path));
 
 	CHECK(EditorDataDocument::save_all() == 1); // Save All; Ctrl+S in the dock saves through the same call.
-	CHECK(FileAccess::get_file_as_string(path) == json->get_text());
+	CHECK(FileAccess::get_file_as_string(path) == EditorDataDocument::get_text_of(json.ptr()));
 	CHECK(FileAccess::get_file_as_string(path).contains("120"));
 	CHECK_FALSE(document->is_unsaved());
 	CHECK_FALSE(EditorDataDocument::get_unsaved_paths().has(path));
@@ -653,6 +653,12 @@ TEST_CASE("[EditorDataDocument] JSON: one changed for a new text, the line of an
 	int line = 0;
 	CHECK_FALSE(EditorDataDocument::get_error_of(json, line).is_empty());
 	CHECK(line == 2);
+	// Godot's JSON keeps the message of the old text; the document does not.
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	CHECK(document->has_error());
+	CHECK(EditorDataDocument::set_text_of(json, "{}") == OK);
+	CHECK_FALSE(document->has_error());
+	CHECK(document->get_error_line() == 0);
 }
 
 #ifdef MODULE_YAML_ENABLED

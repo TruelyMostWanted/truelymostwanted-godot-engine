@@ -36,17 +36,13 @@
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 
-// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
+// Text options of the format resources (XML.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
 // YAML module is not known here, so its indent is read by property name.
 static void _apply_format_options(ResourceTreeMapper::Options &r_options, const Ref<Resource> &p_format) {
 	if (p_format.is_null()) {
 		return;
 	}
-	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
-		r_options.indent = json->get_indent();
-		r_options.json_root_key = json->is_root_key();
-		r_options.json_spacing = json->get_spacing();
-	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
+	if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
 		r_options.csv_delimiter = csv->get_delimiter();
 		r_options.csv_headers = csv->has_headers();
 	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {

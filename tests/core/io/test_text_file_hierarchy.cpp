@@ -50,11 +50,12 @@ namespace TestTextFileHierarchy {
 TEST_CASE("[TextFile] Class tree") {
 	CHECK(ClassDB::is_parent_class("TextDataFile", "TextFile"));
 	CHECK(ClassDB::is_parent_class("TextFile", "Resource"));
-	for (const String type : { "JSON", "CSV", "INI", "CFG", "XML" }) {
+	for (const String type : { "CSV", "INI", "CFG", "XML" }) {
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextDataFile"), type);
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextFile"), type);
 	}
-	// ConfigFile stays outside the tree.
+	// JSON is Godot's class: a Resource, no TextFile (#879). ConfigFile stays outside the tree too.
+	CHECK(ClassDB::get_parent_class("JSON") == StringName("Resource"));
 	CHECK_FALSE(ClassDB::is_parent_class("ConfigFile", "TextFile"));
 }
 
@@ -77,27 +78,29 @@ TEST_CASE("[TextFile] Text, load and save keep the Godot API") {
 }
 
 TEST_CASE("[TextDataFile] The kept text and the error live in the TextFile part") {
-	Ref<JSON> json;
-	json.instantiate();
-	CHECK(json->parse("{ \"a\": 1 }", true) == OK);
+	Ref<INI> ini;
+	ini.instantiate();
+	CHECK(ini->parse("[s]\na = 1\n", true) == OK);
 	// Text of the TextFile API = the kept text.
-	CHECK(json->has_text());
-	CHECK(json->get_text() == "{ \"a\": 1 }");
-	CHECK(json->get_parsed_text() == "{ \"a\": 1 }");
+	CHECK(ini->has_text());
+	CHECK(ini->get_text() == "[s]\na = 1\n");
+	CHECK(ini->get_parsed_text() == "[s]\na = 1\n");
 	// A change of `data` drops the kept text; get_text() is then the encoded data.
-	Dictionary data = json->get_data();
-	data["b"] = 2;
-	json->set_data(data);
-	CHECK(json->has_text()); // The encoded data is the text.
-	CHECK(json->get_parsed_text().is_empty());
-	CHECK(json->get_text().contains("\"b\": 2"));
+	Dictionary data = ini->get_data().duplicate(true);
+	Dictionary section = data["s"];
+	section["b"] = 2;
+	data["s"] = section;
+	ini->set_data(data);
+	CHECK(ini->has_text()); // The encoded data is the text.
+	CHECK(ini->get_parsed_text().is_empty());
+	CHECK(ini->get_text().contains("b=2"));
 	// set_text() parses.
-	json->set_text("[1, 2");
-	CHECK_FALSE(json->get_error_message().is_empty());
-	CHECK(json->get_error_line() >= 0);
-	json->set_text("[1, 2]");
-	CHECK(json->get_error_message().is_empty());
-	CHECK(Array(json->get_data()).size() == 2);
+	ini->set_text("[b");
+	CHECK_FALSE(ini->get_error_message().is_empty());
+	CHECK(ini->get_error_line() == 1);
+	ini->set_text("[s]\na=1\nb=2\n");
+	CHECK(ini->get_error_message().is_empty());
+	CHECK(Dictionary(Dictionary(ini->get_data())["s"]).size() == 2);
 }
 
 TEST_CASE("[JSON] Godot API of the instance stays") {
@@ -188,16 +191,16 @@ TEST_CASE("[TextFile] Each type saves only with its own extension") {
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.txt")) == ERR_FILE_UNRECOGNIZED);
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.tres")) == ERR_FILE_UNRECOGNIZED);
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.res")) == ERR_FILE_UNRECOGNIZED);
-	Ref<JSON> json;
-	json.instantiate();
-	CHECK(ResourceSaver::save(json, TestUtils::get_temp_path("text_file_hierarchy_json.tres")) == ERR_FILE_UNRECOGNIZED);
+	Ref<INI> ini;
+	ini.instantiate();
+	CHECK(ResourceSaver::save(ini, TestUtils::get_temp_path("text_file_hierarchy_ini.tres")) == ERR_FILE_UNRECOGNIZED);
 	ERR_PRINT_ON;
 }
 
 TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
-	for (const String extension : { "json", "csv" }) {
+	for (const String extension : { "ini", "csv" }) {
 		const String file = TestUtils::get_temp_path("text_file_reload." + extension);
-		const String old_text = extension == "json" ? "{\"a\": 1}" : "a\n1\n";
+		const String old_text = extension == "ini" ? "[s]\na=1\n" : "a\n1\n";
 		const String new_text = old_text.replace("1", "2");
 		{
 			Ref<FileAccess> access = FileAccess::open(file, FileAccess::WRITE);

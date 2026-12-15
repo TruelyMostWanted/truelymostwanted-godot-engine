@@ -270,7 +270,7 @@ class Script : public Resource {
 	GDCLASS(Script, Resource);
 ```
 
-**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `JSON`, `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
+**Truely** · `core/io/text_data_file.h` (#421, #434): `TextDataFile` is the text document of the data formats `CSV`, `INI`, `CFG`, `XML`, `TOML` and `YAML`. It extends `TextFile` (#612): the text, the file path, load and save, and the error with line and column.
 
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).

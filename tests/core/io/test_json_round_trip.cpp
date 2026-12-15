@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_json_round_trip)
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -309,11 +310,8 @@ TEST_CASE("[JSON][RoundTrip] Three levels, typed arrays, typed dictionaries and 
 	CHECK_FALSE(text.contains("\"$type\": \"RtLeaf\""));
 	check_top(shim_json.deserialize(text, TextTreeShim::FORMAT_JSON));
 	// A type hint replaces the `$type` of the root.
-	Ref<JSON> format;
-	format.instantiate();
-	format->set_indent("");
-	const String compact = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>(), format);
-	check_top(shim_json.deserialize(compact, TextTreeShim::FORMAT_JSON, "RtTop"));
+	const String unmarked = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>());
+	check_top(shim_json.deserialize(unmarked, TextTreeShim::FORMAT_JSON, "RtTop"));
 }
 
 TEST_CASE("[JSON][RoundTrip] int and float keep their type with a type hint") {
@@ -423,7 +421,7 @@ struct EmbeddedWarnings {
 	int count = 0;
 };
 
-TEST_CASE("[JSON][RoundTrip] An old .tres holding a JSON still loads, with the warning") {
+TEST_CASE("[JSON][RoundTrip] A .tres holding a JSON loads without a warning, like in Godot") {
 	const String path = TestUtils::get_temp_path("json_round_trip_old.tres");
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -438,18 +436,20 @@ TEST_CASE("[JSON][RoundTrip] An old .tres holding a JSON still loads, with the w
 	const Ref<JSON> json = loaded->get_meta("json");
 	REQUIRE(json.is_valid());
 	CHECK(int(Dictionary(json->get_data())["a"]) == 1);
-	CHECK(warnings.count == 1);
+	CHECK(warnings.count == 0); // JSON is Godot's class, no text file.
 }
 
-TEST_CASE("[JSON][RoundTrip] An embedded JSON warns when a .tres or .res is saved and loaded") {
-	Ref<JSON> json;
-	json.instantiate();
+TEST_CASE("[INI][RoundTrip] An embedded text file warns when a .tres or .res is saved and loaded") {
+	Ref<INI> ini;
+	ini.instantiate();
+	Dictionary section;
+	section["a"] = 1;
 	Dictionary data;
-	data["a"] = 1;
-	json->set_data(data);
+	data["s"] = section;
+	ini->set_data(data);
 	Ref<Resource> holder;
 	holder.instantiate();
-	holder->set_meta("json", json);
+	holder->set_meta("ini", ini);
 	for (const String extension : { "tres", "res" }) {
 		const String path = TestUtils::get_temp_path("json_round_trip_embedded." + extension);
 		EmbeddedWarnings warnings;
@@ -463,9 +463,9 @@ TEST_CASE("[JSON][RoundTrip] An embedded JSON warns when a .tres or .res is save
 		ERR_PRINT_ON;
 		REQUIRE(loaded.is_valid());
 		CHECK_MESSAGE(warnings.count == 2, extension);
-		const Ref<JSON> loaded_json = loaded->get_meta("json");
-		REQUIRE(loaded_json.is_valid());
-		CHECK(int(Dictionary(loaded_json->get_data())["a"]) == 1);
+		const Ref<INI> loaded_ini = loaded->get_meta("ini");
+		REQUIRE(loaded_ini.is_valid());
+		CHECK(int(Dictionary(Dictionary(loaded_ini->get_data())["s"])["a"]) == 1);
 	}
 }
 

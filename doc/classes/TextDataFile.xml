@@ -9,7 +9,7 @@
 		[method parse] reads text into [member data]. With [code]keep_text[/code], the text is kept (also if it has errors, like [member data] after [method parse]) and written back as it is on save while [member data] is unchanged, so comments and formatting survive. The editor keeps the text of files it opens; exported games do not, to save memory.
 		The instance methods [method TextFile.load] and [method TextFile.save] work like [method ConfigFile.load] and [method ConfigFile.save]: they do not use the resource cache and do not set [member Resource.resource_path]. In exported games [code]res://[/code] is read-only, so save to [code]user://[/code].
 		Changing the data (in the inspector, by setting [member data], or with the editing methods of the subclasses such as [method INI.set_value], [method CSV.set_cell] or the writes of [XMLElement]) drops the kept text, so comments and formatting are lost on the next save.
-		The text options (indentation, delimiter, ...) are properties of the format classes themselves, for example [member CSV.delimiter] or [member JSON.indent], not of this class.
+		The text options (indentation, delimiter, ...) are properties of the format classes themselves, for example [member CSV.delimiter] or [member XML.indent], not of this class.
 		[codeblocks]
 		[gdscript]
 		var file = TOML.new()

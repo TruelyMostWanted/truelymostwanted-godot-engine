@@ -177,9 +177,14 @@ Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const Str
 String EditorDataDocument::get_error_of(const Ref<Resource> &p_resource, int &r_line) {
 	r_line = 0;
 	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
-		const String message = json->get_error_message();
-		r_line = message.is_empty() ? 0 : json->get_error_line() + 1; // JSON counts lines from 0.
-		return message;
+		// Godot keeps the message after a later good text, so the text is asked again.
+		Ref<JSON> check;
+		check.instantiate();
+		if (json->get_error_message().is_empty() || check->parse(get_text_of(json)) == OK) {
+			return String();
+		}
+		r_line = check->get_error_line() + 1; // JSON counts lines from 0.
+		return check->get_error_message();
 	}
 	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
 	if (!file) {
@@ -475,9 +480,9 @@ String EditorDataDocument::get_text() const {
 }
 
 void EditorDataDocument::_check_error() const {
-	// The format of a plain TextFile reads the whole text: once per text. The kept copy shares its memory with the text of the file.
+	// The check can read the whole text (a plain TextFile, JSON): once per text. The kept copy shares its memory with the text of the file.
 	const String text = get_text();
-	if (!error_checked || text != checked_text || file->get_class_name() != TextFile::get_class_static()) {
+	if (!error_checked || text != checked_text) {
 		checked_error = get_error_of(file, checked_error_line);
 		checked_text = text;
 		error_checked = true;
