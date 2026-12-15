@@ -30,8 +30,8 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -95,8 +95,6 @@ private:
 	Dictionary _get_entry(uint32_t p_row) const;
 	// `r_column_of_field` caches the column per field name. With `p_replace`, fields missing in the entry are cleared.
 	void _set_entry(uint32_t p_row, const Dictionary &p_entry, HashMap<String, LocaleColumn *> &r_column_of_field, bool p_replace);
-	// The line of every key row in CSV text (key cells in row order), for validate().
-	static LocalVector<int> _get_csv_key_lines(const String &p_text, const String &p_delimiter);
 	Error _load_rows(const Array &p_rows);
 	Array _get_rows() const;
 	Error _read_binary(const Ref<FileAccess> &p_file, const String &p_path);
@@ -202,9 +200,9 @@ public:
 	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
 	Error set_from_data_table(const Ref<DataTable> &p_table);
 
-	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
-	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
-	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
+	// Keys defined twice in the loaded text, locales that are not standard locale codes and, with `p_missing_translations`,
+	// missing translations. ERR_INVALID_DATA with the first problem as message and every problem as a warning.
+	Ref<DataResult> validate(bool p_missing_translations = true) const;
 
 	// The text formats of a catalog. The numbers are the ones of the former ResourceTextSerializer.Format.
 	enum TextFormat {

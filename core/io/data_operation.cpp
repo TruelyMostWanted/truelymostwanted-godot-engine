@@ -430,21 +430,23 @@ void DataOperation::_take_column(DataTable *p_table, int p_column) {
 	p_table->_key_rows_changed();
 	p_table->_watch_field(extra->kept->field, false);
 	p_table->columns.remove_at(p_column);
-	p_table->updating_schema = true;
-	p_table->schema->remove_column(p_column);
-	p_table->updating_schema = false;
+	p_table->updating_layout = true;
+	TypedArray<DataLayoutColumn> remaining = p_table->layout->get_columns();
+	remaining.remove_at(p_column);
+	p_table->layout->set_columns(remaining);
+	p_table->updating_layout = false;
 }
 
 void DataOperation::_put_column(DataTable *p_table, int p_column) {
-	const Ref<DataTableColumn> field = extra->kept->field;
-	TypedArray<DataTableColumn> fields = p_table->schema->get_columns();
+	const Ref<DataLayoutColumn> field = extra->kept->field;
+	TypedArray<DataLayoutColumn> fields = p_table->layout->get_columns();
 	fields.insert(p_column, field);
-	p_table->updating_schema = true;
-	p_table->schema->set_columns(fields);
+	p_table->updating_layout = true;
+	p_table->layout->set_columns(fields);
 	if (extra->kept_key) {
-		p_table->schema->set_key_column(field->get_column_name());
+		p_table->layout->set_key_column(field->get_name());
 	}
-	p_table->updating_schema = false;
+	p_table->updating_layout = false;
 	p_table->columns.insert(p_column, std::move(*extra->kept));
 	memdelete(extra->kept);
 	extra->kept = nullptr;
@@ -544,9 +546,9 @@ Error DataOperation::_revert(DataTable *p_table) {
 			return OK;
 		case KIND_SET_COLUMN_TYPE:
 			// The old column comes back as it was, also the cells that did not convert to the new type.
-			p_table->updating_schema = true;
+			p_table->updating_layout = true;
 			extra->kept->field->set_value_type(extra->kept->type);
-			p_table->updating_schema = false;
+			p_table->updating_layout = false;
 			p_table->columns[extra->column] = std::move(*extra->kept);
 			memdelete(extra->kept);
 			extra->kept = nullptr;

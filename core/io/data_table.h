@@ -30,15 +30,18 @@
 
 #pragma once
 
+#include "core/io/data_layout.h"
+#include "core/io/data_mapper_options.h"
+#include "core/io/data_result.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
+#include "core/io/serializer_options.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
+// A table whose columns are the columns of a DataLayout. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
 // column marks absent cells with one bit per row, allocated with its first absent cell.
@@ -81,7 +84,7 @@ private:
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
-	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
+	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
@@ -89,7 +92,7 @@ private:
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		Variant::Type type = Variant::NIL;
 		Vector<int64_t> ints;
 		Vector<double> floats;
@@ -129,31 +132,34 @@ private:
 	// The present cells of one column, kept while the column is rebuilt.
 	struct ColumnCells {
 		StringName name;
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		LocalVector<int32_t> rows;
 		LocalVector<Variant> values;
 		bool restored = false;
 	};
 
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	StringName table_name;
 	StringName row_name;
 	LocalVector<Column> columns;
 	int row_count = 0;
-	bool updating_schema = false;
+	bool updating_layout = false;
+	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
+	bool matrix = false;
+	Variant::Type matrix_type = Variant::NIL;
 	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
 	mutable HashMap<Variant, int> key_rows;
 	mutable bool key_rows_valid = false;
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed();
-	void _schema_changed();
+	void _layout_changed();
 	void _field_changed();
-	void _watch_field(const Ref<DataTableColumn> &p_field, bool p_watch);
-	void _insert_field(int p_column, const Ref<DataTableColumn> &p_field);
-	Ref<DataTableValidation> _sync_columns();
+	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);
+	void _insert_field(int p_column, const Ref<DataLayoutColumn> &p_field);
+	Ref<DataResult> _sync_columns();
 	ColumnCells _take_cells(int p_column) const;
-	void _restore_cells(int p_column, const ColumnCells &p_cells, DataTableValidation *r_validation);
+	void _restore_cells(int p_column, const ColumnCells &p_cells, PackedStringArray &r_misfits);
 	bool _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
 	void _emit_columns_changed();
 	void _set_data(const Array &p_data);
@@ -161,7 +167,7 @@ private:
 	void _compact_texts();
 	// The table's own schema before a change that only this table should see: created if none, a shared saved schema is
 	// duplicated first (as _duplicate()).
-	void _own_schema();
+	void _own_layout();
 
 	// Storage: the cells are kept in memory. Indices are checked before; _set_cell() gets a value of the column type;
 	// _insert_rows() and _insert_column() add absent cells; the column of _insert_column() and _remove_column()
@@ -181,16 +187,16 @@ protected:
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:
-	void set_schema(const Ref<DataTableSchema> &p_schema);
-	Ref<DataTableSchema> get_schema() const { return schema; }
+	void set_layout(const Ref<DataLayout> &p_layout);
+	Ref<DataLayout> get_layout() const { return layout; }
 	void set_table_name(const StringName &p_name);
 	StringName get_table_name() const { return table_name; }
 	void set_row_name(const StringName &p_name);
 	StringName get_row_name() const { return row_name; }
 
-	// The columns of the schema (a copy of the list); setting them keeps the cells of columns whose name survives.
-	void set_columns(const TypedArray<DataTableColumn> &p_columns);
-	TypedArray<DataTableColumn> get_columns() const;
+	// The columns of the layout (a copy of the list); setting them keeps the cells of columns whose name survives.
+	void set_columns(const TypedArray<DataLayoutColumn> &p_columns);
+	TypedArray<DataLayoutColumn> get_columns() const;
 	int get_column_count() const { return columns.size(); }
 	StringName get_column_name(int p_column) const;
 	Variant::Type get_column_type(int p_column) const;
@@ -201,8 +207,8 @@ public:
 	Dictionary get_column_types() const;
 	void remove_column(int p_column);
 	void rename_column(int p_column, const StringName &p_name);
-	// Converts the cells with DataTableColumn.coerce(); cells that do not convert become absent and are reported.
-	Ref<DataTableValidation> set_column_type(int p_column, Variant::Type p_type);
+	// Converts the cells with DataLayoutColumn.coerce(); cells that do not convert become absent and are reported.
+	Ref<DataResult> set_column_type(int p_column, Variant::Type p_type);
 
 	int get_row_count() const;
 	void add_row(const Dictionary &p_values = Dictionary());
@@ -254,14 +260,14 @@ public:
 	Error revert_operation(const Ref<DataOperation> &p_operation);
 	// C++ (DataTableLoadTask): the table is being filled; operations are refused until it ends.
 	void set_load_running(bool p_running) { load_running = p_running; }
-	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
+	Ref<DataResult> validate() const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
 
 	// Arrays: a typed array of resources (RefCounted classes, scripts) gives one column per stored property, an
 	// Array[Dictionary] or untyped array is a list of records. A schema overrides the columns of the class.
 	// `p_options` chooses the properties (`property_filter`, `filter_mode`) and how nested resources become cells (`nested_mode`).
-	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataLayout> &p_layout = Ref<DataLayout>(), const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>());
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
 

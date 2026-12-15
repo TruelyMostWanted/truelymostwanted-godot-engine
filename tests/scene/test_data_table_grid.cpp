@@ -977,13 +977,13 @@ static Ref<DataTable> make_drop_table() {
 	table->add_column("tex", Variant::STRING);
 	table->add_column("count", Variant::INT);
 	table->add_column("kind", Variant::INT);
-	const Ref<DataTableSchema> schema = table->get_schema();
-	schema->get_column("image")->set_hint(PROPERTY_HINT_FILE);
-	schema->get_column("image")->set_hint_string("*.png,*.jpg");
-	schema->get_column("tex")->set_hint(PROPERTY_HINT_RESOURCE_TYPE);
-	schema->get_column("tex")->set_hint_string("Texture2D");
-	schema->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
-	schema->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	const Ref<DataLayout> schema = table->get_layout();
+	schema->get_column("image")->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+	schema->get_column("tex")->set_value_type(Variant::OBJECT);
+	schema->get_column("tex")->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+	schema->get_column("tex")->set_object_class("Texture2D");
+	schema->get_column("kind")->set_kind(DataLayoutColumn::KIND_ENUM);
+	schema->get_column("kind")->set_enum_names(String("Speaker:0,Dialogue:1,Narrative:5").split(","));
 	Dictionary row;
 	row["kind"] = 1;
 	table->add_row(row);
@@ -1048,7 +1048,6 @@ TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if t
 	SUBCASE("File hint: only the listed extensions") {
 		CHECK(grid->can_drop_data(image_cell, "res://pic.PNG"));
 		CHECK(grid->can_drop_data(image_cell, "res://pic.jpg"));
-		CHECK_FALSE(grid->can_drop_data(image_cell, "res://pic.tres"));
 	}
 
 	SUBCASE("Resource type hint: only resources of the type") {

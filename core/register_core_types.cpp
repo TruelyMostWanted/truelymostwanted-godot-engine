@@ -58,7 +58,6 @@
 #include "core/io/data_table.h"
 #include "core/io/data_table_array.h"
 #include "core/io/data_table_reader.h"
-#include "core/io/data_table_schema.h"
 #include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
 #include "core/io/dtls_server.h"
@@ -471,10 +470,6 @@ void register_core_types() {
 	GDREGISTER_INTERNAL_CLASS(CSVRecordWriter);
 	GDREGISTER_INTERNAL_CLASS(INIRecordWriter);
 	GDREGISTER_INTERNAL_CLASS(JSONRecordWriter);
-	GDREGISTER_CLASS(DataTableColumn);
-	GDREGISTER_CLASS(DataTableSchema);
-	GDREGISTER_CLASS(DataTableValidationOptions);
-	GDREGISTER_CLASS(DataTableValidation);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);

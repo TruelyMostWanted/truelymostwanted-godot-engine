@@ -39,9 +39,7 @@ bool ResourceImporterCSVDataset::is_translation_file(const String &p_path) {
 		return false;
 	}
 	CSV::TranslationHeader header;
-	Ref<DataTableValidation> issues;
-	issues.instantiate();
-	CSV::check_translation_header(file->get_csv_line(), header, issues.ptr());
+	CSV::check_translation_header(file->get_csv_line(), header);
 	return header.is_translation_table();
 }
 

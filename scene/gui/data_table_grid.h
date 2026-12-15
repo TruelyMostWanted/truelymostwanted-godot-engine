@@ -92,7 +92,7 @@ private:
 		mutable int auto_width_rows = -1; // Rows sampled for auto_width; 0: measured without rows, measured again when rows arrive.
 		bool expand = false;
 		bool editable = true;
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		bool has_enum = false;
 		PackedStringArray enum_names;
 		Array enum_values;
@@ -269,7 +269,7 @@ private:
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
-	Ref<DataTableColumn> _get_field(int p_column) const;
+	Ref<DataLayoutColumn> _get_field(int p_column) const;
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
@@ -409,7 +409,7 @@ protected:
 	GDVIRTUAL2RC(String, _get_cell_tooltip, int, int)
 	// The value that dropping `p_data` on a cell writes, or null to refuse the drop. The default takes a resource
 	// path (a String, or the first String of a PackedStringArray) and checks it against the column's file or
-	// resource type hint (see PROPERTY_HINT_FILE and PROPERTY_HINT_RESOURCE_TYPE of DataTableColumn).
+	// resource type hint (see the kinds of DataLayoutColumn).
 	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const;
 	bool _drop_matches_column(int p_column, const String &p_path) const;
 	// The first editable column that takes the drop for a new row; only when row_drop_requested is connected.

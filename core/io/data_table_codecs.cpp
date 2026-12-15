@@ -31,9 +31,9 @@
 // The codecs of the core formats (JSON, CSV, INI, XML) and the record rules shared with the YAML and TOML modules.
 
 #include "core/io/csv_reader.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_column.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/record_reader.h"

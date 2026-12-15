@@ -690,76 +690,29 @@ TEST_CASE("[LocalizationCatalog] Plural forms are no packed array text in any fo
 
 TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplicates and invalid locales") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
-	Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_row(0) == 4);
-	CHECK(result->get_issue_column(0) == 1);
-	CHECK(result->get_issue_column_name(0) == StringName("de"));
-	CHECK(result->get_issue_path(0) == "BYE");
+	Ref<DataResult> result = catalog->validate();
+	CHECK_FALSE(result->is_ok());
+	REQUIRE(result->get_warnings().size() == 1);
+	CHECK(result->get_error_message() == "\"BYE\" has no \"de\" translation.");
 
 	REQUIRE(catalog->load_from_text("keys,en,de\nA,a,\nB,b,\nA,a2,\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(catalog->get_key_count() == 2);
 	result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 3);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
-	CHECK(result->get_issue_row(0) == 0);
-	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	REQUIRE(result->get_warnings().size() == 3);
+	CHECK(result->get_warnings()[0] == "\"A\" is defined more than once; the definitions are merged.");
+	CHECK(result->get_warnings()[1].contains("has no \"de\" translation"));
+	CHECK(result->get_warnings()[2].contains("has no \"de\" translation"));
+	CHECK(catalog->validate(false)->get_warnings().size() == 1); // Without the missing translations.
 	catalog->clear();
-	CHECK(catalog->validate()->is_valid()); // Duplicates belong to the last load.
+	CHECK(catalog->validate()->is_ok()); // Duplicates belong to the last load.
 
 	Ref<TextLocalizationCatalog> invalid_locale;
 	invalid_locale.instantiate();
 	invalid_locale->set_text("A", "qqq", "a");
 	result = invalid_locale->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
-
-	// Options limit the issues.
-	Ref<DataTableValidationOptions> options;
-	options.instantiate();
-	options->set_stop_on_first(true);
-	REQUIRE(catalog->load_from_text("keys,en,de\nA,,\nB,,\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
-	CHECK(catalog->validate(options)->get_issue_count() == 1);
-	CHECK(catalog->validate()->get_issue_count() == 4);
+	REQUIRE(result->get_warnings().size() == 1);
+	CHECK(result->get_error_message() == "\"qqq\" is not a known locale code.");
 }
-
-TEST_CASE("[LocalizationCatalog] validate() gives lines for catalogs loaded from text files") {
-	// CSV: the line of the key row, also after quoted line breaks and plural rows.
-	const String csv_path = TestUtils::get_temp_path("validate_catalog.csv");
-	{
-		Ref<FileAccess> file = FileAccess::open(csv_path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("keys,?plural,en,de\nA,,a,\"Zeile\nzwei\"\nAPPLE,APPLES,apple,\n,,apples,\nB,,b,\n");
-	}
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	REQUIRE(catalog->load_from_file(csv_path) == OK);
-	catalog->set_path_cache(csv_path);
-	Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 2);
-	CHECK(result->get_issue_path(0) == "APPLE");
-	CHECK(result->get_issue_line(0) == 4);
-	CHECK(result->get_issue_path(1) == "B");
-	CHECK(result->get_issue_line(1) == 6);
-	DirAccess::remove_absolute(csv_path);
-
-	// JSON: the line of the entry.
-	const String json_path = TestUtils::get_temp_path("validate_catalog.json");
-	{
-		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("{\n\t\"A\": {\n\t\t\"en\": \"a\",\n\t\t\"de\": \"a\"\n\t},\n\t\"B\": {\n\t\t\"en\": \"b\"\n\t}\n}\n");
-	}
-	REQUIRE(catalog->load_from_file(json_path) == OK);
-	catalog->set_path_cache(json_path);
-	result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_line(0) == 6);
-	DirAccess::remove_absolute(json_path);
-}
-
 TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
@@ -816,10 +769,10 @@ TEST_CASE("[LocalizationCatalog] Empty cells and empty locale columns are valid"
 	CHECK(catalog->get_locales() == PackedStringArray({ "en", "es", "pt" }));
 	CHECK(catalog->get_missing_rows("es") == PackedInt32Array({ 1 }));
 	CHECK(catalog->get_missing_rows("pt") == PackedInt32Array({ 0, 1 }));
-	const Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 3);
-	for (int i = 0; i < result->get_issue_count(); i++) {
-		CHECK(result->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	const Ref<DataResult> result = catalog->validate();
+	REQUIRE(result->get_warnings().size() == 3);
+	for (const String &message : result->get_warnings()) {
+		CHECK(message.contains("translation.")); // Only missing translations.
 	}
 	CHECK(catalog->to_text(LocalizationCatalog::TEXT_FORMAT_CSV).begins_with("keys,en,es,pt\n"));
 

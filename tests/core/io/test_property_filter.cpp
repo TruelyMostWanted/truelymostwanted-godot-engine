@@ -35,11 +35,13 @@ TEST_FORCE_LINK(test_property_filter)
 #include "core/error/error_macros.h"
 #include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
+#include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/property_filter.h"
+#include "core/io/property_selection.h"
 #include "core/io/serializer_options.h"
 #include "core/object/class_db.h"
 #include "tests/test_utils.h"
@@ -217,12 +219,13 @@ static TypedArray<FilterHolder> make_holders() {
 	return holders;
 }
 
-static Ref<SerializerOptions> make_options(const PackedStringArray &p_filter, SerializerOptions::FilterRule p_mode = SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NestedLayout p_nested = SerializerOptions::NESTED_DEFAULT) {
-	Ref<SerializerOptions> options;
+static Ref<DataMapperOptions> make_options(const PackedStringArray &p_filter) {
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	selection->set_properties(p_filter);
+	Ref<DataMapperOptions> options;
 	options.instantiate();
-	options->set_property_filter(p_filter);
-	options->set_filter_mode(p_mode);
-	options->set_nested_mode(p_nested);
+	options->set_selection(selection);
 	return options;
 }
 
@@ -236,7 +239,7 @@ static PackedStringArray column_names(const Ref<DataTable> &p_table) {
 
 TEST_CASE("[PropertyFilter] p: names and dotted paths, in filter order, duplicates once") {
 	register_test_classes();
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:hp", "title", "p:data.price", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:hp", "title", "p:data.price", "p:hp" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "hp", "title", "data.price" }));
 	CHECK(table->get_row_count() == 2);
@@ -247,7 +250,7 @@ TEST_CASE("[PropertyFilter] p: names and dotted paths, in filter order, duplicat
 
 TEST_CASE("[PropertyFilter] c: the properties a class declares itself") {
 	register_test_classes();
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "c:FilterHolder" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "c:FilterHolder" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "title", "hp", "offset", "tint", "data" }));
 	LocalVector<String> declared;
@@ -258,25 +261,18 @@ TEST_CASE("[PropertyFilter] c: the properties a class declares itself") {
 
 TEST_CASE("[PropertyFilter] t: the properties of a Variant type, and mixed prefixes") {
 	register_test_classes();
-	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "t:Vector2", "t:int" })));
+	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "t:Vector2", "t:int" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "offset", "hp" }));
-	table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:title", "t:Color", "c:FilterHolder" })));
+	table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:title", "t:Color", "c:FilterHolder" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "title", "tint", "hp", "offset", "data" }));
-}
-
-TEST_CASE("[PropertyFilter] FILTER_EXCLUDE keeps all other stored properties") {
-	register_test_classes();
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "t:Color", "p:offset" }), SerializerOptions::FILTER_EXCLUDE));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "title", "hp", "data" }));
 }
 
 TEST_CASE("[PropertyFilter] An unknown entry is a warning, not an error") {
 	register_test_classes();
 	ERR_PRINT_OFF;
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:nope", "c:NoClass", "t:NoType", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:nope", "c:NoClass", "t:NoType", "p:hp" })));
 	ERR_PRINT_ON;
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "hp" }));
@@ -284,25 +280,11 @@ TEST_CASE("[PropertyFilter] An unknown entry is a warning, not an error") {
 
 TEST_CASE("[PropertyFilter] An empty filter is all properties") {
 	register_test_classes();
-	const Ref<DataTable> filtered = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray()));
+	const Ref<DataTable> filtered = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray()));
 	const Ref<DataTable> plain = DataTable::create_from_array(make_holders());
 	REQUIRE(filtered.is_valid());
 	REQUIRE(plain.is_valid());
 	CHECK(column_names(filtered) == column_names(plain));
-}
-
-TEST_CASE("[SerializerOptions][Nested] NESTED_FLATTEN makes a column per field, NESTED_OBJECT a Dictionary") {
-	register_test_classes();
-	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "title", "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_FLATTEN));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "title", "data.label", "data.price" }));
-	CHECK(table->get_cell(0, 1) == "sword");
-	table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "title", "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "title", "data" }));
-	const Dictionary nested = table->get_cell(1, 1);
-	CHECK(nested["label"] == "shield");
-	CHECK(nested["price"] == Variant(6));
 }
 
 TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a given schema") {
@@ -310,14 +292,11 @@ TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a gi
 	Array records;
 	records.push_back(Dictionary{ { "a", 1 }, { "b", "x" }, { "c", 2.5 } });
 	records.push_back(Dictionary{ { "a", 2 }, { "b", "y" }, { "c", 3.5 } });
-	Ref<DataTable> table = DataTable::create_from_array(records, Ref<DataTableSchema>(), make_options(PackedStringArray({ "c", "a" })));
+	Ref<DataTable> table = DataTable::create_from_array(records, Ref<DataLayout>(), make_options(PackedStringArray({ "c", "a" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "c", "a" }));
 	CHECK(table->get_cell(1, 0) == Variant(3.5));
-	table = DataTable::create_from_array(records, Ref<DataTableSchema>(), make_options(PackedStringArray({ "b" }), SerializerOptions::FILTER_EXCLUDE));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "a", "c" }));
-	const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(make_holders());
+	const Ref<DataLayout> schema = DataLayout::create_from_class(make_holders());
 	REQUIRE(schema.is_valid());
 	table = DataTable::create_from_array(make_holders(), schema, make_options(PackedStringArray({ "hp", "title" })));
 	REQUIRE(table.is_valid());
@@ -327,71 +306,15 @@ TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a gi
 
 TEST_CASE("[PropertyFilter] Null options, an empty entry and a missing nested field") {
 	register_test_classes();
-	const Ref<DataTable> plain = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), Ref<SerializerOptions>());
+	const Ref<DataTable> plain = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), Ref<DataMapperOptions>());
 	REQUIRE(plain.is_valid());
 	CHECK(plain->get_column_count() == 5);
 	ERR_PRINT_OFF;
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataTableSchema>(), make_options(PackedStringArray({ "p:", "c:", "p:data.nope", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:", "c:", "p:data.nope", "p:hp" })));
 	ERR_PRINT_ON;
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table).has("hp"));
 	CHECK_FALSE(column_names(table).has(""));
-}
-
-TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT omits $type for a resource of the declared class") {
-	register_test_classes();
-	TypedArray<FilterHolder> holders = make_holders();
-	const Ref<DataTable> table = DataTable::create_from_array(holders, Ref<DataTableSchema>(), make_options(PackedStringArray({ "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
-	REQUIRE(table.is_valid());
-	const Dictionary same = table->get_cell(0, 0);
-	CHECK_FALSE(same.has("$type"));
-}
-
-TEST_CASE("[SerializerOptions][Nested] NESTED_OBJECT writes $type for a resource of a derived class") {
-	register_test_classes();
-	TypedArray<FilterHolder> holders = make_holders();
-	Ref<FilterNestedExtra> extra;
-	extra.instantiate();
-	extra->set_bonus(7);
-	Ref<FilterHolder>(holders[1])->set_data(extra);
-	const Ref<DataTable> table = DataTable::create_from_array(holders, Ref<DataTableSchema>(), make_options(PackedStringArray({ "data" }), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_OBJECT));
-	REQUIRE(table.is_valid());
-	const Dictionary same = table->get_cell(0, 0);
-	const Dictionary derived = table->get_cell(1, 0);
-	CHECK_FALSE(same.has("$type"));
-	REQUIRE(derived.has("$type"));
-	CHECK(derived["$type"] == "FilterNestedExtra");
-	CHECK(derived["bonus"] == Variant(7));
-}
-
-TEST_CASE("[SerializerOptions][Nested] The flatten depth stops at MAX_FLATTEN_DEPTH with one warning") {
-	register_test_classes();
-	Ref<FilterChain> head;
-	for (int i = 7; i >= 0; i--) {
-		Ref<FilterChain> link;
-		link.instantiate();
-		link->set_value(i);
-		link->set_next(head);
-		head = link;
-	}
-	TypedArray<FilterChain> chains;
-	chains.push_back(head);
-	WarningCounter warnings;
-	ERR_PRINT_OFF;
-	const Ref<DataTable> table = DataTable::create_from_array(chains, Ref<DataTableSchema>(), make_options(PackedStringArray(), SerializerOptions::FILTER_INCLUDE_ONLY, SerializerOptions::NESTED_FLATTEN));
-	ERR_PRINT_ON;
-	REQUIRE(table.is_valid());
-	const PackedStringArray names = column_names(table);
-	int max_dots = 0;
-	for (const String &name : names) {
-		max_dots = MAX(max_dots, name.get_slice_count(".") - 1);
-	}
-	CHECK(max_dots == 4);
-	CHECK(names.has("next.next.next.next.value"));
-	CHECK(names.has("next.next.next.next.next")); // The resource path of the level that is not flattened.
-	CHECK_FALSE(names.has("next.next.next.next.next.value"));
-	CHECK(warnings.count == 1);
-	CHECK(warnings.last.contains("4 levels"));
 }
 
 TEST_CASE("[SerializerOptions][Format] The text options of a format instance reach the writers") {

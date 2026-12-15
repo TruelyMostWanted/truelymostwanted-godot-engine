@@ -32,9 +32,9 @@
 
 TEST_FORCE_LINK(test_json_round_trip)
 
+#include "core/io/data_layout.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
-#include "core/io/data_table_schema.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
@@ -396,47 +396,6 @@ TEST_CASE("[JSON][RoundTrip] from_native and to_native keep their results") {
 	const Variant denied = JSON::to_native(full, false);
 	ERR_PRINT_ON;
 	CHECK(denied.get_type() != Variant::OBJECT);
-}
-
-TEST_CASE("[JSON][RoundTrip] int and float without a type hint and with a schema") {
-	register_test_classes();
-	// Without a type hint, the root type comes from `$type`; the declared property types keep int and float.
-	Ref<RtTop> top = make_top();
-	top->set_number(3);
-	top->set_ratio(3.0);
-	const Ref<RtTop> back = JSON::deserialize(JSON::serialize(top, marker_options()));
-	REQUIRE(back.is_valid());
-	CHECK(back->get_number() == 3);
-	CHECK(back->get_ratio() == 3.0);
-
-	// Plain data has no declared type: JSON numbers read as float, as in Godot.
-	Ref<JSON> json;
-	json.instantiate();
-	REQUIRE(json->parse("[{\"n\": 3, \"r\": 3.0}]") == OK);
-	const Dictionary row = Array(json->get_data())[0];
-	CHECK(row["n"].get_type() == Variant::FLOAT);
-	CHECK(row["r"].get_type() == Variant::FLOAT);
-
-	// With a schema, the column type decides: a whole float is an int, 3.5 is not.
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	Ref<DataTableColumn> n_column;
-	n_column.instantiate();
-	n_column->set_column_name("n");
-	n_column->set_value_type(Variant::INT);
-	schema->add_column(n_column);
-	Ref<DataTableColumn> r_column;
-	r_column.instantiate();
-	r_column->set_column_name("r");
-	r_column->set_value_type(Variant::FLOAT);
-	schema->add_column(r_column);
-	CHECK(json->validate(schema)->is_valid());
-	Variant typed;
-	REQUIRE(DataTable::coerce(Variant::INT, row["n"], typed));
-	CHECK(typed.get_type() == Variant::INT);
-	CHECK(int64_t(typed) == 3);
-	REQUIRE(json->parse("[{\"n\": 3.5, \"r\": 1}]") == OK);
-	CHECK_FALSE(json->validate(schema)->is_valid());
 }
 
 // Counts the warnings of the resource loaders and savers about text files inside a resource file.

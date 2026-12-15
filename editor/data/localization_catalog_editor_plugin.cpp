@@ -126,15 +126,9 @@ void LocalizationCatalogIssues::_queue_update() {
 
 void LocalizationCatalogIssues::_update() {
 	// Missing translations are gaps, not errors (#346): listed per locale below, the fallback locales fill them.
-	const Ref<DataTableValidation> result = catalog->validate();
-	int issue_count = 0;
-	String first_issue;
-	for (int i = 0; i < result->get_issue_count(); i++) {
-		if (result->get_issue_kind(i) != DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED) {
-			first_issue = issue_count == 0 ? result->get_issue_message(i) : first_issue;
-			issue_count++;
-		}
-	}
+	const Ref<DataResult> result = catalog->validate(false);
+	const int issue_count = result->get_warnings().size();
+	const String first_issue = result->get_error_message();
 	status->set_text(LocalizationCatalogSummary::get_issue_text(issue_count, first_issue));
 
 	// Missing keys per locale, collapsed; the Tables dock shows them in place.

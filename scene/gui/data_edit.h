@@ -30,8 +30,8 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_validation.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -43,7 +43,7 @@ class Timer;
 
 // A CodeEdit for the text formats of DataTable (JSON, CSV, INI, XML, YAML, TOML): it highlights the format and checks the
 // text while the user pauses typing. The check parses into an optional `target` (or a temporary instance of the format)
-// and, with a `schema`, validates the parsed data; errors and issues mark their lines. It writes text only, so
+// and checks that it parses; errors mark their lines. It writes text only, so
 // comments and formatting of the text are never touched (#584).
 class DataEdit : public CodeEdit {
 	GDCLASS(DataEdit, CodeEdit);
@@ -56,7 +56,7 @@ public:
 		CHECK_STATE_INVALID,
 	};
 
-	// At most this many schema issues are collected per check; all with a line are marked.
+	// At most this many issue lines are shown per check.
 	static constexpr int MAX_ISSUES = 200;
 	// The check after a pause of typing runs up to this size (bytes); above it only check() runs.
 	static constexpr int64_t AUTO_CHECK_MAX_SIZE = 256 * 1024;
@@ -64,19 +64,16 @@ public:
 private:
 	DataTable::Format format = DataTable::FORMAT_JSON;
 	Ref<Resource> target;
-	Ref<DataTableSchema> schema;
 	float check_delay = 0.5;
 	int max_check_size = -1;
 
 	Timer *check_timer = nullptr;
 	int issue_gutter = -1;
-	Ref<DataTableValidationOptions> validation_options;
 
 	CheckState check_state = CHECK_STATE_UNCHECKED;
 	String error_message;
 	int error_line = 0;
 	int error_column = 0;
-	Ref<DataTableValidation> validation;
 	PackedInt32Array issue_lines; // 1-based, sorted.
 	HashMap<int, String> line_messages; // Marked lines (0-based) and their message.
 	LocalVector<int> marked_lines; // 0-based.
@@ -105,7 +102,7 @@ private:
 	// Clears the line background of the marked lines: a DataEdit owns the line backgrounds of its text.
 	void _clear_marks();
 	void _mark_line(int p_line, const String &p_message);
-	void _set_result(CheckState p_state, const String &p_message, int p_line, int p_column, const Ref<DataTableValidation> &p_validation, const PackedInt32Array &p_issue_lines);
+	void _set_result(CheckState p_state, const String &p_message, int p_line, int p_column, const PackedInt32Array &p_issue_lines);
 	int64_t _get_check_limit() const;
 	void _offset_to_position(int64_t p_offset, int &r_line, int &r_column) const;
 
@@ -121,8 +118,6 @@ public:
 	DataTable::Format get_format() const { return format; }
 	void set_target(const Ref<Resource> &p_target);
 	Ref<Resource> get_target() const { return target; }
-	void set_schema(const Ref<DataTableSchema> &p_schema);
-	Ref<DataTableSchema> get_schema() const { return schema; }
 	void set_check_delay(float p_seconds);
 	float get_check_delay() const { return check_delay; }
 	void set_max_check_size(int p_bytes);
@@ -135,7 +130,6 @@ public:
 	// 1-based; 0 = no error or unknown.
 	int get_error_line() const { return error_line; }
 	int get_error_column() const { return error_column; }
-	Ref<DataTableValidation> get_validation() const { return validation; }
 	PackedInt32Array get_issue_lines() const { return issue_lines; }
 
 	// Replaces the characters [p_from, p_to) of the text (offsets in characters, lines joined by "\n") as one undoable

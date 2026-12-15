@@ -297,13 +297,12 @@ Ref<DataLayout> FileDataTablesDock::layout_from_table(const Ref<DataTable> &p_ta
 	return layout;
 }
 
-Ref<DataTableValidation> FileDataTablesDock::find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout) {
+Vector<FileDataTable::CellIssue> FileDataTablesDock::find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout) {
 	if (p_table.is_null() || p_layout.is_null()) {
-		return Ref<DataTableValidation>();
+		return Vector<FileDataTable::CellIssue>();
 	}
 	static constexpr int MAX_ISSUES = 10000;
-	Ref<DataTableValidation> issues;
-	issues.instantiate();
+	Vector<FileDataTable::CellIssue> issues;
 	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
 	int count = 0;
 	for (int i = 0; i < columns.size(); i++) {
@@ -319,7 +318,7 @@ Ref<DataTableValidation> FileDataTablesDock::find_misfits(const Ref<DataTable> &
 			}
 			const Variant value = p_table->get_cell(row, column);
 			if (!fits_type(value, type)) {
-				issues->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, vformat(TTR("\"%s\" is not a valid %s."), String(value), Variant::get_type_name(type)), layout_column->get_name(), String(), row, column);
+				issues.push_back({ row, column, vformat(TTR("\"%s\" is not a valid %s."), String(value), Variant::get_type_name(type)) });
 				count++;
 			}
 		}
@@ -1270,9 +1269,9 @@ void FileDataTablesDock::_validate() {
 	if (!file || table.is_null()) {
 		return;
 	}
-	const Ref<DataTableValidation> issues = find_misfits(table->get_table(), file->layout);
+	const Vector<FileDataTable::CellIssue> issues = find_misfits(table->get_table(), file->layout);
 	table->set_issues(issues);
-	issue_count = issues.is_valid() ? issues->get_issue_count() : 0;
+	issue_count = issues.size();
 }
 
 void FileDataTablesDock::_update_grid() {

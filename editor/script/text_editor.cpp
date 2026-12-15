@@ -30,7 +30,7 @@
 
 #include "text_editor.h"
 
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
 #include "core/io/file_access.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
@@ -69,15 +69,15 @@ void TextEditor::_validate_markdown() {
 	}
 	checker->set_file_path(edited_res->get_path()); // Resolves relative links.
 	checker->set_text(text);
-	const Ref<DataTableValidation> validation = checker->call("validate");
-	if (validation.is_null() || validation->is_valid()) {
+	const TypedArray<Dictionary> issues = checker->call("validate");
+	if (issues.is_empty()) {
 		return;
 	}
-	const int count = validation->get_issue_count();
+	const int count = issues.size();
 	HashSet<int> marked;
 	const Color mark_color = EDITOR_GET("text_editor/theme/highlighting/mark_color");
-	for (int i = 0; i < count; i++) {
-		const int line = validation->get_issue_line(i) - 1;
+	for (const Dictionary issue : issues) {
+		const int line = int(issue.get("line", 0)) - 1;
 		if (line >= 0 && line < te->get_line_count() && !marked.has(line)) {
 			marked.insert(line);
 			markdown_issue_lines.push_back(line);
@@ -85,8 +85,10 @@ void TextEditor::_validate_markdown() {
 		}
 	}
 	markdown_issue_lines.sort();
-	const int first_line = validation->get_issue_line(0);
-	const String first = first_line > 0 ? vformat(TTR("Line %d: %s"), first_line, validation->get_issue_message(0)) : validation->get_issue_message(0);
+	const Dictionary first_issue = issues[0];
+	const int first_line = first_issue.get("line", 0);
+	const String message = first_issue.get("message", String());
+	const String first = first_line > 0 ? vformat(TTR("Line %d: %s"), first_line, message) : message;
 	const String error = count == 1 ? first : vformat(TTR("%s issues. %s"), count >= DataEdit::MAX_ISSUES ? itos(count) + "+" : itos(count), first);
 	code_editor->set_error(error.replace("[", "[lb]"));
 	code_editor->set_error_pos(markdown_issue_lines.is_empty() ? 0 : markdown_issue_lines[0], 0);
@@ -213,14 +215,10 @@ void TextEditor::_validate_script() {
 	}
 
 	String error = data_edit->get_error_message();
-	const Ref<DataTableValidation> validation = data_edit->get_validation();
-	if (validation.is_valid()) {
-		const int count = validation->get_issue_count();
-		if (count > 1) {
-			error = vformat(TTR("%s issues. %s"), count >= DataEdit::MAX_ISSUES ? itos(count) + "+" : itos(count), error);
-		}
-	}
 	const PackedInt32Array issue_lines = data_edit->get_issue_lines();
+	if (issue_lines.size() > 1) {
+		error = vformat(TTR("%s issues. %s"), issue_lines.size() >= DataEdit::MAX_ISSUES ? itos(issue_lines.size()) + "+" : itos(issue_lines.size()), error);
+	}
 	code_editor->set_error(error.replace("[", "[lb]"));
 	code_editor->set_error_pos(issue_lines.is_empty() ? 0 : issue_lines[0] - 1, MAX(data_edit->get_error_column() - 1, 0));
 }

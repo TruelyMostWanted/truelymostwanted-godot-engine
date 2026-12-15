@@ -59,13 +59,13 @@ static uint64_t _data_table_grid_text_key(int p_row, int p_column) {
 }
 
 // The items of an enum hint ("A,B,C" or "A:1,B:4"): names and values. A String column stores the names.
-static bool _data_table_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
-	if (p_field.is_null() || p_field->get_hint() != PROPERTY_HINT_ENUM) {
+static bool _data_table_grid_enum_items(const Ref<DataLayoutColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
+	if (p_field.is_null() || p_field->to_property_info().hint != PROPERTY_HINT_ENUM) {
 		return false;
 	}
 	const bool text = p_field->get_value_type() == Variant::STRING || p_field->get_value_type() == Variant::STRING_NAME;
 	int64_t next = 0;
-	for (const String &item : p_field->get_hint_string().split(",", false)) {
+	for (const String &item : p_field->to_property_info().hint_string.split(",", false)) {
 		const int colon = item.rfind_char(':');
 		String item_name = item.strip_edges();
 		if (colon >= 0 && !text) {
@@ -217,8 +217,8 @@ void DataTableGrid::_table_columns_changed() {
 			}
 		}
 		// Field, enum items and type, read once per column change instead of per cell.
-		const Ref<DataTableSchema> schema = table->get_schema();
-		view.field = schema.is_valid() ? schema->get_column(view.name) : Ref<DataTableColumn>();
+		const Ref<DataLayout> layout = table->get_layout();
+		view.field = layout.is_valid() ? layout->get_column(view.name) : Ref<DataLayoutColumn>();
 		view.has_enum = _data_table_grid_enum_items(view.field, view.enum_names, view.enum_values);
 		column_views.push_back(view);
 	}
@@ -523,8 +523,8 @@ int DataTableGrid::get_table_row(int p_view_row) const {
 	return view_mapped ? view_to_table[p_view_row] : p_view_row;
 }
 
-Ref<DataTableColumn> DataTableGrid::_get_field(int p_column) const {
-	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataTableColumn>();
+Ref<DataLayoutColumn> DataTableGrid::_get_field(int p_column) const {
+	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataLayoutColumn>();
 }
 
 String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
@@ -1454,9 +1454,9 @@ void DataTableGrid::_accessibility_action_set_value(const Variant &p_data, int p
 	if (table.is_null() || p_row >= table->get_row_count() || p_column >= int(column_views.size()) || !editable || !column_views[p_column].editable) {
 		return;
 	}
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	Variant value;
-	if (field.is_valid() ? field->convert_text(p_data, value) : DataTable::text_to_type(table->get_column_type(p_column), p_data, value)) {
+	if (DataTable::text_to_type(table->get_column_type(p_column), p_data, value)) {
 		_write_cell(p_row, p_column, value);
 	}
 }
@@ -1813,7 +1813,7 @@ String DataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 }
 
 Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	const Variant::Type type = table->get_column_type(p_column);
 	PackedStringArray names;
 	Array values;
@@ -1827,23 +1827,13 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		option->connect(SceneStringName(item_selected), callable_mp(this, &DataTableGrid::_option_selected));
 		return option;
 	}
-	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
 	const bool own_float_text = type == Variant::FLOAT && _has_own_float_text(p_column);
 	if (type == Variant::INT || (type == Variant::FLOAT && !own_float_text)) {
 		SpinBox *spin = memnew(SpinBox);
 		spin->set_allow_greater(true);
 		spin->set_allow_lesser(true);
 		spin->set_step(type == Variant::INT ? 1 : 0.001);
-		const Vector<String> range = hint_string.split(",");
-		if (field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE && range.size() >= 2) {
-			spin->set_min(NumberText::to_float(range[0]));
-			spin->set_max(NumberText::to_float(range[1]));
-			spin->set_allow_greater(false);
-			spin->set_allow_lesser(false);
-			if (range.size() >= 3 && range[2].is_valid_float()) {
-				spin->set_step(NumberText::to_float(range[2]));
-			}
-		} else if (type == Variant::FLOAT) {
+		if (type == Variant::FLOAT) {
 			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The
 			// step is the finest that still shows the value as typed: a step of 0 shows 16 decimals (1.2345600000000001),
 			// so it keeps the 15 significant digits of a double, at most 9 decimals (the most a SpinBox shows).
@@ -1900,14 +1890,14 @@ void DataTableGrid::_editor_popup_closed() {
 }
 
 void DataTableGrid::_editor_text_changed(const String &p_text) {
-	const Ref<DataTableColumn> field = _get_field(edit_column);
+	const Ref<DataLayoutColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
 	Variant value = _parse_cell_text(edit_row, edit_column, p_text);
 	if (value.get_type() != Variant::NIL) {
 		set_cell_edit_value(value);
 	} else if (type == Variant::STRING || type == Variant::STRING_NAME) {
 		set_cell_edit_value(p_text);
-	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTable::text_to_type(type, p_text, value)) {
+	} else if (DataTable::text_to_type(type, p_text, value)) {
 		set_cell_edit_value(value);
 	} else {
 		edit_value_set = false; // Not a value of the column type (yet).
@@ -1953,12 +1943,6 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	edit_row = p_row;
 	edit_column = p_column;
 	edit_value = table->has_cell(p_row, p_column) ? table->get_cell(p_row, p_column) : Variant();
-	if (!table->has_cell(p_row, p_column)) {
-		const Ref<DataTableColumn> field = _get_field(p_column);
-		if (field.is_valid()) {
-			edit_value = field->get_default_value();
-		}
-	}
 	edit_value_set = false;
 	Control *editor = _create_cell_editor(p_row, p_column);
 	if (!editor) {
@@ -2089,7 +2073,7 @@ String DataTableGrid::_describe_refused(const PackedInt32Array &p_columns, const
 // Drops: a path dropped on a cell is written to it.
 
 bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) const {
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	Variant converted;
 	if (!DataTable::coerce(table->get_column_type(p_column), p_path, converted)) {
 		return false;
@@ -2097,8 +2081,9 @@ bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) con
 	if (field.is_null()) {
 		return true;
 	}
-	if (field->get_hint() == PROPERTY_HINT_FILE || field->get_hint() == PROPERTY_HINT_GLOBAL_FILE) {
-		const PackedStringArray filters = field->get_hint_string().split(",", false);
+	const PropertyInfo hint_info = field->to_property_info();
+	if (hint_info.hint == PROPERTY_HINT_FILE || hint_info.hint == PROPERTY_HINT_GLOBAL_FILE) {
+		const PackedStringArray filters = hint_info.hint_string.split(",", false);
 		for (const String &filter : filters) {
 			if (p_path.get_file().matchn(filter.strip_edges())) {
 				return true;
@@ -2106,14 +2091,14 @@ bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) con
 		}
 		return filters.is_empty();
 	}
-	if (field->get_hint() == PROPERTY_HINT_RESOURCE_TYPE) {
+	if (hint_info.hint == PROPERTY_HINT_RESOURCE_TYPE) {
 		const String type = ResourceLoader::get_resource_type(p_path);
-		for (const String &accepted : field->get_hint_string().split(",", false)) {
+		for (const String &accepted : hint_info.hint_string.split(",", false)) {
 			if (ClassDB::is_parent_class(type, accepted.strip_edges())) {
 				return true;
 			}
 		}
-		return field->get_hint_string().is_empty();
+		return hint_info.hint_string.is_empty();
 	}
 	return true;
 }
@@ -2644,7 +2629,7 @@ bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p
 			return true;
 		}
 	}
-	return view.field.is_valid() ? view.field->convert_text(p_text, r_value) : DataTable::text_to_type(table->get_column_type(p_column), p_text, r_value);
+	return DataTable::text_to_type(table->get_column_type(p_column), p_text, r_value);
 }
 
 void DataTableGrid::_paste() {
@@ -3106,10 +3091,6 @@ String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 	const int title_column = _get_title_column_at(p_pos, on_edge);
 	if (title_column >= 0) {
 		String tooltip = String(table->get_column_name(title_column)) + ": " + Variant::get_type_name(table->get_column_type(title_column));
-		const Ref<DataTableColumn> field = _get_field(title_column);
-		if (field.is_valid() && !field->get_description().is_empty()) {
-			tooltip += "\n" + field->get_description();
-		}
 		return tooltip;
 	}
 	const int header_column = _get_row_header_column();

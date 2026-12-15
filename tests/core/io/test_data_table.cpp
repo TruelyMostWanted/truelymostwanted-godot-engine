@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "tests/core/io/test_data_table_files.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_data_table)
@@ -62,11 +63,11 @@ TEST_CASE("[DataTable] Columns come from the schema") {
 	Ref<DataTable> table;
 	table.instantiate();
 	// No schema until the first column (the property default is null).
-	CHECK(table->get_schema().is_null());
+	CHECK(table->get_layout().is_null());
 	CHECK(table->get_column_count() == 0);
-	CHECK(table->validate()->is_valid());
+	CHECK(table->validate()->is_ok());
 	table->add_column("id", Variant::INT);
-	CHECK(table->get_schema().is_valid());
+	CHECK(table->get_layout().is_valid());
 	table->add_column("any");
 	table->add_column("name", Variant::STRING, 1);
 	CHECK(table->get_column_count() == 3);
@@ -75,15 +76,15 @@ TEST_CASE("[DataTable] Columns come from the schema") {
 	CHECK(table->get_column_type(2) == Variant::NIL);
 	CHECK(table->find_column("any") == 2);
 	CHECK(table->find_column("missing") == -1);
-	CHECK(table->get_schema()->get_columns().size() == 3);
-	CHECK(table->get_schema()->find_column("name") == 1);
+	CHECK(table->get_layout()->get_columns().size() == 3);
+	CHECK(table->get_layout()->find_column("name") == 1);
 
 	table->rename_column(2, "value");
 	CHECK(table->find_column("value") == 2);
-	CHECK(table->get_schema()->find_column("value") == 2);
+	CHECK(table->get_layout()->find_column("value") == 2);
 	table->remove_column(1);
 	CHECK(table->get_column_count() == 2);
-	CHECK(table->get_schema()->get_columns().size() == 2);
+	CHECK(table->get_layout()->get_columns().size() == 2);
 
 	ERR_PRINT_OFF;
 	table->add_column("id", Variant::INT);
@@ -95,11 +96,11 @@ TEST_CASE("[DataTable] Columns come from the schema") {
 	CHECK(table->get_column_name(1) == StringName("value"));
 
 	// null removes all columns; the next column creates a new schema.
-	table->set_schema(Ref<DataTableSchema>());
-	CHECK(table->get_schema().is_null());
+	table->set_layout(Ref<DataLayout>());
+	CHECK(table->get_layout().is_null());
 	CHECK(table->get_column_count() == 0);
 	table->add_column("id", Variant::INT);
-	CHECK(table->get_schema().is_valid());
+	CHECK(table->get_layout().is_valid());
 	CHECK(table->get_column_count() == 1);
 }
 
@@ -240,42 +241,46 @@ TEST_CASE("[DataTable] Signals") {
 
 TEST_CASE("[DataTable] Column type changes and schema changes") {
 	Ref<DataTable> table = make_units();
-	Ref<DataTableValidation> validation = table->set_column_type(2, Variant::STRING);
-	CHECK(validation->is_valid());
+	Ref<DataResult> validation = table->set_column_type(2, Variant::STRING);
+	CHECK(validation->is_ok());
 	CHECK(table->get_cell(0, 2) == Variant("40"));
 	CHECK_FALSE(table->has_cell(1, 2));
 
 	// "Archer" does not convert to int: the cells become absent and are reported.
 	validation = table->set_column_type(1, Variant::INT);
-	CHECK(validation->get_issue_count() == 3);
-	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_TYPE_MISMATCH);
-	CHECK(validation->get_issue_column(0) == 1);
+	CHECK_FALSE(validation->is_ok());
+	REQUIRE(validation->get_warnings().size() == 3);
+	CHECK(validation->get_warnings()[0].contains("column \"name\""));
 	CHECK_FALSE(table->has_cell(0, 1));
-	CHECK(table->get_schema()->get_column("name")->get_value_type() == Variant::INT);
+	CHECK(table->get_layout()->get_column("name")->get_value_type() == Variant::INT);
 
 	// A field edited directly retypes its column.
-	table->get_schema()->get_column("id")->set_value_type(Variant::FLOAT);
+	table->get_layout()->get_column("id")->set_value_type(Variant::FLOAT);
 	CHECK(table->get_column_type(0) == Variant::FLOAT);
 	CHECK(table->get_cell(2, 0) == Variant(3.0));
 
 	// Fields added or removed in the schema add or remove columns; cells follow their field.
-	Ref<DataTableColumn> level;
+	Ref<DataLayoutColumn> level;
 	level.instantiate();
-	level->set_column_name("level");
+	level->set_name("level");
 	level->set_value_type(Variant::INT);
-	Ref<DataTableSchema> schema = table->get_schema();
-	schema->add_column(level);
+	Ref<DataLayout> schema = table->get_layout();
+	TypedArray<DataLayoutColumn> more = schema->get_columns();
+	more.push_back(level);
+	schema->set_columns(more);
 	CHECK(table->get_column_count() == 4);
 	CHECK_FALSE(table->has_cell(0, 3));
-	schema->remove_column(1);
+	more = schema->get_columns();
+	more.remove_at(1);
+	schema->set_columns(more);
 	CHECK(table->get_column_count() == 3);
 	CHECK(table->get_column_name(1) == StringName("hp"));
 	CHECK(table->get_cell(0, 1) == Variant("40"));
 
 	// A new schema keeps the cells of fields with the same name.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
-	table->set_schema(shared);
-	CHECK(table->get_schema() == shared);
+	Ref<DataLayout> shared = TestDataTableFiles::layout_from_types(Dictionary{ { "hp", (int)Variant::INT }, { "id", (int)Variant::INT } });
+	table->set_layout(shared);
+	CHECK(table->get_layout() == shared);
 	CHECK(table->get_column_count() == 2);
 	CHECK(table->get_column_name(0) == StringName("hp"));
 	CHECK(table->get_cell(0, 0) == Variant(40));
@@ -284,7 +289,7 @@ TEST_CASE("[DataTable] Column type changes and schema changes") {
 	// Two tables can share a schema.
 	Ref<DataTable> other;
 	other.instantiate();
-	other->set_schema(shared);
+	other->set_layout(shared);
 	table->add_column("name", Variant::STRING);
 	CHECK(other->get_column_count() == 3);
 }
@@ -352,16 +357,6 @@ TEST_CASE("[DataTable] Records round trip") {
 	CHECK(numbered->get_cell(0, 1) == Variant(true));
 }
 
-TEST_CASE("[DataTable] Validate through the schema") {
-	Ref<DataTable> table = make_units();
-	CHECK(table->validate()->is_valid());
-	table->get_schema()->get_column("hp")->set_required(true);
-	const Ref<DataTableValidation> validation = table->validate();
-	REQUIRE(validation->get_issue_count() == 1);
-	CHECK(validation->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN);
-	CHECK(validation->get_issue_column_name(0) == StringName("hp"));
-}
-
 static Ref<DataTable> make_mixed_units() {
 	Ref<DataTable> table = make_units();
 	table->add_column("extra");
@@ -407,18 +402,18 @@ TEST_CASE("[DataTable] A shallow copy does not share the table's own schema") {
 	Ref<DataTable> table = make_units();
 	Ref<DataTable> copy = table->duplicate(false);
 	REQUIRE(copy.is_valid());
-	CHECK(copy->get_schema() != table->get_schema());
+	CHECK(copy->get_layout() != table->get_layout());
 	copy->add_column("level", Variant::INT);
 	copy->rename_column(0, "key");
 	CHECK(table->get_column_count() == 3);
 	CHECK(table->get_column_name(0) == StringName("id"));
 
 	// A schema saved in a file is shared on purpose.
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT } });
+	Ref<DataLayout> shared = TestDataTableFiles::layout_from_types(Dictionary{ { "id", (int)Variant::INT } });
 	shared->set_path_cache("res://shared_units_schema.tres");
-	table->set_schema(shared);
+	table->set_layout(shared);
 	Ref<DataTable> shared_copy = table->duplicate(false);
-	CHECK(shared_copy->get_schema() == shared);
+	CHECK(shared_copy->get_layout() == shared);
 }
 
 TEST_CASE("[DataTable] Absent cells across many rows") {
@@ -475,26 +470,26 @@ TEST_CASE("[DataTable] Names, columns and column types") {
 
 	// The columns are the schema's; a copy of the list, setting it keeps cells of columns whose name survives.
 	table->add_row(Dictionary{ { "id", 1 }, { "name", "Sword" } });
-	TypedArray<DataTableColumn> columns = table->get_columns();
+	TypedArray<DataLayoutColumn> columns = table->get_columns();
 	REQUIRE(columns.size() == 2);
-	CHECK(Ref<DataTableColumn>(columns[0])->get_column_name() == StringName("id"));
+	CHECK(Ref<DataLayoutColumn>(columns[0])->get_name() == StringName("id"));
 	columns.remove_at(0);
 	CHECK(table->get_column_count() == 2);
-	Ref<DataTableColumn> price;
+	Ref<DataLayoutColumn> price;
 	price.instantiate();
-	price->set_column_name("price");
+	price->set_name("price");
 	price->set_value_type(Variant::FLOAT);
 	columns.push_back(price);
 	table->set_columns(columns);
 	CHECK(table->get_column_count() == 2);
-	CHECK(table->get_schema()->get_columns().size() == 2);
+	CHECK(table->get_layout()->get_columns().size() == 2);
 	CHECK(table->get_row(0) == Dictionary{ { "name", "Sword" } });
 
 	// A table without schema creates its own.
 	Ref<DataTable> other;
 	other.instantiate();
 	other->set_columns(columns);
-	REQUIRE(other->get_schema().is_valid());
+	REQUIRE(other->get_layout().is_valid());
 	CHECK(other->find_column("price") == 1);
 }
 
@@ -549,11 +544,11 @@ TEST_CASE("[DataTable] find_row() by the key column") {
 	Ref<DataTable> table = make_units();
 	ERR_PRINT_OFF;
 	CHECK(table->find_row(1) == -1); // No key column.
-	table->get_schema()->set_key_column("missing");
+	table->get_layout()->set_key_column("missing");
 	CHECK(table->find_row(1) == -1);
 	ERR_PRINT_ON;
 
-	table->get_schema()->set_key_column("id");
+	table->get_layout()->set_key_column("id");
 	CHECK(table->find_row(1) == 0);
 	CHECK(table->find_row(3) == 2);
 	CHECK(table->find_row("2") == 1); // Converted to the column type.
@@ -576,7 +571,7 @@ TEST_CASE("[DataTable] find_row() by the key column") {
 	// The first row of a repeated key wins; another key column takes effect at once.
 	table->set_cell(0, 0, 2);
 	CHECK(table->find_row(2) == 0);
-	table->get_schema()->set_key_column("name");
+	table->get_layout()->set_key_column("name");
 	CHECK(table->find_row("Mage") == 1);
 }
 
@@ -863,7 +858,7 @@ TEST_CASE("[DataTable] 20k text rows round trip through .res and .tres") {
 
 TEST_CASE("[DataTable] find_row() sees every kind of change, also without signals") {
 	Ref<DataTable> table = make_units();
-	table->get_schema()->set_key_column("id");
+	table->get_layout()->set_key_column("id");
 	CHECK(table->find_row(1) == 0);
 
 	table->set_block_signals(true);
@@ -883,12 +878,12 @@ TEST_CASE("[DataTable] find_row() sees every kind of change, also without signal
 	CHECK(table->find_row(11) == 0);
 
 	// The key is converted to the type of the column.
-	CHECK(table->set_column_type(0, Variant::STRING)->is_valid());
+	CHECK(table->set_column_type(0, Variant::STRING)->is_ok());
 	CHECK(table->find_row("11") == 0);
-	CHECK(table->set_column_type(0, Variant::INT)->is_valid());
+	CHECK(table->set_column_type(0, Variant::INT)->is_ok());
 	CHECK(table->find_row(11) == 0);
 
-	TypedArray<DataTableColumn> columns = table->get_columns();
+	TypedArray<DataLayoutColumn> columns = table->get_columns();
 	columns.reverse();
 	table->set_columns(columns);
 	CHECK(table->find_row(11) == 0);
@@ -904,9 +899,9 @@ TEST_CASE("[DataTable] find_row() sees every kind of change, also without signal
 	CHECK(table->find_row(11) == -1);
 
 	// Another schema decides the key.
-	Ref<DataTableSchema> other = table->get_schema()->duplicate(true);
+	Ref<DataLayout> other = table->get_layout()->duplicate(true);
 	other->set_key_column("name");
-	table->set_schema(other);
+	table->set_layout(other);
 	CHECK(table->find_row("Page") == 0);
 }
 
@@ -918,11 +913,11 @@ TEST_CASE("[DataTable] Bad input of the column and row setters") {
 	CHECK(table->get_column_count() == 3);
 
 	// Null entries and repeated names change nothing.
-	TypedArray<DataTableColumn> columns = table->get_columns();
-	TypedArray<DataTableColumn> with_null = columns.duplicate();
+	TypedArray<DataLayoutColumn> columns = table->get_columns();
+	TypedArray<DataLayoutColumn> with_null = columns.duplicate();
 	with_null.push_back(Variant());
 	table->set_columns(with_null);
-	TypedArray<DataTableColumn> twice = columns.duplicate();
+	TypedArray<DataLayoutColumn> twice = columns.duplicate();
 	twice.push_back(columns[0]);
 	table->set_columns(twice);
 	CHECK(table->get_column_count() == 3);

@@ -33,8 +33,10 @@
 
 #include "core/io/data_table_array.h"
 
+#include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/property_filter.h"
+#include "core/io/property_selection.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/class_db.h"
@@ -364,30 +366,31 @@ bool _array_object_from_cell(const Variant &p_cell, const PropertyInfo &p_info, 
 	return r_value.get_type() == Variant::OBJECT && r_value.operator Object *() != nullptr;
 }
 
-// The schema of a typed array of resources. A resource column is a path (resource in a file); it takes any value
+// The layout of a typed array of resources. A resource column is a path (resource in a file); it takes any value
 // (path or record) only where the array holds a built-in resource.
-Ref<DataTableSchema> _array_make_schema(const Array &p_array) {
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
-	if (schema.is_null()) {
-		return schema;
+Ref<DataLayout> _array_make_layout(const Array &p_array) {
+	Ref<DataLayout> layout = DataLayout::create_from_array(p_array);
+	if (layout.is_null()) {
+		return layout;
 	}
-	const TypedArray<DataTableColumn> columns = schema->get_columns();
+	const TypedArray<DataLayoutColumn> columns = layout->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
-		if (column->get_value_type() != Variant::STRING || column->get_hint() != PROPERTY_HINT_FILE_PATH) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column->get_value_type() != Variant::OBJECT && column->get_kind() != DataLayoutColumn::KIND_RESOURCE_PATH) {
 			continue;
 		}
+		column->set_value_type(Variant::STRING); // A resource column is its path.
 		for (const Variant &element : p_array) {
 			const Object *object = element;
-			const Ref<Resource> value = object != nullptr ? Ref<Resource>(object->get(column->get_column_name())) : Ref<Resource>();
+			const Ref<Resource> value = object != nullptr ? Ref<Resource>(object->get(column->get_name())) : Ref<Resource>();
 			if (value.is_valid() && value->is_built_in()) {
 				column->set_value_type(Variant::NIL);
-				column->set_hint(PROPERTY_HINT_NONE);
+				column->set_kind(DataLayoutColumn::KIND_NONE);
 				break;
 			}
 		}
 	}
-	return schema;
+	return layout;
 }
 
 // The rows of an array, as a codec writes them.
@@ -399,8 +402,6 @@ class ArrayRowSource : public DataTableRowSource {
 	LocalVector<Variant::Type> types;
 	// Per column, the path into nested resources (`data.price`); empty for a property of the element itself.
 	LocalVector<LocalVector<StringName>> parts;
-	SerializerOptions::NestedLayout nested = SerializerOptions::NESTED_DEFAULT;
-	ResourceTextSerializer::Options text_options;
 	bool customized = false; // The columns come from a filter or a nested mode, not from the class.
 	// Per column, the class a nested resource is declared as, to write `$type` only when the real type differs.
 	LocalVector<StringName> declared;
@@ -545,7 +546,7 @@ class ArrayRowSource : public DataTableRowSource {
 				}
 				return;
 			}
-			type = nested == SerializerOptions::NESTED_OBJECT ? Variant::DICTIONARY : (path_parts.size() == 1 || !declared_only ? type : Variant::STRING);
+			type = path_parts.size() == 1 || !declared_only ? type : Variant::STRING;
 		}
 		r_names.push_back(p_path);
 		r_types.push_back(type);
@@ -553,18 +554,15 @@ class ArrayRowSource : public DataTableRowSource {
 		r_declared.push_back(declared_class);
 	}
 
-	// The columns of the options: the filter chooses and orders the properties, the nested mode turns nested resources into
-	// columns of their fields (flatten), a Dictionary (object) or a path.
-	void _apply_options(const Ref<SerializerOptions> &p_options, bool p_flatten_default) {
-		nested = p_options.is_valid() ? p_options->get_nested_mode() : SerializerOptions::NESTED_DEFAULT;
-		const bool flatten = !records && (nested == SerializerOptions::NESTED_FLATTEN || (nested == SerializerOptions::NESTED_DEFAULT && p_flatten_default));
-		const PackedStringArray filter = p_options.is_valid() ? p_options->get_property_filter() : PackedStringArray();
-		if (!flatten && filter.is_empty() && nested != SerializerOptions::NESTED_OBJECT) {
+	// The columns of the options: the selection chooses and orders the properties (`selection.properties`; its classes are not
+	// used here); a nested resource becomes columns of its fields only when `p_flatten_default` (the default of a table of a class).
+	void _apply_options(const Ref<DataMapperOptions> &p_options, bool p_flatten_default) {
+		const bool flatten = !records && p_flatten_default;
+		const Ref<PropertySelection> selection = p_options.is_valid() ? p_options->get_selection() : Ref<PropertySelection>();
+		const PackedStringArray filter = selection.is_valid() ? selection->get_properties() : PackedStringArray();
+		if (!flatten && filter.is_empty()) {
 			return;
 		}
-		text_options = ResourceTextSerializer::get_options(p_options);
-		text_options.include_type_marker = false;
-		text_options.include_format_version = false;
 		LocalVector<PropertyFilter::Property> available;
 		HashMap<String, Variant::Type> base;
 		for (uint32_t i = 0; i < names.size(); i++) {
@@ -576,7 +574,7 @@ class ArrayRowSource : public DataTableRowSource {
 		}
 		LocalVector<String> columns;
 		HashSet<String> excluded;
-		if (!PropertyFilter::select(available, filter, p_options.is_valid() ? p_options->get_filter_mode() : SerializerOptions::FILTER_INCLUDE_ONLY, columns, excluded)) {
+		if (!PropertyFilter::select(available, filter, SerializerOptions::FILTER_INCLUDE_ONLY, columns, excluded)) {
 			for (const PropertyFilter::Property &property : available) {
 				columns.push_back(property.name);
 			}
@@ -619,23 +617,6 @@ class ArrayRowSource : public DataTableRowSource {
 			r_value = resource->get_path();
 			return true;
 		}
-		if (nested == SerializerOptions::NESTED_OBJECT) {
-			Dictionary tree;
-			String error;
-			// The type marker only when the resource is not of the declared class (polymorphism).
-			ResourceTextSerializer::Options options = text_options;
-			StringName actual = resource->get_class();
-			const Ref<Script> script = resource->get_script();
-			if (script.is_valid() && script->get_global_name() != StringName()) {
-				actual = script->get_global_name();
-			}
-			options.include_type_marker = p_column >= int(declared.size()) || declared[p_column] == StringName() || declared[p_column] != actual;
-			if (ResourceTextSerializer::encode_resource(resource, options, true, tree, error) != OK) {
-				return false;
-			}
-			r_value = tree;
-			return true;
-		}
 		// A sub-resource that is no column of its own: a Dictionary of its stored properties.
 		ArrayConvertState state;
 		r_value = _array_to_cell_value(resource, state);
@@ -647,23 +628,23 @@ public:
 
 	bool is_customized() const { return customized; }
 
-	// `p_schema` overrides the columns: the stored properties of the class, or the keys of the records.
-	Error init(const Array &p_array, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), bool p_flatten_default = false) {
+	// `p_layout` overrides the columns: the stored properties of the class, or the keys of the records.
+	Error init(const Array &p_array, const Ref<DataLayout> &p_layout, const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>(), bool p_flatten_default = false) {
 		array = p_array;
 		ArrayKind kind;
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_array, kind), ERR_INVALID_PARAMETER, "The array must be typed with a class or Dictionary, or untyped.");
 		records = kind.records;
 		class_name = kind.class_name;
-		Ref<DataTableSchema> schema = p_schema;
-		if (schema.is_null() && !records) {
-			schema = _array_make_schema(p_array);
-			ERR_FAIL_COND_V(schema.is_null(), ERR_INVALID_PARAMETER);
+		Ref<DataLayout> layout = p_layout;
+		if (layout.is_null() && !records) {
+			layout = _array_make_layout(p_array);
+			ERR_FAIL_COND_V(layout.is_null(), ERR_INVALID_PARAMETER);
 		}
-		if (schema.is_valid()) {
-			const TypedArray<DataTableColumn> columns = schema->get_columns();
+		if (layout.is_valid()) {
+			const TypedArray<DataLayoutColumn> columns = layout->get_columns();
 			for (int i = 0; i < columns.size(); i++) {
-				const Ref<DataTableColumn> column = columns[i];
-				names.push_back(column->get_column_name());
+				const Ref<DataLayoutColumn> column = columns[i];
+				names.push_back(column->get_name());
 				types.push_back(column->get_value_type());
 			}
 			for (int i = 0; records && i < array.size(); i++) {
@@ -674,7 +655,7 @@ public:
 					non_string_keys = non_string_keys || (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME);
 				}
 			}
-			_apply_options(p_options, p_flatten_default && p_schema.is_null());
+			_apply_options(p_options, p_flatten_default && p_layout.is_null());
 			return OK;
 		}
 		// Records: the union of the keys; a column has the type of its values if all agree, else it holds any Variant.
@@ -781,8 +762,7 @@ String _array_enum_key(const String &p_name) {
 }
 
 // Adds the cells it gets to new elements of a typed array of resources. A column without a property is ignored, a cell
-// that does not convert to the property type is left at its default; both are reported once per column (as warnings, or
-// as issues of the validation when there is one). The typed cells of binary files go straight to the property: the
+// that does not convert to the property type is left at its default; both are reported once per column (as warnings). The typed cells of binary files go straight to the property: the
 // native setter by ptrcall (int, float, bool), `Object::set()` for script classes (it honors setters and `_set()`).
 class ArrayFiller : public DataTableRowSink {
 	struct Column {
@@ -803,7 +783,6 @@ class ArrayFiller : public DataTableRowSink {
 	HashMap<StringName, PropertyInfo> properties;
 	LocalVector<Column> columns;
 	Ref<RefCounted> current;
-	Ref<DataTableValidation> validation;
 	int rows = 0;
 	String error;
 
@@ -961,8 +940,6 @@ public:
 		return expected;
 	}
 
-	void set_validation(const Ref<DataTableValidation> &p_validation) { validation = p_validation; }
-
 	Error init(const Array &p_target) {
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind) || kind.records, ERR_INVALID_PARAMETER, "The target must be an array typed with a class.");
 		ERR_FAIL_COND_V_MSG(p_target.is_read_only(), ERR_LOCKED, "The target array is read-only.");
@@ -1114,35 +1091,14 @@ public:
 
 	// Reports what was left out; moves the elements into `r_target`. Returns the error of the instantiation, if any.
 	Error finish(Array r_target) {
-		const bool report = validation.is_valid();
 		for (uint32_t i = 0; i < columns.size(); i++) {
 			const Column &column = columns[i];
 			if (column.ignored) {
 				const String message = vformat("The column \"%s\" has no property in %s; it is ignored.", column.name, kind.class_name);
-				if (report) {
-					validation->add_issue(DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN, message, column.name, String(), DataTableValidation::POSITION_NONE, i);
-				} else {
-					WARN_PRINT(message);
-				}
+				WARN_PRINT(message);
 			} else if (column.failures > 0) {
 				const String message = vformat("The column \"%s\": %d cells do not convert to %s or are rejected by the property, and keep its default (first: row %d).", column.name, column.failures, Variant::get_type_name(column.type), column.first_row);
-				if (report) {
-					validation->add_issue(DataTableValidation::ISSUE_KIND_TYPE_MISMATCH, message, column.name, String(), column.first_row, i);
-				} else {
-					WARN_PRINT(message);
-				}
-			}
-		}
-		if (report) {
-			// A property the file has no column for keeps its default.
-			for (const KeyValue<StringName, PropertyInfo> &entry : properties) {
-				bool found = false;
-				for (const Column &column : columns) {
-					found = found || column.name == entry.key;
-				}
-				if (!found) {
-					validation->add_issue(DataTableValidation::ISSUE_KIND_MISSING_COLUMN, vformat("The file has no column for the property \"%s\" of %s; it keeps its default.", entry.key, kind.class_name), entry.key);
-				}
+				WARN_PRINT(message);
 			}
 		}
 		ERR_FAIL_COND_V_MSG(!error.is_empty(), ERR_CANT_CREATE, error);
@@ -1154,17 +1110,17 @@ public:
 
 } // namespace
 
-Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+Ref<DataTable> DataTable::create_from_array(const Array &p_array, const Ref<DataLayout> &p_layout, const Ref<DataMapperOptions> &p_options) {
 	ArrayRowSource source;
-	ERR_FAIL_COND_V(source.init(p_array, p_schema, p_options) != OK, Ref<DataTable>());
+	ERR_FAIL_COND_V(source.init(p_array, p_layout, p_options) != OK, Ref<DataTable>());
 	Ref<DataTable> table;
 	table.instantiate();
-	if (!source.is_customized() && (p_schema.is_valid() || source.class_name != StringName())) {
-		Ref<DataTableSchema> schema = p_schema;
-		if (schema.is_null()) {
-			schema = _array_make_schema(p_array);
+	if (!source.is_customized() && (p_layout.is_valid() || source.class_name != StringName())) {
+		Ref<DataLayout> layout = p_layout;
+		if (layout.is_null()) {
+			layout = _array_make_layout(p_array);
 		}
-		table->set_schema(schema);
+		table->set_layout(layout);
 	} else {
 		for (int column = 0; column < source.get_column_count(); column++) {
 			table->add_column(source.get_column_name(column), source.get_column_type(column));
@@ -1268,10 +1224,10 @@ Ref<DataTableArrayIndex> DataTableArrayIndex::create(const Array &p_array, const
 	ERR_FAIL_COND_V_MSG(!_array_get_kind(p_array, kind) || kind.records, Ref<DataTableArrayIndex>(), "The array must be typed with a class.");
 	StringName column = p_key_column;
 	if (column == StringName()) {
-		const Ref<DataTableSchema> schema = DataTableSchema::create_from_class(p_array);
-		column = schema.is_valid() ? schema->get_key_column() : StringName();
+		const Ref<DataLayout> layout = DataLayout::create_from_array(p_array);
+		column = layout.is_valid() ? layout->get_key_column() : StringName();
 	}
-	ERR_FAIL_COND_V_MSG(column == StringName(), Ref<DataTableArrayIndex>(), "No key column: pass one, or set the key column of the schema of the class.");
+	ERR_FAIL_COND_V_MSG(column == StringName(), Ref<DataTableArrayIndex>(), "No key column: pass one, or set the key column of the layout of the class.");
 	Ref<DataTableArrayIndex> result;
 	result.instantiate();
 	result->array = p_array;

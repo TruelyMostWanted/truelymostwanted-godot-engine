@@ -70,9 +70,9 @@ void EditorDataTableGrid::_property_changed(const StringName &p_property, const 
 	if (p_changing) {
 		return;
 	}
-	const Ref<DataTableSchema> schema = get_table()->get_schema();
-	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(get_table()->get_column_name(get_edit_column())) : Ref<DataTableColumn>();
-	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->get_hint() == PROPERTY_HINT_ENUM)) {
+	const Ref<DataLayout> layout = get_table()->get_layout();
+	const Ref<DataLayoutColumn> field = layout.is_valid() ? layout->get_column(get_table()->get_column_name(get_edit_column())) : Ref<DataLayoutColumn>();
+	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->to_property_info().hint == PROPERTY_HINT_ENUM)) {
 		submit_cell_edit(p_value);
 	}
 }
@@ -87,13 +87,14 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	if (type == Variant::NIL && get_cell_edit_value().get_type() == Variant::PACKED_STRING_ARRAY) {
 		return nullptr; // Plural forms in a Variant column: the grid's lines editor, one form per line.
 	}
-	const Ref<DataTableSchema> schema = source->get_schema();
-	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(source->get_column_name(p_column)) : Ref<DataTableColumn>();
-	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
+	const Ref<DataLayout> layout = source->get_layout();
+	const Ref<DataLayoutColumn> field = layout.is_valid() ? layout->get_column(source->get_column_name(p_column)) : Ref<DataLayoutColumn>();
+	const PropertyInfo field_info = field.is_valid() ? field->to_property_info() : PropertyInfo();
+	const PropertyHint hint = field_info.hint;
 	if (hint == PROPERTY_HINT_ENUM) {
 		return nullptr; // The grid's list shows an absent cell empty (the property editor shows <null>).
 	}
-	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
+	const String hint_string = field_info.hint_string;
 	EditorProperty *property = EditorInspector::instantiate_property_editor(this, type, CELL_PROPERTY, hint, hint_string, PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_NIL_IS_VARIANT);
 	if (!property) {
 		return nullptr;

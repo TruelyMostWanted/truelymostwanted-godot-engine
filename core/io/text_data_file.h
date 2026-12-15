@@ -30,13 +30,10 @@
 
 #pragma once
 
-#include "core/io/data_table_validation.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_file.h"
 #include "core/templates/list.h"
 #include "core/variant/variant.h"
-
-class DataTableSchema;
 
 // Base of the data file classes JSON, CSV, INI, CFG, XML, TOML and YAML (and of formats added by modules or extensions). A TextFile
 // (the text, load, save, error with line/column) with parsed `data` on top.
@@ -76,11 +73,6 @@ protected:
 	// Data files reload like any Resource after an external edit (a plain TextFile does not).
 	virtual bool editor_can_reload_from_file() override { return true; }
 
-	// Validates `data` against a schema (default: DataTableSchema.validate(data)).
-	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const;
-	// Sets the lines of the issues from the kept text (default: DataTableValidation.resolve_lines()).
-	virtual void _resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const;
-
 	// For subclasses that change `data` in place: drops the kept text and emits `changed`.
 	void _mark_data_changed();
 	// Options for the hooks: default mapping options whose `format` is this resource.
@@ -102,10 +94,6 @@ public:
 	// Text for saving: the kept text if `data` was not changed since parse(), otherwise the encoded `data`.
 	Error get_save_text(String &r_text, String &r_error) const;
 	void clear();
-
-	// Validates `data` against `p_schema`. After a failed parse(), the result is the parse error. With
-	// DataTableValidationOptions.keep_positions and the text kept by parse(), issues get their line.
-	Ref<DataTableValidation> validate(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	// Reads and parses a file (like ConfigFile.load(); no resource cache, resource_path unchanged).
 	virtual Error load(const String &p_path) override;

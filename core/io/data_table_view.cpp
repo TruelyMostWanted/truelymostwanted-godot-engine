@@ -219,13 +219,13 @@ static bool _data_table_view_convert(Variant::Type p_type, const Variant &p_valu
 
 // The reader column of each column of the table, by name.
 static void _data_table_view_map_columns(const Ref<DataTableReader> &p_reader, const LocalVector<StringName> &p_names, LocalVector<int> &r_map) {
-	const TypedArray<DataTableColumn> reader_columns = p_reader->get_columns();
+	const TypedArray<DataLayoutColumn> reader_columns = p_reader->get_columns();
 	r_map.resize(p_names.size());
 	for (uint32_t i = 0; i < p_names.size(); i++) {
 		r_map[i] = -1;
 		for (int j = 0; j < reader_columns.size(); j++) {
-			const Ref<DataTableColumn> column = reader_columns[j];
-			if (column.is_valid() && column->get_column_name() == p_names[i]) {
+			const Ref<DataLayoutColumn> column = reader_columns[j];
+			if (column.is_valid() && column->get_name() == p_names[i]) {
 				r_map[i] = j;
 				break;
 			}
@@ -580,7 +580,7 @@ void DataTableViewScan::_finish_reading() {
 
 Error DataTableViewScan::_open_reader() {
 	reader.instantiate();
-	return reader->open(path, options, schema, text_format);
+	return reader->open(path, layout);
 }
 
 void DataTableViewScan::_work(uint64_t p_usec) {
@@ -716,21 +716,20 @@ int64_t DataTableView::estimate_table_bytes(const String &p_path) {
 	return FileAccess::get_size(p_path) * (binary ? BINARY_MEMORY_FACTOR : TEXT_MEMORY_FACTOR);
 }
 
-bool DataTableView::is_pageable(const String &p_path, const Ref<SerializerOptions> &p_options) {
+bool DataTableView::is_pageable(const String &p_path) {
 	const String extension = p_path.get_extension().to_lower();
 	if (extension == "csv" || extension == "tsv" || extension == "json") {
 		return DataTable::get_row_cursor_opener(p_path) != nullptr;
 	}
 	if (DataTable::get_format_from_path(p_path) == DataTable::FORMAT_BINARY) {
-		// The columns layout stores a column after the other: no row can be read alone.
-		return p_options.is_null() || p_options->get_binary_layout() != SerializerOptions::TABLE_LAYOUT_COLUMNS;
+		return true;
 	}
 	return false;
 }
 
-bool DataTableView::needs_view(const String &p_path, const Ref<SerializerOptions> &p_options) {
+bool DataTableView::needs_view(const String &p_path) {
 	const int64_t budget = get_memory_budget();
-	return budget > 0 && is_pageable(p_path, p_options) && estimate_table_bytes(p_path) > budget;
+	return budget > 0 && is_pageable(p_path) && estimate_table_bytes(p_path) > budget;
 }
 
 void DataTableView::_set_state(State p_state) {
@@ -780,14 +779,14 @@ float DataTableView::get_progress() const {
 
 Error DataTableView::_open_reader() {
 	reader.instantiate();
-	const Error err = reader->open(path, options, schema, text_format);
+	const Error err = reader->open(path, layout);
 	if (err != OK) {
 		reader.unref();
 	}
 	return err;
 }
 
-Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {
+Error DataTableView::open(const String &p_path, const Ref<DataLayout> &p_layout) {
 	close();
 	if (!FileAccess::exists(p_path)) {
 		return ERR_FILE_NOT_FOUND;
@@ -795,19 +794,17 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 	if (DataTable::get_row_cursor_opener(p_path) == nullptr) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
-	if (!is_pageable(p_path, p_options)) {
+	if (!is_pageable(p_path)) {
 		return ERR_UNAVAILABLE;
 	}
 	path = p_path;
 	read_only = DataTable::get_format_from_path(p_path) != DataTable::FORMAT_BINARY; // Only .gdtable has a writer.
-	options = p_options;
-	text_format = p_text_format;
-	schema = p_schema;
+	layout = p_layout;
 	table.instantiate();
 	scratch.instantiate();
-	if (schema.is_valid()) {
-		table->set_schema(schema);
-		scratch->set_schema(schema);
+	if (layout.is_valid()) {
+		table->set_layout(layout);
+		scratch->set_layout(layout);
 	}
 	Error err = _open_reader();
 	if (err != OK) {
@@ -843,9 +840,7 @@ void DataTableView::close() {
 		table->clear_rows();
 	}
 	table.unref();
-	options.unref();
-	text_format.unref();
-	schema.unref();
+	layout.unref();
 	path = String();
 	read_only = false;
 	source_rows = 0;
@@ -919,9 +914,7 @@ void DataTableView::_start_view_scan() {
 	scan->kind = DataTableViewScan::KIND_VIEW;
 	scan->view_id = get_instance_id();
 	scan->path = path;
-	scan->options = options;
-	scan->text_format = text_format;
-	scan->schema = schema;
+	scan->layout = layout;
 	scan->file_size = FileAccess::get_size(path);
 	scan->column_count = table->get_column_count();
 	for (int i = 0; i < scan->column_count; i++) {
@@ -1059,11 +1052,11 @@ void DataTableView::_sync_reader_columns() {
 	if (reader.is_null() || table.is_null()) {
 		return;
 	}
-	const TypedArray<DataTableColumn> columns = reader->get_columns();
+	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
-		const Ref<DataTableColumn> column = columns[i];
-		if (column.is_valid() && table->find_column(column->get_column_name()) == -1) {
-			table->add_column(column->get_column_name(), column->get_value_type());
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_valid() && table->find_column(column->get_name()) == -1) {
+			table->add_column(column->get_name(), column->get_value_type());
 		}
 	}
 	_sync_key_column();
@@ -1494,9 +1487,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 	const DataTableChanges &changes;
 	const LocalVector<int32_t> &order;
 	String path;
-	Ref<SerializerOptions> options;
-	Ref<Resource> text_format;
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	int32_t source_rows = 0;
 	LocalVector<StringName> names;
 	// Read forward as the writer asks for the rows (get_cell() is const).
@@ -1516,7 +1507,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 		current_id = -1;
 		if (reader.is_null() || p_id < next_row) {
 			reader.instantiate();
-			if (reader->open(path, options, schema, text_format) != OK) {
+			if (reader->open(path, layout) != OK) {
 				reader.unref();
 				return;
 			}
@@ -1570,8 +1561,8 @@ public:
 		return _data_table_view_convert(table.get_column_type(p_column), (*cells)[reader_column], r_value);
 	}
 
-	DataTableViewSaveSource(const DataTable &p_table, const DataTableChanges &p_changes, const LocalVector<int32_t> &p_order, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const Ref<DataTableSchema> &p_schema, int32_t p_source_rows) :
-			table(p_table), changes(p_changes), order(p_order), path(p_path), options(p_options), text_format(p_text_format), schema(p_schema), source_rows(p_source_rows) {
+	DataTableViewSaveSource(const DataTable &p_table, const DataTableChanges &p_changes, const LocalVector<int32_t> &p_order, const String &p_path, int32_t p_source_rows) :
+			table(p_table), changes(p_changes), order(p_order), path(p_path), source_rows(p_source_rows) {
 		for (int i = 0; i < p_table.get_column_count(); i++) {
 			names.push_back(p_table.get_column_name(i));
 		}
@@ -1645,8 +1636,8 @@ Error DataTableView::save() {
 	const String temp_path = path.get_base_dir().path_join("." + path.get_file().get_basename() + ".view-save." + path.get_extension());
 	Error err = OK;
 	{
-		DataTableViewSaveSource source(*table.ptr(), changes, order, path, options, text_format, schema, source_rows);
-		err = table->save_rows(source, temp_path, options, text_format);
+		DataTableViewSaveSource source(*table.ptr(), changes, order, path, source_rows);
+		err = table->save_rows(source, temp_path);
 	}
 	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
@@ -1725,11 +1716,11 @@ DataTableView::~DataTableView() {
 void DataTableView::_bind_methods() {
 	ClassDB::bind_static_method("DataTableView", D_METHOD("get_memory_budget"), &DataTableView::get_memory_budget);
 	ClassDB::bind_static_method("DataTableView", D_METHOD("estimate_table_bytes", "path"), &DataTableView::estimate_table_bytes);
-	ClassDB::bind_static_method("DataTableView", D_METHOD("is_pageable", "path", "options"), &DataTableView::is_pageable, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("DataTableView", D_METHOD("needs_view", "path", "options"), &DataTableView::needs_view, DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTableView", D_METHOD("is_pageable", "path"), &DataTableView::is_pageable);
+	ClassDB::bind_static_method("DataTableView", D_METHOD("needs_view", "path"), &DataTableView::needs_view);
 
 	ClassDB::bind_method(D_METHOD("is_read_only"), &DataTableView::is_read_only);
-	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableView::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("open", "path", "layout"), &DataTableView::open, DEFVAL(Ref<DataLayout>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableView::close);
 	ClassDB::bind_method(D_METHOD("get_path"), &DataTableView::get_path);
 	ClassDB::bind_method(D_METHOD("get_state"), &DataTableView::get_state);

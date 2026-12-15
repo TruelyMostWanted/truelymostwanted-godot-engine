@@ -35,12 +35,28 @@
 
 namespace TestDataTableFiles {
 
+// A layout of the columns of a Dictionary: name -> Variant.Type.
+inline Ref<DataLayout> layout_from_types(const Dictionary &p_types) {
+	TypedArray<DataLayoutColumn> columns;
+	for (const KeyValue<Variant, Variant> &entry : p_types) {
+		Ref<DataLayoutColumn> column;
+		column.instantiate();
+		column->set_name(entry.key);
+		column->set_value_type(Variant::Type(int(entry.value)));
+		columns.push_back(column);
+	}
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns(columns);
+	return layout;
+}
+
 // Reads a .gdtable or SQLite file into a table (the entry point of the resource loader); null on an error.
-inline Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) {
+inline Ref<DataTable> load_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) {
 	Ref<DataTable> table;
 	table.instantiate();
-	if (p_schema.is_valid()) {
-		table->set_schema(p_schema);
+	if (p_layout.is_valid()) {
+		table->set_layout(p_layout);
 	}
 	if (table->load(p_path, p_options) != OK) {
 		return Ref<DataTable>();

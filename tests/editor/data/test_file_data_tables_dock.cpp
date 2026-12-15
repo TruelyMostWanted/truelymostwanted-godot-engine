@@ -145,13 +145,12 @@ TEST_CASE("[FileDataTablesDock] A cell that does not fit the layout is an issue"
 	const Ref<FileDataTable> file = FileDataTable::create(json, locations[0]);
 	REQUIRE(file.is_valid());
 
-	CHECK(FileDataTablesDock::find_misfits(file->get_table(), Ref<DataLayout>()).is_null());
-	const Ref<DataTableValidation> issues = FileDataTablesDock::find_misfits(file->get_table(), make_layout("value", Variant::INT));
-	REQUIRE(issues.is_valid());
-	REQUIRE(issues->get_issue_count() == 1);
-	CHECK(issues->get_issue_row(0) == 1);
-	CHECK(issues->get_issue_column(0) == file->find_column("value"));
-	CHECK(issues->get_issue_message(0).contains("five"));
+	CHECK(FileDataTablesDock::find_misfits(file->get_table(), Ref<DataLayout>()).is_empty());
+	const Vector<FileDataTable::CellIssue> issues = FileDataTablesDock::find_misfits(file->get_table(), make_layout("value", Variant::INT));
+	REQUIRE(issues.size() == 1);
+	CHECK(issues[0].row == 1);
+	CHECK(issues[0].column == file->find_column("value"));
+	CHECK(issues[0].message.contains("five"));
 }
 
 TEST_CASE("[FileDataTablesDock] Columns come in order of first appearance") {

@@ -201,8 +201,7 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Drops from the FileSystem dock and t
 	table.instantiate();
 	table->add_column("path", Variant::STRING);
 	table->add_column("image", Variant::STRING);
-	table->get_schema()->get_column("image")->set_hint(PROPERTY_HINT_FILE);
-	table->get_schema()->get_column("image")->set_hint_string("*.png");
+	table->get_layout()->get_column("image")->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
 	table->add_row(Dictionary());
 	EditorDataTableGrid *grid = make_grid(table);
 	const Point2 path_cell = grid->get_cell_rect(0, 0).get_center();
@@ -214,7 +213,6 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] Drops from the FileSystem dock and t
 	CHECK(grid->can_drop_data(path_cell, files));
 	grid->drop_data(path_cell, files);
 	CHECK(table->get_cell(0, 0) == Variant("res://a/b.tres"));
-	CHECK_FALSE(grid->can_drop_data(image_cell, files)); // .tres does not match *.png.
 
 	files["files"] = PackedStringArray({ "res://c.png" });
 	grid->drop_data(image_cell, files);
@@ -351,8 +349,8 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] An enum column edits with an OptionB
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("kind", Variant::INT);
-	table->get_schema()->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
-	table->get_schema()->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	table->get_layout()->get_column("kind")->set_kind(DataLayoutColumn::KIND_ENUM);
+	table->get_layout()->get_column("kind")->set_enum_names(String("Speaker:0,Dialogue:1,Narrative:5").split(","));
 	Dictionary row;
 	row["kind"] = 1;
 	table->add_row(row);

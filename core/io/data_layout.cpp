@@ -162,6 +162,15 @@ static Ref<DataLayout> _finish_layout(const TypedArray<DataLayoutColumn> &p_colu
 	return layout;
 }
 
+void DataLayout::set_key_column(const StringName &p_column) {
+	key_column = p_column;
+	emit_changed();
+}
+
+StringName DataLayout::get_key_column() const {
+	return key_column;
+}
+
 void DataLayout::set_columns(const TypedArray<DataLayoutColumn> &p_columns) {
 	columns = p_columns;
 	emit_changed();
@@ -434,6 +443,8 @@ Ref<DataResult> DataLayout::convert_values(const Variant &p_values) const {
 }
 
 void DataLayout::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_key_column", "column"), &DataLayout::set_key_column);
+	ClassDB::bind_method(D_METHOD("get_key_column"), &DataLayout::get_key_column);
 	ClassDB::bind_method(D_METHOD("set_columns", "columns"), &DataLayout::set_columns);
 	ClassDB::bind_method(D_METHOD("get_columns"), &DataLayout::get_columns);
 	ClassDB::bind_static_method("DataLayout", D_METHOD("create_from_class", "type", "options"), &DataLayout::create_from_class, DEFVAL(Ref<DataMapperOptions>()));
@@ -444,4 +455,5 @@ void DataLayout::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("convert_values", "values"), &DataLayout::convert_values);
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "columns", PROPERTY_HINT_ARRAY_TYPE, "DataLayoutColumn"), "set_columns", "get_columns");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "key_column"), "set_key_column", "get_key_column");
 }

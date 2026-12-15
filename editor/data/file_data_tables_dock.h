@@ -32,7 +32,7 @@
 
 #include "core/io/data_layout.h"
 #include "core/io/data_operation.h"
-#include "core/io/data_table_validation.h"
+#include "core/io/data_result.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/editor_data_document.h"
@@ -327,7 +327,7 @@ public:
 	// A layout with one column per column of the table (name and type).
 	static Ref<DataLayout> layout_from_table(const Ref<DataTable> &p_table);
 	// The cells that do not fit the layout, one issue each with the reason; null without a layout.
-	static Ref<DataTableValidation> find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout);
+	static Vector<FileDataTable::CellIssue> find_misfits(const Ref<DataTable> &p_table, const Ref<DataLayout> &p_layout);
 
 	// The edits of the dock (#481), static so the tests can call them without a dock. Each one applies a DataOperation (#555) to
 	// the table and records one action in the history of its file: do applies it, undo reverts it. False (nothing recorded)

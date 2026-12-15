@@ -34,9 +34,9 @@
 TEST_FORCE_LINK(test_data_table_formats)
 
 #include "core/io/csv_format.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_column.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
@@ -54,19 +54,18 @@ TEST_CASE("[DataTable][Formats] validate() checks the key column") {
 	table.instantiate();
 	table->add_column("Key", Variant::STRING);
 	table->add_column("Id", Variant::INT);
-	CHECK(table->validate()->is_valid());
-	table->get_schema()->set_key_column("Key");
+	CHECK(table->validate()->is_ok());
+	table->get_layout()->set_key_column("Key");
 	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 1 } });
 	table->add_row(Dictionary{ { "Key", "b" }, { "Id", 2 } });
-	CHECK(table->validate()->is_valid());
+	CHECK(table->validate()->is_ok());
 	table->add_row(Dictionary{ { "Key", "a" }, { "Id", 3 } });
 	table->add_row(Dictionary{ { "Id", 4 } });
-	const Ref<DataTableValidation> result = table->validate();
-	REQUIRE(result->get_issue_count() == 2);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
-	CHECK(result->get_issue_row(0) == 2);
-	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_row(1) == 3);
+	const Ref<DataResult> result = table->validate();
+	CHECK_FALSE(result->is_ok());
+	REQUIRE(result->get_warnings().size() == 2);
+	CHECK(result->get_warnings()[0].begins_with("Row 3:")); // The key "a" of row 3 is used by row 1.
+	CHECK(result->get_warnings()[1].begins_with("Row 4:")); // Row 4 has no key.
 }
 
 TEST_CASE("[DataTable][Formats] A one-column CSV keeps an empty row") {
@@ -152,7 +151,7 @@ TEST_CASE("[DataTable][Formats] key_column is a proxy of the schema") {
 	ERR_PRINT_ON;
 	CHECK(table->get_key_column() == StringName());
 	table->set_key_column("Name");
-	CHECK(table->get_schema()->get_key_column() == StringName("Name"));
+	CHECK(table->get_layout()->get_key_column() == StringName("Name"));
 	CHECK(table->find_row("sword") == 0);
 	table->rename_column(0, "Item");
 	CHECK(table->get_key_column() == StringName("Item"));
@@ -161,24 +160,24 @@ TEST_CASE("[DataTable][Formats] key_column is a proxy of the schema") {
 }
 
 TEST_CASE("[DataTable][Formats] key_column does not change a shared schema") {
-	Ref<DataTableSchema> shared;
+	Ref<DataLayout> shared;
 	shared.instantiate();
-	Ref<DataTableColumn> name;
+	Ref<DataLayoutColumn> name;
 	name.instantiate();
-	name->set_column_name("Name");
+	name->set_name("Name");
 	name->set_value_type(Variant::STRING);
-	shared->set_columns(TypedArray<DataTableColumn>{ name });
+	shared->set_columns(TypedArray<DataLayoutColumn>{ name });
 	shared->set_path_cache("res://test_data_table_shared_schema.tres");
 	Ref<DataTable> first;
 	first.instantiate();
-	first->set_schema(shared);
+	first->set_layout(shared);
 	Ref<DataTable> second;
 	second.instantiate();
-	second->set_schema(shared);
+	second->set_layout(shared);
 	first->add_row(Dictionary{ { "Name", "a" } });
 	first->set_key_column("Name");
 	CHECK(first->get_key_column() == StringName("Name"));
-	CHECK(first->get_schema() != shared);
+	CHECK(first->get_layout() != shared);
 	CHECK(first->get_row_count() == 1);
 	CHECK(shared->get_key_column() == StringName());
 	CHECK(second->get_key_column() == StringName());
@@ -225,7 +224,6 @@ TEST_CASE("[DataTable][Formats] create_matrix() with int keys") {
 	const Ref<DataTable> table = DataTable::create_matrix(levels, PackedStringArray{ "hp", "attack" }, Variant::INT, 0, "Level", Variant::INT);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_column_type(0) == Variant::INT);
-	CHECK(table->get_schema()->get_extra_columns() == DataTableSchema::EXTRA_COLUMN_POLICY_MATCH_TEMPLATE);
 	table->set_value(2, "hp", 420);
 	CHECK(int(table->get_value(2, "hp")) == 420);
 	CHECK(int(table->get_value(1, "attack")) == 0);
@@ -235,12 +233,12 @@ TEST_CASE("[DataTable][Formats] create_matrix() with int keys") {
 }
 
 TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema alone") {
-	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
+	Ref<DataLayout> shared = TestDataTableFiles::layout_from_types(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
 	shared->set_key_column("id");
 	shared->set_path_cache("res://shared_test_schema.tres");
 	Ref<DataTable> table;
 	table.instantiate();
-	table->set_schema(shared);
+	table->set_layout(shared);
 	table->rename_column(0, "name");
 	CHECK(table->get_key_column() == StringName("name"));
 	CHECK(shared->get_key_column() == StringName("id"));

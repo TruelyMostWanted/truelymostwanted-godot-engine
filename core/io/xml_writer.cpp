@@ -30,8 +30,8 @@
 
 #include "xml_writer.h"
 
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 

@@ -31,7 +31,7 @@
 #include "data_edit.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
 #include "core/io/json.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
@@ -98,7 +98,7 @@ void DataEdit::set_format(DataTable::Format p_format) {
 }
 
 void DataEdit::_reset_check() {
-	_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
+	_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, PackedInt32Array());
 	_clear_marks();
 	if (is_inside_tree() && check_delay > 0) {
 		check_timer->start(check_delay);
@@ -116,10 +116,6 @@ void DataEdit::set_target(const Ref<Resource> &p_target) {
 	}
 	_update_highlighter(); // The delimiter of a CSV target.
 	_reset_check();
-}
-
-void DataEdit::set_schema(const Ref<DataTableSchema> &p_schema) {
-	schema = p_schema;
 }
 
 void DataEdit::set_check_delay(float p_seconds) {
@@ -209,13 +205,12 @@ void DataEdit::_mark_line(int p_line, const String &p_message) {
 	set_line_gutter_item_color(p_line, issue_gutter, theme_cache.mark_gutter_color);
 }
 
-void DataEdit::_set_result(CheckState p_state, const String &p_message, int p_line, int p_column, const Ref<DataTableValidation> &p_validation, const PackedInt32Array &p_issue_lines) {
+void DataEdit::_set_result(CheckState p_state, const String &p_message, int p_line, int p_column, const PackedInt32Array &p_issue_lines) {
 	const bool changed = p_state != check_state || p_message != error_message || p_line != error_line || p_column != error_column || !_same_lines(p_issue_lines, issue_lines);
 	check_state = p_state;
 	error_message = p_message;
 	error_line = p_line;
 	error_column = p_column;
-	validation = p_validation;
 	issue_lines = p_issue_lines;
 	if (changed) {
 		emit_signal(SNAME("checked"), (int)check_state);
@@ -227,7 +222,7 @@ void DataEdit::_run_check(bool p_forced) {
 	const String source = get_text();
 	const int64_t size = source.utf8().length();
 	if (size > _get_check_limit() || (!p_forced && size > AUTO_CHECK_MAX_SIZE)) {
-		_set_result(CHECK_STATE_SKIPPED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
+		_set_result(CHECK_STATE_SKIPPED, String(), 0, 0, PackedInt32Array());
 		return;
 	}
 
@@ -239,7 +234,7 @@ void DataEdit::_run_check(bool p_forced) {
 				unavailable_reported = true;
 				WARN_PRINT(vformat("DataEdit: the %s format is not available in this build, the text is not checked.", FORMAT_CLASSES[format]));
 			}
-			_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
+			_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, PackedInt32Array());
 			return;
 		}
 		file = ResourceTextSerializer::create_data_format(SERIALIZER_FORMATS[format]);
@@ -258,34 +253,11 @@ void DataEdit::_run_check(bool p_forced) {
 			lines.push_back(line);
 		}
 		_mark_line(line - 1, file->get_error_message());
-		_set_result(CHECK_STATE_INVALID, file->get_error_message(), line, MAX(file->get_error_column(), 0), Ref<DataTableValidation>(), lines);
+		_set_result(CHECK_STATE_INVALID, file->get_error_message(), line, MAX(file->get_error_column(), 0), lines);
 		return;
 	}
 
-	if (schema.is_valid()) {
-		Ref<DataTableValidation> result = file->validate(schema, validation_options);
-		if (result.is_valid() && !result->is_valid()) {
-			const int count = result->get_issue_count();
-			PackedInt32Array lines;
-			for (int i = 0; i < count; i++) {
-				const int line = result->get_issue_line(i);
-				if (line > 0) {
-					_mark_line(line - 1, result->get_issue_message(i));
-					if (!lines.has(line)) {
-						lines.push_back(line);
-					}
-				}
-			}
-			lines.sort();
-			const int first_line = result->get_issue_line(0);
-			const String first = first_line > 0 ? vformat(RTR("Line %d: %s"), first_line, result->get_issue_message(0)) : result->get_issue_message(0);
-			_set_result(CHECK_STATE_INVALID, first, first_line, 0, result, lines);
-			return;
-		}
-		_set_result(CHECK_STATE_VALID, String(), 0, 0, result, PackedInt32Array());
-		return;
-	}
-	_set_result(CHECK_STATE_VALID, String(), 0, 0, Ref<DataTableValidation>(), PackedInt32Array());
+	_set_result(CHECK_STATE_VALID, String(), 0, 0, PackedInt32Array());
 }
 
 void DataEdit::_offset_to_position(int64_t p_offset, int &r_line, int &r_column) const {
@@ -353,8 +325,6 @@ void DataEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_format"), &DataEdit::get_format);
 	ClassDB::bind_method(D_METHOD("set_target", "target"), &DataEdit::set_target);
 	ClassDB::bind_method(D_METHOD("get_target"), &DataEdit::get_target);
-	ClassDB::bind_method(D_METHOD("set_schema", "schema"), &DataEdit::set_schema);
-	ClassDB::bind_method(D_METHOD("get_schema"), &DataEdit::get_schema);
 	ClassDB::bind_method(D_METHOD("set_check_delay", "seconds"), &DataEdit::set_check_delay);
 	ClassDB::bind_method(D_METHOD("get_check_delay"), &DataEdit::get_check_delay);
 	ClassDB::bind_method(D_METHOD("set_max_check_size", "bytes"), &DataEdit::set_max_check_size);
@@ -365,13 +335,11 @@ void DataEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_error_message"), &DataEdit::get_error_message);
 	ClassDB::bind_method(D_METHOD("get_error_line"), &DataEdit::get_error_line);
 	ClassDB::bind_method(D_METHOD("get_error_column"), &DataEdit::get_error_column);
-	ClassDB::bind_method(D_METHOD("get_validation"), &DataEdit::get_validation);
 	ClassDB::bind_method(D_METHOD("get_issue_lines"), &DataEdit::get_issue_lines);
 	ClassDB::bind_method(D_METHOD("splice", "from", "to", "text"), &DataEdit::splice);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "format", PROPERTY_HINT_ENUM, "JSON,CSV,INI,XML,YAML,TOML"), "set_format", "get_format");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_target", "get_target");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema"), "set_schema", "get_schema");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "check_delay", PROPERTY_HINT_RANGE, "0,10,0.05,or_greater,suffix:s"), "set_check_delay", "get_check_delay");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_check_size", PROPERTY_HINT_RANGE, "-1,1073741824,1,suffix:B"), "set_max_check_size", "get_max_check_size");
 
@@ -403,10 +371,6 @@ DataEdit::DataEdit() {
 	set_gutter_name(issue_gutter, "data_edit_issues");
 	set_gutter_type(issue_gutter, TextEdit::GUTTER_TYPE_STRING);
 	set_gutter_draw(issue_gutter, true);
-
-	validation_options.instantiate();
-	validation_options->set_keep_positions(true);
-	validation_options->set_max_issues(MAX_ISSUES);
 
 	check_timer = memnew(Timer);
 	check_timer->set_one_shot(true);

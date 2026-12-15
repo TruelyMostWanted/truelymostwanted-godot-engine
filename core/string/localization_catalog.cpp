@@ -988,36 +988,8 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 
 static String _detect_csv_delimiter(const String &p_text);
 
-LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, const String &p_delimiter) {
-	// Key rows are the lines after the header whose first cell is not empty and not a `?` row (plural rules);
-	// line breaks inside quoted cells don't start a row.
-	LocalVector<int> lines;
-	const char32_t delimiter = p_delimiter.is_empty() ? U',' : p_delimiter[0];
-	int line = 1;
-	bool in_quotes = false;
-	bool row_start = false; // The header row is skipped.
-	for (int i = 0; i < p_text.length(); i++) {
-		const char32_t c = p_text[i];
-		if (row_start) {
-			row_start = false;
-			if (c != delimiter && c != U'\n' && c != U'\r' && c != U'?') {
-				lines.push_back(line);
-			}
-		}
-		if (c == U'"') {
-			in_quotes = !in_quotes;
-		} else if (c == U'\n') {
-			line++;
-			row_start = !in_quotes;
-		}
-	}
-	return lines;
-}
-
-Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValidationOptions> &p_options) const {
-	Ref<DataTableValidation> result;
-	result.instantiate();
-	result->apply_options(p_options);
+Ref<DataResult> LocalizationCatalog::validate(bool p_missing_translations) const {
+	PackedStringArray problems;
 	const auto entry_name = [this](uint32_t p_row) {
 		String key, context;
 		_split_id(ids.get(p_row), key, context);
@@ -1025,55 +997,31 @@ Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValida
 	};
 
 	for (const String &duplicate : duplicates) {
-		if (result->is_full()) {
-			break;
-		}
-		const int at = duplicate.rfind_char('@');
-		const int row = at < 0 ? find_key(duplicate) : find_key(duplicate.left(at), duplicate.substr(at + 1));
-		const int row_or_none = row < 0 ? DataTableValidation::POSITION_NONE : row;
-		result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataTableValidation::join_path(String(), duplicate), row_or_none);
+		problems.push_back(vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate));
 	}
 	const Vector<String> languages = TranslationServer::get_singleton()->get_all_languages();
-	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
+	for (uint32_t i = 0; i < columns.size(); i++) {
 		const String &locale = columns[i]->locale;
 		if (TranslationServer::get_singleton()->standardize_locale(locale) != locale || !languages.has(locale.get_slicec('_', 0))) {
-			result->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataTableValidation::POSITION_NONE, i);
+			problems.push_back(vformat("\"%s\" is not a known locale code.", locale));
 		}
 	}
-	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
+	for (uint32_t i = 0; p_missing_translations && i < columns.size(); i++) {
 		if (columns[i]->translated == ids.size()) {
 			continue; // Known without loading the column.
 		}
 		const LocaleColumn *column = get_locale_column(i);
 		ERR_CONTINUE(!column);
-		for (uint32_t row = 0; row < ids.size() && !result->is_full(); row++) {
+		for (uint32_t row = 0; row < ids.size(); row++) {
 			if (column->cells.get_length(row) == 0) {
-				const String entry = entry_name(row);
-				result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataTableValidation::join_path(String(), entry), row, i);
+				problems.push_back(vformat("\"%s\" has no \"%s\" translation.", entry_name(row), column->locale));
 			}
 		}
 	}
-
-	// Lines from the text file the catalog was loaded from.
-	const String path = get_path();
-	const TextValues::Format format = TextValues::get_format_for_extension(path.get_extension());
-	if (result->is_valid() || format == TextValues::FORMAT_MAX || !FileAccess::exists(path)) {
-		return result;
+	if (problems.is_empty()) {
+		return DataResult::create(Variant(), OK);
 	}
-	const String text = FileAccess::get_file_as_string(path);
-	if (format != TextValues::FORMAT_CSV) {
-		result->resolve_lines(text);
-	} else if (duplicates.is_empty()) {
-		// The catalog rows are the key rows of the file in order.
-		const LocalVector<int> lines = _get_csv_key_lines(text, _detect_csv_delimiter(text));
-		for (int i = 0; i < result->get_issue_count(); i++) {
-			const int row = result->get_issue_row(i);
-			if (row >= 0 && row < (int)lines.size()) {
-				result->set_issue_line(i, lines[row]);
-			}
-		}
-	}
-	return result;
+	return DataResult::create(Variant(), ERR_INVALID_DATA, problems[0], 0, 0, String(), problems);
 }
 
 void LocalizationCatalog::_set_data(const Dictionary &p_data) {
@@ -1275,9 +1223,7 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 	ERR_FAIL_COND_V_MSG(p_rows.is_empty(), ERR_INVALID_DATA, "The CSV text has no header row.");
 	const PackedStringArray header_row = p_rows[0];
 	CSV::TranslationHeader header;
-	Ref<DataTableValidation> issues;
-	issues.instantiate();
-	CSV::check_translation_header(header_row, header, issues.ptr());
+	CSV::check_translation_header(header_row, header);
 	// A header with only the key, `?` and `_` columns is an empty catalog, not a data table (#346).
 	bool has_locale_columns = false;
 	for (int i = 1; i < header_row.size() && !has_locale_columns; i++) {
@@ -1716,7 +1662,7 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_entry", "key", "entry", "context"), &LocalizationCatalog::set_entry, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("to_data_table"), &LocalizationCatalog::to_data_table);
 	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
-	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("validate", "missing_translations"), &LocalizationCatalog::validate, DEFVAL(true));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &LocalizationCatalog::load_from_text);
 	ClassDB::bind_method(D_METHOD("to_text", "format"), &LocalizationCatalog::to_text);

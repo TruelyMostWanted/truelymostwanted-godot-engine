@@ -35,8 +35,8 @@ TEST_FORCE_LINK(test_data_edit)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/io/csv_format.h"
-#include "core/io/data_table_column.h"
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
 #include "scene/gui/data_edit.h"
@@ -194,36 +194,6 @@ TEST_CASE("[SceneTree][DataEdit] each format checks its own text") {
 	edit->check();
 	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
 #endif // MODULE_TOML_ENABLED
-	memdelete(edit);
-}
-
-TEST_CASE("[SceneTree][DataEdit] schema issues mark their lines") {
-	DataEdit *edit = make_edit();
-	edit->set_format(DataTable::FORMAT_CSV);
-
-	Ref<DataTableColumn> hp;
-	hp.instantiate();
-	hp->set_column_name("hp");
-	hp->set_value_type(Variant::INT);
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	schema->add_column(hp);
-	edit->set_schema(schema);
-
-	edit->set_text("hp\n5\nx\n");
-	edit->check();
-	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
-	REQUIRE(edit->get_validation().is_valid());
-	CHECK(edit->get_validation()->get_issue_count() == 1);
-	CHECK(edit->get_issue_lines() == PackedInt32Array{ 3 });
-	CHECK(has_mark(edit, 2));
-	CHECK_FALSE(has_mark(edit, 1));
-	CHECK(edit->get_error_message().begins_with("Line 3"));
-
-	edit->set_text("hp\n5\n6\n");
-	edit->check();
-	CHECK(edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
-	CHECK_FALSE(has_mark(edit, 2));
 	memdelete(edit);
 }
 

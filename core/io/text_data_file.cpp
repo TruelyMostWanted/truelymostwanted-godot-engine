@@ -30,7 +30,7 @@
 
 #include "text_data_file.h"
 
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -43,29 +43,6 @@ Error TextDataFile::_parse_data(const String &p_text, const Ref<SerializerOption
 Error TextDataFile::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
 	r_error = "This format does not implement encoding.";
 	return ERR_UNAVAILABLE;
-}
-
-Ref<DataTableValidation> TextDataFile::_validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const {
-	return p_schema->validate(format_data, p_options);
-}
-
-void TextDataFile::_resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const {
-	p_validation->resolve_lines(p_text);
-}
-
-Ref<DataTableValidation> TextDataFile::validate(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const {
-	ERR_FAIL_COND_V(p_schema.is_null(), Ref<DataTableValidation>());
-	if (!error_message.is_empty()) {
-		Ref<DataTableValidation> result;
-		result.instantiate();
-		result->add_issue(DataTableValidation::ISSUE_KIND_PARSE_ERROR, error_message, StringName(), String(), DataTableValidation::POSITION_NONE, DataTableValidation::POSITION_NONE, error_line > 0 ? error_line : DataTableValidation::POSITION_NONE);
-		return result;
-	}
-	Ref<DataTableValidation> result = _validate_data(p_schema, p_options);
-	if (result.is_valid() && p_options.is_valid() && p_options->is_keep_positions() && !text.is_empty()) {
-		_resolve_issue_lines(result, text);
-	}
-	return result;
 }
 
 void TextDataFile::_mark_data_changed() {
@@ -224,7 +201,6 @@ void TextDataFile::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("parse", "text", "keep_text"), &TextDataFile::parse, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("encode_to_text"), &TextDataFile::encode_to_text);
 	ClassDB::bind_method(D_METHOD("clear"), &TextDataFile::clear);
-	ClassDB::bind_method(D_METHOD("validate", "schema", "options"), &TextDataFile::validate, DEFVAL(Ref<DataTableValidationOptions>()));
 	ClassDB::bind_method(D_METHOD("get_parsed_text"), &TextDataFile::get_parsed_text);
 	ClassDB::bind_method(D_METHOD("get_recognized_extensions"), &TextDataFile::get_recognized_extensions);
 

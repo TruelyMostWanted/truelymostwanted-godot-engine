@@ -31,8 +31,8 @@
 #include "data_table_container.h"
 
 #include "core/input/input_event.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/data_table_view.h"
@@ -559,12 +559,12 @@ void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows)
 }
 
 // Puts a column back as it was: its type and cells (and, when it was removed, its place, name and settings).
-static void restore_column(const Ref<DataTable> &p_table, int p_column, const StringName &p_name, int p_type, const Dictionary &p_cells, const Ref<DataTableColumn> &p_settings) {
+static void restore_column(const Ref<DataTable> &p_table, int p_column, const StringName &p_name, int p_type, const Dictionary &p_cells, const Ref<DataLayoutColumn> &p_settings) {
 	ERR_FAIL_COND(p_table.is_null());
 	if (p_settings.is_valid()) {
 		p_table->add_column(p_name, Variant::Type(p_type), p_column);
-		const Ref<DataTableColumn> live = Array(p_table->get_columns())[p_column];
-		for (const char *property : { "hint", "hint_string", "required", "unique", "allow_empty", "default_value", "pattern", "description", "schema", "element_schema", "element_type" }) {
+		const Ref<DataLayoutColumn> live = Array(p_table->get_columns())[p_column];
+		for (const char *property : { "kind", "enum_names", "object_class" }) {
 			live->set(property, p_settings->get(property));
 		}
 	} else {
@@ -627,7 +627,7 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_RETYPE: {
 			undo_redo->create_action(RTR("Change Column Type"));
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::set_column_type).bind(p_column, int(p_value)));
-			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, Ref<DataTableColumn>()));
+			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, Ref<DataLayoutColumn>()));
 		} break;
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			const Dictionary column = p_value;
@@ -636,8 +636,8 @@ void DataTableContainer::_column_edit_requested(int p_column, int p_action, cons
 			undo_redo->add_undo_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE: {
-			const Ref<DataTableColumn> live = Array(table->get_columns())[p_column];
-			const Ref<DataTableColumn> settings = Ref<Resource>(live->duplicate());
+			const Ref<DataLayoutColumn> live = Array(table->get_columns())[p_column];
+			const Ref<DataLayoutColumn> settings = Ref<Resource>(live->duplicate());
 			undo_redo->create_action(RTR("Remove Column"));
 			undo_redo->add_do_method(callable_mp(table.ptr(), &DataTable::remove_column).bind(p_column));
 			undo_redo->add_undo_method(callable_mp_static(&restore_column).bind(table, p_column, table->get_column_name(p_column), int(table->get_column_type(p_column)), cells, settings));
@@ -818,7 +818,7 @@ Ref<DataTable> DataTableContainer::get_table() const {
 	return grid->get_table();
 }
 
-Error DataTableContainer::load_table(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+Error DataTableContainer::load_table(const String &p_path, const Ref<DataLayout> &p_layout) {
 	// A missing file or an unknown extension fails before the running load is touched.
 	const Error err = DataTableLoadTask::check_path(p_path);
 	if (err != OK) {
@@ -826,17 +826,17 @@ Error DataTableContainer::load_table(const String &p_path, const Ref<DataTableSc
 	}
 	cancel_load();
 	_close_view();
-	if (DataTableView::needs_view(p_path, p_options)) {
-		return _open_view(p_path, p_schema, p_options);
+	if (DataTableView::needs_view(p_path)) {
+		return _open_view(p_path, p_layout);
 	}
 	Ref<DataTable> table;
 	table.instantiate();
-	if (p_schema.is_valid()) {
-		table->set_schema(p_schema);
+	if (p_layout.is_valid()) {
+		table->set_layout(p_layout);
 	}
 	Ref<DataTableLoadTask> task;
 	task.instantiate();
-	const Error start_err = task->start(p_path, p_options, p_schema, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
+	const Error start_err = task->start(p_path, p_layout, table, callable_mp(this, &DataTableContainer::_load_chunk), callable_mp(this, &DataTableContainer::_load_end));
 	ERR_FAIL_COND_V(start_err != OK, start_err);
 	set_table(table);
 	load_task = task;
@@ -879,10 +879,10 @@ float DataTableContainer::get_load_progress() const {
 
 // A file above filesystem/data_tables/memory_budget_mb: the grid shows the page table of a DataTableView. The columns are
 // the columns of the file, so their edits are off; sorting and searching scan the file.
-Error DataTableContainer::_open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options) {
+Error DataTableContainer::_open_view(const String &p_path, const Ref<DataLayout> &p_layout) {
 	Ref<DataTableView> opened;
 	opened.instantiate();
-	const Error err = opened->open(p_path, p_options, p_schema);
+	const Error err = opened->open(p_path, p_layout);
 	if (err != OK) {
 		return err;
 	}
@@ -1085,7 +1085,7 @@ void DataTableContainer::set_redo_enabled(bool p_enabled) {
 
 void DataTableContainer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableContainer::set_table);
-	ClassDB::bind_method(D_METHOD("load_table", "path", "schema", "options"), &DataTableContainer::load_table, DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_method(D_METHOD("load_table", "path", "layout"), &DataTableContainer::load_table, DEFVAL(Ref<DataLayout>()));
 	ClassDB::bind_method(D_METHOD("is_loading"), &DataTableContainer::is_loading);
 	ClassDB::bind_method(D_METHOD("cancel_load"), &DataTableContainer::cancel_load);
 	ClassDB::bind_method(D_METHOD("is_paged"), &DataTableContainer::is_paged);

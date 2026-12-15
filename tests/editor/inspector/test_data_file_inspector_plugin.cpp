@@ -235,7 +235,7 @@ TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are 
 	CHECK(plugin->parse_property(table.ptr(), type, "row_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
 	CHECK(plugin->parse_property(table.ptr(), Variant::ARRAY, "columns", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
 	CHECK_FALSE(plugin->parse_property(table.ptr(), type, "table_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
-	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout", PROPERTY_USAGE_DEFAULT));
 }
 
 } // namespace TestDataFileInspectorPlugin

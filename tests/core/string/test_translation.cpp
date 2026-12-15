@@ -203,33 +203,19 @@ TEST_CASE("[TranslationCSV] validate_translation() reports header problems, dupl
 	// Column 2 is empty (invalid), 'xx' is an unknown language, '_notes' is ignored, '?context' is special.
 	REQUIRE(csv->parse("keys,en,,de,xx,_notes,?context\nHELLO,Hello,,Hallo,hi,note,\nBYE,Bye,,,bye,,\nHELLO,Hi again,,Hallo,hi,,\nHELLO,Hello,,Hallo,hi,,formal\n?pluralrule,,,,,,\n,,,,,,\n") == OK);
 
-	const Ref<DataTableValidation> result = csv->validate_translation();
-	REQUIRE(result.is_valid());
+	const Ref<DataResult> result = csv->validate_translation();
 	int invalid_locales = 0;
 	int duplicates = 0;
 	int missing = 0;
-	for (int i = 0; i < result->get_issue_count(); i++) {
-		switch (result->get_issue_kind(i)) {
-			case DataTableValidation::ISSUE_KIND_INVALID_LOCALE: {
-				invalid_locales++;
-				CHECK(result->get_issue_row(i) == DataTableValidation::POSITION_NONE);
-				const int column = result->get_issue_column(i);
-				CHECK((column == 2 || column == 4));
-			} break;
-			case DataTableValidation::ISSUE_KIND_DUPLICATE_KEY: {
-				duplicates++;
-				CHECK(result->get_issue_row(i) == 2);
-				CHECK(result->get_issue_column(i) == 0);
-			} break;
-			case DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED: {
-				missing++;
-				CHECK(result->get_issue_row(i) == 1);
-				CHECK(result->get_issue_column(i) == 3);
-				CHECK(result->get_issue_column_name(i) == StringName("de"));
-			} break;
-			default: {
-				FAIL("Unexpected issue: ", result->get_issue_message(i));
-			} break;
+	for (const String &message : result->get_warnings()) {
+		if (message.begins_with("Invalid locale format") || message.begins_with("Unknown language code")) {
+			invalid_locales++;
+		} else if (message == "Row 3: Key 'HELLO' is used twice.") {
+			duplicates++;
+		} else if (message == "Row 2: Missing translation of 'BYE' for locale 'de'.") {
+			missing++;
+		} else {
+			FAIL("Unexpected issue: ", message);
 		}
 	}
 	CHECK(invalid_locales == 2);
@@ -241,18 +227,17 @@ TEST_CASE("[TranslationCSV] validate_translation() of a data CSV and a CSV witho
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,health,speed\nknight,100,4\n") == OK);
-	Ref<DataTableValidation> result = csv->validate_translation();
-	CHECK_MESSAGE(result->get_issue_count() == 3, "Two unknown language codes and one 'not a translation table' issue, no row checks.");
-	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
-	CHECK(result->get_issue_column(2) == DataTableValidation::POSITION_NONE);
+	Ref<DataResult> result = csv->validate_translation();
+	CHECK_MESSAGE(result->get_warnings().size() == 3, "Two unknown language codes and one 'not a translation table' issue, no row checks.");
+	CHECK(result->get_warnings()[2].begins_with("No column of the header starts with a known language code"));
 
 	csv->set_header(PackedStringArray());
 	result = csv->validate_translation();
-	CHECK(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN);
+	CHECK(result->get_warnings().size() == 1);
+	CHECK(result->get_error_message().begins_with("A translation CSV needs a header row"));
 
 	REQUIRE(csv->parse("keys,en,fr\nHELLO,Hello,Bonjour\n") == OK);
-	CHECK(csv->validate_translation()->is_valid());
+	CHECK(csv->validate_translation()->is_ok());
 }
 
 #ifdef TOOLS_ENABLED

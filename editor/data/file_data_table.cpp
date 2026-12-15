@@ -1344,34 +1344,22 @@ Ref<DataLayoutColumn> FileDataTable::_layout_column(const StringName &p_name) co
 	return layout.is_valid() ? layout->get_column(String(p_name)) : Ref<DataLayoutColumn>();
 }
 
-Ref<DataTableColumn> FileDataTable::_make_field(const StringName &p_name, Variant::Type p_type) const {
-	Ref<DataTableColumn> field;
+Ref<DataLayoutColumn> FileDataTable::_make_field(const StringName &p_name, Variant::Type p_type) const {
+	Ref<DataLayoutColumn> field;
 	field.instantiate();
-	field->set_column_name(p_name);
+	field->set_name(p_name);
 	field->set_value_type(p_type);
 	const Ref<DataLayoutColumn> column = _layout_column(p_name);
 	if (column.is_valid()) {
-		switch (column->get_effective_kind()) {
-			case DataLayoutColumn::KIND_ENUM:
-				field->set_hint(PROPERTY_HINT_ENUM);
-				field->set_hint_string(String(",").join(column->get_enum_names()));
-				break;
-			case DataLayoutColumn::KIND_FLAGS:
-				field->set_hint(PROPERTY_HINT_FLAGS);
-				field->set_hint_string(String(",").join(column->get_enum_names()));
-				break;
-			case DataLayoutColumn::KIND_RESOURCE_PATH:
-				field->set_hint(PROPERTY_HINT_FILE);
-				break;
-			default:
-				break;
-		}
+		field->set_kind(column->get_kind());
+		field->set_enum_names(column->get_enum_names());
+		field->set_object_class(column->get_object_class());
 	}
 	return field;
 }
 
 void FileDataTable::_fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows) {
-	TypedArray<DataTableColumn> fields;
+	TypedArray<DataLayoutColumn> fields;
 	for (uint32_t column = 0; column < p_names.size(); column++) {
 		Variant::Type type = p_types[column];
 		const Ref<DataLayoutColumn> typed = _layout_column(p_names[column]);
@@ -1416,11 +1404,11 @@ void FileDataTable::_fill(const LocalVector<StringName> &p_names, const LocalVec
 			fields.insert(MIN(column, fields.size()), _make_field(name, table->get_column_type(column)));
 		}
 	}
-	Ref<DataTableSchema> own;
+	Ref<DataLayout> own;
 	own.instantiate();
 	own->set_columns(fields);
 	table->clear_rows();
-	table->set_schema(own);
+	table->set_layout(own);
 	table->set_rows(p_rows);
 }
 
@@ -1481,28 +1469,15 @@ String FileDataTable::get_cell_message(int p_row, int p_column) const {
 	return message ? *message : String();
 }
 
-void FileDataTable::set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing) {
+void FileDataTable::set_issues(const Vector<CellIssue> &p_issues) {
 	issue_messages.clear();
 	missing_cells.clear();
-	for (int i = 0; p_issues.is_valid() && i < p_issues->get_issue_count(); i++) {
-		const int row = p_issues->get_issue_row(i);
-		int column = p_issues->get_issue_column(i);
-		if (column < 0) {
-			column = find_column(p_issues->get_issue_column_name(i));
-		}
-		if (row < 0 || row >= get_row_count() || column < 0 || column >= get_column_count()) {
+	for (const CellIssue &issue : p_issues) {
+		if (issue.row < 0 || issue.row >= get_row_count() || issue.column < 0 || issue.column >= get_column_count()) {
 			continue;
 		}
-		const int64_t key = _file_data_table_cell_key(row, column);
-		String &message = issue_messages[key];
-		// A cell is a gap only while all its issues are gaps.
-		const bool missing = p_empty_as_missing && p_issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED;
-		if (missing && (message.is_empty() || missing_cells.has(key))) {
-			missing_cells.insert(key);
-		} else {
-			missing_cells.erase(key);
-		}
-		message += (message.is_empty() ? "" : "\n") + p_issues->get_issue_message(i);
+		String &message = issue_messages[_file_data_table_cell_key(issue.row, issue.column)];
+		message += (message.is_empty() ? "" : "\n") + issue.message;
 	}
 	table->emit_signal(SNAME("cells_changed"), 0, 0, get_row_count(), get_column_count());
 }

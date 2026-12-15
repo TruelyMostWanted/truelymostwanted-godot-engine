@@ -32,8 +32,8 @@
 
 #include "core/core_string_names.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_layout.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_schema.h"
 #include "core/io/json.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"

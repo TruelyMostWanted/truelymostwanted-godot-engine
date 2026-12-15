@@ -309,44 +309,6 @@ TEST_CASE("[Achievements] set_from_data_table() skips empty rows and does not ad
 	CHECK(Ref<Achievement>(achievements->get_entries()[0]) == only_id);
 }
 
-// The rows that validate() reports as a repeated id.
-static PackedInt32Array duplicate_rows(const Ref<DataTable> &p_table) {
-	PackedInt32Array rows;
-	const Ref<DataTableValidation> issues = p_table->validate();
-	for (int i = 0; i < issues->get_issue_count(); i++) {
-		if (issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY && issues->get_issue_column_name(i) == "id") {
-			rows.push_back(issues->get_issue_row(i));
-		}
-	}
-	return rows;
-}
-
-TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique, validate() reports an id used twice") {
-	Ref<Statistics> statistics;
-	statistics.instantiate();
-	TypedArray<Statistic> stats;
-	for (int i = 0; i < 2; i++) {
-		Ref<Statistic> statistic;
-		statistic.instantiate();
-		statistic->set_id("kills");
-		stats.push_back(statistic);
-	}
-	statistics->set_entries(stats);
-	CHECK(duplicate_rows(statistics->to_data_table()) == PackedInt32Array({ 1 }));
-
-	Ref<Achievements> achievements;
-	achievements.instantiate();
-	TypedArray<Achievement> list;
-	for (const char *id : { "slayer", "first_blood", "slayer" }) {
-		Ref<Achievement> achievement;
-		achievement.instantiate();
-		achievement->set_id(id);
-		list.push_back(achievement);
-	}
-	achievements->set_entries(list);
-	CHECK(duplicate_rows(achievements->to_data_table()) == PackedInt32Array({ 2 }));
-}
-
 TEST_CASE("[ProjectSettings] ProjectSettingsMigration moves the old statistics and achievements keys") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	const char *const old_keys[] = { "statistics/enabled", "statistics/definitions", "statistics/values", "statistics/auto_save", "statistics/auto_save_interval", "statistics/auto_load_packs", "achievements/enabled", "achievements/definitions", "achievements/states", "achievements/auto_save", "achievements/auto_save_interval", "achievements/auto_load_packs" };

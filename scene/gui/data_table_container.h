@@ -38,7 +38,7 @@ class Button;
 class DataTable;
 class DataTableGrid;
 class DataTableLoadTask;
-class DataTableSchema;
+class DataLayout;
 class SerializerOptions;
 class HBoxContainer;
 class HFlowContainer;
@@ -113,7 +113,7 @@ private:
 	bool setting_view = false; // _setup_view() sets the view's table, which may still be null while indexing.
 	bool view_owned = true; // False: the Tables dock owns the view (attach_view()); closing the container only lets go.
 	void _setup_view(const Ref<DataTableView> &p_view);
-	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+	Error _open_view(const String &p_path, const Ref<DataLayout> &p_layout);
 	void _close_view();
 	void _view_state_changed(int p_state);
 	void _view_progressed(float p_progress);
@@ -178,7 +178,7 @@ public:
 	Ref<DataTable> get_table() const;
 	// Shows a new table and fills it from the file off the main thread (on the Web, a few milliseconds per frame).
 	// The table is read-only until load_finished.
-	Error load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	Error load_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	bool is_loading() const;
 	// True when load_table() opened the file as a DataTableView (it is above the memory budget).
 	bool is_paged() const { return view.is_valid(); }

@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "tests/test_utils.h"
 
 namespace TestDataTableBinary {
@@ -99,7 +100,7 @@ static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions
 	return bytes;
 }
 
-static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
+static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataLayout> &p_schema = Ref<DataLayout>(), SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
 	const String path = TestUtils::get_temp_path("binary_bytes.gdtable");
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -234,10 +235,10 @@ TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
 		REQUIRE(reader->open(path) == OK);
 		CHECK(reader->is_open());
 		CHECK(reader->get_row_count() == 3000);
-		const TypedArray<DataTableColumn> columns = reader->get_columns();
+		const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 		REQUIRE(columns.size() == 2);
-		CHECK(Ref<DataTableColumn>(columns[0])->get_column_name() == StringName("n"));
-		CHECK(Ref<DataTableColumn>(columns[0])->get_value_type() == Variant::INT);
+		CHECK(Ref<DataLayoutColumn>(columns[0])->get_name() == StringName("n"));
+		CHECK(Ref<DataLayoutColumn>(columns[0])->get_value_type() == Variant::INT);
 		CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
 		CHECK(reader->read_row() == Dictionary{ { "n", 1 }, { "text", "1" } });
 		CHECK(reader->read_rows(Ref<DataTable>(memnew(DataTable)), 3) == OK);
@@ -327,14 +328,14 @@ TEST_CASE("[DataTableReader] CSV streams through CSVRecordReader, typed by a sch
 	CHECK(reader->read_row() == Dictionary{ { "Id", 2 }, { "Name", 7 } });
 	CHECK(reader->is_eof());
 
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> schema;
 	schema.instantiate();
-	Ref<DataTableColumn> name;
+	Ref<DataLayoutColumn> name;
 	name.instantiate();
-	name->set_column_name("Name");
+	name->set_name("Name");
 	name->set_value_type(Variant::STRING);
-	schema->add_column(name);
-	REQUIRE(reader->open(path, Ref<SerializerOptions>(), schema) == OK);
+	schema->set_columns(TypedArray<DataLayoutColumn>{ name });
+	REQUIRE(reader->open(path, schema) == OK);
 	CHECK(reader->seek_row(1) == OK);
 	CHECK(reader->read_row() == Dictionary{ { "Id", 2 }, { "Name", "7" } });
 
@@ -365,10 +366,10 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets pro
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
 	CHECK(reader->get_row_count() == -1); // JSON streams (#537): the count is known at the end.
-	Ref<DataTableColumn> target;
+	Ref<DataLayoutColumn> target;
 	target.instantiate();
 	CHECK(reader->read_object(target.ptr()) == OK);
-	CHECK(target->get_column_name() == StringName("Hp"));
+	CHECK(target->get_name() == StringName("Hp"));
 	CHECK(reader->read_object(target.ptr()) == ERR_FILE_EOF);
 	CHECK(live_cursors() == 1);
 	reader->close();
@@ -627,7 +628,7 @@ TEST_CASE("[DataTable][Binary] A schema of another type converts the cells of th
 	types->add_column("n", Variant::STRING);
 	types->add_column("text", Variant::STRING);
 	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
-		const Ref<DataTable> table = from_bytes(to_bytes(make_numbers(20), file_layout), types->get_schema());
+		const Ref<DataTable> table = from_bytes(to_bytes(make_numbers(20), file_layout), types->get_layout());
 		REQUIRE(table.is_valid());
 		REQUIRE(table->get_row_count() == 20);
 		CHECK(table->get_column_type(0) == Variant::STRING);
@@ -675,7 +676,42 @@ static bool record_flyweight(Object *p_target) {
 	return flyweight_stop_after >= 0 && flyweight_names.size() >= flyweight_stop_after;
 }
 
+// The object that read_each_into() fills in the tests below.
+class FlyweightRecord : public RefCounted {
+	GDCLASS(FlyweightRecord, RefCounted);
+
+	String record_name;
+	bool required = false;
+	String description;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_name", "name"), &FlyweightRecord::set_record_name);
+		ClassDB::bind_method(D_METHOD("get_name"), &FlyweightRecord::get_record_name);
+		ClassDB::bind_method(D_METHOD("set_required", "required"), &FlyweightRecord::set_required);
+		ClassDB::bind_method(D_METHOD("is_required"), &FlyweightRecord::is_required);
+		ClassDB::bind_method(D_METHOD("set_description", "description"), &FlyweightRecord::set_description);
+		ClassDB::bind_method(D_METHOD("get_description"), &FlyweightRecord::get_description);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_name", "get_name");
+		ADD_PROPERTY(PropertyInfo(Variant::BOOL, "required"), "set_required", "is_required");
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "description"), "set_description", "get_description");
+	}
+
+public:
+	void set_record_name(const String &p_name) { record_name = p_name; }
+	String get_record_name() const { return record_name; }
+	void set_required(bool p_required) { required = p_required; }
+	bool is_required() const { return required; }
+	void set_description(const String &p_description) { description = p_description; }
+	String get_description() const { return description; }
+};
+
 TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format") {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(FlyweightRecord);
+	}
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("name", Variant::STRING);
@@ -694,8 +730,8 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 		REQUIRE(table->save(temp.path) == OK);
 		Ref<DataTableReader> reader;
 		reader.instantiate();
-		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
-		Ref<DataTableColumn> target;
+		REQUIRE(reader->open(temp.path, table->get_layout()) == OK);
+		Ref<FlyweightRecord> target;
 		target.instantiate();
 		flyweight_names.clear();
 		flyweight_required.clear();
@@ -719,12 +755,12 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 		formats_tested++;
 
 		// A count, and the callback stopping.
-		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		REQUIRE(reader->open(temp.path, table->get_layout()) == OK);
 		flyweight_names.clear();
 		CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&record_flyweight), 2) == 2);
 		CHECK(flyweight_names.size() == 2);
 		CHECK_FALSE(reader->is_eof());
-		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		REQUIRE(reader->open(temp.path, table->get_layout()) == OK);
 		flyweight_names.clear();
 		flyweight_stop_after = 1;
 		CHECK(reader->read_each_into(target.ptr(), callable_mp_static(&record_flyweight)) == 1);
@@ -751,8 +787,8 @@ TEST_CASE("[DataTableReader] read_each_into() reports a callback that cannot be 
 	REQUIRE(table->save(temp.path) == OK);
 	Ref<DataTableReader> reader;
 	reader.instantiate();
-	REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
-	Ref<DataTableColumn> target;
+	REQUIRE(reader->open(temp.path, table->get_layout()) == OK);
+	Ref<DataLayoutColumn> target;
 	target.instantiate();
 #ifdef DEBUG_ENABLED
 	// I can run this only in debug builds: a release build does not check the argument count of a callable_mp.
@@ -799,15 +835,15 @@ TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmap
 		}
 		Ref<DataTableReader> reader;
 		reader.instantiate();
-		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
+		REQUIRE(reader->open(temp.path, table->get_layout()) == OK);
 		const Array first = reader->read_columns(64);
 		REQUIRE(first.size() == 5);
 		// A streamed file (JSON) lists a column when its first row has it: look the columns up by name.
-		const TypedArray<DataTableColumn> columns = reader->get_columns();
+		const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 		int text_column = -1;
 		int tag_column = -1;
 		for (int i = 0; i < columns.size(); i++) {
-			const StringName name = Ref<DataTableColumn>(columns[i])->get_column_name();
+			const StringName name = Ref<DataLayoutColumn>(columns[i])->get_name();
 			text_column = name == StringName("text") ? i : text_column;
 			tag_column = name == StringName("tag") ? i : tag_column;
 		}

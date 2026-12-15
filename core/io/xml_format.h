@@ -126,7 +126,6 @@ protected:
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 	virtual void _data_replaced() override { root_view.unref(); }
 	virtual void _cleared() override { layout = Layout(); }
-	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const override;
 
 public:
 	static constexpr const char *KEY_NAME = "name";

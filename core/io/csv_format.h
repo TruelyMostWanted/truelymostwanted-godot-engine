@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/io/resource_text_serializer.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
@@ -59,8 +60,6 @@ protected:
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 	virtual void _apply_path_defaults(const String &p_path) override;
 	virtual void _cleared() override { header = PackedStringArray(); }
-	virtual Ref<DataTableValidation> _validate_data(const Ref<DataTableSchema> &p_schema, const Ref<DataTableValidationOptions> &p_options) const override;
-	virtual void _resolve_issue_lines(const Ref<DataTableValidation> &p_validation, const String &p_text) const override;
 
 public:
 	// Column roles of a translation CSV header, see check_translation_header().
@@ -69,6 +68,7 @@ public:
 		int context_column = -1;
 		int plural_column = -1;
 		Vector<int> invalid_columns; // Not a locale (e.g. an empty cell): ignored.
+		PackedStringArray duplicate_columns; // "?context" or "?plural" more than once: the later ones are ignored.
 		Vector<int> unknown_columns; // A locale whose language code is unknown: still a locale column.
 		bool has_known_language = false;
 
@@ -80,9 +80,9 @@ public:
 
 	// Checks a header row the way ResourceImporterCSVTranslation reads it: column 0 holds the keys,
 	// "?context" and "?plural" columns are special, "_" columns are ignored, all others are locales.
-	static void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, DataTableValidation *r_validation);
+	static void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, PackedStringArray *r_messages = nullptr);
 	// Validates `header` and the rows as a translation table (locales, duplicate keys, missing translations).
-	Ref<DataTableValidation> validate_translation(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
+	Ref<DataResult> validate_translation() const;
 
 	// On error, r_line is the 1-based line of the problem.
 	static Error parse_text(const String &p_text, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format, Array &r_data, String &r_error, int &r_line);
@@ -121,12 +121,6 @@ public:
 	int find_column(const String &p_name) const;
 	PackedStringArray get_column(int p_column) const;
 	PackedInt32Array find_rows(int p_column, const String &p_value) const;
-
-	// Typed access through a schema: cells converted to the type of their field (by header name, or by
-	// position without a header); empty or unconvertible cells give the field's default_value.
-	Dictionary get_typed_row(int p_row, const Ref<DataTableSchema> &p_schema) const;
-	Error append_typed_row(const Dictionary &p_values, const Ref<DataTableSchema> &p_schema);
-	Variant get_typed_column(int p_column, const Ref<DataTableSchema> &p_schema) const;
 
 	// A list Resource as CSV, and back (the layout of ResourceTextSerializer).
 	static Error check_resource(const Ref<Resource> &p_resource, String &r_error);

@@ -31,8 +31,8 @@
 #pragma once
 
 #include "core/io/data_layout.h"
+#include "core/io/data_result.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_validation.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -129,7 +129,7 @@ private:
 	bool _apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index = -1);
 	// The layout column of `p_name`: type, hint and required of a table column (null: no such column).
 	Ref<DataLayoutColumn> _layout_column(const StringName &p_name) const;
-	Ref<DataTableColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;
+	Ref<DataLayoutColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;
 	void _fill(const LocalVector<StringName> &p_names, const LocalVector<Variant::Type> &p_types, const Array &p_rows);
 	void _name_new_keys();
 
@@ -194,9 +194,13 @@ public:
 	PackedStringArray get_cell_path(int p_row, int p_column) const;
 	CellState get_cell_state(int p_row, int p_column) const;
 	String get_cell_message(int p_row, int p_column) const;
-	// The issues of a validation of the file, shown as invalid cells (by row and column, or by field name).
-	// With `p_empty_as_missing`, empty required cells are missing translations (CELL_STATE_MISSING) instead.
-	void set_issues(const Ref<DataTableValidation> &p_issues, bool p_empty_as_missing = false);
+	// A cell that does not fit its column, shown as an invalid cell with its message.
+	struct CellIssue {
+		int row = 0;
+		int column = 0;
+		String message;
+	};
+	void set_issues(const Vector<CellIssue> &p_issues);
 
 	FileDataTable();
 };

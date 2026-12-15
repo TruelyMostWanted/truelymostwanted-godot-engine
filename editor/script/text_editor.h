@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/data_table_validation.h"
+#include "core/io/data_result.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/script/script_editor_base.h"
 

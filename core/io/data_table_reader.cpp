@@ -103,9 +103,9 @@ void DataTableReader::_sync_columns() {
 }
 
 Variant::Type DataTableReader::_get_column_type(int p_column) const {
-	const int field = schema.is_valid() ? schema->find_column(names[p_column]) : -1;
+	const int field = layout.is_valid() ? layout->find_column(names[p_column]) : -1;
 	if (field != -1) {
-		return Ref<DataTableColumn>(schema->get_columns()[field])->get_value_type();
+		return Ref<DataLayoutColumn>(layout->get_columns()[field])->get_value_type();
 	}
 	return p_column < cursor->get_column_count() ? cursor->get_column_type(p_column) : Variant::NIL;
 }
@@ -125,22 +125,18 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	return opened;
 }
 
-Error DataTableReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {
+Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layout) {
 	close();
 	path = p_path;
-	schema = p_schema;
+	layout = p_layout;
 	context = DataTableCodecContext();
-	context.options = p_options;
-	context.format = p_text_format;
-	if (context.options.is_null()) {
-		context.options.instantiate();
-	}
+	context.options.instantiate();
 	context.extension = p_path.get_extension().to_lower();
-	if (schema.is_valid()) {
-		for (const Variant &field : schema->get_columns()) {
-			const Ref<DataTableColumn> column = field;
+	if (layout.is_valid()) {
+		for (const Variant &field : layout->get_columns()) {
+			const Ref<DataLayoutColumn> column = field;
 			if (column.is_valid()) {
-				context.expected_columns[String(column->get_column_name())] = int(column->get_value_type());
+				context.expected_columns[String(column->get_name())] = int(column->get_value_type());
 			}
 		}
 	}
@@ -169,16 +165,16 @@ bool DataTableReader::is_eof() const {
 	return cursor == nullptr || cursor->is_eof();
 }
 
-TypedArray<DataTableColumn> DataTableReader::get_columns() const {
-	TypedArray<DataTableColumn> columns;
+TypedArray<DataLayoutColumn> DataTableReader::get_columns() const {
+	TypedArray<DataLayoutColumn> columns;
 	for (uint32_t i = 0; i < names.size(); i++) {
-		const int field = schema.is_valid() ? schema->find_column(names[i]) : -1;
-		Ref<DataTableColumn> column;
+		const int field = layout.is_valid() ? layout->find_column(names[i]) : -1;
+		Ref<DataLayoutColumn> column;
 		if (field != -1) {
-			column = Ref<DataTableColumn>(schema->get_columns()[field])->duplicate();
+			column = Ref<DataLayoutColumn>(layout->get_columns()[field])->duplicate();
 		} else {
 			column.instantiate();
-			column->set_column_name(names[i]);
+			column->set_name(names[i]);
 			column->set_value_type(_get_column_type(i));
 		}
 		columns.push_back(column);
@@ -571,7 +567,7 @@ DataTableReader::~DataTableReader() {
 }
 
 void DataTableReader::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("open", "path", "layout"), &DataTableReader::open, DEFVAL(Ref<DataLayout>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableReader::close);
 	ClassDB::bind_method(D_METHOD("is_open"), &DataTableReader::is_open);
 	ClassDB::bind_method(D_METHOD("is_eof"), &DataTableReader::is_eof);

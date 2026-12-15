@@ -130,7 +130,7 @@ TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
 static Ref<DataTableLoadTask> start_task(const String &p_path, const Ref<DataTable> &p_table, bool p_threaded) {
 	Ref<DataTableLoadTask> task;
 	task.instantiate();
-	REQUIRE(task->start(p_path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), p_table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), p_threaded) == OK);
+	REQUIRE(task->start(p_path, Ref<DataLayout>(), p_table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), p_threaded) == OK);
 	return task;
 }
 
@@ -145,7 +145,7 @@ TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
 	CHECK(task->is_loading());
 	CHECK(task->is_reading_file());
 	ERR_PRINT_OFF;
-	CHECK(task->start(path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), table, Callable(), Callable()) == ERR_BUSY);
+	CHECK(task->start(path, Ref<DataLayout>(), table, Callable(), Callable()) == ERR_BUSY);
 	ERR_PRINT_ON;
 	wait_for(task);
 	CHECK(end.calls == 1);
@@ -228,7 +228,7 @@ TEST_CASE("[DataTableLoadTask] Cancel and free while loading") {
 	LoadEnd end;
 	Ref<DataTableLoadTask> task;
 	task.instantiate();
-	REQUIRE(task->start(path, Ref<SerializerOptions>(), Ref<DataTableSchema>(), table, Callable(), callable_mp_static(&LoadEnd::on_end)) == OK);
+	REQUIRE(task->start(path, Ref<DataLayout>(), table, Callable(), callable_mp_static(&LoadEnd::on_end)) == OK);
 	const ObjectID id = task->get_instance_id();
 	task->cancel();
 	CHECK(end.calls == 1);

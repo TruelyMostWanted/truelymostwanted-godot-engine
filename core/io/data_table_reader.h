@@ -30,9 +30,9 @@
 
 #pragma once
 
+#include "core/io/data_layout.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_column.h"
-#include "core/io/data_table_schema.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
@@ -86,13 +86,13 @@ class DataTableReader : public RefCounted {
 	DataTableRowCursor *cursor = nullptr;
 	DataTableCodecContext context;
 	String path;
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	// The conversion of the read cells (the codec flags, like DataTable::load()).
 	bool text_cells = false;
 	bool float_numbers = false;
 	int64_t row_index = 0;
 	// The columns so far; a cursor may add columns while reading. Their names, as the keys of the row dictionaries, and
-	// the types the cells convert to (the schema, else what the file declares).
+	// the types the cells convert to (the layout, else what the file declares).
 	LocalVector<StringName> names;
 	LocalVector<Variant> keys;
 	LocalVector<Variant::Type> types;
@@ -119,12 +119,12 @@ protected:
 	static void _bind_methods();
 
 public:
-	Error open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;
 
-	TypedArray<DataTableColumn> get_columns() const;
+	TypedArray<DataLayoutColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.
 	StringName get_key_column() const { return context.key_column; }
 	// -1 if the file does not tell before its end (a streamed .gdtable).

@@ -35,8 +35,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/config/project_settings.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/object/message_queue.h"
@@ -318,24 +318,24 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 
 	SUBCASE("Column settings survive retype and removal") {
 		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
-		const Ref<DataTableColumn> hp = Array(table->get_columns())[1];
-		hp->set_pattern("^[0-9]+$");
-		hp->set_required(true);
+		const Ref<DataLayoutColumn> hp = Array(table->get_columns())[1];
+		hp->set_kind(DataLayoutColumn::KIND_ENUM);
+		hp->set_enum_names(PackedStringArray({ "A", "B" }));
 		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
 		undo_redo->undo();
 		CHECK(table->get_column_type(1) == Variant::INT);
 		CHECK(table->get_cell(0, 1) == Variant(40));
-		const Ref<DataTableColumn> after_retype = Array(table->get_columns())[1];
-		CHECK(after_retype->get_pattern() == "^[0-9]+$");
-		CHECK(after_retype->is_required());
+		const Ref<DataLayoutColumn> after_retype = Array(table->get_columns())[1];
+		CHECK(after_retype->get_kind() == DataLayoutColumn::KIND_ENUM);
+		CHECK(after_retype->get_enum_names() == PackedStringArray({ "A", "B" }));
 
 		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_REMOVE));
 		CHECK(table->get_column_count() == 1);
 		undo_redo->undo();
 		CHECK(table->get_column_count() == 2);
-		const Ref<DataTableColumn> restored = Array(table->get_columns())[1];
-		CHECK(restored->get_pattern() == "^[0-9]+$");
-		CHECK(restored->is_required());
+		const Ref<DataLayoutColumn> restored = Array(table->get_columns())[1];
+		CHECK(restored->get_kind() == DataLayoutColumn::KIND_ENUM);
+		CHECK(restored->get_enum_names() == PackedStringArray({ "A", "B" }));
 		CHECK(table->get_cell(1, 1) == Variant(55));
 	}
 
