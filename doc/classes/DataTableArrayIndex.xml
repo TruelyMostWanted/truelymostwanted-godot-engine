@@ -29,7 +29,7 @@
 			<param index="0" name="array" type="Array" />
 			<param index="1" name="key_column" type="StringName" default="&amp;&quot;&quot;" />
 			<description>
-				Creates an index over [param array], which must be typed with a class. [param key_column] is the property that holds the key; if it is empty, the [member DataTableSchema.key_column] of the schema of the class is used. Returns [code]null[/code] if there is neither.
+				Creates an index over [param array], which must be typed with a class. [param key_column] is the property that holds the key; if it is empty, the [member DataLayout.key_column] of the layout of the class is used. Returns [code]null[/code] if there is neither.
 			</description>
 		</method>
 		<method name="get_by_key">

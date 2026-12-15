@@ -4,7 +4,7 @@
 		A code editor that highlights and checks JSON, CSV, INI, XML, YAML and TOML text while you type.
 	</brief_description>
 	<description>
-		[DataEdit] is a [CodeEdit] for the text formats of [DataTable]. It colors the text by [member format] and, when the user stops typing for [member check_delay] seconds, parses the text and shows the result: the line of a parse error, or the lines of the issues of a [member schema], is marked with a background color and an [code]![/code] in a gutter, and the gutter's tooltip shows the message. The state of the last check is in [method get_check_state] and the signal [signal checked] reports a change of it, so a parent can show a status line or disable a save button.
+		[DataEdit] is a [CodeEdit] for the text formats of [DataTable]. It colors the text by [member format] and, when the user stops typing for [member check_delay] seconds, parses the text and shows the result: the line of a parse error is marked with a background color and an [code]![/code] in a gutter, and the gutter's tooltip shows the message. The state of the last check is in [method get_check_state] and the signal [signal checked] reports a change of it, so a parent can show a status line or disable a save button.
 		[b]Target:[/b] with a [member target] (a [JSON], [CSV], [INI], [XML], YAML or [TOML] resource) the check parses the text into it with kept text, so the target is always the data of the text. Without a target, a temporary instance of the format is used and thrown away. A target that already holds the text of the edit (for example after a patch of a dock) is not parsed again, so it emits [signal Resource.changed] only when its text differs.
 		[b]Text only:[/b] [DataEdit] never writes data: the text is the only source, so comments, key order and formatting are kept. Read the data from [code]target.data[/code].
 		[b]Size:[/b] a check after a pause of typing runs up to 256 KiB. Above that, and up to [member max_check_size], only [method check] runs and the state is [constant CHECK_STATE_SKIPPED] until then. Nothing runs per frame: one internal [Timer] restarts when the text changes.
@@ -14,14 +14,13 @@
 		var mod = JSON.new()
 		var edit = DataEdit.new()
 		edit.target = mod # format becomes DataTable.FORMAT_JSON
-		edit.schema = load("res://mods/mod_schema.tres")
 		edit.text = FileAccess.get_file_as_string("user://mods/castle/mod.json")
 		edit.checked.connect(func(state): save_button.disabled = state != DataEdit.CHECK_STATE_VALID)
 		add_child(edit)
 		[/gdscript]
 		[csharp]
 		var mod = new Json();
-		var edit = new DataEdit { Target = mod, Schema = GD.Load&lt;DataTableSchema&gt;("res://mods/mod_schema.tres") };
+		var edit = new DataEdit { Target = mod };
 		edit.Text = FileAccess.GetFileAsString("user://mods/castle/mod.json");
 		edit.Checked += state =&gt; saveButton.Disabled = state != DataEdit.CheckState.Valid;
 		AddChild(edit);
@@ -52,25 +51,19 @@
 		<method name="get_error_line" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the 1-based line of the parse error, or of the first schema issue with a line, or [code]0[/code] if there is none or the line is unknown.
+				Returns the 1-based line of the parse error, or [code]0[/code] if there is none or the line is unknown.
 			</description>
 		</method>
 		<method name="get_error_message" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the message of the parse error, or of the first schema issue ("Line 5: ..."), or an empty string while the state is not [constant CHECK_STATE_INVALID].
+				Returns the message of the parse error, or an empty string while the state is not [constant CHECK_STATE_INVALID].
 			</description>
 		</method>
 		<method name="get_issue_lines" qualifiers="const">
 			<return type="PackedInt32Array" />
 			<description>
 				Returns the 1-based lines that are marked, sorted and without duplicates.
-			</description>
-		</method>
-		<method name="get_validation" qualifiers="const">
-			<return type="DataTableValidation" />
-			<description>
-				Returns the result of the validation against [member schema] of the last check, or [code]null[/code] if there was no schema or the text did not parse. At most 200 issues are collected per check.
 			</description>
 		</method>
 		<method name="splice">
@@ -95,9 +88,6 @@
 		<member name="max_check_size" type="int" setter="set_max_check_size" getter="get_max_check_size" default="-1">
 			The largest text in bytes that [method check] parses. [code]-1[/code] uses the project setting [member ProjectSettings.filesystem/data_tables/document_limit_mb]. Above the limit the state is [constant CHECK_STATE_SKIPPED].
 		</member>
-		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
-			If set, the parsed data is validated against this schema and the lines of the issues are marked. The parse error comes first: without a parsed text there is nothing to validate.
-		</member>
 		<member name="target" type="Resource" setter="set_target" getter="get_target">
 			The [JSON], [CSV], [INI], [XML], YAML or [TOML] resource that every check parses the text into (with kept text). Other resources print an error. Setting it sets [member format]. Without a target, a temporary instance is used.
 		</member>
@@ -118,10 +108,10 @@
 			The text is above the limit of the check. Call [method check] to check it up to [member max_check_size].
 		</constant>
 		<constant name="CHECK_STATE_VALID" value="2" enum="CheckState">
-			The text parses and, with a [member schema], has no issues.
+			The text parses.
 		</constant>
 		<constant name="CHECK_STATE_INVALID" value="3" enum="CheckState">
-			The text has a parse error or schema issues. See [method get_error_message] and [method get_issue_lines].
+			The text has a parse error. See [method get_error_message] and [method get_issue_lines].
 		</constant>
 	</constants>
 	<theme_items>
@@ -138,7 +128,7 @@
 			The color of [code]true[/code], [code]false[/code], [code]null[/code] and XML declarations.
 		</theme_item>
 		<theme_item name="mark_color" data_type="color" type="Color" default="Color(0.9, 0.29, 0.3, 0.2)">
-			The background color of a line with a parse error or a schema issue.
+			The background color of a line with a parse error.
 		</theme_item>
 		<theme_item name="mark_gutter_color" data_type="color" type="Color" default="Color(0.9, 0.29, 0.3, 1)">
 			The color of the [code]![/code] in the gutter of a marked line.

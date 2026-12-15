@@ -297,25 +297,25 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataTableValidation" />
-			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
+			<return type="DataResult" />
+			<param index="0" name="missing_translations" type="bool" default="true" />
 			<description>
-				Checks the catalog and returns the issues:
-				- [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED]: a key without text in a locale. Row = the key's row, column = the locale's index in [member locales], field = the locale.
-				- [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY]: a key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry). The definitions were merged.
-				- [constant DataTableValidation.ISSUE_KIND_INVALID_LOCALE]: a locale column that is not a standard locale code of a known language. Column = its index, field = the locale.
-				The path of an issue is the entry name ([code]key[/code] or [code]key@context[/code]). For a catalog loaded from a text file through [ResourceLoader] (its [member Resource.resource_path] has a text extension), the issues get the line of their key in that file. [param options] limits the number of issues ([member DataTableValidationOptions.max_issues], [member DataTableValidationOptions.stop_on_first]); [method get_translated_count] counts the missing texts without a limit.
+				Checks the catalog. The [DataResult] is ok when nothing is wrong; otherwise its error is [constant ERR_INVALID_DATA], its error message is the first problem and its warnings list every problem as a line of text:
+				- A key without text in a locale (only with [param missing_translations]): [code]"hello" has no "de" translation.[/code]
+				- A key defined more than once in the text it was last loaded from (CSV rows, or entries whose [code]_key[/code] and [code]_context[/code] repeat another entry): [code]"hello" is defined more than once; the definitions are merged.[/code]
+				- A locale that is not a standard locale code of a known language.
+				The name of an entry is [code]key[/code] or [code]key@context[/code]. [method get_translated_count] counts the missing texts.
 				[codeblocks]
 				[gdscript]
 				var result = catalog.validate()
-				for i in result.get_issue_count():
-					print("%d: %s" % [result.get_issue_line(i), result.get_issue_message(i)])
+				for problem in result.get_warnings():
+					print(problem)
 				[/gdscript]
 				[csharp]
-				DataTableValidation result = catalog.Validate();
-				for (int i = 0; i &lt; result.GetIssueCount(); i++)
+				DataResult result = catalog.Validate();
+				foreach (string problem in result.GetWarnings())
 				{
-					GD.Print($"{result.GetIssueLine(i)}: {result.GetIssueMessage(i)}");
+					GD.Print(problem);
 				}
 				[/csharp]
 				[/codeblocks]

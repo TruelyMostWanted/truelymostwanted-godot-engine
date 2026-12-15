@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="DataTable" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A table of typed columns described by a [DataTableSchema], stored column by column.
+		A table of typed columns described by a [DataLayout], stored column by column.
 	</brief_description>
 	<description>
-		A [DataTable] holds rows and columns of data, for example the items of a game, the rows of a [CSV] file or the records of a JSON array. Each column is a [DataTableColumn] of [member schema]: its name, its [enum Variant.Type] and its rules. Cells are converted to the column type when they are set: text and numbers convert, as [code]"42"[/code] or [code]42.0[/code] in an [int] column, and any value becomes text in a [String] column.
+		A [DataTable] holds rows and columns of data, for example the items of a game, the rows of a [CSV] file or the records of a JSON array. Each column is a [DataLayoutColumn] of [member layout]: its name and its [enum Variant.Type]. Cells are converted to the column type when they are set: text and numbers convert, as [code]"42"[/code] or [code]42.0[/code] in an [int] column, and any value becomes text in a [String] column.
 		Cells are stored per column (Structure of Arrays): an [int], [float] or [bool] column is one packed array, a [String] or [StringName] column is one block of UTF-8 text plus a 4-byte offset per row (the storage of [LocalizationCatalog]), any other type (and a column without a fixed type, [constant TYPE_NIL]) is an [Array]. [method get_column_values] returns a numeric column without copying it, for fast reads in games.
 		[b]Performance:[/b] a text cell costs its UTF-8 bytes plus 4 bytes instead of a [String] of 4 bytes per character with its own allocation (about a quarter of the memory for 40 characters of Latin text). Reading a text cell decodes it into a new [String]; reading a [StringName] cell also interns it, so read a [StringName] column once and keep the values when you look them up often.
 		A row does not need to have every cell. A cell that is not set is absent: [method has_cell] returns [code]false[/code], [method get_cell] returns [code]null[/code], and [method get_row] and [member rows] leave its key out. So records with optional keys keep their shape in a round trip, and [code]null[/code] stays a value of its own in a column without a fixed type.
@@ -21,7 +21,7 @@
 		table.add_row({ "id": 3, "name": "Mage", "hp": 30 })
 		table.set_cell(1, table.find_column(&amp;"hp"), 55)
 
-		table.schema.key_column = &amp;"id"
+		table.key_column = &amp;"id"
 		print(table.get_row(table.find_row(3))["name"]) # Mage
 		var hp_values = table.get_column_values(table.find_column(&amp;"hp")) # PackedInt64Array(40, 55, 30)
 		table.rows_inserted.connect(func(row, count): print("%d rows inserted at %d" % [count, row]))
@@ -42,14 +42,14 @@
 		table.AddRow(new Godot.Collections.Dictionary { { "id", 3 }, { "name", "Mage" }, { "hp", 30 } });
 		table.SetCell(1, table.FindColumn("hp"), 55);
 
-		table.Schema.KeyColumn = "id";
+		table.KeyColumn = "id";
 		GD.Print(table.GetRow(table.FindRow(3))["name"]); // Mage
 		long[] hpValues = table.GetColumnValues(table.FindColumn("hp")).AsInt64Array(); // [40, 55, 30]
 		table.RowsInserted += (row, count) =&gt; GD.Print($"{count} rows inserted at {row}");
 		[/csharp]
 		[/codeblocks]
 		[b]Signals:[/b] every change emits one of [signal cells_changed], [signal rows_inserted], [signal rows_removed] or [signal columns_changed], and then [signal Resource.changed]. A view connects to the specific signals to update only what changed.
-		[b]Columns and schema:[/b] a new table has no [member schema] ([code]null[/code]); the first column ([method add_column], [method add_columns] or [member columns]) creates the table's own schema. Assign a saved [DataTableSchema] to share the columns between tables. Changing the columns (through [member columns] or the schema: adding, removing or retyping a [DataTableColumn]) updates the table: cells follow their column, or a column of the same name.
+		[b]Columns and layout:[/b] a new table has no [member layout] ([code]null[/code]); the first column ([method add_column], [method add_columns] or [member columns]) creates the table's own layout. Assign a saved [DataLayout] to share the columns between tables. Changing the columns (through [member columns] or the layout: adding, removing or retyping a [DataLayoutColumn]) updates the table: cells follow their column, or a column of the same name.
 		[b]Conversion:[/b] [method create_from_records] and [member rows] convert from and to an [Array] of [Dictionary] records. [method create_from_array] and [method fill_array] do the same for a typed array of resources ([code]Array[Item][/code]).
 	</description>
 	<tutorials>
@@ -61,7 +61,7 @@
 			<param index="1" name="type" type="int" enum="Variant.Type" default="0" />
 			<param index="2" name="at" type="int" default="-1" />
 			<description>
-				Adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end). Its cells are absent in every row. [constant TYPE_NIL] makes a column that holds any [Variant]. A new [DataTableColumn] is added to [member schema]; set its rules (range, enum, required) through [method DataTableSchema.get_column].
+				Adds a column named [param name] of type [param type] at the position [param at] ([code]-1[/code]: at the end). Its cells are absent in every row. [constant TYPE_NIL] makes a column that holds any [Variant]. A new [DataLayoutColumn] is added to [member layout]; set its kind (enum, resource path) through [method DataLayout.get_column].
 				Prints an error if the name is empty or already used, or if [param type] is not a data type ([constant TYPE_OBJECT], [constant TYPE_RID], [constant TYPE_CALLABLE] and [constant TYPE_SIGNAL] are not).
 			</description>
 		</method>
@@ -102,29 +102,25 @@
 		<method name="create_from_array" qualifiers="static">
 			<return type="DataTable" />
 			<param index="0" name="array" type="Array" />
-			<param index="1" name="schema" type="DataTableSchema" default="null" />
-			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="layout" type="DataLayout" default="null" />
+			<param index="2" name="options" type="DataMapperOptions" default="null" />
 			<description>
 				Creates a table from an [Array]. A typed array of resources ([code]Array[Item][/code], a class or a script) has one column per stored property of the class, in declaration order (without [code]script[/code] and the properties of [Resource]); an empty typed array gives the columns and no rows. [member row_name] is the name of the class. A resource-valued property is decided over all elements: if every resource in it is saved in a file, the column holds their paths; a built-in resource (a sub-resource without a path) is a [Dictionary] of its fields with its class under [code]$type[/code]; if the property holds both, each cell keeps its own form, the path or the [Dictionary]. A [code]null[/code] resource is an absent cell. An [code]Array[Dictionary][/code] or an untyped array is a list of records, as in [method create_from_records].
-				[param schema] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
-				[param options] chooses the columns and their layout: [member SerializerOptions.property_filter], [member SerializerOptions.filter_mode] and [member SerializerOptions.nested_mode] select the properties. [code]null[/code] uses the defaults. A property is flattened only when all its resources are built in and of the declared class; a property that also holds resources in files, or a derived class, stays one column of paths and records.
+				[param layout] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
+				[param options] chooses the columns: [member DataMapperOptions.selection] selects the properties. [code]null[/code] uses the defaults.
 				[codeblocks]
 				[gdscript]
 				var items: Array[Item] = [Item.new(), Item.new()]
 				var table = DataTable.create_from_array(items)
-				table.save("user://items.csv")
 
-				# Only the price of nested items as a semicolon-separated CSV
-				var csv = CSV.new()
-				csv.delimiter = ";"
-				var options = SerializerOptions.new()
-				options.property_filter = PackedStringArray(["p:name", "p:data.price"])
+				# Only the properties name and price
+				var options = DataMapperOptions.new()
+				options.selection = PropertySelection.new()
+				options.selection.properties = PackedStringArray(["name", "price"])
 				var filtered = DataTable.create_from_array(items, null, options)
-				filtered.save("user://items.csv", null, csv)
 				[/gdscript]
 				[csharp]
 				var table = DataTable.CreateFromArray(items);
-				table.Save("user://items.csv");
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -145,7 +141,7 @@
 			<param index="4" name="key_column" type="StringName" default="&amp;&quot;&quot;" />
 			<param index="5" name="key_type" type="int" enum="Variant.Type" default="4" />
 			<description>
-				Creates a matrix table: a [member key_column] named [param key_column] ([code]Key[/code] if empty) of [param key_type] with one row per entry of [param row_keys], and one column of [param type] per entry of [param column_keys]. Every cell is [param default], or absent if it is [code]null[/code]. The table's own schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] with an [member DataTableSchema.extra_column_template] of [param type], so [method set_value] adds columns of that type. [param key_type] must be [constant TYPE_STRING] or [constant TYPE_INT]; otherwise an error is printed and [code]null[/code] is returned.
+				Creates a matrix table: a [member key_column] named [param key_column] ([code]Key[/code] if empty) of [param key_type] with one row per entry of [param row_keys], and one column of [param type] per entry of [param column_keys]. Every cell is [param default], or absent if it is [code]null[/code]. [method set_value] adds an unknown column with the type [param type]. [param key_type] must be [constant TYPE_STRING] or [constant TYPE_INT]; otherwise an error is printed and [code]null[/code] is returned.
 				[codeblocks]
 				[gdscript]
 				var levels := DataTable.create_matrix(range(1, 51), ["hp", "attack"], TYPE_INT, 0, &amp;"Level", TYPE_INT)
@@ -186,7 +182,7 @@
 			<return type="int" />
 			<param index="0" name="key" type="Variant" />
 			<description>
-				Returns the first row whose cell in the [member DataTableSchema.key_column] of [member schema] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast, but a loop that alternates changes and lookups rebuilds it every time (it costs one pass over the rows, and a copy of the key column is kept until the next change). Prints an error if the schema has no key column or the table has no column of that name.
+				Returns the first row whose cell in the [member key_column] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast, but a loop that alternates changes and lookups rebuilds it every time (it costs one pass over the rows, and a copy of the key column is kept until the next change). Prints an error if the table has no key column or no column of that name.
 				[b]Note:[/b] Not thread-safe: the index is built inside this method. Call it once before several threads read the table.
 			</description>
 		</method>
@@ -216,14 +212,14 @@
 		<method name="get_column_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of columns, the number of columns of [member schema].
+				Returns the number of columns, the number of columns of [member layout].
 			</description>
 		</method>
 		<method name="get_column_name" qualifiers="const">
 			<return type="StringName" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Returns the name of the column, the [member DataTableColumn.name] of its column.
+				Returns the name of the column, the [member DataLayoutColumn.name] of its column.
 			</description>
 		</method>
 		<method name="get_column_type" qualifiers="const">
@@ -313,7 +309,7 @@
 			<return type="void" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Removes the column and its cells, and its column from [member schema].
+				Removes the column and its cells, and its column from [member layout].
 			</description>
 		</method>
 		<method name="remove_rows">
@@ -329,7 +325,7 @@
 			<param index="0" name="column" type="int" />
 			<param index="1" name="name" type="StringName" />
 			<description>
-				Renames the column (its column in [member schema]). Prints an error if the name is empty or used by another column.
+				Renames the column (its column in [member layout]). Prints an error if the name is empty or used by another column.
 			</description>
 		</method>
 		<method name="revert_operation">
@@ -349,11 +345,11 @@
 			</description>
 		</method>
 		<method name="set_column_type">
-			<return type="DataTableValidation" />
+			<return type="DataResult" />
 			<param index="0" name="column" type="int" />
 			<param index="1" name="type" type="int" enum="Variant.Type" />
 			<description>
-				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataTableValidation] lists them as [constant DataTableValidation.ISSUE_KIND_TYPE_MISMATCH] with their row and column, so they can be shown or undone.
+				Changes the type of the column and converts its cells (text and numbers convert, as when a cell is set). Cells that do not convert become absent; the returned [DataResult] lists them in its warnings, so they can be shown or undone.
 			</description>
 		</method>
 		<method name="set_column_values">
@@ -379,7 +375,7 @@
 			<param index="1" name="column" type="StringName" />
 			<param index="2" name="value" type="Variant" />
 			<description>
-				Sets the cell of the row whose [member key_column] cell is [param row_key] in the column [param column]. A new key adds a row. An unknown column is added with the type of the [member DataTableSchema.extra_column_template] when the schema has [constant DataTableSchema.EXTRA_COLUMN_POLICY_MATCH_TEMPLATE] (a matrix, see [method create_matrix]); otherwise an error is printed. Prints an error if the table has no key column.
+				Sets the cell of the row whose [member key_column] cell is [param row_key] in the column [param column]. A new key adds a row. An unknown column is added with the type of the matrix when the table is a matrix (see [method create_matrix]); otherwise an error is printed. Prints an error if the table has no key column.
 			</description>
 		</method>
 		<method name="sort_rows">
@@ -392,29 +388,27 @@
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">
-			<return type="DataTableValidation" />
-			<param index="0" name="options" type="DataTableValidationOptions" default="null" />
+			<return type="DataResult" />
 			<description>
-				Validates the rows against the rules of [member schema] (required columns, unique values, ranges, enums, patterns) and returns every issue with its row. See [method DataTableSchema.validate]. If [member DataTableSchema.key_column] is set, a row without a key is an [constant DataTableValidation.ISSUE_KIND_EMPTY_REQUIRED] issue and a repeated key a [constant DataTableValidation.ISSUE_KIND_DUPLICATE_KEY] issue, also when the column is not marked unique.
+				Checks the key column and returns every problem as a warning of the [DataResult], with its row. If [member key_column] is set, a row without a key and a repeated key are problems.
 			</description>
 		</method>
 	</methods>
 	<members>
-		<member name="columns" type="DataTableColumn[]" setter="set_columns" getter="get_columns" default="[]">
-			The columns of the table, in order: the [member DataTableSchema.columns] of [member schema]. Setting them prints an error and changes nothing if an entry is [code]null[/code] or two columns have the same name; otherwise it sets the columns of the schema (creating the table's own schema if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
-			[b]Note:[/b] Not saved on its own: the columns are saved with [member schema].
+		<member name="columns" type="DataLayoutColumn[]" setter="set_columns" getter="get_columns" default="[]">
+			The columns of the table, in order: the [member DataLayout.columns] of [member layout]. Setting them prints an error and changes nothing if an entry is [code]null[/code] or two columns have the same name; otherwise it sets the columns of the layout (creating the table's own layout if it has none); cells of a column that stays, or of a column with the same name, are kept and converted. The getter returns a copy of the list, so change it and assign it back.
+			[b]Note:[/b] Not saved on its own: the columns are saved with [member layout].
 		</member>
 		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column">
-			The column whose cells are the row keys: [method find_row], [method get_value] and the row header of [DataTableGrid] use it, and keyed formats write it as a dictionary of records. A proxy to [member DataTableSchema.key_column] of [member schema]: without a schema the table's own schema is created, and a saved schema shared with other tables is duplicated first, so the other tables do not change. Only [String], [StringName], [int] and untyped columns can be key columns; an unknown column or another type prints an error. Empty: no key column. [method rename_column] keeps it on the renamed column.
+			The column whose cells are the row keys: [method find_row], [method get_value] and the row header of [DataTableGrid] use it, and keyed formats write it as a dictionary of records. A proxy to [member DataLayout.key_column] of [member layout]: without a layout the table's own layout is created, and a saved layout shared with other tables is duplicated first, so the other tables do not change. Only [String], [StringName], [int] and untyped columns can be key columns; an unknown column or another type prints an error. Empty: no key column. [method rename_column] keeps it on the renamed column.
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
 			The name of one row, such as [code]Item[/code]. Formats that name each row use it, such as an XML element per row. Empty: the format's default.
 		</member>
 		<member name="rows" type="Dictionary[]" setter="set_rows" getter="get_rows">
 			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.
-		</member>
-		<member name="schema" type="DataTableSchema" setter="set_schema" getter="get_schema">
-			The columns of the table: one [DataTableColumn] per column, in column order. [code]null[/code] in a new table: the first [method add_column] (or [method create_from_records]) creates the table's own schema, which is copied with the table by [method Resource.duplicate]. Assign a saved [DataTableSchema] to share the columns between tables. When a schema is assigned, the cells of each column follow the column of the same name. Setting [code]null[/code] removes all columns.
 		</member>
 		<member name="table_name" type="StringName" setter="set_table_name" getter="get_table_name" default="&amp;&quot;&quot;">
 			The name of the table, such as [code]Items[/code]. Formats that name their tables use it, such as a YAML or TOML key, an XML root element, an INI section prefix or a database table. Empty: the format's default.
@@ -432,7 +426,7 @@
 		</signal>
 		<signal name="columns_changed">
 			<description>
-				Emitted when a column was added, removed, renamed or retyped, or when [member schema] changed. The cells of every row may have moved.
+				Emitted when a column was added, removed, renamed or retyped, or when [member layout] changed. The cells of every row may have moved.
 			</description>
 		</signal>
 		<signal name="rows_inserted">

@@ -113,8 +113,7 @@
 		<method name="load_table">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="schema" type="DataTableSchema" default="null" />
-			<param index="2" name="options" type="SerializerOptions" default="null" />
+			<param index="1" name="layout" type="DataLayout" default="null" />
 			<description>
 				Loads the file at [param path] in the background into a new [member table]: a worker thread opens it with a [DataTableReader] (JSON, YAML, TOML, INI and XML are parsed there; the status shows "Reading" and the progress stays [code]0[/code] until then) and reads chunks of 4096 rows; the first rows show after the first chunk. Returns [constant @GlobalScope.ERR_FILE_NOT_FOUND] or [constant @GlobalScope.ERR_FILE_UNRECOGNIZED] at once, before a running load is touched; every other result, also an error of opening the file, comes with [signal load_finished]. A running load is cancelled first ([signal load_finished] with [constant @GlobalScope.ERR_SKIP]); setting [member table] cancels it too. While loading, the grid is not editable or sortable, search is read-only, and [kbd]Esc[/kbd] calls [method cancel_load]. Web builds without threads load 4 ms per frame on the main thread.
 			</description>
@@ -180,7 +179,7 @@
 			If [code]true[/code], the toolbar is shown.
 		</member>
 		<member name="undo_redo" type="UndoRedo" setter="set_undo_redo" getter="get_undo_redo">
-			The history that records the edits, or [code]null[/code] for none (the default). While it is set, the container applies all edits of the grid ([member DataTableGrid.commit_edits] is turned off) and records them as undo steps; setting [code]null[/code] gives [member DataTableGrid.commit_edits] back. The container does not own the history: set [code]null[/code] first, then free it yourself (if it is freed first, the container gives [member DataTableGrid.commit_edits] back on the next edit). Setting a new [member table] clears the history. Undoing a column removal or a column retype restores the cells, and a removed column gets its [DataTableColumn] settings back. Do not set [member DataTableGrid.commit_edits] to [code]true[/code] yourself while the history is set; edits would be applied twice.
+			The history that records the edits, or [code]null[/code] for none (the default). While it is set, the container applies all edits of the grid ([member DataTableGrid.commit_edits] is turned off) and records them as undo steps; setting [code]null[/code] gives [member DataTableGrid.commit_edits] back. The container does not own the history: set [code]null[/code] first, then free it yourself (if it is freed first, the container gives [member DataTableGrid.commit_edits] back on the next edit). Setting a new [member table] clears the history. Undoing a column removal or a column retype restores the cells, and a removed column gets its [DataLayoutColumn] back. Do not set [member DataTableGrid.commit_edits] to [code]true[/code] yourself while the history is set; edits would be applied twice.
 		</member>
 	</members>
 	<signals>

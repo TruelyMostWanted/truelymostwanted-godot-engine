@@ -198,7 +198,6 @@
 		<method name="is_pageable" qualifiers="static">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns [code]true[/code] if a file of this format can be opened as a [DataTableView]: CSV, JSON and binary tables in the rows layout.
 			</description>
@@ -212,7 +211,6 @@
 		<method name="needs_view" qualifiers="static">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns [code]true[/code] if the file is pageable and its estimate ([method estimate_table_bytes]) is above [method get_memory_budget]. A budget of [code]0[/code] never pages.
 			</description>
@@ -220,12 +218,9 @@
 		<method name="open">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="schema" type="DataTableSchema" default="null" />
-			<param index="3" name="text_format" type="Resource" default="null" />
+			<param index="1" name="layout" type="DataLayout" default="null" />
 			<description>
 				Opens the file and starts indexing it in the background ([constant STATE_INDEXING]); [signal state_changed] tells when the first page is ready. Returns [constant @GlobalScope.ERR_UNAVAILABLE] if the format cannot be paged, and the error of the file otherwise.
-				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="register_row_alias">

@@ -58,5 +58,8 @@
 		<member name="columns" type="DataLayoutColumn[]" setter="set_columns" getter="get_columns" default="[]">
 			The ordered columns.
 		</member>
+		<member name="key_column" type="StringName" setter="set_key_column" getter="get_key_column" default="&amp;&quot;&quot;">
+			The name of the column whose values identify a record, or empty for none. It must be a column of the layout with a [String] or [int] type. [member DataTable.key_column] is a proxy to it.
+		</member>
 	</members>
 </class>
