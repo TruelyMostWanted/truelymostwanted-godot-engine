@@ -717,16 +717,15 @@ int64_t DataTableView::estimate_table_bytes(const String &p_path) {
 }
 
 bool DataTableView::is_pageable(const String &p_path, const Ref<SerializerOptions> &p_options) {
-	switch (DataTable::get_format_from_path(p_path)) {
-		case DataTable::FORMAT_CSV:
-		case DataTable::FORMAT_JSON:
-			return true;
-		case DataTable::FORMAT_BINARY:
-			// The columns layout stores a column after the other: no row can be read alone.
-			return p_options.is_null() || p_options->get_binary_layout() != SerializerOptions::TABLE_LAYOUT_COLUMNS;
-		default:
-			return false;
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "csv" || extension == "tsv" || extension == "json") {
+		return DataTable::get_row_cursor_opener(p_path) != nullptr;
 	}
+	if (DataTable::get_format_from_path(p_path) == DataTable::FORMAT_BINARY) {
+		// The columns layout stores a column after the other: no row can be read alone.
+		return p_options.is_null() || p_options->get_binary_layout() != SerializerOptions::TABLE_LAYOUT_COLUMNS;
+	}
+	return false;
 }
 
 bool DataTableView::needs_view(const String &p_path, const Ref<SerializerOptions> &p_options) {
@@ -793,15 +792,14 @@ Error DataTableView::open(const String &p_path, const Ref<SerializerOptions> &p_
 	if (!FileAccess::exists(p_path)) {
 		return ERR_FILE_NOT_FOUND;
 	}
-	if (DataTable::get_format_from_path(p_path) == DataTable::FORMAT_MAX) {
+	if (DataTable::get_row_cursor_opener(p_path) == nullptr) {
 		return ERR_FILE_UNRECOGNIZED;
 	}
 	if (!is_pageable(p_path, p_options)) {
 		return ERR_UNAVAILABLE;
 	}
 	path = p_path;
-	const DataTable::Format format = DataTable::get_format_from_path(p_path);
-	read_only = format == DataTable::FORMAT_CSV || format == DataTable::FORMAT_JSON;
+	read_only = DataTable::get_format_from_path(p_path) != DataTable::FORMAT_BINARY; // Only .gdtable has a writer.
 	options = p_options;
 	text_format = p_text_format;
 	schema = p_schema;
@@ -1273,7 +1271,7 @@ Error DataTableView::_check_editable() const {
 		return ERR_UNAVAILABLE;
 	}
 	if (read_only) {
-		ERR_PRINT(vformat("\"%s\" is a text file opened in pages: it is read-only, because no writer keeps its text. Raise filesystem/data_tables/memory_budget_mb to edit it, or convert it to a .gdtable.", path));
+		ERR_PRINT(vformat("\"%s\" is a text file opened in pages: it is read-only, because no writer keeps its text. Raise filesystem/data_tables/memory_budget_mb to edit it, or read it with its Deserializer and write it with its Serializer.", path));
 		return ERR_UNAVAILABLE;
 	}
 	return state == STATE_READY ? OK : ERR_BUSY;

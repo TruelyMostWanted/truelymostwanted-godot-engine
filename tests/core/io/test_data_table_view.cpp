@@ -61,8 +61,7 @@ static String write_table(const String &p_name, int p_rows) {
 }
 
 // The same rows as write_table() as a .gdtable (a CSV view is read-only); `r_table` is the table the file holds.
-static String write_gdtable(const String &p_name, int p_rows, Ref<DataTable> *r_table = nullptr) {
-	const String path = TestUtils::get_temp_path(p_name);
+static Ref<DataTable> make_table(int p_rows) {
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("id", Variant::INT);
@@ -79,6 +78,12 @@ static String write_gdtable(const String &p_name, int p_rows, Ref<DataTable> *r_
 		values["ratio"] = (row * 13) % 17 * 0.5;
 		table->add_row(values);
 	}
+	return table;
+}
+
+static String write_gdtable(const String &p_name, int p_rows, Ref<DataTable> *r_table = nullptr) {
+	const String path = TestUtils::get_temp_path(p_name);
+	const Ref<DataTable> table = make_table(p_rows);
 	REQUIRE(table->save(path) == OK);
 	if (r_table) {
 		*r_table = table;
@@ -170,8 +175,7 @@ TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 
 TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 	const String path = write_table("view_sort.csv", 700);
-	const Ref<DataTable> full = DataTable::load_table(path);
-	REQUIRE(full.is_valid());
+	const Ref<DataTable> full = make_table(700); // The rows of write_table().
 	for (const bool threaded : { false, true }) {
 		Ref<DataTableView> view = open_view(path, threaded, 64);
 		// The int column with absent cells, the string column with ties and equal prefixes, the float column.
@@ -190,7 +194,7 @@ TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 
 TEST_CASE("[DataTableView] Filters rows and sorts the matches") {
 	const String path = write_table("view_filter.csv", 400);
-	const Ref<DataTable> full = DataTable::load_table(path);
+	const Ref<DataTable> full = make_table(400);
 	Ref<DataTableView> view = open_view(path, false, 50);
 	CHECK(view->filter("Common_PREFIX_a", 1, false) == OK);
 	wait_ready(view, false);
@@ -379,9 +383,7 @@ TEST_CASE("[DataTableView] Edits and saves a binary table row by row") {
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path)));
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 	check_same_rows(view, expected);
-	const Ref<DataTable> saved = DataTable::load_table(path);
-	REQUIRE(saved.is_valid());
-	CHECK(saved->to_text(DataTable::FORMAT_CSV) == expected->to_text(DataTable::FORMAT_CSV));
+	check_same_rows(open_view(path, false, 50), expected); // The file holds the same rows.
 	// The sort and filter of the view stay across a save.
 	CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
 	wait_ready(view, false);
@@ -421,7 +423,7 @@ TEST_CASE("[DataTableView] A failed save keeps the file and the edits") {
 	DirAccess::remove_absolute(blocked);
 	CHECK(view->save() == OK);
 	CHECK(view->get_generation() == 1);
-	CHECK(int(DataTable::load_table(path)->get_cell(2, 2)) == 777);
+	CHECK(int(open_view(path, false, 50)->get_table()->get_cell(2, 2)) == 777);
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 }
 

@@ -82,7 +82,6 @@ private:
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
 	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
-	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
@@ -269,12 +268,8 @@ public:
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
 
-	// Formats. The text written is canonical: no comments, the order and indent of the options.
-	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
-	PackedByteArray to_bytes(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
-	static Ref<DataTable> create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	static Ref<DataTable> create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	// The format from the file extension. The current schema gives the types of the matching columns.
+	// C++ only (the .gdtable resource loader and saver, SQLite): the codec of the file extension, binary or SQLite. The current
+	// schema gives the types of the matching columns.
 	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
 	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
 	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
@@ -284,13 +279,6 @@ public:
 		last_load_error = String();
 		return error;
 	}
-	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	// The tables of a file in file order (#728): the INI section prefixes, the SQLite tables. Empty for a format with one
-	// table per file or a file that cannot be read. `table_name` selects one of them for load().
-	static PackedStringArray get_file_table_names(const String &p_path);
-	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
-	String get_format_issue(Format p_format) const;
-
 	// Codecs (C++ only): modules register theirs at initialization and remove them at uninitialization.
 	static void register_codec(Format p_format, const DataTableCodec &p_codec);
 	static void unregister_codec(Format p_format);

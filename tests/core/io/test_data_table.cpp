@@ -352,34 +352,6 @@ TEST_CASE("[DataTable] Records round trip") {
 	CHECK(numbered->get_cell(0, 1) == Variant(true));
 }
 
-TEST_CASE("[DataTable] CSV conversion") {
-	const String text = "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",lots\n";
-	Ref<DataTableSchema> schema = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::INT }, { "hp", (int)Variant::INT } });
-	ERR_PRINT_OFF;
-	Ref<DataTable> table = DataTable::create_from_text(text, DataTable::FORMAT_CSV, schema);
-	ERR_PRINT_ON;
-	REQUIRE(table.is_valid());
-	CHECK(table->get_column_count() == 3);
-	CHECK(table->get_column_type(0) == Variant::INT);
-	CHECK(table->get_column_type(1) == Variant::STRING);
-	CHECK(table->get_cell(0, 2) == Variant(40));
-	CHECK_FALSE(table->has_cell(1, 2));
-	CHECK_FALSE(table->has_cell(2, 2));
-	CHECK(table->get_cell(2, 1) == Variant(""));
-	// The fields are copies: the table can change its columns without changing the schema.
-	CHECK(table->get_schema() != schema);
-	CHECK(table->get_schema()->get_column("id")->is_required());
-
-	CHECK(table->to_text(DataTable::FORMAT_CSV) == "id,name,hp\n1,Archer,40\n2,Knight,\n3,\"\",\n");
-
-	Ref<CSV> csv_format;
-	csv_format.instantiate();
-	csv_format->set_headers(false);
-	Ref<DataTable> unnamed = DataTable::create_from_text("a,b\n", DataTable::FORMAT_CSV, Ref<DataTableSchema>(), Ref<SerializerOptions>(), csv_format);
-	CHECK(unnamed->get_column_name(1) == StringName("column_2"));
-	CHECK(unnamed->get_cell(0, 1) == Variant("b"));
-}
-
 TEST_CASE("[DataTable] Validate through the schema") {
 	Ref<DataTable> table = make_units();
 	CHECK(table->validate()->is_valid());

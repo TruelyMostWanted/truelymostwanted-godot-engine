@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "tests/core/io/test_data_table_files.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_record_fast_scan)
@@ -56,8 +57,8 @@ namespace TestRecordFastScan {
 // `p_valid`: the file must load (the case does not pass by failing the same way in both modes).
 static void check_same(const String &p_name, const String &p_text, bool p_valid = false) {
 	const String extension = p_name.get_extension();
-	if (extension == "yaml" || extension == "toml") {
-		return; // The whole-file formats have no DataTable codec; their readers are checked by check_same_error().
+	if (extension != "csv" && extension != "tsv" && extension != "json") {
+		return; // Only CSV and JSON have a row cursor; the other readers are checked by check_same_error().
 	}
 	const String path = TestUtils::get_temp_path(p_name);
 	{
@@ -69,9 +70,9 @@ static void check_same(const String &p_name, const String &p_text, bool p_valid 
 		ERR_PRINT_OFF;
 	}
 	RecordReader::fast_scan = false;
-	const Ref<DataTable> generic = DataTable::load_table(path);
+	const Ref<DataTable> generic = TestDataTableFiles::read_table(path);
 	RecordReader::fast_scan = true;
-	const Ref<DataTable> fast = DataTable::load_table(path);
+	const Ref<DataTable> fast = TestDataTableFiles::read_table(path);
 	ERR_PRINT_ON;
 	REQUIRE(generic.is_valid() == fast.is_valid());
 	if (p_valid) {

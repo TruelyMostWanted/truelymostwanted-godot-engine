@@ -35,9 +35,6 @@
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
-class RecordReader;
-class RecordWriter;
-
 // The rows a codec writes: a DataTable, or any other row container (a typed array, #497).
 class DataTableRowSource {
 public:
@@ -147,30 +144,11 @@ struct DataTableCodec {
 	// Writes the key column as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
 	bool keyed = false;
 
-	Error (*read_text)(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
-	Error (*write_text)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) = nullptr;
 	Error (*read_bytes)(const PackedByteArray &p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;
 	Error (*read_file)(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_file)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) = nullptr;
-	// The tables of a file in file order (INI section prefixes, SQLite tables), for DataTable.get_file_table_names() (#728).
-	// Null: the format holds one table per file.
-	Error (*get_table_names)(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) = nullptr;
-	// The record reader and writer of a text format (new instances): files, bytes and text are
-	// read and written through them, and DataTableReader streams the file with the reader.
-	Ref<RecordReader> (*create_reader)() = nullptr;
-	Ref<RecordWriter> (*create_writer)() = nullptr;
 };
-
-// Reading and writing a table through the record reader and writer of a format.
-namespace DataTableRecordIO {
-// Reads every record of an opened reader into the sink; sets the table, row and key names of the context.
-Error read(RecordReader &r_reader, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
-// Opens the reader of the codec on a file (`p_bytes` null) or on bytes and reads it.
-Error read_with(const DataTableCodec &p_codec, const String &p_path, const PackedByteArray *p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink);
-// Writes the rows to an opened writer (column names, table name, key column from the context) and closes it.
-Error write(RecordWriter &r_writer, const DataTableRowSource &p_source, DataTableCodecContext &r_context, bool p_keyed);
-} //namespace DataTableRecordIO
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.
 namespace DataTableRecords {

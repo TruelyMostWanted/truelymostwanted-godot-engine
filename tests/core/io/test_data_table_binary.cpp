@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "tests/core/io/test_data_table_files.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_data_table_binary)
@@ -37,6 +38,7 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -87,12 +89,28 @@ static void check_same(const Ref<DataTable> &p_table, const Ref<DataTable> &p_ex
 	}
 }
 
+// The bytes of a table in a layout, and back (through a temp file: the in-memory forms are gone).
 static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
-	return p_table->to_bytes(DataTable::FORMAT_BINARY, layout(p_layout));
+	const String path = TestUtils::get_temp_path("binary_bytes.gdtable");
+	if (p_table->save(path, layout(p_layout)) != OK) {
+		DirAccess::remove_absolute(path);
+		return PackedByteArray(); // A table the format refuses has no bytes.
+	}
+	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
+	DirAccess::remove_absolute(path);
+	return bytes;
 }
 
 static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
-	return DataTable::create_from_bytes(p_bytes, DataTable::FORMAT_BINARY, p_schema, layout(p_layout));
+	const String path = TestUtils::get_temp_path("binary_bytes.gdtable");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(p_bytes);
+	}
+	const Ref<DataTable> table = TestDataTableFiles::load_table(path, p_schema, layout(p_layout));
+	DirAccess::remove_absolute(path);
+	return table;
 }
 
 // Removes its temp file at the end of the scope, also when a REQUIRE fails.
@@ -122,7 +140,6 @@ static String write_file(const String &p_name, const PackedByteArray &p_bytes) {
 TEST_CASE("[DataTable][Binary] Round trip in both table layouts, without a schema") {
 	const Ref<DataTable> items = make_items();
 	CHECK(DataTable::get_format_from_path("res://items.gdtable") == DataTable::FORMAT_BINARY);
-	CHECK(items->get_format_issue(DataTable::FORMAT_BINARY).is_empty());
 	check_same(from_bytes(to_bytes(items)), items);
 	check_same(from_bytes(to_bytes(items, SerializerOptions::TABLE_LAYOUT_COLUMNS)), items);
 }
@@ -192,9 +209,9 @@ TEST_CASE("[DataTable][Binary] Save and load by extension") {
 	const TempFile temp("items.gdtable");
 	const String path = temp.path;
 	REQUIRE(items->save(path) == OK);
-	check_same(DataTable::load_table(path), items);
+	check_same(TestDataTableFiles::load_table(path), items);
 	REQUIRE(items->save(path, layout(SerializerOptions::TABLE_LAYOUT_COLUMNS)) == OK);
-	check_same(DataTable::load_table(path), items);
+	check_same(TestDataTableFiles::load_table(path), items);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
@@ -341,12 +358,11 @@ TEST_CASE("[DataTableReader] CSV streams through CSVRecordReader, typed by a sch
 TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets properties") {
 	const TempFile temp("reader.json");
 	const String path = temp.path;
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("name", Variant::STRING);
-	table->add_column("Count", Variant::INT);
-	table->add_row(Dictionary{ { "name", "Hp" }, { "Count", 3 } });
-	REQUIRE(table->save(path) == OK);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"name\": \"Hp\", \"Count\": 3}]\n");
+	}
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
@@ -600,7 +616,7 @@ TEST_CASE("[DataTable][Binary] Cells that span the read buffer, in both layouts,
 	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
 		const TempFile temp("wide.gdtable");
 		REQUIRE(wide->save(temp.path, layout(file_layout)) == OK);
-		check_same(DataTable::load_table(temp.path), wide);
+		check_same(TestDataTableFiles::load_table(temp.path), wide);
 		check_same(from_bytes(to_bytes(wide, file_layout)), wide);
 
 		Ref<DataTableReader> reader;
@@ -698,7 +714,7 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 	int formats_tested = 0;
 	for (int format = 0; format < DataTable::FORMAT_MAX; format++) {
 		const DataTableCodec *codec = DataTable::get_codec(DataTable::Format(format));
-		if (codec == nullptr || !table->get_format_issue(DataTable::Format(format)).is_empty() || DataTable::Format(format) == DataTable::FORMAT_INI) {
+		if (codec == nullptr) {
 			continue;
 		}
 		const TempFile temp("flyweight." + String(codec->extensions).get_slicec(',', 0));
@@ -742,8 +758,8 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 		CHECK(reader->get_row_index() == 1);
 	}
 	flyweight_stop_after = -1;
-	// JSON, CSV, XML and binary are in core (INI is skipped above); YAML, TOML and SQLite come from modules.
-	int formats_expected = 4;
+	// Binary is in core; SQLite comes from a module (the text formats have no DataTable codec any more).
+	int formats_expected = 1;
 #ifdef MODULE_SQLITE_ENABLED
 	formats_expected++;
 #endif // MODULE_SQLITE_ENABLED
@@ -795,7 +811,23 @@ TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmap
 	}
 	for (const char *extension : { "gdtable", "json" }) {
 		const TempFile temp(String("columns.") + extension);
-		REQUIRE(table->save(temp.path) == OK);
+		if (String(extension) == "json") {
+			Array records;
+			for (int row = 0; row < table->get_row_count(); row++) {
+				Dictionary record;
+				for (int column = 0; column < table->get_column_count(); column++) {
+					if (table->has_cell(row, column)) {
+						record[String(table->get_column_name(column))] = column == 4 ? Variant(String(table->get_cell(row, column))) : table->get_cell(row, column);
+					}
+				}
+				records.push_back(record);
+			}
+			Ref<FileAccess> file = FileAccess::open(temp.path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(JSON::stringify(records, "", false));
+		} else {
+			REQUIRE(table->save(temp.path) == OK);
+		}
 		Ref<DataTableReader> reader;
 		reader.instantiate();
 		REQUIRE(reader->open(temp.path, Ref<SerializerOptions>(), table->get_schema()) == OK);
@@ -894,6 +926,38 @@ TEST_CASE("[DataTable] set_column_values() and get_absent_cells() round-trip typ
 	CHECK(copy->set_column_values(1, source->get_column_values(1), PackedInt64Array({ 0 })) == ERR_PARAMETER_RANGE_ERROR);
 	ERR_PRINT_ON;
 	CHECK(copy->get_row_count() == 70);
+}
+
+TEST_CASE("[DataTable][Binary] A .gdtable 1.0 file loads and the key flag is version 1.1") {
+	Ref<DataTable> armor = DataTable::create_matrix(Array{ "Fire", "Ice" }, PackedStringArray{ "Plate", "Leather" }, Variant::FLOAT, 1.0, "Damage");
+	armor->set_value("Fire", "Plate", 0.5);
+	PackedByteArray bytes = to_bytes(armor);
+	REQUIRE(bytes.size() > 8);
+	CHECK(bytes[6] == 1); // Minor version.
+	bytes.set(6, 0);
+	const Ref<DataTable> old = from_bytes(bytes);
+	REQUIRE(old.is_valid());
+	CHECK(old->get_row_count() == 2);
+}
+
+TEST_CASE("[DataTable][Binary] Two key flags in a .gdtable file: the first wins") {
+	const Ref<DataTable> levels = DataTable::create_matrix(Array{ 1, 2 }, PackedStringArray{ "hp" }, Variant::INT, 5, "Level", Variant::INT);
+	REQUIRE(levels.is_valid());
+	PackedByteArray bytes = to_bytes(levels);
+	// The column header is: length (4 bytes), name, type (1 byte), flags (1 byte). Flag the `hp` column as a key too.
+	const uint8_t name[] = { 'h', 'p' };
+	int flags_at = -1;
+	for (int i = 4; i + 4 < bytes.size() && flags_at == -1; i++) {
+		if (bytes[i] == name[0] && bytes[i + 1] == name[1] && bytes[i - 4] == 2 && bytes[i - 3] == 0) {
+			flags_at = i + 3;
+		}
+	}
+	REQUIRE(flags_at != -1);
+	bytes.set(flags_at, bytes[flags_at] | 8); // COLUMN_KEY.
+	const Ref<DataTable> back = from_bytes(bytes);
+	REQUIRE(back.is_valid());
+	CHECK(back->get_key_column() == StringName("Level"));
+	CHECK(back->find_row(2) == 1);
 }
 
 } // namespace TestDataTableBinary

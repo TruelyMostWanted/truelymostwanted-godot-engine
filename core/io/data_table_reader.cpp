@@ -35,45 +35,6 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
-// The formats without a cursor: the file is read once into a table, whose rows are then iterated.
-class DataTableWholeCursor : public DataTableRowCursor {
-	Ref<DataTable> table;
-	int64_t row = 0;
-
-public:
-	explicit DataTableWholeCursor(const Ref<DataTable> &p_table) :
-			table(p_table) {}
-
-	virtual int get_column_count() const override { return table->get_column_count(); }
-	virtual StringName get_column_name(int p_column) const override { return table->get_column_name(p_column); }
-	virtual Variant::Type get_column_type(int p_column) const override { return table->get_column_type(p_column); }
-	virtual int64_t get_row_count() const override { return table->get_row_count(); }
-	virtual bool is_eof() const override { return row >= table->get_row_count(); }
-
-	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override {
-		if (is_eof()) {
-			return ERR_FILE_EOF;
-		}
-		r_sink.add_row();
-		for (int column = 0; column < table->get_column_count(); column++) {
-			if (table->has_cell(row, column)) {
-				r_sink.set_cell(column, table->get_cell(row, column));
-			}
-		}
-		row++;
-		return OK;
-	}
-
-	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
-		if (p_row < 0 || p_row > table->get_row_count()) {
-			r_context.error = vformat("Row %d is outside the %d rows.", p_row, table->get_row_count());
-			return ERR_PARAMETER_RANGE_ERROR;
-		}
-		row = p_row;
-		return OK;
-	}
-};
-
 int DataTableRowCapture::add_column(const StringName &p_name, Variant::Type p_type) {
 	for (uint32_t i = 0; i < names.size(); i++) {
 		if (names[i] == p_name) {
@@ -151,50 +112,17 @@ Variant::Type DataTableReader::_get_column_type(int p_column) const {
 
 DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
-	if (const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path)) {
-		DataTableRowCursor *opened = opener(path, context);
-		if (opened) {
-			text_cells = opened->has_text_cells();
-			float_numbers = opened->has_float_numbers();
-		}
-		// A file the opener cannot read may still be a legacy file of a codec (a CSV with a key corner cell).
-		const DataTable::Format legacy_format = DataTable::get_format_from_path(path);
-		const DataTableCodec *legacy = legacy_format == DataTable::FORMAT_MAX ? nullptr : DataTable::get_codec(legacy_format);
-		if (opened || legacy == nullptr || !legacy->create_reader) {
-			return opened;
-		}
-		context.error = String();
-	}
-	const DataTable::Format format = DataTable::get_format_from_path(path);
-	const DataTableCodec *codec = DataTable::get_codec(format);
-	if (codec == nullptr) {
+	const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path);
+	if (opener == nullptr) {
 		context.error = "No DataTable format reads the file.";
 		return nullptr;
 	}
-	text_cells = codec->text_cells;
-	float_numbers = codec->float_numbers;
-	if (codec->create_reader) {
-		Ref<RecordReader> reader = codec->create_reader();
-		reader->set_extension(path.get_extension().to_lower());
-		if (reader->open_file(path, context.options, context.format) != OK) {
-			context.error = reader->get_error_message();
-			return nullptr;
-		}
-		if (reader->is_keyed()) {
-			context.key_column = reader->get_key_name();
-		}
-		return memnew(RecordReaderCursor(reader));
+	DataTableRowCursor *opened = opener(path, context);
+	if (opened) {
+		text_cells = opened->has_text_cells();
+		float_numbers = opened->has_float_numbers();
 	}
-	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options, context.format);
-	if (table.is_null()) {
-		context.error = "The file cannot be read as a table.";
-		return nullptr;
-	}
-	context.key_column = table->get_key_column();
-	// The table has typed its cells already.
-	text_cells = false;
-	float_numbers = false;
-	return memnew(DataTableWholeCursor(table));
+	return opened;
 }
 
 Error DataTableReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {

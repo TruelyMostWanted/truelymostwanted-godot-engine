@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "tests/core/io/test_data_table_files.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_record_bench)
@@ -36,7 +37,7 @@ TEST_FORCE_LINK(test_record_bench)
 #include "core/io/file_access.h"
 #include "core/os/os.h"
 
-// Load benchmark of #597: the full load (DataTable::load_table()) per format and row count. Skipped in normal runs, start it with --no-skip. Does nothing unless BENCH597_MODE
+// Load benchmark of #597: the full load (TestDataTableFiles::load_table()) per format and row count. Skipped in normal runs, start it with --no-skip. Does nothing unless BENCH597_MODE
 // is set. Modes: GEN (write items_<rows>.<format> into BENCH597_DIR), LOAD (median of 5 loads per file, ms).
 // BENCH597_FORMATS and BENCH597_ROWS are comma separated lists.
 namespace TestRecordBench {
@@ -99,7 +100,7 @@ TEST_CASE("[Bench597] Load benchmark (only with BENCH597_MODE set)" * doctest::s
 			int64_t checksum = 0;
 			for (int run = 0; run < 6; run++) {
 				const uint64_t start = os->get_ticks_usec();
-				const Ref<DataTable> table = DataTable::load_table(path);
+				const Ref<DataTable> table = TestDataTableFiles::read_table(path);
 				REQUIRE(table.is_valid());
 				const double ms = (os->get_ticks_usec() - start) / 1000.0;
 				if (run > 0) {

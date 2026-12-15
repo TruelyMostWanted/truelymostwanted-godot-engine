@@ -40,7 +40,7 @@
 
 // One table of a database: `CREATE TABLE <table_name>` with the column types (INT -> INTEGER, FLOAT -> REAL, STRING ->
 // TEXT, BOOL -> BOOLEAN, other Godot types by their name, stored as text), the key column as PRIMARY KEY, absent cells
-// as NULL. to_text() writes the same as an SQL script; to_bytes() and create_from_bytes() use the database file image.
+// as NULL.
 
 static String _sqlite_name(const String &p_name) {
 	return "\"" + p_name.replace("\"", "\"\"") + "\"";
@@ -428,16 +428,6 @@ static Error _sqlite_write_file(const DataTableRowSource &p_source, DataTableCod
 	return database.is_valid() ? _sqlite_write_rows(database->get_handle(), p_source, r_context, true) : ERR_CANT_OPEN;
 }
 
-static Error _sqlite_get_table_names(const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) {
-	const Ref<SQLiteDatabase> database = _sqlite_open(p_path, SQLiteDatabase::OPEN_MODE_READ_ONLY, r_context);
-	if (database.is_null()) {
-		return ERR_CANT_OPEN;
-	}
-	r_names = database->get_table_names();
-	database->close();
-	return OK;
-}
-
 static Error _sqlite_read_bytes(const PackedByteArray &p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
 	const Ref<SQLiteDatabase> database = _sqlite_open(":memory:", SQLiteDatabase::OPEN_MODE_CREATE, r_context);
 	if (database.is_null()) {
@@ -471,99 +461,14 @@ static Error _sqlite_write_bytes(const DataTableRowSource &p_source, DataTableCo
 	return OK;
 }
 
-static int _sqlite_authorize(void *, int p_action, const char *p_table, const char *, const char *, const char *) {
-	switch (p_action) {
-		case SQLITE_UPDATE: // CREATE TABLE updates the schema table.
-			return p_table && String(p_table).begins_with("sqlite_") ? SQLITE_OK : SQLITE_DENY;
-		case SQLITE_CREATE_TABLE:
-		case SQLITE_CREATE_INDEX:
-		case SQLITE_INSERT:
-		case SQLITE_SELECT:
-		case SQLITE_READ:
-			return SQLITE_OK;
-		default:
-			return SQLITE_DENY;
-	}
-}
-
-static Error _sqlite_read_text(const String &p_text, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
-	const Ref<SQLiteDatabase> database = _sqlite_open(":memory:", SQLiteDatabase::OPEN_MODE_CREATE, r_context);
-	if (database.is_null()) {
-		return ERR_CANT_OPEN;
-	}
-	// Text from a file or a download is no trusted script: only CREATE TABLE, INSERT and SELECT run (no ATTACH, PRAGMA, ...).
-	sqlite3_set_authorizer(database->get_handle(), &_sqlite_authorize, nullptr);
-	const int result = sqlite3_exec(database->get_handle(), p_text.utf8().get_data(), nullptr, nullptr, nullptr);
-	sqlite3_set_authorizer(database->get_handle(), nullptr, nullptr);
-	if (result != SQLITE_OK) {
-		r_context.error = result == SQLITE_AUTH ? String("The SQL text may only hold CREATE TABLE, INSERT and SELECT statements.") : String::utf8(sqlite3_errmsg(database->get_handle()));
-		return ERR_PARSE_ERROR;
-	}
-	return _sqlite_read_rows(database->get_handle(), r_context, r_sink);
-}
-
-static void _sqlite_literal(StringBuilder &r_sql, const Variant &p_value) {
-	switch (p_value.get_type()) {
-		case Variant::NIL:
-			r_sql += "NULL";
-			break;
-		case Variant::BOOL:
-			r_sql += (bool)p_value ? "1" : "0";
-			break;
-		case Variant::INT:
-			r_sql += itos(p_value);
-			break;
-		case Variant::FLOAT: {
-			const double number = p_value;
-			if (Math::is_nan(number)) {
-				r_sql += "NULL";
-			} else if (Math::is_inf(number)) {
-				r_sql += number > 0 ? "9e999" : "-9e999";
-			} else {
-				r_sql += String::num_scientific(number);
-			}
-		} break;
-		default:
-			r_sql += "'" + DataTable::value_to_text(p_value).replace("'", "''") + "'";
-			break;
-	}
-}
-
-static Error _sqlite_write_text(const DataTableRowSource &p_source, DataTableCodecContext &r_context, String &r_text) {
-	const String table = _sqlite_name(r_context.get_table_name_or_default());
-	const int column_count = p_source.get_column_count();
-	if (column_count == 0) {
-		r_context.error = "A table without columns cannot be written as SQLite.";
-		return ERR_INVALID_DATA;
-	}
-	StringBuilder sql;
-	sql += _sqlite_create_statement(p_source, r_context, false) + ";\n";
-	Variant value;
-	for (int row = 0; row < p_source.get_row_count(); row++) {
-		sql += "INSERT INTO " + table + " VALUES (";
-		for (int column = 0; column < column_count; column++) {
-			if (column > 0) {
-				sql += ", ";
-			}
-			_sqlite_literal(sql, p_source.get_cell(row, column, value) ? value : Variant());
-		}
-		sql += ");\n";
-	}
-	r_text = sql.as_string();
-	return OK;
-}
-
 void register_sqlite_data_table_codec() {
 	DataTableCodec codec;
 	codec.extensions = "db,sqlite,sqlite3";
 	codec.flat = true;
-	codec.read_text = &_sqlite_read_text;
-	codec.write_text = &_sqlite_write_text;
 	codec.read_bytes = &_sqlite_read_bytes;
 	codec.write_bytes = &_sqlite_write_bytes;
 	codec.read_file = &_sqlite_read_file;
 	codec.write_file = &_sqlite_write_file;
-	codec.get_table_names = &_sqlite_get_table_names;
 	DataTable::register_codec(DataTable::FORMAT_SQLITE, codec);
 	DataTable::register_row_cursor(codec.extensions, &_sqlite_open_cursor);
 }
