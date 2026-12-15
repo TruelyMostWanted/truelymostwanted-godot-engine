@@ -770,7 +770,7 @@ der Regel (kein riesiger `Tree`) bleibt erfüllt. Neue Tabellen-Ansichten nehmen
 page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per_page"));
 ```
 
-**Truely** · `editor/data/file_data_tables_dock.cpp`, `editor/data/file_data_tree_dock.cpp` (#873, #875): the two data docks, **Tables** and **Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one action of the file's history (`DataTableActions`).
+**Truely** · `editor/data/file_data_tables_dock.cpp`, `editor/data/file_data_tree_dock.cpp` (#873, #875): the two data docks, **Tables** and **Tree**, show every table without pages. Both put an `EditorDataTableGrid` into a `DataTableContainer` (toolbar, search, status line, empty text), set no `undo_redo` of their own and answer the grid's signals; every edit is one step of the history of the file's `EditorDataDocument`.
 
 - **One data holder:** `DataTable` (core) holds the rows; the codecs of #526 read and write them. `DataFileTable` (editor, internal) links a file to its table. Its kinds are registered with `DataFileTable::register_source()`:
   - `document`: a container at a path of the file's data tree (JSON, YAML, TOML, INI, XML, path CSV), read and written with `DataTableRecords`, written back by path so the rest of the file stays
@@ -785,7 +785,7 @@ page_length = int(EDITOR_GET("interface/inspector/max_array_dictionary_items_per
 ```cpp
 	grid = memnew(EditorDataTableGrid);
 	container = memnew(DataTableContainer(grid));
-	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (DataTableActions).
+	grid->set_commit_edits(false); // Every edit becomes an undo action of the file (EditorDataDocument history).
 ```
 
 ### 7.6 Sizes with `EDSCALE`, set minimum sizes
