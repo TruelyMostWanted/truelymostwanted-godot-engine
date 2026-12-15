@@ -357,6 +357,11 @@ void EditorDataDocument::ask_reload_from_disk(const Ref<Resource> &p_resource) {
 	dialog->popup_centered();
 }
 
+bool EditorDataDocument::must_ask_before_reload(const Ref<Resource> &p_resource) {
+	const Ref<EditorDataDocument> document = find(p_resource);
+	return document.is_valid() && document->is_unsaved();
+}
+
 Ref<EditorDataDocument> EditorDataDocument::find(const Ref<Resource> &p_resource) {
 	if (p_resource.is_null()) {
 		return Ref<EditorDataDocument>();

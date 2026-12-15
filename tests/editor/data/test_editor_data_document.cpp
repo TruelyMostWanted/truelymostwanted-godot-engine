@@ -35,9 +35,14 @@ TEST_FORCE_LINK(test_editor_data_document)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
+#include "editor/data/data_file_table.h"
 #include "editor/data/data_table_actions.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
@@ -311,6 +316,161 @@ TEST_CASE("[EditorDataDocument] The Inspector preview reads the unsaved text of 
 	CHECK(unsaved.record_count == 2);
 	REQUIRE(unsaved.rows.size() == 2);
 	CHECK(unsaved.rows[1][1] == "Shield");
+}
+
+TEST_CASE("[EditorDataDocument] SQLite, binary files and resources that are no text have no document (#871 V2)") {
+	Ref<Resource> resource;
+	resource.instantiate();
+	CHECK(EditorDataDocument::get_for(resource).is_null());
+	for (const String &path : { String("res://test_document_v2.db"), String("res://test_document_v2.sqlite"), String("res://test_document_v2.bin") }) {
+		Ref<TextFile> file;
+		file.instantiate();
+		file->set_path_cache(path);
+		CHECK_MESSAGE(EditorDataDocument::get_for(file).is_null(), path);
+	}
+	if (ClassDB::class_exists("BinaryLayout")) {
+		const Ref<Resource> layout = Object::cast_to<Resource>(ClassDB::instantiate("BinaryLayout"));
+		CHECK(EditorDataDocument::get_for(layout).is_null());
+	}
+}
+
+// Stands in for the Script tab: commits what is typed when the document asks for it.
+class TestTypingScriptTab : public Object {
+public:
+	Ref<EditorDataDocument> document;
+	String typed;
+	void flush() { document->commit_text(typed); }
+};
+
+TEST_CASE("[EditorDataDocument] Switching to Edit Mode carries the typed text over and asks nothing (#871 V7)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_v7.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	TestTypingScriptTab *tab = memnew(TestTypingScriptTab);
+	tab->document = document;
+	tab->typed = R"({"a": 7})";
+	document->connect(SNAME("flush_requested"), callable_mp(tab, &TestTypingScriptTab::flush));
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	CHECK(document->get_mode() == EditorDataDocument::MODE_EDIT);
+	CHECK(json->get_text() == tab->typed);
+	CHECK(document->is_unsaved());
+	document->disconnect(SNAME("flush_requested"), callable_mp(tab, &TestTypingScriptTab::flush));
+	memdelete(tab);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A dock edit in Edit Mode changes the text at once, not the disk (#871 U1)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const String path = "user://test_document_u1.json";
+	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 }\n]\n";
+	{
+		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(disk.is_valid());
+		disk->store_string(original);
+	}
+	const Ref<JSON> json = make_json(original, path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->mark_saved();
+	document->set_edited_in(EditorDataDocument::tables_dock());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
+	REQUIRE_FALSE(locations.is_empty());
+	const Ref<DataFileTable> table = DataFileTable::create_for(json, locations[0]);
+	REQUIRE(table.is_valid());
+	DataTableActions::set_cells(document->get_history_id(), table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 120.0 });
+	CHECK(json->get_text().contains("120"));
+	CHECK(document->is_unsaved());
+	CHECK(FileAccess::get_file_as_string(path) == original);
+	DirAccess::remove_absolute(path);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] Undo and redo of a step in a large text give the exact text back (#871 U8)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	String original = "[\n";
+	for (int i = 0; i < 20000; i++) {
+		original += vformat("\t{ \"id\": %d, \"name\": \"item\" },\n", i);
+	}
+	original += "\t{ \"id\": -1, \"name\": \"item\" }\n]\n";
+	const Ref<JSON> json = make_json(original, "res://test_document_u8.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	// The same line again in the middle: a change that a diff could place at many spots.
+	const int middle = original.find("\t{ \"id\": 10000,");
+	const String edited = original.insert(middle, "\t{ \"id\": 9999, \"name\": \"item\" },\n");
+	REQUIRE(document->commit_text(edited));
+	CHECK_FALSE(document->undo().is_empty());
+	CHECK(json->get_text() == original);
+	CHECK_FALSE(document->redo().is_empty());
+	CHECK(json->get_text() == edited);
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A moved file keeps its document (#871 C3)") {
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_c3.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	json->set_path_cache("res://moved/test_document_c3.json");
+	CHECK(EditorDataDocument::find(json) == document);
+	CHECK(EditorDataDocument::get_for(json) == document);
+	CHECK(document->get_mode() == EditorDataDocument::MODE_EDIT);
+}
+
+TEST_CASE("[EditorDataDocument] A disk change in Edit Mode ends the history; an error leaves Edit Mode (#871 C6)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_c6.json");
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->set_edited_in(EditorDataDocument::tree_dock());
+	document->set_mode(EditorDataDocument::MODE_EDIT);
+	CHECK(document->commit_text(R"({"a": 2})", "Set Value"));
+
+	json->parse(R"({"b": 3})", true); // A valid text from disk: Edit Mode stays.
+	document->reloaded();
+	CHECK(document->get_mode() == EditorDataDocument::MODE_EDIT);
+	CHECK_FALSE(document->has_undo());
+	CHECK_FALSE(document->is_unsaved());
+
+	ERR_PRINT_OFF;
+	json->parse("{", true); // A text with an error from disk: back to View Mode.
+	ERR_PRINT_ON;
+	document->reloaded();
+	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
+	CHECK(document->get_edited_in() == StringName());
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A disk change asks first only while a dock holds unsaved edits (#871 C7)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	DataTableActions::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_c7.json");
+	CHECK_FALSE(EditorDataDocument::must_ask_before_reload(json)); // No document: read it again silently.
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->mark_saved();
+	CHECK_FALSE(EditorDataDocument::must_ask_before_reload(json));
+	CHECK(document->commit_text(R"({"a": 2})", "Set Value"));
+	CHECK(EditorDataDocument::must_ask_before_reload(json));
+	document->mark_saved();
+	CHECK_FALSE(EditorDataDocument::must_ask_before_reload(json));
+
+	DataTableActions::test_undo_redo = nullptr;
+	memdelete(undo_redo);
 }
 
 } // namespace TestEditorDataDocument

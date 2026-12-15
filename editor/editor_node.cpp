@@ -1407,7 +1407,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 			if (data_document.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->get_script_container()->get_resource_editor(res)) {
 				continue;
 			}
-			if (data_document.is_valid() && data_document->is_unsaved()) {
+			if (EditorDataDocument::must_ask_before_reload(res)) {
 				EditorDataDocument::ask_reload_from_disk(res); // Open only in a dock: its unsaved edits are not lost silently.
 				continue;
 			}
