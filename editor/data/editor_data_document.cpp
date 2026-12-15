@@ -321,15 +321,18 @@ Error EditorDataDocument::save() {
 }
 
 int EditorDataDocument::save_all() {
-	Vector<Ref<EditorDataDocument>> unsaved; // Copied first: a flush may change the registry.
+	Vector<Ref<EditorDataDocument>> documents; // Copied first: a flush may change the registry.
 	for (const KeyValue<ObjectID, EditorDataDocument *> &E : registry) {
-		if (E.value->is_unsaved() && E.value->_has_own_path()) {
-			unsaved.push_back(Ref<EditorDataDocument>(E.value));
+		if (E.value->_has_own_path()) {
+			documents.push_back(Ref<EditorDataDocument>(E.value));
 		}
 	}
 	int saved = 0;
-	for (const Ref<EditorDataDocument> &document : unsaved) {
-		saved += document->save() == OK ? 1 : 0;
+	for (const Ref<EditorDataDocument> &document : documents) {
+		document->emit_signal(SNAME("flush_requested")); // An open cell edit may be the only change (U7).
+		if (document->is_unsaved()) {
+			saved += document->save() == OK ? 1 : 0;
+		}
 	}
 	return saved;
 }

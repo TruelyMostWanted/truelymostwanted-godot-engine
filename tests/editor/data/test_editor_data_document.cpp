@@ -535,6 +535,7 @@ TEST_CASE("[EditorDataDocument] Save commits a pending cell edit first (#871 U7)
 	REQUIRE(document.is_valid());
 	document->set_edited_in(EditorDataDocument::tables_dock());
 	document->set_mode(EditorDataDocument::MODE_EDIT);
+	document->mark_saved();
 	PendingCellEdit pending;
 	pending.history_id = document->get_history_id();
 	pending.table = DataFileTable::create_for(json, DataFileTable::find_tables(json)[0]);
@@ -542,7 +543,8 @@ TEST_CASE("[EditorDataDocument] Save commits a pending cell edit first (#871 U7)
 	document->connect(SNAME("flush_requested"), callable_mp(&pending, &PendingCellEdit::commit));
 	SIGNAL_WATCH(document.ptr(), "saved");
 
-	CHECK(document->save() == OK);
+	REQUIRE_FALSE(document->is_unsaved()); // The open cell is the only change.
+	CHECK(EditorDataDocument::save_all() == 1); // Save All takes it too.
 	CHECK(FileAccess::get_file_as_string(path).contains("250")); // The open cell is in the written bytes.
 	CHECK_FALSE(document->is_unsaved());
 	const Array empty_signal_args = { {} };
