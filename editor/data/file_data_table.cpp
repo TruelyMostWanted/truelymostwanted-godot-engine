@@ -1350,7 +1350,8 @@ Ref<DataLayoutColumn> FileDataTable::_make_field(const StringName &p_name, Varia
 	field->set_name(p_name);
 	field->set_value_type(p_type);
 	const Ref<DataLayoutColumn> column = _layout_column(p_name);
-	if (column.is_valid()) {
+	// The cells keep their own type when they do not fit the layout (an enum written as text): the kind does not fit them then.
+	if (column.is_valid() && DataLayoutColumn::is_kind_of_type(column->get_kind(), p_type)) {
 		field->set_kind(column->get_kind());
 		field->set_enum_names(column->get_enum_names());
 		field->set_object_class(column->get_object_class());
