@@ -527,6 +527,12 @@ bool INIRecordWriter::split_table_text(const String &p_text, const String &p_tab
 		names.push_back(name);
 	}
 	r_text.one_section = bare && !listed;
+	if (bare && listed) {
+		// `[item]` next to `[item_1]` or `[item.0]` is no record of the list (the reader skips it): it stays as it is.
+		for (uint32_t k = 0; k < headers.size(); k++) {
+			own[k] = own[k] && names[k] != p_table;
+		}
+	}
 	int first = -1;
 	for (uint32_t k = 0; k < headers.size(); k++) {
 		if (own[k]) {
@@ -568,6 +574,8 @@ Error INIRecordWriter::_write_begin() {
 	held_body = String();
 	old_sections.clear();
 	old_blocks.clear();
+	record_sections.clear();
+	next_number = 0;
 	rest_after = -1;
 	last_block = -2;
 	last_blank = false;
@@ -588,6 +596,19 @@ Error INIRecordWriter::_write_begin() {
 			old_sections.insert(text.names[k], int(k));
 		}
 	}
+	// The numbered sections keep their names in file order (`[item_1]`, `[item_5]`, `[item_01]`): an edit does not rename
+	// them. New records count on from the largest number.
+	const String table = _get_table_name_or_default();
+	HashSet<String> listed;
+	for (const String &name : text.names) {
+		const String id = name.length() > table.length() ? name.substr(table.length() + 1).get_slicec('.', 0).get_slicec('/', 0) : String();
+		if (!id.is_valid_int() || listed.has(id)) {
+			continue;
+		}
+		listed.insert(id);
+		record_sections.push_back(name.substr(0, table.length() + 1 + id.length()));
+		next_number = MAX(next_number, id.to_int() + 1);
+	}
 	old_blocks = text.blocks;
 	rest_after = text.rest_after;
 	String before = text.before;
@@ -605,7 +626,10 @@ String INIRecordWriter::_section_of_record() const {
 	if (key_index >= 0) {
 		return _get_table_name_or_default() + text_options.ini_list_separator + _key_text();
 	}
-	return _get_table_name_or_default() + text_options.ini_list_separator + itos(record_count);
+	if (record_count < int64_t(record_sections.size())) {
+		return record_sections[record_count];
+	}
+	return _get_table_name_or_default() + text_options.ini_list_separator + itos(next_number + record_count - int64_t(record_sections.size()));
 }
 
 // The lines of a section of the file with the keys of the record: a key whose value is the same keeps its line, a

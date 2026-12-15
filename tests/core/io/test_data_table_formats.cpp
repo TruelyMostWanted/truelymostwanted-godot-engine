@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
+#include "core/io/record_reader.h"
 #include "core/io/resource_loader.h"
 #include "core/io/xml_format.h"
 #include "tests/test_utils.h"
@@ -1075,6 +1076,86 @@ TEST_CASE("[DataTable][Formats] INI: one table per section prefix") {
 	REQUIRE(items->save(path) == OK);
 	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "Audiobus", "Window", "Items" }));
 	CHECK(FileAccess::get_file_as_string(path).ends_with("width=1920\n\n[Items.0]\nId=1\n\n[Items.1]\nId=2\n"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTable][Formats] INI: sections named item_1, item_2 are the rows of the table item") {
+	// #823 decision of 2026-12-15: a name without `.` or `/` that ends in `_<digits>` is a row of the table before the
+	// underscore. A name with `.` or `/` keeps the old rule, so `[level_2.0]` stays a row of `level_2`.
+	const String text = "; items\n[item_1]\nname=\"sword\"\nhp=5\n\n[item_2]\nname=\"shield\"\nhp=3\n\n[item_a]\nname=\"axe\"\n\n[level_2.0]\nid=7\n";
+	const String path = "user://test_data_table_ini_underscore.ini";
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	CHECK(INIRecordReader::get_section_table("item_1") == "item");
+	CHECK(INIRecordReader::get_section_table("item_01") == "item");
+	CHECK(INIRecordReader::get_section_table("my_item_12") == "my_item");
+	CHECK(INIRecordReader::get_section_table("item_a") == "item_a"); // Not a number: a section of its own.
+	CHECK(INIRecordReader::get_section_table("item_") == "item_");
+	CHECK(INIRecordReader::get_section_table("_1") == "_1"); // No name before the underscore.
+	CHECK(INIRecordReader::get_section_table("level_2.0") == "level_2");
+	CHECK(INIRecordReader::get_section_table("items/0") == "items");
+	CHECK(DataTable::get_file_table_names(path) == PackedStringArray({ "item", "item_a", "level_2" }));
+
+	Ref<DataTable> items;
+	items.instantiate();
+	items->set_table_name("item");
+	REQUIRE(items->load(path) == OK);
+	CHECK(items->get_row_count() == 2);
+	CHECK(items->find_column("Key") == -1); // Numbered: an int list, as `[items.0]`.
+	CHECK(items->get_cell(1, items->find_column("name")) == Variant("shield"));
+
+	// An edit keeps the names of the sections: the file counts from 1, so does the writer.
+	items->set_cell(0, items->find_column("hp"), 6);
+	REQUIRE(items->save(path) == OK);
+	String saved = FileAccess::get_file_as_string(path);
+	CHECK(saved == text.replace("hp=5", "hp=6"));
+	// A new row is the next number with the same underscore.
+	Dictionary bow;
+	bow["name"] = "bow";
+	bow["hp"] = 2;
+	items->add_row(bow);
+	REQUIRE(items->save(path) == OK);
+	saved = FileAccess::get_file_as_string(path);
+	CHECK(saved.contains("[item_3]\nname=\"bow\"\nhp=2\n"));
+	CHECK(saved.contains("[item_1]\nname=\"sword\"\nhp=6\n"));
+	CHECK(saved.contains("[item_a]\nname=\"axe\"\n"));
+	CHECK(saved.contains("[level_2.0]\nid=7\n"));
+	Ref<DataTable> again;
+	again.instantiate();
+	again->set_table_name("item");
+	REQUIRE(again->load(path) == OK);
+	CHECK(again->get_row_count() == 3);
+
+	// A lone `[player_1]` is a table of one row too, read the same way.
+	Ref<DataTable> player = DataTable::create_from_text("[player_1]\nname=\"hero\"\n", DataTable::FORMAT_INI);
+	REQUIRE(player.is_valid());
+	CHECK(player->get_table_name() == StringName("player"));
+	CHECK(player->get_row_count() == 1);
+	// Gaps, leading zeros and a bare `[item]` next to the rows: one cell edit changes its line only.
+	for (const String &other : { String("[item_5]\nhp=5\n\n[item_9]\nhp=9\n"), String("[item_01]\nhp=5\n\n[item_02]\nhp=9\n"), String("[item]\nnote=\"all\"\n\n[item_1]\nhp=5\n\n[item_2]\nhp=9\n") }) {
+		INFO(other);
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(other);
+		}
+		Ref<DataTable> rows;
+		rows.instantiate();
+		rows->set_table_name("item");
+		REQUIRE(rows->load(path) == OK);
+		REQUIRE(rows->get_row_count() == 2);
+		rows->set_cell(1, rows->find_column("hp"), 10);
+		REQUIRE(rows->save(path) == OK);
+		CHECK(FileAccess::get_file_as_string(path) == other.replace("hp=9", "hp=10"));
+	}
+
+	// A file that counts from 0 keeps counting from 0.
+	Ref<DataTable> zero = DataTable::create_from_text("[slot_0]\nid=1\n\n[slot_1]\nid=2\n", DataTable::FORMAT_INI);
+	REQUIRE(zero.is_valid());
+	CHECK(zero->get_row_count() == 2);
 	DirAccess::remove_absolute(path);
 }
 

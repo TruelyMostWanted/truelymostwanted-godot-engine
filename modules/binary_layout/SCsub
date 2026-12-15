@@ -8,3 +8,5 @@ env_binary_layout = env_modules.Clone()
 
 # Binary layout files: fixed-size records described by a BinaryLayout, no third-party code.
 env_binary_layout.add_source_files(env.modules_sources, "*.cpp")
+if env.editor_build:
+    env_binary_layout.add_source_files(env.modules_sources, "editor/*.cpp")

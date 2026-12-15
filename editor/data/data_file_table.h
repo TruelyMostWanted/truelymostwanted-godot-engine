@@ -74,8 +74,9 @@ public:
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
 	typedef Ref<DataFileTable> (*CreateFunc)();
 
-	// Larger files open as text only on double-click (#420).
-	static constexpr int64_t AUTO_OPEN_SIZE = 4 * 1024 * 1024;
+	// The Project Setting with the largest file the docks read, in MiB (#823 decision of 2026-12-15); at least 1.
+	static constexpr const char *SETTING_MAX_FILE_SIZE = "data_files/docks/max_file_size_mb";
+	static constexpr int DEFAULT_MAX_FILE_SIZE_MB = 4;
 
 private:
 	struct Factory {
@@ -138,11 +139,14 @@ public:
 	static void register_source(const char *p_kind, FindFunc p_find, CreateFunc p_create);
 	// Opened with the file on double-click (#420): resources with to_data_table() and set_from_data_table() (not
 	// subtitles, they have their own dock; at any size), CSVs, records with a shared key, at least two XML elements of
-	// one tag; not INI, path CSVs (the Tree dock) or databases, not above AUTO_OPEN_SIZE.
+	// one tag; not INI, path CSVs (the Tree dock) or databases, not above get_max_file_size().
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
-	// A text data file above AUTO_OPEN_SIZE (its kept text or its file on disk): the docks show a notice instead of
+	// A text data file above get_max_file_size() (its kept text or its file on disk): the docks show a notice instead of
 	// reading it into a table or a tree, which would block the editor (#873).
 	static bool is_too_large(const Ref<Resource> &p_resource);
+	// The largest file the docks read, in bytes: the Project Setting SETTING_MAX_FILE_SIZE (larger files open as text
+	// only, #420).
+	static int64_t get_max_file_size();
 
 	void setup(const Ref<Resource> &p_resource, const Location &p_location);
 	// Rebuilds the columns and rows from the resource.

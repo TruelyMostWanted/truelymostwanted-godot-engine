@@ -219,7 +219,7 @@
 	<members>
 		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{}" />
 		<member name="list_separator" type="String" setter="set_list_separator" getter="get_list_separator" default="&quot;.&quot;">
-			The separator between the table name and the row in the sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code].
+			The separator between the table name and the row in the sections of a [DataTable] ([code][Items.0][/code]). Readers accept [code].[/code] and [code]/[/code]. A section name without them that ends in [code]_[/code] and a number is a row too: [code][item_1][/code] and [code][item_2][/code] are the rows 1 and 2 of the table [code]item[/code] (see [method DataTable.get_file_table_names]); the writer keeps such names as they are.
 		</member>
 		<member name="value_style" type="int" setter="set_value_style" getter="get_value_style" enum="INI.ValueSyntax" default="1">
 			The syntax of written values: [constant VALUE_SYNTAX_GODOT_VARIANT] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]); [constant VALUE_SYNTAX_PLAIN] writes values without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so players and other tools can edit them. Both styles are read.

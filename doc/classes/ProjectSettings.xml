@@ -606,6 +606,9 @@
 		<member name="data_files/csv/separator" type="int" setter="" getter="" default="0">
 			The separator between the cells of a CSV file when a call has no options: [code]0[/code] detected on reading and a comma on writing (a tab for a [code].tsv[/code] path), [code]1[/code] comma, [code]2[/code] semicolon, [code]3[/code] tab. See [member CSVOptions.separator].
 		</member>
+		<member name="data_files/docks/max_file_size_mb" type="int" setter="" getter="" default="4">
+			The largest data file, in MiB, that the Tables and Tree docks of the editor read. A larger JSON, CSV, INI, XML, YAML or TOML file shows a notice that names this setting instead of a table or a tree, so the editor does not block; it still opens in the script editor. Values below [code]1[/code] count as [code]1[/code]. The limit is never above [member filesystem/data_tables/document_limit_mb]: a larger file has no document the docks could show.
+		</member>
 		<member name="data_files/ini/blank_line" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [INIWriter] and [INISerializer] write an empty line before every section except the first when a call has no options. Reading ignores empty lines either way. See [member INIOptions.blank_line].
 		</member>

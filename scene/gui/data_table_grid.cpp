@@ -2464,8 +2464,8 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 	switch (p_id) {
 		case MENU_SORT_ASCENDING:
 		case MENU_SORT_DESCENDING: {
-			sort_order = p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING;
 			set_sort_column(menu_column);
+			set_sort_order(p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING); // Emits sort_changed when only the order changes.
 		} break;
 		case MENU_RENAME: {
 			begin_rename_column(menu_column);
@@ -3276,22 +3276,30 @@ void DataTableGrid::set_column_types_visible(bool p_visible) {
 void DataTableGrid::set_sort_column(int p_column) {
 	ERR_FAIL_COND(p_column < SORT_COLUMN_NONE);
 	cancel_cell_edit();
+	const bool changed = sort_column != p_column;
 	sort_column = p_column;
 	sort_dirty = true;
 	extent_first = -1;
 	queue_accessibility_update();
 	text_cache.clear();
 	queue_redraw();
+	if (changed) {
+		emit_signal(SNAME("sort_changed"));
+	}
 }
 
 void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	ERR_FAIL_INDEX(int(p_order), DataTable::SORT_ORDER_DESCENDING + 1);
 	cancel_cell_edit();
+	const bool changed = sort_order != p_order;
 	sort_order = p_order;
 	sort_dirty = true;
 	extent_first = -1;
 	queue_accessibility_update();
 	queue_redraw();
+	if (changed) {
+		emit_signal(SNAME("sort_changed"));
+	}
 }
 
 void DataTableGrid::set_column_edit(BitField<ColumnPermission> p_edit) {
@@ -3442,6 +3450,7 @@ void DataTableGrid::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("cells_pasted", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows"), PropertyInfo(Variant::PACKED_INT32_ARRAY, "columns"), PropertyInfo(Variant::ARRAY, "values")));
 	ADD_SIGNAL(MethodInfo("empty_clicked", PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("selection_changed"));
+	ADD_SIGNAL(MethodInfo("sort_changed"));
 	ADD_SIGNAL(MethodInfo("column_title_clicked", PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("rows_removal_requested", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows")));
 	ADD_SIGNAL(MethodInfo("row_add_requested", PropertyInfo(Variant::INT, "row")));

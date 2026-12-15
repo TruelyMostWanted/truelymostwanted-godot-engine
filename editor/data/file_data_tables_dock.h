@@ -71,6 +71,8 @@ protected:
 public:
 	// The text after each column name (`int`, `String`, `path`).
 	void set_title_suffixes(const PackedStringArray &p_suffixes);
+	// The text a cell shows (`{…}` and `[3]` for nested values).
+	String get_shown_text(int p_row, int p_column) const { return _get_cell_text(p_row, p_column); }
 };
 
 // The Tables dock (#873, mock-ups `tables-dock-view.png` and `tables-dock-edit.png`): the data files I opened and their
@@ -79,11 +81,29 @@ public:
 // history of the document, so the Script tab follows every change and Ctrl+Z reaches both. Opens by selecting a file.
 //
 // A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
-// appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. YAML is a plain
-// TextFile: the dock reads and writes it through a parsed copy that follows the text.
+// appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
+// YAML too (#870), is a TextDataFile: the dock reads and writes the file itself. A binary layout file (`.bin`) has no
+// text: it is always edited here, through its BinaryLayout, and Save writes its records.
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
 
+public:
+	// The buttons of the toolbar, for get_tool_button().
+	enum Tool {
+		TOOL_ADD_ROW,
+		TOOL_DUPLICATE_ROWS,
+		TOOL_DELETE_ROWS,
+		TOOL_MOVE_ROWS_UP,
+		TOOL_MOVE_ROWS_DOWN,
+		TOOL_ADD_COLUMN,
+		TOOL_MOVE_COLUMN_LEFT,
+		TOOL_MOVE_COLUMN_RIGHT,
+		TOOL_APPLY_SORT_ORDER,
+		TOOL_UNDO,
+		TOOL_REDO,
+	};
+
+private:
 	enum RowMenu {
 		ROW_MENU_ADD,
 		ROW_MENU_DUPLICATE,
@@ -112,15 +132,17 @@ class FileDataTablesDock : public EditorDock {
 	struct OpenFile {
 		Ref<TextFile> file; // What the Script tab edits.
 		Ref<EditorDataDocument> document;
-		Ref<TextDataFile> data; // `file` itself, or for YAML a parsed copy that follows its text.
-		bool copy = false;
+		Ref<TextDataFile> data; // `file` itself: every format the dock shows is a TextDataFile.
+		// A binary layout file (BinaryRecordFile of the binary_layout module, #873 T7) instead of `file`: no text, no document,
+		// no modes; its records are edited here and written by Save.
+		Ref<Resource> binary;
 		int history_id = 0;
 		Vector<DataFileTable::Location> locations;
 		HashMap<String, Ref<DataFileTable>> tables;
 		String table_id; // The shown table.
 		Ref<DataLayout> layout;
 		String layout_path;
-		bool syncing = false; // The copy and the file write each other.
+		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
 		bool too_large = false; // DataFileTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
@@ -129,6 +151,7 @@ class FileDataTablesDock : public EditorDock {
 
 	LocalVector<OpenFile> open_files;
 	int current = -1;
+	String elsewhere_path; // The file the Tree dock took last (bug 23), while no file of the list is shown.
 	String message;
 	bool update_queued = false;
 	bool updating = false;
@@ -187,6 +210,10 @@ class FileDataTablesDock : public EditorDock {
 	LineEdit *column_name_edit = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
 
+	static String _get_path(const OpenFile &p_file);
+	static Ref<Resource> _get_resource(const OpenFile &p_file);
+	bool _has_step(const OpenFile *p_file, bool p_redo) const;
+	void _reload_binary(OpenFile &p_file);
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<DataFileTable> _get_table() const;
@@ -213,10 +240,11 @@ class FileDataTablesDock : public EditorDock {
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 	void _close_file(int p_index);
 	void _resource_changed();
-	void _data_changed();
 	void _document_changed(int p_mode);
 	// The file was read from disk again: its tables are found and built again (the old ones may be gone).
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
+	// The file was saved: a layout that Change Type changed for it is saved too.
+	void _document_saved(const Ref<EditorDataDocument> &p_document);
 	void _file_removed(const String &p_file);
 	void _files_selected();
 	void _tables_selected();
@@ -243,6 +271,7 @@ class FileDataTablesDock : public EditorDock {
 	void _add_column_requested();
 	void _add_column_confirmed();
 	void _add_first_column();
+	void _insert_column(const StringName &p_name, Variant::Type p_type, int p_at);
 	void _move_column(int p_direction);
 	void _apply_sort_order();
 	void _row_menu_id_pressed(int p_id);
@@ -253,10 +282,10 @@ class FileDataTablesDock : public EditorDock {
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path);
+	// The do and undo part of Change Type for the layout column (one action with the cells, #823 decision of 2026-12-15):
+	// every open file with the layout reads the new type, the file `p_path` saves the layout with its next save.
+	void _set_layout_column_type(const Ref<DataLayout> &p_layout, const String &p_column, int p_type, const String &p_path);
 	void _create_layout_requested();
-
-	void _sync_copy_from_file(OpenFile &p_file);
-	void _sync_file_from_copy(OpenFile &p_file);
 
 protected:
 	void _notification(int p_what);
@@ -269,7 +298,13 @@ public:
 	// The file is a data text file with a document and a table: CSV always (an empty or broken one shows why), the other formats
 	// when they hold a list of records.
 	static bool can_show(const Object *p_object);
-	// The data a dock reads for a text file: the file itself when it is a TextDataFile, for YAML a parsed copy; null otherwise.
+	// The file opens here when it is selected (the plugin's handles()): a data file with a table. A file without one opens
+	// in the Tree dock (exactly one of the two takes a file); one the Tree dock does not take opens here and says why.
+	static bool can_open_automatically(const Object *p_object);
+	// Why the dock shows no table for a file: empty, an error with its line (r_hint names the error), an empty CSV
+	// (r_first_column: the dock offers its first column) or no list of records.
+	static String get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column);
+	// The data a dock reads for a text file: the file itself when it is a TextDataFile (YAML too); null otherwise.
 	static Ref<TextDataFile> make_data(const Ref<TextFile> &p_file);
 	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
 	static String elide_middle(const String &p_text, int p_max);
@@ -286,7 +321,31 @@ public:
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);
+	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
+	static bool is_binary_file(const Object *p_object);
+	void edit_binary(const Ref<Resource> &p_file);
+	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
+	void save_binary_files();
+	PackedStringArray get_unsaved_binary_paths() const;
 	int get_open_file_count() const { return open_files.size(); }
+	// The Tree dock took `p_resource` (bug 23 of the playtest): the dock no longer shows the previous file. A file of the
+	// Files list is selected; any other shows the empty state that names it, until a file of the list is selected.
+	void show_opened_elsewhere(const Ref<Resource> &p_resource);
+	// Takes a DataLayout file for the shown file (Load DataLayout...). Refused with a message, the table unchanged, when
+	// the file is no DataLayout or none of its columns is a column of the table. A binary file takes a BinaryLayout instead,
+	// refused while it has unsaved edits.
+	void load_layout(const String &p_path);
+	Ref<DataLayout> get_layout() const;
+	// EditorNode `resource_saved`: a save from the Script tab. A layout that Change Type changed for this file is saved too.
+	void resource_saved(Object *p_resource);
+
+	// What the dock shows, for tests and tools: the toolbar, the grid, the shown table, the status line and the text
+	// shown instead of a table (empty while a table is shown).
+	Button *get_tool_button(Tool p_tool) const;
+	FileDataTablesGrid *get_grid() const { return grid; }
+	Ref<DataFileTable> get_shown_table() const { return _get_table(); }
+	String get_status_text() const;
+	String get_empty_text() const;
 
 	FileDataTablesDock();
 	~FileDataTablesDock();

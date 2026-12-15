@@ -30,10 +30,12 @@
 
 #include "data_file_table.h"
 
+#include "core/config/project_settings.h"
 #include "core/core_string_names.h"
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -565,7 +567,23 @@ protected:
 	}
 
 	// The values of the record at p_path that differ, are new or are gone, each as a tree edit (JSON, YAML).
-	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after) {
+	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before_record, const Dictionary &p_after) {
+		// A renamed column: the key is renamed where it is, so it keeps its place in the record (#874 A3).
+		Dictionary p_before = p_before_record;
+		const Array before_keys = p_before_record.keys();
+		const Array after_keys = p_after.keys();
+		for (int i = 0; i < before_keys.size() && before_keys.size() == after_keys.size(); i++) {
+			if (before_keys[i] != after_keys[i] && !p_after.has(before_keys[i]) && !p_before_record.has(after_keys[i])) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(before_keys[i]));
+				const Error result = adapter->rename(cell_path, String(after_keys[i]));
+				if (result != OK) {
+					return result;
+				}
+				p_before[after_keys[i]] = p_before_record[before_keys[i]];
+				p_before.erase(before_keys[i]);
+			}
+		}
 		for (const KeyValue<Variant, Variant> &kv : p_after) {
 			PackedStringArray cell_path = p_path;
 			cell_path.push_back(String(kv.key));
@@ -584,6 +602,18 @@ protected:
 				PackedStringArray cell_path = p_path;
 				cell_path.push_back(String(key));
 				const Error result = adapter->remove(cell_path);
+				if (result != OK) {
+					return result;
+				}
+			}
+		}
+		// A moved column: the keys take the order of the columns (#874 A3), when the record has every key once.
+		const Variant now = adapter->get_container(p_path);
+		if (now.get_type() == Variant::DICTIONARY && Dictionary(now).keys() != after_keys && Dictionary(now).size() == after_keys.size()) {
+			for (int i = 0; i < after_keys.size(); i++) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(after_keys[i]));
+				const Error result = adapter->move(cell_path, i);
 				if (result != OK) {
 					return result;
 				}
@@ -634,7 +664,35 @@ public:
 		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(p_resource);
 		if (adapter.is_valid()) {
 			// A dictionary of records is a table too, except in XML (a tag is a table by its elements).
+			const int found = r_locations.size();
 			_find_in(adapter, PackedStringArray(), !Object::cast_to<XML>(res), r_locations);
+			if (Object::cast_to<XML>(res)) {
+				// An element with text is no record of attributes: its list is no table, the Tree dock shows it (#874 T10).
+				for (int i = r_locations.size() - 1; i >= found; i--) {
+					const PackedStringArray path = DataTreeAdapter::split_path(String(r_locations[i].key));
+					LocalVector<DataTreeAdapter::Entry> rows;
+					adapter->get_children(path, 0, -1, rows);
+					bool text = false;
+					for (uint32_t row = 0; row < rows.size() && !text; row++) {
+						LocalVector<DataTreeAdapter::Entry> fields;
+						adapter->get_children(_child_path(path, rows[row].segment), 0, -1, fields);
+						for (const DataTreeAdapter::Entry &field : fields) {
+							text = text || field.segment == "#text";
+						}
+					}
+					if (text) {
+						r_locations.remove_at(i);
+					}
+				}
+			}
+			// A file that is one record with plain values is a table of one row (#823 decision of 2026-12-15).
+			if (r_locations.size() == found && !Object::cast_to<XML>(res) && DataTableRecords::is_single_record(adapter->get_container(PackedStringArray()))) {
+				Location location;
+				location.kind = SNAME("document");
+				location.key = String(); // The root.
+				location.row_count = 1;
+				r_locations.push_back(location);
+			}
 		}
 	}
 
@@ -983,24 +1041,37 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	if (ResourceTableFile::is_table_resource(p_resource)) {
 		// Catalogs at any size, other resources are converted on opening. The Subtitles dock edits subtitles.
 		const String path = p_resource->get_path();
-		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > get_max_file_size();
 		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (Object::cast_to<DataTable>(p_resource.ptr())) {
 		// A saved table file (`.gdtable`, `.tres`, ...) opens with the file; a table made in the inspector or a script,
 		// or a sub-resource of a scene, does not.
 		const String path = p_resource->get_path();
-		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
+		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= get_max_file_size());
 	}
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || Object::cast_to<CFG>(p_resource.ptr()) || !Object::cast_to<TextDataFile>(p_resource.ptr())) {
-		return false;
-	}
-	if (is_too_large(p_resource)) {
+	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!format || Object::cast_to<CFG>(p_resource.ptr()) || is_too_large(p_resource)) {
 		return false;
 	}
 	if (Object::cast_to<CSV>(p_resource.ptr())) {
 		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Tree dock (#456).
 		return !CSVTreeAdapter::is_path_form(Ref<CSV>(p_resource));
+	}
+	if (const INI *ini = Object::cast_to<INI>(p_resource.ptr())) {
+		// Numbered sections (`[items/0]`, `[items.1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.
+		for (const String &section : ini->get_sections()) {
+			const String name = INIRecordReader::get_section_table(section);
+			if (section.length() > name.length() && section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0).is_valid_int()) {
+				return true;
+			}
+		}
+		return false;
+	}
+	// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
+	const Variant data = format->get_data();
+	if (data.get_type() == Variant::DICTIONARY && !Object::cast_to<XML>(p_resource.ptr()) && DataTableRecords::is_single_record(data)) {
+		return true;
 	}
 	const bool xml = Object::cast_to<XML>(p_resource.ptr());
 	for (const Location &found : find_tables(p_resource)) {
@@ -1021,16 +1092,26 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	return false;
 }
 
+int64_t DataFileTable::get_max_file_size() {
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
+	const int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+	// Above the document limit a file gets no EditorDataDocument, so the docks could not even say it is too large.
+	const int64_t document_limit = DataTableLoadTask::get_document_limit();
+	return document_limit > 0 ? MIN(limit, document_limit) : limit;
+}
+
 bool DataFileTable::is_too_large(const Ref<Resource> &p_resource) {
 	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (!format) {
 		return false;
 	}
-	if (format->get_parsed_text().length() > AUTO_OPEN_SIZE) {
+	const int64_t limit = get_max_file_size();
+	if (format->get_parsed_text().length() > limit) {
 		return true;
 	}
 	const String path = p_resource->get_path();
-	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > limit;
 }
 
 void DataFileTable::setup(const Ref<Resource> &p_resource, const Location &p_location) {

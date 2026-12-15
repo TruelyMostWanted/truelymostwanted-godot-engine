@@ -34,11 +34,41 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
+#include "core/io/data_table.h"
+#include "core/io/data_table_load_task.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/io/xml_format.h"
+#include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/object/undo_redo.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/data_table_actions.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
+#include "editor/settings/editor_command_palette.h"
+#include "scene/gui/button.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/scene_string_names.h"
+#include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For binary_layout.
+
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+#include "modules/binary_layout/binary_layout.h"
+#include "modules/binary_layout/binary_record_reader.h"
+#include "modules/binary_layout/binary_record_writer.h"
+#include "modules/binary_layout/editor/binary_record_file.h"
+#endif
 
 namespace TestFileDataTablesDock {
 
@@ -53,6 +83,22 @@ static Ref<DataLayout> make_layout(const StringName &p_name, Variant::Type p_typ
 	layout.instantiate();
 	layout->set_columns(columns);
 	return layout;
+}
+
+// A data file of a format class, also of a module (YAML, TOML), parsed from the text.
+static Ref<TextDataFile> make_format(const StringName &p_class, const String &p_text) {
+	Ref<TextDataFile> file = Object::cast_to<TextDataFile>(ClassDB::instantiate(p_class));
+	if (file.is_valid()) {
+		file->parse(p_text, true);
+		file->set_path_cache("res://test_file_data_tables_dock." + String(p_class).to_lower()); // The Tree dock edits a file with a path.
+	}
+	return file;
+}
+
+// Opens in the Tables dock, not in the Tree dock.
+static void check_opens_in_tables(const Ref<TextDataFile> &p_file, bool p_tables) {
+	CHECK(FileDataTablesDock::can_open_automatically(p_file.ptr()) == p_tables);
+	CHECK(FileDataTreeDock::can_open_automatically(p_file.ptr()) == !p_tables);
 }
 
 TEST_CASE("[FileDataTablesDock] Names are cut in the middle") {
@@ -139,11 +185,57 @@ TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too larg
 	REQUIRE(json->parse(R"([{"id": 1}, {"id": 2}])", true) == OK);
 	CHECK_FALSE(DataFileTable::is_too_large(json));
 	// A JSON string as long as the limit: the text is one character over it.
-	const String big = "\"" + String("x").repeat(int(DataFileTable::AUTO_OPEN_SIZE) - 1) + "\"";
+	const String big = "\"" + String("x").repeat(int(DataFileTable::get_max_file_size()) - 1) + "\"";
 	REQUIRE(json->parse(big, true) == OK);
 	CHECK(DataFileTable::is_too_large(json));
 	CHECK(FileDataTablesDock::can_show(json.ptr())); // A scalar, but the dock takes it to say it is too large.
 	CHECK_FALSE(DataFileTable::can_open_automatically(json));
+}
+
+// Sets the size limit of the docks and puts the old value back at the end of the scope (REQUIRE ends a case early).
+struct MaxFileSizeScope {
+	Variant old;
+	bool had = false;
+	explicit MaxFileSizeScope(const Variant &p_megabytes) {
+		ProjectSettings *settings = ProjectSettings::get_singleton();
+		had = settings->has_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
+		old = settings->get_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
+		settings->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, p_megabytes);
+	}
+	~MaxFileSizeScope() {
+		ProjectSettings::get_singleton()->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, had ? old : Variant());
+	}
+};
+
+TEST_CASE("[FileDataTablesDock] The size limit is the Project Setting data_files/docks/max_file_size_mb") {
+	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
+	Ref<JSON> json;
+	json.instantiate();
+	// 1.5 MiB of text: too large under a limit of 1 MiB, fine under 2 MiB.
+	REQUIRE(json->parse("\"" + String("x").repeat(1536 * 1024) + "\"", true) == OK);
+	{
+		MaxFileSizeScope scope(1);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		CHECK(DataFileTable::is_too_large(json));
+	}
+	{
+		MaxFileSizeScope scope(2);
+		CHECK_FALSE(DataFileTable::is_too_large(json));
+	}
+	{
+		// Never above the document limit: a larger file has no document, so it would get no notice at all.
+		MaxFileSizeScope scope(4096);
+		const int64_t document_limit = DataTableLoadTask::get_document_limit();
+		CHECK(DataFileTable::get_max_file_size() == (document_limit > 0 ? document_limit : int64_t(4096) * 1024 * 1024));
+	}
+	{
+		// 0 and negative values count as 1 MiB: a careless value never turns the check off or makes every file too large.
+		MaxFileSizeScope scope(0);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		MaxFileSizeScope negative(-5);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+	}
+	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
 }
 
 TEST_CASE("[FileDataTablesDock] A one-record file opens as a table of one row") {
@@ -187,6 +279,860 @@ TEST_CASE("[FileDataTablesDock] A layout is made from a table and gives the type
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::STRING, DataLayoutColumn::KIND_NONE) == "String");
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::STRING, DataLayoutColumn::KIND_RESOURCE_PATH) == "path");
 }
+
+TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a key is a table (#874 T3)") {
+	const Ref<TextDataFile> top = make_format("YAML", "- id: 1\n  name: sword\n- id: 2\n  name: shield\n");
+	REQUIRE(top.is_valid());
+	CHECK(top->get_error_message().is_empty());
+	CHECK(FileDataTablesDock::make_data(top) == top); // A data file of its own, no parsed copy.
+	Vector<DataFileTable::Location> locations = DataFileTable::find_tables(top);
+	REQUIRE(locations.size() == 1);
+	CHECK(locations[0].row_count == 2);
+	check_opens_in_tables(top, true);
+	const Ref<DataFileTable> table = DataFileTable::create_for(top, locations[0]);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_count() == 2);
+	CHECK(table->get_cell(1, table->find_column("name")) == Variant("shield"));
+
+	const Ref<TextDataFile> keyed = make_format("YAML", "items:\n  - id: 1\n    name: sword\n  - id: 2\n    name: shield\n");
+	locations = DataFileTable::find_tables(keyed);
+	REQUIRE(locations.size() == 1);
+	CHECK(locations[0].name.contains("items"));
+	CHECK(locations[0].row_count == 2);
+	check_opens_in_tables(keyed, true);
+}
+
+TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, named sections in the Tree dock (#874 T4)") {
+	// #823 decision of 2026-12-15: `[item_1]`, `[item_2]` are the rows of the table `item`, like `[items/0]` and `[items.0]`.
+	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n"), String("[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n") }) {
+		INFO(text);
+		const Ref<TextDataFile> ini = make_format("INI", text);
+		const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
+		REQUIRE(locations.size() == 1);
+		CHECK(locations[0].row_count == 2);
+		CHECK(FileDataTablesDock::can_show(ini.ptr()));
+		check_opens_in_tables(ini, true);
+	}
+	// Sections with names are the nodes of a tree.
+	check_opens_in_tables(make_format("INI", "[knight]\nhp=100\n\n[archer]\nhp=60\n"), false);
+
+	// An edit in the dock keeps the section names `[item_1]`, `[item_2]`.
+	const Ref<TextDataFile> ini = make_format("INI", "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n");
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 1);
+	CHECK(String(locations[0].key) == "item");
+	const Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
+	table->flush();
+	CHECK(table->take_last_error() == OK);
+	CHECK(ini->get_parsed_text() == "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"buckler\"\n");
+}
+
+TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") {
+	const Ref<TextDataFile> toml = make_format("TOML", "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n");
+	REQUIRE(toml.is_valid());
+	CHECK(toml->get_error_message().is_empty());
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(toml);
+	REQUIRE(locations.size() == 1);
+	CHECK(locations[0].row_count == 2);
+	check_opens_in_tables(toml, true);
+	const Ref<DataFileTable> table = DataFileTable::create_for(toml, locations[0]);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_cell(0, table->find_column("name")) == Variant("sword"));
+}
+
+TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#874 T9)") {
+	struct Case {
+		const char *format;
+		const char *text;
+		const char *reason;
+	};
+	const Case cases[] = {
+		{ "JSON", "[]", "holds no table" },
+		{ "JSON", "{}", "holds no table" },
+		{ "JSON", "42", "holds no table" },
+		{ "XML", "", "empty" },
+		{ "TOML", "", "empty" },
+		{ "INI", "", "empty" },
+		{ "JSON", "[{\"id\": 1,", "error" },
+	};
+	for (const Case &c : cases) {
+		INFO(c.format, " ", c.text);
+		const Ref<TextDataFile> file = make_format(c.format, c.text);
+		REQUIRE(file.is_valid());
+		CHECK(DataFileTable::find_tables(file).is_empty());
+		// #823 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
+		check_opens_in_tables(file, false);
+		String hint;
+		bool first_column = true;
+		CHECK(FileDataTablesDock::get_no_table_reason(file, file, hint, first_column).contains(c.reason));
+		CHECK_FALSE(hint.is_empty());
+		CHECK_FALSE(first_column);
+	}
+	// An empty CSV is a table without columns: it opens here and offers its first column.
+	Ref<CSV> csv;
+	csv.instantiate();
+	check_opens_in_tables(make_format("CSV", ""), true);
+	String hint;
+	bool first_column = false;
+	CHECK(FileDataTablesDock::get_no_table_reason(csv, csv, hint, first_column).contains("CSV"));
+	CHECK(first_column);
+}
+
+TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record with plain values here (#874 T10, T8)") {
+	check_opens_in_tables(make_format("JSON", R"({"settings": {"audio": {"volume": 1}, "video": {"vsync": true}}})"), false);
+	const Ref<TextDataFile> record = make_format("JSON", R"({"id": 1, "name": "solo"})");
+	check_opens_in_tables(record, true);
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(record);
+	REQUIRE(locations.size() == 1);
+	CHECK(locations[0].row_count == 1);
+	const Ref<DataFileTable> table = DataFileTable::create_for(record, locations[0]);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 1);
+	CHECK(table->get_column_count() == 2);
+	table->get_table()->set_cell(0, table->find_column("name"), "duo");
+	table->flush();
+	CHECK(record->get_data().get_type() == Variant::DICTIONARY); // Still one object.
+	CHECK(String(Dictionary(record->get_data())["name"]) == "duo");
+	table->get_table()->insert_row(1);
+	table->flush();
+	CHECK(table->take_last_error() == ERR_INVALID_PARAMETER); // One object is one row: refused, read again.
+	CHECK(record->get_data().get_type() == Variant::DICTIONARY);
+}
+
+TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree dock shows it (#874 T10)") {
+	for (const String &text : { String("<items>\n\t<item>sword</item>\n\t<item>shield</item>\n</items>\n"), String("<items>\n\t<item id=\"1\">sword</item>\n\t<item id=\"2\">shield</item>\n</items>\n") }) {
+		INFO(text);
+		const Ref<TextDataFile> xml = make_format("XML", text);
+		REQUIRE(xml.is_valid());
+		CHECK(xml->get_error_message().is_empty());
+		CHECK_FALSE(FileDataTablesDock::can_show(xml.ptr()));
+		check_opens_in_tables(xml, false);
+	}
+}
+
+TEST_CASE("[FileDataTablesDock] Databases, table resources and plain text are not shown here (#874 T11)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	CHECK_FALSE(FileDataTablesDock::can_show(table.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_open_automatically(table.ptr()));
+	Ref<TextFile> notes;
+	notes.instantiate();
+	notes->set_text("a,b\n1,2\n");
+	CHECK_FALSE(FileDataTablesDock::can_open_automatically(notes.ptr()));
+	if (ClassDB::class_exists("SQLiteDatabase") && ClassDB::can_instantiate("SQLiteDatabase")) {
+		Object *database = ClassDB::instantiate("SQLiteDatabase");
+		CHECK_FALSE(FileDataTablesDock::can_open_automatically(database));
+		if (!Object::cast_to<RefCounted>(database)) {
+			memdelete(database);
+		} else {
+			Ref<RefCounted> keep(Object::cast_to<RefCounted>(database));
+		}
+	}
+}
+
+// The dock in the scene tree with one file; its history is a test UndoRedo.
+class DockScope {
+public:
+	UndoRedo *undo_redo = nullptr;
+	FileDataTablesDock *dock = nullptr;
+	Ref<TextDataFile> file;
+
+	static void flush() { MessageQueue::get_singleton()->flush(); }
+
+	DockScope(const StringName &p_class, const String &p_text) {
+		undo_redo = memnew(UndoRedo);
+		DataTableActions::test_undo_redo = undo_redo;
+		dock = memnew(FileDataTablesDock);
+		SceneTree::get_singleton()->get_root()->add_child(dock);
+		file = make_format(p_class, p_text);
+		dock->edit(file);
+		flush();
+	}
+
+	~DockScope() {
+		memdelete(dock);
+		flush(); // The updates the dock queued for itself.
+		if (EditorCommandPalette::get_singleton()) {
+			memdelete(EditorCommandPalette::get_singleton()); // Made by the dock shortcut; the EditorNode owns it in the editor.
+		}
+		DataTableActions::test_undo_redo = nullptr;
+		memdelete(undo_redo);
+	}
+
+	Ref<EditorDataDocument> document() const { return EditorDataDocument::get_for(file); }
+	String text() const { return file->get_parsed_text(); }
+	bool enabled(FileDataTablesDock::Tool p_tool) const { return !dock->get_tool_button(p_tool)->is_disabled(); }
+	void press(FileDataTablesDock::Tool p_tool) {
+		dock->get_tool_button(p_tool)->emit_signal(SceneStringName(pressed));
+		flush();
+	}
+	void edit_mode() {
+		document()->set_edited_in(EditorDataDocument::tables_dock());
+		document()->set_mode(EditorDataDocument::MODE_EDIT);
+		flush();
+	}
+};
+
+static const char *ITEMS = R"([{"name": "sword", "hp": 5}, {"name": "shield", "hp": 3}, {"name": "bow", "hp": 7}])";
+
+// Saves the resource to a temporary file, loads it with Load DataLayout... and removes the file again.
+static void load_layout_file(FileDataTablesDock *p_dock, const Ref<Resource> &p_resource, const String &p_name) {
+	const String path = TestUtils::get_temp_path(p_name);
+	REQUIRE(ResourceSaver::save(p_resource, path) == OK);
+	p_dock->load_layout(path);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table read-only; sort and filter change the view only (#874 A1)") {
+	DockScope scope("JSON", ITEMS);
+	FileDataTablesDock *dock = scope.dock;
+	REQUIRE(dock->get_shown_table().is_valid());
+	CHECK(dock->get_shown_table()->get_row_count() == 3);
+	CHECK(dock->get_status_text().contains("read-only"));
+	CHECK(dock->get_empty_text().is_empty());
+	for (FileDataTablesDock::Tool tool : { FileDataTablesDock::TOOL_ADD_ROW, FileDataTablesDock::TOOL_DUPLICATE_ROWS, FileDataTablesDock::TOOL_DELETE_ROWS, FileDataTablesDock::TOOL_ADD_COLUMN, FileDataTablesDock::TOOL_UNDO, FileDataTablesDock::TOOL_REDO }) {
+		CHECK_FALSE(scope.enabled(tool));
+	}
+	CHECK_FALSE(dock->get_grid()->is_editable());
+	const String before = scope.text();
+	dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, 1, 9);
+	scope.flush();
+	CHECK(scope.text() == before);
+
+	dock->get_grid()->set_sort_column(1);
+	CHECK(dock->get_grid()->get_table_row(0) == 1); // shield, hp 3.
+	dock->get_grid()->set_filter_text("sword");
+	CHECK(dock->get_grid()->get_shown_row_count() == 1);
+	CHECK(scope.text() == before);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replaces the shown one and says why (#874 T9)") {
+	DockScope scope("JSON", ITEMS);
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	scope.dock->edit(make_format("JSON", "[]"));
+	DockScope::flush();
+	CHECK(scope.dock->get_open_file_count() == 2);
+	CHECK(scope.dock->get_shown_table().is_null());
+	CHECK(scope.dock->get_empty_text().contains("holds no table"));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes never leaves the previous table shown (bug 23, #874 T9)") {
+	DockScope scope("JSON", ITEMS);
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	const Ref<TextDataFile> nested = make_format("JSON", R"({"settings": {"audio": {"volume": 1}}})");
+	nested->set_path_cache("res://nested_settings.json");
+	check_opens_in_tables(nested, false);
+
+	// The Tree dock takes it: the grid is cleared, the empty state names the file, the list keeps its files.
+	scope.dock->show_opened_elsewhere(nested);
+	DockScope::flush();
+	CHECK(scope.dock->get_shown_table().is_null());
+	CHECK(scope.dock->get_grid()->get_table().is_null());
+	CHECK(scope.dock->get_empty_text().contains("nested_settings.json"));
+	CHECK(scope.dock->get_open_file_count() == 1);
+	CHECK(scope.dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_disabled());
+
+	// Selecting the old file again shows its table.
+	scope.dock->edit(scope.file);
+	DockScope::flush();
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
+	CHECK(scope.dock->get_empty_text().is_empty());
+
+	// A file that is in the list is shown with its own state (here: its table), not the empty state.
+	const Ref<TextDataFile> empty = make_format("JSON", "[]");
+	empty->set_path_cache("res://empty_list.json");
+	scope.dock->edit(empty);
+	DockScope::flush();
+	CHECK(scope.dock->get_shown_table().is_null());
+	scope.dock->show_opened_elsewhere(scope.file);
+	DockScope::flush();
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] One DataLayout shared by two files: Change Type reaches both, a Script tab save saves it (#873)") {
+	const String a_path = TestUtils::get_temp_path("tables_dock_shared_a.json");
+	const String b_path = TestUtils::get_temp_path("tables_dock_shared_b.json");
+	const String layout_path = TestUtils::get_temp_path("tables_dock_shared_data_layout.tres");
+	REQUIRE(ResourceSaver::save(make_layout("hp", Variant::STRING), layout_path) == OK);
+	const auto disk_type = [&]() {
+		const Ref<DataLayout> saved = ResourceLoader::load(layout_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		return saved.is_valid() && saved->get_column("hp").is_valid() ? saved->get_column("hp")->get_value_type() : Variant::NIL;
+	};
+	{
+		DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "3"}])");
+		const Ref<TextDataFile> a = scope.file;
+		a->set_path_cache(a_path);
+		scope.dock->load_layout(layout_path);
+		const Ref<TextDataFile> b = make_format("JSON", R"([{"name": "bow", "hp": "7"}])");
+		b->set_path_cache(b_path);
+		scope.dock->edit(b);
+		DockScope::flush();
+		scope.dock->load_layout(layout_path);
+		DockScope::flush();
+		const Ref<DataLayout> layout = scope.dock->get_layout();
+		REQUIRE(layout.is_valid());
+		scope.dock->edit(a);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_layout() == layout); // One layout, two files.
+
+		scope.edit_mode();
+		const int hp = scope.dock->get_shown_table()->find_column("hp");
+		REQUIRE(hp >= 0);
+		scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
+		DockScope::flush();
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+
+		// The other file reads the new type at once.
+		scope.dock->edit(b);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_shown_table().is_valid());
+		CHECK(scope.dock->get_shown_table()->get_column_type(scope.dock->get_shown_table()->find_column("hp")) == Variant::INT);
+
+		// A Script tab save of the other file leaves the layout on disk: the change belongs to the file where it was made.
+		REQUIRE(ResourceSaver::save(b, b_path) == OK);
+		scope.dock->resource_saved(b.ptr());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::STRING);
+
+		// A Script tab save of that file saves the layout.
+		REQUIRE(ResourceSaver::save(a, a_path) == OK);
+		scope.dock->resource_saved(a.ptr());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT);
+	}
+	DirAccess::remove_absolute(a_path);
+	DirAccess::remove_absolute(b_path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo step (#874 A5)") {
+	DockScope scope("JSON", ITEMS);
+	scope.edit_mode();
+	const String before = scope.text();
+	scope.dock->get_grid()->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 0, 0, 1, 1 }), PackedInt32Array({ 0, 1, 0, 1 }), Array({ "axe", 9, "spear", 4 }));
+	DockScope::flush();
+	Ref<DataFileTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 3);
+	CHECK(table->get_cell(0, 0) == Variant("axe"));
+	CHECK(table->get_cell(1, 1) == Variant(4));
+	CHECK(scope.text().contains("spear"));
+	CHECK_FALSE(scope.document()->undo().is_empty());
+	DockScope::flush();
+	CHECK(scope.text() == before);
+	CHECK(scope.dock->get_shown_table()->get_cell(0, 0) == Variant("sword"));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Apply Sort Order writes the sorted rows; a selected cell enables the column moves (#874 A7)") {
+	DockScope scope("JSON", ITEMS);
+	scope.edit_mode();
+	DataTableGrid *grid = scope.dock->get_grid();
+	CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_APPLY_SORT_ORDER));
+	grid->set_sort_column(1);
+	grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING);
+	DockScope::flush();
+	CHECK(grid->get_table_row(0) == 2); // bow, hp 7.
+	CHECK(scope.enabled(FileDataTablesDock::TOOL_APPLY_SORT_ORDER));
+	scope.press(FileDataTablesDock::TOOL_APPLY_SORT_ORDER);
+	const String text = scope.text();
+	CHECK(text.find("bow") < text.find("sword"));
+	CHECK(text.find("sword") < text.find("shield"));
+	CHECK(grid->get_sort_column() == DataTableGrid::SORT_COLUMN_NONE);
+
+	grid->select_cell(0, 0);
+	DockScope::flush();
+	CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_MOVE_COLUMN_LEFT));
+	CHECK(scope.enabled(FileDataTablesDock::TOOL_MOVE_COLUMN_RIGHT));
+	scope.press(FileDataTablesDock::TOOL_MOVE_COLUMN_RIGHT);
+	CHECK(scope.dock->get_shown_table()->get_column_name(1) == StringName("name"));
+	CHECK(scope.enabled(FileDataTablesDock::TOOL_MOVE_COLUMN_LEFT));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] An empty CSV offers its first column, not a row (#874 A8)") {
+	DockScope scope("CSV", "");
+	scope.edit_mode();
+	CHECK(scope.dock->get_empty_text().contains("CSV"));
+	CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_ADD_ROW));
+	scope.press(FileDataTablesDock::TOOL_ADD_ROW);
+	CHECK(scope.text().strip_edges().is_empty());
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataLayout; cells that do not convert are cleared in one undo step (#874 A11)") {
+	DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "many"}])");
+	Ref<DataLayout> layout = make_layout("hp", Variant::STRING);
+	load_layout_file(scope.dock, layout, "tables_dock_change_type_data_layout.tres");
+	DockScope::flush();
+	REQUIRE(scope.dock->get_layout().is_valid());
+	scope.edit_mode();
+	const String before = scope.text();
+	const int hp = scope.dock->get_shown_table()->find_column("hp");
+	REQUIRE(hp >= 0);
+	scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
+	DockScope::flush();
+	Ref<DataFileTable> table = scope.dock->get_shown_table();
+	CHECK(table->get_column_type(hp) == Variant::INT);
+	CHECK(table->get_cell(0, hp) == Variant(5));
+	CHECK_FALSE(table->has_cell(1, hp));
+	CHECK_FALSE(scope.text().contains("many"));
+	CHECK(scope.dock->get_layout()->get_column("hp")->get_value_type() == Variant::INT);
+	table->reload();
+	CHECK(table->get_column_type(hp) == Variant::INT); // The layout does not take the old type back.
+
+	CHECK_FALSE(scope.document()->undo().is_empty());
+	DockScope::flush();
+	CHECK(scope.text() == before);
+	CHECK(scope.dock->get_shown_table()->get_cell(1, hp) == Variant("many"));
+	CHECK(scope.dock->get_layout()->get_column("hp")->get_value_type() == Variant::STRING); // The same undo step.
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type with a DataLayout undoes the layout type too and saves the layout with the file (#874 A11)") {
+	const String data_path = TestUtils::get_temp_path("tables_dock_retype.json");
+	const String layout_path = TestUtils::get_temp_path("tables_dock_retype_data_layout.tres");
+	REQUIRE(ResourceSaver::save(make_layout("hp", Variant::STRING), layout_path) == OK);
+	const auto disk_type = [&]() {
+		const Ref<DataLayout> saved = ResourceLoader::load(layout_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		return saved.is_valid() && saved->get_column("hp").is_valid() ? saved->get_column("hp")->get_value_type() : Variant::NIL;
+	};
+	{
+		DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "many"}])");
+		scope.file->set_path_cache(data_path); // Save writes here.
+		scope.dock->load_layout(layout_path);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_layout().is_valid());
+		const Ref<DataLayout> layout = scope.dock->get_layout();
+		scope.edit_mode();
+		const String before = scope.text();
+		const int hp = scope.dock->get_shown_table()->find_column("hp");
+		REQUIRE(hp >= 0);
+		scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
+		DockScope::flush();
+		const String after = scope.text();
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+		CHECK(disk_type() == Variant::STRING); // Not saved before the file is.
+
+		// Undo restores cells, text and layout type at once; redo sets them again.
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == before);
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::STRING);
+		CHECK(scope.dock->get_shown_table()->get_cell(1, hp) == Variant("many"));
+		CHECK_FALSE(scope.document()->has_undo());
+		CHECK_FALSE(scope.document()->redo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == after);
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+
+		// Saving the data file saves the layout; undo and a second save put the old type back on disk.
+		REQUIRE(scope.document()->save() == OK);
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT);
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT); // Undo alone writes nothing.
+		REQUIRE(scope.document()->save() == OK);
+		DockScope::flush();
+		CHECK(disk_type() == Variant::STRING);
+	}
+	DirAccess::remove_absolute(data_path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A value that does not fit is refused with the reason, nothing is written (#874 A12)") {
+	DockScope scope("JSON", ITEMS);
+	scope.edit_mode();
+	const String before = scope.text();
+	const String reason = "\"abc\" is not a value of the column \"hp\" (int). Nothing was changed.";
+	scope.dock->get_grid()->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), PackedStringArray({ "abc" }), reason);
+	DockScope::flush();
+	CHECK(scope.dock->get_status_text().contains(reason));
+	CHECK(scope.text() == before);
+	CHECK(scope.dock->get_shown_table()->get_cell(0, 1) == Variant(5));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A layout without a matching column, or no layout at all, is refused (#874 K5)") {
+	DockScope scope("JSON", ITEMS);
+	load_layout_file(scope.dock, make_layout("speed", Variant::FLOAT), "tables_dock_wrong_data_layout.tres");
+	DockScope::flush();
+	CHECK(scope.dock->get_status_text().contains("has no columns to take."));
+	CHECK(scope.dock->get_layout().is_null());
+	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
+
+	Ref<Resource> other;
+	other.instantiate();
+	load_layout_file(scope.dock, other, "tables_dock_no_data_layout.tres");
+	DockScope::flush();
+	CHECK(scope.dock->get_status_text().contains("is no DataLayout."));
+	CHECK(scope.dock->get_layout().is_null());
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…} or [3] and is not edited here (#874 K6)") {
+	DockScope scope("JSON", R"([{"name": "sword", "stats": {"hp": 5}, "tags": ["a", "b", "c"]}])");
+	const Ref<DataFileTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	const int stats = table->find_column("stats");
+	const int tags = table->find_column("tags");
+	REQUIRE(stats >= 0);
+	REQUIRE(tags >= 0);
+	CHECK(scope.dock->get_grid()->get_shown_text(0, stats) == U"{…}");
+	CHECK(scope.dock->get_grid()->get_shown_text(0, tags) == "[3]");
+	scope.edit_mode();
+	const String before = scope.text();
+	scope.dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, stats, "x");
+	DockScope::flush();
+	CHECK(scope.text() == before);
+	CHECK(scope.dock->get_status_text().contains("Tree dock"));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column edits are written at once and keep the key order (#874 A3)") {
+	struct Case {
+		const char *format;
+		const char *text;
+	};
+	const Case cases[] = {
+		{ "JSON", R"([{"name": "sword", "hp": 5, "cost": 10}, {"name": "shield", "hp": 3, "cost": 20}])" },
+		{ "TOML", "[[items]]\nname = \"sword\"\nhp = 5\ncost = 10\n\n[[items]]\nname = \"shield\"\nhp = 3\ncost = 20\n" },
+	};
+	for (const Case &c : cases) {
+		INFO(c.format);
+		DockScope scope(c.format, c.text);
+		scope.document()->mark_saved();
+		scope.edit_mode();
+		DataTableGrid *grid = scope.dock->get_grid();
+		grid->emit_signal(SNAME("column_edit_requested"), 3, DataTableGrid::COLUMN_ACTION_INSERT, Dictionary{ { "name", "rare" }, { "type", Variant::BOOL } });
+		DockScope::flush();
+		CHECK(scope.dock->get_shown_table()->find_column("rare") == 3);
+		CHECK(scope.document()->is_unsaved());
+		CHECK(scope.text().contains("rare"));
+
+		grid->emit_signal(SNAME("column_edit_requested"), 1, DataTableGrid::COLUMN_ACTION_RENAME, "health");
+		DockScope::flush();
+		const String text = scope.text();
+		CHECK_FALSE(text.contains("hp"));
+		CHECK(text.find("name") < text.find("health"));
+		CHECK(text.find("health") < text.find("cost")); // The renamed key stays in its place.
+		CHECK(scope.dock->get_shown_table()->get_column_name(1) == StringName("health"));
+	}
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column actions undo and redo one by one, in order (#874 A4)") {
+	DockScope scope("JSON", ITEMS);
+	scope.edit_mode();
+	DataTableGrid *grid = scope.dock->get_grid();
+	PackedStringArray texts;
+	texts.push_back(scope.text());
+	grid->emit_signal(SNAME("column_edit_requested"), 2, DataTableGrid::COLUMN_ACTION_INSERT, Dictionary{ { "name", "rare" }, { "type", Variant::BOOL } });
+	DockScope::flush();
+	texts.push_back(scope.text());
+	grid->emit_signal(SNAME("column_edit_requested"), 1, DataTableGrid::COLUMN_ACTION_RENAME, "health");
+	DockScope::flush();
+	texts.push_back(scope.text());
+	grid->select_cell(0, 2);
+	scope.press(FileDataTablesDock::TOOL_MOVE_COLUMN_LEFT);
+	texts.push_back(scope.text());
+	grid->emit_signal(SNAME("column_edit_requested"), 0, DataTableGrid::COLUMN_ACTION_REMOVE, Variant());
+	DockScope::flush();
+	texts.push_back(scope.text());
+	for (int i = 1; i < texts.size(); i++) {
+		CHECK_MESSAGE(texts[i] != texts[i - 1], "step ", i, " wrote nothing");
+	}
+	for (int i = texts.size() - 2; i >= 0; i--) {
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK_MESSAGE(scope.text() == texts[i], "undo to step ", i);
+	}
+	for (int i = 1; i < texts.size(); i++) {
+		CHECK_FALSE(scope.document()->redo().is_empty());
+		DockScope::flush();
+		CHECK_MESSAGE(scope.text() == texts[i], "redo to step ", i);
+	}
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A cell that does not fit the layout is red with the reason and counted (#874 K3)") {
+	DockScope scope("JSON", R"([{"name": "sword", "hp": 5}, {"name": "shield", "hp": "many"}])");
+	load_layout_file(scope.dock, make_layout("hp", Variant::INT), "tables_dock_misfit_data_layout.tres");
+	DockScope::flush();
+	const Ref<DataFileTable> table = scope.dock->get_shown_table();
+	const int hp = table->find_column("hp");
+	CHECK(table->get_cell_state(1, hp) == DataFileTable::CELL_STATE_INVALID);
+	CHECK(table->get_cell_message(1, hp).contains("many"));
+	CHECK(table->get_cell_state(0, hp) == DataFileTable::CELL_STATE_NONE);
+	CHECK(scope.dock->get_status_text().contains("1 cell does not fit its type"));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The column menu and a title click sort the view and enable Apply Sort Order (#874 A7)") {
+	DockScope scope("JSON", ITEMS);
+	scope.edit_mode();
+	DataTableGrid *grid = scope.dock->get_grid();
+	Array once;
+	once.push_back(Array());
+	SIGNAL_WATCH(grid, "sort_changed");
+	grid->set_sort_column(1);
+	SIGNAL_CHECK("sort_changed", once);
+	grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING); // Only the order: still announced.
+	SIGNAL_CHECK("sort_changed", once);
+	grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING);
+	SIGNAL_CHECK_FALSE("sort_changed");
+	SIGNAL_UNWATCH(grid, "sort_changed");
+	DockScope::flush();
+	CHECK(scope.enabled(FileDataTablesDock::TOOL_APPLY_SORT_ORDER));
+}
+
+// A grid that notes the table rows it draws (the font color is asked once per drawn cell).
+class DrawCountingGrid : public FileDataTablesGrid {
+public:
+	mutable HashSet<int> drawn_rows;
+
+protected:
+	virtual Color _get_cell_font_color(int p_row, int p_column) const override {
+		drawn_rows.insert(p_row);
+		return FileDataTablesGrid::_get_cell_font_color(p_row, p_column);
+	}
+};
+
+TEST_CASE("[FileDataTablesDock][SceneTree] A big table draws only the rows on screen (#874 B5)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_column("hp", Variant::INT);
+	for (int i = 0; i < 20000; i++) {
+		Dictionary row;
+		row["name"] = "item " + itos(i);
+		row["hp"] = i;
+		table->add_row(row);
+	}
+	DrawCountingGrid *grid = memnew(DrawCountingGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->queue_redraw();
+	DockScope::flush();
+	// 300 px show about a dozen rows; a few more around them are fine, never the whole table.
+	REQUIRE_FALSE(grid->drawn_rows.is_empty());
+	CHECK_LT(grid->drawn_rows.size(), 60u);
+	CHECK(grid->drawn_rows.has(0));
+	CHECK_FALSE(grid->drawn_rows.has(19999));
+
+	grid->drawn_rows.clear();
+	grid->ensure_cell_visible(15000, 0);
+	grid->queue_redraw();
+	DockScope::flush();
+	REQUIRE_FALSE(grid->drawn_rows.is_empty());
+	CHECK_LT(grid->drawn_rows.size(), 60u);
+	CHECK(grid->drawn_rows.has(15000));
+	for (const int row : grid->drawn_rows) {
+		CHECK_GE(row, 14940);
+		CHECK_LE(row, 15060);
+	}
+	memdelete(grid);
+}
+
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+// A binary layout file of two records (`name` 8 bytes of text, `hp` int32) and its layout next to it.
+static Ref<BinaryLayout> make_binary_layout() {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("name", BinaryLayout::FIELD_TEXT, 8);
+	layout->add_field("hp", BinaryLayout::FIELD_INT32);
+	return layout;
+}
+
+static Array read_binary(const String &p_path, const Ref<BinaryLayout> &p_layout) {
+	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(p_path, p_layout);
+	return reader.is_valid() && reader->is_open() ? reader->read_records(int(reader->get_record_count())) : Array();
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_items.bin");
+	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, layout_path) == OK);
+	{
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		REQUIRE(writer.is_valid());
+		REQUIRE(writer->write_records(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } }) == OK);
+		REQUIRE(writer->close() == OK);
+	}
+	const PackedByteArray before = FileAccess::get_file_as_bytes(path);
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_binary_file(file.ptr()));
+		CHECK(FileDataTablesDock::can_open_automatically(file.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(file.ptr()));
+
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+
+		// Open, show the rows: one column per field, typed by its kind; no mode switch, the dock is the editor.
+		const Ref<DataFileTable> table = dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		CHECK(table->get_row_count() == 2);
+		REQUIRE(table->get_column_count() == 2);
+		const int name = table->find_column("name");
+		const int hp = table->find_column("hp");
+		CHECK(table->get_column_type(hp) == Variant::INT);
+		CHECK(table->get_cell(1, name) == Variant("shield"));
+		CHECK(dock->get_grid()->is_editable());
+		CHECK(scope.enabled(FileDataTablesDock::TOOL_ADD_ROW));
+		CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_ADD_COLUMN)); // The layout gives the columns.
+		CHECK(dock->get_status_text().contains("tables_dock_items.bin"));
+
+		// Edit one cell: in memory until Save, one undo step.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 9);
+		DockScope::flush();
+		CHECK(table->get_cell(0, hp) == Variant(9));
+		CHECK(bool(file->call("is_modified")));
+		CHECK(dock->get_unsaved_binary_paths() == PackedStringArray{ path });
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+
+		// A value that does not fit its field is refused with the reason; the cell keeps its value.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, hp, int64_t(10000000000));
+		DockScope::flush();
+		CHECK(dock->get_shown_table()->get_cell(1, hp) == Variant(3));
+		CHECK(dock->get_status_text().contains("hp"));
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, name, "much too long");
+		DockScope::flush();
+		CHECK(dock->get_shown_table()->get_cell(1, name) == Variant("shield"));
+
+		// Undo and redo the edit; undo back to the file is no unsaved change.
+		REQUIRE(scope.enabled(FileDataTablesDock::TOOL_UNDO));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(5));
+		CHECK_FALSE(bool(file->call("is_modified")));
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(9));
+
+		// Another layout is refused while the edits are unsaved.
+		dock->load_layout(layout_path);
+		CHECK(dock->get_status_text().contains("Save or undo"));
+
+		// Save, read back with a new reader: equal.
+		dock->save_binary_files();
+		DockScope::flush();
+		CHECK_FALSE(bool(file->call("is_modified")));
+		const Array expected = Array{ Dictionary{ { "name", "sword" }, { "hp", 9 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } };
+		CHECK(read_binary(path, layout) == expected);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its layout shows its size; a wrong layout says why and writes nothing (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_loose.bin");
+	const String wrong_path = TestUtils::get_temp_path("tables_dock_wrong_binary_layout.tres");
+	Ref<BinaryLayout> wrong;
+	wrong.instantiate();
+	wrong->add_field("id", BinaryLayout::FIELD_INT64);
+	REQUIRE(ResourceSaver::save(wrong, wrong_path) == OK);
+	{
+		const Ref<FileAccess> out = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(out.is_valid());
+		out->store_buffer(PackedByteArray{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }); // 12 bytes: no multiple of 8.
+	}
+	const PackedByteArray before = FileAccess::get_file_as_bytes(path);
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_binary_file(file.ptr()));
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+		CHECK(dock->get_shown_table().is_null());
+		CHECK(dock->get_empty_text().contains("binary file of"));
+
+		dock->load_layout(wrong_path);
+		DockScope::flush();
+		CHECK(dock->get_shown_table().is_null());
+		CHECK(dock->get_empty_text().contains("does not read"));
+		dock->save_binary_files();
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+
+		// A DataLayout is no BinaryLayout.
+		const String data_layout_path = TestUtils::get_temp_path("tables_dock_loose_data_layout.tres");
+		REQUIRE(ResourceSaver::save(make_layout("id", Variant::INT), data_layout_path) == OK);
+		dock->load_layout(data_layout_path);
+		CHECK(dock->get_status_text().contains("is no BinaryLayout"));
+		DirAccess::remove_absolute(data_layout_path);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(wrong_path);
+}
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved, a file changed on disk is never overwritten, an empty file is a table of 0 rows (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_rows.bin");
+	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, layout_path) == OK);
+	const auto write = [&](const Array &p_records) {
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		REQUIRE(writer.is_valid());
+		REQUIRE(writer->write_records(p_records) == OK);
+		REQUIRE(writer->close() == OK);
+	};
+	write(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } });
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+		REQUIRE(dock->get_shown_table().is_valid());
+		const int name = dock->get_shown_table()->find_column("name");
+		const int hp = dock->get_shown_table()->find_column("hp");
+
+		// + Row, fill it, save: three records on disk.
+		scope.press(FileDataTablesDock::TOOL_ADD_ROW);
+		REQUIRE(dock->get_shown_table()->get_row_count() == 3);
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 2, name, "bow");
+		DockScope::flush();
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 2, hp, 7);
+		DockScope::flush();
+		dock->save_binary_files();
+		DockScope::flush();
+		const Array saved = read_binary(path, layout);
+		CHECK(saved.size() == 3);
+		CHECK(saved.has(Dictionary{ { "name", "bow" }, { "hp", 7 } }));
+
+		// Serialize As writes the file again while an edit waits: Save is refused and the new file stays.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 1);
+		DockScope::flush();
+		REQUIRE(bool(file->call("is_modified")));
+		write(Array{ Dictionary{ { "name", "axe" }, { "hp", 2 } } });
+		const PackedByteArray rewritten = FileAccess::get_file_as_bytes(path);
+		dock->save_binary_files();
+		DockScope::flush();
+		CHECK(dock->get_status_text().contains("changed on disk"));
+		CHECK(FileAccess::get_file_as_bytes(path) == rewritten);
+		CHECK(dock->get_unsaved_binary_paths().size() == 1);
+
+		// Undo the edit: nothing of mine is left, the dock reads the new file.
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		DockScope::flush();
+		REQUIRE(dock->get_shown_table().is_valid());
+		CHECK(dock->get_shown_table()->get_row_count() == 1);
+		CHECK(dock->get_shown_table()->get_cell(0, name) == Variant("axe"));
+	}
+	{
+		// A 0-byte file with its layout: a table without rows.
+		REQUIRE(FileAccess::open(path, FileAccess::WRITE).is_valid());
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DockScope scope("JSON", ITEMS);
+		scope.dock->edit_binary(file);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_shown_table().is_valid());
+		CHECK(scope.dock->get_shown_table()->get_row_count() == 0);
+		CHECK(scope.dock->get_shown_table()->get_column_count() == 2);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+#endif // MODULE_BINARY_LAYOUT_ENABLED
 
 } // namespace TestFileDataTablesDock
 

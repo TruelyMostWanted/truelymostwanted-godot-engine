@@ -1684,6 +1684,9 @@ void FileDataTreeDockPlugin::edit(Object *p_object) {
 	Resource *resource = Object::cast_to<Resource>(p_object);
 	if (resource) {
 		dock->edit(Ref<Resource>(resource));
+		if (FileDataTablesDock::get_singleton()) {
+			FileDataTablesDock::get_singleton()->show_opened_elsewhere(Ref<Resource>(resource)); // Bug 23: never the previous file.
+		}
 	}
 }
 
