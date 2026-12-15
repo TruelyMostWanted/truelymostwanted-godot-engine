@@ -416,19 +416,35 @@ TEST_CASE("[DataTreeAdapter][XML] A value edit replaces only the value, comments
 	CHECK_FALSE(adapter->take_refusal().is_empty());
 	CHECK(adapter->add_container(PackedStringArray(), "other", Adapter::NODE_KIND_NAMED) == ERR_UNAVAILABLE);
 	CHECK(xml->get_parsed_text() == text);
+
+	// A long list: the value of its last element is found too.
+	String list = "<units>\n";
+	for (int i = 0; i < 100; i++) {
+		list += vformat("  <unit id=\"%d\"><name>u%d</name></unit>\n", i, i);
+	}
+	list += "  <!-- tail -->\n</units>\n";
+	Ref<XML> units;
+	units.instantiate();
+	REQUIRE(units->parse(list, true) == OK);
+	const Ref<Adapter> units_adapter = Adapter::create_for(units);
+	REQUIRE(units_adapter.is_valid());
+	units_adapter->set_rewrite_allowed(false);
+	CHECK(units_adapter->set_value(path_of({ "units", "99", "@id" }), "x") == OK);
+	CHECK(units_adapter->set_value(path_of({ "units", "99", "name" }), "last") == OK);
+	CHECK(units->get_parsed_text() == list.replace("id=\"99\"", "id=\"x\"").replace("<name>u99</name>", "<name>last</name>"));
 }
 
 TEST_CASE("[DataTreeAdapter][INI] A new node goes next to its parent, a duplicated node is a section") {
 	Ref<INI> ini;
 	ini.instantiate();
-	REQUIRE(ini->parse("[knight]\nhp=100\n\n[archer]\nhp=80\n", true) == OK);
+	REQUIRE(ini->parse("[knight]\nhp=100\n\n; The archer\n[archer]\nhp=80\n", true) == OK);
 	const Ref<Adapter> adapter = Adapter::create_for(ini);
 	REQUIRE(adapter.is_valid());
 	CHECK(adapter->add_container(path_of({ "knight" }), "newnode", Adapter::NODE_KIND_NAMED) == OK);
-	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n[archer]\nhp=80\n");
+	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n; The archer\n[archer]\nhp=80\n");
 	// Duplicate Node adds the copy of the node as a value: an empty section, never `newnode_2={}`.
 	CHECK(adapter->add_value(path_of({ "knight" }), "newnode_2", adapter->get_container(path_of({ "knight", "newnode" }))) == OK);
-	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n[knight/newnode_2]\n\n[archer]\nhp=80\n");
+	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n[knight/newnode_2]\n\n; The archer\n[archer]\nhp=80\n");
 	CHECK(adapter->get_kind(path_of({ "knight", "newnode_2" })) == Adapter::NODE_KIND_NAMED);
 	// A node with keys: its keys come with it.
 	Dictionary gear;
@@ -436,6 +452,9 @@ TEST_CASE("[DataTreeAdapter][INI] A new node goes next to its parent, a duplicat
 	CHECK(adapter->add_value(path_of({ "archer" }), "gear", gear) == OK);
 	CHECK(adapter->get_value(path_of({ "archer", "gear", "sword" })) == Variant(1));
 	CHECK_FALSE(ini->get_text().contains("gear={"));
+	CHECK(ini->get_text().contains("; The archer\n[archer]\nhp=80\n"));
+	CHECK(ini->get_text().contains("[archer/gear]\nsword=1"));
+	CHECK(adapter->get_text_notice().is_empty());
 }
 
 TEST_CASE("[DataTreeAdapter][CSV] The path form is a tree") {

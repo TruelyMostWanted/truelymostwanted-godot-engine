@@ -709,7 +709,9 @@ bool DataTreeAdapter::_patch_value(const String &p_text, const Vector<Vector2i> 
 	if (p_text.length() > MAX_PATCH_SIZE || p_value_text.contains_char('\n')) {
 		return false;
 	}
-	for (int i = 0; i < MIN(p_spans.size(), MAX_VALUE_SPANS); i++) {
+	// Every span is a parse of the whole text: at least MAX_VALUE_SPANS tries, more for a small text (a long list of elements).
+	const int tries = MAX(MAX_VALUE_SPANS, int(MAX_PATCH_SIZE * 8 / MAX(p_text.length(), 1)));
+	for (int i = 0; i < MIN(p_spans.size(), tries); i++) {
 		const Vector2i span = p_spans[i];
 		const String text = p_text.substr(0, span.x) + p_value_text + p_text.substr(span.y);
 		if (_reads_as_edited(text)) {
@@ -3246,7 +3248,7 @@ PackedInt32Array XMLTreeAdapter::get_value_types(const PackedStringArray &p_path
 
 // Spans of the value of attribute p_name (`name="..."`) in an XML text.
 static void _xml_tree_attribute_spans(const String &p_text, const String &p_name, Vector<Vector2i> &r_spans) {
-	for (int at = p_text.find(p_name); at >= 0 && r_spans.size() < DataTreeAdapter::MAX_VALUE_SPANS; at = p_text.find(p_name, at + 1)) {
+	for (int at = p_text.find(p_name); at >= 0; at = p_text.find(p_name, at + 1)) {
 		if (at == 0 || !is_whitespace(p_text[at - 1])) {
 			continue;
 		}
@@ -3274,7 +3276,7 @@ static void _xml_tree_attribute_spans(const String &p_text, const String &p_name
 // tag between, for a text-only element), without the white space around it.
 static void _xml_tree_text_spans(const String &p_text, const String &p_tag, bool p_whole, Vector<Vector2i> &r_spans) {
 	const String open = "<" + p_tag;
-	for (int at = p_text.find(open); at >= 0 && r_spans.size() < DataTreeAdapter::MAX_VALUE_SPANS; at = p_text.find(open, at + 1)) {
+	for (int at = p_text.find(open); at >= 0; at = p_text.find(open, at + 1)) {
 		const int after = at + open.length();
 		if (after >= p_text.length() || (p_text[after] != '>' && !is_whitespace(p_text[after]))) {
 			continue;

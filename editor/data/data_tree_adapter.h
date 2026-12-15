@@ -75,7 +75,7 @@ public:
 	typedef Ref<DataTreeAdapter> (*CreateFunc)(const Ref<Resource> &p_resource);
 
 	static constexpr int MAX_VALUE_LENGTH = 200;
-	static constexpr int MAX_VALUE_SPANS = 64; // Places a value edit tries in the text (#824).
+	static constexpr int MAX_VALUE_SPANS = 64; // Places a value edit tries at least in a text (#824).
 
 private:
 	struct Factory {

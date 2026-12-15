@@ -583,7 +583,13 @@ void FileDataTreeDock::_toggle_bool(const String &p_segment) {
 	}
 	PackedStringArray path = file->node;
 	path.push_back(p_segment);
-	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(FileDataTreeModel::get_value(file->adapter.ptr(), path))));
+	// A bool by the DataLayout may be held as text (`false` in XML): it toggles by what it reads as.
+	Variant flag = FileDataTreeModel::get_value(file->adapter.ptr(), path);
+	Variant typed;
+	if (flag.get_type() == Variant::STRING && FileDataTreeModel::parse_value(flag, Variant::BOOL, typed)) {
+		flag = typed;
+	}
+	_finish_edit(TTR("Edit Value"), before, file->adapter->set_value(path, !bool(flag)));
 }
 
 void FileDataTreeDock::_attribute_activated() {
@@ -1075,7 +1081,7 @@ void FileDataTreeDock::_type_chosen(int p_id) {
 void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Type p_type) {
 	OpenFile *file = _get_file();
 	String before;
-	if (!file || !_begin_edit(before)) {
+	if (!file || !_begin_edit(before, true)) {
 		return;
 	}
 	PackedStringArray path = file->node;
