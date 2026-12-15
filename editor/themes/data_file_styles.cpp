@@ -264,13 +264,14 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			int separation_h;
 			int margin_x;
 			int title_margin_x;
+			int title_margin_y;
 			bool dialog;
 		} trees[] = {
-			{ "FileDataList", clear, 4, 7, 10, 0, false },
-			{ "FileDataColumnTree", p.input, 4, 7, 10, 0, false },
-			{ "FileDataDialogTable", p.input, 6, 9, 9, 9, true },
+			{ "FileDataList", clear, 4, 7, 10, 0, 5, false },
+			{ "FileDataColumnTree", p.input, 4, 7, 10, 0, 5, false },
+			{ "FileDataDialogTable", p.input, 6, 9, 9, 9, 5, true },
 			// The attribute table of the Tree dock: the panel color of the dock, the selected row as in the lists.
-			{ "FileDataAttributeTable", p.panel, 5, 9, 9, 9, false },
+			{ "FileDataAttributeTable", p.panel, 5, 9, 9, 9, 7, false },
 		};
 		for (const auto &tree : trees) {
 			const StringName name = tree.name;
@@ -287,7 +288,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_stylebox("hovered_selected", name, _box(selected));
 			p_theme->set_stylebox("hovered_selected_focus", name, _box(selected));
 			for (const char *title : { "title_button_normal", "title_button_hover", "title_button_pressed" }) {
-				p_theme->set_stylebox(title, name, _box(p.table_header, 0, tree.title_margin_x > 0 ? tree.title_margin_x : 8, 5));
+				p_theme->set_stylebox(title, name, _box(p.table_header, 0, tree.title_margin_x > 0 ? tree.title_margin_x : 8, tree.title_margin_y));
 			}
 			p_theme->set_color("title_button_color", name, p.text_head);
 			p_theme->set_color("font_color", name, p.text);
@@ -313,7 +314,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 
 		p_theme->set_type_variation("FileDataGrid", "DataTableGrid");
 		p_theme->set_stylebox("panel", "FileDataGrid", _box(p.panel));
-		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header));
+		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header, 0, 0, 2)); // The focus frame keeps a distance to the names.
 		p_theme->set_stylebox("selected", "FileDataGrid", _box(p.selected));
 		p_theme->set_stylebox("selected_focus", "FileDataGrid", _box(p.selected));
 		p_theme->set_stylebox("hovered", "FileDataGrid", _box(p.selected.lerp(p.panel, 0.6)));

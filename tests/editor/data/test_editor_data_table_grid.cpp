@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
@@ -44,6 +45,7 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/themes/data_file_styles.h"
+#include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
@@ -51,6 +53,7 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "scene/gui/option_button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/style_box_flat.h"
 #include "servers/subtitle/subtitle.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
@@ -437,6 +440,39 @@ TEST_CASE("[Editor][DataFileStyles] The data grid colors an invalid column title
 	palette.bad_text = Color::html("ffb4b4");
 	DataFileStyles::populate(theme, config, palette);
 	CHECK(theme->get_color("title_invalid_color", "FileDataGrid") == Color::html("ffb4b4"));
+}
+
+TEST_CASE("[Editor][SceneTree][DataFileStyles] The header of the Tables grid and of the attribute table has room above and below the names (#879)") {
+	EditorThemeManager::ThemeConfiguration config;
+	DataFileStyles::Palette palette;
+	Ref<EditorTheme> theme;
+	theme.instantiate();
+	DataFileStyles::populate(theme, config, palette);
+	const Ref<StyleBox> grid_title = theme->get_stylebox("title_button_normal", "FileDataGrid");
+	CHECK(grid_title->get_margin(SIDE_TOP) == EDSCALE_RND(2));
+	CHECK(grid_title->get_margin(SIDE_BOTTOM) == EDSCALE_RND(2));
+	for (const char *title : { "title_button_normal", "title_button_hover", "title_button_pressed" }) {
+		// 4 px more than the table of a dialog.
+		CHECK(theme->get_stylebox(title, "FileDataAttributeTable")->get_minimum_size().y == theme->get_stylebox(title, "FileDataDialogTable")->get_minimum_size().y + 2 * EDSCALE_RND(2));
+	}
+
+	// The grid takes the margins into its header; the rows keep their height.
+	DataTableGrid *grid = memnew(DataTableGrid);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->set_table(DataTable::create_from_array(Array{ Dictionary{ { "name", "sword" } } }));
+	grid->set_size(Size2(300, 200));
+	Ref<StyleBoxFlat> flat;
+	flat.instantiate();
+	flat->set_content_margin_all(0);
+	grid->add_theme_style_override("title_button_normal", flat);
+	MessageQueue::get_singleton()->flush();
+	const Rect2 before = grid->get_cell_rect(0, 0);
+	grid->add_theme_style_override("title_button_normal", grid_title);
+	MessageQueue::get_singleton()->flush();
+	const Rect2 after = grid->get_cell_rect(0, 0);
+	CHECK(after.position.y == before.position.y + 2 * EDSCALE_RND(2));
+	CHECK(after.size.y == before.size.y);
+	memdelete(grid);
 }
 
 } // namespace TestEditorDataTableGrid
