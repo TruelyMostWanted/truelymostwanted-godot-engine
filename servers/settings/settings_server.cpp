@@ -1243,7 +1243,8 @@ Error SettingsServer::load() {
 			json.instantiate();
 			err = json->parse(text);
 			if (err != OK) {
-				error = vformat("JSON parse error on line %d: %s", json->get_error_line(), json->get_error_message());
+				// Godot counts the lines of a JSON error from 0, the other formats from 1.
+				error = vformat("JSON parse error on line %d: %s", json->get_error_line() + 1, json->get_error_message());
 			} else if (json->get_data().get_type() != Variant::DICTIONARY) {
 				err = ERR_INVALID_DATA;
 				error = "the JSON must contain an object";

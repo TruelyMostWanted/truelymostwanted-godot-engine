@@ -1057,6 +1057,36 @@ TEST_CASE("[SettingsServer] An unknown extension falls back to the format of the
 	memdelete(loaded);
 }
 
+static void _collect_message(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+	*static_cast<String *>(p_self) += String::utf8(p_error) + String::utf8(p_errorexp) + "\n";
+}
+
+TEST_CASE("[SettingsServer] The message for a broken JSON file counts lines from 1 (#879)") {
+	TestSetup setup;
+	TestDomainServer *server = memnew(TestDomainServer);
+	const String path = temp_file("broken_line.json");
+	server->set_file_path(path);
+	const auto load_message = [&](const String &p_text) {
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_text);
+		file->close();
+		String message;
+		ErrorHandlerList handler;
+		handler.errfunc = _collect_message;
+		handler.userdata = &message;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+		CHECK(server->load() != OK);
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+		return message;
+	};
+	CHECK(load_message("{ \"volume\": x }").contains("on line 1:"));
+	CHECK(load_message("{\n\"volume\": x }").contains("on line 2:"));
+	memdelete(server);
+}
+
 TEST_CASE("[SettingsServer] load_failed and save_failed report the error and the path") {
 	TestSetup setup;
 	TestDomainServer *server = memnew(TestDomainServer);
