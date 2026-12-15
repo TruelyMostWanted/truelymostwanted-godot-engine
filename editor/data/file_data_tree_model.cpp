@@ -31,6 +31,7 @@
 #include "file_data_tree_model.h"
 
 #include "core/io/csv_format.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
@@ -105,7 +106,7 @@ Variant FileDataTreeModel::get_value(const DataTreeAdapter *p_adapter, const Pac
 	return value;
 }
 
-void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes) {
+void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes, const Ref<DataLayout> &p_layout) {
 	ERR_FAIL_NULL(p_adapter);
 	LocalVector<DataTreeAdapter::Entry> entries;
 	p_adapter->get_children(p_path, 0, -1, entries);
@@ -120,8 +121,80 @@ void FileDataTreeModel::get_attributes(const DataTreeAdapter *p_adapter, const P
 		attribute.name = entry.key;
 		attribute.value = get_value(p_adapter, path);
 		attribute.type = attribute.value.get_type();
+		const Ref<DataLayoutColumn> column = p_layout.is_valid() ? p_layout->get_column(entry.key) : Ref<DataLayoutColumn>();
+		if (column.is_valid() && column->get_value_type() != Variant::NIL) {
+			attribute.type = column->get_value_type();
+			Variant typed;
+			if (attribute.value.get_type() == Variant::STRING && parse_value(attribute.value, attribute.type, typed)) {
+				attribute.value = typed;
+			}
+		}
 		r_attributes.push_back(attribute);
 	}
+}
+
+String FileDataTreeModel::read_typed_value(const Ref<DataLayout> &p_layout, const String &p_name, const Variant &p_old_value, const String &p_text, Variant &r_value) {
+	const Ref<DataLayoutColumn> column = p_layout.is_valid() ? p_layout->get_column(p_name) : Ref<DataLayoutColumn>();
+	if (column.is_valid() && column->get_value_type() != Variant::NIL) {
+		if (parse_value(p_text, column->get_value_type(), r_value)) {
+			return String();
+		}
+		return vformat(TTR("\"%s\" does not fit \"%s\": the DataLayout gives it the type %s. The old value stays."), p_text, p_name, get_type_name(column->get_value_type()));
+	}
+	const Variant::Type type = p_old_value.get_type() == Variant::NIL ? Variant::STRING : p_old_value.get_type();
+	if (parse_value(p_text, type, r_value)) {
+		return String();
+	}
+	return vformat(TTR("\"%s\" is not a valid %s."), p_text, get_type_name(type));
+}
+
+Dictionary FileDataTreeModel::make_record(const Ref<DataLayout> &p_layout) {
+	Dictionary record;
+	if (p_layout.is_null()) {
+		return record;
+	}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null()) {
+			continue;
+		}
+		Variant value = String();
+		if (column->get_value_type() != Variant::NIL) {
+			Callable::CallError error;
+			Variant::construct(column->get_value_type(), value, nullptr, 0, error);
+		}
+		record[String(column->get_name())] = value;
+	}
+	return record;
+}
+
+bool FileDataTreeModel::attribute_matches(const Attribute &p_attribute, const String &p_query) {
+	return p_query.is_empty() || p_attribute.name.to_lower().contains(p_query) || get_value_text(p_attribute.value).to_lower().contains(p_query);
+}
+
+bool FileDataTreeModel::find_match(const DataTreeAdapter *p_adapter, const String &p_query, int p_index, PackedStringArray &r_node, String &r_attribute) {
+	ERR_FAIL_NULL_V(p_adapter, false);
+	const Vector<PackedStringArray> found = p_adapter->find(p_query, 500);
+	if (found.is_empty()) {
+		return false;
+	}
+	r_node = found[Math::posmod(p_index, found.size())];
+	r_attribute = String();
+	if (!r_node.is_empty() && p_adapter->get_kind(r_node) == DataTreeAdapter::NODE_KIND_VALUE) {
+		r_attribute = r_node[r_node.size() - 1];
+		r_node.resize(r_node.size() - 1);
+	}
+	return true;
+}
+
+String FileDataTreeModel::get_delete_question(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path) {
+	ERR_FAIL_NULL_V(p_adapter, String());
+	const int count = p_path.is_empty() ? 0 : p_adapter->get_child_count(p_path);
+	if (count == 0) {
+		return String();
+	}
+	return vformat(TTR("Delete \"%s\" and the %d entries in it?"), p_path[p_path.size() - 1], count);
 }
 
 void FileDataTreeModel::get_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, LocalVector<DataTreeAdapter::Entry> &r_nodes) {

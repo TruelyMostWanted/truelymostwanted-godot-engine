@@ -758,6 +758,41 @@ TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
 	CHECK(toml->encode_to_text().contains("paladin"));
 }
 
+TEST_CASE("[TOML][DataTreeAdapter] A value edit replaces only the value; tables show as their header") {
+	const String text = "# Game\ntitle = \"Game\" # name\npoint.x = 1\n\n[stats.knight]\nhp = 100 # health\ntags = [\"a\", \"b\"]\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n";
+	Ref<TOML> toml;
+	toml.instantiate();
+	REQUIRE(toml->parse(text, true) == OK);
+	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
+	REQUIRE(adapter.is_valid());
+
+	// M5: a table and an array of tables are nodes, a dotted key a node with its key; M2: a short list is one attribute.
+	CHECK(adapter->get_kind(PackedStringArray({ "stats", "knight" })) == DataTreeAdapter::NODE_KIND_NAMED);
+	CHECK(adapter->get_kind(PackedStringArray({ "unit" })) == DataTreeAdapter::NODE_KIND_INDEXED);
+	CHECK(int(adapter->get_value(PackedStringArray({ "point", "x" }))) == 1);
+	CHECK(adapter->get_kind(PackedStringArray({ "stats", "knight", "tags" })) == DataTreeAdapter::NODE_KIND_VALUE);
+	// M8: a table as its header, a key as a dotted key.
+	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
+	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
+
+	// R4: comments stay, no empty header `[stats]` appears, no notice.
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 120) == OK);
+	CHECK(toml->get_parsed_text() == text.replace("hp = 100", "hp = 120"));
+	CHECK(adapter->set_value(PackedStringArray({ "unit", "1", "name" }), "paladin") == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "point", "x" }), 2) == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a" })) == OK);
+	CHECK(toml->get_parsed_text() == text.replace("hp = 100", "hp = 120").replace("\"archer\"", "\"paladin\"").replace("point.x = 1", "point.x = 2").replace("[\"a\", \"b\"]", "[\"a\"]"));
+	CHECK_FALSE(toml->get_parsed_text().contains("[stats]"));
+	CHECK(adapter->get_text_notice().is_empty());
+
+	// R6: the inverse edits give the text back.
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 100) == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "unit", "1", "name" }), "archer") == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "point", "x" }), 1) == OK);
+	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })) == OK);
+	CHECK(toml->get_parsed_text() == text);
+}
+
 TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
 	for (int with_comment = 0; with_comment < 2; with_comment++) {
 		Ref<TOML> toml;
@@ -792,7 +827,8 @@ TEST_CASE("[TOML][DataTreeAdapter] A key edit sets the notice when the text had 
 				err = adapter->remove(PackedStringArray({ "server", "port" }));
 			}
 			CHECK(err == OK);
-			CHECK(adapter->get_text_notice().is_empty() == !lost[c]);
+			// A value edit replaces only the value: the comments stay (#824, decision of 2026-12-15).
+			CHECK(adapter->get_text_notice().is_empty() == (edit == 0 || !lost[c]));
 		}
 	}
 }

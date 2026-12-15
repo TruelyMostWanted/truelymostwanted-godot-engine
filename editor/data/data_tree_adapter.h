@@ -75,6 +75,7 @@ public:
 	typedef Ref<DataTreeAdapter> (*CreateFunc)(const Ref<Resource> &p_resource);
 
 	static constexpr int MAX_VALUE_LENGTH = 200;
+	static constexpr int MAX_VALUE_SPANS = 64; // Places a value edit tries at least in a text (#824).
 
 private:
 	struct Factory {
@@ -164,6 +165,21 @@ protected:
 	virtual bool _parse_fragment(const String &p_text, Variant &r_data) const { ERR_FAIL_V_MSG(false, "The format keeps no text to patch."); }
 	// True if both are the same data (numbers by value, as a text file cannot tell an int from a float).
 	virtual bool _is_same_data(const Variant &p_a, const Variant &p_b) const;
+	// Value-only edits (#824, decision of 2026-12-15): YAML, TOML and XML replace only the text of the edited value, so
+	// comments, blank lines and the spelling of the rest stay. The adapter makes the edit in the data, then tries the spans
+	// that may hold the old value: a span is taken when the text with p_value_text there reads as the edited data.
+	bool rewrite_allowed = true;
+	String refusal;
+	// True if p_text reads as the data after the edit (the kept text of the format is still the one before it).
+	virtual bool _reads_as_edited(const String &p_text) const { return false; }
+	// The first of p_spans (begin, end in p_text) that gives a text reading as the edited data; false if none does.
+	bool _patch_value(const String &p_text, const Vector<Vector2i> &p_spans, const String &p_value_text, String &r_text) const;
+	// The value spans of the lines `<key>: value` (YAML) or `<key> = value` (TOML) in p_text from line p_from_line to
+	// p_to_line (-1: the end): after the separator, before a trailing comment. A quoted or a dotted key counts by its last name.
+	static void _find_key_value_spans(const String &p_text, const String &p_key, bool p_toml, int p_from_line, int p_to_line, Vector<Vector2i> &r_spans);
+	// Sets the reason the dock shows for a refused edit and returns p_error.
+	Error _refuse(const String &p_reason, Error p_error = ERR_UNAVAILABLE);
+
 	// Emits `changed` of the resource.
 	void _emit_changed();
 	// An edit could not keep the text of the file: sets the notice (comments and formatting are rewritten on save).
@@ -214,6 +230,11 @@ public:
 	// Why the file cannot be shown or edited (a parse error of a format that has no parsed resource); empty when it can.
 	virtual String get_error_message() const { return String(); }
 	void clear_text_notice() { text_notice = String(); }
+	// False: a value edit that cannot replace only its value in the text (a block text, a value over several lines, an
+	// alias) changes nothing and returns ERR_SKIP, so the dock can ask before comments are lost (#824). True by default.
+	void set_rewrite_allowed(bool p_allowed) { rewrite_allowed = p_allowed; }
+	// Why the last edit was refused, in words for the dock (an XML root cannot be deleted); empty if none. Clears it.
+	String take_refusal();
 
 	// Sets the format resource; create_for() calls it.
 	virtual void setup(const Ref<Resource> &p_resource) { resource = p_resource; }
@@ -229,7 +250,9 @@ public:
 	// Paths of the nodes whose key or value contains p_query (case-insensitive; values of VALUE nodes only),
 	// depth-first in document order, at most p_max.
 	Vector<PackedStringArray> find(const String &p_query, int p_max) const;
-	// p_path in the syntax of the file. By default a JSON Pointer ("/a/b~1c/0").
+	// True for a key that a path shows without quotes: letters, digits, `_` and `-`, not starting with a digit.
+	static bool is_plain_name(const String &p_segment);
+	// p_path in the syntax of the file. By default as JSON and YAML: `a.b[0]`, `a["b.c"]`.
 	virtual String format_path(const PackedStringArray &p_path) const;
 	// The Variant types a value of p_path may take (for a type picker). Empty: any type.
 	virtual PackedInt32Array get_value_types(const PackedStringArray &p_path) const { return PackedInt32Array(); }
@@ -461,6 +484,7 @@ class XMLTreeAdapter : public DataTreeAdapter {
 	static String _get_item_tag(const Dictionary &p_element);
 	bool _locate(const PackedStringArray &p_path, Variant &r_parent, Child &r_child) const;
 	Ref<XMLElement> _view(const Dictionary &p_element) const;
+	virtual bool _reads_as_edited(const String &p_text) const override;
 	// The record of an element (its attributes and text-only children), or its text.
 	Variant _get_item_data(const Variant &p_node) const;
 	// The path of the container that p_path shows: the document (the empty path) shows its root element (#729).

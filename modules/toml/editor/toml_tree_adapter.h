@@ -34,7 +34,8 @@
 
 // TOML: tables are NAMED nodes, an array of tables is an INDEXED one. Edits of keys in tables go through
 // TOML.set_value(), erase_table() and erase_table_key(); inside an array of tables through `data`. TOML has no
-// null, so no value is set to null.
+// null, so no value is set to null. A value edit then replaces only the text of that value (#824, decision of
+// 2026-12-15): comments and the other tables stay, no header is added.
 class TOMLTreeAdapter : public DataTreeAdapter {
 	GDCLASS(TOMLTreeAdapter, DataTreeAdapter);
 
@@ -44,6 +45,9 @@ class TOMLTreeAdapter : public DataTreeAdapter {
 	// True if the parsed text has a comment (a '#' outside strings): an edit then writes the data again and loses it.
 	bool _text_has_comment() const;
 	Error _set_value(const PackedStringArray &p_path, const Variant &p_value);
+	// The lines [r_from, r_to] of the keys of the table at p_path: below its header, or the top of the file; false if the
+	// header is not found (a dotted key or an inline table).
+	bool _find_table_lines(const String &p_text, const PackedStringArray &p_path, int &r_from, int &r_to) const;
 	Error _add_value(const PackedStringArray &p_path, const String &p_key, const Variant &p_value);
 	Error _remove(const PackedStringArray &p_path);
 
@@ -51,13 +55,14 @@ protected:
 	virtual Variant _get_root() const override;
 	virtual void _decorate(Entry &r_entry, int p_depth) const override;
 	virtual void _commit() override;
+	virtual bool _reads_as_edited(const String &p_text) const override;
 
 public:
 	// A non-empty Array of Dictionaries only, as `[[name]]` writes it.
 	static bool is_array_of_tables(const Variant &p_value);
 	static Ref<DataTreeAdapter> create(const Ref<Resource> &p_resource);
 
-	// TOML dotted keys: `server."host name"`, `unit[0].name`.
+	// TOML dotted keys: `server."host name"`, `unit[0].name`; a table in brackets as its header: `[stats.knight]`.
 	virtual String format_path(const PackedStringArray &p_path) const override;
 	virtual PackedInt32Array get_value_types(const PackedStringArray &p_path) const override;
 	virtual Error set_value(const PackedStringArray &p_path, const Variant &p_value) override;

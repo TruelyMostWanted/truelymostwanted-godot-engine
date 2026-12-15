@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_layout.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
@@ -40,6 +41,7 @@
 
 class Button;
 class ConfirmationDialog;
+class EditorFileDialog;
 class FileDataModeSwitch;
 class Label;
 class LineEdit;
@@ -93,6 +95,7 @@ class FileDataTreeDock : public EditorDock {
 		Ref<DataTreeAdapter> adapter;
 		PackedStringArray node; // The selected node.
 		HashSet<String> expanded; // join_path() of the expanded nodes.
+		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#876 L1), for this session.
 	};
 
 	static inline FileDataTreeDock *singleton = nullptr;
@@ -104,6 +107,7 @@ class FileDataTreeDock : public EditorDock {
 	HashMap<String, TreeItem *> node_items; // join_path() -> item of the Nodes tree.
 	String message; // The last result of an action, shown in the status line.
 	int search_index = -1;
+	String search_attribute; // The attribute the last search match selects.
 	NameDialogAction name_action = NAME_ADD_NODE;
 	String name_target; // The segment of the node or attribute the name dialog works on.
 	String file_menu_file; // The path of the file of the file menu.
@@ -136,6 +140,7 @@ class FileDataTreeDock : public EditorDock {
 	Button *undo_button = nullptr;
 	Button *redo_button = nullptr;
 	MenuButton *layout_button = nullptr;
+	EditorFileDialog *layout_dialog = nullptr;
 	LineEdit *search_edit = nullptr;
 	PanelContainer *path_bar = nullptr;
 	Label *path_label = nullptr;
@@ -200,7 +205,10 @@ class FileDataTreeDock : public EditorDock {
 	void _search_submitted(const String &p_text);
 
 	// Edits: each one is one step of the document.
-	bool _begin_edit(String &r_before);
+	// Asks before the comments of the file are lost; false if there are none to lose (or the loss was accepted).
+	bool _ask_comment_loss();
+	// p_value_edit: a value edit, which keeps the comments when it can and asks only when it cannot (#824).
+	bool _begin_edit(String &r_before, bool p_value_edit = false);
 	void _finish_edit(const String &p_name, const String &p_before, Error p_error);
 	void _node_action(int p_action);
 	void _delete_node();
@@ -220,6 +228,11 @@ class FileDataTreeDock : public EditorDock {
 	int _get_sibling_target(const OpenFile &p_file, bool p_up) const;
 	void _apply_style();
 	void _document_changed();
+	// The DataLayout of the node at p_path: its own, else the one of the list it is an entry of.
+	Ref<DataLayout> _get_layout(const OpenFile &p_file, const PackedStringArray &p_path) const;
+	void _layout_menu_id_pressed(int p_id);
+	void _layout_file_selected(const String &p_path);
+	void _commit_cell_edit();
 	void _filesystem_changed();
 	void _resource_changed() { _queue_update(); }
 
