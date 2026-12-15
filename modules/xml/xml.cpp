@@ -48,6 +48,7 @@ Error XML::_text_changed() {
 	}
 	data = root;
 	TextValues::make_tree_read_only(data);
+	packed_text.take(text);
 	emit_changed();
 	return err;
 }

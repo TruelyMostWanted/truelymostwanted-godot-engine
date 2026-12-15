@@ -66,6 +66,7 @@ Error CSV::_text_changed() {
 	}
 	data = valid ? rows : Array();
 	TextValues::make_tree_read_only(data);
+	packed_text.take(text);
 	emit_changed();
 	return valid ? OK : ERR_PARSE_ERROR;
 }

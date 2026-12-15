@@ -33,6 +33,7 @@
 
 TEST_FORCE_LINK(test_data_file_resources)
 
+#include "core/config/engine.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -227,6 +228,43 @@ TEST_CASE("[DataFileResource] A file loads as its class and is saved byte by byt
 		ERR_PRINT_ON;
 		DirAccess::remove_absolute(moved);
 	}
+}
+
+TEST_CASE("[TextFile] The text of a data file is the same in a game, which keeps its bytes, and in the editor (#879)") {
+	const struct {
+		const char *name;
+		const char *text;
+	} files[] = {
+		{ "TOML", "a = \"\xC3\xA4 \xF0\x9F\x98\x80\" # \xE2\x82\xAC\r\n" },
+		{ "YAML", "a: \xC3\xA4 \xF0\x9F\x98\x80 # \xE2\x82\xAC\r\n" },
+		{ "INI", "; \xE2\x82\xAC\r\na=\xC3\xA4 \xF0\x9F\x98\x80\r\n" },
+		{ "CSV", "a\r\n\xC3\xA4 \xF0\x9F\x98\x80\r\n" },
+		{ "XML", "<!-- \xE2\x82\xAC --><a>\xC3\xA4 \xF0\x9F\x98\x80</a>\r\n" },
+	};
+	const bool editor_hint = Engine::get_singleton()->is_editor_hint();
+	for (const bool editor : { false, true }) {
+		Engine::get_singleton()->set_editor_hint(editor);
+		for (const auto &entry : files) {
+			const Ref<TextFile> file = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate(entry.name)));
+			if (file.is_null()) {
+				continue; // The module is off.
+			}
+			CHECK_FALSE(file->has_text());
+			const String text = String::utf8(entry.text);
+			file->set_text(text);
+			CHECK_MESSAGE(file->get_error_message().is_empty(), entry.name);
+			CHECK(file->has_text());
+			CHECK_MESSAGE(file->get_text() == text, entry.name);
+			CHECK(Ref<TextFile>(file->duplicate())->get_text() == text);
+			const String marked = String::chr(0xFEFF) + text; // Decoding bytes would drop it.
+			file->set_text(marked);
+			CHECK_MESSAGE(file->get_text() == marked, entry.name);
+			file->set_text(String());
+			CHECK_FALSE(file->has_text());
+			CHECK(file->get_text().is_empty());
+		}
+	}
+	Engine::get_singleton()->set_editor_hint(editor_hint);
 }
 
 } // namespace TestDataFileResources

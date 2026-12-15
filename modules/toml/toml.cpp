@@ -40,6 +40,7 @@ Error TOML::_text_changed() {
 	const Error err = TOMLText::parse(text, tree, error_message, error_line, error_column);
 	data = err == OK ? tree : Dictionary();
 	TextValues::make_tree_read_only(data);
+	packed_text.take(text);
 	emit_changed();
 	return err;
 }

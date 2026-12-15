@@ -39,6 +39,7 @@ Error INI::_text_changed() {
 	const bool valid = INIText::parse_document(text, tree, error_message, error_line);
 	data = valid ? tree : Dictionary();
 	TextValues::make_tree_read_only(data);
+	packed_text.take(text);
 	emit_changed();
 	return valid ? OK : ERR_PARSE_ERROR;
 }

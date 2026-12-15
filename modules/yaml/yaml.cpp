@@ -47,6 +47,7 @@ Error YAML::_text_changed() {
 		data = parsed.documents[0];
 		TextValues::make_tree_read_only(data);
 	}
+	packed_text.take(text);
 	emit_changed();
 	return parsed.error;
 }

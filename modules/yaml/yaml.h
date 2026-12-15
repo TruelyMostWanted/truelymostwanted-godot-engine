@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/packed_text.h"
 #include "core/io/text_file.h"
 
 // A `.yaml` or `.yml` file as a resource (#852): the text with its comments, and the first document as a read-only tree in `data`.
@@ -37,6 +38,7 @@
 class YAML : public TextFile {
 	GDCLASS(YAML, TextFile);
 
+	PackedText packed_text;
 	Variant data;
 
 protected:
@@ -46,5 +48,7 @@ protected:
 	virtual Error _text_changed() override;
 
 public:
+	virtual bool has_text() const override { return !packed_text.is_empty() || TextFile::has_text(); }
+	virtual String get_text() const override { return packed_text.get(text); }
 	Variant get_data() const { return data; }
 };

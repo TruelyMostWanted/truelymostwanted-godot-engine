@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/packed_text.h"
 #include "core/io/text_file.h"
 #include "core/variant/dictionary.h"
 
@@ -39,6 +40,7 @@
 class XML : public TextFile {
 	GDCLASS(XML, TextFile);
 
+	PackedText packed_text;
 	Dictionary data;
 
 protected:
@@ -48,6 +50,8 @@ protected:
 	virtual Error _text_changed() override;
 
 public:
+	virtual bool has_text() const override { return !packed_text.is_empty() || TextFile::has_text(); }
+	virtual String get_text() const override { return packed_text.get(text); }
 	Variant get_data() const { return data; }
 
 	XML();
