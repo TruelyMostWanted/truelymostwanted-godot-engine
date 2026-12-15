@@ -34,7 +34,6 @@ TEST_FORCE_LINK(test_property_filter)
 
 #include "core/error/error_macros.h"
 #include "core/io/csv_format.h"
-#include "core/io/csv_reader.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"

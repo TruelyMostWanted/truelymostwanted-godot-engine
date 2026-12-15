@@ -39,7 +39,6 @@
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/io/text_values.h"
-#include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
@@ -1204,18 +1203,18 @@ void LocalizationCatalog::_set_data(const Dictionary &p_data) {
 static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_name) {
 	Dictionary data;
 	Dictionary rules;
-	const Dictionary root_attributes = p_root.get(XML::KEY_ATTRIBUTES, Dictionary());
+	const Dictionary root_attributes = p_root.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary());
 	const String locales = root_attributes.get("locales", String());
-	const Array children = p_root.get(XML::KEY_CHILDREN, Array());
+	const Array children = p_root.get(TextValues::XML_KEY_CHILDREN, Array());
 	for (const Variant &child_variant : children) {
 		if (child_variant.get_type() != Variant::DICTIONARY) {
 			continue;
 		}
 		const Dictionary child = child_variant;
-		const String element_name = child.get(XML::KEY_NAME, String());
-		const Dictionary attributes = child.get(XML::KEY_ATTRIBUTES, Dictionary());
+		const String element_name = child.get(TextValues::XML_KEY_NAME, String());
+		const Dictionary attributes = child.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary());
 		if (element_name == "plural_rule") {
-			rules[attributes.get("locale", String())] = child.get(XML::KEY_TEXT, String());
+			rules[attributes.get("locale", String())] = child.get(TextValues::XML_KEY_TEXT, String());
 			continue;
 		}
 		if (element_name != "message") {
@@ -1228,23 +1227,23 @@ static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_n
 		entry["_context"] = context;
 		entry["_" + p_extra_name] = attributes.get(p_extra_name, String());
 		Dictionary forms_of_locale;
-		const Array texts = child.get(XML::KEY_CHILDREN, Array());
+		const Array texts = child.get(TextValues::XML_KEY_CHILDREN, Array());
 		for (const Variant &text_variant : texts) {
 			if (text_variant.get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary text = text_variant;
-			const String text_element = text.get(XML::KEY_NAME, String());
+			const String text_element = text.get(TextValues::XML_KEY_NAME, String());
 			if (text_element == "note") {
-				entry["_" + String(Dictionary(text.get(XML::KEY_ATTRIBUTES, Dictionary())).get("name", String()))] = text.get(XML::KEY_TEXT, String());
+				entry["_" + String(Dictionary(text.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).get("name", String()))] = text.get(TextValues::XML_KEY_TEXT, String());
 				continue;
 			}
 			if (text_element != "text") {
 				continue;
 			}
-			const String locale = Dictionary(text.get(XML::KEY_ATTRIBUTES, Dictionary())).get("locale", String());
+			const String locale = Dictionary(text.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).get("locale", String());
 			Array forms = forms_of_locale.get(locale, Array());
-			forms.push_back(text.get(XML::KEY_TEXT, String()));
+			forms.push_back(text.get(TextValues::XML_KEY_TEXT, String()));
 			forms_of_locale[locale] = forms;
 		}
 		for (const KeyValue<Variant, Variant> &kv : forms_of_locale) {
@@ -1266,10 +1265,10 @@ static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_n
 
 static Dictionary _make_xml_element(const String &p_name, const Dictionary &p_attributes, const Variant &p_text = Variant()) {
 	Dictionary element;
-	element[XML::KEY_NAME] = p_name;
-	element[XML::KEY_ATTRIBUTES] = p_attributes;
+	element[TextValues::XML_KEY_NAME] = p_name;
+	element[TextValues::XML_KEY_ATTRIBUTES] = p_attributes;
 	if (p_text.get_type() != Variant::NIL) {
-		element[XML::KEY_TEXT] = p_text;
+		element[TextValues::XML_KEY_TEXT] = p_text;
 	}
 	return element;
 }
@@ -1324,7 +1323,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 			}
 		}
 		Dictionary message = _make_xml_element("message", attributes);
-		message[XML::KEY_CHILDREN] = texts;
+		message[TextValues::XML_KEY_CHILDREN] = texts;
 		children.push_back(message);
 	}
 	Dictionary root_attributes;
@@ -1335,7 +1334,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 		root_attributes["notes"] = String(",").join(notes);
 	}
 	Dictionary root = _make_xml_element("catalog", root_attributes);
-	root[XML::KEY_CHILDREN] = children;
+	root[TextValues::XML_KEY_CHILDREN] = children;
 	return root;
 }
 

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../xml_element_tree.h"
 #include "../xml_options.h"
 #include "../xml_reader.h"
 #include "../xml_serializer.h"
@@ -37,6 +38,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -482,6 +484,35 @@ TEST_CASE("[XML] The options keep their defaults and refuse what XML cannot hold
 
 	const Ref<DataResult> result = XMLSerializer::try_serialize_to_file("res://does_not_exist_dir/x.xml", Array());
 	CHECK(!result->is_ok());
+}
+
+TEST_CASE("[XML] The element tree writes a parsed text back with its frame and finds the line of an error") {
+	const String text = "<?xml version=\"1.0\"?>\n<!-- top -->\n<units note=\"a&amp;b\">\n\t<unit id=\"x\"/>\n\t<unit><![CDATA[ ]]></unit>\n\t<text>a &lt; b</text>\n</units>\n<!-- end -->\n";
+	Dictionary root;
+	XMLElementTree::Layout layout;
+	String error;
+	int line = 0;
+	REQUIRE(XMLElementTree::parse(text, root, error, line, &layout) == OK);
+	CHECK(String(root[TextValues::XML_KEY_NAME]) == "units");
+	CHECK(String(Dictionary(root[TextValues::XML_KEY_ATTRIBUTES])["note"]) == "a&b");
+	const Array children = root[TextValues::XML_KEY_CHILDREN];
+	REQUIRE(children.size() == 3);
+	CHECK(String(Dictionary(children[1])[TextValues::XML_KEY_TEXT]) == " ");
+	CHECK(String(Dictionary(children[2])[TextValues::XML_KEY_TEXT]) == "a < b");
+	String written;
+	REQUIRE(XMLElementTree::write(root, layout, written, error) == OK);
+	CHECK(written == text);
+
+	// A new document: one line without an indentation.
+	REQUIRE(XMLElementTree::write(root, "", written, error) == OK);
+	CHECK(written == "<?xml version=\"1.0\" encoding=\"UTF-8\"?><units note=\"a&amp;b\"><unit id=\"x\"/><unit><![CDATA[ ]]></unit><text>a &lt; b</text></units>");
+
+	CHECK(XMLElementTree::parse("<a>\n<b>\n</a>", root, error, line) == ERR_PARSE_ERROR);
+	CHECK(line == 3);
+	CHECK(error.begins_with("Line 3: "));
+	CHECK(XMLElementTree::parse("<a/>\n<b/>", root, error, line) == ERR_PARSE_ERROR);
+	CHECK(line == 2);
+	CHECK(XMLElementTree::write(Dictionary{ { "name", "1 a" } }, "", written, error) == ERR_INVALID_DATA);
 }
 
 } // namespace TestXML

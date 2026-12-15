@@ -37,7 +37,6 @@
 #include "core/io/file_access.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_format_binary.h"
-#include "core/io/xml_writer.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"

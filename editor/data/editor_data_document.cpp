@@ -38,11 +38,11 @@
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
-#include "core/io/record_reader.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
+#include "core/io/text_values.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -283,7 +283,7 @@ static bool _has_element_list(const Dictionary &p_element, int p_depth) {
 	if (p_depth > 8) {
 		return false;
 	}
-	const Array children = p_element.get(XML::KEY_CHILDREN, Array());
+	const Array children = p_element.get(TextValues::XML_KEY_CHILDREN, Array());
 	HashMap<String, int> by_tag;
 	for (const Variant &child : children) {
 		if (child.get_type() != Variant::DICTIONARY) {
@@ -291,11 +291,11 @@ static bool _has_element_list(const Dictionary &p_element, int p_depth) {
 		}
 		const Dictionary element = child;
 		bool text = false;
-		for (const Variant &grand : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+		for (const Variant &grand : Array(element.get(TextValues::XML_KEY_CHILDREN, Array()))) {
 			text = text || grand.get_type() == Variant::STRING;
 		}
-		if (!text && !Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
-			by_tag[String(element.get(XML::KEY_NAME, String()))]++;
+		if (!text && !Dictionary(element.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+			by_tag[String(element.get(TextValues::XML_KEY_NAME, String()))]++;
 		}
 		if (_has_element_list(element, p_depth + 1)) {
 			return true;
@@ -309,6 +309,18 @@ static bool _has_element_list(const Dictionary &p_element, int p_depth) {
 	return false;
 }
 
+// True for a numbered section: `[items/0]`, `[items.1]` or `[item_1]`. The name before the number is not empty.
+static bool _is_numbered_section(const String &p_section) {
+	for (int i = 0; i < p_section.length(); i++) {
+		if (p_section[i] == '.' || p_section[i] == '/') {
+			return i > 0 && p_section.substr(i + 1).get_slicec('.', 0).get_slicec('/', 0).is_valid_int();
+		}
+	}
+	const int underscore = p_section.rfind_char('_');
+	const String number = p_section.substr(underscore + 1);
+	return underscore > 0 && number.is_valid_int() && is_digit(number[0]);
+}
+
 bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource) {
 	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (!format || Object::cast_to<CFG>(format) || is_too_large(p_resource)) {
@@ -318,10 +330,9 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 		return true; // Every CSV is a table, also one with a path column (#824 decision of 2026-12-15): the Tree dock never opens CSV.
 	}
 	if (const INI *ini = Object::cast_to<INI>(format)) {
-		// Numbered sections (`[items/0]`, `[items.1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.
+		// Numbered sections are a table (#823 decision of 2026-12-15); named sections are a tree.
 		for (const String &section : ini->get_sections()) {
-			const String name = INIRecordReader::get_section_table(section);
-			if (section.length() > name.length() && section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0).is_valid_int()) {
+			if (_is_numbered_section(section)) {
 				return true;
 			}
 		}

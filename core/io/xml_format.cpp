@@ -33,8 +33,8 @@
 #include "core/io/data_layout.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_tree_mapper.h"
+#include "core/io/xml_markup.h"
 #include "core/io/xml_parser.h"
-#include "core/io/xml_writer.h"
 #include "core/math/math_defs.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -138,7 +138,7 @@ void _xml_write_text(const String &p_text, String &r_text) {
 		r_text += "<![CDATA[" + p_text.replace("]]>", "]]]]><![CDATA[>") + "]]>";
 		return;
 	}
-	r_text += XMLRecordWriter::escape_text(p_text);
+	r_text += XMLMarkup::escape_text(p_text);
 }
 
 Error _xml_write_element(const Dictionary &p_element, const ResourceTreeMapper::Options &p_options, int p_depth, bool p_inline, String &r_text, String &r_error) {
@@ -152,7 +152,7 @@ Error _xml_write_element(const Dictionary &p_element, const ResourceTreeMapper::
 		r_error = vformat("An element needs the key \"%s\" with the tag name.", XML::KEY_NAME);
 		return ERR_INVALID_DATA;
 	}
-	if (!XMLRecordWriter::is_valid_name(element_name)) {
+	if (!XMLMarkup::is_valid_name(element_name)) {
 		r_error = vformat("\"%s\" is not a valid XML element name.", element_name);
 		return ERR_INVALID_DATA;
 	}
@@ -169,12 +169,12 @@ Error _xml_write_element(const Dictionary &p_element, const ResourceTreeMapper::
 			attribute_names.sort();
 		}
 		for (const String &attribute : attribute_names) {
-			if (!XMLRecordWriter::is_valid_name(attribute)) {
+			if (!XMLMarkup::is_valid_name(attribute)) {
 				r_error = vformat("\"%s\" is not a valid XML attribute name (element <%s>).", attribute, element_name);
 				return ERR_INVALID_DATA;
 			}
 			const Variant value = attributes.get(attribute, Variant());
-			r_text += " " + attribute + "=\"" + XMLRecordWriter::escape_attribute(value) + "\"";
+			r_text += " " + attribute + "=\"" + XMLMarkup::escape_attribute(value) + "\"";
 		}
 	} else if (attributes_value.get_type() != Variant::NIL) {
 		r_error = vformat("The key \"%s\" of <%s> must be a Dictionary.", XML::KEY_ATTRIBUTES, element_name);

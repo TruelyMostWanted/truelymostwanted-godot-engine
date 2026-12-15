@@ -30,13 +30,13 @@
 
 #include "register_types.h"
 
+#include "xml_element_tree.h"
 #include "xml_options.h"
 #include "xml_reader.h"
 #include "xml_serializer.h"
 #include "xml_writer.h"
 
 #include "core/io/text_values.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
@@ -50,18 +50,15 @@ static Error _write_xml_values(const Variant &p_values, const String &p_indent, 
 		r_error = "The values of an XML file must be a Dictionary.";
 		return ERR_INVALID_DATA;
 	}
-	return XML::write_text(p_values, Ref<SerializerOptions>(), Ref<XML>(), r_text, r_error);
+	return XMLElementTree::write(p_values, p_indent.is_empty() ? TextValues::get_default_indent() : p_indent, r_text, r_error);
 }
 
 static Error _read_xml_values(const String &p_text, Variant &r_values, String &r_error) {
 	Dictionary data;
 	int line = 0;
-	if (XML::parse_text(p_text, data, r_error, line) != OK) {
-		r_error = vformat("line %d: %s", line, r_error);
-		return ERR_PARSE_ERROR;
-	}
+	const Error err = XMLElementTree::parse(p_text, data, r_error, line);
 	r_values = data;
-	return OK;
+	return err;
 }
 
 void initialize_xml_module(ModuleInitializationLevel p_level) {

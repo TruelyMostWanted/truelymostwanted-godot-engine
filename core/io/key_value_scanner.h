@@ -34,7 +34,7 @@
 #include "core/templates/local_vector.h"
 
 // Internal line scanner of the `key=value` text of INI and CFG files (no class, not bound). The one place that decides
-// what a line is: INI and CFG documents (scan()), the streaming INIRecordReader (classify() and classify_bytes() per line)
+// what a line is: INI and CFG documents (scan())
 // and the Tree dock's INI text edits use it. The callers turn the value text into Variants (ResourceTreeMapper::ini_text_to_value())
 // and decide what a section means (INI: a Dictionary of keys; CFG: an error).
 class KeyValueScanner {
@@ -44,7 +44,6 @@ public:
 		KIND_SECTION,
 		KIND_ENTRY,
 		KIND_ERROR, // r_error is set (without the line number).
-		KIND_SLOW, // Only from classify_bytes(): classify() decides.
 	};
 
 	struct Line {
@@ -57,9 +56,6 @@ public:
 	// One line without its line break. `p_first`: the first line of the text (a byte order mark is dropped). A section
 	// gives its name without brackets, an entry its decoded key and the text after the `=`.
 	static Kind classify(const String &p_line, bool p_first, String &r_name, String &r_value, String &r_error);
-	// The ASCII fast path on UTF-8 bytes: blank and comment lines, sections whose name is ASCII (r_name..r_name_end),
-	// and entries with an unquoted ASCII key (the caller splits at the first `=`). KIND_SLOW for everything else.
-	static Kind classify_bytes(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end);
 	// The key text before the `=`, stripped; a quoted key is decoded.
 	static String decode_key(const String &p_key);
 

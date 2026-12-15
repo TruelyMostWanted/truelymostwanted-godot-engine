@@ -369,6 +369,9 @@ TEST_CASE("[SettingsServer] revert() after set_value() gives back the applied st
 TEST_CASE("[SettingsServer] Save, restart and apply on startup (INI, JSON and XML)") {
 	TestSetup setup;
 	for (const String &extension : { String("ini"), String("json"), String("xml") }) {
+		if (!TextTreeShim::has_format_implementation(TextTreeShim::get_format_for_extension(extension))) {
+			continue; // The XML module is not in this build.
+		}
 		const String path = temp_file("startup." + extension);
 		// Every round starts from the project defaults of the engine.
 		TestEngine::volume = 0.5;

@@ -51,7 +51,6 @@
 #include "core/io/cfg_format.h"
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
-#include "core/io/csv_reader.h"
 #include "core/io/data_layout.h"
 #include "core/io/data_mapper.h"
 #include "core/io/data_operation.h"
@@ -83,8 +82,6 @@
 #include "core/io/pck_package.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
-#include "core/io/record_reader.h"
-#include "core/io/record_writer.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_error_capture.h"
 #include "core/io/resource_format_binary.h"
@@ -112,8 +109,6 @@
 #include "core/io/uds_server.h"
 #include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
-#include "core/io/xml_reader.h"
-#include "core/io/xml_writer.h"
 #include "core/math/a_star.h"
 #include "core/math/a_star_grid_2d.h"
 #include "core/math/expression.h"
@@ -424,8 +419,6 @@ void register_core_types() {
 	GDREGISTER_VIRTUAL_CLASS(CoreBind::Logger);
 
 	GDREGISTER_CLASS(XMLParser);
-	GDREGISTER_ABSTRACT_CLASS(RecordWriter);
-	GDREGISTER_INTERNAL_CLASS(XMLRecordWriter);
 	GDREGISTER_CLASS(TextFile);
 	ResourceOwnFormats::add_class("TextFile");
 	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
@@ -435,14 +428,6 @@ void register_core_types() {
 	GDREGISTER_CLASS(INI);
 	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(CSV);
-	GDREGISTER_ABSTRACT_CLASS(RecordReader);
-	GDREGISTER_INTERNAL_CLASS(XMLRecordReader);
-	GDREGISTER_INTERNAL_CLASS(CSVRecordReader);
-	GDREGISTER_INTERNAL_CLASS(INIRecordReader);
-	GDREGISTER_INTERNAL_CLASS(JSONRecordReader);
-	GDREGISTER_INTERNAL_CLASS(CSVRecordWriter);
-	GDREGISTER_INTERNAL_CLASS(INIRecordWriter);
-	GDREGISTER_INTERNAL_CLASS(JSONRecordWriter);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);

@@ -30,7 +30,9 @@
 
 #include "xml_editor_format.h"
 
-#include "core/io/xml_format.h"
+#include "../xml_element_tree.h"
+
+#include "core/io/text_values.h"
 #include "core/io/xml_parser.h"
 #include "editor/data/data_text_edit.h"
 
@@ -58,7 +60,7 @@ Variant XMLEditorFormat::get_tree_from_text(const String &p_text, const Ref<Reso
 	Dictionary root;
 	String error;
 	int line = 0;
-	return XML::parse_text(p_text, root, error, line) == OK ? Variant(root) : Variant();
+	return XMLElementTree::parse(p_text, root, error, line) == OK ? Variant(root) : Variant();
 }
 
 Ref<Resource> XMLEditorFormat::create_options() const {
@@ -76,11 +78,11 @@ bool _xml_same_tree(const Variant &p_a, const Variant &p_b) {
 	}
 	const Dictionary a = p_a;
 	const Dictionary b = p_b;
-	if (a.get(XML::KEY_NAME, Variant()) != b.get(XML::KEY_NAME, Variant()) || a.get(XML::KEY_ATTRIBUTES, Variant()) != b.get(XML::KEY_ATTRIBUTES, Variant())) {
+	if (a.get(TextValues::XML_KEY_NAME, Variant()) != b.get(TextValues::XML_KEY_NAME, Variant()) || a.get(TextValues::XML_KEY_ATTRIBUTES, Variant()) != b.get(TextValues::XML_KEY_ATTRIBUTES, Variant())) {
 		return false;
 	}
-	const Array children_a = a.get(XML::KEY_CHILDREN, Array());
-	const Array children_b = b.get(XML::KEY_CHILDREN, Array());
+	const Array children_a = a.get(TextValues::XML_KEY_CHILDREN, Array());
+	const Array children_b = b.get(TextValues::XML_KEY_CHILDREN, Array());
 	if (children_a.size() != children_b.size()) {
 		return false;
 	}
@@ -146,11 +148,11 @@ bool _xml_attribute_span(const uint8_t *p_bytes, int64_t p_size, int64_t p_start
 // Walks the element the parser stands on along `p_path` (`children`, index, ... then `attributes`, name or a text child).
 bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, const PackedStringArray &p_path, int p_pos, int64_t &r_begin, int64_t &r_end, bool &r_attribute, uint8_t &r_quote) {
 	const int64_t start = p_parser.get_node_offset();
-	if (p_pos + 2 == p_path.size() && p_path[p_pos] == XML::KEY_ATTRIBUTES) {
+	if (p_pos + 2 == p_path.size() && p_path[p_pos] == TextValues::XML_KEY_ATTRIBUTES) {
 		r_attribute = true;
 		return _xml_attribute_span(p_bytes, p_size, start, p_path[p_pos + 1], r_begin, r_end, r_quote);
 	}
-	if (p_pos + 2 > p_path.size() || p_path[p_pos] != XML::KEY_CHILDREN || !p_path[p_pos + 1].is_valid_int() || p_parser.is_empty()) {
+	if (p_pos + 2 > p_path.size() || p_path[p_pos] != TextValues::XML_KEY_CHILDREN || !p_path[p_pos + 1].is_valid_int() || p_parser.is_empty()) {
 		return false;
 	}
 	const int target = p_path[p_pos + 1].to_int();
@@ -240,9 +242,11 @@ String _xml_patch_value(const String &p_text, const DataTextEdit::Edit &p_edit) 
 
 Ref<DataResult> XMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
-	Ref<XML> xml;
-	xml.instantiate();
-	if (!DataTextEdit::parse(p_edit, edit) || xml->parse(p_text, true) != OK || xml->get_data().get_type() != Variant::DICTIONARY) {
+	Dictionary root;
+	XMLElementTree::Layout layout;
+	String error;
+	int line = 0;
+	if (!DataTextEdit::parse(p_edit, edit) || XMLElementTree::parse(p_text, root, error, line, &layout) != OK) {
 		return DataResult::create(Variant(), ERR_PARSE_ERROR, "The text is not a valid XML document.");
 	}
 	if (edit.path.is_empty() && (edit.action == ACTION_REMOVE || edit.action == ACTION_MOVE)) {
@@ -251,7 +255,7 @@ Ref<DataResult> XMLEditorFormat::patch_text(const String &p_text, const Dictiona
 	const String patched = _xml_patch_value(p_text, edit);
 	if (!patched.is_empty()) {
 		// The span is taken when the text reads as the tree after the edit.
-		Variant expected = Dictionary(xml->get_data()).duplicate(true);
+		Variant expected = root.duplicate(true);
 		const Variant read = get_tree_from_text(patched, p_options);
 		DataTextEdit::Edit as_text = edit;
 		as_text.value = String(edit.value); // XML holds text only.
@@ -263,22 +267,21 @@ Ref<DataResult> XMLEditorFormat::patch_text(const String &p_text, const Dictiona
 	if (edit.action == ACTION_ADD_CONTAINER) {
 		// An element below the element at `path`: `key` is its tag name.
 		Dictionary element;
-		element[XML::KEY_NAME] = edit.key.is_empty() ? String("item") : edit.key;
-		element[XML::KEY_ATTRIBUTES] = Dictionary();
-		element[XML::KEY_CHILDREN] = Array();
+		element[TextValues::XML_KEY_NAME] = edit.key.is_empty() ? String("item") : edit.key;
+		element[TextValues::XML_KEY_ATTRIBUTES] = Dictionary();
+		element[TextValues::XML_KEY_CHILDREN] = Array();
 		edit.action = ACTION_ADD_VALUE;
 		edit.key = String();
 		edit.value = element;
-		edit.path.push_back(XML::KEY_CHILDREN);
+		edit.path.push_back(TextValues::XML_KEY_CHILDREN);
 	}
-	Variant tree = Dictionary(xml->get_data()).duplicate(true);
+	Variant tree = root.duplicate(true);
 	const Error err = DataTextEdit::apply(tree, edit);
 	if (err != OK) {
 		return DataResult::create(Variant(), err, vformat("The edit \"%s\" does not fit the tree.", edit.action));
 	}
-	xml->set_data(tree);
-	const String written = xml->encode_to_text();
-	if (written.is_empty()) {
+	String written;
+	if (tree.get_type() != Variant::DICTIONARY || XMLElementTree::write(tree, layout, written, error) != OK) {
 		return DataResult::create(Variant(), ERR_INVALID_DATA, "The edited tree is not a valid XML document.");
 	}
 	// The declaration, comments and indentation come back with the layout of the parsed text; the lines the edit did not touch

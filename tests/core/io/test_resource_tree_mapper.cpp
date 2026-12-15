@@ -636,10 +636,12 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		json_format.instantiate();
 		json_format->set_indent("\t");
 		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_JSON, metadata_options(), json_format).contains("\n\t\"$type\""));
+#ifdef MODULE_XML_ENABLED
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_indent("\t");
 		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("\n\t<"));
+#endif
 	}
 
 	SUBCASE("enums_as_names") {
@@ -674,9 +676,11 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		CHECK(serializer->deserialize(text, TextTreeShim::FORMAT_JSON).is_null());
 		ERR_PRINT_ON;
 		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
+#ifdef MODULE_XML_ENABLED
 		const String xml = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options);
 		CHECK_FALSE(xml.contains("type=\"TextFormatSettings\""));
 		check_settings(serializer->deserialize(xml, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
+#endif
 	}
 
 	SUBCASE("sort_keys") {
@@ -688,9 +692,11 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		const String ini = serializer->serialize(settings, TextTreeShim::FORMAT_INI, options);
 		CHECK(ini.find("title=") < ini.find("volume="));
 		check_settings(serializer->deserialize(ini, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
+#ifdef MODULE_XML_ENABLED
 		const String xml = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options);
 		CHECK(xml.find("<title>") < xml.find("<volume>"));
 		check_settings(serializer->deserialize(xml, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
+#endif
 	}
 
 	SUBCASE("full_precision_floats") {
@@ -734,16 +740,6 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, options, ini_format);
 		CHECK(text.contains("cell=1, -2, 3"));
 		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
-	}
-
-	SUBCASE("XML declaration") {
-		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_XML).begins_with("<?xml"));
-		Ref<XML> xml_format;
-		xml_format.instantiate();
-		xml_format->set_declaration(false);
-		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options, xml_format);
-		CHECK(text.begins_with("<resource"));
-		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
 	}
 }
 

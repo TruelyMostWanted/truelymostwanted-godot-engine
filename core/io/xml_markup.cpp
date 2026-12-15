@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  xml_reader.h                                                          */
+/*  xml_markup.cpp                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,53 +28,34 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#pragma once
+#include "xml_markup.h"
 
-#include "core/io/record_reader.h"
-#include "core/io/xml_format.h"
-#include "core/io/xml_parser.h"
+namespace XMLMarkup {
 
-// An XML table: the root element is the table, each child element one record. A record's attributes and child
-// elements are its cells (`<Item Id="1"/>` or `<Item><Id>1</Id></Item>`), as text. Names that are no XML names are
-// written as _xHHHH_ and read back. One record element is parsed at a time with XMLParser.
-class XMLRecordReader : public RecordReader {
-	GDCLASS(XMLRecordReader, RecordReader);
+bool is_valid_name(const String &p_name) {
+	if (p_name.is_empty()) {
+		return false;
+	}
+	for (int i = 0; i < p_name.length(); i++) {
+		const char32_t c = p_name[i];
+		const bool start_char = is_ascii_alphabet_char(c) || c == '_' || c == ':' || c > 127;
+		if (i == 0) {
+			if (!start_char) {
+				return false;
+			}
+		} else if (!start_char && !is_digit(c) && c != '-' && c != '.') {
+			return false;
+		}
+	}
+	return true;
+}
 
-	enum Markup {
-		MARKUP_NONE,
-		MARKUP_START,
-		MARKUP_END,
-		MARKUP_EMPTY,
-		MARKUP_OTHER,
-	};
+String escape_text(const String &p_text) {
+	return p_text.xml_escape(false).replace("\r", "&#13;");
+}
 
-	// What _scan_record() found: a complete record, one that goes on beyond the bytes it was given, or one that only the
-	// generic reader reads (attributes, nesting, CDATA, comments, numeric entities).
-	enum ScanResult {
-		SCAN_DONE,
-		SCAN_MORE,
-		SCAN_GENERIC
-	};
+String escape_attribute(const String &p_value) {
+	return p_value.xml_escape(true).replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;");
+}
 
-	Ref<XMLParser> parser;
-	String row_name_cached;
-	CharString row_name_utf8;
-	// `<Items/>`: a table without records.
-	bool empty_root = false;
-
-	Markup _scan_markup(LocalVector<uint8_t> *r_bytes, String *r_name = nullptr);
-	Error _read_whole();
-	ScanResult _scan_record(const char *p_begin, const char *p_end, int &r_used);
-	bool _read_flat();
-
-protected:
-	static void _bind_methods();
-	virtual Ref<TextDataFile> _new_format() const override { return memnew(XML); }
-	virtual Error _start() override;
-	virtual bool _has_next() override;
-	virtual bool _read_next() override;
-
-public:
-	static Ref<XMLRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
-	static Ref<XMLRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());
-};
+} // namespace XMLMarkup

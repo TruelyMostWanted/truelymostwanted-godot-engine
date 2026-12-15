@@ -39,6 +39,13 @@
 // loader function pointers of Image). CSV is not in the table: its rows are read and written with CSVText.
 class TextValues {
 public:
+	// The values of XML are the element tree of the document: one Dictionary per element with these keys (the attributes as a
+	// Dictionary, the children as an Array of elements and String texts, the text of the element joined).
+	static constexpr const char *XML_KEY_NAME = "name";
+	static constexpr const char *XML_KEY_ATTRIBUTES = "attributes";
+	static constexpr const char *XML_KEY_CHILDREN = "children";
+	static constexpr const char *XML_KEY_TEXT = "text";
+
 	// The numbers of the TextFormat enums of the classes that accept a subset of these formats.
 	enum Format {
 		FORMAT_JSON,

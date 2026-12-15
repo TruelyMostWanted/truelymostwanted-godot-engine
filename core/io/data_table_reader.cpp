@@ -31,7 +31,6 @@
 #include "data_table_reader.h"
 
 #include "core/io/data_table.h"
-#include "core/io/record_reader.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -65,16 +66,16 @@ public:
 		return Format(int(TextValues::get_format_for_extension(p_extension)));
 	}
 
-	// JSON, INI, CSV and XML are in core; TOML needs its module; YAML had no resource layout.
+	// JSON, INI and CSV are in core; XML and TOML need their modules; YAML had no resource layout.
 	static bool has_format_implementation(Format p_format) {
 		switch (p_format) {
 			case FORMAT_JSON:
 			case FORMAT_INI:
 			case FORMAT_CSV:
-			case FORMAT_XML:
 				return true;
+			case FORMAT_XML:
 			case FORMAT_TOML:
-				return TextValues::has_format(TextValues::FORMAT_TOML);
+				return TextValues::has_format(TextValues::Format(p_format));
 			default:
 				return false;
 		}
@@ -88,8 +89,16 @@ public:
 				return ResourceTreeMapper::write_ini(p_resource, p_options, r_text, r_error);
 			case FORMAT_CSV:
 				return ResourceTreeMapper::write_csv(p_resource, p_options, r_text, r_error);
-			case FORMAT_XML:
-				return ResourceTreeMapper::write_xml(p_resource, p_options, r_text, r_error);
+			case FORMAT_XML: {
+				// The module reads an empty indent from the Project Settings: that is how a project asks for one line.
+				const String setting = "filesystem/resources/text_formats/indent";
+				ProjectSettings *settings = ProjectSettings::get_singleton();
+				const Variant saved = settings->get_setting(setting);
+				settings->set_setting(setting, p_options.indent);
+				const Error err = ResourceTreeMapper::write_xml(p_resource, p_options, r_text, r_error);
+				settings->set_setting(setting, saved);
+				return err;
+			}
 			case FORMAT_TOML: {
 				if (!has_format_implementation(p_format)) {
 					break;

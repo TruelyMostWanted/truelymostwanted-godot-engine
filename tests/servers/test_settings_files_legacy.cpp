@@ -539,6 +539,7 @@ entry_name=bow
 level=1
 kind=Low
 )LEGACY" },
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "changed", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
   <volume>0.5</volume>
@@ -550,6 +551,8 @@ kind=Low
   <entry key="metadata/settings_version">1</entry>
 </resource>
 )LEGACY" },
+#endif
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "default", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
   <volume>0.1</volume>
@@ -575,6 +578,8 @@ kind=Low
   <entry key="metadata/settings_version">1</entry>
 </resource>
 )LEGACY" },
+#endif
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "numbers", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
   <volume>0.1</volume>
@@ -600,6 +605,8 @@ kind=Low
   <entry key="metadata/settings_version">1</entry>
 </resource>
 )LEGACY" },
+#endif
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "sorted", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
   <bindings>
@@ -625,6 +632,8 @@ kind=Low
   <window kind="array">1920.0, 1080.5</window>
 </resource>
 )LEGACY" },
+#endif
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "tab", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
 	<volume>0.1</volume>
@@ -650,6 +659,7 @@ kind=Low
 	<entry key="metadata/settings_version">1</entry>
 </resource>
 )LEGACY" },
+#endif
 #ifdef MODULE_TOML_ENABLED
 	{ "toml", "changed", R"LEGACY(volume = 0.5
 quality = "High"
@@ -886,6 +896,7 @@ entry_name=bow
 level=1
 kind=Low
 )LEGACY" },
+#ifdef MODULE_XML_ENABLED
 	{ "xml", "slots", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
 <resource>
   <slots>
@@ -903,6 +914,7 @@ kind=Low
   <entry key="metadata/settings_version">1</entry>
 </resource>
 )LEGACY" },
+#endif
 #ifdef MODULE_TOML_ENABLED
 	{ "toml", "slots", R"LEGACY("metadata/settings_version" = 1
 
@@ -993,7 +1005,10 @@ static const Fixture *find_fixture(const String &p_extension, const String &p_va
 // The files of the project settings that stay (indent, csv_delimiter) are written as before; the others are the defaults.
 TEST_CASE("[SettingsServer][LegacyFiles] The bytes written with the default settings do not change") {
 	LegacySetup setup;
-	Vector<String> extensions = { "json", "ini", "xml" };
+	Vector<String> extensions = { "json", "ini" };
+#ifdef MODULE_XML_ENABLED
+	extensions.push_back("xml");
+#endif
 #ifdef MODULE_TOML_ENABLED
 	extensions.push_back("toml");
 #endif
@@ -1121,8 +1136,10 @@ TEST_CASE("[SettingsServer][LegacyFiles] Enums are read by name and by number") 
 		{ "ini", "[root]\nquality=2\nmetadata/settings_version=1\n" },
 		{ "ini", "[root]\nquality=\"High\"\nmetadata/settings_version=1\n" },
 		{ "ini", "[root]\nquality=high\nmetadata/settings_version=1\n" },
+#ifdef MODULE_XML_ENABLED
 		{ "xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resource>\n  <quality>High</quality>\n  <entry key=\"metadata/settings_version\">1</entry>\n</resource>\n" },
 		{ "xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<resource>\n  <quality>2</quality>\n  <entry key=\"metadata/settings_version\">1</entry>\n</resource>\n" },
+#endif
 	};
 	int index = 0;
 	for (const Case &test_case : cases) {

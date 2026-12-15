@@ -34,8 +34,8 @@
 #include "core/io/number_text.h"
 #include "core/io/resource_tree_mapper.h"
 #include "core/io/resource_tree_mapper_internal.h"
-#include "core/io/xml_parser.h"
-#include "core/io/xml_writer.h"
+#include "core/io/text_values.h"
+#include "core/io/xml_markup.h"
 #include "core/math/math_defs.h"
 #include "core/object/script_language.h"
 #include "core/variant/variant_parser.h"
@@ -808,7 +808,7 @@ static String _xml_scalar_text(const Variant &p_value) {
 }
 
 static bool _xml_is_element_name(const String &p_key) {
-	return XMLRecordWriter::is_valid_name(p_key) && !p_key.contains_char(':');
+	return XMLMarkup::is_valid_name(p_key) && !p_key.contains_char(':');
 }
 
 // "$type", "$format_version" and "$script" (and other "$" keys with a text or integer value) are attributes.
@@ -836,266 +836,150 @@ static bool _xml_is_compact_array(const Array &p_array) {
 	return true;
 }
 
-static void _xml_write_value(XMLRecordWriter *p_writer, const Variant &p_value);
+static Dictionary _xml_make_element(const String &p_name) {
+	Dictionary element;
+	element[TextValues::XML_KEY_NAME] = p_name;
+	element[TextValues::XML_KEY_ATTRIBUTES] = Dictionary();
+	element[TextValues::XML_KEY_CHILDREN] = Array();
+	return element;
+}
 
-// Writes the keys of a map into the element that was just begun.
-static void _xml_write_map(XMLRecordWriter *p_writer, const Dictionary &p_map) {
-	int children = 0;
-	for (const KeyValue<Variant, Variant> &kv : p_map) {
-		String name;
-		if (_xml_get_attribute_name(String(kv.key), kv.value, name)) {
-			p_writer->add_attribute(name, _xml_scalar_text(kv.value));
-		} else {
-			children++;
-		}
-	}
-	if (children == 0) {
-		p_writer->add_attribute(XML_ATTR_KIND, XML_KIND_DICTIONARY);
-		return;
-	}
+static void _xml_put_value(const Dictionary &p_element, const Variant &p_value);
+
+// Puts the keys of a map into an element: `$` keys as attributes, the others as child elements.
+static void _xml_put_map(const Dictionary &p_element, const Dictionary &p_map) {
+	Dictionary attributes = p_element[TextValues::XML_KEY_ATTRIBUTES];
+	Array children = p_element[TextValues::XML_KEY_CHILDREN];
 	for (const KeyValue<Variant, Variant> &kv : p_map) {
 		const String key = kv.key;
 		String name;
 		if (_xml_get_attribute_name(key, kv.value, name)) {
+			attributes[name] = _xml_scalar_text(kv.value);
 			continue;
 		}
-		if (_xml_is_element_name(key)) {
-			p_writer->begin_element(key);
-		} else {
-			p_writer->begin_element(XML_ENTRY);
-			p_writer->add_attribute(XML_ATTR_KEY, key);
+		const bool element_name = _xml_is_element_name(key);
+		const Dictionary child = _xml_make_element(element_name ? key : String(XML_ENTRY));
+		if (!element_name) {
+			Dictionary child_attributes = child[TextValues::XML_KEY_ATTRIBUTES];
+			child_attributes[XML_ATTR_KEY] = key;
 		}
-		_xml_write_value(p_writer, kv.value);
-		p_writer->end_element();
+		_xml_put_value(child, kv.value);
+		children.push_back(child);
+	}
+	if (children.is_empty()) {
+		attributes[XML_ATTR_KIND] = XML_KIND_DICTIONARY;
 	}
 }
 
-// Writes a value into the element that was just begun.
-static void _xml_write_value(XMLRecordWriter *p_writer, const Variant &p_value) {
+// Puts a value into a new element. The writer of the XML module keeps a text of white space only as CDATA.
+static void _xml_put_value(const Dictionary &p_element, const Variant &p_value) {
+	Dictionary attributes = p_element[TextValues::XML_KEY_ATTRIBUTES];
+	Array children = p_element[TextValues::XML_KEY_CHILDREN];
 	switch (p_value.get_type()) {
 		case Variant::NIL: {
-			p_writer->add_attribute(XML_ATTR_KIND, XML_KIND_NULL);
+			attributes[XML_ATTR_KIND] = XML_KIND_NULL;
 		} break;
 		case Variant::BOOL:
 		case Variant::INT:
 		case Variant::FLOAT: {
-			p_writer->write_text(_xml_scalar_text(p_value));
+			children.push_back(_xml_scalar_text(p_value));
 		} break;
 		case Variant::ARRAY: {
-			p_writer->add_attribute(XML_ATTR_KIND, XML_KIND_ARRAY);
+			attributes[XML_ATTR_KIND] = XML_KIND_ARRAY;
 			const Array array = p_value;
 			if (_xml_is_compact_array(array)) {
-				String text;
-				for (int i = 0; i < array.size(); i++) {
-					if (i > 0) {
-						text += ", ";
-					}
-					text += _xml_scalar_text(array[i]);
+				PackedStringArray texts;
+				for (const Variant &value : array) {
+					texts.push_back(_xml_scalar_text(value));
 				}
-				p_writer->write_text(text);
-			} else {
-				for (int i = 0; i < array.size(); i++) {
-					p_writer->begin_element(XML_ITEM);
-					_xml_write_value(p_writer, array[i]);
-					p_writer->end_element();
-				}
+				children.push_back(String(", ").join(texts));
+				break;
+			}
+			for (const Variant &value : array) {
+				const Dictionary item = _xml_make_element(XML_ITEM);
+				_xml_put_value(item, value);
+				children.push_back(item);
 			}
 		} break;
 		case Variant::DICTIONARY: {
-			_xml_write_map(p_writer, p_value);
+			_xml_put_map(p_element, p_value);
 		} break;
 		default: {
 			const String text = p_value;
 			if (text.is_empty()) {
 				break;
 			}
-			if (text.strip_edges().is_empty()) {
-				// XMLParser drops short whitespace-only text; CDATA is kept as it is.
-				p_writer->write_cdata(text);
-				break;
-			}
 			if (_xml_infer(text).get_type() != Variant::STRING) {
-				p_writer->add_attribute(XML_ATTR_KIND, XML_KIND_STRING);
+				attributes[XML_ATTR_KIND] = XML_KIND_STRING;
 			}
-			p_writer->write_text(text);
+			children.push_back(text);
 		} break;
 	}
 }
 
-namespace {
-
-struct XMLTreeReader {
-	Ref<XMLParser> parser;
-	String error;
-
-	// Reads the element the parser stands on, up to and including its end tag.
-	bool read_element(int p_depth, String &r_key, Variant &r_value);
-};
-
-bool XMLTreeReader::read_element(int p_depth, String &r_key, Variant &r_value) {
-	const String name = parser->get_node_name();
-	const int line = parser->get_current_line() + 1;
-	if (p_depth > Variant::MAX_RECURSION_DEPTH) {
-		error = vformat("Line %d: the elements are nested too deeply.", line);
-		return false;
-	}
-
+// The value of an element, the reverse of _xml_put_value(); `r_key` is its key in the map around it.
+static Variant _xml_get_value(const Dictionary &p_element, String &r_key) {
+	r_key = p_element[TextValues::XML_KEY_NAME];
 	String kind;
-	r_key = name;
 	Dictionary map;
-	for (int i = 0; i < parser->get_attribute_count(); i++) {
-		const String attribute = parser->get_attribute_name(i);
+	for (const KeyValue<Variant, Variant> &kv : Dictionary(p_element[TextValues::XML_KEY_ATTRIBUTES])) {
+		const String attribute = kv.key;
 		if (attribute == XML_ATTR_KIND) {
-			kind = parser->get_attribute_value(i);
+			kind = kv.value;
 		} else if (attribute == XML_ATTR_KEY) {
-			r_key = parser->get_attribute_value(i);
+			r_key = kv.value;
 		} else if (!attribute.begins_with("xmlns") && !attribute.contains_char(':')) {
-			map["$" + attribute] = parser->get_attribute_value(i);
+			map["$" + attribute] = kv.value;
 		}
 	}
 	const bool is_array = kind == XML_KIND_ARRAY;
-
-	String text;
 	bool has_children = false;
 	Array items;
-	if (!parser->is_empty()) {
-		bool closed = false;
-		while (!closed) {
-			if (parser->read() != OK) {
-				error = vformat("Line %d: the element <%s> is not closed.", line, name);
-				return false;
-			}
-			switch (parser->get_node_type()) {
-				case XMLParser::NODE_ELEMENT: {
-					has_children = true;
-					String key;
-					Variant value;
-					if (!read_element(p_depth + 1, key, value)) {
-						return false;
-					}
-					if (is_array) {
-						items.push_back(value);
-					} else {
-						map[key] = value;
-					}
-				} break;
-				case XMLParser::NODE_ELEMENT_END: {
-					const String end_name = parser->get_node_name().strip_edges();
-					if (end_name != name) {
-						error = vformat("Line %d: </%s> does not close <%s> (line %d).", parser->get_current_line() + 1, end_name, name, line);
-						return false;
-					}
-					closed = true;
-				} break;
-				case XMLParser::NODE_TEXT: {
-					text += parser->get_node_data();
-				} break;
-				case XMLParser::NODE_CDATA: {
-					text += parser->get_node_name();
-				} break;
-				default:
-					break; // Comments and processing instructions.
-			}
+	for (const Variant &child : Array(p_element[TextValues::XML_KEY_CHILDREN])) {
+		if (child.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		has_children = true;
+		String key;
+		const Variant value = _xml_get_value(child, key);
+		if (is_array) {
+			items.push_back(value);
+		} else {
+			map[key] = value;
 		}
 	}
-
+	const String text = p_element[TextValues::XML_KEY_TEXT];
 	if (is_array) {
-		if (!has_children) {
-			const String list = text.strip_edges();
-			if (!list.is_empty()) {
-				const Vector<String> parts = list.split(",");
-				for (const String &part : parts) {
-					items.push_back(_xml_infer(part.strip_edges()));
-				}
+		const String list = text.strip_edges();
+		if (!has_children && !list.is_empty()) {
+			for (const String &part : list.split(",")) {
+				items.push_back(_xml_infer(part.strip_edges()));
 			}
 		}
-		r_value = items;
-	} else if (kind == XML_KIND_DICTIONARY || has_children || (kind.is_empty() && !map.is_empty())) {
-		r_value = map;
-	} else if (kind == XML_KIND_NULL) {
-		r_value = Variant();
-	} else if (kind == XML_KIND_STRING) {
-		r_value = text;
-	} else {
-		r_value = _xml_infer(text);
+		return items;
 	}
-	return true;
-}
-
-} // namespace
-
-static Error _xml_open(const String &p_text, Ref<XMLParser> &r_parser) {
-	const PackedByteArray buffer = p_text.to_utf8_buffer();
-	if (buffer.is_empty()) {
-		return ERR_FILE_EOF;
+	if (kind == XML_KIND_DICTIONARY || has_children || (kind.is_empty() && !map.is_empty())) {
+		return map;
 	}
-	r_parser.instantiate();
-	return r_parser->open_buffer(buffer);
-}
-
-// Moves the parser to the root element. Returns false if there is none.
-static bool _xml_find_root(const Ref<XMLParser> &p_parser) {
-	while (p_parser->read() == OK) {
-		if (p_parser->get_node_type() == XMLParser::NODE_ELEMENT) {
-			return true;
-		}
+	if (kind == XML_KIND_NULL) {
+		return Variant();
 	}
-	return false;
+	return kind == XML_KIND_STRING ? Variant(text) : _xml_infer(text);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // XML.
 
-// The `type` of the root element `<resource>` if it names a Resource class.
-static String _xml_marker_type(const String &p_text) {
-	if (!p_text.contains("<resource")) {
-		return String(); // Fast path for other XML files.
-	}
-	Ref<XMLParser> parser;
-	if (_xml_open(p_text, parser) != OK || !_xml_find_root(parser)) {
-		return String();
-	}
-	if (parser->get_node_name() != XML_ROOT) {
-		return String();
-	}
-	const String type = parser->get_named_attribute_value_safe(XML_ATTR_TYPE);
-	return ResourceTreeMapper::is_resource_type(type) ? type : String();
+static Error _xml_read_root(const String &p_text, Dictionary &r_root, String &r_error) {
+	Variant root;
+	const Error err = TextValues::read(TextValues::FORMAT_XML, p_text, root, r_error);
+	r_root = root;
+	return err;
 }
 
-static String _xml_write_tree(const Dictionary &p_tree, const String &p_indent, bool p_declaration) {
-	Ref<XMLRecordWriter> writer;
-	writer.instantiate();
-	writer->set_indent(p_indent);
-	if (p_declaration) {
-		writer->write_declaration();
-	}
-	writer->begin_element(XML_ROOT);
-	_xml_write_map(writer.ptr(), p_tree);
-	writer->end_all();
-	return writer->get_output();
-}
-
-Error ResourceTreeMapper::write_xml_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
-	if (p_values.get_type() != Variant::DICTIONARY) {
-		r_error = "The values of an XML file must be a Dictionary.";
-		return ERR_INVALID_DATA;
-	}
-	const ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
-	r_text = _xml_write_tree(p_values, p_indent.is_empty() ? options.indent : p_indent, options.xml_declaration);
-	return OK;
-}
-
-Error ResourceTreeMapper::read_xml_tree(const String &p_text, Variant &r_values, String &r_error) {
-	XMLTreeReader reader;
-	if (_xml_open(p_text, reader.parser) != OK || !_xml_find_root(reader.parser)) {
-		r_error = "The XML has no root element.";
-		return ERR_PARSE_ERROR;
-	}
+static Error _xml_root_to_tree(const Dictionary &p_root, Variant &r_values, String &r_error) {
 	String key;
-	if (!reader.read_element(0, key, r_values)) {
-		r_error = "XML parse error: " + reader.error;
-		return ERR_PARSE_ERROR;
-	}
+	r_values = _xml_get_value(p_root, key);
 	if (r_values.get_type() != Variant::DICTIONARY) {
 		r_error = "The root element of the XML must contain one element per property.";
 		return ERR_INVALID_DATA;
@@ -1103,27 +987,41 @@ Error ResourceTreeMapper::read_xml_tree(const String &p_text, Variant &r_values,
 	return OK;
 }
 
+Error ResourceTreeMapper::write_xml_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The values of an XML file must be a Dictionary.";
+		return ERR_INVALID_DATA;
+	}
+	const Dictionary root = _xml_make_element(XML_ROOT);
+	_xml_put_map(root, p_values);
+	return TextValues::write(TextValues::FORMAT_XML, root, p_indent, r_text, r_error);
+}
+
+Error ResourceTreeMapper::read_xml_tree(const String &p_text, Variant &r_values, String &r_error) {
+	Dictionary root;
+	const Error err = _xml_read_root(p_text, root, r_error);
+	return err != OK ? err : _xml_root_to_tree(root, r_values, r_error);
+}
+
 Error ResourceTreeMapper::write_xml(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error) {
 	Dictionary tree;
 	const Error err = ResourceTreeMapper::encode_resource(p_resource, p_options, true, tree, r_error);
-	if (err != OK) {
-		return err;
-	}
-	r_text = _xml_write_tree(tree, p_options.indent, p_options.xml_declaration);
-	return OK;
+	return err != OK ? err : write_xml_tree(tree, p_options.indent, r_text, r_error);
 }
 
 Error ResourceTreeMapper::parse_xml(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
-	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-	if (hint.is_empty() && _xml_marker_type(p_text).is_empty()) {
-		r_error = vformat("The XML has no root element <%s> with a \"%s\" attribute that names a Resource class.", XML_ROOT, XML_ATTR_TYPE);
-		return ERR_FILE_UNRECOGNIZED;
-	}
-
-	Variant tree;
-	const Error err = read_xml_tree(p_text, tree, r_error);
+	Dictionary root;
+	Error err = _xml_read_root(p_text, root, r_error);
 	if (err != OK) {
 		return err;
 	}
-	return ResourceTreeMapper::decode_resource(tree, hint, r_resource, r_error);
+	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
+	const String type = Dictionary(root[TextValues::XML_KEY_ATTRIBUTES]).get(XML_ATTR_TYPE, String());
+	if (hint.is_empty() && (String(root[TextValues::XML_KEY_NAME]) != XML_ROOT || !ResourceTreeMapper::is_resource_type(type))) {
+		r_error = vformat("The XML has no root element <%s> with a \"%s\" attribute that names a Resource class.", XML_ROOT, XML_ATTR_TYPE);
+		return ERR_FILE_UNRECOGNIZED;
+	}
+	Variant tree;
+	err = _xml_root_to_tree(root, tree, r_error);
+	return err != OK ? err : ResourceTreeMapper::decode_resource(tree, hint, r_resource, r_error);
 }

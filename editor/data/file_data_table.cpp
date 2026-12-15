@@ -35,9 +35,8 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/io/record_reader.h"
-#include "core/io/record_writer.h"
 #include "core/io/text_data_file.h"
+#include "core/io/text_values.h"
 #include "core/io/xml_format.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
@@ -302,7 +301,7 @@ Variant _container_of(const Variant &p_tree, const PackedStringArray &p_path) {
 // The child elements of an XML element (the text between them is not a row).
 static Array _xml_elements(const Variant &p_element) {
 	Array elements;
-	for (const Variant &child : Array(Dictionary(p_element).get(XML::KEY_CHILDREN, Array()))) {
+	for (const Variant &child : Array(Dictionary(p_element).get(TextValues::XML_KEY_CHILDREN, Array()))) {
 		if (child.get_type() == Variant::DICTIONARY) {
 			elements.push_back(child);
 		}
@@ -313,11 +312,11 @@ static Array _xml_elements(const Variant &p_element) {
 // True for an element without attributes whose children are text only; `r_text` is that text.
 static bool _xml_text_only(const Variant &p_element, String &r_text) {
 	const Dictionary element = p_element;
-	if (!Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+	if (!Dictionary(element.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).is_empty()) {
 		return false;
 	}
 	r_text = String();
-	for (const Variant &grand : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+	for (const Variant &grand : Array(element.get(TextValues::XML_KEY_CHILDREN, Array()))) {
 		if (grand.get_type() != Variant::STRING) {
 			return false;
 		}
@@ -331,14 +330,14 @@ static Array _xml_records(const Variant &p_element) {
 	Array records;
 	for (const Variant &child : _xml_elements(p_element)) {
 		Dictionary record;
-		const Dictionary attributes = Dictionary(child).get(XML::KEY_ATTRIBUTES, Dictionary());
+		const Dictionary attributes = Dictionary(child).get(TextValues::XML_KEY_ATTRIBUTES, Dictionary());
 		for (const KeyValue<Variant, Variant> &kv : attributes) {
 			record[String(DataTableXml::unescape_name(String(kv.key)))] = String(kv.value);
 		}
 		// A child element with only text is a field of the row (`<hp>100</hp>`): its tag is the column (#729).
 		for (const Variant &grand : _xml_elements(child)) {
 			String text;
-			const String field = DataTableXml::unescape_name(String(Dictionary(grand).get(XML::KEY_NAME, String())));
+			const String field = DataTableXml::unescape_name(String(Dictionary(grand).get(TextValues::XML_KEY_NAME, String())));
 			if (_xml_text_only(grand, text) && !record.has(field)) {
 				record[field] = text;
 			}
@@ -461,7 +460,7 @@ static void _find_in(const Variant &p_node, const PackedStringArray &p_path, boo
 
 // True when the children of the element are all elements of one tag with attributes or text-only fields, and no text.
 static bool _xml_is_list(const Variant &p_element) {
-	const Array children = Dictionary(p_element).get(XML::KEY_CHILDREN, Array());
+	const Array children = Dictionary(p_element).get(TextValues::XML_KEY_CHILDREN, Array());
 	const Array elements = _xml_elements(p_element);
 	bool list = !elements.is_empty();
 	bool attributes = false;
@@ -471,11 +470,11 @@ static bool _xml_is_list(const Variant &p_element) {
 	}
 	for (int i = 0; i < elements.size() && list; i++) {
 		const Dictionary child = elements[i];
-		const String name = child.get(XML::KEY_NAME, String());
+		const String name = child.get(TextValues::XML_KEY_NAME, String());
 		list = (i == 0 || name == tag);
 		tag = name;
-		attributes = attributes || !Dictionary(child.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty();
-		for (const Variant &grand : Array(child.get(XML::KEY_CHILDREN, Array()))) {
+		attributes = attributes || !Dictionary(child.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).is_empty();
+		for (const Variant &grand : Array(child.get(TextValues::XML_KEY_CHILDREN, Array()))) {
 			// An element with text is no record of attributes: the Tree dock shows it (#874 T10).
 			list = list && (grand.get_type() != Variant::STRING || String(grand).strip_edges().is_empty());
 			String text;
@@ -486,7 +485,7 @@ static bool _xml_is_list(const Variant &p_element) {
 }
 
 static void _find_xml(const Variant &p_element, const PackedStringArray &p_path, const String &p_name, Vector<FileDataTable::Location> &r_locations) {
-	const Array children = Dictionary(p_element).get(XML::KEY_CHILDREN, Array());
+	const Array children = Dictionary(p_element).get(TextValues::XML_KEY_CHILDREN, Array());
 	const Array elements = _xml_elements(p_element);
 	if (_xml_is_list(p_element)) {
 		FileDataTable::Location found;
@@ -500,8 +499,8 @@ static void _find_xml(const Variant &p_element, const PackedStringArray &p_path,
 	}
 	for (int i = 0; i < children.size(); i++) {
 		if (children[i].get_type() == Variant::DICTIONARY) {
-			const String name = Dictionary(children[i]).get(XML::KEY_NAME, String());
-			_find_xml(children[i], _child_path(_child_path(p_path, XML::KEY_CHILDREN), itos(i)), p_name + "/" + name, r_locations);
+			const String name = Dictionary(children[i]).get(TextValues::XML_KEY_NAME, String());
+			_find_xml(children[i], _child_path(_child_path(p_path, TextValues::XML_KEY_CHILDREN), itos(i)), p_name + "/" + name, r_locations);
 		}
 	}
 }
@@ -908,14 +907,14 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Array &p_origin) {
 	const Variant element = _container_of(tree, path);
 	const Array old_children = _xml_elements(element);
-	const String tag = old_children.is_empty() ? String("item") : String(Dictionary(old_children[0]).get(XML::KEY_NAME, String("item")));
+	const String tag = old_children.is_empty() ? String("item") : String(Dictionary(old_children[0]).get(TextValues::XML_KEY_NAME, String("item")));
 	// The columns that are text-only child elements (`<hp>100</hp>`) in some row; every other column is an attribute.
 	HashSet<String> element_columns;
 	for (const Variant &old_child : old_children) {
 		for (const Variant &grand : _xml_elements(old_child)) {
 			String text;
 			if (_xml_text_only(grand, text)) {
-				element_columns.insert(DataTableXml::unescape_name(String(Dictionary(grand).get(XML::KEY_NAME, String()))));
+				element_columns.insert(DataTableXml::unescape_name(String(Dictionary(grand).get(TextValues::XML_KEY_NAME, String()))));
 			}
 		}
 	}
@@ -934,24 +933,24 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 		if (p_origin[row] >= 0 && p_origin[row] < old_children.size()) {
 			child = Dictionary(old_children[p_origin[row]]).duplicate();
 		} else {
-			child[XML::KEY_NAME] = tag;
-			child[XML::KEY_CHILDREN] = Array();
+			child[TextValues::XML_KEY_NAME] = tag;
+			child[TextValues::XML_KEY_CHILDREN] = Array();
 		}
-		child[XML::KEY_ATTRIBUTES] = attributes;
+		child[TextValues::XML_KEY_ATTRIBUTES] = attributes;
 		// The text-only elements follow the cells: changed in place, a cell without a value removes its element, a new
 		// one is added at the end.
 		Array grandchildren;
 		HashSet<String> seen;
-		for (const Variant &grand : Array(child.get(XML::KEY_CHILDREN, Array()))) {
+		for (const Variant &grand : Array(child.get(TextValues::XML_KEY_CHILDREN, Array()))) {
 			String text;
-			const String name = grand.get_type() == Variant::DICTIONARY ? String(DataTableXml::unescape_name(String(Dictionary(grand).get(XML::KEY_NAME, String())))) : String();
+			const String name = grand.get_type() == Variant::DICTIONARY ? String(DataTableXml::unescape_name(String(Dictionary(grand).get(TextValues::XML_KEY_NAME, String())))) : String();
 			if (grand.get_type() == Variant::DICTIONARY && _xml_text_only(grand, text) && element_columns.has(name) && !seen.has(name)) {
 				seen.insert(name);
 				if (fields.has(name)) {
 					Dictionary field = Dictionary(grand).duplicate();
 					Array field_children;
 					field_children.push_back(fields[name]);
-					field[XML::KEY_CHILDREN] = field_children;
+					field[TextValues::XML_KEY_CHILDREN] = field_children;
 					grandchildren.push_back(field);
 				}
 			} else {
@@ -961,18 +960,18 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 		for (const KeyValue<Variant, Variant> &kv : fields) {
 			if (!seen.has(String(kv.key))) {
 				Dictionary field;
-				field[XML::KEY_NAME] = DataTableXml::escape_name(String(kv.key));
-				field[XML::KEY_ATTRIBUTES] = Dictionary();
+				field[TextValues::XML_KEY_NAME] = DataTableXml::escape_name(String(kv.key));
+				field[TextValues::XML_KEY_ATTRIBUTES] = Dictionary();
 				Array field_children;
 				field_children.push_back(kv.value);
-				field[XML::KEY_CHILDREN] = field_children;
+				field[TextValues::XML_KEY_CHILDREN] = field_children;
 				grandchildren.push_back(field);
 			}
 		}
-		child[XML::KEY_CHILDREN] = grandchildren;
+		child[TextValues::XML_KEY_CHILDREN] = grandchildren;
 		children.push_back(child);
 	}
-	return _apply(EditorDataFormat::ACTION_SET_VALUE, _child_path(path, XML::KEY_CHILDREN), String(), children);
+	return _apply(EditorDataFormat::ACTION_SET_VALUE, _child_path(path, TextValues::XML_KEY_CHILDREN), String(), children);
 }
 
 // JSON and YAML patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
@@ -1114,7 +1113,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 	}
 	if (res->get_class() == "XML") {
 		if (root.get_type() == Variant::DICTIONARY) {
-			_find_xml(root, PackedStringArray(), String(Dictionary(root).get(XML::KEY_NAME, String())), locations);
+			_find_xml(root, PackedStringArray(), String(Dictionary(root).get(TextValues::XML_KEY_NAME, String())), locations);
 		}
 		return locations;
 	}

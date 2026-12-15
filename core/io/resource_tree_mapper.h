@@ -124,7 +124,8 @@ public:
 	static Error write_csv(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
 	static Error parse_csv(const String &p_text, const String &p_type_hint, const Options &p_options, Ref<Resource> &r_resource, String &r_error);
 
-	// XML: root `<resource>`, one element per key. `p_indent` empty: the indent of the Project Settings.
+	// XML: root `<resource>`, one element per key, through the XML module: ERR_UNAVAILABLE without it. An empty indent is the
+	// one of the Project Settings.
 	static Error write_xml_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error);
 	static Error read_xml_tree(const String &p_text, Variant &r_values, String &r_error);
 	static Error write_xml(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);

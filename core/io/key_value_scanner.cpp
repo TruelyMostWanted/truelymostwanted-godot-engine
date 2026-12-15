@@ -69,49 +69,6 @@ KeyValueScanner::Kind KeyValueScanner::classify(const String &p_line, bool p_fir
 	return KIND_ENTRY;
 }
 
-KeyValueScanner::Kind KeyValueScanner::classify_bytes(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) {
-	const char *begin = p_begin;
-	const char *end = p_end;
-	while (begin < end && uint8_t(*begin) <= ' ') {
-		begin++;
-	}
-	if (begin == end || *begin == ';' || *begin == '#') {
-		return KIND_SKIP;
-	}
-	if (*begin == '[') {
-		const char *stop = end;
-		while (stop > begin && uint8_t(stop[-1]) <= ' ') {
-			stop--;
-		}
-		if (stop - begin < 2 || stop[-1] != ']') {
-			return KIND_SLOW;
-		}
-		const char *inner = begin + 1;
-		const char *inner_end = stop - 1;
-		while (inner < inner_end && uint8_t(*inner) <= ' ') {
-			inner++;
-		}
-		while (inner_end > inner && uint8_t(inner_end[-1]) <= ' ') {
-			inner_end--;
-		}
-		for (const char *c = inner; c < inner_end; c++) {
-			if (uint8_t(*c) >= 0x80) {
-				return KIND_SLOW;
-			}
-		}
-		r_name = inner;
-		r_name_end = inner_end;
-		return KIND_SECTION;
-	}
-	if (uint8_t(*begin) < 0x80) {
-		const char *equal = (const char *)memchr(begin, '=', end - begin);
-		if (equal != nullptr && equal != begin) {
-			return KIND_ENTRY;
-		}
-	}
-	return KIND_SLOW;
-}
-
 Error KeyValueScanner::scan(const String &p_text, bool p_allow_sections, LocalVector<Line> &r_lines, String &r_error, int &r_line) {
 	r_lines.clear();
 	r_line = 0;

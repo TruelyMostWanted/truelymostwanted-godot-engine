@@ -118,9 +118,6 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_ABSTRACT_CLASS(YAMLSerializer);
 	GDREGISTER_ABSTRACT_CLASS(YAMLDeserializer);
 	GDREGISTER_CLASS(YAML); // The .yaml/.yml data file resource (#871).
-	// The record reader and writer of the DataTable codec.
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordReader);
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordWriter);
 #ifndef ADVANCED_GUI_DISABLED
 	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_YAML, &_create_yaml_data_highlighter);

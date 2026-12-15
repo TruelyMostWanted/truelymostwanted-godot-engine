@@ -30,17 +30,13 @@
 
 // The codecs of the core formats (JSON, CSV, INI, XML) and the record rules shared with the YAML and TOML modules.
 
-#include "core/io/csv_reader.h"
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/record_reader.h"
-#include "core/io/record_writer.h"
 #include "core/io/xml_format.h"
-#include "core/io/xml_reader.h"
-#include "core/io/xml_writer.h"
+#include "core/io/xml_markup.h"
 #include "core/string/string_builder.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -345,7 +341,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 // readers undo it.
 
 String DataTableXml::escape_name(const String &p_name) {
-	if (XMLRecordWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
+	if (XMLMarkup::is_valid_name(p_name) && !p_name.contains("_x")) {
 		return p_name;
 	}
 	if (p_name.is_empty()) {
@@ -355,7 +351,7 @@ String DataTableXml::escape_name(const String &p_name) {
 	for (int i = 0; i < p_name.length(); i++) {
 		const String single = p_name.substr(i, 1);
 		const bool escaped_start = p_name[i] == '_' && i + 7 <= p_name.length() && p_name[i + 1] == 'x' && p_name[i + 6] == '_' && p_name.substr(i + 2, 4).is_valid_hex_number(false);
-		if (escaped_start || !XMLRecordWriter::is_valid_name(i == 0 ? single : "a" + single)) {
+		if (escaped_start || !XMLMarkup::is_valid_name(i == 0 ? single : "a" + single)) {
 			name += vformat("_x%04X_", (uint32_t)p_name[i]);
 		} else {
 			name += single;

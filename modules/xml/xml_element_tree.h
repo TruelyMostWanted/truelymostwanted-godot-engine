@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  csv_reader.h                                                          */
+/*  xml_element_tree.h                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,44 +30,28 @@
 
 #pragma once
 
-#include "core/io/csv_format.h"
-#include "core/io/record_reader.h"
-#include "core/templates/hash_set.h"
+#include "core/string/ustring.h"
+#include "core/variant/dictionary.h"
 
-// Reads a CSV file (UTF-8, RFC 4180, the rules of the CSV codec) record by record. Each record is one row: a Dictionary
-// of its cells keyed by the header (read_record()), or all cells as text (read_row()). An empty cell that is not quoted
-// is absent, "" is an empty text; blank lines are skipped (in a table of one column they are rows without a cell). Empty
-// header names become column_N, repeated ones name_2, name_3, ...
-class CSVRecordReader : public RecordReader {
-	GDCLASS(CSVRecordReader, RecordReader);
+// The element tree of an XML document (#879): one Dictionary per element with the keys `TextValues::XML_KEY_*`: the tag name,
+// the attributes (name -> String), the children in document order (an element or a text as String) and the text of the
+// element. The Tree dock, the localization catalog and the settings files use it. Internal, not bound.
+namespace XMLElementTree {
 
-	PackedStringArray header;
-	LocalVector<CharString> column_names;
-	HashSet<String> used_names;
-	String duplicates;
-	char32_t delimiter = ',';
-	uint32_t column_count = 0;
-
-	// The cells of the last record: their ends in record_bytes and whether they were quoted.
-	LocalVector<uint32_t> cell_ends;
-	LocalVector<uint8_t> cell_quoted;
-	PackedStringArray *row_out = nullptr;
-
-	bool _read_cells();
-	bool _read_cells_fast();
-	void _add_column_name(const String &p_header);
-
-protected:
-	static void _bind_methods();
-	virtual Ref<TextDataFile> _new_format() const override { return memnew(CSV); }
-	virtual Error _start() override;
-	virtual bool _has_next() override;
-	virtual bool _read_next() override;
-
-public:
-	static Ref<CSVRecordReader> open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
-	static Ref<CSVRecordReader> open_buffer(const PackedByteArray &p_bytes, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<CSV> &p_format = Ref<CSV>());
-	PackedStringArray get_header() const { return header; }
-	PackedStringArray read_row();
-	Array read_rows(int p_count);
+// The frame of a parsed text outside the elements, to write the text back like it was read.
+struct Layout {
+	bool known = false;
+	String prolog; // Everything before the root element: declaration, comments, doctype.
+	String epilog; // Everything after the root element: comments, the final line break.
+	String indent; // The indentation of the first level (empty: no line breaks).
 };
+
+// ERR_PARSE_ERROR with the 1-based line; `r_error` starts with "Line <n>: ".
+Error parse(const String &p_text, Dictionary &r_root, String &r_error, int &r_line, Layout *r_layout = nullptr);
+// A new document with a declaration, one element per line; `p_indent` empty writes one line. ERR_INVALID_DATA for a tree that
+// is no XML document. Without the children key of an element its text is written.
+Error write(const Dictionary &p_root, const String &p_indent, String &r_text, String &r_error);
+// Like write(), with the frame and the indentation of the parsed text.
+Error write(const Dictionary &p_root, const Layout &p_layout, String &r_text, String &r_error);
+
+} // namespace XMLElementTree

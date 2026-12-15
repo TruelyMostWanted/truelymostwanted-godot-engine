@@ -47,10 +47,9 @@ TEST_FORCE_LINK(test_resource_tree_mapper_xml)
 #include "tests/core/io/text_tree_shim.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For yaml.
+#include "modules/modules_enabled.gen.h" // For xml.
 
-#ifdef MODULE_YAML_ENABLED
-#endif
+#ifdef MODULE_XML_ENABLED
 
 namespace TestResourceTreeMapperXML {
 
@@ -402,3 +401,5 @@ TEST_CASE("[ResourceTreeMapper][XML] Hand-written file") {
 }
 
 } // namespace TestResourceTreeMapperXML
+
+#endif // MODULE_XML_ENABLED
