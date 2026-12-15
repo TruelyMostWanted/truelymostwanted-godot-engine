@@ -51,6 +51,9 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestDataFileInspectorPlugin {
 
 // An XML file with a text; null when the module is off.
@@ -210,5 +213,7 @@ TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are 
 }
 
 } // namespace TestDataFileInspectorPlugin
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED

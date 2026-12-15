@@ -61,6 +61,9 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+
+#ifdef MODULE_CSV_ENABLED
 namespace TestEditorDataTableGrid {
 
 // A CSV file with a text; null when the module is off.
@@ -545,5 +548,7 @@ TEST_CASE("[Editor][DataFileStyles] Every text of the data docks is readable in 
 }
 
 } // namespace TestEditorDataTableGrid
+
+#endif // MODULE_CSV_ENABLED
 
 #endif // TOOLS_ENABLED

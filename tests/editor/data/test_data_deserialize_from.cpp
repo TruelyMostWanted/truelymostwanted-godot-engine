@@ -51,6 +51,9 @@ TEST_FORCE_LINK(test_data_deserialize_from)
 #include "scene/main/node_records.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED)
 namespace TestDataDeserializeFrom {
 
 class DeserializeFromTestItem : public Resource {
@@ -323,5 +326,7 @@ TEST_CASE("[Editor][SceneTree][DataDeserializeFrom] A resource property without 
 }
 
 } // namespace TestDataDeserializeFrom
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED
 
 #endif // TOOLS_ENABLED

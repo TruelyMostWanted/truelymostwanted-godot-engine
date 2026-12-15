@@ -42,6 +42,9 @@ TEST_FORCE_LINK(test_file_data_tree_model)
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tree_model.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestFileDataTreeModel {
 
 // A CSV file with a text; null when the module is off.
@@ -360,5 +363,7 @@ TEST_CASE("[FileDataTreeModel] The Edit Anyway question names the node whose com
 }
 
 } // namespace TestFileDataTreeModel
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED
