@@ -660,6 +660,21 @@ void DataSerializeAsDialog::_remember() {
 }
 
 void DataSerializeAsDialog::_confirmed() {
+	_update_plan(); // The disk may have changed since the dialog opened.
+	const PackedStringArray existing = DataSerializeBackend::get_existing_files(plan);
+	if (existing.is_empty()) {
+		_write();
+		return;
+	}
+	PackedStringArray names;
+	for (const String &file : existing) {
+		names.push_back(file.get_file());
+	}
+	overwrite_dialog->set_text(vformat(TTRN("%s exists already. Write over it?", "These files exist already: %s. Write over them?", existing.size()), String(", ").join(names)));
+	overwrite_dialog->popup_centered();
+}
+
+void DataSerializeAsDialog::_write() {
 	const String path = path_edit->get_text().strip_edges();
 	PackedStringArray written;
 	String message;
@@ -668,6 +683,7 @@ void DataSerializeAsDialog::_confirmed() {
 		EditorNode::get_singleton()->show_warning(vformat(TTR("Serialize As %s failed: %s"), format.name, message.is_empty() ? vformat(TTR("error %d"), (int)err) : message));
 		return;
 	}
+	hide();
 	_remember();
 	EditorFileSystem *file_system = EditorFileSystem::get_singleton();
 	for (const String &file : written) {
@@ -777,6 +793,12 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	set_ok_button_text(TTR("Save"));
 	DataTransferStyle::apply_dialog(this);
 	connect(SceneStringName(confirmed), callable_mp(this, &DataSerializeAsDialog::_confirmed));
+	set_hide_on_ok(false); // Stays open while the overwrite question is asked; closes after the write.
+	overwrite_dialog = memnew(ConfirmationDialog);
+	overwrite_dialog->set_title(TTR("Overwrite"));
+	overwrite_dialog->set_ok_button_text(TTR("Overwrite"));
+	overwrite_dialog->connect(SceneStringName(confirmed), callable_mp(this, &DataSerializeAsDialog::_write)); // Cancel keeps the files.
+	add_child(overwrite_dialog);
 
 	scroll = memnew(ScrollContainer);
 	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);

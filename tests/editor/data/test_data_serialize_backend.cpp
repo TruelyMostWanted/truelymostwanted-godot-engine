@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 
 #include "core/io/data_mapper_options.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/property_selection.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
@@ -180,6 +181,62 @@ TEST_CASE("[Editor][DataSerializeBackend] Only the planned layout file is writte
 		DirAccess::remove_absolute(folder.path_join(file));
 	}
 	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Serialize As names the planned files that exist already (#868)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
+	if (!format) {
+		return;
+	}
+	const String folder = "user://serialize_overwrite";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const String path = folder.path_join("items.json");
+	const Array items = _make_items(2);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	Vector<DataSerializeBackend::PlannedFile> plan;
+	String message;
+	REQUIRE(DataSerializeBackend::plan_files(*format, path, items, options, Ref<Resource>(), true, true, plan, message) == OK);
+	CHECK(DataSerializeBackend::get_existing_files(plan).is_empty());
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[]");
+	}
+	const PackedStringArray existing = DataSerializeBackend::get_existing_files(plan);
+	REQUIRE(existing.size() == 1);
+	CHECK(existing[0] == path);
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] An empty file or one without records has no records to deserialize (#868)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
+	if (!format) {
+		return;
+	}
+	const String path = "user://deserialize_empty.json";
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	const String texts[] = { "", "  \n", "[]", "{}", R"({"items": []})" };
+	for (const String &text : texts) {
+		{
+			const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(text);
+		}
+		CHECK_MESSAGE(DataSerializeBackend::has_no_records(*format, path, options), text);
+	}
+	const String full[] = { R"([{"id": 1}])", R"({"hp": 100})" };
+	for (const String &text : full) {
+		{
+			const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(text);
+		}
+		CHECK_FALSE_MESSAGE(DataSerializeBackend::has_no_records(*format, path, options), text);
+	}
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[Editor][DataTransferMemory] The selection of the mapping survives the memory") {

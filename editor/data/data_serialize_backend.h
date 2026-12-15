@@ -84,12 +84,19 @@ public:
 	// The files a write creates, each with its content line and size. ERR_* and a message if the format cannot write the value.
 	static Error plan_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, Vector<PlannedFile> &r_files, String &r_message);
 	// Writes the files with the same call as in code (`<Prefix>Serializer.try_serialize_to_file`) and, if asked, the layout.
+	// True for a file of 0 bytes or only white space, and for a text file whose value is an empty list or mapping, or a
+	// mapping of empty lists only (zero records). Deserialize From then says "The file is empty." (#868).
+	static bool has_no_records(const Format &p_format, const String &p_path, const Ref<Resource> &p_options);
+	// The planned files that exist already (Serialize As asks before it writes over them, #868).
+	static PackedStringArray get_existing_files(const Vector<PlannedFile> &p_plan);
 	static Error write_files(const Format &p_format, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, bool p_data, bool p_layout, PackedStringArray &r_written, String &r_message);
 	// Reads a file into typed values: `p_type` is a typed Array or Dictionary, a class name or a script. The result is the DataResult
 	// of `try_deserialize_from_file`; null if the format has no deserializer.
 	static Ref<DataResult> read_file(const Format &p_format, const String &p_path, const Variant &p_type, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout);
 	// The plain records of a file (no type), for nodes.
 	static Ref<DataResult> read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options);
+	// The same from a text instead of a file (text formats only; null for a binary format).
+	static Ref<DataResult> read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options);
 
 	static String human_size(int64_t p_bytes);
 };

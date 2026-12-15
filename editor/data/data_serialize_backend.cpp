@@ -588,6 +588,59 @@ Ref<DataResult> DataSerializeBackend::read_file(const Format &p_format, const St
 	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
 }
 
+bool DataSerializeBackend::has_no_records(const Format &p_format, const String &p_path, const Ref<Resource> &p_options) {
+	if (!FileAccess::exists(p_path) || FileAccess::get_size(p_path) == 0) {
+		return true;
+	}
+	if (p_format.binary) {
+		return false; // Its records need the BinaryLayout to be read.
+	}
+	const String text = FileAccess::get_file_as_string(p_path);
+	if (text.strip_edges().is_empty()) {
+		return true;
+	}
+	const Ref<DataResult> result = read_plain_text(p_format, text, p_options);
+	if (result.is_null() || !result->is_ok()) {
+		return false; // An error is shown by the reader, not as an empty file.
+	}
+	const Variant value = result->get_value();
+	if (value.get_type() == Variant::ARRAY) {
+		return Array(value).is_empty();
+	}
+	if (value.get_type() != Variant::DICTIONARY) {
+		return value.get_type() == Variant::NIL;
+	}
+	const Dictionary mapping = value;
+	for (const Variant &key : mapping.get_key_list()) {
+		const Variant entry = mapping[key];
+		if (entry.get_type() != Variant::ARRAY || !Array(entry).is_empty()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+PackedStringArray DataSerializeBackend::get_existing_files(const Vector<PlannedFile> &p_plan) {
+	PackedStringArray existing;
+	for (const PlannedFile &file : p_plan) {
+		if (FileAccess::exists(file.path)) {
+			existing.push_back(file.path);
+		}
+	}
+	return existing;
+}
+
 Ref<DataResult> DataSerializeBackend::read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options) {
 	return read_file(p_format, p_path, Variant(), p_options, Ref<Resource>());
+}
+
+Ref<DataResult> DataSerializeBackend::read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options) {
+	if (p_format.binary) {
+		return Ref<DataResult>();
+	}
+	bool ok = false;
+	Variant text = p_text, type, options = p_options;
+	const Variant *argv[3] = { &text, &type, &options };
+	const Variant value = _call_static(p_format.prefix + "Deserializer", "try_deserialize", argv, 3, &ok);
+	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
 }

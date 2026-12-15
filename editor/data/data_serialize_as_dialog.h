@@ -59,6 +59,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	DataSerializeBackend::Format format;
 	Variant value; // The collection or resource; for nodes the records.
 	Vector<DataSerializeBackend::PlannedFile> plan;
+	ConfirmationDialog *overwrite_dialog = nullptr; // Asks before files that exist are written over (#868).
 	bool building = false;
 	Ref<Resource> custom_options; // The values of this export while Use Project Defaults is unticked.
 
@@ -134,6 +135,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	void _node_item_edited();
 	void _node_variable_edited();
 	void _confirmed();
+	void _write();
 
 protected:
 	void _notification(int p_what);

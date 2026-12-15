@@ -536,6 +536,12 @@ void DataDeserializeFromDialog::_load() {
 	if (!file_memory.is_empty() && !bool(file_memory.get("use_project_defaults", true))) {
 		DataTransferMemory::options_from_dict(options, file_memory.get("options", Dictionary()));
 	}
+	if (DataSerializeBackend::has_no_records(format, path, options)) {
+		preview_label->set_text(String());
+		_set_blocked(TTR("The file is empty.")); // Nothing to load (#868): the Deserialize button stays disabled.
+		notes_tree->set_visible(false);
+		return;
+	}
 	if (node) {
 		_load_nodes(options);
 	} else if (collection) {
