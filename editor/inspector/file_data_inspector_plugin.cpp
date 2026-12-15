@@ -89,6 +89,10 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 			break;
 		}
 	}
+	if (!p_unsaved && EditorDataDocument::is_not_utf8(p_path)) {
+		summary.content = vformat(TTR("\"%s\" is not valid UTF-8."), p_path); // Said once, not for every wrong byte.
+		return summary;
+	}
 	Ref<DataResult> result;
 	if (serializer && p_unsaved) {
 		result = DataSerializeBackend::read_plain_text(*serializer, p_unsaved_text, DataSerializeBackend::create_options(*serializer));

@@ -79,6 +79,23 @@ void TextFile::warn_embedded(const String &p_file, const String &p_type, bool p_
 	WARN_PRINT(vformat("'%s' %s a %s inside the resource file. Text files belong in their own file: save it as its own file (for example .json or .csv) and reference it by path.", p_file, p_saving ? "saves" : "stores", p_type));
 }
 
+bool TextFile::is_utf8(const uint8_t *p_bytes, int64_t p_size) {
+	for (int64_t i = 0; i < p_size;) {
+		const uint8_t c = p_bytes[i];
+		const int more = c < 0x80 ? 0 : (c >= 0xC2 && c < 0xE0 ? 1 : ((c & 0xF0) == 0xE0 ? 2 : (c >= 0xF0 && c < 0xF5 ? 3 : -1)));
+		if (more < 0 || i + more >= p_size) {
+			return false;
+		}
+		for (int j = 1; j <= more; j++) {
+			if ((p_bytes[i + j] & 0xC0) != 0x80) {
+				return false;
+			}
+		}
+		i += more + 1;
+	}
+	return true;
+}
+
 Error TextFile::_read_text(const String &p_path) {
 	// Stays when the file cannot be read; a text that was read clears it.
 	_clear_error();
@@ -100,6 +117,8 @@ Error TextFile::_read_text(const String &p_path) {
 
 	String s;
 	error_message = vformat("\"%s\" is not valid UTF-8.", p_path);
+	// Asked first: one message that names the file, instead of one for each wrong byte.
+	ERR_FAIL_COND_V_MSG(!is_utf8(w, len), ERR_INVALID_DATA, error_message);
 	ERR_FAIL_COND_V_MSG(s.append_utf8((const char *)w) != OK, ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
 	text = s;
 	has_bom = len >= 3 && w[0] == 0xEF && w[1] == 0xBB && w[2] == 0xBF;

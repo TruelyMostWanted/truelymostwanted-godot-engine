@@ -73,6 +73,8 @@ public:
 
 	void set_file_path(const String &p_path) { path = p_path; }
 	String get_file_path() const { return path; }
+	// True when the bytes are UTF-8 text. Prints nothing.
+	static bool is_utf8(const uint8_t *p_bytes, int64_t p_size);
 	// A file that cannot be read (missing, no UTF-8) sets the error message and leaves the text as it was.
 	Error load_text(const String &p_path);
 

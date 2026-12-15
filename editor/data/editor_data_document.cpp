@@ -168,21 +168,7 @@ bool EditorDataDocument::is_not_utf8(const String &p_path) {
 		return false;
 	}
 	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path);
-	// The check of TextFile: every byte sequence of UTF-8, no text is made.
-	for (int64_t i = 0; i < bytes.size();) {
-		const uint8_t c = bytes[i];
-		const int more = c < 0x80 ? 0 : (c >= 0xC2 && c < 0xE0 ? 1 : ((c & 0xF0) == 0xE0 ? 2 : (c >= 0xF0 && c < 0xF5 ? 3 : -1)));
-		if (more < 0 || i + more >= bytes.size()) {
-			return true;
-		}
-		for (int j = 1; j <= more; j++) {
-			if ((bytes[i + j] & 0xC0) != 0x80) {
-				return true;
-			}
-		}
-		i += more + 1;
-	}
-	return false;
+	return !TextFile::is_utf8(bytes.ptr(), bytes.size());
 }
 
 Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const String &p_text) {

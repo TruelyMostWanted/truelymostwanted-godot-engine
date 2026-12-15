@@ -85,7 +85,9 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 			ERR_PRINT(message);
 			return Ref<Resource>();
 		}
-		WARN_PRINT(message);
+		if (file->get_save_refusal(p_path).is_empty()) { // Else the file was not read at all, and load() said why.
+			WARN_PRINT(message);
+		}
 	}
 	if (r_error) {
 		*r_error = OK;
