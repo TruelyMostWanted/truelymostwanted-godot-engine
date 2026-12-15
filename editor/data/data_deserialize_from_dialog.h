@@ -78,6 +78,7 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	OptionButton *list_choice = nullptr;
 	String chosen_list;
 
+public:
 	// A value of a record that does not fit its variable, found by reading the records one by one.
 	struct BadValue {
 		int record = 0;
@@ -85,12 +86,29 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 		String message;
 	};
 
+	// The Array or Dictionary that replaces the value (`p_append` false) or is added to it; `p_read` is the value of the file.
+	static Variant apply_mode(const Variant &p_current, const Variant &p_read, bool p_append);
+	// The names of the lists of a plain document: the keys whose value is an Array, in the order of the file.
+	static PackedStringArray get_list_names(const Variant &p_plain);
+	// The index of the list to select: the chosen name, else the first list.
+	static int get_list_index(const PackedStringArray &p_names, const String &p_chosen);
+	// The line of a note about a bad value: the file line of its row (flat formats), else the error line for the first one.
+	static int get_bad_line(bool p_flat, int p_record, int p_error_line, int p_index);
+	// The records of a file that do not fit `p_type`; one entry per failing value (`r_unknown`: names not in the class).
+	static void collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown);
+	// The changes of a resource: each mapped property whose value in the file differs from the holder.
+	static Vector<NodeRecords::Change> get_resource_changes(Object *p_holder, Object *p_loaded);
+	// The format memory after a read: only `last_dir` is set (the directory of the file).
+	static Dictionary make_format_memory(const Dictionary &p_memory, const String &p_dir);
+	// The file memory after a read: `list_name` is the list that was read ("" for none); `used` is set by DataTransferMemory::store_file.
+	static Dictionary make_file_memory(const Dictionary &p_memory, const String &p_list_name);
+
+private:
 	void _load();
 	void _show_failure(const String &p_message, int p_line, const String &p_variable);
 	void _add_note(int p_line, const String &p_where, const String &p_note, bool p_bad);
 	void _pick_list(const Ref<Resource> &p_options);
 	void _list_selected(int p_index);
-	void _collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) const;
 	void _load_collection(const Ref<Resource> &p_options);
 	void _load_resource(const Ref<Resource> &p_options);
 	void _load_nodes(const Ref<Resource> &p_options);

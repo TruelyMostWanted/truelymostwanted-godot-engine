@@ -113,6 +113,80 @@ static String _unknown_name(const String &p_warning) {
 	return p_warning.get_slicec('"', 1);
 }
 
+Variant DataDeserializeFromDialog::apply_mode(const Variant &p_current, const Variant &p_read, bool p_append) {
+	if (p_current.get_type() == Variant::ARRAY) {
+		Array merged = Array(p_read);
+		if (p_append) {
+			merged = Array(p_current).duplicate();
+			merged.append_array(Array(p_read));
+		}
+		return merged;
+	}
+	Dictionary merged = Dictionary(p_read);
+	if (p_append) {
+		merged = Dictionary(p_current).duplicate();
+		merged.merge(Dictionary(p_read), true);
+	}
+	return merged;
+}
+
+PackedStringArray DataDeserializeFromDialog::get_list_names(const Variant &p_plain) {
+	PackedStringArray names;
+	if (p_plain.get_type() != Variant::DICTIONARY) {
+		return names;
+	}
+	const Dictionary document = p_plain;
+	for (const Variant &key : document.get_key_list()) {
+		if (document[key].get_type() == Variant::ARRAY) {
+			names.push_back(key);
+		}
+	}
+	return names;
+}
+
+int DataDeserializeFromDialog::get_list_index(const PackedStringArray &p_names, const String &p_chosen) {
+	return MAX((int)p_names.find(p_chosen), 0);
+}
+
+int DataDeserializeFromDialog::get_bad_line(bool p_flat, int p_record, int p_error_line, int p_index) {
+	if (p_flat) {
+		return p_record + 2;
+	}
+	return p_index == 0 ? p_error_line : 0;
+}
+
+Dictionary DataDeserializeFromDialog::make_format_memory(const Dictionary &p_memory, const String &p_dir) {
+	Dictionary memory = p_memory.duplicate();
+	memory["last_dir"] = p_dir;
+	return memory;
+}
+
+Dictionary DataDeserializeFromDialog::make_file_memory(const Dictionary &p_memory, const String &p_list_name) {
+	Dictionary memory = p_memory.duplicate();
+	memory["list_name"] = p_list_name;
+	return memory;
+}
+
+Vector<NodeRecords::Change> DataDeserializeFromDialog::get_resource_changes(Object *p_holder, Object *p_loaded) {
+	Vector<NodeRecords::Change> changes;
+	ERR_FAIL_NULL_V(p_holder, changes);
+	LocalVector<PropertyInfo> properties;
+	DataMapper::get_mapped_properties(p_holder, properties);
+	for (const PropertyInfo &info : properties) {
+		const Variant now = p_holder->get(info.name);
+		const Variant in_file = p_loaded ? p_loaded->get(info.name) : Variant();
+		if (now != in_file) {
+			NodeRecords::Change change;
+			change.object = p_holder->get_instance_id();
+			change.property = info.name;
+			change.old_value = now;
+			change.new_value = in_file;
+			changes.push_back(change);
+		}
+	}
+	return changes;
+}
+
 void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	list_choice->clear();
@@ -123,18 +197,11 @@ void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	if (plain.is_null() || !plain->is_ok() || plain->get_value().get_type() != Variant::DICTIONARY) {
 		return;
 	}
-	const Dictionary document = plain->get_value();
-	Vector<String> names;
-	for (const Variant &key : document.get_key_list()) {
-		if (document[key].get_type() == Variant::ARRAY) {
-			names.push_back(key);
-		}
-	}
+	const PackedStringArray names = get_list_names(plain->get_value());
 	if (names.is_empty()) {
 		return;
 	}
-	int selected = names.find(chosen_list);
-	selected = MAX(selected, 0);
+	const int selected = get_list_index(names, chosen_list);
 	for (int i = 0; i < names.size(); i++) {
 		list_choice->add_item(names[i]);
 	}
@@ -151,7 +218,7 @@ void DataDeserializeFromDialog::_list_selected(int p_index) {
 	_load();
 }
 
-void DataDeserializeFromDialog::_collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) const {
+void DataDeserializeFromDialog::collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) {
 	Ref<DataMapperOptions> mapping;
 	if (p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "mapping")) {
 		mapping = p_options->get("mapping");
@@ -234,17 +301,14 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	HashSet<String> bad_cells;
 	if (!result->is_ok()) {
 		if (current.get_type() == Variant::ARRAY) {
-			_collect_bad(records, current, p_options, bad, unknown);
+			collect_bad(records, current, p_options, bad, unknown);
 		}
 		if (bad.is_empty()) {
 			_show_failure(result->get_error_message(), result->get_error_line(), result->get_error_variable());
 			return;
 		}
 		for (int i = 0; i < bad.size(); i++) {
-			int line = format.flat ? bad[i].record + 2 : 0;
-			if (!format.flat && i == 0) {
-				line = result->get_error_line();
-			}
+			const int line = get_bad_line(format.flat, bad[i].record, result->get_error_line(), i);
 			_add_note(line, bad[i].variable, bad[i].message + (bad[i].message.ends_with(".") ? String() : String(".")) + TTR(" The file is not read."), true);
 			bad_cells.insert(itos(bad[i].record) + "\n" + bad[i].variable);
 		}
@@ -271,23 +335,8 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 		count_now = Dictionary(current).size();
 	}
 	if (result->is_ok()) {
-		if (current.get_type() == Variant::ARRAY) {
-			Array merged = Array(loaded);
-			count_file = merged.size();
-			if (append) {
-				merged = Array(current).duplicate();
-				merged.append_array(Array(loaded));
-			}
-			pending.new_value = merged;
-		} else {
-			Dictionary merged = Dictionary(loaded);
-			count_file = merged.size();
-			if (append) {
-				merged = Dictionary(current).duplicate();
-				merged.merge(Dictionary(loaded), true);
-			}
-			pending.new_value = merged;
-		}
+		count_file = current.get_type() == Variant::ARRAY ? Array(loaded).size() : Dictionary(loaded).size();
+		pending.new_value = apply_mode(current, loaded, append);
 		if (records.is_empty()) {
 			records = _plain_rows(DataMapper::get_singleton()->to_values(loaded, Ref<DataMapperOptions>()));
 		}
@@ -378,13 +427,13 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	Object *loaded = result->get_value();
 	LocalVector<PropertyInfo> properties;
 	DataMapper::get_mapped_properties(holder, properties);
+	pending.changes = get_resource_changes(holder, loaded);
 	preview_tree->clear();
 	preview_tree->set_columns(3);
 	preview_tree->set_column_title(0, TTR("Variable"));
 	preview_tree->set_column_title(1, TTR("Now"));
 	preview_tree->set_column_title(2, TTR("In the file"));
 	TreeItem *root = preview_tree->create_item();
-	pending.changes.clear();
 	for (const PropertyInfo &info : properties) {
 		const Variant now = holder->get(info.name);
 		const Variant in_file = loaded ? loaded->get(info.name) : Variant();
@@ -394,12 +443,6 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		item->set_text(2, _cell_text(in_file));
 		if (now != in_file) {
 			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
-			NodeRecords::Change change;
-			change.object = holder->get_instance_id();
-			change.property = info.name;
-			change.old_value = now;
-			change.new_value = in_file;
-			pending.changes.push_back(change);
 		}
 	}
 	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
@@ -595,9 +638,9 @@ void DataDeserializeFromDialog::_confirmed() {
 	}
 	undo_redo->commit_action();
 
-	Dictionary memory = DataTransferMemory::load_format(format.name);
-	memory["last_dir"] = file_edit->get_text().get_base_dir();
-	DataTransferMemory::store_format(format.name, memory);
+	const String path = file_edit->get_text().strip_edges();
+	DataTransferMemory::store_format(format.name, make_format_memory(DataTransferMemory::load_format(format.name), path.get_base_dir()));
+	DataTransferMemory::store_file(path, format.name, make_file_memory(DataTransferMemory::load_file(path, format.name), chosen_list));
 }
 
 void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request) {
