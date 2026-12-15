@@ -1539,6 +1539,18 @@ TEST_CASE("[SceneTree][DataTableGrid] A text that is no value of a typed column 
 		SIGNAL_CHECK_FALSE("cell_edited");
 	}
 
+	SUBCASE("The value the cell already holds is no refusal") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		LineEdit *line = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner());
+		REQUIRE(line != nullptr);
+		line->set_text("40");
+		line->emit_signal(SceneStringName(text_changed), "40");
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(refusals.count == 0);
+	}
+
 	SUBCASE("Escape cancels without a message") {
 		grid->select_cell(0, 1);
 		SEND_GUI_KEY_EVENT(Key::ENTER);

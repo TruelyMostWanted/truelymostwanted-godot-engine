@@ -2067,7 +2067,8 @@ void DataTableGrid::_refuse_cell_edit() {
 	const int column = edit_column;
 	const String text = edit_text;
 	cancel_cell_edit();
-	if (!text.is_empty() && row >= 0 && column >= 0) {
+	Variant value;
+	if (!text.is_empty() && row >= 0 && column >= 0 && !_text_to_cell_value(row, column, text, value)) {
 		const PackedInt32Array columns = { column };
 		const PackedStringArray texts = { text };
 		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, _describe_refused(columns, texts));
