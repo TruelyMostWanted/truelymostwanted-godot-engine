@@ -429,6 +429,15 @@
 				Emitted once per paste ([kbd]Ctrl + V[/kbd]) with every changed cell: the table row, the column and the new value (of the column type) at the same index. Cells that are read-only, unchanged or do not convert are left out. With [member commit_edits], the table already holds the values; without it, the owner applies them, for example as one undo step.
 			</description>
 		</signal>
+		<signal name="cells_refused">
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<param index="1" name="columns" type="PackedInt32Array" />
+			<param index="2" name="texts" type="PackedStringArray" />
+			<param index="3" name="message" type="String" />
+			<description>
+				Emitted when a typed or pasted text is no value of its column type, for example [code]abc[/code] in an [int] column. Those cells keep their values; a paste still takes the values that fit. [param message] says why in one sentence (the first refused text, its column and type, and how many were left out), ready to show to the user.
+			</description>
+		</signal>
 		<signal name="column_edit_requested">
 			<param index="0" name="column" type="int" />
 			<param index="1" name="action" type="int" />

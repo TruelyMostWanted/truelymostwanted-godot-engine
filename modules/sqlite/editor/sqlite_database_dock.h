@@ -297,6 +297,7 @@ class SQLiteDatabaseDock : public EditorDock {
 	void _rows_changed();
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	void _cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message);
 	void _add_row();
 	void _duplicate_rows();
 	void _delete_rows();

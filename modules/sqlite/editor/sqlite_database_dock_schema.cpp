@@ -716,7 +716,17 @@ static Error _dock_schema_read_rows(const Ref<SQLiteDatabase> &p_connection, con
 SQLiteDatabaseDockSchema::ScriptResult SQLiteDatabaseDockSchema::run_script(const Ref<SQLiteDatabase> &p_connection, const Vector<Statement> &p_statements) {
 	ScriptResult result;
 	ERR_FAIL_COND_V(p_connection.is_null(), result);
-	const bool changes = script_changes_data(p_statements);
+	// SQLite refuses VACUUM inside a transaction: a script of only VACUUM runs without one, VACUUM among other statements
+	// is refused before anything runs (#825).
+	int vacuums = 0;
+	for (const Statement &statement : p_statements) {
+		vacuums += _dock_schema_first_word(statement.sql) == "VACUUM" ? 1 : 0;
+	}
+	if (vacuums > 0 && vacuums < p_statements.size()) {
+		result.error = TTR("VACUUM cannot run inside a script, because the script is one transaction. Nothing was run. Run VACUUM on its own.");
+		return result;
+	}
+	const bool changes = script_changes_data(p_statements) && vacuums == 0;
 	if (changes && p_connection->begin_transaction() != OK) {
 		result.error = p_connection->get_last_error_message();
 		return result;

@@ -948,6 +948,18 @@ void SQLiteDatabaseDock::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 	_show_refused(rows);
 }
 
+void SQLiteDatabaseDock::_cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message) {
+	// The grid refuses a text that is no value of a typed column (`abc` into INTEGER) before the rows see it (R7).
+	const Ref<SQLiteDatabaseDockRows> rows = _get_rows(_get_table());
+	String message = p_message;
+	if (rows.is_valid() && p_columns.size() == 1) {
+		Variant value;
+		const String reason = rows->convert_value(p_columns[0], p_texts[0], value);
+		message = reason.is_empty() ? message : reason; // Says it in SQL types.
+	}
+	EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+}
+
 void SQLiteDatabaseDock::_show_refused(const Ref<SQLiteDatabaseDockRows> &p_rows) {
 	// A value that does not fit the column is refused with the reason; the cell keeps its old value (#877).
 	if (p_rows.is_valid() && !p_rows->get_refused_message().is_empty()) {
@@ -1797,6 +1809,7 @@ void SQLiteDatabaseDock::_build_rows_page(VBoxContainer *p_page) {
 	rows_grid->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	rows_grid->connect("cell_edited", callable_mp(this, &SQLiteDatabaseDock::_cell_edited));
 	rows_grid->connect("cells_pasted", callable_mp(this, &SQLiteDatabaseDock::_cells_pasted));
+	rows_grid->connect("cells_refused", callable_mp(this, &SQLiteDatabaseDock::_cells_refused));
 	rows_grid->connect("selection_changed", callable_mp(this, &SQLiteDatabaseDock::_update_buttons));
 	rows_grid->connect("rows_removal_requested", callable_mp(this, &SQLiteDatabaseDock::_rows_removal_requested));
 	rows_grid->connect("row_add_requested", callable_mp(this, &SQLiteDatabaseDock::_row_add_requested));

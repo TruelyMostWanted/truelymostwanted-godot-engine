@@ -443,6 +443,10 @@ void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_
 	undo_redo->commit_action();
 }
 
+void DataTableContainer::_cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message) {
+	set_status_message(p_message); // The refused cells keep their values; the status bar says why.
+}
+
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
 	if (view.is_valid()) {
 		for (int i = 0; _applies_edits() && i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
@@ -1166,6 +1170,7 @@ DataTableContainer::DataTableContainer(DataTableGrid *p_grid) {
 	grid->connect(SNAME("row_range_changed"), callable_mp(this, &DataTableContainer::_update_status)); // "On this page".
 	grid->connect(SNAME("cell_edited"), callable_mp(this, &DataTableContainer::_cell_edited));
 	grid->connect(SNAME("cells_pasted"), callable_mp(this, &DataTableContainer::_cells_pasted));
+	grid->connect(SNAME("cells_refused"), callable_mp(this, &DataTableContainer::_cells_refused));
 	grid->connect(SNAME("row_add_requested"), callable_mp(this, &DataTableContainer::_row_add_requested));
 	grid->connect(SNAME("rows_removal_requested"), callable_mp(this, &DataTableContainer::_rows_removal_requested));
 	grid->connect(SNAME("column_edit_requested"), callable_mp(this, &DataTableContainer::_column_edit_requested));

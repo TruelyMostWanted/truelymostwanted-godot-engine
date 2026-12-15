@@ -178,6 +178,7 @@ private:
 	int edit_column = -1;
 	Variant edit_value;
 	bool edit_value_set = false;
+	String edit_text; // The typed text while it is no value of the column type (R7: refused with a message).
 
 	// Header editing: the inline name editor, the column menu with its type submenu, and the question before a
 	// retype that loses cells.
@@ -339,6 +340,9 @@ private:
 	void _option_selected(int p_index);
 	void _editor_popup_closed();
 	void _editor_text_changed(const String &p_text);
+	void _editor_typed(const String &p_text);
+	void _refuse_cell_edit();
+	String _describe_refused(const PackedInt32Array &p_columns, const PackedStringArray &p_texts) const;
 	void _editor_lines_changed();
 	bool _text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const;
 

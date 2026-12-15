@@ -985,6 +985,10 @@ void FileDataTablesDock::_cell_activated(int p_row, int p_column) {
 	}
 }
 
+void FileDataTablesDock::_cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message) {
+	_set_message(p_message); // R7: a text that is no value of the column type; the cells keep their values.
+}
+
 void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values))) {
 		return;
@@ -1547,6 +1551,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	grid->connect("cell_edited", callable_mp(this, &FileDataTablesDock::_cell_edited));
 	grid->connect("cell_activated", callable_mp(this, &FileDataTablesDock::_cell_activated));
 	grid->connect("cells_pasted", callable_mp(this, &FileDataTablesDock::_cells_pasted));
+	grid->connect("cells_refused", callable_mp(this, &FileDataTablesDock::_cells_refused));
 	grid->connect("cell_clicked", callable_mp(this, &FileDataTablesDock::_cell_clicked));
 	grid->connect("row_add_requested", callable_mp(this, &FileDataTablesDock::_row_add_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &FileDataTablesDock::_rows_removal_requested));

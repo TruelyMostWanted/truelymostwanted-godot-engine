@@ -1862,6 +1862,7 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		}
 		spin->set_value(edit_value);
 		spin->connect(SceneStringName(value_changed), callable_mp(this, &DataTableGrid::set_cell_edit_value));
+		spin->get_line_edit()->connect(SceneStringName(text_changed), callable_mp(this, &DataTableGrid::_editor_typed)); // R7.
 		spin->get_line_edit()->select_all();
 		return spin;
 	}
@@ -1910,7 +1911,12 @@ void DataTableGrid::_editor_text_changed(const String &p_text) {
 		set_cell_edit_value(value);
 	} else {
 		edit_value_set = false; // Not a value of the column type (yet).
+		edit_text = p_text;
 	}
+}
+
+void DataTableGrid::_editor_typed(const String &p_text) {
+	edit_text = p_text; // A SpinBox reads it on Enter; a text it cannot read is refused with a message.
 }
 
 void DataTableGrid::_editor_lines_changed() {
@@ -1927,11 +1933,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 		return false;
 	}
 	if (cell_editor) {
-		if (edit_value_set) {
-			submit_cell_edit(edit_value);
-		} else {
-			cancel_cell_edit();
-		}
+		finish_cell_edit();
 	}
 	if (select_mode == SELECTION_KIND_ROWS && is_row_selected(p_row)) {
 		// A row of the selection: only the cursor moves, so an edit keeps the other selected rows.
@@ -1989,6 +1991,7 @@ void DataTableGrid::_close_cell_editor() {
 	edit_column = -1;
 	edit_value = Variant();
 	edit_value_set = false;
+	edit_text = String();
 	if (cursor_column >= 0) {
 		cursor_column = _skip_header_column(cursor_column, 1); // The key was edited in the gutter.
 	}
@@ -2054,8 +2057,32 @@ void DataTableGrid::finish_cell_edit() {
 	if (edit_value_set) {
 		submit_cell_edit(edit_value);
 	} else {
-		cancel_cell_edit();
+		_refuse_cell_edit();
 	}
+}
+
+void DataTableGrid::_refuse_cell_edit() {
+	// A typed text that is no value of the column type: the cell keeps its value and the owner is told why (R7).
+	const int row = edit_row;
+	const int column = edit_column;
+	const String text = edit_text;
+	cancel_cell_edit();
+	if (!text.is_empty() && row >= 0 && column >= 0) {
+		const PackedInt32Array columns = { column };
+		const PackedStringArray texts = { text };
+		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, _describe_refused(columns, texts));
+	}
+}
+
+String DataTableGrid::_describe_refused(const PackedInt32Array &p_columns, const PackedStringArray &p_texts) const {
+	ERR_FAIL_COND_V(p_columns.is_empty() || p_columns.size() != p_texts.size(), String());
+	const int column = p_columns[0];
+	const String name = table->get_column_name(column);
+	const String type = Variant::get_type_name(table->get_column_type(column));
+	if (p_columns.size() == 1) {
+		return vformat(RTR("\"%s\" is not a value of the column \"%s\" (%s). Nothing was changed."), p_texts[0], name, type);
+	}
+	return vformat(RTR("%d values do not fit their column and were left out; the first: \"%s\" in \"%s\" (%s)."), p_columns.size(), p_texts[0], name, type);
 }
 
 // Drops: a path dropped on a cell is written to it.
@@ -2643,6 +2670,9 @@ void DataTableGrid::_paste() {
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	PackedInt32Array refused_rows;
+	PackedInt32Array refused_columns;
+	PackedStringArray refused_texts;
 	const int row_count = _get_view_row_count();
 	for (int i = 0; i < csv_rows.size() && first_view_row + i < row_count; i++) {
 		const PackedStringArray cells = csv_rows[i];
@@ -2654,6 +2684,11 @@ void DataTableGrid::_paste() {
 			}
 			Variant value;
 			if (!_text_to_cell_value(row, column, cells[j], value)) {
+				if (!cells[j].is_empty()) { // Pasted values that fit are kept; the others are named once (R7).
+					refused_rows.push_back(row);
+					refused_columns.push_back(column);
+					refused_texts.push_back(cells[j]);
+				}
 				continue;
 			}
 			if (table->has_cell(row, column) && table->get_cell(row, column) == value) {
@@ -2664,15 +2699,17 @@ void DataTableGrid::_paste() {
 			values.push_back(value);
 		}
 	}
-	if (rows.is_empty()) {
-		return;
-	}
-	if (commit_edits) {
-		for (int i = 0; i < rows.size(); i++) {
-			table->set_cell(rows[i], columns[i], values[i]);
+	if (!rows.is_empty()) {
+		if (commit_edits) {
+			for (int i = 0; i < rows.size(); i++) {
+				table->set_cell(rows[i], columns[i], values[i]);
+			}
 		}
+		emit_signal(SNAME("cells_pasted"), rows, columns, values);
 	}
-	emit_signal(SNAME("cells_pasted"), rows, columns, values);
+	if (!refused_rows.is_empty()) {
+		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, _describe_refused(refused_columns, refused_texts));
+	}
 }
 
 // Input.
@@ -2731,11 +2768,7 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	const int row = edit_row;
 	const int column = edit_column;
 	if (cell_editor) { // Unless the editor submitted itself on focus loss.
-		if (edit_value_set) {
-			submit_cell_edit(edit_value);
-		} else {
-			cancel_cell_edit();
-		}
+		finish_cell_edit();
 	}
 	grab_focus();
 	get_viewport()->set_input_as_handled();
@@ -3404,6 +3437,7 @@ void DataTableGrid::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("cell_edited", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::NIL, "value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT)));
 	ADD_SIGNAL(MethodInfo("cell_activated", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column")));
 	ADD_SIGNAL(MethodInfo("cell_clicked", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
+	ADD_SIGNAL(MethodInfo("cells_refused", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows"), PropertyInfo(Variant::PACKED_INT32_ARRAY, "columns"), PropertyInfo(Variant::PACKED_STRING_ARRAY, "texts"), PropertyInfo(Variant::STRING, "message")));
 	ADD_SIGNAL(MethodInfo("cells_pasted", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows"), PropertyInfo(Variant::PACKED_INT32_ARRAY, "columns"), PropertyInfo(Variant::ARRAY, "values")));
 	ADD_SIGNAL(MethodInfo("empty_clicked", PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("selection_changed"));

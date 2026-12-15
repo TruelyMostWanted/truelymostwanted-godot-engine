@@ -379,6 +379,53 @@ TEST_CASE("[SQLiteDatabaseDock] A script is one transaction: an error keeps noth
 	database->close();
 }
 
+TEST_CASE("[SQLiteDatabaseDock] VACUUM runs alone without a transaction and is refused inside a script (#877)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_vacuum.db");
+	REQUIRE(database->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);") == OK);
+	SQLiteDatabaseDockSchema::ScriptResult result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("VACUUM;"));
+	CHECK_MESSAGE(result.error.is_empty(), result.error);
+	CHECK_FALSE(database->is_in_transaction());
+
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("INSERT INTO t (v) VALUES ('a'); VACUUM;"));
+	CHECK(result.error.contains("VACUUM"));
+	CHECK(database->query("SELECT * FROM t;").is_empty()); // Nothing of the script ran.
+	CHECK_FALSE(database->is_in_transaction());
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Rows: a save that breaks NOT NULL keeps the pending rows and names the row (#877 R6)") {
+	const String path = TestUtils::get_temp_path("dock_rows_not_null.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);") == OK);
+	REQUIRE(database->execute("INSERT INTO items (name) VALUES ('Sword');") == OK);
+	database->close();
+
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "items") == OK);
+	rows->set_null(PackedInt32Array({ 0 }), 1);
+	REQUIRE(rows->get_pending_count() == 1);
+	Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
+	REQUIRE(connection.is_valid());
+	String message;
+	REQUIRE(connection->execute("BEGIN;") == OK);
+	CHECK(rows->write(connection, message) != OK);
+	CHECK(message.contains("NOT NULL"));
+	REQUIRE(connection->execute("ROLLBACK;") == OK);
+	CHECK(rows->get_pending_count() == 1); // The edit is kept to fix and save again.
+	CHECK(rows->get_failed_row() == 0); // The row is marked red.
+	const TypedArray<Dictionary> stored = connection->query("SELECT name FROM items;");
+	REQUIRE(stored.size() == 1);
+	CHECK(Dictionary(stored[0])["name"] == Variant("Sword")); // The file is unchanged.
+	connection->close();
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[SQLiteDatabaseDock] Query results: unique column names, pages of 10,000 rows with the total (#877 Y1, Y4)") {
 	Ref<SQLiteDatabase> database = _open_fresh("dock_pages.db");
 	REQUIRE(database->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);") == OK);
