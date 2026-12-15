@@ -1162,7 +1162,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
 			const bool text_only = table->get_location().kind == SNAME("csv") || file->data->is_class("XML");
-			DataTableActions::add_column(file->history_id, table, column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
+			_insert_column(column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
 			DataTableActions::remove_column(file->history_id, table, p_column);
@@ -1277,15 +1277,43 @@ void FileDataTablesDock::_add_column_confirmed() {
 	if (name.is_empty() || !_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_confirmed))) {
 		return;
 	}
-	const OpenFile *file = _get_file();
 	const Ref<DataFileTable> table = _get_table();
 	if (table->find_column(name) >= 0) {
 		_set_message(vformat(TTR("The column \"%s\" exists already."), name));
 		return;
 	}
 	const int selected = grid->get_selected_cell().x;
-	const bool text_only = table->get_location().kind == SNAME("csv") || file->data->is_class("XML");
-	DataTableActions::add_column(file->history_id, table, name, text_only ? Variant::STRING : Variant::STRING, selected >= 0 ? selected + 1 : table->get_column_count());
+	_insert_column(name, Variant::STRING, selected >= 0 ? selected + 1 : table->get_column_count());
+}
+
+void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type p_type, int p_at) {
+	const OpenFile *file = _get_file();
+	const Ref<DataFileTable> table = _get_table();
+	if (p_name.is_empty()) {
+		return;
+	}
+	const int at = p_at < 0 ? table->get_column_count() : MIN(p_at, table->get_column_count());
+	TypedArray<DataOperation> operations;
+	operations.push_back(DataOperation::insert_column(p_name, p_type, at));
+	// Every record gets the key with the empty value of its type at once, so the column is in the file (#874 A3). A CSV
+	// writes its header line anyway.
+	if (table->get_location().kind != SNAME("csv") && table->get_row_count() > 0) {
+		Variant value = String();
+		if (p_type != Variant::NIL) {
+			Callable::CallError error;
+			Variant::construct(p_type, value, nullptr, 0, error);
+		}
+		PackedInt32Array rows;
+		PackedInt32Array columns;
+		Array values;
+		for (int row = 0; row < table->get_row_count(); row++) {
+			rows.push_back(row);
+			columns.push_back(at);
+			values.push_back(value);
+		}
+		operations.push_back(DataOperation::set_cells(rows, columns, values));
+	}
+	DataTableActions::apply(file->history_id, TTR("Add Column"), table, DataOperation::group(operations));
 }
 
 void FileDataTablesDock::_add_first_column() {

@@ -541,6 +541,37 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…}
 	CHECK(scope.dock->get_status_text().contains("Tree dock"));
 }
 
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column edits are written at once and keep the key order (#874 A3)") {
+	struct Case {
+		const char *format;
+		const char *text;
+	};
+	const Case cases[] = {
+		{ "JSON", R"([{"name": "sword", "hp": 5, "cost": 10}, {"name": "shield", "hp": 3, "cost": 20}])" },
+		{ "TOML", "[[items]]\nname = \"sword\"\nhp = 5\ncost = 10\n\n[[items]]\nname = \"shield\"\nhp = 3\ncost = 20\n" },
+	};
+	for (const Case &c : cases) {
+		INFO(c.format);
+		DockScope scope(c.format, c.text);
+		scope.document()->mark_saved();
+		scope.edit_mode();
+		DataTableGrid *grid = scope.dock->get_grid();
+		grid->emit_signal(SNAME("column_edit_requested"), 3, DataTableGrid::COLUMN_ACTION_INSERT, Dictionary{ { "name", "rare" }, { "type", Variant::BOOL } });
+		DockScope::flush();
+		CHECK(scope.dock->get_shown_table()->find_column("rare") == 3);
+		CHECK(scope.document()->is_unsaved());
+		CHECK(scope.text().contains("rare"));
+
+		grid->emit_signal(SNAME("column_edit_requested"), 1, DataTableGrid::COLUMN_ACTION_RENAME, "health");
+		DockScope::flush();
+		const String text = scope.text();
+		CHECK_FALSE(text.contains("hp"));
+		CHECK(text.find("name") < text.find("health"));
+		CHECK(text.find("health") < text.find("cost")); // The renamed key stays in its place.
+		CHECK(scope.dock->get_shown_table()->get_column_name(1) == StringName("health"));
+	}
+}
+
 } // namespace TestFileDataTablesDock
 
 #endif // TOOLS_ENABLED

@@ -262,6 +262,7 @@ private:
 	void _add_column_requested();
 	void _add_column_confirmed();
 	void _add_first_column();
+	void _insert_column(const StringName &p_name, Variant::Type p_type, int p_at);
 	void _move_column(int p_direction);
 	void _apply_sort_order();
 	void _row_menu_id_pressed(int p_id);

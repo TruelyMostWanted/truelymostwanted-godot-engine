@@ -565,7 +565,23 @@ protected:
 	}
 
 	// The values of the record at p_path that differ, are new or are gone, each as a tree edit (JSON, YAML).
-	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after) {
+	Error _patch_record(const PackedStringArray &p_path, const Dictionary &p_before_record, const Dictionary &p_after) {
+		// A renamed column: the key is renamed where it is, so it keeps its place in the record (#874 A3).
+		Dictionary p_before = p_before_record;
+		const Array before_keys = p_before_record.keys();
+		const Array after_keys = p_after.keys();
+		for (int i = 0; i < before_keys.size() && before_keys.size() == after_keys.size(); i++) {
+			if (before_keys[i] != after_keys[i] && !p_after.has(before_keys[i]) && !p_before_record.has(after_keys[i])) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(before_keys[i]));
+				const Error result = adapter->rename(cell_path, String(after_keys[i]));
+				if (result != OK) {
+					return result;
+				}
+				p_before[after_keys[i]] = p_before_record[before_keys[i]];
+				p_before.erase(before_keys[i]);
+			}
+		}
 		for (const KeyValue<Variant, Variant> &kv : p_after) {
 			PackedStringArray cell_path = p_path;
 			cell_path.push_back(String(kv.key));
