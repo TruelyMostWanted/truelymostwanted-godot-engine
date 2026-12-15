@@ -1,0 +1,298 @@
+/**************************************************************************/
+/*  test_editor_data_format_modules.cpp                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_editor_data_format_modules)
+
+#ifdef TOOLS_ENABLED
+
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
+
+#include "modules/modules_enabled.gen.h"
+
+namespace TestEditorDataFormatModules {
+
+struct Sample {
+	const char *format;
+	const char *ending;
+	const char *text;
+};
+
+// One sample per text format: a small mapping with a number and a text.
+static const Sample samples[] = {
+	{ "JSON", "json", "{\"name\": \"knight\", \"hp\": 12, \"stats\": {\"atk\": 5}}" },
+	{ "INI", "ini", "[core]\nname=\"knight\"\nhp=12\n\n[extra]\nx=1\n" },
+	{ "CFG", "cfg", "[core]\nname=\"knight\"\nhp=12\n\n[extra]\nx=1\n" },
+	{ "CSV", "csv", "name,hp\nknight,12\nmage,7\n" },
+	{ "XML", "xml", "<root><name>knight</name><hp>12</hp></root>" },
+#ifdef MODULE_TOML_ENABLED
+	{ "TOML", "toml", "name = \"knight\"\nhp = 12\n\n[stats]\natk = 5\n" },
+#endif // MODULE_TOML_ENABLED
+#ifdef MODULE_YAML_ENABLED
+	{ "YAML", "yaml", "name: knight\nhp: 12\nstats:\n  atk: 5\n" },
+#endif // MODULE_YAML_ENABLED
+};
+
+static Ref<EditorDataFormat> get_format(const String &p_name) {
+	EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	return formats ? formats->get_format(p_name) : Ref<EditorDataFormat>();
+}
+
+// The path of the first value that is not a container, and how many such values the tree holds.
+static bool find_leaf(const Variant &p_node, PackedStringArray &r_path) {
+	if (p_node.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_node;
+		for (const Variant &key : dictionary.get_key_list()) {
+			r_path.push_back(String(key));
+			if (find_leaf(dictionary[key], r_path)) {
+				return true;
+			}
+			r_path.remove_at(r_path.size() - 1);
+		}
+		return false;
+	}
+	if (p_node.get_type() == Variant::ARRAY) {
+		const Array array = p_node;
+		for (int i = 0; i < array.size(); i++) {
+			r_path.push_back(itos(i));
+			if (find_leaf(array[i], r_path)) {
+				return true;
+			}
+			r_path.remove_at(r_path.size() - 1);
+		}
+		return false;
+	}
+	return true;
+}
+
+static int count_leaves(const Variant &p_node) {
+	int count = 0;
+	if (p_node.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_node;
+		for (const Variant &key : dictionary.get_key_list()) {
+			count += count_leaves(dictionary[key]);
+		}
+		return count;
+	}
+	if (p_node.get_type() == Variant::ARRAY) {
+		for (const Variant &item : Array(p_node)) {
+			count += count_leaves(item);
+		}
+		return count;
+	}
+	return 1;
+}
+
+static PackedStringArray missing_path() {
+	PackedStringArray path;
+	path.push_back("no_such_key");
+	path.push_back("deeper");
+	return path;
+}
+
+static Variant value_at(const Variant &p_node, const PackedStringArray &p_path) {
+	Variant node = p_node;
+	for (const String &segment : p_path) {
+		if (node.get_type() == Variant::DICTIONARY) {
+			bool found = false;
+			const Dictionary dictionary = node;
+			for (const Variant &key : dictionary.get_key_list()) {
+				if (String(key) == segment) {
+					node = dictionary[key];
+					found = true;
+					break;
+				}
+			}
+			if (!found) {
+				return Variant();
+			}
+		} else if (node.get_type() == Variant::ARRAY && segment.is_valid_int() && segment.to_int() < Array(node).size()) {
+			node = Array(node)[segment.to_int()];
+		} else {
+			return Variant();
+		}
+	}
+	return node;
+}
+
+TEST_CASE("[EditorDataFormat][Modules] Every text format reads a tree and applies a set and a remove edit") {
+	for (const Sample &sample : samples) {
+		const Ref<EditorDataFormat> format = get_format(sample.format);
+		if (format.is_null()) {
+			continue; // The module is switched off.
+		}
+		INFO(String(sample.format));
+		CHECK(format->handles_file(String("res://a.") + sample.ending));
+		const Variant tree = format->get_tree_from_text(sample.text);
+		REQUIRE(tree.get_type() != Variant::NIL);
+		PackedStringArray path;
+		REQUIRE(find_leaf(tree, path));
+		const int leaves = count_leaves(tree);
+
+		const Ref<DataResult> set = format->edit_text(sample.text, EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, path, String(), "99"));
+		REQUIRE(set.is_valid());
+		REQUIRE(set->get_error() == OK);
+		const Variant changed = format->get_tree_from_text(set->get_value());
+		Variant got = value_at(changed, path);
+		if (got.get_type() == Variant::DICTIONARY && Dictionary(got).size() == 1 && Dictionary(got).has("value")) {
+			got = Dictionary(got)["value"]; // XML reads the text of an element as its `value`.
+		}
+		CHECK(String(got) == "99");
+		CHECK(count_leaves(changed) == leaves);
+
+		const Ref<DataResult> removed = format->edit_text(sample.text, EditorDataFormat::make_edit(EditorDataFormat::ACTION_REMOVE, path));
+		REQUIRE(removed.is_valid());
+		REQUIRE(removed->get_error() == OK);
+		CHECK(count_leaves(format->get_tree_from_text(removed->get_value())) == leaves - 1);
+
+		ERR_PRINT_OFF;
+		CHECK(format->edit_text(sample.text, EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, missing_path(), String(), 1))->get_error() != OK);
+		ERR_PRINT_ON;
+	}
+}
+
+TEST_CASE("[EditorDataFormat][Modules] Every text format writes and reads a file") {
+	for (const Sample &sample : samples) {
+		const Ref<EditorDataFormat> format = get_format(sample.format);
+		if (format.is_null()) {
+			continue;
+		}
+		INFO(String(sample.format));
+		const String path = String("user://editor_format_modules_test.") + sample.ending;
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(sample.text);
+		file.unref();
+		const Variant tree = format->get_tree(path);
+		REQUIRE(tree.get_type() != Variant::NIL);
+		const Ref<DataResult> read = format->read_file(path);
+		REQUIRE(read.is_valid());
+		CHECK(read->get_error() == OK);
+		const String written = String("user://editor_format_modules_test_out.") + sample.ending;
+		const Ref<DataResult> write = format->write_file(written, read->get_value());
+		REQUIRE(write.is_valid());
+		CHECK(write->get_error() == OK);
+		CHECK(count_leaves(format->get_tree(written)) == count_leaves(tree));
+		DirAccess::remove_absolute(path);
+		DirAccess::remove_absolute(written);
+	}
+}
+
+static String set_in(const char *p_format, const String &p_text, const String &p_path_a, const String &p_path_b, const Variant &p_value) {
+	const Ref<EditorDataFormat> format = get_format(p_format);
+	REQUIRE(format.is_valid());
+	PackedStringArray path;
+	path.push_back(p_path_a);
+	if (!p_path_b.is_empty()) {
+		path.push_back(p_path_b);
+	}
+	const Ref<DataResult> result = format->edit_text(p_text, EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, path, String(), p_value));
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() == OK);
+	return result->get_value();
+}
+
+TEST_CASE("[EditorDataFormat][TOML] A new value keeps the comments and the lines around it") {
+	if (get_format("TOML").is_null()) {
+		return;
+	}
+	const String text = "# the unit\nname = \"knight\" # tail\nhp = 12\n\n[stats]\n# strength\natk = 5\n";
+	CHECK(set_in("TOML", text, "hp", "", 13) == text.replace("hp = 12", "hp = 13"));
+	CHECK(set_in("TOML", text, "stats", "atk", 6) == text.replace("atk = 5", "atk = 6"));
+	CHECK(set_in("TOML", text, "name", "", "mage") == text.replace("\"knight\"", "\"mage\""));
+}
+
+TEST_CASE("[EditorDataFormat][YAML] A new value keeps the comments and the lines around it") {
+	if (get_format("YAML").is_null()) {
+		return;
+	}
+	const String text = "# the unit\nname: knight # tail\nhp: 12\nstats:\n  # strength\n  atk: 5\n";
+	CHECK(set_in("YAML", text, "hp", "", 13) == text.replace("hp: 12", "hp: 13"));
+	CHECK(set_in("YAML", text, "stats", "atk", 6) == text.replace("atk: 5", "atk: 6"));
+	CHECK(set_in("YAML", text, "name", "", "mage") == text.replace("name: knight", "name: mage"));
+}
+
+TEST_CASE("[EditorDataFormat][Markdown] The tree is the outline of the headings and the text has no edits") {
+	const Ref<EditorDataFormat> format = get_format("Markdown");
+	if (format.is_null()) {
+		return;
+	}
+	CHECK(format->handles_file("res://notes.md"));
+	const Dictionary tree = format->get_tree_from_text("# Title\n## A\n## B\n## A\n");
+	REQUIRE(tree.has("Title"));
+	const Dictionary title = tree["Title"];
+	CHECK(title.has("A"));
+	CHECK(title.has("B"));
+	CHECK(title.has("A (2)"));
+	CHECK(format->edit_text("# Title\n", EditorDataFormat::make_edit(EditorDataFormat::ACTION_REMOVE, PackedStringArray()))->get_error() == ERR_UNAVAILABLE);
+}
+
+TEST_CASE("[EditorDataFormat][CFG] A ConfigFile edit says it wrote the text again") {
+	const Ref<EditorDataFormat> format = get_format("CFG");
+	REQUIRE(format.is_valid());
+	PackedStringArray path;
+	path.push_back("core");
+	path.push_back("hp");
+	const Ref<DataResult> result = format->edit_text("[core]\nhp=12\n", EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, path, String(), 13));
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() == OK);
+	CHECK(String(result->get_value()).contains("hp=13"));
+	CHECK(result->get_warnings().size() == 1);
+}
+
+TEST_CASE("[EditorDataFormat][GDTable] A table file round trips as a list of records") {
+	const Ref<EditorDataFormat> format = get_format("GDTable");
+	REQUIRE(format.is_valid());
+	CHECK(format->handles_file("res://items.gdtable"));
+	const String path = "user://editor_format_modules_test.gdtable";
+	Array records;
+	Dictionary record;
+	record["name"] = "knight";
+	record["hp"] = 12;
+	records.push_back(record);
+	const Ref<DataResult> written = format->write_file(path, records);
+	REQUIRE(written.is_valid());
+	CHECK(written->get_error() == OK);
+	const Ref<DataResult> read = format->read_file(path);
+	REQUIRE(read.is_valid());
+	REQUIRE(read->get_error() == OK);
+	const Array back = read->get_value();
+	REQUIRE(back.size() == 1);
+	CHECK(String(Dictionary(back[0])["name"]) == "knight");
+	DirAccess::remove_absolute(path);
+}
+
+} // namespace TestEditorDataFormatModules
+
+#endif // TOOLS_ENABLED

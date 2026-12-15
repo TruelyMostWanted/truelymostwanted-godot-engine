@@ -759,6 +759,28 @@ Ref<DataResult> DataSerializeBackend::read_plain(const Format &p_format, const S
 	return read_file(p_format, p_path, Variant(), p_options, Ref<Resource>());
 }
 
+Ref<DataResult> DataSerializeBackend::write_plain_text(const Format &p_format, const Variant &p_values, const Ref<Resource> &p_options) {
+	if (p_format.binary) {
+		return Ref<DataResult>();
+	}
+	bool ok = false;
+	Variant values = p_values, options = p_options;
+	const Variant *argv[2] = { &values, &options };
+	const Variant value = _call_static(p_format.prefix + "Serializer", "try_serialize", argv, 2, &ok);
+	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
+}
+
+Ref<DataResult> DataSerializeBackend::write_plain(const Format &p_format, const String &p_path, const Variant &p_values, const Ref<Resource> &p_options) {
+	if (p_format.binary) {
+		return Ref<DataResult>();
+	}
+	bool ok = false;
+	Variant path = p_path, values = p_values, options = p_options;
+	const Variant *argv[3] = { &path, &values, &options };
+	const Variant value = _call_static(p_format.prefix + "Serializer", "try_serialize_to_file", argv, 3, &ok);
+	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
+}
+
 Ref<DataResult> DataSerializeBackend::read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options) {
 	if (p_format.binary) {
 		return Ref<DataResult>();

@@ -47,8 +47,10 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/yaml_editor_format.h"
 #include "editor/yaml_inspector_plugin.h"
 #include "editor/yaml_syntax_highlighter.h"
 #include "editor/yaml_tree_adapter.h"
@@ -80,6 +82,10 @@ static Ref<ResourceFormatSaverTextData> resource_saver_text_data_yaml;
 void initialize_yaml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(YAMLEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<YAMLEditorFormat>(memnew(YAMLEditorFormat)));
+		}
 		EditorNode::add_init_callback(&_register_yaml_syntax_highlighter);
 		EditorNode::add_init_callback(&_register_yaml_inspector_plugin);
 		return;
@@ -119,6 +125,14 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("YAML");
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

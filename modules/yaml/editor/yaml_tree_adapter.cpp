@@ -32,6 +32,7 @@
 
 #include "../yaml_records.h"
 #include "../yaml_text.h"
+#include "yaml_editor_format.h"
 
 #include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
@@ -108,112 +109,8 @@ bool YAMLTreeAdapter::_reads_as_edited(const String &p_text) const {
 	return result.error == OK && result.documents.size() == document_count && result.documents[0] == root;
 }
 
-// The column of the key of a line (after `- ` list marks) and its name; false for a blank or comment line.
-static bool _yaml_tree_line_key(const String &p_line, int &r_indent, int &r_column, bool &r_item, String &r_key) {
-	r_indent = 0;
-	while (r_indent < p_line.length() && p_line[r_indent] == ' ') {
-		r_indent++;
-	}
-	if (r_indent >= p_line.length() || p_line[r_indent] == '#' || p_line[r_indent] == '\r') {
-		return false;
-	}
-	r_column = r_indent;
-	r_item = false;
-	while (r_column < p_line.length() && p_line[r_column] == '-' && (r_column + 1 == p_line.length() || p_line[r_column + 1] == ' ' || p_line[r_column + 1] == '\r')) {
-		r_item = true;
-		r_column++;
-		while (r_column < p_line.length() && p_line[r_column] == ' ') {
-			r_column++;
-		}
-	}
-	r_key = String();
-	const String rest = p_line.substr(r_column);
-	if (!rest.is_empty() && (rest[0] == '"' || rest[0] == '\'')) {
-		const int close = rest.find_char(rest[0], 1);
-		if (close > 0 && rest.substr(close + 1).strip_edges().begins_with(":")) {
-			r_key = rest.substr(1, close - 1);
-		}
-		return true;
-	}
-	for (int i = 0; i < rest.length(); i++) {
-		if (rest[i] == ':' && (i + 1 == rest.length() || rest[i + 1] == ' ' || rest[i + 1] == '\r')) {
-			r_key = rest.substr(0, i).strip_edges();
-			break;
-		}
-	}
-	return true;
-}
-
 bool YAMLTreeAdapter::_find_block(const Vector<String> &p_lines, const PackedStringArray &p_path, int &r_from, int &r_to) const {
-	// The first document: after a leading `---`, up to the next `---` or `...`.
-	r_from = 0;
-	r_to = p_lines.size() - 1;
-	bool content = false;
-	for (int i = 0; i < p_lines.size(); i++) {
-		const String line = p_lines[i].strip_edges(false, true);
-		if (line == "---" || line.begins_with("--- ") || line == "...") {
-			if (content) {
-				r_to = i - 1;
-				break;
-			}
-			r_from = i + 1;
-		} else if (!line.is_empty() && !line.begins_with("#") && !line.begins_with("%")) {
-			content = true;
-		}
-	}
-	int indent = 0;
-	int column = 0;
-	bool item = false;
-	String key;
-	for (const String &segment : p_path) {
-		// The entries of the block: the first line with content gives their column.
-		int first = r_from;
-		while (first <= r_to && !_yaml_tree_line_key(p_lines[first], indent, column, item, key)) {
-			first++;
-		}
-		if (first > r_to) {
-			return false;
-		}
-		const bool index = segment.is_valid_int();
-		const int entry_column = index ? indent : column;
-		int found = -1;
-		int count = 0;
-		for (int i = first; i <= r_to && found < 0; i++) {
-			int line_indent = 0;
-			if (!_yaml_tree_line_key(p_lines[i], line_indent, column, item, key)) {
-				continue;
-			}
-			if (index && item && line_indent == entry_column) {
-				found = count++ == segment.to_int() ? i : -1;
-			} else if (!index && column == entry_column && key == segment) {
-				found = i;
-			}
-		}
-		if (found < 0) {
-			return false;
-		}
-		// The block: deeper lines, and list items at the column of a key.
-		_yaml_tree_line_key(p_lines[found], indent, column, item, key);
-		const int block_column = index ? indent : column;
-		int last = found;
-		for (int i = found + 1; i <= r_to; i++) {
-			int line_indent = 0;
-			int line_column = 0;
-			bool line_item = false;
-			String line_key;
-			if (!_yaml_tree_line_key(p_lines[i], line_indent, line_column, line_item, line_key)) {
-				continue;
-			}
-			if (line_indent > block_column || (!index && line_item && line_indent == block_column)) {
-				last = i;
-			} else {
-				break;
-			}
-		}
-		r_from = index ? found : found + 1;
-		r_to = last;
-	}
-	return true;
+	return YAMLEditorFormat::find_block(p_lines, p_path, r_from, r_to);
 }
 
 Error YAMLTreeAdapter::_refuse_several_documents() {

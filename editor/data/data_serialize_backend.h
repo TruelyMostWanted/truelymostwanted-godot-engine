@@ -101,5 +101,9 @@ public:
 	// The same from a text instead of a file (text formats only; null for a binary format).
 	static Ref<DataResult> read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options);
 
+	// The plain values to a text or a file with `<Prefix>Serializer.try_serialize[_to_file]` (text formats only; null for a binary format).
+	static Ref<DataResult> write_plain_text(const Format &p_format, const Variant &p_values, const Ref<Resource> &p_options);
+	static Ref<DataResult> write_plain(const Format &p_format, const String &p_path, const Variant &p_values, const Ref<Resource> &p_options);
+
 	static String human_size(int64_t p_bytes);
 };

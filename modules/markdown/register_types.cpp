@@ -39,7 +39,9 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
+#include "editor/markdown_editor_format.h"
 #include "editor/markdown_inspector_plugin.h"
 #include "editor/markdown_tree_adapter.h"
 #endif // TOOLS_ENABLED
@@ -50,6 +52,10 @@ static Ref<ResourceFormatSaverTextData> resource_saver_markdown;
 void initialize_markdown_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(MarkdownEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<MarkdownEditorFormat>(memnew(MarkdownEditorFormat)));
+		}
 		EditorNode::add_init_callback(&EditorInspectorPluginMarkdown::register_plugin);
 		return;
 	}
@@ -73,6 +79,14 @@ void initialize_markdown_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_markdown_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("Markdown");
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

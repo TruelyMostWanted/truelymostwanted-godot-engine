@@ -100,12 +100,43 @@ Ref<Resource> EditorDataFormat::create_options() const {
 	return options;
 }
 
-Ref<DataResult> EditorDataFormat::set_value(const String &p_text, const String &p_variable, const Variant &p_value, const Ref<Resource> &p_options) const {
+Variant EditorDataFormat::get_tree_from_text(const String &p_text, const Ref<Resource> &p_options) const {
+	Variant tree;
+	GDVIRTUAL_CALL(_get_tree_from_text, p_text, p_options, tree);
+	return tree;
+}
+
+const char *const EditorDataFormat::ACTION_SET_VALUE = "set_value";
+const char *const EditorDataFormat::ACTION_ADD_VALUE = "add_value";
+const char *const EditorDataFormat::ACTION_ADD_CONTAINER = "add_container";
+const char *const EditorDataFormat::ACTION_RENAME = "rename";
+const char *const EditorDataFormat::ACTION_REMOVE = "remove";
+const char *const EditorDataFormat::ACTION_MOVE = "move";
+
+Dictionary EditorDataFormat::make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key, const Variant &p_value, int p_index) {
+	Dictionary edit;
+	edit["action"] = p_action;
+	edit["path"] = p_path;
+	edit["key"] = p_key;
+	edit["value"] = p_value;
+	edit["index"] = p_index;
+	return edit;
+}
+
+Ref<DataResult> EditorDataFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	Ref<DataResult> result;
-	if (GDVIRTUAL_CALL(_set_value, p_text, p_variable, p_value, p_options, result) && result.is_valid()) {
+	if (GDVIRTUAL_CALL(_edit_text, p_text, p_edit, p_options, result) && result.is_valid()) {
+		if (result->is_ok()) {
+			r_patch.text = result->get_value();
+		}
 		return result;
 	}
-	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not change values in its text.", get_format_name()));
+	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not change its text.", get_format_name()));
+}
+
+Ref<DataResult> EditorDataFormat::edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options) const {
+	TextPatch patch;
+	return patch_text(p_text, p_edit, p_options, patch);
 }
 
 void EditorDataFormat::_bind_methods() {
@@ -117,9 +148,11 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("read_file", "path", "options", "layout"), &EditorDataFormat::read_file, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("list_tables", "path", "options", "layout"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_tree", "path", "options", "layout"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("get_tree_from_text", "text", "options"), &EditorDataFormat::get_tree_from_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_layout_class"), &EditorDataFormat::get_layout_class);
 	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
-	ClassDB::bind_method(D_METHOD("set_value", "text", "variable", "value", "options"), &EditorDataFormat::set_value, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("edit_text", "text", "edit", "options"), &EditorDataFormat::edit_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("EditorDataFormat", D_METHOD("make_edit", "action", "path", "key", "value", "index"), &EditorDataFormat::make_edit, DEFVAL(String()), DEFVAL(Variant()), DEFVAL(-1));
 
 	GDVIRTUAL_BIND(_get_format_name);
 	GDVIRTUAL_BIND(_get_file_endings);
@@ -128,7 +161,8 @@ void EditorDataFormat::_bind_methods() {
 	GDVIRTUAL_BIND(_read_file, "path", "options", "layout");
 	GDVIRTUAL_BIND(_list_tables, "path", "options", "layout");
 	GDVIRTUAL_BIND(_get_tree, "path", "options", "layout");
+	GDVIRTUAL_BIND(_get_tree_from_text, "text", "options");
 	GDVIRTUAL_BIND(_get_layout_class);
 	GDVIRTUAL_BIND(_create_options);
-	GDVIRTUAL_BIND(_set_value, "text", "variable", "value", "options");
+	GDVIRTUAL_BIND(_edit_text, "text", "edit", "options");
 }

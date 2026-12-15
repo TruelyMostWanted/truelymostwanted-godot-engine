@@ -39,12 +39,14 @@
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
 #include "editor/audio/subtitles_dock.h"
+#include "editor/data/cfg_editor_format.h"
 #include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_serialize_as_dialog.h"
 #include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_menu_plugin.h"
 #include "editor/data/data_serialize_settings_popup.h"
+#include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_format.h"
@@ -413,6 +415,10 @@ void register_editor_types() {
 	Engine::Singleton formats_singleton = Engine::Singleton("EditorDataFormats", _editor_data_formats);
 	formats_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(formats_singleton);
+	GDREGISTER_INTERNAL_CLASS(CFGEditorFormat);
+	GDREGISTER_INTERNAL_CLASS(DataTableEditorFormat);
+	_editor_data_formats->register_format(Ref<CFGEditorFormat>(memnew(CFGEditorFormat)));
+	_editor_data_formats->register_format(Ref<DataTableEditorFormat>(memnew(DataTableEditorFormat)));
 
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.

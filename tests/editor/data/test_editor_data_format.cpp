@@ -59,9 +59,10 @@ TEST_CASE("[EditorDataFormat] Calls a format does not implement report ERR_UNAVA
 	format.instantiate();
 	CHECK(format->write_file("user://x.tst", Variant())->get_error() == ERR_UNAVAILABLE);
 	CHECK(format->read_file("user://x.tst")->get_error() == ERR_UNAVAILABLE);
-	CHECK(format->set_value("", "a", 1)->get_error() == ERR_UNAVAILABLE);
+	CHECK(format->edit_text("", EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, PackedStringArray(), String(), 1))->get_error() == ERR_UNAVAILABLE);
 	CHECK(format->list_tables("user://x.tst").is_empty());
 	CHECK(format->get_tree("user://x.tst").get_type() == Variant::NIL);
+	CHECK(format->get_tree_from_text("{}").get_type() == Variant::NIL);
 	CHECK(format->create_options().is_null());
 	CHECK(format->get_layout_class().is_empty());
 	CHECK_FALSE(format->nests());

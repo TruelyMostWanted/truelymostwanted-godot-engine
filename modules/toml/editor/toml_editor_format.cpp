@@ -1,0 +1,167 @@
+/**************************************************************************/
+/*  toml_editor_format.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "toml_editor_format.h"
+
+#include "../toml_text.h"
+
+#include "editor/data/data_text_edit.h"
+
+// The names of a header line (`[a."b c"]`, `[[unit]]`) and whether it is an array of tables; false for another line.
+static bool _toml_tree_header(const String &p_line, PackedStringArray &r_names, bool &r_array) {
+	String line = p_line.strip_edges();
+	if (!line.begins_with("[")) {
+		return false;
+	}
+	r_array = line.begins_with("[[");
+	line = line.substr(r_array ? 2 : 1);
+	r_names.clear();
+	String name;
+	char32_t quote = 0;
+	for (int i = 0; i < line.length(); i++) {
+		const char32_t c = line[i];
+		if (quote != 0) {
+			if (c == quote) {
+				quote = 0;
+			} else {
+				name += c;
+			}
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '.' || c == ']') {
+			r_names.push_back(name.strip_edges());
+			name = String();
+			if (c == ']') {
+				return true;
+			}
+		} else {
+			name += c;
+		}
+	}
+	return false;
+}
+
+bool TOMLEditorFormat::find_table_lines(const String &p_text, const PackedStringArray &p_path, int &r_from, int &r_to) {
+	// The header of p_path: `[a.b]` for tables, the n-th `[[a]]` for item n of an array of tables (the last segment).
+	PackedStringArray names = p_path;
+	int item = -1;
+	if (!p_path.is_empty() && p_path[p_path.size() - 1].is_valid_int()) {
+		item = p_path[p_path.size() - 1].to_int();
+		names.resize(p_path.size() - 1);
+	}
+	for (const String &name : names) {
+		if (name.is_valid_int()) {
+			return false; // A table inside an item: not located.
+		}
+	}
+	const Vector<String> lines = p_text.split("\n");
+	r_from = names.is_empty() && item < 0 ? 0 : -1;
+	r_to = lines.size() - 1;
+	int count = 0;
+	for (int i = 0; i < lines.size(); i++) {
+		PackedStringArray header;
+		bool array = false;
+		if (!_toml_tree_header(lines[i], header, array)) {
+			continue;
+		}
+		if (r_from >= 0) {
+			r_to = i - 1; // The next header ends the table.
+			break;
+		}
+		if (header == names && array == (item >= 0) && (item < 0 || count++ == item)) {
+			r_from = i + 1;
+		}
+	}
+	return r_from >= 0;
+}
+
+PackedStringArray TOMLEditorFormat::get_file_endings() const {
+	PackedStringArray endings;
+	endings.push_back("toml");
+	return endings;
+}
+
+Ref<DataResult> TOMLEditorFormat::write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	return DataTextEdit::write_file(get_format_name(), p_path, p_values, p_options);
+}
+
+Ref<DataResult> TOMLEditorFormat::read_file(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	return DataTextEdit::read_file(get_format_name(), p_path, p_options);
+}
+
+Variant TOMLEditorFormat::get_tree(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	return DataTextEdit::get_tree(get_format_name(), p_path, p_options);
+}
+
+Variant TOMLEditorFormat::get_tree_from_text(const String &p_text, const Ref<Resource> &p_options) const {
+	return DataTextEdit::get_tree_from_text(get_format_name(), p_text, p_options);
+}
+
+Ref<Resource> TOMLEditorFormat::create_options() const {
+	return DataTextEdit::create_options(get_format_name());
+}
+
+Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
+	DataTextEdit::Edit edit;
+	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
+	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && edit.value.get_type() != Variant::NIL) {
+		const Variant tree = get_tree_from_text(p_text, p_options);
+		Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
+		if (expected.get_type() != Variant::NIL && DataTextEdit::apply(expected, edit) == OK) {
+			Dictionary single;
+			single["v"] = edit.value;
+			const Ref<DataResult> encoded = DataTextEdit::write_text(get_format_name(), single, p_options);
+			PackedStringArray parent = edit.path;
+			parent.resize(parent.size() - 1);
+			Vector<Vector2i> spans;
+			int from = 0;
+			int to = -1;
+			if (!find_table_lines(p_text, parent, from, to)) {
+				from = 0;
+				to = -1;
+			}
+			DataTextEdit::find_key_value_spans(p_text, edit.path[edit.path.size() - 1], true, from, to, spans);
+			String value_text;
+			String text;
+			if (encoded.is_valid() && encoded->is_ok()) {
+				value_text = String(encoded->get_value()).strip_edges().trim_prefix("v").strip_edges().trim_prefix("=").strip_edges();
+			}
+			if (!value_text.is_empty() && DataTextEdit::patch_value(get_format_name(), p_text, spans, value_text, expected, p_options, text)) {
+				r_patch.text = text;
+				return DataResult::create(text, OK);
+			}
+		}
+	}
+	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, p_options);
+	if (result->is_ok()) {
+		r_patch.text = result->get_value();
+	}
+	return result;
+}

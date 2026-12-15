@@ -36,9 +36,11 @@
 #include "core/object/script_language.h"
 
 // What a data file module registers in the editor (#830): its name and file endings, whether it nests, and how to write a file,
-// read a file, list its tables, give its tree and change one value in its text. Docks and menus use only this class
-// (through EditorDataFormats), never a concrete format. Editor plugins in GDScript, C# and GDExtension override the virtual methods.
+// read a file, list its tables, give its tree and change its text. Docks and menus use only this class (through
+// EditorDataFormats), never a concrete format. Editor plugins in GDScript, C# and GDExtension override the virtual methods.
 // `options` is the options object of the format (for example a JSONOptions), or null for the Project Settings.
+// A text format reads its tree from the unsaved text (`get_tree_from_text()`) and applies one edit to a text
+// (`edit_text()`): the text outside the edit (comments, indentation) stays as it is.
 class EditorDataFormat : public RefCounted {
 	GDCLASS(EditorDataFormat, RefCounted);
 
@@ -52,11 +54,27 @@ protected:
 	GDVIRTUAL3RC(Ref<DataResult>, _read_file, String, Ref<Resource>, Ref<Resource>)
 	GDVIRTUAL3RC(PackedStringArray, _list_tables, String, Ref<Resource>, Ref<Resource>)
 	GDVIRTUAL3RC(Variant, _get_tree, String, Ref<Resource>, Ref<Resource>)
+	GDVIRTUAL2RC(Variant, _get_tree_from_text, String, Ref<Resource>)
 	GDVIRTUAL0RC(StringName, _get_layout_class)
-	GDVIRTUAL4RC(Ref<DataResult>, _set_value, String, String, Variant, Ref<Resource>)
+	GDVIRTUAL3RC(Ref<DataResult>, _edit_text, String, Dictionary, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
 
 public:
+	// The text after one edit and the span of the new text that the edit changed (-1: unknown, the whole text).
+	struct TextPatch {
+		String text;
+		int from = -1;
+		int to = -1;
+	};
+
+	// The names of the actions of an edit (`edit["action"]`).
+	static const char *const ACTION_SET_VALUE; // "set_value": `value` replaces the value at `path`.
+	static const char *const ACTION_ADD_VALUE; // "add_value": adds `value` under the container at `path` (`key` names it in a mapping).
+	static const char *const ACTION_ADD_CONTAINER; // "add_container": adds an empty mapping (`value` = {}) or list (`value` = []).
+	static const char *const ACTION_RENAME; // "rename": the key at `path` becomes `key`.
+	static const char *const ACTION_REMOVE; // "remove": removes the node at `path`.
+	static const char *const ACTION_MOVE; // "move": the node at `path` goes to `index` among its siblings.
+
 	// The name shown in menus (`JSON`); unique in the registry.
 	virtual String get_format_name() const;
 	// The file endings without the dot, lower case (`json`, `yml`).
@@ -67,18 +85,25 @@ public:
 	bool handles_file(const String &p_path) const;
 
 	// The values are plain values (DataMapper.to_values()). Result without a virtual: ERR_UNAVAILABLE.
-	Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	virtual Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The value of the result is the plain values of the file.
-	Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	virtual Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	virtual PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The tree of the file as nested Dictionary and Array; null if the format gives none.
-	Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	virtual Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
+	// The same from a text (the unsaved text of a document). Null if the format has no text or the text does not parse.
+	virtual Variant get_tree_from_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// The class of the `layout` argument of the calls above (`BinaryLayout`); empty: the format takes none. Text formats keep their
 	// DataLayout in `options.layout` and ignore the argument.
 	virtual StringName get_layout_class() const;
 	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options
 	// (a dialog hides its settings and passes null).
-	Ref<Resource> create_options() const;
-	// Changes the value at `p_variable` (`objectives[2].reward.gold`) in `p_text`; the value of the result is the new text.
-	Ref<DataResult> set_value(const String &p_text, const String &p_variable, const Variant &p_value, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	virtual Ref<Resource> create_options() const;
+
+	// Applies one edit to `p_text` and gives the new text with the changed span (`TextPatch`); the C++ way of edit_text().
+	// The result without a value is an error (ERR_UNAVAILABLE: the format has no text edits).
+	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const;
+	// Applies `p_edit` (see make_edit()) to `p_text`; the value of the result is the new text.
+	Ref<DataResult> edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	static Dictionary make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key = String(), const Variant &p_value = Variant(), int p_index = -1);
 };

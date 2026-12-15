@@ -140,6 +140,7 @@
 /modules/ini/**/*.py                          @TruelyMostWanted @godotengine/buildsystem
 /modules/ini/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
 /modules/ini/doc_classes/                     @TruelyMostWanted @godotengine/documentation
+/modules/ini/editor/                          @TruelyMostWanted @godotengine/editor
 /modules/ini/tests/                           @TruelyMostWanted @godotengine/tests
 /modules/interactive_music/                   @godotengine/audio
 /modules/interactive_music/**/*.py            @godotengine/audio @godotengine/buildsystem
@@ -572,6 +573,7 @@
 /modules/json/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/json/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
 /modules/json/doc_classes/                    @TruelyMostWanted @godotengine/documentation
+/modules/json/editor/                         @TruelyMostWanted @godotengine/editor
 /modules/json/tests/                          @TruelyMostWanted @godotengine/tests
 /modules/sqlite/                              @TruelyMostWanted
 /modules/sqlite/**/*.py                       @TruelyMostWanted @godotengine/buildsystem
@@ -601,6 +603,7 @@
 /modules/xml/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/doc_classes/                    @TruelyMostWanted @godotengine/documentation
+/modules/xml/editor/                          @TruelyMostWanted @godotengine/editor
 /modules/xml/tests/                          @TruelyMostWanted @godotengine/tests
 /modules/binary_layout/                      @TruelyMostWanted
 /modules/binary_layout/**/*.py               @TruelyMostWanted @godotengine/buildsystem
