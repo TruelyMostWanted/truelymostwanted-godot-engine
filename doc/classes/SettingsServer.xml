@@ -544,6 +544,21 @@
 		</signal>
 	</signals>
 	<constants>
+		<constant name="TEXT_FORMAT_JSON" value="0" enum="TextFormat">
+			The settings file is JSON.
+		</constant>
+		<constant name="TEXT_FORMAT_INI" value="1" enum="TextFormat">
+			The settings file is INI (the default).
+		</constant>
+		<constant name="TEXT_FORMAT_CSV" value="2" enum="TextFormat">
+			The settings file is CSV. Only a [RecordSettingsServer] can use it; another domain falls back to INI.
+		</constant>
+		<constant name="TEXT_FORMAT_XML" value="3" enum="TextFormat">
+			The settings file is XML.
+		</constant>
+		<constant name="TEXT_FORMAT_TOML" value="4" enum="TextFormat">
+			The settings file is TOML. It needs the TOML module; without it a domain falls back to INI.
+		</constant>
 		<constant name="APPLY_MODE_IMMEDIATE" value="0" enum="ApplyMode">
 			[method set_value] and the other changes are applied at once.
 		</constant>
@@ -585,21 +600,6 @@
 		</constant>
 		<constant name="SETTING_FLAG_NO_ENGINE_TARGET" value="4" enum="SettingFlags" is_bitfield="true">
 			The value is only stored for the game and never pushed to the engine, even if a binding exists.
-		</constant>
-		<constant name="TEXT_FORMAT_JSON" value="0" enum="TextFormat">
-			The settings file is JSON.
-		</constant>
-		<constant name="TEXT_FORMAT_INI" value="1" enum="TextFormat">
-			The settings file is INI (the default).
-		</constant>
-		<constant name="TEXT_FORMAT_CSV" value="2" enum="TextFormat">
-			The settings file is CSV. Only a [RecordSettingsServer] can use it; another domain falls back to INI.
-		</constant>
-		<constant name="TEXT_FORMAT_XML" value="3" enum="TextFormat">
-			The settings file is XML.
-		</constant>
-		<constant name="TEXT_FORMAT_TOML" value="4" enum="TextFormat">
-			The settings file is TOML. It needs the TOML module; without it a domain falls back to INI.
 		</constant>
 	</constants>
 </class>
