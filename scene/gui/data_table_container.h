@@ -39,7 +39,6 @@ class DataTable;
 class DataTableGrid;
 class DataTableLoadTask;
 class DataLayout;
-class SerializerOptions;
 class HBoxContainer;
 class HFlowContainer;
 class Label;

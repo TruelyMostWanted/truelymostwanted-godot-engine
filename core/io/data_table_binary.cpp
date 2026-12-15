@@ -254,14 +254,13 @@ struct Writer {
 // row of the source in order, twice at most (the number sizes first, then the cells), so a source that streams its rows
 // (the paged view of the Data Table) reads its file twice, not once per column.
 static Error write_table(const DataTableRowSource &p_source, DataTableCodecContext &r_context, Writer &r_writer) {
-	const SerializerOptions::TableLayout layout = r_context.options->get_binary_layout();
 	const int column_count = p_source.get_column_count();
 	// A table without columns has no rows in the file.
 	const int row_count = column_count > 0 ? p_source.get_row_count() : 0;
 	LocalVector<Column> columns;
 	columns.resize(column_count);
 	LocalVector<int> nullable;
-	uint32_t flags = FLAG_HAS_NAMES | (layout == SerializerOptions::TABLE_LAYOUT_COLUMNS ? uint32_t(FLAG_COLUMN_MAJOR) : 0u);
+	uint32_t flags = FLAG_HAS_NAMES | (r_context.column_major ? uint32_t(FLAG_COLUMN_MAJOR) : 0u);
 	Variant value;
 	// Numbers are 32-bit only when no value changes.
 	LocalVector<uint8_t> int32;
@@ -384,7 +383,7 @@ static Error write_file(const DataTableRowSource &p_source, DataTableCodecContex
 		r_context.error = vformat("Cannot open \"%s\" for writing.", temp_path);
 		return err;
 	}
-	const bool whole = r_context.options->get_binary_layout() == SerializerOptions::TABLE_LAYOUT_COLUMNS;
+	const bool whole = r_context.column_major;
 	Writer writer;
 	if (!whole) {
 		writer.file = file;

@@ -30,7 +30,6 @@
 
 #pragma once
 
-#include "core/io/serializer_options.h"
 #include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
@@ -67,7 +66,7 @@ public:
 	virtual ~DataTableRowSink() {}
 };
 
-// The names of the table in the file and the options; readers set the names they find.
+// The names of the table in the file; readers set the names they find.
 struct DataTableCodecContext {
 	// The record list (YAML/TOML root key, XML root element, INI section prefix, SQLite table).
 	StringName table_name;
@@ -76,9 +75,8 @@ struct DataTableCodecContext {
 	// The key column (DataTable.key_column): keyed formats write its values as the keys of a dictionary of records, at any
 	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, binary and SQLite to the stored name.
 	StringName key_column;
-	Ref<SerializerOptions> options;
-	// The JSON, CSV, INI, XML or YAML instance that sets the text (indent, delimiter, ...); null = the project settings.
-	Ref<Resource> format;
+	// Writing `.gdtable`: the cells column by column instead of row by row. Readers take it from the file header.
+	bool column_major = false;
 	// The columns the caller expects, in order (a schema): column name to Variant.Type.
 	// Layouts without a header read them (binary RAW).
 	Dictionary expected_columns;

@@ -36,7 +36,6 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_tree_mapper.h"
-#include "core/io/serializer_options.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 

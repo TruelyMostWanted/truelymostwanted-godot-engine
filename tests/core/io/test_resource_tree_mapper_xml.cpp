@@ -292,10 +292,10 @@ static void check_xml_settings(const Ref<Resource> &p_resource) {
 	CHECK(anything[5].get_type() == Variant::ARRAY);
 }
 
-static Ref<SerializerOptions> metadata_options() {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
+static ResourceTreeMapper::Options metadata_options() {
+	ResourceTreeMapper::Options options;
+	options.include_type_marker = true;
+	options.include_format_version = true;
 	return options;
 }
 
@@ -323,9 +323,8 @@ TEST_CASE("[ResourceTreeMapper][XML] Layout of the text") {
 	// An empty indent writes one line.
 	TextTreeShim line_xml;
 	line_xml.indent = "";
-	Ref<SerializerOptions> line_options;
-	line_options.instantiate();
-	line_options->set_enums_as_names(false);
+	ResourceTreeMapper::Options line_options;
+	line_options.enums_as_names = false;
 	const String line = line_xml.serialize(entry, TextTreeShim::FORMAT_XML, line_options);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));

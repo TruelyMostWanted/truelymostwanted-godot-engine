@@ -35,7 +35,6 @@
 #include "core/io/csv_text.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/text_insertion_server.h"

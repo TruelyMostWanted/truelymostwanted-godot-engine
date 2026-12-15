@@ -1992,16 +1992,6 @@ static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Va
 	return DataTable::coerce(p_type, p_value, r_value);
 }
 
-DataTableCodecContext DataTable::_make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
-	DataTableCodecContext context;
-	context.format = p_text_format;
-	context.options = p_options;
-	if (context.options.is_null()) {
-		context.options.instantiate();
-	}
-	return context;
-}
-
 // The dense cells a sink read into a column of the same type: the storage moves into the column, the rows without a cell
 // are absent.
 void DataTable::_take_dense_cells(int p_column, RowSink &p_sink, int p_rows) {
@@ -2046,7 +2036,6 @@ void DataTable::_take_dense_cells(int p_column, RowSink &p_sink, int p_rows) {
 }
 
 void DataTable::_take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context) {
-	const bool infer = p_context.options->is_infer_types();
 	_key_rows_changed();
 	for (const Column &column : columns) {
 		_watch_field(column.field, false);
@@ -2107,7 +2096,7 @@ void DataTable::_take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const
 		} else {
 			field.instantiate();
 			field->set_name(cells.name);
-			field->set_value_type(cells.type != Variant::NIL ? cells.type : _data_table_infer_type(cells.values, false, infer));
+			field->set_value_type(cells.type != Variant::NIL ? cells.type : _data_table_infer_type(cells.values, false, true));
 		}
 		_insert_field(i, field);
 	}
@@ -2145,7 +2134,7 @@ void DataTable::_take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const
 	if (key_column != -1 && layout.is_valid() && is_key_type(columns[key_column].type)) {
 		// Keys read as text without a type of the schema or the file are int when every key is an int literal (`7`, not `007`).
 		const bool typed = (hint_key != StringName() && find_layout_column(p_hint, key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
-		if (!typed && infer && columns[key_column].type == Variant::STRING && row_count > 0) {
+		if (!typed && columns[key_column].type == Variant::STRING && row_count > 0) {
 			bool ints = true;
 			for (int row = 0; row < row_count && ints; row++) {
 				ints = _has_cell(row, key_column) && _data_table_literal_type(_get_cell(row, key_column)) == Variant::INT;
@@ -2196,11 +2185,12 @@ static void _data_table_expect(DataTableCodecContext &r_context, const Ref<DataL
 	}
 }
 
-static DataTableCodecContext _data_table_write_context(const DataTable &p_table, DataTableCodecContext p_context) {
-	p_context.table_name = p_table.get_table_name();
-	p_context.row_name = p_table.get_row_name();
-	p_context.key_column = p_table.get_layout().is_valid() ? p_table.get_layout()->get_key_column() : StringName();
-	return p_context;
+static DataTableCodecContext _data_table_write_context(const DataTable &p_table) {
+	DataTableCodecContext context;
+	context.table_name = p_table.get_table_name();
+	context.row_name = p_table.get_row_name();
+	context.key_column = p_table.get_layout().is_valid() ? p_table.get_layout()->get_key_column() : StringName();
+	return context;
 }
 
 Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec) {
@@ -2256,8 +2246,8 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	return OK;
 }
 
-Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) {
-	DataTableCodecContext context = _make_context(p_options, p_text_format);
+Error DataTable::load(const String &p_path) {
+	DataTableCodecContext context;
 	context.table_name = table_name;
 	_data_table_expect(context, layout);
 	RowSink sink;
@@ -2276,13 +2266,14 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 	return OK;
 }
 
-Error DataTable::save(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
+Error DataTable::save(const String &p_path, bool p_column_major) const {
+	DataTableCodecContext context = _data_table_write_context(*this);
+	context.column_major = p_column_major;
 	return _write_file(p_path, context, RowSource(*this));
 }
 
-Error DataTable::save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
-	DataTableCodecContext context = _data_table_write_context(*this, _make_context(p_options, p_text_format));
+Error DataTable::save_rows(const DataTableRowSource &p_source, const String &p_path) const {
+	DataTableCodecContext context = _data_table_write_context(*this);
 	return _write_file(p_path, context, p_source);
 }
 
@@ -2575,7 +2566,7 @@ void DataTable::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("validate"), &DataTable::validate);
 
 	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_records", "records"), &DataTable::create_from_records);
-	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "layout", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataLayout>()), DEFVAL(Ref<SerializerOptions>()));
+	ClassDB::bind_static_method("DataTable", D_METHOD("create_from_array", "array", "layout", "options"), &DataTable::create_from_array, DEFVAL(Ref<DataLayout>()), DEFVAL(Ref<DataMapperOptions>()));
 	ClassDB::bind_method(D_METHOD("fill_array", "target"), &DataTable::fill_array);
 
 	ClassDB::bind_method(D_METHOD("_set_data", "data"), &DataTable::_set_data);

@@ -93,7 +93,6 @@
 #include "core/io/resource_tree_mapper.h"
 #include "core/io/resource_uid.h"
 #include "core/io/save_request.h"
-#include "core/io/serializer_options.h"
 #include "core/io/stream_peer_gzip.h"
 #include "core/io/stream_peer_tls.h"
 #include "core/io/streaming_assets_server.h"
@@ -418,7 +417,6 @@ void register_core_types() {
 	GDREGISTER_CLASS(RandomNumberGenerator);
 	GDREGISTER_ABSTRACT_CLASS(SeedServer);
 	seed_server = memnew(SeedServer);
-	GDREGISTER_CLASS(SerializerOptions);
 	TextValues::register_builtin_formats();
 	GDREGISTER_CLASS(PropertySelection);
 	GDREGISTER_CLASS(DataMapperOptions);

@@ -35,7 +35,6 @@
 #include "core/io/data_result.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/resource.h"
-#include "core/io/serializer_options.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
@@ -79,7 +78,6 @@ private:
 	static inline DataTableCodec codecs[FORMAT_MAX];
 	static inline HashMap<String, DataTableRowCursorOpen> row_cursors;
 	static void _register_binary_codec();
-	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
@@ -265,17 +263,18 @@ public:
 
 	// Arrays: a typed array of resources (RefCounted classes, scripts) gives one column per stored property, an
 	// Array[Dictionary] or untyped array is a list of records. A schema overrides the columns of the class.
-	// `p_options` chooses the properties (`property_filter`, `filter_mode`) and how nested resources become cells (`nested_mode`).
+	// `p_options` chooses the columns (`selection.properties`) and the case of their names (`name_case`).
 	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataLayout> &p_layout = Ref<DataLayout>(), const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>());
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
 
 	// C++ only (the .gdtable resource loader and saver, SQLite): the codec of the file extension, binary or SQLite. The current
 	// schema gives the types of the matching columns.
-	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	Error load(const String &p_path);
+	// `p_column_major`: the cells of a .gdtable file column by column instead of row by row.
+	Error save(const String &p_path, bool p_column_major = false) const;
 	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
-	Error save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	Error save_rows(const DataTableRowSource &p_source, const String &p_path) const;
 	static String take_last_load_error() {
 		const String error = last_load_error;
 		last_load_error = String();

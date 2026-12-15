@@ -263,10 +263,10 @@ static void check_settings(const Ref<Resource> &p_resource) {
 	CHECK(settings->get_cell() == Vector3i(1, -2, 3));
 }
 
-static Ref<SerializerOptions> metadata_options() {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
+static ResourceTreeMapper::Options metadata_options() {
+	ResourceTreeMapper::Options options;
+	options.include_type_marker = true;
+	options.include_format_version = true;
 	return options;
 }
 
@@ -290,9 +290,8 @@ TEST_CASE("[ResourceTreeMapper] JSON round trip as text") {
 
 	check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON));
 
-	Ref<SerializerOptions> numbers_options;
-	numbers_options.instantiate();
-	numbers_options->set_enums_as_names(false);
+	ResourceTreeMapper::Options numbers_options;
+	numbers_options.enums_as_names = false;
 	const String numbers = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, numbers_options);
 	CHECK(numbers.contains("\"quality\": 2"));
 	check_settings(serializer->deserialize(numbers, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
@@ -525,7 +524,7 @@ TEST_CASE("[ResourceTreeMapper] Precision of floats and colors") {
 
 	TextTreeShim plain_ini;
 	plain_ini.ini_plain_values = true;
-	const Ref<TextFormatEntry> ini = serializer->deserialize(plain_ini.serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>()), TextTreeShim::FORMAT_INI, "TextFormatEntry");
+	const Ref<TextFormatEntry> ini = serializer->deserialize(plain_ini.serialize(entry, TextTreeShim::FORMAT_INI), TextTreeShim::FORMAT_INI, "TextFormatEntry");
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
 	CHECK(ini->get_tint() == entry->get_tint());
@@ -546,7 +545,7 @@ TEST_CASE("[ResourceTreeMapper] A float that is exactly a 32-bit float is writte
 
 	TextTreeShim plain_ini;
 	plain_ini.ini_plain_values = true;
-	const String ini = plain_ini.serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>());
+	const String ini = plain_ini.serialize(entry, TextTreeShim::FORMAT_INI);
 	CHECK(ini.contains("0.2\n"));
 	CHECK_FALSE(ini.contains("0.200000"));
 
@@ -570,22 +569,21 @@ TEST_CASE("[ResourceTreeMapper] A float that is exactly a 32-bit float is writte
 
 	// full_precision_floats writes the exact value of the 32-bit float.
 	entry->set_speed(double(0.2f));
-	Ref<SerializerOptions> full;
-	full.instantiate();
-	full->set_full_precision_floats(true);
+	ResourceTreeMapper::Options full;
+	full.full_precision_floats = true;
 	CHECK(serializer->serialize(entry, TextTreeShim::FORMAT_JSON, full).contains("0.20000000298023224"));
 }
 
-TEST_CASE("[SerializerOptions] Defaults match the project settings") {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	CHECK(options->is_enums_as_names());
-	CHECK(options->get_defaults().is_null());
-	CHECK_FALSE(options->is_include_metadata());
-	CHECK_FALSE(options->is_sort_keys());
-	CHECK_FALSE(options->is_full_precision_floats());
+TEST_CASE("[ResourceTreeMapper] Defaults match the project settings") {
+	ResourceTreeMapper::Options options;
+	CHECK(options.enums_as_names);
+	CHECK(options.defaults.is_null());
+	CHECK_FALSE(options.include_type_marker);
+	CHECK_FALSE(options.include_format_version);
+	CHECK_FALSE(options.sort_keys);
+	CHECK_FALSE(options.full_precision_floats);
 
-	// null = project settings; new() = class defaults; both give the same text.
+	// The defaults of the project settings and of Options give the same text.
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
@@ -598,13 +596,12 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	}
 }
 
-TEST_CASE("[SerializerOptions] Every option changes the output") {
+TEST_CASE("[ResourceTreeMapper] Every option changes the output") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
-	Ref<SerializerOptions> options;
-	options.instantiate();
+	ResourceTreeMapper::Options options;
 
 	SUBCASE("indent") {
 #ifdef MODULE_XML_ENABLED
@@ -615,7 +612,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	}
 
 	SUBCASE("enums_as_names") {
-		options->set_enums_as_names(false);
+		options.enums_as_names = false;
 		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(text.contains("\"quality\": 2"));
 		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
@@ -624,7 +621,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	SUBCASE("defaults") {
 		const Ref<TextFormatSettings> defaults = make_settings();
 		defaults->set_title("Other");
-		options->set_defaults(defaults);
+		options.defaults = defaults;
 		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(text.contains("\"title\""));
 		CHECK_FALSE(text.contains("\"volume\""));
@@ -636,12 +633,14 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK_FALSE(text.contains("\"$type\""));
 		CHECK_FALSE(text.contains("\"$format_version\""));
-		options->set_include_metadata(true);
+		options.include_type_marker = true;
+		options.include_format_version = true;
 		const String marked = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(marked.contains("\"$type\": \"TextFormatSettings\""));
 		CHECK(marked.contains("\"$format_version\": 1"));
 		check_settings(serializer->deserialize(marked, TextTreeShim::FORMAT_JSON));
-		options->set_include_metadata(false);
+		options.include_type_marker = false;
+		options.include_format_version = false;
 		ERR_PRINT_OFF;
 		CHECK(serializer->deserialize(text, TextTreeShim::FORMAT_JSON).is_null());
 		ERR_PRINT_ON;
@@ -655,7 +654,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 
 	SUBCASE("sort_keys") {
 		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_JSON).find("\"volume\"") < serializer->serialize(settings, TextTreeShim::FORMAT_JSON).find("\"title\""));
-		options->set_sort_keys(true);
+		options.sort_keys = true;
 		const String json = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(json.find("\"title\"") < json.find("\"volume\""));
 		check_settings(serializer->deserialize(json, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
@@ -674,7 +673,7 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		entry.instantiate();
 		entry->set_offset(Vector2(0.1, 2));
 		CHECK(serializer->serialize(entry, TextTreeShim::FORMAT_JSON).contains("0.1,"));
-		options->set_full_precision_floats(true);
+		options.full_precision_floats = true;
 		const String text = serializer->serialize(entry, TextTreeShim::FORMAT_JSON, options);
 #ifndef REAL_T_IS_DOUBLE
 		CHECK(text.contains("0.10000000149011612"));

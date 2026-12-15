@@ -471,7 +471,7 @@
 			TOML: an array of tables (module [code]toml[/code]).
 		</constant>
 		<constant name="FORMAT_BINARY" value="6" enum="Format">
-			Binary table file [code].gdtable[/code]: a header with the columns and their types, then the cells row by row or column by column ([member SerializerOptions.binary_layout]). Read it row by row with [DataTableReader].
+			Binary table file [code].gdtable[/code]: a header with the columns and their types, then the cells row by row or column by column. Read it row by row with [DataTableReader].
 		</constant>
 		<constant name="FORMAT_SQLITE" value="7" enum="Format">
 			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).

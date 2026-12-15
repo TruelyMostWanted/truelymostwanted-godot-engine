@@ -39,7 +39,6 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
-#include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"

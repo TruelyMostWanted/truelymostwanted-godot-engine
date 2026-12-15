@@ -130,7 +130,6 @@ Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layou
 	path = p_path;
 	layout = p_layout;
 	context = DataTableCodecContext();
-	context.options.instantiate();
 	if (layout.is_valid()) {
 		for (const Variant &field : layout->get_columns()) {
 			const Ref<DataLayoutColumn> column = field;
@@ -205,7 +204,6 @@ Error DataTableReader::_read_next(bool p_convert) {
 	if (!p_convert) {
 		return OK;
 	}
-	const bool infer = context.options->is_infer_types();
 	const bool as_is = !text_cells && !float_numbers;
 	Variant value;
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
@@ -219,7 +217,7 @@ Error DataTableReader::_read_next(bool p_convert) {
 		}
 		if (float_numbers && type == Variant::NIL && cell.get_type() == Variant::FLOAT && double(cell) == Math::floor(double(cell)) && Math::abs(double(cell)) < 9007199254740992.0) {
 			cell = int64_t(double(cell));
-		} else if (DataTable::convert_read_cell(type, cell, text_cells, infer, value)) {
+		} else if (DataTable::convert_read_cell(type, cell, text_cells, true, value)) {
 			cell = value;
 		} else {
 			// Like DataTable.load(): a cell that does not convert to its column type is absent.

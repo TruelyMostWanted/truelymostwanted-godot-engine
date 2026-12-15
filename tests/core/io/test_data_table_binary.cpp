@@ -66,13 +66,6 @@ static Ref<DataTable> make_items() {
 	return table;
 }
 
-static Ref<SerializerOptions> layout(SerializerOptions::TableLayout p_layout) {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_binary_layout(p_layout);
-	return options;
-}
-
 static void check_same(const Ref<DataTable> &p_table, const Ref<DataTable> &p_expected) {
 	REQUIRE(p_table.is_valid());
 	REQUIRE(p_table->get_column_count() == p_expected->get_column_count());
@@ -89,9 +82,9 @@ static void check_same(const Ref<DataTable> &p_table, const Ref<DataTable> &p_ex
 }
 
 // The bytes of a table in a layout, and back (through a temp file: the in-memory forms are gone).
-static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
+static PackedByteArray to_bytes(const Ref<DataTable> &p_table, bool p_column_major = false) {
 	const String path = TestUtils::get_temp_path("binary_bytes.gdtable");
-	if (p_table->save(path, layout(p_layout)) != OK) {
+	if (p_table->save(path, p_column_major) != OK) {
 		DirAccess::remove_absolute(path);
 		return PackedByteArray(); // A table the format refuses has no bytes.
 	}
@@ -100,14 +93,14 @@ static PackedByteArray to_bytes(const Ref<DataTable> &p_table, SerializerOptions
 	return bytes;
 }
 
-static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataLayout> &p_schema = Ref<DataLayout>(), SerializerOptions::TableLayout p_layout = SerializerOptions::TABLE_LAYOUT_ROWS) {
+static Ref<DataTable> from_bytes(const PackedByteArray &p_bytes, const Ref<DataLayout> &p_schema = Ref<DataLayout>()) {
 	const String path = TestUtils::get_temp_path("binary_bytes.gdtable");
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 		REQUIRE(file.is_valid());
 		file->store_buffer(p_bytes);
 	}
-	const Ref<DataTable> table = TestDataTableFiles::load_table(path, p_schema, layout(p_layout));
+	const Ref<DataTable> table = TestDataTableFiles::load_table(path, p_schema);
 	DirAccess::remove_absolute(path);
 	return table;
 }
@@ -140,7 +133,7 @@ TEST_CASE("[DataTable][Binary] Round trip in both table layouts, without a schem
 	const Ref<DataTable> items = make_items();
 	CHECK(DataTable::get_format_from_path("res://items.gdtable") == DataTable::FORMAT_BINARY);
 	check_same(from_bytes(to_bytes(items)), items);
-	check_same(from_bytes(to_bytes(items, SerializerOptions::TABLE_LAYOUT_COLUMNS)), items);
+	check_same(from_bytes(to_bytes(items, true)), items);
 }
 
 TEST_CASE("[DataTable][Binary] Header, version and 32-bit columns") {
@@ -196,7 +189,7 @@ TEST_CASE("[DataTable][Binary] Streamed row count: the rows end at the end of th
 	PackedByteArray bytes = to_bytes(items);
 	encode_uint32(0xFFFFFFFF, bytes.ptrw() + 16);
 	check_same(from_bytes(bytes), items);
-	PackedByteArray columns = to_bytes(items, SerializerOptions::TABLE_LAYOUT_COLUMNS);
+	PackedByteArray columns = to_bytes(items, true);
 	encode_uint32(0xFFFFFFFF, columns.ptrw() + 16);
 	ERR_PRINT_OFF;
 	CHECK(from_bytes(columns).is_null());
@@ -209,7 +202,7 @@ TEST_CASE("[DataTable][Binary] Save and load by extension") {
 	const String path = temp.path;
 	REQUIRE(items->save(path) == OK);
 	check_same(TestDataTableFiles::load_table(path), items);
-	REQUIRE(items->save(path, layout(SerializerOptions::TABLE_LAYOUT_COLUMNS)) == OK);
+	REQUIRE(items->save(path, true) == OK);
 	check_same(TestDataTableFiles::load_table(path), items);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
@@ -226,10 +219,10 @@ static Ref<DataTable> make_numbers(int p_count) {
 }
 
 TEST_CASE("[DataTableReader] Binary rows stream, seek back and forward") {
-	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
+	for (const bool column_major : { false, true }) {
 		const TempFile temp("numbers.gdtable");
 		const String path = temp.path;
-		REQUIRE(make_numbers(3000)->save(path, layout(file_layout)) == OK);
+		REQUIRE(make_numbers(3000)->save(path, column_major) == OK);
 		Ref<DataTableReader> reader;
 		reader.instantiate();
 		REQUIRE(reader->open(path) == OK);
@@ -445,7 +438,7 @@ TEST_CASE("[DataTable][Binary] Counts of corrupt files are checked before anythi
 	const PackedByteArray empty_columns = { 'G', 'D', 'T', 'B', 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	CHECK(from_bytes(empty_columns).is_null());
 	// Column-major with a row count far beyond the cells.
-	PackedByteArray columns = to_bytes(make_items(), SerializerOptions::TABLE_LAYOUT_COLUMNS);
+	PackedByteArray columns = to_bytes(make_items(), true);
 	encode_uint32(0x7FFFFFFF, columns.ptrw() + 16);
 	CHECK(from_bytes(columns).is_null());
 	encode_uint32(200, columns.ptrw() + 16);
@@ -587,11 +580,11 @@ static Ref<DataTable> make_wide(int p_count) {
 
 TEST_CASE("[DataTable][Binary] Cells that span the read buffer, in both layouts, from a file and from bytes") {
 	const Ref<DataTable> wide = make_wide(3000);
-	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
+	for (const bool column_major : { false, true }) {
 		const TempFile temp("wide.gdtable");
-		REQUIRE(wide->save(temp.path, layout(file_layout)) == OK);
+		REQUIRE(wide->save(temp.path, column_major) == OK);
 		check_same(TestDataTableFiles::load_table(temp.path), wide);
-		check_same(from_bytes(to_bytes(wide, file_layout)), wide);
+		check_same(from_bytes(to_bytes(wide, column_major)), wide);
 
 		Ref<DataTableReader> reader;
 		reader.instantiate();
@@ -611,8 +604,8 @@ TEST_CASE("[DataTable][Binary] Cells that span the read buffer, in both layouts,
 
 TEST_CASE("[DataTable][Binary] Every shorter file fails cleanly, in both layouts") {
 	const Ref<DataTable> items = make_items();
-	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
-		const PackedByteArray bytes = to_bytes(items, file_layout);
+	for (const bool column_major : { false, true }) {
+		const PackedByteArray bytes = to_bytes(items, column_major);
 		ERR_PRINT_OFF;
 		for (int size = 0; size < bytes.size(); size++) {
 			CHECK(from_bytes(bytes.slice(0, size)).is_null());
@@ -627,8 +620,8 @@ TEST_CASE("[DataTable][Binary] A schema of another type converts the cells of th
 	types.instantiate();
 	types->add_column("n", Variant::STRING);
 	types->add_column("text", Variant::STRING);
-	for (const SerializerOptions::TableLayout file_layout : { SerializerOptions::TABLE_LAYOUT_ROWS, SerializerOptions::TABLE_LAYOUT_COLUMNS }) {
-		const Ref<DataTable> table = from_bytes(to_bytes(make_numbers(20), file_layout), types->get_layout());
+	for (const bool column_major : { false, true }) {
+		const Ref<DataTable> table = from_bytes(to_bytes(make_numbers(20), column_major), types->get_layout());
 		REQUIRE(table.is_valid());
 		REQUIRE(table->get_row_count() == 20);
 		CHECK(table->get_column_type(0) == Variant::STRING);

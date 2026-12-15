@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_property_filter.cpp                                              */
+/*  test_data_table_selection.cpp                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,20 +30,18 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_property_filter)
+TEST_FORCE_LINK(test_data_table_selection)
 
 #include "core/error/error_macros.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/io/property_filter.h"
 #include "core/io/property_selection.h"
-#include "core/io/serializer_options.h"
 #include "core/object/class_db.h"
 #include "tests/test_utils.h"
 
-namespace TestPropertyFilter {
+namespace TestDataTableSelection {
 
 class FilterNested : public Resource {
 	GDCLASS(FilterNested, Resource);
@@ -234,9 +232,9 @@ static PackedStringArray column_names(const Ref<DataTable> &p_table) {
 	return names;
 }
 
-TEST_CASE("[PropertyFilter] p: names and dotted paths, in filter order, duplicates once") {
+TEST_CASE("[DataTable][PropertySelection] Names in any case and dotted paths, in filter order, duplicates once") {
 	register_test_classes();
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:hp", "title", "p:data.price", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "hp", "title", "data.price", "Hp" })));
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "hp", "title", "data.price" }));
 	CHECK(table->get_row_count() == 2);
@@ -245,37 +243,16 @@ TEST_CASE("[PropertyFilter] p: names and dotted paths, in filter order, duplicat
 	CHECK(table->get_cell(1, 2) == Variant(6));
 }
 
-TEST_CASE("[PropertyFilter] c: the properties a class declares itself") {
-	register_test_classes();
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "c:FilterHolder" })));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "title", "hp", "offset", "tint", "data" }));
-	LocalVector<String> declared;
-	CHECK(PropertyFilter::get_declared_properties("FilterNested", declared));
-	CHECK(declared.size() == 2);
-	CHECK_FALSE(PropertyFilter::get_declared_properties("NoSuchClassAnywhere", declared));
-}
-
-TEST_CASE("[PropertyFilter] t: the properties of a Variant type, and mixed prefixes") {
-	register_test_classes();
-	Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "t:Vector2", "t:int" })));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "offset", "hp" }));
-	table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:title", "t:Color", "c:FilterHolder" })));
-	REQUIRE(table.is_valid());
-	CHECK(column_names(table) == PackedStringArray({ "title", "tint", "hp", "offset", "data" }));
-}
-
-TEST_CASE("[PropertyFilter] An unknown entry is a warning, not an error") {
+TEST_CASE("[DataTable][PropertySelection] An unknown entry is a warning, not an error") {
 	register_test_classes();
 	ERR_PRINT_OFF;
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:nope", "c:NoClass", "t:NoType", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "nope", "c:FilterHolder", "hp" })));
 	ERR_PRINT_ON;
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "hp" }));
 }
 
-TEST_CASE("[PropertyFilter] An empty filter is all properties") {
+TEST_CASE("[DataTable][PropertySelection] An empty filter is all properties") {
 	register_test_classes();
 	const Ref<DataTable> filtered = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray()));
 	const Ref<DataTable> plain = DataTable::create_from_array(make_holders());
@@ -284,7 +261,7 @@ TEST_CASE("[PropertyFilter] An empty filter is all properties") {
 	CHECK(column_names(filtered) == column_names(plain));
 }
 
-TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a given schema") {
+TEST_CASE("[DataTable][PropertySelection] The filter applies to Dictionary records and to a given schema") {
 	register_test_classes();
 	Array records;
 	records.push_back(Dictionary{ { "a", 1 }, { "b", "x" }, { "c", 2.5 } });
@@ -301,25 +278,17 @@ TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a gi
 	CHECK(table->get_cell(0, 0) == Variant(20));
 }
 
-TEST_CASE("[PropertyFilter] Null options, an empty entry and a missing nested field") {
+TEST_CASE("[DataTable][PropertySelection] Null options, an empty entry and a missing nested field") {
 	register_test_classes();
 	const Ref<DataTable> plain = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), Ref<DataMapperOptions>());
 	REQUIRE(plain.is_valid());
 	CHECK(plain->get_column_count() == 5);
 	ERR_PRINT_OFF;
-	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "p:", "c:", "p:data.nope", "p:hp" })));
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "", "data.nope", "hp" })));
 	ERR_PRINT_ON;
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table).has("hp"));
 	CHECK_FALSE(column_names(table).has(""));
 }
 
-TEST_CASE("[SerializerOptions] The defaults filter nothing") {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	CHECK(options->get_property_filter().is_empty());
-	CHECK(options->get_filter_mode() == SerializerOptions::FILTER_INCLUDE_ONLY);
-	CHECK(options->get_nested_mode() == SerializerOptions::NESTED_DEFAULT);
-}
-
-} // namespace TestPropertyFilter
+} // namespace TestDataTableSelection

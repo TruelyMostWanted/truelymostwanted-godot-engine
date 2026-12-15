@@ -53,7 +53,7 @@ public:
 		bool enums_as_names = true; // Enum properties as names instead of numbers.
 		Ref<Resource> defaults; // Values of the root resource that are equal in this resource are not written.
 		bool include_type_marker = false; // The type of the root resource (`$type`, XML attribute `type`).
-		bool include_format_version = false; // `$format_version` of the root resource. SerializerOptions.include_metadata sets both.
+		bool include_format_version = false; // `$format_version` of the root resource.
 		bool sort_keys = false; // Keys of objects, sections and elements in alphabetical order.
 		bool full_precision_floats = false; // 32-bit floats of math types and colors with all digits.
 		String csv_delimiter = ","; // One character.

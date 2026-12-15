@@ -755,7 +755,6 @@ void FileDataTable::_commit() {
 		_name_new_keys();
 	}
 	DataTableCodecContext context;
-	context.options.instantiate();
 	context.key_column = keyed ? StringName(DataTableCodecContext::KEY_COLUMN) : StringName();
 	Variant data;
 	if (format.is_null() || DataTableRecords::write(FileDataRowSource(*table.ptr()), context, data) != OK) {

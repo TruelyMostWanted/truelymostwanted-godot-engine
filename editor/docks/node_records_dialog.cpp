@@ -31,7 +31,6 @@
 #include "node_records_dialog.h"
 
 #include "core/io/data_result.h"
-#include "core/io/property_filter.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/templates/hash_set.h"
@@ -56,9 +55,19 @@ void _node_records_get_chain(const Node *p_node, LocalVector<StringName> &r_chai
 	}
 }
 
+// The prefix (`p`, `c` or `t`; `p` if there is none) and the value of an entry of the filter list of this dialog.
+void _node_records_split_entry(const String &p_entry, String &r_prefix, String &r_value) {
+	r_prefix = "p";
+	r_value = p_entry.strip_edges();
+	if (r_value.length() >= 2 && r_value[1] == ':' && (r_value[0] == 'p' || r_value[0] == 'c' || r_value[0] == 't')) {
+		r_prefix = r_value.substr(0, 1);
+		r_value = r_value.substr(2).strip_edges();
+	}
+}
+
 String _node_records_normalize(const String &p_entry) {
 	String prefix, value;
-	PropertyFilter::split_entry(p_entry, prefix, value);
+	_node_records_split_entry(p_entry, prefix, value);
 	return prefix + ":" + value;
 }
 
@@ -160,7 +169,7 @@ Ref<PropertySelection> NodeRecordsDialog::make_selection(const PackedStringArray
 	PackedStringArray property_entries;
 	for (const String &entry : p_filter) {
 		String prefix, value;
-		PropertyFilter::split_entry(entry, prefix, value);
+		_node_records_split_entry(entry, prefix, value);
 		if (value.is_empty()) {
 			continue;
 		}

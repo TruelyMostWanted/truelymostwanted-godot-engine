@@ -34,7 +34,6 @@
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
-#include "core/io/serializer_options.h"
 #include "core/io/text_values.h"
 
 // What the tests need of the former public ResourceTreeMapper: the text of a Resource in a format and back,
@@ -58,8 +57,8 @@ public:
 	bool csv_headers = true;
 	const char *indent = nullptr; // Null: the one of the options.
 
-	ResourceTreeMapper::Options get_options(const Ref<SerializerOptions> &p_options) const {
-		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options);
+	ResourceTreeMapper::Options get_options(const ResourceTreeMapper::Options &p_options) const {
+		ResourceTreeMapper::Options options = p_options;
 		options.ini_plain_values = ini_plain_values;
 		if (!csv_delimiter.is_empty()) {
 			options.csv_delimiter = csv_delimiter;
@@ -162,7 +161,7 @@ public:
 		return ERR_UNAVAILABLE;
 	}
 
-	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
+	String serialize(const Ref<Resource> &p_resource, Format p_format, const ResourceTreeMapper::Options &p_options = ResourceTreeMapper::get_default_options()) const {
 		String text;
 		String error;
 		if (write_format(p_format, p_resource, get_options(p_options), text, error) != OK) {
@@ -172,7 +171,7 @@ public:
 		return text;
 	}
 
-	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
+	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const ResourceTreeMapper::Options &p_options = ResourceTreeMapper::get_default_options()) const {
 		Ref<Resource> resource;
 		String error;
 		if (parse_format(p_format, p_text, p_type_hint, get_options(p_options), resource, error) != OK) {
@@ -193,10 +192,10 @@ public:
 		return true;
 	}
 
-	Dictionary resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
+	Dictionary resource_to_dictionary(const Ref<Resource> &p_resource, const ResourceTreeMapper::Options &p_options = ResourceTreeMapper::get_default_options()) const {
 		Dictionary tree;
 		String error;
-		if (ResourceTreeMapper::encode_resource(p_resource, SerializerOptions::get_text_options(p_options), true, tree, error) != OK) {
+		if (ResourceTreeMapper::encode_resource(p_resource, p_options, true, tree, error) != OK) {
 			ERR_PRINT(error);
 			return Dictionary();
 		}

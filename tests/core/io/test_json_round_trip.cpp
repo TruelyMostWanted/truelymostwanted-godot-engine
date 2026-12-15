@@ -40,7 +40,6 @@ TEST_FORCE_LINK(test_json_round_trip)
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/serializer_options.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
@@ -217,10 +216,10 @@ static void register_test_classes() {
 }
 
 // The options that write the `$type` of the root: the only lines that change when the option is renamed (#612).
-static Ref<SerializerOptions> marker_options() {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
+static ResourceTreeMapper::Options marker_options() {
+	ResourceTreeMapper::Options options;
+	options.include_type_marker = true;
+	options.include_format_version = true;
 	return options;
 }
 
@@ -310,7 +309,7 @@ TEST_CASE("[JSON][RoundTrip] Three levels, typed arrays, typed dictionaries and 
 	CHECK_FALSE(text.contains("\"$type\": \"RtLeaf\""));
 	check_top(shim_json.deserialize(text, TextTreeShim::FORMAT_JSON));
 	// A type hint replaces the `$type` of the root.
-	const String unmarked = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>());
+	const String unmarked = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
 	check_top(shim_json.deserialize(unmarked, TextTreeShim::FORMAT_JSON, "RtTop"));
 }
 
@@ -320,7 +319,7 @@ TEST_CASE("[JSON][RoundTrip] int and float keep their type with a type hint") {
 	Ref<RtTop> top = make_top();
 	top->set_number(3);
 	top->set_ratio(3.0);
-	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>());
+	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
 	// The float is written as a float, the integer as an integer.
 	CHECK(text.contains("\"number\": 3"));
 	CHECK_FALSE(text.contains("\"number\": 3.0"));
@@ -334,11 +333,11 @@ TEST_CASE("[JSON][RoundTrip] int and float keep their type with a type hint") {
 	Ref<RtMid> mid;
 	mid.instantiate();
 	mid->set_any(5);
-	const Ref<RtMid> int_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>()), TextTreeShim::FORMAT_JSON, "RtMid");
+	const Ref<RtMid> int_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON), TextTreeShim::FORMAT_JSON, "RtMid");
 	REQUIRE(int_back.is_valid());
 	CHECK(double(int_back->get_any()) == 5.0);
 	mid->set_any(5.5);
-	const Ref<RtMid> float_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>()), TextTreeShim::FORMAT_JSON, "RtMid");
+	const Ref<RtMid> float_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON), TextTreeShim::FORMAT_JSON, "RtMid");
 	REQUIRE(float_back.is_valid());
 	CHECK(double(float_back->get_any()) == 5.5);
 	CHECK(float_back->get_any().get_type() == Variant::FLOAT);
@@ -352,7 +351,7 @@ TEST_CASE("[JSON][RoundTrip] A shared sub-resource is written twice and read as 
 	const Ref<RtLeaf> shared = make_leaf("shared", 1.0, 4);
 	top->set_first(shared);
 	top->set_second(shared);
-	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>());
+	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
 	const Ref<RtTop> back = shim_json.deserialize(text, TextTreeShim::FORMAT_JSON, "RtTop");
 	REQUIRE(back.is_valid());
 	check_leaf(back->get_first(), "shared", 1.0, 4);
@@ -373,7 +372,7 @@ TEST_CASE("[JSON][RoundTrip] A reference cycle ends without a crash") {
 	a->set_next(b);
 	b->set_next(a);
 	ERR_PRINT_OFF;
-	const String text = shim_json.serialize(a, TextTreeShim::FORMAT_JSON, Ref<SerializerOptions>());
+	const String text = shim_json.serialize(a, TextTreeShim::FORMAT_JSON);
 	ERR_PRINT_ON;
 	// Documented result: the call returns an empty text and prints the error "contains itself (a cycle)".
 	CHECK(text.is_empty());

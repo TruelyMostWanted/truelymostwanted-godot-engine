@@ -36,7 +36,6 @@
 #include "core/io/data_mapper.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
-#include "core/io/property_filter.h"
 #include "core/io/property_selection.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_tree_mapper.h"
@@ -491,7 +490,7 @@ class ArrayRowSource : public DataTableRowSource {
 		return StringName();
 	}
 
-	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, const HashSet<String> &p_excluded, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts, LocalVector<StringName> &r_declared) {
+	void _add_column(const String &p_path, const HashMap<String, Variant::Type> &p_base, bool p_flatten, int p_depth, LocalVector<StringName> &r_names, LocalVector<Variant::Type> &r_types, LocalVector<LocalVector<StringName>> &r_parts, LocalVector<StringName> &r_declared) {
 		LocalVector<StringName> path_parts;
 		String column_name;
 		for (const String &part : p_path.split(".")) {
@@ -514,7 +513,7 @@ class ArrayRowSource : public DataTableRowSource {
 				parent.operator Object *()->get(path_parts[path_parts.size() - 1], &valid);
 				if (!valid) {
 					field_warned = true;
-					WARN_PRINT(vformat("The property filter entry \"%s\": the nested resource has no field \"%s\".", p_path, path_parts[path_parts.size() - 1]));
+					WARN_PRINT(vformat("PropertySelection.properties: \"%s\": the nested resource has no field \"%s\".", p_path, path_parts[path_parts.size() - 1]));
 				}
 			}
 		}
@@ -551,10 +550,10 @@ class ArrayRowSource : public DataTableRowSource {
 				ResourceTreeMapper::get_serialized_properties(resource.ptr(), properties);
 				for (const PropertyInfo &info : properties) {
 					const String sub = p_path + "." + info.name;
-					if (ClassDB::has_property("Resource", info.name) || p_excluded.has(sub)) {
+					if (ClassDB::has_property("Resource", info.name)) {
 						continue;
 					}
-					_add_column(sub, p_base, p_excluded, p_flatten, p_depth + 1, r_names, r_types, r_parts, r_declared);
+					_add_column(sub, p_base, p_flatten, p_depth + 1, r_names, r_types, r_parts, r_declared);
 				}
 				return;
 			}
@@ -566,6 +565,47 @@ class ArrayRowSource : public DataTableRowSource {
 		r_declared.push_back(declared_class);
 	}
 
+	// The columns `PropertySelection.properties` names, in its order, each once: a name in any case, `data.price` for a field of
+	// a nested resource. All columns for an empty list; an unknown name gives a warning.
+	LocalVector<String> _select_columns(const PackedStringArray &p_properties) const {
+		LocalVector<String> columns;
+		if (p_properties.is_empty()) {
+			for (const StringName &name : names) {
+				columns.push_back(name);
+			}
+			return columns;
+		}
+		HashMap<String, String> available; // The exact name wins over another case of it.
+		for (const StringName &name : names) {
+			available.insert(name, name);
+		}
+		for (const StringName &name : names) {
+			const String snake = String(name).to_snake_case();
+			if (!available.has(snake)) {
+				available.insert(snake, name);
+			}
+		}
+		HashSet<String> seen;
+		for (const String &entry : p_properties) {
+			const String path = entry.strip_edges();
+			const String root = path.get_slicec('.', 0);
+			const String *found = available.getptr(root);
+			if (found == nullptr) {
+				found = available.getptr(root.to_snake_case());
+			}
+			if (root.is_empty() || found == nullptr) {
+				WARN_PRINT(vformat("PropertySelection.properties: there is no stored property \"%s\".", path));
+				continue;
+			}
+			const String column = *found + path.substr(root.length());
+			if (!seen.has(column)) {
+				seen.insert(column);
+				columns.push_back(column);
+			}
+		}
+		return columns;
+	}
+
 	// The columns of the options: the selection chooses and orders the properties (`selection.properties`; its classes are not
 	// used here); a nested resource becomes columns of its fields only when `p_flatten_default` (the default of a table of a class).
 	void _apply_options(const Ref<DataMapperOptions> &p_options, bool p_flatten_default) {
@@ -575,22 +615,11 @@ class ArrayRowSource : public DataTableRowSource {
 		if (!flatten && filter.is_empty()) {
 			return;
 		}
-		LocalVector<PropertyFilter::Property> available;
 		HashMap<String, Variant::Type> base;
 		for (uint32_t i = 0; i < names.size(); i++) {
-			PropertyFilter::Property property;
-			property.name = names[i];
-			property.type = types[i];
-			available.push_back(property);
-			base.insert(property.name, property.type);
+			base.insert(names[i], types[i]);
 		}
-		LocalVector<String> columns;
-		HashSet<String> excluded;
-		if (!PropertyFilter::select(available, filter, SerializerOptions::FILTER_INCLUDE_ONLY, columns, excluded)) {
-			for (const PropertyFilter::Property &property : available) {
-				columns.push_back(property.name);
-			}
-		}
+		const LocalVector<String> columns = _select_columns(filter);
 		LocalVector<StringName> new_names;
 		LocalVector<Variant::Type> new_types;
 		LocalVector<LocalVector<StringName>> new_parts;
@@ -609,7 +638,7 @@ class ArrayRowSource : public DataTableRowSource {
 			}
 		} else {
 			for (const String &column : columns) {
-				_add_column(column, base, excluded, flatten, 0, new_names, new_types, new_parts, new_declared);
+				_add_column(column, base, flatten, 0, new_names, new_types, new_parts, new_declared);
 			}
 		}
 		names = new_names;
