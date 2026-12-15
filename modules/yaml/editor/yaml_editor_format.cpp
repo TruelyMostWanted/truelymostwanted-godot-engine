@@ -199,7 +199,7 @@ Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Diction
 			}
 		}
 	}
-	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, p_options);
+	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, true);
 	if (result->is_ok()) {
 		r_patch.text = result->get_value();
 	}

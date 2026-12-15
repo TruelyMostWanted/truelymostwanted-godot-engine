@@ -112,8 +112,14 @@ Ref<DataResult> CFGEditorFormat::patch_text(const String &p_text, const Dictiona
 	if (err != OK) {
 		return DataResult::create(Variant(), err, vformat("The edit \"%s\" does not fit the tree.", edit.action));
 	}
-	r_patch.text = _encode(tree);
+	const String written = _encode(tree);
+	const String merged = DataTextEdit::merge_lines(p_text, written, DataTextEdit::COMMENTS_SEMICOLON, false);
+	if (!merged.is_empty() && get_tree_from_text(merged, p_options) == tree) {
+		r_patch.text = merged;
+		return DataResult::create(merged, OK);
+	}
+	r_patch.text = written;
 	PackedStringArray warnings;
-	warnings.push_back("A ConfigFile keeps no comments: the text was written again.");
-	return DataResult::create(r_patch.text, OK, String(), 0, 0, String(), warnings);
+	warnings.push_back("The comments and the formatting of the text could not be kept: the text was written again.");
+	return DataResult::create(written, OK, String(), 0, 0, String(), warnings);
 }

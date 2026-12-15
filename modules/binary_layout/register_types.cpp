@@ -40,7 +40,9 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/binary_editor_format.h"
 #include "editor/binary_record_file.h"
+#include "editor/data/editor_data_formats.h"
 
 static Ref<DataFileTable> _create_binary_file_table() {
 	return memnew(BinaryFileTable);
@@ -57,6 +59,10 @@ void initialize_binary_layout_module(ModuleInitializationLevel p_level) {
 		resource_loader_binary_record_file.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_binary_record_file);
 		DataFileTable::register_source("binary", &BinaryFileTable::find, &_create_binary_file_table);
+		GDREGISTER_INTERNAL_CLASS(BinaryEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<BinaryEditorFormat>(memnew(BinaryEditorFormat)));
+		}
 	}
 #endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -73,9 +79,14 @@ void initialize_binary_layout_module(ModuleInitializationLevel p_level) {
 
 void uninitialize_binary_layout_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
-	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR && resource_loader_binary_record_file.is_valid()) {
-		ResourceLoader::remove_resource_format_loader(resource_loader_binary_record_file);
-		resource_loader_binary_record_file.unref();
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("Binary");
+		}
+		if (resource_loader_binary_record_file.is_valid()) {
+			ResourceLoader::remove_resource_format_loader(resource_loader_binary_record_file);
+			resource_loader_binary_record_file.unref();
+		}
 	}
 #endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {

@@ -781,12 +781,12 @@ Ref<DataResult> DataSerializeBackend::write_plain(const Format &p_format, const 
 	return ok ? Ref<DataResult>(value) : Ref<DataResult>();
 }
 
-Ref<DataResult> DataSerializeBackend::read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options) {
+Ref<DataResult> DataSerializeBackend::read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options, const Variant &p_type) {
 	if (p_format.binary) {
 		return Ref<DataResult>();
 	}
 	bool ok = false;
-	Variant text = p_text, type, options = p_options;
+	Variant text = p_text, type = p_type, options = p_options;
 	const Variant *argv[3] = { &text, &type, &options };
 	const Variant value = _call_static(p_format.prefix + "Deserializer", "try_deserialize", argv, 3, &ok);
 	return ok ? Ref<DataResult>(value) : Ref<DataResult>();

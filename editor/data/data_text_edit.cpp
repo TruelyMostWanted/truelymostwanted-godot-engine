@@ -32,6 +32,8 @@
 
 #include "core/io/file_access.h"
 #include "core/io/number_text.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "editor/data/data_serialize_backend.h"
 
 int DataTextEdit::index_of(const String &p_segment, int p_size) {
@@ -305,6 +307,12 @@ bool DataTextEdit::patch_value(const String &p_format, const String &p_text, con
 	return false;
 }
 
+// INI reads a text without a target type as a list of records (a section is a record, its name is lost); a Dictionary as the
+// target type reads the whole text as one tree: the sections keep their names.
+static Variant _tree_type(const String &p_format) {
+	return p_format == "INI" ? Variant(int(Variant::DICTIONARY)) : Variant();
+}
+
 static Ref<DataResult> _unavailable(const String &p_format) {
 	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" is not compiled in.", p_format));
 }
@@ -341,7 +349,7 @@ Variant DataTextEdit::get_tree_from_text(const String &p_format, const String &p
 	if (!format) {
 		return Variant();
 	}
-	const Ref<DataResult> result = DataSerializeBackend::read_plain_text(*format, p_text, p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format));
+	const Ref<DataResult> result = DataSerializeBackend::read_plain_text(*format, p_text, p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format), _tree_type(p_format));
 	return result.is_valid() && result->is_ok() ? result->get_value() : Variant();
 }
 
@@ -364,7 +372,7 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 		return format ? DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The edit has no action.") : _unavailable(p_format);
 	}
 	const Ref<Resource> options = p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format);
-	const Ref<DataResult> read = DataSerializeBackend::read_plain_text(*format, p_text, options);
+	const Ref<DataResult> read = DataSerializeBackend::read_plain_text(*format, p_text, options, _tree_type(p_format));
 	if (read.is_null() || !read->is_ok()) {
 		return read.is_valid() ? read : _unavailable(p_format);
 	}
@@ -375,4 +383,260 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 	}
 	const Ref<DataResult> written = DataSerializeBackend::write_plain_text(*format, tree, options);
 	return written.is_valid() ? written : _unavailable(p_format);
+}
+
+// A line cut at the comment after its value, with the white space outside quotes removed: two lines that read the same give the
+// same text.
+static String _line_key(const String &p_line, DataTextEdit::CommentStyle p_style) {
+	String key;
+	char32_t quote = 0;
+	char32_t previous = ' ';
+	for (int i = 0; i < p_line.length(); i++) {
+		const char32_t c = p_line[i];
+		if (quote != 0) {
+			key += c;
+			if (c == '\\' && i + 1 < p_line.length() && p_style != DataTextEdit::COMMENTS_XML) {
+				key += p_line[++i];
+			} else if (c == quote) {
+				quote = 0;
+			}
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+			key += c;
+		} else if ((p_style == DataTextEdit::COMMENTS_SEMICOLON && c == ';') ||
+				(p_style == DataTextEdit::COMMENTS_INI && (c == ';' || c == '#')) ||
+				(p_style == DataTextEdit::COMMENTS_HASH && c == '#' && previous <= ' ')) {
+			break;
+		} else if (c > ' ') {
+			key += c;
+		}
+		previous = c;
+	}
+	return key;
+}
+
+// Which lines are no data: blank lines and comment lines.
+static LocalVector<bool> _free_lines(const Vector<String> &p_lines, DataTextEdit::CommentStyle p_style) {
+	LocalVector<bool> result;
+	bool in_comment = false;
+	for (const String &line : p_lines) {
+		const String text = line.strip_edges();
+		bool free = text.is_empty();
+		if (p_style == DataTextEdit::COMMENTS_XML) {
+			if (in_comment) {
+				free = true;
+				in_comment = !text.contains("-->");
+			} else if (text.begins_with("<!--") && (!text.contains("-->") || text.ends_with("-->"))) {
+				free = true;
+				in_comment = !text.contains("-->");
+			}
+		} else if (p_style == DataTextEdit::COMMENTS_SEMICOLON) {
+			free = free || text.begins_with(";");
+		} else if (p_style == DataTextEdit::COMMENTS_INI) {
+			free = free || text.begins_with(";") || text.begins_with("#");
+		} else {
+			free = free || text.begins_with("#");
+		}
+		result.push_back(free);
+	}
+	return result;
+}
+
+static String _indent_of(const String &p_line) {
+	return p_line.substr(0, p_line.length() - p_line.strip_edges(true, false).length());
+}
+
+String DataTextEdit::merge_lines(const String &p_old, const String &p_new, CommentStyle p_style, bool p_reindent) {
+	const bool crlf = p_old.contains("\r\n");
+	Vector<String> old_lines = p_old.replace("\r\n", "\n").split("\n");
+	Vector<String> new_lines = p_new.replace("\r\n", "\n").split("\n");
+	const bool final_break = p_new.ends_with("\n");
+	if (!old_lines.is_empty() && old_lines[old_lines.size() - 1].is_empty()) {
+		old_lines.remove_at(old_lines.size() - 1);
+	}
+	if (!new_lines.is_empty() && new_lines[new_lines.size() - 1].is_empty()) {
+		new_lines.remove_at(new_lines.size() - 1);
+	}
+	const LocalVector<bool> old_free = _free_lines(old_lines, p_style);
+	const LocalVector<bool> new_free = _free_lines(new_lines, p_style);
+	// The data lines (indexes into the lines) of both texts.
+	LocalVector<int> old_data;
+	LocalVector<int> new_data;
+	for (int i = 0; i < old_lines.size(); i++) {
+		if (!old_free[i]) {
+			old_data.push_back(i);
+		}
+	}
+	for (int i = 0; i < new_lines.size(); i++) {
+		if (!new_free[i]) {
+			new_data.push_back(i);
+		}
+	}
+	const int n = old_data.size();
+	const int m = new_data.size();
+	if (n == 0 || (int64_t)(n + 1) * (m + 1) > 4 * 1024 * 1024) {
+		return String();
+	}
+	LocalVector<String> old_keys;
+	LocalVector<String> new_keys;
+	for (const int i : old_data) {
+		old_keys.push_back(_line_key(old_lines[i], p_style));
+	}
+	for (const int i : new_data) {
+		new_keys.push_back(_line_key(new_lines[i], p_style));
+	}
+
+	// Longest common run of lines that read the same (the lines of the edit do not match).
+	LocalVector<int> table;
+	table.resize((n + 1) * (m + 1));
+	for (int i = n - 1; i >= 0; i--) {
+		for (int j = m - 1; j >= 0; j--) {
+			table[i * (m + 1) + j] = old_keys[i] == new_keys[j] ? table[(i + 1) * (m + 1) + j + 1] + 1 : MAX(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
+		}
+	}
+	LocalVector<int> partner_of_new; // The old data line of a new data line, -1 without one.
+	LocalVector<bool> old_taken;
+	partner_of_new.resize(m);
+	old_taken.resize(n);
+	for (int j = 0; j < m; j++) {
+		partner_of_new[j] = -1;
+	}
+	for (int i = 0; i < n; i++) {
+		old_taken[i] = false;
+	}
+	LocalVector<Vector2i> anchors; // The matched pairs in order.
+	for (int i = 0, j = 0; i < n && j < m;) {
+		if (old_keys[i] == new_keys[j]) {
+			partner_of_new[j] = i;
+			old_taken[i] = true;
+			anchors.push_back(Vector2i(i, j));
+			i++;
+			j++;
+		} else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) {
+			i++;
+		} else {
+			j++;
+		}
+	}
+	// A line that moved: the same text in another place.
+	HashMap<String, Vector<int>> loose;
+	for (int i = n - 1; i >= 0; i--) {
+		if (!old_taken[i]) {
+			loose[old_keys[i]].push_back(i);
+		}
+	}
+	for (int j = 0; j < m; j++) {
+		if (partner_of_new[j] < 0 && loose.has(new_keys[j]) && !loose[new_keys[j]].is_empty()) {
+			Vector<int> &candidates = loose[new_keys[j]];
+			partner_of_new[j] = candidates[candidates.size() - 1];
+			old_taken[candidates[candidates.size() - 1]] = true;
+			candidates.remove_at(candidates.size() - 1);
+		}
+	}
+	// A changed line: the k-th line of the edit between two matched lines takes the place of the k-th line it replaces.
+	anchors.push_back(Vector2i(n, m));
+	Vector2i last(-1, -1);
+	for (const Vector2i &anchor : anchors) {
+		LocalVector<int> gap_old;
+		LocalVector<int> gap_new;
+		for (int i = last.x + 1; i < anchor.x; i++) {
+			if (!old_taken[i]) {
+				gap_old.push_back(i);
+			}
+		}
+		for (int j = last.y + 1; j < anchor.y; j++) {
+			if (partner_of_new[j] < 0) {
+				gap_new.push_back(j);
+			}
+		}
+		for (uint32_t k = 0; k < MIN(gap_old.size(), gap_new.size()); k++) {
+			partner_of_new[gap_new[k]] = gap_old[k];
+			old_taken[gap_old[k]] = true;
+		}
+		last = anchor;
+	}
+
+	// The lines above old data line `p_data` that stay when the line goes: the ones above the comment lines that touch it.
+	// A comment line (not a blank one) directly above a line describes it and goes with it.
+	LocalVector<bool> old_kept;
+	LocalVector<bool> orphans_done;
+	old_kept.resize(n);
+	orphans_done.resize(n);
+	for (int i = 0; i < n; i++) {
+		old_kept[i] = old_taken[i];
+		orphans_done[i] = false;
+	}
+	const auto run_start = [&](int p_data) {
+		return p_data > 0 ? old_data[p_data - 1] + 1 : 0;
+	};
+	const auto orphans_end = [&](int p_data) {
+		int k = old_data[p_data];
+		while (k > run_start(p_data) && !old_lines[k - 1].strip_edges().is_empty()) {
+			k--;
+		}
+		return k;
+	};
+
+	Vector<String> out;
+	for (int j = 0; j < m; j++) {
+		const String &new_line = new_lines[new_data[j]];
+		const int partner = partner_of_new[j];
+		if (partner < 0) {
+			out.push_back(new_line);
+			continue;
+		}
+		const int line = old_data[partner];
+		int first = partner;
+		while (first > 0 && !old_kept[first - 1]) {
+			first--; // The lines before a removed line stay with the next line that stays.
+		}
+		for (int u = first; u < partner; u++) {
+			for (int k = run_start(u); k < orphans_end(u) && !orphans_done[u]; k++) {
+				out.push_back(old_lines[k]);
+			}
+			orphans_done[u] = true;
+		}
+		for (int k = run_start(partner); k < line; k++) {
+			out.push_back(old_lines[k]); // The comment and blank lines above it.
+		}
+		if (old_keys[partner] != new_keys[j]) {
+			out.push_back(new_line);
+		} else if (p_reindent) {
+			out.push_back(_indent_of(new_line) + old_lines[line].strip_edges(true, false));
+		} else {
+			out.push_back(old_lines[line]);
+		}
+	}
+	int last_kept = n - 1;
+	while (last_kept >= 0 && !old_kept[last_kept]) {
+		last_kept--;
+	}
+	for (int u = last_kept + 1; u < n; u++) {
+		for (int k = run_start(u); k < orphans_end(u) && !orphans_done[u]; k++) {
+			out.push_back(old_lines[k]);
+		}
+	}
+	for (int k = old_data[n - 1] + 1; k < old_lines.size(); k++) {
+		out.push_back(old_lines[k]); // The lines after the last data line.
+	}
+	String text = String("\n").join(out);
+	if (final_break || p_old.ends_with("\n")) {
+		text += "\n";
+	}
+	return crlf ? text.replace("\n", "\r\n") : text;
+}
+
+Ref<DataResult> DataTextEdit::rewrite_keeping(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent) {
+	const Ref<DataResult> rewritten = rewrite(p_format, p_text, p_edit, p_options);
+	if (rewritten.is_null() || !rewritten->is_ok()) {
+		return rewritten;
+	}
+	const String text = rewritten->get_value();
+	const String merged = merge_lines(p_text, text, p_style, p_reindent);
+	if (!merged.is_empty() && get_tree_from_text(p_format, merged, p_options) == get_tree_from_text(p_format, text, p_options)) {
+		return DataResult::create(merged, OK);
+	}
+	PackedStringArray warnings;
+	warnings.push_back("The comments and the formatting of the text could not be kept: the text was written again.");
+	return DataResult::create(text, OK, String(), 0, 0, String(), warnings);
 }

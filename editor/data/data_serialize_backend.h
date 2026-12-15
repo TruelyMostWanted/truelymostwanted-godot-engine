@@ -99,7 +99,7 @@ public:
 	// The plain records of a file (no type), for nodes.
 	static Ref<DataResult> read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options);
 	// The same from a text instead of a file (text formats only; null for a binary format).
-	static Ref<DataResult> read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options);
+	static Ref<DataResult> read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options, const Variant &p_type = Variant());
 
 	// The plain values to a text or a file with `<Prefix>Serializer.try_serialize[_to_file]` (text formats only; null for a binary format).
 	static Ref<DataResult> write_plain_text(const Format &p_format, const Variant &p_values, const Ref<Resource> &p_options);

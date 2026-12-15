@@ -59,7 +59,7 @@ Ref<Resource> INIEditorFormat::create_options() const {
 }
 
 Ref<DataResult> INIEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
-	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, p_options);
+	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_INI, false);
 	if (result->is_ok()) {
 		r_patch.text = result->get_value();
 	}

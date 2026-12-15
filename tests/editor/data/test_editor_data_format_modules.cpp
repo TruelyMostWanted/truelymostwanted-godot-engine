@@ -40,6 +40,9 @@ TEST_FORCE_LINK(test_editor_data_format_modules)
 #include "editor/data/editor_data_formats.h"
 
 #include "modules/modules_enabled.gen.h"
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+#include "modules/binary_layout/binary_layout.h"
+#endif
 
 namespace TestEditorDataFormatModules {
 
@@ -158,6 +161,9 @@ TEST_CASE("[EditorDataFormat][Modules] Every text format reads a tree and applie
 		REQUIRE(tree.get_type() != Variant::NIL);
 		PackedStringArray path;
 		REQUIRE(find_leaf(tree, path));
+		if (String(sample.format) == "XML") {
+			path = String("children/0/children/0").split("/"); // The text of the first element, not a tag name.
+		}
 		const int leaves = count_leaves(tree);
 
 		const Ref<DataResult> set = format->edit_text(sample.text, EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, path, String(), "99"));
@@ -258,18 +264,118 @@ TEST_CASE("[EditorDataFormat][Markdown] The tree is the outline of the headings 
 	CHECK(format->edit_text("# Title\n", EditorDataFormat::make_edit(EditorDataFormat::ACTION_REMOVE, PackedStringArray()))->get_error() == ERR_UNAVAILABLE);
 }
 
-TEST_CASE("[EditorDataFormat][CFG] A ConfigFile edit says it wrote the text again") {
-	const Ref<EditorDataFormat> format = get_format("CFG");
-	REQUIRE(format.is_valid());
-	PackedStringArray path;
-	path.push_back("core");
-	path.push_back("hp");
-	const Ref<DataResult> result = format->edit_text("[core]\nhp=12\n", EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, path, String(), 13));
-	REQUIRE(result.is_valid());
-	CHECK(result->get_error() == OK);
-	CHECK(String(result->get_value()).contains("hp=13"));
-	CHECK(result->get_warnings().size() == 1);
+// A text with a comment line at the top, one in the middle (above a section or a key) and one at the end. The paths are
+// segments joined with `/`; an XML tree is the element tree: `children/0/children/0` is the text of the first element.
+struct CommentSample {
+	const char *format;
+	const char *text;
+	const char *leaf; // set_value and remove.
+	const char *renamed; // rename.
+	const char *container; // add_value and add_container.
+};
+
+static const CommentSample comment_samples[] = {
+	{ "INI", "; TOP\n\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core" },
+	{ "CFG", "; TOP\n\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core" },
+	{ "XML", "<!-- TOP -->\n\n<root>\n  <name id=\"a\">knight</name>\n  <hp>12</hp>\n  <!-- NEAR -->\n  <stats>7</stats>\n</root>\n<!-- END -->\n", "children/1", "children/0/attributes/id", "children" },
+#ifdef MODULE_TOML_ENABLED
+	{ "TOML", "# TOP\n\nname = \"knight\"\nhp   =   12\n\n[stats]\n# NEAR\natk = 5\n# END\n", "name", "name", "" },
+#endif // MODULE_TOML_ENABLED
+#ifdef MODULE_YAML_ENABLED
+	{ "YAML", "# TOP\n\nname: knight\nhp:   12\nstats:\n  # NEAR\n  atk: 5\n# END\n", "name", "name", "" },
+#endif // MODULE_YAML_ENABLED
+};
+
+static PackedStringArray split_path(const String &p_path) {
+	return p_path.is_empty() ? PackedStringArray() : p_path.split("/");
 }
+
+TEST_CASE("[EditorDataFormat][Modules] Comments outside an edit survive every edit action") {
+	const char *const actions[] = { "set_value", "add_value", "add_container", "rename", "remove", "move" };
+	for (const CommentSample &sample : comment_samples) {
+		const Ref<EditorDataFormat> format = get_format(sample.format);
+		if (format.is_null()) {
+			continue;
+		}
+		const String text = sample.text;
+		const bool xml = String(sample.format) == "XML";
+		REQUIRE(format->get_tree_from_text(text).get_type() != Variant::NIL);
+		for (const char *action_name : actions) {
+			const String action = action_name;
+			INFO(String(sample.format), " ", action);
+			Dictionary edit;
+			if (action == "set_value") {
+				edit = EditorDataFormat::make_edit(action, split_path(xml ? "children/0/children/0" : sample.leaf), String(), "99");
+			} else if (action == "add_value") {
+				Variant value = "5";
+				if (xml) {
+					Dictionary element;
+					element["name"] = "added";
+					element["attributes"] = Dictionary();
+					element["children"] = Array();
+					value = element;
+				}
+				edit = EditorDataFormat::make_edit(action, split_path(sample.container), xml ? String() : String("added"), value);
+			} else if (action == "add_container") {
+				edit = EditorDataFormat::make_edit(action, split_path(xml ? "" : sample.container), "box", Dictionary());
+			} else if (action == "rename") {
+				edit = EditorDataFormat::make_edit(action, split_path(sample.renamed), "renamed");
+			} else if (action == "remove") {
+				edit = EditorDataFormat::make_edit(action, split_path(sample.leaf));
+			} else {
+				edit = EditorDataFormat::make_edit(action, split_path(xml ? "children/0" : sample.leaf), String(), Variant(), 1);
+			}
+			const Ref<DataResult> result = format->edit_text(text, edit);
+			REQUIRE(result.is_valid());
+			REQUIRE(result->get_error() == OK);
+			const String patched = result->get_value();
+			CHECK(result->get_warnings().is_empty());
+			CHECK(patched.contains("TOP"));
+			CHECK(patched.contains("NEAR"));
+			CHECK(patched.contains("END"));
+			CHECK(format->get_tree_from_text(patched).get_type() != Variant::NIL);
+			if (action == "add_value") {
+				CHECK(patched.contains("added"));
+				CHECK(patched.contains("   12") == text.contains("   12")); // The spacing of a line the edit did not touch.
+			}
+		}
+	}
+}
+
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+TEST_CASE("[EditorDataFormat][Binary] A binary file is written and read with its layout and has no text") {
+	const Ref<EditorDataFormat> format = get_format("Binary");
+	REQUIRE(format.is_valid());
+	CHECK(format->handles_file("res://a.bin"));
+	CHECK(format->get_layout_class() == StringName("BinaryLayout"));
+	CHECK(format->get_tree_from_text("a").get_type() == Variant::NIL);
+	ERR_PRINT_OFF;
+	CHECK(format->read_file("user://editor_format_modules_none.bin")->get_error() == ERR_UNCONFIGURED);
+	ERR_PRINT_ON;
+
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("hp", BinaryLayout::FIELD_INT32);
+	layout->add_field("name", BinaryLayout::FIELD_TEXT, 8);
+	Array records;
+	Dictionary record;
+	record["hp"] = 12;
+	record["name"] = "knight";
+	records.push_back(record);
+	const String path = "user://editor_format_modules_test.bin";
+	const Ref<DataResult> write = format->write_file(path, records, Ref<Resource>(), layout);
+	REQUIRE(write.is_valid());
+	CHECK(write->get_error() == OK);
+	const Ref<DataResult> read = format->read_file(path, Ref<Resource>(), layout);
+	REQUIRE(read.is_valid());
+	REQUIRE(read->get_error() == OK);
+	const Array back = read->get_value();
+	REQUIRE(back.size() == 1);
+	CHECK(Dictionary(back[0])["hp"] == Variant(12));
+	CHECK(Dictionary(back[0])["name"] == Variant("knight"));
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_BINARY_LAYOUT_ENABLED
 
 TEST_CASE("[EditorDataFormat][GDTable] A table file round trips as a list of records") {
 	const Ref<EditorDataFormat> format = get_format("GDTable");

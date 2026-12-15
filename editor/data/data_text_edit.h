@@ -73,6 +73,24 @@ public:
 	static Variant get_tree_from_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
 	static Variant get_tree(const String &p_format, const String &p_path, const Ref<Resource> &p_options);
 	static Ref<Resource> create_options(const String &p_format);
+	// How a format writes comments: the lines that are no data. `#` for TOML and YAML, `;` and `#` for INI, `;` for a ConfigFile,
+	// `<!-- -->` (also over several lines) for XML.
+	enum CommentStyle {
+		COMMENTS_HASH,
+		COMMENTS_INI,
+		COMMENTS_SEMICOLON,
+		COMMENTS_XML,
+	};
+
+	// The text written again from the edited tree (`p_new`) with the comment lines, blank lines and the lines of the text before
+	// the edit (`p_old`) that the edit did not change: a line of the old text that reads the same as a new line stays as it was
+	// written (spaces, quotes, comment after the value), and the comment lines above it move with it. With `p_reindent` (YAML) a
+	// kept line takes the indentation of the new line. Empty if the merge is too large.
+	static String merge_lines(const String &p_old, const String &p_new, CommentStyle p_style, bool p_reindent);
+	// rewrite() followed by merge_lines(). The merged text is used only if it reads as the rewritten text; else the rewritten text
+	// is the value of the result and the result has a warning that the text was written again.
+	static Ref<DataResult> rewrite_keeping(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent);
+
 	// Text to tree, the edit, tree to text. The value of the result is the new text.
 	static Ref<DataResult> rewrite(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options);
 };
