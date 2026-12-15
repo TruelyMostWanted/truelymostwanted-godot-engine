@@ -78,9 +78,9 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 		if (file_err != OK) {
 			const String line = file->get_error_line() > 0 ? vformat(", on line %d", file->get_error_line()) : String();
 			const String message = vformat("Error parsing %s file at '%s'%s: %s", format_class, p_path, line, file->get_error_message());
-			// The editor gets the resource with its error, so the file can be repaired. A file that was not read at all (missing, no
-			// UTF-8) has no text: saving it would erase the file, so nobody gets it.
-			if (!editor || file->get_file_path().is_empty()) {
+			// The editor gets the resource with its error (a parse error, no valid UTF-8). A missing file gives null in both.
+			const bool missing = file->get_file_path().is_empty() && file_err != ERR_INVALID_DATA;
+			if (!editor || missing) {
 				if (r_error) {
 					*r_error = file_err;
 				}

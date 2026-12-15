@@ -289,7 +289,7 @@ TEST_CASE("[TextFile] Every way to a new text runs the hook, load() returns its 
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a file without readable text to nobody (#879)") {
+TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a missing file to nobody (#879)") {
 	GDREGISTER_CLASS(HookedTextFile);
 	Ref<ResourceFormatLoaderTextData> loader;
 	loader.instantiate("HookedTextFile", Vector<String>({ "hooked" }));
@@ -316,8 +316,11 @@ TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a
 		}
 		store_bytes(path, Vector<uint8_t>({ 'a', 0xE9, 0x28, 0xFF }));
 		file = loader->load(path, path, &err);
-		CHECK(file.is_null());
-		CHECK(err == ERR_INVALID_DATA);
+		CHECK(file.is_valid() == editor);
+		CHECK(err == (editor ? OK : ERR_INVALID_DATA));
+		if (file.is_valid()) {
+			CHECK(file->get_error_message().contains("UTF-8"));
+		}
 		file = loader->load(path + ".missing", path, &err);
 		CHECK(file.is_null());
 		CHECK(err != OK);
