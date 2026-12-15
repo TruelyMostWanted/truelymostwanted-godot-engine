@@ -132,7 +132,6 @@ private:
 		Ref<TextFile> file; // What the Script tab edits.
 		Ref<EditorDataDocument> document;
 		Ref<TextDataFile> data; // `file` itself: every format the dock shows is a TextDataFile.
-		bool copy = false;
 		int history_id = 0;
 		Vector<DataFileTable::Location> locations;
 		HashMap<String, Ref<DataFileTable>> tables;
@@ -140,7 +139,6 @@ private:
 		Ref<DataLayout> layout;
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
-		bool syncing = false; // The copy and the file write each other.
 		bool too_large = false; // DataFileTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
@@ -233,7 +231,6 @@ private:
 	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
 	void _close_file(int p_index);
 	void _resource_changed();
-	void _data_changed();
 	void _document_changed(int p_mode);
 	// The file was read from disk again: its tables are found and built again (the old ones may be gone).
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
@@ -281,9 +278,6 @@ private:
 	// every open file with the layout reads the new type, the file `p_path` saves the layout with its next save.
 	void _set_layout_column_type(const Ref<DataLayout> &p_layout, const String &p_column, int p_type, const String &p_path);
 	void _create_layout_requested();
-
-	void _sync_copy_from_file(OpenFile &p_file);
-	void _sync_file_from_copy(OpenFile &p_file);
 
 protected:
 	void _notification(int p_what);

@@ -393,7 +393,7 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		return false;
 	}
 	// Text typed in the Script tab since its last parse comes first, so the edit works on the current text.
-	const String error = file->copy ? file->data->get_error_message() : DataTableActions::take_over_text(file->data);
+	const String error = DataTableActions::take_over_text(file->data);
 	if (!error.is_empty()) {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
@@ -431,46 +431,7 @@ void FileDataTablesDock::_queue_update() {
 	callable_mp(this, &FileDataTablesDock::_update).call_deferred();
 }
 
-void FileDataTablesDock::_sync_copy_from_file(OpenFile &p_file) {
-	if (!p_file.copy || p_file.syncing) {
-		return;
-	}
-	const String text = p_file.file->get_text();
-	if (p_file.data->get_parsed_text() == text) {
-		return;
-	}
-	p_file.syncing = true;
-	p_file.data->parse(text, true);
-	p_file.syncing = false;
-}
-
-void FileDataTablesDock::_sync_file_from_copy(OpenFile &p_file) {
-	if (!p_file.copy || p_file.syncing) {
-		return;
-	}
-	String text = p_file.data->get_parsed_text();
-	if (text.is_empty()) {
-		text = p_file.data->encode_to_text();
-	}
-	if (text == p_file.file->get_text()) {
-		return;
-	}
-	p_file.syncing = true;
-	p_file.file->set_text(text);
-	p_file.syncing = false;
-}
-
 void FileDataTablesDock::_resource_changed() {
-	for (OpenFile &file : open_files) {
-		_sync_copy_from_file(file);
-	}
-	_queue_update();
-}
-
-void FileDataTablesDock::_data_changed() {
-	for (OpenFile &file : open_files) {
-		_sync_file_from_copy(file);
-	}
 	_queue_update();
 }
 
@@ -496,7 +457,6 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 				grid->set_source(Ref<DataFileTable>());
 			}
 		}
-		_sync_copy_from_file(file);
 		const String old_id = file.table_id;
 		file.tables.clear();
 		file.table_id = String();
@@ -564,7 +524,6 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	file.file = p_file;
 	file.document = document;
 	file.data = file_data;
-	file.copy = file_data.ptr() != p_file.ptr();
 	file.history_id = DataTableActions::acquire_history(p_file);
 	file.too_large = DataFileTable::is_too_large(p_file);
 	if (!file.too_large) {
@@ -581,9 +540,6 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 		_open_table(file, file.locations[0]);
 	}
 	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
-	if (file.copy) {
-		file_data->connect_changed(callable_mp(this, &FileDataTablesDock::_data_changed));
-	}
 	document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 	document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	document->connect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded).bind(document));
@@ -602,9 +558,6 @@ void FileDataTablesDock::_close_file(int p_index) {
 	}
 	if (file.file->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_resource_changed))) {
 		file.file->disconnect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
-	}
-	if (file.copy && file.data->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_data_changed))) {
-		file.data->disconnect_changed(callable_mp(this, &FileDataTablesDock::_data_changed));
 	}
 	if (file.document->is_connected(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed))) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
