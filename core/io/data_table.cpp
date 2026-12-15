@@ -2611,7 +2611,6 @@ void DataTable::_bind_methods() {
 	BIND_ENUM_CONSTANT(FORMAT_SQLITE);
 	BIND_ENUM_CONSTANT(FORMAT_MAX);
 
-	_register_core_codecs();
 	_register_binary_codec();
 }
 

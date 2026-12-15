@@ -78,7 +78,6 @@ private:
 
 	static inline DataTableCodec codecs[FORMAT_MAX];
 	static inline HashMap<String, DataTableRowCursorOpen> row_cursors;
-	static void _register_core_codecs();
 	static void _register_binary_codec();
 	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.

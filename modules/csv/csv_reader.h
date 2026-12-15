@@ -33,7 +33,7 @@
 #include "csv_options.h"
 
 #include "core/io/data_result.h"
-#include "core/io/record_reader.h"
+#include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
 
 // Reads a CSV file (RFC 4180, UTF-8) line by line: one 64 KiB chunk and one record in memory (#843). One record is one
