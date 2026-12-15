@@ -33,7 +33,6 @@
 #include "resource_format_toml.h"
 #include "toml.h"
 #include "toml_data_syntax_highlighter.h"
-#include "toml_data_table_codec.h"
 #include "toml_options.h"
 #include "toml_reader.h"
 #include "toml_records.h"
@@ -149,9 +148,6 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	resource_saver_text_data_toml.instantiate("TOML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 
-	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_TOML.
-	register_toml_data_table_codec();
-
 	// ResourceTextSerializer.serialize(resource, FORMAT_TOML) and deserialize(text, FORMAT_TOML).
 	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 	TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);
@@ -174,7 +170,6 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_TOML);
 	TextValues::unregister_format(TextValues::FORMAT_TOML);
 	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
-	unregister_toml_data_table_codec();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);
 	resource_loader_text_data_toml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_toml);

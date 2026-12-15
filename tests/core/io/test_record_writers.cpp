@@ -228,12 +228,6 @@ static String document_text(const Ref<DataTable> &p_table, DataTable::Format p_f
 
 TEST_CASE("[RecordWriter] Output is the same as the whole-document writers") {
 	LocalVector<DataTable::Format> formats = { DataTable::FORMAT_JSON, DataTable::FORMAT_INI, DataTable::FORMAT_XML };
-#ifdef MODULE_YAML_ENABLED
-	formats.push_back(DataTable::FORMAT_YAML);
-#endif
-#ifdef MODULE_TOML_ENABLED
-	formats.push_back(DataTable::FORMAT_TOML);
-#endif
 	for (int keyed = 0; keyed < 2; keyed++) {
 		const Ref<DataTable> items = make_items(keyed);
 		for (int variant = 0; variant < 4; variant++) {

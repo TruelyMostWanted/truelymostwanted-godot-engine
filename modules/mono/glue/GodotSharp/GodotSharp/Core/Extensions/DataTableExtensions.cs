@@ -9,7 +9,7 @@ using Godot.Collections;
 namespace Godot
 {
     /// <summary>
-    /// Moves plain C# objects in and out of a <see cref="DataTable"/> and data files. The columns are the public
+    /// Moves plain C# objects in and out of a <see cref="DataTable"/>. The columns are the public
     /// instance properties with a public getter and setter, in declaration order, whose type is a Godot Variant type
     /// (numbers, <see langword="bool"/>, <see langword="string"/>, enums, Godot structs, Godot collections, ...);
     /// other properties are skipped with a warning (<see cref="Nullable{T}"/> of a Variant type is supported,
@@ -20,8 +20,8 @@ namespace Godot
     /// <code>
     /// public class Item { public string Name { get; set; } = ""; public int Price { get; set; } }
     /// var items = new List&lt;Item&gt; { new() { Name = "Sword", Price = 12 } };
-    /// items.SaveList("user://items.csv");
-    /// List&lt;Item&gt; loaded = DataTableExtensions.LoadList&lt;Item&gt;("user://items.csv");
+    /// DataTable table = items.FromEnumerable();
+    /// List&lt;Item&gt; loaded = table.ToList&lt;Item&gt;();
     /// </code>
     /// </example>
     public static class DataTableExtensions
@@ -207,32 +207,6 @@ namespace Godot
                 list.Add(item);
             }
             return list;
-        }
-        /// <summary>
-        /// Reads the data file at <paramref name="path"/> (JSON, CSV, INI, XML, YAML, TOML or SQLite, by extension)
-        /// into a list of <typeparamref name="T"/>. The cells are converted to the type of their property by the
-        /// table; a cell that does not convert keeps the value of the constructor, and the engine prints a warning.
-        /// Returns <see langword="null"/> if the file does not read.
-        /// </summary>
-        [RequiresDynamicCode("Creates generic types over the property types at run time.")]
-        public static List<T>? LoadList<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string path, SerializerOptions? options = null) where T : class, new()
-        {
-            DataTable? table = DataTable.LoadTable(path, null, options);
-            if (table is null)
-            {
-                return null;
-            }
-            return ToList<T>(table, true);
-        }
-
-        /// <summary>
-        /// Writes <paramref name="items"/> to the data file at <paramref name="path"/>, in the format of its
-        /// extension, as <see cref="FromEnumerable{T}"/> followed by <see cref="DataTable.Save"/>.
-        /// </summary>
-        [RequiresDynamicCode("Creates generic types over the property types at run time.")]
-        public static Error SaveList<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(this IEnumerable<T> items, string path, SerializerOptions? options = null) where T : class
-        {
-            return ToTable(items).Save(path, options);
         }
     }
 }

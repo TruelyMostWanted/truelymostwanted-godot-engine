@@ -394,26 +394,6 @@ TEST_CASE("[DataTable][Formats] XML names") {
 	}
 }
 
-#ifdef MODULE_YAML_ENABLED
-TEST_CASE("[DataTable][Formats] YAML") {
-	check_floats(DataTable::FORMAT_YAML);
-	check_round_trip(DataTable::FORMAT_YAML);
-	const String yaml = make_items()->to_text(DataTable::FORMAT_YAML);
-	CHECK(yaml.begins_with("Items:"));
-	const Ref<DataTable> table = DataTable::create_from_text(yaml, DataTable::FORMAT_YAML);
-	CHECK(table->get_table_name() == StringName("Items"));
-	CHECK(table->get_column_type(0) == Variant::INT);
-}
-#endif
-
-#ifdef MODULE_TOML_ENABLED
-TEST_CASE("[DataTable][Formats] TOML") {
-	check_round_trip(DataTable::FORMAT_TOML);
-	check_floats(DataTable::FORMAT_TOML);
-	CHECK(make_items()->to_text(DataTable::FORMAT_TOML).contains("[[Items]]"));
-}
-#endif
-
 #ifdef MODULE_SQLITE_ENABLED
 TEST_CASE("[DataTable][Formats] SQLite") {
 	check_round_trip(DataTable::FORMAT_SQLITE);
@@ -708,26 +688,6 @@ TEST_CASE("[DataTable][Formats] Typed cells without a schema keep their types an
 	CHECK(odd->get_column_type(odd->find_column("b")) == Variant::NIL);
 	CHECK_FALSE(odd->has_cell(0, odd->find_column("b")));
 	CHECK(odd->get_cell(1, odd->find_column("b")) == Variant(2.0));
-#ifdef MODULE_YAML_ENABLED
-	const Ref<DataTable> yaml = DataTable::create_from_text("Items:\n- a: 1\n  b: 1\n  c: x\n- a: 2\n  b: 2.5\n  c: 3\n", DataTable::FORMAT_YAML);
-	REQUIRE(yaml.is_valid());
-	CHECK(yaml->get_column_type(yaml->find_column("a")) == Variant::INT);
-	CHECK(yaml->get_column_type(yaml->find_column("b")) == Variant::NIL);
-	CHECK(yaml->get_cell(0, yaml->find_column("b")) == Variant(1));
-	CHECK(yaml->get_cell(0, yaml->find_column("b")).get_type() == Variant::INT);
-	CHECK(yaml->get_cell(1, yaml->find_column("b")).get_type() == Variant::FLOAT);
-	CHECK(yaml->get_column_type(yaml->find_column("c")) == Variant::NIL);
-#endif
-#ifdef MODULE_TOML_ENABLED
-	const Ref<DataTable> toml = DataTable::create_from_text("[[Items]]\na = 1\nb = 1.5\nc = \"x\"\nd = true\n\n[[Items]]\na = 2\nb = 2.5\nc = \"y\"\n", DataTable::FORMAT_TOML);
-	REQUIRE(toml.is_valid());
-	CHECK(toml->get_column_type(toml->find_column("a")) == Variant::INT);
-	CHECK(toml->get_column_type(toml->find_column("b")) == Variant::FLOAT);
-	CHECK(toml->get_column_type(toml->find_column("c")) == Variant::STRING);
-	CHECK(toml->get_column_type(toml->find_column("d")) == Variant::BOOL);
-	CHECK_FALSE(toml->has_cell(1, toml->find_column("d")));
-	CHECK(toml->get_cell(1, toml->find_column("b")) == Variant(2.5));
-#endif
 }
 
 // Row header and matrix tables (#552).
@@ -839,12 +799,6 @@ TEST_CASE("[DataTable][Formats] create_matrix() with int keys") {
 TEST_CASE("[DataTable][Formats] A matrix round trip in every format keeps its keys") {
 	const Ref<DataTable> armor = make_armor();
 	Vector<DataTable::Format> formats = { DataTable::FORMAT_JSON, DataTable::FORMAT_CSV, DataTable::FORMAT_INI, DataTable::FORMAT_XML, DataTable::FORMAT_BINARY };
-#ifdef MODULE_YAML_ENABLED
-	formats.push_back(DataTable::FORMAT_YAML);
-#endif
-#ifdef MODULE_TOML_ENABLED
-	formats.push_back(DataTable::FORMAT_TOML);
-#endif
 	for (DataTable::Format format : formats) {
 		INFO(DataTable::get_format_name(format));
 		const Ref<DataTable> back = DataTable::create_from_bytes(armor->to_bytes(format), format, armor->get_schema());

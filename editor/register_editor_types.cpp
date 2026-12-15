@@ -386,8 +386,6 @@ void register_editor_types() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "editor/script/templates_search_path", PROPERTY_HINT_DIR), "res://script_templates");
 	// Fork (#757): the Preloads tab edits these two; hidden from the General tab like `autoload/`.
 	PreloadsSettingsEditor::hide_settings_from_general();
-	// DataTableSchema files; the editor validates data files that match their `file_patterns`.
-	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data_tables/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
 	// Fork: the largest data file the Tables and Tree docks read (#873).
 	GLOBAL_DEF(PropertyInfo(Variant::INT, EditorDataDocument::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB);
 

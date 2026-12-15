@@ -548,12 +548,6 @@ static TypedArray<RowTestItem> make_rows() {
 TEST_CASE("[DataTable][Array] load_array fills every field of an item class in every format") {
 	const TypedArray<RowTestItem> rows = make_rows();
 	LocalVector<String> extensions = { "json", "csv", "ini", "xml", "gdtable" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
 	for (const String &extension : extensions) {
 		INFO(extension);
 		const String path = "user://test_data_table_rows." + extension;
@@ -797,12 +791,6 @@ TEST_CASE("[DataTable][Array] Sub-resources are written as data and external res
 	PathGuard icon;
 	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
 	LocalVector<String> extensions = { "json", "ini", "csv", "xml" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
 	for (const String &extension : extensions) {
 		INFO(extension);
 		const String path = "user://test_data_table_achievements." + extension;
@@ -992,12 +980,6 @@ TEST_CASE("[DataTable][Array] A column of resources in files and built-in ones k
 	PathGuard file;
 	make_achievements(file); // The resource in a file.
 	LocalVector<String> extensions = { "json", "csv", "ini", "cfg", "xml" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
 	for (int index = 0; index < int(sizeof(MIXED_CASES) / sizeof(MIXED_CASES[0])); index++) {
 		INFO(MIXED_CASE_NAMES[index]);
 		const MixedForm *forms = MIXED_CASES[index];

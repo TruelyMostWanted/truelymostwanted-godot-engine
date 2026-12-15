@@ -31,7 +31,6 @@
 #include "register_types.h"
 
 #include "yaml_data_syntax_highlighter.h"
-#include "yaml_data_table_codec.h"
 #include "yaml_deserializer.h"
 #include "yaml_options.h"
 #include "yaml_reader.h"
@@ -132,9 +131,6 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_YAML, &_create_yaml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
 
-	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
-	register_yaml_data_table_codec();
-
 	// .yaml and .yml open as YAML resources like the other data formats (#871): the Script tab and the data docks edit the text.
 	resource_loader_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
@@ -163,7 +159,6 @@ void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_yaml);
 	resource_saver_text_data_yaml.unref();
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_YAML);
-	unregister_yaml_data_table_codec();
 	YAMLRequestJob::cancel_all();
 	YAMLOptions::unregister_settings();
 }
