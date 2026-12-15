@@ -207,7 +207,9 @@ bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
 	if (Object::cast_to<TextDataFile>(text_file)) {
 		return true;
 	}
-	return EditorDataFormats::get_singleton() && EditorDataFormats::get_singleton()->get_format_for_file(path.is_empty() ? text_file->get_file_path() : path).is_valid();
+	// A format that needs a layout (binary) has no text, so no document.
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(path.is_empty() ? text_file->get_file_path() : path) : Ref<EditorDataFormat>();
+	return format.is_valid() && format->get_layout_class().is_empty();
 }
 
 Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resource) {
