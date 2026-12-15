@@ -1,0 +1,110 @@
+/**************************************************************************/
+/*  test_sqlite_data_table.h                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../sqlite_database.h"
+
+#include "core/io/data_table_reader.h"
+#include "core/io/dir_access.h"
+#include "tests/test_macros.h"
+#include "tests/test_utils.h"
+
+// The SQLite row cursor (DataTableReader): a database has no DataTable writer, so the fixtures are made with SQL.
+namespace TestSQLiteDataTable {
+
+static String _make_database(const String &p_name, const String &p_sql) {
+	const String path = TestUtils::get_temp_path(p_name);
+	DirAccess::remove_absolute(path);
+	Ref<SQLiteDatabase> db;
+	db.instantiate();
+	REQUIRE(db->open(path) == OK);
+	REQUIRE(db->execute(p_sql) == OK);
+	db->close();
+	return path;
+}
+
+TEST_CASE("[SQLite][DataTableReader] The cursor steps through the table, seeks and reports a bad seek") {
+	String sql = "CREATE TABLE numbers (n INTEGER, text TEXT);";
+	for (int i = 0; i < 20; i++) {
+		sql += i % 7 == 0 ? vformat("INSERT INTO numbers (n) VALUES (%d);", i) : vformat("INSERT INTO numbers VALUES (%d, '%d');", i, i);
+	}
+	const String path = _make_database("reader_numbers.db", sql);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->get_row_count() == 20);
+	CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
+	CHECK(reader->seek_row(15) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "n", 15 }, { "text", "15" } });
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(21) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->get_row_index() == 16);
+	CHECK(reader->read_row() == Dictionary{ { "n", 16 }, { "text", "16" } });
+	reader.unref();
+	CHECK(DirAccess::remove_absolute(path) == OK);
+}
+
+TEST_CASE("[SQLite][DataTableReader] Keyed tables have no rowid") {
+	const String ids = _make_database("keys_ids.db", "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT); INSERT INTO t VALUES (1, 'x');");
+	const String names = _make_database("keys_names.db", "CREATE TABLE t (name TEXT PRIMARY KEY, a TEXT); INSERT INTO t VALUES ('x', 'y');");
+	const String levels = _make_database("keys_levels.db", "CREATE TABLE t (level INTEGER PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO t VALUES (1, 10);");
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(ids) == OK);
+	CHECK(reader->get_key_column() == StringName()); // A rowid id stays a column.
+	REQUIRE(reader->open(names) == OK);
+	CHECK(reader->get_key_column() == StringName("name"));
+	REQUIRE(reader->open(levels) == OK);
+	CHECK(reader->get_key_column() == StringName("level"));
+	CHECK(reader->read_row() == Dictionary{ { "level", 1 }, { "hp", 10 } });
+	reader->close();
+	for (const String &path : { ids, names, levels }) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+TEST_CASE("[SQLite][DataTableReader] A WITHOUT ROWID table with a key that is no int fails to read") {
+	// INTEGER affinity keeps the text 'x': the key cell of the second row cannot be read.
+	const String path = _make_database("keys_bad.db", "CREATE TABLE levels (level INTEGER PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO levels VALUES (1, 10); INSERT INTO levels VALUES ('x', 20);");
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "level", 1 }, { "hp", 10 } });
+	ERR_PRINT_OFF;
+	CHECK(reader->read_row().is_empty());
+	ERR_PRINT_ON;
+	CHECK_FALSE(reader->is_open()); // A read error closes the reader.
+	reader->close();
+	DirAccess::remove_absolute(path);
+}
+
+} // namespace TestSQLiteDataTable

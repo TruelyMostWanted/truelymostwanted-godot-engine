@@ -45,8 +45,6 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/object/callable_mp.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For sqlite, yaml and toml.
-
 namespace TestDataTableBinary {
 
 // Typed columns, a nested column, an absent cell, an int beyond 32 bits and a float beyond 32 bits.
@@ -377,31 +375,6 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets pro
 	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
-
-#ifdef MODULE_SQLITE_ENABLED
-TEST_CASE("[DataTableReader] SQLite steps through the table") {
-	const TempFile temp("reader.db");
-	const String path = temp.path;
-	DirAccess::remove_absolute(path);
-	REQUIRE(make_numbers(20)->save(path) == OK);
-	Ref<DataTableReader> reader;
-	reader.instantiate();
-	REQUIRE(reader->open(path) == OK);
-	CHECK(reader->get_row_count() == 20);
-	CHECK(reader->read_row() == Dictionary{ { "n", 0 } });
-	CHECK(reader->seek_row(15) == OK);
-	CHECK(reader->read_row() == Dictionary{ { "n", 15 }, { "text", "15" } });
-	ERR_PRINT_OFF;
-	CHECK(reader->seek_row(21) == ERR_PARAMETER_RANGE_ERROR);
-	ERR_PRINT_ON;
-	CHECK(reader->get_row_index() == 16);
-	CHECK(reader->read_row() == Dictionary{ { "n", 16 }, { "text", "16" } });
-	CHECK(live_cursors() == 1);
-	reader.unref();
-	CHECK(live_cursors() == 0);
-	CHECK(DirAccess::remove_absolute(path) == OK);
-}
-#endif // MODULE_SQLITE_ENABLED
 
 // A codec whose cursor cannot seek: the reader opens it again and skips forward.
 class CountingCursor : public DataTableRowCursor {
@@ -758,12 +731,8 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 		CHECK(reader->get_row_index() == 1);
 	}
 	flyweight_stop_after = -1;
-	// Binary is in core; SQLite comes from a module (the text formats have no DataTable codec any more).
-	int formats_expected = 1;
-#ifdef MODULE_SQLITE_ENABLED
-	formats_expected++;
-#endif // MODULE_SQLITE_ENABLED
-	CHECK(formats_tested == formats_expected);
+	// Binary is the only DataTable codec (the text formats and SQLite have row cursors only).
+	CHECK(formats_tested == 1);
 }
 
 #ifdef DEBUG_ENABLED

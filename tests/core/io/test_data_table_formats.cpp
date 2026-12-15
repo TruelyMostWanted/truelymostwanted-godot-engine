@@ -45,8 +45,6 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/xml_format.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For yaml, toml, sqlite.
-
 #include <cstdlib>
 
 namespace TestDataTableFormats {
@@ -79,9 +77,6 @@ TEST_CASE("[DataTable][Formats] A one-column CSV keeps an empty row") {
 	REQUIRE(csv->parse(text) == OK);
 	CHECK(csv->get_row_count() == 2); // The first line is the header.
 }
-
-#ifdef MODULE_SQLITE_ENABLED
-#endif
 
 TEST_CASE("[DataTable] Shape rule: containers as records") {
 	// An Array: one record per element, plain values are the column `value`.
@@ -239,9 +234,6 @@ TEST_CASE("[DataTable][Formats] create_matrix() with int keys") {
 	ERR_PRINT_ON;
 }
 
-#ifdef MODULE_SQLITE_ENABLED
-#endif
-
 TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema alone") {
 	Ref<DataTableSchema> shared = DataTableSchema::create_from_data(Dictionary{ { "id", (int)Variant::STRING }, { "hp", (int)Variant::INT } });
 	shared->set_key_column("id");
@@ -254,6 +246,62 @@ TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema a
 	CHECK(shared->get_key_column() == StringName("id"));
 	CHECK(shared->find_column("id") != -1);
 	shared->set_path_cache("");
+}
+
+TEST_CASE("[DataTable][Formats] Int keys round trip in the .gdtable format") {
+	const Ref<DataTable> levels = DataTable::create_matrix(Array{ 1, 2, 10 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
+	REQUIRE(levels.is_valid());
+	levels->set_value(2, "hp", 20);
+	const String path = TestUtils::get_temp_path("int_keys.gdtable");
+	REQUIRE(levels->save(path) == OK);
+	Ref<DataTable> back;
+	back.instantiate();
+	REQUIRE(back->load(path) == OK);
+	CHECK(back->get_key_column() == StringName("Level"));
+	CHECK(back->get_column_type(back->find_column("Level")) == Variant::INT);
+	CHECK(int(back->get_value(2, "hp")) == 20);
+	CHECK(back->find_row(10) == 2);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and rename_column()") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_column("hp", Variant::INT);
+	table->add_row(Dictionary{ { "name", "a" }, { "hp", 1 } });
+	table->add_row(Dictionary{ { "name", "b" }, { "hp", 2 } });
+	table->set_key_column("name");
+	CHECK(table->find_row("b") == 1);
+	table->set_key_column(StringName());
+	table->add_column("label", Variant::STRING);
+	table->set_cell(0, 2, "x");
+	table->set_cell(1, 2, "y");
+	table->set_key_column("label");
+	CHECK(table->find_row("y") == 1);
+	table->rename_column(2, "title");
+	CHECK(table->get_key_column() == StringName("title"));
+	CHECK(table->find_row("x") == 0);
+}
+
+TEST_CASE("[DataTable][Formats] An int key keeps its type through a .gdtable file") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("hp", Variant::INT);
+	table->add_row(Dictionary{ { "id", 7 }, { "hp", 10 } });
+	table->add_row(Dictionary{ { "id", 12 }, { "hp", 20 } });
+	table->set_key_column("id");
+	const String path = TestUtils::get_temp_path("int_key_typed.gdtable");
+	REQUIRE(table->save(path) == OK);
+	Ref<DataTable> back;
+	back.instantiate();
+	REQUIRE(back->load(path) == OK);
+	CHECK(back->get_key_column() == StringName("id"));
+	CHECK(back->get_column_type(back->find_column("id")) == Variant::INT);
+	CHECK(back->find_row(12) == 1);
+	CHECK(int(back->get_value(7, "hp")) == 10);
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[DataTableReader] The key column of a keyed file") {
@@ -304,8 +352,5 @@ TEST_CASE("[DataTable][Formats] create_matrix() with duplicate and non-convertib
 	CHECK(bad->find_row(3) == 2);
 	CHECK(bad->find_row("abc") == -1);
 }
-
-#ifdef MODULE_SQLITE_ENABLED
-#endif
 
 } // namespace TestDataTableFormats
