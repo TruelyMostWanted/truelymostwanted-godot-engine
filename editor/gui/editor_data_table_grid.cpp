@@ -140,26 +140,17 @@ Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
-String EditorDataTableGrid::_get_column_title(int p_column) const {
-	const String name = DataTableGrid::_get_column_title(p_column);
-	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
-	if (!names || file.is_null() || file->get_location().kind != SNAME("resource") || Object::cast_to<LocalizationCatalog>(file->get_resource().ptr())) {
-		return name;
-	}
-	return names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style());
-}
-
 Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
-	const DataFileTable *source = file.ptr();
+	const EditorDataTable *source = file.ptr();
 	if (!source) {
 		return Color(0, 0, 0, 0);
 	}
 	switch (source->get_cell_state(p_row, p_column)) {
-		case DataFileTable::CELL_STATE_INVALID:
+		case EditorDataTable::CELL_STATE_INVALID:
 			return get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-		case DataFileTable::CELL_STATE_MISSING:
+		case EditorDataTable::CELL_STATE_MISSING:
 			return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-		case DataFileTable::CELL_STATE_MODIFIED:
+		case EditorDataTable::CELL_STATE_MODIFIED:
 			return get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
 		default:
 			return Color(0, 0, 0, 0);
@@ -180,9 +171,9 @@ Color EditorDataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	if (color.a > 0) {
 		return color;
 	}
-	const DataFileTable *source = file.ptr();
+	const EditorDataTable *source = file.ptr();
 	// Invalid values stay readable in the error color; gaps and pending edits are marked by their background.
-	return source && source->get_cell_state(p_row, p_column) == DataFileTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
+	return source && source->get_cell_state(p_row, p_column) == EditorDataTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
 }
 
 String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
@@ -190,7 +181,7 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	if (!tooltip.is_empty()) {
 		return tooltip;
 	}
-	const DataFileTable *source = file.ptr();
+	const EditorDataTable *source = file.ptr();
 	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
 		return TTR("Nested data, read-only. Double-click selects it in the Tree dock.");
 	}
@@ -205,7 +196,7 @@ Node *EditorDataTableGrid::_get_scene_root() const {
 // embedded resource); nodes of the Scene dock write their path relative to the scene root into a NodePath
 // column, and their text (the `text` property, if the node has one) or else their path into a text column.
 Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
-	const DataFileTable *source = file.ptr();
+	const EditorDataTable *source = file.ptr();
 	if (source && source->is_cell_read_only(p_row, p_column)) {
 		return Variant();
 	}
@@ -256,7 +247,7 @@ void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	DataTableGrid::set_table(p_table);
 }
 
-void EditorDataTableGrid::set_source(const Ref<DataFileTable> &p_file) {
+void EditorDataTableGrid::set_source(const Ref<EditorDataTable> &p_file) {
 	set_table(p_file.is_valid() ? p_file->get_table() : Ref<DataTable>());
 	file = p_file;
 }

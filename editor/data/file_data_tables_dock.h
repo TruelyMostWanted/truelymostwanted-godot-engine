@@ -35,8 +35,8 @@
 #include "core/io/data_table_validation.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
-#include "editor/data/data_file_table.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/plugins/editor_plugin.h"
@@ -81,7 +81,7 @@ public:
 // shows the text read-only (sort, filter, search and copy still work), Edit Mode edits through the DataOperation steps of the dock on the
 // history of the document, so the Script tab follows every change and Ctrl+Z reaches both. Opens by selecting a file.
 //
-// A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
+// A table is a list of records (EditorDataTable::find_tables()); columns are the variables of all records in order of first
 // appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
 // YAML too (#870), is a TextDataFile: the dock reads and writes the file itself. A binary layout file (`.bin`) has no
 // text: it is always edited here, through its BinaryLayout, and Save writes its records.
@@ -138,13 +138,13 @@ private:
 		// no modes; its records are edited here and written by Save.
 		Ref<Resource> binary;
 		int history_id = 0;
-		Vector<DataFileTable::Location> locations;
-		HashMap<String, Ref<DataFileTable>> tables;
+		Vector<EditorDataTable::Location> locations;
+		HashMap<String, Ref<EditorDataTable>> tables;
 		String table_id; // The shown table.
 		Ref<DataLayout> layout;
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
-		bool too_large = false; // DataFileTable::is_too_large(): listed with a notice, never read into a table.
+		bool too_large = false; // EditorDataTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
 	static inline FileDataTablesDock *singleton = nullptr;
@@ -217,7 +217,7 @@ private:
 	void _reload_binary(OpenFile &p_file);
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
-	Ref<DataFileTable> _get_table() const;
+	Ref<EditorDataTable> _get_table() const;
 	bool _is_edit_mode() const;
 	bool _can_edit(const Callable &p_replay = Callable()); // p_replay: the edit, run again after "Edit Anyway".
 	Callable comment_replay;
@@ -238,7 +238,7 @@ private:
 	void _validate();
 	Ref<Texture2D> _get_kind_icon(const String &p_kind);
 
-	void _open_table(OpenFile &p_file, const DataFileTable::Location &p_location);
+	void _open_table(OpenFile &p_file, const EditorDataTable::Location &p_location);
 	void _close_file(int p_index);
 	void _resource_changed();
 	void _document_changed(int p_mode);
@@ -313,7 +313,7 @@ public:
 	static bool fits_type(const Variant &p_value, Variant::Type p_type);
 	// The text after a column name: the type, `path` for a file path.
 	static String get_type_suffix(Variant::Type p_type, DataLayoutColumn::ColumnKind p_kind);
-	// The columns of a layout as the type hints of DataFileTable.
+	// The columns of a layout as the type hints of EditorDataTable.
 	static Ref<DataTableSchema> layout_to_schema(const Ref<DataLayout> &p_layout);
 	// A layout with one column per column of the table (name and type).
 	static Ref<DataLayout> layout_from_table(const Ref<DataTable> &p_table);
@@ -326,17 +326,17 @@ public:
 	// keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK applies it. Without an editor
 	// (unit tests) nothing asks. `p_do_also` runs before the operation and `p_undo_also` after a refused one; both join the same
 	// action (a DataLayout column that follows Change Type, #823).
-	static bool edit_apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
+	static bool edit_apply(int p_history_id, const String &p_name, const Ref<EditorDataTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; false (nothing recorded)
 	// when there are none. An edit of the cell of the newest step merges into that step (UndoRedo MERGE_ENDS).
-	static bool edit_set_cells(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	static bool edit_set_cells(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
 	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
-	static int edit_insert_row(int p_history_id, const Ref<DataFileTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
-	static void edit_remove_rows(int p_history_id, const Ref<DataFileTable> &p_table, const PackedInt32Array &p_rows);
-	static void edit_add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
-	static void edit_remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);
-	static void edit_rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
-	static void edit_retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
+	static int edit_insert_row(int p_history_id, const Ref<EditorDataTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
+	static void edit_remove_rows(int p_history_id, const Ref<EditorDataTable> &p_table, const PackedInt32Array &p_rows);
+	static void edit_add_column(int p_history_id, const Ref<EditorDataTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
+	static void edit_remove_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column);
+	static void edit_rename_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, const StringName &p_name);
+	static void edit_retype_column(int p_history_id, const Ref<EditorDataTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);
@@ -362,7 +362,7 @@ public:
 	// shown instead of a table (empty while a table is shown).
 	Button *get_tool_button(Tool p_tool) const;
 	FileDataTablesGrid *get_grid() const { return grid; }
-	Ref<DataFileTable> get_shown_table() const { return _get_table(); }
+	Ref<EditorDataTable> get_shown_table() const { return _get_table(); }
 	String get_status_text() const;
 	String get_empty_text() const;
 

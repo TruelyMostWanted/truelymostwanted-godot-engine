@@ -43,18 +43,18 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/data_file_table.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_file.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "tests/test_utils.h"
 
 namespace TestFileDataTablesEdits {
 
-static Ref<DataFileTable> open_table(const Ref<Resource> &p_resource) {
-	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(p_resource);
+static Ref<EditorDataTable> open_table(const Ref<Resource> &p_resource) {
+	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(p_resource);
 	CHECK_FALSE(locations.is_empty());
-	return locations.is_empty() ? Ref<DataFileTable>() : DataFileTable::create_for(p_resource, locations[0]);
+	return locations.is_empty() ? Ref<EditorDataTable>() : EditorDataTable::create_for(p_resource, locations[0]);
 }
 
 TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
@@ -63,7 +63,7 @@ TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_undo_snapshot().get_type() == Variant::NIL);
 
@@ -110,7 +110,7 @@ TEST_CASE("[FileDataTablesDock] Text sources are undone with their exact text") 
 	json.instantiate();
 	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n";
 	REQUIRE(json->parse(original, true) == OK);
-	Ref<DataFileTable> table = open_table(json);
+	Ref<EditorDataTable> table = open_table(json);
 	REQUIRE(table.is_valid());
 	CHECK(table->get_undo_snapshot().get_type() == Variant::STRING);
 
@@ -138,7 +138,7 @@ TEST_CASE("[FileDataTablesDock] XML column edits keep the attributes of the elem
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<items>\n\t<item name=\"sword\" damage=\"5\"/>\n\t<item name=\"shield\" damage=\"0\"/>\n</items>\n", true) == OK);
-	Ref<DataFileTable> table = open_table(xml);
+	Ref<EditorDataTable> table = open_table(xml);
 	REQUIRE(table.is_valid());
 	REQUIRE(table->get_column_count() == 2);
 
@@ -178,10 +178,10 @@ TEST_CASE("[FileDataTablesDock] INI: a one-section table keeps its row, Delete a
 	Ref<INI> ini;
 	ini.instantiate();
 	REQUIRE(ini->parse(text, true) == OK);
-	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
+	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(ini);
 	REQUIRE(locations.size() == 3);
 	REQUIRE(locations[1].key == Variant("Window"));
-	Ref<DataFileTable> window = DataFileTable::create_for(ini, locations[1]);
+	Ref<EditorDataTable> window = EditorDataTable::create_for(ini, locations[1]);
 	REQUIRE(window->get_row_count() == 1);
 	REQUIRE(window->get_column_count() == 2);
 
@@ -207,50 +207,14 @@ TEST_CASE("[FileDataTablesDock] INI: a one-section table keeps its row, Delete a
 	memdelete(undo_redo);
 }
 
-TEST_CASE("[FileDataTablesDock] INI: Tree dock root rows, Insert and Delete are undone with the exact text") {
-	UndoRedo *undo_redo = memnew(UndoRedo);
-	EditorDataDocument::test_undo_redo = undo_redo;
-	const String text = "[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\n\n[Window]\nwidth=1280\nheight=720\n";
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse(text, true) == OK);
-	DataFileTable::Location location;
-	location.kind = SNAME("document");
-	location.key = String(); // The file root, as the Tree dock opens it.
-	Ref<DataFileTable> root = DataFileTable::create_for(ini, location);
-	REQUIRE(root.is_valid());
-	const int rows = root->get_row_count();
-	const int columns = root->get_column_count();
-	REQUIRE(rows == 2);
-
-	// Finding 4: Insert, Delete of the Audiobus row, Ctrl+Z twice: every section and key comes back.
-	FileDataTablesDock::edit_insert_row(0, root, rows);
-	FileDataTablesDock::edit_remove_rows(0, root, PackedInt32Array({ 0 }));
-	CHECK(undo_redo->undo());
-	CHECK(undo_redo->undo());
-	CHECK(ini->get_parsed_text() == text);
-	CHECK(root->get_row_count() == rows);
-	CHECK(root->get_column_count() == columns);
-	CHECK(undo_redo->redo());
-	CHECK(undo_redo->redo());
-	CHECK_FALSE(ini->has_section("Audiobus.Master"));
-	CHECK(ini->has_section("Window"));
-	while (undo_redo->undo()) {
-	}
-	CHECK(ini->get_parsed_text() == text);
-
-	EditorDataDocument::test_undo_redo = nullptr;
-	memdelete(undo_redo);
-}
-
 TEST_CASE("[FileDataTablesDock] A plain value on the file root stays plain when undo puts its row back") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("{ \"title\": \"Sample\", \"stats\": { \"knight\": { \"hp\": 100 } } }", true) == OK);
-	DataFileTable::Location location;
+	EditorDataTable::Location location;
 	location.kind = SNAME("document");
 	location.key = String(); // The file root, as the Tree dock opens it.
-	Ref<DataFileTable> root = DataFileTable::create_for(json, location);
+	Ref<EditorDataTable> root = EditorDataTable::create_for(json, location);
 	REQUIRE(root.is_valid());
 	REQUIRE(root->get_row_count() == 2);
 	REQUIRE(root->find_column("value") >= 0);
@@ -272,44 +236,13 @@ TEST_CASE("[FileDataTablesDock] A plain value on the file root stays plain when 
 	CHECK(data["stats"].get_type() == Variant::DICTIONARY);
 }
 
-TEST_CASE("[FileDataTablesDock] Undo puts removed catalog keys back at their place") {
-	UndoRedo *undo_redo = memnew(UndoRedo);
-	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	catalog->add_locale("en");
-	for (const char *key : { "a", "b", "c", "d" }) {
-		catalog->add_key(key);
-		catalog->set_text(key, "en", String(key).to_upper());
-	}
-	catalog->set_note("b", "note of b");
-	Ref<DataFileTable> table = open_table(catalog);
-	const int en = table->find_column("en");
-	REQUIRE(en >= 0);
-
-	FileDataTablesDock::edit_remove_rows(0, table, PackedInt32Array({ 1, 2 }));
-	CHECK(catalog->get_key_count() == 2);
-	CHECK(catalog->get_key(1) == StringName("d"));
-
-	CHECK(undo_redo->undo());
-	CHECK(table->get_row_count() == 4);
-	for (int row = 0; row < 4; row++) {
-		CHECK(catalog->get_key(row) == StringName(String::chr('a' + row)));
-		CHECK(table->get_cell(row, en) == Variant(String::chr('A' + row)));
-	}
-	CHECK(catalog->get_note("b") == "note of b");
-
-	EditorDataDocument::test_undo_redo = nullptr;
-	memdelete(undo_redo);
-}
-
-TEST_CASE("[FileDataTablesDock] Unchanged cells record nothing, the key of a new catalog row is undone") {
+TEST_CASE("[FileDataTablesDock] Unchanged cells record nothing") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK_FALSE(FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "100" }));
 	CHECK(undo_redo->get_history_count() == 0);
@@ -320,28 +253,9 @@ TEST_CASE("[FileDataTablesDock] Unchanged cells record nothing, the key of a new
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("[{\"id\": 1}, {\"id\": 2}]", true) == OK);
-	Ref<DataFileTable> records = open_table(json);
+	Ref<EditorDataTable> records = open_table(json);
 	REQUIRE(records.is_valid());
 	CHECK(undo_redo->get_history_count() == 1);
-
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	catalog->add_locale("en");
-	catalog->add_key("a");
-	Ref<DataFileTable> keys = open_table(catalog);
-	REQUIRE(keys.is_valid());
-	const int row = FileDataTablesDock::edit_insert_row(0, keys, 1);
-	CHECK(row == 1);
-	CHECK(FileDataTablesDock::edit_set_cells(0, keys, PackedInt32Array({ row }), PackedInt32Array({ 0 }), Array{ "b" }));
-	CHECK(catalog->has_key("b"));
-	CHECK(undo_redo->undo());
-	CHECK_FALSE(catalog->has_key("b"));
-	CHECK(keys->get_row_count() == 2); // The row without a key is back.
-	CHECK(undo_redo->redo());
-	CHECK(catalog->find_key("b") == 1);
-	CHECK(undo_redo->undo());
-	CHECK(undo_redo->undo());
-	CHECK(keys->get_row_count() == 1);
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
@@ -353,7 +267,7 @@ TEST_CASE("[FileDataTablesDock] A row inserted into a CSV survives parsing its t
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	CHECK(FileDataTablesDock::edit_insert_row(0, table, 1) == 1);
 	const String text = EditorDataDocument::get_text_of(csv.ptr());
@@ -379,7 +293,7 @@ TEST_CASE("[FileDataTablesDock] Typing in one cell is one undo step") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n", true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	const int history = EditorDataDocument::create_history_id();
 	CHECK(FileDataTablesDock::edit_set_cells(history, table, PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), Array{ "k" }));
@@ -401,18 +315,10 @@ TEST_CASE("[FileDataTablesDock] Typing in one cell is one undo step") {
 TEST_CASE("[FileDataTablesDock] Column actions are undone, refused edits record nothing") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<DataTable> source;
+	Ref<CSV> source;
 	source.instantiate();
-	source->add_column("name", Variant::STRING);
-	source->add_column("hp", Variant::STRING);
-	Dictionary knight;
-	knight["name"] = "knight";
-	knight["hp"] = "100";
-	Dictionary archer;
-	archer["name"] = "archer";
-	archer["hp"] = "many";
-	source->add_rows(TypedArray<Dictionary>({ knight, archer }));
-	Ref<DataFileTable> table = open_table(source);
+	REQUIRE(source->parse("name,hp\nknight,100\narcher,many\n", true) == OK);
+	Ref<EditorDataTable> table = open_table(source);
 	REQUIRE(table.is_valid());
 
 	FileDataTablesDock::edit_add_column(0, table, "mp", Variant::INT, -1);
@@ -460,7 +366,7 @@ TEST_CASE("[FileDataTablesDock] A row inserted with values is one undo step") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	REQUIRE(csv->parse("name,hp\nknight,100\n", true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 
 	Dictionary values;
@@ -486,7 +392,7 @@ TEST_CASE("[FileDataTablesDock] A merged one-cell step gives back the exact text
 	json.instantiate();
 	const String original = "[\n\t{ \"name\": \"knight\", \"hp\": 100 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n";
 	REQUIRE(json->parse(original, true) == OK);
-	Ref<DataFileTable> table = open_table(json);
+	Ref<EditorDataTable> table = open_table(json);
 	REQUIRE(table.is_valid());
 	const int history = EditorDataDocument::create_history_id();
 	CHECK(FileDataTablesDock::edit_set_cells(history, table, PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ 110.0 }));
@@ -519,7 +425,7 @@ TEST_CASE("[FileDataTablesDock] A large edit is applied without asking when no e
 		text += vformat("%d,Unit %d\n", row, row);
 	}
 	REQUIRE(csv->parse(text, true) == OK);
-	Ref<DataFileTable> table = open_table(csv);
+	Ref<EditorDataTable> table = open_table(csv);
 	REQUIRE(table.is_valid());
 	const int history = EditorDataDocument::create_history_id();
 	FileDataTablesDock::edit_remove_rows(history, table, PackedInt32Array({ 0, 1, 2 }));

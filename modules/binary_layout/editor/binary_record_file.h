@@ -33,7 +33,7 @@
 #include "../binary_layout.h"
 
 #include "core/io/resource_loader.h"
-#include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_table.h"
 
 // A binary layout file (`.bin`) in the editor (#873, T7 of #874): the Tables dock shows its records once a BinaryLayout is
 // assigned (#819); without one only its size. Editor only, internal. Loading it reads nothing: the records are read when
@@ -102,8 +102,8 @@ public:
 
 // The table source of a BinaryRecordFile (kind `binary`): one column per field of the layout, typed by its kind. A value
 // that does not fit its field is refused on write-back with the reason; the table is read again.
-class BinaryFileTable : public DataFileTable {
-	GDCLASS(BinaryFileTable, DataFileTable);
+class BinaryRecordTable : public EditorDataTable {
+	GDCLASS(BinaryRecordTable, EditorDataTable);
 
 protected:
 	virtual void _load() override;

@@ -36,6 +36,7 @@
 
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "editor/data/editor_data_document.h"
 
 // BinaryRecordFile
 
@@ -232,9 +233,9 @@ bool ResourceFormatLoaderBinaryRecordFile::recognize_path(const String &p_path, 
 	return ResourceFormatLoader::recognize_path(p_path, p_for_type) && FileAccess::exists(BinaryRecordFile::get_default_layout_path(p_path));
 }
 
-// BinaryFileTable
+// BinaryRecordTable
 
-Variant::Type BinaryFileTable::get_kind_type(BinaryLayout::FieldKind p_kind) {
+Variant::Type BinaryRecordTable::get_kind_type(BinaryLayout::FieldKind p_kind) {
 	switch (p_kind) {
 		case BinaryLayout::FIELD_FLOAT32:
 		case BinaryLayout::FIELD_FLOAT64:
@@ -255,9 +256,9 @@ Variant::Type BinaryFileTable::get_kind_type(BinaryLayout::FieldKind p_kind) {
 	}
 }
 
-void BinaryFileTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
+void BinaryRecordTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_locations) {
 	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(p_resource.ptr());
-	if (!file || file->get_file_size() > get_max_file_size() || !file->is_readable()) {
+	if (!file || file->get_file_size() > EditorDataDocument::get_max_file_size() || !file->is_readable()) {
 		return; // Too large to read here, no layout, or one that does not read the file: the dock says why.
 	}
 	Location found;
@@ -267,7 +268,7 @@ void BinaryFileTable::find(const Ref<Resource> &p_resource, Vector<Location> &r_
 	r_locations.push_back(found);
 }
 
-void BinaryFileTable::_load() {
+void BinaryRecordTable::_load() {
 	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(resource.ptr());
 	LocalVector<StringName> names;
 	LocalVector<Variant::Type> types;
@@ -282,7 +283,7 @@ void BinaryFileTable::_load() {
 	_fill(names, types, file ? file->get_records() : Array());
 }
 
-void BinaryFileTable::_commit() {
+void BinaryRecordTable::_commit() {
 	BinaryRecordFile *file = Object::cast_to<BinaryRecordFile>(resource.ptr());
 	ERR_FAIL_NULL(file);
 	Array rows;

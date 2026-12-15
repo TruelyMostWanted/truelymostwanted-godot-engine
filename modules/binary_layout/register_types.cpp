@@ -44,8 +44,8 @@
 #include "editor/binary_record_file.h"
 #include "editor/data/editor_data_formats.h"
 
-static Ref<DataFileTable> _create_binary_file_table() {
-	return memnew(BinaryFileTable);
+static Ref<EditorDataTable> _create_binary_record_table() {
+	return memnew(BinaryRecordTable);
 }
 
 static Ref<ResourceFormatLoaderBinaryRecordFile> resource_loader_binary_record_file;
@@ -58,7 +58,7 @@ void initialize_binary_layout_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(BinaryRecordFile);
 		resource_loader_binary_record_file.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_binary_record_file);
-		DataFileTable::register_source("binary", &BinaryFileTable::find, &_create_binary_file_table);
+		EditorDataTable::register_source("binary", &BinaryRecordTable::find, &_create_binary_record_table);
 		GDREGISTER_INTERNAL_CLASS(BinaryEditorFormat);
 		if (EditorDataFormats::get_singleton()) {
 			EditorDataFormats::get_singleton()->register_format(Ref<BinaryEditorFormat>(memnew(BinaryEditorFormat)));

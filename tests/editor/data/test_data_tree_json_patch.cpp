@@ -40,9 +40,9 @@ TEST_FORCE_LINK(test_data_tree_json_patch)
 #include "core/object/callable_mp.h"
 #include "core/object/undo_redo.h"
 #include "core/os/os.h"
-#include "editor/data/data_file_table.h"
 #include "editor/data/data_tree_adapter.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 
 namespace TestDataTreeJSONPatch {
@@ -449,9 +449,9 @@ TEST_CASE("[DataTreeAdapter][JSON][Patch] A table edit keeps the spelling of the
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\", \"hp\": 1.50 },\n\t{ \"name\": \"archer\", \"hp\": 80 }\n]\n", true) == OK);
-	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
+	const Vector<EditorDataTable::Location> locations = EditorDataTable::find_tables(json);
 	REQUIRE_FALSE(locations.is_empty());
-	Ref<DataFileTable> table = DataFileTable::create_for(json, locations[0]);
+	Ref<EditorDataTable> table = EditorDataTable::create_for(json, locations[0]);
 	REQUIRE(table.is_valid());
 	FileDataTablesDock::edit_set_cells(0, table, PackedInt32Array({ 1 }), PackedInt32Array({ 0 }), Array{ "ranger" });
 	const String text = json->get_parsed_text();
