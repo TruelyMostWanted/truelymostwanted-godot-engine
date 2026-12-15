@@ -1,0 +1,50 @@
+name: Performance
+description: "Measure: expected against measured."
+title: "PERFORMANCE ⚡ Measure "
+labels: ["type: performance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "What is measured and which limit of the test plan it proves."
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      value: |
+        - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] Baseline measured on the base branch
+        - [ ] Expected values derived from the baseline
+        - [ ] Measured, table filled
+    validations:
+      required: true
+
+  - type: textarea
+    id: measurements
+    attributes:
+      label: "Measurements"
+      description: "Machine and build type in one line. Same actions for every row."
+      value: |
+        | Action | Expected | Measured |
+        |---|---|---|

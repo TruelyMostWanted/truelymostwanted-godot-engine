@@ -1,46 +1,38 @@
 <!--
 Title: what the PR does, issue number at the end, e.g. `Subtitles dock: timing tools (#443)`.
-Base branch: `truely-godot-engine` (not `master`, not `godotengine/godot`).
-Layout: truely/CONVENTIONS.md section 3.3. PRs to Godot itself use Godot's template, only on request.
-Agent-made PRs end with the attribution lines (Co-Authored-By) at the bottom of the description.
+Base branch: the project's working branch (project.md BASE_BRANCH), never `master` / upstream.
+Layout like godot#99404. Short: bullets, no filler. Agent-made PRs end with the attribution lines at the bottom.
 -->
 
-<!-- One or two sentences: what this PR adds or changes. -->
+<!-- One or two sentences: what this PR adds or changes, and why. -->
 
 Closes #
 
-<!--
-Main screenshot of the result, from the playtest or the wiki. Full URL:
-https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png
--->
+<!-- Main screenshot of the result (playtest or wiki), full URL. Skip for non-visual changes. -->
 
 ## Changes
 
-<!-- User-visible changes, one bullet each. Put a screenshot below each UI change. Details as sub-bullets. -->
+<!-- User-visible changes, one bullet each; a screenshot below each UI change; details as sub-bullets. -->
 
 -
 
 ## API
 
-<!-- New and changed classes, methods, properties, signals and settings. Short GDScript snippet. -->
+<!-- New and changed classes, methods, properties, signals, settings. Short snippet (GDScript; C# if it differs). -->
 
 ## Tests
 
-<!-- Counts from the local run, the guide folder in the test project, and the editor playtest issue number. -->
-
 - Unit tests:
-- Test project: `res://<guide>/` Example and Test in GDScript and C#
-- Editor playtest: `pt_<nr>` checks, no ERROR lines
+- Test project: `res://<guide>/` Example and Test (GDScript and C#)
+- Playtest: scenario `pt_<nr>`, no ERROR/WARNING lines from the feature
 
 ## Measurements
 
-<!-- Metrics from the issue, if any. Same actions before and after. Empty if not measured. -->
+<!-- Machine + build type in one line. Same actions before and after. Remove the section if nothing was measured. -->
 
 | Action | Before | After |
 |---|---|---|
 
 ## Not in this PR
 
-<!-- What is left out and why. Leave empty for release mandates: everything goes in. -->
-
--
+<!-- Known gaps with issue links. -->

@@ -1,0 +1,43 @@
+name: Finalize
+description: "Cleanup, glossary, changelog line; closes the feature."
+title: "FINALIZE 🏁 Finalize "
+labels: ["type: finalize"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "The feature is complete and can be closed."
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      value: |
+        - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] Every task of the feature closed
+        - [ ] Every acceptance box and test case met
+        - [ ] No leftovers (debug prints, TODO, dead code, unused assets)
+        - [ ] Glossary and class reference complete
+        - [ ] Changelog line in the tracker
+    validations:
+      required: true

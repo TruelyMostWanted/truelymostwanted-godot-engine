@@ -1,7 +1,7 @@
-name: Task
-description: "Work that is neither feature nor bug: tracker, release, docs, process."
-title: "CODE 💻 "
-labels: ["type: task"]
+name: Tracker
+description: "One version: date, goal and its features in working order."
+title: "TRACKER ⏱️ Track "
+labels: ["type: tracker"]
 body:
   - type: markdown
     attributes:
@@ -13,23 +13,23 @@ body:
   - type: textarea
     id: goal
     attributes:
-      label: "Goal"
-      description: "What exists when this task is done."
+      label: "Goal of this version"
+      description: "What a user can do after this release that they cannot do today. Version and planned date."
     validations:
       required: true
 
   - type: textarea
     id: checklist
     attributes:
-      label: "Checklist"
-      description: "The steps, each checkable, in order."
+      label: "Checklist: features in order"
+      description: "One line per FEATURE or EPIC, in the order they are built. Linked as sub-issues."
       value: |
-        - [ ]
+        - [ ] #
     validations:
       required: true
 
   - type: textarea
-    id: references
+    id: log
     attributes:
-      label: "References"
-      description: "Related issues and links."
+      label: "Log"
+      description: "One line per merge: kind, text, PR."

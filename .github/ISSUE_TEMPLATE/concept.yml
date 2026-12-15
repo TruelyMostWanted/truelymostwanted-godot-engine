@@ -65,11 +65,11 @@ body:
         - Scene · scene/ (nodes, resources, GUI)
         - Servers · servers/ (rendering, physics, audio, navigation, text)
         - Editor · editor/
-        - Modules · modules/ (GDScript, glTF, …)
+        - Modules · modules/ (GDScript, glTF, ...)
         - .NET · modules/mono (C# bindings)
         - Platform & drivers · platform/, drivers/
         - Third-party · thirdparty/
-        - Build & CI · SCons, .github/, misc/
+        - Build & CI · SCons, workflows, misc/
         - Tests · tests/
         - Docs · doc/ (class reference)
     validations:
