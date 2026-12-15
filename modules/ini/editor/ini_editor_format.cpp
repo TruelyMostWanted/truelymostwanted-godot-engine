@@ -236,6 +236,29 @@ void _ini_sections(const INILines &p_lines, Vector<INIBlock> &r_blocks) {
 	}
 }
 
+// The sections at the top of the tree: `[a]` and the sections under it (`[a/b]`) are one block. Empty when the sections of one
+// name are apart, a block would then split.
+Vector<INIBlock> _ini_top_sections(const Vector<INIBlock> &p_sections) {
+	Vector<INIBlock> tops;
+	for (const INIBlock &section : p_sections) {
+		const int slash = section.name.find("/");
+		const String top = slash < 0 ? section.name : section.name.substr(0, slash);
+		if (!tops.is_empty() && tops[tops.size() - 1].name == top) {
+			tops.write[tops.size() - 1].end = section.end;
+			continue;
+		}
+		for (const INIBlock &other : tops) {
+			if (other.name == top) {
+				return Vector<INIBlock>();
+			}
+		}
+		INIBlock block = section;
+		block.name = top;
+		tops.push_back(block);
+	}
+	return tops;
+}
+
 int _ini_find(const Vector<INIBlock> &p_blocks, const String &p_name) {
 	for (int i = 0; i < p_blocks.size(); i++) {
 		if (p_blocks[i].name == p_name) {
@@ -313,15 +336,17 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 		if (index < 0) {
 			return String();
 		}
+		const Vector<INIBlock> tops = _ini_top_sections(sections);
+		const int top_index = _ini_find(tops, p_edit.path[0]);
 		if (p_edit.action == EditorDataFormat::ACTION_MOVE) {
-			if (sections.size() < 2) {
+			if (tops.size() < 2 || top_index < 0) {
 				return String();
 			}
 			int keys = 0;
 			for (const Variant &key : tree.get_key_list()) {
 				keys += tree[key].get_type() == Variant::DICTIONARY ? 0 : 1;
 			}
-			return _ini_reorder(lines, sections, index, p_edit.index - keys);
+			return _ini_reorder(lines, tops, top_index, p_edit.index - keys);
 		}
 		if (p_edit.action == EditorDataFormat::ACTION_RENAME && !p_edit.key.is_empty()) {
 			const int header = [&]() {
@@ -341,12 +366,15 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 			return lines.text(0, header) + old.substr(0, open + 1) + p_edit.key + old.substr(close) + lines.text(header + 1, lines.lines.size());
 		}
 		if (p_edit.action == EditorDataFormat::ACTION_REMOVE) {
-			// The section with its keys and the blank lines after it.
-			int end = sections[index].end;
-			while (end < (int)lines.lines.size() && lines.is_blank(end) && index + 1 < sections.size()) {
+			// The section with its keys, the sections under it and the blank lines after it.
+			if (top_index < 0) {
+				return String();
+			}
+			int end = tops[top_index].end;
+			while (end < (int)lines.lines.size() && lines.is_blank(end) && top_index + 1 < tops.size()) {
 				end++;
 			}
-			return lines.text(0, sections[index].start) + lines.text(end, lines.lines.size());
+			return lines.text(0, tops[top_index].start) + lines.text(end, lines.lines.size());
 		}
 		return String();
 	}
