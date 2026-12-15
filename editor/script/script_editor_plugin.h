@@ -153,6 +153,23 @@ class FindInFiles;
 class TextFile;
 class ShaderCreateDialog;
 
+// Truely (#871): the tab of a data file or another text file of the last session that was not selected yet. It is no
+// ScriptEditorBase, so whatever works on open editors (Save All, reloading, closing) leaves it alone; the file is read when the
+// tab is selected.
+class ScriptEditorUnloadedFile : public Control {
+	GDCLASS(ScriptEditorUnloadedFile, Control);
+
+protected:
+	void _notification(int p_what);
+
+public:
+	String path;
+	String type; // The class of the file, for its icon.
+	Callable load_request; // Called with the id of this tab when it is shown.
+
+	Ref<Texture2D> get_icon() const;
+};
+
 class DocumentEditorContainer : public MarginContainer {
 	GDCLASS(DocumentEditorContainer, MarginContainer);
 
@@ -340,6 +357,10 @@ class DocumentEditorContainer : public MarginContainer {
 
 	// Truely (#871): false for a data file a dock still holds (D5).
 	bool _asks_before_close(ScriptEditorBase *p_seb);
+	// Truely (#871): adds the tab of a file that is read on its first selection; false for a file that is read at the start.
+	bool _add_unloaded_file(const String &p_path, bool p_is_resource);
+	void _unloaded_file_shown(ObjectID p_unloaded);
+	void _load_unloaded_file(int p_idx);
 	void _ask_close_current_unsaved_tab(ScriptEditorBase *p_seb);
 
 	bool pending_auto_reload = false;

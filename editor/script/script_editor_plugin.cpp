@@ -190,6 +190,8 @@ void DocumentList::_notification(int p_what) {
 					item.icon = seb->get_theme_icon();
 				} else if (eh) {
 					item.icon = help_icon;
+				} else if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(editor)) {
+					item.icon = unloaded->get_icon();
 				}
 			}
 			_update_item_list();
@@ -512,6 +514,10 @@ void DocumentList::update_list() {
 
 			item.tooltip = tooltip;
 			item.icon = help_icon;
+		}
+		if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(editor)) {
+			item.tooltip = unloaded->path;
+			item.icon = unloaded->get_icon();
 		}
 
 		items.push_back(item);
@@ -1118,6 +1124,10 @@ void DocumentEditorContainer::_go_to_tab(int p_idx, bool p_save_history) {
 	if (restoring_layout) {
 		return;
 	}
+	if (Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(p_idx))) {
+		_load_unloaded_file(p_idx); // Comes back here with the loaded file.
+		return;
+	}
 	if (ScriptEditorBase *current = _get_current_editor()) {
 		if (current->is_unsaved()) {
 			current->apply_code();
@@ -1167,6 +1177,65 @@ void DocumentEditorContainer::_go_to_tab(int p_idx, bool p_save_history) {
 
 	c->set_meta("__editor_pass", ++edit_pass);
 	_update_history_arrows();
+}
+
+// Truely (#871): data files and other text files of the last session are listed, but read only when they are selected.
+
+void ScriptEditorUnloadedFile::_notification(int p_what) {
+	// Also shown by other ways than a click in the list, for example when the tab next to it closes.
+	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && is_visible_in_tree() && load_request.is_valid()) {
+		load_request.call_deferred(get_instance_id());
+	}
+}
+
+Ref<Texture2D> ScriptEditorUnloadedFile::get_icon() const {
+	return EditorNode::get_singleton()->get_class_icon(type, "TextFile");
+}
+
+bool DocumentEditorContainer::_add_unloaded_file(const String &p_path, bool p_is_resource) {
+	const String type = p_is_resource ? ResourceLoader::get_resource_type(p_path) : String("TextFile");
+	if (type != JSON::get_class_static() && !ClassDB::is_parent_class(type, TextFile::get_class_static())) {
+		return false; // Scripts are always read: breakpoints and reloading need them.
+	}
+	ScriptEditorUnloadedFile *unloaded = memnew(ScriptEditorUnloadedFile);
+	unloaded->path = p_path;
+	unloaded->type = type;
+	unloaded->load_request = callable_mp(this, &DocumentEditorContainer::_unloaded_file_shown);
+	tab_container->add_child(unloaded);
+	return true;
+}
+
+void DocumentEditorContainer::_unloaded_file_shown(ObjectID p_unloaded) {
+	ScriptEditorUnloadedFile *unloaded = ObjectDB::get_instance<ScriptEditorUnloadedFile>(p_unloaded);
+	if (unloaded && tab_container->get_current_tab_control() == unloaded) {
+		_go_to_tab(tab_container->get_current_tab(), true);
+	}
+}
+
+void DocumentEditorContainer::_load_unloaded_file(int p_idx) {
+	ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(p_idx));
+	ERR_FAIL_NULL(unloaded);
+	const ObjectID id = unloaded->get_instance_id();
+	const String path = unloaded->path;
+	Ref<Resource> file;
+	if (FileAccess::exists(path)) {
+		if (_get_recognized_extensions().find(path.get_extension())) {
+			file = ResourceLoader::load(path);
+		} else {
+			file = _load_text_file(path, nullptr);
+		}
+	}
+	if (file.is_valid() && edit(file, !grab_focus_block) && !ObjectDB::get_instance(id)) {
+		return; // edit() put the editor in the place of the unloaded tab.
+	}
+	// Deleted since the start, read as another kind of resource, or opened in an external editor.
+	unloaded = ObjectDB::get_instance<ScriptEditorUnloadedFile>(id);
+	if (unloaded) {
+		_close_tab(tab_container->get_tab_idx_from_control(unloaded), false);
+	}
+	if (file.is_null()) {
+		_show_error_dialog(path);
+	}
 }
 
 void DocumentEditorContainer::_add_recent_script(const String &p_path) {
@@ -1288,6 +1357,8 @@ void DocumentEditorContainer::_close_tab(int p_idx, bool p_save) {
 				ScriptEditor::get_singleton()->notify_script_close(scr);
 			}
 		}
+	} else if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tselected)) {
+		previous_scripts.push_back(unloaded->path);
 	}
 
 	// Roll back to previous tab instead of just previous history state
@@ -2593,6 +2664,15 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 
 	grab_focus_block = !p_grab_focus;
 	tab_container->add_child(seb);
+	for (int i = 0; i < tab_container->get_tab_count(); i++) {
+		// Truely (#871): the file takes the place of its tab that was not read yet.
+		ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
+		if (unloaded && unloaded->path == p_resource->get_path()) {
+			tab_container->move_child(seb, i);
+			memdelete(unloaded);
+			break;
+		}
+	}
 	grab_focus_block = false;
 
 	if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(seb)) {
@@ -2626,7 +2706,7 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 
 	_update_filenames();
 	grab_focus_block = !p_grab_focus;
-	_go_to_tab(tab_container->get_tab_count() - 1);
+	_go_to_tab(tab_container->get_tab_idx_from_control(seb));
 	ensure_select_current();
 	grab_focus_block = false;
 	_add_recent_script(p_resource->get_path());
@@ -3231,6 +3311,15 @@ void DocumentEditorContainer::_update_filenames() {
 			full_paths.push_back(name);
 			disambiguated_names.push_back(name);
 		}
+		if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(editor)) {
+			const String &path = unloaded->path;
+			const String dir = path.get_base_dir().get_file();
+			const bool with_dir = document_display_name_mode == DISPLAY_DIR_AND_NAME && !dir.is_empty();
+			unsaved.push_back(false);
+			locked.push_back(false);
+			full_paths.push_back(path);
+			disambiguated_names.push_back(document_display_name_mode == DISPLAY_FULL_PATH ? path : (with_dir ? dir.path_join(path.get_file()) : path.get_file()));
+		}
 	}
 
 	EditorNode::disambiguate_filenames(full_paths, disambiguated_names);
@@ -3252,6 +3341,12 @@ void DocumentEditorContainer::_update_filenames() {
 }
 
 void DocumentEditorContainer::_files_moved(const String &p_old_file, const String &p_new_file) {
+	for (int i = 0; i < tab_container->get_tab_count(); i++) {
+		ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
+		if (unloaded && unloaded->path == p_old_file) {
+			unloaded->path = p_new_file;
+		}
+	}
 	if (!script_editor_cache->has_section(p_old_file)) {
 		return;
 	}
@@ -3285,6 +3380,10 @@ void DocumentEditorContainer::_file_removed(const String &p_removed_file) {
 		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(i));
 		if (seb && seb->edited_file_data.path == p_removed_file) {
 			// The script is deleted with no undo, so just close the tab.
+			_close_tab(i, false);
+		}
+		const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
+		if (unloaded && unloaded->path == p_removed_file) {
 			_close_tab(i, false);
 		}
 	}
@@ -3500,6 +3599,10 @@ void DocumentEditorContainer::sort_document_editors() {
 			item.category = document_sort_group_help_pages ? 1 : 0;
 			item.sort_key = name.to_lower();
 		}
+		if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(editor)) {
+			item.category = 0;
+			item.sort_key = document_sort_by_mode == SORT_BY_PATH ? unloaded->path : unloaded->path.get_file().to_lower();
+		}
 		sort_items.push_back(item);
 	}
 
@@ -3560,6 +3663,14 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 			} else {
 				continue;
 			}
+		}
+
+		// Truely (#871): data files and other text files are read when they are selected.
+		if (path.is_resource_file() && _add_unloaded_file(path, is_script)) {
+			if (!script_info.is_empty()) {
+				script_editor_cache->set_value(path, "state", script_info["state"]);
+			}
+			continue;
 		}
 
 		if (is_script) {
@@ -3641,7 +3752,8 @@ void DocumentEditorContainer::set_window_layout(Ref<ConfigFile> p_layout) {
 		// If the selected script is not in the list of open scripts, select nothing.
 		for (int i = 0; i < tab_container->get_tab_count() && !selected_script.is_empty(); i++) {
 			ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(i));
-			if (seb && seb->get_edited_resource()->get_path() == selected_script) {
+			const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
+			if ((seb && seb->get_edited_resource()->get_path() == selected_script) || (unloaded && unloaded->path == selected_script)) {
 				_go_to_tab(i, true);
 				selected_saved_history = true;
 				break;
@@ -3687,6 +3799,13 @@ void DocumentEditorContainer::get_window_layout(Ref<ConfigFile> p_layout) {
 
 		if (EditorHelp *eh = Object::cast_to<EditorHelp>(tab_container->get_tab_control(i))) {
 			helps.push_back(eh->get_class());
+		}
+
+		if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i))) {
+			if (tab_container->get_current_tab() == i) {
+				selected_script = unloaded->path;
+			}
+			scripts.push_back(unloaded->path);
 		}
 	}
 
