@@ -75,8 +75,8 @@ Ref<Resource> XMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }
 
-// The value patch (#879): the value of an attribute or the text of an element is located by its path in the text and replaced
-// on its own, so the declaration, comments, indentation and the quotes of the other attributes stay as they were written.
+// The value patch (#879): the value or the name of an attribute, the text or the tag of an element is located by its path in the
+// text and replaced on its own, so the declaration, comments, indentation and the quotes of the other attributes stay as they were written.
 namespace {
 
 // True if both element trees have the same names, attributes and children (the cached `text` of an element is not compared).
@@ -102,8 +102,16 @@ bool _xml_same_tree(const Variant &p_a, const Variant &p_b) {
 	return true;
 }
 
-// The bytes of the attribute value `p_name` of the tag that starts at `p_start`, without the quotes.
-bool _xml_attribute_span(const uint8_t *p_bytes, int64_t p_size, int64_t p_start, const String &p_name, int64_t &r_begin, int64_t &r_end, uint8_t &r_quote) {
+// The bytes a patch replaces.
+struct XMLSpan {
+	int64_t begin = 0;
+	int64_t end = 0;
+	int64_t closing = -1; // The tag of an element: where its name starts in the closing tag, -1 without one.
+	bool is_attribute = false;
+};
+
+// The attribute `p_name` of the tag that starts at `p_start`: its name, or its value without the quotes.
+bool _xml_attribute_span(const uint8_t *p_bytes, int64_t p_size, int64_t p_start, const String &p_name, bool p_rename, XMLSpan &r_span) {
 	int64_t i = p_start + 1;
 	const CharString wanted = p_name.utf8();
 	while (i < p_size && p_bytes[i] != ' ' && p_bytes[i] != '\t' && p_bytes[i] != '\n' && p_bytes[i] != '\r' && p_bytes[i] != '>' && p_bytes[i] != '/') {
@@ -143,9 +151,9 @@ bool _xml_attribute_span(const uint8_t *p_bytes, int64_t p_size, int64_t p_start
 			return false;
 		}
 		if (name_end - name_start == wanted.length() && memcmp(p_bytes + name_start, wanted.get_data(), wanted.length()) == 0) {
-			r_begin = value_start;
-			r_end = i;
-			r_quote = quote;
+			r_span.begin = p_rename ? name_start : value_start;
+			r_span.end = p_rename ? name_end : i;
+			r_span.is_attribute = true;
 			return true;
 		}
 		i++;
@@ -153,12 +161,34 @@ bool _xml_attribute_span(const uint8_t *p_bytes, int64_t p_size, int64_t p_start
 	return false;
 }
 
-// Walks the element the parser stands on along `p_path` (`children`, index, ... then `attributes`, name or a text child).
-bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, const PackedStringArray &p_path, int p_pos, int64_t &r_begin, int64_t &r_end, bool &r_attribute, uint8_t &r_quote) {
-	const int64_t start = p_parser.get_node_offset();
+// Where the tag the parser stands on starts: the offset of the node counts the white space before it.
+int64_t _xml_tag_start(const XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size) {
+	int64_t start = p_parser.get_node_offset();
+	while (start < p_size && p_bytes[start] != '<') {
+		start++;
+	}
+	return start;
+}
+
+// Walks the element the parser stands on along `p_path` (`children`, index, ... then `attributes`, name, or `name`, or a text child).
+bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, const PackedStringArray &p_path, int p_pos, bool p_rename, XMLSpan &r_span) {
+	const int64_t start = _xml_tag_start(p_parser, p_bytes, p_size);
+	if (p_pos + 1 == p_path.size() && p_path[p_pos] == TextValues::XML_KEY_NAME) {
+		r_span.begin = start + 1;
+		r_span.end = r_span.begin + p_parser.get_node_name().utf8().length();
+		if (p_parser.is_empty()) {
+			return true;
+		}
+		p_parser.skip_section();
+		const int64_t closing = _xml_tag_start(p_parser, p_bytes, p_size);
+		if (p_parser.get_node_type() != XMLParser::NODE_ELEMENT_END || closing + 2 >= p_size || p_bytes[closing + 1] != '/') {
+			return false;
+		}
+		r_span.closing = closing + 2;
+		return true;
+	}
 	if (p_pos + 2 == p_path.size() && p_path[p_pos] == TextValues::XML_KEY_ATTRIBUTES) {
-		r_attribute = true;
-		return _xml_attribute_span(p_bytes, p_size, start, p_path[p_pos + 1], r_begin, r_end, r_quote);
+		return _xml_attribute_span(p_bytes, p_size, start, p_path[p_pos + 1], p_rename, r_span);
 	}
 	if (p_pos + 2 > p_path.size() || p_path[p_pos] != TextValues::XML_KEY_CHILDREN || !p_path[p_pos + 1].is_valid_int() || p_parser.is_empty()) {
 		return false;
@@ -171,7 +201,7 @@ bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, co
 			case XMLParser::NODE_ELEMENT: {
 				in_text = false;
 				if (count == target) {
-					return p_pos + 2 < p_path.size() && _xml_locate(p_parser, p_bytes, p_size, p_path, p_pos + 2, r_begin, r_end, r_attribute, r_quote);
+					return p_pos + 2 < p_path.size() && _xml_locate(p_parser, p_bytes, p_size, p_path, p_pos + 2, p_rename, r_span);
 				}
 				count++;
 				if (!p_parser.is_empty()) {
@@ -190,12 +220,11 @@ bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, co
 				}
 				in_text = true;
 				if (count == target) {
-					if (p_pos + 2 != p_path.size()) {
+					if (p_rename || p_pos + 2 != p_path.size()) {
 						return false;
 					}
-					r_begin = p_parser.get_node_offset();
-					r_attribute = false;
-					return p_parser.read() == OK && (r_end = p_parser.get_node_offset()) > r_begin;
+					r_span.begin = p_parser.get_node_offset();
+					return p_parser.read() == OK && (r_span.end = p_parser.get_node_offset()) > r_span.begin;
 				}
 				count++;
 			} break;
@@ -214,9 +243,10 @@ bool _xml_locate(XMLParser &p_parser, const uint8_t *p_bytes, int64_t p_size, co
 	return false;
 }
 
-// The text with the value at `p_edit.path` replaced; empty when the path is not one the value patch knows.
+// The text with the value or the name at `p_edit.path` replaced; empty when the path is not one the value patch knows.
 String _xml_patch_value(const String &p_text, const DataTextEdit::Edit &p_edit) {
-	if (p_edit.action != EditorDataFormat::ACTION_SET_VALUE || p_edit.path.size() < 2 || p_edit.value.get_type() == Variant::DICTIONARY || p_edit.value.get_type() == Variant::ARRAY) {
+	const bool rename = p_edit.action == EditorDataFormat::ACTION_RENAME;
+	if ((!rename && p_edit.action != EditorDataFormat::ACTION_SET_VALUE) || p_edit.path.is_empty() || p_edit.value.get_type() == Variant::DICTIONARY || p_edit.value.get_type() == Variant::ARRAY) {
 		return String();
 	}
 	const CharString utf8 = p_text.strip_edges(false, true).utf8();
@@ -232,16 +262,19 @@ String _xml_patch_value(const String &p_text, const DataTextEdit::Edit &p_edit) 
 		if (parser->get_node_type() != XMLParser::NODE_ELEMENT) {
 			continue;
 		}
-		int64_t begin = 0;
-		int64_t end = 0;
-		bool attribute = false;
-		uint8_t quote = 0;
-		if (!_xml_locate(*parser.ptr(), (const uint8_t *)utf8.get_data(), utf8.length(), p_edit.path, 0, begin, end, attribute, quote)) {
+		XMLSpan span;
+		if (!_xml_locate(*parser.ptr(), (const uint8_t *)utf8.get_data(), utf8.length(), p_edit.path, 0, rename, span)) {
 			return String();
 		}
-		const String value = String(p_edit.value).xml_escape(attribute);
+		// A name that XML does not allow is refused by the check of the new text.
+		const String value = rename ? p_edit.key : String(p_edit.value).xml_escape(span.is_attribute);
 		const CharString full = p_text.utf8();
-		return String::utf8((const char *)full.get_data(), begin) + value + String::utf8((const char *)full.get_data() + end, full.length() - end);
+		const char *bytes = full.get_data();
+		if (span.closing < 0) {
+			return String::utf8(bytes, span.begin) + value + String::utf8(bytes + span.end, full.length() - span.end);
+		}
+		const int64_t after = span.closing + span.end - span.begin;
+		return String::utf8(bytes, span.begin) + value + String::utf8(bytes + span.end, span.closing - span.end) + value + String::utf8(bytes + after, full.length() - after);
 	}
 	return String();
 }

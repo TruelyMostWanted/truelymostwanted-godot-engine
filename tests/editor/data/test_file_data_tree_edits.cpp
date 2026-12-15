@@ -131,9 +131,16 @@ TEST_CASE("[FileDataTreeModel][XML] An edit of an attribute, a text field and an
 
 	// An attribute and the root element get a new name in place (#879).
 	const String renamed = edit("XML", text, model.make_rename(path_of({ "0", "@id" }), "key"));
-	CHECK(renamed.contains("<npc key=\"7\">"));
+	CHECK(renamed == text.replace("<npc id=", "<npc key=")); // Also `<stats>`, written on one line, stays as it is.
 	model.setup(get_format("XML"), renamed);
 	CHECK(edit("XML", renamed, model.make_rename(path_of({ "0" }), "unit")) == renamed.replace("<npc", "<unit").replace("/npc>", "/unit>"));
+	CHECK(edit("XML", renamed, model.make_rename(path_of({ "0", "1" }), "values")) == renamed.replace("stats>", "values>"));
+	// An element without content, a sibling of the same name, and a name that XML does not allow.
+	const String items = "<r>\n  <a x='1'  y='2'/>\n  <b><a>1</a></b>\n</r>\n";
+	model.setup(get_format("XML"), items);
+	CHECK(edit("XML", items, model.make_rename(path_of({ "0", "0" }), "c")) == items.replace("<a x", "<c x"));
+	CHECK(edit("XML", items, model.make_rename(path_of({ "0", "0", "@y" }), "z")) == items.replace("y=", "z="));
+	CHECK(run("XML", items, model.make_rename(path_of({ "0", "0" }), "1 c"))->get_error() != OK);
 }
 
 #ifdef MODULE_TOML_ENABLED
