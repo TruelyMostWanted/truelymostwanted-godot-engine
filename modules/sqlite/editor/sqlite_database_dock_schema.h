@@ -83,6 +83,9 @@ public:
 
 	static Error create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message);
 	static Error rename_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
+	// The SQL of an index or trigger of `p_table` for the copy `p_new_table`: named `<new table>_<name>`, on the copy. Empty
+	// when the SQL is not of that shape.
+	static String copy_object_sql(const String &p_sql, const String &p_name, const String &p_table, const String &p_new_table);
 	static Error duplicate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
 	static Error delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message);
 	static Error add_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const ColumnSpec &p_column, String &r_message);

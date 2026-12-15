@@ -34,6 +34,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
+#include "core/object/script_language.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/themes/editor_scale.h"
@@ -257,9 +258,14 @@ void SQLiteNewTableDialog::_file_selected(const String &p_path) {
 	if (pending_from == COLUMNS_FROM_LAYOUT_FILE) {
 		layout = ResourceLoader::load(p_path);
 	} else {
-		const Ref<Resource> script = ResourceLoader::load(p_path);
+		// A script gives its class; a saved resource (`.tres`) the class of its script or its native class (bug 30).
+		const Ref<Resource> resource = ResourceLoader::load(p_path);
+		const Ref<Script> script = resource;
 		if (script.is_valid()) {
 			layout = DataLayout::create_from_class(script);
+		} else if (resource.is_valid()) {
+			const Ref<Script> resource_script = resource->get_script();
+			layout = DataLayout::create_from_class(resource_script.is_valid() ? Variant(resource_script) : Variant(String(resource->get_class())));
 		}
 	}
 	if (layout.is_null()) {

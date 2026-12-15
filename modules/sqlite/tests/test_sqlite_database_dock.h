@@ -124,6 +124,32 @@ TEST_CASE("[SQLiteDatabaseDock] rebuild_table reorders, retypes and keeps the va
 	database->close();
 }
 
+TEST_CASE("[SQLiteDatabaseDock] Duplicate table copies the indexes and triggers onto the copy (#877)") {
+	CHECK(SQLiteDatabaseDockSchema::copy_object_sql("CREATE UNIQUE INDEX \"by_name\" ON \"items\" (name)", "by_name", "items", "items_copy") == "CREATE UNIQUE INDEX \"items_copy_by_name\" ON \"items_copy\" (name)");
+	CHECK(SQLiteDatabaseDockSchema::copy_object_sql("CREATE INDEX by_hp ON items(hp)", "by_hp", "items", "copy") == "CREATE INDEX \"copy_by_hp\" ON \"copy\"(hp)");
+	CHECK(SQLiteDatabaseDockSchema::copy_object_sql("CREATE VIEW v AS SELECT 1", "v", "items", "copy").is_empty());
+
+	Ref<SQLiteDatabase> database = _open_fresh("dock_duplicate.db");
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, hp INTEGER);") == OK);
+	REQUIRE(database->execute("CREATE TABLE log (what TEXT);") == OK);
+	REQUIRE(database->execute("CREATE UNIQUE INDEX by_name ON items (name);") == OK);
+	REQUIRE(database->execute("CREATE TRIGGER on_add AFTER INSERT ON items BEGIN INSERT INTO log VALUES (new.name); END;") == OK);
+	REQUIRE(database->execute("INSERT INTO items (name, hp) VALUES ('Sword', 5);") == OK);
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::duplicate_table(database, "items", "items_copy", message) == OK, message);
+	const TypedArray<Dictionary> objects = database->query("SELECT name FROM sqlite_master WHERE tbl_name = 'items_copy' AND type IN ('index', 'trigger') ORDER BY name;");
+	REQUIRE(objects.size() == 2);
+	CHECK(Dictionary(objects[0])["name"] == "items_copy_by_name");
+	CHECK(Dictionary(objects[1])["name"] == "items_copy_on_add");
+	// The copied unique index refuses a second Sword; the copied trigger writes the log.
+	ERR_PRINT_OFF;
+	CHECK(database->execute("INSERT INTO items_copy (name, hp) VALUES ('Sword', 1);") != OK);
+	ERR_PRINT_ON;
+	REQUIRE(database->execute("INSERT INTO items_copy (name, hp) VALUES ('Shield', 3);") == OK);
+	CHECK(database->query("SELECT what FROM log WHERE what = 'Shield';").size() == 1);
+	database->close();
+}
+
 TEST_CASE("[SQLiteDatabaseDock] Rows: pending count, undo and redo") {
 	const String path = TestUtils::get_temp_path("dock_rows.db");
 	if (FileAccess::exists(path)) {

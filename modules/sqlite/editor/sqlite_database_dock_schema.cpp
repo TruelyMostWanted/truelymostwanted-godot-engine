@@ -236,7 +236,60 @@ Error SQLiteDatabaseDockSchema::duplicate_table(const Ref<SQLiteDatabase> &p_dat
 	PackedStringArray statements;
 	statements.push_back(build_create_sql(p_new_name.strip_edges(), specs));
 	statements.push_back("INSERT INTO " + target + " (" + column_list + ") SELECT " + column_list + " FROM " + quote(p_table) + ";");
+	// The indexes and triggers come along (#877): `<new table>_<name>` on the copy. Automatic indexes have no SQL.
+	const TypedArray<Dictionary> objects = p_database->query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name;", varray(p_table));
+	for (int i = 0; i < objects.size(); i++) {
+		const Dictionary object = objects[i];
+		const String copy = copy_object_sql(object["sql"], object["name"], p_table, p_new_name.strip_edges());
+		if (copy.is_empty()) {
+			r_message = vformat(TTR("The %s \"%s\" could not be copied."), String(object["type"]), String(object["name"]));
+			return ERR_PARSE_ERROR;
+		}
+		statements.push_back(copy + ";");
+	}
 	return _dock_schema_run(p_database, statements, r_message);
+}
+
+static int _dock_schema_find_name(const String &p_sql, const String &p_name, int p_from) {
+	// The name as a word, plain or quoted with "", `` or [].
+	const String upper = p_sql.to_upper();
+	const String name = p_name.to_upper();
+	const String forms[] = { "\"" + name.replace("\"", "\"\"") + "\"", "`" + name + "`", "[" + name + "]", name };
+	for (const String &form : forms) {
+		int at = upper.find(form, p_from);
+		while (at != -1) {
+			const int end = at + form.length();
+			const bool word_before = at > 0 && (is_ascii_alphanumeric_char(upper[at - 1]) || upper[at - 1] == '_');
+			const bool word_after = end < upper.length() && (is_ascii_alphanumeric_char(upper[end]) || upper[end] == '_');
+			if (form[0] != name[0] || (!word_before && !word_after)) {
+				return at | (form.length() << 20);
+			}
+			at = upper.find(form, at + 1);
+		}
+	}
+	return -1;
+}
+
+String SQLiteDatabaseDockSchema::copy_object_sql(const String &p_sql, const String &p_name, const String &p_table, const String &p_new_table) {
+	// `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON table ...` or `CREATE [TEMP] TRIGGER [IF NOT EXISTS] name ... ON table ...`.
+	const int name_hit = _dock_schema_find_name(p_sql, p_name, 0);
+	if (name_hit < 0) {
+		return String();
+	}
+	const int name_at = name_hit & 0xFFFFF;
+	const int name_end = name_at + (name_hit >> 20);
+	const String upper = p_sql.to_upper();
+	const int on_at = upper.find(" ON ", name_end);
+	if (on_at < 0) {
+		return String();
+	}
+	const int table_hit = _dock_schema_find_name(p_sql, p_table, on_at + 4);
+	if (table_hit < 0 || (table_hit & 0xFFFFF) > on_at + 4 + 1) {
+		return String();
+	}
+	const int table_at = table_hit & 0xFFFFF;
+	const int table_end = table_at + (table_hit >> 20);
+	return p_sql.substr(0, name_at) + quote(p_new_table + "_" + p_name) + p_sql.substr(name_end, table_at - name_end) + quote(p_new_table) + p_sql.substr(table_end);
 }
 
 Error SQLiteDatabaseDockSchema::delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message) {
