@@ -1451,10 +1451,16 @@ void SQLiteDatabaseDock::_apply_style() {
 	_refresh_tables(_get_table());
 }
 
+// The newest change of a database: in WAL mode other programs write into the `-wal` file next to it.
+static uint64_t _get_database_time(const String &p_path) {
+	const String wal = p_path + "-wal";
+	return MAX(FileAccess::get_modified_time(p_path), FileAccess::exists(wal) ? FileAccess::get_modified_time(wal) : 0);
+}
+
 void SQLiteDatabaseDock::_check_disk_changes() {
 	for (int i = 0; i < databases.size(); i++) {
 		const Database &database = databases[i];
-		if (database.modified_time == 0 || FileAccess::get_modified_time(database.path) == database.modified_time) {
+		if (database.modified_time == 0 || _get_database_time(database.path) == database.modified_time) {
 			continue;
 		}
 		bool pending = false;
@@ -1474,7 +1480,7 @@ void SQLiteDatabaseDock::_reload_database(int p_index) {
 	ERR_FAIL_INDEX(p_index, databases.size());
 	Database &database = databases.write[p_index];
 	database.rows.clear();
-	database.modified_time = FileAccess::get_modified_time(database.path);
+	database.modified_time = _get_database_time(database.path);
 	if (p_index == current) {
 		_refresh_tables(database.table);
 	}
@@ -1484,7 +1490,7 @@ void SQLiteDatabaseDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
 			for (Database &database : databases) {
-				database.modified_time = FileAccess::exists(database.path) ? FileAccess::get_modified_time(database.path) : 0;
+				database.modified_time = FileAccess::exists(database.path) ? _get_database_time(database.path) : 0;
 			}
 		} break;
 		case NOTIFICATION_APPLICATION_FOCUS_IN: {
