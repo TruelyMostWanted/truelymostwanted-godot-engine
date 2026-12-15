@@ -62,10 +62,13 @@ void JSONEdit::_text_set() {
 }
 
 void JSONEdit::_clear_mark() {
-	if (marked_line >= 0 && marked_line < get_line_count()) {
-		set_line_background_color(marked_line, Color(0, 0, 0, 0));
+	// The mark moves with its line when lines above it are typed or removed, so it is found by its color.
+	for (int i = 0; marked_color.a > 0 && i < get_line_count(); i++) {
+		if (get_line_background_color(i) == marked_color) {
+			set_line_background_color(i, Color(0, 0, 0, 0));
+		}
 	}
-	marked_line = -1;
+	marked_color = Color(0, 0, 0, 0);
 }
 
 void JSONEdit::check() {
@@ -82,8 +85,8 @@ void JSONEdit::check() {
 	if (reader->get_error() != OK || !reader->read_document(document)) {
 		result = reader->get_result();
 		if (result->get_error_line() > 0 && result->get_error_line() <= get_line_count()) {
-			marked_line = result->get_error_line() - 1;
-			set_line_background_color(marked_line, theme_cache.mark_color);
+			marked_color = theme_cache.mark_color;
+			set_line_background_color(result->get_error_line() - 1, marked_color);
 		}
 		emit_signal(SNAME("checked"), result);
 		return;

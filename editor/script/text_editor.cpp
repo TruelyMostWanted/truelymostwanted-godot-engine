@@ -30,34 +30,44 @@
 
 #include "text_editor.h"
 
-#include "core/io/data_layout.h"
 #include "core/io/file_access.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_lock_bar.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "scene/gui/data_edit.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
 
-void TextEditor::_validate_markdown() {
-	// A Markdown file (module markdown, #617) is no data file, so it has no DataEdit: its own validate() is called by class
-	// name, so the editor builds without the module. It checks a copy of the text, so typing does not change the open resource.
+// At most this many issues are given by Markdown.validate().
+static constexpr int MAX_MARKDOWN_ISSUES = 200;
+
+void TextEditor::_clear_marks() {
+	// A mark moves with its line when lines above it are typed or removed, so it is found by its color.
 	CodeEdit *te = code_editor->get_text_editor();
-	for (int line : markdown_issue_lines) {
-		if (line >= 0 && line < te->get_line_count()) {
-			te->set_line_background_color(line, Color(0, 0, 0, 0));
+	for (int i = 0; marked_color.a > 0 && i < te->get_line_count(); i++) {
+		if (te->get_line_background_color(i) == marked_color) {
+			te->set_line_background_color(i, Color(0, 0, 0, 0));
 		}
 	}
-	markdown_issue_lines.clear();
-	if (edited_res.is_null() || !edited_res->is_class("Markdown")) {
-		return;
-	}
-	code_editor->set_error("");
+	marked_color = Color(0, 0, 0, 0);
+}
 
+void TextEditor::_mark_line(int p_line) {
+	if (marked_color.a <= 0) {
+		marked_color = EDITOR_GET("text_editor/theme/highlighting/mark_color");
+	}
+	code_editor->get_text_editor()->set_line_background_color(p_line, marked_color);
+}
+
+void TextEditor::_validate_markdown() {
+	// A Markdown file (module markdown, #617) is no data file: its own validate() is called by class name, so the editor
+	// builds without the module. It checks a copy of the text, so typing does not change the open resource.
+	CodeEdit *te = code_editor->get_text_editor();
 	const String text = te->get_text();
 	const int64_t mib = 1024 * 1024;
 	if (text.length() > int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * mib) {
@@ -75,23 +85,22 @@ void TextEditor::_validate_markdown() {
 	}
 	const int count = issues.size();
 	HashSet<int> marked;
-	const Color mark_color = EDITOR_GET("text_editor/theme/highlighting/mark_color");
+	int top_line = -1; // 0-based.
 	for (const Dictionary issue : issues) {
 		const int line = int(issue.get("line", 0)) - 1;
 		if (line >= 0 && line < te->get_line_count() && !marked.has(line)) {
 			marked.insert(line);
-			markdown_issue_lines.push_back(line);
-			te->set_line_background_color(line, mark_color);
+			top_line = top_line < 0 ? line : MIN(top_line, line);
+			_mark_line(line);
 		}
 	}
-	markdown_issue_lines.sort();
 	const Dictionary first_issue = issues[0];
 	const int first_line = first_issue.get("line", 0);
 	const String message = first_issue.get("message", String());
 	const String first = first_line > 0 ? vformat(TTR("Line %d: %s"), first_line, message) : message;
-	const String error = count == 1 ? first : vformat(TTR("%s issues. %s"), count >= DataEdit::MAX_ISSUES ? itos(count) + "+" : itos(count), first);
+	const String error = count == 1 ? first : vformat(TTR("%s issues. %s"), count >= MAX_MARKDOWN_ISSUES ? itos(count) + "+" : itos(count), first);
 	code_editor->set_error(error.replace("[", "[lb]"));
-	code_editor->set_error_pos(markdown_issue_lines.is_empty() ? 0 : markdown_issue_lines[0], 0);
+	code_editor->set_error_pos(MAX(top_line, 0), 0);
 }
 
 void TextEditor::_text_typed() {
@@ -198,51 +207,62 @@ void TextEditor::_validate_script() {
 	_commit_pending();
 	TextEditorBase::_validate_script();
 
-	if (data_edit == nullptr) {
+	_clear_marks();
+	if (edited_res.is_null()) {
+		return;
+	}
+	if (edited_res->is_class("Markdown")) {
+		code_editor->set_error("");
 		_validate_markdown();
-		return;
+	} else {
+		_validate_data();
 	}
-
-	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error.
-
-	code_editor->set_error("");
-
-	const int64_t mib = 1024 * 1024;
-	data_edit->set_max_check_size(MIN(int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * mib, int64_t(INT32_MAX)));
-	data_edit->check();
-	if (data_edit->get_check_state() != DataEdit::CHECK_STATE_INVALID) {
-		return;
-	}
-
-	String error = data_edit->get_error_message();
-	const PackedInt32Array issue_lines = data_edit->get_issue_lines();
-	if (issue_lines.size() > 1) {
-		error = vformat(TTR("%s issues. %s"), issue_lines.size() >= DataEdit::MAX_ISSUES ? itos(issue_lines.size()) + "+" : itos(issue_lines.size()), error);
-	}
-	code_editor->set_error(error.replace("[", "[lb]"));
-	code_editor->set_error_pos(issue_lines.is_empty() ? 0 : issue_lines[0] - 1, MAX(data_edit->get_error_column() - 1, 0));
 }
 
-void TextEditor::_caret_changed() {
-	// A click on the status goes to the error position; moving it to the next issue below the caret lets
-	// repeated clicks cycle through all marked lines.
-	if (data_edit == nullptr) {
+Ref<EditorDataFormat> TextEditor::_get_format() const {
+	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	if (formats == nullptr || edited_res.is_null()) {
+		return Ref<EditorDataFormat>();
+	}
+	const Ref<TextFile> text_file = edited_res;
+	const String path = edited_res->get_path().is_empty() && text_file.is_valid() ? text_file->get_file_path() : edited_res->get_path();
+	const Ref<EditorDataFormat> format = formats->get_format_for_file(path);
+	// A file that is not saved yet, or whose ending no format takes (`.tsv`): the format has the name of its class (`CSV`).
+	return format.is_valid() ? format : formats->get_format(edited_res->get_class());
+}
+
+void TextEditor::_validate_data() {
+	// Live errors of the data files: the format names the line of the first error (EditorDataFormat.check_text()).
+	const Ref<EditorDataFormat> format = _get_format();
+	if (json_edit == nullptr && format.is_null()) {
 		return;
 	}
-	const PackedInt32Array issue_lines = data_edit->get_issue_lines(); // 1-based.
-	if (issue_lines.size() < 2) {
-		return;
-	}
-	const int caret_line = code_editor->get_text_editor()->get_caret_line();
-	int next = issue_lines[0] - 1;
-	for (int issue_line : issue_lines) {
-		const int line = issue_line - 1;
-		if (line > caret_line) {
-			next = line;
-			break;
+	code_editor->set_error("");
+
+	CodeEdit *te = code_editor->get_text_editor();
+	const int64_t max_size = MIN(int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * 1024 * 1024, int64_t(INT32_MAX));
+	Ref<DataResult> result;
+	if (json_edit) {
+		json_edit->set("max_check_size", max_size);
+		json_edit->call("check");
+		result = json_edit->call("get_result");
+	} else {
+		const String text = te->get_text();
+		if (text.strip_edges().is_empty() || text.utf8().length() > max_size) {
+			return;
 		}
+		result = format->check_text(text);
 	}
-	code_editor->set_error_pos(next, 0);
+	if (result.is_null() || result->is_ok() || result->get_error() == ERR_UNAVAILABLE) {
+		return;
+	}
+	const int line = result->get_error_line(); // 1-based, 0 = unknown.
+	if (json_edit == nullptr && line > 0 && line <= te->get_line_count()) {
+		_mark_line(line - 1);
+	}
+	const String error = line > 0 ? vformat(TTR("Line %d: %s"), line, result->get_error_message()) : result->get_error_message();
+	code_editor->set_error(error.replace("[", "[lb]"));
+	code_editor->set_error_pos(MAX(line - 1, 0), MAX(result->get_error_column() - 1, 0));
 }
 
 void TextEditor::apply_code() {
@@ -272,10 +292,6 @@ void TextEditor::_apply_space_indent() {
 }
 
 void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
-	if (data_edit) {
-		// The target first: the highlighter of the script editor replaces the one of the DataEdit afterwards.
-		data_edit->set_target(p_res);
-	}
 	TextEditorBase::set_edited_resource(p_res);
 	_apply_space_indent();
 	document = EditorDataDocument::get_for(p_res);
@@ -295,8 +311,8 @@ void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
 }
 
 void TextEditor::_update_mark_color() {
-	if (data_edit) {
-		data_edit->add_theme_color_override("mark_color", EDITOR_GET("text_editor/theme/highlighting/mark_color"));
+	if (json_edit) {
+		json_edit->add_theme_color_override("mark_color", EDITOR_GET("text_editor/theme/highlighting/mark_color"));
 	}
 }
 
@@ -313,8 +329,7 @@ void TextEditor::convert_indent() {
 
 ScriptEditorBase *TextEditor::create_editor(const Ref<Resource> &p_resource) {
 	if (Object::cast_to<TextFile>(*p_resource)) {
-		DataTable::Format format;
-		return memnew(TextEditor(DataEdit::get_format_of_target(p_resource, format)));
+		return memnew(TextEditor(p_resource->is_class("JSON")));
 	}
 	return nullptr;
 }
@@ -323,17 +338,21 @@ void TextEditor::register_editor() {
 	ScriptEditor::register_create_script_editor_function(create_editor);
 }
 
-TextEditor::TextEditor(bool p_data_file) :
-		TextEditorBase(p_data_file ? memnew(DataEdit) : nullptr) {
+CodeEdit *TextEditor::_create_text_edit(bool p_json) {
+	// By class name: the json module can be turned off.
+	return p_json && ClassDB::can_instantiate("JSONEdit") ? Object::cast_to<CodeEdit>(ClassDB::instantiate("JSONEdit")) : nullptr;
+}
+
+TextEditor::TextEditor(bool p_json) :
+		TextEditorBase(_create_text_edit(p_json)) {
 	lock_bar = memnew(FileDataLockBar);
 	add_child(lock_bar);
 	add_child(code_editor);
 	code_editor->get_text_editor()->connect(SceneStringName(text_changed), callable_mp(this, &TextEditor::_text_typed));
-	code_editor->get_text_editor()->connect("caret_changed", callable_mp(this, &TextEditor::_caret_changed));
-	data_edit = Object::cast_to<DataEdit>(code_editor->get_text_editor());
-	if (data_edit) {
-		// The check runs in _validate_script() after the idle time of the code editor, not on a timer of its own.
-		data_edit->set_check_delay(0);
+	if (code_editor->get_text_editor()->is_class("JSONEdit")) {
+		json_edit = code_editor->get_text_editor();
+		// The check runs in _validate_script() after the idle time of the code editor, not on the timer of the JSONEdit.
+		json_edit->set("check_delay", 3600.0);
 		_update_mark_color();
 	}
 }

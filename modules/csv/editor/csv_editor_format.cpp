@@ -54,6 +54,10 @@ Variant CSVEditorFormat::get_tree_from_text(const String &p_text, const Ref<Reso
 	return DataTextEdit::get_tree_from_text(get_format_name(), p_text, p_options);
 }
 
+Ref<DataResult> CSVEditorFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
+	return DataTextEdit::check_text(get_format_name(), p_text, p_options);
+}
+
 Ref<Resource> CSVEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }

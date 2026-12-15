@@ -38,7 +38,7 @@
 class Timer;
 
 // A code editor for JSON text: after `check_delay` seconds without typing it parses the text and marks the line of the first
-// error. Replaces the JSON part of DataEdit (#840).
+// error. The Script tab of a `.json` file uses it (#879).
 class JSONEdit : public CodeEdit {
 	GDCLASS(JSONEdit, CodeEdit);
 
@@ -47,7 +47,7 @@ class JSONEdit : public CodeEdit {
 	int max_check_size = -1;
 	Ref<DataResult> result;
 	Timer *timer = nullptr;
-	int marked_line = -1;
+	Color marked_color = Color(0, 0, 0, 0); // The color of the mark that is shown; transparent: none.
 
 	struct ThemeCache {
 		Color mark_color;

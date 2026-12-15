@@ -55,6 +55,7 @@ protected:
 	GDVIRTUAL3RC(PackedStringArray, _list_tables, String, Ref<Resource>, Ref<Resource>)
 	GDVIRTUAL3RC(Variant, _get_tree, String, Ref<Resource>, Ref<Resource>)
 	GDVIRTUAL2RC(Variant, _get_tree_from_text, String, Ref<Resource>)
+	GDVIRTUAL2RC(Ref<DataResult>, _check_text, String, Ref<Resource>)
 	GDVIRTUAL0RC(StringName, _get_layout_class)
 	GDVIRTUAL3RC(Ref<DataResult>, _edit_text, String, Dictionary, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
@@ -93,6 +94,9 @@ public:
 	virtual Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The same from a text (the unsaved text of a document). Null if the format has no text or the text does not parse.
 	virtual Variant get_tree_from_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	// Whether the format reads `p_text`: OK, or the error with its line (1-based, 0 = unknown); the result has no value. The
+	// Script tab marks that line. Result without a virtual: ERR_UNAVAILABLE (the text is not checked).
+	virtual Ref<DataResult> check_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	// The class of the `layout` argument of the calls above (`BinaryLayout`); empty: the format takes none. Text formats keep their
 	// DataLayout in `options.layout` and ignore the argument.
 	virtual StringName get_layout_class() const;

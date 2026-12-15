@@ -123,7 +123,7 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_ABSTRACT_CLASS(TOMLSerializer);
 	GDREGISTER_ABSTRACT_CLASS(TOMLDeserializer);
 #ifndef ADVANCED_GUI_DISABLED
-	GDREGISTER_INTERNAL_CLASS(TOMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
+	GDREGISTER_INTERNAL_CLASS(TOMLSyntaxHighlighter); // Runtime highlighter (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_TOML, &_create_toml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
 

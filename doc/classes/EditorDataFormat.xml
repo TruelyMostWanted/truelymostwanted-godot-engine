@@ -9,6 +9,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="_check_text" qualifiers="virtual const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Resource" />
+			<description>
+				Returns whether the format reads [param text]: a [DataResult] without an error, or one with the error and its line. See [method check_text].
+			</description>
+		</method>
 		<method name="_create_options" qualifiers="virtual const">
 			<return type="Resource" />
 			<description>
@@ -90,6 +98,14 @@
 			<param index="3" name="layout" type="Resource" />
 			<description>
 				Writes plain values (see [method DataMapper.to_values]) to [param path]. [param options] is the options object of the format, or [code]null[/code].
+			</description>
+		</method>
+		<method name="check_text" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="options" type="Resource" default="null" />
+			<description>
+				Checks whether the format reads [param text]. The result has no value, only the error with its line. The Script tab of a data file marks this line while you type. Returns [constant ERR_UNAVAILABLE] if the format does not implement [method _check_text]; the Script tab then shows no errors.
 			</description>
 		</method>
 		<method name="create_options" qualifiers="const">

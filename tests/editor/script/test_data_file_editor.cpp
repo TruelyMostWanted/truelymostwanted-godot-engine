@@ -42,17 +42,19 @@ TEST_FORCE_LINK(test_data_file_editor)
 #include "core/io/resource_saver.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/gui/code_editor.h"
 #include "editor/script/syntax_highlighters.h"
 #include "editor/script/text_editor.h"
 #include "editor/settings/editor_settings.h"
-#include "scene/gui/data_edit.h"
+#include "scene/gui/code_edit.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For toml, yaml.
+#include "modules/modules_enabled.gen.h" // For csv, toml, xml, yaml.
 
 #ifdef MODULE_TOML_ENABLED
 #include "modules/toml/editor/toml_syntax_highlighter.h"
@@ -154,47 +156,129 @@ TEST_CASE("[Editor][DataFileEditor] YAML keys, also in sequence items") {
 class TestTextEditor : public TextEditor {
 public:
 	void validate() { _validate_script(); }
-	TestTextEditor() :
-			TextEditor(true) {}
+	explicit TestTextEditor(bool p_json) :
+			TextEditor(p_json) {}
 };
 
-TEST_CASE("[Editor][DataFileEditor] the TextEditor of a data file checks its DataEdit and keeps the issue lines there") {
+// The marked lines of the text, 0-based.
+static Vector<int> get_marked_lines(const CodeEdit *p_edit) {
+	Vector<int> lines;
+	for (int i = 0; i < p_edit->get_line_count(); i++) {
+		if (p_edit->get_line_background_color(i).a > 0) {
+			lines.push_back(i);
+		}
+	}
+	return lines;
+}
+
+// A text with its first error on line `line` (1-based), and a text without an error, per format.
+struct TextCheckCase {
+	const char *format;
+	const char *ending;
+	const char *broken;
+	int line;
+	const char *valid;
+};
+
+static const TextCheckCase TEXT_CHECK_CASES[] = {
+	{ "CFG", "cfg", "[a]\nx=1\ny=[1, }\n", 3, "[a]\nx=1\ny=[1, 2]\n" },
+	{ "CSV", "csv", "a,b\n1,2\n\"x\n", 3, "a,b\n1,2\n" },
+	{ "CSV", "tsv", "a\tb\n1\t2\n\"x\n", 3, "a\tb\n1\t2\n" },
+	{ "INI", "ini", "[a]\nx=1\nno entry\n", 3, "[a]\nx=1\n" },
+	{ "JSON", "json", "{\n\"a\": 1,\n\"b\": }\n}", 3, "{\n\"a\": 1\n}" },
+#ifdef MODULE_TOML_ENABLED
+	{ "TOML", "toml", "a = 1\nb = [1, 2]\nc = \n", 3, "a = 1\n" },
+#endif // MODULE_TOML_ENABLED
+#ifdef MODULE_XML_ENABLED
+	{ "XML", "xml", "<a>\n<b>\n</a>\n", 3, "<a>\n<b/>\n</a>\n" },
+#endif // MODULE_XML_ENABLED
+#ifdef MODULE_YAML_ENABLED
+	{ "YAML", "yaml", "a: 1\nb: 2\nc: [1, }\n", 3, "a: 1\nb: [1, 2]\n" },
+#endif // MODULE_YAML_ENABLED
+};
+
+TEST_CASE("[Editor][DataFileEditor] Each format names the line of the first error, the Script tab marks it (#879)") {
 	// The shortcut that the script editor registers; the status bar of the code editor reads it.
 	ED_SHORTCUT("script_text_editor/goto_line", TTRC("Go to Line..."), KeyModifierMask::CMD_OR_CTRL | Key::G);
-	TestTextEditor *editor = memnew(TestTextEditor);
-	SceneTree::get_singleton()->get_root()->add_child(editor);
-	DataEdit *data_edit = Object::cast_to<DataEdit>(editor->get_code_editor()->get_text_editor());
-	REQUIRE(data_edit != nullptr);
+	REQUIRE(EditorDataFormats::get_singleton() != nullptr);
+	for (const TextCheckCase &test_case : TEXT_CHECK_CASES) {
+		INFO(String(test_case.ending));
+		const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton()->get_format(test_case.format);
+		if (format.is_null()) {
+			continue; // The module is not in this build.
+		}
+		const Ref<DataResult> broken = format->check_text(test_case.broken);
+		CHECK_FALSE(broken->is_ok());
+		CHECK(broken->get_error_line() == test_case.line);
+		CHECK_FALSE(broken->get_error_message().is_empty());
+		CHECK_FALSE(broken->get_error_message().begins_with("Line "));
+		CHECK(format->check_text(test_case.valid)->is_ok());
 
+		const bool json = String(test_case.ending) == "json";
+		TestTextEditor *editor = memnew(TestTextEditor(json));
+		SceneTree::get_singleton()->get_root()->add_child(editor);
+		CodeEdit *edit = editor->get_code_editor()->get_text_editor();
+		CHECK(edit->is_class("JSONEdit") == json);
+		Ref<TextFile> file;
+		if (String(test_case.ending) == "tsv") {
+			file = Ref<TextFile>(memnew(CSV)); // No format takes this ending: the class of the file decides.
+		} else {
+			file.instantiate();
+		}
+		file->set_path_cache(String("user://text_check.") + test_case.ending);
+		editor->set_edited_resource(file);
+
+		edit->set_text(test_case.broken);
+		editor->validate();
+		CHECK(get_marked_lines(edit) == Vector<int>{ test_case.line - 1 });
+		CHECK(editor->get_code_editor()->get_error_pos().x == test_case.line - 1);
+
+		// The mark moves with its line; the next check leaves only the new one.
+		edit->insert_line_at(0, "");
+		editor->validate();
+		CHECK(get_marked_lines(edit).size() <= 1);
+
+		edit->set_text(test_case.broken);
+		editor->validate();
+		edit->set_text(test_case.valid);
+		editor->validate();
+		CHECK(get_marked_lines(edit).is_empty());
+
+		// An empty text and a text above the limit of the live check have no error.
+		edit->set_text("\n");
+		editor->validate();
+		CHECK(get_marked_lines(edit).is_empty());
+		const Variant previous = EDITOR_GET("text_editor/data_files/live_parse_max_size_mb");
+		EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", 0);
+		edit->set_text(test_case.broken);
+		editor->validate();
+		CHECK(get_marked_lines(edit).is_empty());
+		EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", previous);
+		memdelete(editor);
+	}
+
+	// A format without a check: unavailable, no error line.
+	Ref<EditorDataFormat> plain;
+	plain.instantiate();
+	CHECK(plain->check_text("x")->get_error() == ERR_UNAVAILABLE);
+	CHECK(plain->check_text("x")->get_error_line() == 0);
+}
+
+#ifdef MODULE_CSV_ENABLED
+TEST_CASE("[Editor][DataFileEditor] A data file that is not saved yet is checked by the format of its class (#879)") {
+	ED_SHORTCUT("script_text_editor/goto_line", TTRC("Go to Line..."), KeyModifierMask::CMD_OR_CTRL | Key::G);
+	TestTextEditor *editor = memnew(TestTextEditor(false));
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	CodeEdit *edit = editor->get_code_editor()->get_text_editor();
 	Ref<CSV> csv;
 	csv.instantiate();
 	editor->set_edited_resource(csv);
-	CHECK(data_edit->get_target() == csv);
-	CHECK(data_edit->get_format() == DataTable::FORMAT_CSV);
-
-	// The editor runs the check itself in the validation, not on the timer of the DataEdit.
-	CHECK(data_edit->get_check_delay() == 0);
-
-	data_edit->set_text("a,b\n1,2\n\"x\n");
+	edit->set_text("a,b\n\"x\n");
 	editor->validate();
-	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_INVALID);
-	CHECK(data_edit->get_issue_lines().size() == 1);
-	CHECK(editor->get_code_editor()->get_error_pos().x >= 0);
-
-	data_edit->set_text("a,b\n1,2\n");
-	editor->validate();
-	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_VALID);
-	CHECK(data_edit->get_issue_lines().is_empty());
-
-	// Above the live parse limit the check is skipped.
-	const Variant previous = EDITOR_GET("text_editor/data_files/live_parse_max_size_mb");
-	EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", 0);
-	editor->validate();
-	CHECK(data_edit->get_check_state() == DataEdit::CHECK_STATE_SKIPPED);
-	EditorSettings::get_singleton()->set("text_editor/data_files/live_parse_max_size_mb", previous);
-
+	CHECK(get_marked_lines(edit) == Vector<int>{ 1 });
 	memdelete(editor);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keeps its time and history: no reload (#871)") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
@@ -210,7 +294,7 @@ TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keep
 	json.instantiate();
 	json->parse("[1]\n", true);
 	json->set_path_cache(path);
-	TestTextEditor *editor = memnew(TestTextEditor);
+	TestTextEditor *editor = memnew(TestTextEditor(true));
 	SceneTree::get_singleton()->get_root()->add_child(editor);
 	editor->set_edited_resource(json);
 	editor->edited_file_data.path = path;

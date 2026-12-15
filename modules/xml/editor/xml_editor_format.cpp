@@ -63,6 +63,14 @@ Variant XMLEditorFormat::get_tree_from_text(const String &p_text, const Ref<Reso
 	return XMLElementTree::parse(p_text, root, error, line) == OK ? Variant(root) : Variant();
 }
 
+Ref<DataResult> XMLEditorFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
+	Dictionary root;
+	String error;
+	int line = 0;
+	const Error err = XMLElementTree::parse(p_text, root, error, line);
+	return DataResult::create(Variant(), err, error.trim_prefix(vformat("Line %d: ", line)), line);
+}
+
 Ref<Resource> XMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }

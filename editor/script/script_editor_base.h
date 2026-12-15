@@ -242,7 +242,7 @@ public:
 	virtual void validate_script() override { code_editor->validate_script(); }
 	bool get_validation_success() { return validation_success; }
 
-	// `p_text_editor`: the CodeEdit of the editor (a DataEdit for data files), or null for a new CodeEdit.
+	// `p_text_editor`: the CodeEdit of the editor (a JSONEdit for a JSON file), or null for a new CodeEdit.
 	TextEditorBase(CodeEdit *p_text_editor = nullptr);
 	~TextEditorBase();
 };

@@ -119,7 +119,7 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_ABSTRACT_CLASS(YAMLDeserializer);
 	GDREGISTER_CLASS(YAML); // The .yaml/.yml data file resource (#871).
 #ifndef ADVANCED_GUI_DISABLED
-	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
+	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_YAML, &_create_yaml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
 

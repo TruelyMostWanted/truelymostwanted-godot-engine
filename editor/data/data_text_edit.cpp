@@ -353,6 +353,18 @@ Variant DataTextEdit::get_tree_from_text(const String &p_format, const String &p
 	return result.is_valid() && result->is_ok() ? result->get_value() : Variant();
 }
 
+Ref<DataResult> DataTextEdit::check_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options) {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(p_format);
+	if (!format) {
+		return _unavailable(p_format);
+	}
+	const Ref<DataResult> result = DataSerializeBackend::read_plain_text(*format, p_text, p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format), _tree_type(p_format));
+	if (result.is_null()) {
+		return _unavailable(p_format);
+	}
+	return DataResult::create(Variant(), result->get_error(), result->get_error_message(), result->get_error_line(), result->get_error_column(), result->get_error_variable(), result->get_warnings());
+}
+
 Variant DataTextEdit::get_tree(const String &p_format, const String &p_path, const Ref<Resource> &p_options) {
 	if (!FileAccess::exists(p_path)) {
 		return Variant();

@@ -34,7 +34,7 @@
 #include "editor/data/editor_data_document.h"
 #include "editor/script/script_editor_base.h"
 
-class DataEdit;
+class EditorDataFormat;
 class FileDataLockBar;
 
 class TextEditor : public TextEditorBase {
@@ -44,12 +44,10 @@ class TextEditor : public TextEditorBase {
 
 	static inline EditMenus *edit_menus = nullptr;
 
-	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
-	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
-	DataEdit *data_edit = nullptr;
-
-	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
-	Vector<int> markdown_issue_lines;
+	// The text control of a `.json` file: JSONEdit, which checks and marks its text itself. Null for the other files and
+	// without the json module: a plain CodeEdit, where this editor marks the line that the format of the file reports.
+	CodeEdit *json_edit = nullptr;
+	Color marked_color = Color(0, 0, 0, 0); // The color of the marks that are shown; transparent: none.
 
 	// The document of a data file (#871): one text, one undo history and the mode, shared with the docks. Null for the other text
 	// files. What is typed is committed to it after each typing pause; in Edit Mode this tab is read-only.
@@ -63,8 +61,12 @@ class TextEditor : public TextEditorBase {
 	void _document_mode_changed(int p_mode);
 	void _document_text_changed();
 	void _document_saved();
+	static CodeEdit *_create_text_edit(bool p_json);
+	Ref<EditorDataFormat> _get_format() const;
+	void _clear_marks();
+	void _mark_line(int p_line);
 	void _validate_markdown();
-	void _caret_changed();
+	void _validate_data();
 	void _update_mark_color();
 	bool _requires_space_indent() const;
 	void _apply_space_indent();
@@ -96,5 +98,6 @@ public:
 
 	static void register_editor();
 
-	TextEditor(bool p_data_file = false);
+	// `p_json`: the text control is a JSONEdit, if the json module is in the build.
+	TextEditor(bool p_json = false);
 };

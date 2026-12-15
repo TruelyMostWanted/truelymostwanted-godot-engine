@@ -32,6 +32,7 @@
 
 #include "core/io/config_file.h"
 #include "core/io/file_access.h"
+#include "core/variant/variant_parser.h"
 #include "editor/data/data_text_edit.h"
 
 PackedStringArray CFGEditorFormat::get_file_endings() const {
@@ -70,6 +71,26 @@ Variant CFGEditorFormat::get_tree_from_text(const String &p_text, const Ref<Reso
 		sections[section] = keys;
 	}
 	return sections;
+}
+
+Ref<DataResult> CFGEditorFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
+	// ConfigFile.parse() prints its error and keeps no line, so the text is read by the same parser here.
+	VariantParser::StreamString stream;
+	stream.s = p_text;
+	int line = 1;
+	while (true) {
+		VariantParser::Tag tag;
+		String key;
+		String error;
+		Variant value;
+		const Error err = VariantParser::parse_tag_assign_eof(&stream, line, error, tag, key, value, nullptr, true);
+		if (err == ERR_FILE_EOF) {
+			return DataResult::create(Variant(), OK);
+		}
+		if (err != OK) {
+			return DataResult::create(Variant(), err, error, line);
+		}
+	}
 }
 
 Variant CFGEditorFormat::get_tree(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {

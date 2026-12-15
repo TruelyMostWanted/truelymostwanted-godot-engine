@@ -73,7 +73,6 @@
 #include "scene/gui/command_console.h"
 #include "scene/gui/command_line.h"
 #include "scene/gui/control.h"
-#include "scene/gui/data_edit.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
@@ -693,8 +692,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CodeEdit);
 	GDREGISTER_CLASS(SyntaxHighlighter);
 	GDREGISTER_CLASS(CodeHighlighter);
-	GDREGISTER_CLASS(DataEdit); // Fork: CodeEdit that checks JSON, CSV, INI, XML, YAML and TOML while typing (#584).
-	// Runtime highlighters of DataEdit, created by DataSyntaxHighlighter::create() (#584).
+	// Runtime highlighters of the data formats, created by DataSyntaxHighlighter::create() (#584).
 	GDREGISTER_INTERNAL_CLASS(DataSyntaxHighlighter);
 	GDREGISTER_INTERNAL_CLASS(DataCodeSyntaxHighlighter);
 	GDREGISTER_INTERNAL_CLASS(JSONSyntaxHighlighter);

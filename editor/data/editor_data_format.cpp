@@ -106,6 +106,12 @@ Variant EditorDataFormat::get_tree_from_text(const String &p_text, const Ref<Res
 	return tree;
 }
 
+Ref<DataResult> EditorDataFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
+	Ref<DataResult> result;
+	GDVIRTUAL_CALL(_check_text, p_text, p_options, result);
+	return result.is_valid() ? result : DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not check its text.", get_format_name()));
+}
+
 const char *const EditorDataFormat::ACTION_SET_VALUE = "set_value";
 const char *const EditorDataFormat::ACTION_ADD_VALUE = "add_value";
 const char *const EditorDataFormat::ACTION_ADD_CONTAINER = "add_container";
@@ -149,6 +155,7 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("list_tables", "path", "options", "layout"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_tree", "path", "options", "layout"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_tree_from_text", "text", "options"), &EditorDataFormat::get_tree_from_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("check_text", "text", "options"), &EditorDataFormat::check_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_layout_class"), &EditorDataFormat::get_layout_class);
 	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
 	ClassDB::bind_method(D_METHOD("edit_text", "text", "edit", "options"), &EditorDataFormat::edit_text, DEFVAL(Ref<Resource>()));
@@ -162,6 +169,7 @@ void EditorDataFormat::_bind_methods() {
 	GDVIRTUAL_BIND(_list_tables, "path", "options", "layout");
 	GDVIRTUAL_BIND(_get_tree, "path", "options", "layout");
 	GDVIRTUAL_BIND(_get_tree_from_text, "text", "options");
+	GDVIRTUAL_BIND(_check_text, "text", "options");
 	GDVIRTUAL_BIND(_get_layout_class);
 	GDVIRTUAL_BIND(_create_options);
 	GDVIRTUAL_BIND(_edit_text, "text", "edit", "options");

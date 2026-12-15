@@ -124,6 +124,10 @@ Variant TOMLEditorFormat::get_tree_from_text(const String &p_text, const Ref<Res
 	return DataTextEdit::get_tree_from_text(get_format_name(), p_text, p_options);
 }
 
+Ref<DataResult> TOMLEditorFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
+	return DataTextEdit::check_text(get_format_name(), p_text, p_options);
+}
+
 Ref<Resource> TOMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }

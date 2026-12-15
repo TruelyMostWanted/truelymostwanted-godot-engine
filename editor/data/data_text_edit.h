@@ -71,6 +71,8 @@ public:
 	static Ref<DataResult> write_text(const String &p_format, const Variant &p_values, const Ref<Resource> &p_options);
 	// The tree of a text, null if it does not parse.
 	static Variant get_tree_from_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
+	// The error of a text with its line, or OK; without a value.
+	static Ref<DataResult> check_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
 	static Variant get_tree(const String &p_format, const String &p_path, const Ref<Resource> &p_options);
 	static Ref<Resource> create_options(const String &p_format);
 	// How a format writes comments: the lines that are no data. `#` for TOML and YAML, `;` and `#` for INI, `;` for a ConfigFile,
