@@ -34,11 +34,13 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
@@ -172,11 +174,51 @@ TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too larg
 	REQUIRE(json->parse(R"([{"id": 1}, {"id": 2}])", true) == OK);
 	CHECK_FALSE(DataFileTable::is_too_large(json));
 	// A JSON string as long as the limit: the text is one character over it.
-	const String big = "\"" + String("x").repeat(int(DataFileTable::AUTO_OPEN_SIZE) - 1) + "\"";
+	const String big = "\"" + String("x").repeat(int(DataFileTable::get_max_file_size()) - 1) + "\"";
 	REQUIRE(json->parse(big, true) == OK);
 	CHECK(DataFileTable::is_too_large(json));
 	CHECK(FileDataTablesDock::can_show(json.ptr())); // A scalar, but the dock takes it to say it is too large.
 	CHECK_FALSE(DataFileTable::can_open_automatically(json));
+}
+
+// Sets the size limit of the docks and puts the old value back at the end of the scope (REQUIRE ends a case early).
+struct MaxFileSizeScope {
+	Variant old;
+	bool had = false;
+	explicit MaxFileSizeScope(const Variant &p_megabytes) {
+		ProjectSettings *settings = ProjectSettings::get_singleton();
+		had = settings->has_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
+		old = settings->get_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
+		settings->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, p_megabytes);
+	}
+	~MaxFileSizeScope() {
+		ProjectSettings::get_singleton()->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, had ? old : Variant());
+	}
+};
+
+TEST_CASE("[FileDataTablesDock] The size limit is the Project Setting data_files/docks/max_file_size_mb") {
+	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
+	Ref<JSON> json;
+	json.instantiate();
+	// 1.5 MiB of text: too large under a limit of 1 MiB, fine under 2 MiB.
+	REQUIRE(json->parse("\"" + String("x").repeat(1536 * 1024) + "\"", true) == OK);
+	{
+		MaxFileSizeScope scope(1);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		CHECK(DataFileTable::is_too_large(json));
+	}
+	{
+		MaxFileSizeScope scope(2);
+		CHECK_FALSE(DataFileTable::is_too_large(json));
+	}
+	{
+		// 0 and negative values count as 1 MiB: a careless value never turns the check off or makes every file too large.
+		MaxFileSizeScope scope(0);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		MaxFileSizeScope negative(-5);
+		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+	}
+	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
 }
 
 TEST_CASE("[FileDataTablesDock] A one-record file opens as a table of one row") {
@@ -244,7 +286,9 @@ TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a ke
 }
 
 TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, named sections in the Tree dock (#874 T4)") {
-	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n") }) {
+	// #823 decision of 2026-12-15: `[item_1]`, `[item_2]` are the rows of the table `item`, like `[items/0]` and `[items.0]`.
+	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n"), String("[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n") }) {
+		INFO(text);
 		const Ref<TextDataFile> ini = make_format("INI", text);
 		const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
 		REQUIRE(locations.size() == 1);
@@ -254,6 +298,19 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	}
 	// Sections with names are the nodes of a tree.
 	check_opens_in_tables(make_format("INI", "[knight]\nhp=100\n\n[archer]\nhp=60\n"), false);
+
+	// An edit in the dock keeps the section names `[item_1]`, `[item_2]`.
+	const Ref<TextDataFile> ini = make_format("INI", "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n");
+	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(ini);
+	REQUIRE(locations.size() == 1);
+	CHECK(String(locations[0].key) == "item");
+	const Ref<DataFileTable> table = DataFileTable::create_for(ini, locations[0]);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == 2);
+	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
+	table->flush();
+	CHECK(table->take_last_error() == OK);
+	CHECK(ini->get_parsed_text() == "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"buckler\"\n");
 }
 
 TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") {
@@ -269,7 +326,7 @@ TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") 
 	CHECK(table->get_cell(0, table->find_column("name")) == Variant("sword"));
 }
 
-TEST_CASE("[FileDataTablesDock] A file without a table opens here and says why (#874 T9)") {
+TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#874 T9)") {
 	struct Case {
 		const char *format;
 		const char *text;
@@ -289,16 +346,18 @@ TEST_CASE("[FileDataTablesDock] A file without a table opens here and says why (
 		const Ref<TextDataFile> file = make_format(c.format, c.text);
 		REQUIRE(file.is_valid());
 		CHECK(DataFileTable::find_tables(file).is_empty());
-		CHECK(FileDataTablesDock::can_open_automatically(file.ptr())); // The Tree dock may show it as well.
+		// #823 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
+		check_opens_in_tables(file, false);
 		String hint;
 		bool first_column = true;
 		CHECK(FileDataTablesDock::get_no_table_reason(file, file, hint, first_column).contains(c.reason));
 		CHECK_FALSE(hint.is_empty());
 		CHECK_FALSE(first_column);
 	}
-	// An empty CSV offers its first column.
+	// An empty CSV is a table without columns: it opens here and offers its first column.
 	Ref<CSV> csv;
 	csv.instantiate();
+	check_opens_in_tables(make_format("CSV", ""), true);
 	String hint;
 	bool first_column = false;
 	CHECK(FileDataTablesDock::get_no_table_reason(csv, csv, hint, first_column).contains("CSV"));
@@ -324,6 +383,17 @@ TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record
 	table->flush();
 	CHECK(table->take_last_error() == ERR_INVALID_PARAMETER); // One object is one row: refused, read again.
 	CHECK(record->get_data().get_type() == Variant::DICTIONARY);
+}
+
+TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree dock shows it (#874 T10)") {
+	for (const String &text : { String("<items>\n\t<item>sword</item>\n\t<item>shield</item>\n</items>\n"), String("<items>\n\t<item id=\"1\">sword</item>\n\t<item id=\"2\">shield</item>\n</items>\n") }) {
+		INFO(text);
+		const Ref<TextDataFile> xml = make_format("XML", text);
+		REQUIRE(xml.is_valid());
+		CHECK(xml->get_error_message().is_empty());
+		CHECK_FALSE(FileDataTablesDock::can_show(xml.ptr()));
+		check_opens_in_tables(xml, false);
+	}
 }
 
 TEST_CASE("[FileDataTablesDock] Databases, table resources and plain text are not shown here (#874 T11)") {
@@ -509,6 +579,59 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataL
 	DockScope::flush();
 	CHECK(scope.text() == before);
 	CHECK(scope.dock->get_shown_table()->get_cell(1, hp) == Variant("many"));
+	CHECK(scope.dock->get_layout()->get_column("hp")->get_value_type() == Variant::STRING); // The same undo step.
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type with a DataLayout undoes the layout type too and saves the layout with the file (#874 A11)") {
+	const String data_path = TestUtils::get_temp_path("tables_dock_retype.json");
+	const String layout_path = TestUtils::get_temp_path("tables_dock_retype_data_layout.tres");
+	REQUIRE(ResourceSaver::save(make_layout("hp", Variant::STRING), layout_path) == OK);
+	const auto disk_type = [&]() {
+		const Ref<DataLayout> saved = ResourceLoader::load(layout_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		return saved.is_valid() && saved->get_column("hp").is_valid() ? saved->get_column("hp")->get_value_type() : Variant::NIL;
+	};
+	{
+		DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "many"}])");
+		scope.file->set_path_cache(data_path); // Save writes here.
+		scope.dock->load_layout(layout_path);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_layout().is_valid());
+		const Ref<DataLayout> layout = scope.dock->get_layout();
+		scope.edit_mode();
+		const String before = scope.text();
+		const int hp = scope.dock->get_shown_table()->find_column("hp");
+		REQUIRE(hp >= 0);
+		scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
+		DockScope::flush();
+		const String after = scope.text();
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+		CHECK(disk_type() == Variant::STRING); // Not saved before the file is.
+
+		// Undo restores cells, text and layout type at once; redo sets them again.
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == before);
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::STRING);
+		CHECK(scope.dock->get_shown_table()->get_cell(1, hp) == Variant("many"));
+		CHECK_FALSE(scope.document()->has_undo());
+		CHECK_FALSE(scope.document()->redo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == after);
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+
+		// Saving the data file saves the layout; undo and a second save put the old type back on disk.
+		REQUIRE(scope.document()->save() == OK);
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT);
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT); // Undo alone writes nothing.
+		REQUIRE(scope.document()->save() == OK);
+		DockScope::flush();
+		CHECK(disk_type() == Variant::STRING);
+	}
+	DirAccess::remove_absolute(data_path);
+	DirAccess::remove_absolute(layout_path);
 }
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A value that does not fit is refused with the reason, nothing is written (#874 A12)") {
@@ -649,6 +772,55 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The column menu and a title c
 	SIGNAL_UNWATCH(grid, "sort_changed");
 	DockScope::flush();
 	CHECK(scope.enabled(FileDataTablesDock::TOOL_APPLY_SORT_ORDER));
+}
+
+// A grid that notes the table rows it draws (the font color is asked once per drawn cell).
+class DrawCountingGrid : public FileDataTablesGrid {
+public:
+	mutable HashSet<int> drawn_rows;
+
+protected:
+	virtual Color _get_cell_font_color(int p_row, int p_column) const override {
+		drawn_rows.insert(p_row);
+		return FileDataTablesGrid::_get_cell_font_color(p_row, p_column);
+	}
+};
+
+TEST_CASE("[FileDataTablesDock][SceneTree] A big table draws only the rows on screen (#874 B5)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("name", Variant::STRING);
+	table->add_column("hp", Variant::INT);
+	for (int i = 0; i < 20000; i++) {
+		Dictionary row;
+		row["name"] = "item " + itos(i);
+		row["hp"] = i;
+		table->add_row(row);
+	}
+	DrawCountingGrid *grid = memnew(DrawCountingGrid);
+	grid->set_size(Size2(400, 300));
+	grid->set_table(table);
+	SceneTree::get_singleton()->get_root()->add_child(grid);
+	grid->queue_redraw();
+	DockScope::flush();
+	// 300 px show about a dozen rows; a few more around them are fine, never the whole table.
+	REQUIRE_FALSE(grid->drawn_rows.is_empty());
+	CHECK_LT(grid->drawn_rows.size(), 60u);
+	CHECK(grid->drawn_rows.has(0));
+	CHECK_FALSE(grid->drawn_rows.has(19999));
+
+	grid->drawn_rows.clear();
+	grid->ensure_cell_visible(15000, 0);
+	grid->queue_redraw();
+	DockScope::flush();
+	REQUIRE_FALSE(grid->drawn_rows.is_empty());
+	CHECK_LT(grid->drawn_rows.size(), 60u);
+	CHECK(grid->drawn_rows.has(15000));
+	for (const int row : grid->drawn_rows) {
+		CHECK_GE(row, 14940);
+		CHECK_LE(row, 15060);
+	}
+	memdelete(grid);
 }
 
 } // namespace TestFileDataTablesDock

@@ -174,35 +174,14 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 	return data.is_valid() && !DataFileTable::find_tables(data).is_empty();
 }
 
-// A file with nothing in it: `[]`, `{}`, a scalar, an empty INI, an empty or broken text.
-static bool _holds_nothing(const TextDataFile *p_data) {
-	if (!p_data->get_error_message().is_empty()) {
-		return true;
-	}
-	if (const INI *ini = Object::cast_to<INI>(p_data)) {
-		return ini->get_sections().is_empty(); // Keys before the first section are the section "".
-	}
-	const Variant data = p_data->get_data();
-	if (data.get_type() == Variant::ARRAY) {
-		return Array(data).is_empty();
-	}
-	if (data.get_type() == Variant::DICTIONARY) {
-		return Dictionary(data).is_empty();
-	}
-	return !Object::cast_to<CSV>(p_data); // A scalar; an empty CSV is a table without columns.
-}
-
 bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
-	// A nested file opens in the Tree dock only; it can still be shown here on request. Every other data file opens here,
-	// also one without a table (`[]`, `{}`, a scalar, an empty file): the dock says why it shows no table instead of
-	// keeping the previous file (#873).
+	// Exactly one of the two docks comes to the front (#823 decision of 2026-12-15): a file with a table opens here, a file
+	// without one (a nested file, `[]`, `{}`, a scalar, an empty or broken text) in the Tree dock. It can still be shown
+	// here on request, and a data file the Tree dock does not take opens here and says why it holds no table.
 	const TextFile *file = Object::cast_to<TextFile>(p_object);
 	const TextDataFile *data = Object::cast_to<TextDataFile>(p_object);
 	if (!file || (data && !EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))))) {
 		return false;
-	}
-	if (data && _holds_nothing(data)) {
-		return true; // Also when the Tree dock opens it: this dock says why it holds no table (#874 T9).
 	}
 	if (FileDataTreeDock::can_open_automatically(p_object)) {
 		return false;
@@ -609,7 +588,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 	document->connect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded).bind(document));
 	document->connect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit)); // U7: Save takes the open cell.
-	document->connect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_queue_update));
+	document->connect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved).bind(document));
 	current = open_files.size() - 1;
 	_queue_update();
 }
@@ -632,7 +611,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 		file.document->disconnect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded));
 		file.document->disconnect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit));
-		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_queue_update));
+		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved));
 	}
 	DataTableActions::release_history(file.history_id);
 	if (grid->get_table() == (shown.is_valid() ? shown->get_table() : Ref<DataTable>())) {
@@ -890,7 +869,7 @@ void FileDataTablesDock::_update_grid() {
 	if (file->too_large) {
 		const String path = file->file->get_path();
 		const int64_t size = path.is_resource_file() && FileAccess::exists(path) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
-		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s. Open the file in the script editor, or split it into smaller files."), String::humanize_size(DataFileTable::AUTO_OPEN_SIZE)), false);
+		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(DataFileTable::get_max_file_size()), DataFileTable::SETTING_MAX_FILE_SIZE), false);
 		return;
 	}
 	String hint;
@@ -1144,19 +1123,19 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 			break;
 		case DataTableGrid::COLUMN_ACTION_RETYPE: {
 			// With a DataLayout the layout declares the type: its column follows, else the next reload would take the old
-			// type back from it (#823 decision of 2026-12-15). Cells that do not convert are cleared in one undo step.
+			// type back from it (#823 decision of 2026-12-15). One undo step restores the cleared cells, the text and the
+			// layout type; the layout is saved with the file.
 			const Variant::Type type = Variant::Type(int(p_value));
-			const Ref<DataLayoutColumn> layout_column = file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(p_column))) : Ref<DataLayoutColumn>();
+			const String name = table->get_column_name(p_column);
+			const Ref<DataLayoutColumn> layout_column = file->layout.is_valid() ? file->layout->get_column(name) : Ref<DataLayoutColumn>();
+			Callable layout_do;
+			Callable layout_undo;
 			if (layout_column.is_valid() && layout_column->get_value_type() != type) {
-				layout_column->set_value_type(type);
-				const Ref<DataTableSchema> schema = layout_to_schema(file->layout);
-				for (const KeyValue<String, Ref<DataFileTable>> &kv : file->tables) {
-					if (kv.value.is_valid()) {
-						kv.value->set_hint_schema(schema);
-					}
-				}
+				const String path = file->file->get_path();
+				layout_do = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(type), path);
+				layout_undo = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(layout_column->get_value_type()), path);
 			}
-			DataTableActions::retype_column(file->history_id, table, p_column, type);
+			DataTableActions::retype_column(file->history_id, table, p_column, type, layout_do, layout_undo);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
@@ -1401,6 +1380,47 @@ void FileDataTablesDock::_set_layout(OpenFile &p_file, const Ref<DataLayout> &p_
 			layouts.erase(p_file.file->get_path());
 		}
 		EditorSettings::get_singleton()->set_project_metadata("file_data_tables_dock", "layouts", layouts);
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_set_layout_column_type(const Ref<DataLayout> &p_layout, const String &p_column, int p_type, const String &p_path) {
+	const Ref<DataLayoutColumn> column = p_layout.is_valid() ? p_layout->get_column(p_column) : Ref<DataLayoutColumn>();
+	ERR_FAIL_COND(column.is_null());
+	column->set_value_type(Variant::Type(p_type));
+	const Ref<DataTableSchema> schema = layout_to_schema(p_layout);
+	for (OpenFile &file : open_files) {
+		if (file.layout != p_layout) {
+			continue;
+		}
+		file.layout_dirty = file.layout_dirty || file.file->get_path() == p_path;
+		for (KeyValue<String, Ref<DataFileTable>> &kv : file.tables) {
+			if (kv.value.is_valid()) {
+				kv.value->set_hint_schema(schema);
+			}
+		}
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_document) {
+	for (OpenFile &file : open_files) {
+		if (file.document != p_document || !file.layout_dirty) {
+			continue;
+		}
+		if (file.layout.is_null() || file.layout_path.is_empty()) {
+			file.layout_dirty = false; // A layout without a file of its own stays in memory.
+			continue;
+		}
+		const Error err = ResourceSaver::save(file.layout, file.layout_path);
+		if (err != OK) {
+			_set_message(vformat(TTR("Could not save the DataLayout %s: %s"), file.layout_path.get_file(), error_names[err]));
+			continue; // Tried again with the next save.
+		}
+		file.layout_dirty = false;
+		if (EditorFileSystem::get_singleton()) {
+			EditorFileSystem::get_singleton()->update_file(file.layout_path);
+		}
 	}
 	_queue_update();
 }

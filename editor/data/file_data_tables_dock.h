@@ -81,8 +81,8 @@ public:
 // history of the document, so the Script tab follows every change and Ctrl+Z reaches both. Opens by selecting a file.
 //
 // A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
-// appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. YAML is a plain
-// TextFile: the dock reads and writes it through a parsed copy that follows the text.
+// appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
+// YAML too (#870), is a TextDataFile: the dock reads and writes the file itself.
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
 
@@ -131,7 +131,7 @@ private:
 	struct OpenFile {
 		Ref<TextFile> file; // What the Script tab edits.
 		Ref<EditorDataDocument> document;
-		Ref<TextDataFile> data; // `file` itself, or for YAML a parsed copy that follows its text.
+		Ref<TextDataFile> data; // `file` itself: every format the dock shows is a TextDataFile.
 		bool copy = false;
 		int history_id = 0;
 		Vector<DataFileTable::Location> locations;
@@ -139,6 +139,7 @@ private:
 		String table_id; // The shown table.
 		Ref<DataLayout> layout;
 		String layout_path;
+		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
 		bool syncing = false; // The copy and the file write each other.
 		bool too_large = false; // DataFileTable::is_too_large(): listed with a notice, never read into a table.
 	};
@@ -236,6 +237,8 @@ private:
 	void _document_changed(int p_mode);
 	// The file was read from disk again: its tables are found and built again (the old ones may be gone).
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
+	// The file was saved: a layout that Change Type changed for it is saved too.
+	void _document_saved(const Ref<EditorDataDocument> &p_document);
 	void _file_removed(const String &p_file);
 	void _files_selected();
 	void _tables_selected();
@@ -273,6 +276,9 @@ private:
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path);
+	// The do and undo part of Change Type for the layout column (one action with the cells, #823 decision of 2026-12-15):
+	// every open file with the layout reads the new type, the file `p_path` saves the layout with its next save.
+	void _set_layout_column_type(const Ref<DataLayout> &p_layout, const String &p_column, int p_type, const String &p_path);
 	void _create_layout_requested();
 
 	void _sync_copy_from_file(OpenFile &p_file);
@@ -289,13 +295,13 @@ public:
 	// The file is a data text file with a document and a table: CSV always (an empty or broken one shows why), the other formats
 	// when they hold a list of records.
 	static bool can_show(const Object *p_object);
-	// The file opens here when it is selected (the plugin's handles()): a data file with a table, or one without a table
-	// that is no tree either, so the dock says why (#874 T4, T9, T10).
+	// The file opens here when it is selected (the plugin's handles()): a data file with a table. A file without one opens
+	// in the Tree dock (exactly one of the two takes a file); one the Tree dock does not take opens here and says why.
 	static bool can_open_automatically(const Object *p_object);
 	// Why the dock shows no table for a file: empty, an error with its line (r_hint names the error), an empty CSV
 	// (r_first_column: the dock offers its first column) or no list of records.
 	static String get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column);
-	// The data a dock reads for a text file: the file itself when it is a TextDataFile, for YAML a parsed copy; null otherwise.
+	// The data a dock reads for a text file: the file itself when it is a TextDataFile (YAML too); null otherwise.
 	static Ref<TextDataFile> make_data(const Ref<TextFile> &p_file);
 	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
 	static String elide_middle(const String &p_text, int p_max);

@@ -30,6 +30,7 @@
 
 #include "data_file_table.h"
 
+#include "core/config/project_settings.h"
 #include "core/core_string_names.h"
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
@@ -664,6 +665,25 @@ public:
 			// A dictionary of records is a table too, except in XML (a tag is a table by its elements).
 			const int found = r_locations.size();
 			_find_in(adapter, PackedStringArray(), !Object::cast_to<XML>(res), r_locations);
+			if (Object::cast_to<XML>(res)) {
+				// An element with text is no record of attributes: its list is no table, the Tree dock shows it (#874 T10).
+				for (int i = r_locations.size() - 1; i >= found; i--) {
+					const PackedStringArray path = DataTreeAdapter::split_path(String(r_locations[i].key));
+					LocalVector<DataTreeAdapter::Entry> rows;
+					adapter->get_children(path, 0, -1, rows);
+					bool text = false;
+					for (uint32_t row = 0; row < rows.size() && !text; row++) {
+						LocalVector<DataTreeAdapter::Entry> fields;
+						adapter->get_children(_child_path(path, rows[row].segment), 0, -1, fields);
+						for (const DataTreeAdapter::Entry &field : fields) {
+							text = text || field.segment == "#text";
+						}
+					}
+					if (text) {
+						r_locations.remove_at(i);
+					}
+				}
+			}
 			// A file that is one record with plain values is a table of one row (#823 decision of 2026-12-15).
 			if (r_locations.size() == found && !Object::cast_to<XML>(res) && DataTableRecords::is_single_record(adapter->get_container(PackedStringArray()))) {
 				Location location;
@@ -1020,14 +1040,14 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	if (ResourceTableFile::is_table_resource(p_resource)) {
 		// Catalogs at any size, other resources are converted on opening. The Subtitles dock edits subtitles.
 		const String path = p_resource->get_path();
-		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_resource.ptr()) && path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > get_max_file_size();
 		return !large && !Object::cast_to<Subtitle>(p_resource.ptr());
 	}
 	if (Object::cast_to<DataTable>(p_resource.ptr())) {
 		// A saved table file (`.gdtable`, `.tres`, ...) opens with the file; a table made in the inspector or a script,
 		// or a sub-resource of a scene, does not.
 		const String path = p_resource->get_path();
-		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
+		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= get_max_file_size());
 	}
 	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (!format || Object::cast_to<CFG>(p_resource.ptr()) || is_too_large(p_resource)) {
@@ -1071,16 +1091,23 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 	return false;
 }
 
+int64_t DataFileTable::get_max_file_size() {
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
+	return int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+}
+
 bool DataFileTable::is_too_large(const Ref<Resource> &p_resource) {
 	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (!format) {
 		return false;
 	}
-	if (format->get_parsed_text().length() > AUTO_OPEN_SIZE) {
+	const int64_t limit = get_max_file_size();
+	if (format->get_parsed_text().length() > limit) {
 		return true;
 	}
 	const String path = p_resource->get_path();
-	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > AUTO_OPEN_SIZE;
+	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > limit;
 }
 
 void DataFileTable::setup(const Ref<Resource> &p_resource, const Location &p_location) {

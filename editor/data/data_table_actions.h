@@ -84,16 +84,16 @@ class DataTableActions {
 	static void _revert(const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const PackedInt32Array &p_origin, const Array &p_text_change);
 	// An edit after which the source read the file again in another shape: undo and redo set the whole text (#729).
 	static void _set_text(const Ref<DataFileTable> &p_table, const String &p_text);
-	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after);
+	static bool _record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 	static UndoRedo *_get_history(int p_history_id);
 	static bool _merge(int p_history_id, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
 
 	// The undo cap (filesystem/data_tables/undo_confirm_mb): an edit that keeps more asks first in one shared dialog.
 	static inline ObjectID confirm_dialog;
 	static void _large_edit_confirmed();
-	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	static void _apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also);
 	// True when the dialog asks (the edit is applied on OK); false when the edit stays below the cap or no editor runs.
-	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation);
+	static bool _ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also);
 
 	// The edits of a paged file (#557): one DataTableViewEdit per action, applied to the view by row id.
 	static void _view_apply(const Ref<DataTableViewEdit> &p_edit);
@@ -121,8 +121,9 @@ public:
 	// Applies `p_operation` to the table and records it as one action of the history. False (nothing recorded) when the
 	// operation does not apply (the reason shows in a toast), when the source refuses it (take_last_error()) or, with
 	// `p_ask`, when it keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK
-	// applies it. Without an editor (unit tests) nothing asks.
-	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false);
+	// applies it. Without an editor (unit tests) nothing asks. `p_do_also` runs before the operation and `p_undo_also`
+	// after a refused one; both join the same action (a DataLayout column that follows Change Type, #823).
+	static bool apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 	// A whole-file action: runs `p_do` on the table and records it with snapshots of the file when the source has them,
 	// else with `p_undo` (Tree dock container edits, SQLite Revert Edits). Records nothing and returns false when a
 	// snapshot shows that nothing changed.
@@ -147,7 +148,8 @@ public:
 	static void add_column(int p_history_id, const Ref<DataFileTable> &p_table, const StringName &p_name, Variant::Type p_type, int p_at);
 	static void remove_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column);
 	static void rename_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, const StringName &p_name);
-	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type);
+	// `p_do_also` and `p_undo_also`: see apply().
+	static void retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 
 	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
 	static String get_text(const Resource *p_resource);

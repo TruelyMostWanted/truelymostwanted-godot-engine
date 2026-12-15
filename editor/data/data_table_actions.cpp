@@ -292,7 +292,7 @@ void DataTableActions::_set_text(const Ref<DataFileTable> &p_table, const String
 	}
 }
 
-bool DataTableActions::_record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after) {
+bool DataTableActions::_record_text(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const String &p_before, const String &p_after, const Callable &p_do_also, const Callable &p_undo_also) {
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;
 	if (undo_redo) {
@@ -302,6 +302,10 @@ bool DataTableActions::_record_text(int p_history_id, const String &p_name, cons
 	} else {
 		ERR_FAIL_NULL_V(history, false);
 		history->create_action(p_name);
+	}
+	if (p_do_also.is_valid()) {
+		history->add_do_method(p_do_also);
+		history->add_undo_method(p_undo_also);
 	}
 	history->add_do_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_after));
 	history->add_undo_method(callable_mp_static(&DataTableActions::_set_text).bind(p_table, p_before));
@@ -477,11 +481,11 @@ void DataTableActions::_large_edit_confirmed() {
 	edit.call();
 }
 
-void DataTableActions::_apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
-	apply(p_history_id, p_name, p_table, p_operation, false);
+void DataTableActions::_apply_confirmed(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
+	apply(p_history_id, p_name, p_table, p_operation, false, p_do_also, p_undo_also);
 }
 
-bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation) {
+bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, const Callable &p_do_also, const Callable &p_undo_also) {
 	const int64_t limit = int64_t(int(GLOBAL_GET("filesystem/data_tables/undo_confirm_mb"))) * 1024 * 1024;
 	if (limit <= 0 || !EditorNode::get_singleton()) {
 		return false;
@@ -500,13 +504,13 @@ bool DataTableActions::_ask_large_edit(int p_history_id, const String &p_name, c
 		confirm_dialog = dialog->get_instance_id();
 	}
 	// The dialog holds the edit until OK: a static Ref would outlive ObjectDB at exit.
-	dialog->set_meta(SNAME("_pending_edit"), callable_mp_static(&DataTableActions::_apply_confirmed).bind(p_history_id, p_name, p_table, p_operation));
+	dialog->set_meta(SNAME("_pending_edit"), callable_mp_static(&DataTableActions::_apply_confirmed).bind(p_history_id, p_name, p_table, p_operation, p_do_also, p_undo_also));
 	dialog->set_text(vformat(TTR("\"%s\" keeps %s for undo, more than %s (filesystem/data_tables/undo_confirm_mb).\nContinue?"), p_name, String::humanize_size(bytes), String::humanize_size(limit)));
 	dialog->popup_centered();
 	return true;
 }
 
-bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask) {
+bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<DataFileTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask, const Callable &p_do_also, const Callable &p_undo_also) {
 	ERR_FAIL_COND_V(p_table.is_null() || p_operation.is_null(), false);
 	p_table->flush();
 	// A refused edit of the user is told in a toast, not printed (scripts calling DataTable.apply_operation() get the error).
@@ -517,7 +521,7 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 		}
 		return false;
 	}
-	if (p_ask && _ask_large_edit(p_history_id, p_name, p_table, p_operation)) {
+	if (p_ask && _ask_large_edit(p_history_id, p_name, p_table, p_operation, p_do_also, p_undo_also)) {
 		return false; // Applied when the user confirms.
 	}
 	// Removed rows keep their origin in the action, next to the operation (the operation knows no origin).
@@ -529,19 +533,28 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 	}
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
+	if (p_do_also.is_valid()) {
+		p_do_also.call();
+	}
 	if (p_table->get_table()->apply_operation(p_operation) != OK) {
+		if (p_undo_also.is_valid()) {
+			p_undo_also.call();
+		}
 		return false;
 	}
 	const int rows_applied = p_table->get_row_count();
 	const int columns_applied = p_table->get_column_count();
 	p_table->flush();
 	if (error_before == OK && p_table->get_last_error() != OK) {
+		if (p_undo_also.is_valid()) {
+			p_undo_also.call();
+		}
 		return false; // The source refused the edit (a taken Key) and read the file again: nothing to record.
 	}
 	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
 		// The source read the file again in another shape (an INI section without keys is no row): the operation
 		// cannot be reverted on this table any more, so the action keeps the text before and after it (#729).
-		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text());
+		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), p_do_also, p_undo_also);
 	}
 	// Only while the source keeps its text (a format without it encodes its data on save). An edit that drops the text
 	// keeps the whole text before it, [text], so undo restores it exactly.
@@ -558,6 +571,10 @@ bool DataTableActions::apply(int p_history_id, const String &p_name, const Ref<D
 		history->create_action(p_name);
 	}
 	// The bound Refs keep the table and the operation alive while the history refers to them.
+	if (p_do_also.is_valid()) {
+		history->add_do_method(p_do_also);
+		history->add_undo_method(p_undo_also);
+	}
 	history->add_do_method(callable_mp_static(&DataTableActions::_apply).bind(p_table, p_operation, text_change));
 	history->add_undo_method(callable_mp_static(&DataTableActions::_revert).bind(p_table, p_operation, origin, text_change));
 	if (undo_redo) {
@@ -759,13 +776,13 @@ void DataTableActions::rename_column(int p_history_id, const Ref<DataFileTable> 
 	apply(p_history_id, TTR("Rename Column"), p_table, DataOperation::rename_column(p_column, p_name));
 }
 
-void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type) {
+void DataTableActions::retype_column(int p_history_id, const Ref<DataFileTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also, const Callable &p_undo_also) {
 	ERR_FAIL_COND(p_table.is_null());
 	ERR_FAIL_INDEX(p_column, p_table->get_column_count());
 	if (p_type == p_table->get_column_type(p_column)) {
 		return;
 	}
-	apply(p_history_id, TTR("Change Column Type"), p_table, DataOperation::set_column_type(p_column, p_type), true);
+	apply(p_history_id, TTR("Change Column Type"), p_table, DataOperation::set_column_type(p_column, p_type), true, p_do_also, p_undo_also);
 }
 
 String DataTableActions::get_text(const Resource *p_resource) {
