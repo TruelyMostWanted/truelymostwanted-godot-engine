@@ -30,24 +30,27 @@
 
 #include "csv_editor_format.h"
 
+#include "../csv_reader.h"
+
 #include "editor/data/data_text_edit.h"
 
 PackedStringArray CSVEditorFormat::get_file_endings() const {
 	PackedStringArray endings;
 	endings.push_back("csv");
+	endings.push_back("tsv");
 	return endings;
 }
 
 Ref<DataResult> CSVEditorFormat::write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
-	return DataTextEdit::write_file(get_format_name(), p_path, p_values, p_options);
+	return DataTextEdit::write_file(get_format_name(), p_path, p_values, p_options.is_valid() ? p_options : create_file_options(p_path));
 }
 
 Ref<DataResult> CSVEditorFormat::read_file(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
-	return DataTextEdit::read_file(get_format_name(), p_path, p_options);
+	return DataTextEdit::read_file(get_format_name(), p_path, p_options.is_valid() ? p_options : create_file_options(p_path));
 }
 
 Variant CSVEditorFormat::get_tree(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
-	return DataTextEdit::get_tree(get_format_name(), p_path, p_options);
+	return DataTextEdit::get_tree(get_format_name(), p_path, p_options.is_valid() ? p_options : create_file_options(p_path));
 }
 
 Variant CSVEditorFormat::get_tree_from_text(const String &p_text, const Ref<Resource> &p_options) const {
@@ -62,8 +65,27 @@ Ref<Resource> CSVEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }
 
+Ref<Resource> CSVEditorFormat::create_file_options(const String &p_path) const {
+	if (p_path.get_extension().to_lower() != "tsv") {
+		return Ref<Resource>();
+	}
+	const Ref<CSVOptions> options = create_options();
+	ERR_FAIL_COND_V(options.is_null(), Ref<Resource>());
+	options->set_separator("\t"); // The cells may hold more commas than the line has tabs.
+	return options;
+}
+
 Ref<DataResult> CSVEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
-	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, p_options);
+	Ref<CSVOptions> options = p_options.is_valid() ? Ref<CSVOptions>(p_options) : Ref<CSVOptions>(create_options());
+	if (options.is_valid() && options->get_separator().is_empty()) {
+		// The text is written again: it keeps the separator it has.
+		options = options->duplicate();
+		const Ref<CSVReader> reader = CSVReader::open_text(p_text, options);
+		if (reader.is_valid()) {
+			options->set_separator(reader->get_separator());
+		}
+	}
+	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, options);
 	if (result->is_ok()) {
 		r_patch.text = result->get_value();
 	}

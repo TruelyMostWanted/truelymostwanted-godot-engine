@@ -262,6 +262,11 @@ static Ref<EditorDataFormat> _format_of(const Ref<Resource> &p_resource) {
 	return formats->get_format(name);
 }
 
+static String _path_of(const Ref<Resource> &p_resource) {
+	const Ref<TextFile> file = p_resource;
+	return file.is_valid() && file->get_path().is_empty() ? file->get_file_path() : p_resource->get_path();
+}
+
 // The value at `p_path` of a tree; false when there is none.
 static bool _walk(const Variant &p_tree, const PackedStringArray &p_path, Variant &r_value) {
 	Variant node = p_tree;
@@ -505,8 +510,13 @@ static void _find_xml(const Variant &p_element, const PackedStringArray &p_path,
 	}
 }
 
-// The separator of a CSV text: the one of `,` `;` and a tab that the first line has most outside quotes.
-static char32_t _csv_separator(const String &p_text) {
+// The separator of a CSV text: the one of the options (a tab for `.tsv`), else the one of `,` `;` and a tab that the first line
+// has most outside quotes.
+static char32_t _csv_separator(const String &p_text, const Ref<Resource> &p_options) {
+	const String set_separator = p_options.is_valid() ? String(p_options->get(SNAME("separator"))) : String();
+	if (!set_separator.is_empty()) {
+		return set_separator[0];
+	}
 	int counts[3] = { 0, 0, 0 };
 	bool quoted = false;
 	for (int i = 0; i < p_text.length(); i++) {
@@ -524,8 +534,8 @@ static char32_t _csv_separator(const String &p_text) {
 }
 
 // The cells of the first line of a CSV text (a header without rows has no records to give them).
-static PackedStringArray _csv_header(const String &p_text, char32_t *r_separator) {
-	const char32_t separator = _csv_separator(p_text);
+static PackedStringArray _csv_header(const String &p_text, const Ref<Resource> &p_options, char32_t *r_separator) {
+	const char32_t separator = _csv_separator(p_text, p_options);
 	if (r_separator) {
 		*r_separator = separator;
 	}
@@ -588,6 +598,7 @@ void FileDataTable::_load() {
 		return;
 	}
 	format = _format_of(resource);
+	format_options = format.is_valid() ? format->create_file_options(_path_of(resource)) : Ref<Resource>();
 	const String file_class = resource.is_valid() ? resource->get_class() : String();
 	xml = file_class == "XML";
 	csv = file_class == "CSV";
@@ -637,7 +648,7 @@ void FileDataTable::_load() {
 	}
 	if (csv && sink.names.is_empty()) {
 		// A header without a row has no record to name its columns (#874 A8).
-		for (const String &title : _csv_header(_get_text(), nullptr)) {
+		for (const String &title : _csv_header(_get_text(), format_options, nullptr)) {
 			sink.names.push_back(title);
 			sink.types.push_back(Variant::STRING);
 			sink.typed.push_back(true);
@@ -716,7 +727,7 @@ bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_vi
 		}
 	}
 	const Dictionary edit = EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value) : p_value, p_index);
-	const Ref<DataResult> result = format->edit_text(pending_text, edit, Ref<Resource>());
+	const Ref<DataResult> result = format->edit_text(pending_text, edit, format_options);
 	if (result.is_null() || !result->is_ok() || result->get_value().get_type() != Variant::STRING) {
 		return false;
 	}
@@ -851,7 +862,7 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 			header.push_back(String(table->get_column_name(column)));
 		}
 		char32_t separator = ',';
-		_csv_header(pending_text, &separator);
+		_csv_header(pending_text, format_options, &separator);
 		pending_text = header.is_empty() ? String() : _csv_line(header, separator) + "\n";
 		reload_after_commit = true;
 		return OK;
@@ -1099,7 +1110,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 	if (res->has_method(SNAME("get_document_count")) && int(res->call(SNAME("get_document_count"))) > 1) {
 		return locations;
 	}
-	const Variant root = found_format->get_tree_from_text(EditorDataDocument::get_text_of(res), Ref<Resource>());
+	const Variant root = found_format->get_tree_from_text(EditorDataDocument::get_text_of(res), found_format->create_file_options(_path_of(p_resource)));
 	if (res->get_class() == "CSV") {
 		// A CSV is a table whatever it holds: an empty or broken one says so (#874 A8). Every CSV is a table, also one with a
 		// path column (#824 decision of 2026-12-15).
@@ -1209,7 +1220,7 @@ void FileDataTable::_rows_removed(int p_row, int p_count) {
 }
 
 Variant FileDataTable::_tree_of(const String &p_text) const {
-	Variant read = format.is_valid() ? format->get_tree_from_text(p_text, Ref<Resource>()) : Variant();
+	Variant read = format.is_valid() ? format->get_tree_from_text(p_text, format_options) : Variant();
 	if (!ini_group.is_empty() && read.get_type() == Variant::DICTIONARY) {
 		// The sections `[Heroes.knight]`, `[Heroes.archer]` are the rows `knight`, `archer` of the table `Heroes` (#728).
 		Dictionary root = Dictionary(read).duplicate();

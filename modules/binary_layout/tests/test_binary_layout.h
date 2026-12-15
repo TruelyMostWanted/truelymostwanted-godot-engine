@@ -434,7 +434,9 @@ TEST_CASE("[BinaryRecord] A bad bool byte, a bad text and a uint64 above int64 f
 	layout->clear();
 	layout->add_field("text", BinaryLayout::FIELD_TEXT, 4);
 	reader = BinaryRecordReader::open_bytes(PackedByteArray({ 0xC3, 0x28, 0, 0 }), layout);
+	ERR_PRINT_OFF; // The text is no UTF-8.
 	reader->read_record();
+	ERR_PRINT_ON;
 	CHECK(reader->get_result()->get_error() == ERR_INVALID_DATA);
 	layout->clear();
 	layout->add_field("big", BinaryLayout::FIELD_UINT64);

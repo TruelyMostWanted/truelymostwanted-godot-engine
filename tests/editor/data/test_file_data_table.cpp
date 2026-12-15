@@ -246,6 +246,43 @@ TEST_CASE("[FileDataTable] CSV: cells are text as written, a layout types the co
 	CHECK(header_only->get_parsed_text() == "id;name;hp\n");
 }
 
+TEST_CASE("[FileDataTable] TSV: the tab separates whatever the cells hold, an edit keeps it") {
+	// More commas than tabs in the first line: only the ending tells the separator.
+	const String path = TestUtils::get_temp_path("file_data_table.tsv");
+	const String text = "id\tfirst, middle, last\n1\tAnn, B, Lee\n2\tBob\n";
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton()->get_format_for_file(path);
+	REQUIRE(format.is_valid());
+	CHECK(format->get_format_name() == "CSV");
+	const Array rows = format->get_tree(path);
+	REQUIRE(rows.size() == 2);
+	CHECK(Dictionary(rows[0]).get("first, middle, last", Variant()) == Variant("Ann, B, Lee"));
+	CHECK(Array(format->read_file(path)->get_value()).size() == 2);
+
+	const Ref<CSV> tsv = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(tsv.is_valid());
+	tsv->set_path_cache(path);
+	const Ref<FileDataTable> table = open_table(tsv);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_column_count() == 2);
+	CHECK(table->get_cell(0, 1) == Variant("Ann, B, Lee"));
+	table->get_table()->set_cell(1, 1, "Bob, C");
+	table->flush();
+	CHECK(EditorDataDocument::get_text_of(tsv.ptr()).contains("2\tBob, C"));
+	CHECK(EditorDataDocument::get_text_of(tsv.ptr()).contains("1\tAnn, B, Lee"));
+	DirAccess::remove_absolute(path);
+
+	// A CSV file with another separator keeps it too.
+	const Ref<EditorDataFormat> csv = EditorDataFormats::get_singleton()->get_format("CSV");
+	const Ref<DataResult> edited = csv->edit_text("id;name\n1;Ann\n", EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, PackedStringArray({ "0", "name" }), String(), "Bob"));
+	REQUIRE(edited->is_ok());
+	CHECK(String(edited->get_value()) == "id;name\n1;Bob\n");
+}
+
 TEST_CASE("[FileDataTable] INI: an edit of one table keeps the comments inside it") {
 	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
 	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";

@@ -321,8 +321,10 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 		const Ref<DataLayoutColumn> hp = Array(table->get_columns())[1];
 		hp->set_kind(DataLayoutColumn::KIND_ENUM);
 		hp->set_enum_names(PackedStringArray({ "A", "B" }));
+		ERR_PRINT_OFF; // The enum does not fit a text column: the kind is ignored with a warning.
 		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
 		undo_redo->undo();
+		ERR_PRINT_ON;
 		CHECK(table->get_column_type(1) == Variant::INT);
 		CHECK(table->get_cell(0, 1) == Variant(40));
 		const Ref<DataLayoutColumn> after_retype = Array(table->get_columns())[1];

@@ -81,6 +81,7 @@ private:
 	Ref<DataTable> table;
 	Ref<DataLayout> layout; // The types, enums and paths of the columns; null: the types of the file.
 	Ref<EditorDataFormat> format;
+	Ref<Resource> format_options; // What the ending of the file needs (a tab for `.tsv`); null: the defaults of the format.
 	PackedStringArray path; // The container in the tree (XML: the element).
 	Variant tree; // The tree of the text of the last load or write.
 	String pending_text; // The text while a write-back builds its edits.

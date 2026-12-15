@@ -103,6 +103,8 @@ public:
 	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options
 	// (a dialog hides its settings and passes null).
 	virtual Ref<Resource> create_options() const;
+	// C++ only: the options that the ending of `p_path` needs for the calls that take a text (a tab for `.tsv`). Null: none.
+	virtual Ref<Resource> create_file_options(const String &p_path) const { return Ref<Resource>(); }
 
 	// Applies one edit to `p_text` and gives the new text with the changed span (`TextPatch`); the C++ way of edit_text().
 	// The result without a value is an error (ERR_UNAVAILABLE: the format has no text edits).

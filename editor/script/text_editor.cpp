@@ -219,15 +219,18 @@ void TextEditor::_validate_script() {
 	}
 }
 
+String TextEditor::_get_file_path() const {
+	const Ref<TextFile> text_file = edited_res;
+	return edited_res->get_path().is_empty() && text_file.is_valid() ? text_file->get_file_path() : edited_res->get_path();
+}
+
 Ref<EditorDataFormat> TextEditor::_get_format() const {
 	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
 	if (formats == nullptr || edited_res.is_null()) {
 		return Ref<EditorDataFormat>();
 	}
-	const Ref<TextFile> text_file = edited_res;
-	const String path = edited_res->get_path().is_empty() && text_file.is_valid() ? text_file->get_file_path() : edited_res->get_path();
-	const Ref<EditorDataFormat> format = formats->get_format_for_file(path);
-	// A file that is not saved yet, or whose ending no format takes (`.tsv`): the format has the name of its class (`CSV`).
+	const Ref<EditorDataFormat> format = formats->get_format_for_file(_get_file_path());
+	// A file that is not saved yet, or whose ending no format takes: the format has the name of its class (`CSV`).
 	return format.is_valid() ? format : formats->get_format(edited_res->get_class());
 }
 
@@ -251,7 +254,7 @@ void TextEditor::_validate_data() {
 		if (text.strip_edges().is_empty() || text.utf8().length() > max_size) {
 			return;
 		}
-		result = format->check_text(text);
+		result = format->check_text(text, format->create_file_options(_get_file_path()));
 	}
 	if (result.is_null() || result->is_ok() || result->get_error() == ERR_UNAVAILABLE) {
 		return;
