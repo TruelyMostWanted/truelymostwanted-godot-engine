@@ -32,6 +32,7 @@
 
 #include "core/io/data_mapper.h"
 #include "core/math/math_funcs.h"
+#include "core/templates/hash_set.h"
 #include "core/variant/array.h"
 
 namespace INIText {
@@ -532,6 +533,7 @@ bool place_value(Dictionary &r_root, const LocalVector<Segment> &p_path, const V
 }
 
 bool is_document(const String &p_text) {
+	HashSet<String> records;
 	const Vector<String> lines = p_text.split("\n");
 	for (const String &line : lines) {
 		String head;
@@ -541,8 +543,13 @@ bool is_document(const String &p_text) {
 			continue;
 		}
 		LocalVector<Segment> path;
-		if (split_path(head, '/', path, message) && !path.is_empty() && !_is_index(path[0])) {
-			return true;
+		if (!split_path(head, '/', path, message) || path.is_empty()) {
+			continue;
+		}
+		if (path.size() == 1) {
+			records.insert(path[0].text);
+		} else if (!_is_index(path[0]) && !records.has(path[0].text)) {
+			return true; // A list or a Dictionary below a name that is no record.
 		}
 	}
 	return false;

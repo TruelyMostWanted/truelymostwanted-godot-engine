@@ -391,9 +391,12 @@ TEST_CASE("[INI] A Dictionary with a list and a nested Dictionary reads back as 
 	CHECK(Dictionary(weapons[1])["name"] == "axe");
 	CHECK(Dictionary(dictionary["stats"])["hp"] == "10");
 
-	// A list of records keeps reading as records.
+	// Lists of records keep reading as records, with numbered or named sections.
 	const Array records = INIDeserializer::deserialize("[0]\nid=a\n[1]\nid=b\n", Variant());
 	CHECK(records.size() == 2);
+	const Variant named = INIDeserializer::deserialize("[knight]\nhp=10\n[archer]\nhp=8\n", Variant());
+	REQUIRE(named.get_type() == Variant::ARRAY);
+	CHECK(Array(named).size() == 2);
 }
 
 } // namespace TestINI

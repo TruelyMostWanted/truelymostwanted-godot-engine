@@ -264,20 +264,23 @@ static Ref<DataResult> _read_values(const Ref<INIReader> &p_reader) {
 }
 
 static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options) {
-	if (p_options->get_entry_name().is_empty()) {
-		// A Dictionary written as one document (`[weapons/0]`, `[stats]`) reads back as that Dictionary, not as records.
-		const String text = !p_file ? p_text_or_path : (FileAccess::exists(p_text_or_path) ? FileAccess::get_file_as_string(p_text_or_path) : String());
-		if (INIText::is_document(text)) {
-			Dictionary root;
-			String message;
-			int line = 0;
-			if (!INIText::parse_document(text, root, message, line)) {
-				return _failure(ERR_PARSE_ERROR, message, line);
-			}
-			return DataResult::create(root, OK);
-		}
+	const Ref<DataResult> records = _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
+	if (records->is_ok() || !p_options->get_entry_name().is_empty()) {
+		return records;
 	}
-	return _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
+	// A Dictionary with a list, as INISerializer writes it (`[weapons/0]` without a `[weapons]` record), is no list of
+	// records: it reads back as that Dictionary. Only texts the record reader refuses are read again this way (#868).
+	const String text = !p_file ? p_text_or_path : (FileAccess::exists(p_text_or_path) ? FileAccess::get_file_as_string(p_text_or_path) : String());
+	if (!INIText::is_document(text)) {
+		return records;
+	}
+	Dictionary root;
+	String message;
+	int line = 0;
+	if (!INIText::parse_document(text, root, message, line)) {
+		return _failure(ERR_PARSE_ERROR, message, line);
+	}
+	return DataResult::create(root, OK);
 }
 
 static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<INIOptions> &p_options, const String &p_path) {

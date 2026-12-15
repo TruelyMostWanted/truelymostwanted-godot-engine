@@ -114,8 +114,8 @@ void emit_record(Emitter &r_emitter, const String &p_path, const Dictionary &p_r
 // Names that are plain numbers address list elements. False with `r_error` set when the path crosses a value or skips an index.
 bool place_value(Dictionary &r_root, const LocalVector<Segment> &p_path, const Variant &p_value, bool p_container, bool &r_replaced, String &r_error);
 
-// True when a text without an entry name is one document, not a list of records: a section label starts with a name, not
-// an index (`[weapons/0]`, `[stats]`), as emit_record() writes the keys of a Dictionary.
+// True when a text without an entry name is one document, not a list of records: a section below a name has no record of
+// that name before it (`[weapons/0]` without `[weapons]`), as emit_record() writes a list in a Dictionary.
 bool is_document(const String &p_text);
 // Reads such a text as one tree: the keys before the first section at the root, each section at its path. False with
 // `r_error` and the 1-based `r_line` on a broken line or path.
