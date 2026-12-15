@@ -49,6 +49,8 @@ TEST_FORCE_LINK(test_settings_server)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For yaml.
+
 namespace TestSettingsServer {
 
 // The "engine" of the test domain: a value pushed through a callback binding and one through _apply_settings().
