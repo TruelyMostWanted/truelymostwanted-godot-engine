@@ -79,8 +79,6 @@ struct DataTableCodecContext {
 	Ref<SerializerOptions> options;
 	// The JSON, CSV, INI, XML or YAML instance that sets the text (indent, delimiter, ...); null = the project settings.
 	Ref<Resource> format;
-	// The file extension (load()/save()), e.g. "tsv" for tab-separated CSV.
-	String extension;
 	// The columns the caller expects, in order (a schema): column name to Variant.Type.
 	// Layouts without a header read them (binary RAW).
 	Dictionary expected_columns;
@@ -129,20 +127,10 @@ public:
 // Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure.
 typedef DataTableRowCursor *(*DataTableRowCursorOpen)(const String &p_path, DataTableCodecContext &r_context);
 
-// One file format of DataTable. Registered per DataTable::Format with DataTable::register_codec(); modules register theirs
-// (YAML, TOML, SQLite). Text codecs set read_text/write_text; the bytes and file functions are optional (null: the text as
-// UTF-8, the file read or written as a whole).
+// The whole-file reader and writer of a DataTable file format: only .gdtable has one (DataTable::register_codec()).
 struct DataTableCodec {
 	// Recognized extensions, comma separated, the first is the default ("csv,tsv").
 	const char *extensions = nullptr;
-	// The reader passes cell text (CSV, INI, XML): converted to the column type, or inferred with `infer_types`.
-	bool text_cells = false;
-	// The reader passes every number as a float (JSON): a column of integral numbers becomes an INT column.
-	bool float_numbers = false;
-	// Flat formats store nested cells (Array, Dictionary) as text; get_format_issue() names such columns.
-	bool flat = false;
-	// Writes the key column as a dictionary of records (the DataTableRecords rules); get_format_issue() checks the keys.
-	bool keyed = false;
 
 	Error (*read_bytes)(const PackedByteArray &p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
 	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;

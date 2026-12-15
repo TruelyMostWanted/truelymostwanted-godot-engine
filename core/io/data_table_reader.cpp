@@ -131,7 +131,6 @@ Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layou
 	layout = p_layout;
 	context = DataTableCodecContext();
 	context.options.instantiate();
-	context.extension = p_path.get_extension().to_lower();
 	if (layout.is_valid()) {
 		for (const Variant &field : layout->get_columns()) {
 			const Ref<DataLayoutColumn> column = field;

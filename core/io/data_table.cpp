@@ -1485,77 +1485,6 @@ public:
 static bool _data_table_to_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
 static Variant::Type _data_table_literal_type(const String &p_text);
 
-// The text of a number in a column that inferred FLOAT when the column turns to text: whole numbers as integers, the rest
-// as DataTable::value_to_text() writes them. A cell whose own text differs keeps it (RowSink::Cells::float_texts).
-static String _data_table_float_text(double p_number) {
-	if (p_number == Math::floor(p_number) && Math::abs(p_number) < 1e15) {
-		return String::num_int64((int64_t)p_number);
-	}
-	return DataTable::value_to_text(p_number);
-}
-
-// The type of a cell text as _data_table_literal_type() decides it, without a String for the plain forms (digits with a
-// sign and one point, `true`, `false`, texts with another character); the rest goes through the exact function.
-static Variant::Type _data_table_literal_utf8(const char *p_utf8, uint32_t p_length, int64_t &r_int, double &r_float) {
-	if (p_length == 4 && memcmp(p_utf8, "true", 4) == 0) {
-		r_int = 1;
-		return Variant::BOOL;
-	}
-	if (p_length == 5 && memcmp(p_utf8, "false", 5) == 0) {
-		r_int = 0;
-		return Variant::BOOL;
-	}
-	if (p_length == 0) {
-		return Variant::STRING;
-	}
-	for (uint32_t k = 0; k < p_length; k++) {
-		const char c = p_utf8[k];
-		if (!((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E')) {
-			return Variant::STRING;
-		}
-	}
-	const uint32_t start = p_utf8[0] == '-' ? 1 : 0;
-	uint32_t k = start;
-	while (k < p_length && p_utf8[k] >= '0' && p_utf8[k] <= '9') {
-		k++;
-	}
-	const uint32_t int_digits = k - start;
-	if (int_digits > 0 && !(int_digits > 1 && p_utf8[start] == '0')) {
-		if (k == p_length && int_digits <= 18) {
-			if (start == 1 && p_utf8[start] == '0') {
-				return Variant::STRING; // "-0" does not write back unchanged.
-			}
-			int64_t number = 0;
-			for (uint32_t i = start; i < p_length; i++) {
-				number = number * 10 + (p_utf8[i] - '0');
-			}
-			r_int = start == 1 ? -number : number;
-			return Variant::INT;
-		}
-		if (k < p_length && p_utf8[k] == '.' && k + 1 < p_length && p_length < 24) {
-			uint32_t f = k + 1;
-			while (f < p_length && p_utf8[f] >= '0' && p_utf8[f] <= '9') {
-				f++;
-			}
-			if (f == p_length) {
-				char buffer[24];
-				memcpy(buffer, p_utf8, p_length);
-				buffer[p_length] = 0;
-				r_float = String::to_float(buffer);
-				return Variant::FLOAT;
-			}
-		}
-	}
-	const String text = String::utf8(p_utf8, p_length);
-	const Variant::Type type = _data_table_literal_type(text);
-	if (type == Variant::INT) {
-		r_int = text.to_int();
-	} else if (type == Variant::FLOAT) {
-		r_float = text.to_float();
-	}
-	return type;
-}
-
 class DataTable::RowSink : public DataTableRowSink {
 public:
 	struct Cells {
@@ -1577,13 +1506,6 @@ public:
 		int absent_count = 0;
 		// No schema types the column: `type` is the type of the cells so far (NIL before the first), see RowSink::set_rules().
 		bool autotype = false;
-		// The cells are texts (the codec passes cell text): the column keeps text-compatible storage, see cell_text().
-		bool from_text = false;
-		// Every FLOAT cell is a whole number (the codec passes all numbers as floats): the column ends as INT.
-		bool integral = true;
-		// FLOAT column of texts: the rows whose text is not what _data_table_float_text() gives, with that text.
-		LocalVector<int32_t> float_rows;
-		StringColumn float_texts;
 	};
 	LocalVector<Cells> cells;
 	HashMap<StringName, int> indices;
@@ -1596,15 +1518,9 @@ public:
 	// inferred from the cells as they arrive and widened when a later cell does not fit (INT to FLOAT, anything to text,
 	// like _data_table_infer_type() over all cells). Without it every cell is kept as a Variant until the end.
 	bool infer_cells = false;
-	bool text_cells = false;
-	bool float_numbers = false;
-	bool infer = true;
 
-	void set_rules(const DataTableCodec &p_codec, const Ref<SerializerOptions> &p_options) {
+	void set_rules() {
 		infer_cells = true;
-		text_cells = p_codec.text_cells;
-		float_numbers = p_codec.float_numbers;
-		infer = p_options.is_null() || p_options->is_infer_types();
 	}
 
 	virtual int add_column(const StringName &p_name, Variant::Type p_type) override {
@@ -1619,7 +1535,6 @@ public:
 		const int hint_column = p_type == Variant::NIL && hint.is_valid() ? DataTable::find_layout_column(hint, p_name) : -1;
 		if (p_type == Variant::NIL && infer_cells && hint_column == -1) {
 			cells[column].autotype = true;
-			cells[column].from_text = text_cells;
 		}
 		if (p_type == Variant::NIL && hint.is_valid()) {
 			if (hint_column != -1) {
@@ -1838,24 +1753,6 @@ public:
 		}
 	}
 
-	// The text a cell of a column of texts was read as: numbers and bools as the text that gives them back (a FLOAT whose text
-	// differs has it in `float_texts`). `r_exception` walks `float_rows` for rows in ascending order.
-	static String cell_text(const Cells &p_column, int p_row, uint32_t &r_exception) {
-		switch (p_column.type) {
-			case Variant::INT:
-				return String::num_int64(p_column.ints[p_row]);
-			case Variant::BOOL:
-				return p_column.bools[p_row] ? "true" : "false";
-			case Variant::FLOAT:
-				if (r_exception < p_column.float_rows.size() && p_column.float_rows[r_exception] == p_row) {
-					return p_column.float_texts.get(r_exception++);
-				}
-				return _data_table_float_text(p_column.floats[p_row]);
-			default:
-				return p_column.texts.get(p_row);
-		}
-	}
-
 	// The column keeps its cells as Variants from here (the cells so far, as they were read, are moved there): the result is
 	// what the Variant path gives, whatever the cells are.
 	static void give_up(Cells &r_column) {
@@ -1864,53 +1761,6 @@ public:
 		}
 		r_column.autotype = false;
 		r_column.type = Variant::NIL;
-		r_column.integral = true;
-		r_column.float_rows.reset();
-		r_column.float_texts = StringColumn();
-	}
-
-	// INT column of texts to FLOAT (a FLOAT cell arrived). A number too big for a double keeps its text.
-	static void widen_ints(Cells &r_column) {
-		const uint32_t count = r_column.ints.size();
-		r_column.floats.resize(count);
-		for (uint32_t row = 0; row < count; row++) {
-			const int64_t number = r_column.ints[row];
-			double value = (double)number;
-			if (number > 999999999999999 || number < -999999999999999) {
-				const String text = String::num_int64(number);
-				value = text.to_float();
-				if (_data_table_float_text(value) != text) {
-					r_column.float_rows.push_back(row);
-					r_column.float_texts.append(text);
-				}
-			}
-			r_column.floats[row] = value;
-		}
-		r_column.ints.reset();
-		r_column.type = Variant::FLOAT;
-	}
-
-	// INT, FLOAT or BOOL column of texts to STRING (a cell arrived that is none of them): the texts that were read.
-	static void to_text_column(Cells &r_column) {
-		if (r_column.type == Variant::STRING) {
-			return;
-		}
-		StringColumn texts;
-		uint32_t exception = 0;
-		for (int row = 0; row < r_column.filled; row++) {
-			if (r_column.absent_count > 0 && _data_table_get_bit(r_column.absent_bits, row)) {
-				texts.append(nullptr, 0);
-			} else if (!texts.append(cell_text(r_column, row, exception))) {
-				texts.append(nullptr, 0);
-			}
-		}
-		r_column.ints.reset();
-		r_column.floats.reset();
-		r_column.bools.reset();
-		r_column.float_rows.reset();
-		r_column.float_texts = StringColumn();
-		r_column.texts = std::move(texts);
-		r_column.type = Variant::STRING;
 	}
 
 	// A cell of a column that no schema types may be stored typed only if it is a new cell of the current row.
@@ -1922,66 +1772,16 @@ public:
 		return true;
 	}
 
-	// Folds the type of a new cell into the type of an inferred column, converting what the column holds so far when it has to
-	// widen (the rules of _data_table_infer_type()): INT and FLOAT make FLOAT, anything else that differs makes STRING; a
-	// codec that passes no text keeps the first type and gives the column up for another. False: the column went to Variants.
+	// The type of an inferred column is the type of its first cell; another type makes it a Variant column.
+	// False: the column went to Variants.
 	bool fold_type(Cells &r_column, Variant::Type p_type) {
 		if (r_column.type == Variant::NIL) {
 			r_column.type = p_type;
 		} else if (r_column.type != p_type) {
-			if (!text_cells) {
-				give_up(r_column);
-				return false;
-			}
-			const bool numbers = (r_column.type == Variant::INT || r_column.type == Variant::FLOAT) && (p_type == Variant::INT || p_type == Variant::FLOAT);
-			if (!numbers) {
-				to_text_column(r_column);
-			} else if (r_column.type == Variant::INT) {
-				widen_ints(r_column);
-			}
+			give_up(r_column);
+			return false;
 		}
 		return true;
-	}
-
-	// The row of the current cell keeps `p_text` when the column turns to text.
-	void keep_float_text(Cells &r_column, double p_value, const String &p_text) {
-		if (_data_table_float_text(p_value) != p_text) {
-			r_column.float_rows.push_back(row_count - 1);
-			r_column.float_texts.append(p_text);
-		}
-	}
-
-	// The same for the UTF-8 text of a cell: it is compared with the text of the number in a buffer, a String is made only
-	// when the cell has to keep its text.
-	void keep_float_text(Cells &r_column, double p_value, const char *p_utf8, uint32_t p_length) {
-		char buffer[256];
-		uint32_t length = 0;
-		if (Math::is_nan(p_value) || Math::is_inf(p_value)) {
-			keep_float_text(r_column, p_value, String::utf8(p_utf8, p_length));
-			return;
-		}
-		if (p_value == Math::floor(p_value) && Math::abs(p_value) < 1e15) {
-			char digits[24];
-			int64_t number = (int64_t)p_value;
-			const bool negative = number < 0;
-			uint32_t count = 0;
-			do {
-				digits[count++] = char('0' + (negative ? -(number % 10) : number % 10));
-				number /= 10;
-			} while (number != 0);
-			if (negative) {
-				buffer[length++] = '-';
-			}
-			while (count > 0) {
-				buffer[length++] = digits[--count];
-			}
-		} else {
-			length = uint32_t(grisu2::to_chars(buffer, p_value) - buffer);
-		}
-		if (length != p_length || memcmp(buffer, p_utf8, length) != 0) {
-			r_column.float_rows.push_back(row_count - 1);
-			r_column.float_texts.append(String::utf8(p_utf8, p_length));
-		}
 	}
 
 	// A cell text of an inferred column. False: the column went to Variants, the caller stores the cell there.
@@ -1990,50 +1790,19 @@ public:
 		if (!inferred_ready(column)) {
 			return false;
 		}
-		int64_t number = 0;
-		double real = 0;
-		Variant::Type type = Variant::STRING;
-		if (text_cells && infer) {
-			type = _data_table_literal_utf8(p_utf8, p_length, number, real);
-		}
-		if (!fold_type(column, type) || dense_column(p_column, column.type) == nullptr) {
+		if (!fold_type(column, Variant::STRING) || dense_column(p_column, column.type) == nullptr) {
 			give_up(column);
 			return false;
 		}
 		fill_gap(column);
-		switch (column.type) {
-			case Variant::INT:
-				column.ints.push_back(number);
-				break;
-			case Variant::BOOL:
-				column.bools.push_back(number != 0 ? 1 : 0);
-				break;
-			case Variant::FLOAT:
-				if (type == Variant::INT) {
-					// A whole number up to 15 digits is exact and writes back as it is.
-					if (p_length <= 15) {
-						real = (double)number;
-					} else {
-						real = String::utf8(p_utf8, p_length).to_float();
-						keep_float_text(column, real, p_utf8, p_length);
-					}
-				} else {
-					keep_float_text(column, real, p_utf8, p_length);
-				}
-				column.floats.push_back(real);
-				break;
-			default:
-				if (!column.texts.append(p_utf8, p_length)) {
-					column.texts.append(nullptr, 0); // Over 4 GiB of text in one column.
-				}
-				break;
+		if (!column.texts.append(p_utf8, p_length)) {
+			column.texts.append(nullptr, 0); // Over 4 GiB of text in one column.
 		}
 		column.filled++;
 		return true;
 	}
 
-	// An INT, FLOAT or BOOL cell of an inferred column (a codec that passes typed values). Without cell text the type of the
-	// column is the type of its first cell and another type makes it a Variant column; with it the rules of the texts apply.
+	// An INT, FLOAT or BOOL cell of an inferred column: the type of the column is the type of its first cell.
 	bool set_inferred_number(int p_column, Variant::Type p_type, int64_t p_int, double p_float) {
 		Cells &column = cells[p_column];
 		if (!inferred_ready(column)) {
@@ -2051,32 +1820,11 @@ public:
 			case Variant::BOOL:
 				column.bools.push_back(p_int != 0 ? 1 : 0);
 				break;
-			case Variant::FLOAT: {
-				double value = p_float;
-				if (p_type == Variant::INT) {
-					value = (double)p_int;
-					if (p_int > 999999999999999 || p_int < -999999999999999) {
-						keep_float_text(column, value, String::num_int64(p_int));
-					}
-				} else {
-					if (float_numbers && column.integral) {
-						column.integral = Math::is_finite(value) && value == Math::floor(value) && Math::abs(value) < 9007199254740992.0;
-					}
-					if (text_cells && value == Math::floor(value) && Math::abs(value) < 1e15) {
-						keep_float_text(column, value, DataTable::value_to_text(value));
-					}
-				}
-				column.floats.push_back(value);
+			case Variant::FLOAT:
+				column.floats.push_back(p_float);
 				break;
-			}
-			default: {
-				// The column is text: the number as DataTable::value_to_text() writes it.
-				const CharString utf8 = (p_type == Variant::INT ? String::num_int64(p_int) : (p_type == Variant::BOOL ? String(p_int != 0 ? "true" : "false") : DataTable::value_to_text(p_float))).utf8();
-				if (!column.texts.append(utf8.get_data(), utf8.length())) {
-					column.texts.append(nullptr, 0);
-				}
+			default:
 				break;
-			}
 		}
 		column.filled++;
 		return true;
@@ -2097,22 +1845,6 @@ public:
 			default:
 				give_up(cells[p_column]);
 				return false;
-		}
-	}
-
-	// Before the columns are typed into the table: a column of whole numbers that the codec passed as floats is INT.
-	void finish_inferred() {
-		for (Cells &column : cells) {
-			column.float_rows.reset();
-			column.float_texts = StringColumn();
-			if (column.autotype && column.dense && column.type == Variant::FLOAT && float_numbers && column.integral) {
-				column.ints.resize(column.floats.size());
-				for (uint32_t row = 0; row < column.floats.size(); row++) {
-					column.ints[row] = (int64_t)column.floats[row];
-				}
-				column.floats.reset();
-				column.type = Variant::INT;
-			}
 		}
 	}
 
@@ -2174,17 +1906,11 @@ public:
 
 	// The dense cells as the Variant cells of the other path.
 	static void undense(Cells &r_column) {
-		const bool as_text = r_column.autotype && r_column.from_text;
-		uint32_t exception = 0;
 		for (int row = 0; row < r_column.filled; row++) {
 			if (r_column.absent_count > 0 && _data_table_get_bit(r_column.absent_bits, row)) {
 				continue;
 			}
 			r_column.rows.push_back(row);
-			if (as_text) {
-				r_column.values.push_back(cell_text(r_column, row, exception));
-				continue;
-			}
 			switch (r_column.type) {
 				case Variant::INT:
 					r_column.values.push_back(r_column.ints[row]);
@@ -2234,18 +1960,13 @@ static Variant::Type _data_table_literal_type(const String &p_text) {
 
 // The type of a column from its cells: one type, or FLOAT for INT and FLOAT. Text cells count as the type of their literal
 // (`infer_types`), mixed ones as STRING; other mixed cells make a Variant column (NIL), so each keeps its type.
-static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values, bool p_text, bool p_float_numbers, bool p_infer) {
+static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values, bool p_text, bool p_infer) {
 	Variant::Type result = Variant::NIL;
-	bool integral = true;
 	for (uint32_t i = 0; i < p_values.size(); i++) {
 		const Variant &value = p_values[i];
 		Variant::Type type = value.get_type();
 		if (p_text && type == Variant::STRING) {
 			type = p_infer ? _data_table_literal_type(value) : Variant::STRING;
-		}
-		if (p_float_numbers && type == Variant::FLOAT && integral) {
-			const double number = value;
-			integral = Math::is_finite(number) && number == Math::floor(number) && Math::abs(number) < 9007199254740992.0;
 		}
 		if (!DataTable::is_data_type(type)) {
 			return Variant::NIL;
@@ -2260,9 +1981,6 @@ static Variant::Type _data_table_infer_type(const LocalVector<Variant> &p_values
 			continue;
 		}
 		return p_text ? Variant::STRING : Variant::NIL;
-	}
-	if (p_float_numbers && result == Variant::FLOAT && integral) {
-		return Variant::INT;
 	}
 	return result;
 }
@@ -2328,8 +2046,7 @@ void DataTable::_take_dense_cells(int p_column, RowSink &p_sink, int p_rows) {
 	}
 }
 
-void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context) {
-	p_sink.finish_inferred();
+void DataTable::_take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context) {
 	const bool infer = p_context.options->is_infer_types();
 	_key_rows_changed();
 	for (const Column &column : columns) {
@@ -2391,7 +2108,7 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 		} else {
 			field.instantiate();
 			field->set_name(cells.name);
-			field->set_value_type(cells.type != Variant::NIL ? cells.type : _data_table_infer_type(cells.values, p_codec.text_cells, p_codec.float_numbers, infer));
+			field->set_value_type(cells.type != Variant::NIL ? cells.type : _data_table_infer_type(cells.values, false, infer));
 		}
 		_insert_field(i, field);
 	}
@@ -2464,7 +2181,7 @@ bool DataTable::convert_read_cell(Variant::Type p_type, const Variant &p_value, 
 }
 
 Variant::Type DataTable::infer_text_type(const LocalVector<Variant> &p_texts) {
-	return _data_table_infer_type(p_texts, true, false, true);
+	return _data_table_infer_type(p_texts, true, true);
 }
 
 // The columns of a schema as the expected columns of a codec (binary RAW).
@@ -2492,7 +2209,6 @@ Error DataTable::_read_file(const String &p_path, DataTableCodecContext &r_conte
 	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format reads \"%s\".", p_path));
 	const DataTableCodec &codec = codecs[format];
 	r_codec = &codec;
-	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
 	if (codec.read_file) {
 		err = codec.read_file(p_path, r_context, r_sink);
@@ -2511,7 +2227,6 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	const Format format = get_format_from_path(p_path);
 	ERR_FAIL_COND_V_MSG(format == FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("No DataTable format writes \"%s\".", p_path));
 	const DataTableCodec &codec = codecs[format];
-	r_context.extension = p_path.get_extension().to_lower();
 	Error err = OK;
 	if (codec.write_file) {
 		err = codec.write_file(p_source, r_context, p_path);
@@ -2550,7 +2265,7 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 	sink.hint = layout;
 	const Format format = get_format_from_path(p_path);
 	if (format != FORMAT_MAX) {
-		sink.set_rules(codecs[format], context.options);
+		sink.set_rules();
 	}
 	const DataTableCodec *codec = nullptr;
 	const Error err = _read_file(p_path, context, sink, codec);
@@ -2558,7 +2273,7 @@ Error DataTable::load(const String &p_path, const Ref<SerializerOptions> &p_opti
 		return err;
 	}
 	const Ref<DataLayout> hint = layout;
-	_take_rows(sink, *codec, hint, context);
+	_take_rows(sink, hint, context);
 	return OK;
 }
 
