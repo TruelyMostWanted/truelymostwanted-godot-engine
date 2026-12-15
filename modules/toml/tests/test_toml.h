@@ -851,7 +851,7 @@ TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets
 		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
 	}
 }
-TEST_CASE("[TOML][EditorDataTable] An edit of the file root keeps the comments of the file") {
+TEST_CASE("[TOML][EditorDataTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n", true) == OK);
@@ -868,8 +868,9 @@ TEST_CASE("[TOML][EditorDataTable] An edit of the file root keeps the comments o
 	root->get_table()->set_cell(title, value, "PT");
 	root->flush();
 	CHECK(toml->get_value("", "title") == Variant("PT"));
-	// The format merges the edit into the text: the comments stay, so the dock has nothing to tell (#879).
-	CHECK(toml->get_parsed_text().contains("# Sample file"));
+	// The line of the changed key is written again: its comment is gone, and the dock tells it (finding 5 of #729).
+	CHECK_FALSE(toml->get_parsed_text().contains("# the title"));
+	CHECK_FALSE(root->get_text_notice().is_empty());
 }
 #endif // TOOLS_ENABLED
 

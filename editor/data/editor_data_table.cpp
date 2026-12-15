@@ -45,6 +45,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/char_utils.h"
+#include "core/string/translation_server.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
@@ -678,9 +679,15 @@ protected:
 			err = _commit_rows(data);
 		}
 		if (err == OK && pending_text != _get_text()) {
+			// A format that writes the changed line again can drop the comment of that line: the notice says it (#581).
+			const String ending = resource->get_class().to_lower();
+			const bool lost_comments = EditorDataDocument::count_comments(pending_text, ending) < EditorDataDocument::count_comments(_get_text(), ending);
 			writing = true;
 			err = file->parse(pending_text, true); // Emits `changed`.
 			writing = false;
+			if (err == OK && lost_comments) {
+				text_notice = TTR("This edit could not keep the text of the file: comments and formatting will be rewritten on save.");
+			}
 		}
 		if (err != OK) {
 			last_error = err;
