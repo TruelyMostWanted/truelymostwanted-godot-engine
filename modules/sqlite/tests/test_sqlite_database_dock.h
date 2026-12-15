@@ -784,7 +784,9 @@ TEST_CASE("[SQLiteDatabaseDock] Rows read a file changed outside again; a save w
 		REQUIRE(outside->execute("UPDATE items SET hp = 99;") == OK);
 		outside->close();
 	}
+	CHECK_MESSAGE(rows->is_stale(), "Also within the same second and with the same number of rows.");
 	rows->reload(); // Nothing pending: the dock reloads on focus.
+	CHECK_FALSE(rows->is_stale());
 	CHECK(int64_t(rows->get_table()->get_cell(0, 2)) == 99);
 
 	// With a pending edit the dock asks first; a save never writes the older values of the other cells.
@@ -794,6 +796,7 @@ TEST_CASE("[SQLiteDatabaseDock] Rows read a file changed outside again; a save w
 		REQUIRE(outside->execute("UPDATE items SET hp = 7;") == OK);
 		outside->close();
 	}
+	CHECK_FALSE_MESSAGE(rows->is_stale(), "A pending edit is never thrown away.");
 	Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
 	REQUIRE(connection.is_valid());
 	String message;

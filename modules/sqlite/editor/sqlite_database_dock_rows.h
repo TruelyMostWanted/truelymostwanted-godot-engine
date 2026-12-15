@@ -66,6 +66,7 @@ class SQLiteDatabaseDockRows : public RefCounted {
 	String sql_table;
 	bool view = false;
 	bool loaded = false;
+	uint64_t change_mark = 0; // get_change_mark() of the file before the rows were read.
 	Vector<String> key_columns; // The primary key, or the rowid name.
 	LocalVector<String> sql_names; // The SQL name of each column of `table`.
 	LocalVector<bool> read_only_columns;
@@ -111,6 +112,11 @@ public:
 	// Reads the rows. Without the file or the table: ERR_CANT_OPEN, an empty table.
 	Error load(const String &p_path, const String &p_table);
 	void reload() { load(path, sql_table); }
+	// A number that changes with each write to the database, also one of another program: the times and sizes of the file and its
+	// `-wal`, and the change counter in the header of the file (two writes in one second have the same time). 0: no file.
+	static uint64_t get_change_mark(const String &p_path);
+	// True when the file was written after the rows were read and no edit is pending: reload() loses nothing.
+	bool is_stale() const { return loaded && !has_pending() && change_mark != get_change_mark(path); }
 	void set_changed_callback(const Callable &p_callback) { changed_callback = p_callback; }
 
 	Ref<DataTable> get_table() const { return table; }

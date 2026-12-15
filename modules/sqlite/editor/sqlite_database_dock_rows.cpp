@@ -150,9 +150,27 @@ void SQLiteDatabaseDockRows::_rows_removed(int p_row, int p_count) {
 	}
 }
 
+uint64_t SQLiteDatabaseDockRows::get_change_mark(const String &p_path) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_null()) {
+		return 0;
+	}
+	uint64_t mark = hash_murmur3_one_64(file->get_length(), HASH_MURMUR3_SEED);
+	mark = (mark << 32) | hash_murmur3_one_64(FileAccess::get_modified_time(p_path), uint32_t(mark));
+	file->seek(24); // The file change counter of the SQLite header.
+	uint32_t changes = hash_murmur3_one_32(file->get_32(), uint32_t(mark));
+	const String wal = p_path + "-wal"; // In WAL mode other programs write into this file first.
+	if (FileAccess::exists(wal)) {
+		changes = hash_murmur3_one_64(FileAccess::get_modified_time(wal), changes);
+		changes = hash_murmur3_one_64(FileAccess::get_size(wal), changes);
+	}
+	return MAX(mark ^ changes, uint64_t(1));
+}
+
 Error SQLiteDatabaseDockRows::load(const String &p_path, const String &p_table) {
 	path = p_path;
 	sql_table = p_table;
+	change_mark = get_change_mark(p_path);
 	key_columns.clear();
 	sql_names.clear();
 	read_only_columns.clear();

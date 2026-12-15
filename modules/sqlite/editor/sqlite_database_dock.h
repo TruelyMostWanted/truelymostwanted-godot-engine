@@ -117,7 +117,7 @@ class SQLiteDatabaseDock : public EditorDock {
 		String path;
 		String table; // The shown table or view.
 		HashMap<String, Ref<SQLiteDatabaseDockRows>> rows; // Tables with rows read, their pending changes stay.
-		uint64_t modified_time = 0; // The time of the file when the editor lost the focus; 0 before.
+		uint64_t change_mark = 0; // SQLiteDatabaseDockRows::get_change_mark() when the editor lost the focus; 0 before.
 		String read_error; // Why the tables cannot be read (locked, not a database), shown once per error.
 		String write_error; // Why nothing can be written now (write-protected, another writer): editing is off (#877 O9, O10).
 		PackedStringArray tables; // The tables and views of the last read: listed while the file is locked (#877).
