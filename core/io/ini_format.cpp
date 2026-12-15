@@ -351,18 +351,6 @@ String INI::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_
 	return text;
 }
 
-String INI::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_INI, p_options, p_format);
-}
-
-Ref<Resource> INI::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_INI, p_type_hint, p_options, p_format);
-}
-
 INI::INI() {
 	_get_data_ref() = Dictionary();
 }
@@ -407,8 +395,6 @@ void INI::_bind_methods() {
 
 	ClassDB::bind_static_method("INI", D_METHOD("parse_string", "text"), &INI::parse_string);
 	ClassDB::bind_static_method("INI", D_METHOD("stringify", "data", "options", "format"), &INI::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
-	ClassDB::bind_static_method("INI", D_METHOD("serialize", "resource", "options", "format"), &INI::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
-	ClassDB::bind_static_method("INI", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &INI::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<INI>()));
 }
 
 /////////////////////////////////////////////////////////////////////////////

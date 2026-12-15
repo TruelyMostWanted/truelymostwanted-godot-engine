@@ -332,7 +332,7 @@ TEST_CASE("[XML] XMLElement view over the stored tree") {
 	CHECK(created->encode_to_text().contains("<config name=\"test\""));
 }
 
-TEST_CASE("[TextDataFile] Plain files load as format resources, marked files as their type") {
+TEST_CASE("[TextDataFile] Plain files load as format resources") {
 	register_text_data_test_types();
 
 	const String ini_path = TestUtils::get_temp_path("text_data_plain.ini");
@@ -369,18 +369,6 @@ TEST_CASE("[TextDataFile] Plain files load as format resources, marked files as 
 	REQUIRE(ResourceSaver::save(xml, xml_path) == OK);
 	CHECK_FALSE(FileAccess::get_file_as_string(xml_path).contains("type="));
 
-	// A type-marked file keeps loading as its resource type.
-	Ref<TextDataEntry> entry;
-	entry.instantiate();
-	entry->set_title("Ann");
-	const String marked_path = TestUtils::get_temp_path("text_data_marked.ini");
-	REQUIRE(ResourceSaver::save(entry, marked_path) == OK);
-	CHECK(FileAccess::get_file_as_string(marked_path).contains("$type"));
-	CHECK(ResourceLoader::get_resource_type(marked_path) == "TextDataEntry");
-	const Ref<TextDataEntry> loaded = ResourceLoader::load(marked_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded.is_valid());
-	CHECK(loaded->get_title() == "Ann");
-
 	// A plain JSON file still loads as JSON.
 	const String json_path = TestUtils::get_temp_path("text_data_plain.json");
 	write_file(json_path, "{\"a\": 1}");
@@ -403,15 +391,6 @@ TEST_CASE("[TextDataFile] Type check reads only the head of big files") {
 	const Ref<INI> ini = ResourceLoader::load(big_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_section_keys("data").size() == 20000);
-
-	// A big marked file: the marker is at the start, so it is found in the head.
-	String marked = "[root]\n$type=\"TextDataEntry\"\ntitle=\"" + String("x").repeat(20000) + "\"\n";
-	const String marked_path = TestUtils::get_temp_path("text_data_big_marked.ini");
-	write_file(marked_path, marked);
-	CHECK(ResourceLoader::get_resource_type(marked_path) == "TextDataEntry");
-	const Ref<TextDataEntry> entry = ResourceLoader::load(marked_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(entry.is_valid());
-	CHECK(entry->get_title().length() == 20000);
 }
 
 TEST_CASE("[CSV] Blocks of cells for copy, paste and undo") {

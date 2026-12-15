@@ -31,12 +31,10 @@
 #pragma once
 
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/io/text_data_file.h"
 #include "core/variant/dictionary.h"
 
-// Reads and writes TOML 1.0 (https://toml.io/en/v1.0.0) as a Dictionary tree, and any Resource as TOML
-// on top of the property mapping of ResourceTextSerializer. As a Resource (TextDataFile), `data` is the
+// Reads and writes TOML 1.0 (https://toml.io/en/v1.0.0) as a Dictionary tree. As a Resource (TextDataFile), `data` is the
 // Dictionary tree of one file; tables are addressed by dotted paths ("server.limits"). Inside a table
 // name, "." and the backslash are escaped with a backslash (see escape_table_name()).
 class TOML : public TextDataFile {
@@ -61,12 +59,6 @@ public:
 	// Writes a tree as TOML. Keys keep their order; tables and arrays of tables follow the plain keys of their parent.
 	static Error write_text(const Dictionary &p_data, String &r_text, String &r_error);
 
-	// Resource type in the key "$type" of the document, or an empty string.
-	static String get_marker_type(const String &p_text);
-	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
-	// Returns ERR_FILE_UNRECOGNIZED if the text is not a TOML resource file and no type hint is given.
-	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
-
 	// Splits a dotted table path ("a.b\\.c" -> ["a", "b.c"]); an empty path is the root table.
 	static Vector<String> split_table_path(const String &p_path);
 	static String escape_table_name(const String &p_name);
@@ -82,8 +74,6 @@ public:
 
 	static Dictionary parse_string(const String &p_text);
 	static String stringify(const Dictionary &p_data);
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
 
 	TOML();
 };

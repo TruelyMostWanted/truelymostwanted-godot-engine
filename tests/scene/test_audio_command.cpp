@@ -91,24 +91,6 @@ static Ref<AudioCommand> make_command(const StringName &p_name, AudioCommand::Co
 	return command;
 }
 
-static void check_same_command(const Ref<AudioCommand> &p_a, const Ref<AudioCommand> &p_b) {
-	REQUIRE(p_a.is_valid());
-	REQUIRE(p_b.is_valid());
-	CHECK(p_a->get_command_name() == p_b->get_command_name());
-	CHECK(p_a->get_group() == p_b->get_group());
-	CHECK(p_a->get_channel() == p_b->get_channel());
-	CHECK(p_a->get_command() == p_b->get_command());
-	CHECK(p_a->get_stream_path() == p_b->get_stream_path());
-	CHECK(p_a->get_volume_db() == doctest::Approx(p_b->get_volume_db()));
-	CHECK(p_a->get_pitch_scale() == doctest::Approx(p_b->get_pitch_scale()));
-	CHECK(p_a->get_fade_time() == doctest::Approx(p_b->get_fade_time()));
-	CHECK(p_a->get_fade_curve() == p_b->get_fade_curve());
-	CHECK(p_a->get_queue_index() == p_b->get_queue_index());
-	CHECK(p_a->get_position() == doctest::Approx(p_b->get_position()));
-	CHECK(p_a->get_loop_mode() == p_b->get_loop_mode());
-	CHECK(p_a->get_clip_name() == p_b->get_clip_name());
-}
-
 static Ref<AudioCommands> make_mixed_list() {
 	Ref<AudioCommands> list;
 	list.instantiate();
@@ -170,61 +152,6 @@ TEST_CASE("[AudioCommand] Defaults and labels") {
 	CHECK(list->get_commands().size() == 6);
 	CHECK(list->find_command("quiet").is_valid());
 	CHECK(list->find_command("missing").is_null());
-}
-
-TEST_CASE("[AudioCommand] A command list round-trips through CSV, JSON, INI and XML") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	REQUIRE(serializer != nullptr);
-	const Ref<AudioCommands> list = make_mixed_list();
-	CHECK(serializer->can_serialize(list, ResourceTextSerializer::FORMAT_CSV));
-
-	const String csv = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV);
-	// One header row and one row per command; enums appear as names.
-	CHECK(csv.strip_edges().split("\n").size() == 7);
-	CHECK(csv.contains("Toggle"));
-	CHECK(csv.contains("Fade In"));
-	CHECK(csv.contains("Equal Power"));
-	CHECK(csv.contains("res://ambience/forest.ogg"));
-
-	const ResourceTextSerializer::Format formats[] = { ResourceTextSerializer::FORMAT_CSV, ResourceTextSerializer::FORMAT_JSON, ResourceTextSerializer::FORMAT_INI, ResourceTextSerializer::FORMAT_XML };
-	for (const ResourceTextSerializer::Format format : formats) {
-		CAPTURE(format);
-		const String text = serializer->serialize(list, format);
-		REQUIRE_FALSE(text.is_empty());
-		const Ref<AudioCommands> loaded = serializer->deserialize(text, format, "AudioCommands");
-		REQUIRE(loaded.is_valid());
-		const TypedArray<AudioCommand> original = list->get_commands();
-		const TypedArray<AudioCommand> commands = loaded->get_commands();
-		REQUIRE(commands.size() == original.size());
-		for (int i = 0; i < original.size(); i++) {
-			check_same_command(commands[i], original[i]);
-		}
-	}
-
-	SUBCASE("Through ResourceSaver and ResourceLoader") {
-		const String path = TestUtils::get_temp_path("audio_commands.csv");
-		CHECK(ResourceSaver::save(Ref<Resource>(list), path) == OK);
-		const Ref<AudioCommands> from_file = ResourceLoader::load(path, "AudioCommands", ResourceFormatLoader::CACHE_MODE_IGNORE);
-		REQUIRE(from_file.is_valid());
-		CHECK(from_file->get_commands().size() == 6);
-		check_same_command(from_file->find_command("forest_in"), list->find_command("forest_in"));
-		DirAccess::remove_absolute(path);
-	}
-
-	SUBCASE("Numbers load as well as names") {
-		const Ref<AudioCommands> numeric = serializer->deserialize("command_name,command,channel,loop_mode\npad,4,board,-1\nbed,Fade In,ambience,1\n", ResourceTextSerializer::FORMAT_CSV, "AudioCommands");
-		REQUIRE(numeric.is_valid());
-		REQUIRE(numeric->get_commands().size() == 2);
-		const Ref<AudioCommand> pad = numeric->find_command("pad");
-		REQUIRE(pad.is_valid());
-		CHECK(pad->get_command() == AudioCommand::COMMAND_TOGGLE);
-		CHECK(pad->get_channel() == StringName("board"));
-		CHECK(pad->get_loop_mode() == AudioCommand::LOOP_MODE_CHANNEL);
-		const Ref<AudioCommand> bed = numeric->find_command("bed");
-		REQUIRE(bed.is_valid());
-		CHECK(bed->get_command() == AudioCommand::COMMAND_FADE_IN);
-		CHECK(bed->get_loop_mode() == AudioCommand::LOOP_MODE_ON);
-	}
 }
 
 TEST_CASE("[AudioCommand] Registering, collisions and unregistering") {

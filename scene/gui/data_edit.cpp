@@ -33,7 +33,6 @@
 #include "core/config/project_settings.h"
 #include "core/io/data_layout.h"
 #include "core/io/json.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/timer.h"
@@ -41,15 +40,7 @@
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
 
-// DataTable.Format -> ResourceTextSerializer.Format and the class of the format.
-static const ResourceTextSerializer::Format SERIALIZER_FORMATS[] = {
-	ResourceTextSerializer::FORMAT_JSON,
-	ResourceTextSerializer::FORMAT_CSV,
-	ResourceTextSerializer::FORMAT_INI,
-	ResourceTextSerializer::FORMAT_XML,
-	ResourceTextSerializer::FORMAT_YAML,
-	ResourceTextSerializer::FORMAT_TOML,
-};
+// DataTable.Format -> the class of the format.
 static const char *FORMAT_CLASSES[] = { "JSON", "CSV", "INI", "XML", "YAML", "TOML" };
 
 static bool _same_lines(const PackedInt32Array &p_a, const PackedInt32Array &p_b) {
@@ -237,7 +228,7 @@ void DataEdit::_run_check(bool p_forced) {
 			_set_result(CHECK_STATE_UNCHECKED, String(), 0, 0, PackedInt32Array());
 			return;
 		}
-		file = ResourceTextSerializer::create_data_format(SERIALIZER_FORMATS[format]);
+		file = Object::cast_to<TextDataFile>(ClassDB::instantiate(FORMAT_CLASSES[format]));
 	}
 	ERR_FAIL_COND(file.is_null());
 

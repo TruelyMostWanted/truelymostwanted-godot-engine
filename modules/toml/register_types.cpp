@@ -30,7 +30,6 @@
 
 #include "register_types.h"
 
-#include "resource_format_toml.h"
 #include "toml.h"
 #include "toml_data_syntax_highlighter.h"
 #include "toml_options.h"
@@ -43,7 +42,6 @@
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
@@ -68,8 +66,6 @@ static void _register_toml_inspector_plugin() {
 }
 #endif // TOOLS_ENABLED
 
-static Ref<ResourceFormatLoaderResourceTOML> resource_loader_toml;
-static Ref<ResourceFormatSaverResourceTOML> resource_saver_toml;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_toml;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_toml;
 
@@ -92,10 +88,6 @@ static Error _read_toml_values(const String &p_text, Variant &r_values, String &
 	}
 	r_values = tree;
 	return OK;
-}
-
-static Error _parse_toml_format(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
-	return TOML::parse_resource(p_text, p_type_hint, r_resource, r_error);
 }
 
 #ifndef ADVANCED_GUI_DISABLED
@@ -137,19 +129,13 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_INTERNAL_CLASS(TOMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_TOML, &_create_toml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
-	resource_loader_toml.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_toml);
-	resource_saver_toml.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_toml);
 
-	// Plain TOML files (no type marker) as TOML resources, after the type-marked loaders above.
+	// Plain TOML files as TOML resources.
 	resource_loader_text_data_toml.instantiate("TOML", Vector<String>{ "toml" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_toml);
 	resource_saver_text_data_toml.instantiate("TOML");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_toml);
 
-	// ResourceTextSerializer.serialize(resource, FORMAT_TOML) and deserialize(text, FORMAT_TOML).
-	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_TOML, &TOML::write_resource, &_parse_toml_format);
 	TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read_toml_values);
 }
 
@@ -169,13 +155,8 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 	TOMLOptions::unregister_default_watch();
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_TOML);
 	TextValues::unregister_format(TextValues::FORMAT_TOML);
-	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_TOML);
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_toml);
 	resource_loader_text_data_toml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_toml);
 	resource_saver_text_data_toml.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_toml);
-	resource_loader_toml.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_toml);
-	resource_saver_toml.unref();
 }

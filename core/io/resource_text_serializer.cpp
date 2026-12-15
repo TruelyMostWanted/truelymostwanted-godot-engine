@@ -58,8 +58,6 @@
 #include "core/templates/hash_set.h"
 #include "core/variant/variant_parser.h"
 
-ResourceTextSerializer *ResourceTextSerializer::singleton = nullptr;
-
 // Reserved keys. Property names cannot start with `$` in GDScript or C#, so these never collide with properties.
 static constexpr const char *KEY_TYPE = ResourceTextSerializer::KEY_TYPE;
 static constexpr const char *KEY_FORMAT_VERSION = "$format_version";
@@ -94,10 +92,6 @@ struct FullPrecisionScope {
 
 } // namespace
 
-ResourceTextSerializer *ResourceTextSerializer::get_singleton() {
-	return singleton;
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // Settings and options.
 
@@ -110,13 +104,6 @@ void ResourceTextSerializer::register_settings() {
 	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_SYNTAX_GODOT_VARIANT));
 	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
-}
-
-ResourceTextSerializer::Options ResourceTextSerializer::get_file_options() {
-	Options options = get_default_options();
-	options.include_type_marker = true;
-	options.include_format_version = true;
-	return options;
 }
 
 ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
@@ -1682,90 +1669,6 @@ Error ResourceTextSerializer::decode_resource(const Dictionary &p_tree, const St
 		return ERR_INVALID_DATA;
 	}
 	return OK;
-}
-
-/////////////////////////////////////////////////////////////////////////////
-// Bound API.
-
-Dictionary ResourceTextSerializer::resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) const {
-	Dictionary tree;
-	String error;
-	if (encode_resource(p_resource, get_options(p_options), true, tree, error) != OK) {
-		ERR_PRINT(error);
-		return Dictionary();
-	}
-	return tree;
-}
-
-Ref<Resource> ResourceTextSerializer::dictionary_to_resource(const Dictionary &p_data, const StringName &p_type_hint) const {
-	Ref<Resource> resource;
-	String error;
-	if (decode_resource(p_data, p_type_hint, resource, error) != OK) {
-		ERR_PRINT(error);
-		return Ref<Resource>();
-	}
-	return resource;
-}
-
-bool ResourceTextSerializer::can_serialize(const Ref<Resource> &p_resource, Format p_format) const {
-	if (p_resource.is_null() || !has_format_implementation(p_format)) {
-		return false;
-	}
-	if (p_format == FORMAT_CSV) {
-		// CSV holds only one list of simple values.
-		String error;
-		return CSV::check_resource(p_resource, error) == OK;
-	}
-	return true;
-}
-
-void ResourceTextSerializer::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("resource_to_dictionary", "resource", "options"), &ResourceTextSerializer::resource_to_dictionary, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_method(D_METHOD("dictionary_to_resource", "data", "type_hint"), &ResourceTextSerializer::dictionary_to_resource, DEFVAL(StringName()));
-
-	ClassDB::bind_method(D_METHOD("can_serialize", "resource", "format"), &ResourceTextSerializer::can_serialize);
-
-	ClassDB::bind_method(D_METHOD("serialize", "resource", "format", "options", "text_format"), &ResourceTextSerializer::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("deserialize", "text", "format", "type_hint", "options", "text_format"), &ResourceTextSerializer::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("is_format_available", "format"), &ResourceTextSerializer::is_format_available);
-	ClassDB::bind_method(D_METHOD("get_available_formats"), &ResourceTextSerializer::get_available_formats);
-	ClassDB::bind_method(D_METHOD("get_format_extension", "format"), &ResourceTextSerializer::get_format_extension);
-	ClassDB::bind_method(D_METHOD("get_format_from_extension", "extension"), &ResourceTextSerializer::get_format_from_extension);
-
-	BIND_ENUM_CONSTANT(FORMAT_JSON);
-	BIND_ENUM_CONSTANT(FORMAT_INI);
-	BIND_ENUM_CONSTANT(FORMAT_CSV);
-	BIND_ENUM_CONSTANT(FORMAT_XML);
-	BIND_ENUM_CONSTANT(FORMAT_TOML);
-	BIND_ENUM_CONSTANT(FORMAT_YAML);
-	BIND_ENUM_CONSTANT(FORMAT_MAX);
-
-	BIND_CONSTANT(TEXT_LAYOUT_VERSION);
-}
-
-ResourceTextSerializer::ResourceTextSerializer() {
-	singleton = this;
-	register_builtin_formats();
-}
-
-ResourceTextSerializer::~ResourceTextSerializer() {
-	clear_formats();
-	singleton = nullptr;
-}
-
-Ref<TextDataFile> ResourceTextSerializer::create_data_format(Format p_format, const Ref<Resource> &p_source) {
-	static const char *format_classes[FORMAT_MAX] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
-	ERR_FAIL_INDEX_V((int)p_format, (int)FORMAT_MAX, Ref<TextDataFile>());
-	const StringName format_class = format_classes[p_format];
-	ERR_FAIL_COND_V_MSG(!ClassDB::class_exists(format_class), Ref<TextDataFile>(), vformat("The %s format is not available in this build.", format_class));
-	Ref<TextDataFile> format = Object::cast_to<TextDataFile>(ClassDB::instantiate(format_class));
-	ERR_FAIL_COND_V(format.is_null(), format);
-	// The text options of `p_source`, if it is an instance of the same class.
-	if (p_source.is_valid() && p_source->get_class() == format->get_class()) {
-		Ref<TextDataFile> copy = p_source->duplicate();
-		return copy;
-	}
-	return format;
 }
 
 /////////////////////////////////////////////////////////////////////////////

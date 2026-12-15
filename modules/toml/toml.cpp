@@ -39,7 +39,6 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
-static constexpr const char *TOML_KEY_TYPE = "$type";
 static constexpr int TOML_MAX_DEPTH = TOMLText::MAX_DEPTH;
 
 namespace {
@@ -305,54 +304,6 @@ Error TOML::write_text(const Dictionary &p_data, String &r_text, String &r_error
 	return OK;
 }
 
-String TOML::get_marker_type(const String &p_text) {
-	if (!p_text.contains(TOML_KEY_TYPE)) {
-		return String(); // Fast path for plain TOML files.
-	}
-	Dictionary tree;
-	String error;
-	int line = 0;
-	int column = 0;
-	if (parse_text(p_text, tree, error, line, column) != OK) {
-		return String();
-	}
-	const Variant type = tree.get(TOML_KEY_TYPE, Variant());
-	if (type.get_type() != Variant::STRING || !ResourceTextSerializer::is_resource_type(type)) {
-		return String();
-	}
-	return type;
-}
-
-Error TOML::write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	Dictionary tree;
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
-	if (err != OK) {
-		return err;
-	}
-	return write_text(tree, r_text, r_error);
-}
-
-Error TOML::parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
-	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-	Dictionary tree;
-	String error;
-	int line = 0;
-	int column = 0;
-	if (parse_text(p_text, tree, error, line, column) != OK) {
-		r_error = vformat("TOML parse error on line %d, column %d: %s", line, column, error);
-		// Without a type hint and a type marker the file may belong to another loader.
-		return (hint.is_empty() && !p_text.contains(TOML_KEY_TYPE)) ? ERR_FILE_UNRECOGNIZED : ERR_PARSE_ERROR;
-	}
-	if (hint.is_empty()) {
-		const Variant type = tree.get(TOML_KEY_TYPE, Variant());
-		if (type.get_type() != Variant::STRING || !ResourceTextSerializer::is_resource_type(type)) {
-			r_error = vformat("The TOML has no key \"%s\" with a Resource type.", TOML_KEY_TYPE);
-			return ERR_FILE_UNRECOGNIZED;
-		}
-	}
-	return ResourceTextSerializer::decode_resource(tree, hint, r_resource, r_error);
-}
-
 Error TOML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
 	Dictionary parsed;
 	const Error err = parse_text(p_text, parsed, r_error, r_line, r_column);
@@ -513,27 +464,6 @@ String TOML::stringify(const Dictionary &p_data) {
 	return text;
 }
 
-String TOML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options) {
-	String text;
-	String error;
-	if (write_resource(p_resource, ResourceTextSerializer::get_options(p_options), text, error) != OK) {
-		ERR_PRINT(error);
-		return String();
-	}
-	return text;
-}
-
-Ref<Resource> TOML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options) {
-	// Reading has no options yet; the parameter matches ResourceTextSerializer.deserialize().
-	Ref<Resource> resource;
-	String error;
-	if (parse_resource(p_text, p_type_hint, resource, error) != OK) {
-		ERR_PRINT(error);
-		return Ref<Resource>();
-	}
-	return resource;
-}
-
 void TOML::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_value", "table_path", "key", "value"), &TOML::set_value);
 	ClassDB::bind_method(D_METHOD("get_value", "table_path", "key", "default"), &TOML::get_value, DEFVAL(Variant()));
@@ -546,6 +476,4 @@ void TOML::_bind_methods() {
 
 	ClassDB::bind_static_method("TOML", D_METHOD("parse_string", "text"), &TOML::parse_string);
 	ClassDB::bind_static_method("TOML", D_METHOD("stringify", "data"), &TOML::stringify);
-	ClassDB::bind_static_method("TOML", D_METHOD("serialize", "resource", "options"), &TOML::serialize, DEFVAL(Ref<SerializerOptions>()));
-	ClassDB::bind_static_method("TOML", D_METHOD("deserialize", "text", "type_hint", "options"), &TOML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()));
 }

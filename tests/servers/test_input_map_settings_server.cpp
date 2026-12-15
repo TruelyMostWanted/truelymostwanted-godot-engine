@@ -47,6 +47,7 @@ TEST_FORCE_LINK(test_input_map_settings_server)
 #include "servers/settings/input_map_settings_records.h"
 #include "servers/settings/input_map_settings_server.h"
 #include "servers/settings/settings_server_manager.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
@@ -480,7 +481,7 @@ TEST_CASE("[InputMapSettingsServer] Records: physical, label or printed key, dev
 TEST_CASE("[SceneTree][InputMapSettingsServer] Every format writes the fields of an event; round trip in all six formats") {
 	TestSetup setup;
 	for (const String &extension : { String("json"), String("ini"), String("csv"), String("xml"), String("toml"), String("yaml") }) {
-		if (!ResourceTextSerializer::has_format_implementation(ResourceTextSerializer::get_format_for_extension(extension))) {
+		if (!TextTreeShim::has_format_implementation(TextTreeShim::get_format_for_extension(extension))) {
 			continue; // The module of the format is disabled in this build.
 		}
 		const String path = temp_file("input_map_fields." + extension);
@@ -611,7 +612,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] SAVE_MODE_ALL writes the layer of
 TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files still load") {
 	TestSetup setup;
 	for (const String &extension : { String("json"), String("ini"), String("csv"), String("xml"), String("toml"), String("yaml") }) {
-		if (!ResourceTextSerializer::has_format_implementation(ResourceTextSerializer::get_format_for_extension(extension))) {
+		if (!TextTreeShim::has_format_implementation(TextTreeShim::get_format_for_extension(extension))) {
 			continue;
 		}
 		// A version 2 file: InputMapSettings with one `bindings` text per action, written by the same engine one version earlier.
@@ -637,18 +638,18 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		String text;
 		String error;
 		Error err = OK;
-		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-		if (format == ResourceTextSerializer::FORMAT_CSV) {
+		const TextTreeShim::Format format = TextTreeShim::get_format_for_extension(extension);
+		if (format == TextTreeShim::FORMAT_CSV) {
 			err = CSV::write_resource(old_file, options, text, error);
 		} else {
 			old_file->set_meta("settings_version", 2);
-			if (format == ResourceTextSerializer::FORMAT_JSON) {
+			if (format == TextTreeShim::FORMAT_JSON) {
 				err = JSON::write_resource(old_file, options, text, error);
-			} else if (format == ResourceTextSerializer::FORMAT_INI) {
+			} else if (format == TextTreeShim::FORMAT_INI) {
 				options.ini_plain_values = true;
 				err = INI::write_resource(old_file, options, text, error);
 			} else {
-				err = ResourceTextSerializer::write_format(format, old_file, options, text, error);
+				err = TextTreeShim::write_format(format, old_file, options, text, error);
 			}
 		}
 		REQUIRE_MESSAGE(err == OK, extension);
@@ -955,7 +956,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Conflicts and reset to the projec
 TEST_CASE("[SceneTree][InputMapSettingsServer] Rebound, saved, restarted: the new key works, the old one does not (every text format)") {
 	TestSetup setup;
 	for (const String &extension : { String("ini"), String("json"), String("csv"), String("xml"), String("toml"), String("yaml") }) {
-		if (!ResourceTextSerializer::has_format_implementation(ResourceTextSerializer::get_format_for_extension(extension))) {
+		if (!TextTreeShim::has_format_implementation(TextTreeShim::get_format_for_extension(extension))) {
 			continue; // The module of the format is disabled in this build.
 		}
 		const String path = temp_file("input_map." + extension);

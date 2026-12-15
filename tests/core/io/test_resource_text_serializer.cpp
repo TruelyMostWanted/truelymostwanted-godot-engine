@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_resource_text_serializer)
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml.
@@ -273,11 +274,12 @@ static Ref<SerializerOptions> metadata_options() {
 }
 
 TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	REQUIRE(serializer != nullptr);
 	const Ref<TextFormatSettings> settings = make_settings();
 
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, metadata_options());
+	const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, metadata_options());
 	CHECK(text.contains("\"$type\": \"TextFormatSettings\""));
 	CHECK(text.contains("\"$format_version\": 1"));
 	// Enums as names, colors as #rrggbbaa, keys in property order.
@@ -289,7 +291,7 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	// Nested resources of the declared type have no type key.
 	CHECK(text.count("\"$type\"") == 1);
 
-	check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON));
+	check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON));
 
 	Ref<SerializerOptions> numbers_options;
 	numbers_options.instantiate();
@@ -297,14 +299,15 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	Ref<JSON> numbers_json;
 	numbers_json.instantiate();
 	numbers_json->set_indent("");
-	const String numbers = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, numbers_options, numbers_json);
+	const String numbers = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, numbers_options, numbers_json);
 	CHECK(numbers.contains("\"quality\":2"));
 	CHECK_FALSE(numbers.contains("\n"));
-	check_settings(serializer->deserialize(numbers, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
+	check_settings(serializer->deserialize(numbers, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
 }
 
 TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
 	const Dictionary tree = serializer->resource_to_dictionary(settings, metadata_options());
 	CHECK(String(tree["$type"]) == "TextFormatSettings");
@@ -318,19 +321,6 @@ TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
 	Dictionary untyped = tree.duplicate();
 	untyped.erase("$type");
 	check_settings(serializer->dictionary_to_resource(untyped, "TextFormatSettings"));
-}
-
-TEST_CASE("[ResourceTextSerializer] JSON through ResourceSaver and ResourceLoader") {
-	const Ref<TextFormatSettings> settings = make_settings();
-	const String path = TestUtils::get_temp_path("text_formats_settings.json");
-	CHECK(ResourceSaver::save(Ref<Resource>(settings), path) == OK);
-	CHECK(ResourceLoader::get_resource_type(path) == "TextFormatSettings");
-
-	const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	check_settings(loaded);
-	const Ref<Resource> hinted = ResourceLoader::load(path, "TextFormatSettings", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	check_settings(hinted);
-	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[ResourceTextSerializer] Plain JSON files still load as JSON") {
@@ -347,21 +337,16 @@ TEST_CASE("[ResourceTextSerializer] Plain JSON files still load as JSON") {
 	const Dictionary data = json->get_data();
 	CHECK(String(data["name"]) == "not a resource file");
 
-	// With a type hint the same file is read as that type; unknown keys are skipped.
-	ERR_PRINT_OFF;
-	const Ref<TextFormatEntry> entry = ResourceLoader::load(path, "TextFormatEntry", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	ERR_PRINT_ON;
-	REQUIRE(entry.is_valid());
-	CHECK(entry->get_entry_name() == "not a resource file");
 	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[ResourceTextSerializer] Hand-edited file with missing and unknown keys") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const String text = "{\"$type\": \"TextFormatEntry\", \"name\": \"Dana\", \"level\": \"7\", \"enabled\": \"no\", \"mode\": \"happy\", \"colour\": \"blue\"}";
 	ERR_PRINT_OFF;
-	const Ref<TextFormatEntry> entry = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
+	const Ref<TextFormatEntry> entry = serializer->deserialize(text, TextTreeShim::FORMAT_JSON);
 	ERR_PRINT_ON;
 	REQUIRE(entry.is_valid());
 	CHECK(entry->get_entry_name() == "Dana");
@@ -374,7 +359,7 @@ TEST_CASE("[ResourceTextSerializer] Hand-edited file with missing and unknown ke
 
 	// A value of the wrong type keeps the default too.
 	ERR_PRINT_OFF;
-	const Ref<TextFormatEntry> wrong = serializer->deserialize("{\"$type\": \"TextFormatEntry\", \"level\": \"many\"}", ResourceTextSerializer::FORMAT_JSON);
+	const Ref<TextFormatEntry> wrong = serializer->deserialize("{\"$type\": \"TextFormatEntry\", \"level\": \"many\"}", TextTreeShim::FORMAT_JSON);
 	ERR_PRINT_ON;
 	REQUIRE(wrong.is_valid());
 	CHECK(wrong->get_level() == 1);
@@ -382,63 +367,58 @@ TEST_CASE("[ResourceTextSerializer] Hand-edited file with missing and unknown ke
 
 TEST_CASE("[ResourceTextSerializer] Wrong types and errors") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	ERR_PRINT_OFF;
-	CHECK(serializer->deserialize("{\"name\": \"no type\"}", ResourceTextSerializer::FORMAT_JSON).is_null());
-	CHECK(serializer->deserialize("{\"$type\": \"NoSuchClass\"}", ResourceTextSerializer::FORMAT_JSON).is_null());
-	CHECK(serializer->deserialize("not json", ResourceTextSerializer::FORMAT_JSON).is_null());
+	CHECK(serializer->deserialize("{\"name\": \"no type\"}", TextTreeShim::FORMAT_JSON).is_null());
+	CHECK(serializer->deserialize("{\"$type\": \"NoSuchClass\"}", TextTreeShim::FORMAT_JSON).is_null());
+	CHECK(serializer->deserialize("not json", TextTreeShim::FORMAT_JSON).is_null());
 	// The file holds a TextFormatEntry, but a TextFormatSettings is expected.
-	CHECK(serializer->deserialize("{\"$type\": \"TextFormatEntry\"}", ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings").is_null());
+	CHECK(serializer->deserialize("{\"$type\": \"TextFormatEntry\"}", TextTreeShim::FORMAT_JSON, "TextFormatSettings").is_null());
 
 	// A resource that contains itself can't be written.
 	Ref<Resource> cyclic;
 	cyclic.instantiate();
 	cyclic->set_meta("self", cyclic);
-	CHECK(serializer->serialize(cyclic, ResourceTextSerializer::FORMAT_JSON).is_empty());
+	CHECK(serializer->serialize(cyclic, TextTreeShim::FORMAT_JSON).is_empty());
 	cyclic->remove_meta("self");
 	ERR_PRINT_ON;
 }
 
 TEST_CASE("[ResourceTextSerializer] INI round trip") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
 
 	SUBCASE("Variant syntax") {
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, metadata_options());
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, metadata_options());
 		CHECK(text.begins_with("[root]\n$type=\"TextFormatSettings\"\n"));
 		CHECK(text.contains("[root/main]"));
 		CHECK(text.contains("[root/entries/0]"));
 		CHECK(text.contains("[root/entries/1]"));
 		CHECK(text.contains("quality=\"High\""));
 		CHECK(text.contains("cell=Vector3i(1, -2, 3)"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
 	}
 
 	SUBCASE("Plain values") {
 		Ref<INI> plain_ini;
 		plain_ini.instantiate();
 		plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, metadata_options(), plain_ini);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, metadata_options(), plain_ini);
 		CHECK(text.contains("$type=TextFormatSettings\n"));
 		CHECK(text.contains("quality=High\n"));
 		CHECK(text.contains("cell=1, -2, 3\n"));
 		CHECK(text.contains("name=Ann\n"));
 		CHECK(text.contains("tint=#ff0000ff\n"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
-	}
-
-	SUBCASE("Through ResourceSaver and ResourceLoader") {
-		const String path = TestUtils::get_temp_path("text_formats_settings.ini");
-		CHECK(ResourceSaver::save(Ref<Resource>(settings), path) == OK);
-		CHECK(ResourceLoader::get_resource_type(path) == "TextFormatSettings");
-		check_settings(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE));
-		DirAccess::remove_absolute(path);
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
 	}
 }
 
 TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const String text = "; Settings written by hand\n"
 						"[root]\n"
 						"$type=TextFormatSettings\n"
@@ -451,7 +431,7 @@ TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
 						"name=Eve\n"
 						"offset=(3, 4)\n";
 	ERR_PRINT_OFF;
-	const Ref<TextFormatSettings> settings = serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI);
+	const Ref<TextFormatSettings> settings = serializer->deserialize(text, TextTreeShim::FORMAT_INI);
 	ERR_PRINT_ON;
 	REQUIRE(settings.is_valid());
 	CHECK(settings->get_volume() == 0.25);
@@ -465,7 +445,7 @@ TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
 	CHECK(entry->get_level() == 1);
 
 	// Without [root], the keys before the first section and the type hint are used.
-	const Ref<TextFormatEntry> loose = serializer->deserialize("name=Finn\nlevel=4\n", ResourceTextSerializer::FORMAT_INI, "TextFormatEntry");
+	const Ref<TextFormatEntry> loose = serializer->deserialize("name=Finn\nlevel=4\n", TextTreeShim::FORMAT_INI, "TextFormatEntry");
 	REQUIRE(loose.is_valid());
 	CHECK(loose->get_entry_name() == "Finn");
 	CHECK(loose->get_level() == 4);
@@ -473,21 +453,22 @@ TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
 
 TEST_CASE("[ResourceTextSerializer] CSV round trip") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	Ref<TextFormatList> list;
 	list.instantiate();
 	TypedArray<TextFormatEntry> entries;
 	entries.push_back(make_entry("Bob", 1, 0));
 	entries.push_back(make_entry("Cleo, \"the\" 2nd", 2, 6));
 	list->set_entries(entries);
-	CHECK(serializer->can_serialize(list, ResourceTextSerializer::FORMAT_CSV));
+	CHECK(serializer->can_serialize(list, TextTreeShim::FORMAT_CSV));
 
-	const String text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV);
+	const String text = serializer->serialize(list, TextTreeShim::FORMAT_CSV);
 	CHECK(text.begins_with("name,level,speed,enabled,mode,offset,tint\n"));
 	CHECK(text.contains("\"Cleo, \"\"the\"\" 2nd\""));
 	CHECK(text.contains("Happy"));
 
-	const Ref<TextFormatList> loaded = serializer->deserialize(text, ResourceTextSerializer::FORMAT_CSV, "TextFormatList");
+	const Ref<TextFormatList> loaded = serializer->deserialize(text, TextTreeShim::FORMAT_CSV, "TextFormatList");
 	REQUIRE(loaded.is_valid());
 	const TypedArray<TextFormatEntry> loaded_entries = loaded->get_entries();
 	REQUIRE(loaded_entries.size() == 2);
@@ -498,28 +479,15 @@ TEST_CASE("[ResourceTextSerializer] CSV round trip") {
 		Ref<CSV> semicolon_csv;
 		semicolon_csv.instantiate();
 		semicolon_csv->set_delimiter(";");
-		const String semicolons = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, Ref<SerializerOptions>(), semicolon_csv);
+		const String semicolons = serializer->serialize(list, TextTreeShim::FORMAT_CSV, Ref<SerializerOptions>(), semicolon_csv);
 		CHECK(semicolons.begins_with("name;level;"));
-		const Ref<TextFormatList> back = serializer->deserialize(semicolons, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", Ref<SerializerOptions>(), semicolon_csv);
+		const Ref<TextFormatList> back = serializer->deserialize(semicolons, TextTreeShim::FORMAT_CSV, "TextFormatList", Ref<SerializerOptions>(), semicolon_csv);
 		REQUIRE(back.is_valid());
 		CHECK(back->get_entries().size() == 2);
 	}
 
-	SUBCASE("Through ResourceSaver and ResourceLoader") {
-		const String path = TestUtils::get_temp_path("text_formats_list.csv");
-		CHECK(ResourceSaver::save(Ref<Resource>(list), path) == OK);
-		const Ref<TextFormatList> from_file = ResourceLoader::load(path, "TextFormatList", ResourceFormatLoader::CACHE_MODE_IGNORE);
-		REQUIRE(from_file.is_valid());
-		CHECK(from_file->get_entries().size() == 2);
-		// CSV has no type in the file: without a hint it loads as a plain CSV resource.
-		const Ref<CSV> plain = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-		REQUIRE(plain.is_valid());
-		CHECK(plain->get_row_count() == 2);
-		DirAccess::remove_absolute(path);
-	}
-
 	SUBCASE("Missing columns keep defaults") {
-		const Ref<TextFormatList> partial = serializer->deserialize("name\r\nGus\r\n\r\nHal\r\n", ResourceTextSerializer::FORMAT_CSV, "TextFormatList");
+		const Ref<TextFormatList> partial = serializer->deserialize("name\r\nGus\r\n\r\nHal\r\n", TextTreeShim::FORMAT_CSV, "TextFormatList");
 		REQUIRE(partial.is_valid());
 		const TypedArray<TextFormatEntry> partial_entries = partial->get_entries();
 		REQUIRE(partial_entries.size() == 2);
@@ -530,36 +498,35 @@ TEST_CASE("[ResourceTextSerializer] CSV round trip") {
 }
 
 TEST_CASE("[ResourceTextSerializer] Resources that do not fit CSV") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
-	CHECK_FALSE(serializer->can_serialize(settings, ResourceTextSerializer::FORMAT_CSV));
+	CHECK_FALSE(serializer->can_serialize(settings, TextTreeShim::FORMAT_CSV));
 
-	const String path = TestUtils::get_temp_path("text_formats_unfit.csv");
 	ERR_PRINT_OFF;
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_CSV).is_empty());
-	CHECK(ResourceSaver::save(Ref<Resource>(settings), path) == ERR_INVALID_DATA);
+	CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_CSV).is_empty());
 	ERR_PRINT_ON;
-	CHECK_FALSE(FileAccess::exists(path));
 
 	// A list resource whose other property differs from its default would lose data.
 	Ref<TextFormatList> list;
 	list.instantiate();
 	list->set_unused(9);
-	CHECK_FALSE(serializer->can_serialize(list, ResourceTextSerializer::FORMAT_CSV));
+	CHECK_FALSE(serializer->can_serialize(list, TextTreeShim::FORMAT_CSV));
 	list->set_unused(3);
-	CHECK(serializer->can_serialize(list, ResourceTextSerializer::FORMAT_CSV));
+	CHECK(serializer->can_serialize(list, TextTreeShim::FORMAT_CSV));
 }
 
 TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	Ref<TextFormatEntry> entry;
 	entry.instantiate();
 	entry->set_speed(0.1 + 0.2);
 	entry->set_tint(Color(0.123f, 0.5f, 1.5f, 1.0f)); // Not exact as #rrggbbaa.
 	entry->set_offset(Vector2(0.1, 1e-7));
 
-	const Ref<TextFormatEntry> json = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
+	const Ref<TextFormatEntry> json = serializer->deserialize(serializer->serialize(entry, TextTreeShim::FORMAT_JSON), TextTreeShim::FORMAT_JSON, "TextFormatEntry");
 	REQUIRE(json.is_valid());
 	CHECK(json->get_speed() == entry->get_speed());
 	CHECK(json->get_tint() == entry->get_tint());
@@ -568,7 +535,7 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
 	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), ResourceTextSerializer::FORMAT_INI, "TextFormatEntry");
+	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), TextTreeShim::FORMAT_INI, "TextFormatEntry");
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
 	CHECK(ini->get_tint() == entry->get_tint());
@@ -577,19 +544,20 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 
 TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is written without float noise") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	Ref<TextFormatEntry> entry;
 	entry.instantiate();
 	entry->set_speed(double(0.2f)); // 0.20000000298023224, as a C++ `float` property reads back.
 
-	const String json = serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON);
+	const String json = serializer->serialize(entry, TextTreeShim::FORMAT_JSON);
 	CHECK(json.contains("0.2"));
 	CHECK_FALSE(json.contains("0.200000"));
 
 	Ref<INI> plain_ini;
 	plain_ini.instantiate();
 	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const String ini = serializer->serialize(entry, ResourceTextSerializer::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
+	const String ini = serializer->serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
 	CHECK(ini.contains("0.2\n"));
 	CHECK_FALSE(ini.contains("0.200000"));
 
@@ -598,25 +566,25 @@ TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is wr
 	TypedArray<TextFormatEntry> entries;
 	entries.push_back(entry);
 	list->set_entries(entries);
-	const String csv = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV);
+	const String csv = serializer->serialize(list, TextTreeShim::FORMAT_CSV);
 	CHECK(csv.contains(",0.2,"));
 	CHECK_FALSE(csv.contains("0.200000"));
 
 	// Read back into a 32-bit property, 0.2 is the same value again.
-	const Ref<TextFormatEntry> back = serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
+	const Ref<TextFormatEntry> back = serializer->deserialize(json, TextTreeShim::FORMAT_JSON, "TextFormatEntry");
 	REQUIRE(back.is_valid());
 	CHECK(float(back->get_speed()) == 0.2f);
 
 	// A 64-bit value is still written exactly.
 	entry->set_speed(0.1 + 0.2);
-	CHECK(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON).contains("0.30000000000000004"));
+	CHECK(serializer->serialize(entry, TextTreeShim::FORMAT_JSON).contains("0.30000000000000004"));
 
 	// full_precision_floats writes the exact value of the 32-bit float.
 	entry->set_speed(double(0.2f));
 	Ref<SerializerOptions> full;
 	full.instantiate();
 	full->set_full_precision_floats(true);
-	CHECK(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON, full).contains("0.20000000298023224"));
+	CHECK(serializer->serialize(entry, TextTreeShim::FORMAT_JSON, full).contains("0.20000000298023224"));
 }
 
 TEST_CASE("[SerializerOptions] Defaults match the project settings") {
@@ -643,11 +611,12 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	CHECK(xml_format->has_declaration());
 
 	// null = project settings; new() = class defaults; both give the same text.
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
-	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
-		const ResourceTextSerializer::Format f = ResourceTextSerializer::Format(format);
-		if (f == ResourceTextSerializer::FORMAT_CSV || !serializer->is_format_available(f)) {
+	for (int format = 0; format < TextTreeShim::FORMAT_MAX; format++) {
+		const TextTreeShim::Format f = TextTreeShim::Format(format);
+		if (f == TextTreeShim::FORMAT_CSV || !TextTreeShim::has_format_implementation(f)) {
 			continue;
 		}
 		CHECK(serializer->serialize(settings, f) == serializer->serialize(settings, f, options));
@@ -656,7 +625,8 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 
 TEST_CASE("[SerializerOptions] Every option changes the output") {
 	register_test_classes();
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
 	Ref<SerializerOptions> options;
 	options.instantiate();
@@ -665,75 +635,75 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<JSON> json_format;
 		json_format.instantiate();
 		json_format->set_indent("\t");
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, metadata_options(), json_format).contains("\n\t\"$type\""));
+		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_JSON, metadata_options(), json_format).contains("\n\t\"$type\""));
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_indent("\t");
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("\n\t<"));
+		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("\n\t<"));
 	}
 
 	SUBCASE("enums_as_names") {
 		options->set_enums_as_names(false);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(text.contains("\"quality\": 2"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
 	}
 
 	SUBCASE("defaults") {
 		const Ref<TextFormatSettings> defaults = make_settings();
 		defaults->set_title("Other");
 		options->set_defaults(defaults);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(text.contains("\"title\""));
 		CHECK_FALSE(text.contains("\"volume\""));
-		CHECK_FALSE(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options).contains("volume="));
+		CHECK_FALSE(serializer->serialize(settings, TextTreeShim::FORMAT_INI, options).contains("volume="));
 	}
 
 	SUBCASE("include_metadata") {
 		// Off by default: plain data; the reader gets the type from the hint.
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK_FALSE(text.contains("\"$type\""));
 		CHECK_FALSE(text.contains("\"$format_version\""));
 		options->set_include_metadata(true);
-		const String marked = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		const String marked = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(marked.contains("\"$type\": \"TextFormatSettings\""));
 		CHECK(marked.contains("\"$format_version\": 1"));
-		check_settings(serializer->deserialize(marked, ResourceTextSerializer::FORMAT_JSON));
+		check_settings(serializer->deserialize(marked, TextTreeShim::FORMAT_JSON));
 		options->set_include_metadata(false);
 		ERR_PRINT_OFF;
-		CHECK(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON).is_null());
+		CHECK(serializer->deserialize(text, TextTreeShim::FORMAT_JSON).is_null());
 		ERR_PRINT_ON;
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
-		const String xml = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options);
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
+		const String xml = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options);
 		CHECK_FALSE(xml.contains("type=\"TextFormatSettings\""));
-		check_settings(serializer->deserialize(xml, ResourceTextSerializer::FORMAT_XML, "TextFormatSettings"));
+		check_settings(serializer->deserialize(xml, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
 	}
 
 	SUBCASE("sort_keys") {
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON).find("\"volume\"") < serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON).find("\"title\""));
+		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_JSON).find("\"volume\"") < serializer->serialize(settings, TextTreeShim::FORMAT_JSON).find("\"title\""));
 		options->set_sort_keys(true);
-		const String json = serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options);
+		const String json = serializer->serialize(settings, TextTreeShim::FORMAT_JSON, options);
 		CHECK(json.find("\"title\"") < json.find("\"volume\""));
-		check_settings(serializer->deserialize(json, ResourceTextSerializer::FORMAT_JSON, "TextFormatSettings"));
-		const String ini = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options);
+		check_settings(serializer->deserialize(json, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
+		const String ini = serializer->serialize(settings, TextTreeShim::FORMAT_INI, options);
 		CHECK(ini.find("title=") < ini.find("volume="));
-		check_settings(serializer->deserialize(ini, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
-		const String xml = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options);
+		check_settings(serializer->deserialize(ini, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
+		const String xml = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options);
 		CHECK(xml.find("<title>") < xml.find("<volume>"));
-		check_settings(serializer->deserialize(xml, ResourceTextSerializer::FORMAT_XML, "TextFormatSettings"));
+		check_settings(serializer->deserialize(xml, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
 	}
 
 	SUBCASE("full_precision_floats") {
 		Ref<TextFormatEntry> entry;
 		entry.instantiate();
 		entry->set_offset(Vector2(0.1, 2));
-		CHECK(serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON).contains("0.1,"));
+		CHECK(serializer->serialize(entry, TextTreeShim::FORMAT_JSON).contains("0.1,"));
 		options->set_full_precision_floats(true);
-		const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_JSON, options);
+		const String text = serializer->serialize(entry, TextTreeShim::FORMAT_JSON, options);
 #ifndef REAL_T_IS_DOUBLE
 		CHECK(text.contains("0.10000000149011612"));
 #endif
-		const Ref<TextFormatEntry> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON, "TextFormatEntry");
+		const Ref<TextFormatEntry> back = serializer->deserialize(text, TextTreeShim::FORMAT_JSON, "TextFormatEntry");
 		REQUIRE(back.is_valid());
 		CHECK(back->get_offset() == entry->get_offset());
 	}
@@ -747,11 +717,11 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<CSV> csv_format;
 		csv_format.instantiate();
 		csv_format->set_delimiter(";");
-		CHECK(serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format).begins_with("name;level;"));
+		CHECK(serializer->serialize(list, TextTreeShim::FORMAT_CSV, options, csv_format).begins_with("name;level;"));
 		csv_format->set_headers(false);
-		const String text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format);
+		const String text = serializer->serialize(list, TextTreeShim::FORMAT_CSV, options, csv_format);
 		CHECK(text.begins_with("Bob;1;"));
-		const Ref<TextFormatList> back = serializer->deserialize(text, ResourceTextSerializer::FORMAT_CSV, "TextFormatList", options, csv_format);
+		const Ref<TextFormatList> back = serializer->deserialize(text, TextTreeShim::FORMAT_CSV, "TextFormatList", options, csv_format);
 		REQUIRE(back.is_valid());
 		REQUIRE(back->get_entries().size() == 1);
 		check_entry(back->get_entries()[0], "Bob", 1, 0);
@@ -761,74 +731,20 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 		Ref<INI> ini_format;
 		ini_format.instantiate();
 		ini_format->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI, options, ini_format);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, options, ini_format);
 		CHECK(text.contains("cell=1, -2, 3"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_INI, "TextFormatSettings"));
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
 	}
 
 	SUBCASE("XML declaration") {
-		CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML).begins_with("<?xml"));
+		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_XML).begins_with("<?xml"));
 		Ref<XML> xml_format;
 		xml_format.instantiate();
 		xml_format->set_declaration(false);
-		const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format);
+		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_XML, options, xml_format);
 		CHECK(text.begins_with("<resource"));
-		check_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML, "TextFormatSettings"));
+		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_XML, "TextFormatSettings"));
 	}
-}
-
-TEST_CASE("[SerializerOptions] Saved as .tres gives the same output") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	const Ref<TextFormatSettings> settings = make_settings();
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_enums_as_names(false);
-	options->set_sort_keys(true);
-
-	Ref<JSON> json_format;
-	json_format.instantiate();
-	json_format->set_indent("\t");
-	Ref<XML> xml_format;
-	xml_format.instantiate();
-	xml_format->set_indent("\t");
-	xml_format->set_declaration(false);
-	Ref<CSV> csv_format;
-	csv_format.instantiate();
-	csv_format->set_delimiter(";");
-
-	const String path = TestUtils::get_temp_path("serializer_options.tres");
-	// The format instances are passed beside the options, so each format gets its own round trip.
-	REQUIRE(ResourceSaver::save(Ref<Resource>(options), path) == OK);
-	const Ref<SerializerOptions> loaded = ResourceLoader::load(path, "SerializerOptions", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded.is_valid());
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, loaded, json_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON, options, json_format));
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, loaded, xml_format) == serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, options, xml_format));
-	// The settings do not fit CSV (they would serialize to an empty text with an error); a list does.
-	Ref<TextFormatList> list;
-	list.instantiate();
-	TypedArray<TextFormatEntry> entries;
-	entries.push_back(make_entry("Bob", 1, 0));
-	list->set_entries(entries);
-	const String csv_text = serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, options, csv_format);
-	CHECK(csv_text.contains("Bob;"));
-	CHECK(serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV, loaded, csv_format) == csv_text);
-	DirAccess::remove_absolute(path);
-}
-
-TEST_CASE("[ResourceTextSerializer] Unavailable formats and can_serialize()") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	const Ref<TextFormatSettings> settings = make_settings();
-	CHECK(serializer->can_serialize(settings, ResourceTextSerializer::FORMAT_JSON));
-	CHECK_FALSE(serializer->can_serialize(settings, ResourceTextSerializer::FORMAT_CSV));
-	CHECK_FALSE(serializer->can_serialize(settings, ResourceTextSerializer::FORMAT_YAML));
-	CHECK_FALSE(serializer->can_serialize(Ref<Resource>(), ResourceTextSerializer::FORMAT_JSON));
-
-	String text;
-	String error;
-	CHECK(ResourceTextSerializer::write_format(ResourceTextSerializer::FORMAT_YAML, settings, ResourceTextSerializer::get_default_options(), text, error) == ERR_UNAVAILABLE);
-	CHECK(error.contains("YAML"));
-	CHECK(ResourceTextSerializer::write_format(ResourceTextSerializer::FORMAT_MAX, settings, ResourceTextSerializer::get_default_options(), text, error) == ERR_UNAVAILABLE);
-	CHECK(ResourceTextSerializer::TEXT_LAYOUT_VERSION == 1);
 }
 
 } // namespace TestResourceTextSerializer

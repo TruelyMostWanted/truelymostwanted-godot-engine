@@ -1274,7 +1274,7 @@
 			Change this value to set up a multi-project scenario where there are multiple [code].csproj[/code] files. Keep in mind that the Godot project is considered one of the C# projects in the workspace and its root directory should contain the [code]project.godot[/code] and [code].csproj[/code] files next to each other.
 		</member>
 		<member name="editor/export/convert_flow_graphs_to_binary" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], [FlowGraph] files in text formats ([code]mmd[/code] and the JSON, YAML and TOML formats of [ResourceTextSerializer]) are converted to binary [code]res[/code] files on export, so exported projects load them without parsing text. [code]tres[/code] files follow [member editor/export/convert_text_resources_to_binary].
+			If [code]true[/code], [FlowGraph] files in text formats ([code]mmd[/code]) are converted to binary [code]res[/code] files on export, so exported projects load them without parsing text. [code]tres[/code] files follow [member editor/export/convert_text_resources_to_binary].
 		</member>
 		<member name="editor/export/convert_text_resources_to_binary" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], text resource ([code]tres[/code]) and text scene ([code]tscn[/code]) files are converted to their corresponding binary format on export. This decreases file sizes and speeds up loading slightly.
@@ -1400,29 +1400,29 @@
 			If [code]true[/code], [PathPrefixServer] registers [code]appdata://[/code], [code]config://[/code], [code]cache://[/code] and [code]temp://[/code] at startup (on the Web only [code]temp://[/code]). They can still be replaced or removed with [method PathPrefixServer.register_prefix] and [method PathPrefixServer.unregister_prefix].
 		</member>
 		<member name="filesystem/resources/text_formats/csv_delimiter" type="String" setter="" getter="" default="&quot;,&quot;">
-			The delimiter of [code].csv[/code] resource files (one character), for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member CSV.delimiter].
+			The delimiter of [code].csv[/code] resource files (one character), for example [code]";"[/code] for spreadsheets in many European languages or [code]"\t"[/code] for tab-separated files. Used by the settings files.delimiter].
 		</member>
 		<member name="filesystem/resources/text_formats/csv_headers" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], [code].csv[/code] resource files start with a header row of property names. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member CSV.headers].
+			If [code]true[/code], [code].csv[/code] resource files start with a header row of property names. Used by the settings files.headers].
 		</member>
 		<member name="filesystem/resources/text_formats/enums_as_names" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], enum properties are written as their names into [code].json[/code], [code].ini[/code] and [code].csv[/code] resource files. If [code]false[/code], they are written as numbers. Both are read. See [ResourceTextSerializer].
+			If [code]true[/code], enum properties are written as their names into [code].json[/code], [code].ini[/code] and [code].csv[/code] resource files. If [code]false[/code], they are written as numbers. Both are read.
 		</member>
 		<member name="filesystem/resources/text_formats/full_precision_floats" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], the 32-bit floats of vectors, rectangles, transforms and colors are written with all digits into text resource files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.full_precision_floats].
+			If [code]true[/code], the 32-bit floats of vectors, rectangles, transforms and colors are written with all digits into text resource files. Used by the settings files.full_precision_floats].
 		</member>
 		<member name="filesystem/resources/text_formats/indent" type="String" setter="" getter="" default="&quot;  &quot;">
-			The indentation of [code].json[/code] and [code].xml[/code] resource files. An empty string writes each file on one line. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member JSON.indent].
+			The indentation of [code].json[/code] and [code].xml[/code] resource files. An empty string writes each file on one line. Used by the settings files.indent].
 		</member>
 		<member name="filesystem/resources/text_formats/ini_value_style" type="int" setter="" getter="" default="1">
-			How values are written into [code].ini[/code] files (see [enum INI.ValueSyntax]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of [ResourceTextSerializer] or [INI] are [code]null[/code]; see [member INI.value_style].
+			How values are written into [code].ini[/code] files (see [enum INI.ValueSyntax]). [b]Plain[/b] writes them without type syntax ([code]name=Ann[/code], [code]size=1, 2[/code]), so other tools can read them. [b]Godot Variant[/b] uses the Variant syntax of [ConfigFile] ([code]name="Ann"[/code], [code]size=Vector2(1, 2)[/code]). Both are read. Used when the options of the settings files or [INI] are [code]null[/code]; see [member INI.value_style].
 			[b]Note:[/b] This setting replaces the bool [code]filesystem/resources/text_formats/ini_plain_values[/code]. If a [code]project.godot[/code] still has the bool and this setting is the default, the bool is used.
 		</member>
 		<member name="filesystem/resources/text_formats/sort_keys" type="bool" setter="" getter="" default="false">
-			If [code]true[/code], keys are written in alphabetical order into [code].json[/code], [code].ini[/code], [code].xml[/code] and [code].toml[/code] resource files. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member SerializerOptions.sort_keys].
+			If [code]true[/code], keys are written in alphabetical order into [code].json[/code], [code].ini[/code], [code].xml[/code] and [code].toml[/code] resource files. Used by the settings files.sort_keys].
 		</member>
 		<member name="filesystem/resources/text_formats/xml_declaration" type="bool" setter="" getter="" default="true">
-			If [code]true[/code], [code].xml[/code] resource files start with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Used when the options of [ResourceTextSerializer] are [code]null[/code]; see [member XML.declaration].
+			If [code]true[/code], [code].xml[/code] resource files start with [code]&lt;?xml version="1.0" encoding="UTF-8"?&gt;[/code]. Used by the settings files.declaration].
 		</member>
 		<member name="filesystem/scene_formats/animation_fps" type="float" setter="" getter="" default="30.0">
 			The frame rate used to bake animations when [ResourceLoader] loads a [code].gltf[/code], [code].glb[/code] or [code].fbx[/code] file that is not imported by the editor (for example from [code]user://[/code]). Same as the [code]bake_fps[/code] parameter of [method GLTFDocument.generate_scene]. Read on every load.
@@ -3973,7 +3973,7 @@
 			Scripts of the settings servers of your game: paths to [code].gd[/code] or [code].cs[/code] files (or the names of global classes) whose class extends [SettingsServer]. [SettingsServerManager] creates one instance of each in [constant SettingsServer.APPLY_PHASE_SCENE], registers and starts it at once (whatever [method SettingsServer._get_apply_phase] returns: scripts can't run earlier) and frees it when the game exits. Not used in the editor and the project manager.
 		</member>
 		<member name="settings/general/default_format" type="int" setter="" getter="" default="1">
-			The text format of the settings files, a value of [enum SettingsServer.TextFormat]: [constant SettingsServer.TEXT_FORMAT_INI] (plain INI that players can edit, the default), [constant SettingsServer.TEXT_FORMAT_JSON], [constant SettingsServer.TEXT_FORMAT_CSV], [constant SettingsServer.TEXT_FORMAT_XML] or [constant SettingsServer.TEXT_FORMAT_TOML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [RecordSettingsServer] domains whose list fits the CSV format (see [method ResourceTextSerializer.can_serialize]); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
+			The text format of the settings files, a value of [enum SettingsServer.TextFormat]: [constant SettingsServer.TEXT_FORMAT_INI] (plain INI that players can edit, the default), [constant SettingsServer.TEXT_FORMAT_JSON], [constant SettingsServer.TEXT_FORMAT_CSV], [constant SettingsServer.TEXT_FORMAT_XML] or [constant SettingsServer.TEXT_FORMAT_TOML]. The file extension always follows the format. A domain can use another format with its own [code]settings/&lt;domain&gt;/override_format[/code] and [code]settings/&lt;domain&gt;/format[/code]. CSV is only used by [RecordSettingsServer] domains whose list fits the CSV format (one typed array of resources with simple properties); a format that is not available (TOML or YAML with its module disabled) can't be used either. These domains use INI instead and print a warning once. See [method SettingsServerManager.get_storage_format].
 		</member>
 		<member name="settings/general/folder" type="String" setter="" getter="" default="&quot;user://settings&quot;">
 			The folder with the settings files. A settings server stores its file as [code]&lt;folder&gt;/&lt;file_name&gt;.&lt;extension of the format&gt;[/code], with the file name and format of its domain group [code]settings/&lt;domain&gt;/[/code], unless [member SettingsServer.file_path] is set at runtime. Keep it in [code]user://[/code]: [code]res://[/code] is read-only in exported games.

@@ -120,10 +120,6 @@ public:
 	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
 	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
 	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
-
-	// A Resource as JSON text and back: the same as ResourceTextSerializer with FORMAT_JSON.
-	static String serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
-	static Ref<Resource> deserialize(const String &p_text, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<JSON> &p_format = Ref<JSON>());
 };
 
 VARIANT_BITFIELD_CAST(JSON::Whitespace);

@@ -463,18 +463,6 @@ String XML::stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_
 	return text;
 }
 
-String XML::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_XML, p_options, p_format);
-}
-
-Ref<Resource> XML::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<XML> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_XML, p_type_hint, p_options, p_format);
-}
-
 XML::XML() {
 	// A new XML document has an empty root element (<root/>): XML needs exactly one root.
 	Dictionary root;
@@ -519,8 +507,6 @@ void XML::_bind_methods() {
 
 	ClassDB::bind_static_method("XML", D_METHOD("parse_string", "text"), &XML::parse_string);
 	ClassDB::bind_static_method("XML", D_METHOD("stringify", "data", "options", "format"), &XML::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
-	ClassDB::bind_static_method("XML", D_METHOD("serialize", "resource", "options", "format"), &XML::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
-	ClassDB::bind_static_method("XML", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &XML::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<XML>()));
 }
 
 /////////////////////////////////////////////////////////////////////////////

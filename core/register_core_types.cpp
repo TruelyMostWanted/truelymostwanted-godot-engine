@@ -91,7 +91,6 @@
 #include "core/io/resource_format_data_table.h"
 #include "core/io/resource_format_pck.h"
 #include "core/io/resource_format_text_data.h"
-#include "core/io/resource_format_text_tree.h"
 #include "core/io/resource_importer.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_own_formats.h"
@@ -158,14 +157,6 @@ static Ref<ResourceFormatLoaderCrypto> resource_format_loader_crypto;
 static Ref<GDExtensionResourceLoader> resource_loader_gdextension;
 static Ref<ResourceFormatSaverJSON> resource_saver_json;
 static Ref<ResourceFormatLoaderJSON> resource_loader_json;
-static Ref<ResourceFormatLoaderResourceJSON> resource_loader_resource_json;
-static Ref<ResourceFormatSaverResourceJSON> resource_saver_resource_json;
-static Ref<ResourceFormatLoaderResourceINI> resource_loader_resource_ini;
-static Ref<ResourceFormatSaverResourceINI> resource_saver_resource_ini;
-static Ref<ResourceFormatLoaderResourceCSV> resource_loader_resource_csv;
-static Ref<ResourceFormatSaverResourceCSV> resource_saver_resource_csv;
-static Ref<ResourceFormatLoaderResourceXML> resource_loader_resource_xml;
-static Ref<ResourceFormatSaverResourceXML> resource_saver_resource_xml;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
@@ -178,7 +169,6 @@ static Ref<ResourceFormatLoaderPck> resource_loader_pck;
 static Ref<ResourceFormatSaverPck> resource_saver_pck;
 static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
 static Ref<ResourceFormatSaverDataTable> resource_saver_data_table;
-static ResourceTextSerializer *_resource_text_serializer = nullptr;
 static DataMapper *_data_mapper = nullptr;
 
 static CoreBind::ResourceLoader *_resource_loader = nullptr;
@@ -353,14 +343,6 @@ void register_core_types() {
 
 	// Resource text formats (JSON, INI, CSV). The JSON loader comes before ResourceFormatLoaderJSON,
 	// which takes all JSON files without a "$type" key.
-	resource_loader_resource_json.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_resource_json);
-	resource_loader_resource_ini.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_resource_ini);
-	resource_loader_resource_csv.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_resource_csv);
-	resource_loader_resource_xml.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_resource_xml);
 
 	if constexpr (GD_IS_CLASS_ENABLED(JSON)) {
 		resource_saver_json.instantiate();
@@ -369,15 +351,6 @@ void register_core_types() {
 		resource_loader_json.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_json);
 	}
-
-	resource_saver_resource_json.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_resource_json);
-	resource_saver_resource_ini.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_resource_ini);
-	resource_saver_resource_csv.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_resource_csv);
-	resource_saver_resource_xml.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_resource_xml);
 
 	// Plain data files (no type marker) as INI, CSV and XML resources, after the text-tree loaders above.
 	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
@@ -490,8 +463,6 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(SeedServer);
 	seed_server = memnew(SeedServer);
 	GDREGISTER_CLASS(SerializerOptions);
-	GDREGISTER_ABSTRACT_CLASS(ResourceTextSerializer);
-	_resource_text_serializer = memnew(ResourceTextSerializer);
 	TextValues::register_builtin_formats();
 	GDREGISTER_CLASS(PropertySelection);
 	GDREGISTER_CLASS(DataMapperOptions);
@@ -663,7 +634,6 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("PCKPackageServer", PCKPackageServer::get_singleton(), "PCKPackageServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("StreamingAssetsServer", StreamingAssetsServer::get_singleton(), "StreamingAssetsServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceDatabase", ResourceDatabase::get_singleton(), "ResourceDatabase"));
-	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceTextSerializer", ResourceTextSerializer::get_singleton(), "ResourceTextSerializer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("DataMapper", DataMapper::get_singleton()));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("WorkerThreadPool", worker_thread_pool));
 
@@ -738,7 +708,6 @@ void unregister_core_types() {
 	memdelete(callable_server);
 	memdelete(_data_mapper);
 	TextValues::clear_formats();
-	memdelete(_resource_text_serializer);
 
 	memdelete(ip);
 
@@ -778,20 +747,6 @@ void unregister_core_types() {
 		resource_format_loader_crypto.unref();
 	}
 
-	ResourceLoader::remove_resource_format_loader(resource_loader_resource_json);
-	resource_loader_resource_json.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_resource_json);
-	resource_saver_resource_json.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_resource_ini);
-	resource_loader_resource_ini.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_resource_ini);
-	resource_saver_resource_ini.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_resource_csv);
-	resource_loader_resource_csv.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_resource_csv);
-	resource_saver_resource_csv.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_resource_xml);
-	resource_loader_resource_xml.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_ini);
 	resource_loader_text_data_ini.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);
@@ -808,8 +763,6 @@ void unregister_core_types() {
 	resource_loader_text_data_xml.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_xml);
 	resource_saver_text_data_xml.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_resource_xml);
-	resource_saver_resource_xml.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_pck);
 	resource_loader_pck.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_pck);

@@ -459,18 +459,6 @@ String CSV::stringify(const Array &p_data, const Ref<SerializerOptions> &p_optio
 	return text;
 }
 
-String CSV::serialize(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, String());
-	return serializer->serialize(p_resource, ResourceTextSerializer::FORMAT_CSV, p_options, p_format);
-}
-
-Ref<Resource> CSV::deserialize(const String &p_text, const StringName &p_type_hint, const Ref<SerializerOptions> &p_options, const Ref<CSV> &p_format) {
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	ERR_FAIL_NULL_V(serializer, Ref<Resource>());
-	return serializer->deserialize(p_text, ResourceTextSerializer::FORMAT_CSV, p_type_hint, p_options, p_format);
-}
-
 CSV::CSV() {
 	_get_data_ref() = Array();
 }
@@ -600,8 +588,6 @@ void CSV::_bind_methods() {
 
 	ClassDB::bind_static_method("CSV", D_METHOD("parse_string", "text", "options", "format"), &CSV::parse_string, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 	ClassDB::bind_static_method("CSV", D_METHOD("stringify", "data", "options", "format"), &CSV::stringify, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
-	ClassDB::bind_static_method("CSV", D_METHOD("serialize", "resource", "options", "format"), &CSV::serialize, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
-	ClassDB::bind_static_method("CSV", D_METHOD("deserialize", "text", "type_hint", "options", "format"), &CSV::deserialize, DEFVAL(StringName()), DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<CSV>()));
 }
 
 /////////////////////////////////////////////////////////////////////////////

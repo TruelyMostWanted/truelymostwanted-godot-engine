@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_resource_text_serializer_xml)
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml.
@@ -302,11 +303,12 @@ static Ref<SerializerOptions> metadata_options() {
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	REQUIRE(serializer != nullptr);
 	const Ref<XMLTestEntry> entry = make_xml_entry("Ann", 3);
 
-	const String text = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, metadata_options());
+	const String text = serializer->serialize(entry, TextTreeShim::FORMAT_XML, metadata_options());
 	CHECK(text ==
 			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 			"<resource type=\"XMLTestEntry\" format_version=\"1\">\n"
@@ -319,7 +321,7 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 			"  <tint>#ff0000ff</tint>\n"
 			"  <code kind=\"string\">007</code>\n"
 			"</resource>\n");
-	check_xml_entry(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML), "Ann", 3);
+	check_xml_entry(serializer->deserialize(text, TextTreeShim::FORMAT_XML), "Ann", 3);
 
 	// An empty indent writes one line.
 	Ref<XML> line_xml;
@@ -328,17 +330,18 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	Ref<SerializerOptions> line_options;
 	line_options.instantiate();
 	line_options->set_enums_as_names(false);
-	const String line = serializer->serialize(entry, ResourceTextSerializer::FORMAT_XML, line_options, line_xml);
+	const String line = serializer->serialize(entry, TextTreeShim::FORMAT_XML, line_options, line_xml);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));
-	check_xml_entry(serializer->deserialize(line, ResourceTextSerializer::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
+	check_xml_entry(serializer->deserialize(line, TextTreeShim::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	const Ref<XMLTestSettings> settings = make_xml_settings();
 
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options());
+	const String text = serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options());
 	CHECK(text.contains("<resource type=\"XMLTestSettings\" format_version=\"1\">"));
 	CHECK(text.contains("<title>Fish &amp; &lt;Chips&gt; \"quoted\"\nsecond line&#13;\n</title>"));
 	CHECK(text.contains("<entries kind=\"array\">"));
@@ -352,58 +355,18 @@ TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property"
 	// Nested resources of the declared type have no type attribute.
 	CHECK(text.count("type=\"") == 1);
 
-	check_xml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(text, TextTreeShim::FORMAT_XML));
 	Ref<XML> indent_xml;
 	indent_xml.instantiate();
 	indent_xml->set_indent("");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options(), indent_xml), TextTreeShim::FORMAT_XML));
 	indent_xml->set_indent("\t");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML, metadata_options(), indent_xml), ResourceTextSerializer::FORMAT_XML));
-}
-
-TEST_CASE("[ResourceTextSerializer][XML] Through ResourceSaver and ResourceLoader") {
-	const Ref<XMLTestSettings> settings = make_xml_settings();
-	const String path = TestUtils::get_temp_path("text_formats_settings.xml");
-	CHECK(ResourceSaver::save(Ref<Resource>(settings), path) == OK);
-	CHECK(ResourceLoader::get_resource_type(path) == "XMLTestSettings");
-
-	check_xml_settings(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE));
-	check_xml_settings(ResourceLoader::load(path, "XMLTestSettings", ResourceFormatLoader::CACHE_MODE_IGNORE));
-	DirAccess::remove_absolute(path);
-}
-
-TEST_CASE("[ResourceTextSerializer][XML] Other XML files are left to other loaders") {
-	register_xml_test_classes();
-	const String path = TestUtils::get_temp_path("text_formats_other.xml");
-	{
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("<?xml version=\"1.0\"?>\n<class name=\"Node\" type=\"XMLTestEntry\">\n  <name>Not a resource</name>\n</class>\n");
-	}
-	// Without a marker the file is a plain data file and loads as XML (#268).
-	CHECK(ResourceLoader::get_resource_type(path) == "XML");
-	CHECK(XML::get_marker_type(FileAccess::get_file_as_string(path)).is_empty());
-
-	Ref<Resource> resource;
-	String error;
-	CHECK(XML::parse_resource(FileAccess::get_file_as_string(path), String(), resource, error) == ERR_FILE_UNRECOGNIZED);
-	CHECK(resource.is_null());
-
-	// <resource> with a type that is not a Resource class is not a marker either.
-	CHECK(XML::get_marker_type("<resource type=\"Node\"/>").is_empty());
-	CHECK(XML::get_marker_type("<resource type=\"XMLTestEntry\"/>") == "XMLTestEntry");
-
-	// With a type hint any root element is read as that type.
-	ERR_PRINT_OFF;
-	const Ref<XMLTestEntry> entry = ResourceLoader::load(path, "XMLTestEntry", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	ERR_PRINT_ON;
-	REQUIRE(entry.is_valid());
-	CHECK(entry->get_entry_name() == "Not a resource");
-	DirAccess::remove_absolute(path);
+	check_xml_settings(serializer->deserialize(serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options(), indent_xml), TextTreeShim::FORMAT_XML));
 }
 
 TEST_CASE("[ResourceTextSerializer][XML] Hand-written file") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
+	const TextTreeShim shim;
+	const TextTreeShim *serializer = &shim;
 	register_xml_test_classes();
 	const String text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
 						"<!-- Edited by hand. -->\n"
@@ -418,7 +381,7 @@ TEST_CASE("[ResourceTextSerializer][XML] Hand-written file") {
 						"\t</main>\n"
 						"\t<entry key=\"numbers\" kind=\"array\"><item>1</item><item>2</item></entry>\n"
 						"</resource>\n";
-	const Ref<XMLTestSettings> settings = serializer->deserialize(text, ResourceTextSerializer::FORMAT_XML);
+	const Ref<XMLTestSettings> settings = serializer->deserialize(text, TextTreeShim::FORMAT_XML);
 	REQUIRE(settings.is_valid());
 	CHECK(settings->get_title() == "<b>bold</b>");
 	const Ref<XMLTestEntry> main = settings->get_main();
@@ -432,88 +395,10 @@ TEST_CASE("[ResourceTextSerializer][XML] Hand-written file") {
 	CHECK(settings->get_numbers().size() == 2);
 
 	ERR_PRINT_OFF;
-	CHECK(serializer->deserialize("<resource type=\"XMLTestEntry\"><name>Open</resource>", ResourceTextSerializer::FORMAT_XML).is_null());
-	CHECK(serializer->deserialize("<resource type=\"XMLTestEntry\"><name>Open</name>", ResourceTextSerializer::FORMAT_XML).is_null());
-	CHECK(serializer->deserialize("<other><name>x</name></other>", ResourceTextSerializer::FORMAT_XML).is_null());
+	CHECK(serializer->deserialize("<resource type=\"XMLTestEntry\"><name>Open</resource>", TextTreeShim::FORMAT_XML).is_null());
+	CHECK(serializer->deserialize("<resource type=\"XMLTestEntry\"><name>Open</name>", TextTreeShim::FORMAT_XML).is_null());
+	CHECK(serializer->deserialize("<other><name>x</name></other>", TextTreeShim::FORMAT_XML).is_null());
 	ERR_PRINT_ON;
-}
-
-TEST_CASE("[ResourceTextSerializer] serialize() and deserialize() for all formats") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	const Ref<XMLTestSettings> settings = make_xml_settings();
-
-	const PackedInt32Array formats = serializer->get_available_formats();
-	CHECK(formats.has(ResourceTextSerializer::FORMAT_JSON));
-	CHECK(formats.has(ResourceTextSerializer::FORMAT_INI));
-	CHECK(formats.has(ResourceTextSerializer::FORMAT_CSV));
-	CHECK(formats.has(ResourceTextSerializer::FORMAT_XML));
-#ifndef MODULE_YAML_ENABLED
-	CHECK_FALSE(formats.has(ResourceTextSerializer::FORMAT_YAML));
-#endif
-	CHECK(formats.find(ResourceTextSerializer::FORMAT_JSON) < formats.find(ResourceTextSerializer::FORMAT_XML));
-	CHECK(serializer->is_format_available(ResourceTextSerializer::FORMAT_XML));
-#ifndef MODULE_YAML_ENABLED
-	CHECK_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
-#endif
-	CHECK_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_MAX));
-
-	// Extensions.
-	CHECK(serializer->get_format_extension(ResourceTextSerializer::FORMAT_JSON) == "json");
-	CHECK(serializer->get_format_extension(ResourceTextSerializer::FORMAT_TOML) == "toml");
-	CHECK(serializer->get_format_extension(ResourceTextSerializer::FORMAT_MAX).is_empty());
-	CHECK(serializer->get_format_from_extension(".JSON") == ResourceTextSerializer::FORMAT_JSON);
-	CHECK(serializer->get_format_from_extension("xml") == ResourceTextSerializer::FORMAT_XML);
-	CHECK(serializer->get_format_from_extension("yml") == ResourceTextSerializer::FORMAT_YAML);
-	CHECK(serializer->get_format_from_extension("tres") == ResourceTextSerializer::FORMAT_MAX);
-
-	// The same text as the static C++ functions with the same options.
-	const ResourceTextSerializer::Options options = ResourceTextSerializer::get_options(Ref<SerializerOptions>());
-	String expected;
-	String error;
-	REQUIRE(JSON::write_resource(settings, options, expected, error) == OK);
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON) == expected);
-	REQUIRE(INI::write_resource(settings, options, expected, error) == OK);
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI) == expected);
-	REQUIRE(XML::write_resource(settings, options, expected, error) == OK);
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_XML) == expected);
-
-	// JSON has one number type, so only the XML round trip is checked in full here.
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON, "XMLTestSettings").is_valid());
-	CHECK(serializer->deserialize(serializer->serialize(settings, ResourceTextSerializer::FORMAT_INI), ResourceTextSerializer::FORMAT_INI, "XMLTestSettings").is_valid());
-
-#ifndef MODULE_YAML_ENABLED
-	ERR_PRINT_OFF;
-	CHECK(serializer->serialize(settings, ResourceTextSerializer::FORMAT_YAML).is_empty());
-	CHECK(serializer->deserialize("a: 1", ResourceTextSerializer::FORMAT_YAML).is_null());
-	ERR_PRINT_ON;
-#endif
-}
-
-static Error _write_test_format(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	r_text = "test:" + ResourceTextSerializer::get_type_name(p_resource.ptr());
-	return OK;
-}
-
-static Error _parse_test_format(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
-	r_resource = ResourceTextSerializer::instantiate_type(p_text.trim_prefix("test:"), r_error);
-	return r_resource.is_valid() ? OK : ERR_PARSE_ERROR;
-}
-
-TEST_CASE("[ResourceTextSerializer] register_format() adds a format") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	const Ref<XMLTestEntry> entry = make_xml_entry("Ann", 3);
-
-	// YAML has no resource format (#853), so its slot is free for the test.
-	REQUIRE_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
-	ResourceTextSerializer::register_format(ResourceTextSerializer::FORMAT_YAML, &_write_test_format, &_parse_test_format);
-	CHECK(serializer->get_available_formats().has(ResourceTextSerializer::FORMAT_YAML));
-	CHECK(serializer->serialize(entry, ResourceTextSerializer::FORMAT_YAML) == "test:XMLTestEntry");
-	const Ref<XMLTestEntry> back = serializer->deserialize("test:XMLTestEntry", ResourceTextSerializer::FORMAT_YAML);
-	CHECK(back.is_valid());
-
-	ResourceTextSerializer::unregister_format(ResourceTextSerializer::FORMAT_YAML);
-	CHECK_FALSE(serializer->is_format_available(ResourceTextSerializer::FORMAT_YAML));
-	CHECK(serializer->is_format_available(ResourceTextSerializer::FORMAT_JSON));
 }
 
 } // namespace TestResourceTextSerializerXML

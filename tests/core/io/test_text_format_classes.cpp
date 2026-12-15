@@ -92,42 +92,6 @@ public:
 	TypedArray<FormatClassItem> get_items() const { return items; }
 };
 
-static void register_format_class_test_types() {
-	static bool registered = false;
-	if (!registered) {
-		GDREGISTER_CLASS(FormatClassItem);
-		GDREGISTER_CLASS(FormatClassList);
-		registered = true;
-	}
-}
-
-static Ref<FormatClassItem> make_item(const String &p_title, int64_t p_level) {
-	register_format_class_test_types();
-	Ref<FormatClassItem> item;
-	item.instantiate();
-	item->set_title(p_title);
-	item->set_level(p_level);
-	item->set_offset(Vector2(0.5, -2));
-	return item;
-}
-
-static Ref<FormatClassList> make_list() {
-	Ref<FormatClassList> list;
-	list.instantiate();
-	TypedArray<FormatClassItem> items;
-	items.push_back(make_item("Ann", 3));
-	items.push_back(make_item("Bob, \"the\" 2nd", 7));
-	list->set_items(items);
-	return list;
-}
-
-static void check_item(const Ref<FormatClassItem> &p_item, const String &p_title, int64_t p_level) {
-	REQUIRE(p_item.is_valid());
-	CHECK(p_item->get_title() == p_title);
-	CHECK(p_item->get_level() == p_level);
-	CHECK(p_item->get_offset().is_equal_approx(Vector2(0.5, -2)));
-}
-
 static Ref<SerializerOptions> make_options() {
 	Ref<SerializerOptions> options;
 	options.instantiate();
@@ -420,40 +384,6 @@ TEST_CASE("[CSV] Errors with line numbers") {
 	ERR_PRINT_OFF;
 	CHECK(CSV::stringify(mixed).is_empty());
 	ERR_PRINT_ON;
-}
-
-TEST_CASE("[TextFormatClasses] serialize() and deserialize() match ResourceTextSerializer") {
-	register_format_class_test_types();
-	const ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	REQUIRE(serializer != nullptr);
-	const Ref<FormatClassItem> item = make_item("Ann & <Bob>", 3);
-	const Ref<FormatClassList> list = make_list();
-
-	CHECK(JSON::serialize(item) == serializer->serialize(item, ResourceTextSerializer::FORMAT_JSON));
-	CHECK(XML::serialize(item) == serializer->serialize(item, ResourceTextSerializer::FORMAT_XML));
-	CHECK(INI::serialize(item) == serializer->serialize(item, ResourceTextSerializer::FORMAT_INI));
-	CHECK(CSV::serialize(list) == serializer->serialize(list, ResourceTextSerializer::FORMAT_CSV));
-	CHECK_FALSE(XML::serialize(item).is_empty());
-
-	check_item(JSON::deserialize(JSON::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
-	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
-	check_item(INI::deserialize(INI::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
-	check_item(XML::deserialize(XML::serialize(item), "FormatClassItem"), "Ann & <Bob>", 3);
-
-	const Ref<FormatClassList> loaded = CSV::deserialize(CSV::serialize(list), "FormatClassList");
-	REQUIRE(loaded.is_valid());
-	const TypedArray<FormatClassItem> items = loaded->get_items();
-	REQUIRE(items.size() == 2);
-	check_item(items[0], "Ann", 3);
-	check_item(items[1], "Bob, \"the\" 2nd", 7);
-
-	// The options are passed through.
-	Ref<JSON> item_json;
-	item_json.instantiate();
-	item_json->set_indent("");
-	Ref<SerializerOptions> options = make_options();
-	CHECK(JSON::serialize(item, options, item_json) == serializer->serialize(item, ResourceTextSerializer::FORMAT_JSON, options, item_json));
-	CHECK_FALSE(JSON::serialize(item, options, item_json).contains("\n"));
 }
 
 } // namespace TestTextFormatClasses
