@@ -40,7 +40,7 @@
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/file_data_table.h"
 
 bool EditorDataFile::is_large(const String &p_path) {
 	if (p_path.contains("::") || DataTableLoadTask::check_path(p_path) != OK) {

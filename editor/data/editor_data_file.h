@@ -33,14 +33,14 @@
 #include "core/io/data_table_view.h"
 #include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/file_data_table.h"
 
 class DataTable;
 class DataTableLoadTask;
 class SerializerOptions;
 
 // A table file above filesystem/data_tables/document_limit_mb in the editor (#554): a DataTable filled in chunks by a
-// DataTableLoadTask, with no text and no Variant tree. The table is the one of an EditorDataTable without a resource, so
+// DataTableLoadTask, with no text and no Variant tree. The table is the one of a FileDataTable without a resource, so
 // the Tables dock edits it with DataOperations once it is loaded (#555); save() writes it in the background. A file
 // above filesystem/data_tables/memory_budget_mb (CSV, JSON, binary rows) is a DataTableView instead (#557): its table is
 // the page that the view reads, edits go through the view and save() writes the file on the caller. Not bound.
@@ -48,7 +48,7 @@ class EditorDataFile : public RefCounted {
 	GDCLASS(EditorDataFile, RefCounted);
 
 	String path;
-	Ref<EditorDataTable> file_table;
+	Ref<FileDataTable> file_table;
 	Ref<DataTable> table;
 	Ref<DataTableLoadTask> load;
 	Ref<DataTableView> view; // Set for a file above the memory budget; then there is no load task.
@@ -77,7 +77,7 @@ public:
 	void close();
 	String get_path() const { return path; }
 	Ref<DataTable> get_table() const { return table; }
-	Ref<EditorDataTable> get_file_table() const { return file_table; }
+	Ref<FileDataTable> get_file_table() const { return file_table; }
 	// The view of a file above the memory budget, null for the files that load whole.
 	Ref<DataTableView> get_view() const { return view; }
 	bool is_paged() const { return view.is_valid(); }

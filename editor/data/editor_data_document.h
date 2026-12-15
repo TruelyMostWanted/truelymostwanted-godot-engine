@@ -132,7 +132,7 @@ public:
 	// A text data file above get_max_file_size() (its kept text or its file on disk): the docks show a notice instead of reading
 	// it into a table or a tree, which would block the editor (#873).
 	static bool is_too_large(const Ref<Resource> &p_resource);
-	// Opened with the file on double-click in the Tables dock (#420, #823): CSVs that are no path CSV, INI files with numbered
+	// Opened with the file on double-click in the Tables dock (#420, #823): every CSV (also a path CSV), INI files with numbered
 	// sections, a record with plain values (a table of one row), a list of records with a shared key, at least two XML elements
 	// of one tag; not .cfg and not above get_max_file_size().
 	static bool can_open_automatically(const Ref<Resource> &p_resource);

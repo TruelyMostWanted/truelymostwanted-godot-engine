@@ -46,7 +46,7 @@
 #include "../editor/toml_inspector_plugin.h"
 
 #include "editor/data/editor_data_formats.h"
-#include "editor/data/editor_data_table.h"
+#include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tree_model.h"
 #endif
 
@@ -809,14 +809,13 @@ TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables
 	CHECK(edited == text);
 }
 
-TEST_CASE("[TOML][EditorDataTable] An edit of the file root that loses the comments sets the notice") {
+TEST_CASE("[TOML][FileDataTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n", true) == OK);
-	EditorDataTable::Location location;
-	location.kind = SNAME("document");
+	FileDataTable::Location location;
 	location.key = String(); // The file root, as the Tree dock opens it.
-	Ref<EditorDataTable> root = EditorDataTable::create_for(toml, location);
+	Ref<FileDataTable> root = FileDataTable::create(toml, location);
 	REQUIRE(root.is_valid());
 	const int title = root->get_table()->find_row("title");
 	const int value = root->find_column("value");

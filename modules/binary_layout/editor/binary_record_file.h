@@ -33,7 +33,6 @@
 #include "../binary_layout.h"
 
 #include "core/io/resource_loader.h"
-#include "editor/data/editor_data_table.h"
 
 // A binary layout file (`.bin`) in the editor (#873, T7 of #874): the Tables dock shows its records once a BinaryLayout is
 // assigned (#819); without one only its size. Editor only, internal. Loading it reads nothing: the records are read when
@@ -82,6 +81,10 @@ public:
 	// Writes the records to the file. Refused (nothing written) without readable records, or when the file changed on disk.
 	Error save_records(String &r_message);
 	String save_records_bind();
+	// For the Tables dock (through ClassDB, it cannot include the module): a copy of the records, and the records set; the
+	// result is the reason when a value does not fit its field, else empty.
+	Array get_records_copy() { return get_records(); }
+	String set_records_bind(const Array &p_records);
 };
 
 class ResourceFormatLoaderBinaryRecordFile : public ResourceFormatLoader {
@@ -98,18 +101,4 @@ public:
 	// Binary files are data, like JSON files: no `*.uid` file next to them.
 	virtual ResourceUID::ID get_resource_uid(const String &p_path) const override { return ResourceUID::INVALID_ID; }
 	virtual bool has_custom_uid_support() const override { return true; }
-};
-
-// The table source of a BinaryRecordFile (kind `binary`): one column per field of the layout, typed by its kind. A value
-// that does not fit its field is refused on write-back with the reason; the table is read again.
-class BinaryRecordTable : public EditorDataTable {
-	GDCLASS(BinaryRecordTable, EditorDataTable);
-
-protected:
-	virtual void _load() override;
-	virtual void _commit() override;
-
-public:
-	static void find(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
-	static Variant::Type get_kind_type(BinaryLayout::FieldKind p_kind);
 };
