@@ -39,7 +39,6 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
@@ -48,6 +47,16 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "tests/test_utils.h"
 
 namespace TestFileDataTable {
+
+// An XML file with a text; null when the module is off.
+static Ref<TextFile> make_xml(const String &p_text) {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	if (xml.is_valid()) {
+		xml->set_text(p_text);
+		REQUIRE(xml->get_error_message().is_empty());
+	}
+	return xml;
+}
 
 // A CSV file with a text; null when the module is off.
 static Ref<TextFile> make_csv(const String &p_text) {
@@ -420,9 +429,7 @@ TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 
 TEST_CASE("[FileDataTable] Document of XML: list elements") {
 	const String text = R"(<units><unit id="knight"><hp>100</hp></unit><unit id="archer"/></units>)";
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse(text, true) == OK);
+	const Ref<TextFile> xml = make_xml(text);
 	const Vector<Location> locations = FileDataTable::find(xml);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].name == "units");
@@ -436,50 +443,46 @@ TEST_CASE("[FileDataTable] Document of XML: list elements") {
 	CHECK(table->get_column_name(1) == StringName("hp"));
 	CHECK(table->get_cell(0, 1) == Variant(100)); // Texts that write back unchanged are typed (#729).
 	CHECK_FALSE(table->has_cell(1, 1));
-	CHECK(xml->get_parsed_text() == text);
+	CHECK(xml->get_text() == text);
 	table->flush();
 	const String snapshot = table->get_kept_text();
 
 	// A new cell takes the kind of its column.
 	table->get_table()->set_cell(1, 1, "80");
 	table->flush();
-	const Array children = Dictionary(xml->get_data())[XML::KEY_CHILDREN];
+	const Array children = Dictionary(xml->get("data"))["children"];
 	const Dictionary first_archer = children[1];
-	CHECK(Dictionary(first_archer[XML::KEY_ATTRIBUTES]).size() == 1);
-	CHECK(Array(first_archer[XML::KEY_CHILDREN]).size() == 1);
+	CHECK(Dictionary(first_archer["attributes"]).size() == 1);
+	CHECK(Array(first_archer["children"]).size() == 1);
 	table->get_table()->set_cell(1, 0, "ranger");
 	table->flush();
-	const Dictionary archer = Array(Dictionary(xml->get_data())[XML::KEY_CHILDREN])[1];
-	CHECK(String(Dictionary(archer[XML::KEY_ATTRIBUTES])["id"]) == "ranger");
+	const Dictionary archer = Array(Dictionary(xml->get("data"))["children"])[1];
+	CHECK(String(Dictionary(archer["attributes"])["id"]) == "ranger");
 	// New rows follow the last row.
 	table->get_table()->add_row(Dictionary{ { "id", "mage" } });
 	table->flush();
-	const Array next_children = Dictionary(xml->get_data())[XML::KEY_CHILDREN];
+	const Array next_children = Dictionary(xml->get("data"))["children"];
 	REQUIRE(next_children.size() == 3);
-	CHECK(String(Dictionary(next_children[2])[XML::KEY_NAME]) == "unit");
+	CHECK(String(Dictionary(next_children[2])["name"]) == "unit");
 
 	CHECK(table->set_kept_text(snapshot));
-	CHECK(xml->get_parsed_text() == text);
+	CHECK(xml->get_text() == text);
 	CHECK(table->get_row_count() == 2);
 
 	// The tag is escaped like the codec's: `Max HP` is a column, `Max_x0020_HP` the element.
-	Ref<XML> escaped;
-	escaped.instantiate();
-	REQUIRE(escaped->parse(R"(<units><unit><Max_x0020_HP>5</Max_x0020_HP></unit><unit><Max_x0020_HP>6</Max_x0020_HP></unit></units>)", true) == OK);
+	const Ref<TextFile> escaped = make_xml(R"(<units><unit><Max_x0020_HP>5</Max_x0020_HP></unit><unit><Max_x0020_HP>6</Max_x0020_HP></unit></units>)");
 	Ref<FileDataTable> escaped_table = open_table(escaped);
 	CHECK(escaped_table->get_column_name(0) == StringName("Max HP"));
 	escaped_table->get_table()->set_cell(0, 0, "7");
 	escaped_table->flush();
-	CHECK(escaped->encode_to_text().contains("<Max_x0020_HP>7</Max_x0020_HP>"));
+	CHECK(escaped->get_text().contains("<Max_x0020_HP>7</Max_x0020_HP>"));
 
 	// Same-tag children further down; reload after `changed`.
-	Ref<XML> nested;
-	nested.instantiate();
-	REQUIRE(nested->parse(R"(<data><units><unit id="a"/><unit id="b"/><unit id="c"/></units></data>)") == OK);
+	const Ref<TextFile> nested = make_xml(R"(<data><units><unit id="a"/><unit id="b"/><unit id="c"/></units></data>)");
 	const Vector<Location> nested_locations = FileDataTable::find(nested);
 	REQUIRE(nested_locations.size() == 1);
 	CHECK(nested_locations[0].name == "data/units");
-	REQUIRE(xml->parse(nested->encode_to_text(), true) == OK);
+	xml->set_text(nested->get_text());
 	CHECK(table->get_row_count() == 0); // No <units> under the root any more.
 	CHECK(FileDataTable::create(xml, nested_locations[0])->get_row_count() == 3);
 }
@@ -494,14 +497,12 @@ TEST_CASE("[FileDataTable] An edit of one container keeps the rest of every file
 	CHECK(ini->get_text() == "; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"bow\"\n");
 
 	// XML: the declaration, the comment, the other elements and the indentation stay.
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<?xml version=\"1.0\"?>\n<!-- The game. -->\n<root>\n\t<title>Game</title>\n\t<units>\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"b\"/>\n\t</units>\n</root>\n", true) == OK);
+	const Ref<TextFile> xml = make_xml("<?xml version=\"1.0\"?>\n<!-- The game. -->\n<root>\n\t<title>Game</title>\n\t<units>\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"b\"/>\n\t</units>\n</root>\n");
 	Ref<FileDataTable> units = open_table(xml);
 	REQUIRE(units->get_row_count() == 2);
 	units->get_table()->set_cell(1, 0, "c");
 	units->flush();
-	const String xml_text = xml->encode_to_text();
+	const String xml_text = xml->get_text();
 	CHECK(xml_text.contains("<!-- The game. -->"));
 	CHECK(xml_text.contains("\n\t<title>Game</title>\n"));
 	CHECK(xml_text.contains("\n\t\t<unit id=\"a\"/>\n\t\t<unit id=\"c\"/>\n"));

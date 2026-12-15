@@ -38,7 +38,6 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -49,6 +48,16 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "tests/test_utils.h"
 
 namespace TestFileDataTablesEdits {
+
+// An XML file with a text; null when the module is off.
+static Ref<TextFile> make_xml(const String &p_text) {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	if (xml.is_valid()) {
+		xml->set_text(p_text);
+		REQUIRE(xml->get_error_message().is_empty());
+	}
+	return xml;
+}
 
 // A CSV file with a text; null when the module is off.
 static Ref<TextFile> make_csv(const String &p_text) {
@@ -155,9 +164,7 @@ TEST_CASE("[FileDataTablesDock] Text sources are undone with their exact text") 
 TEST_CASE("[FileDataTablesDock] XML column edits keep the attributes of the elements") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<items>\n\t<item name=\"sword\" damage=\"5\"/>\n\t<item name=\"shield\" damage=\"0\"/>\n</items>\n", true) == OK);
+	const Ref<TextFile> xml = make_xml("<items>\n\t<item name=\"sword\" damage=\"5\"/>\n\t<item name=\"shield\" damage=\"0\"/>\n</items>\n");
 	Ref<FileDataTable> table = open_table(xml);
 	REQUIRE(table.is_valid());
 	REQUIRE(table->get_column_count() == 2);

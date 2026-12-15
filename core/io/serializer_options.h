@@ -43,9 +43,8 @@ class SerializerOptions : public Resource {
 	GDCLASS(SerializerOptions, Resource);
 
 public:
-	// The options of one text call: the mapping options of `p_options` and the text options of `p_format` (a CSV, INI,
-	// XML or YAML instance); the defaults of ResourceTreeMapper for what is null.
-	static ResourceTreeMapper::Options get_text_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
+	// The options of one text call; the defaults of ResourceTreeMapper for null.
+	static ResourceTreeMapper::Options get_text_options(const Ref<SerializerOptions> &p_options);
 
 	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column.
 	enum TableLayout {

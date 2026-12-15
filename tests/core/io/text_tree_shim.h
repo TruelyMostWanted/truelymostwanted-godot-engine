@@ -34,8 +34,8 @@
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
+#include "core/io/serializer_options.h"
 #include "core/io/text_values.h"
-#include "core/io/xml_format.h"
 
 // What the tests need of the former public ResourceTreeMapper: the text of a Resource in a format and back,
 // through the functions behind it (ResourceTreeMapper::write_json, write_ini, ...). Test code only; the product
@@ -56,14 +56,18 @@ public:
 	bool ini_plain_values = false; // INI values without type syntax.
 	String csv_delimiter; // Empty: the one of the Project Settings.
 	bool csv_headers = true;
+	const char *indent = nullptr; // Null: the one of the options.
 
-	ResourceTreeMapper::Options get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format) const {
-		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, p_text_format);
+	ResourceTreeMapper::Options get_options(const Ref<SerializerOptions> &p_options) const {
+		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options);
 		options.ini_plain_values = ini_plain_values;
 		if (!csv_delimiter.is_empty()) {
 			options.csv_delimiter = csv_delimiter;
 		}
 		options.csv_headers = csv_headers;
+		if (indent) {
+			options.indent = indent;
+		}
 		return options;
 	}
 
@@ -158,20 +162,20 @@ public:
 		return ERR_UNAVAILABLE;
 	}
 
-	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
+	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
 		String text;
 		String error;
-		if (write_format(p_format, p_resource, get_options(p_options, p_text_format), text, error) != OK) {
+		if (write_format(p_format, p_resource, get_options(p_options), text, error) != OK) {
 			ERR_PRINT(error);
 			return String();
 		}
 		return text;
 	}
 
-	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
+	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
 		Ref<Resource> resource;
 		String error;
-		if (parse_format(p_format, p_text, p_type_hint, get_options(p_options, p_text_format), resource, error) != OK) {
+		if (parse_format(p_format, p_text, p_type_hint, get_options(p_options), resource, error) != OK) {
 			ERR_PRINT(error);
 			return Ref<Resource>();
 		}

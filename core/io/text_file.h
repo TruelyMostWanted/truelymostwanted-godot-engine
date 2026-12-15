@@ -34,7 +34,7 @@
 
 // A text file as a Resource: the text, the file it came from, load and save, and the error of the last read with
 // line and column (0 = unknown). Godot's TextFile API (has_text, get_text, set_text, load_text, reload_from_file) is
-// unchanged. Base of the data files (CSV, INI, TOML, YAML, and TextDataFile: CFG, XML), which keep the text of
+// unchanged. Base of the data files (CSV, INI, TOML, XML, YAML, and TextDataFile: CFG), which keep the text of
 // the last parse here (#612).
 class TextFile : public Resource {
 	GDCLASS(TextFile, Resource);

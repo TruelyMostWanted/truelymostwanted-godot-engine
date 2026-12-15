@@ -68,6 +68,7 @@ static const Sample samples[] = {
 #endif
 	{ "INI", "ini", "; the server\n[server]\nport=8080\n\n[items/0]\nx=1\n", "{\"items\": [{\"x\": \"1\"}],\"server\": {\"port\": \"8080\"}}", "a=1\n", "a=1\n[b\n", 2, "{}" },
 	{ "CSV", "csv", "id,note\n007,\"a, b\"\n8,\n9\n", "[{\"id\": \"007\",\"note\": \"a, b\"}, {\"id\": \"8\",\"note\": \"\"}, {\"id\": \"9\",\"note\": \"\"}]", "a\n1\n", "a\n1\n2,3\n", 3, "[]" },
+	{ "XML", "xml", "<!-- the level -->\n<level>\n\t<spawn x=\"4\"/>\n\t<p>Go <b>on</b></p>\n</level>\n", "{\"attributes\": {},\"children\": [{\"attributes\": {\"x\": \"4\"},\"children\": [],\"name\": \"spawn\",\"text\": \"\"}, {\"attributes\": {},\"children\": [\"Go \", {\"attributes\": {},\"children\": [\"on\"],\"name\": \"b\",\"text\": \"on\"}],\"name\": \"p\",\"text\": \"Go \"}],\"name\": \"level\",\"text\": \"\"}", "<a/>", "<a>\n<b></a>\n", 2, "{}" },
 	{ "", "", "", "", "", "", 0, "" },
 };
 

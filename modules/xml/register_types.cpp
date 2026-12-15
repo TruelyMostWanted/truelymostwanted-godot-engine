@@ -30,12 +30,16 @@
 
 #include "register_types.h"
 
+#include "xml.h"
 #include "xml_element_tree.h"
 #include "xml_options.h"
 #include "xml_reader.h"
 #include "xml_serializer.h"
 #include "xml_writer.h"
 
+#include "core/io/resource_format_text_data.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
@@ -43,6 +47,9 @@
 #include "editor/data/editor_data_formats.h"
 #include "editor/xml_editor_format.h"
 #endif // TOOLS_ENABLED
+
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_data_xml;
 
 // The values of XML are the element tree of an XML document (name, attributes, children, text).
 static Error _write_xml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
@@ -77,6 +84,7 @@ void initialize_xml_module(ModuleInitializationLevel p_level) {
 
 	XMLOptions::register_settings();
 
+	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(XMLOptions);
 	GDREGISTER_CLASS(XMLReader);
 	GDREGISTER_CLASS(XMLWriter);
@@ -84,6 +92,11 @@ void initialize_xml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_ABSTRACT_CLASS(XMLDeserializer);
 
 	TextValues::register_format(TextValues::FORMAT_XML, &_write_xml_values, &_read_xml_values);
+
+	resource_loader_text_data_xml.instantiate("XML", Vector<String>{ "xml" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_data_xml);
+	resource_saver_text_data_xml.instantiate("XML", Vector<String>{ "xml" });
+	ResourceSaver::add_resource_format_saver(resource_saver_text_data_xml);
 }
 
 void uninitialize_xml_module(ModuleInitializationLevel p_level) {
@@ -98,7 +111,10 @@ void uninitialize_xml_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_xml);
+	resource_loader_text_data_xml.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_xml);
+	resource_saver_text_data_xml.unref();
 	TextValues::unregister_format(TextValues::FORMAT_XML);
 	XMLOptions::unregister_settings();
 }

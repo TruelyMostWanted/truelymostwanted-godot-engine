@@ -51,7 +51,7 @@ namespace TestTextFileHierarchy {
 TEST_CASE("[TextFile] Class tree") {
 	CHECK(ClassDB::is_parent_class("TextDataFile", "TextFile"));
 	CHECK(ClassDB::is_parent_class("TextFile", "Resource"));
-	for (const String type : { "CFG", "XML" }) {
+	for (const String type : { "CFG" }) {
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextDataFile"), type);
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextFile"), type);
 	}

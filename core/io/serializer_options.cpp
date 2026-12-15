@@ -31,26 +31,11 @@
 #include "serializer_options.h"
 
 #include "core/io/json.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 
-// Text options of the format resources (XML.indent, ...): the typed getters of the classes.
-static void _apply_format_options(ResourceTreeMapper::Options &r_options, const Ref<Resource> &p_format) {
-	if (p_format.is_null()) {
-		return;
-	}
-	if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
-		r_options.indent = xml->get_indent();
-		r_options.xml_declaration = xml->has_declaration();
-		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
-	}
-}
-
-ResourceTreeMapper::Options SerializerOptions::get_text_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+ResourceTreeMapper::Options SerializerOptions::get_text_options(const Ref<SerializerOptions> &p_options) {
 	if (p_options.is_null()) {
-		ResourceTreeMapper::Options defaults = ResourceTreeMapper::get_default_options();
-		_apply_format_options(defaults, p_format);
-		return defaults;
+		return ResourceTreeMapper::get_default_options();
 	}
 	// Read through the getters once per call, so the formats never call Object::get().
 	ResourceTreeMapper::Options options;
@@ -60,7 +45,6 @@ ResourceTreeMapper::Options SerializerOptions::get_text_options(const Ref<Serial
 	options.include_format_version = p_options->is_include_metadata();
 	options.sort_keys = p_options->is_sort_keys();
 	options.full_precision_floats = p_options->is_full_precision_floats();
-	_apply_format_options(options, p_format);
 	return options;
 }
 

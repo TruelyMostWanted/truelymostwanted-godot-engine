@@ -40,7 +40,6 @@ TEST_FORCE_LINK(test_data_table_formats)
 #include "core/io/dir_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
-#include "core/io/xml_format.h"
 #include "tests/test_utils.h"
 
 #include <cstdlib>

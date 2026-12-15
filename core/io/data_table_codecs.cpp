@@ -34,7 +34,6 @@
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/json.h"
-#include "core/io/xml_format.h"
 #include "core/io/xml_markup.h"
 #include "core/string/string_builder.h"
 #include "core/templates/hash_map.h"

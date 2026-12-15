@@ -105,7 +105,6 @@
 #include "core/io/translation_loader_po.h"
 #include "core/io/udp_server.h"
 #include "core/io/uds_server.h"
-#include "core/io/xml_format.h"
 #include "core/io/xml_parser.h"
 #include "core/math/a_star.h"
 #include "core/math/a_star_grid_2d.h"
@@ -152,8 +151,6 @@ static Ref<ResourceFormatSaverJSON> resource_saver_json;
 static Ref<ResourceFormatLoaderJSON> resource_loader_json;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
-static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_xml;
-static Ref<ResourceFormatSaverTextData> resource_saver_text_data_xml;
 static Ref<ResourceFormatLoaderPck> resource_loader_pck;
 static Ref<ResourceFormatSaverPck> resource_saver_pck;
 static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
@@ -341,15 +338,11 @@ void register_core_types() {
 		ResourceLoader::add_resource_format_loader(resource_loader_json);
 	}
 
-	// Plain data files (no type marker) as XML resources, after the text-tree loaders above.
+	// `.cfg` files; the other data files come from their modules.
 	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
 	resource_saver_text_data_cfg.instantiate("CFG");
 	ResourceSaver::add_resource_format_saver(resource_saver_text_data_cfg);
-	resource_loader_text_data_xml.instantiate("XML", Vector<String>{ "xml" });
-	ResourceLoader::add_resource_format_loader(resource_loader_text_data_xml);
-	resource_saver_text_data_xml.instantiate("XML");
-	ResourceSaver::add_resource_format_saver(resource_saver_text_data_xml);
 
 	// `.pck` files as `PCKPackage` resources: loading opens a pack without mounting it, saving builds one.
 	resource_loader_pck.instantiate();
@@ -409,8 +402,6 @@ void register_core_types() {
 	ResourceOwnFormats::add_class("TextFile");
 	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
-	GDREGISTER_CLASS(XMLElement);
-	GDREGISTER_CLASS(XML);
 	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataOperation);
@@ -720,10 +711,6 @@ void unregister_core_types() {
 	resource_loader_text_data_cfg.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);
 	resource_saver_text_data_cfg.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_xml);
-	resource_loader_text_data_xml.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_xml);
-	resource_saver_text_data_xml.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_pck);
 	resource_loader_pck.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_pck);

@@ -43,7 +43,6 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
@@ -71,6 +70,16 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #endif
 
 namespace TestFileDataTablesDock {
+
+// An XML file with a text; null when the module is off.
+static Ref<TextFile> make_xml(const String &p_text) {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	if (xml.is_valid()) {
+		xml->set_text(p_text);
+		REQUIRE(xml->get_error_message().is_empty());
+	}
+	return xml;
+}
 
 // A CSV file with a text; null when the module is off.
 static Ref<TextFile> make_csv(const String &p_text) {
@@ -197,9 +206,7 @@ TEST_CASE("[FileDataTablesDock] A file with three tables lists all three") {
 }
 
 TEST_CASE("[FileDataTablesDock] Attributes of XML elements are the columns") {
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse(R"(<units><unit id="knight" hp="100"/><unit id="archer" armor="2"/></units>)") == OK);
+	const Ref<TextFile> xml = make_xml(R"(<units><unit id="knight" hp="100"/><unit id="archer" armor="2"/></units>)");
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(xml);
 	REQUIRE(locations.size() == 1);
 	const Ref<FileDataTable> file = FileDataTable::create(xml, locations[0]);

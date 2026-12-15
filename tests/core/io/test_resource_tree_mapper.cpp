@@ -39,7 +39,6 @@ TEST_FORCE_LINK(test_resource_tree_mapper)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_tree_mapper.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "tests/core/io/text_tree_shim.h"
@@ -585,10 +584,6 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	CHECK_FALSE(options->is_include_metadata());
 	CHECK_FALSE(options->is_sort_keys());
 	CHECK_FALSE(options->is_full_precision_floats());
-	// The formats carry the text defaults.
-	Ref<XML> xml_format;
-	xml_format.instantiate();
-	CHECK(xml_format->has_declaration());
 
 	// null = project settings; new() = class defaults; both give the same text.
 	const TextTreeShim shim;
@@ -613,10 +608,9 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 
 	SUBCASE("indent") {
 #ifdef MODULE_XML_ENABLED
-		Ref<XML> xml_format;
-		xml_format.instantiate();
-		xml_format->set_indent("\t");
-		CHECK(serializer->serialize(settings, TextTreeShim::FORMAT_XML, Ref<SerializerOptions>(), xml_format).contains("\n\t<"));
+		TextTreeShim tab_indent;
+		tab_indent.indent = "\t";
+		CHECK(tab_indent.serialize(settings, TextTreeShim::FORMAT_XML).contains("\n\t<"));
 #endif
 	}
 

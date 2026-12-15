@@ -39,7 +39,6 @@ TEST_FORCE_LINK(test_resource_tree_mapper_xml)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_tree_mapper.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
@@ -322,13 +321,12 @@ TEST_CASE("[ResourceTreeMapper][XML] Layout of the text") {
 	check_xml_entry(serializer->deserialize(text, TextTreeShim::FORMAT_XML), "Ann", 3);
 
 	// An empty indent writes one line.
-	Ref<XML> line_xml;
-	line_xml.instantiate();
-	line_xml->set_indent("");
+	TextTreeShim line_xml;
+	line_xml.indent = "";
 	Ref<SerializerOptions> line_options;
 	line_options.instantiate();
 	line_options->set_enums_as_names(false);
-	const String line = serializer->serialize(entry, TextTreeShim::FORMAT_XML, line_options, line_xml);
+	const String line = line_xml.serialize(entry, TextTreeShim::FORMAT_XML, line_options);
 	CHECK_FALSE(line.contains("\n"));
 	CHECK(line.contains("<mode>5</mode>"));
 	check_xml_entry(serializer->deserialize(line, TextTreeShim::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
@@ -354,12 +352,11 @@ TEST_CASE("[ResourceTreeMapper][XML] Round trip keeps every stored property") {
 	CHECK(text.count("type=\"") == 1);
 
 	check_xml_settings(serializer->deserialize(text, TextTreeShim::FORMAT_XML));
-	Ref<XML> indent_xml;
-	indent_xml.instantiate();
-	indent_xml->set_indent("");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options(), indent_xml), TextTreeShim::FORMAT_XML));
-	indent_xml->set_indent("\t");
-	check_xml_settings(serializer->deserialize(serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options(), indent_xml), TextTreeShim::FORMAT_XML));
+	TextTreeShim indent_xml;
+	indent_xml.indent = "";
+	check_xml_settings(serializer->deserialize(indent_xml.serialize(settings, TextTreeShim::FORMAT_XML, metadata_options()), TextTreeShim::FORMAT_XML));
+	indent_xml.indent = "\t";
+	check_xml_settings(serializer->deserialize(indent_xml.serialize(settings, TextTreeShim::FORMAT_XML, metadata_options()), TextTreeShim::FORMAT_XML));
 }
 
 TEST_CASE("[ResourceTreeMapper][XML] Hand-written file") {

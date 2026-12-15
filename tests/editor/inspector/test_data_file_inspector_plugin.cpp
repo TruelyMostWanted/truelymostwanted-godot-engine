@@ -38,7 +38,6 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/io/data_table.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
@@ -54,6 +53,16 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
+
+// An XML file with a text; null when the module is off.
+static Ref<TextFile> make_xml(const String &p_text) {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	if (xml.is_valid()) {
+		xml->set_text(p_text);
+		REQUIRE(xml->get_error_message().is_empty());
+	}
+	return xml;
+}
 
 // A CSV file with a text; null when the module is off.
 static Ref<TextFile> make_csv(const String &p_text) {
@@ -88,9 +97,7 @@ TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: re
 	const Ref<TextFile> data_csv = make_csv("name,hp\nknight,100\narcher,80\n");
 	const Ref<TextFile> translation_csv = make_csv("keys,en,de\nHELLO,Hello,Hallo\n");
 	const Ref<TextFile> ini = make_ini("[player]\nhp=100\n\n[enemy]\nhp=50\n");
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
+	const Ref<TextFile> xml = make_xml("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>");
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
@@ -165,9 +172,7 @@ TEST_CASE("[FileDataTable] find() cost on large files") {
 		xml_text += vformat("<unit id=\"unit_%d\" hp=\"%d\"/>", i, i % 200);
 	}
 	xml_text += "</units>";
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse(xml_text) == OK);
+	const Ref<TextFile> xml = make_xml(xml_text);
 	start = OS::get_singleton()->get_ticks_usec();
 	CHECK(FileDataTable::find(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;

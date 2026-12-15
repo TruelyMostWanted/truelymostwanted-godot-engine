@@ -36,7 +36,6 @@ TEST_FORCE_LINK(test_file_data_tree_edits)
 
 #include "core/io/json.h"
 #include "core/io/text_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"

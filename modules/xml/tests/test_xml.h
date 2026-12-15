@@ -38,6 +38,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
@@ -513,6 +514,76 @@ TEST_CASE("[XML] The element tree writes a parsed text back with its frame and f
 	CHECK(XMLElementTree::parse("<a/>\n<b/>", root, error, line) == ERR_PARSE_ERROR);
 	CHECK(line == 2);
 	CHECK(XMLElementTree::write(Dictionary{ { "name", "1 a" } }, "", written, error) == ERR_INVALID_DATA);
+}
+
+TEST_CASE("[XML] The data of the resource is the element tree (#879)") {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	REQUIRE(xml.is_valid());
+	xml->set_text("<level><spawn x=\"4\"/>Go</level>");
+	const Dictionary spawn = { { "name", "spawn" }, { "attributes", Dictionary{ { "x", "4" } } }, { "children", Array() }, { "text", "" } };
+	CHECK(xml->get("data") == Variant(Dictionary{ { "name", "level" }, { "attributes", Dictionary() }, { "children", Array{ spawn, "Go" } }, { "text", "Go" } }));
+
+	xml->set_text("<?xml version=\"1.0\"?>\n<!-- comment -->\n<book id=\"7\" lang=\"en\">\n\t<title>Fish &amp; Chips</title>\n\t<p>Hello <b>big</b> world</p>\n\t<code><![CDATA[a < b]]></code>\n\t<empty/>\n</book>\n");
+	REQUIRE(xml->get_error_message().is_empty());
+	const Dictionary root = xml->get("data");
+	CHECK(root["name"] == "book");
+	CHECK(root["attributes"] == Variant(Dictionary{ { "id", "7" }, { "lang", "en" } }));
+	const Array children = root["children"];
+	REQUIRE(children.size() == 4); // Indentation between elements is dropped.
+	CHECK(Dictionary(children[0])["text"] == "Fish & Chips");
+	const Dictionary paragraph = children[1];
+	const Array mixed = paragraph["children"];
+	REQUIRE(mixed.size() == 3);
+	CHECK(mixed[0] == "Hello ");
+	CHECK(Dictionary(mixed[1])["name"] == "b");
+	CHECK(mixed[2] == " world");
+	CHECK(paragraph["text"] == "Hello  world");
+	CHECK(Dictionary(children[2])["text"] == "a < b");
+	CHECK(Array(Dictionary(children[3])["children"]).is_empty());
+
+	struct Case {
+		const char *text;
+		int line;
+	};
+	const Case cases[] = {
+		{ "<a>\n<b>\n</a>", 3 },
+		{ "<a>\n<b/>", 1 }, // Not closed.
+		{ "<a/>\n<b/>", 2 }, // Two roots.
+		{ "only text", 1 },
+		{ " \n", 1 },
+	};
+	for (const Case &c : cases) {
+		xml->set_text(c.text);
+		CHECK_MESSAGE(xml->get_error_line() == c.line, c.text);
+		CHECK_FALSE_MESSAGE(xml->get_error_message().is_empty(), c.text);
+		CHECK_MESSAGE(xml->get("data") == Variant(Dictionary()), c.text);
+	}
+	// White space after the root is no second root.
+	for (const char *text : { "<a/>\n\n", "<a/>\r\n", "<a>x</a>\n \n" }) {
+		xml->set_text(text);
+		CHECK_MESSAGE(xml->get_error_message().is_empty(), text);
+	}
+}
+
+TEST_CASE("[XML] The element tree written and read again is the same") {
+	const String text = "<root a=\"1 &amp; 2\" b=\"line&#10;break\"><p>Hello <b>big</b> world</p><list><item>1</item><item>2</item></list><space><![CDATA[  ]]></space></root>";
+	Dictionary data;
+	String error;
+	int line = 0;
+	REQUIRE(XMLElementTree::parse(text, data, error, line) == OK);
+	for (const String &indent : { String(), String("  ") }) {
+		String written;
+		REQUIRE(XMLElementTree::write(data, indent, written, error) == OK);
+		CHECK(written.begins_with(String(DECLARATION).strip_edges()));
+		CHECK(written.contains("<p>Hello <b>big</b> world</p>")); // Mixed content stays on one line.
+		Dictionary back;
+		REQUIRE(XMLElementTree::parse(written, back, error, line) == OK);
+		CHECK(back == data);
+	}
+	// Without the children its text is written.
+	String written;
+	REQUIRE(XMLElementTree::write(Dictionary{ { "name", "note" }, { "attributes", Dictionary{ { "a", "x" } } }, { "text", "Hi <you>" } }, "", written, error) == OK);
+	CHECK(written.contains("<note a=\"x\">Hi &lt;you&gt;</note>"));
 }
 
 } // namespace TestXML

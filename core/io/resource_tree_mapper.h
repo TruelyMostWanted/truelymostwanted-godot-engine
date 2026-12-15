@@ -59,8 +59,6 @@ public:
 		String csv_delimiter = ","; // One character.
 		bool csv_headers = true; // CSV header row; without it, the columns are all stored properties in property order.
 		bool ini_plain_values = false; // INI values without type syntax (other tools can read them).
-		bool xml_declaration = true; // XML: `<?xml version="1.0" encoding="UTF-8"?>` first.
-		bool xml_cell_attributes = false; // XML tables: one attribute per cell instead of one child element.
 		String ini_list_separator = "."; // INI records: `[Items.0]`.
 	};
 

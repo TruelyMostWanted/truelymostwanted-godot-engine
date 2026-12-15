@@ -42,7 +42,6 @@ TEST_FORCE_LINK(test_text_data_file)
 #include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
-#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -86,57 +85,8 @@ static void write_file(const String &p_path, const String &p_text) {
 	file->store_string(p_text);
 }
 
-TEST_CASE("[XML] XMLElement view over the stored tree") {
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<items version=\"2\"><item id=\"a\">Sword</item><group><item id=\"b\">Shield</item></group></items>", true) == OK);
-	const Ref<XMLElement> root = xml->get_root();
-	REQUIRE(root.is_valid());
-	CHECK(xml->get_root() == root); // Built once.
-	CHECK(root->get_name() == "items");
-	CHECK(root->get_attribute("version") == "2");
-	CHECK(root->get_attribute("missing", "none") == "none");
-	CHECK(root->get_children().size() == 2);
-	CHECK(root->get_children_by_name("item").size() == 1);
-	const Ref<XMLElement> shield = xml->find_first("group/item");
-	REQUIRE(shield.is_valid());
-	CHECK(shield->get_text() == "Shield");
-	CHECK(xml->find_all("item").size() == 1);
-	CHECK(xml->find_first("nothing/here").is_null());
-
-	// Writes go into the tree and drop the kept text.
-	shield->set_attribute("id", "c");
-	CHECK(xml->get_parsed_text().is_empty());
-	Ref<XMLElement> extra;
-	extra.instantiate();
-	extra->set_name("item");
-	extra->set_text("Bow");
-	root->add_child(extra);
-	CHECK(xml->find_all("item").size() == 2);
-	const String text = xml->encode_to_text();
-	CHECK(text.contains("id=\"c\""));
-	CHECK(text.contains("<item>Bow</item>"));
-	root->remove_child(extra);
-	CHECK(xml->find_all("item").size() == 1);
-
-	Ref<XML> created;
-	created.instantiate();
-	const Ref<XMLElement> config = created->create_root("config");
-	config->set_attribute("name", "test");
-	CHECK(created->encode_to_text().contains("<config name=\"test\""));
-}
-
 TEST_CASE("[TextDataFile] Plain files load as format resources") {
 	register_text_data_test_types();
-
-	const String xml_path = TestUtils::get_temp_path("text_data_plain.xml");
-	write_file(xml_path, "<list><entry/></list>");
-	CHECK(ResourceLoader::get_resource_type(xml_path) == "XML");
-	const Ref<XML> xml = ResourceLoader::load(xml_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(xml.is_valid());
-	CHECK(xml->get_root()->get_name() == "list");
-	REQUIRE(ResourceSaver::save(xml, xml_path) == OK);
-	CHECK_FALSE(FileAccess::get_file_as_string(xml_path).contains("type="));
 
 	// A plain JSON file still loads as JSON.
 	const String json_path = TestUtils::get_temp_path("text_data_plain.json");
