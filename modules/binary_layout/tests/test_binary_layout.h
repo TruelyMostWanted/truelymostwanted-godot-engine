@@ -259,6 +259,24 @@ TEST_CASE("[BinaryLayout] A layout from a class: kinds, an object inside and a l
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[BinaryLayout] A layout from records leaves out a variable of type Nil with a warning (#868 no. 19)") {
+	// Node records without a script carry `script` = null: no field kind holds it, the other variables stay.
+	Dictionary record;
+	record["name"] = "Spawn0";
+	record["position"] = Vector2(1, 2);
+	record["script"] = Variant();
+	const Ref<DataLayout> source = DataLayout::create_from_record(record);
+	REQUIRE(source.is_valid());
+	ERR_PRINT_OFF;
+	const Ref<BinaryLayout> layout = BinaryLayout::create_from_data_layout(source);
+	ERR_PRINT_ON;
+	REQUIRE(layout.is_valid());
+	CHECK(layout->find_field("script") < 0);
+	CHECK(layout->get_field_kind(layout->find_field("name")) == BinaryLayout::FIELD_TEXT);
+	CHECK(layout->get_field_kind(layout->find_field("position")) == BinaryLayout::FIELD_VECTOR2);
+	CHECK(layout->get_field_count() == 2);
+}
+
 TEST_CASE("[BinaryRecord] Every kind round-trips through the writer and the reader, little-endian") {
 	const Ref<BinaryLayout> layout = _kinds_layout();
 	Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_bytes(layout);

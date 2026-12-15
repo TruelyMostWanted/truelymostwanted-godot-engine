@@ -43,6 +43,8 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/variant/typed_array.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
+#include "scene/2d/node_2d.h"
+#include "scene/main/node_records.h"
 
 namespace TestDataSerializeBackend {
 
@@ -267,6 +269,59 @@ static Ref<Resource> _binary_layout_of(const String &p_class) {
 	const Variant *argv[2] = { &type, &mapping };
 	Callable::CallError error;
 	return method->call(nullptr, argv, 2, error);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend] Binary Layout writes the records of a node tree with a layout made from them (#868 no. 19)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("Binary Layout");
+	const MethodBind *from_data_layout = ClassDB::get_method("BinaryLayout", "create_from_data_layout");
+	if (!format || !from_data_layout) {
+		return;
+	}
+	Node *root = memnew(Node);
+	root->set_name("Level");
+	for (int i = 0; i < 2; i++) {
+		Node2D *child = memnew(Node2D);
+		child->set_name(vformat("Spawn%d", i));
+		child->set_position(Vector2(i * 10, 5));
+		root->add_child(child);
+	}
+	Ref<PropertySelection> selection; // As the dialog names them: the ticked class and variable.
+	selection.instantiate();
+	selection->set_classes(PackedStringArray({ "Node2D" }));
+	selection->set_properties(PackedStringArray({ "position" }));
+	const TypedArray<Dictionary> records = NodeRecords::collect(root, selection, NodeRecords::SCOPE_CHILDREN);
+	REQUIRE(records.size() == 2);
+	// As the dialog does when no layout is picked: the flat columns of the records, made binary.
+	const Ref<DataLayout> source = DataSerializeBackend::make_binary_source_layout(records);
+	REQUIRE(source.is_valid());
+	CHECK_FALSE(source->get_columns().is_empty());
+	const Variant layout_arg = source;
+	const Variant *args[1] = { &layout_arg };
+	Callable::CallError error;
+	ERR_PRINT_OFF; // The warning that names the left-out `script` (no script on the nodes: type Nil).
+	const Ref<Resource> layout = from_data_layout->call(nullptr, args, 1, error);
+	ERR_PRINT_ON;
+	CHECK(layout.is_valid());
+	if (layout.is_null()) {
+		memdelete(root);
+		return;
+	}
+	CHECK(int(layout->call("find_field", "script")) < 0);
+	CHECK(int(layout->call("find_field", "position.x")) >= 0);
+	CHECK(int(layout->call("find_field", "position.y")) >= 0);
+
+	const String folder = "user://serialize_binary_nodes";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	PackedStringArray written;
+	String message;
+	CHECK_MESSAGE(DataSerializeBackend::write_files(*format, folder.path_join("spawns.bin"), records, options, layout, true, true, written, message) == OK, message);
+	CHECK(FileAccess::exists(folder.path_join("spawns.bin")));
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
+	}
+	DirAccess::remove_absolute(folder);
+	memdelete(root);
 }
 
 TEST_CASE("[Editor][DataSerializeBackend] Binary Layout writes a Resource, a Dictionary and a typed array with the picked layout (#868 S13)") {

@@ -79,6 +79,9 @@ public:
 
 	// The layout of the records the value writes; null if none can be made.
 	static Ref<DataLayout> make_layout(const Variant &p_value);
+	// The layout a new binary layout is made from: for records, their flat columns as the binary writer sees them
+	// (`position.x`, `position.y`), else make_layout().
+	static Ref<DataLayout> make_binary_source_layout(const Variant &p_value);
 	// The names of the variables of the records (the columns of the layout); empty if there is none.
 	static Vector<String> get_variables(const Variant &p_value);
 	// The files a write creates, each with its content line and size. ERR_* and a message if the format cannot write the value.

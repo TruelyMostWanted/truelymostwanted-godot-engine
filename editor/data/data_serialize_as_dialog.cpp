@@ -90,7 +90,7 @@ Ref<Resource> DataSerializeAsDialog::_get_binary_layout() const {
 	if (!method || value.get_type() == Variant::NIL) {
 		return Ref<Resource>();
 	}
-	Ref<DataLayout> source = DataSerializeBackend::make_layout(value);
+	Ref<DataLayout> source = DataSerializeBackend::make_binary_source_layout(value);
 	if (source.is_null() && value.get_type() == Variant::OBJECT) {
 		source = DataLayout::create_from_array(Array{ value }); // An instance whose class gives no layout: its properties.
 	}
