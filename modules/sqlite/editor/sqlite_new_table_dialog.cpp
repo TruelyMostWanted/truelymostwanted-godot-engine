@@ -208,18 +208,26 @@ void SQLiteNewTableDialog::_delete_column() {
 	}
 }
 
-void SQLiteNewTableDialog::_set_columns_from_layout(const Ref<DataLayout> &p_layout) {
-	columns.clear();
-	if (p_layout.is_valid()) {
-		const TypedArray<DataLayoutColumn> layout_columns = p_layout->get_columns();
-		for (int i = 0; i < layout_columns.size(); i++) {
-			const Ref<DataLayoutColumn> layout_column = layout_columns[i];
-			SQLiteDatabaseDockSchema::ColumnSpec spec;
-			spec.name = layout_column->get_name();
-			spec.type = get_declared_type(layout_column->get_value_type());
-			columns.push_back(spec);
-		}
+Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteNewTableDialog::columns_from_layout(const Ref<DataLayout> &p_layout) {
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> result;
+	if (p_layout.is_null()) {
+		return result;
 	}
+	const TypedArray<DataLayoutColumn> layout_columns = p_layout->get_columns();
+	for (int i = 0; i < layout_columns.size(); i++) {
+		const Ref<DataLayoutColumn> layout_column = layout_columns[i];
+		SQLiteDatabaseDockSchema::ColumnSpec spec;
+		spec.name = layout_column->get_name();
+		spec.type = get_declared_type(layout_column->get_value_type());
+		spec.key = spec.name == "id"; // Preselected; the user can still pick another key.
+		spec.not_null = spec.key;
+		result.push_back(spec);
+	}
+	return result;
+}
+
+void SQLiteNewTableDialog::_set_columns_from_layout(const Ref<DataLayout> &p_layout) {
+	columns = columns_from_layout(p_layout);
 	_rebuild_tree();
 }
 

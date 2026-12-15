@@ -111,6 +111,8 @@ public:
 	String get_problem() const;
 	// A SQL declared type for a layout column: INTEGER, REAL, TEXT or BLOB.
 	static String get_declared_type(Variant::Type p_type);
+	// The columns of a layout; a column named `id` is the key, as in the mock-up of Create New Table.
+	static Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns_from_layout(const Ref<DataLayout> &p_layout);
 
 	SQLiteNewTableDialog();
 };

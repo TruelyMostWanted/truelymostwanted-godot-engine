@@ -34,6 +34,7 @@
 
 #include "../editor/sqlite_database_dock_rows.h"
 #include "../editor/sqlite_database_dock_schema.h"
+#include "../editor/sqlite_new_table_dialog.h"
 #include "../sqlite_database.h"
 
 #include "core/config/engine.h"
@@ -424,6 +425,19 @@ TEST_CASE("[SQLiteDatabaseDock] Rows: a save that breaks NOT NULL keeps the pend
 	CHECK(Dictionary(stored[0])["name"] == Variant("Sword")); // The file is unchanged.
 	connection->close();
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: columns from a layout take `id` as the key (#868)") {
+	Dictionary record;
+	record["id"] = 1;
+	record["name"] = "Sword";
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = SQLiteNewTableDialog::columns_from_layout(DataLayout::create_from_record(record));
+	REQUIRE(columns.size() == 2);
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
+		CHECK_MESSAGE(column.key == (column.name == "id"), column.name);
+		CHECK(column.not_null == column.key);
+	}
+	CHECK(SQLiteNewTableDialog::columns_from_layout(Ref<DataLayout>()).is_empty());
 }
 
 TEST_CASE("[SQLiteDatabaseDock] Query results: unique column names, pages of 10,000 rows with the total (#877 Y1, Y4)") {
