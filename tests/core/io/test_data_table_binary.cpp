@@ -814,6 +814,11 @@ TEST_CASE("[DataTableReader] read_columns() reads typed pages with absent bitmap
 		table->add_row(row);
 	}
 	for (const char *extension : { "gdtable", "json" }) {
+#ifndef MODULE_JSON_ENABLED
+		if (String(extension) == "json") {
+			continue; // No row cursor without the module.
+		}
+#endif // MODULE_JSON_ENABLED
 		const TempFile temp(String("columns.") + extension);
 		if (String(extension) == "json") {
 			Array records;
