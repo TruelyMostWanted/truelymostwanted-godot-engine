@@ -228,6 +228,17 @@ void TextEditor::_validate_script() {
 	_commit_pending();
 	TextEditorBase::_validate_script();
 
+	if (opening) {
+		code_editor->validate_script(); // After the idle time: the check of a large file must not hold back its text.
+		return;
+	}
+	// Selecting the tab asks for a check each time: the same text gives the same marks.
+	const String text = code_editor->get_text_editor()->get_text();
+	const uint64_t text_id = (uint64_t(text.length() + 1) << 32) | text.hash();
+	if (text_id == checked_text && edited_res.is_valid() && !edited_res->is_class("Markdown")) { // Markdown also checks the files it links to.
+		return;
+	}
+	checked_text = text_id;
 	_clear_marks();
 	if (edited_res.is_null()) {
 		return;
@@ -325,8 +336,15 @@ void TextEditor::_update_mark_color() {
 	}
 }
 
+void TextEditor::enable_editor() {
+	opening = true;
+	TextEditorBase::enable_editor();
+	opening = false;
+}
+
 void TextEditor::update_settings() {
 	TextEditorBase::update_settings();
+	checked_text = 0; // The size limit of the check and the color of the marks are settings.
 	_update_mark_color();
 	_apply_space_indent();
 }

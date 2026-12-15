@@ -55,6 +55,8 @@ class TextEditor : public TextEditorBase {
 	FileDataLockBar *lock_bar = nullptr;
 	bool commit_pending = false;
 	bool reloading = false;
+	bool opening = false; // enable_editor() runs: the tab is shown for the first time.
+	uint64_t checked_text = 0; // The text of the last live check (hash and length); 0: none.
 	bool text_pending = false; // The text is shown when the editor enters the tree.
 
 	void _text_typed();
@@ -94,6 +96,7 @@ public:
 	virtual void tag_saved_version() override;
 	virtual bool is_locked() const override;
 	virtual void set_edited_resource(const Ref<Resource> &p_res) override;
+	virtual void enable_editor() override;
 	virtual void update_settings() override;
 	virtual void convert_indent() override;
 
