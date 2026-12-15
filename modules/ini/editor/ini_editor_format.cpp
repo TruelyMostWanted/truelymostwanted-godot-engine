@@ -453,8 +453,8 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 		if (value.is_empty() && !(p_edit.value.get_type() == Variant::STRING)) {
 			return String();
 		}
-		if (p_edit.value.get_type() == Variant::STRING && content.begins_with("\"") && !value.begins_with("\"")) {
-			value = "\"" + value + "\""; // The value was quoted: the new text is quoted too.
+		if (p_edit.value.get_type() == Variant::STRING && content.begins_with("\"") && !value.begins_with("\"") && !value.is_valid_float() && value != "true" && value != "false") {
+			value = "\"" + value + "\""; // The value was quoted: new text that is no number or bool is quoted too.
 		}
 		const int lead = rest.length() - rest.strip_edges(true, false).length();
 		const String tail = old.substr(old.length() - (old.length() - old.strip_edges(false, true).length()));
