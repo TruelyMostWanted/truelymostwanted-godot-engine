@@ -138,10 +138,33 @@ inline void arrange_footer(ConfirmationDialog *p_dialog) {
 	box->move_child(ok, -1);
 }
 
+// The body of a dialog whose tables grow with the data (records, columns, notes): a box inside a scroll container, so
+// popup_in_editor() keeps the dialog inside the editor window and the body scrolls.
+inline VBoxContainer *make_scrolled_body(Window *p_dialog) {
+	ScrollContainer *scroll = memnew(ScrollContainer);
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	p_dialog->add_child(scroll);
+	VBoxContainer *body = memnew(VBoxContainer);
+	body->set_theme_type_variation(SNAME("FileDataDialogBody"));
+	body->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	scroll->add_child(body);
+	return body;
+}
+
 // Pops the dialog up centered on the editor window (popup_centered_clamped() centers a native window on the screen), at
-// least `p_min_size` and at most 90 % of the editor window. With `p_scroll` (holding `p_content`), the content scrolls
-// inside a dialog that fits the editor window.
+// least `p_min_size` and at most 90 % of the editor window. With `p_scroll` (holding `p_content`), or a body made by
+// make_scrolled_body(), the content scrolls inside a dialog that fits the editor window.
 inline void popup_in_editor(Window *p_dialog, const Size2 &p_min_size, ScrollContainer *p_scroll = nullptr, Control *p_content = nullptr) {
+	if (!p_scroll) {
+		for (int i = 0; i < p_dialog->get_child_count(false); i++) {
+			ScrollContainer *scroll = Object::cast_to<ScrollContainer>(p_dialog->get_child(i, false));
+			if (scroll && scroll->get_child_count(false) > 0) {
+				p_scroll = scroll;
+				p_content = Object::cast_to<Control>(scroll->get_child(0, false)); // Not the internal scroll bars.
+				break;
+			}
+		}
+	}
 	const Window *main = p_dialog->is_inside_tree() ? p_dialog->get_tree()->get_root() : nullptr;
 	if (!main) {
 		p_dialog->popup_centered_clamped(p_min_size, 0.9);

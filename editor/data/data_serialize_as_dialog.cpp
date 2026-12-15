@@ -551,7 +551,7 @@ void DataSerializeAsDialog::_refresh_node_records() {
 
 void DataSerializeAsDialog::_build_nodes_picker() {
 	node_box = memnew(VBoxContainer);
-	node_box->add_theme_constant_override("separation", 6 * EDSCALE);
+	node_box->set_theme_type_variation(SNAME("FileDataGapStack"));
 
 	HBoxContainer *scope_row = memnew(HBoxContainer);
 	scope_row->add_child(_row_label(TTR("Nodes")));
@@ -582,7 +582,7 @@ void DataSerializeAsDialog::_build_nodes_picker() {
 	node_box->add_child(scope_row);
 
 	HBoxContainer *lists = memnew(HBoxContainer);
-	lists->add_theme_constant_override("separation", 12 * EDSCALE);
+	lists->set_theme_type_variation(SNAME("FileDataListsRow"));
 	node_box->add_child(lists);
 	const auto make_list = [&](const String &p_title, Tree *&r_tree, int p_width) {
 		VBoxContainer *column = memnew(VBoxContainer);
@@ -671,7 +671,7 @@ void DataSerializeAsDialog::_confirmed() {
 		names.push_back(file.get_file());
 	}
 	overwrite_dialog->set_text(vformat(TTRN("%s exists already. Write over it?", "These files exist already: %s. Write over them?", existing.size()), String(", ").join(names)));
-	overwrite_dialog->popup_centered();
+	DataTransferStyle::popup_in_editor(overwrite_dialog, Size2());
 }
 
 void DataSerializeAsDialog::_write() {
@@ -804,7 +804,7 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
 	add_child(scroll);
 	VBoxContainer *root = memnew(VBoxContainer);
-	root->add_theme_constant_override("separation", 8 * EDSCALE);
+	root->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	root->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	scroll->add_child(root);
 	content = root;

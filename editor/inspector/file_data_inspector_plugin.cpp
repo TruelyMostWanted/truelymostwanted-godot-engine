@@ -165,7 +165,7 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 	card->set_theme_type_variation(SNAME("FileDataCard"));
 	card->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	VBoxContainer *column = memnew(VBoxContainer);
-	column->add_theme_constant_override("separation", 0);
+	column->set_theme_type_variation(SNAME("FileDataStack"));
 	card->add_child(column);
 
 	// The rows Format, Size, Content, DataLayout: label 120 wide, value, a line below each.
@@ -198,17 +198,13 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 
 	if (p_summary.ok && !p_summary.columns.is_empty()) {
 		MarginContainer *margin = memnew(MarginContainer);
-		margin->add_theme_constant_override("margin_left", 10 * EDSCALE);
-		margin->add_theme_constant_override("margin_right", 10 * EDSCALE);
-		margin->add_theme_constant_override("margin_top", 10 * EDSCALE);
-		margin->add_theme_constant_override("margin_bottom", 8 * EDSCALE);
+		margin->set_theme_type_variation(SNAME("FileDataCardMargin"));
 		column->add_child(margin);
 		VBoxContainer *table_box = memnew(VBoxContainer);
 		margin->add_child(table_box);
 		GridContainer *grid = memnew(GridContainer);
 		grid->set_columns(p_summary.columns.size() + 1);
-		grid->add_theme_constant_override("h_separation", 0);
-		grid->add_theme_constant_override("v_separation", 0);
+		grid->set_theme_type_variation(SNAME("FileDataCellGrid"));
 		table_box->add_child(grid);
 		grid->add_child(_make_cell(_make_label(String(), SNAME("FileDataFaintLabel")), SNAME("FileDataHeaderCell")));
 		for (const String &name : p_summary.columns) {

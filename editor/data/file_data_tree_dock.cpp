@@ -37,6 +37,7 @@
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/data_transfer_style.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
@@ -109,10 +110,7 @@ static Button *_make_button(const String &p_text, const String &p_tooltip = Stri
 
 static LineEdit *_make_filter(VBoxContainer *p_parent) {
 	MarginContainer *margin = memnew(MarginContainer);
-	margin->add_theme_constant_override("margin_left", 8 * EDSCALE);
-	margin->add_theme_constant_override("margin_right", 8 * EDSCALE);
-	margin->add_theme_constant_override("margin_top", 6 * EDSCALE);
-	margin->add_theme_constant_override("margin_bottom", 6 * EDSCALE);
+	margin->set_theme_type_variation(SNAME("FileDataFilterMargin"));
 	p_parent->add_child(margin);
 	LineEdit *filter = memnew(LineEdit);
 	filter->set_placeholder(TTR("Filter"));
@@ -846,7 +844,7 @@ bool FileDataTreeDock::_ask_comment_loss() {
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
 		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->resource->get_path().get_file(), comments));
-		comment_dialog->popup_centered();
+		DataTransferStyle::popup_in_editor(comment_dialog, Size2());
 	}
 	return comments > 0;
 }
@@ -975,7 +973,7 @@ void FileDataTreeDock::_node_action(int p_action) {
 			const String question = FileDataTreeModel::get_delete_question(file->adapter.ptr(), file->node);
 			if (!question.is_empty()) {
 				delete_dialog->set_text(question); // A node with children: ask first (#876 E5).
-				delete_dialog->popup_centered();
+				DataTransferStyle::popup_in_editor(delete_dialog, Size2());
 				return;
 			}
 			_delete_node();
@@ -1134,7 +1132,7 @@ void FileDataTreeDock::_name_dialog_requested(NameDialogAction p_action, const S
 	}
 	name_edit->set_text(p_text);
 	name_dialog->reset_size();
-	name_dialog->popup_centered_clamped(Size2(380, 0) * EDSCALE);
+	DataTransferStyle::popup_in_editor(name_dialog, Size2(380, 0) * EDSCALE);
 	name_edit->select_all();
 	name_edit->grab_focus();
 	_name_text_changed(p_text);
@@ -1258,8 +1256,7 @@ void FileDataTreeDock::_apply_style() {
 	for (Label *label : { files_head_label, nodes_head_label }) {
 		label->set_theme_type_variation(SNAME("FileDataSmallHeadLabel"));
 	}
-	path_label->set_theme_type_variation(SNAME("FileDataTypeLabel"));
-	path_label->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("source"), SNAME("EditorFonts")));
+	path_label->set_theme_type_variation(SNAME("FileDataPathLabel"));
 	notice_label->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
 	status_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
 	lock_label->set_theme_type_variation(SNAME("FileDataSmallDimLabel"));
@@ -1383,17 +1380,17 @@ FileDataTreeDock::FileDataTreeDock() {
 	left_panel->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
 	split->add_child(left_panel);
 	VBoxContainer *left = memnew(VBoxContainer);
-	left->add_theme_constant_override("separation", 0);
+	left->set_theme_type_variation(SNAME("FileDataStack"));
 	left_panel->add_child(left);
 
 	VBoxContainer *files_pane = memnew(VBoxContainer);
-	files_pane->add_theme_constant_override("separation", 0);
+	files_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	files_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	left->add_child(files_pane);
 	files_head = memnew(PanelContainer);
 	files_pane->add_child(files_head);
 	HBoxContainer *files_row = memnew(HBoxContainer);
-	files_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	files_row->set_theme_type_variation(SNAME("FileDataToolRow"));
 	files_head->add_child(files_row);
 	files_head_label = memnew(Label(TTR("Files").to_upper()));
 	files_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1415,13 +1412,13 @@ FileDataTreeDock::FileDataTreeDock() {
 	files_pane->add_child(files_tree);
 
 	VBoxContainer *nodes_pane = memnew(VBoxContainer);
-	nodes_pane->add_theme_constant_override("separation", 0);
+	nodes_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	nodes_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	left->add_child(nodes_pane);
 	nodes_head = memnew(PanelContainer);
 	nodes_pane->add_child(nodes_head);
 	HBoxContainer *nodes_row = memnew(HBoxContainer);
-	nodes_row->add_theme_constant_override("separation", 6 * EDSCALE);
+	nodes_row->set_theme_type_variation(SNAME("FileDataToolRow"));
 	nodes_head->add_child(nodes_row);
 	nodes_head_label = memnew(Label(TTR("Nodes").to_upper()));
 	nodes_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1465,18 +1462,18 @@ FileDataTreeDock::FileDataTreeDock() {
 	right_panel->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	split->add_child(right_panel);
 	VBoxContainer *right = memnew(VBoxContainer);
-	right->add_theme_constant_override("separation", 0);
+	right->set_theme_type_variation(SNAME("FileDataStack"));
 	right_panel->add_child(right);
 
 	content_box = memnew(VBoxContainer);
-	content_box->add_theme_constant_override("separation", 0);
+	content_box->set_theme_type_variation(SNAME("FileDataStack"));
 	content_box->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	right->add_child(content_box);
 
 	toolbar = memnew(PanelContainer);
 	content_box->add_child(toolbar);
 	HBoxContainer *tools = memnew(HBoxContainer);
-	tools->add_theme_constant_override("separation", 6 * EDSCALE);
+	tools->set_theme_type_variation(SNAME("FileDataToolRow"));
 	toolbar->add_child(tools);
 	mode_switch = memnew(FileDataModeSwitch);
 	tools->add_child(mode_switch);
@@ -1616,7 +1613,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	name_dialog->connect(SceneStringName(confirmed), callable_mp(this, &FileDataTreeDock::_name_confirmed));
 	add_child(name_dialog);
 	VBoxContainer *name_box = memnew(VBoxContainer);
-	name_box->add_theme_constant_override("separation", 8 * EDSCALE);
+	name_box->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	name_dialog->add_child(name_box);
 	HBoxContainer *name_row = memnew(HBoxContainer);
 	name_box->add_child(name_row);

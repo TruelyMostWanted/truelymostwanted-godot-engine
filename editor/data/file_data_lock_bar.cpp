@@ -68,7 +68,7 @@ FileDataLockBar::FileDataLockBar() {
 	set_theme_type_variation(SNAME("FileDataNoticeBar"));
 	// The note, then the button on a line of its own, left-aligned (`modes.png`).
 	VBoxContainer *row = memnew(VBoxContainer);
-	row->add_theme_constant_override("separation", 6 * EDSCALE);
+	row->set_theme_type_variation(SNAME("FileDataGapStack"));
 	add_child(row);
 	note = memnew(Label);
 	note->set_theme_type_variation(SNAME("FileDataNoticeLabel"));

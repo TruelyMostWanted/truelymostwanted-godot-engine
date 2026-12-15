@@ -316,7 +316,7 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	connect(SceneStringName(confirmed), callable_mp(this, &DataSerializeSettingsPopup::_confirmed));
 
 	VBoxContainer *root = memnew(VBoxContainer);
-	root->add_theme_constant_override("separation", 8 * EDSCALE);
+	root->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	add_child(root);
 
 	defaults_check = memnew(CheckBox);
@@ -327,7 +327,7 @@ DataSerializeSettingsPopup::DataSerializeSettingsPopup() {
 	root->add_child(defaults_check);
 
 	fields_box = memnew(VBoxContainer);
-	fields_box->add_theme_constant_override("separation", 8 * EDSCALE);
+	fields_box->set_theme_type_variation(SNAME("FileDataDialogBody"));
 	fields_box->set_custom_minimum_size(Size2(0, 150) * EDSCALE);
 	root->add_child(fields_box);
 

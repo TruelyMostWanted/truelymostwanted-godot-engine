@@ -107,7 +107,7 @@ void FileDataModeSwitch::set_unavailable(const String &p_note) {
 FileDataModeSwitch::FileDataModeSwitch() {
 	set_theme_type_variation(SNAME("FileDataModeFrame"));
 	HBoxContainer *parts = memnew(HBoxContainer);
-	parts->add_theme_constant_override("separation", 0);
+	parts->set_theme_type_variation(SNAME("FileDataJoinedRow"));
 	add_child(parts);
 	view_button = _make_part(TTR("View Mode"));
 	view_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataModeSwitch::_view_pressed));
