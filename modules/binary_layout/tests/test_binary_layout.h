@@ -265,12 +265,33 @@ TEST_CASE("[BinaryLayout] A layout from records leaves out a variable of type Ni
 	record["name"] = "Spawn0";
 	record["position"] = Vector2(1, 2);
 	record["script"] = Variant();
+	record["meta"] = Variant();
 	const Ref<DataLayout> source = DataLayout::create_from_record(record);
 	REQUIRE(source.is_valid());
+	// The warning names every dropped variable, so I see what the file leaves out.
+	struct WarningCatcher {
+		ErrorHandlerList handler;
+		PackedStringArray warnings;
+		static void catch_message(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+			if (p_type == ERR_HANDLER_WARNING) {
+				((WarningCatcher *)p_self)->warnings.push_back(String::utf8(p_error));
+			}
+		}
+	} catcher;
+	catcher.handler.errfunc = &WarningCatcher::catch_message;
+	catcher.handler.userdata = &catcher;
+	add_error_handler(&catcher.handler);
 	ERR_PRINT_OFF;
 	const Ref<BinaryLayout> layout = BinaryLayout::create_from_data_layout(source);
 	ERR_PRINT_ON;
+	remove_error_handler(&catcher.handler);
+	REQUIRE(catcher.warnings.size() == 1);
+	CHECK(catcher.warnings[0].contains("type Nil"));
+	CHECK(catcher.warnings[0].contains("\"script\""));
+	CHECK(catcher.warnings[0].contains("\"meta\""));
+	CHECK_FALSE(catcher.warnings[0].contains("\"name\""));
 	REQUIRE(layout.is_valid());
+	CHECK(layout->find_field("meta") < 0);
 	CHECK(layout->find_field("script") < 0);
 	CHECK(layout->get_field_kind(layout->find_field("name")) == BinaryLayout::FIELD_TEXT);
 	CHECK(layout->get_field_kind(layout->find_field("position")) == BinaryLayout::FIELD_VECTOR2);
