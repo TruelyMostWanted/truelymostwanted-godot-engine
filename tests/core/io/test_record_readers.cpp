@@ -74,12 +74,6 @@ static LocalVector<ReaderCase> reader_cases() {
 	cases.push_back({ DataTable::FORMAT_INI, "ini", &_create<INIRecordReader>, "[Items.0]\nId=1\n[Items.1\nId=2\n" });
 	cases.push_back({ DataTable::FORMAT_XML, "xml", &_create<XMLRecordReader>, "<Items><Item Id=\"1\"/><Item Id=\"2\">" });
 	cases.push_back({ DataTable::FORMAT_JSON, "json", &_create<JSONRecordReader>, "[{\"Id\": 1}, {\"Id\": 2,]" });
-#ifdef MODULE_YAML_ENABLED
-	cases.push_back({ DataTable::FORMAT_YAML, "yaml", &_create<YAMLRecordReader>, "Items:\n  - Id: 1\n  - Id: [2\n" });
-#endif
-#ifdef MODULE_TOML_ENABLED
-	cases.push_back({ DataTable::FORMAT_TOML, "toml", &_create<TOMLRecordReader>, "[[Items]]\nId = 1\n\n[[Items]]\nId = = 2\n" });
-#endif
 	return cases;
 }
 

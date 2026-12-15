@@ -163,7 +163,7 @@
 			The indentation of one level. An empty string writes the JSON on one line.
 		</member>
 		<member name="root_key" type="bool" setter="set_root_key" getter="is_root_key" default="false">
-			If [code]true[/code], the records of a table are written under the table name ([code]{"Items": [...]}[/code]) instead of as a list at the root. Used by [method DataTable.to_text] and the writers.
+			If [code]true[/code], the records of a table are written under the table name ([code]{"Items": [...]}[/code]) instead of as a list at the root. Used by the writers.
 		</member>
 		<member name="spacing" type="int" setter="set_spacing" getter="get_spacing" default="0">
 			Separators of a compact JSON text (an empty [member indent]): [constant SPACE_AFTER_COLON] writes a space after each [code]:[/code], [constant SPACE_AFTER_COMMA] a space after each [code],[/code].

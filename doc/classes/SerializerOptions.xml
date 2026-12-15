@@ -53,7 +53,7 @@
 	</tutorials>
 	<members>
 		<member name="binary_layout" type="int" setter="set_binary_layout" getter="get_binary_layout" enum="SerializerOptions.TableLayout" default="0">
-			How [method DataTable.save] writes a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header.
+			How a table is written as a [constant DataTable.FORMAT_BINARY] file. Readers take [constant TABLE_LAYOUT_ROWS] or [constant TABLE_LAYOUT_COLUMNS] from the file header.
 		</member>
 		<member name="defaults" type="Resource" setter="set_defaults" getter="get_defaults">
 			JSON, INI, XML and TOML: values of the root resource that are equal to the same property of [member defaults] are not written (metadata is always written). Nested resources are written completely. Used by the settings servers to write only changed settings. Reading is not affected: missing keys keep the defaults of the class.
@@ -71,10 +71,10 @@
 			JSON, INI, XML, TOML and YAML: if [code]true[/code], the root also holds its class ([code]"$type"[/code], the XML attribute [code]type[/code]) and the layout version ([code]"$format_version"[/code]). If [code]false[/code], they are left out, so the text holds only the data, for example for a server that knows the type. A nested value keeps its [code]$type[/code] where its real type differs from the declared one. A text without [code]$format_version[/code] is read as the current layout. Resource files saved by [ResourceSaver] always write both.
 		</member>
 		<member name="infer_types" type="bool" setter="set_infer_types" getter="is_infer_types" default="true">
-			If [code]true[/code], [method DataTable.create_from_text] gives the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. Only a text that writes back unchanged counts as a number or [bool]; [code]01234[/code], [code]+5[/code] and [code]TRUE[/code] stay [String]s. If [code]false[/code], such columns are [String] columns.
+			If [code]true[/code], the readers give the text cells of CSV, INI and XML columns without a schema the type of their literals: [int], [float], [bool], else [String]. Only a text that writes back unchanged counts as a number or [bool]; [code]01234[/code], [code]+5[/code] and [code]TRUE[/code] stay [String]s. If [code]false[/code], such columns are [String] columns.
 		</member>
 		<member name="max_record_size" type="int" setter="set_max_record_size" getter="get_max_record_size" default="16777216">
-			The largest record, in bytes, that a [RecordReader] reads (and the codecs of [method DataTable.load] for the text formats): the length of a CSV row, an INI section, a JSON, YAML or TOML record or an XML record element. A larger record stops the reader with [constant ERR_OUT_OF_MEMORY], so a file without line breaks or with a missing closing bracket cannot fill the memory. Raise it for tables with very large cells. The limit does not apply to a file that the reader has to read whole once (see [method RecordReader.get_warning]): that file is held in memory completely.
+			The largest record, in bytes, that a [RecordReader] reads : the length of a CSV row, an INI section, a JSON, YAML or TOML record or an XML record element. A larger record stops the reader with [constant ERR_OUT_OF_MEMORY], so a file without line breaks or with a missing closing bracket cannot fill the memory. Raise it for tables with very large cells. The limit does not apply to a file that the reader has to read whole once (see [method RecordReader.get_warning]): that file is held in memory completely.
 		</member>
 		<member name="nested_mode" type="int" setter="set_nested_mode" getter="get_nested_mode" enum="SerializerOptions.NestedLayout" default="0">
 			How a nested resource is written: [constant NESTED_DEFAULT] (an object for JSON, YAML, TOML and XML, one column per field for CSV and INI), [constant NESTED_OBJECT] (an object everywhere), [constant NESTED_FLATTEN] (one column per field, [code]data.name[/code]) or [constant NESTED_PATH] (the resource path).

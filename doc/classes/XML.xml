@@ -143,7 +143,7 @@
 	</methods>
 	<members>
 		<member name="cell_style" type="int" setter="set_cell_style" getter="get_cell_style" enum="XML.CellMarkup" default="0">
-			How [method DataTable.to_text] writes the cells of a row: [constant CELL_MARKUP_ELEMENTS] one child element per cell ([code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code]), [constant CELL_MARKUP_ATTRIBUTES] one attribute per cell ([code]&lt;Item Id="1"/&gt;[/code]). Readers accept both.
+			How the writers write the cells of a row: [constant CELL_MARKUP_ELEMENTS] one child element per cell ([code]&lt;Item&gt;&lt;Id&gt;1&lt;/Id&gt;&lt;/Item&gt;[/code]), [constant CELL_MARKUP_ATTRIBUTES] one attribute per cell ([code]&lt;Item Id="1"/&gt;[/code]). Readers accept both.
 		</member>
 		<member name="data" type="Variant" setter="set_data" getter="get_data" overrides="TextDataFile" default="{ &quot;name&quot;: &quot;root&quot; }" />
 		<member name="declaration" type="bool" setter="set_declaration" getter="has_declaration" default="true">

@@ -37,7 +37,6 @@
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
 #include "editor/data/file_data_lock_bar.h"
-#include "editor/script/data_table_schema_lookup.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/data_edit.h"
@@ -202,16 +201,12 @@ void TextEditor::_validate_script() {
 		return;
 	}
 
-	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error, or the issues of the
-	// DataTableSchema whose `file_patterns` match the file (project setting `filesystem/data_tables/schema_files`).
+	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): the parse error.
 
 	code_editor->set_error("");
 
-	const String text = data_edit->get_text();
 	const int64_t mib = 1024 * 1024;
 	data_edit->set_max_check_size(MIN(int64_t(EDITOR_GET("text_editor/data_files/live_parse_max_size_mb")) * mib, int64_t(INT32_MAX)));
-	const bool use_schema = text.utf8().length() <= int64_t(EDITOR_GET("text_editor/data_files/schema_validation_max_size_mb")) * mib;
-	data_edit->set_schema(use_schema ? EditorDataTableSchemaLookup::find_schema(edited_res->get_path()) : Ref<DataTableSchema>());
 	data_edit->check();
 	if (data_edit->get_check_state() != DataEdit::CHECK_STATE_INVALID) {
 		return;

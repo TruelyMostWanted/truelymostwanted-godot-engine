@@ -55,6 +55,10 @@ namespace TestRecordFastScan {
 
 // `p_valid`: the file must load (the case does not pass by failing the same way in both modes).
 static void check_same(const String &p_name, const String &p_text, bool p_valid = false) {
+	const String extension = p_name.get_extension();
+	if (extension == "yaml" || extension == "toml") {
+		return; // The whole-file formats have no DataTable codec; their readers are checked by check_same_error().
+	}
 	const String path = TestUtils::get_temp_path(p_name);
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -119,13 +123,7 @@ static Ref<DataTable> make_table(int p_rows) {
 TEST_CASE("[RecordReader][FastScan] Written tables read the same through the fast and the generic readers") {
 	// 3000 rows are far more than one read window (64 KiB) in every format: records meet the window end.
 	const Ref<DataTable> table = make_table(3000);
-	Vector<String> extensions = { "csv", "json", "ini", "xml" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
+	const Vector<String> extensions = { "csv", "json", "ini", "xml" };
 	for (const String &extension : extensions) {
 		const String path = TestUtils::get_temp_path("fast_scan_table." + extension);
 		REQUIRE(table->save(path) == OK);
@@ -146,12 +144,6 @@ TEST_CASE("[RecordReader][FastScan] Shapes the generic readers handle are the sa
 	check_same("fast_scan_f.ini", "[Items.0]\nId=1\nName=\"a \\\"b\\\"\"\nPrice=1.5\nOk=true\nN=null\nW=word\nV=Vector2(1, 2)\nE=\n; comment\n\n[Items.1]\nId=2\nName=x\n\n");
 	check_same("fast_scan_g.xml", "<?xml version=\"1.0\"?>\n<Items>\n <Item><Id>1</Id><Name>a &amp; b &lt;</Name><E></E><F/></Item>\n <Item><Id>2</Id><Name>  sp  </Name><N a=\"1\">x</N></Item>\n<Item><Id>3</Id><Name><![CDATA[x]]></Name></Item></Items>");
 	check_same("fast_scan_h.xml", "<Items><Item><Id>1</Id><Max_x0020_HP>5</Max_x0020_HP></Item><Item><Id>2</Id><Max_x0020_HP>&#65;</Max_x0020_HP></Item></Items>");
-#ifdef MODULE_YAML_ENABLED
-	check_same("fast_scan_i.yaml", "Items:\n  - Id: 1\n    Name: plain text, \"q\"\n    P: 1.5\n    B: true\n    S: 'it''s'\n    D: \"a \\\"b\\\"\"\n    N: null\n    Y: yes\n    O: 007\n    T: x # comment\n  - Id: 2\n    Name: x\n");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	check_same("fast_scan_j.toml", "[[Items]]\nId = 1\nName = \"a \\\"b\\\" \\u00e9\"\nP = 1.5\nB = true\nL = 'lit'\nE = 1e3\nT = 1979-05-27\n\n[[Items]]\nId = 2\nName = \"x\"  # c\n");
-#endif
 }
 
 static Vector<String> all_extensions() {
@@ -323,14 +315,6 @@ static String build_value(const String &p_extension, const String &p_value) {
 	return join_lines(lines, "\n", true);
 }
 
-#ifdef MODULE_TOML_ENABLED
-TEST_CASE("[RecordReader][FastScan] TOML quoted non-ASCII keys") {
-	const String a = "\"f" + String::chr(0xfc) + "\"";
-	const String b = "\"" + String::chr(0x4e2d) + "\"";
-	check_same("fast_scan_utf8_quoted.toml", "[[Items]]\nId = 1\n" + a + " = \"a\"\n" + b + " = 2.5\n\n[[Items]]\nId = 2\n" + a + " = \"b\"\n", true);
-}
-#endif
-
 TEST_CASE("[RecordReader][FastScan] Numbers: the exact fast path and the cases it leaves to the generic parser") {
 	// Up to 15 digits and exponents up to 22 are parsed by the scanner; the rest is read by the generic parser.
 	const char *numbers[] = {
@@ -354,12 +338,6 @@ TEST_CASE("[RecordReader][FastScan] Numbers: the exact fast path and the cases i
 
 TEST_CASE("[RecordReader][FastScan] Values the scanners leave to the generic parser") {
 	check_same("fast_scan_generic_a.ini", "[Items.0]\nId=1\nQ=\"a\" b\nV=Vector2(1, 2)\nW=  spaced out  \nE=\n\n[Items.1]\nId=2\nQ=\"c\"\nV=[1, 2]\n", true);
-#ifdef MODULE_YAML_ENABLED
-	check_same("fast_scan_generic_b.yaml", "Items:\n  - Id: 1\n    E: 1e5\n    Y: yes\n    Q: 'it''s'\n    C: x # c\n    N: ~\n    L: [1, 2]\n  - Id: 2\n    E: 2.5\n    Y: no\n", true);
-#endif
-#ifdef MODULE_TOML_ENABLED
-	check_same("fast_scan_generic_c.toml", "[[Items]]\nId = 1\nM = \"\"\"\nline1\nline2\"\"\"\na.b = 5\nD = 1979-05-27T07:32:00Z\nA = [1, 2,\n  3]\n\n[[Items]]\nId = 2\nM = 'x'\n", true);
-#endif
 }
 
 // What a reader returns for a file: the error, its line and message, and the records read before it.

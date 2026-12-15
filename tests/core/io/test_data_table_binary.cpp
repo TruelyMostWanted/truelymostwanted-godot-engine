@@ -753,12 +753,6 @@ TEST_CASE("[DataTableReader] read_each_into() reuses one object in every format"
 	flyweight_stop_after = -1;
 	// JSON, CSV, XML and binary are in core (INI is skipped above); YAML, TOML and SQLite come from modules.
 	int formats_expected = 4;
-#ifdef MODULE_YAML_ENABLED
-	formats_expected++;
-#endif // MODULE_YAML_ENABLED
-#ifdef MODULE_TOML_ENABLED
-	formats_expected++;
-#endif // MODULE_TOML_ENABLED
 #ifdef MODULE_SQLITE_ENABLED
 	formats_expected++;
 #endif // MODULE_SQLITE_ENABLED
