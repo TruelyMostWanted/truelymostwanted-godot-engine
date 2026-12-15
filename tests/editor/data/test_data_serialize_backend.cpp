@@ -399,6 +399,31 @@ TEST_CASE("[Editor][DataTransferMemory] At most 256 files are remembered, the ol
 	CHECK(files.has("res://data/file_2.json"));
 }
 
+TEST_CASE("[Editor][DataTransferMemory] The Tree dock layouts of a file are remembered and move with it (#824)") {
+	MemoryScope scope;
+	if (!scope.settings) {
+		return;
+	}
+	Dictionary layouts;
+	layouts["unit"] = "res://data/unit_data_layout.tres";
+	DataTransferMemory::store_tree_layouts("res://data/units.toml", layouts);
+	DataTransferMemory::store_file("res://data/units.toml", "TOML", Dictionary());
+	// Project metadata: the editor writes it to `.godot/editor/` and a restart reads it back.
+	const Dictionary back = DataTransferMemory::load_tree_layouts("res://data/units.toml");
+	CHECK(String(back.get("unit", String())) == "res://data/unit_data_layout.tres");
+	CHECK(DataTransferMemory::find_format_for_file("res://data/units.toml") == "TOML");
+	DataTransferMemory::store_tree_layouts("res://data/units.toml", layouts); // Newer than TOML: still no format.
+	CHECK(DataTransferMemory::find_format_for_file("res://data/units.toml") == "TOML");
+
+	DataTransferMemory::paths_moved("res://data/", "res://moved/");
+	CHECK(DataTransferMemory::load_tree_layouts("res://data/units.toml").is_empty());
+	const Dictionary moved = DataTransferMemory::load_tree_layouts("res://moved/units.toml");
+	CHECK(String(moved.get("unit", String())) == "res://moved/unit_data_layout.tres");
+
+	DataTransferMemory::store_tree_layouts("res://moved/units.toml", Dictionary()); // "none" for every node.
+	CHECK(DataTransferMemory::load_tree_layouts("res://moved/units.toml").is_empty());
+}
+
 TEST_CASE("[Editor][DataTransferMemory] A moved file or folder takes its memory along (#868 M9)") {
 	MemoryScope scope;
 	if (!scope.settings) {

@@ -84,4 +84,10 @@ public:
 	static void paths_moved(const String &p_old, const String &p_new);
 	// The newest format that remembers `p_path`, or an empty string.
 	static String find_format_for_file(const String &p_path);
+
+	// The DataLayouts the Tree dock uses for the nodes of a data file (#824): join_path() of a node -> layout file.
+	// Kept under the entry TREE_DOCK of the file, which is no format.
+	static constexpr const char *TREE_DOCK = "Tree dock";
+	static Dictionary load_tree_layouts(const String &p_path);
+	static void store_tree_layouts(const String &p_path, const Dictionary &p_layouts);
 };

@@ -95,7 +95,7 @@ class FileDataTreeDock : public EditorDock {
 		Ref<DataTreeAdapter> adapter;
 		PackedStringArray node; // The selected node.
 		HashSet<String> expanded; // join_path() of the expanded nodes.
-		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#876 L1), for this session.
+		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#876 L1), remembered per file (#824).
 	};
 
 	static inline FileDataTreeDock *singleton = nullptr;
@@ -206,7 +206,7 @@ class FileDataTreeDock : public EditorDock {
 
 	// Edits: each one is one step of the document.
 	// Asks before the comments of the file are lost; false if there are none to lose (or the loss was accepted).
-	bool _ask_comment_loss();
+	bool _ask_comment_loss(bool p_value_edit = false);
 	// p_value_edit: a value edit, which keeps the comments when it can and asks only when it cannot (#824).
 	bool _begin_edit(String &r_before, bool p_value_edit = false);
 	void _finish_edit(const String &p_name, const String &p_before, Error p_error);
@@ -230,6 +230,7 @@ class FileDataTreeDock : public EditorDock {
 	void _document_changed();
 	// The DataLayout of the node at p_path: its own, else the one of the list it is an entry of.
 	Ref<DataLayout> _get_layout(const OpenFile &p_file, const PackedStringArray &p_path) const;
+	void _store_layouts(const OpenFile &p_file); // Into the file memory of the editor (`.godot/`).
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _commit_cell_edit();

@@ -774,6 +774,10 @@ TEST_CASE("[TOML][DataTreeAdapter] A value edit replaces only the value; tables 
 	// M8: a table as its header, a key as a dotted key.
 	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
 	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
+	// An array of tables as the file writes it (#824): `[[unit]]`, its second table `[[unit]][1]`.
+	CHECK(adapter->format_path(PackedStringArray({ "unit" })) == "[[unit]]");
+	CHECK(adapter->format_path(PackedStringArray({ "unit", "1" })) == "[[unit]][1]");
+	CHECK(adapter->format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
 
 	// R4: comments stay, no empty header `[stats]` appears, no notice.
 	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 120) == OK);

@@ -252,6 +252,16 @@ void DataTransferMemory::paths_moved(const String &p_old, const String &p_new) {
 		Dictionary per_file = files[key];
 		for (const Variant &format : per_file.get_key_list()) {
 			Dictionary entry = per_file[format];
+			if (entry.has("layouts")) { // The Tree dock: one layout file per node.
+				Dictionary layouts = entry["layouts"];
+				for (const Variant &node : layouts.get_key_list()) {
+					const String layout = _rewrite_prefix(layouts[node], old_path, new_path);
+					if (layout != String(layouts[node])) {
+						layouts[node] = layout;
+						changed = true;
+					}
+				}
+			}
 			if (entry.has("layout")) {
 				const String layout = _rewrite_prefix(entry["layout"], old_path, new_path);
 				if (layout != String(entry["layout"])) {
@@ -295,6 +305,9 @@ String DataTransferMemory::find_format_for_file(const String &p_path) {
 	int64_t best_used = -1;
 	const Dictionary formats = per_file;
 	for (const Variant &format : formats.get_key_list()) {
+		if (String(format) == TREE_DOCK) {
+			continue;
+		}
 		const int64_t used = Dictionary(formats[format]).get("used", 0);
 		if (used > best_used) {
 			best_used = used;
@@ -302,4 +315,14 @@ String DataTransferMemory::find_format_for_file(const String &p_path) {
 		}
 	}
 	return best;
+}
+
+Dictionary DataTransferMemory::load_tree_layouts(const String &p_path) {
+	return load_file(p_path, TREE_DOCK).get("layouts", Dictionary());
+}
+
+void DataTransferMemory::store_tree_layouts(const String &p_path, const Dictionary &p_layouts) {
+	Dictionary memory;
+	memory["layouts"] = p_layouts.duplicate();
+	store_file(p_path, TREE_DOCK, memory);
 }

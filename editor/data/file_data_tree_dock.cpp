@@ -37,6 +37,7 @@
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_file_table.h"
+#include "editor/data/data_transfer_request.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
@@ -790,6 +791,20 @@ Ref<DataLayout> FileDataTreeDock::_get_layout(const OpenFile &p_file, const Pack
 	return Ref<DataLayout>();
 }
 
+void FileDataTreeDock::_store_layouts(const OpenFile &p_file) {
+	const String path = _file_path_of(p_file.resource);
+	if (path.is_empty()) {
+		return;
+	}
+	Dictionary layouts;
+	for (const KeyValue<String, Ref<DataLayout>> &entry : p_file.layouts) {
+		if (entry.value.is_valid() && !entry.value->get_path().is_empty()) {
+			layouts[entry.key] = entry.value->get_path();
+		}
+	}
+	DataTransferMemory::store_tree_layouts(path, layouts);
+}
+
 void FileDataTreeDock::_layout_menu_id_pressed(int p_id) {
 	OpenFile *file = _get_file();
 	if (!file) {
@@ -797,6 +812,7 @@ void FileDataTreeDock::_layout_menu_id_pressed(int p_id) {
 	}
 	if (p_id == 0) {
 		file->layouts.erase(DataTreeAdapter::join_path(file->node));
+		_store_layouts(*file);
 		_update_attributes();
 	} else {
 		layout_dialog->popup_file_dialog();
@@ -814,6 +830,7 @@ void FileDataTreeDock::_layout_file_selected(const String &p_path) {
 		return;
 	}
 	file->layouts[DataTreeAdapter::join_path(file->node)] = layout;
+	_store_layouts(*file);
 	_show_message(vformat(TTR("Layout %s: the types of the attributes come from it."), p_path.get_file()));
 	_update_attributes();
 }
@@ -840,12 +857,13 @@ void FileDataTreeDock::_show_message(const String &p_message) {
 
 // Edits
 
-bool FileDataTreeDock::_ask_comment_loss() {
+bool FileDataTreeDock::_ask_comment_loss(bool p_value_edit) {
 	OpenFile *file = _get_file();
 	const int comments = file && file->document.is_valid() ? file->document->get_comments_lost_by_dock_edit() : 0;
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
-		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->resource->get_path().get_file(), comments));
+		const String node = p_value_edit ? file->adapter->format_path(file->node) : String();
+		comment_dialog->set_text(FileDataTreeModel::get_comment_question(_file_path_of(file->resource).get_file(), comments, node.is_empty() && p_value_edit ? TTR("the root") : node));
 		comment_dialog->popup_centered();
 	}
 	return comments > 0;
@@ -885,7 +903,7 @@ void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before
 			text_file->set_text(p_before);
 		}
 		const String refusal = file->adapter->take_refusal();
-		if (p_error == ERR_SKIP && _ask_comment_loss()) {
+		if (p_error == ERR_SKIP && _ask_comment_loss(true)) {
 			_queue_update(); // The value cannot be replaced alone: the file would be written again.
 			return;
 		}
@@ -1343,6 +1361,15 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		file.adapter = adapter;
 		file.document = document;
 		file.node = _get_default_node(file);
+		// The layouts chosen for this file before, also in an earlier session (#824).
+		const Dictionary remembered = DataTransferMemory::load_tree_layouts(_file_path_of(p_resource));
+		for (const Variant &node : remembered.get_key_list()) {
+			const String layout_path = remembered[node];
+			const Ref<DataLayout> layout = ResourceLoader::exists(layout_path) ? ResourceLoader::load(layout_path) : Ref<Resource>();
+			if (layout.is_valid()) {
+				file.layouts[String(node)] = layout;
+			}
+		}
 		p_resource->connect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
 		document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));

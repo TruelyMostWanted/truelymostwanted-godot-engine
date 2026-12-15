@@ -422,3 +422,11 @@ String FileDataTreeModel::elide_middle(const String &p_text, int p_max_length) {
 	const int head = p_max_length - 1 - tail;
 	return p_text.left(head) + String::chr(0x2026) + p_text.right(tail);
 }
+
+String FileDataTreeModel::get_comment_question(const String &p_file, int p_comments, const String &p_node) {
+	const String repeat = TTR("After \"Edit Anyway\", repeat the edit.");
+	if (p_node.is_empty()) {
+		return vformat(TTR("This edit rewrites %s. %d comments will be removed."), p_file, p_comments) + "\n" + repeat;
+	}
+	return vformat(TTR("This value of %s cannot be replaced on its own: the edit rewrites %s. The comments of %s may change, %d comments of the file will be removed."), p_node, p_file, p_node, p_comments) + "\n" + repeat;
+}

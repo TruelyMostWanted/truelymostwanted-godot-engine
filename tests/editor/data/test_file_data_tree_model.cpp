@@ -337,6 +337,18 @@ TEST_CASE("[FileDataTreeModel] New names are unique and long file names shorten 
 	CHECK(elided.contains_char(0x2026));
 }
 
+TEST_CASE("[FileDataTreeModel] The Edit Anyway question names the node whose comments may change") {
+	const String whole = FileDataTreeModel::get_comment_question("units.toml", 3);
+	CHECK(whole.contains("units.toml"));
+	CHECK(whole.contains("3 comments"));
+	CHECK(whole.contains("Edit Anyway"));
+	const String value = FileDataTreeModel::get_comment_question("units.toml", 3, "[stats.knight]");
+	CHECK(value.contains("cannot be replaced on its own"));
+	CHECK(value.contains("The comments of [stats.knight] may change"));
+	CHECK(value.contains("3 comments"));
+	CHECK(value.contains("Edit Anyway"));
+}
+
 } // namespace TestFileDataTreeModel
 
 #endif // TOOLS_ENABLED

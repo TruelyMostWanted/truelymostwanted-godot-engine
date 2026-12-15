@@ -127,9 +127,14 @@ void TOMLTreeAdapter::_commit() {
 
 String TOMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
 	String text;
+	String list_text; // The text before the last index into an array of tables.
 	Variant node = _get_root();
 	for (const String &segment : p_path) {
+		list_text = String();
 		if (node.get_type() == Variant::ARRAY) {
+			if (is_array_of_tables(node)) {
+				list_text = text;
+			}
 			text += "[" + segment + "]";
 		} else {
 			bool bare = !segment.is_empty();
@@ -142,9 +147,18 @@ String TOMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
 		Variant child;
 		node = _get_child(node, segment, child) ? child : Variant();
 	}
-	// A table or an array of tables as its header names it (#824, decision of 2026-12-15): `[stats.knight]`.
-	const bool table = !p_path.is_empty() && (node.get_type() == Variant::DICTIONARY || is_array_of_tables(node));
-	return table ? "[" + text + "]" : text;
+	// A table or an array of tables as its header names it (#824, decisions of 2026-12-15): `[stats.knight]`,
+	// `[[unit]]`, and the second table of that array `[[unit]][1]`.
+	if (p_path.is_empty()) {
+		return text;
+	}
+	if (is_array_of_tables(node)) {
+		return "[[" + text + "]]";
+	}
+	if (node.get_type() == Variant::DICTIONARY) {
+		return list_text.is_empty() ? "[" + text + "]" : "[[" + list_text + "]][" + p_path[p_path.size() - 1] + "]";
+	}
+	return text;
 }
 
 PackedInt32Array TOMLTreeAdapter::get_value_types(const PackedStringArray &p_path) const {

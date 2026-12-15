@@ -97,6 +97,9 @@ public:
 	static bool find_match(const DataTreeAdapter *p_adapter, const String &p_query, int p_index, PackedStringArray &r_node, String &r_attribute);
 	// The question before a node with children is deleted (#876 E5); empty for a node without children.
 	static String get_delete_question(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
+	// The "Edit Anyway" question before a rewrite removes comments (#824). With `p_node`: a value of that node
+	// cannot be replaced on its own, so the comments of that node may change.
+	static String get_comment_question(const String &p_file, int p_comments, const String &p_node = String());
 	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
 	static String get_unique_name(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, const String &p_base);
 	// The name of a long file shortened in the middle to at most `p_max_length` characters: `very_lo…ame.json`.
