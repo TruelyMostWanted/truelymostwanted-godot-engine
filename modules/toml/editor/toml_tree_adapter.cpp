@@ -31,6 +31,7 @@
 #include "toml_tree_adapter.h"
 
 #include "../toml.h"
+#include "../toml_text.h"
 
 bool TOMLTreeAdapter::is_array_of_tables(const Variant &p_value) {
 	if (p_value.get_type() != Variant::ARRAY) {
@@ -139,25 +140,130 @@ String TOMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
 			text += (text.is_empty() ? "" : ".") + (bare ? segment : "\"" + segment.c_escape() + "\"");
 		}
 		Variant child;
-		if (!_get_child(node, segment, child)) {
-			break;
-		}
-		node = child;
+		node = _get_child(node, segment, child) ? child : Variant();
 	}
-	return text;
+	// A table or an array of tables as its header names it (#824, decision of 2026-12-15): `[stats.knight]`.
+	const bool table = !p_path.is_empty() && (node.get_type() == Variant::DICTIONARY || is_array_of_tables(node));
+	return table ? "[" + text + "]" : text;
 }
 
 PackedInt32Array TOMLTreeAdapter::get_value_types(const PackedStringArray &p_path) const {
 	return make_types({ Variant::BOOL, Variant::INT, Variant::FLOAT, Variant::STRING, Variant::ARRAY, Variant::DICTIONARY });
 }
 
+// The names of a header line (`[a."b c"]`, `[[unit]]`) and whether it is an array of tables; false for another line.
+static bool _toml_tree_header(const String &p_line, PackedStringArray &r_names, bool &r_array) {
+	String line = p_line.strip_edges();
+	if (!line.begins_with("[")) {
+		return false;
+	}
+	r_array = line.begins_with("[[");
+	line = line.substr(r_array ? 2 : 1);
+	r_names.clear();
+	String name;
+	char32_t quote = 0;
+	for (int i = 0; i < line.length(); i++) {
+		const char32_t c = line[i];
+		if (quote != 0) {
+			if (c == quote) {
+				quote = 0;
+			} else {
+				name += c;
+			}
+		} else if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '.' || c == ']') {
+			r_names.push_back(name.strip_edges());
+			name = String();
+			if (c == ']') {
+				return true;
+			}
+		} else {
+			name += c;
+		}
+	}
+	return false;
+}
+
+bool TOMLTreeAdapter::_find_table_lines(const String &p_text, const PackedStringArray &p_path, int &r_from, int &r_to) const {
+	// The header of p_path: `[a.b]` for tables, the n-th `[[a]]` for item n of an array of tables (the last segment).
+	PackedStringArray names = p_path;
+	int item = -1;
+	if (!p_path.is_empty() && p_path[p_path.size() - 1].is_valid_int()) {
+		item = p_path[p_path.size() - 1].to_int();
+		names.resize(p_path.size() - 1);
+	}
+	for (const String &name : names) {
+		if (name.is_valid_int()) {
+			return false; // A table inside an item: not located.
+		}
+	}
+	const Vector<String> lines = p_text.split("\n");
+	r_from = names.is_empty() && item < 0 ? 0 : -1;
+	r_to = lines.size() - 1;
+	int count = 0;
+	for (int i = 0; i < lines.size(); i++) {
+		PackedStringArray header;
+		bool array = false;
+		if (!_toml_tree_header(lines[i], header, array)) {
+			continue;
+		}
+		if (r_from >= 0) {
+			r_to = i - 1; // The next header ends the table.
+			break;
+		}
+		if (header == names && array == (item >= 0) && (item < 0 || count++ == item)) {
+			r_from = i + 1;
+		}
+	}
+	return r_from >= 0;
+}
+
+bool TOMLTreeAdapter::_reads_as_edited(const String &p_text) const {
+	const Ref<TOML> toml = resource;
+	Dictionary data;
+	String error;
+	int line = 0;
+	int column = 0;
+	return toml.is_valid() && TOMLText::parse(p_text, data, error, line, column) == OK && Variant(data) == toml->get_data();
+}
+
 Error TOMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
+	Ref<TOML> toml = resource;
+	const String old_text = toml.is_valid() ? toml->get_parsed_text() : String();
 	const bool had_comment = _text_has_comment();
 	const Error err = _set_value(p_path, p_value);
-	if (err == OK && had_comment) {
+	if (err != OK || old_text.is_empty()) {
+		return err;
+	}
+	// The value as TOML writes it after `key = `; then only that text is replaced (#824).
+	Ref<TOML> encoder;
+	encoder.instantiate();
+	Dictionary single;
+	single["v"] = p_value;
+	encoder->set_data(single);
+	const String value_text = encoder->encode_to_text().strip_edges().trim_prefix("v").strip_edges().trim_prefix("=").strip_edges();
+	Vector<Vector2i> spans;
+	int from = 0;
+	int to = -1;
+	if (!_find_table_lines(old_text, parent_of(p_path), from, to)) {
+		from = 0;
+		to = -1;
+	}
+	_find_key_value_spans(old_text, p_path[p_path.size() - 1], true, from, to, spans);
+	String text;
+	if (_patch_value(old_text, spans, value_text, text)) {
+		toml->parse(text, true);
+		return OK;
+	}
+	if (!rewrite_allowed) {
+		toml->parse(old_text, true); // Nothing changes: the dock asks first.
+		return ERR_SKIP;
+	}
+	if (had_comment) {
 		_set_lost_notice(); // The edit writes the data again: the comments are lost.
 	}
-	return err;
+	return OK;
 }
 
 Error TOMLTreeAdapter::_set_value(const PackedStringArray &p_path, const Variant &p_value) {

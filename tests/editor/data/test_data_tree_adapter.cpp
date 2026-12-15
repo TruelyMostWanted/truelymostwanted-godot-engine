@@ -100,7 +100,12 @@ TEST_CASE("[DataTreeAdapter][JSON] Node kinds, entries and paths") {
 
 	const PackedStringArray test = path_of({ "This", "Is", "A", "Test" });
 	CHECK(double(adapter->get_value(test)) == 42.0);
-	CHECK(adapter->format_path(test) == "/This/Is/A/Test");
+	// The path in the notation of the file (#824, decision of 2026-12-15).
+	CHECK(adapter->format_path(test) == "This.Is.A.Test");
+	CHECK(adapter->format_path(path_of({ "units", "0" })) == "units[0]");
+	CHECK(adapter->format_path(path_of({ "units", "1", "id" })) == "units[1].id");
+	CHECK(adapter->format_path(path_of({ "a.b", "2x" })) == "[\"a.b\"][\"2x\"]");
+	CHECK(adapter->format_path(PackedStringArray()).is_empty());
 	CHECK(adapter->get_child_count(path_of({ "units" })) == 2);
 	CHECK(adapter->get_value(path_of({ "units", "1", "id" })) == Variant("archer"));
 	CHECK(adapter->get_child_count(path_of({ "tags" })) == 0);
@@ -293,7 +298,7 @@ TEST_CASE("[DataTreeAdapter][XML] Elements, attributes, lists and repeated tags"
 	CHECK(game[5].segment == "note");
 
 	CHECK(adapter->get_value(path_of({ "game", "units", "1", "@id" })) == Variant("archer"));
-	CHECK(adapter->format_path(path_of({ "game", "units", "1", "@hp" })) == "game/units/1/@hp");
+	CHECK(adapter->format_path(path_of({ "game", "units", "1", "@hp" })) == "/game/units/1/@hp");
 	CHECK(adapter->get_value(path_of({ "game", "spawn[1]", "@x" })) == Variant("2"));
 	// Mixed content: the text is one value "#text".
 	const LocalVector<Adapter::Entry> note = children_of(adapter, path_of({ "game", "note" }));
@@ -343,11 +348,18 @@ TEST_CASE("[DataTreeAdapter][XML] Edits through XMLElement") {
 	CHECK(adapter->remove(path_of({ "game", "@version" })) == OK);
 	CHECK_FALSE(xml->get_root()->has_attribute("version"));
 
-	CHECK(adapter->remove(path_of({ "game" })) == OK);
-	CHECK(adapter->get_child_count(PackedStringArray()) == 0);
-	CHECK(adapter->add_container(PackedStringArray(), "world", Adapter::NODE_KIND_NAMED) == OK);
-	CHECK(xml->get_root()->get_name() == "world");
-	CHECK(adapter->add_container(PackedStringArray(), "second", Adapter::NODE_KIND_NAMED) == ERR_ALREADY_EXISTS);
+	// The root element is never deleted: the file would be empty (#876 E5). A second root is refused.
+	CHECK(adapter->remove(path_of({ "game" })) == ERR_INVALID_PARAMETER);
+	CHECK(adapter->get_child_count(PackedStringArray()) == 1);
+	CHECK(adapter->add_container(PackedStringArray(), "second", Adapter::NODE_KIND_NAMED) == ERR_UNAVAILABLE);
+	// A file without a root element takes one.
+	Ref<XML> empty;
+	empty.instantiate();
+	empty->clear();
+	const Ref<Adapter> empty_adapter = Adapter::create_for(empty);
+	REQUIRE(empty_adapter.is_valid());
+	CHECK(empty_adapter->add_container(PackedStringArray(), "world", Adapter::NODE_KIND_NAMED) == OK);
+	CHECK(empty->get_root()->get_name() == "world");
 }
 
 static Ref<CSV> make_path_csv() {
@@ -362,6 +374,68 @@ static Ref<CSV> make_path_csv() {
 	rows.push_back(PackedStringArray({ "spawn", "", "" }));
 	csv->set_data(rows);
 	return csv;
+}
+
+TEST_CASE("[DataTreeAdapter][XML] A value edit replaces only the value, comments and layout stay") {
+	const String text = "<?xml version=\"1.0\"?>\n<!-- head -->\n<npc id=\"7\"   rank='2'>\n    <name>Ada</name>\n    <!-- tail -->\n</npc>\n";
+	Ref<XML> xml;
+	xml.instantiate();
+	REQUIRE(xml->parse(text, true) == OK);
+	const Ref<Adapter> adapter = Adapter::create_for(xml);
+	REQUIRE(adapter.is_valid());
+	CHECK(adapter->format_path(path_of({ "npc", "name" })) == "/npc/name");
+
+	// R5: an attribute; R10: a text-only child stays an element `<name>New</name>`.
+	CHECK(adapter->set_value(path_of({ "npc", "@id" }), "8") == OK);
+	CHECK(xml->get_parsed_text() == text.replace("id=\"7\"", "id=\"8\""));
+	CHECK(adapter->set_value(path_of({ "npc", "name" }), "Bo & Co") == OK);
+	CHECK(xml->get_parsed_text() == text.replace("id=\"7\"", "id=\"8\"").replace("<name>Ada</name>", "<name>Bo &amp; Co</name>"));
+	CHECK(adapter->set_value(path_of({ "npc", "@rank" }), "3") == OK);
+	CHECK(xml->get_parsed_text().contains("rank='3'"));
+	CHECK(adapter->get_text_notice().is_empty());
+
+	// R6: the inverse edits give the text back.
+	CHECK(adapter->set_value(path_of({ "npc", "@id" }), "7") == OK);
+	CHECK(adapter->set_value(path_of({ "npc", "name" }), "Ada") == OK);
+	CHECK(adapter->set_value(path_of({ "npc", "@rank" }), "2") == OK);
+	CHECK(xml->get_parsed_text() == text);
+
+	// A value that cannot replace its text alone changes nothing while the dock has not asked (ERR_SKIP).
+	adapter->set_rewrite_allowed(false);
+	CHECK(adapter->set_value(path_of({ "npc", "name" }), "two\nlines") == ERR_SKIP);
+	CHECK(xml->get_parsed_text() == text);
+	adapter->set_rewrite_allowed(true);
+
+	// E5: the root element is never deleted, moved or duplicated; the reason is given.
+	CHECK(adapter->remove(path_of({ "npc" })) == ERR_INVALID_PARAMETER);
+	CHECK_FALSE(adapter->take_refusal().is_empty());
+	CHECK(adapter->take_refusal().is_empty()); // Taken once.
+	CHECK(adapter->move(path_of({ "npc" }), 0) == ERR_INVALID_PARAMETER);
+	CHECK_FALSE(adapter->take_refusal().is_empty());
+	CHECK(adapter->add_value(PackedStringArray(), "npc_2", adapter->get_container(path_of({ "npc" }))) == ERR_UNAVAILABLE);
+	CHECK_FALSE(adapter->take_refusal().is_empty());
+	CHECK(adapter->add_container(PackedStringArray(), "other", Adapter::NODE_KIND_NAMED) == ERR_UNAVAILABLE);
+	CHECK(xml->get_parsed_text() == text);
+}
+
+TEST_CASE("[DataTreeAdapter][INI] A new node goes next to its parent, a duplicated node is a section") {
+	Ref<INI> ini;
+	ini.instantiate();
+	REQUIRE(ini->parse("[knight]\nhp=100\n\n[archer]\nhp=80\n", true) == OK);
+	const Ref<Adapter> adapter = Adapter::create_for(ini);
+	REQUIRE(adapter.is_valid());
+	CHECK(adapter->add_container(path_of({ "knight" }), "newnode", Adapter::NODE_KIND_NAMED) == OK);
+	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n[archer]\nhp=80\n");
+	// Duplicate Node adds the copy of the node as a value: an empty section, never `newnode_2={}`.
+	CHECK(adapter->add_value(path_of({ "knight" }), "newnode_2", adapter->get_container(path_of({ "knight", "newnode" }))) == OK);
+	CHECK(ini->get_parsed_text() == "[knight]\nhp=100\n\n[knight/newnode]\n\n[knight/newnode_2]\n\n[archer]\nhp=80\n");
+	CHECK(adapter->get_kind(path_of({ "knight", "newnode_2" })) == Adapter::NODE_KIND_NAMED);
+	// A node with keys: its keys come with it.
+	Dictionary gear;
+	gear["sword"] = 1;
+	CHECK(adapter->add_value(path_of({ "archer" }), "gear", gear) == OK);
+	CHECK(adapter->get_value(path_of({ "archer", "gear", "sword" })) == Variant(1));
+	CHECK_FALSE(ini->get_text().contains("gear={"));
 }
 
 TEST_CASE("[DataTreeAdapter][CSV] The path form is a tree") {

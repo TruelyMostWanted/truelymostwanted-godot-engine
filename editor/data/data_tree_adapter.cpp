@@ -419,8 +419,35 @@ Vector<PackedStringArray> DataTreeAdapter::find(const String &p_query, int p_max
 	return paths;
 }
 
+bool DataTreeAdapter::is_plain_name(const String &p_segment) {
+	if (p_segment.is_empty() || is_digit(p_segment[0])) {
+		return false;
+	}
+	for (int i = 0; i < p_segment.length(); i++) {
+		const char32_t c = p_segment[i];
+		if (!is_ascii_alphanumeric_char(c) && c != U'_' && c != U'-') {
+			return false;
+		}
+	}
+	return true;
+}
+
 String DataTreeAdapter::format_path(const PackedStringArray &p_path) const {
-	return "/" + join_path(p_path);
+	// JSON and YAML (#824, decision of 2026-12-15): `stats.knight`, `stats[0]`; a key that is no plain name: `stats["a.b"]`.
+	String text;
+	Variant node = _get_root();
+	for (const String &segment : p_path) {
+		if (node.get_type() == Variant::ARRAY) {
+			text += "[" + segment + "]";
+		} else if (is_plain_name(segment)) {
+			text += (text.is_empty() ? "" : ".") + segment;
+		} else {
+			text += "[\"" + segment.c_escape() + "\"]";
+		}
+		Variant child;
+		node = _get_child(node, segment, child) ? child : Variant();
+	}
+	return text;
 }
 
 Error DataTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
@@ -665,6 +692,126 @@ bool DataTreeAdapter::_is_same_data(const Variant &p_a, const Variant &p_b) cons
 		return true;
 	}
 	return p_a == p_b;
+}
+
+Error DataTreeAdapter::_refuse(const String &p_reason, Error p_error) {
+	refusal = p_reason;
+	return p_error;
+}
+
+String DataTreeAdapter::take_refusal() {
+	const String reason = refusal;
+	refusal = String();
+	return reason;
+}
+
+bool DataTreeAdapter::_patch_value(const String &p_text, const Vector<Vector2i> &p_spans, const String &p_value_text, String &r_text) const {
+	if (p_text.length() > MAX_PATCH_SIZE || p_value_text.contains_char('\n')) {
+		return false;
+	}
+	for (int i = 0; i < MIN(p_spans.size(), MAX_VALUE_SPANS); i++) {
+		const Vector2i span = p_spans[i];
+		const String text = p_text.substr(0, span.x) + p_value_text + p_text.substr(span.y);
+		if (_reads_as_edited(text)) {
+			r_text = text;
+			return true;
+		}
+	}
+	return false;
+}
+
+// The last name of a YAML or TOML key text (`"a b"`, `a.b` in TOML), unquoted.
+static String _data_tree_adapter_key_name(const String &p_key, bool p_toml) {
+	String key = p_key.strip_edges();
+	if (p_toml) {
+		char32_t quote = 0;
+		int last_dot = -1;
+		for (int i = 0; i < key.length(); i++) {
+			if (quote == 0 && (key[i] == '"' || key[i] == '\'')) {
+				quote = key[i];
+			} else if (quote != 0 && key[i] == quote) {
+				quote = 0;
+			} else if (quote == 0 && key[i] == '.') {
+				last_dot = i;
+			}
+		}
+		key = key.substr(last_dot + 1).strip_edges();
+	}
+	if (key.length() >= 2 && (key[0] == '"' || key[0] == '\'') && key[key.length() - 1] == key[0]) {
+		key = key.substr(1, key.length() - 2);
+		return key.contains_char('\\') ? key.c_unescape() : key;
+	}
+	return key;
+}
+
+void DataTreeAdapter::_find_key_value_spans(const String &p_text, const String &p_key, bool p_toml, int p_from_line, int p_to_line, Vector<Vector2i> &r_spans) {
+	int line = 0;
+	for (int start = 0; start <= p_text.length() && (p_to_line < 0 || line <= p_to_line); line++) {
+		int end = p_text.find_char('\n', start);
+		end = end < 0 ? p_text.length() : end;
+		if (line >= p_from_line) {
+			int at = start;
+			while (at < end && (p_text[at] == ' ' || p_text[at] == '\t')) {
+				at++;
+			}
+			while (!p_toml && at + 1 < end && p_text[at] == '-' && p_text[at + 1] == ' ') { // A YAML list item: `- key: value`.
+				at += 2;
+				while (at < end && p_text[at] == ' ') {
+					at++;
+				}
+			}
+			// The separator outside quotes: `:` followed by a space or the end (YAML), `=` (TOML).
+			char32_t quote = 0;
+			int separator = -1;
+			for (int i = at; i < end && separator < 0; i++) {
+				const char32_t c = p_text[i];
+				if (quote == 0 && (c == '"' || c == '\'')) {
+					quote = c;
+				} else if (quote != 0 && c == quote) {
+					quote = 0;
+				} else if (quote == 0 && (c == '#' || (p_toml && c == '['))) {
+					break;
+				} else if (quote == 0 && (p_toml ? c == '=' : (c == ':' && (i + 1 == end || p_text[i + 1] == ' ' || p_text[i + 1] == '\r')))) {
+					separator = i;
+				}
+			}
+			if (separator > at && _data_tree_adapter_key_name(p_text.substr(at, separator - at), p_toml) == p_key) {
+				int from = separator + 1;
+				while (from < end && (p_text[from] == ' ' || p_text[from] == '\t')) {
+					from++;
+				}
+				// The value ends before a comment (`#` after a space, outside quotes and brackets) or the line end.
+				int to = from;
+				quote = 0;
+				int depth = 0;
+				for (int i = from; i < end; i++) {
+					const char32_t c = p_text[i];
+					if (quote != 0) {
+						if (c == '\\' && quote == '"') {
+							i++;
+						} else if (c == quote) {
+							quote = 0;
+						}
+					} else if (c == '"' || c == '\'') {
+						quote = c;
+					} else if (c == '[' || c == '{') {
+						depth++;
+					} else if (c == ']' || c == '}') {
+						depth--;
+					} else if (c == '#' && depth <= 0 && i > from && (p_text[i - 1] == ' ' || p_text[i - 1] == '\t')) {
+						break;
+					}
+					if (c != ' ' && c != '\t' && c != '\r') {
+						to = i + 1;
+					}
+				}
+				if (to > from) {
+					r_spans.push_back(Vector2i(from, to));
+				}
+			}
+		}
+		start = end + 1;
+	}
 }
 
 void DataTreeAdapter::_emit_changed() {
@@ -2176,13 +2323,27 @@ bool INITreeAdapter::_edit_text(INITextChange p_change, const String &p_section,
 			lines.insert(at, p_key.property_name_encode() + "=" + INI::value_to_text(p_value, plain) + cr);
 		} break;
 		case INI_TEXT_ADD_SECTION: {
+			// Right after its parent and the sections under it (`[knight/newnode]` next to `[knight]`, #876 E3); a top-level
+			// section at the end.
 			int at = end;
+			const int slash = p_section.rfind_char('/');
+			if (slash > 0) {
+				int last = -1;
+				for (uint32_t i = 0; i < info.size(); i++) {
+					if (info[i].kind != INITreeTextLine::KIND_OTHER && _ini_tree_in_section(info[i].section, p_section.substr(0, slash))) {
+						last = i;
+					}
+				}
+				at = last >= 0 ? last + 1 : end;
+			}
 			if (at > 0 && !lines[at - 1].strip_edges().is_empty()) {
 				lines.insert(at++, cr);
 			}
 			lines.insert(at, "[" + p_section + "]" + cr);
 			if (at == lines.size() - 1) {
 				lines.push_back(String()); // The file ends with a line break.
+			} else if (!lines[at + 1].strip_edges().is_empty()) {
+				lines.insert(at + 1, cr); // A blank line before the next section.
 			}
 		} break;
 		case INI_TEXT_RENAME_SECTION: {
@@ -2559,6 +2720,16 @@ Error INITreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 	}
 	if (Dictionary(node).has(p_key)) {
 		return ERR_ALREADY_EXISTS;
+	}
+	if (_data_tree_adapter_is_container_data(p_value)) {
+		// A node (Duplicate Node): a section next to its parent, never a `key={}` line (#876 E3).
+		Error err = add_container(p_path, p_key, p_value.get_type() == Variant::ARRAY ? NODE_KIND_INDEXED : NODE_KIND_NAMED);
+		if (err == OK && (p_value.get_type() == Variant::ARRAY || !Dictionary(p_value).is_empty())) {
+			PackedStringArray path = p_path;
+			path.push_back(p_key);
+			err = set_container(path, p_value);
+		}
+		return err;
 	}
 	const String section = _get_container_name(p_path);
 	const bool had_text = _has_kept_text();
@@ -3066,11 +3237,75 @@ Ref<XMLElement> XMLTreeAdapter::_view(const Dictionary &p_element) const {
 }
 
 String XMLTreeAdapter::format_path(const PackedStringArray &p_path) const {
-	return join_path(p_path);
+	return p_path.is_empty() ? String() : "/" + join_path(p_path); // `/stats/knight` (#824).
 }
 
 PackedInt32Array XMLTreeAdapter::get_value_types(const PackedStringArray &p_path) const {
 	return make_types({ Variant::STRING });
+}
+
+// Spans of the value of attribute p_name (`name="..."`) in an XML text.
+static void _xml_tree_attribute_spans(const String &p_text, const String &p_name, Vector<Vector2i> &r_spans) {
+	for (int at = p_text.find(p_name); at >= 0 && r_spans.size() < DataTreeAdapter::MAX_VALUE_SPANS; at = p_text.find(p_name, at + 1)) {
+		if (at == 0 || !is_whitespace(p_text[at - 1])) {
+			continue;
+		}
+		int i = at + p_name.length();
+		while (i < p_text.length() && is_whitespace(p_text[i])) {
+			i++;
+		}
+		if (i >= p_text.length() || p_text[i] != '=') {
+			continue;
+		}
+		i++;
+		while (i < p_text.length() && is_whitespace(p_text[i])) {
+			i++;
+		}
+		if (i < p_text.length() && (p_text[i] == '"' || p_text[i] == '\'')) {
+			const int close = p_text.find_char(p_text[i], i + 1);
+			if (close > i) {
+				r_spans.push_back(Vector2i(i + 1, close));
+			}
+		}
+	}
+}
+
+// Spans of the text of the elements called p_tag: between the start tag and the next tag (p_whole: up to `</p_tag>` with no
+// tag between, for a text-only element), without the white space around it.
+static void _xml_tree_text_spans(const String &p_text, const String &p_tag, bool p_whole, Vector<Vector2i> &r_spans) {
+	const String open = "<" + p_tag;
+	for (int at = p_text.find(open); at >= 0 && r_spans.size() < DataTreeAdapter::MAX_VALUE_SPANS; at = p_text.find(open, at + 1)) {
+		const int after = at + open.length();
+		if (after >= p_text.length() || (p_text[after] != '>' && !is_whitespace(p_text[after]))) {
+			continue;
+		}
+		const int end = p_text.find_char('>', after);
+		if (end < 0 || p_text[end - 1] == '/') {
+			continue;
+		}
+		int from = end + 1;
+		int to = p_text.find_char('<', from);
+		if (to < 0 || (p_whole && !p_text.substr(to).begins_with("</" + p_tag))) {
+			continue;
+		}
+		while (from < to && is_whitespace(p_text[from])) {
+			from++;
+		}
+		while (to > from && is_whitespace(p_text[to - 1])) {
+			to--;
+		}
+		if (to > from || p_whole) {
+			r_spans.push_back(Vector2i(from, to));
+		}
+	}
+}
+
+bool XMLTreeAdapter::_reads_as_edited(const String &p_text) const {
+	const Ref<XML> xml = resource;
+	Dictionary data;
+	String error;
+	int line = 0;
+	return xml.is_valid() && XML::parse_text(p_text, data, error, line) == OK && Variant(data) == xml->get_data();
 }
 
 Error XMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &p_value) {
@@ -3079,15 +3314,36 @@ Error XMLTreeAdapter::set_value(const PackedStringArray &p_path, const Variant &
 	if (!_locate(p_path, parent, child)) {
 		return ERR_DOES_NOT_EXIST;
 	}
+	Ref<XML> xml = resource;
+	const String old_text = xml.is_valid() ? xml->get_parsed_text() : String();
 	const String text = p_value;
+	Vector<Vector2i> spans;
+	String value_text = text.xml_escape(false);
 	if (child.segment.begins_with("@")) {
 		_view(parent)->set_attribute(child.segment.substr(1), text);
+		_xml_tree_attribute_spans(old_text, child.segment.substr(1), spans);
+		value_text = text.xml_escape(true);
 	} else if (child.segment == "#text") {
 		_view(parent)->set_text(text);
+		_xml_tree_text_spans(old_text, Dictionary(parent).get(XML::KEY_NAME, String()), false, spans);
 	} else if (child.node.get_type() == Variant::DICTIONARY && _get_kind(child.node) == NODE_KIND_VALUE) {
 		_view(child.node)->set_text(text);
+		_xml_tree_text_spans(old_text, Dictionary(child.node).get(XML::KEY_NAME, String()), true, spans); // Stays `<name>New</name>` (#824).
 	} else {
 		return ERR_INVALID_PARAMETER;
+	}
+	if (old_text.is_empty()) {
+		return OK;
+	}
+	// Only the text of the value changes (#824, decision of 2026-12-15): the comments and the layout of the file stay.
+	String patched;
+	if (_patch_value(old_text, spans, value_text, patched)) {
+		xml->parse(patched, true);
+		return OK;
+	}
+	if (!rewrite_allowed) {
+		xml->parse(old_text, true); // Nothing changes: the dock asks first.
+		return ERR_SKIP;
 	}
 	return OK;
 }
@@ -3096,6 +3352,9 @@ Error XMLTreeAdapter::add_value(const PackedStringArray &p_path, const String &p
 	Variant node;
 	if (!_resolve(p_path, node)) {
 		return ERR_DOES_NOT_EXIST;
+	}
+	if (p_path.is_empty() && !Array(node).is_empty()) {
+		return _refuse(TTR("An XML file has one root element. Add the element inside it."));
 	}
 	if (node.get_type() != Variant::DICTIONARY) {
 		return ERR_INVALID_PARAMETER;
@@ -3131,6 +3390,9 @@ Error XMLTreeAdapter::add_container(const PackedStringArray &p_path, const Strin
 	}
 	if (p_kind == NODE_KIND_VALUE) {
 		return ERR_INVALID_PARAMETER;
+	}
+	if (p_path.is_empty() && !Array(node).is_empty()) {
+		return _refuse(TTR("An XML file has one root element. Add the element inside it."));
 	}
 	if (node.get_type() == Variant::ARRAY) {
 		// The document has one root element.
@@ -3200,7 +3462,7 @@ Error XMLTreeAdapter::remove(const PackedStringArray &p_path) {
 	}
 	Ref<XML> xml = resource;
 	if (parent.get_type() == Variant::ARRAY) {
-		xml->clear(); // The root element.
+		return _refuse(TTR("The root element holds the whole file and cannot be deleted. Delete the elements inside it."), ERR_INVALID_PARAMETER);
 	} else if (child.segment.begins_with("@")) {
 		_view(parent)->remove_attribute(child.segment.substr(1));
 	} else if (child.segment == "#text") {
@@ -3217,6 +3479,9 @@ Error XMLTreeAdapter::move(const PackedStringArray &p_path, int p_index) {
 	Child child;
 	if (!_locate(p_path, parent, child)) {
 		return ERR_DOES_NOT_EXIST;
+	}
+	if (parent.get_type() == Variant::ARRAY) {
+		return _refuse(TTR("The root element is the only element at the top of an XML file; it cannot move."), ERR_INVALID_PARAMETER);
 	}
 	if (parent.get_type() != Variant::DICTIONARY || child.segment == "#text") {
 		return ERR_INVALID_PARAMETER;
