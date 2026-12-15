@@ -33,6 +33,7 @@
 #include "core/input/input_event.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "editor/data/data_file_table.h"
@@ -42,6 +43,7 @@
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -193,6 +195,8 @@ void FileDataTreeDock::_close_file(int p_index) {
 	if (file.document.is_valid()) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
+		file.document->disconnect(SNAME("saved"), callable_mp(this, &FileDataTreeDock::_document_changed));
+		file.document->disconnect(SNAME("flush_requested"), callable_mp(this, &FileDataTreeDock::_commit_cell_edit));
 	}
 	open_files.remove_at(p_index);
 	if (open_files.is_empty()) {
@@ -499,10 +503,20 @@ void FileDataTreeDock::_update_attributes() {
 	const bool editing = _is_editing();
 	const String query = search_edit->get_text().to_lower();
 	Vector<FileDataTreeModel::Attribute> attributes;
-	FileDataTreeModel::get_attributes(file->adapter.ptr(), file->node, attributes);
+	const Ref<DataLayout> layout = _get_layout(*file, file->node);
+	layout_button->set_text(vformat(TTR("Layout: %s"), layout.is_valid() ? layout->get_path().get_file().get_basename() : TTR("none")) + String(U" \u25BE"));
+	layout_button->get_popup()->set_item_checked(0, layout.is_null());
+	FileDataTreeModel::get_attributes(file->adapter.ptr(), file->node, attributes, layout);
+	// A node found by its own name shows all its attributes.
+	bool any_match = false;
+	for (const FileDataTreeModel::Attribute &attribute : attributes) {
+		any_match = any_match || FileDataTreeModel::attribute_matches(attribute, query);
+	}
+	const String select = search_attribute.is_empty() ? selected : search_attribute;
+	search_attribute = String();
 	for (const FileDataTreeModel::Attribute &attribute : attributes) {
 		const String value_text = FileDataTreeModel::get_value_text(attribute.value);
-		if (!query.is_empty() && !attribute.name.to_lower().contains(query) && !value_text.to_lower().contains(query)) {
+		if (any_match && !FileDataTreeModel::attribute_matches(attribute, query)) {
 			continue;
 		}
 		TreeItem *item = attribute_tree->create_item(root);
@@ -525,8 +539,9 @@ void FileDataTreeDock::_update_attributes() {
 			item->set_custom_color(2, _get_color(SNAME("text_dim")));
 		}
 		item->set_editable(2, editing && attribute.type != Variant::BOOL);
-		if (attribute.segment == selected) {
+		if (attribute.segment == select) {
 			item->select(2);
+			attribute_tree->scroll_to_item(item);
 		}
 	}
 }
@@ -540,10 +555,11 @@ void FileDataTreeDock::_attribute_edited() {
 	PackedStringArray path = file->node;
 	path.push_back(String(item->get_metadata(0)));
 	const Variant old_value = FileDataTreeModel::get_value(file->adapter.ptr(), path);
-	const Variant::Type type = old_value.get_type() == Variant::NIL ? Variant::STRING : old_value.get_type();
 	Variant value;
-	if (!FileDataTreeModel::parse_value(item->get_text(2), type, value)) {
-		_show_message(vformat(TTR("\"%s\" is not a valid %s."), item->get_text(2), FileDataTreeModel::get_type_name(type)));
+	// A value that does not fit the type (of the DataLayout of the node, #876 L3a) is refused; nothing is written.
+	const String refusal = FileDataTreeModel::read_typed_value(_get_layout(*file, file->node), item->get_text(0), old_value, item->get_text(2), value);
+	if (!refusal.is_empty()) {
+		_show_message(refusal);
 		_queue_update();
 		return;
 	}
@@ -552,7 +568,7 @@ void FileDataTreeDock::_attribute_edited() {
 		return;
 	}
 	String before;
-	if (!_begin_edit(before)) {
+	if (!_begin_edit(before, true)) {
 		_queue_update();
 		return;
 	}
@@ -562,7 +578,7 @@ void FileDataTreeDock::_attribute_edited() {
 void FileDataTreeDock::_toggle_bool(const String &p_segment) {
 	OpenFile *file = _get_file();
 	String before;
-	if (!file || !_begin_edit(before)) {
+	if (!file || !_begin_edit(before, true)) {
 		return;
 	}
 	PackedStringArray path = file->node;
@@ -636,17 +652,16 @@ void FileDataTreeDock::_search_submitted(const String &p_text) {
 	if (!file || p_text.is_empty()) {
 		return;
 	}
-	// Enter goes to the next node that holds the text in a name or a value.
-	const Vector<PackedStringArray> found = file->adapter->find(p_text, 500);
-	if (found.is_empty()) {
-		_show_message(TTR("No match."));
+	// Enter goes to the next node that holds the text in a name or a value, and selects the attribute that has it.
+	PackedStringArray node;
+	String attribute;
+	search_index++;
+	if (!FileDataTreeModel::find_match(file->adapter.ptr(), p_text, search_index, node, attribute)) {
+		search_index = -1;
+		_show_message(vformat(TTR("No match for \"%s\"."), p_text));
 		return;
 	}
-	search_index = (search_index + 1) % found.size();
-	PackedStringArray node = found[search_index];
-	if (!node.is_empty() && file->adapter->get_kind(node) == DataTreeAdapter::NODE_KIND_VALUE) {
-		node = _slice_path(node, node.size() - 1);
-	}
+	search_attribute = attribute;
 	_select_node(*file, node);
 }
 
@@ -756,6 +771,62 @@ void FileDataTreeDock::_document_changed() {
 	_queue_update();
 }
 
+Ref<DataLayout> FileDataTreeDock::_get_layout(const OpenFile &p_file, const PackedStringArray &p_path) const {
+	const Ref<DataLayout> *own = p_file.layouts.getptr(DataTreeAdapter::join_path(p_path));
+	if (own) {
+		return *own;
+	}
+	const PackedStringArray parent = p_path.is_empty() ? PackedStringArray() : _slice_path(p_path, p_path.size() - 1);
+	if (!p_path.is_empty() && p_file.adapter->get_kind(parent) == DataTreeAdapter::NODE_KIND_INDEXED) {
+		const Ref<DataLayout> *list = p_file.layouts.getptr(DataTreeAdapter::join_path(parent));
+		return list ? *list : Ref<DataLayout>();
+	}
+	return Ref<DataLayout>();
+}
+
+void FileDataTreeDock::_layout_menu_id_pressed(int p_id) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	if (p_id == 0) {
+		file->layouts.erase(DataTreeAdapter::join_path(file->node));
+		_update_attributes();
+	} else {
+		layout_dialog->popup_file_dialog();
+	}
+}
+
+void FileDataTreeDock::_layout_file_selected(const String &p_path) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const Ref<DataLayout> layout = ResourceLoader::load(p_path);
+	if (layout.is_null()) {
+		_show_message(vformat(TTR("%s is no DataLayout."), p_path.get_file()));
+		return;
+	}
+	file->layouts[DataTreeAdapter::join_path(file->node)] = layout;
+	_show_message(vformat(TTR("Layout %s: the types of the attributes come from it."), p_path.get_file()));
+	_update_attributes();
+}
+
+void FileDataTreeDock::_commit_cell_edit() {
+	// Ctrl+S and Save All take what is typed in a Value cell (#870): its line editor submits it, as Enter does.
+	if (!attribute_tree->is_editing()) {
+		return;
+	}
+	const TypedArray<Node> editors = attribute_tree->find_children("*", "LineEdit", true, false);
+	for (int i = 0; i < editors.size(); i++) {
+		LineEdit *editor = Object::cast_to<LineEdit>(editors[i]);
+		if (editor && editor->is_visible_in_tree()) {
+			editor->emit_signal(SceneStringName(text_submitted), editor->get_text());
+			return;
+		}
+	}
+}
+
 void FileDataTreeDock::_show_message(const String &p_message) {
 	message = p_message;
 	_update_status();
@@ -763,18 +834,28 @@ void FileDataTreeDock::_show_message(const String &p_message) {
 
 // Edits
 
-bool FileDataTreeDock::_begin_edit(String &r_before) {
+bool FileDataTreeDock::_ask_comment_loss() {
 	OpenFile *file = _get_file();
-	if (!file || !_is_editing()) {
-		return false;
-	}
-	const int comments = file->document.is_valid() ? file->document->get_comments_lost_by_dock_edit() : 0;
+	const int comments = file && file->document.is_valid() ? file->document->get_comments_lost_by_dock_edit() : 0;
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
 		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed.\nAfter \"Edit Anyway\", repeat the edit."), file->resource->get_path().get_file(), comments));
 		comment_dialog->popup_centered();
+	}
+	return comments > 0;
+}
+
+bool FileDataTreeDock::_begin_edit(String &r_before, bool p_value_edit) {
+	OpenFile *file = _get_file();
+	if (!file || !_is_editing()) {
 		return false;
 	}
+	// A value edit replaces only its value in the text (#824): it asks only when that is not possible (ERR_SKIP).
+	const bool comments = file->document.is_valid() && file->document->get_comments_lost_by_dock_edit() > 0;
+	if (!p_value_edit && _ask_comment_loss()) {
+		return false;
+	}
+	file->adapter->set_rewrite_allowed(!comments);
 	r_before = _text_of(file->resource);
 	return true;
 }
@@ -792,11 +873,17 @@ void FileDataTreeDock::_finish_edit(const String &p_name, const String &p_before
 	ERR_FAIL_NULL(file);
 	Ref<TextFile> text_file = file->resource;
 	const String after = _text_of(file->resource);
+	file->adapter->set_rewrite_allowed(true);
 	if (p_error != OK) {
 		if (after != p_before) {
 			text_file->set_text(p_before);
 		}
-		_show_message(vformat(TTR("Not done: %s"), error_names[p_error]));
+		const String refusal = file->adapter->take_refusal();
+		if (p_error == ERR_SKIP && _ask_comment_loss()) {
+			_queue_update(); // The value cannot be replaced alone: the file would be written again.
+			return;
+		}
+		_show_message(refusal.is_empty() ? vformat(TTR("Not done: %s"), error_names[p_error]) : refusal);
 		_queue_update();
 		return;
 	}
@@ -879,11 +966,9 @@ void FileDataTreeDock::_node_action(int p_action) {
 			if (file->node.is_empty() || !_is_editing()) {
 				return;
 			}
-			LocalVector<DataTreeAdapter::Entry> siblings;
-			file->adapter->get_children(parent, 0, 2, siblings);
-			if (parent.is_empty() && siblings.size() <= 1) {
-				// The only top-level node (the XML root element) holds the whole file: ask first.
-				delete_dialog->set_text(vformat(TTR("Delete \"%s\"? It holds the whole file, which becomes empty."), segment));
+			const String question = FileDataTreeModel::get_delete_question(file->adapter.ptr(), file->node);
+			if (!question.is_empty()) {
+				delete_dialog->set_text(question); // A node with children: ask first (#876 E5).
 				delete_dialog->popup_centered();
 				return;
 			}
@@ -1088,7 +1173,9 @@ void FileDataTreeDock::_name_confirmed() {
 	switch (name_action) {
 		case NAME_ADD_NODE: {
 			const int kind = name_type->get_selected_id();
-			const Error error = file->adapter->add_container(target, text, DataTreeAdapter::NodeKind(kind));
+			// A new entry of a list with a DataLayout starts with all its variables (#876 L2).
+			const Ref<DataLayout> layout = file->adapter->get_kind(target) == DataTreeAdapter::NODE_KIND_INDEXED ? _get_layout(*file, target) : Ref<DataLayout>();
+			const Error error = layout.is_valid() ? file->adapter->add_value(target, String(), FileDataTreeModel::make_record(layout)) : file->adapter->add_container(target, text, DataTreeAdapter::NodeKind(kind));
 			if (error == OK && file->adapter->get_kind(target) == DataTreeAdapter::NODE_KIND_NAMED) {
 				PackedStringArray added = target;
 				added.push_back(text);
@@ -1249,6 +1336,8 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		p_resource->connect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
 		document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
+		document->connect(SNAME("saved"), callable_mp(this, &FileDataTreeDock::_document_changed)); // "(*)" goes (#870).
+		document->connect(SNAME("flush_requested"), callable_mp(this, &FileDataTreeDock::_commit_cell_edit)); // Save takes an open cell edit.
 		index = open_files.size() - 1;
 	}
 	current = index;
@@ -1408,7 +1497,16 @@ FileDataTreeDock::FileDataTreeDock() {
 	layout_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	layout_button->get_popup()->add_radio_check_item(TTR("none"), 0);
 	layout_button->get_popup()->set_item_checked(0, true);
+	layout_button->get_popup()->add_item(TTR("Load DataLayout..."), 1);
+	layout_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_layout_menu_id_pressed));
 	tools->add_child(layout_button);
+
+	layout_dialog = memnew(EditorFileDialog);
+	layout_dialog->set_title(TTR("Load DataLayout"));
+	layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+	layout_dialog->add_filter("*.tres, *.res", TTR("DataLayout"));
+	layout_dialog->connect("file_selected", callable_mp(this, &FileDataTreeDock::_layout_file_selected));
+	add_child(layout_dialog);
 	search_edit = memnew(LineEdit);
 	search_edit->set_placeholder(TTR("Search"));
 	search_edit->set_tooltip_text(TTR("Shows the attributes whose name or value contains the text. Enter goes to the next node that has it."));

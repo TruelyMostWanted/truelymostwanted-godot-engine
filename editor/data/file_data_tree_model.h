@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/data_layout.h"
 #include "core/io/resource.h"
 #include "core/templates/local_vector.h"
 #include "editor/data/data_tree_adapter.h"
@@ -61,7 +62,9 @@ public:
 	// The children of the node at `p_path` that are attributes, in file order.
 	// The value as the docks show it: a whole JSON number without a decimal point is an int.
 	static Variant get_value(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
-	static void get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes);
+	// With a DataLayout on the node (#876 L1), an attribute that has a column in it takes the column type, and its value
+	// reads as that type when it can (XML holds text only).
+	static void get_attributes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, Vector<Attribute> &r_attributes, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	// The children that are nodes, in file order.
 	static void get_nodes(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, LocalVector<DataTreeAdapter::Entry> &r_nodes);
 	// True if the node has at least one child that is a node.
@@ -81,6 +84,19 @@ public:
 	static bool parse_value(const String &p_text, Variant::Type p_type, Variant &r_value);
 	// The value in another type (a number as text, text as a number, ...); false when the value has no such form.
 	static bool convert_value(const Variant &p_value, Variant::Type p_type, Variant &r_value);
+	// The text typed into the Value cell of attribute `p_name` as a value: of the column type when `p_layout` has the column
+	// (#876 L3a), else of the type of `p_old_value` (String for null). Empty when it reads; else why not, in words.
+	static String read_typed_value(const Ref<DataLayout> &p_layout, const String &p_name, const Variant &p_old_value, const String &p_text, Variant &r_value);
+	// A new entry of a list under a node with a DataLayout (#876 L2): every variable of the layout with the empty value of its
+	// type (an empty String for a column without a type).
+	static Dictionary make_record(const Ref<DataLayout> &p_layout);
+	// True if the name or the value text of the attribute contains `p_query` (lower case); every attribute for an empty query.
+	static bool attribute_matches(const Attribute &p_attribute, const String &p_query);
+	// Match `p_index` (counted from 0, wrapping) of a search: the node to show and the attribute of it to select (empty when
+	// the node itself matched by its name). False when nothing matches.
+	static bool find_match(const DataTreeAdapter *p_adapter, const String &p_query, int p_index, PackedStringArray &r_node, String &r_attribute);
+	// The question before a node with children is deleted (#876 E5); empty for a node without children.
+	static String get_delete_question(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path);
 	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
 	static String get_unique_name(const DataTreeAdapter *p_adapter, const PackedStringArray &p_path, const String &p_base);
 	// The name of a long file shortened in the middle to at most `p_max_length` characters: `very_lo…ame.json`.
