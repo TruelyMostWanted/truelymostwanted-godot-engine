@@ -31,6 +31,7 @@
 #include "text_editor.h"
 
 #include "core/io/data_table_schema.h"
+#include "core/io/file_access.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -137,6 +138,15 @@ void TextEditor::_document_text_changed() {
 	reloading = false;
 	commit_pending = false;
 	emit_signal(SNAME("name_changed"));
+}
+
+void TextEditor::_document_saved() {
+	// Saved outside this tab (Save All, Ctrl+S in a dock): the time on disk is this tab's own, not a change from outside.
+	// A stale time would reload the file on the next focus and end the undo history.
+	if (!edited_file_data.path.is_empty()) {
+		edited_file_data.last_modified_time = FileAccess::get_modified_time(edited_file_data.path);
+	}
+	emit_signal(SNAME("name_changed")); // The tab title drops (*).
 }
 
 bool TextEditor::is_locked() const {
@@ -281,6 +291,7 @@ void TextEditor::set_edited_resource(const Ref<Resource> &p_res) {
 		document->connect(SNAME("mode_changed"), callable_mp(this, &TextEditor::_document_mode_changed));
 		document->connect(SNAME("text_changed"), callable_mp(this, &TextEditor::_document_text_changed));
 		document->connect(SNAME("flush_requested"), callable_mp(this, &TextEditor::_commit_pending));
+		document->connect(SNAME("saved"), callable_mp(this, &TextEditor::_document_saved));
 		_document_mode_changed(document->get_mode());
 	}
 	// CodeTextEditor applies the indent type setting again on each theme change: apply the override after it.

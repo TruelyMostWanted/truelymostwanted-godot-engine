@@ -62,6 +62,7 @@ class TextEditor : public TextEditorBase {
 	void _commit_pending();
 	void _document_mode_changed(int p_mode);
 	void _document_text_changed();
+	void _document_saved();
 	void _validate_markdown();
 	void _caret_changed();
 	void _update_mark_color();
