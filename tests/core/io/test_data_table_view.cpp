@@ -41,6 +41,8 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "core/os/os.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, json.
+
 namespace TestDataTableView {
 
 static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
@@ -48,7 +50,7 @@ static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
 static constexpr int NAME_COUNT = 12;
 
 // id, name (many ties, some names share their first 8 bytes), score (every 7th cell empty: absent) and ratio.
-static String write_table(const String &p_name, int p_rows) {
+[[maybe_unused]] static String write_table(const String &p_name, int p_rows) {
 	const String path = TestUtils::get_temp_path(p_name);
 	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 	REQUIRE(file.is_valid());
@@ -142,6 +144,7 @@ static Vector<int> to_vector(const PackedInt32Array &p_array) {
 	return result;
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 	for (const bool threaded : { false, true }) {
 		const String path = write_table("view_pages.csv", 1050);
@@ -172,7 +175,9 @@ TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 		CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	}
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 	const String path = write_table("view_sort.csv", 700);
 	const Ref<DataTable> full = make_table(700); // The rows of write_table().
@@ -191,7 +196,9 @@ TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 		CHECK(view->get_row_id(5) == 5);
 	}
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Filters rows and sorts the matches") {
 	const String path = write_table("view_filter.csv", 400);
 	const Ref<DataTable> full = make_table(400);
@@ -233,6 +240,7 @@ TEST_CASE("[DataTableView] Filters rows and sorts the matches") {
 	CHECK(view->sort(-1) == OK);
 	CHECK(view->get_row_count() == 400);
 }
+#endif // MODULE_CSV_ENABLED
 
 static void check_same_rows(const Ref<DataTableView> &p_view, const Ref<DataTable> &p_expected) {
 	const Ref<DataTable> table = p_view->get_table();
@@ -427,6 +435,7 @@ TEST_CASE("[DataTableView] A failed save keeps the file and the edits") {
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	for (const bool threaded : { false, true }) {
 		const String path = TestUtils::get_temp_path("view_records.json");
@@ -463,6 +472,7 @@ TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	CHECK(view->get_table()->get_key_column() != StringName());
 	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save") {
 	const String path = TestUtils::get_temp_path("view_keyed.gdtable");
@@ -490,6 +500,7 @@ TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save")
 	CHECK(int(reopened->get_table()->get_cell(33, reopened->get_table()->find_column("x"))) == 4242);
 }
 
+#if defined(MODULE_CSV_ENABLED) && defined(MODULE_JSON_ENABLED)
 TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is not") {
 	const String csv_path = write_table("view_readonly.csv", 30);
 	const String json_path = TestUtils::get_temp_path("view_readonly.json");
@@ -523,7 +534,9 @@ TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is n
 	CHECK_FALSE(binary->is_read_only());
 	CHECK(binary->set_cell(0, 0, 5) == OK);
 }
+#endif // MODULE_CSV_ENABLED && MODULE_JSON_ENABLED
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state") {
 	const String path = TestUtils::get_temp_path("view_broken.json");
 	{
@@ -556,6 +569,7 @@ TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state")
 		CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	}
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as they were") {
 	const String path = write_gdtable("view_cancel.gdtable", 3000);
@@ -769,6 +783,7 @@ TEST_CASE("[DataTableView] Restores removed rows once and removes many rows of a
 	CHECK(view->find_view_rows(PackedInt32Array({ sorted[0], sorted[499], 9999 })) == PackedInt32Array({ 0, 499, -1 }));
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/memory_budget_mb"));
 	CHECK(DataTableView::get_memory_budget() == int64_t(256) * 1024 * 1024);
@@ -790,5 +805,6 @@ TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(view->sort(0) == ERR_UNCONFIGURED);
 	ERR_PRINT_ON;
 }
+#endif // MODULE_CSV_ENABLED
 
 } // namespace TestDataTableView

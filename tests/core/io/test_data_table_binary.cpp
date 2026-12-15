@@ -46,6 +46,8 @@ TEST_FORCE_LINK(test_data_table_binary)
 #include "core/object/class_db.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, json.
+
 namespace TestDataTableBinary {
 
 // Typed columns, a nested column, an absent cell, an int beyond 32 bits and a float beyond 32 bits.
@@ -121,7 +123,7 @@ static int live_cursors() {
 	return DataTableRowCursor::live_count.get();
 }
 
-static String write_file(const String &p_name, const PackedByteArray &p_bytes) {
+[[maybe_unused]] static String write_file(const String &p_name, const PackedByteArray &p_bytes) {
 	const String path = TestUtils::get_temp_path(p_name);
 	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 	REQUIRE(file.is_valid());
@@ -309,6 +311,7 @@ TEST_CASE("[DataTableReader] A read error closes the reader") {
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableReader] CSV streams through the row cursor of its module, typed by a layout") {
 	const PackedByteArray text = String("Id,Name\n1,Sword\n2,7\n").to_utf8_buffer();
 	const TempFile temp("reader.csv");
@@ -346,7 +349,9 @@ TEST_CASE("[DataTableReader] CSV streams through the row cursor of its module, t
 	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets properties") {
 	const TempFile temp("reader.json");
 	const String path = temp.path;
@@ -369,6 +374,7 @@ TEST_CASE("[DataTableReader] Other formats are read once, read_object() sets pro
 	CHECK(live_cursors() == 0);
 	CHECK(DirAccess::remove_absolute(path) == OK);
 }
+#endif // MODULE_JSON_ENABLED
 
 // A codec whose cursor cannot seek: the reader opens it again and skips forward.
 class CountingCursor : public DataTableRowCursor {

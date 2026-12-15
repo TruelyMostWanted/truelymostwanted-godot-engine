@@ -42,10 +42,12 @@ TEST_FORCE_LINK(test_data_table_load_task)
 #include "core/os/os.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, json.
+
 namespace TestDataTableLoadTask {
 
 // `p_rows` rows "n,v" with n = row and v = row * 2; row `p_float_row` has v = "1.5" (-1: none).
-static String write_numbers(const String &p_name, int p_rows, int p_float_row = -1) {
+[[maybe_unused]] static String write_numbers(const String &p_name, int p_rows, int p_float_row = -1) {
 	const String path = TestUtils::get_temp_path(p_name);
 	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 	REQUIRE(file.is_valid());
@@ -73,7 +75,7 @@ struct LoadEnd {
 	}
 };
 
-static Ref<DataTableReader> open_reader(const String &p_path) {
+[[maybe_unused]] static Ref<DataTableReader> open_reader(const String &p_path) {
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(p_path) == OK);
@@ -81,7 +83,7 @@ static Ref<DataTableReader> open_reader(const String &p_path) {
 }
 
 // Runs the deferred hand-overs until the task ends (worker path) or steps it (frame path).
-static void wait_for(const Ref<DataTableLoadTask> &p_task) {
+[[maybe_unused]] static void wait_for(const Ref<DataTableLoadTask> &p_task) {
 	for (int i = 0; i < 100000 && LoadEnd::calls == 0; i++) {
 		if (p_task->is_threaded()) {
 			MessageQueue::get_singleton()->flush();
@@ -92,6 +94,7 @@ static void wait_for(const Ref<DataTableLoadTask> &p_task) {
 	}
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableReader] read_rows() appends rows to a table in steps") {
 	const String path = write_numbers("read_rows.csv", 10);
 	Ref<DataTableReader> reader = open_reader(path);
@@ -105,6 +108,7 @@ TEST_CASE("[DataTableReader] read_rows() appends rows to a table in steps") {
 	CHECK(table->get_row_count() == 10);
 	CHECK(int(table->get_cell(9, 1)) == 18);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[DataTableReader] widen_type()") {
 	CHECK(DataTableReader::widen_type(Variant::VARIANT_MAX, Variant::INT) == Variant::INT);
@@ -114,6 +118,7 @@ TEST_CASE("[DataTableReader] widen_type()") {
 	CHECK(DataTableReader::widen_type(Variant::INT, Variant::DICTIONARY) == Variant::NIL);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
 	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/document_limit_mb"));
 	CHECK(DataTableLoadTask::get_document_limit() == 4 * 1024 * 1024);
@@ -126,14 +131,16 @@ TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
 	file.unref();
 	CHECK(DataTableLoadTask::check_path(text) == ERR_FILE_UNRECOGNIZED);
 }
+#endif // MODULE_CSV_ENABLED
 
-static Ref<DataTableLoadTask> start_task(const String &p_path, const Ref<DataTable> &p_table, bool p_threaded) {
+[[maybe_unused]] static Ref<DataTableLoadTask> start_task(const String &p_path, const Ref<DataTable> &p_table, bool p_threaded) {
 	Ref<DataTableLoadTask> task;
 	task.instantiate();
 	REQUIRE(task->start(p_path, Ref<DataLayout>(), p_table, callable_mp_static(&LoadEnd::on_chunk), callable_mp_static(&LoadEnd::on_end), p_threaded) == OK);
 	return task;
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
 	const String path = write_numbers("widen.csv", 10000, 9000);
 	const bool threaded = GENERATE(true, false);
@@ -160,7 +167,9 @@ TEST_CASE("[DataTableLoadTask] Loads in chunks and widens a column late") {
 	CHECK(double(table->get_cell(9000, 1)) == 1.5);
 	CHECK(double(table->get_cell(10, 1)) == 20.0);
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableLoadTask] JSON opens on the first step, widens INT to STRING and keeps absent cells") {
 	// 6000 records: "v" is absent in every 10th record and a String from record 5000 (a later chunk).
 	const String path = TestUtils::get_temp_path("chunks.json");
@@ -196,7 +205,9 @@ TEST_CASE("[DataTableLoadTask] JSON opens on the first step, widens INT to STRIN
 	CHECK_FALSE(table->has_cell(5990, v));
 	CHECK(table->has_cell(5991, v));
 }
+#endif // MODULE_JSON_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableLoadTask] A read error mid-load keeps the rows before it") {
 	const String path = write_numbers("broken.csv", 6000);
 	{
@@ -220,7 +231,9 @@ TEST_CASE("[DataTableLoadTask] A read error mid-load keeps the rows before it") 
 	CHECK(table->get_row_count() == 6000);
 	CHECK(int(table->get_cell(5999, 0)) == 5999);
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableLoadTask] Cancel and free while loading") {
 	const String path = write_numbers("cancel.csv", 50000);
 	Ref<DataTable> table;
@@ -243,5 +256,6 @@ TEST_CASE("[DataTableLoadTask] Cancel and free while loading") {
 	CHECK(ObjectDB::get_instance(id) == nullptr);
 	CHECK(table->get_row_count() < 50000);
 }
+#endif // MODULE_CSV_ENABLED
 
 } // namespace TestDataTableLoadTask
