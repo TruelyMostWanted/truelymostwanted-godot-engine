@@ -395,6 +395,130 @@ TEST_CASE("[SQLiteDatabaseDock] Query results: unique column names, pages of 10,
 	database->close();
 }
 
+TEST_CASE("[SQLiteDatabaseDock] New Table: a bad name or bad columns are refused with their reason (#877 O5)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_validate.db");
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY);") == OK);
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns;
+	SQLiteDatabaseDockSchema::ColumnSpec id;
+	id.name = "id";
+	id.type = "INTEGER";
+	id.key = true;
+	columns.push_back(id);
+	CHECK(SQLiteDatabaseDockSchema::validate_table(database, "loot", columns).is_empty());
+	CHECK_FALSE(SQLiteDatabaseDockSchema::validate_table(database, "  ", columns).is_empty());
+	CHECK_FALSE(SQLiteDatabaseDockSchema::validate_table(database, "sqlite_x", columns).is_empty());
+	CHECK_FALSE(SQLiteDatabaseDockSchema::validate_table(database, "items", columns).is_empty());
+	CHECK_FALSE(SQLiteDatabaseDockSchema::validate_table(database, "loot", Vector<SQLiteDatabaseDockSchema::ColumnSpec>()).is_empty());
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> twice = columns;
+	twice.push_back(id);
+	CHECK(SQLiteDatabaseDockSchema::validate_table(database, "loot", twice).contains("id"));
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> unnamed = columns;
+	unnamed.push_back(SQLiteDatabaseDockSchema::ColumnSpec());
+	CHECK_FALSE(SQLiteDatabaseDockSchema::validate_table(database, "loot", unnamed).is_empty());
+	CHECK_FALSE(database->has_table("loot")); // A check writes nothing.
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Rename table: indexes, triggers and foreign keys follow (#877 S1)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_rename.db");
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+	REQUIRE(database->execute("CREATE TABLE loot (item INTEGER REFERENCES items(id));") == OK);
+	REQUIRE(database->execute("CREATE INDEX by_name ON items (name);") == OK);
+	REQUIRE(database->execute("CREATE TRIGGER on_add AFTER INSERT ON items BEGIN SELECT 1; END;") == OK);
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::rename_table(database, "items", "weapons", message) == OK, message);
+	CHECK(database->has_table("weapons"));
+	CHECK_FALSE(database->has_table("items"));
+	CHECK(SQLiteDatabaseDockSchema::get_index_names(database, "weapons").has("by_name"));
+	CHECK(SQLiteDatabaseDockSchema::get_trigger_names(database, "weapons").has("on_add"));
+	const Dictionary loot = database->query("SELECT sql FROM sqlite_master WHERE name = 'loot';")[0];
+	CHECK(String(loot["sql"]).contains("weapons"));
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Columns: add, rename and delete keep the values (#877 S4)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_columns.db");
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, hp INTEGER);") == OK);
+	REQUIRE(database->execute("INSERT INTO items (name, hp) VALUES ('Sword', 5);") == OK);
+	SQLiteDatabaseDockSchema::ColumnSpec weight;
+	weight.name = "weight";
+	weight.type = "REAL";
+	weight.not_null = true;
+	weight.default_sql = "1.5";
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::add_column(database, "items", weight, message) == OK, message);
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::rename_column(database, "items", "name", "title", message) == OK, message);
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::delete_column(database, "items", "hp", message) == OK, message);
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> after = SQLiteDatabaseDockSchema::get_columns(database, "items");
+	REQUIRE(after.size() == 3);
+	CHECK(after[1].name == "title");
+	CHECK(after[2].name == "weight");
+	CHECK(after[2].not_null);
+	const Dictionary row = database->query("SELECT title, weight FROM items;")[0];
+	CHECK(row["title"] == "Sword");
+	CHECK(double(row["weight"]) == doctest::Approx(1.5));
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Views, indexes and triggers are listed; view rows cannot be edited (#877 S10)") {
+	const String path = TestUtils::get_temp_path("dock_objects.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+	REQUIRE(database->execute("INSERT INTO items (name) VALUES ('Sword');") == OK);
+	REQUIRE(database->execute("CREATE VIEW names AS SELECT name FROM items;") == OK);
+	REQUIRE(database->execute("CREATE INDEX by_name ON items (name);") == OK);
+	REQUIRE(database->execute("CREATE TRIGGER on_add AFTER INSERT ON items BEGIN SELECT 1; END;") == OK);
+	CHECK(SQLiteDatabaseDockSchema::get_view_names(database) == PackedStringArray({ "names" }));
+	CHECK(SQLiteDatabaseDockSchema::get_index_names(database, "items") == PackedStringArray({ "by_name" }));
+	CHECK(SQLiteDatabaseDockSchema::get_trigger_names(database, "items") == PackedStringArray({ "on_add" }));
+	database->close();
+
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "names") == OK);
+	CHECK(rows->is_view());
+	REQUIRE(rows->get_table()->get_row_count() == 1);
+	CHECK_FALSE(rows->is_cell_editable(0, 0));
+	CHECK_FALSE(rows->is_column_editable(0));
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Rows of a table without a key are edited and deleted by rowid (#877 R3)") {
+	const String path = TestUtils::get_temp_path("dock_rowid.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute("CREATE TABLE log (what TEXT);") == OK);
+	REQUIRE(database->execute("INSERT INTO log VALUES ('same'), ('same'), ('other');") == OK);
+	database->close();
+
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "log") == OK);
+	REQUIRE(rows->get_table()->get_row_count() == 3);
+	CHECK(rows->set_cell(1, 0, "changed"));
+	rows->remove_rows(PackedInt32Array({ 0 }));
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE) == OK);
+	REQUIRE(database->begin_transaction() == OK);
+	String message;
+	REQUIRE_MESSAGE(rows->write(database, message) == OK, message);
+	REQUIRE(database->commit() == OK);
+	// Two equal rows: only the edited one changed and only the deleted one is gone.
+	const TypedArray<Dictionary> left = database->query("SELECT what FROM log ORDER BY rowid;");
+	REQUIRE(left.size() == 2);
+	CHECK(Dictionary(left[0])["what"] == "changed");
+	CHECK(Dictionary(left[1])["what"] == "other");
+	database->close();
+}
+
 } // namespace TestSQLiteDatabaseDock
 
 #endif // TOOLS_ENABLED
