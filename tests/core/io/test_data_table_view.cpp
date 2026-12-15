@@ -464,6 +464,32 @@ TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
 }
 
+TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save") {
+	const String path = TestUtils::get_temp_path("view_keyed.gdtable");
+	{
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("Key", Variant::STRING);
+		table->add_column("x", Variant::INT);
+		table->add_column("label", Variant::STRING);
+		for (int row = 0; row < 120; row++) {
+			table->add_row(Dictionary{ { "Key", vformat("key_%03d", row) }, { "x", row }, { "label", vformat("l%d", row) } });
+		}
+		table->set_key_column("Key");
+		REQUIRE(table->save(path) == OK);
+	}
+	Ref<DataTableView> view = open_view(path, false, 30);
+	view->set_page(1);
+	CHECK(view->get_table()->get_key_column() == StringName("Key"));
+	CHECK(view->set_cell(3, view->get_table()->find_column("x"), 4242) == OK);
+	CHECK(view->save() == OK);
+	wait_ready(view, false);
+	Ref<DataTableView> reopened = open_view(path, false, 40);
+	CHECK(reopened->get_table()->get_key_column() == StringName("Key"));
+	CHECK(reopened->get_row_count() == 120);
+	CHECK(int(reopened->get_table()->get_cell(33, reopened->get_table()->find_column("x"))) == 4242);
+}
+
 TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is not") {
 	const String csv_path = write_table("view_readonly.csv", 30);
 	const String json_path = TestUtils::get_temp_path("view_readonly.json");

@@ -715,6 +715,37 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	memdelete(box);
 }
 
+TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
+	const String path = TestUtils::get_temp_path("container_paged.gdtable");
+	{
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("name", Variant::STRING);
+		table->add_column("hp", Variant::INT);
+		for (int row = 0; row < 30000; row++) {
+			table->add_row(Dictionary{ { "name", vformat("Unit %d", row) }, { "hp", (row * 7919) % 10007 } });
+		}
+		REQUIRE(table->save(path) == OK);
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_paged());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	CHECK_FALSE(view->is_read_only());
+	CHECK(box->get_grid()->is_editable());
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK(view->is_modified());
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
+	box->cancel_load();
+	memdelete(box);
+}
+
 TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
 	const String path = TestUtils::get_temp_path("container_attached.csv");
 	{
@@ -738,6 +769,7 @@ TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the
 	box->get_grid()->set_commit_edits(false); // A dock answers the grid's signals itself.
 	box->attach_view(view);
 	CHECK(box->is_paged());
+	CHECK_FALSE(box->get_grid()->is_editable()); // A CSV view is read-only.
 	CHECK(box->get_view() == view);
 	CHECK(box->get_page_count() == 3);
 	box->set_page(1);

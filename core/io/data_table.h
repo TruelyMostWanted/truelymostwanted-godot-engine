@@ -254,9 +254,6 @@ public:
 	Error revert_operation(const Ref<DataOperation> &p_operation);
 	// C++ (DataTableLoadTask): the table is being filled; operations are refused until it ends.
 	void set_load_running(bool p_running) { load_running = p_running; }
-	// C++: a copy for a background save: packed columns are shared until one side writes, text
-	// columns and the fields are copied, so edits of this table during the save do not reach the copy.
-	Ref<DataTable> create_snapshot() const;
 	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
