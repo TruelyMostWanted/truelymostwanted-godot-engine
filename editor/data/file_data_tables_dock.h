@@ -239,6 +239,7 @@ private:
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
 	// The file was saved: a layout that Change Type changed for it is saved too.
 	void _document_saved(const Ref<EditorDataDocument> &p_document);
+	void _resource_saved(Object *p_resource); // EditorNode `resource_saved`: a save from the Script tab.
 	void _file_removed(const String &p_file);
 	void _files_selected();
 	void _tables_selected();

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
+#include "core/io/data_table_load_task.h"
 #include "core/io/dir_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -210,6 +211,12 @@ TEST_CASE("[FileDataTablesDock] The size limit is the Project Setting data_files
 	{
 		MaxFileSizeScope scope(2);
 		CHECK_FALSE(DataFileTable::is_too_large(json));
+	}
+	{
+		// Never above the document limit: a larger file has no document, so it would get no notice at all.
+		MaxFileSizeScope scope(4096);
+		const int64_t document_limit = DataTableLoadTask::get_document_limit();
+		CHECK(DataFileTable::get_max_file_size() == (document_limit > 0 ? document_limit : int64_t(4096) * 1024 * 1024));
 	}
 	{
 		// 0 and negative values count as 1 MiB: a careless value never turns the check off or makes every file too large.

@@ -1425,6 +1425,15 @@ void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_docume
 	_queue_update();
 }
 
+void FileDataTablesDock::_resource_saved(Object *p_resource) {
+	for (const OpenFile &file : open_files) {
+		if (file.file.ptr() == p_resource) {
+			_document_saved(file.document);
+			return;
+		}
+	}
+}
+
 void FileDataTablesDock::_create_layout_requested() {
 	if (_get_table().is_null()) {
 		return;
@@ -1818,6 +1827,10 @@ void FileDataTablesDock::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::_file_removed));
+			}
+			if (EditorNode::get_singleton()) {
+				// The Script tab saves a data file through the editor, not through its document.
+				EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &FileDataTablesDock::_resource_saved));
 			}
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {

@@ -35,6 +35,7 @@
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
@@ -1094,7 +1095,10 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 int64_t DataFileTable::get_max_file_size() {
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
 	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
-	return int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+	const int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+	// Above the document limit a file gets no EditorDataDocument, so the docks could not even say it is too large.
+	const int64_t document_limit = DataTableLoadTask::get_document_limit();
+	return document_limit > 0 ? MIN(limit, document_limit) : limit;
 }
 
 bool DataFileTable::is_too_large(const Ref<Resource> &p_resource) {
