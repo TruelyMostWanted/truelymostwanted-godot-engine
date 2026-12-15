@@ -147,6 +147,7 @@ private:
 
 	LocalVector<OpenFile> open_files;
 	int current = -1;
+	String elsewhere_path; // The file the Tree dock took last (bug 23), while no file of the list is shown.
 	String message;
 	bool update_queued = false;
 	bool updating = false;
@@ -236,7 +237,6 @@ private:
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
 	// The file was saved: a layout that Change Type changed for it is saved too.
 	void _document_saved(const Ref<EditorDataDocument> &p_document);
-	void _resource_saved(Object *p_resource); // EditorNode `resource_saved`: a save from the Script tab.
 	void _file_removed(const String &p_file);
 	void _files_selected();
 	void _tables_selected();
@@ -314,10 +314,15 @@ public:
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);
 	int get_open_file_count() const { return open_files.size(); }
+	// The Tree dock took `p_resource` (bug 23 of the playtest): the dock no longer shows the previous file. A file of the
+	// Files list is selected; any other shows the empty state that names it, until a file of the list is selected.
+	void show_opened_elsewhere(const Ref<Resource> &p_resource);
 	// Takes a DataLayout file for the shown file (Load DataLayout...). Refused with a message, the table unchanged, when
 	// the file is no DataLayout or none of its columns is a column of the table.
 	void load_layout(const String &p_path);
 	Ref<DataLayout> get_layout() const;
+	// EditorNode `resource_saved`: a save from the Script tab. A layout that Change Type changed for this file is saved too.
+	void resource_saved(Object *p_resource);
 
 	// What the dock shows, for tests and tools: the toolbar, the grid, the shown table, the status line and the text
 	// shown instead of a table (empty while a table is shown).

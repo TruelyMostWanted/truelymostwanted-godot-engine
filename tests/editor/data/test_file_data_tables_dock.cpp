@@ -509,6 +509,97 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replac
 	CHECK(scope.dock->get_empty_text().contains("holds no table"));
 }
 
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes never leaves the previous table shown (bug 23, #874 T9)") {
+	DockScope scope("JSON", ITEMS);
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	const Ref<TextDataFile> nested = make_format("JSON", R"({"settings": {"audio": {"volume": 1}}})");
+	nested->set_path_cache("res://nested_settings.json");
+	check_opens_in_tables(nested, false);
+
+	// The Tree dock takes it: the grid is cleared, the empty state names the file, the list keeps its files.
+	scope.dock->show_opened_elsewhere(nested);
+	DockScope::flush();
+	CHECK(scope.dock->get_shown_table().is_null());
+	CHECK(scope.dock->get_grid()->get_table().is_null());
+	CHECK(scope.dock->get_empty_text().contains("nested_settings.json"));
+	CHECK(scope.dock->get_open_file_count() == 1);
+	CHECK(scope.dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_disabled());
+
+	// Selecting the old file again shows its table.
+	scope.dock->edit(scope.file);
+	DockScope::flush();
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
+	CHECK(scope.dock->get_empty_text().is_empty());
+
+	// A file that is in the list is shown with its own state (here: its table), not the empty state.
+	const Ref<TextDataFile> empty = make_format("JSON", "[]");
+	empty->set_path_cache("res://empty_list.json");
+	scope.dock->edit(empty);
+	DockScope::flush();
+	CHECK(scope.dock->get_shown_table().is_null());
+	scope.dock->show_opened_elsewhere(scope.file);
+	DockScope::flush();
+	REQUIRE(scope.dock->get_shown_table().is_valid());
+	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] One DataLayout shared by two files: Change Type reaches both, a Script tab save saves it (#873)") {
+	const String a_path = TestUtils::get_temp_path("tables_dock_shared_a.json");
+	const String b_path = TestUtils::get_temp_path("tables_dock_shared_b.json");
+	const String layout_path = TestUtils::get_temp_path("tables_dock_shared_data_layout.tres");
+	REQUIRE(ResourceSaver::save(make_layout("hp", Variant::STRING), layout_path) == OK);
+	const auto disk_type = [&]() {
+		const Ref<DataLayout> saved = ResourceLoader::load(layout_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		return saved.is_valid() && saved->get_column("hp").is_valid() ? saved->get_column("hp")->get_value_type() : Variant::NIL;
+	};
+	{
+		DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "3"}])");
+		const Ref<TextDataFile> a = scope.file;
+		a->set_path_cache(a_path);
+		scope.dock->load_layout(layout_path);
+		const Ref<TextDataFile> b = make_format("JSON", R"([{"name": "bow", "hp": "7"}])");
+		b->set_path_cache(b_path);
+		scope.dock->edit(b);
+		DockScope::flush();
+		scope.dock->load_layout(layout_path);
+		DockScope::flush();
+		const Ref<DataLayout> layout = scope.dock->get_layout();
+		REQUIRE(layout.is_valid());
+		scope.dock->edit(a);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_layout() == layout); // One layout, two files.
+
+		scope.edit_mode();
+		const int hp = scope.dock->get_shown_table()->find_column("hp");
+		REQUIRE(hp >= 0);
+		scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), hp, DataTableGrid::COLUMN_ACTION_RETYPE, Variant::INT);
+		DockScope::flush();
+		CHECK(layout->get_column("hp")->get_value_type() == Variant::INT);
+
+		// The other file reads the new type at once.
+		scope.dock->edit(b);
+		DockScope::flush();
+		REQUIRE(scope.dock->get_shown_table().is_valid());
+		CHECK(scope.dock->get_shown_table()->get_column_type(scope.dock->get_shown_table()->find_column("hp")) == Variant::INT);
+
+		// A Script tab save of the other file leaves the layout on disk: the change belongs to the file where it was made.
+		REQUIRE(ResourceSaver::save(b, b_path) == OK);
+		scope.dock->resource_saved(b.ptr());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::STRING);
+
+		// A Script tab save of that file saves the layout.
+		REQUIRE(ResourceSaver::save(a, a_path) == OK);
+		scope.dock->resource_saved(a.ptr());
+		DockScope::flush();
+		CHECK(disk_type() == Variant::INT);
+	}
+	DirAccess::remove_absolute(a_path);
+	DirAccess::remove_absolute(b_path);
+	DirAccess::remove_absolute(layout_path);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo step (#874 A5)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();

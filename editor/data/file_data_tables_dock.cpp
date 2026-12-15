@@ -507,6 +507,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	if (p_file.is_null()) {
 		return;
 	}
+	elsewhere_path = String();
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		if (open_files[idx].file == p_file) {
 			current = idx;
@@ -546,6 +547,22 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	document->connect(SNAME("flush_requested"), callable_mp(static_cast<DataTableGrid *>(grid), &DataTableGrid::finish_cell_edit)); // U7: Save takes the open cell.
 	document->connect(SNAME("saved"), callable_mp(this, &FileDataTablesDock::_document_saved).bind(document));
 	current = open_files.size() - 1;
+	_queue_update();
+}
+
+void FileDataTablesDock::show_opened_elsewhere(const Ref<Resource> &p_resource) {
+	if (p_resource.is_null()) {
+		return;
+	}
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (open_files[idx].file.ptr() == p_resource.ptr()) {
+			edit(open_files[idx].file); // Listed here too: shown with its own state.
+			return;
+		}
+	}
+	current = -1;
+	elsewhere_path = p_resource->get_path();
+	message = String();
 	_queue_update();
 }
 
@@ -672,6 +689,7 @@ void FileDataTablesDock::_files_selected() {
 	const TreeItem *item = files_tree->get_selected();
 	if (item) {
 		current = item->get_metadata(0);
+		elsewhere_path = String();
 		message = String();
 		_queue_update();
 	}
@@ -815,6 +833,10 @@ void FileDataTablesDock::_update_grid() {
 	}
 	grid->set_visible(false);
 	empty_box->set_visible(true);
+	if (!file && !elsewhere_path.is_empty()) {
+		_show_empty(vformat(TTR("%s opened in the Tree dock."), elsewhere_path.get_file()), TTR("It holds no table to show here. Select a file in the Files list to show its tables."), false);
+		return;
+	}
 	if (!file) {
 		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table in the FileSystem dock. It shows here."), false);
 		return;
@@ -1378,7 +1400,7 @@ void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_docume
 	_queue_update();
 }
 
-void FileDataTablesDock::_resource_saved(Object *p_resource) {
+void FileDataTablesDock::resource_saved(Object *p_resource) {
 	for (const OpenFile &file : open_files) {
 		if (file.file.ptr() == p_resource) {
 			_document_saved(file.document);
@@ -1783,7 +1805,7 @@ void FileDataTablesDock::_notification(int p_what) {
 			}
 			if (EditorNode::get_singleton()) {
 				// The Script tab saves a data file through the editor, not through its document.
-				EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &FileDataTablesDock::_resource_saved));
+				EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &FileDataTablesDock::resource_saved));
 			}
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
