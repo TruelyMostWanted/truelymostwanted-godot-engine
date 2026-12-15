@@ -32,7 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/io/file_access.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 
 static Ref<TextFile> _instantiate_format(const StringName &p_class) {
@@ -72,59 +72,25 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 	const Ref<TextFile> file = _instantiate_format(format_class);
 	ERR_FAIL_COND_V(file.is_null(), Ref<Resource>());
 	const bool editor = Engine::get_singleton()->is_editor_hint();
-	const Ref<TextDataFile> format = file;
-	if (format.is_null()) {
-		const Error file_err = file->load(p_path);
-		if (file_err != OK) {
-			const String line = file->get_error_line() > 0 ? vformat(", on line %d", file->get_error_line()) : String();
-			const String message = vformat("Error parsing %s file at '%s'%s: %s", format_class, p_path, line, file->get_error_message());
-			// The editor gets the resource with its error (a parse error, no valid UTF-8). A missing file gives null in both.
-			const bool missing = file->get_file_path().is_empty() && file_err != ERR_INVALID_DATA;
-			if (!editor || missing) {
-				if (r_error) {
-					*r_error = file_err;
-				}
-				ERR_PRINT(message);
-				return Ref<Resource>();
-			}
-			WARN_PRINT(message);
-		}
-		if (r_error) {
-			*r_error = OK;
-		}
-		return file;
-	}
-
-	Error err = OK;
-	const String text = FileAccess::get_file_as_string(p_path, &err);
+	const Error err = file->load(p_path);
 	if (err != OK) {
-		if (r_error) {
-			*r_error = err;
-		}
-		return Ref<Resource>();
-	}
-	format->apply_path_defaults(p_path);
-	// Only the editor keeps the text (comments and formatting survive saving); games do not keep a second copy.
-	err = format->parse(text, editor);
-	if (err != OK) {
-		// The line is 1-based, 0 means unknown.
-		const String line = format->get_error_line() > 0 ? vformat(", on line %d", format->get_error_line()) : String();
-		const String message = vformat("Error parsing %s file at '%s'%s: %s", format_class, p_path, line, format->get_error_message());
-		if (editor) {
-			// Still return the resource, so the text editor can open the file and fix it.
-			WARN_PRINT(message);
-		} else {
+		const String line = file->get_error_line() > 0 ? vformat(", on line %d", file->get_error_line()) : String();
+		const String message = vformat("Error parsing %s file at '%s'%s: %s", format_class, p_path, line, file->get_error_message());
+		// The editor gets the resource with its error (a parse error, no valid UTF-8). A missing file gives null in both.
+		const bool missing = file->get_file_path().is_empty() && err != ERR_INVALID_DATA;
+		if (!editor || missing) {
 			if (r_error) {
 				*r_error = err;
 			}
 			ERR_PRINT(message);
 			return Ref<Resource>();
 		}
+		WARN_PRINT(message);
 	}
 	if (r_error) {
 		*r_error = OK;
 	}
-	return format;
+	return file;
 }
 
 void ResourceFormatLoaderTextData::get_recognized_extensions(List<String> *p_extensions) const {
@@ -167,11 +133,6 @@ Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const S
 
 void ResourceFormatSaverTextData::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
 	if (!recognize(p_resource)) {
-		return;
-	}
-	const Ref<TextDataFile> format = p_resource;
-	if (format.is_valid()) {
-		format->get_recognized_extensions_list(p_extensions);
 		return;
 	}
 	for (const String &extension : extensions) {

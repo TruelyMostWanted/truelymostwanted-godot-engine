@@ -32,7 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/csv_text.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"

@@ -38,7 +38,7 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/localization_catalog.h"

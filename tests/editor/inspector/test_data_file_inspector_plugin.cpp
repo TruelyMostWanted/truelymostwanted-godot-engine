@@ -34,7 +34,6 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/cfg_format.h"
 #include "core/io/data_table.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
@@ -133,7 +132,7 @@ TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: re
 	ini->set_path_cache("res://game.ini");
 	CHECK(FileDataTreeDock::can_open_automatically(ini.ptr()));
 	// CFG: a flat file in the Tree dock, never auto-opened as a table.
-	Ref<CFG> cfg;
+	Ref<TextFile> cfg;
 	cfg.instantiate();
 	cfg->set_path_cache("res://override.cfg");
 	CHECK(FileDataTreeDock::can_open_automatically(cfg.ptr()));

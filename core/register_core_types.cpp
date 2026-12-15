@@ -48,7 +48,6 @@
 #include "core/input/input_actions.h"
 #include "core/input/input_map.h"
 #include "core/input/shortcut.h"
-#include "core/io/cfg_format.h"
 #include "core/io/config_file.h"
 #include "core/io/data_layout.h"
 #include "core/io/data_mapper.h"
@@ -99,7 +98,6 @@
 #include "core/io/stream_peer_tls.h"
 #include "core/io/streaming_assets_server.h"
 #include "core/io/tcp_server.h"
-#include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/io/translation_loader_po.h"
@@ -149,8 +147,8 @@ static Ref<ResourceFormatLoaderCrypto> resource_format_loader_crypto;
 static Ref<GDExtensionResourceLoader> resource_loader_gdextension;
 static Ref<ResourceFormatSaverJSON> resource_saver_json;
 static Ref<ResourceFormatLoaderJSON> resource_loader_json;
-static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
-static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_file;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_file;
 static Ref<ResourceFormatLoaderPck> resource_loader_pck;
 static Ref<ResourceFormatSaverPck> resource_saver_pck;
 static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
@@ -338,11 +336,11 @@ void register_core_types() {
 		ResourceLoader::add_resource_format_loader(resource_loader_json);
 	}
 
-	// `.cfg` files; the other data files come from their modules.
-	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
-	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
-	resource_saver_text_data_cfg.instantiate("CFG");
-	ResourceSaver::add_resource_format_saver(resource_saver_text_data_cfg);
+	// `.cfg` files keep only their text: ConfigFile reads the values. The other data files have a class in their module.
+	resource_loader_text_file.instantiate("TextFile", Vector<String>{ "cfg" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_file);
+	resource_saver_text_file.instantiate("TextFile", Vector<String>{ "cfg" });
+	ResourceSaver::add_resource_format_saver(resource_saver_text_file);
 
 	// `.pck` files as `PCKPackage` resources: loading opens a pack without mounting it, saving builds one.
 	resource_loader_pck.instantiate();
@@ -400,9 +398,7 @@ void register_core_types() {
 	GDREGISTER_CLASS(XMLParser);
 	GDREGISTER_CLASS(TextFile);
 	ResourceOwnFormats::add_class("TextFile");
-	GDREGISTER_ABSTRACT_CLASS(TextDataFile);
 	GDREGISTER_CLASS(JSON);
-	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(DataTable);
 	GDREGISTER_CLASS(DataOperation);
 	GDREGISTER_CLASS(DataTableArrayIndex);
@@ -707,10 +703,10 @@ void unregister_core_types() {
 		resource_format_loader_crypto.unref();
 	}
 
-	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_cfg);
-	resource_loader_text_data_cfg.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);
-	resource_saver_text_data_cfg.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_file);
+	resource_loader_text_file.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_file);
+	resource_saver_text_file.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_pck);
 	resource_loader_pck.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_pck);

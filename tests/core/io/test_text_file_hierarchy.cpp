@@ -33,14 +33,12 @@
 TEST_FORCE_LINK(test_text_file_hierarchy)
 
 #include "core/config/engine.h"
-#include "core/io/cfg_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
@@ -49,12 +47,7 @@ TEST_FORCE_LINK(test_text_file_hierarchy)
 namespace TestTextFileHierarchy {
 
 TEST_CASE("[TextFile] Class tree") {
-	CHECK(ClassDB::is_parent_class("TextDataFile", "TextFile"));
 	CHECK(ClassDB::is_parent_class("TextFile", "Resource"));
-	for (const String type : { "CFG" }) {
-		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextDataFile"), type);
-		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextFile"), type);
-	}
 	// JSON is Godot's class: a Resource, no TextFile (#879). ConfigFile stays outside the tree too.
 	CHECK(ClassDB::get_parent_class("JSON") == StringName("Resource"));
 	CHECK_FALSE(ClassDB::is_parent_class("ConfigFile", "TextFile"));
@@ -78,6 +71,19 @@ TEST_CASE("[TextFile] Text, load and save keep the Godot API") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[JSON] A plain file loads as JSON") {
+	const String path = TestUtils::get_temp_path("text_file_hierarchy.json");
+	{
+		const Ref<FileAccess> access = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(access.is_valid());
+		access->store_string("{\"a\": 1}");
+	}
+	CHECK(ResourceLoader::get_resource_type(path) == "JSON");
+	const Ref<JSON> json = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	CHECK(json.is_valid());
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[JSON] Godot API of the instance stays") {
 	Ref<JSON> json;
 	json.instantiate();
@@ -91,63 +97,25 @@ TEST_CASE("[JSON] Godot API of the instance stays") {
 	CHECK(JSON::stringify(Array(), "", false) == "[]");
 }
 
-TEST_CASE("[CFG] Flat key=value text") {
-	Ref<CFG> cfg;
-	cfg.instantiate();
-	CHECK(cfg->parse("; audio\nvolume=0.8\nname=\"Ann\"\n# other\nsize=Vector2(1, 2)\n") == OK);
-	CHECK(cfg->get_keys() == PackedStringArray({ "volume", "name", "size" }));
-	CHECK(double(cfg->get_value("volume")) == 0.8);
-	CHECK(String(cfg->get_value("name")) == "Ann");
-	CHECK(Vector2(cfg->get_value("size")) == Vector2(1, 2));
-	CHECK(double(cfg->get_value("missing", 1.5)) == 1.5);
-	CHECK(cfg->has_key("volume"));
-	CHECK_FALSE(cfg->has_key("missing"));
-
-	cfg->set_value("lives", 3);
-	cfg->erase_key("name");
-	CHECK(cfg->get_keys() == PackedStringArray({ "volume", "size", "lives" }));
-	const String text = cfg->encode_to_text();
-	CHECK(text == "volume=0.8\nsize=Vector2(1, 2)\nlives=3\n");
-
-	Ref<CFG> back;
-	back.instantiate();
-	CHECK(back->parse(text) == OK);
-	CHECK(back->get_data() == cfg->get_data());
-}
-
-TEST_CASE("[CFG] A section is a parse error with its line") {
-	Ref<CFG> cfg;
-	cfg.instantiate();
-	ERR_PRINT_OFF;
-	CHECK(cfg->parse("a=1\n\n[audio]\nb=2\n") == ERR_PARSE_ERROR);
-	ERR_PRINT_ON;
-	CHECK(cfg->get_error_line() == 3);
-	CHECK(cfg->get_error_message().contains("sections are not supported"));
-	CHECK(Dictionary(cfg->get_data()).is_empty());
-	CHECK(cfg->parse("a 1\n") == ERR_PARSE_ERROR);
-	CHECK(cfg->get_error_line() == 1);
-}
-
-TEST_CASE("[CFG] Kept text keeps comments until the data changes") {
-	Ref<CFG> cfg;
-	cfg.instantiate();
-	const String source = "; keep me\nvolume=0.8\n";
-	CHECK(cfg->parse(source, true) == OK);
-	CHECK(cfg->get_text() == source);
-	cfg->set_value("volume", 0.5);
-	CHECK(cfg->get_text() == "volume=0.5\n");
-}
-
-TEST_CASE("[TextFile] Each type saves only with its own extension") {
-	Ref<CFG> cfg;
-	cfg.instantiate();
-	cfg->set_value("a", 1);
-	const String good = TestUtils::get_temp_path("text_file_hierarchy.cfg");
-	CHECK(ResourceSaver::save(cfg, good) == OK);
-	const Ref<CFG> loaded = ResourceLoader::load(good, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded.is_valid());
-	CHECK(int(loaded->get_value("a")) == 1);
-	DirAccess::remove_absolute(good);
+TEST_CASE("[TextFile] A .cfg file loads as its text, with sections and values of Godot, and is saved as it is (#879)") {
+	const String path = TestUtils::get_temp_path("text_file_hierarchy.cfg");
+	const String text = "; keep me\nname=\"Ann\"\n\n[audio]\nvolume=0.8\nsize=Vector2(1, 2)\n";
+	{
+		const Ref<FileAccess> access = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(access.is_valid());
+		access->store_string(text);
+	}
+	CHECK(ResourceLoader::get_resource_type(path) == "TextFile");
+	const Ref<TextFile> cfg = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(cfg.is_valid());
+	CHECK(cfg->get_text() == text);
+	REQUIRE(ResourceSaver::save(cfg, path) == OK);
+	cfg->set_path_cache("res://text_file_hierarchy.cfg");
+	CHECK_MESSAGE(static_cast<Resource *>(cfg.ptr())->editor_can_reload_from_file(), "An open file follows an edit outside the editor.");
+	CHECK(FileAccess::get_file_as_string(path) == text);
+	DirAccess::remove_absolute(path);
+	// Files of Godot itself are no data files of the project.
+	CHECK(ResourceLoader::get_resource_type("res://override.cfg").is_empty());
 
 	// Other extensions, also .tres and .res, are not recognized.
 	ERR_PRINT_OFF;
@@ -157,7 +125,7 @@ TEST_CASE("[TextFile] Each type saves only with its own extension") {
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
+TEST_CASE("[TextFile] reload_from_file picks up an external edit") {
 	for (const String extension : { "cfg" }) {
 		const String file = TestUtils::get_temp_path("text_file_reload." + extension);
 		const String old_text = "a=1\n";
@@ -167,7 +135,7 @@ TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
 			REQUIRE(access.is_valid());
 			access->store_string(old_text);
 		}
-		Ref<TextDataFile> data_file = ResourceLoader::load(file, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
+		Ref<TextFile> data_file = ResourceLoader::load(file, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
 		REQUIRE(data_file.is_valid());
 		CHECK_MESSAGE(data_file->get_text().contains("1"), extension);
 		{

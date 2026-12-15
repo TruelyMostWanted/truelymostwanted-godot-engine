@@ -37,7 +37,6 @@
 #include "core/io/json.h"
 #include "core/io/number_text.h"
 #include "core/io/serializer_options.h"
-#include "core/io/text_data_file.h"
 #include "core/io/text_values.h"
 #include "core/io/xml_parser.h"
 #include "core/object/class_db.h"
