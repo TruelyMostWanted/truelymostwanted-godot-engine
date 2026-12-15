@@ -84,7 +84,7 @@ public:
 	static Error create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message);
 	static Error rename_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
 	// The SQL of an index or trigger of `p_table` for the copy `p_new_table`: named `<new table>_<name>`, on the copy. Empty
-	// when the SQL is not of that shape.
+	// when the SQL is not of that shape. A trigger body that names `p_table` names the copy.
 	static String copy_object_sql(const String &p_sql, const String &p_name, const String &p_table, const String &p_new_table);
 	static Error duplicate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
 	static Error delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message);
@@ -104,6 +104,22 @@ public:
 
 	// Splits a script at the semicolons that end a statement (not those in text, quoted names, comments or a trigger body).
 	static Vector<Statement> split_statements(const String &p_script);
+
+	static constexpr int RESULT_PAGE_SIZE = 10000;
+	struct ScriptResult {
+		String error; // Empty on success; else SQLite's message and the statement that failed.
+		bool has_rows = false; // The last statement that returns rows gives the result.
+		PackedStringArray columns; // Unique names: a second `id` is `id (2)`.
+		TypedArray<Dictionary> rows; // One page: rows p_offset .. p_offset + RESULT_PAGE_SIZE - 1.
+		int64_t total_rows = 0;
+		String result_sql; // The statement of the result, read again by read_page().
+		int64_t changed_rows = 0;
+	};
+	// Runs a script as one transaction (#825 decision 8): an error anywhere rolls every statement back and names the
+	// statement. BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE and END of the script are skipped, so they cannot split it.
+	static ScriptResult run_script(const Ref<SQLiteDatabase> &p_connection, const Vector<Statement> &p_statements);
+	// One page of the rows of one statement that returns rows, with the total count.
+	static ScriptResult read_page(const Ref<SQLiteDatabase> &p_connection, const String &p_sql, int64_t p_offset);
 	// True when the script needs the question "this changes data": a statement that changes and is no transaction control.
 	static bool script_changes_data(const Vector<Statement> &p_statements);
 };

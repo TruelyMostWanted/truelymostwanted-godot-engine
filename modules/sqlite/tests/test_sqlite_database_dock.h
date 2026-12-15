@@ -280,6 +280,121 @@ TEST_CASE("[SQLiteDatabaseDock] res:// is writable in the editor and read-only i
 	CHECK(error != ERR_FILE_NO_PERMISSION);
 }
 
+TEST_CASE("[SQLiteDatabaseDock] Duplicate table: a trigger body that names the table acts on the copy (#877 S2)") {
+	const String sql = "CREATE TRIGGER heal AFTER UPDATE ON items BEGIN UPDATE items SET hp = 1 WHERE id = new.id; INSERT INTO log VALUES ('items', new.items); END";
+	const String copy = SQLiteDatabaseDockSchema::copy_object_sql(sql, "heal", "items", "items_copy");
+	CHECK(copy == "CREATE TRIGGER \"items_copy_heal\" AFTER UPDATE ON \"items_copy\" BEGIN UPDATE \"items_copy\" SET hp = 1 WHERE id = new.id; INSERT INTO log VALUES ('items', new.items); END");
+
+	Ref<SQLiteDatabase> database = _open_fresh("dock_duplicate_body.db");
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, hp INTEGER, touched INTEGER DEFAULT 0);") == OK);
+	REQUIRE(database->execute("CREATE TRIGGER mark AFTER UPDATE OF hp ON items BEGIN UPDATE items SET touched = 1 WHERE id = new.id; END;") == OK);
+	REQUIRE(database->execute("INSERT INTO items (hp) VALUES (5);") == OK);
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::duplicate_table(database, "items", "items_copy", message) == OK, message);
+	REQUIRE(database->execute("UPDATE items_copy SET hp = 9;") == OK);
+	CHECK(int64_t(Dictionary(database->query("SELECT touched FROM items_copy;")[0])["touched"]) == 1);
+	CHECK(int64_t(Dictionary(database->query("SELECT touched FROM items;")[0])["touched"]) == 0); // The original is untouched.
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Rows: a value that does not fit the column is refused with the reason (#877 R7)") {
+	const String path = TestUtils::get_temp_path("dock_rows_types.db");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_CREATE) == OK);
+	REQUIRE(database->execute("CREATE TABLE items (id INTEGER PRIMARY KEY, hp INTEGER, name TEXT, speed REAL);") == OK);
+	REQUIRE(database->execute("INSERT INTO items (hp, name, speed) VALUES (5, 'Sword', 1.5);") == OK);
+	database->close();
+
+	Ref<SQLiteDatabaseDockRows> rows;
+	rows.instantiate();
+	REQUIRE(rows->load(path, "items") == OK);
+	const int hp = rows->get_table()->find_column("hp");
+	const int name = rows->get_table()->find_column("name");
+	const int speed = rows->get_table()->find_column("speed");
+	REQUIRE(hp >= 0);
+	CHECK_FALSE(rows->set_cell(0, hp, "abc"));
+	CHECK(rows->get_refused_message().contains("abc"));
+	CHECK(rows->get_refused_message().contains("INTEGER"));
+	CHECK(int64_t(rows->get_table()->get_cell(0, hp)) == 5); // The cell keeps its old value.
+	CHECK(rows->get_pending_count() == 0);
+	CHECK_FALSE(rows->set_cell(0, speed, "fast"));
+	CHECK_FALSE(rows->get_refused_message().is_empty());
+
+	CHECK(rows->set_cell(0, hp, "12"));
+	CHECK(rows->get_refused_message().is_empty());
+	CHECK(rows->get_table()->get_cell(0, hp) == Variant(int64_t(12)));
+	CHECK(rows->set_cell(0, name, 42)); // A number into a text column is stored as text.
+	CHECK(rows->get_table()->get_cell(0, name) == Variant("42"));
+
+	// A paste takes the values that fit and names the one it left out.
+	CHECK(rows->set_cells(PackedInt32Array({ 0, 0 }), PackedInt32Array({ hp, speed }), Array{ "x1", "2.5" }));
+	CHECK(rows->get_refused_message().contains("x1"));
+	CHECK(double(rows->get_table()->get_cell(0, speed)) == doctest::Approx(2.5));
+
+	database.instantiate();
+	REQUIRE(database->open(path, SQLiteDatabase::OPEN_MODE_READ_WRITE) == OK);
+	REQUIRE(database->begin_transaction() == OK);
+	String message;
+	REQUIRE_MESSAGE(rows->write(database, message) == OK, message);
+	REQUIRE(database->commit() == OK);
+	const Dictionary stored = database->query("SELECT typeof(name) AS kind, name FROM items;")[0];
+	CHECK(stored["kind"] == "text");
+	CHECK(stored["name"] == "42");
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A script is one transaction: an error keeps nothing and names the statement (#877 Y5, Y6)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_script.db");
+	REQUIRE(database->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL);") == OK);
+	SQLiteDatabaseDockSchema::ScriptResult result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("INSERT INTO t (v) VALUES ('a'); INSERT INTO t (v) VALUES (NULL); INSERT INTO t (v) VALUES ('c');"));
+	CHECK_FALSE(result.error.is_empty());
+	CHECK(result.error.contains("2"));
+	CHECK(result.error.contains("NULL"));
+	CHECK(database->query("SELECT * FROM t;").is_empty());
+	CHECK_FALSE(database->is_in_transaction());
+
+	// BEGIN and COMMIT of the script cannot split it: the error still rolls back everything.
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("BEGIN; INSERT INTO t (v) VALUES ('a'); COMMIT; INSERT INTO t (v) VALUES (NULL);"));
+	CHECK_FALSE(result.error.is_empty());
+	CHECK(database->query("SELECT * FROM t;").is_empty());
+
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("BEGIN; INSERT INTO t (v) VALUES ('a'); INSERT INTO t (v) VALUES ('b'); COMMIT;"));
+	CHECK(result.error.is_empty());
+	CHECK_FALSE(result.has_rows);
+	CHECK(result.changed_rows == 2);
+	CHECK(database->query("SELECT * FROM t;").size() == 2);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] Query results: unique column names, pages of 10,000 rows with the total (#877 Y1, Y4)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_pages.db");
+	REQUIRE(database->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);") == OK);
+	REQUIRE(database->execute("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 25000) INSERT INTO t (name) SELECT 'n' || x FROM n;") == OK);
+
+	SQLiteDatabaseDockSchema::ScriptResult result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("SELECT id, id, name AS id FROM t WHERE id <= 2;"));
+	REQUIRE(result.error.is_empty());
+	REQUIRE(result.has_rows);
+	REQUIRE(result.columns.size() == 3);
+	CHECK(result.columns[1] == "id (2)");
+	CHECK(result.columns[2] == "id (3)");
+	CHECK(Dictionary(result.rows[1])["id (3)"] == "n2");
+
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("SELECT id FROM t ORDER BY id;"));
+	REQUIRE(result.has_rows);
+	CHECK(result.total_rows == 25000);
+	CHECK(result.rows.size() == SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE);
+	const SQLiteDatabaseDockSchema::ScriptResult last = SQLiteDatabaseDockSchema::read_page(database, result.result_sql, 20000);
+	REQUIRE(last.error.is_empty());
+	CHECK(last.total_rows == 25000);
+	REQUIRE(last.rows.size() == 5000);
+	CHECK(int64_t(Dictionary(last.rows[0])["id"]) == 20001);
+	database->close();
+}
+
 } // namespace TestSQLiteDatabaseDock
 
 #endif // TOOLS_ENABLED

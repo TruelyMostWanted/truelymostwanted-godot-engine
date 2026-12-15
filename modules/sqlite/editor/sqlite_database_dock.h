@@ -217,6 +217,11 @@ class SQLiteDatabaseDock : public EditorDock {
 	CodeEdit *query_edit = nullptr;
 	SQLiteDatabaseDockGrid *result_grid = nullptr;
 	Label *query_status_label = nullptr;
+	Button *result_previous_button = nullptr;
+	Button *result_next_button = nullptr;
+	String result_sql; // The statement of the shown result, read again for another page.
+	int64_t result_offset = 0;
+	int64_t result_total = 0;
 
 	// Dialogs.
 	SQLiteNewTableDialog *new_table_dialog = nullptr;
@@ -253,6 +258,9 @@ class SQLiteDatabaseDock : public EditorDock {
 	void _refresh_tables(const String &p_select = String());
 	void _refresh_content();
 	void _clear_query_result();
+	void _show_refused(const Ref<SQLiteDatabaseDockRows> &p_rows);
+	void _show_result(const SQLiteDatabaseDockSchema::ScriptResult &p_result, int64_t p_offset, double p_msec);
+	void _result_page(int p_direction);
 	void _refresh_rows_status();
 	void _refresh_columns();
 	void _update_buttons();

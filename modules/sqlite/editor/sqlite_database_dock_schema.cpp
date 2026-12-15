@@ -31,6 +31,7 @@
 #include "sqlite_database_dock_schema.h"
 
 #include "../sqlite_column.h"
+#include "../sqlite_statement.h"
 
 #include "core/string/char_utils.h"
 #include "core/templates/hash_set.h"
@@ -270,6 +271,67 @@ static int _dock_schema_find_name(const String &p_sql, const String &p_name, int
 	return -1;
 }
 
+// Replaces every name of p_table in a trigger body by p_new_table: plain or quoted names, never inside text, comments
+// or after a dot (`new.items` is a column).
+static String _dock_schema_rename_table_in_body(const String &p_body, const String &p_table, const String &p_new_table) {
+	const String table = p_table.to_lower();
+	String out;
+	int i = 0;
+	const int length = p_body.length();
+	auto after_dot = [&]() {
+		for (int k = out.length() - 1; k >= 0; k--) {
+			if (!is_whitespace(out[k])) {
+				return out[k] == '.';
+			}
+		}
+		return false;
+	};
+	while (i < length) {
+		const char32_t c = p_body[i];
+		if (c == '\'') {
+			int end = i + 1;
+			while (end < length && !(p_body[end] == '\'' && (end + 1 >= length || p_body[end + 1] != '\''))) {
+				end += p_body[end] == '\'' ? 2 : 1;
+			}
+			out += p_body.substr(i, end + 1 - i);
+			i = end + 1;
+		} else if (c == '-' && i + 1 < length && p_body[i + 1] == '-') {
+			const int end = p_body.find_char('\n', i);
+			const int stop = end < 0 ? length : end;
+			out += p_body.substr(i, stop - i);
+			i = stop;
+		} else if (c == '/' && i + 1 < length && p_body[i + 1] == '*') {
+			const int end = p_body.find("*/", i + 2);
+			const int stop = end < 0 ? length : end + 2;
+			out += p_body.substr(i, stop - i);
+			i = stop;
+		} else if (c == '"' || c == '`' || c == '[') {
+			const char32_t close = c == '[' ? ']' : c;
+			int end = i + 1;
+			while (end < length && p_body[end] != close) {
+				end++;
+			}
+			const String name = p_body.substr(i + 1, end - i - 1);
+			const bool match = name.to_lower() == table && !after_dot();
+			out += match ? SQLiteDatabaseDockSchema::quote(p_new_table) : p_body.substr(i, end + 1 - i);
+			i = end + 1;
+		} else if (is_ascii_alphabet_char(c) || c == '_') {
+			int end = i + 1;
+			while (end < length && (is_ascii_alphanumeric_char(p_body[end]) || p_body[end] == '_' || p_body[end] == '$')) {
+				end++;
+			}
+			const String word = p_body.substr(i, end - i);
+			const bool match = word.to_lower() == table && !after_dot();
+			out += match ? SQLiteDatabaseDockSchema::quote(p_new_table) : word;
+			i = end;
+		} else {
+			out += c;
+			i++;
+		}
+	}
+	return out;
+}
+
 String SQLiteDatabaseDockSchema::copy_object_sql(const String &p_sql, const String &p_name, const String &p_table, const String &p_new_table) {
 	// `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON table ...` or `CREATE [TEMP] TRIGGER [IF NOT EXISTS] name ... ON table ...`.
 	const int name_hit = _dock_schema_find_name(p_sql, p_name, 0);
@@ -289,7 +351,10 @@ String SQLiteDatabaseDockSchema::copy_object_sql(const String &p_sql, const Stri
 	}
 	const int table_at = table_hit & 0xFFFFF;
 	const int table_end = table_at + (table_hit >> 20);
-	return p_sql.substr(0, name_at) + quote(p_new_table + "_" + p_name) + p_sql.substr(name_end, table_at - name_end) + quote(p_new_table) + p_sql.substr(table_end);
+	// A trigger body that names the original table acts on the copy (#825): `UPDATE items` becomes `UPDATE "items_copy"`.
+	const bool trigger = upper.substr(0, name_at).contains("TRIGGER");
+	const String rest = trigger ? _dock_schema_rename_table_in_body(p_sql.substr(table_end), p_table, p_new_table) : p_sql.substr(table_end);
+	return p_sql.substr(0, name_at) + quote(p_new_table + "_" + p_name) + p_sql.substr(name_end, table_at - name_end) + quote(p_new_table) + rest;
 }
 
 Error SQLiteDatabaseDockSchema::delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message) {
@@ -609,4 +674,109 @@ bool SQLiteDatabaseDockSchema::script_changes_data(const Vector<Statement> &p_st
 		}
 	}
 	return false;
+}
+
+// Steps a prepared statement that returns rows: keeps the page from p_offset and counts every row.
+static Error _dock_schema_read_rows(const Ref<SQLiteDatabase> &p_connection, const Ref<SQLiteStatement> &p_prepared, int64_t p_offset, SQLiteDatabaseDockSchema::ScriptResult &r_result) {
+	const int column_count = p_prepared->get_column_count();
+	r_result.columns.clear();
+	for (int i = 0; i < column_count; i++) {
+		const String base = p_prepared->get_column_name(i);
+		String name = base;
+		for (int n = 2; r_result.columns.has(name); n++) {
+			name = vformat("%s (%d)", base, n);
+		}
+		r_result.columns.push_back(name);
+	}
+	r_result.rows.clear();
+	r_result.total_rows = 0;
+	SQLiteStatement::StepResult step = p_prepared->step();
+	while (step == SQLiteStatement::STEP_RESULT_ROW) {
+		if (r_result.total_rows >= p_offset && r_result.total_rows < p_offset + SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE) {
+			Dictionary row;
+			for (int i = 0; i < column_count; i++) {
+				const Variant value = p_prepared->get_column_value(i);
+				if (value.get_type() != Variant::NIL) {
+					row[r_result.columns[i]] = value;
+				}
+			}
+			r_result.rows.push_back(row);
+		}
+		r_result.total_rows++;
+		step = p_prepared->step();
+	}
+	if (step == SQLiteStatement::STEP_RESULT_ERROR) {
+		r_result.error = p_connection->get_last_error_message();
+		return FAILED;
+	}
+	r_result.has_rows = true;
+	return OK;
+}
+
+SQLiteDatabaseDockSchema::ScriptResult SQLiteDatabaseDockSchema::run_script(const Ref<SQLiteDatabase> &p_connection, const Vector<Statement> &p_statements) {
+	ScriptResult result;
+	ERR_FAIL_COND_V(p_connection.is_null(), result);
+	const bool changes = script_changes_data(p_statements);
+	if (changes && p_connection->begin_transaction() != OK) {
+		result.error = p_connection->get_last_error_message();
+		return result;
+	}
+	for (int i = 0; i < p_statements.size(); i++) {
+		const Statement &statement = p_statements[i];
+		if (statement.transaction) {
+			continue; // The whole script is the transaction.
+		}
+		ScriptResult rows;
+		Ref<SQLiteStatement> prepared = p_connection->prepare(statement.sql);
+		Error err = OK;
+		if (prepared.is_null()) {
+			err = FAILED;
+			rows.error = p_connection->get_last_error_message();
+		} else if (prepared->get_column_count() == 0) {
+			prepared.unref();
+			err = p_connection->execute(statement.sql);
+			if (err != OK) {
+				rows.error = p_connection->get_last_error_message();
+			} else {
+				result.changed_rows += p_connection->get_changes();
+			}
+		} else {
+			err = _dock_schema_read_rows(p_connection, prepared, 0, rows);
+			if (err == OK) {
+				const int64_t changed = result.changed_rows;
+				result = rows;
+				result.changed_rows = changed;
+				result.result_sql = statement.sql;
+			}
+		}
+		if (err != OK) {
+			if (p_connection->is_in_transaction()) {
+				p_connection->rollback();
+			}
+			const String sql = statement.sql.strip_edges();
+			result = ScriptResult();
+			result.error = vformat(TTR("Statement %d failed, nothing of the script was kept: %s\n%s"), i + 1, rows.error, sql.length() > 80 ? sql.substr(0, 80) + U"…" : sql);
+			return result;
+		}
+	}
+	if (p_connection->is_in_transaction() && p_connection->commit() != OK) {
+		result = ScriptResult();
+		result.error = p_connection->get_last_error_message();
+		p_connection->rollback();
+	}
+	return result;
+}
+
+SQLiteDatabaseDockSchema::ScriptResult SQLiteDatabaseDockSchema::read_page(const Ref<SQLiteDatabase> &p_connection, const String &p_sql, int64_t p_offset) {
+	ScriptResult result;
+	ERR_FAIL_COND_V(p_connection.is_null(), result);
+	const Ref<SQLiteStatement> prepared = p_connection->prepare(p_sql);
+	if (prepared.is_null() || prepared->get_column_count() == 0) {
+		result.error = p_connection->get_last_error_message();
+		return result;
+	}
+	if (_dock_schema_read_rows(p_connection, prepared, MAX<int64_t>(p_offset, 0), result) == OK) {
+		result.result_sql = p_sql;
+	}
+	return result;
 }

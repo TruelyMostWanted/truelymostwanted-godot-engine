@@ -120,6 +120,7 @@ Error SQLiteDatabaseDockRows::load(const String &p_path, const String &p_table) 
 	key_columns.clear();
 	sql_names.clear();
 	read_only_columns.clear();
+	affinities.clear();
 	stored = Array();
 	origin.clear();
 	undo_stack.clear();
@@ -158,7 +159,8 @@ Error SQLiteDatabaseDockRows::load(const String &p_path, const String &p_table) 
 		for (int i = 0; i < info.size(); i++) {
 			const Dictionary column = info[i];
 			sql_names.push_back(column["name"]);
-			types.push_back(_dock_rows_type(SQLiteColumn::get_affinity_for_type(column["type"])));
+			affinities.push_back(SQLiteColumn::get_affinity_for_type(column["type"]));
+			types.push_back(_dock_rows_type(affinities[affinities.size() - 1]));
 			select.push_back(SQLiteDatabaseDockSchema::quote(column["name"]));
 			if (key_columns.is_empty()) {
 				order.push_back(itos(i + 1)); // A view: by all its columns.
@@ -284,8 +286,58 @@ void SQLiteDatabaseDockRows::_do_action(const Action &p_action) {
 	_changed();
 }
 
+String SQLiteDatabaseDockRows::convert_value(int p_column, const Variant &p_value, Variant &r_value) const {
+	r_value = p_value;
+	if (p_value.get_type() == Variant::NIL || p_column < 0 || p_column >= int(affinities.size())) {
+		return String();
+	}
+	const String text = p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME ? String(p_value).strip_edges() : String();
+	const bool is_text = p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME;
+	switch (affinities[p_column]) {
+		case SQLiteColumn::AFFINITY_INTEGER: {
+			if (p_value.get_type() == Variant::INT || p_value.get_type() == Variant::BOOL) {
+				r_value = int64_t(p_value);
+				return String();
+			}
+			if (p_value.get_type() == Variant::FLOAT && double(p_value) == Math::floor(double(p_value))) {
+				r_value = int64_t(double(p_value));
+				return String();
+			}
+			if (is_text && text.is_valid_int()) {
+				r_value = text.to_int();
+				return String();
+			}
+			return vformat(TTR("\"%s\" is not a whole number: the column \"%s\" is INTEGER. Nothing was changed."), is_text ? String(p_value) : p_value.stringify(), sql_names[p_column]);
+		}
+		case SQLiteColumn::AFFINITY_REAL: {
+			if (p_value.get_type() == Variant::INT || p_value.get_type() == Variant::FLOAT) {
+				r_value = double(p_value);
+				return String();
+			}
+			if (is_text && (text.is_valid_float() || text.is_valid_int())) {
+				r_value = text.to_float();
+				return String();
+			}
+			return vformat(TTR("\"%s\" is not a number: the column \"%s\" is REAL. Nothing was changed."), is_text ? String(p_value) : p_value.stringify(), sql_names[p_column]);
+		}
+		case SQLiteColumn::AFFINITY_TEXT: {
+			if (p_value.get_type() != Variant::PACKED_BYTE_ARRAY) {
+				r_value = is_text ? String(p_value) : p_value.stringify(); // `42` stays the text "42".
+			}
+			return String();
+		}
+		default:
+			return String(); // NUMERIC and BLOB columns take any value, as SQLite does.
+	}
+}
+
 bool SQLiteDatabaseDockRows::set_cell(int p_row, int p_column, const Variant &p_value, bool p_present) {
 	ERR_FAIL_COND_V(p_row < 0 || p_row >= table->get_row_count() || p_column < 0 || p_column >= table->get_column_count(), false);
+	Variant value = p_value;
+	refused_message = p_present ? convert_value(p_column, p_value, value) : String();
+	if (!refused_message.is_empty()) {
+		return false; // The cell keeps its old value.
+	}
 	Step step;
 	step.kind = Step::KIND_CELL;
 	step.row = p_row;
@@ -293,7 +345,7 @@ bool SQLiteDatabaseDockRows::set_cell(int p_row, int p_column, const Variant &p_
 	step.old_present = table->has_cell(p_row, p_column);
 	step.old_value = step.old_present ? table->get_cell(p_row, p_column) : Variant();
 	step.new_present = p_present;
-	step.new_value = p_value;
+	step.new_value = value;
 	if (step.old_present == step.new_present && (!step.old_present || (step.old_value.get_type() == step.new_value.get_type() && step.old_value == step.new_value))) {
 		return false;
 	}
@@ -306,6 +358,7 @@ bool SQLiteDatabaseDockRows::set_cell(int p_row, int p_column, const Variant &p_
 
 bool SQLiteDatabaseDockRows::set_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
 	ERR_FAIL_COND_V(p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
+	refused_message = String();
 	Action action;
 	for (int i = 0; i < p_rows.size(); i++) {
 		const int row = p_rows[i];
@@ -319,8 +372,14 @@ bool SQLiteDatabaseDockRows::set_cells(const PackedInt32Array &p_rows, const Pac
 		step.column = column;
 		step.old_present = table->has_cell(row, column);
 		step.old_value = step.old_present ? table->get_cell(row, column) : Variant();
-		step.new_present = p_values[i].get_type() != Variant::NIL;
-		step.new_value = p_values[i];
+		Variant value;
+		const String refused = convert_value(column, p_values[i], value);
+		if (!refused.is_empty()) {
+			refused_message = refused; // A pasted value that does not fit is left out; the others are taken.
+			continue;
+		}
+		step.new_present = value.get_type() != Variant::NIL;
+		step.new_value = value;
 		if (step.old_present == step.new_present && (!step.old_present || (step.old_value.get_type() == step.new_value.get_type() && step.old_value == step.new_value))) {
 			continue;
 		}

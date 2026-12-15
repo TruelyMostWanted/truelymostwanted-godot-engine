@@ -38,6 +38,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -357,7 +358,7 @@ void SQLiteDatabaseDock::_database_selected() {
 
 // A result belongs to the database it ran on: another database starts with an empty Query tab.
 void SQLiteDatabaseDock::_clear_query_result() {
-	result_grid->set_table(Ref<DataTable>());
+	_show_result(SQLiteDatabaseDockSchema::ScriptResult(), 0, 0);
 	query_status_label->set_text(String());
 }
 
@@ -938,10 +939,21 @@ void SQLiteDatabaseDock::_set_page(int p_page) {
 void SQLiteDatabaseDock::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	const Ref<SQLiteDatabaseDockRows> rows = _get_rows(_get_table());
 	rows->set_cell(p_row, p_column, p_value, p_value.get_type() != Variant::NIL);
+	_show_refused(rows);
 }
 
 void SQLiteDatabaseDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	_get_rows(_get_table())->set_cells(p_rows, p_columns, p_values);
+	const Ref<SQLiteDatabaseDockRows> rows = _get_rows(_get_table());
+	rows->set_cells(p_rows, p_columns, p_values);
+	_show_refused(rows);
+}
+
+void SQLiteDatabaseDock::_show_refused(const Ref<SQLiteDatabaseDockRows> &p_rows) {
+	// A value that does not fit the column is refused with the reason; the cell keeps its old value (#877).
+	if (p_rows.is_valid() && !p_rows->get_refused_message().is_empty()) {
+		EditorToaster::get_singleton()->popup_str(p_rows->get_refused_message(), EditorToaster::SEVERITY_WARNING);
+		rows_grid->queue_redraw();
+	}
 }
 
 void SQLiteDatabaseDock::_add_row() {
@@ -1268,69 +1280,9 @@ void SQLiteDatabaseDock::_run_script() {
 		return;
 	}
 
-	// The last statement of the script that returns rows is the result.
-	Ref<DataTable> result;
-	result.instantiate();
-	bool has_result = false;
-	String error;
-	int64_t changed_rows = 0;
+	// The script is one transaction; the last statement that returns rows is the result, one page of it (#877).
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
-	for (const SQLiteDatabaseDockSchema::Statement &statement : statements) {
-		Ref<SQLiteStatement> prepared = connection->prepare(statement.sql);
-		if (prepared.is_null()) {
-			error = connection->get_last_error_message();
-			break;
-		}
-		if (prepared->get_column_count() == 0) {
-			prepared.unref();
-			if (connection->execute(statement.sql) != OK) {
-				error = connection->get_last_error_message();
-				break;
-			}
-			changed_rows += connection->get_changes();
-			continue;
-		}
-		Ref<DataTable> rows_table;
-		rows_table.instantiate();
-		const int column_count = prepared->get_column_count();
-		// A join can give two columns one name (`id`): the later ones are named `id (2)`, ... so every column is shown (#877).
-		PackedStringArray column_names;
-		for (int i = 0; i < column_count; i++) {
-			const String base = prepared->get_column_name(i);
-			String name = base;
-			for (int n = 2; column_names.has(name); n++) {
-				name = vformat("%s (%d)", base, n);
-			}
-			column_names.push_back(name);
-			rows_table->add_column(name, Variant::NIL);
-		}
-		TypedArray<Dictionary> rows;
-		SQLiteStatement::StepResult step = prepared->step();
-		while (step == SQLiteStatement::STEP_RESULT_ROW) {
-			Dictionary row;
-			for (int i = 0; i < column_count; i++) {
-				const Variant value = prepared->get_column_value(i);
-				if (value.get_type() != Variant::NIL) {
-					row[column_names[i]] = value;
-				}
-			}
-			rows.push_back(row);
-			step = prepared->step();
-		}
-		if (step == SQLiteStatement::STEP_RESULT_ERROR) {
-			error = connection->get_last_error_message();
-			break;
-		}
-		rows_table->set_rows(rows);
-		result = rows_table;
-		has_result = true;
-	}
-	if (connection->is_in_transaction()) {
-		connection->rollback();
-		if (error.is_empty()) {
-			error = TTR("The transaction was not committed and was rolled back.");
-		}
-	}
+	const SQLiteDatabaseDockSchema::ScriptResult script_result = SQLiteDatabaseDockSchema::run_script(connection, statements);
 	connection->close();
 	const double msec = (OS::get_singleton()->get_ticks_usec() - start) / 1000.0;
 
@@ -1346,26 +1298,68 @@ void SQLiteDatabaseDock::_run_script() {
 	EditorSettings::get_singleton()->set_project_metadata("sqlite_database_dock", "history", history);
 	_update_history_menu();
 
-	if (!error.is_empty()) {
-		result_grid->set_table(Ref<DataTable>());
-		query_status_label->set_text(error);
-	} else if (has_result) {
-		result_grid->set_table(result);
-		const int count = result->get_row_count();
-		for (int i = 0; i < result->get_column_count(); i++) {
-			result_grid->set_column_width(i, 0);
-			result_grid->set_column_expand(i, true); // Full width, as drawn.
-		}
-		query_status_label->set_text(vformat(TTRN("%d row", "%d rows", count), count) + vformat(U" · %s ms · ", String::num(msec, 1)) + TTR("read-only result"));
-	} else {
-		result_grid->set_table(Ref<DataTable>());
-		query_status_label->set_text(TTR("Done") + (changes ? String(U" · ") + vformat(TTRN("%d row changed", "%d rows changed", (int)changed_rows), (int)changed_rows) : String()) + vformat(U" · %s ms", String::num(msec, 1)));
+	_show_result(script_result, 0, msec);
+	if (script_result.error.is_empty() && !script_result.has_rows) {
+		query_status_label->set_text(TTR("Done") + (changes ? String(U" · ") + vformat(TTRN("%d row changed", "%d rows changed", (int)script_result.changed_rows), (int)script_result.changed_rows) : String()) + vformat(U" · %s ms", String::num(msec, 1)));
 	}
 	if (changes) {
 		// The statement may have changed any table: the rows are read again.
 		database->rows.clear();
 		_refresh_tables(database->table);
 	}
+}
+
+void SQLiteDatabaseDock::_show_result(const SQLiteDatabaseDockSchema::ScriptResult &p_result, int64_t p_offset, double p_msec) {
+	result_sql = p_result.has_rows ? p_result.result_sql : String();
+	result_offset = p_offset;
+	result_total = p_result.has_rows ? p_result.total_rows : 0;
+	result_previous_button->set_visible(result_total > SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE);
+	result_next_button->set_visible(result_total > SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE);
+	result_previous_button->set_disabled(result_offset <= 0);
+	result_next_button->set_disabled(result_offset + SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE >= result_total);
+	if (!p_result.error.is_empty()) {
+		result_grid->set_table(Ref<DataTable>());
+		query_status_label->set_text(p_result.error);
+		return;
+	}
+	if (!p_result.has_rows) {
+		result_grid->set_table(Ref<DataTable>());
+		return;
+	}
+	Ref<DataTable> table;
+	table.instantiate();
+	for (const String &name : p_result.columns) {
+		table->add_column(name, Variant::NIL);
+	}
+	table->set_rows(p_result.rows);
+	result_grid->set_table(table);
+	for (int i = 0; i < table->get_column_count(); i++) {
+		result_grid->set_column_width(i, 0);
+		result_grid->set_column_expand(i, true); // Full width, as drawn.
+	}
+	String text = vformat(TTRN("%d row", "%d rows", (int)result_total), (int)result_total);
+	if (result_total > SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE) {
+		const int64_t last = MIN(result_offset + SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE, result_total);
+		text += vformat(TTR(" · rows %d to %d"), (int)result_offset + 1, (int)last);
+	}
+	query_status_label->set_text(text + vformat(U" · %s ms · ", String::num(p_msec, 1)) + TTR("read-only result"));
+}
+
+void SQLiteDatabaseDock::_result_page(int p_direction) {
+	Database *database = _get_database();
+	if (!database || result_sql.is_empty()) {
+		return;
+	}
+	const int64_t offset = CLAMP(result_offset + p_direction * SQLiteDatabaseDockSchema::RESULT_PAGE_SIZE, int64_t(0), MAX(result_total - 1, int64_t(0)));
+	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
+	if (connection.is_null()) {
+		query_status_label->set_text(TTR("The database can't be opened. It may be busy or locked."));
+		return;
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const SQLiteDatabaseDockSchema::ScriptResult page_result = SQLiteDatabaseDockSchema::read_page(connection, result_sql, offset);
+	connection->close();
+	_show_result(page_result, offset, (OS::get_singleton()->get_ticks_usec() - start) / 1000.0);
 }
 
 // Style, notifications and the tree
@@ -1904,4 +1898,13 @@ void SQLiteDatabaseDock::_build_query_page(VBoxContainer *p_page) {
 	query_status_bar = _make_bar(p_page);
 	query_status_label = memnew(Label);
 	query_status_bar->add_child(query_status_label);
+	// Results of more than RESULT_PAGE_SIZE rows come in pages (#877).
+	result_previous_button = memnew(Button(TTR("Previous Page")));
+	result_previous_button->set_visible(false);
+	result_previous_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_result_page).bind(-1));
+	query_status_bar->add_child(result_previous_button);
+	result_next_button = memnew(Button(TTR("Next Page")));
+	result_next_button->set_visible(false);
+	result_next_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteDatabaseDock::_result_page).bind(1));
+	query_status_bar->add_child(result_next_button);
 }

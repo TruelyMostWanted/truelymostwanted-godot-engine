@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../sqlite_column.h"
 #include "../sqlite_database.h"
 
 #include "core/io/data_table.h"
@@ -68,6 +69,8 @@ class SQLiteDatabaseDockRows : public RefCounted {
 	Vector<String> key_columns; // The primary key, or the rowid name.
 	LocalVector<String> sql_names; // The SQL name of each column of `table`.
 	LocalVector<bool> read_only_columns;
+	LocalVector<SQLiteColumn::Affinity> affinities; // The declared type of each column (#877: a value must fit it).
+	String refused_message;
 	Array stored; // The stored rows: Array of [keys..., values...].
 	LocalVector<int> origin; // The stored row of each table row, -1 for a new row.
 	Ref<DataTable> table;
@@ -113,7 +116,13 @@ public:
 	bool is_column_editable(int p_column) const;
 	bool is_key_column(int p_column) const;
 
-	// Each is one step of the history; false when nothing changed.
+	// Empty when p_value fits the declared type of the column, with the value to store in r_value (`42` into a TEXT
+	// column is the text "42"); else why not (`abc` into an INTEGER column). NULL always fits.
+	String convert_value(int p_column, const Variant &p_value, Variant &r_value) const;
+	// Why the last set_cell() or set_cells() refused a value; empty when it took every value.
+	String get_refused_message() const { return refused_message; }
+
+	// Each is one step of the history; false when nothing changed or the value was refused (convert_value()).
 	bool set_cell(int p_row, int p_column, const Variant &p_value, bool p_present = true);
 	bool set_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
 	// Inserts an empty row at p_at; the cells take the column defaults when saved.
