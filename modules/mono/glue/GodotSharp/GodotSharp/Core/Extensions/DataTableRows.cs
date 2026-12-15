@@ -217,10 +217,10 @@ namespace Godot
                 if (fileType != type)
                 {
                     // The table is private to this object, so it is converted in place.
-                    DataTableValidation? validation = table.SetColumnType(column, type);
-                    if (validation is not null && !validation.IsValid())
+                    DataResult? result = table.SetColumnType(column, type);
+                    if (result is not null && !result.IsOk())
                     {
-                        _warnings.Add($"{typeof(T).Name}.{slots[slot].Name}: {validation.GetIssueCount()} cells do not convert to {type} and give the default of the type (a float column into an integer member converts only whole numbers).");
+                        _warnings.Add($"{typeof(T).Name}.{slots[slot].Name}: {result.GetWarnings().Length} cells do not convert to {type} and give the default of the type (a float column into an integer member converts only whole numbers).");
                     }
                 }
                 // One interop call per column.

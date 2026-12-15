@@ -186,10 +186,10 @@ namespace Godot
                 {
                     source = (DataTable)table.Duplicate();
                 }
-                DataTableValidation? validation = source.SetColumnType(columns[i], member.Type);
-                if (validation is not null && !validation.IsValid())
+                DataResult? result = source.SetColumnType(columns[i], member.Type);
+                if (result is not null && !result.IsOk())
                 {
-                    GD.PushWarning($"{typeof(T).Name}.{member.Name}: {validation.GetIssueCount()} cells do not convert to {member.Type} and keep the default.");
+                    GD.PushWarning($"{typeof(T).Name}.{member.Name}: {result.GetWarnings().Length} cells do not convert to {member.Type} and keep the default.");
                 }
             }
             int rows = source.GetRowCount();
