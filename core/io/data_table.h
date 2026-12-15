@@ -293,6 +293,9 @@ public:
 	static void unregister_row_cursor(const String &p_endings);
 	// The opener of the file ending of `p_path`, or null.
 	static DataTableRowCursorOpen get_row_cursor_opener(const String &p_path);
+	// The layout column of a file column by its exact name, or -1 (C++ only). DataLayout::find_column() also matches
+	// "HP" and "hp", "pos.x" and "pos"; a file may hold both as columns of their own types.
+	static int find_layout_column(const Ref<DataLayout> &p_layout, const String &p_name);
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);

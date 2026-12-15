@@ -103,7 +103,7 @@ void DataTableReader::_sync_columns() {
 }
 
 Variant::Type DataTableReader::_get_column_type(int p_column) const {
-	const int field = layout.is_valid() ? layout->find_column(names[p_column]) : -1;
+	const int field = DataTable::find_layout_column(layout, names[p_column]);
 	if (field != -1) {
 		return Ref<DataLayoutColumn>(layout->get_columns()[field])->get_value_type();
 	}
@@ -168,7 +168,7 @@ bool DataTableReader::is_eof() const {
 TypedArray<DataLayoutColumn> DataTableReader::get_columns() const {
 	TypedArray<DataLayoutColumn> columns;
 	for (uint32_t i = 0; i < names.size(); i++) {
-		const int field = layout.is_valid() ? layout->find_column(names[i]) : -1;
+		const int field = DataTable::find_layout_column(layout, names[i]);
 		Ref<DataLayoutColumn> column;
 		if (field != -1) {
 			column = Ref<DataLayoutColumn>(layout->get_columns()[field])->duplicate();

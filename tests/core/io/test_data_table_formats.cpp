@@ -351,4 +351,43 @@ TEST_CASE("[DataTable][Formats] create_matrix() with duplicate and non-convertib
 	CHECK(bad->find_row("abc") == -1);
 }
 
+TEST_CASE("[DataTable][Formats] Columns that differ in case or after a dot keep their own types under a layout") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("HP", Variant::INT);
+	table->add_column("hp", Variant::FLOAT);
+	table->add_column("pos", Variant::STRING);
+	table->add_column("pos.x", Variant::FLOAT);
+	table->add_row(Dictionary{ { "HP", 7 }, { "hp", 2.5 }, { "pos", "a" }, { "pos.x", 1.5 } });
+	const String path = TestUtils::get_temp_path("case_columns.gdtable");
+	REQUIRE(table->save(path) == OK);
+
+	// The layout names `hp` and `pos` only: `HP` and `pos.x` are other columns of the file.
+	Dictionary types;
+	types["hp"] = Variant::FLOAT;
+	types["pos"] = Variant::STRING;
+	const Ref<DataLayout> layout = TestDataTableFiles::layout_from_types(types);
+	const Ref<DataTable> loaded = TestDataTableFiles::load_table(path, layout);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(loaded->get_row_count() == 1);
+	CHECK(loaded->get_cell(0, loaded->find_column("HP")).get_type() == Variant::INT);
+	CHECK(int(loaded->get_cell(0, loaded->find_column("HP"))) == 7);
+	CHECK(loaded->get_cell(0, loaded->find_column("hp")).get_type() == Variant::FLOAT);
+	CHECK(double(loaded->get_cell(0, loaded->find_column("hp"))) == 2.5);
+	CHECK(String(loaded->get_cell(0, loaded->find_column("pos"))) == "a");
+	CHECK(loaded->get_cell(0, loaded->find_column("pos.x")).get_type() == Variant::FLOAT);
+	CHECK(double(loaded->get_cell(0, loaded->find_column("pos.x"))) == 1.5);
+
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path, layout) == OK);
+	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
+	REQUIRE(columns.size() == 4);
+	CHECK(Ref<DataLayoutColumn>(columns[0])->get_value_type() == Variant::INT);
+	CHECK(Ref<DataLayoutColumn>(columns[1])->get_value_type() == Variant::FLOAT);
+	CHECK(Ref<DataLayoutColumn>(columns[2])->get_value_type() == Variant::STRING);
+	CHECK(Ref<DataLayoutColumn>(columns[3])->get_value_type() == Variant::FLOAT);
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestDataTableFormats

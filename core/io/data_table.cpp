@@ -1616,7 +1616,7 @@ public:
 		cells.resize(column + 1);
 		cells[column].name = p_name;
 		cells[column].type = p_type;
-		const int hint_column = p_type == Variant::NIL && hint.is_valid() ? hint->find_column(p_name) : -1;
+		const int hint_column = p_type == Variant::NIL && hint.is_valid() ? DataTable::find_layout_column(hint, p_name) : -1;
 		if (p_type == Variant::NIL && infer_cells && hint_column == -1) {
 			cells[column].autotype = true;
 			cells[column].from_text = text_cells;
@@ -2384,7 +2384,7 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	}
 	for (uint32_t i = 0; i < p_sink.cells.size(); i++) {
 		const RowSink::Cells &cells = p_sink.cells[i];
-		const int hint_column = p_hint.is_valid() ? p_hint->find_column(cells.name) : -1;
+		const int hint_column = p_hint.is_valid() ? find_layout_column(p_hint, cells.name) : -1;
 		Ref<DataLayoutColumn> field;
 		if (hint_column != -1) {
 			field = Ref<DataLayoutColumn>(p_hint->get_columns()[hint_column])->duplicate();
@@ -2428,7 +2428,7 @@ void DataTable::_take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const
 	const int key_column = key != StringName() ? find_column(key) : -1;
 	if (key_column != -1 && layout.is_valid() && is_key_type(columns[key_column].type)) {
 		// Keys read as text without a type of the schema or the file are int when every key is an int literal (`7`, not `007`).
-		const bool typed = (hint_key != StringName() && p_hint->find_column(key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
+		const bool typed = (hint_key != StringName() && find_layout_column(p_hint, key) != -1) || (p_sink.cells[key_column].type != Variant::NIL && !p_sink.cells[key_column].autotype);
 		if (!typed && infer && columns[key_column].type == Variant::STRING && row_count > 0) {
 			bool ints = true;
 			for (int row = 0; row < row_count && ints; row++) {
@@ -2598,6 +2598,20 @@ void DataTable::unregister_row_cursor(const String &p_endings) {
 	for (const String &ending : p_endings.to_lower().split(",", false)) {
 		row_cursors.erase(ending);
 	}
+}
+
+int DataTable::find_layout_column(const Ref<DataLayout> &p_layout, const String &p_name) {
+	if (p_layout.is_null()) {
+		return -1;
+	}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_valid() && column->get_name() == p_name) {
+			return i;
+		}
+	}
+	return -1;
 }
 
 DataTableRowCursorOpen DataTable::get_row_cursor_opener(const String &p_path) {
