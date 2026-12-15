@@ -1037,7 +1037,10 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its lay
 	}
 	const PackedByteArray before = FileAccess::get_file_as_bytes(path);
 	{
-		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		// The loader takes a `.bin` file only with its layout file next to it (#873), so the file without a layout is made here.
+		Ref<BinaryRecordFile> file;
+		file.instantiate();
+		file->set_path_cache(path);
 		REQUIRE(FileDataTablesDock::is_binary_file(file.ptr()));
 		DockScope scope("JSON", ITEMS);
 		FileDataTablesDock *dock = scope.dock;
@@ -1063,6 +1066,30 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its lay
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(wrong_path);
 }
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A .bin file is a binary table only when its layout file lies next to it, else an ordinary file (#873)") {
+	const String path = TestUtils::get_temp_path("tables_dock_rule.bin");
+	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
+	{
+		const Ref<FileAccess> out = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(out.is_valid());
+		out->store_buffer(PackedByteArray{ 1, 2, 3, 4, 5, 6, 7, 8 }); // A buffer of another kind, as a glTF file has.
+	}
+	// Without the layout file: no table type, no resource.
+	CHECK(ResourceLoader::get_resource_type(path).is_empty());
+	CHECK_FALSE(ResourceLoader::exists(path, "BinaryRecordFile"));
+	ERR_PRINT_OFF;
+	CHECK(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE).is_null());
+	ERR_PRINT_ON;
+	// With it: a binary record file that carries the layout.
+	REQUIRE(ResourceSaver::save(make_binary_layout(), layout_path) == OK);
+	CHECK(ResourceLoader::get_resource_type(path) == "BinaryRecordFile");
+	CHECK(ResourceLoader::exists(path, "BinaryRecordFile"));
+	const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	CHECK(FileDataTablesDock::is_binary_file(file.ptr()));
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved, a file changed on disk is never overwritten, an empty file is a table of 0 rows (#874 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_rows.bin");
 	const String layout_path = BinaryRecordFile::get_default_layout_path(path);

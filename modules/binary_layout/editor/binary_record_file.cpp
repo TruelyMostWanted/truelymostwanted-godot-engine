@@ -196,7 +196,13 @@ Ref<Resource> ResourceFormatLoaderBinaryRecordFile::load(const String &p_path, c
 	if (!FileAccess::exists(p_path)) {
 		return Ref<Resource>();
 	}
-	// Nothing is read here: a `.bin` file of another kind (a glTF buffer) stays a file of its size.
+	if (!FileAccess::exists(BinaryRecordFile::get_default_layout_path(p_path))) {
+		if (r_error) {
+			*r_error = ERR_FILE_UNRECOGNIZED; // No layout file next to it: an ordinary file.
+		}
+		return Ref<Resource>();
+	}
+	// Nothing is read here: the records are read with the layout when the table asks.
 	Ref<BinaryRecordFile> file;
 	file.instantiate();
 	file->set_path_cache(p_original_path.is_empty() ? p_path : p_original_path);
@@ -219,7 +225,11 @@ bool ResourceFormatLoaderBinaryRecordFile::handles_type(const String &p_type) co
 }
 
 String ResourceFormatLoaderBinaryRecordFile::get_resource_type(const String &p_path) const {
-	return p_path.get_extension().to_lower() == "bin" ? "BinaryRecordFile" : String();
+	return recognize_path(p_path) ? "BinaryRecordFile" : String();
+}
+
+bool ResourceFormatLoaderBinaryRecordFile::recognize_path(const String &p_path, const String &p_for_type) const {
+	return ResourceFormatLoader::recognize_path(p_path, p_for_type) && FileAccess::exists(BinaryRecordFile::get_default_layout_path(p_path));
 }
 
 // BinaryFileTable

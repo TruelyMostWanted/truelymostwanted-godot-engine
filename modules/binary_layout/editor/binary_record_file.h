@@ -90,6 +90,9 @@ class ResourceFormatLoaderBinaryRecordFile : public ResourceFormatLoader {
 public:
 	virtual Ref<Resource> load(const String &p_path, const String &p_original_path = "", Error *r_error = nullptr, bool p_use_sub_threads = false, float *r_progress = nullptr, CacheMode p_cache_mode = CACHE_MODE_REUSE) override;
 	virtual void get_recognized_extensions(List<String> *p_extensions) const override;
+	// A `.bin` file is a binary record file only when its layout file `<name>_binary_layout.tres` lies next to it (#873);
+	// every other one (a glTF buffer, an inner file) stays an ordinary file.
+	virtual bool recognize_path(const String &p_path, const String &p_for_type = String()) const override;
 	virtual bool handles_type(const String &p_type) const override;
 	virtual String get_resource_type(const String &p_path) const override;
 	// Binary files are data, like JSON files: no `*.uid` file next to them.
