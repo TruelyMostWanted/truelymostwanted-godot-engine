@@ -279,16 +279,16 @@ bool EditorDataDocument::is_unsaved() const {
 }
 
 void EditorDataDocument::mark_saved() {
-	// Also called by the Script tab after it saved the file: `saved` reaches the docks on every save path.
 	EditorUndoRedoManager *undo_redo = DataTableActions::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		if (undo_redo->has_history(history_id)) {
 			undo_redo->set_history_as_saved(history_id);
 		}
-	} else if (const UndoRedo *history = _get_history()) {
+		return;
+	}
+	if (const UndoRedo *history = _get_history()) {
 		saved_version = history->get_version();
 	}
-	emit_signal(SNAME("saved"));
 }
 
 bool EditorDataDocument::_has_own_path() const {
@@ -315,7 +315,8 @@ Error EditorDataDocument::save() {
 	if (EditorFileSystem::get_singleton()) {
 		EditorFileSystem::get_singleton()->update_file(path);
 	}
-	mark_saved(); // Emits `saved`.
+	mark_saved();
+	emit_signal(SNAME("saved"));
 	return OK;
 }
 

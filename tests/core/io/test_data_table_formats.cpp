@@ -1134,6 +1134,24 @@ TEST_CASE("[DataTable][Formats] INI: sections named item_1, item_2 are the rows 
 	REQUIRE(player.is_valid());
 	CHECK(player->get_table_name() == StringName("player"));
 	CHECK(player->get_row_count() == 1);
+	// Gaps, leading zeros and a bare `[item]` next to the rows: one cell edit changes its line only.
+	for (const String &other : { String("[item_5]\nhp=5\n\n[item_9]\nhp=9\n"), String("[item_01]\nhp=5\n\n[item_02]\nhp=9\n"), String("[item]\nnote=\"all\"\n\n[item_1]\nhp=5\n\n[item_2]\nhp=9\n") }) {
+		INFO(other);
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(other);
+		}
+		Ref<DataTable> rows;
+		rows.instantiate();
+		rows->set_table_name("item");
+		REQUIRE(rows->load(path) == OK);
+		REQUIRE(rows->get_row_count() == 2);
+		rows->set_cell(1, rows->find_column("hp"), 10);
+		REQUIRE(rows->save(path) == OK);
+		CHECK(FileAccess::get_file_as_string(path) == other.replace("hp=9", "hp=10"));
+	}
+
 	// A file that counts from 0 keeps counting from 0.
 	Ref<DataTable> zero = DataTable::create_from_text("[slot_0]\nid=1\n\n[slot_1]\nid=2\n", DataTable::FORMAT_INI);
 	REQUIRE(zero.is_valid());

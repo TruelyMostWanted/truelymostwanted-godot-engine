@@ -129,8 +129,7 @@ public:
 	bool has_undo() const;
 	bool has_redo() const;
 
-	// Unsaved changes: the history is not at the saved step. Save, Save All and the Script tab call mark_saved() after
-	// writing the file; it emits `saved`.
+	// Unsaved changes: the history is not at the saved step. Save and Save All call mark_saved() after writing the file.
 	bool is_unsaved() const;
 	void mark_saved();
 	// Ctrl+S and Save All for a file open only in a dock (U7, U9): emits `flush_requested` (the Script tab and the docks
