@@ -145,6 +145,44 @@ public:
 	virtual ApplyPhase get_apply_phase() const override { return APPLY_PHASE_SERVERS; }
 };
 
+class LegacySlotsSettings : public Settings {
+	GDCLASS(LegacySlotsSettings, Settings);
+
+	Dictionary slots;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_slots", "value"), &LegacySlotsSettings::set_slots);
+		ClassDB::bind_method(D_METHOD("get_slots"), &LegacySlotsSettings::get_slots);
+		ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "slots", PROPERTY_HINT_DICTIONARY_TYPE, "String;LegacyEntry"), "set_slots", "get_slots");
+	}
+
+public:
+	void set_slots(const Dictionary &p_value) { slots = p_value; }
+	Dictionary get_slots() const { return slots; }
+};
+
+// Resources in a dictionary: their INI sections have a key with `/`, `]` and `%` in the section path.
+class LegacySlotsServer : public SettingsServer {
+	GDCLASS(LegacySlotsServer, SettingsServer);
+
+protected:
+	static void _bind_methods() {}
+
+	virtual Ref<Resource> _create_default_settings() const override {
+		Ref<LegacySlotsSettings> default_settings;
+		default_settings.instantiate();
+		return default_settings;
+	}
+
+	virtual void _apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) override {}
+
+public:
+	virtual StringName get_domain() const override { return "legacy_slots"; }
+	virtual int get_format_version() const override { return 1; }
+	virtual ApplyPhase get_apply_phase() const override { return APPLY_PHASE_SERVERS; }
+};
+
 class LegacyListSettings : public Settings {
 	GDCLASS(LegacyListSettings, Settings);
 
@@ -187,6 +225,8 @@ static void register_test_classes() {
 		GDREGISTER_CLASS(LegacyEntry);
 		GDREGISTER_CLASS(LegacyDomainSettings);
 		GDREGISTER_CLASS(LegacyDomainServer);
+		GDREGISTER_CLASS(LegacySlotsSettings);
+		GDREGISTER_CLASS(LegacySlotsServer);
 		GDREGISTER_CLASS(LegacyListSettings);
 		GDREGISTER_CLASS(LegacyListServer);
 		registered = true;
@@ -273,6 +313,13 @@ static void check_domain(LegacyDomainServer *p_server, const String &p_what) {
 	CHECK(bow->get_entry_name() == "bow");
 	CHECK(bow->get_level() == 1);
 	CHECK(bow->get_kind() == 0);
+}
+
+static Dictionary make_slots() {
+	Dictionary slots;
+	slots["a/b"] = make_entry("sword", 3, 2);
+	slots["c]d%e"] = make_entry("bow", 1, 0);
+	return slots;
 }
 
 static void write_text(const String &p_path, const String &p_text) {
@@ -806,6 +853,89 @@ bow,1,0
 sword;3;High
 bow;1;Low
 )LEGACY" },
+	{ "json", "slots", R"LEGACY({
+  "slots": {
+    "a/b": {
+      "$type": "LegacyEntry",
+      "entry_name": "sword",
+      "level": 3,
+      "kind": "High"
+    },
+    "c]d%e": {
+      "$type": "LegacyEntry",
+      "entry_name": "bow",
+      "level": 1,
+      "kind": "Low"
+    }
+  },
+  "metadata/settings_version": 1
+}
+)LEGACY" },
+	{ "ini", "slots", R"LEGACY([root]
+metadata/settings_version=1
+
+[root/slots/a%2Fb]
+$type=LegacyEntry
+entry_name=sword
+level=3
+kind=High
+
+[root/slots/c%5Dd%25e]
+$type=LegacyEntry
+entry_name=bow
+level=1
+kind=Low
+)LEGACY" },
+	{ "xml", "slots", R"LEGACY(<?xml version="1.0" encoding="UTF-8"?>
+<resource>
+  <slots>
+    <entry key="a/b" type="LegacyEntry">
+      <entry_name>sword</entry_name>
+      <level>3</level>
+      <kind>High</kind>
+    </entry>
+    <entry key="c]d%e" type="LegacyEntry">
+      <entry_name>bow</entry_name>
+      <level>1</level>
+      <kind>Low</kind>
+    </entry>
+  </slots>
+  <entry key="metadata/settings_version">1</entry>
+</resource>
+)LEGACY" },
+#ifdef MODULE_TOML_ENABLED
+	{ "toml", "slots", R"LEGACY("metadata/settings_version" = 1
+
+[slots]
+
+[slots."a/b"]
+"$type" = "LegacyEntry"
+entry_name = "sword"
+level = 3
+kind = "High"
+
+[slots."c]d%e"]
+"$type" = "LegacyEntry"
+entry_name = "bow"
+level = 1
+kind = "Low"
+)LEGACY" },
+#endif
+#ifdef MODULE_YAML_ENABLED
+	{ "yaml", "slots", R"LEGACY(slots:
+  a/b:
+    $type: LegacyEntry
+    entry_name: sword
+    level: 3
+    kind: High
+  c]d%e:
+    $type: LegacyEntry
+    entry_name: bow
+    level: 1
+    kind: Low
+metadata/settings_version: 1
+)LEGACY" },
+#endif
 };
 
 static String read_fixture_file(const String &p_path) {
@@ -824,6 +954,16 @@ static String write_domain_file(const String &p_extension, const String &p_varia
 	} else {
 		fill_domain(server);
 	}
+	CHECK(server->save() == OK);
+	memdelete(server);
+	return read_fixture_file(path);
+}
+
+static String write_slots_file(const String &p_extension) {
+	const String path = temp_file("write_slots." + p_extension);
+	LegacySlotsServer *server = memnew(LegacySlotsServer);
+	server->set_file_path(path);
+	server->set_value("slots", make_slots());
 	CHECK(server->save() == OK);
 	memdelete(server);
 	return read_fixture_file(path);
@@ -861,6 +1001,14 @@ TEST_CASE("[SettingsServer][LegacyFiles] The bytes written with the default sett
 	extensions.push_back("yaml");
 #endif
 	for (const String &extension : extensions) {
+		const Fixture *slots_fixture = find_fixture(extension, "slots");
+		if (slots_fixture != nullptr) {
+			// Section paths with `/`, `]` and `%` in a key (INI: `[root/slots/a%2Fb]`).
+			LegacySetup inner;
+			const String what = extension + " slots";
+			INFO(what);
+			CHECK(write_slots_file(extension) == String(slots_fixture->text));
+		}
 		for (const String &variant : { String("default"), String("changed"), String("tab") }) {
 			const Fixture *fixture = find_fixture(extension, variant);
 			if (fixture == nullptr) {
@@ -903,6 +1051,23 @@ TEST_CASE("[SettingsServer][LegacyFiles] Old settings files read the same values
 			CHECK_MESSAGE(String(server->get_record_value(1, "entry_name")) == "bow", what);
 			CHECK_MESSAGE(int64_t(server->get_record_value(1, "kind")) == 0, what);
 			memdelete(server);
+			continue;
+		}
+		if (String(fixture.variant) == "slots") {
+			LegacySlotsServer *slots_server = memnew(LegacySlotsServer);
+			slots_server->set_file_path(path);
+			CHECK_MESSAGE(slots_server->load() == OK, what);
+			const Dictionary slots = slots_server->get_value("slots");
+			REQUIRE_MESSAGE(slots.size() == 2, what);
+			const Ref<LegacyEntry> sword = slots.get("a/b", Variant());
+			const Ref<LegacyEntry> bow = slots.get("c]d%e", Variant());
+			REQUIRE_MESSAGE(sword.is_valid(), what);
+			REQUIRE_MESSAGE(bow.is_valid(), what);
+			CHECK_MESSAGE(sword->get_entry_name() == "sword", what);
+			CHECK_MESSAGE(sword->get_kind() == 2, what);
+			CHECK_MESSAGE(bow->get_entry_name() == "bow", what);
+			CHECK_MESSAGE(bow->get_level() == 1, what);
+			memdelete(slots_server);
 			continue;
 		}
 		LegacyDomainServer *server = memnew(LegacyDomainServer);
