@@ -261,6 +261,7 @@ Ref<DataTable> Achievements::to_data_table() const {
 	table->set_table_name(SNAME("achievements"));
 	table->set_row_name(SNAME("achievement"));
 	table->add_column(SNAME("id"), Variant::STRING);
+	table->set_key_column(SNAME("id")); // validate() reports an id that is used twice.
 	table->add_column(SNAME("display_name"), Variant::STRING);
 	table->add_column(SNAME("description"), Variant::STRING);
 	table->add_column(SNAME("icon"), Variant::STRING);

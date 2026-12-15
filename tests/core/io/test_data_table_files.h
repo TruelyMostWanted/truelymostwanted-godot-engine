@@ -65,16 +65,20 @@ inline Ref<DataTable> load_table(const String &p_path, const Ref<DataLayout> &p_
 }
 
 // Reads a CSV, JSON, .gdtable or SQLite file through its row cursor into a table; null on an error.
-inline Ref<DataTable> read_table(const String &p_path) {
+inline Ref<DataTable> read_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>()) {
 	Ref<DataTableReader> reader;
 	reader.instantiate();
-	if (reader->open(p_path) != OK) {
+	if (reader->open(p_path, p_layout) != OK) {
 		return Ref<DataTable>();
 	}
 	Ref<DataTable> table;
 	table.instantiate();
+	if (p_layout.is_valid()) {
+		table->set_layout(p_layout);
+	}
 	while (!reader->is_eof()) {
-		if (reader->read_rows(table, 4096) != OK) {
+		const Error err = reader->read_rows(table, 4096);
+		if (err != OK && err != ERR_FILE_EOF) {
 			return Ref<DataTable>();
 		}
 	}

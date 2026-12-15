@@ -32,8 +32,10 @@
 
 #include "../sqlite_database.h"
 
+#include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
+#include "tests/core/io/test_data_table_files.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -104,6 +106,35 @@ TEST_CASE("[SQLite][DataTableReader] A WITHOUT ROWID table with a key that is no
 	ERR_PRINT_ON;
 	CHECK_FALSE(reader->is_open()); // A read error closes the reader.
 	reader->close();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SQLite][DataTable] A read table finds its rows by the int key") {
+	const String path = _make_database("keys_read.db", "CREATE TABLE t (level INTEGER PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO t VALUES (1, 10); INSERT INTO t VALUES (2, 20);");
+	const Ref<DataTable> table = TestDataTableFiles::read_table(path);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_key_column() == StringName("level"));
+	CHECK(table->get_column_type(table->find_column("level")) == Variant::INT);
+	CHECK(int(table->get_value(1, "hp")) == 10);
+	CHECK(int(table->get_value(2, "hp")) == 20);
+	CHECK(table->find_row(2) == 1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SQLite][DataTable] A layout types a text key of the database as int") {
+	// The database stores the key as TEXT; the layout says it is an int.
+	const String path = _make_database("keys_typed.db", "CREATE TABLE t (level TEXT PRIMARY KEY, hp INTEGER) WITHOUT ROWID; INSERT INTO t VALUES ('1', 10); INSERT INTO t VALUES ('12', 20);");
+	Dictionary types;
+	types["level"] = Variant::INT;
+	types["hp"] = Variant::INT;
+	const Ref<DataLayout> layout = TestDataTableFiles::layout_from_types(types);
+	layout->set_key_column("level");
+	const Ref<DataTable> table = TestDataTableFiles::read_table(path, layout);
+	REQUIRE(table.is_valid());
+	CHECK(table->get_key_column() == StringName("level"));
+	CHECK(table->get_column_type(table->find_column("level")) == Variant::INT);
+	CHECK(table->find_row(12) == 1);
+	CHECK(int(table->get_value(1, "hp")) == 10);
 	DirAccess::remove_absolute(path);
 }
 

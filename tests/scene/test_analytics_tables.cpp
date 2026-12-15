@@ -34,6 +34,8 @@ TEST_FORCE_LINK(test_analytics_tables)
 
 #include "core/config/project_settings.h"
 #include "core/config/project_settings_migration.h"
+#include "core/io/data_result.h"
+#include "core/io/data_table.h"
 #include "scene/resources/achievements.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/statistics.h"
@@ -307,6 +309,38 @@ TEST_CASE("[Achievements] set_from_data_table() skips empty rows and does not ad
 	ERR_PRINT_ON;
 	REQUIRE(achievements->get_entries().size() == 1);
 	CHECK(Ref<Achievement>(achievements->get_entries()[0]) == only_id);
+}
+
+TEST_CASE("[Statistics][Achievements] to_data_table() takes the id as key column, validate() reports an id used twice") {
+	Ref<Statistics> statistics;
+	statistics.instantiate();
+	TypedArray<Statistic> stats;
+	for (int i = 0; i < 2; i++) {
+		Ref<Statistic> statistic;
+		statistic.instantiate();
+		statistic->set_id("kills");
+		stats.push_back(statistic);
+	}
+	statistics->set_entries(stats);
+	const Ref<DataTable> stat_table = statistics->to_data_table();
+	CHECK(stat_table->get_key_column() == StringName("id"));
+	const Ref<DataResult> stat_result = stat_table->validate();
+	REQUIRE(stat_result->get_warnings().size() == 1);
+	CHECK(stat_result->get_warnings()[0] == "Row 2: \"id\": the key \"kills\" is already used by row 1.");
+
+	Ref<Achievements> achievements;
+	achievements.instantiate();
+	TypedArray<Achievement> list;
+	for (const char *id : { "slayer", "first_blood", "slayer" }) {
+		Ref<Achievement> achievement;
+		achievement.instantiate();
+		achievement->set_id(id);
+		list.push_back(achievement);
+	}
+	achievements->set_entries(list);
+	const Ref<DataResult> achievement_result = achievements->to_data_table()->validate();
+	REQUIRE(achievement_result->get_warnings().size() == 1);
+	CHECK(achievement_result->get_warnings()[0] == "Row 3: \"id\": the key \"slayer\" is already used by row 1.");
 }
 
 TEST_CASE("[ProjectSettings] ProjectSettingsMigration moves the old statistics and achievements keys") {

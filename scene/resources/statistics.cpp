@@ -138,6 +138,7 @@ Ref<DataTable> Statistics::to_data_table() const {
 	table->set_table_name(SNAME("statistics"));
 	table->set_row_name(SNAME("statistic"));
 	table->add_column(SNAME("id"), Variant::STRING);
+	table->set_key_column(SNAME("id")); // validate() reports an id that is used twice.
 	table->add_column(SNAME("display_name"), Variant::STRING);
 	table->add_column(SNAME("description"), Variant::STRING);
 	table->add_column(SNAME("value_type"), Variant::STRING);
