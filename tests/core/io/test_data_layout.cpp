@@ -163,6 +163,13 @@ TEST_CASE("[DataLayout] create_from_array: typed, untyped and empty") {
 	record["a"] = 1;
 	records.push_back(record);
 	CHECK(DataLayout::create_from_array(records)->get_column("a")->get_value_type() == Variant::INT);
+
+	// An array typed with a native class has a null typed script: the class name gives the columns, no error.
+	Array stats;
+	stats.set_typed(Variant::OBJECT, "DlStat", Variant());
+	const Ref<DataLayout> stat_layout = DataLayout::create_from_array(stats);
+	REQUIRE(stat_layout.is_valid());
+	CHECK(stat_layout->get_column("hp").is_valid());
 }
 
 TEST_CASE("[DataLayout] Columns are found in any name case, a part by its first segment") {

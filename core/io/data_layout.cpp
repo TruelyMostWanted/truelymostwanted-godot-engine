@@ -32,6 +32,7 @@
 
 #include "core/io/data_mapper.h"
 #include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 
@@ -235,8 +236,9 @@ Ref<DataLayout> DataLayout::create_from_array(const Array &p_array, const Ref<Da
 	if (p_array.is_typed()) {
 		const Variant::Type element = Variant::Type(p_array.get_typed_builtin());
 		if (element == Variant::OBJECT) {
-			const Variant script = p_array.get_typed_script();
-			return create_from_class(script.get_type() == Variant::OBJECT ? script : Variant(String(p_array.get_typed_class_name())), p_options);
+			// A native class gives a null script Object: only a valid script stands for the class.
+			const Ref<Script> script = p_array.get_typed_script();
+			return create_from_class(script.is_valid() ? Variant(script) : Variant(String(p_array.get_typed_class_name())), p_options);
 		}
 		TypedArray<DataLayoutColumn> list;
 		list.push_back(_make_column("value", element));
