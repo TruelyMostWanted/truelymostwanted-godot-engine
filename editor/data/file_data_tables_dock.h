@@ -45,6 +45,7 @@ class Button;
 class ConfirmationDialog;
 class EditorFileDialog;
 class FileDataModeSwitch;
+class FileDataNameList;
 class HBoxContainer;
 class Label;
 class LineEdit;
@@ -152,7 +153,6 @@ private:
 	};
 
 	static inline FileDataTablesDock *singleton = nullptr;
-	static constexpr int MAX_NAME_LENGTH = 30;
 
 	LocalVector<OpenFile> open_files;
 	int current = -1;
@@ -175,8 +175,8 @@ private:
 	Label *tables_head_label = nullptr;
 	LineEdit *files_filter_edit = nullptr;
 	LineEdit *tables_filter_edit = nullptr;
-	Tree *files_tree = nullptr;
-	Tree *tables_tree = nullptr;
+	FileDataNameList *files_tree = nullptr;
+	FileDataNameList *tables_tree = nullptr;
 	Label *files_empty_label = nullptr;
 	PopupMenu *file_menu = nullptr;
 	PopupMenu *table_menu = nullptr;
@@ -315,8 +315,6 @@ public:
 	// Why the dock shows no table for a file: empty, an error with its line (r_hint names the error), an empty CSV
 	// (r_first_column: the dock offers its first column) or no list of records.
 	static String get_no_table_reason(const Ref<Resource> &p_file, String &r_hint, bool &r_first_column);
-	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
-	static String elide_middle(const String &p_text, int p_max);
 	// True when the value converts to the type without losing it (a cell "3" fits int, "five" does not).
 	static bool fits_type(const Variant &p_value, Variant::Type p_type);
 	// The text after a column name: the type, `path` for a file path.

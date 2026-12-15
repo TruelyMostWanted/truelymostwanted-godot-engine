@@ -46,6 +46,7 @@
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_name_list.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
@@ -199,15 +200,6 @@ String FileDataTablesDock::get_no_table_reason(const Ref<Resource> &p_file, Stri
 	}
 	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML.");
 	return TTR("This file holds no table.");
-}
-
-String FileDataTablesDock::elide_middle(const String &p_text, int p_max) {
-	if (p_max < 3 || p_text.length() <= p_max) {
-		return p_text;
-	}
-	const int keep = p_max - 1;
-	const int head = (keep + 1) / 2;
-	return p_text.left(head) + U"…" + p_text.right(keep - head);
 }
 
 bool FileDataTablesDock::fits_type(const Variant &p_value, Variant::Type p_type) {
@@ -1039,7 +1031,7 @@ void FileDataTablesDock::_close_file(int p_index) {
 
 void FileDataTablesDock::_update_files() {
 	files_tree->clear();
-	TreeItem *root = files_tree->create_item();
+	files_tree->create_item();
 	const Color small_color = files_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		const OpenFile &file = open_files[idx];
@@ -1048,12 +1040,9 @@ void FileDataTablesDock::_update_files() {
 		if (!file_filter.is_empty() && !name.containsn(file_filter)) {
 			continue;
 		}
-		TreeItem *item = files_tree->create_item(root);
 		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || _is_binary_modified(file);
-		item->set_text(0, elide_middle(name + (unsaved ? "(*)" : ""), MAX_NAME_LENGTH));
+		TreeItem *item = files_tree->add_row(FileDataNameList::get_file_text(path, unsaved), path.get_base_dir());
 		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
-		item->set_text(1, path.get_base_dir());
-		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		item->set_custom_color(1, small_color);
 		item->set_tooltip_text(0, path);
 		item->set_tooltip_text(1, path);
@@ -1069,7 +1058,7 @@ void FileDataTablesDock::_update_files() {
 
 void FileDataTablesDock::_update_tables() {
 	tables_tree->clear();
-	TreeItem *root = tables_tree->create_item();
+	tables_tree->create_item();
 	const OpenFile *file = _get_file();
 	if (!file) {
 		return;
@@ -1083,11 +1072,8 @@ void FileDataTablesDock::_update_tables() {
 		}
 		const String id = _table_id(location);
 		const int rows = file->tables.has(id) && file->tables[id].is_valid() ? file->tables[id]->get_row_count() : location.row_count;
-		TreeItem *item = tables_tree->create_item(root);
-		item->set_text(0, elide_middle(name, MAX_NAME_LENGTH));
+		TreeItem *item = tables_tree->add_row(name, vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
 		item->set_icon(0, _get_kind_icon("table"));
-		item->set_text(1, vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
-		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		item->set_custom_color(1, small_color);
 		item->set_tooltip_text(0, name);
 		item->set_metadata(0, id);
@@ -2048,20 +2034,6 @@ static LineEdit *_make_filter(Container *p_parent, const String &p_placeholder) 
 	return edit;
 }
 
-static Tree *_make_list() {
-	Tree *tree = memnew(Tree);
-	tree->set_theme_type_variation(SNAME("FileDataList"));
-	tree->set_columns(2);
-	tree->set_hide_root(true);
-	tree->set_column_expand(0, true);
-	tree->set_column_expand(1, false);
-	tree->set_column_custom_minimum_width(1, 90 * EDSCALE);
-	tree->set_select_mode(Tree::SELECT_ROW); // The selection covers the name and the folder or row count.
-	tree->set_allow_rmb_select(true);
-	tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	return tree;
-}
-
 void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	// Files.
 	VBoxContainer *files_pane = memnew(VBoxContainer);
@@ -2074,11 +2046,11 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_head->add_child(files_head_label);
 	files_filter_edit = _make_filter(files_pane, TTR("Filter"));
 	files_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_files_filter_changed));
-	files_tree = _make_list();
+	files_tree = memnew(FileDataNameList(true));
+	files_tree->set_allow_rmb_select(true);
 	files_tree->set_tooltip_text(TTR("The data files I opened. Right-click shows more."));
 	// Files and Tables share the height equally (`tables-dock-view.png`): no minimum height that takes the room of the
 	// Tables list, which showed only about 1.5 rows at the default panel height (#873).
-	files_tree->set_column_custom_minimum_width(1, 110 * EDSCALE);
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
@@ -2102,7 +2074,8 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	tables_head->add_child(tables_head_label);
 	tables_filter_edit = _make_filter(tables_pane, TTR("Filter"));
 	tables_filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTablesDock::_tables_filter_changed));
-	tables_tree = _make_list();
+	tables_tree = memnew(FileDataNameList);
+	tables_tree->set_allow_rmb_select(true);
 	tables_tree->set_tooltip_text(TTR("The lists of records in the selected file. Right-click shows more."));
 	tables_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_tables_selected));
 	tables_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_tables_menu_requested));

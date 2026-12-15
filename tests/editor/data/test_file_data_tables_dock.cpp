@@ -49,18 +49,21 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_name_list.h"
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/settings/editor_command_palette.h"
 #include "scene/gui/button.h"
+#include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/font.h"
 #include "scene/scene_string_names.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For binary_layout.
+#include "modules/modules_enabled.gen.h" // For binary_layout, freetype.
 
 #ifdef MODULE_BINARY_LAYOUT_ENABLED
 #include "modules/binary_layout/binary_layout.h"
@@ -140,15 +143,6 @@ TEST_CASE("[FileDataTablesDock][CSV] Every CSV opens in the Tables dock, a CSV w
 		CHECK(FileDataTablesDock::can_show(csv.ptr()));
 		CHECK(EditorDataDocument::can_open_automatically(csv));
 	}
-}
-
-TEST_CASE("[FileDataTablesDock] Names are cut in the middle") {
-	CHECK(FileDataTablesDock::elide_middle("items.csv", 30) == "items.csv");
-	const String elided = FileDataTablesDock::elide_middle("ed_json_serializer_options_long_name.json", 20);
-	CHECK(elided.length() == 20);
-	CHECK(elided.begins_with("ed_json_se"));
-	CHECK(elided.ends_with("me.json"));
-	CHECK(elided.contains(U"…"));
 }
 
 TEST_CASE("[FileDataTablesDock] A value fits a layout type when it converts") {
@@ -545,6 +539,110 @@ static void load_layout_file(FileDataTablesDock *p_dock, const Ref<Resource> &p_
 	REQUIRE(ResourceSaver::save(p_resource, path) == OK);
 	p_dock->load_layout(path);
 	DirAccess::remove_absolute(path);
+}
+
+// The Tree of a dock with a theme variation and the place among those.
+static Tree *find_tree(Node *p_parent, const StringName &p_variation, int p_index = 0) {
+	for (Node *node : p_parent->iterate_children()) {
+		Tree *tree = Object::cast_to<Tree>(node);
+		if (tree && tree->get_theme_type_variation() == p_variation && p_index-- == 0) {
+			return tree;
+		}
+		tree = find_tree(node, p_variation, p_index);
+		if (tree) {
+			return tree;
+		}
+	}
+	return nullptr;
+}
+
+#ifdef MODULE_FREETYPE_ENABLED
+// The tests have no theme font: a real one, so that the names have a width.
+static void set_list_font(Control *p_list) {
+	Ref<FontFile> font;
+	font.instantiate();
+	REQUIRE(font->load_dynamic_font("thirdparty/fonts/Inter_Regular.woff2") == OK);
+	p_list->add_theme_font_override(SceneStringName(font), font);
+}
+
+// The Files list of a dock shows the only file with its full name, and the two columns fit into the list.
+static void check_file_name(Tree *p_list, float p_width, const String &p_name) {
+	p_list->set_size(Size2(p_width, 200));
+	DockScope::flush();
+	TreeItem *item = p_list->get_root()->get_first_child();
+	REQUIRE(item);
+	REQUIRE(item->get_minimum_size(0).width > 100);
+	CHECK(item->get_text(0) == p_name);
+	CHECK(p_list->get_column_width(0) >= item->get_minimum_size(0).width);
+	CHECK(p_list->get_column_width(0) + p_list->get_column_width(1) <= p_width);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] The Files list shows the full file name, the folder is shortened (#879)") {
+	const String name = "items_data_layout.json";
+	const String long_name = "enemies_of_the_northern_mountains.json";
+	DockScope scope("JSON", ITEMS);
+	FileDataTreeDock *tree_dock = memnew(FileDataTreeDock);
+	SceneTree::get_singleton()->get_root()->add_child(tree_dock);
+	tree_dock->edit(scope.file);
+	for (Control *dock : { (Control *)scope.dock, (Control *)tree_dock }) {
+		Tree *list = find_tree(dock, "FileDataList");
+		REQUIRE(list);
+		set_list_font(list);
+		scope.document()->mark_saved();
+		scope.file->set_path_cache("res://game/content/definitions/" + name);
+		scope.document()->emit_signal(SNAME("text_changed"));
+		DockScope::flush();
+		check_file_name(list, 300, name);
+		CHECK(list->get_root()->get_first_child()->get_tooltip_text(0) == "res://game/content/definitions/" + name);
+		scope.file->set_path_cache("res://game/content/definitions/" + long_name);
+		REQUIRE(scope.document()->commit_text(scope.text() + " ", "Edit")); // Unsaved.
+		DockScope::flush();
+		check_file_name(list, 420, long_name + " (*)");
+	}
+	memdelete(tree_dock);
+}
+
+TEST_CASE("[FileDataNameList][SceneTree][Editor] Only a name wider than the whole list is shortened, and is shown in full again in a wider one (#879)") {
+	const String name = "enemies_of_the_northern_mountains.json (*)";
+	for (const bool trims_notes : { true, false }) {
+		FileDataNameList *list = memnew(FileDataNameList(trims_notes));
+		SceneTree::get_singleton()->get_root()->add_child(list);
+		set_list_font(list);
+		list->create_item();
+		list->add_row(name, "12 rows");
+		TreeItem *item = list->get_root()->get_first_child();
+		check_file_name(list, 520, name);
+		const float width = trims_notes ? 160 : 240;
+		list->set_size(Size2(width, 200));
+		DockScope::flush();
+		const String cut = item->get_text(0);
+		CHECK(cut.contains(U"\u2026"));
+		CHECK(cut.ends_with("(*)"));
+		CHECK(cut.length() > 8);
+		CHECK(list->get_column_width(0) + list->get_column_width(1) <= width);
+		CHECK(list->get_column_width(1) >= (trims_notes ? 0 : item->get_minimum_size(1).width)); // The row count stays whole.
+		check_file_name(list, 520, name);
+		memdelete(list);
+	}
+}
+
+#endif // MODULE_FREETYPE_ENABLED
+
+TEST_CASE("[FileDataTreeDock][SceneTree][Editor] Values of every type have the same alignment (#879)") {
+	DockScope scope("JSON", "{\"config\": {\"count\": 1, \"speed\": 1.5, \"on\": true, \"title\": \"a\"}}");
+	FileDataTreeDock *dock = memnew(FileDataTreeDock);
+	SceneTree::get_singleton()->get_root()->add_child(dock);
+	dock->edit(scope.file, "config");
+	DockScope::flush();
+	Tree *table = find_tree(dock, "FileDataAttributeTable");
+	REQUIRE(table);
+	int rows = 0;
+	for (TreeItem *item = table->get_root()->get_first_child(); item; item = item->get_next()) {
+		CHECK_MESSAGE(item->get_text_alignment(2) == HORIZONTAL_ALIGNMENT_LEFT, item->get_text(0));
+		rows++;
+	}
+	CHECK(rows == 4);
+	memdelete(dock);
 }
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table read-only; sort and filter change the view only (#874 A1)") {

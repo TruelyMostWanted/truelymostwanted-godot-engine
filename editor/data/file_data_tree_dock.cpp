@@ -39,6 +39,7 @@
 #include "editor/data/data_transfer_request.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/file_data_mode_switch.h"
+#include "editor/data/file_data_name_list.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_model.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -231,39 +232,9 @@ void FileDataTreeDock::_file_menu_pressed(int p_id) {
 	}
 }
 
-void FileDataTreeDock::_files_resized() {
-	_update_names();
-}
-
-void FileDataTreeDock::_update_names() {
-	if (!files_tree || !files_tree->get_root()) {
-		return;
-	}
-	const Ref<Font> font = files_tree->get_theme_font(SceneStringName(font));
-	const int font_size = files_tree->get_theme_font_size(SceneStringName(font_size));
-	// The room of the name: the column minus the icon and the paddings. A name that does not fit is shortened in the middle.
-	const float available = files_tree->get_column_width(0) - 36 * EDSCALE;
-	for (TreeItem *item = files_tree->get_root()->get_first_child(); item; item = item->get_next()) {
-		const int index = item->get_metadata(0);
-		if (index < 0 || index >= (int)open_files.size()) {
-			continue;
-		}
-		const OpenFile &file = open_files[index];
-		String name = _file_path_of(file.resource).get_file();
-		if (file.document.is_valid() && file.document->is_unsaved()) {
-			name += " (*)";
-		}
-		const float width = font->get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
-		if (available > 0 && width > available) {
-			name = FileDataTreeModel::elide_middle(name, MAX(int(name.length() * available / width), 5));
-		}
-		item->set_text(0, name);
-	}
-}
-
 void FileDataTreeDock::_update_files() {
 	files_tree->clear();
-	TreeItem *root = files_tree->create_item();
+	files_tree->create_item();
 	const String filter = files_filter->get_text().to_lower();
 	const Ref<Texture2D> icon = get_editor_theme_icon(SNAME("FileDataKind"));
 	for (int i = 0; i < (int)open_files.size(); i++) {
@@ -271,22 +242,18 @@ void FileDataTreeDock::_update_files() {
 		if (!filter.is_empty() && !path.get_file().to_lower().contains(filter)) {
 			continue;
 		}
-		TreeItem *item = files_tree->create_item(root);
+		const Ref<EditorDataDocument> &document = open_files[i].document;
+		TreeItem *item = files_tree->add_row(FileDataNameList::get_file_text(path, document.is_valid() && document->is_unsaved()), path.get_base_dir());
 		item->set_metadata(0, i);
-		item->set_text(0, path.get_file());
 		item->set_icon(0, icon);
 		item->set_icon_modulate(0, _get_kind_color(path));
 		item->set_tooltip_text(0, path);
-		item->set_text(1, path.get_base_dir());
-		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 		item->set_custom_color(1, _get_color(SNAME("text_dim")));
-		item->set_text_overrun_behavior(1, TextServer::OVERRUN_TRIM_ELLIPSIS);
 		item->set_tooltip_text(1, path);
 		if (i == current) {
 			item->select(0);
 		}
 	}
-	_update_names();
 }
 
 // Nodes
@@ -521,7 +488,6 @@ void FileDataTreeDock::_update_attributes() {
 		item->set_text(2, value_text);
 		item->set_tooltip_text(2, value_text);
 		if (attribute.type == Variant::INT || attribute.type == Variant::FLOAT) {
-			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 			item->set_custom_color(2, _get_color(SNAME("number")));
 		} else if (attribute.type == Variant::NIL) {
 			item->set_custom_color(2, _get_color(SNAME("text_dim")));
@@ -801,6 +767,14 @@ void FileDataTreeDock::_layout_menu_id_pressed(int p_id) {
 		_store_layouts(*file);
 		_update_attributes();
 	} else {
+		if (!layout_dialog) {
+			layout_dialog = memnew(EditorFileDialog);
+			layout_dialog->set_title(TTR("Load DataLayout"));
+			layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+			layout_dialog->add_filter("*.tres, *.res", TTR("DataLayout"));
+			layout_dialog->connect("file_selected", callable_mp(this, &FileDataTreeDock::_layout_file_selected));
+			add_child(layout_dialog);
+		}
 		layout_dialog->popup_file_dialog();
 	}
 }
@@ -1252,7 +1226,6 @@ void FileDataTreeDock::_apply_style() {
 		edit->set_theme_type_variation(SNAME("FileDataLineEdit"));
 	}
 	name_type->set_theme_type_variation(SNAME("FileDataOptionButton"));
-	files_tree->set_theme_type_variation(SNAME("FileDataList"));
 	nodes_tree->set_theme_type_variation(SNAME("FileDataNodeList"));
 	attribute_tree->set_theme_type_variation(SNAME("FileDataAttributeTable"));
 	for (PanelContainer *bar : { files_head, nodes_head, toolbar }) {
@@ -1417,18 +1390,9 @@ FileDataTreeDock::FileDataTreeDock() {
 	files_row->add_child(files_head_label);
 	files_filter = _make_filter(files_pane);
 	files_filter->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_filter_changed));
-	files_tree = memnew(Tree);
-	files_tree->set_columns(2);
-	files_tree->set_hide_root(true);
-	files_tree->set_column_expand(0, true);
-	files_tree->set_column_expand(1, false);
-	files_tree->set_column_custom_minimum_width(1, 100 * EDSCALE);
-	files_tree->set_column_clip_content(0, true);
-	files_tree->set_select_mode(Tree::SELECT_ROW);
-	files_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	files_tree = memnew(FileDataNameList(true));
 	files_tree->connect("item_selected", callable_mp(this, &FileDataTreeDock::_file_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTreeDock::_file_mouse_selected));
-	files_tree->connect(SceneStringName(resized), callable_mp(this, &FileDataTreeDock::_files_resized));
 	files_pane->add_child(files_tree);
 
 	VBoxContainer *nodes_pane = memnew(VBoxContainer);
@@ -1528,12 +1492,6 @@ FileDataTreeDock::FileDataTreeDock() {
 	layout_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_layout_menu_id_pressed));
 	tools->add_child(layout_button);
 
-	layout_dialog = memnew(EditorFileDialog);
-	layout_dialog->set_title(TTR("Load DataLayout"));
-	layout_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
-	layout_dialog->add_filter("*.tres, *.res", TTR("DataLayout"));
-	layout_dialog->connect("file_selected", callable_mp(this, &FileDataTreeDock::_layout_file_selected));
-	add_child(layout_dialog);
 	search_edit = memnew(LineEdit);
 	search_edit->set_placeholder(TTR("Search"));
 	search_edit->set_tooltip_text(TTR("Shows the attributes whose name or value contains the text. Enter goes to the next node that has it."));
@@ -1657,7 +1615,9 @@ FileDataTreeDock::FileDataTreeDock() {
 	name_message = memnew(Label);
 	name_box->add_child(name_message);
 
-	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &FileDataTreeDock::_filesystem_changed));
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &FileDataTreeDock::_filesystem_changed));
+	}
 
 	_update_state();
 }

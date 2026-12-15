@@ -44,6 +44,7 @@ class Button;
 class ConfirmationDialog;
 class EditorFileDialog;
 class FileDataModeSwitch;
+class FileDataNameList;
 class Label;
 class LineEdit;
 class MenuButton;
@@ -121,7 +122,7 @@ class FileDataTreeDock : public EditorDock {
 	PanelContainer *files_head = nullptr;
 	Label *files_head_label = nullptr;
 	LineEdit *files_filter = nullptr;
-	Tree *files_tree = nullptr;
+	FileDataNameList *files_tree = nullptr;
 	PanelContainer *nodes_head = nullptr;
 	Label *nodes_head_label = nullptr;
 	Button *node_add_button = nullptr;
@@ -181,7 +182,6 @@ class FileDataTreeDock : public EditorDock {
 	void _file_selected();
 	void _file_mouse_selected(const Vector2 &p_position, int p_button);
 	void _file_menu_pressed(int p_id);
-	void _files_resized();
 	void _filter_changed(const String &p_text) { _queue_update(); }
 
 	void _update_files();
@@ -203,7 +203,6 @@ class FileDataTreeDock : public EditorDock {
 	void _update_status();
 	void _update();
 	void _queue_update();
-	void _update_names();
 
 	void _search_changed(const String &p_text);
 	void _search_submitted(const String &p_text);
