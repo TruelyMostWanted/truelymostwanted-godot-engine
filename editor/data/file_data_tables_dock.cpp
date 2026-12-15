@@ -34,6 +34,8 @@
 #include "core/input/input_event.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_operation.h"
+#include "core/io/file_access.h"
+#include "core/io/ini_format.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -170,6 +172,68 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 	}
 	const Ref<TextDataFile> data = make_data(file);
 	return data.is_valid() && !DataFileTable::find_tables(data).is_empty();
+}
+
+// A file with nothing in it: `[]`, `{}`, a scalar, an empty INI, an empty or broken text.
+static bool _holds_nothing(const TextDataFile *p_data) {
+	if (!p_data->get_error_message().is_empty()) {
+		return true;
+	}
+	if (const INI *ini = Object::cast_to<INI>(p_data)) {
+		return ini->get_sections().is_empty(); // Keys before the first section are the section "".
+	}
+	const Variant data = p_data->get_data();
+	if (data.get_type() == Variant::ARRAY) {
+		return Array(data).is_empty();
+	}
+	if (data.get_type() == Variant::DICTIONARY) {
+		return Dictionary(data).is_empty();
+	}
+	return !Object::cast_to<CSV>(p_data); // A scalar; an empty CSV is a table without columns.
+}
+
+bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
+	// A nested file opens in the Tree dock only; it can still be shown here on request. Every other data file opens here,
+	// also one without a table (`[]`, `{}`, a scalar, an empty file): the dock says why it shows no table instead of
+	// keeping the previous file (#873).
+	const TextFile *file = Object::cast_to<TextFile>(p_object);
+	const TextDataFile *data = Object::cast_to<TextDataFile>(p_object);
+	if (!file || (data && !EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))))) {
+		return false;
+	}
+	if (data && _holds_nothing(data)) {
+		return true; // Also when the Tree dock opens it: this dock says why it holds no table (#874 T9).
+	}
+	if (FileDataTreeDock::can_open_automatically(p_object)) {
+		return false;
+	}
+	return can_show(p_object) || data;
+}
+
+String FileDataTablesDock::get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column) {
+	r_first_column = false;
+	if (p_file.is_null() || p_data.is_null()) {
+		r_hint = String();
+		return TTR("This file holds no table.");
+	}
+	const String error = p_data->get_error_message();
+	const bool is_csv = Object::cast_to<CSV>(p_data.ptr()) != nullptr;
+	if (!is_csv && p_file->get_text().strip_edges().is_empty()) {
+		r_hint = TTR("Write a list of records in the script editor to make a table.");
+		return TTR("This file is empty.");
+	}
+	if (!error.is_empty()) {
+		const int line = p_data->get_error_line();
+		r_hint = error + "\n" + TTR("Fix it in the script editor.");
+		return line > 0 ? vformat(TTR("The text has an error in line %d."), line + (p_data->is_class("JSON") ? 1 : 0)) : TTR("The text has an error.");
+	}
+	if (is_csv && p_file->get_text().strip_edges().is_empty()) {
+		r_hint = TTR("Add its first column to start a table. The first line of a CSV file holds the column names.");
+		r_first_column = true;
+		return TTR("This CSV file is empty.");
+	}
+	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML.");
+	return TTR("This file holds no table.");
 }
 
 String FileDataTablesDock::elide_middle(const String &p_text, int p_max) {
@@ -327,7 +391,11 @@ Ref<DataFileTable> FileDataTablesDock::_get_table() const {
 	if (!file || file->too_large || !file->tables.has(file->table_id)) {
 		return Ref<DataFileTable>();
 	}
-	return file->tables[file->table_id];
+	const Ref<DataFileTable> table = file->tables[file->table_id];
+	if (table.is_valid() && table->get_column_count() == 0 && table->get_location().kind == SNAME("csv")) {
+		return Ref<DataFileTable>(); // An empty CSV: its first column comes first (#874 A8), no row without a column.
+	}
+	return table;
 }
 
 bool FileDataTablesDock::_is_edit_mode() const {
@@ -820,21 +888,15 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (file->too_large) {
-		_show_empty(TTR("This file is too large to show here."), vformat(TTR("The Tables dock shows files up to %s. Open the file in the script editor, or split it into smaller files."), String::humanize_size(DataFileTable::AUTO_OPEN_SIZE)), false);
+		const String path = file->file->get_path();
+		const int64_t size = path.is_resource_file() && FileAccess::exists(path) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
+		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s. Open the file in the script editor, or split it into smaller files."), String::humanize_size(DataFileTable::AUTO_OPEN_SIZE)), false);
 		return;
 	}
-	const String error = file->data->get_error_message();
-	const bool is_csv = Object::cast_to<CSV>(file->data.ptr()) != nullptr;
-	if (!is_csv && file->file->get_text().strip_edges().is_empty()) {
-		_show_empty(TTR("This file is empty."), TTR("Write a list of records in the script editor to make a table."), false);
-	} else if (!error.is_empty()) {
-		const int line = file->data->get_error_line();
-		_show_empty(line > 0 ? vformat(TTR("The text has an error in line %d."), line + (file->data->is_class("JSON") ? 1 : 0)) : TTR("The text has an error."), error + "\n" + TTR("Fix it in the script editor."), false);
-	} else if (is_csv && file->file->get_text().strip_edges().is_empty()) {
-		_show_empty(TTR("This CSV file is empty."), TTR("Add its first column to start a table. The first line of a CSV file holds the column names."), true);
-	} else {
-		_show_empty(TTR("This file holds no table."), TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML."), false);
-	}
+	String hint;
+	bool first_column = false;
+	const String reason = get_no_table_reason(file->file, file->data, hint, first_column);
+	_show_empty(reason, hint, first_column);
 }
 
 void FileDataTablesDock::_update_toolbar() {
@@ -969,6 +1031,10 @@ void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return;
 	}
+	if (table->has_cell(p_row, p_column) && _is_nested(table->get_cell(p_row, p_column))) {
+		_set_message(TTR("A nested value is edited in the Tree dock."));
+		return;
+	}
 	if (table->is_cell_read_only(p_row, p_column)) {
 		_set_message(TTR("This cell is read-only."));
 		return;
@@ -999,7 +1065,7 @@ void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 	PackedInt32Array columns;
 	Array values;
 	for (int i = 0; i < p_rows.size(); i++) {
-		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i])) {
+		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i]) && !(table->has_cell(p_rows[i], p_columns[i]) && _is_nested(table->get_cell(p_rows[i], p_columns[i])))) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
@@ -1076,9 +1142,22 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_RENAME:
 			DataTableActions::rename_column(file->history_id, table, p_column, StringName(p_value));
 			break;
-		case DataTableGrid::COLUMN_ACTION_RETYPE:
-			DataTableActions::retype_column(file->history_id, table, p_column, Variant::Type(int(p_value)));
-			break;
+		case DataTableGrid::COLUMN_ACTION_RETYPE: {
+			// With a DataLayout the layout declares the type: its column follows, else the next reload would take the old
+			// type back from it (#823 decision of 2026-12-15). Cells that do not convert are cleared in one undo step.
+			const Variant::Type type = Variant::Type(int(p_value));
+			const Ref<DataLayoutColumn> layout_column = file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(p_column))) : Ref<DataLayoutColumn>();
+			if (layout_column.is_valid() && layout_column->get_value_type() != type) {
+				layout_column->set_value_type(type);
+				const Ref<DataTableSchema> schema = layout_to_schema(file->layout);
+				for (const KeyValue<String, Ref<DataFileTable>> &kv : file->tables) {
+					if (kv.value.is_valid()) {
+						kv.value->set_hint_schema(schema);
+					}
+				}
+			}
+			DataTableActions::retype_column(file->history_id, table, p_column, type);
+		} break;
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
@@ -1348,12 +1427,48 @@ void FileDataTablesDock::_layout_file_selected(const String &p_path) {
 		_set_layout(*file, layout, p_path);
 		return;
 	}
-	const Ref<DataLayout> layout = ResourceLoader::load(p_path);
+	load_layout(p_path);
+}
+
+void FileDataTablesDock::load_layout(const String &p_path) {
+	OpenFile *file = _get_file();
+	if (!file) {
+		return;
+	}
+	const Ref<DataLayout> layout = ResourceLoader::exists(p_path) ? Ref<DataLayout>(ResourceLoader::load(p_path)) : Ref<DataLayout>();
 	if (layout.is_null()) {
-		EditorToaster::get_singleton()->popup_str(TTR("This file is no DataLayout."), EditorToaster::SEVERITY_WARNING);
+		_set_message(vformat(TTR("%s is no DataLayout."), p_path.get_file()));
+		return;
+	}
+	const Ref<DataFileTable> table = _get_table();
+	bool fits = false;
+	for (int column = 0; table.is_valid() && column < table->get_column_count() && !fits; column++) {
+		fits = layout->get_column(String(table->get_column_name(column))).is_valid();
+	}
+	if (!fits) {
+		_set_message(vformat(TTR("%s has no columns to take."), p_path.get_file()));
 		return;
 	}
 	_set_layout(*file, layout, p_path);
+}
+
+Ref<DataLayout> FileDataTablesDock::get_layout() const {
+	const OpenFile *file = _get_file();
+	return file ? file->layout : Ref<DataLayout>();
+}
+
+Button *FileDataTablesDock::get_tool_button(Tool p_tool) const {
+	Button *buttons[] = { add_row_button, duplicate_button, delete_button, row_up_button, row_down_button, add_column_button, column_left_button, column_right_button, apply_sort_button, undo_button, redo_button };
+	ERR_FAIL_INDEX_V(int(p_tool), int(sizeof(buttons) / sizeof(buttons[0])), nullptr);
+	return buttons[p_tool];
+}
+
+String FileDataTablesDock::get_status_text() const {
+	return status_label->get_text();
+}
+
+String FileDataTablesDock::get_empty_text() const {
+	return empty_box->is_visible() ? empty_label->get_text() : String();
 }
 
 // Build
@@ -1557,6 +1672,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	grid->connect("rows_removal_requested", callable_mp(this, &FileDataTablesDock::_rows_removal_requested));
 	grid->connect("column_edit_requested", callable_mp(this, &FileDataTablesDock::_column_edit_requested));
 	grid->connect("selection_changed", callable_mp(this, &FileDataTablesDock::_selection_changed));
+	grid->connect("sort_changed", callable_mp(this, &FileDataTablesDock::_selection_changed)); // Apply Sort Order, row moves.
 	p_right->add_child(grid);
 
 	// Nothing to show: no file, a parse error, an empty CSV, a file without a table.
@@ -1739,14 +1855,7 @@ void FileDataTablesDockPlugin::edit(Object *p_object) {
 }
 
 bool FileDataTablesDockPlugin::handles(Object *p_object) const {
-	// A nested file opens in the Tree dock only; it can still be shown here on request. Every other data file opens here,
-	// also one without a table (`[]`, `{}`, a scalar, an empty file): the dock says why it shows no table instead of
-	// keeping the previous file (#873).
-	const TextFile *file = Object::cast_to<TextFile>(p_object);
-	if (!file || FileDataTreeDock::can_open_automatically(p_object)) {
-		return false;
-	}
-	return FileDataTablesDock::can_show(p_object) || (EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))) && Object::cast_to<TextDataFile>(p_object));
+	return FileDataTablesDock::can_open_automatically(p_object);
 }
 
 void FileDataTablesDockPlugin::make_visible(bool p_visible) {

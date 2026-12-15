@@ -634,7 +634,15 @@ public:
 		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(p_resource);
 		if (adapter.is_valid()) {
 			// A dictionary of records is a table too, except in XML (a tag is a table by its elements).
+			const int found = r_locations.size();
 			_find_in(adapter, PackedStringArray(), !Object::cast_to<XML>(res), r_locations);
+			// A file that is one record with plain values is a table of one row (#823 decision of 2026-12-15).
+			if (r_locations.size() == found && !Object::cast_to<XML>(res) && DataTableRecords::is_single_record(adapter->get_container(PackedStringArray()))) {
+				Location location;
+				location.kind = SNAME("document");
+				location.row_count = 1;
+				r_locations.push_back(location);
+			}
 		}
 	}
 
@@ -992,15 +1000,28 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 		const String path = p_resource->get_path();
 		return path.is_resource_file() && !path.contains("::") && (!FileAccess::exists(path) || FileAccess::get_size(path) <= AUTO_OPEN_SIZE);
 	}
-	if (p_resource.is_null() || Object::cast_to<INI>(p_resource.ptr()) || Object::cast_to<CFG>(p_resource.ptr()) || !Object::cast_to<TextDataFile>(p_resource.ptr())) {
-		return false;
-	}
-	if (is_too_large(p_resource)) {
+	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!format || Object::cast_to<CFG>(p_resource.ptr()) || is_too_large(p_resource)) {
 		return false;
 	}
 	if (Object::cast_to<CSV>(p_resource.ptr())) {
 		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Tree dock (#456).
 		return !CSVTreeAdapter::is_path_form(Ref<CSV>(p_resource));
+	}
+	if (const INI *ini = Object::cast_to<INI>(p_resource.ptr())) {
+		// Numbered sections (`[items/0]`, `[items.1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.
+		for (const String &section : ini->get_sections()) {
+			const String name = INIRecordReader::get_section_table(section);
+			if (section.length() > name.length() && section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0).is_valid_int()) {
+				return true;
+			}
+		}
+		return false;
+	}
+	// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
+	const Variant data = format->get_data();
+	if (data.get_type() == Variant::DICTIONARY && !Object::cast_to<XML>(p_resource.ptr()) && DataTableRecords::is_single_record(data)) {
+		return true;
 	}
 	const bool xml = Object::cast_to<XML>(p_resource.ptr());
 	for (const Location &found : find_tables(p_resource)) {

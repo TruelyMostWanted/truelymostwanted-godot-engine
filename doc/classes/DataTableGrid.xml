@@ -496,6 +496,11 @@
 				Emitted when the selected rows or cells, or the selected cell, changed.
 			</description>
 		</signal>
+		<signal name="sort_changed">
+			<description>
+				Emitted when [member sort_column] or [member sort_order] changed, by a click on a column title, the column menu or code. The rows of [member table] keep their order; only the view is sorted.
+			</description>
+		</signal>
 	</signals>
 	<constants>
 		<constant name="ROW_HEADER_AUTO" value="0" enum="RowHeaderMode">

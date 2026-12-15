@@ -71,6 +71,8 @@ protected:
 public:
 	// The text after each column name (`int`, `String`, `path`).
 	void set_title_suffixes(const PackedStringArray &p_suffixes);
+	// The text a cell shows (`{…}` and `[3]` for nested values).
+	String get_shown_text(int p_row, int p_column) const { return _get_cell_text(p_row, p_column); }
 };
 
 // The Tables dock (#873, mock-ups `tables-dock-view.png` and `tables-dock-edit.png`): the data files I opened and their
@@ -84,6 +86,23 @@ public:
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
 
+public:
+	// The buttons of the toolbar, for get_tool_button().
+	enum Tool {
+		TOOL_ADD_ROW,
+		TOOL_DUPLICATE_ROWS,
+		TOOL_DELETE_ROWS,
+		TOOL_MOVE_ROWS_UP,
+		TOOL_MOVE_ROWS_DOWN,
+		TOOL_ADD_COLUMN,
+		TOOL_MOVE_COLUMN_LEFT,
+		TOOL_MOVE_COLUMN_RIGHT,
+		TOOL_APPLY_SORT_ORDER,
+		TOOL_UNDO,
+		TOOL_REDO,
+	};
+
+private:
 	enum RowMenu {
 		ROW_MENU_ADD,
 		ROW_MENU_DUPLICATE,
@@ -269,6 +288,12 @@ public:
 	// The file is a data text file with a document and a table: CSV always (an empty or broken one shows why), the other formats
 	// when they hold a list of records.
 	static bool can_show(const Object *p_object);
+	// The file opens here when it is selected (the plugin's handles()): a data file with a table, or one without a table
+	// that is no tree either, so the dock says why (#874 T4, T9, T10).
+	static bool can_open_automatically(const Object *p_object);
+	// Why the dock shows no table for a file: empty, an error with its line (r_hint names the error), an empty CSV
+	// (r_first_column: the dock offers its first column) or no list of records.
+	static String get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column);
 	// The data a dock reads for a text file: the file itself when it is a TextDataFile, for YAML a parsed copy; null otherwise.
 	static Ref<TextDataFile> make_data(const Ref<TextFile> &p_file);
 	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
@@ -287,6 +312,18 @@ public:
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);
 	int get_open_file_count() const { return open_files.size(); }
+	// Takes a DataLayout file for the shown file (Load DataLayout...). Refused with a message, the table unchanged, when
+	// the file is no DataLayout or none of its columns is a column of the table.
+	void load_layout(const String &p_path);
+	Ref<DataLayout> get_layout() const;
+
+	// What the dock shows, for tests and tools: the toolbar, the grid, the shown table, the status line and the text
+	// shown instead of a table (empty while a table is shown).
+	Button *get_tool_button(Tool p_tool) const;
+	FileDataTablesGrid *get_grid() const { return grid; }
+	Ref<DataFileTable> get_shown_table() const { return _get_table(); }
+	String get_status_text() const;
+	String get_empty_text() const;
 
 	FileDataTablesDock();
 	~FileDataTablesDock();
