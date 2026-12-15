@@ -39,7 +39,7 @@ Error CFG::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_opt
 	RETURN_IF_ERROR(KeyValueScanner::scan(p_text, false, lines, r_error, r_line));
 	Dictionary result;
 	for (const KeyValueScanner::Line &line : lines) {
-		result[line.name] = INI::text_to_value(line.value);
+		result[line.name] = ResourceTreeMapper::ini_text_to_value(line.value);
 	}
 	r_data = result;
 	return OK;
@@ -53,7 +53,7 @@ Error CFG::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_o
 			r_error = "The keys of a CFG must be non-empty Strings.";
 			return ERR_INVALID_DATA;
 		}
-		result += String(kv.key).property_name_encode() + "=" + INI::value_to_text(kv.value, false) + "\n";
+		result += String(kv.key).property_name_encode() + "=" + ResourceTreeMapper::ini_value_to_text(kv.value, false) + "\n";
 	}
 	r_text = result;
 	return OK;

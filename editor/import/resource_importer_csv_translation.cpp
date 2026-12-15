@@ -30,7 +30,7 @@
 
 #include "resource_importer_csv_translation.h"
 
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/string/optimized_translation.h"
@@ -102,8 +102,8 @@ Error ResourceImporterCSVTranslation::import(ResourceUID::ID p_source_id, const 
 		// Header problems are collected and reported once per file, not once per column.
 		// A column whose language code is unknown is still imported as a locale (custom locales),
 		// unless no column has a known language code: then the file is most likely a data CSV.
-		CSV::TranslationHeader header;
-		CSV::check_translation_header(line, header);
+		CSVText::TranslationHeader header;
+		CSVText::check_translation_header(line, header);
 		for (const String &duplicate : header.duplicate_columns) {
 			ERR_PRINT(vformat("Error importing CSV translation: Multiple '%s' columns found. Only one is allowed. Subsequent ones will be ignored.", duplicate));
 		}

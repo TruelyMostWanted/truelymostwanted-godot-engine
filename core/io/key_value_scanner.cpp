@@ -30,12 +30,12 @@
 
 #include "key_value_scanner.h"
 
-#include "core/io/ini_format.h"
+#include "core/io/resource_tree_mapper.h"
 
 String KeyValueScanner::decode_key(const String &p_key) {
 	const String key = p_key.strip_edges();
 	if (key.begins_with("\"")) {
-		const Variant parsed = INI::text_to_value(key);
+		const Variant parsed = ResourceTreeMapper::ini_text_to_value(key);
 		if (parsed.get_type() == Variant::STRING) {
 			return parsed;
 		}

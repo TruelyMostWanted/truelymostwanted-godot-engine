@@ -135,7 +135,7 @@ public:
 	Ref<AtlasTexture> get_region_texture(const StringName &p_name);
 	Ref<SpriteFrames> create_sprite_frames(const String &p_prefix = String(), double p_fps = 5.0);
 
-	// The text layouts of a sheet. The numbers are the ones of the former ResourceTextSerializer.Format.
+	// The text layouts of a sheet. The numbers are the ones of the removed `Format` enum of the old text serializer.
 	enum TextFormat {
 		TEXT_FORMAT_JSON = 0,
 		TEXT_FORMAT_INI = 1,

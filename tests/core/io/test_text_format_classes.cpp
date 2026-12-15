@@ -36,7 +36,7 @@ TEST_FORCE_LINK(test_text_format_classes)
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"

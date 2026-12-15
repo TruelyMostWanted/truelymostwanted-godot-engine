@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/data_result.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/templates/hash_map.h"
@@ -39,8 +39,7 @@
 
 // A CSV file (RFC 4180) as a Resource: `data` is an Array of rows (PackedStringArray), `header` the column
 // names when `headers` is on. Columns are addressed by index; find_column() resolves a
-// header name. The static functions also read and write any list Resource as CSV (format FORMAT_CSV of
-// ResourceTextSerializer); parse_string() returns rows as Dictionary (with headers) or PackedStringArray.
+// header name. parse_string() returns rows as Dictionary (with headers) or PackedStringArray.
 class CSV : public TextDataFile {
 	GDCLASS(CSV, TextDataFile);
 
@@ -62,25 +61,6 @@ protected:
 	virtual void _cleared() override { header = PackedStringArray(); }
 
 public:
-	// Column roles of a translation CSV header, see check_translation_header().
-	struct TranslationHeader {
-		HashMap<int, String> locale_columns; // Column -> standardized locale, in column order.
-		int context_column = -1;
-		int plural_column = -1;
-		Vector<int> invalid_columns; // Not a locale (e.g. an empty cell): ignored.
-		PackedStringArray duplicate_columns; // "?context" or "?plural" more than once: the later ones are ignored.
-		Vector<int> unknown_columns; // A locale whose language code is unknown: still a locale column.
-		bool has_known_language = false;
-
-		// A translation table, not data that happens to have a locale-like column ("unit,id,hp": "id" is
-		// Indonesian): every column after the key column is a locale of a known language, a `_` note or
-		// `?context` / `?plural`. The name of the key column does not matter (usually "keys").
-		bool is_translation_table() const { return has_known_language && invalid_columns.is_empty() && unknown_columns.is_empty(); }
-	};
-
-	// Checks a header row the way ResourceImporterCSVTranslation reads it: column 0 holds the keys,
-	// "?context" and "?plural" columns are special, "_" columns are ignored, all others are locales.
-	static void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, PackedStringArray *r_messages = nullptr);
 	// Validates `header` and the rows as a translation table (locales, duplicate keys, missing translations).
 	Ref<DataResult> validate_translation() const;
 
@@ -122,15 +102,11 @@ public:
 	PackedStringArray get_column(int p_column) const;
 	PackedInt32Array find_rows(int p_column, const String &p_value) const;
 
-	// A list Resource as CSV, and back (the layout of ResourceTextSerializer).
-	static Error check_resource(const Ref<Resource> &p_resource, String &r_error);
-	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
-	static Error parse_resource(const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error);
 	static Vector<Vector<String>> parse_rows(const String &p_text, char32_t p_delimiter);
 	// Like parse_rows(), but fails with ERR_PARSE_ERROR on a quote that is not closed (r_error_line is 1-based).
 	static Error parse_rows(const String &p_text, char32_t p_delimiter, Vector<Vector<String>> &r_rows, String &r_error, int &r_error_line);
 	// The delimiter of the options: one character, ',' if the option is empty, longer or a quote or line break.
-	static char32_t get_delimiter_char(const ResourceTextSerializer::Options &p_options);
+	static char32_t get_delimiter_char(const ResourceTreeMapper::Options &p_options);
 	static String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
 
 	// `p_format`: a CSV whose delimiter and headers set the text; null = a new CSV (the project settings).

@@ -31,9 +31,10 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/variant/binder_common.h"
 
-// How objects become data in the text formats of ResourceTextSerializer and in DataTable (JSON, INI, CSV, XML, YAML, TOML):
+// How objects become data in the text formats and in DataTable (JSON, INI, CSV, XML, YAML, TOML):
 // enums, type marker, defaults, which properties, nested resources. How the text looks (indent, delimiter, ...) is set on the
 // format resources (JSON, CSV, INI, XML, YAML); the readers, writers and DataTable take such an instance as their own argument.
 // A Resource, so a set of options can be edited in the Inspector and saved as a preset (.tres).
@@ -42,6 +43,10 @@ class SerializerOptions : public Resource {
 	GDCLASS(SerializerOptions, Resource);
 
 public:
+	// The options of one text call: the mapping options of `p_options` and the text options of `p_format` (a JSON, CSV, INI,
+	// XML or YAML instance); the defaults of ResourceTreeMapper for what is null.
+	static ResourceTreeMapper::Options get_text_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format = Ref<Resource>());
+
 	// The byte layout of DataTable.FORMAT_BINARY (.gdtable): a header, then the cells row by row or column by column.
 	enum TableLayout {
 		TABLE_LAYOUT_ROWS,

@@ -34,16 +34,16 @@
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/text_values.h"
 #include "core/io/xml_format.h"
 
-// What the tests need of the former public ResourceTextSerializer: the text of a Resource in a format and back,
-// through the functions behind it (JSON::write_resource, INI::write_resource, ...). Test code only; the product
+// What the tests need of the former public ResourceTreeMapper: the text of a Resource in a format and back,
+// through the functions behind it (ResourceTreeMapper::write_json, write_ini, ...). Test code only; the product
 // has no public text <-> Resource API any more (#879).
 class TextTreeShim {
 public:
-	// The numbers of the former ResourceTextSerializer.Format and of SettingsServer.TextFormat.
+	// The numbers of the removed `Format` enum of the old text serializer and of SettingsServer.TextFormat.
 	enum Format {
 		FORMAT_JSON,
 		FORMAT_INI,
@@ -80,22 +80,22 @@ public:
 		}
 	}
 
-	static Error write_format(Format p_format, const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
+	static Error write_format(Format p_format, const Ref<Resource> &p_resource, const ResourceTreeMapper::Options &p_options, String &r_text, String &r_error) {
 		switch (p_format) {
 			case FORMAT_JSON:
-				return JSON::write_resource(p_resource, p_options, r_text, r_error);
+				return ResourceTreeMapper::write_json(p_resource, p_options, r_text, r_error);
 			case FORMAT_INI:
-				return INI::write_resource(p_resource, p_options, r_text, r_error);
+				return ResourceTreeMapper::write_ini(p_resource, p_options, r_text, r_error);
 			case FORMAT_CSV:
-				return CSV::write_resource(p_resource, p_options, r_text, r_error);
+				return ResourceTreeMapper::write_csv(p_resource, p_options, r_text, r_error);
 			case FORMAT_XML:
-				return XML::write_resource(p_resource, p_options, r_text, r_error);
+				return ResourceTreeMapper::write_xml(p_resource, p_options, r_text, r_error);
 			case FORMAT_TOML: {
 				if (!has_format_implementation(p_format)) {
 					break;
 				}
 				Dictionary tree;
-				const Error err = ResourceTextSerializer::encode_resource(p_resource, p_options, true, tree, r_error);
+				const Error err = ResourceTreeMapper::encode_resource(p_resource, p_options, true, tree, r_error);
 				if (err != OK) {
 					return err;
 				}
@@ -108,16 +108,16 @@ public:
 		return ERR_UNAVAILABLE;
 	}
 
-	static Error parse_format(Format p_format, const String &p_text, const String &p_type_hint, const ResourceTextSerializer::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
+	static Error parse_format(Format p_format, const String &p_text, const String &p_type_hint, const ResourceTreeMapper::Options &p_options, Ref<Resource> &r_resource, String &r_error) {
 		switch (p_format) {
 			case FORMAT_JSON:
-				return JSON::parse_resource(p_text, p_type_hint, r_resource, r_error);
+				return ResourceTreeMapper::parse_json(p_text, p_type_hint, r_resource, r_error);
 			case FORMAT_INI:
-				return INI::parse_resource(p_text, p_type_hint, r_resource, r_error);
+				return ResourceTreeMapper::parse_ini(p_text, p_type_hint, r_resource, r_error);
 			case FORMAT_CSV:
-				return CSV::parse_resource(p_text, p_type_hint, p_options, r_resource, r_error);
+				return ResourceTreeMapper::parse_csv(p_text, p_type_hint, p_options, r_resource, r_error);
 			case FORMAT_XML:
-				return XML::parse_resource(p_text, p_type_hint, r_resource, r_error);
+				return ResourceTreeMapper::parse_xml(p_text, p_type_hint, r_resource, r_error);
 			case FORMAT_TOML: {
 				if (!has_format_implementation(p_format)) {
 					break;
@@ -128,7 +128,7 @@ public:
 					return err;
 				}
 				const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
-				return ResourceTextSerializer::decode_resource(values, hint, r_resource, r_error);
+				return ResourceTreeMapper::decode_resource(values, hint, r_resource, r_error);
 			}
 			default:
 				break;
@@ -140,7 +140,7 @@ public:
 	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
 		String text;
 		String error;
-		if (write_format(p_format, p_resource, ResourceTextSerializer::get_options(p_options, p_text_format), text, error) != OK) {
+		if (write_format(p_format, p_resource, SerializerOptions::get_text_options(p_options, p_text_format), text, error) != OK) {
 			ERR_PRINT(error);
 			return String();
 		}
@@ -150,7 +150,7 @@ public:
 	Ref<Resource> deserialize(const String &p_text, Format p_format, const StringName &p_type_hint = StringName(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
 		Ref<Resource> resource;
 		String error;
-		if (parse_format(p_format, p_text, p_type_hint, ResourceTextSerializer::get_options(p_options, p_text_format), resource, error) != OK) {
+		if (parse_format(p_format, p_text, p_type_hint, SerializerOptions::get_text_options(p_options, p_text_format), resource, error) != OK) {
 			ERR_PRINT(error);
 			return Ref<Resource>();
 		}
@@ -163,7 +163,7 @@ public:
 		}
 		if (p_format == FORMAT_CSV) {
 			String error;
-			return CSV::check_resource(p_resource, error) == OK;
+			return ResourceTreeMapper::check_csv_list(p_resource, error) == OK;
 		}
 		return true;
 	}
@@ -171,7 +171,7 @@ public:
 	Dictionary resource_to_dictionary(const Ref<Resource> &p_resource, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>()) const {
 		Dictionary tree;
 		String error;
-		if (ResourceTextSerializer::encode_resource(p_resource, ResourceTextSerializer::get_options(p_options), true, tree, error) != OK) {
+		if (ResourceTreeMapper::encode_resource(p_resource, SerializerOptions::get_text_options(p_options), true, tree, error) != OK) {
 			ERR_PRINT(error);
 			return Dictionary();
 		}
@@ -181,7 +181,7 @@ public:
 	Ref<Resource> dictionary_to_resource(const Dictionary &p_data, const StringName &p_type_hint = StringName()) const {
 		Ref<Resource> resource;
 		String error;
-		if (ResourceTextSerializer::decode_resource(p_data, p_type_hint, resource, error) != OK) {
+		if (ResourceTreeMapper::decode_resource(p_data, p_type_hint, resource, error) != OK) {
 			ERR_PRINT(error);
 			return Ref<Resource>();
 		}

@@ -31,7 +31,9 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/vector.h"
+#include "core/variant/typed_array.h"
 
 // The text rules of CSV files (RFC 4180): cells and rows, quoting, the delimiter. The one copy for the catalog, the SpriteSheet
 // and the settings. Internal, not bound.
@@ -48,5 +50,25 @@ String write_row(const Vector<String> &p_cells, char32_t p_delimiter);
 // The delimiter of the Project Settings (`filesystem/resources/text_formats/csv_delimiter`): one character that is no quote and
 // no line break, else a comma.
 char32_t get_default_delimiter();
+
+// Column roles of a translation CSV header, see check_translation_header().
+struct TranslationHeader {
+	HashMap<int, String> locale_columns; // Column -> standardized locale, in column order.
+	int context_column = -1;
+	int plural_column = -1;
+	Vector<int> invalid_columns; // Not a locale (e.g. an empty cell): ignored.
+	PackedStringArray duplicate_columns; // "?context" or "?plural" more than once: the later ones are ignored.
+	Vector<int> unknown_columns; // A locale whose language code is unknown: still a locale column.
+	bool has_known_language = false;
+
+	// A translation table, not data that happens to have a locale-like column ("unit,id,hp": "id" is
+	// Indonesian): every column after the key column is a locale of a known language, a `_` note or
+	// `?context` / `?plural`. The name of the key column does not matter (usually "keys").
+	bool is_translation_table() const { return has_known_language && invalid_columns.is_empty() && unknown_columns.is_empty(); }
+};
+
+// Checks a header row the way ResourceImporterCSVTranslation reads it: column 0 holds the keys,
+// "?context" and "?plural" columns are special, "_" columns are ignored, all others are locales.
+void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, PackedStringArray *r_messages = nullptr);
 
 } // namespace CSVText

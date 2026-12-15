@@ -41,7 +41,7 @@ TEST_FORCE_LINK(test_text_data_file)
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/io/xml_format.h"
@@ -180,25 +180,6 @@ TEST_CASE("[INI] value_style") {
 	CHECK(ini->encode_to_text().contains("name=\"Ann\""));
 	ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
 	CHECK(ini->encode_to_text().contains("name=Ann\n"));
-}
-
-TEST_CASE("[ResourceTextSerializer] Project setting ini_value_style and the old bool ini_plain_values") {
-	ProjectSettings *settings = ProjectSettings::get_singleton();
-	REQUIRE(settings != nullptr);
-	const String style_key = "filesystem/resources/text_formats/ini_value_style";
-	const String legacy_key = "filesystem/resources/text_formats/ini_plain_values";
-	const Variant previous = settings->get_setting(style_key, int(INI::VALUE_SYNTAX_GODOT_VARIANT));
-
-	settings->set_setting(style_key, int(INI::VALUE_SYNTAX_PLAIN));
-	CHECK(ResourceTextSerializer::get_default_options().ini_plain_values);
-	settings->set_setting(style_key, int(INI::VALUE_SYNTAX_GODOT_VARIANT));
-	CHECK_FALSE(ResourceTextSerializer::get_default_options().ini_plain_values);
-	// An old project.godot with the bool is still read while ini_value_style is the default.
-	settings->set_setting(legacy_key, true);
-	CHECK(ResourceTextSerializer::get_default_options().ini_plain_values);
-
-	settings->set_setting(legacy_key, Variant());
-	settings->set_setting(style_key, previous);
 }
 
 TEST_CASE("[CSV] Rows, cells and columns by index") {

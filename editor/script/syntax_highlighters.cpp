@@ -31,8 +31,7 @@
 #include "syntax_highlighters.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/csv_text.h"
 #include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -307,8 +306,10 @@ Ref<EditorSyntaxHighlighter> EditorConfigFileSyntaxHighlighter::_create() const 
 ////
 
 void EditorCSVSyntaxHighlighter::_setup_highlighter(DataSyntaxHighlighter *p_highlighter) {
-	Ref<TextDataFile> data_file = _get_edited_resource();
-	p_highlighter->set_delimiter(CSV::get_delimiter_char(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), data_file)));
+	// A tab for `.tsv`, else the delimiter of the Project Settings.
+	const Ref<Resource> edited = _get_edited_resource();
+	const bool is_tsv = edited.is_valid() && edited->get_path().get_extension().to_lower() == "tsv";
+	p_highlighter->set_delimiter(is_tsv ? U'\t' : CSVText::get_default_delimiter());
 }
 
 Ref<EditorSyntaxHighlighter> EditorCSVSyntaxHighlighter::_create() const {

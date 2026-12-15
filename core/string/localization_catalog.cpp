@@ -32,7 +32,6 @@
 
 #include "core/config/engine.h"
 #include "core/io/config_file.h"
-#include "core/io/csv_format.h"
 #include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -1222,8 +1221,8 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 	clear();
 	ERR_FAIL_COND_V_MSG(p_rows.is_empty(), ERR_INVALID_DATA, "The CSV text has no header row.");
 	const PackedStringArray header_row = p_rows[0];
-	CSV::TranslationHeader header;
-	CSV::check_translation_header(header_row, header);
+	CSVText::TranslationHeader header;
+	CSVText::check_translation_header(header_row, header);
 	// A header with only the key, `?` and `_` columns is an empty catalog, not a data table (#346).
 	bool has_locale_columns = false;
 	for (int i = 1; i < header_row.size() && !has_locale_columns; i++) {

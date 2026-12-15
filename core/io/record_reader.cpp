@@ -34,7 +34,7 @@
 #include "core/io/ini_format.h"
 #include "core/io/key_value_scanner.h"
 #include "core/io/record_scan.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
 
@@ -508,7 +508,7 @@ Error RecordReader::_open(const String &p_path, const PackedByteArray *p_bytes, 
 	if (options.is_null()) {
 		options.instantiate();
 	}
-	text_options = ResourceTextSerializer::get_options(options, p_format);
+	text_options = SerializerOptions::get_text_options(options, p_format);
 	format_source = Ref<TextDataFile>(Object::cast_to<TextDataFile>(p_format.ptr()));
 	max_record_size = options->get_max_record_size() > 0 ? options->get_max_record_size() : DEFAULT_MAX_RECORD_SIZE;
 	path = p_path;
@@ -717,7 +717,7 @@ void RecordReader::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("count_records"), &RecordReader::count_records);
 }
 
-// INIRecordReader: lines straight from the window; values like ConfigFile (INI::text_to_value()).
+// INIRecordReader: lines straight from the window; values like ConfigFile (ResourceTreeMapper::ini_text_to_value()).
 
 INIRecordReader::LineKind INIRecordReader::_classify_fast(const char *p_begin, const char *p_end, const char *&r_name, const char *&r_name_end) const {
 	switch (KeyValueScanner::classify_bytes(p_begin, p_end, r_name, r_name_end)) {
@@ -1303,7 +1303,7 @@ bool INIRecordReader::_read_next() {
 		String value_text;
 		String scan_error;
 		KeyValueScanner::classify(String::utf8((const char *)record_bytes.ptr(), record_bytes.size()), false, key, value_text, scan_error);
-		const Variant value = INI::text_to_value(value_text);
+		const Variant value = ResourceTreeMapper::ini_text_to_value(value_text);
 		if (current_sub.is_empty()) {
 			_field_value(key, value);
 		} else {

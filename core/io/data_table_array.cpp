@@ -38,7 +38,7 @@
 #include "core/io/property_filter.h"
 #include "core/io/property_selection.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 #include "core/object/method_bind.h"
 #include "core/object/ref_counted.h"
@@ -138,7 +138,7 @@ Variant _array_to_cell_value(const Variant &p_value, ArrayConvertState &r_state,
 				return resource->get_path();
 			}
 			Dictionary record;
-			record[ResourceTextSerializer::KEY_TYPE] = _array_type_name(resource.ptr());
+			record[ResourceTreeMapper::KEY_TYPE] = _array_type_name(resource.ptr());
 			List<PropertyInfo> properties;
 			resource->get_property_list(&properties);
 			for (const PropertyInfo &info : properties) {
@@ -228,7 +228,7 @@ Variant _array_restore(const Variant &p_value, ArrayConvertState &r_state, int p
 // `p_declared` (empty: any class named by `$type`).
 Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p_declared, ArrayConvertState &r_state, int p_depth) {
 	String type = p_declared;
-	const Variant *marker = p_record.getptr(ResourceTextSerializer::KEY_TYPE);
+	const Variant *marker = p_record.getptr(ResourceTreeMapper::KEY_TYPE);
 	if (marker != nullptr && (marker->get_type() == Variant::STRING || marker->get_type() == Variant::STRING_NAME) && !String(*marker).is_empty()) {
 		type = *marker;
 	}
@@ -264,7 +264,7 @@ Variant _array_restore(const Variant &p_value, ArrayConvertState &r_state, int p
 	}
 	if (p_value.get_type() == Variant::DICTIONARY) {
 		const Dictionary record = p_value;
-		const Variant *marker = record.getptr(ResourceTextSerializer::KEY_TYPE);
+		const Variant *marker = record.getptr(ResourceTreeMapper::KEY_TYPE);
 		if (marker != nullptr && (marker->get_type() == Variant::STRING || marker->get_type() == Variant::STRING_NAME) && (ClassDB::class_exists(String(*marker)) || ScriptServer::is_global_class(String(*marker)))) {
 			ArrayConvertState local;
 			const Ref<RefCounted> made = _array_make_resource(record, String(), local, p_depth + 1);
@@ -536,7 +536,7 @@ class ArrayRowSource : public DataTableRowSource {
 			}
 			if (flatten && p_depth < MAX_FLATTEN_DEPTH) {
 				LocalVector<PropertyInfo> properties;
-				ResourceTextSerializer::get_serialized_properties(resource.ptr(), properties);
+				ResourceTreeMapper::get_serialized_properties(resource.ptr(), properties);
 				for (const PropertyInfo &info : properties) {
 					const String sub = p_path + "." + info.name;
 					if (ClassDB::has_property("Resource", info.name) || p_excluded.has(sub)) {
@@ -980,7 +980,7 @@ public:
 		if (info != nullptr) {
 			column.setter = _find_setter(p_name, info->type);
 			Dictionary values;
-			if (info->type == Variant::INT && ResourceTextSerializer::get_enum_values(*info, values)) {
+			if (info->type == Variant::INT && ResourceTreeMapper::get_enum_values(*info, values)) {
 				for (const KeyValue<Variant, Variant> &entry : values) {
 					const String key = _array_enum_key(entry.key);
 					if (column.enum_values.has(key)) {

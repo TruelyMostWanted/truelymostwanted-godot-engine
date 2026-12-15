@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/variant/variant.h"
@@ -90,7 +90,7 @@ protected:
 	virtual void _get_extensions(List<String> *r_extensions) const override;
 
 public:
-	// Text options of the JSON writers (DataTable, JSONRecordWriter, ResourceTextSerializer) when this instance is the `format` of a SerializerOptions.
+	// Text options of the JSON writers (DataTable, JSONRecordWriter) when this instance is the `format` of a SerializerOptions.
 	// Truely: p_spacing keeps the separators of a compact file: a space after ":" and after "," (Python json.dumps).
 	enum Whitespace {
 		SPACE_AFTER_COLON = 1,
@@ -114,12 +114,6 @@ public:
 	_FORCE_INLINE_ static Variant to_native(const Variant &p_json, bool p_allow_objects = false) {
 		return _to_native(p_json, p_allow_objects, 0);
 	}
-
-	// The text of a Resource as JSON (the layout of ResourceTextSerializer), and back. `get_marker_type()` is the `$type` of a parsed JSON value if it names a Resource class.
-	static String get_marker_type(const Variant &p_data);
-	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
-	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
-	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
 };
 
 VARIANT_BITFIELD_CAST(JSON::Whitespace);

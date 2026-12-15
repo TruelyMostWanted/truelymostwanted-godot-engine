@@ -204,7 +204,7 @@ public:
 	// missing translations. ERR_INVALID_DATA with the first problem as message and every problem as a warning.
 	Ref<DataResult> validate(bool p_missing_translations = true) const;
 
-	// The text formats of a catalog. The numbers are the ones of the former ResourceTextSerializer.Format.
+	// The text formats of a catalog. The numbers are the ones of the removed `Format` enum of the old text serializer.
 	enum TextFormat {
 		TEXT_FORMAT_JSON = 0,
 		TEXT_FORMAT_INI = 1,

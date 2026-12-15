@@ -30,8 +30,7 @@
 
 #include "record_settings_server.h"
 
-#include "core/io/csv_format.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 
 StringName RecordSettingsServer::get_records_property() const {
@@ -63,7 +62,7 @@ TextValues::Format RecordSettingsServer::_get_file_format() {
 	String error;
 	const Ref<Resource> default_settings = get_default_settings();
 	const Ref<Resource> storage = default_settings.is_valid() ? _settings_to_storage_for_format(default_settings, TextValues::FORMAT_CSV) : Ref<Resource>();
-	if (storage.is_valid() && CSV::check_resource(storage, error) == OK) {
+	if (storage.is_valid() && ResourceTreeMapper::check_csv_list(storage, error) == OK) {
 		return TextValues::FORMAT_CSV;
 	}
 	if (!format_warned_csv) {

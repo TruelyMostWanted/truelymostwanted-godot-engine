@@ -124,7 +124,7 @@ Error RecordWriter::_open(const String &p_path, bool p_buffer, const Ref<Seriali
 		options.instantiate();
 	}
 	format = p_format;
-	text_options = ResourceTextSerializer::get_options(options, p_format);
+	text_options = SerializerOptions::get_text_options(options, p_format);
 	path = p_path;
 	buffer_mode = p_buffer;
 	record_mode = true;
@@ -660,11 +660,11 @@ String INIRecordWriter::_patch_block(const Vector<String> &p_lines, const LocalV
 			}
 			written.insert(name);
 			const Variant cell = DataTableRecords::to_tree_value(cells[column->value]);
-			const String text = INI::value_to_text(cell, text_options.ini_plain_values);
+			const String text = ResourceTreeMapper::ini_value_to_text(cell, text_options.ini_plain_values);
 			const String old_text = value.trim_suffix("\r").strip_edges();
 			bool same = text == old_text;
 			if (!same) {
-				const Variant old_value = INI::text_to_value(old_text);
+				const Variant old_value = ResourceTreeMapper::ini_text_to_value(old_text);
 				bool valid = false;
 				Variant equal;
 				Variant::evaluate(Variant::OP_EQUAL, old_value, cell, equal, valid);
@@ -719,7 +719,7 @@ String INIRecordWriter::_patch_block(const Vector<String> &p_lines, const LocalV
 				placed = true;
 			}
 		}
-		result.insert(at, key.property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[p_columns[c]]), text_options.ini_plain_values) + cr);
+		result.insert(at, key.property_name_encode() + "=" + ResourceTreeMapper::ini_value_to_text(DataTableRecords::to_tree_value(cells[p_columns[c]]), text_options.ini_plain_values) + cr);
 		written.insert(key);
 	}
 	return String("\n").join(result) + "\n";
@@ -777,7 +777,7 @@ Error INIRecordWriter::_write_record() {
 	}
 	String body;
 	for (const int column : keys) {
-		body += columns[column].property_name_encode() + "=" + INI::value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n";
+		body += columns[column].property_name_encode() + "=" + ResourceTreeMapper::ini_value_to_text(DataTableRecords::to_tree_value(cells[column]), text_options.ini_plain_values) + "\n";
 	}
 	if (one_section && record_count == 0) {
 		// `[Window]` if no second record follows.

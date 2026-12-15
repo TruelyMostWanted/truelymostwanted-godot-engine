@@ -36,8 +36,8 @@ TEST_FORCE_LINK(test_tts_persona_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_tree_mapper.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/tts_persona_settings.h"
 #include "servers/settings/tts_persona_settings_server.h"
@@ -264,16 +264,16 @@ TEST_CASE("[TTSPersonaSettingsServer] A saved persona is available in TTSServer 
 }
 
 static String write_typed(TextTreeShim::Format p_format, const Ref<Resource> &p_resource) {
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
 	options.include_type_marker = true; // Files of the older version carry the type.
 	String text;
 	String error;
 	Error err = OK;
 	if (p_format == TextTreeShim::FORMAT_JSON) {
-		err = JSON::write_resource(p_resource, options, text, error);
+		err = ResourceTreeMapper::write_json(p_resource, options, text, error);
 	} else if (p_format == TextTreeShim::FORMAT_INI) {
 		options.ini_plain_values = true;
-		err = INI::write_resource(p_resource, options, text, error);
+		err = ResourceTreeMapper::write_ini(p_resource, options, text, error);
 	} else {
 		err = TextTreeShim::write_format(p_format, p_resource, options, text, error);
 	}

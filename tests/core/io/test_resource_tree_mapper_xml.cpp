@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_resource_text_serializer_xml.cpp                                 */
+/*  test_resource_tree_mapper_xml.cpp                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -32,14 +32,14 @@
 #include "core/io/json.h"
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_resource_text_serializer_xml)
+TEST_FORCE_LINK(test_resource_tree_mapper_xml)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
@@ -52,7 +52,7 @@ TEST_FORCE_LINK(test_resource_text_serializer_xml)
 #ifdef MODULE_YAML_ENABLED
 #endif
 
-namespace TestResourceTextSerializerXML {
+namespace TestResourceTreeMapperXML {
 
 class XMLTestEntry : public Resource {
 	GDCLASS(XMLTestEntry, Resource);
@@ -302,7 +302,7 @@ static Ref<SerializerOptions> metadata_options() {
 	return options;
 }
 
-TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
+TEST_CASE("[ResourceTreeMapper][XML] Layout of the text") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	REQUIRE(serializer != nullptr);
@@ -336,7 +336,7 @@ TEST_CASE("[ResourceTextSerializer][XML] Layout of the text") {
 	check_xml_entry(serializer->deserialize(line, TextTreeShim::FORMAT_XML, "XMLTestEntry"), "Ann", 3);
 }
 
-TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property") {
+TEST_CASE("[ResourceTreeMapper][XML] Round trip keeps every stored property") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<XMLTestSettings> settings = make_xml_settings();
@@ -364,7 +364,7 @@ TEST_CASE("[ResourceTextSerializer][XML] Round trip keeps every stored property"
 	check_xml_settings(serializer->deserialize(serializer->serialize(settings, TextTreeShim::FORMAT_XML, metadata_options(), indent_xml), TextTreeShim::FORMAT_XML));
 }
 
-TEST_CASE("[ResourceTextSerializer][XML] Hand-written file") {
+TEST_CASE("[ResourceTreeMapper][XML] Hand-written file") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	register_xml_test_classes();
@@ -401,4 +401,4 @@ TEST_CASE("[ResourceTextSerializer][XML] Hand-written file") {
 	ERR_PRINT_ON;
 }
 
-} // namespace TestResourceTextSerializerXML
+} // namespace TestResourceTreeMapperXML

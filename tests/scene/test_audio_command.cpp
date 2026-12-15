@@ -36,7 +36,7 @@ TEST_FORCE_LINK(test_audio_command)
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/os/os.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"

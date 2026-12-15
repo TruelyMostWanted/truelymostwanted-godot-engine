@@ -96,7 +96,7 @@
 #include "core/io/resource_own_formats.h"
 #include "core/io/resource_result.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/resource_uid.h"
 #include "core/io/save_request.h"
 #include "core/io/serializer_options.h"
@@ -591,7 +591,7 @@ void register_core_settings() {
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 
 	GLOBAL_DEF_RST("filesystem/path_prefixes/defaults", true);
-	ResourceTextSerializer::register_settings();
+	ResourceTreeMapper::register_settings();
 	DataMapperOptions::register_settings();
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  resource_text_serializer_internal.h                                   */
+/*  resource_tree_mapper_internal.h                                       */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -33,8 +33,8 @@
 #include "core/io/resource.h"
 #include "core/object/script_language.h"
 
-// Helpers of resource_text_serializer.cpp that the CSV parser (csv_format.cpp) needs. Not API.
-namespace ResourceTextSerializerInternal {
+// Helpers of resource_tree_mapper.cpp that the CSV parser (csv_format.cpp) needs. Not API.
+namespace ResourceTreeMapperInternal {
 
 bool is_packed_type(Variant::Type p_type);
 // Values of the base class Resource that are only written when they are set.
@@ -48,4 +48,4 @@ String get_declared_type(const PropertyInfo &p_info, const Variant &p_script);
 // One value as a plain cell value (JSON types, enums as names or numbers), with the 32-bit float rules of the options.
 Variant encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit);
 
-} // namespace ResourceTextSerializerInternal
+} // namespace ResourceTreeMapperInternal

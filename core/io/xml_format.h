@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/io/text_data_file.h"
 #include "core/object/ref_counted.h"
@@ -85,8 +85,7 @@ public:
 // - "attributes": Dictionary of attribute name -> value (String),
 // - "children": Array of element dictionaries and text nodes (String), in document order,
 // - "text": the text of the direct children joined (String; read only, stringify() uses it without "children").
-// get_root() returns an XMLElement view of that tree. The static functions also read and write any Resource as
-// XML (format FORMAT_XML of ResourceTextSerializer).
+// get_root() returns an XMLElement view of that tree.
 class XML : public TextDataFile {
 	GDCLASS(XML, TextDataFile);
 
@@ -159,16 +158,6 @@ public:
 	// Paths are element names separated by "/", relative to the root element.
 	Ref<XMLElement> find_first(const String &p_path);
 	TypedArray<XMLElement> find_all(const String &p_path);
-
-	// A Resource as XML (`<resource type="..." format_version="1">`, one child element per property), and back.
-	static String get_marker_type(const String &p_text);
-	// The tree of plain values as an XML text (root `<resource>`, one element per key), and back: the layout of the settings
-	// files. `p_indent` empty: the indentation of the Project Settings.
-	static Error write_tree(const Variant &p_values, const String &p_indent, String &r_text, String &r_error);
-	static Error read_tree(const String &p_text, Variant &r_values, String &r_error);
-	static Error write_resource(const Ref<Resource> &p_resource, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
-	// Returns ERR_FILE_UNRECOGNIZED if the text is not a resource file and no type hint is given.
-	static Error parse_resource(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
 
 	static Dictionary parse_string(const String &p_text);
 	static String stringify(const Dictionary &p_data, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<XML> &p_format = Ref<XML>());

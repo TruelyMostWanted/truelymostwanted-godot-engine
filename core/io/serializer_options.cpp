@@ -30,7 +30,54 @@
 
 #include "serializer_options.h"
 
+#include "core/io/csv_format.h"
+#include "core/io/ini_format.h"
+#include "core/io/json.h"
+#include "core/io/xml_format.h"
 #include "core/object/class_db.h"
+
+// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
+// YAML module is not known here, so its indent is read by property name.
+static void _apply_format_options(ResourceTreeMapper::Options &r_options, const Ref<Resource> &p_format) {
+	if (p_format.is_null()) {
+		return;
+	}
+	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
+		r_options.indent = json->get_indent();
+		r_options.json_root_key = json->is_root_key();
+		r_options.json_spacing = json->get_spacing();
+	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
+		r_options.csv_delimiter = csv->get_delimiter();
+		r_options.csv_headers = csv->has_headers();
+	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
+		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
+		r_options.ini_list_separator = ini->get_list_separator();
+	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
+		r_options.indent = xml->get_indent();
+		r_options.xml_declaration = xml->has_declaration();
+		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
+	} else if (p_format->is_class("YAML")) {
+		r_options.indent = p_format->get("indent");
+	}
+}
+
+ResourceTreeMapper::Options SerializerOptions::get_text_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
+	if (p_options.is_null()) {
+		ResourceTreeMapper::Options defaults = ResourceTreeMapper::get_default_options();
+		_apply_format_options(defaults, p_format);
+		return defaults;
+	}
+	// Read through the getters once per call, so the formats never call Object::get().
+	ResourceTreeMapper::Options options;
+	options.enums_as_names = p_options->is_enums_as_names();
+	options.defaults = p_options->get_defaults();
+	options.include_type_marker = p_options->is_include_metadata();
+	options.include_format_version = p_options->is_include_metadata();
+	options.sort_keys = p_options->is_sort_keys();
+	options.full_precision_floats = p_options->is_full_precision_floats();
+	_apply_format_options(options, p_format);
+	return options;
+}
 
 void SerializerOptions::set_enums_as_names(bool p_enable) {
 	enums_as_names = p_enable;

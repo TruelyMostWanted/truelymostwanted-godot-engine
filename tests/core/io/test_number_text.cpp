@@ -36,7 +36,7 @@ TEST_FORCE_LINK(test_number_text)
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/number_text.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/string/text_insertion_values.h"
 #include "tests/test_tools.h"
 

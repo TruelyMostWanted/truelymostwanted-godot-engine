@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/text_values.h"
 #include "core/object/gdvirtual.gen.h"
 #include "core/object/object.h"
@@ -70,7 +70,7 @@ class SettingsServer : public Object {
 
 public:
 	// The text formats of project.godot (`settings/general/default_format`, `settings/<domain>/format`). The numbers are the ones of the
-	// former ResourceTextSerializer.Format. A file path with the extension .yaml or .yml is read and written as YAML as well.
+	// removed `Format` enum of the old text serializer. A file path with the extension .yaml or .yml is read and written as YAML as well.
 	enum TextFormat {
 		TEXT_FORMAT_JSON = 0,
 		TEXT_FORMAT_INI = 1,

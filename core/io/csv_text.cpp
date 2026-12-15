@@ -31,6 +31,8 @@
 #include "csv_text.h"
 
 #include "core/config/project_settings.h"
+#include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 
 namespace CSVText {
 
@@ -137,6 +139,55 @@ char32_t get_default_delimiter() {
 		return ',';
 	}
 	return delimiter[0];
+}
+
+void check_translation_header(const Vector<String> &p_header, TranslationHeader &r_header, PackedStringArray *r_messages) {
+	const auto report = [r_messages](const String &p_message) {
+		if (r_messages != nullptr) {
+			r_messages->push_back(p_message);
+		}
+	};
+	TranslationServer *ts = TranslationServer::get_singleton();
+	HashSet<String> known_languages;
+	for (const String &language : ts->get_all_languages()) {
+		known_languages.insert(language);
+	}
+
+	for (int i = 1; i < p_header.size(); i++) {
+		const String &column = p_header[i];
+		if (column.begins_with("_")) {
+			continue;
+		}
+		const String lower = column.to_lower();
+		if (lower == "?context" || lower == "?plural") {
+			int &special_column = lower == "?context" ? r_header.context_column : r_header.plural_column;
+			if (special_column != -1) {
+				r_header.duplicate_columns.push_back(lower);
+				report(vformat("Multiple '%s' columns found. Only one is allowed. Subsequent ones are ignored.", lower));
+			} else {
+				special_column = i;
+			}
+			continue;
+		}
+
+		const String locale = ts->standardize_locale(column);
+		if (locale.is_empty()) {
+			r_header.invalid_columns.push_back(i);
+			report(vformat("Invalid locale format '%s', should be 'language_Script_COUNTRY_VARIANT@extra'. The column is ignored.", column));
+			continue;
+		}
+		if (known_languages.has(locale.get_slicec('_', 0))) {
+			r_header.has_known_language = true;
+		} else {
+			r_header.unknown_columns.push_back(i);
+			report(vformat("Unknown language code '%s'. The column is used as a locale anyway; prefix its name with '_' to ignore it.", column));
+		}
+		r_header.locale_columns[i] = locale;
+	}
+
+	if (!r_header.has_known_language) {
+		report("No column of the header starts with a known language code: this is not a translation table.");
+	}
 }
 
 } // namespace CSVText

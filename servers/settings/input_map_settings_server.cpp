@@ -251,9 +251,9 @@ static String _get_root_type(const String &p_text, TextValues::Format p_format) 
 			start += 6;
 		}
 	} else {
-		start = p_text.find(ResourceTextSerializer::KEY_TYPE);
+		start = p_text.find(ResourceTreeMapper::KEY_TYPE);
 		if (start >= 0) {
-			start += int(strlen(ResourceTextSerializer::KEY_TYPE));
+			start += int(strlen(ResourceTreeMapper::KEY_TYPE));
 		}
 	}
 	if (start < 0) {

@@ -35,7 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/serializer_options.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
@@ -74,7 +74,7 @@ protected:
 	String path;
 	Ref<SerializerOptions> options;
 	Ref<Resource> format; // The JSON, CSV, INI, XML or YAML instance that sets the text.
-	ResourceTextSerializer::Options text_options;
+	ResourceTreeMapper::Options text_options;
 	String extension;
 	String table_name;
 	String row_name;

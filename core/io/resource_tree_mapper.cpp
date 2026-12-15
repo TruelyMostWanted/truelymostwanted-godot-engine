@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  resource_text_serializer.cpp                                          */
+/*  resource_tree_mapper.cpp                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,19 +28,15 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "resource_text_serializer.h"
+#include "resource_tree_mapper.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/csv_format.h"
-#include "core/io/ini_format.h"
-#include "core/io/json.h"
-#include "core/io/key_value_scanner.h"
+#include "core/io/csv_text.h"
 #include "core/io/missing_resource.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer_internal.h"
-#include "core/io/text_data_file.h"
-#include "core/io/xml_format.h"
+#include "core/io/resource_tree_mapper_internal.h"
+#include "core/io/text_values.h"
 #include "core/math/aabb.h"
 #include "core/math/basis.h"
 #include "core/math/color.h"
@@ -59,22 +55,14 @@
 #include "core/variant/variant_parser.h"
 
 // Reserved keys. Property names cannot start with `$` in GDScript or C#, so these never collide with properties.
-static constexpr const char *KEY_TYPE = ResourceTextSerializer::KEY_TYPE;
+static constexpr const char *KEY_TYPE = ResourceTreeMapper::KEY_TYPE;
 static constexpr const char *KEY_FORMAT_VERSION = "$format_version";
 static constexpr const char *KEY_SCRIPT = "$script";
 
 static constexpr const char *SETTING_INDENT = "filesystem/resources/text_formats/indent";
-static constexpr const char *SETTING_ENUMS_AS_NAMES = "filesystem/resources/text_formats/enums_as_names";
-static constexpr const char *SETTING_SORT_KEYS = "filesystem/resources/text_formats/sort_keys";
-static constexpr const char *SETTING_FULL_PRECISION_FLOATS = "filesystem/resources/text_formats/full_precision_floats";
 static constexpr const char *SETTING_CSV_DELIMITER = "filesystem/resources/text_formats/csv_delimiter";
-static constexpr const char *SETTING_CSV_HEADERS = "filesystem/resources/text_formats/csv_headers";
-static constexpr const char *SETTING_INI_VALUE_STYLE = "filesystem/resources/text_formats/ini_value_style";
-// Bool setting before ini_value_style; still read if a project.godot has it and ini_value_style is the default.
-static constexpr const char *SETTING_INI_PLAIN_VALUES_LEGACY = "filesystem/resources/text_formats/ini_plain_values";
-static constexpr const char *SETTING_XML_DECLARATION = "filesystem/resources/text_formats/xml_declaration";
 
-// Set while a resource is encoded with SerializerOptions.full_precision_floats (see _plain_real()).
+// Set while a resource is encoded with Options.full_precision_floats (see _plain_real()).
 static thread_local bool tls_full_precision_floats = false;
 
 namespace {
@@ -95,100 +83,22 @@ struct FullPrecisionScope {
 /////////////////////////////////////////////////////////////////////////////
 // Settings and options.
 
-void ResourceTextSerializer::register_settings() {
+void ResourceTreeMapper::register_settings() {
 	GLOBAL_DEF(SETTING_INDENT, "  ");
-	GLOBAL_DEF(SETTING_ENUMS_AS_NAMES, true);
-	GLOBAL_DEF(SETTING_SORT_KEYS, false);
-	GLOBAL_DEF(SETTING_FULL_PRECISION_FLOATS, false);
 	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
-	GLOBAL_DEF(SETTING_CSV_HEADERS, true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_INI_VALUE_STYLE, PROPERTY_HINT_ENUM, "Plain,Godot Variant"), int(INI::VALUE_SYNTAX_GODOT_VARIANT));
-	GLOBAL_DEF(SETTING_XML_DECLARATION, true);
 }
 
-ResourceTextSerializer::Options ResourceTextSerializer::get_default_options() {
+ResourceTreeMapper::Options ResourceTreeMapper::get_default_options() {
 	Options options;
-	const ProjectSettings *settings = ProjectSettings::get_singleton();
-	if (settings == nullptr) {
-		return options;
-	}
-	if (settings->has_setting(SETTING_INDENT)) {
-		options.indent = settings->get_setting_with_override(SETTING_INDENT);
-	}
-	if (settings->has_setting(SETTING_ENUMS_AS_NAMES)) {
-		options.enums_as_names = settings->get_setting_with_override(SETTING_ENUMS_AS_NAMES);
-	}
-	if (settings->has_setting(SETTING_SORT_KEYS)) {
-		options.sort_keys = settings->get_setting_with_override(SETTING_SORT_KEYS);
-	}
-	if (settings->has_setting(SETTING_FULL_PRECISION_FLOATS)) {
-		options.full_precision_floats = settings->get_setting_with_override(SETTING_FULL_PRECISION_FLOATS);
-	}
-	if (settings->has_setting(SETTING_CSV_DELIMITER)) {
-		options.csv_delimiter = settings->get_setting_with_override(SETTING_CSV_DELIMITER);
-	}
-	if (settings->has_setting(SETTING_CSV_HEADERS)) {
-		options.csv_headers = settings->get_setting_with_override(SETTING_CSV_HEADERS);
-	}
-	const int ini_style = settings->has_setting(SETTING_INI_VALUE_STYLE) ? int(settings->get_setting_with_override(SETTING_INI_VALUE_STYLE)) : int(INI::VALUE_SYNTAX_GODOT_VARIANT);
-	if (ini_style != INI::VALUE_SYNTAX_GODOT_VARIANT) {
-		options.ini_plain_values = ini_style == INI::VALUE_SYNTAX_PLAIN;
-	} else if (settings->has_setting(SETTING_INI_PLAIN_VALUES_LEGACY)) {
-		options.ini_plain_values = settings->get_setting_with_override(SETTING_INI_PLAIN_VALUES_LEGACY);
-	}
-	if (settings->has_setting(SETTING_XML_DECLARATION)) {
-		options.xml_declaration = settings->get_setting_with_override(SETTING_XML_DECLARATION);
-	}
-	return options;
-}
-
-// Text options of the format resources (JSON.indent, CSV.delimiter, ...): the typed getters for the classes of core; the
-// YAML module is not known here, so its indent is read by property name.
-static void _apply_format_options(ResourceTextSerializer::Options &r_options, const Ref<Resource> &p_format) {
-	if (p_format.is_null()) {
-		return;
-	}
-	if (const JSON *json = Object::cast_to<JSON>(p_format.ptr())) {
-		r_options.indent = json->get_indent();
-		r_options.json_root_key = json->is_root_key();
-		r_options.json_spacing = json->get_spacing();
-	} else if (const CSV *csv = Object::cast_to<CSV>(p_format.ptr())) {
-		r_options.csv_delimiter = csv->get_delimiter();
-		r_options.csv_headers = csv->has_headers();
-	} else if (const INI *ini = Object::cast_to<INI>(p_format.ptr())) {
-		r_options.ini_plain_values = ini->get_value_style() == INI::VALUE_SYNTAX_PLAIN;
-		r_options.ini_list_separator = ini->get_list_separator();
-	} else if (const XML *xml = Object::cast_to<XML>(p_format.ptr())) {
-		r_options.indent = xml->get_indent();
-		r_options.xml_declaration = xml->has_declaration();
-		r_options.xml_cell_attributes = xml->get_cell_style() == XML::CELL_MARKUP_ATTRIBUTES;
-	} else if (p_format->is_class("YAML")) {
-		r_options.indent = p_format->get("indent");
-	}
-}
-
-ResourceTextSerializer::Options ResourceTextSerializer::get_options(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_format) {
-	if (p_options.is_null()) {
-		Options defaults = get_default_options();
-		_apply_format_options(defaults, p_format);
-		return defaults;
-	}
-	// Read through the getters once per call, so the formats never call Object::get().
-	Options options;
-	options.enums_as_names = p_options->is_enums_as_names();
-	options.defaults = p_options->get_defaults();
-	options.include_type_marker = p_options->is_include_metadata();
-	options.include_format_version = p_options->is_include_metadata();
-	options.sort_keys = p_options->is_sort_keys();
-	options.full_precision_floats = p_options->is_full_precision_floats();
-	_apply_format_options(options, p_format);
+	options.indent = TextValues::get_default_indent();
+	options.csv_delimiter = String::chr(CSVText::get_default_delimiter());
 	return options;
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // Types.
 
-bool ResourceTextSerializer::is_resource_type(const String &p_type) {
+bool ResourceTreeMapper::is_resource_type(const String &p_type) {
 	if (p_type.is_empty()) {
 		return false;
 	}
@@ -203,7 +113,7 @@ bool ResourceTextSerializer::is_resource_type(const String &p_type) {
 	return false;
 }
 
-String ResourceTextSerializer::get_type_name(const Object *p_object) {
+String ResourceTreeMapper::get_type_name(const Object *p_object) {
 	ERR_FAIL_NULL_V(p_object, String());
 	const Ref<Script> script = p_object->get_script();
 	if (script.is_valid() && script->get_global_name() != StringName()) {
@@ -212,7 +122,7 @@ String ResourceTextSerializer::get_type_name(const Object *p_object) {
 	return p_object->get_class();
 }
 
-bool ResourceTextSerializer::is_of_type(const Ref<Resource> &p_resource, const String &p_type) {
+bool ResourceTreeMapper::is_of_type(const Ref<Resource> &p_resource, const String &p_type) {
 	if (p_resource.is_null()) {
 		return false;
 	}
@@ -257,7 +167,7 @@ static Ref<Resource> _instantiate_script(const Ref<Script> &p_script, String &r_
 	return ref;
 }
 
-Ref<Resource> ResourceTextSerializer::instantiate_type(const String &p_type, String &r_error) {
+Ref<Resource> ResourceTreeMapper::instantiate_type(const String &p_type, String &r_error) {
 	const String type_name = ClassDB::get_compatibility_remapped_class(p_type); // Renamed classes of old files.
 	if (ClassDB::class_exists(type_name)) {
 		if (!ClassDB::is_parent_class(type_name, Resource::get_class_static())) {
@@ -298,7 +208,7 @@ static Ref<Resource> _instantiate_like(const Ref<Resource> &p_resource, String &
 	if (script.is_valid()) {
 		return _instantiate_script(script, r_error);
 	}
-	return ResourceTextSerializer::instantiate_type(p_resource->get_class(), r_error);
+	return ResourceTreeMapper::instantiate_type(p_resource->get_class(), r_error);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -335,7 +245,7 @@ static void _get_serialized_properties(const Object *p_object, LocalVector<Prope
 	}
 }
 
-void ResourceTextSerializer::get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+void ResourceTreeMapper::get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
 	_get_serialized_properties(p_object, r_properties);
 }
 
@@ -389,12 +299,12 @@ static bool _get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> 
 	return false;
 }
 
-bool ResourceTextSerializer::is_enum_property(const PropertyInfo &p_info) {
+bool ResourceTreeMapper::is_enum_property(const PropertyInfo &p_info) {
 	LocalVector<EnumValue> values;
 	return _get_enum_values(p_info, values);
 }
 
-bool ResourceTextSerializer::get_enum_values(const PropertyInfo &p_info, Dictionary &r_values) {
+bool ResourceTreeMapper::get_enum_values(const PropertyInfo &p_info, Dictionary &r_values) {
 	LocalVector<EnumValue> values;
 	if (!_get_enum_values(p_info, values)) {
 		return false;
@@ -454,7 +364,7 @@ static String _get_declared_type(const PropertyInfo &p_info, const Variant &p_sc
 // Plain values.
 
 // Shortest decimal form of a real_t, so 0.1f is written as 0.1 and not as 0.10000000149011612,
-// unless SerializerOptions.full_precision_floats asks for the exact value.
+// unless Options.full_precision_floats asks for the exact value.
 static double _plain_real(real_t p_value) {
 #ifdef REAL_T_IS_DOUBLE
 	return p_value;
@@ -475,7 +385,7 @@ static double _plain_float32(float p_value) {
 
 // A plain float that is exactly a 32-bit float (a C++ `float` property read as a Variant, such as 0.2f read as
 // 0.20000000298023224) is written in its shortest 32-bit form (0.2), like the components of vectors. Other values,
-// such as 0.1 + 0.2, are 64-bit and written exactly. SerializerOptions.full_precision_floats writes every value exactly.
+// such as 0.1 + 0.2, are 64-bit and written exactly. Options.full_precision_floats writes every value exactly.
 static double _plain_float(double p_value) {
 	if (tls_full_precision_floats || !Math::is_finite(p_value)) {
 		return p_value;
@@ -907,11 +817,11 @@ static Array _split_plain_list(const String &p_text, LocalVector<bool> &r_quoted
 }
 
 // Section paths use `/` between parts; parts are escaped so keys such as "metadata/x" stay one part.
-String ResourceTextSerializer::section_part_encode(const String &p_part) {
+String ResourceTreeMapper::section_part_encode(const String &p_part) {
 	return p_part.replace("%", "%25").replace("/", "%2F").replace("]", "%5D");
 }
 
-String ResourceTextSerializer::section_part_decode(const String &p_part) {
+String ResourceTreeMapper::section_part_decode(const String &p_part) {
 	return p_part.replace("%2F", "/").replace("%5D", "]").replace("%25", "%");
 }
 
@@ -926,7 +836,7 @@ struct TreeEncoder {
 	bool include_type_marker = false; // `$type` of the root.
 	bool include_format_version = false; // `$format_version` of the root.
 	Ref<Resource> defaults; // Root values equal to these are skipped.
-	LocalVector<ResourceTextSerializer::Section> *sections = nullptr;
+	LocalVector<ResourceTreeMapper::Section> *sections = nullptr;
 	HashSet<const Resource *> stack;
 	String error;
 
@@ -944,15 +854,15 @@ Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const S
 
 	if (sections != nullptr) {
 		// The section is added before its children, so parents come first in the file.
-		sections->push_back(ResourceTextSerializer::Section(p_path, result));
+		sections->push_back(ResourceTreeMapper::Section(p_path, result));
 	}
 
-	const String type = ResourceTextSerializer::get_type_name(p_resource.ptr());
+	const String type = ResourceTreeMapper::get_type_name(p_resource.ptr());
 	if (p_root ? include_type_marker : type != p_declared) {
 		result[KEY_TYPE] = type;
 	}
 	if (p_root && include_format_version) {
-		result[KEY_FORMAT_VERSION] = int(ResourceTextSerializer::TEXT_LAYOUT_VERSION);
+		result[KEY_FORMAT_VERSION] = int(ResourceTreeMapper::TEXT_LAYOUT_VERSION);
 	}
 	const Ref<Script> script = p_resource->get_script();
 	if (script.is_valid() && script->get_global_name() == StringName()) {
@@ -974,7 +884,7 @@ Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const S
 			}
 		}
 		bool omit = false;
-		const Variant encoded = encode_value(value, info, Variant(), p_path + "/" + ResourceTextSerializer::section_part_encode(info.name), omit);
+		const Variant encoded = encode_value(value, info, Variant(), p_path + "/" + ResourceTreeMapper::section_part_encode(info.name), omit);
 		if (!error.is_empty()) {
 			break;
 		}
@@ -1073,7 +983,7 @@ Variant TreeEncoder::encode_value(const Variant &p_value, const PropertyInfo &p_
 			for (const KeyValue<Variant, Variant> &kv : dict) {
 				bool omit = false;
 				const Variant key = plain ? Variant(String(kv.key)) : kv.key;
-				const Variant value = encode_value(kv.value, value_info, value_script, p_path + "/" + ResourceTextSerializer::section_part_encode(String(kv.key)), omit);
+				const Variant value = encode_value(kv.value, value_info, value_script, p_path + "/" + ResourceTreeMapper::section_part_encode(String(kv.key)), omit);
 				if (!error.is_empty()) {
 					return Variant();
 				}
@@ -1159,7 +1069,7 @@ Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const Strin
 	const Variant type_value = p_data.get(KEY_TYPE, Variant());
 	if (type_value.get_type() == Variant::STRING || type_value.get_type() == Variant::STRING_NAME) {
 		type = type_value;
-		if (!ResourceTextSerializer::is_resource_type(type)) {
+		if (!ResourceTreeMapper::is_resource_type(type)) {
 			if (depth == 0 && p_declared.is_empty()) {
 				error = vformat("'%s' is not a known Resource type.", type);
 				return Ref<Resource>();
@@ -1173,11 +1083,11 @@ Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const Strin
 	Ref<Resource> resource;
 	const Ref<Script> declared_script = p_script;
 	if (!type.is_empty()) {
-		resource = ResourceTextSerializer::instantiate_type(type, instantiate_error);
+		resource = ResourceTreeMapper::instantiate_type(type, instantiate_error);
 	} else if (declared_script.is_valid()) {
 		resource = _instantiate_script(declared_script, instantiate_error);
 	} else if (!p_declared.is_empty()) {
-		resource = ResourceTextSerializer::instantiate_type(p_declared, instantiate_error);
+		resource = ResourceTreeMapper::instantiate_type(p_declared, instantiate_error);
 	} else {
 		instantiate_error = vformat("'%s' has no type: add the key \"%s\" or pass a type hint.", p_where, KEY_TYPE);
 	}
@@ -1215,8 +1125,8 @@ Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const Strin
 		}
 		if (key == KEY_FORMAT_VERSION) {
 			int64_t version = 0;
-			if (_to_int(kv.value, version) && version > ResourceTextSerializer::TEXT_LAYOUT_VERSION) {
-				WARN_PRINT(vformat("'%s' was written with format version %d; this engine reads version %d.", p_where, version, int(ResourceTextSerializer::TEXT_LAYOUT_VERSION)));
+			if (_to_int(kv.value, version) && version > ResourceTreeMapper::TEXT_LAYOUT_VERSION) {
+				WARN_PRINT(vformat("'%s' was written with format version %d; this engine reads version %d.", p_where, version, int(ResourceTreeMapper::TEXT_LAYOUT_VERSION)));
 			}
 			continue;
 		}
@@ -1226,7 +1136,7 @@ Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const Strin
 			if (key.begins_with("metadata/")) {
 				resource->set_meta(key.substr(9), decode_variant(kv.value, where));
 			} else {
-				WARN_PRINT(vformat("'%s': unknown key, skipped (%s has no stored property '%s').", where, ResourceTextSerializer::get_type_name(resource.ptr()), key));
+				WARN_PRINT(vformat("'%s': unknown key, skipped (%s has no stored property '%s').", where, ResourceTreeMapper::get_type_name(resource.ptr()), key));
 			}
 			continue;
 		}
@@ -1258,7 +1168,7 @@ Variant TreeDecoder::decode_variant(const Variant &p_data, const String &p_where
 	if (p_data.get_type() == Variant::DICTIONARY) {
 		const Dictionary dict = p_data;
 		const Variant type = dict.get(KEY_TYPE, Variant());
-		if (type.get_type() == Variant::STRING && ResourceTextSerializer::is_resource_type(type)) {
+		if (type.get_type() == Variant::STRING && ResourceTreeMapper::is_resource_type(type)) {
 			depth++;
 			const Ref<Resource> resource = decode_resource(dict, String(), Variant(), p_where);
 			depth--;
@@ -1413,13 +1323,13 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 			}
 			const String declared = _get_declared_type(p_info, p_script);
 			const Ref<Script> declared_script = p_script;
-			if (declared_script.is_null() && !declared.is_empty() && !ResourceTextSerializer::is_resource_type(declared)) {
+			if (declared_script.is_null() && !declared.is_empty() && !ResourceTreeMapper::is_resource_type(declared)) {
 				// Only resources can be read from text.
 				return DECODE_FAILED;
 			}
 			if (is_text) {
 				const String path = String(p_data).strip_edges();
-				const Ref<Resource> resource = ResourceLoader::load(path, ResourceTextSerializer::is_resource_type(declared) ? declared : String());
+				const Ref<Resource> resource = ResourceLoader::load(path, ResourceTreeMapper::is_resource_type(declared) ? declared : String());
 				if (resource.is_null()) {
 					WARN_PRINT(vformat("'%s': can't load the resource '%s'.", p_where, path));
 					return DECODE_SKIP;
@@ -1468,7 +1378,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 				Variant element = input[i];
 				if (is_text && element_info.type == Variant::NIL && i < int(quoted.size()) && !quoted[i]) {
 					// Untyped list in plain text: numbers and booleans get their type back.
-					element = INI::text_to_value(element);
+					element = ResourceTreeMapper::ini_text_to_value(element);
 				}
 				Variant value;
 				const DecodeResult element_result = decode_value(element, element_info, Variant(), element_script, p_where + "/" + itos(i), value);
@@ -1493,7 +1403,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 					r_value = Dictionary();
 					return DECODE_OK;
 				}
-				const Variant parsed = INI::text_to_value(p_data);
+				const Variant parsed = ResourceTreeMapper::ini_text_to_value(p_data);
 				if (parsed.get_type() != Variant::DICTIONARY) {
 					return DECODE_FAILED;
 				}
@@ -1571,7 +1481,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 			const Variant::Type element_type = _packed_element_type(target);
 			if (element_type == Variant::VECTOR2 || element_type == Variant::VECTOR3 || element_type == Variant::VECTOR4 || element_type == Variant::COLOR) {
 				// A list of vectors can't be written as one plain list; it comes as JSON.
-				const Variant parsed = INI::text_to_value(p_data);
+				const Variant parsed = ResourceTreeMapper::ini_text_to_value(p_data);
 				if (parsed.get_type() != Variant::ARRAY && !_is_packed_type(parsed.get_type())) {
 					return empty_text ? DECODE_SKIP : DECODE_FAILED;
 				}
@@ -1608,7 +1518,7 @@ DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo
 /////////////////////////////////////////////////////////////////////////////
 // Tree API.
 
-// SerializerOptions.sort_keys: sorts every Dictionary of the tree in place.
+// Options.sort_keys: sorts every Dictionary of the tree in place.
 static void _sort_tree_keys(const Variant &p_value) {
 	if (p_value.get_type() == Variant::DICTIONARY) {
 		Dictionary dictionary = p_value;
@@ -1624,7 +1534,7 @@ static void _sort_tree_keys(const Variant &p_value) {
 	}
 }
 
-Error ResourceTextSerializer::encode_resource(const Ref<Resource> &p_resource, const Options &p_options, bool p_plain, Dictionary &r_tree, String &r_error, LocalVector<Section> *r_sections) {
+Error ResourceTreeMapper::encode_resource(const Ref<Resource> &p_resource, const Options &p_options, bool p_plain, Dictionary &r_tree, String &r_error, LocalVector<Section> *r_sections) {
 	if (p_resource.is_null()) {
 		r_error = "The resource is null.";
 		return ERR_INVALID_PARAMETER;
@@ -1654,7 +1564,7 @@ Error ResourceTextSerializer::encode_resource(const Ref<Resource> &p_resource, c
 	return OK;
 }
 
-Error ResourceTextSerializer::decode_resource(const Dictionary &p_tree, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
+Error ResourceTreeMapper::decode_resource(const Dictionary &p_tree, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
 	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
 	TreeDecoder decoder;
 	r_resource = decoder.decode_resource(p_tree, hint, Variant(), SECTION_ROOT);
@@ -1674,31 +1584,31 @@ Error ResourceTextSerializer::decode_resource(const Dictionary &p_tree, const St
 /////////////////////////////////////////////////////////////////////////////
 // Shared with the CSV parser.
 
-bool ResourceTextSerializerInternal::is_packed_type(Variant::Type p_type) {
+bool ResourceTreeMapperInternal::is_packed_type(Variant::Type p_type) {
 	return _is_packed_type(p_type);
 }
 
-bool ResourceTextSerializerInternal::is_skipped_default(const String &p_name, const Variant &p_value) {
+bool ResourceTreeMapperInternal::is_skipped_default(const String &p_name, const Variant &p_value) {
 	return _is_skipped_default(p_name, p_value);
 }
 
-Ref<Resource> ResourceTextSerializerInternal::instantiate_script(const Ref<Script> &p_script, String &r_error) {
+Ref<Resource> ResourceTreeMapperInternal::instantiate_script(const Ref<Script> &p_script, String &r_error) {
 	return _instantiate_script(p_script, r_error);
 }
 
-Ref<Resource> ResourceTextSerializerInternal::instantiate_like(const Ref<Resource> &p_resource, String &r_error) {
+Ref<Resource> ResourceTreeMapperInternal::instantiate_like(const Ref<Resource> &p_resource, String &r_error) {
 	return _instantiate_like(p_resource, r_error);
 }
 
-PropertyInfo ResourceTextSerializerInternal::get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
+PropertyInfo ResourceTreeMapperInternal::get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
 	return _get_element_info(p_array_info, p_array, r_script);
 }
 
-String ResourceTextSerializerInternal::get_declared_type(const PropertyInfo &p_info, const Variant &p_script) {
+String ResourceTreeMapperInternal::get_declared_type(const PropertyInfo &p_info, const Variant &p_script) {
 	return _get_declared_type(p_info, p_script);
 }
 
-Variant ResourceTextSerializerInternal::encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit) {
+Variant ResourceTreeMapperInternal::encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit) {
 	const FullPrecisionScope precision(p_full_precision);
 	TreeEncoder encoder;
 	encoder.plain = true;

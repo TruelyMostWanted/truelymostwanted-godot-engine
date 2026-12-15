@@ -28,8 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "core/io/csv_format.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "tests/test_macros.h"
 
@@ -43,7 +41,7 @@ TEST_FORCE_LINK(test_input_map_settings_server)
 #include "core/input/input_map.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "servers/settings/input_map_settings_records.h"
 #include "servers/settings/input_map_settings_server.h"
 #include "servers/settings/settings_server_manager.h"
@@ -632,7 +630,7 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		old_file.instantiate();
 		old_file->set_actions(rows);
 
-		ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+		ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
 		options.include_type_marker = true; // Files of the older version carry the type.
 		options.include_format_version = true;
 		String text;
@@ -640,14 +638,14 @@ TEST_CASE("[SceneTree][InputMapSettingsServer] Version 2 and version 1 files sti
 		Error err = OK;
 		const TextTreeShim::Format format = TextTreeShim::get_format_for_extension(extension);
 		if (format == TextTreeShim::FORMAT_CSV) {
-			err = CSV::write_resource(old_file, options, text, error);
+			err = ResourceTreeMapper::write_csv(old_file, options, text, error);
 		} else {
 			old_file->set_meta("settings_version", 2);
 			if (format == TextTreeShim::FORMAT_JSON) {
-				err = JSON::write_resource(old_file, options, text, error);
+				err = ResourceTreeMapper::write_json(old_file, options, text, error);
 			} else if (format == TextTreeShim::FORMAT_INI) {
 				options.ini_plain_values = true;
-				err = INI::write_resource(old_file, options, text, error);
+				err = ResourceTreeMapper::write_ini(old_file, options, text, error);
 			} else {
 				err = TextTreeShim::write_format(format, old_file, options, text, error);
 			}

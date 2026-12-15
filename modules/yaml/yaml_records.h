@@ -32,7 +32,7 @@
 
 #include "core/io/record_reader.h"
 #include "core/io/record_writer.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/text_data_file.h"
 
 // A `.yaml` or `.yml` data file as a Resource (#871, like TOML): `data` is the tree of the first document; the text is
@@ -58,7 +58,7 @@ public:
 	void set_indent(const String &p_indent);
 	String get_indent() const { return indent; }
 	// Writes a tree as YAML for the DataTable codec.
-	static Error write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error);
+	static Error write_text(const Variant &p_data, const String &p_indent, String &r_text, String &r_error);
 
 	YAML();
 };

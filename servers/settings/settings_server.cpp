@@ -33,15 +33,12 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer.h"
-#include "core/io/xml_format.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
@@ -387,7 +384,7 @@ Variant SettingsServer::_validate_setting(const StringName &p_name, const Varian
 
 String SettingsServer::_get_storage_type_for_text(const String &p_text, TextValues::Format p_format) const {
 	const Ref<Resource> storage_defaults = _settings_to_storage_for_format(defaults, p_format);
-	return ResourceTextSerializer::get_type_name(storage_defaults.ptr());
+	return ResourceTreeMapper::get_type_name(storage_defaults.ptr());
 }
 
 String SettingsServer::_rename_type_names(const String &p_text, const Dictionary &p_names) {
@@ -1228,7 +1225,7 @@ Error SettingsServer::load() {
 	if (err != OK) {
 		error = vformat("can't read the file (%s)", error_names[err]);
 	} else if (format == TextValues::FORMAT_CSV) {
-		err = CSV::parse_resource(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
+		err = ResourceTreeMapper::parse_csv(text, type_name, ResourceTreeMapper::get_default_options(), loaded, error);
 		if (err == OK) {
 			// CSV holds only the list; the other values keep their defaults.
 			LocalVector<PropertyInfo> infos;
@@ -1254,12 +1251,12 @@ Error SettingsServer::load() {
 				tree = json->get_data();
 			}
 		} else if (format == TextValues::FORMAT_INI || format == TextValues::FORMAT_MAX) {
-			err = INI::parse_tree(text, tree, error);
+			err = ResourceTreeMapper::parse_ini_tree(text, tree, error);
 		} else {
 			// XML, TOML, YAML: the format gives the tree of the file. A value the file does not hold keeps its default.
 			if (format == TextValues::FORMAT_XML) {
 				Variant values;
-				err = XML::read_tree(text, values, error);
+				err = ResourceTreeMapper::read_xml_tree(text, values, error);
 				tree = values;
 			} else {
 				Variant values;
@@ -1303,7 +1300,7 @@ Error SettingsServer::load() {
 					present.push_back(key);
 				}
 			}
-			err = ResourceTextSerializer::decode_resource(tree, decode_type, loaded, error);
+			err = ResourceTreeMapper::decode_resource(tree, decode_type, loaded, error);
 		}
 	}
 	if (err == OK && loaded.is_valid()) {
@@ -1359,7 +1356,7 @@ Error SettingsServer::save() {
 	// While a confirmation is pending, the confirmed state is saved.
 	const Ref<Resource> data = confirmation_active ? confirmation_backup : applied;
 
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+	ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
 	const TextValues::Format format = _get_format_for_path(path);
 	String text;
 	String error;
@@ -1370,7 +1367,7 @@ Error SettingsServer::save() {
 		err = ERR_INVALID_DATA;
 		error = "the settings can't be converted to their storage form";
 	} else if (format == TextValues::FORMAT_CSV) {
-		err = CSV::write_resource(storage, options, text, error);
+		err = ResourceTreeMapper::write_csv(storage, options, text, error);
 	} else {
 		Ref<Resource> copy = storage == data ? data->duplicate(false) : storage;
 		copy->set_meta(META_SETTINGS_VERSION, get_format_version());
@@ -1392,16 +1389,16 @@ Error SettingsServer::save() {
 			options.defaults = compared_defaults;
 		}
 		if (format == TextValues::FORMAT_JSON) {
-			err = JSON::write_resource(copy, options, text, error);
+			err = ResourceTreeMapper::write_json(copy, options, text, error);
 		} else if (tree_format) {
 			// Plain INI: players and other tools can edit it.
 			options.ini_plain_values = true;
-			err = INI::write_resource(copy, options, text, error);
+			err = ResourceTreeMapper::write_ini(copy, options, text, error);
 		} else {
 			Dictionary tree;
-			err = ResourceTextSerializer::encode_resource(copy, options, true, tree, error);
+			err = ResourceTreeMapper::encode_resource(copy, options, true, tree, error);
 			if (err == OK && format == TextValues::FORMAT_XML) {
-				err = XML::write_tree(tree, options.indent, text, error);
+				err = ResourceTreeMapper::write_xml_tree(tree, options.indent, text, error);
 			} else if (err == OK) {
 				err = TextValues::write(format, tree, options.indent, text, error);
 			}

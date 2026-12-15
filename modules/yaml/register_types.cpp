@@ -43,7 +43,6 @@
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
@@ -77,11 +76,7 @@ static Ref<DataSyntaxHighlighter> _create_yaml_data_highlighter() {
 #endif // ADVANCED_GUI_DISABLED
 
 static Error _write_yaml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
-	if (!p_indent.is_empty()) {
-		options.indent = p_indent;
-	}
-	return YAML::write_text(p_values, options, r_text, r_error);
+	return YAML::write_text(p_values, p_indent.is_empty() ? TextValues::get_default_indent() : p_indent, r_text, r_error);
 }
 
 static Error _read_yaml_values(const String &p_text, Variant &r_values, String &r_error) {

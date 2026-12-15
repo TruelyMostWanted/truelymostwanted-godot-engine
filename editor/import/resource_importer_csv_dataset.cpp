@@ -30,7 +30,7 @@
 
 #include "resource_importer_csv_dataset.h"
 
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 
 bool ResourceImporterCSVDataset::is_translation_file(const String &p_path) {
@@ -38,8 +38,8 @@ bool ResourceImporterCSVDataset::is_translation_file(const String &p_path) {
 	if (file.is_null() || file->get_length() == 0) {
 		return false;
 	}
-	CSV::TranslationHeader header;
-	CSV::check_translation_header(file->get_csv_line(), header);
+	CSVText::TranslationHeader header;
+	CSVText::check_translation_header(file->get_csv_line(), header);
 	return header.is_translation_table();
 }
 

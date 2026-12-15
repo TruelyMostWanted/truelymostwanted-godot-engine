@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_resource_text_serializer.cpp                                     */
+/*  test_resource_tree_mapper.cpp                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,7 +30,7 @@
 
 #include "tests/test_macros.h"
 
-TEST_FORCE_LINK(test_resource_text_serializer)
+TEST_FORCE_LINK(test_resource_tree_mapper)
 
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
@@ -40,7 +40,7 @@ TEST_FORCE_LINK(test_resource_text_serializer)
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
@@ -49,7 +49,7 @@ TEST_FORCE_LINK(test_resource_text_serializer)
 
 #include "modules/modules_enabled.gen.h" // For yaml.
 
-namespace TestResourceTextSerializer {
+namespace TestResourceTreeMapper {
 
 class TextFormatEntry : public Resource {
 	GDCLASS(TextFormatEntry, Resource);
@@ -273,7 +273,7 @@ static Ref<SerializerOptions> metadata_options() {
 	return options;
 }
 
-TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
+TEST_CASE("[ResourceTreeMapper] JSON round trip as text") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	REQUIRE(serializer != nullptr);
@@ -305,7 +305,7 @@ TEST_CASE("[ResourceTextSerializer] JSON round trip as text") {
 	check_settings(serializer->deserialize(numbers, TextTreeShim::FORMAT_JSON, "TextFormatSettings"));
 }
 
-TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
+TEST_CASE("[ResourceTreeMapper] Dictionary tree") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
@@ -323,7 +323,7 @@ TEST_CASE("[ResourceTextSerializer] Dictionary tree") {
 	check_settings(serializer->dictionary_to_resource(untyped, "TextFormatSettings"));
 }
 
-TEST_CASE("[ResourceTextSerializer] Plain JSON files still load as JSON") {
+TEST_CASE("[ResourceTreeMapper] Plain JSON files still load as JSON") {
 	register_test_classes();
 	const String path = TestUtils::get_temp_path("text_formats_plain.json");
 	{
@@ -340,7 +340,7 @@ TEST_CASE("[ResourceTextSerializer] Plain JSON files still load as JSON") {
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[ResourceTextSerializer] Hand-edited file with missing and unknown keys") {
+TEST_CASE("[ResourceTreeMapper] Hand-edited file with missing and unknown keys") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -365,7 +365,7 @@ TEST_CASE("[ResourceTextSerializer] Hand-edited file with missing and unknown ke
 	CHECK(wrong->get_level() == 1);
 }
 
-TEST_CASE("[ResourceTextSerializer] Wrong types and errors") {
+TEST_CASE("[ResourceTreeMapper] Wrong types and errors") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -385,7 +385,7 @@ TEST_CASE("[ResourceTextSerializer] Wrong types and errors") {
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[ResourceTextSerializer] INI round trip") {
+TEST_CASE("[ResourceTreeMapper] INI round trip") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
@@ -415,7 +415,7 @@ TEST_CASE("[ResourceTextSerializer] INI round trip") {
 	}
 }
 
-TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
+TEST_CASE("[ResourceTreeMapper] Hand-written plain INI") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -451,7 +451,7 @@ TEST_CASE("[ResourceTextSerializer] Hand-written plain INI") {
 	CHECK(loose->get_level() == 4);
 }
 
-TEST_CASE("[ResourceTextSerializer] CSV round trip") {
+TEST_CASE("[ResourceTreeMapper] CSV round trip") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -497,7 +497,7 @@ TEST_CASE("[ResourceTextSerializer] CSV round trip") {
 	}
 }
 
-TEST_CASE("[ResourceTextSerializer] Resources that do not fit CSV") {
+TEST_CASE("[ResourceTreeMapper] Resources that do not fit CSV") {
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
 	const Ref<TextFormatSettings> settings = make_settings();
@@ -516,7 +516,7 @@ TEST_CASE("[ResourceTextSerializer] Resources that do not fit CSV") {
 	CHECK(serializer->can_serialize(list, TextTreeShim::FORMAT_CSV));
 }
 
-TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
+TEST_CASE("[ResourceTreeMapper] Precision of floats and colors") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -542,7 +542,7 @@ TEST_CASE("[ResourceTextSerializer] Precision of floats and colors") {
 	CHECK(ini->get_offset() == entry->get_offset());
 }
 
-TEST_CASE("[ResourceTextSerializer] A float that is exactly a 32-bit float is written without float noise") {
+TEST_CASE("[ResourceTreeMapper] A float that is exactly a 32-bit float is written without float noise") {
 	register_test_classes();
 	const TextTreeShim shim;
 	const TextTreeShim *serializer = &shim;
@@ -747,4 +747,4 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	}
 }
 
-} // namespace TestResourceTextSerializer
+} // namespace TestResourceTreeMapper

@@ -32,7 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
 #include "core/io/serializer_options.h"
@@ -2600,15 +2600,16 @@ void DataTableGrid::_copy_selection() const {
 		}
 		csv_rows.push_back(cells);
 	}
-	Ref<CSV> tab_format;
-	tab_format.instantiate();
-	tab_format->set_delimiter("\t");
-	tab_format->set_headers(false);
 	String text;
-	String error;
-	if (CSV::write_text(csv_rows, Ref<SerializerOptions>(), tab_format, text, error) == OK) {
-		DisplayServer::get_singleton()->clipboard_set(text);
+	for (int i = 0; i < csv_rows.size(); i++) {
+		const PackedStringArray cells = csv_rows[i];
+		Vector<String> row;
+		for (const String &cell : cells) {
+			row.push_back(cell);
+		}
+		text += CSVText::write_row(row, '\t');
 	}
+	DisplayServer::get_singleton()->clipboard_set(text);
 }
 
 // The text of a copied cell as a value: in the format of _get_cell_text() (also the name of an enum item).
@@ -2636,15 +2637,19 @@ void DataTableGrid::_paste() {
 	if (table.is_null() || cursor_row < 0 || cursor_column < 0) {
 		return;
 	}
-	Ref<CSV> tab_format;
-	tab_format.instantiate();
-	tab_format->set_delimiter("\t");
-	tab_format->set_headers(false);
-	Array csv_rows;
+	Vector<Vector<String>> parsed_rows;
 	String error;
 	int line = 0;
-	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), Ref<SerializerOptions>(), tab_format, csv_rows, error, line) != OK) {
+	if (CSVText::parse_rows(DisplayServer::get_singleton()->clipboard_get(), '\t', parsed_rows, error, line) != OK) {
 		return;
+	}
+	Array csv_rows;
+	for (const Vector<String> &parsed_row : parsed_rows) {
+		PackedStringArray cells;
+		for (const String &cell : parsed_row) {
+			cells.push_back(cell);
+		}
+		csv_rows.push_back(cells);
 	}
 	int first_view_row = get_view_row(cursor_row);
 	int first_column = cursor_column;

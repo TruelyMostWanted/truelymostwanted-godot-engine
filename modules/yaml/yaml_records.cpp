@@ -32,23 +32,24 @@
 
 #include "yaml_text.h"
 
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
+#include "core/io/serializer_options.h"
 #include "core/object/class_db.h"
 
-static YAMLText::EmitOptions _emit_options(const ResourceTextSerializer::Options &p_options) {
+static YAMLText::EmitOptions _emit_options(const String &p_indent, bool p_sort_keys) {
 	YAMLText::EmitOptions emit;
-	emit.flow = p_options.indent.is_empty();
-	emit.sort_keys = p_options.sort_keys;
+	emit.flow = p_indent.is_empty();
+	emit.sort_keys = p_sort_keys;
 	int width = 0;
-	for (int i = 0; i < p_options.indent.length(); i++) {
-		width += p_options.indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
+	for (int i = 0; i < p_indent.length(); i++) {
+		width += p_indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
 	}
 	emit.indent_width = MAX(width, 1);
 	return emit;
 }
 
-static Error _write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	return YAMLText::emit_document(p_data, _emit_options(p_options), r_text, r_error);
+static Error _write_text(const Variant &p_data, const String &p_indent, bool p_sort_keys, String &r_text, String &r_error) {
+	return YAMLText::emit_document(p_data, _emit_options(p_indent, p_sort_keys), r_text, r_error);
 }
 
 Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {
@@ -72,7 +73,8 @@ Error YAML::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_op
 }
 
 Error YAML::_encode_data(const Variant &p_data, const Ref<SerializerOptions> &p_options, String &r_text, String &r_error) const {
-	return _write_text(p_data, ResourceTextSerializer::get_options(p_options, Ref<Resource>(const_cast<YAML *>(this))), r_text, r_error);
+	const ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, Ref<Resource>(const_cast<YAML *>(this)));
+	return _write_text(p_data, options.indent, options.sort_keys, r_text, r_error);
 }
 
 void YAML::_get_extensions(List<String> *r_extensions) const {
@@ -80,8 +82,8 @@ void YAML::_get_extensions(List<String> *r_extensions) const {
 	r_extensions->push_back("yml");
 }
 
-Error YAML::write_text(const Variant &p_data, const ResourceTextSerializer::Options &p_options, String &r_text, String &r_error) {
-	return _write_text(p_data, p_options, r_text, r_error);
+Error YAML::write_text(const Variant &p_data, const String &p_indent, String &r_text, String &r_error) {
+	return _write_text(p_data, p_indent, false, r_text, r_error);
 }
 
 void YAML::set_indent(const String &p_indent) {
@@ -507,7 +509,7 @@ void YAMLRecordReader::_bind_methods() {
 Error YAMLRecordWriter::_emit(const Variant &p_records, String &r_text) {
 	Dictionary root;
 	root[_get_table_name_or_default()] = p_records;
-	return _write_text(root, text_options, r_text, error_message);
+	return _write_text(root, text_options.indent, text_options.sort_keys, r_text, error_message);
 }
 
 Error YAMLRecordWriter::_write_record() {
