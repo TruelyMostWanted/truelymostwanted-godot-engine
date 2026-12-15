@@ -153,63 +153,42 @@ Variant DataSaveInSQLiteDatabaseDialog::to_sql_value(const Variant &p_value) {
 	}
 }
 
-bool DataSaveInSQLiteDatabaseDialog::_collect(String &r_message) {
-	rows.clear();
-	columns.clear();
-	key_column = String();
-	Object *holder = request.get_holder();
-	if (!holder) {
-		r_message = TTR("The source does not exist any more.");
-		return false;
-	}
+bool DataSaveInSQLiteDatabaseDialog::collect_rows(const Variant &p_value, String &r_key_column, Array &r_rows, PackedStringArray &r_columns, String &r_message) {
+	r_key_column = String();
+	r_rows.clear();
+	r_columns.clear();
 	const Ref<SQLiteOptions> options = SQLiteOptions::create_from_project_settings();
 	DataMapper::Settings settings = options->get_mapper_settings();
 	Array source;
-	if (request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
-		Node *node = Object::cast_to<Node>(holder);
-		Ref<DataResult> result;
-		result.instantiate();
-		const TypedArray<Dictionary> records = NodeRecords::collect(node, Ref<PropertySelection>(), NodeRecords::SCOPE_SELF_AND_DESCENDANTS, options->get_mapping(), result.ptr());
-		if (!result->is_ok()) {
-			r_message = result->get_error_message();
-			return false;
+	if (p_value.get_type() == Variant::ARRAY) {
+		source = p_value;
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_value;
+		bool keyed = !dictionary.is_empty();
+		for (const Variant &key : dictionary.get_key_list()) {
+			const Variant::Type type = dictionary[key].get_type();
+			keyed = keyed && (type == Variant::DICTIONARY || type == Variant::OBJECT);
 		}
-		for (int i = 0; i < records.size(); i++) {
-			source.push_back(records[i]);
-		}
-		value = source;
-	} else {
-		value = request.get_value();
-		if (value.get_type() == Variant::ARRAY) {
-			source = value;
-		} else if (value.get_type() == Variant::DICTIONARY) {
-			const Dictionary dictionary = value;
-			bool keyed = !dictionary.is_empty();
+		if (keyed) {
+			r_key_column = "key";
 			for (const Variant &key : dictionary.get_key_list()) {
-				const Variant::Type type = dictionary[key].get_type();
-				keyed = keyed && (type == Variant::DICTIONARY || type == Variant::OBJECT);
-			}
-			if (keyed) {
-				key_column = "key";
-				for (const Variant &key : dictionary.get_key_list()) {
-					Array pair;
-					pair.push_back(key);
-					pair.push_back(dictionary[key]);
-					source.push_back(pair);
-				}
-			} else {
-				source.push_back(value);
+				Array pair;
+				pair.push_back(key);
+				pair.push_back(dictionary[key]);
+				source.push_back(pair);
 			}
 		} else {
-			source.push_back(value);
+			source.push_back(p_value);
 		}
+	} else {
+		source.push_back(p_value);
 	}
 	DataMapper *mapper = DataMapper::get_singleton();
 	Array plain_rows;
 	for (int i = 0; i < source.size(); i++) {
 		Variant element = source[i];
 		Variant key;
-		if (!key_column.is_empty()) {
+		if (!r_key_column.is_empty()) {
 			key = Array(element)[0];
 			element = Array(element)[1];
 		}
@@ -220,9 +199,9 @@ bool DataSaveInSQLiteDatabaseDialog::_collect(String &r_message) {
 			r_message = result->get_error_message();
 			return false;
 		}
-		if (!key_column.is_empty()) {
+		if (!r_key_column.is_empty()) {
 			Dictionary record;
-			record[key_column] = key;
+			record[r_key_column] = key;
 			if (plain.get_type() == Variant::DICTIONARY) {
 				record.merge(plain);
 			} else {
@@ -232,20 +211,50 @@ bool DataSaveInSQLiteDatabaseDialog::_collect(String &r_message) {
 		}
 		plain_rows.push_back(plain);
 	}
-	const Dictionary tables = mapper->values_to_tables(plain_rows, "data", key_column);
+	const Dictionary tables = mapper->values_to_tables(plain_rows, "data", r_key_column);
 	if (tables.is_empty() || !tables.has("data")) {
 		r_message = TTR("The values do not fit a table.");
 		return false;
 	}
-	rows = tables["data"];
-	for (int i = 0; i < rows.size(); i++) {
-		for (const Variant &name : Dictionary(rows[i]).get_key_list()) {
-			if (!columns.has(String(name))) {
-				columns.push_back(name);
+	r_rows = tables["data"];
+	for (int i = 0; i < r_rows.size(); i++) {
+		for (const Variant &name : Dictionary(r_rows[i]).get_key_list()) {
+			if (!r_columns.has(String(name))) {
+				r_columns.push_back(name);
 			}
 		}
 	}
 	return true;
+}
+
+bool DataSaveInSQLiteDatabaseDialog::_collect(String &r_message) {
+	rows.clear();
+	columns.clear();
+	key_column = String();
+	Object *holder = request.get_holder();
+	if (!holder) {
+		r_message = TTR("The source does not exist any more.");
+		return false;
+	}
+	if (request.target_kind == DataTransferRequest::TARGET_NODE_TREE) {
+		const Ref<SQLiteOptions> options = SQLiteOptions::create_from_project_settings();
+		Node *node = Object::cast_to<Node>(holder);
+		Ref<DataResult> result;
+		result.instantiate();
+		const TypedArray<Dictionary> records = NodeRecords::collect(node, Ref<PropertySelection>(), NodeRecords::SCOPE_SELF_AND_DESCENDANTS, options->get_mapping(), result.ptr());
+		if (!result->is_ok()) {
+			r_message = result->get_error_message();
+			return false;
+		}
+		Array source;
+		for (int i = 0; i < records.size(); i++) {
+			source.push_back(records[i]);
+		}
+		value = source;
+	} else {
+		value = request.get_value();
+	}
+	return collect_rows(value, key_column, rows, columns, r_message);
 }
 
 Ref<SQLiteDatabase> DataSaveInSQLiteDatabaseDialog::_open_database(String &r_message) const {

@@ -269,6 +269,49 @@ void DataCreateTableDialog::_item_edited() {
 	_update();
 }
 
+Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, const String &p_table, const PackedStringArray &p_definitions, const PackedStringArray &p_names, const PackedStringArray &p_entry_columns, const Array &p_rows, int &r_inserted, String &r_message) {
+	r_inserted = 0;
+	if (p_db->has_table(p_table)) {
+		r_message = vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), p_table);
+		return ERR_ALREADY_EXISTS;
+	}
+	PackedStringArray used;
+	for (const String &name : p_names) {
+		if (p_entry_columns.has(name)) {
+			used.push_back(name);
+		}
+	}
+	p_db->begin_transaction();
+	Error err = p_db->execute("CREATE TABLE " + quote_name(p_table) + " (" + String(", ").join(p_definitions) + ")");
+	if (err == OK) {
+		PackedStringArray quoted;
+		PackedStringArray marks;
+		for (const String &name : used) {
+			quoted.push_back(quote_name(name));
+			marks.push_back("?");
+		}
+		const String sql = "INSERT INTO " + quote_name(p_table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
+		for (int i = 0; i < p_rows.size() && err == OK && !used.is_empty(); i++) {
+			Array params;
+			for (const String &name : used) {
+				params.push_back(to_sql_value(Dictionary(p_rows[i]).get(name, Variant())));
+			}
+			err = p_db->execute(sql, params);
+			if (err == OK) {
+				r_inserted++;
+			}
+		}
+	}
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		r_inserted = 0; // The rolled-back rows are not inserted.
+		p_db->rollback();
+		return err;
+	}
+	p_db->commit();
+	return OK;
+}
+
 void DataCreateTableDialog::_confirmed() {
 	String message;
 	Ref<SQLiteDatabase> db = _open_database(message);
@@ -277,10 +320,6 @@ void DataCreateTableDialog::_confirmed() {
 		return;
 	}
 	const String table = table_edit->get_text().strip_edges();
-	if (db->has_table(table)) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), table));
-		return;
-	}
 	PackedStringArray definitions;
 	PackedStringArray names;
 	for (TreeItem *item : _get_column_items()) {
@@ -303,40 +342,18 @@ void DataCreateTableDialog::_confirmed() {
 		}
 		definitions.push_back(definition);
 	}
-	db->begin_transaction();
-	Error err = db->execute("CREATE TABLE " + quote_name(table) + " (" + String(", ").join(definitions) + ")");
 	int inserted = 0;
-	if (err == OK) {
-		PackedStringArray used;
-		for (const String &name : names) {
-			if (columns.has(name)) {
-				used.push_back(name);
-			}
-		}
-		PackedStringArray quoted;
-		PackedStringArray marks;
-		for (const String &name : used) {
-			quoted.push_back(quote_name(name));
-			marks.push_back("?");
-		}
-		const String sql = "INSERT INTO " + quote_name(table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
-		for (int i = 0; i < rows.size() && err == OK && !used.is_empty(); i++) {
-			Array params;
-			for (const String &name : used) {
-				params.push_back(to_sql_value(Dictionary(rows[i]).get(name, Variant())));
-			}
-			err = db->execute(sql, params);
-			inserted++;
-		}
-	}
-	if (err != OK) {
-		const String reason = db->get_last_error_message();
-		db->rollback();
+	const Error err = create_and_insert(db, table, definitions, names, columns, rows, inserted, message);
+	if (err == ERR_ALREADY_EXISTS) {
 		db->close();
-		EditorNode::get_singleton()->show_warning(vformat(TTR("The table was not created: %s"), reason));
+		EditorNode::get_singleton()->show_warning(message);
 		return;
 	}
-	db->commit();
+	if (err != OK) {
+		db->close();
+		EditorNode::get_singleton()->show_warning(vformat(TTR("The table was not created: %s"), message));
+		return;
+	}
 	remember_database(database_edit->get_text().strip_edges());
 	db->close();
 	EditorToaster::get_singleton()->popup_str(vformat(TTR("Created the table \"%s\" with %d rows."), table, inserted));

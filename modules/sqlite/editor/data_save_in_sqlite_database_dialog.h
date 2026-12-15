@@ -92,6 +92,8 @@ public:
 	static String check_database_path(const String &p_path);
 	// Why the database file (or, for a new file, its folder) takes no write; empty if it does.
 	static String check_write_access(const String &p_path);
+	// Flattens a value (array, dictionary, object) into one row per entry with the columns of the rows; false with r_message if it fits no table.
+	static bool collect_rows(const Variant &p_value, String &r_key_column, Array &r_rows, PackedStringArray &r_columns, String &r_message);
 	// Starts the dialog of the menu: `p_action` is DataSerializeMenuPlugin::SQLiteAction.
 	static void open_from_menu(int p_kind, int64_t p_object, const StringName &p_property, int p_action);
 	static void register_handler();

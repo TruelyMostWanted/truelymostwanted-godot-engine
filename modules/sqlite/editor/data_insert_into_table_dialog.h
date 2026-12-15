@@ -64,6 +64,13 @@ class DataInsertIntoTableDialog : public DataSaveInSQLiteDatabaseDialog {
 	void _confirmed();
 
 public:
+	// The variables of the entries that the table has no column for; empty if it fits.
+	static PackedStringArray get_missing_columns(const PackedStringArray &p_table_columns, const PackedStringArray &p_entry_columns);
+	// The values of the key column that already exist in the table; empty if the key is empty.
+	static PackedStringArray get_existing_keys(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_key);
+	// Writes the rows in one transaction; with a key that exists, skipped (r_skipped) or replaced. On error: rolled back, r_message is the reason.
+	static Error insert_rows(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_key, const PackedStringArray &p_columns, const Array &p_rows, bool p_replace, int &r_inserted, int &r_skipped, PackedStringArray &r_skipped_keys, String &r_message);
+
 	virtual void popup_for(const DataTransferRequest &p_request) override;
 
 	DataInsertIntoTableDialog();

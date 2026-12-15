@@ -70,12 +70,7 @@ void DataInsertIntoTableDialog::_load_tables() {
 				key_index = column->get_primary_key_index();
 			}
 		}
-		PackedStringArray missing;
-		for (const String &variable : columns) {
-			if (!info.table_columns.has(variable)) {
-				missing.push_back(variable);
-			}
-		}
+		const PackedStringArray missing = get_missing_columns(info.table_columns, columns);
 		info.fits = missing.is_empty();
 		TreeItem *item = table_tree->create_item(table_tree->get_root());
 		item->set_text(0, name);
@@ -102,16 +97,70 @@ void DataInsertIntoTableDialog::_load_tables() {
 	_update();
 }
 
-PackedStringArray DataInsertIntoTableDialog::_existing_keys(const Ref<SQLiteDatabase> &p_db, const TableInfo &p_table) const {
+PackedStringArray DataInsertIntoTableDialog::get_missing_columns(const PackedStringArray &p_table_columns, const PackedStringArray &p_entry_columns) {
+	PackedStringArray missing;
+	for (const String &variable : p_entry_columns) {
+		if (!p_table_columns.has(variable)) {
+			missing.push_back(variable);
+		}
+	}
+	return missing;
+}
+
+PackedStringArray DataInsertIntoTableDialog::get_existing_keys(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_key) {
 	PackedStringArray existing;
-	if (p_table.key.is_empty()) {
+	if (p_key.is_empty()) {
 		return existing;
 	}
-	const TypedArray<Dictionary> result = p_db->query("SELECT " + quote_name(p_table.key) + " AS k FROM " + quote_name(p_table.name));
+	const TypedArray<Dictionary> result = p_db->query("SELECT " + quote_name(p_key) + " AS k FROM " + quote_name(p_table));
 	for (int i = 0; i < result.size(); i++) {
 		existing.push_back(String(Dictionary(result[i]).get("k", Variant())));
 	}
 	return existing;
+}
+
+Error DataInsertIntoTableDialog::insert_rows(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_key, const PackedStringArray &p_columns, const Array &p_rows, bool p_replace, int &r_inserted, int &r_skipped, PackedStringArray &r_skipped_keys, String &r_message) {
+	r_inserted = 0;
+	r_skipped = 0;
+	r_skipped_keys.clear();
+	PackedStringArray quoted;
+	PackedStringArray marks;
+	for (const String &name : p_columns) {
+		quoted.push_back(quote_name(name));
+		marks.push_back("?");
+	}
+	const String sql = String(p_replace ? "INSERT OR REPLACE INTO " : "INSERT INTO ") + quote_name(p_table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
+	const PackedStringArray existing = get_existing_keys(p_db, p_table, p_key);
+	p_db->begin_transaction();
+	Error err = OK;
+	for (int i = 0; i < p_rows.size() && err == OK; i++) {
+		const Dictionary row = p_rows[i];
+		if (!p_replace && !p_key.is_empty() && existing.has(String(row.get(p_key, Variant())))) {
+			r_skipped++;
+			r_skipped_keys.push_back(String(row.get(p_key, Variant())));
+			continue;
+		}
+		Array params;
+		for (const String &name : p_columns) {
+			params.push_back(to_sql_value(row.get(name, Variant())));
+		}
+		err = p_db->execute(sql, params);
+		if (err == OK) {
+			r_inserted++;
+		}
+	}
+	if (err != OK) {
+		r_message = p_db->get_last_error_message();
+		r_inserted = 0; // The rolled-back rows are not inserted.
+		p_db->rollback();
+		return err;
+	}
+	p_db->commit();
+	return OK;
+}
+
+PackedStringArray DataInsertIntoTableDialog::_existing_keys(const Ref<SQLiteDatabase> &p_db, const TableInfo &p_table) const {
+	return get_existing_keys(p_db, p_table.name, p_table.key);
 }
 
 void DataInsertIntoTableDialog::_update() {
@@ -199,44 +248,20 @@ void DataInsertIntoTableDialog::_confirmed() {
 		return;
 	}
 	const bool replace = replace_radio->is_pressed();
-	const PackedStringArray existing = _existing_keys(db, *table);
-	PackedStringArray quoted;
-	PackedStringArray marks;
-	for (const String &name : columns) {
-		quoted.push_back(quote_name(name));
-		marks.push_back("?");
-	}
-	const String sql = String(replace ? "INSERT OR REPLACE INTO " : "INSERT INTO ") + quote_name(table->name) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
-	db->begin_transaction();
-	Error err = OK;
 	int inserted = 0;
-	PackedStringArray skipped;
-	for (int i = 0; i < rows.size() && err == OK; i++) {
-		const Dictionary row = rows[i];
-		if (!replace && !table->key.is_empty() && existing.has(String(row.get(table->key, Variant())))) {
-			skipped.push_back(String(row.get(table->key, Variant())));
-			continue;
-		}
-		Array params;
-		for (const String &name : columns) {
-			params.push_back(to_sql_value(row.get(name, Variant())));
-		}
-		err = db->execute(sql, params);
-		inserted++;
-	}
+	int skipped = 0;
+	PackedStringArray skipped_keys;
+	const Error err = insert_rows(db, table->name, table->key, columns, rows, replace, inserted, skipped, skipped_keys, message);
 	if (err != OK) {
-		const String reason = db->get_last_error_message();
-		db->rollback();
 		db->close();
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Nothing was inserted: %s"), reason));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Nothing was inserted: %s"), message));
 		return;
 	}
-	db->commit();
 	remember_database(database_edit->get_text().strip_edges());
 	db->close();
 	String report = vformat(TTR("Inserted %d rows into \"%s\"."), inserted, table->name);
-	if (!skipped.is_empty()) {
-		report += " " + vformat(TTR("Skipped %d keys that exist already: %s."), skipped.size(), String(", ").join(skipped));
+	if (!skipped_keys.is_empty()) {
+		report += " " + vformat(TTR("Skipped %d keys that exist already: %s."), skipped_keys.size(), String(", ").join(skipped_keys));
 	}
 	EditorToaster::get_singleton()->popup_str(report);
 }

@@ -93,6 +93,9 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 	void _confirmed();
 
 public:
+	// Creates the table and inserts the rows in one transaction; an existing table gives ERR_ALREADY_EXISTS and nothing is written.
+	static Error create_and_insert(const Ref<SQLiteDatabase> &p_db, const String &p_table, const PackedStringArray &p_definitions, const PackedStringArray &p_names, const PackedStringArray &p_entry_columns, const Array &p_rows, int &r_inserted, String &r_message);
+
 	virtual void popup_for(const DataTransferRequest &p_request) override;
 
 	DataCreateTableDialog();
