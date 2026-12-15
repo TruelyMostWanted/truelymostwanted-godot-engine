@@ -33,7 +33,6 @@
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/xml_format.h"
 #include "core/io/xml_markup.h"

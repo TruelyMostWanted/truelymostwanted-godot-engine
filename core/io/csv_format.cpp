@@ -33,7 +33,6 @@
 #include "core/io/csv_text.h"
 #include "core/io/data_layout.h"
 #include "core/io/data_table.h"
-#include "core/io/ini_format.h"
 #include "core/io/resource_tree_mapper.h"
 #include "core/io/resource_tree_mapper_internal.h"
 #include "core/object/class_db.h"

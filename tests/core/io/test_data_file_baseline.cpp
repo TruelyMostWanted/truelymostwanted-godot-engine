@@ -67,7 +67,7 @@ struct Sample {
 static const Sample samples[] = {
 	{ "INI", "ini", "; the window\n[video]\nwidth=800\ntitle=\"My Game\"\nvsync=true\n\n[audio]\nvolume=-6.5\n",
 			"[video]\nwidth=800\ntitle=\"My Game\"\nvsync=true\n\n[audio]\nvolume=-6.5\n",
-			"{\"audio\": {\"volume\": -6.5},\"video\": {\"title\": \"My Game\",\"vsync\": true,\"width\": 800}}" },
+			"{\"audio\": {\"volume\": \"-6.5\"},\"video\": {\"title\": \"My Game\",\"vsync\": \"true\",\"width\": \"800\"}}" },
 	{ "CSV", "csv", "id,name,note\n1,Ann,\"a, b\"\n007,Bob,\n",
 			"id,name,note\n1,Ann,\"a, b\"\n007,Bob,\n",
 			"[PackedStringArray(\"1\", \"Ann\", \"a, b\"), PackedStringArray(\"007\", \"Bob\", \"\")]" },

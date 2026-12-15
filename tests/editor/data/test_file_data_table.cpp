@@ -38,9 +38,10 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "core/io/data_operation.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
+#include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_formats.h"
@@ -55,6 +56,16 @@ static Ref<FileDataTable> open_table(const Ref<Resource> &p_resource, int p_inde
 	const Vector<Location> locations = FileDataTable::find(p_resource);
 	CHECK(p_index < locations.size());
 	return p_index < locations.size() ? FileDataTable::create(p_resource, locations[p_index]) : Ref<FileDataTable>();
+}
+
+// An INI file with a text; null when the module is off.
+static Ref<TextFile> make_ini(const String &p_text) {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_valid()) {
+		ini->set_text(p_text);
+		REQUIRE(ini->get_error_message().is_empty());
+	}
+	return ini;
 }
 
 TEST_CASE("[FileDataTable] Document of JSON") {
@@ -287,9 +298,7 @@ TEST_CASE("[FileDataTable] INI: an edit of one table keeps the comments inside i
 	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
 	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";
 	const String text = "; audio settings\n" + master + music + "; the window\n[Window]\n; size\nwidth=1280\n";
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<TextFile> ini = make_ini(text);
 	const Vector<Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 2);
 	Ref<FileDataTable> table = FileDataTable::create(ini, locations[0]);
@@ -299,25 +308,23 @@ TEST_CASE("[FileDataTable] INI: an edit of one table keeps the comments inside i
 	table->get_table()->set_cell(1, table->find_column("volume_db"), "-3.0");
 	table->flush();
 	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0");
-	CHECK(ini->get_parsed_text() == expected);
+	CHECK(ini->get_text() == expected);
 
 	// A removed row takes its section with it; the comments of the others stay.
 	table->get_table()->remove_rows(0);
 	table->flush();
 	expected = expected.replace(master, "");
-	CHECK(ini->get_parsed_text() == expected);
+	CHECK(ini->get_text() == expected);
 
 	// The one-row table keeps the comment above its key.
 	Ref<FileDataTable> window = FileDataTable::create(ini, locations[1]);
 	window->get_table()->set_cell(0, window->find_column("width"), 1920);
 	window->flush();
-	CHECK(ini->get_parsed_text() == expected.replace("width=1280", "width=1920"));
+	CHECK(ini->get_text() == expected.replace("width=1280", "width=1920"));
 }
 
 TEST_CASE("[FileDataTable] INI: new keys follow the column order, not the order of the edits") {
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("[Audiobus.Music]\nvolume_db=-6.0\nmute=true\nsolo=false\nbus=2\n\n[Audiobus.Master]\n; first\nvolume_db=0.0\nbus=1\n", true) == OK);
+	const Ref<TextFile> ini = make_ini("[Audiobus.Music]\nvolume_db=-6.0\nmute=true\nsolo=false\nbus=2\n\n[Audiobus.Master]\n; first\nvolume_db=0.0\nbus=1\n");
 	const Vector<Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 1);
 	Ref<FileDataTable> table = FileDataTable::create(ini, locations[0]);
@@ -332,14 +339,12 @@ TEST_CASE("[FileDataTable] INI: new keys follow the column order, not the order 
 	table->get_table()->set_cell(master, solo, true);
 	table->get_table()->set_cell(master, mute, false);
 	table->flush();
-	CHECK(ini->get_parsed_text().ends_with("[Audiobus.Master]\n; first\nvolume_db=0.0\nmute=false\nsolo=true\nbus=1\n"));
+	CHECK(ini->get_text().ends_with("[Audiobus.Master]\n; first\nvolume_db=0.0\nmute=false\nsolo=true\nbus=1\n"));
 }
 
 TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 	const String text = "; heroes\n[Heroes.knight]\nhp=100\n\n[Heroes.archer]\nhp=80\nbow=true\n\n; the window\n[Window]\nwidth=1280\n";
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<TextFile> ini = make_ini(text);
 	const Vector<Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 2);
 	CHECK(locations[0].key == Variant("Heroes"));
@@ -355,7 +360,7 @@ TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 	CHECK(table->get_cell(1, 0) == Variant("archer"));
 	CHECK(table->get_cell(1, 2) == Variant("true"));
 	CHECK_FALSE(table->has_cell(0, 2));
-	CHECK(ini->get_parsed_text() == text);
+	CHECK(ini->get_text() == text);
 	table->flush();
 	const String snapshot = table->get_kept_text();
 	CHECK(snapshot == text);
@@ -363,18 +368,17 @@ TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 	// The Key column renames the section; the other table and the comments of the file stay.
 	table->get_table()->set_cell(1, 0, "ranger");
 	table->flush();
-	CHECK(ini->get_sections() == PackedStringArray({ "Heroes.knight", "Heroes.ranger", "Window" }));
-	CHECK(int(ini->get_value("Heroes.ranger", "hp")) == 80);
+	CHECK(Dictionary(ini->get("data")).keys() == Array({ "Heroes.knight", "Heroes.ranger", "Window" }));
+	CHECK(ini->get_text().contains("[Heroes.ranger]\nhp=80\n"));
 	table->get_table()->set_cell(0, 1, 120);
 	table->flush();
-	CHECK(int(ini->get_value("Heroes.knight", "hp")) == 120);
-	CHECK(ini->get_parsed_text().begins_with("; heroes\n[Heroes.knight]\nhp=120\n"));
-	CHECK(ini->get_parsed_text().ends_with("\n\n; the window\n[Window]\nwidth=1280\n"));
+	CHECK(ini->get_text().begins_with("; heroes\n[Heroes.knight]\nhp=120\n"));
+	CHECK(ini->get_text().ends_with("\n\n; the window\n[Window]\nwidth=1280\n"));
 	table->get_table()->insert_row(1);
 	table->flush();
-	CHECK(ini->has_section("Heroes.new_key"));
+	CHECK(Dictionary(ini->get("data")).has("Heroes.new_key"));
 	CHECK(table->set_kept_text(snapshot));
-	CHECK(ini->get_parsed_text() == text);
+	CHECK(ini->get_text() == text);
 	CHECK(table->get_cell(1, 0) == Variant("archer"));
 
 	// The one-row table stays one section.
@@ -383,12 +387,10 @@ TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 	CHECK(window->find_column("Key") == -1);
 	window->get_table()->set_cell(0, window->find_column("width"), 1920);
 	window->flush();
-	CHECK(ini->get_parsed_text() == text.replace("width=1280", "width=1920"));
+	CHECK(ini->get_text() == text.replace("width=1280", "width=1920"));
 
 	// A list keeps its separator: renumbered after a removal.
-	Ref<INI> items;
-	items.instantiate();
-	REQUIRE(items->parse("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
+	const Ref<TextFile> items = make_ini("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n");
 	const Vector<Location> list_locations = FileDataTable::find(items);
 	REQUIRE(list_locations.size() == 1);
 	CHECK(list_locations[0].key == Variant("items"));
@@ -397,13 +399,12 @@ TEST_CASE("[FileDataTable] INI: one table per section prefix") {
 	CHECK(list->get_cell(1, 0) == Variant("shield"));
 	list->get_table()->remove_rows(0);
 	list->flush();
-	CHECK(String(items->get_value("items/0", "name")) == "shield");
-	CHECK_FALSE(items->has_section("items/1"));
+	CHECK(Dictionary(items->get("data"))["items"] == Variant(Array{ Dictionary{ { "name", "shield" } } }));
 	list->get_table()->add_row(Dictionary{ { "name", "bow" } });
 	list->flush();
-	CHECK(String(items->get_value("items/1", "name")) == "bow");
+	CHECK(Dictionary(Array(Dictionary(items->get("data"))["items"])[1])["name"] == Variant("bow"));
 
-	ini->set_value("Heroes.knight", "mp", 5);
+	ini->set_text(ini->get_text().replace("[Heroes.knight]\n", "[Heroes.knight]\nmp=5\n"));
 	table->reload();
 	CHECK(table->find_column("mp") != -1);
 }
@@ -476,15 +477,12 @@ TEST_CASE("[FileDataTable] Document of XML: list elements") {
 
 TEST_CASE("[FileDataTable] An edit of one container keeps the rest of every file") {
 	// INI: the text outside the edited section is byte for byte the same.
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n", true) == OK);
+	const Ref<TextFile> ini = make_ini("; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n");
 	Ref<FileDataTable> items = open_table(ini, 1); // The tables player and items.
 	REQUIRE(items->get_row_count() == 2);
 	items->get_table()->set_cell(1, 0, "bow");
 	items->flush();
-	CHECK(ini->get_parsed_text() == "; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"bow\"\n");
-	CHECK(int(ini->get_value("player", "hp")) == 100);
+	CHECK(ini->get_text() == "; head\n[player]\nhp=100\n\n; the list\n[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"bow\"\n");
 
 	// XML: the declaration, the comment, the other elements and the indentation stay.
 	Ref<XML> xml;

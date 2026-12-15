@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "tests/test_macros.h"
 

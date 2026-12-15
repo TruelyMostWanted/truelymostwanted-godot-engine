@@ -33,7 +33,6 @@
 TEST_FORCE_LINK(test_text_format_classes)
 
 #include "core/io/csv_format.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
@@ -237,12 +236,17 @@ TEST_CASE("[XML] Errors with line numbers") {
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[INI] Parse sections, keys before the first section and typed values") {
-	Ref<INI> ini;
-	ini.instantiate();
+static Dictionary read_ini(const String &p_text) {
+	Dictionary data;
+	String error;
+	int line = 0;
+	CHECK_MESSAGE(ResourceTreeMapper::read_ini_values(p_text, data, error, line) == OK, error);
+	return data;
+}
+
+TEST_CASE("[ResourceTreeMapper] INI values: sections, keys before the first section and typed values") {
 	const String text = "; comment\ntop=1\n\n[player]\nname=\"Ann\"\npos=Vector2(1, 2)\nplain=just text\nflags=[1, 2]\n\n[player]\nlevel=3\n";
-	REQUIRE(ini->parse(text) == OK);
-	const Dictionary data = ini->get_data();
+	const Dictionary data = read_ini(text);
 	CHECK(Dictionary(data[""])["top"] == Variant(1));
 	const Dictionary player = data["player"];
 	CHECK(player["name"] == "Ann");
@@ -252,7 +256,7 @@ TEST_CASE("[INI] Parse sections, keys before the first section and typed values"
 	CHECK(player.size() == 5);
 }
 
-TEST_CASE("[INI] Stringify and parse again, typed and plain") {
+TEST_CASE("[ResourceTreeMapper] INI values: written and read again, typed and plain") {
 	Dictionary data;
 	Dictionary global;
 	global["version"] = 2;
@@ -266,38 +270,39 @@ TEST_CASE("[INI] Stringify and parse again, typed and plain") {
 	video["size"] = Vector2i(1280, 720);
 	data["video"] = video;
 
-	const String typed = INI::stringify(data, make_options());
+	String typed;
+	String error;
+	REQUIRE(ResourceTreeMapper::write_ini_values(data, ResourceTreeMapper::Options(), typed, error) == OK);
 	CHECK(typed.begins_with("version=2\n"));
 	CHECK(typed.contains("[audio]\n"));
 	CHECK(typed.contains("device=\"Speakers (USB)\""));
-	CHECK(INI::parse_string(typed) == data);
+	CHECK(read_ini(typed) == data);
 
-	Ref<SerializerOptions> plain = make_options();
-	Ref<INI> plain_ini;
-	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const String plain_text = INI::stringify(data, plain, plain_ini);
+	ResourceTreeMapper::Options plain;
+	plain.ini_plain_values = true;
+	String plain_text;
+	REQUIRE(ResourceTreeMapper::write_ini_values(data, plain, plain_text, error) == OK);
 	CHECK(plain_text.contains("mute=false"));
-	const Dictionary plain_data = INI::parse_string(plain_text);
+	const Dictionary plain_data = read_ini(plain_text);
 	CHECK(Dictionary(plain_data["audio"])["device"] == "Speakers (USB)");
 	CHECK(Dictionary(plain_data["audio"])["volume"] == Variant(0.5));
 	CHECK(plain_data == data);
 }
 
-TEST_CASE("[INI] Errors with line numbers") {
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ini->parse("a=1\n[broken\n") == ERR_PARSE_ERROR);
-	CHECK(ini->get_error_line() == 2);
-	CHECK(ini->parse("[s]\nno value here\n") == ERR_PARSE_ERROR);
-	CHECK(ini->get_error_line() == 2);
-	CHECK_FALSE(ini->get_error_message().is_empty());
+TEST_CASE("[ResourceTreeMapper] INI values: errors with line numbers") {
+	Dictionary data;
+	String error;
+	int line = 0;
+	CHECK(ResourceTreeMapper::read_ini_values("a=1\n[broken\n", data, error, line) == ERR_PARSE_ERROR);
+	CHECK(line == 2);
+	CHECK(ResourceTreeMapper::read_ini_values("[s]\nno value here\n", data, error, line) == ERR_PARSE_ERROR);
+	CHECK(line == 2);
+	CHECK_FALSE(error.is_empty());
 
 	Dictionary invalid;
 	invalid["section"] = 5;
-	ERR_PRINT_OFF;
-	CHECK(INI::stringify(invalid).is_empty());
-	ERR_PRINT_ON;
+	String text;
+	CHECK(ResourceTreeMapper::write_ini_values(invalid, ResourceTreeMapper::Options(), text, error) == ERR_INVALID_DATA);
 }
 
 TEST_CASE("[CSV] Parse with and without headers") {

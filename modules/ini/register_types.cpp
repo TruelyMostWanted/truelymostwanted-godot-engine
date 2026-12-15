@@ -30,17 +30,24 @@
 
 #include "register_types.h"
 
+#include "ini.h"
 #include "ini_options.h"
 #include "ini_reader.h"
 #include "ini_serializer.h"
 #include "ini_writer.h"
 
+#include "core/io/resource_format_text_data.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/data/editor_data_formats.h"
 #include "editor/ini_editor_format.h"
 #endif // TOOLS_ENABLED
+
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
 
 void initialize_ini_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
@@ -59,11 +66,17 @@ void initialize_ini_module(ModuleInitializationLevel p_level) {
 	INIOptions::register_settings();
 	INIOptions::register_default_watch();
 
+	GDREGISTER_CLASS(INI);
 	GDREGISTER_CLASS(INIOptions);
 	GDREGISTER_CLASS(INIReader);
 	GDREGISTER_CLASS(INIWriter);
 	GDREGISTER_ABSTRACT_CLASS(INISerializer);
 	GDREGISTER_ABSTRACT_CLASS(INIDeserializer);
+
+	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_data_ini);
+	resource_saver_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
+	ResourceSaver::add_resource_format_saver(resource_saver_text_data_ini);
 }
 
 void uninitialize_ini_module(ModuleInitializationLevel p_level) {
@@ -79,5 +92,9 @@ void uninitialize_ini_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_ini);
+	resource_loader_text_data_ini.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);
+	resource_saver_text_data_ini.unref();
 	INIOptions::unregister_default_watch();
 }

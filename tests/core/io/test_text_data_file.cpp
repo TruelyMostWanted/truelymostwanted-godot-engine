@@ -37,7 +37,6 @@ TEST_FORCE_LINK(test_text_data_file)
 #include "core/io/config_file.h"
 #include "core/io/csv_format.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -86,100 +85,6 @@ static void write_file(const String &p_path, const String &p_text) {
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(file.is_valid());
 	file->store_string(p_text);
-}
-
-TEST_CASE("[TextDataFile] Base API through INI") {
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ini->get_data().get_type() == Variant::DICTIONARY);
-	CHECK(ini->get_recognized_extensions() == PackedStringArray({ "ini" }));
-
-	const String text = "; comment\n[player]\nname=\"Ann\"\nlevel=3\n";
-	REQUIRE(ini->parse(text, true) == OK);
-	CHECK(ini->get_parsed_text() == text);
-	CHECK(ini->get_value("player", "name") == "Ann");
-	CHECK(int(ini->get_value("player", "level")) == 3);
-
-	// Writing data drops the kept text, so saving writes the new data.
-	ini->set_value("player", "level", 4);
-	CHECK(ini->get_parsed_text().is_empty());
-	CHECK(ini->encode_to_text().contains("level=4"));
-	CHECK_FALSE(ini->encode_to_text().contains("comment"));
-
-	// Without keep_text, nothing is kept; errors have a line.
-	CHECK(ini->parse("[broken\n") == ERR_PARSE_ERROR);
-	CHECK(ini->get_error_line() == 1);
-	CHECK(ini->get_error_column() == 0);
-	CHECK(Dictionary(ini->get_data()).is_empty());
-
-	// Setting valid data clears the parse error.
-	ini->set_data(Dictionary());
-	CHECK(ini->get_error_message().is_empty());
-	CHECK(ini->get_error_line() == 0);
-
-	ini->set_value("a", "b", 1);
-	ini->clear();
-	CHECK(Dictionary(ini->get_data()).is_empty());
-
-	ERR_PRINT_OFF;
-	ini->set_data(5); // Wrong type: rejected.
-	ERR_PRINT_ON;
-	CHECK(ini->get_data().get_type() == Variant::DICTIONARY);
-}
-
-TEST_CASE("[INI] ConfigFile API and ConfigFile conversion") {
-	Ref<INI> ini;
-	ini.instantiate();
-	ini->set_value("", "version", 2);
-	ini->set_value("video", "size", Vector2i(1280, 720));
-	ini->set_value("video", "vsync", true);
-	CHECK(ini->has_section("video"));
-	CHECK(ini->has_section_key("video", "vsync"));
-	CHECK(ini->get_sections() == PackedStringArray({ "", "video" }));
-	CHECK(ini->get_section_keys("video") == PackedStringArray({ "size", "vsync" }));
-	CHECK(ini->get_value("video", "missing", 7) == Variant(7));
-
-	ini->set_value("video", "vsync", Variant()); // Null erases the key.
-	CHECK_FALSE(ini->has_section_key("video", "vsync"));
-	ini->erase_section_key("video", "size");
-	CHECK_FALSE(ini->has_section("video")); // Like ConfigFile: an empty section is erased.
-	ini->erase_section("");
-	CHECK(Dictionary(ini->get_data()).is_empty());
-}
-
-TEST_CASE("[INI] to_config_file() and from_config_file()") {
-	Ref<INI> ini;
-	ini.instantiate();
-	ini->set_value("player", "name", "Ann");
-	ini->set_value("player", "pos", Vector2(1, 2));
-
-	const Ref<ConfigFile> config = ini->to_config_file();
-	REQUIRE(config.is_valid());
-	CHECK(config->get_value("player", "name") == "Ann");
-	CHECK(config->get_value("player", "pos") == Variant(Vector2(1, 2)));
-
-	config->set_value("audio", "volume", 0.5);
-	Ref<INI> back;
-	back.instantiate();
-	REQUIRE(back->from_config_file(config) == OK);
-	CHECK(back->get_value("player", "name") == "Ann");
-	CHECK(double(back->get_value("audio", "volume")) == doctest::Approx(0.5));
-
-	// The Godot syntax of INI and ConfigFile is the same.
-	Ref<ConfigFile> parsed;
-	parsed.instantiate();
-	REQUIRE(parsed->parse(back->encode_to_text()) == OK);
-	CHECK(parsed->get_value("player", "pos") == Variant(Vector2(1, 2)));
-}
-
-TEST_CASE("[INI] value_style") {
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ini->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
-	ini->set_value("s", "name", "Ann");
-	CHECK(ini->encode_to_text().contains("name=\"Ann\""));
-	ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	CHECK(ini->encode_to_text().contains("name=Ann\n"));
 }
 
 TEST_CASE("[CSV] Rows, cells and columns by index") {
@@ -316,22 +221,6 @@ TEST_CASE("[XML] XMLElement view over the stored tree") {
 TEST_CASE("[TextDataFile] Plain files load as format resources") {
 	register_text_data_test_types();
 
-	const String ini_path = TestUtils::get_temp_path("text_data_plain.ini");
-	write_file(ini_path, "; settings\n[video]\nvsync=true\n");
-	CHECK(ResourceLoader::get_resource_type(ini_path) == "INI");
-	const Ref<INI> ini = ResourceLoader::load(ini_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(ini.is_valid());
-	CHECK(bool(ini->get_value("video", "vsync")) == true);
-	// Not the editor: the text is not kept.
-	CHECK(ini->get_parsed_text().is_empty());
-
-	// Saving writes plain INI, not a type-marked file.
-	ini->set_value("video", "fps", 60);
-	REQUIRE(ResourceSaver::save(ini, ini_path) == OK);
-	const String saved = FileAccess::get_file_as_string(ini_path);
-	CHECK_FALSE(saved.contains("$type"));
-	CHECK(saved.contains("fps=60"));
-
 	const String csv_path = TestUtils::get_temp_path("text_data_plain.csv");
 	write_file(csv_path, "name,level\nAnn,3\n");
 	const Ref<CSV> csv = ResourceLoader::load(csv_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
@@ -359,6 +248,9 @@ TEST_CASE("[TextDataFile] Plain files load as format resources") {
 }
 
 TEST_CASE("[TextDataFile] Type check reads only the head of big files") {
+	if (!ClassDB::class_exists("INI")) {
+		return; // The module is off.
+	}
 	register_text_data_test_types();
 
 	// A big plain file: the type comes from the extension, the marker search stops after 4 KB.
@@ -369,9 +261,9 @@ TEST_CASE("[TextDataFile] Type check reads only the head of big files") {
 	const String big_path = TestUtils::get_temp_path("text_data_big.ini");
 	write_file(big_path, big);
 	CHECK(ResourceLoader::get_resource_type(big_path) == "INI");
-	const Ref<INI> ini = ResourceLoader::load(big_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	const Ref<Resource> ini = ResourceLoader::load(big_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(ini.is_valid());
-	CHECK(ini->get_section_keys("data").size() == 20000);
+	CHECK(Dictionary(Dictionary(ini->get("data"))["data"]).size() == 20000);
 }
 
 TEST_CASE("[CSV] Blocks of cells for copy, paste and undo") {
@@ -423,22 +315,6 @@ TEST_CASE("[CSV] Cells wider than the header survive a text round trip") {
 	CHECK(text == "name,hp,,\nknight,90,4,fast\n");
 	REQUIRE(csv->parse(text) == OK);
 	CHECK(csv->get_row(0) == PackedStringArray({ "knight", "90", "4", "fast" }));
-}
-
-TEST_CASE("[TextDataFile] Instance load() and save()") {
-	const String path = TestUtils::get_temp_path("text_data_instance.ini");
-	Ref<INI> ini;
-	ini.instantiate();
-	ini->set_value("a", "b", "c");
-	REQUIRE(ini->save(path) == OK);
-	Ref<INI> other;
-	other.instantiate();
-	REQUIRE(other->load(path) == OK);
-	CHECK(other->get_value("a", "b") == "c");
-	CHECK(other->get_path().is_empty()); // Not a resource-cache load.
-	ERR_PRINT_OFF;
-	CHECK(other->load(TestUtils::get_temp_path("text_data_missing.ini")) != OK);
-	ERR_PRINT_ON;
 }
 
 } // namespace TestTextDataFile

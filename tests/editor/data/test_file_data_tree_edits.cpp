@@ -34,9 +34,10 @@ TEST_FORCE_LINK(test_file_data_tree_edits)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
@@ -94,6 +95,16 @@ static String segments(const FileDataTreeModel &p_model, const PackedStringArray
 
 // Comments above keys and headers, a section with a sub-section, a file comment above the first header.
 static const char *commented_text = "; Game settings\n[player]\n; Health points\nhp=100\n; Display name\nname=\"Knight\"\nmana=5\n\n; The bag\n[player/bag]\nslots=4\n\n[enemy]\nhp=10\n";
+
+// An INI file with a text; null when the module is off.
+static Ref<TextFile> make_ini(const String &p_text) {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_valid()) {
+		ini->set_text(p_text);
+		REQUIRE(ini->get_error_message().is_empty());
+	}
+	return ini;
+}
 
 TEST_CASE("[FileDataTreeModel][XML] An edit of an attribute, a text field and an element round-trips through the model") {
 	const String text = "<?xml version=\"1.0\"?>\n<!-- units -->\n<npc id=\"7\">\n\t<name>Ada</name>\n\t<stats><hp>3</hp></stats>\n</npc>\n";
@@ -277,9 +288,7 @@ TEST_CASE("[FileDataTreeModel][INI] Insert and Delete of the top sections are un
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	const String text = "[Audiobus.Master]\nvolume_db=0.0\n\n[Audiobus.Music]\nvolume_db=-6.0\n\n[Window]\nwidth=1280\nheight=720\n";
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<TextFile> ini = make_ini(text);
 	ini->set_path_cache("res://test_file_data_tree_edits.ini");
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(ini);
 	REQUIRE(document.is_valid());

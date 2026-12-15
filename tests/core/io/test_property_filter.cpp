@@ -37,7 +37,6 @@ TEST_FORCE_LINK(test_property_filter)
 #include "core/io/data_mapper_options.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/property_filter.h"
 #include "core/io/property_selection.h"
@@ -336,10 +335,6 @@ TEST_CASE("[SerializerOptions][Format] The text options of a format instance rea
 	tsv.instantiate();
 	tsv->apply_path_defaults("x.tsv");
 	CHECK(tsv->get_delimiter() == "\t");
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ini->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
-	CHECK(ini->get_list_separator() == ".");
 }
 
 } // namespace TestPropertyFilter

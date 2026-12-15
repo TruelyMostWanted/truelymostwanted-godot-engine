@@ -30,8 +30,8 @@
 
 #include "cfg_format.h"
 
-#include "core/io/ini_format.h"
 #include "core/io/key_value_scanner.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 
 Error CFG::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {

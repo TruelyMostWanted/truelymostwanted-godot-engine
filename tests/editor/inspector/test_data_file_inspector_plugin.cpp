@@ -37,8 +37,8 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/data_table.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -65,6 +65,16 @@ static void collect_buttons(const Node *p_node, int &r_count) {
 	}
 }
 
+// An INI file with a text; null when the module is off.
+static Ref<TextFile> make_ini(const String &p_text) {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_valid()) {
+		ini->set_text(p_text);
+		REQUIRE(ini->get_error_message().is_empty());
+	}
+	return ini;
+}
+
 TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: read-only, no dock buttons, the docks open with the file") {
 	Ref<CSV> data_csv;
 	data_csv.instantiate();
@@ -72,9 +82,7 @@ TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: re
 	Ref<CSV> translation_csv;
 	translation_csv.instantiate();
 	REQUIRE(translation_csv->parse("keys,en,de\nHELLO,Hello,Hallo\n") == OK);
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("[player]\nhp=100\n\n[enemy]\nhp=50\n") == OK);
+	const Ref<TextFile> ini = make_ini("[player]\nhp=100\n\n[enemy]\nhp=50\n");
 	Ref<XML> xml;
 	xml.instantiate();
 	REQUIRE(xml->parse("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);

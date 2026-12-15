@@ -66,6 +66,7 @@ static const Sample samples[] = {
 #ifdef MODULE_YAML_ENABLED
 	{ "YAML", "yaml", "# the server\nserver:\n  port: 8080\n  names: [a, { x: 1 }]\n", "{\"server\": {\"names\": [\"a\", {\"x\": 1}],\"port\": 8080}}", "a: 1\n", "a: 1\nb: [1\n", 2, "null" },
 #endif
+	{ "INI", "ini", "; the server\n[server]\nport=8080\n\n[items/0]\nx=1\n", "{\"items\": [{\"x\": \"1\"}],\"server\": {\"port\": \"8080\"}}", "a=1\n", "a=1\n[b\n", 2, "{}" },
 	{ "", "", "", "", "", "", 0, "" },
 };
 

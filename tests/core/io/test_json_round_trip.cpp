@@ -36,12 +36,12 @@ TEST_FORCE_LINK(test_json_round_trip)
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/serializer_options.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
@@ -440,13 +440,11 @@ TEST_CASE("[JSON][RoundTrip] A .tres holding a JSON loads without a warning, lik
 }
 
 TEST_CASE("[INI][RoundTrip] An embedded text file warns when a .tres or .res is saved and loaded") {
-	Ref<INI> ini;
-	ini.instantiate();
-	Dictionary section;
-	section["a"] = 1;
-	Dictionary data;
-	data["s"] = section;
-	ini->set_data(data);
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_null()) {
+		return; // The module is off.
+	}
+	ini->set_text("[s]\na=1\n");
 	Ref<Resource> holder;
 	holder.instantiate();
 	holder->set_meta("ini", ini);
@@ -463,9 +461,9 @@ TEST_CASE("[INI][RoundTrip] An embedded text file warns when a .tres or .res is 
 		ERR_PRINT_ON;
 		REQUIRE(loaded.is_valid());
 		CHECK_MESSAGE(warnings.count == 2, extension);
-		const Ref<INI> loaded_ini = loaded->get_meta("ini");
+		const Ref<TextFile> loaded_ini = loaded->get_meta("ini");
 		REQUIRE(loaded_ini.is_valid());
-		CHECK(int(Dictionary(Dictionary(loaded_ini->get_data())["s"])["a"]) == 1);
+		CHECK(Dictionary(Dictionary(loaded_ini->get("data"))["s"])["a"] == Variant("1"));
 	}
 }
 

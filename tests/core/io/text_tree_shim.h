@@ -32,7 +32,6 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_tree_mapper.h"
@@ -54,6 +53,8 @@ public:
 		FORMAT_YAML,
 		FORMAT_MAX,
 	};
+
+	bool ini_plain_values = false; // INI values without type syntax.
 
 	static String get_format_file_extension(Format p_format) {
 		if (int(p_format) < 0 || p_format >= FORMAT_MAX) {
@@ -149,7 +150,9 @@ public:
 	String serialize(const Ref<Resource> &p_resource, Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const {
 		String text;
 		String error;
-		if (write_format(p_format, p_resource, SerializerOptions::get_text_options(p_options, p_text_format), text, error) != OK) {
+		ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, p_text_format);
+		options.ini_plain_values = ini_plain_values;
+		if (write_format(p_format, p_resource, options, text, error) != OK) {
 			ERR_PRINT(error);
 			return String();
 		}

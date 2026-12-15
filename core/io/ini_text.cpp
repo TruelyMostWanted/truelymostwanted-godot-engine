@@ -480,6 +480,10 @@ bool place_value(Dictionary &r_root, const LocalVector<Segment> &p_path, const V
 					}
 				} else {
 					r_replaced = dict.has(key);
+					if (r_replaced && (dict[key].get_type() == Variant::DICTIONARY || dict[key].get_type() == Variant::ARRAY)) {
+						r_error = vformat("'%s' is a value and a section.", segment.text);
+						return false;
+					}
 					dict[key] = p_value;
 				}
 				return true;
@@ -579,6 +583,10 @@ bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, i
 		}
 		LocalVector<Segment> key;
 		if (!split_path(head, '.', key, r_error)) {
+			return false;
+		}
+		if (value.begins_with("\"") && value.find_char('"', 1) < 0) {
+			r_error = "A quoted value is not closed on its line.";
 			return false;
 		}
 		LocalVector<Segment> full;

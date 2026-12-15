@@ -67,7 +67,6 @@
 #include "core/io/http_server.h"
 #include "core/io/image_loader.h"
 #include "core/io/image_resource_format.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/json_resource_format.h"
 #include "core/io/marshalls.h"
@@ -152,8 +151,6 @@ static Ref<ResourceFormatLoaderCrypto> resource_format_loader_crypto;
 static Ref<GDExtensionResourceLoader> resource_loader_gdextension;
 static Ref<ResourceFormatSaverJSON> resource_saver_json;
 static Ref<ResourceFormatLoaderJSON> resource_loader_json;
-static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ini;
-static Ref<ResourceFormatSaverTextData> resource_saver_text_data_ini;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_cfg;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_data_cfg;
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_csv;
@@ -347,11 +344,7 @@ void register_core_types() {
 		ResourceLoader::add_resource_format_loader(resource_loader_json);
 	}
 
-	// Plain data files (no type marker) as INI, CSV and XML resources, after the text-tree loaders above.
-	resource_loader_text_data_ini.instantiate("INI", Vector<String>{ "ini" });
-	ResourceLoader::add_resource_format_loader(resource_loader_text_data_ini);
-	resource_saver_text_data_ini.instantiate("INI");
-	ResourceSaver::add_resource_format_saver(resource_saver_text_data_ini);
+	// Plain data files (no type marker) as CSV and XML resources, after the text-tree loaders above.
 	resource_loader_text_data_cfg.instantiate("CFG", Vector<String>{ "cfg" });
 	ResourceLoader::add_resource_format_loader(resource_loader_text_data_cfg);
 	resource_saver_text_data_cfg.instantiate("CFG");
@@ -425,7 +418,6 @@ void register_core_types() {
 	GDREGISTER_CLASS(JSON);
 	GDREGISTER_CLASS(XMLElement);
 	GDREGISTER_CLASS(XML);
-	GDREGISTER_CLASS(INI);
 	GDREGISTER_CLASS(CFG);
 	GDREGISTER_CLASS(CSV);
 	GDREGISTER_CLASS(DataTable);
@@ -732,10 +724,6 @@ void unregister_core_types() {
 		resource_format_loader_crypto.unref();
 	}
 
-	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_ini);
-	resource_loader_text_data_ini.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_ini);
-	resource_saver_text_data_ini.unref();
 	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_cfg);
 	resource_loader_text_data_cfg.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_cfg);

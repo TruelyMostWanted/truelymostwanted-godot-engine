@@ -40,7 +40,6 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/data_table_load_task.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"

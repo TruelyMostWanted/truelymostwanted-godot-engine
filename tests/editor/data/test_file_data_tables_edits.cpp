@@ -37,10 +37,11 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "core/config/project_settings.h"
 #include "core/io/csv_format.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/text_file.h"
 #include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
@@ -54,6 +55,16 @@ static Ref<FileDataTable> open_table(const Ref<Resource> &p_resource) {
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(p_resource);
 	CHECK_FALSE(locations.is_empty());
 	return locations.is_empty() ? Ref<FileDataTable>() : FileDataTable::create(p_resource, locations[0]);
+}
+
+// An INI file with a text; null when the module is off.
+static Ref<TextFile> make_ini(const String &p_text) {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_valid()) {
+		ini->set_text(p_text);
+		REQUIRE(ini->get_error_message().is_empty());
+	}
+	return ini;
 }
 
 TEST_CASE("[FileDataTablesDock] CSV edits are undone with inverse operations") {
@@ -173,9 +184,7 @@ TEST_CASE("[FileDataTablesDock] INI: a one-section table keeps its row, Delete a
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	const String text = "; audio\n[Audiobus.Master]\nvolume_db=0.0\n\n[Window]\nwidth=1280\nheight=720\n\n[knight]\nhp=100\nspeed=4\n";
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse(text, true) == OK);
+	const Ref<TextFile> ini = make_ini(text);
 	const Vector<FileDataTable::Location> locations = FileDataTable::find(ini);
 	REQUIRE(locations.size() == 3);
 	REQUIRE(locations[1].key == Variant("Window"));
@@ -192,14 +201,14 @@ TEST_CASE("[FileDataTablesDock] INI: a one-section table keeps its row, Delete a
 	CHECK_FALSE(undo_redo->undo());
 	CHECK(window->get_row_count() == 1);
 	CHECK(window->get_column_count() == 2);
-	CHECK(ini->get_parsed_text() == text);
+	CHECK(ini->get_text() == text);
 
 	// A cell edit still writes `[Window]`, never `[Window.0]`.
 	FileDataTablesDock::edit_set_cells(0, window, PackedInt32Array({ 0 }), PackedInt32Array({ window->find_column("width") }), Array{ 1920 });
-	CHECK(ini->get_parsed_text() == text.replace("width=1280", "width=1920"));
-	CHECK(ini->get_sections() == PackedStringArray({ "Audiobus.Master", "Window", "knight" }));
+	CHECK(ini->get_text() == text.replace("width=1280", "width=1920"));
+	CHECK(Dictionary(ini->get("data")).keys() == Array({ "Audiobus.Master", "Window", "knight" }));
 	CHECK(undo_redo->undo());
-	CHECK(ini->get_parsed_text() == text);
+	CHECK(ini->get_text() == text);
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../ini.h"
 #include "../ini_options.h"
 #include "../ini_reader.h"
 #include "../ini_serializer.h"
@@ -375,6 +376,45 @@ TEST_CASE("[INI] The sections below a name are records the layout types; a whole
 	options->set_entry_name(String());
 	const Dictionary whole = INIDeserializer::deserialize(text, Variant(), options);
 	CHECK(Dictionary(Dictionary(whole["Audiobus"])["Music"])["volume_db"] == Variant("-6.0"));
+}
+
+TEST_CASE("[INI] The data of the resource is the whole file as text values (#879)") {
+	Ref<INI> ini;
+	ini.instantiate();
+	ini->set_text("; head\nversion=2\n[video]\nwindow.width=800\ntitle=\"My Game\"\n\n[items/0]\nname=sword\n[items/1]\nname=bow\n[0]\na=1\n[Audiobus.Master]\nmute=true\n");
+	REQUIRE(ini->get_error_message().is_empty());
+	const Dictionary data = ini->get_data();
+	CHECK(data.keys() == Array({ "version", "video", "items", "0", "Audiobus.Master" }));
+	CHECK(data["version"] == Variant("2"));
+	const Dictionary video = data["video"];
+	CHECK(Dictionary(video["window"])["width"] == Variant("800"));
+	CHECK(video["title"] == Variant("My Game"));
+	const Array items = data["items"];
+	REQUIRE(items.size() == 2);
+	CHECK(Dictionary(items[1])["name"] == Variant("bow"));
+	CHECK(Dictionary(data["Audiobus.Master"])["mute"] == Variant("true"));
+
+	struct Case {
+		const char *text;
+		int line;
+	};
+	const Case cases[] = {
+		{ "[a]\nsize=1\nsize.x=2\n", 3 }, // A value and a section.
+		{ "[a]\nsize.x=2\nsize=1\n", 3 },
+		{ "a=1\n[a]\n", 2 },
+		{ "[items/1]\nname=bow\n", 1 }, // Skips an index.
+		{ "[res://a]\nx=1\n", 1 }, // An empty name.
+		{ "a=\"one\ntwo\"\n", 1 }, // A value over two lines, also when the second one looks like an entry.
+		{ "a=\"one\nb=two\"\n", 1 },
+		{ "a=[\n1,\n]\n", 2 },
+		{ "a=1\n[broken\n", 2 },
+	};
+	for (const Case &c : cases) {
+		ini->set_text(c.text);
+		CHECK_MESSAGE(ini->get_error_line() == c.line, c.text);
+		CHECK_FALSE_MESSAGE(ini->get_error_message().is_empty(), c.text);
+		CHECK_MESSAGE(Dictionary(ini->get_data()).is_empty(), c.text);
+	}
 }
 
 TEST_CASE("[INI] The try_ calls return the error instead of printing it and the options keep their defaults") {

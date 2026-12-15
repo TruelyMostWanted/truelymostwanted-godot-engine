@@ -37,7 +37,6 @@ TEST_FORCE_LINK(test_text_file_hierarchy)
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
@@ -53,7 +52,7 @@ namespace TestTextFileHierarchy {
 TEST_CASE("[TextFile] Class tree") {
 	CHECK(ClassDB::is_parent_class("TextDataFile", "TextFile"));
 	CHECK(ClassDB::is_parent_class("TextFile", "Resource"));
-	for (const String type : { "CSV", "INI", "CFG", "XML" }) {
+	for (const String type : { "CSV", "CFG", "XML" }) {
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextDataFile"), type);
 		CHECK_MESSAGE(ClassDB::is_parent_class(type, "TextFile"), type);
 	}
@@ -78,32 +77,6 @@ TEST_CASE("[TextFile] Text, load and save keep the Godot API") {
 	CHECK(loaded->get_text() == "hello\nworld");
 	CHECK(loaded->get_error_message().is_empty());
 	DirAccess::remove_absolute(path);
-}
-
-TEST_CASE("[TextDataFile] The kept text and the error live in the TextFile part") {
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ini->parse("[s]\na = 1\n", true) == OK);
-	// Text of the TextFile API = the kept text.
-	CHECK(ini->has_text());
-	CHECK(ini->get_text() == "[s]\na = 1\n");
-	CHECK(ini->get_parsed_text() == "[s]\na = 1\n");
-	// A change of `data` drops the kept text; get_text() is then the encoded data.
-	Dictionary data = ini->get_data().duplicate(true);
-	Dictionary section = data["s"];
-	section["b"] = 2;
-	data["s"] = section;
-	ini->set_data(data);
-	CHECK(ini->has_text()); // The encoded data is the text.
-	CHECK(ini->get_parsed_text().is_empty());
-	CHECK(ini->get_text().contains("b=2"));
-	// set_text() parses.
-	ini->set_text("[b");
-	CHECK_FALSE(ini->get_error_message().is_empty());
-	CHECK(ini->get_error_line() == 1);
-	ini->set_text("[s]\na=1\nb=2\n");
-	CHECK(ini->get_error_message().is_empty());
-	CHECK(Dictionary(Dictionary(ini->get_data())["s"]).size() == 2);
 }
 
 TEST_CASE("[JSON] Godot API of the instance stays") {
@@ -166,18 +139,6 @@ TEST_CASE("[CFG] Kept text keeps comments until the data changes") {
 	CHECK(cfg->get_text() == "volume=0.5\n");
 }
 
-TEST_CASE("[CFG][INI] The extensions are separate") {
-	Ref<CFG> cfg;
-	cfg.instantiate();
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(cfg->get_recognized_extensions() == PackedStringArray({ "cfg" }));
-	CHECK(ini->get_recognized_extensions() == PackedStringArray({ "ini" }));
-	// INI still reads sections, with the shared scanner.
-	CHECK(ini->parse("[a]\nb=1\n") == OK);
-	CHECK(ini->get_value("a", "b") == Variant(1));
-}
-
 TEST_CASE("[TextFile] Each type saves only with its own extension") {
 	Ref<CFG> cfg;
 	cfg.instantiate();
@@ -194,16 +155,13 @@ TEST_CASE("[TextFile] Each type saves only with its own extension") {
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.txt")) == ERR_FILE_UNRECOGNIZED);
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.tres")) == ERR_FILE_UNRECOGNIZED);
 	CHECK(ResourceSaver::save(cfg, TestUtils::get_temp_path("text_file_hierarchy.res")) == ERR_FILE_UNRECOGNIZED);
-	Ref<INI> ini;
-	ini.instantiate();
-	CHECK(ResourceSaver::save(ini, TestUtils::get_temp_path("text_file_hierarchy_ini.tres")) == ERR_FILE_UNRECOGNIZED);
 	ERR_PRINT_ON;
 }
 
 TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
-	for (const String extension : { "ini", "csv" }) {
+	for (const String extension : { "csv" }) {
 		const String file = TestUtils::get_temp_path("text_file_reload." + extension);
-		const String old_text = extension == "ini" ? "[s]\na=1\n" : "a\n1\n";
+		const String old_text = "a\n1\n";
 		const String new_text = old_text.replace("1", "2");
 		{
 			Ref<FileAccess> access = FileAccess::open(file, FileAccess::WRITE);

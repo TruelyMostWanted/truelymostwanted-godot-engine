@@ -35,7 +35,6 @@ TEST_FORCE_LINK(test_resource_tree_mapper)
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
@@ -398,10 +397,9 @@ TEST_CASE("[ResourceTreeMapper] INI round trip") {
 	}
 
 	SUBCASE("Plain values") {
-		Ref<INI> plain_ini;
-		plain_ini.instantiate();
-		plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, metadata_options(), plain_ini);
+		TextTreeShim plain_ini;
+		plain_ini.ini_plain_values = true;
+		const String text = plain_ini.serialize(settings, TextTreeShim::FORMAT_INI, metadata_options());
 		CHECK(text.contains("$type=TextFormatSettings\n"));
 		CHECK(text.contains("quality=High\n"));
 		CHECK(text.contains("cell=1, -2, 3\n"));
@@ -528,10 +526,9 @@ TEST_CASE("[ResourceTreeMapper] Precision of floats and colors") {
 	CHECK(json->get_tint() == entry->get_tint());
 	CHECK(json->get_offset() == entry->get_offset());
 
-	Ref<INI> plain_ini;
-	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const Ref<TextFormatEntry> ini = serializer->deserialize(serializer->serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>(), plain_ini), TextTreeShim::FORMAT_INI, "TextFormatEntry");
+	TextTreeShim plain_ini;
+	plain_ini.ini_plain_values = true;
+	const Ref<TextFormatEntry> ini = serializer->deserialize(plain_ini.serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>()), TextTreeShim::FORMAT_INI, "TextFormatEntry");
 	REQUIRE(ini.is_valid());
 	CHECK(ini->get_speed() == entry->get_speed());
 	CHECK(ini->get_tint() == entry->get_tint());
@@ -550,10 +547,9 @@ TEST_CASE("[ResourceTreeMapper] A float that is exactly a 32-bit float is writte
 	CHECK(json.contains("0.2"));
 	CHECK_FALSE(json.contains("0.200000"));
 
-	Ref<INI> plain_ini;
-	plain_ini.instantiate();
-	plain_ini->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-	const String ini = serializer->serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>(), plain_ini);
+	TextTreeShim plain_ini;
+	plain_ini.ini_plain_values = true;
+	const String ini = plain_ini.serialize(entry, TextTreeShim::FORMAT_INI, Ref<SerializerOptions>());
 	CHECK(ini.contains("0.2\n"));
 	CHECK_FALSE(ini.contains("0.200000"));
 
@@ -596,9 +592,6 @@ TEST_CASE("[SerializerOptions] Defaults match the project settings") {
 	csv_format.instantiate();
 	CHECK(csv_format->get_delimiter() == ",");
 	CHECK(csv_format->has_headers());
-	Ref<INI> ini_format;
-	ini_format.instantiate();
-	CHECK(ini_format->get_value_style() == INI::VALUE_SYNTAX_GODOT_VARIANT);
 	Ref<XML> xml_format;
 	xml_format.instantiate();
 	CHECK(xml_format->has_declaration());
@@ -723,10 +716,9 @@ TEST_CASE("[SerializerOptions] Every option changes the output") {
 	}
 
 	SUBCASE("INI value_style") {
-		Ref<INI> ini_format;
-		ini_format.instantiate();
-		ini_format->set_value_style(INI::VALUE_SYNTAX_PLAIN);
-		const String text = serializer->serialize(settings, TextTreeShim::FORMAT_INI, options, ini_format);
+		TextTreeShim plain_ini;
+		plain_ini.ini_plain_values = true;
+		const String text = plain_ini.serialize(settings, TextTreeShim::FORMAT_INI, options);
 		CHECK(text.contains("cell=1, -2, 3"));
 		check_settings(serializer->deserialize(text, TextTreeShim::FORMAT_INI, "TextFormatSettings"));
 	}
