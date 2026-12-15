@@ -269,6 +269,7 @@ void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 		p_theme->set_color(color_name, grid, p_theme->get_color(color_name, tree));
 	}
 	p_theme->set_color("title_type_color", grid, p_theme->get_color("font_disabled_color", tree));
+	p_theme->set_color("title_invalid_color", grid, p_theme->get_color(SNAME("error_color"), EditorStringName(Editor)));
 	// Every second row a little lighter (dark themes) or darker (light themes), as the mock-ups draw the grids.
 	Color stripe = p_theme->get_color("font_color", tree);
 	stripe.a = 0.04;

@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
+#include "scene/theme/theme_db.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
@@ -745,6 +746,27 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 		CHECK(editor->get_text() == "alive");
 	}
 
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] An empty or taken column name colors the title editor with the theme color (#893)") {
+	CHECK(ThemeDB::get_singleton()->get_default_theme()->get_color("title_invalid_color", "DataTableGrid") == Color(1, 0.45, 0.4));
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	const Color own(0.2, 0.9, 0.3);
+	grid->add_theme_color_override("title_invalid_color", own);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+	for (const String &name : { String(), String("name") }) {
+		REQUIRE(grid->begin_rename_column(1));
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		editor->set_text(name);
+		editor->emit_signal(SNAME("text_submitted"), name);
+		CHECK(editor->get_theme_color(SNAME("font_color")) == own);
+		CHECK_FALSE(editor->get_tooltip_text().is_empty());
+		CHECK(table->get_column_name(1) == StringName("hp"));
+		grid->cancel_cell_edit();
+	}
 	memdelete(grid);
 }
 

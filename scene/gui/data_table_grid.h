@@ -243,6 +243,7 @@ private:
 		Color guide_color;
 		Color row_stripe_color; // Every second row; transparent: no stripes.
 		Color row_header_duplicate_color;
+		Color title_invalid_color; // The column title editor while the name is empty or taken.
 
 		Ref<Texture2D> checked;
 		Ref<Texture2D> unchecked;

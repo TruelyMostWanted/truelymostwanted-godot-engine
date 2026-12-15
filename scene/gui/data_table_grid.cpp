@@ -2539,7 +2539,7 @@ void DataTableGrid::_title_editor_submitted(const String &p_text) {
 		}
 		if (!problem.is_empty()) {
 			title_editor->set_tooltip_text(problem);
-			title_editor->add_theme_color_override(SNAME("font_color"), Color(1, 0.45, 0.4));
+			title_editor->add_theme_color_override(SNAME("font_color"), theme_cache.title_invalid_color);
 			return;
 		}
 	}
@@ -3495,6 +3495,7 @@ void DataTableGrid::_bind_methods() {
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_stripe_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_header_duplicate_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_invalid_color);
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, checked);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, unchecked);

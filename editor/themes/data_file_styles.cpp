@@ -321,6 +321,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_color("font_selected_color", "FileDataGrid", p.text_strong);
 		p_theme->set_color("title_button_color", "FileDataGrid", p.text_head);
 		p_theme->set_color("title_type_color", "FileDataGrid", p.type_name);
+		p_theme->set_color("title_invalid_color", "FileDataGrid", p.bad_text); // A column name that is empty or taken (#893).
 		p_theme->set_color("font_disabled_color", "FileDataGrid", p.text_dim); // NULL, row numbers, the empty note.
 		p_theme->set_color("guide_color", "FileDataGrid", p.border.lerp(p.panel, 0.5));
 		// NULL is drawn in italics: the font of the cells, slanted.

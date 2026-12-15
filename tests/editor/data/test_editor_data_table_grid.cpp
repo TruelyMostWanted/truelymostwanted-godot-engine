@@ -41,6 +41,8 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "editor/data/data_table_actions.h"
 #include "editor/gui/editor_data_table_grid.h"
 #include "editor/inspector/editor_property_name_processor.h"
+#include "editor/themes/data_file_styles.h"
+#include "editor/themes/editor_theme.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -423,6 +425,22 @@ TEST_CASE("[SceneTree][EditorDataTableGrid] A reload with fewer rows keeps the c
 	CHECK_EQ(table->get_row_count(), 2);
 	CHECK(grid->get_selected_cell().y < table->get_row_count());
 	memdelete(grid);
+}
+
+TEST_CASE("[Editor][DataFileStyles] The data grid colors an invalid column title with the bad text of the editor theme (#893)") {
+	// Modern and Classic take the error color of the editor; Truely sets its own bad text; all go through populate().
+	EditorThemeManager::ThemeConfiguration config;
+	config.error_color = Color(0.9, 0.1, 0.2);
+	DataFileStyles::Palette palette;
+	DataFileStyles::fill_state_colors(palette, config);
+	CHECK(palette.bad_text == config.error_color);
+	Ref<EditorTheme> theme;
+	theme.instantiate();
+	DataFileStyles::populate(theme, config, palette);
+	CHECK(theme->get_color("title_invalid_color", "FileDataGrid") == config.error_color);
+	palette.bad_text = Color::html("ffb4b4");
+	DataFileStyles::populate(theme, config, palette);
+	CHECK(theme->get_color("title_invalid_color", "FileDataGrid") == Color::html("ffb4b4"));
 }
 
 } // namespace TestEditorDataTableGrid
