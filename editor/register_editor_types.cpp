@@ -51,6 +51,7 @@
 #include "editor/data/editor_data_file.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
@@ -241,6 +242,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(EditorDataTable);
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
 	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
@@ -389,7 +391,7 @@ void register_editor_types() {
 	// DataTableSchema files; the editor validates data files that match their `file_patterns`.
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data_tables/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
 	// Fork: the largest data file the Tables and Tree docks read (#873).
-	GLOBAL_DEF(PropertyInfo(Variant::INT, DataFileTable::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), DataFileTable::DEFAULT_MAX_FILE_SIZE_MB);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, EditorDataDocument::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB);
 
 	GLOBAL_DEF("editor/naming/default_signal_callback_name", "_on_{node_name}_{signal_name}");
 	GLOBAL_DEF("editor/naming/default_signal_callback_to_self_name", "_on_{signal_name}");

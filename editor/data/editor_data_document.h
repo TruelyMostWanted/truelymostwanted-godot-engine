@@ -123,6 +123,20 @@ public:
 	// After a table edit, an undo or a redo: shows the resource's text in the open Script tab right away.
 	static void push_text(const Ref<Resource> &p_resource);
 
+	// The Project Setting with the largest file the docks read, in MiB (#823 decision of 2026-12-15); at least 1.
+	static constexpr const char *SETTING_MAX_FILE_SIZE = "data_files/docks/max_file_size_mb";
+	static constexpr int DEFAULT_MAX_FILE_SIZE_MB = 4;
+	// The largest file the docks read, in bytes: the Project Setting SETTING_MAX_FILE_SIZE, at most the document limit (larger
+	// files open as text only, #420).
+	static int64_t get_max_file_size();
+	// A text data file above get_max_file_size() (its kept text or its file on disk): the docks show a notice instead of reading
+	// it into a table or a tree, which would block the editor (#873).
+	static bool is_too_large(const Ref<Resource> &p_resource);
+	// Opened with the file on double-click in the Tables dock (#420, #823): CSVs that are no path CSV, INI files with numbered
+	// sections, a record with plain values (a table of one row), a list of records with a shared key, at least two XML elements
+	// of one tag; not .cfg and not above get_max_file_size().
+	static bool can_open_automatically(const Ref<Resource> &p_resource);
+
 	// The names of `edited_in`: the docks that can switch to MODE_EDIT.
 	static const StringName &tables_dock();
 	static const StringName &tree_dock();

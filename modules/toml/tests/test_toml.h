@@ -45,8 +45,8 @@
 #ifdef TOOLS_ENABLED
 #include "../editor/toml_inspector_plugin.h"
 
-#include "editor/data/data_file_table.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/editor_data_table.h"
 #include "editor/data/file_data_tree_model.h"
 #endif
 
@@ -809,14 +809,14 @@ TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables
 	CHECK(edited == text);
 }
 
-TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comments sets the notice") {
+TEST_CASE("[TOML][EditorDataTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n", true) == OK);
-	DataFileTable::Location location;
+	EditorDataTable::Location location;
 	location.kind = SNAME("document");
 	location.key = String(); // The file root, as the Tree dock opens it.
-	Ref<DataFileTable> root = DataFileTable::create_for(toml, location);
+	Ref<EditorDataTable> root = EditorDataTable::create_for(toml, location);
 	REQUIRE(root.is_valid());
 	const int title = root->get_table()->find_row("title");
 	const int value = root->find_column("value");
@@ -826,7 +826,7 @@ TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comment
 	root->get_table()->set_cell(title, value, "PT");
 	root->flush();
 	CHECK(toml->get_value("", "title") == Variant("PT"));
-	// The data is encoded again: the comments are gone, and the dock tells it (finding 5 of #729).
+	// The line of the changed key is written again: its comment is gone, and the dock tells it (finding 5 of #729).
 	CHECK_FALSE(toml->get_parsed_text().contains("# the title"));
 	CHECK_FALSE(root->get_text_notice().is_empty());
 }

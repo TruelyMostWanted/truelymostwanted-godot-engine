@@ -30,10 +30,18 @@
 
 #include "editor_data_document.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/cfg_format.h"
+#include "core/io/csv_format.h"
+#include "core/io/data_table_codec.h"
+#include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
+#include "core/io/ini_format.h"
+#include "core/io/record_reader.h"
 #include "core/io/resource.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
+#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -183,6 +191,149 @@ void EditorDataDocument::push_text(const Ref<Resource> &p_resource) {
 	if (text_edit && text_edit->get_text() != _lf(get_text_of(p_resource.ptr()))) {
 		text_editor->reload_text();
 	}
+}
+
+int64_t EditorDataDocument::get_max_file_size() {
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
+	const int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+	// Above the document limit a file gets no EditorDataDocument, so the docks could not even say it is too large.
+	const int64_t document_limit = DataTableLoadTask::get_document_limit();
+	return document_limit > 0 ? MIN(limit, document_limit) : limit;
+}
+
+bool EditorDataDocument::is_too_large(const Ref<Resource> &p_resource) {
+	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!format) {
+		return false;
+	}
+	const int64_t limit = get_max_file_size();
+	if (format->get_parsed_text().length() > limit) {
+		return true;
+	}
+	const String path = p_resource->get_path();
+	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > limit;
+}
+
+// At least one record and a key that every record has.
+static bool _has_shared_key(const Array &p_records) {
+	if (p_records.is_empty() || p_records[0].get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	for (const KeyValue<Variant, Variant> &kv : Dictionary(p_records[0])) {
+		bool shared = true;
+		for (int idx = 1; idx < p_records.size() && shared; idx++) {
+			shared = p_records[idx].get_type() == Variant::DICTIONARY && Dictionary(p_records[idx]).has(kv.key);
+		}
+		if (shared) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// A list of records with a shared key anywhere in the data. The rows of a list are not searched; a dictionary of records is not
+// a list, but a list inside its rows may be one.
+static bool _has_record_list(const Variant &p_value, int p_depth) {
+	if (p_depth > 8) {
+		return false;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array list = p_value;
+		bool records = !list.is_empty();
+		bool filled = false;
+		for (const Variant &element : list) {
+			records = records && element.get_type() == Variant::DICTIONARY;
+			filled = filled || (element.get_type() == Variant::DICTIONARY && !Dictionary(element).is_empty());
+		}
+		if (records && filled) {
+			return _has_shared_key(list);
+		}
+		for (const Variant &element : list) {
+			if (_has_record_list(element, p_depth + 1)) {
+				return true;
+			}
+		}
+		return false;
+	}
+	if (p_value.get_type() != Variant::DICTIONARY) {
+		return false;
+	}
+	const Dictionary map = p_value;
+	bool rows = !map.is_empty();
+	bool filled = false;
+	for (const KeyValue<Variant, Variant> &kv : map) {
+		rows = rows && kv.value.get_type() == Variant::DICTIONARY;
+		filled = filled || (kv.value.get_type() == Variant::DICTIONARY && !Dictionary(kv.value).is_empty());
+	}
+	rows = rows && filled;
+	for (const KeyValue<Variant, Variant> &kv : map) {
+		if (kv.value.get_type() == Variant::ARRAY || (!rows && kv.value.get_type() == Variant::DICTIONARY)) {
+			if (_has_record_list(kv.value, p_depth + 1)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// An XML element with at least two child elements of one tag that carry attributes and no text.
+static bool _has_element_list(const Dictionary &p_element, int p_depth) {
+	if (p_depth > 8) {
+		return false;
+	}
+	const Array children = p_element.get(XML::KEY_CHILDREN, Array());
+	HashMap<String, int> by_tag;
+	for (const Variant &child : children) {
+		if (child.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary element = child;
+		bool text = false;
+		for (const Variant &grand : Array(element.get(XML::KEY_CHILDREN, Array()))) {
+			text = text || grand.get_type() == Variant::STRING;
+		}
+		if (!text && !Dictionary(element.get(XML::KEY_ATTRIBUTES, Dictionary())).is_empty()) {
+			by_tag[String(element.get(XML::KEY_NAME, String()))]++;
+		}
+		if (_has_element_list(element, p_depth + 1)) {
+			return true;
+		}
+	}
+	for (const KeyValue<String, int> &kv : by_tag) {
+		if (kv.value >= 2) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource) {
+	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
+	if (!format || Object::cast_to<CFG>(format) || is_too_large(p_resource)) {
+		return false;
+	}
+	if (const CSV *csv = Object::cast_to<CSV>(format)) {
+		// Data and translation CSVs; a path CSV (Path,Key,Value) is a tree and opens in the Tree dock (#456).
+		const PackedStringArray header = csv->get_header();
+		return !(header.size() == 3 && header[0].strip_edges().to_lower() == "path" && header[1].strip_edges().to_lower() == "key" && header[2].strip_edges().to_lower() == "value");
+	}
+	if (const INI *ini = Object::cast_to<INI>(format)) {
+		// Numbered sections (`[items/0]`, `[items.1]`) are a table (#823 decision of 2026-12-15); named sections are a tree.
+		for (const String &section : ini->get_sections()) {
+			const String name = INIRecordReader::get_section_table(section);
+			if (section.length() > name.length() && section.substr(name.length() + 1).get_slicec('.', 0).get_slicec('/', 0).is_valid_int()) {
+				return true;
+			}
+		}
+		return false;
+	}
+	const Variant data = format->get_data();
+	if (Object::cast_to<XML>(format)) {
+		return data.get_type() == Variant::DICTIONARY && _has_element_list(data, 0);
+	}
+	// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
+	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data)) || _has_record_list(data, 0);
 }
 
 const StringName &EditorDataDocument::tables_dock() {

@@ -74,10 +74,6 @@ public:
 	typedef void (*FindFunc)(const Ref<Resource> &p_resource, Vector<Location> &r_locations);
 	typedef Ref<DataFileTable> (*CreateFunc)();
 
-	// The Project Setting with the largest file the docks read, in MiB (#823 decision of 2026-12-15); at least 1.
-	static constexpr const char *SETTING_MAX_FILE_SIZE = "data_files/docks/max_file_size_mb";
-	static constexpr int DEFAULT_MAX_FILE_SIZE_MB = 4;
-
 private:
 	struct Factory {
 		const char *kind = nullptr;
