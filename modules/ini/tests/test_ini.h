@@ -366,6 +366,31 @@ TEST_CASE("[INI] The try_ calls return the error instead of printing it and the 
 	CHECK(!result->is_ok());
 }
 
+TEST_CASE("[INI] Named sections read as a Dictionary when the target type is a Dictionary, else as records (#868)") {
+	const String text = "[stats]\nhp=10\nmp=4\n";
+	const Variant untyped = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(untyped.get_type() == Variant::ARRAY); // Without a target type: records, as before.
+	CHECK(Array(untyped).size() == 1);
+
+	const Variant typed = INIDeserializer::deserialize(text, Variant::DICTIONARY);
+	REQUIRE(typed.get_type() == Variant::DICTIONARY);
+	const Dictionary stats = Dictionary(typed)["stats"];
+	CHECK(stats["hp"] == "10");
+	CHECK(stats["mp"] == "4");
+
+	Dictionary target;
+	CHECK(INIDeserializer::deserialize_into(text, target) == OK);
+	REQUIRE(target.has("stats"));
+	CHECK(Dictionary(target["stats"])["hp"] == "10");
+
+	// A Dictionary written to INI comes back as the same Dictionary.
+	Dictionary written;
+	Dictionary inner;
+	inner["hp"] = "10";
+	written["stats"] = inner;
+	CHECK(INIDeserializer::deserialize(INISerializer::serialize(written), Variant::DICTIONARY) == Variant(written));
+}
+
 TEST_CASE("[INI] A Dictionary with a list and a nested Dictionary reads back as that Dictionary (#868)") {
 	Dictionary bow;
 	bow["id"] = 1;

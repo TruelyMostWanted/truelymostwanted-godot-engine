@@ -21,7 +21,7 @@
 			<param index="0" name="array" type="Array" />
 			<param index="1" name="options" type="DataMapperOptions" default="null" />
 			<description>
-				Returns a layout from the element type of a typed array, or from the first element of an untyped one. An empty untyped array gives an empty layout.
+				Returns a layout from the element type of a typed array, or from the first element of an untyped one. An array typed [Dictionary] holds records, so the keys of its first element are the columns, as for an untyped one. An empty untyped array gives an empty layout.
 			</description>
 		</method>
 		<method name="create_from_class" qualifiers="static">

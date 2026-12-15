@@ -266,4 +266,17 @@ TEST_CASE("[DataLayout] convert_values types the parts of transforms and other m
 	CHECK(int(typed["box.size.x"]) == 7);
 }
 
+TEST_CASE("[DataLayout] An array typed Dictionary gives the columns of its records (#868 no. 19)") {
+	TypedArray<Dictionary> records;
+	Dictionary record;
+	record["node_path"] = "Spawn0";
+	record["hp"] = 10;
+	records.push_back(record);
+	const Ref<DataLayout> layout = DataLayout::create_from_array(records);
+	REQUIRE(layout.is_valid());
+	CHECK(layout->find_column("node_path") >= 0);
+	CHECK(layout->find_column("hp") >= 0);
+	CHECK(layout->find_column("value") < 0);
+}
+
 } // namespace TestDataLayout

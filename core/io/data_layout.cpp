@@ -233,7 +233,8 @@ Ref<DataLayout> DataLayout::create_from_record(const Dictionary &p_record) {
 }
 
 Ref<DataLayout> DataLayout::create_from_array(const Array &p_array, const Ref<DataMapperOptions> &p_options) {
-	if (p_array.is_typed()) {
+	// An Array typed Dictionary holds records (NodeRecords::collect()): its keys are the columns, as untyped (#868 no. 19).
+	if (p_array.is_typed() && p_array.get_typed_builtin() != Variant::DICTIONARY) {
 		const Variant::Type element = Variant::Type(p_array.get_typed_builtin());
 		if (element == Variant::OBJECT) {
 			// A native class gives a null script Object: only a valid script stands for the class.
