@@ -43,7 +43,6 @@
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
-#include "../editor/toml_inspector_plugin.h"
 
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_table.h"
@@ -598,22 +597,10 @@ TEST_CASE("[TOML] Resource API: dotted table paths and plain files") {
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
+TEST_CASE("[SceneTree][TOML] The tree of the format") {
 	Ref<TOML> toml;
 	toml.instantiate();
 	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
-	Ref<EditorInspectorPluginTOML> plugin;
-	plugin.instantiate();
-	CHECK(plugin->can_handle(toml.ptr()));
-	for (const char *other : { "CSV", "INI", "XML", "JSON", "YAML" }) {
-		if (ClassDB::class_exists(other)) {
-			const Ref<RefCounted> format = Object::cast_to<RefCounted>(ClassDB::instantiate(other));
-			CHECK_FALSE(plugin->can_handle(format.ptr()));
-		}
-	}
-	// The view shows the format and the top-level rows only; the Tree dock shows the tree of the TOML format.
-	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
-	CHECK(DataFileInspectorView::get_summary_text(toml) == "3 rows");
 	FileDataTreeModel model;
 	model.setup(EditorDataFormats::get_singleton()->get_format("TOML"), toml->get_text());
 	REQUIRE(model.is_valid());

@@ -274,7 +274,7 @@ class Script : public Resource {
 
 - What the base provides: `parse()` that keeps the text, errors with line and column, `options`, `load()`/`save()`, `validate()`, extensions, `changed`.
 - `data` is typed per class. Editing uses the API of the class (`CSV.set_cell()`, `INI.set_value()`, `XML.get_root()`, `TOML.get_value()`, `YAML.get_value()`).
-- Inspector plugins exist per format (#435, section 6.2).
+- One inspector plugin shows every data file (section 6.2).
 - Docks by use: the Data Tree dock for the tree of every format (#456), and the Data Table dock shared by all formats that have a table (also translation CSVs and catalogs).
 - Both docks share one undo history per file.
 
@@ -616,24 +616,11 @@ undo_redo->add_undo_property(node.ptr(), p_property, node->get(p_property));
 - Actions on the file itself (Validate, Save POT…) stay buttons.
 - The context menu of the FileSystem dock keeps "Open in …".
 
-**One inspector plugin per class for a family of classes** (section 2.7), on a shared view:
+**One inspector plugin for the data files**:
 
-- The shared view holds what all classes show; no class-specific view, no `if` chains over the classes.
-- Table data is never shown as a tree or table in the Inspector (#464): the view shows the format and the row count, read-only. Browsing and editing belong to the Data Tree, Data Table and Database docks.
-- A class with a table inside (`DataTable`) hides the table properties (`row_name`, `columns`) with `parse_property()` and shows the row count.
-
-**Truely** · `editor/inspector/data_file_inspector_plugin.h` (#435, #464): `DataFileInspectorView` (format and row count), `EditorInspectorPluginDataFile`.
-
-- One plugin per format (`can_handle()` only): `EditorInspectorPluginCSV`, `...INI`, `...XML`, `...JSON`; in their modules `...YAML` and `...TOML`. `EditorInspectorPluginDataTable` for `DataTable`.
-
-```cpp
-class EditorInspectorPluginINI : public EditorInspectorPluginDataFile {
-	GDCLASS(EditorInspectorPluginINI, EditorInspectorPluginDataFile);
-
-public:
-	virtual bool can_handle(Object *p_object) override;
-};
-```
+- `FileDataInspectorPlugin` shows every data file: format, size, content, the first records, read-only. The format comes from the ending of the file (`EditorDataDocument::get_format_of()`), so a new format needs no plugin and no class here.
+- Browsing and editing belong to the Data Tree, Data Table and Database docks (#464).
+- A class with a table inside (`DataTable`) hides the table properties (`row_name`, `columns`) with `parse_property()` and shows the row count (`EditorInspectorPluginDataTable`).
 
 ---
 

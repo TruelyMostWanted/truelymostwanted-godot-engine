@@ -44,69 +44,17 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
-#include "editor/inspector/csv_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
-#include "editor/inspector/ini_inspector_plugin.h"
-#include "editor/inspector/xml_inspector_plugin.h"
+#include "editor/inspector/file_data_inspector_plugin.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
 
 namespace TestDataFileInspectorPlugin {
-
-TEST_CASE("[SceneTree][DataFileInspectorView] One plugin per format") {
-	Ref<EditorInspectorPluginDataFile> plugins[] = { memnew(EditorInspectorPluginCSV), memnew(EditorInspectorPluginINI), memnew(EditorInspectorPluginXML), memnew(EditorInspectorPluginJSON) };
-	Ref<Resource> resources[] = { memnew(CSV), memnew(INI), memnew(XML), memnew(JSON) };
-	// Each plugin takes its own format only; the YAML and TOML modules have their own plugins.
-	for (int plugin = 0; plugin < 4; plugin++) {
-		for (int format = 0; format < 4; format++) {
-			CHECK_MESSAGE(plugins[plugin]->can_handle(resources[format].ptr()) == (plugin == format), vformat("plugin %d, format %d", plugin, format));
-		}
-		for (const char *module_class : { "YAML", "TOML" }) {
-			if (ClassDB::class_exists(module_class)) {
-				const Ref<RefCounted> module_format = Object::cast_to<RefCounted>(ClassDB::instantiate(module_class));
-				CHECK_FALSE(plugins[plugin]->can_handle(module_format.ptr()));
-			}
-		}
-	}
-}
-
-TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
-	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
-
-	// A path CSV (Path,Key,Value) is a table like every CSV: it counts its rows (the Tree dock no longer reads a CSV).
-	Ref<CSV> path_csv;
-	path_csv.instantiate();
-	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(path_csv) == 3);
-
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("version=2\n\n[player]\nname=\"knight\"\nhp=100\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(ini) == 2); // The key without a section and the section.
-	CHECK(DataFileInspectorView::get_summary_text(ini) == "2 rows");
-
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<units version=\"1\"><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
-	CHECK(DataFileInspectorView::get_row_count(xml) == 2); // The child nodes of the root element.
-
-	Ref<JSON> json;
-	json.instantiate();
-	REQUIRE(json->parse(R"({"a": 1})") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "1 row");
-	REQUIRE(json->parse(R"([1, 2, 3])") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "3 rows");
-	CHECK(json->parse("[1, 2") != OK);
-	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("Parse error at line"));
-}
 
 // The buttons anywhere below `p_node`.
 static void collect_buttons(const Node *p_node, int &r_count) {
@@ -117,7 +65,7 @@ static void collect_buttons(const Node *p_node, int &r_count) {
 	}
 }
 
-TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the docks open with the file") {
+TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: read-only, no dock buttons, the docks open with the file") {
 	Ref<CSV> data_csv;
 	data_csv.instantiate();
 	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
@@ -134,14 +82,22 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
 
-	// Every view is the format and the row count: a label, no button, no tree, no table.
+	// One preview for every format, also for a resource without a file: no button, no tree, no field.
+	Ref<FileDataInspectorPlugin> plugin;
+	plugin.instantiate();
 	for (const Ref<Resource> &file : { Ref<Resource>(data_csv), Ref<Resource>(translation_csv), Ref<Resource>(ini), Ref<Resource>(xml), Ref<Resource>(json) }) {
-		DataFileInspectorView *view = memnew(DataFileInspectorView(file));
+		INFO(file->get_class());
+		CHECK(plugin->can_handle(file.ptr()));
+		const String ending = EditorDataDocument::get_format_of(file)->get_file_endings()[0];
+		const FileDataInspectorPlugin::Summary summary = FileDataInspectorPlugin::summarize("data." + ending, EditorDataDocument::get_text_of(file.ptr()), true);
+		CHECK(summary.ok);
+		CHECK(summary.format == file->get_class());
+		Control *view = FileDataInspectorPlugin::create_preview(summary);
 		int buttons = 0;
 		collect_buttons(view, buttons);
-		CHECK_MESSAGE(buttons == 0, file->get_class());
-		CHECK_MESSAGE(view->find_children("*", "Tree", true, false).is_empty(), file->get_class());
-		CHECK_MESSAGE(view->find_children("*", "LineEdit", true, false).is_empty(), file->get_class());
+		CHECK(buttons == 0);
+		CHECK(view->find_children("*", "Tree", true, false).is_empty());
+		CHECK(view->find_children("*", "LineEdit", true, false).is_empty());
 		memdelete(view);
 	}
 
