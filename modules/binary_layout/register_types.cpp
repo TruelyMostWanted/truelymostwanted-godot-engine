@@ -39,7 +39,26 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/binary_record_file.h"
+
+static Ref<DataFileTable> _create_binary_file_table() {
+	return memnew(BinaryFileTable);
+}
+
+static Ref<ResourceFormatLoaderBinaryRecordFile> resource_loader_binary_record_file;
+#endif
+
 void initialize_binary_layout_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// A `.bin` file opens in the Tables dock (#873): internal, no class reference, no scripting API.
+		GDREGISTER_INTERNAL_CLASS(BinaryRecordFile);
+		resource_loader_binary_record_file.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_binary_record_file);
+		DataFileTable::register_source("binary", &BinaryFileTable::find, &_create_binary_file_table);
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -53,6 +72,12 @@ void initialize_binary_layout_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_binary_layout_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR && resource_loader_binary_record_file.is_valid()) {
+		ResourceLoader::remove_resource_format_loader(resource_loader_binary_record_file);
+		resource_loader_binary_record_file.unref();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

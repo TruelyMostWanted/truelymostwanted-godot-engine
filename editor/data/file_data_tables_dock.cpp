@@ -178,6 +178,9 @@ bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
 	// Exactly one of the two docks comes to the front (#823 decision of 2026-12-15): a file with a table opens here, a file
 	// without one (a nested file, `[]`, `{}`, a scalar, an empty or broken text) in the Tree dock. It can still be shown
 	// here on request, and a data file the Tree dock does not take opens here and says why it holds no table.
+	if (is_binary_file(p_object)) {
+		return true; // Its records, or its size until a BinaryLayout is assigned (#819).
+	}
 	const TextFile *file = Object::cast_to<TextFile>(p_object);
 	const TextDataFile *data = Object::cast_to<TextDataFile>(p_object);
 	if (!file || (data && !EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))))) {
@@ -357,6 +360,24 @@ Ref<DataTableValidation> FileDataTablesDock::find_misfits(const Ref<DataTable> &
 
 // FileDataTablesDock
 
+String FileDataTablesDock::_get_path(const OpenFile &p_file) {
+	return p_file.binary.is_valid() ? p_file.binary->get_path() : (p_file.file.is_valid() ? p_file.file->get_path() : String());
+}
+
+Ref<Resource> FileDataTablesDock::_get_resource(const OpenFile &p_file) {
+	return p_file.binary.is_valid() ? p_file.binary : Ref<Resource>(p_file.data);
+}
+
+bool FileDataTablesDock::_has_step(const OpenFile *p_file, bool p_redo) const {
+	if (!p_file) {
+		return false;
+	}
+	if (p_file->binary.is_valid()) {
+		return DataTableActions::has_step(p_file->history_id, p_redo);
+	}
+	return p_file->document.is_valid() && (p_redo ? p_file->document->has_redo() : p_file->document->has_undo());
+}
+
 FileDataTablesDock::OpenFile *FileDataTablesDock::_get_file() {
 	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
 }
@@ -379,6 +400,9 @@ Ref<DataFileTable> FileDataTablesDock::_get_table() const {
 
 bool FileDataTablesDock::_is_edit_mode() const {
 	const OpenFile *file = _get_file();
+	if (file && file->binary.is_valid()) {
+		return true; // No text side: the dock is the editor (#823).
+	}
 	return file && file->document.is_valid() && file->document->get_mode() == EditorDataDocument::MODE_EDIT && file->document->get_edited_in() == EditorDataDocument::tables_dock();
 }
 
@@ -391,6 +415,10 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 	OpenFile *file = _get_file();
 	if (!file || !_is_edit_mode() || _get_table().is_null()) {
 		return false;
+	}
+	if (file->binary.is_valid()) {
+		message = String();
+		return true;
 	}
 	// Text typed in the Script tab since its last parse comes first, so the edit works on the current text.
 	const String error = DataTableActions::take_over_text(file->data);
@@ -476,7 +504,7 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 
 void FileDataTablesDock::_file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		if (open_files[i].file->get_path() == p_file) {
+		if (_get_path(open_files[i]) == p_file) {
 			_close_file(i);
 		}
 	}
@@ -490,7 +518,7 @@ void FileDataTablesDock::_open_table(OpenFile &p_file, const DataFileTable::Loca
 	const String id = _table_id(p_location);
 	Ref<DataFileTable> opened = p_file.tables.has(id) ? p_file.tables[id] : Ref<DataFileTable>();
 	if (opened.is_null()) {
-		opened = DataFileTable::create_for(p_file.data, p_location);
+		opened = DataFileTable::create_for(_get_resource(p_file), p_location);
 		if (opened.is_valid() && p_file.layout.is_valid()) {
 			opened->set_hint_schema(layout_to_schema(p_file.layout));
 		}
@@ -550,6 +578,84 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	_queue_update();
 }
 
+bool FileDataTablesDock::is_binary_file(const Object *p_object) {
+	return p_object && p_object->is_class("BinaryRecordFile");
+}
+
+void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
+	// The old tables and their history belong to the old layout: both go, the records are read with the new one.
+	const Ref<DataFileTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<DataFileTable>();
+	if (shown.is_valid()) {
+		if (shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
+			shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
+		}
+		if (grid->get_table() == shown->get_table()) {
+			grid->set_source(Ref<DataFileTable>());
+		}
+	}
+	p_file.tables.clear();
+	p_file.table_id = String();
+	DataTableActions::release_history(p_file.history_id);
+	p_file.history_id = DataTableActions::acquire_history(p_file.binary);
+	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > DataFileTable::get_max_file_size();
+	p_file.locations = p_file.too_large ? Vector<DataFileTable::Location>() : DataFileTable::find_tables(p_file.binary);
+	if (!p_file.locations.is_empty()) {
+		_open_table(p_file, p_file.locations[0]);
+	}
+	message = String();
+	_queue_update();
+}
+
+void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
+	if (!is_binary_file(p_file.ptr())) {
+		return;
+	}
+	elsewhere_path = String();
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (open_files[idx].binary == p_file) {
+			current = idx;
+			_queue_update();
+			return;
+		}
+	}
+	open_files.push_back(OpenFile());
+	OpenFile &file = open_files[open_files.size() - 1];
+	file.binary = p_file;
+	file.history_id = DataTableActions::acquire_history(p_file);
+	_reload_binary(file);
+	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
+	current = open_files.size() - 1;
+	_queue_update();
+}
+
+void FileDataTablesDock::save_binary_files() {
+	grid->finish_cell_edit(); // Save takes the open cell.
+	for (OpenFile &file : open_files) {
+		if (file.binary.is_null() || !bool(file.binary->call(SNAME("is_modified")))) {
+			continue;
+		}
+		const String error = file.binary->call(SNAME("save_records"));
+		if (!error.is_empty()) {
+			_set_message(vformat(TTR("Could not save %s: %s"), _get_path(file).get_file(), error));
+			continue; // The edits stay; the next save tries again.
+		}
+		if (EditorFileSystem::get_singleton()) {
+			EditorFileSystem::get_singleton()->update_file(_get_path(file));
+		}
+	}
+	_queue_update();
+}
+
+PackedStringArray FileDataTablesDock::get_unsaved_binary_paths() const {
+	PackedStringArray paths;
+	for (const OpenFile &file : open_files) {
+		if (file.binary.is_valid() && bool(file.binary->call(SNAME("is_modified")))) {
+			paths.push_back(_get_path(file));
+		}
+	}
+	return paths;
+}
+
 void FileDataTablesDock::show_opened_elsewhere(const Ref<Resource> &p_resource) {
 	if (p_resource.is_null()) {
 		return;
@@ -573,10 +679,11 @@ void FileDataTablesDock::_close_file(int p_index) {
 	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
-	if (file.file->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_resource_changed))) {
-		file.file->disconnect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
+	const Ref<Resource> resource = file.binary.is_valid() ? file.binary : Ref<Resource>(file.file);
+	if (resource->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_resource_changed))) {
+		resource->disconnect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
 	}
-	if (file.document->is_connected(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed))) {
+	if (file.document.is_valid() && file.document->is_connected(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed))) {
 		file.document->disconnect(SNAME("mode_changed"), callable_mp(this, &FileDataTablesDock::_document_changed));
 		file.document->disconnect(SNAME("text_changed"), callable_mp(this, &FileDataTablesDock::_queue_update));
 		file.document->disconnect(SNAME("reloaded"), callable_mp(this, &FileDataTablesDock::_document_reloaded));
@@ -602,13 +709,14 @@ void FileDataTablesDock::_update_files() {
 	const Color small_color = files_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		const OpenFile &file = open_files[idx];
-		const String path = file.file->get_path();
+		const String path = _get_path(file);
 		const String name = path.get_file();
 		if (!file_filter.is_empty() && !name.containsn(file_filter)) {
 			continue;
 		}
 		TreeItem *item = files_tree->create_item(root);
-		item->set_text(0, elide_middle(name + (file.document.is_valid() && file.document->is_unsaved() ? "(*)" : ""), MAX_NAME_LENGTH));
+		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || (file.binary.is_valid() && bool(file.binary->call(SNAME("is_modified"))));
+		item->set_text(0, elide_middle(name + (unsaved ? "(*)" : ""), MAX_NAME_LENGTH));
 		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
 		item->set_text(1, path.get_base_dir());
 		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
@@ -633,7 +741,7 @@ void FileDataTablesDock::_update_tables() {
 		return;
 	}
 	const Color small_color = tables_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
-	const String base_name = file->file->get_path().get_file().get_basename();
+	const String base_name = _get_path(*file).get_file().get_basename();
 	for (const DataFileTable::Location &location : file->locations) {
 		const String name = location.name.is_empty() ? base_name : location.name;
 		if (!table_filter.is_empty() && !name.containsn(table_filter)) {
@@ -660,7 +768,7 @@ Ref<Texture2D> FileDataTablesDock::_get_kind_icon(const String &p_kind) {
 		return kind_icons[p_kind];
 	}
 	// The mock-up marks a file kind with a small rounded square in the color of its format; the colors are theme items.
-	const String key = (p_kind == "yml" ? "yaml" : p_kind);
+	const String key = p_kind == "yml" ? String("yaml") : (p_kind == "bin" ? String() : p_kind);
 	const StringName color_name = StringName("file_" + (key.is_empty() ? String("binary") : key));
 	Color color = get_theme_color(color_name, SNAME("FileData"));
 	const int size = MAX(int(Math::round(14 * EDSCALE)), 4);
@@ -742,11 +850,11 @@ void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
 	switch (p_id) {
 		case FILE_MENU_SHOW_IN_FILESYSTEM:
 			if (FileSystemDock::get_singleton()) {
-				FileSystemDock::get_singleton()->navigate_to_path(file->file->get_path());
+				FileSystemDock::get_singleton()->navigate_to_path(_get_path(*file));
 			}
 			break;
 		case FILE_MENU_COPY_PATH:
-			DisplayServer::get_singleton()->clipboard_set(file->file->get_path());
+			DisplayServer::get_singleton()->clipboard_set(_get_path(*file));
 			break;
 		case FILE_MENU_CLOSE:
 			_close_file(current);
@@ -813,7 +921,7 @@ void FileDataTablesDock::_update_grid() {
 	}
 	const bool edit = _is_edit_mode();
 	grid->set_editable(edit && table.is_valid());
-	grid->set_column_edit(edit ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	grid->set_column_edit(edit && !(file && file->binary.is_valid()) ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	PackedStringArray suffixes;
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
@@ -842,9 +950,18 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (file->too_large) {
-		const String path = file->file->get_path();
-		const int64_t size = path.is_resource_file() && FileAccess::exists(path) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
+		const String path = _get_path(*file);
+		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
 		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(DataFileTable::get_max_file_size()), DataFileTable::SETTING_MAX_FILE_SIZE), false);
+		return;
+	}
+	if (file->binary.is_valid()) {
+		const String size = String::humanize_size(int64_t(file->binary->call(SNAME("get_file_size"))));
+		if (Ref<Resource>(file->binary->call(SNAME("get_layout"))).is_null()) {
+			_show_empty(vformat(TTR("A binary file of %s."), size), vformat(TTR("Its records need a BinaryLayout: save one next to it as %s, or load one with the Layout menu."), _get_path(*file).get_file().get_basename() + "_binary_layout.tres"), false);
+		} else {
+			_show_empty(vformat(TTR("The BinaryLayout does not read this file (%s)."), size), String(file->binary->call(SNAME("get_read_error"))) + "\n" + TTR("Load the layout the file was written with."), false);
+		}
 		return;
 	}
 	String hint;
@@ -863,6 +980,8 @@ void FileDataTablesDock::_update_toolbar() {
 		shown_document = document_id;
 		mode_switch->set_document(file ? file->document : Ref<EditorDataDocument>(), EditorDataDocument::tables_dock());
 	}
+	const bool binary = file && file->binary.is_valid();
+	mode_switch->set_visible(!binary);
 	const int selected_rows = grid->get_selected_row_count();
 	const bool sorted = grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE;
 	const bool filtered = !grid->get_filter_text().is_empty();
@@ -871,15 +990,18 @@ void FileDataTablesDock::_update_toolbar() {
 	delete_button->set_disabled(!edit || selected_rows == 0);
 	row_up_button->set_disabled(!edit || selected_rows == 0 || sorted);
 	row_down_button->set_disabled(!edit || selected_rows == 0 || sorted);
-	add_column_button->set_disabled(!edit || !has_table);
-	column_left_button->set_disabled(!edit || grid->get_selected_cell().x <= 0);
-	column_right_button->set_disabled(!edit || !has_table || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
+	add_column_button->set_disabled(!edit || !has_table || binary); // The layout gives the columns of a binary file.
+	column_left_button->set_disabled(!edit || binary || grid->get_selected_cell().x <= 0);
+	column_right_button->set_disabled(!edit || !has_table || binary || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
 	apply_sort_button->set_disabled(!edit || !sorted || filtered);
-	undo_button->set_disabled(!edit || !file || !file->document->has_undo());
-	redo_button->set_disabled(!edit || !file || !file->document->has_redo());
+	undo_button->set_disabled(!edit || !_has_step(file, false));
+	redo_button->set_disabled(!edit || !_has_step(file, true));
 	layout_button->set_disabled(!file);
 	String layout_name = TTR("none");
-	if (file && file->layout.is_valid()) {
+	if (binary) {
+		const String binary_layout = file->binary->call(SNAME("get_layout_path"));
+		layout_name = binary_layout.is_empty() ? layout_name : binary_layout.get_file().get_basename().trim_suffix("_binary_layout");
+	} else if (file && file->layout.is_valid()) {
 		layout_name = file->layout_path.is_empty() ? TTR("unsaved") : file->layout_path.get_file().get_basename().trim_suffix("_data_layout");
 	}
 	layout_button->set_text(vformat(TTR("Layout: %s"), layout_name));
@@ -899,7 +1021,7 @@ void FileDataTablesDock::_update_toolbar() {
 	}
 	notice_bar->set_visible(file && has_table && !edit);
 	if (file) {
-		notice_label->set_text(vformat(TTR("View Mode: this table mirrors %s. Edit the file in the script editor, or switch to Edit Mode."), file->file->get_path().get_file()));
+		notice_label->set_text(vformat(TTR("View Mode: this table mirrors %s. Edit the file in the script editor, or switch to Edit Mode."), _get_path(*file).get_file()));
 	}
 }
 
@@ -911,10 +1033,10 @@ void FileDataTablesDock::_update_status() {
 		parts.push_back(message);
 	}
 	if (file) {
-		parts.push_back(file->file->get_path().get_file());
+		parts.push_back(_get_path(*file).get_file());
 		if (table.is_valid()) {
 			const DataFileTable::Location &location = table->get_location();
-			parts.push_back(location.name.is_empty() ? file->file->get_path().get_file().get_basename() : location.name);
+			parts.push_back(location.name.is_empty() ? _get_path(*file).get_file().get_basename() : location.name);
 			parts.push_back(vformat(TTRN("%s row", "%s rows", table->get_row_count()), DataTableGrid::format_count(table->get_row_count())));
 			if (!_is_edit_mode()) {
 				parts.push_back(TTR("read-only"));
@@ -926,7 +1048,7 @@ void FileDataTablesDock::_update_status() {
 	if (issue_count > 0) {
 		right.push_back(vformat(TTRN("%d cell does not fit its type", "%d cells do not fit their type", issue_count), issue_count));
 	}
-	if (table.is_valid() && _is_edit_mode()) {
+	if (table.is_valid() && _is_edit_mode() && file->binary.is_null()) {
 		right.push_back(TTR("file locked in the script editor"));
 	}
 	status_issues_label->set_text(String(U" · ").join(right));
@@ -940,7 +1062,7 @@ void FileDataTablesDock::_update() {
 		file = nullptr; // Listed with its notice only (_update_grid()).
 	}
 	if (file) {
-		file->locations = DataFileTable::find_tables(file->data);
+		file->locations = DataFileTable::find_tables(_get_resource(*file));
 		// A table whose last row was removed stays listed: rows can be added again and undo stays reachable.
 		const Ref<DataFileTable> table = _get_table();
 		if (table.is_valid()) {
@@ -955,7 +1077,9 @@ void FileDataTablesDock::_update() {
 			_open_table(*file, file->locations[0]);
 		}
 		// The table, undo or redo changed the data: show it in the Script tab.
-		DataTableActions::push_text(file->file);
+		if (file->file.is_valid()) {
+			DataTableActions::push_text(file->file);
+		}
 		const Ref<DataFileTable> shown = _get_table();
 		if (shown.is_valid()) {
 			const String error = shown->get_last_error_message();
@@ -1087,6 +1211,9 @@ void FileDataTablesDock::_rows_removal_requested(const PackedInt32Array &p_rows)
 }
 
 void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
+	if (_get_file() && _get_file()->binary.is_valid()) {
+		return; // The BinaryLayout gives the columns.
+	}
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_column_edit_requested).bind(p_column, p_action, p_value))) {
 		return;
 	}
@@ -1106,7 +1233,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 			Callable layout_do;
 			Callable layout_undo;
 			if (layout_column.is_valid() && layout_column->get_value_type() != type) {
-				const String path = file->file->get_path();
+				const String path = _get_path(*file);
 				layout_do = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(type), path);
 				layout_undo = callable_mp(this, &FileDataTablesDock::_set_layout_column_type).bind(file->layout, name, int(layout_column->get_value_type()), path);
 			}
@@ -1316,6 +1443,12 @@ void FileDataTablesDock::_apply_sort_order() {
 
 void FileDataTablesDock::_undo() {
 	OpenFile *file = _get_file();
+	if (file && file->binary.is_valid()) {
+		if (!DataTableActions::step_history(file->history_id, false).is_empty()) {
+			_queue_update();
+		}
+		return;
+	}
 	if (file && _is_edit_mode() && file->document->has_undo()) {
 		if (!file->document->undo().is_empty()) {
 			_queue_update();
@@ -1325,6 +1458,12 @@ void FileDataTablesDock::_undo() {
 
 void FileDataTablesDock::_redo() {
 	OpenFile *file = _get_file();
+	if (file && file->binary.is_valid()) {
+		if (!DataTableActions::step_history(file->history_id, true).is_empty()) {
+			_queue_update();
+		}
+		return;
+	}
 	if (file && _is_edit_mode() && file->document->has_redo()) {
 		if (!file->document->redo().is_empty()) {
 			_queue_update();
@@ -1350,9 +1489,9 @@ void FileDataTablesDock::_set_layout(OpenFile &p_file, const Ref<DataLayout> &p_
 	if (EditorSettings::get_singleton()) {
 		Dictionary layouts = EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary());
 		if (p_layout.is_valid() && !p_path.is_empty()) {
-			layouts[p_file.file->get_path()] = p_path;
+			layouts[_get_path(p_file)] = p_path;
 		} else {
-			layouts.erase(p_file.file->get_path());
+			layouts.erase(_get_path(p_file));
 		}
 		EditorSettings::get_singleton()->set_project_metadata("file_data_tables_dock", "layouts", layouts);
 	}
@@ -1368,7 +1507,7 @@ void FileDataTablesDock::_set_layout_column_type(const Ref<DataLayout> &p_layout
 		if (file.layout != p_layout) {
 			continue;
 		}
-		file.layout_dirty = file.layout_dirty || file.file->get_path() == p_path;
+		file.layout_dirty = file.layout_dirty || _get_path(file) == p_path;
 		for (KeyValue<String, Ref<DataFileTable>> &kv : file.tables) {
 			if (kv.value.is_valid()) {
 				kv.value->set_hint_schema(schema);
@@ -1425,6 +1564,10 @@ void FileDataTablesDock::_layout_menu_id_pressed(int p_id) {
 	if (!file) {
 		return;
 	}
+	if (file->binary.is_valid() && p_id != LAYOUT_MENU_LOAD) {
+		_set_message(TTR("A binary file needs its BinaryLayout: load one."));
+		return;
+	}
 	switch (p_id) {
 		case LAYOUT_MENU_NONE:
 			_set_layout(*file, Ref<DataLayout>(), String());
@@ -1465,6 +1608,20 @@ void FileDataTablesDock::_layout_file_selected(const String &p_path) {
 void FileDataTablesDock::load_layout(const String &p_path) {
 	OpenFile *file = _get_file();
 	if (!file) {
+		return;
+	}
+	if (file->binary.is_valid()) {
+		const Ref<Resource> binary_layout = ResourceLoader::exists(p_path) ? ResourceLoader::load(p_path) : Ref<Resource>();
+		if (binary_layout.is_null() || !binary_layout->is_class("BinaryLayout")) {
+			_set_message(vformat(TTR("%s is no BinaryLayout."), p_path.get_file()));
+			return;
+		}
+		if (bool(file->binary->call(SNAME("is_modified")))) {
+			_set_message(TTR("Save or undo the edits of this file before another layout reads it."));
+			return;
+		}
+		file->binary->call(SNAME("set_layout"), binary_layout, p_path);
+		_reload_binary(*file);
 		return;
 	}
 	const Ref<DataLayout> layout = ResourceLoader::exists(p_path) ? Ref<DataLayout>(ResourceLoader::load(p_path)) : Ref<DataLayout>();
@@ -1888,6 +2045,8 @@ void FileDataTablesDockPlugin::edit(Object *p_object) {
 	TextFile *file = Object::cast_to<TextFile>(p_object);
 	if (file) {
 		dock->edit(Ref<TextFile>(file));
+	} else if (FileDataTablesDock::is_binary_file(p_object)) {
+		dock->edit_binary(Ref<Resource>(Object::cast_to<Resource>(p_object)));
 	}
 }
 
@@ -1915,6 +2074,7 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 			message.push_back(path);
 		}
 	}
+	message.append_array(dock->get_unsaved_binary_paths());
 	if (message.is_empty()) {
 		return String();
 	}
@@ -1924,6 +2084,7 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 
 void FileDataTablesDockPlugin::save_external_data() {
 	EditorDataDocument::save_all();
+	dock->save_binary_files();
 }
 
 FileDataTablesDockPlugin::FileDataTablesDockPlugin() {

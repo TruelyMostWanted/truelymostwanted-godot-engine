@@ -606,4 +606,5 @@
 /modules/binary_layout/**/*.py               @TruelyMostWanted @godotengine/buildsystem
 /modules/binary_layout/**/SCsub              @TruelyMostWanted @godotengine/buildsystem
 /modules/binary_layout/doc_classes/          @TruelyMostWanted @godotengine/documentation
+/modules/binary_layout/editor/               @TruelyMostWanted @godotengine/editor
 /modules/binary_layout/tests/                @TruelyMostWanted @godotengine/tests

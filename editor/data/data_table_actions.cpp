@@ -411,6 +411,11 @@ int DataTableActions::get_history_users(int p_history_id) {
 	return 0;
 }
 
+bool DataTableActions::has_step(int p_history_id, bool p_redo) {
+	const UndoRedo *history = _get_history(p_history_id);
+	return history && (p_redo ? history->has_redo() : history->has_undo());
+}
+
 String DataTableActions::step_history(int p_history_id, bool p_redo) {
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	UndoRedo *history = test_undo_redo;

@@ -118,6 +118,8 @@ public:
 	// Undoes or redoes one step of a dock's history; returns the action's name, empty when there was nothing to
 	// undo or redo (EditorUndoRedoManager::undo_history() must not be called on an empty history).
 	static String step_history(int p_history_id, bool p_redo);
+	// True when the history has a step to undo (or to redo); for a file without a document (a binary file).
+	static bool has_step(int p_history_id, bool p_redo);
 	// Applies `p_operation` to the table and records it as one action of the history. False (nothing recorded) when the
 	// operation does not apply (the reason shows in a toast), when the source refuses it (take_last_error()) or, with
 	// `p_ask`, when it keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK

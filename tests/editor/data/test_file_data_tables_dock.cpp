@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
@@ -59,6 +60,15 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "scene/scene_string_names.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For binary_layout.
+
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+#include "modules/binary_layout/binary_layout.h"
+#include "modules/binary_layout/binary_record_reader.h"
+#include "modules/binary_layout/binary_record_writer.h"
+#include "modules/binary_layout/editor/binary_record_file.h"
+#endif
 
 namespace TestFileDataTablesDock {
 
@@ -920,6 +930,140 @@ TEST_CASE("[FileDataTablesDock][SceneTree] A big table draws only the rows on sc
 	}
 	memdelete(grid);
 }
+
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+// A binary layout file of two records (`name` 8 bytes of text, `hp` int32) and its layout next to it.
+static Ref<BinaryLayout> make_binary_layout() {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("name", BinaryLayout::FIELD_TEXT, 8);
+	layout->add_field("hp", BinaryLayout::FIELD_INT32);
+	return layout;
+}
+
+static Array read_binary(const String &p_path, const Ref<BinaryLayout> &p_layout) {
+	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(p_path, p_layout);
+	return reader.is_valid() && reader->is_open() ? reader->read_records(int(reader->get_record_count())) : Array();
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_items.bin");
+	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, layout_path) == OK);
+	{
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		REQUIRE(writer.is_valid());
+		REQUIRE(writer->write_records(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } }) == OK);
+		REQUIRE(writer->close() == OK);
+	}
+	const PackedByteArray before = FileAccess::get_file_as_bytes(path);
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_binary_file(file.ptr()));
+		CHECK(FileDataTablesDock::can_open_automatically(file.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(file.ptr()));
+
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+
+		// Open, show the rows: one column per field, typed by its kind; no mode switch, the dock is the editor.
+		const Ref<DataFileTable> table = dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		CHECK(table->get_row_count() == 2);
+		REQUIRE(table->get_column_count() == 2);
+		const int name = table->find_column("name");
+		const int hp = table->find_column("hp");
+		CHECK(table->get_column_type(hp) == Variant::INT);
+		CHECK(table->get_cell(1, name) == Variant("shield"));
+		CHECK(dock->get_grid()->is_editable());
+		CHECK(scope.enabled(FileDataTablesDock::TOOL_ADD_ROW));
+		CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_ADD_COLUMN)); // The layout gives the columns.
+		CHECK(dock->get_status_text().contains("tables_dock_items.bin"));
+
+		// Edit one cell: in memory until Save, one undo step.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 9);
+		DockScope::flush();
+		CHECK(table->get_cell(0, hp) == Variant(9));
+		CHECK(bool(file->call("is_modified")));
+		CHECK(dock->get_unsaved_binary_paths() == PackedStringArray{ path });
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+
+		// A value that does not fit its field is refused with the reason; the cell keeps its value.
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, hp, int64_t(10000000000));
+		DockScope::flush();
+		CHECK(dock->get_shown_table()->get_cell(1, hp) == Variant(3));
+		CHECK(dock->get_status_text().contains("hp"));
+		dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, name, "much too long");
+		DockScope::flush();
+		CHECK(dock->get_shown_table()->get_cell(1, name) == Variant("shield"));
+
+		// Undo and redo the edit; undo back to the file is no unsaved change.
+		REQUIRE(scope.enabled(FileDataTablesDock::TOOL_UNDO));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(5));
+		CHECK_FALSE(bool(file->call("is_modified")));
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(9));
+
+		// Another layout is refused while the edits are unsaved.
+		dock->load_layout(layout_path);
+		CHECK(dock->get_status_text().contains("Save or undo"));
+
+		// Save, read back with a new reader: equal.
+		dock->save_binary_files();
+		DockScope::flush();
+		CHECK_FALSE(bool(file->call("is_modified")));
+		const Array expected = Array{ Dictionary{ { "name", "sword" }, { "hp", 9 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } };
+		CHECK(read_binary(path, layout) == expected);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its layout shows its size; a wrong layout says why and writes nothing (#874 T7)") {
+	const String path = TestUtils::get_temp_path("tables_dock_loose.bin");
+	const String wrong_path = TestUtils::get_temp_path("tables_dock_wrong_binary_layout.tres");
+	Ref<BinaryLayout> wrong;
+	wrong.instantiate();
+	wrong->add_field("id", BinaryLayout::FIELD_INT64);
+	REQUIRE(ResourceSaver::save(wrong, wrong_path) == OK);
+	{
+		const Ref<FileAccess> out = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(out.is_valid());
+		out->store_buffer(PackedByteArray{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }); // 12 bytes: no multiple of 8.
+	}
+	const PackedByteArray before = FileAccess::get_file_as_bytes(path);
+	{
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_binary_file(file.ptr()));
+		DockScope scope("JSON", ITEMS);
+		FileDataTablesDock *dock = scope.dock;
+		dock->edit_binary(file);
+		DockScope::flush();
+		CHECK(dock->get_shown_table().is_null());
+		CHECK(dock->get_empty_text().contains("binary file of"));
+
+		dock->load_layout(wrong_path);
+		DockScope::flush();
+		CHECK(dock->get_shown_table().is_null());
+		CHECK(dock->get_empty_text().contains("does not read"));
+		dock->save_binary_files();
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+
+		// A DataLayout is no BinaryLayout.
+		const String data_layout_path = TestUtils::get_temp_path("tables_dock_loose_data_layout.tres");
+		REQUIRE(ResourceSaver::save(make_layout("id", Variant::INT), data_layout_path) == OK);
+		dock->load_layout(data_layout_path);
+		CHECK(dock->get_status_text().contains("is no BinaryLayout"));
+		DirAccess::remove_absolute(data_layout_path);
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(wrong_path);
+}
+#endif // MODULE_BINARY_LAYOUT_ENABLED
 
 } // namespace TestFileDataTablesDock
 

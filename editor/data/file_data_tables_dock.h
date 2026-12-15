@@ -82,7 +82,8 @@ public:
 //
 // A table is a list of records (DataFileTable::find_tables()); columns are the variables of all records in order of first
 // appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
-// YAML too (#870), is a TextDataFile: the dock reads and writes the file itself.
+// YAML too (#870), is a TextDataFile: the dock reads and writes the file itself. A binary layout file (`.bin`) has no
+// text: it is always edited here, through its BinaryLayout, and Save writes its records.
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
 
@@ -132,6 +133,9 @@ private:
 		Ref<TextFile> file; // What the Script tab edits.
 		Ref<EditorDataDocument> document;
 		Ref<TextDataFile> data; // `file` itself: every format the dock shows is a TextDataFile.
+		// A binary layout file (BinaryRecordFile of the binary_layout module, #873 T7) instead of `file`: no text, no document,
+		// no modes; its records are edited here and written by Save.
+		Ref<Resource> binary;
 		int history_id = 0;
 		Vector<DataFileTable::Location> locations;
 		HashMap<String, Ref<DataFileTable>> tables;
@@ -206,6 +210,10 @@ private:
 	LineEdit *column_name_edit = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
 
+	static String _get_path(const OpenFile &p_file);
+	static Ref<Resource> _get_resource(const OpenFile &p_file);
+	bool _has_step(const OpenFile *p_file, bool p_redo) const;
+	void _reload_binary(OpenFile &p_file);
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<DataFileTable> _get_table() const;
@@ -313,12 +321,19 @@ public:
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<TextFile> &p_file);
+	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
+	static bool is_binary_file(const Object *p_object);
+	void edit_binary(const Ref<Resource> &p_file);
+	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
+	void save_binary_files();
+	PackedStringArray get_unsaved_binary_paths() const;
 	int get_open_file_count() const { return open_files.size(); }
 	// The Tree dock took `p_resource` (bug 23 of the playtest): the dock no longer shows the previous file. A file of the
 	// Files list is selected; any other shows the empty state that names it, until a file of the list is selected.
 	void show_opened_elsewhere(const Ref<Resource> &p_resource);
 	// Takes a DataLayout file for the shown file (Load DataLayout...). Refused with a message, the table unchanged, when
-	// the file is no DataLayout or none of its columns is a column of the table.
+	// the file is no DataLayout or none of its columns is a column of the table. A binary file takes a BinaryLayout instead,
+	// refused while it has unsaved edits.
 	void load_layout(const String &p_path);
 	Ref<DataLayout> get_layout() const;
 	// EditorNode `resource_saved`: a save from the Script tab. A layout that Change Type changed for this file is saved too.
