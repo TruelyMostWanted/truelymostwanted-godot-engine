@@ -169,6 +169,12 @@ Ref<DataResult> YAMLEditorFormat::check_text(const String &p_text, const Ref<Res
 	return DataTextEdit::check_text(get_format_name(), p_text, p_options);
 }
 
+int YAMLEditorFormat::get_document_count(const String &p_text) const {
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(p_text, parsed);
+	return parsed.documents.size();
+}
+
 Ref<Resource> YAMLEditorFormat::create_options() const {
 	return DataTextEdit::create_options(get_format_name());
 }

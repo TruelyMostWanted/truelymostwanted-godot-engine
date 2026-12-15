@@ -76,7 +76,7 @@ private:
 	HashMap<int64_t, String> issue_messages; // (row << 32) | column -> messages of set_issues().
 	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
 
-	Ref<Resource> resource; // The file: a TextDataFile whose text the table reads and writes.
+	Ref<Resource> resource; // The file: a JSON or a TextFile whose text the table reads and writes.
 	Location location;
 	Ref<DataTable> table;
 	Ref<DataLayout> layout; // The types, enums and paths of the columns; null: the types of the file.

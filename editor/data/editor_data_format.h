@@ -106,6 +106,10 @@ public:
 	// C++ only: the options that the ending of `p_path` needs for the calls that take a text (a tab for `.tsv`). Null: none.
 	virtual Ref<Resource> create_file_options(const String &p_path) const { return Ref<Resource>(); }
 
+	// C++ only: how many documents `p_text` holds (YAML separates them with `---`). With more than one the Tables dock shows no
+	// table: its edit would write the first one only.
+	virtual int get_document_count(const String &p_text) const { return 1; }
+
 	// Applies one edit to `p_text` and gives the new text with the changed span (`TextPatch`); the C++ way of edit_text().
 	// The result without a value is an error (ERR_UNAVAILABLE: the format has no text edits).
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const;

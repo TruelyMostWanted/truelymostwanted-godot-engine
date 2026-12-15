@@ -33,6 +33,7 @@
 #include "core/io/text_file.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
+#include "editor/data/editor_data_format.h"
 
 class TextEditorBase;
 class UndoRedo;
@@ -72,7 +73,12 @@ private:
 	static inline ObjectID reload_dialog; // ask_reload_from_disk(): one dialog for every file it waits for.
 	static inline Vector<String> reload_pending;
 
-	Ref<TextFile> file;
+	Ref<Resource> file; // A TextFile or a JSON.
+	// The error of `checked_text` (see _check_error()).
+	mutable String checked_text;
+	mutable String checked_error;
+	mutable int checked_error_line = 0;
+	mutable bool error_checked = false;
 	Mode mode = MODE_VIEW;
 	int history_id = 0;
 	StringName edited_in;
@@ -81,7 +87,7 @@ private:
 
 	UndoRedo *_get_history() const;
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
-	void _notify_text_set();
+	void _check_error() const;
 	void _after_text_step();
 	bool _has_own_path() const;
 	static void _reload_confirmed();
@@ -115,8 +121,21 @@ public:
 	// splice it in when the text is the one it was made on, so the file gets its exact text back.
 	static Array text_change(const String &p_before, const String &p_after);
 	static bool splice_text(const String &p_text, const Array &p_change, bool p_redo, String &r_text);
-	// The text of a JSON or TextDataFile resource (CSV included): the kept text, or the encoded data.
+	// What the docks, the Script tab and the Inspector know about a data file: a JSON (Godot's class, a Resource) or a TextFile.
+	// Its format comes from the ending of its file, so a new format needs no class here.
+	static bool is_text_resource(const Object *p_object);
+	// The path of the file; for a TextFile that is not in the resource cache the path it was read from.
+	static String get_path_of(const Resource *p_resource);
+	// The format by the ending, without a known ending by the name of the class (a file that is not saved yet). Null: none, or
+	// a format without text (binary).
+	static Ref<EditorDataFormat> get_format_of(const Ref<Resource> &p_resource);
+	// True when get_format_of() gives a data format; Markdown is a text document.
+	static bool is_data_file(const Ref<Resource> &p_resource);
 	static String get_text_of(const Resource *p_resource);
+	// Gives the file a new text, with exactly one `changed`. ERR_PARSE_ERROR when the text has an error (it is kept).
+	static Error set_text_of(const Ref<Resource> &p_resource, const String &p_text);
+	// The error of the text with its line (1-based, 0 = unknown); empty when there is none.
+	static String get_error_of(const Ref<Resource> &p_resource, int &r_line);
 	// Before a table edit: parses the text typed in the open Script tab since its last idle parse, so the edit works on the
 	// current text. Returns the parse error of the resource, or an empty String.
 	static String take_over_text(const Ref<Resource> &p_resource);
@@ -141,13 +160,13 @@ public:
 	static const StringName &tables_dock();
 	static const StringName &tree_dock();
 
-	// True for a TextFile of a data format that has modes: the ending is one of the EditorDataFormats (or the file is a
-	// TextDataFile) and the file is not above the document limit. False for Markdown, SQLite, binary files, large files.
+	// True for a text file with a format (get_format_of()) that is not above the document limit. False for SQLite, binary files,
+	// large files.
 	static bool is_supported(const Ref<Resource> &p_resource);
 	// The document of a file; created on first use. Null when !is_supported().
 	static Ref<EditorDataDocument> get_for(const Ref<Resource> &p_resource);
 
-	Ref<TextFile> get_file() const { return file; }
+	Ref<Resource> get_file() const { return file; }
 	String get_text() const;
 	int get_history_id() const { return history_id; }
 
@@ -212,7 +231,7 @@ public:
 	// then asks nothing and keeps the unsaved text: only the last user asks (D5).
 	bool is_held_by_dock() const;
 
-	EditorDataDocument(const Ref<TextFile> &p_file);
+	EditorDataDocument(const Ref<Resource> &p_file);
 	~EditorDataDocument();
 };
 

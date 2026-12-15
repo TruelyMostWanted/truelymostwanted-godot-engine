@@ -71,6 +71,10 @@ public:
 	static Ref<DataResult> write_text(const String &p_format, const Variant &p_values, const Ref<Resource> &p_options);
 	// The tree of a text, null if it does not parse.
 	static Variant get_tree_from_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
+	// The own reader of the tree of a format, for one whose Deserializer gives less than the whole file: TOML gives a file with one
+	// `[[items]]` list as that list, without its name. Null takes it away.
+	typedef Ref<DataResult> (*TreeReader)(const String &p_text);
+	static void set_tree_reader(const String &p_format, TreeReader p_reader);
 	// The error of a text with its line, or OK; without a value.
 	static Ref<DataResult> check_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
 	static Variant get_tree(const String &p_format, const String &p_path, const Ref<Resource> &p_options);

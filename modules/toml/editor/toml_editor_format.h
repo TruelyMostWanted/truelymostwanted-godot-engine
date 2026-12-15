@@ -41,6 +41,9 @@ public:
 	// The lines of the table of `p_path` (`[a.b]`, the n-th `[[a]]` for item n): the lines after its header up to the next header.
 	static bool find_table_lines(const String &p_text, const PackedStringArray &p_path, int &r_from, int &r_to);
 
+	// The tree of the whole file, for DataTextEdit (set_tree_reader()).
+	static Ref<DataResult> read_tree(const String &p_text);
+
 	virtual String get_format_name() const override { return "TOML"; }
 	virtual PackedStringArray get_file_endings() const override;
 	virtual bool nests() const override { return true; }

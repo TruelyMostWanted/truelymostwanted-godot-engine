@@ -67,11 +67,7 @@
 #include "servers/display/display_server.h"
 
 static String _file_path_of(const Ref<Resource> &p_resource) {
-	if (p_resource->get_path().is_empty()) {
-		const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-		return file ? file->get_file_path() : String();
-	}
-	return p_resource->get_path();
+	return EditorDataDocument::get_path_of(p_resource.ptr());
 }
 
 static PackedStringArray _slice_path(const PackedStringArray &p_path, int p_size) {
@@ -433,10 +429,9 @@ void FileDataTreeDock::_node_activated() {
 	if (!file || !item) {
 		return;
 	}
-	const Ref<TextFile> text_file = file->resource;
-	if (file->model.is_record_list(file->node) && text_file.is_valid() && FileDataTablesDock::get_singleton()) {
+	if (file->model.is_record_list(file->node) && file->resource.is_valid() && FileDataTablesDock::get_singleton()) {
 		// A list of records is a table: the Tables dock shows the file.
-		FileDataTablesDock::get_singleton()->edit(text_file);
+		FileDataTablesDock::get_singleton()->edit(file->resource);
 		FileDataTablesDock::get_singleton()->make_visible();
 		return;
 	}

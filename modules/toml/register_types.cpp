@@ -45,23 +45,17 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data/data_text_edit.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/toml_editor_format.h"
-#include "editor/toml_inspector_plugin.h"
 #include "editor/toml_syntax_highlighter.h"
 
 static void _register_toml_syntax_highlighter() {
 	Ref<EditorTOMLSyntaxHighlighter> highlighter;
 	highlighter.instantiate();
 	ScriptEditor::get_singleton()->register_syntax_highlighter(highlighter);
-}
-
-static void _register_toml_inspector_plugin() {
-	Ref<EditorInspectorPluginTOML> plugin;
-	plugin.instantiate();
-	EditorInspector::add_inspector_plugin(plugin);
 }
 #endif // TOOLS_ENABLED
 
@@ -101,11 +95,11 @@ void initialize_toml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_INTERNAL_CLASS(TOMLEditorFormat);
+		DataTextEdit::set_tree_reader("TOML", &TOMLEditorFormat::read_tree);
 		if (EditorDataFormats::get_singleton()) {
 			EditorDataFormats::get_singleton()->register_format(Ref<TOMLEditorFormat>(memnew(TOMLEditorFormat)));
 		}
 		EditorNode::add_init_callback(&_register_toml_syntax_highlighter);
-		EditorNode::add_init_callback(&_register_toml_inspector_plugin);
 		return;
 	}
 #endif // TOOLS_ENABLED
@@ -142,6 +136,7 @@ void uninitialize_toml_module(ModuleInitializationLevel p_level) {
 		if (EditorDataFormats::get_singleton()) {
 			EditorDataFormats::get_singleton()->unregister_format("TOML");
 		}
+		DataTextEdit::set_tree_reader("TOML", nullptr);
 		return;
 	}
 #endif // TOOLS_ENABLED

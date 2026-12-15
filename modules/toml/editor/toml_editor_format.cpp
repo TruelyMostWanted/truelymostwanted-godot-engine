@@ -120,6 +120,16 @@ Variant TOMLEditorFormat::get_tree(const String &p_path, const Ref<Resource> &p_
 	return DataTextEdit::get_tree(get_format_name(), p_path, p_options);
 }
 
+// The whole file as a tree: TOMLDeserializer gives a file with one `[[items]]` list as that list, without its name.
+Ref<DataResult> TOMLEditorFormat::read_tree(const String &p_text) {
+	Dictionary top;
+	String message;
+	int line = 0;
+	int column = 0;
+	const Error err = TOMLText::parse(p_text, top, message, line, column);
+	return err == OK ? DataResult::create(top, OK) : DataResult::create(Variant(), err, message, line, column);
+}
+
 Variant TOMLEditorFormat::get_tree_from_text(const String &p_text, const Ref<Resource> &p_options) const {
 	return DataTextEdit::get_tree_from_text(get_format_name(), p_text, p_options);
 }

@@ -43,9 +43,13 @@ TEST_FORCE_LINK(test_editor_data_document)
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
+
+#include "modules/modules_enabled.gen.h" // For toml, yaml.
 
 namespace TestEditorDataDocument {
 
@@ -567,6 +571,100 @@ TEST_CASE("[EditorDataDocument] Save is refused for a file without a path (#871 
 	ERR_PRINT_ON;
 }
 
+static int changed_count = 0;
+
+static void count_changed() {
+	changed_count++;
+}
+
+TEST_CASE("[EditorDataDocument] A plain TextFile with a data ending is a data file: format, error, one changed, table edit (#879)") {
+	struct Case {
+		const char *ending;
+		const char *format;
+		const char *broken;
+		const char *valid;
+		bool table;
+	};
+	const Case cases[] = {
+		{ "cfg", "CFG", "[a]\nx=1\n[b\n", "[a]\nx=1\n", false },
+		{ "ini", "INI", "[a]\nx=1\n[b\n", "[item_1]\nhp=1\n\n[item_2]\nhp=2\n", true },
+		{ "csv", "CSV", "id,hp\na,\"1\n", "id,hp\na,1\nb,2\n", true },
+		{ "tsv", "CSV", "id\thp\na\t\"1\n", "id\thp\na\t1\nb\t2\n", true },
+		{ "xml", "XML", "<units><unit hp=\"1\"></units>", "<units><unit hp=\"1\"/><unit hp=\"2\"/></units>\n", true },
+#ifdef MODULE_TOML_ENABLED
+		{ "toml", "TOML", "a = 1\nb = \n", "[[units]]\nhp = 1\n\n[[units]]\nhp = 2\n", true },
+#endif
+#ifdef MODULE_YAML_ENABLED
+		{ "yaml", "YAML", "a: [1, }\n", "- hp: 1\n- hp: 2\n", true },
+#endif
+	};
+	for (const Case &c : cases) {
+		INFO(String(c.ending));
+		if (!EditorDataFormats::get_singleton()->has_format(c.format)) {
+			continue; // The module is not in this build.
+		}
+		Ref<TextFile> file;
+		file.instantiate();
+		file->set_path_cache(String("res://test_plain_text_file.") + c.ending);
+		CHECK(EditorDataDocument::is_data_file(file));
+		CHECK(EditorDataDocument::is_supported(file));
+		CHECK(EditorDataDocument::get_format_of(file)->get_format_name() == c.format);
+
+		changed_count = 0;
+		file->connect_changed(callable_mp_static(&count_changed));
+		CHECK(EditorDataDocument::set_text_of(file, c.broken) == ERR_PARSE_ERROR);
+		CHECK(changed_count == 1);
+		CHECK(file->get_text() == String(c.broken));
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(file);
+		REQUIRE(document.is_valid());
+		CHECK(document->has_error());
+		CHECK(document->get_error_line() > 0);
+		CHECK_FALSE(document->can_edit().is_empty());
+
+		CHECK(EditorDataDocument::set_text_of(file, c.valid) == OK);
+		CHECK(changed_count == 2);
+		CHECK_FALSE(document->has_error());
+		CHECK(document->can_edit().is_empty());
+		CHECK(EditorDataDocument::can_open_automatically(file) == c.table);
+		if (!c.table) {
+			continue;
+		}
+		const Vector<FileDataTable::Location> locations = FileDataTable::find(file);
+		REQUIRE(locations.size() == 1);
+		const Ref<FileDataTable> table = FileDataTable::create(file, locations[0]);
+		REQUIRE(table->get_row_count() == 2);
+		table->get_table()->set_cell(1, table->find_column("hp"), 7);
+		table->flush();
+		CHECK(table->take_last_error() == OK);
+		CHECK(changed_count == 3);
+		CHECK(file->get_text() == String(c.valid).replace("2\"/>", "7\"/>").replace("hp=2", "hp=7").replace("hp = 2", "hp = 7").replace("hp: 2", "hp: 7").replace("b,2", "b,7").replace("b\t2", "b\t7"));
+	}
+}
+
+TEST_CASE("[EditorDataDocument] JSON: one changed for a new text, the line of an error counts from 1 (#879)") {
+	Ref<JSON> json;
+	json.instantiate();
+	changed_count = 0;
+	json->connect_changed(callable_mp_static(&count_changed));
+	CHECK(EditorDataDocument::set_text_of(json, "[1, 2]") == OK);
+	CHECK(changed_count == 1);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == "[1, 2]");
+	CHECK(EditorDataDocument::set_text_of(json, "{\n\t\"a\": ,\n}") == ERR_PARSE_ERROR);
+	int line = 0;
+	CHECK_FALSE(EditorDataDocument::get_error_of(json, line).is_empty());
+	CHECK(line == 2);
+}
+
+#ifdef MODULE_YAML_ENABLED
+TEST_CASE("[EditorDataDocument] YAML with several documents is no table, also as a plain TextFile (#879)") {
+	Ref<TextFile> file;
+	file.instantiate();
+	file->set_path_cache("res://test_documents.yaml");
+	file->set_text("- hp: 1\n- hp: 2\n---\n- hp: 3\n");
+	CHECK(EditorDataDocument::get_format_of(file)->get_document_count(file->get_text()) == 2);
+	CHECK(FileDataTable::find(file).is_empty());
+}
+#endif // MODULE_YAML_ENABLED
 } // namespace TestEditorDataDocument
 
 #endif // TOOLS_ENABLED

@@ -36,7 +36,6 @@
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/io/text_file.h"
 #include "core/math/math_funcs.h"
 #include "core/string/char_utils.h"
 #include "core/templates/hash_set.h"
@@ -65,12 +64,7 @@ Ref<EditorDataFormat> FileDataTreeModel::get_format_of(const Ref<Resource> &p_re
 	if (p_resource.is_null() || !formats) {
 		return Ref<EditorDataFormat>();
 	}
-	String path = p_resource->get_path();
-	if (path.is_empty()) {
-		const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-		path = file ? file->get_file_path() : String();
-	}
-	const Ref<EditorDataFormat> format = formats->get_format_for_file(path);
+	const Ref<EditorDataFormat> format = formats->get_format_for_file(EditorDataDocument::get_path_of(p_resource.ptr()));
 	// A table format (CSV) is the Tables dock's; Markdown has no edits, so the Tree dock does not open it by itself.
 	if (format.is_null() || format->get_layout_class() != StringName() || format->get_format_name() == "CSV" || format->get_format_name() == "Markdown") {
 		return Ref<EditorDataFormat>();
@@ -79,7 +73,7 @@ Ref<EditorDataFormat> FileDataTreeModel::get_format_of(const Ref<Resource> &p_re
 }
 
 bool FileDataTreeModel::is_tree_file(const Ref<Resource> &p_resource) {
-	return Object::cast_to<TextFile>(p_resource.ptr()) && EditorDataDocument::is_supported(p_resource) && get_format_of(p_resource).is_valid();
+	return EditorDataDocument::is_supported(p_resource) && get_format_of(p_resource).is_valid();
 }
 
 bool FileDataTreeModel::text_writes_float(const String &p_text, const String &p_key) {

@@ -145,38 +145,21 @@ static String _table_id(const FileDataTable::Location &p_location) {
 	return p_location.key;
 }
 
-static String _file_extension(const Ref<TextFile> &p_file) {
-	const String path = p_file->get_path().is_empty() ? p_file->get_file_path() : p_file->get_path();
-	return path.get_extension().to_lower();
-}
-
-Ref<TextDataFile> FileDataTablesDock::make_data(const Ref<TextFile> &p_file) {
-	if (p_file.is_null()) {
-		return Ref<TextDataFile>();
-	}
-	if (TextDataFile *data = Object::cast_to<TextDataFile>(p_file.ptr())) {
-		return Ref<TextDataFile>(data);
-	}
-	return Ref<TextDataFile>();
-}
-
 bool FileDataTablesDock::can_show(const Object *p_object) {
-	const TextFile *text_file = Object::cast_to<TextFile>(p_object);
-	if (!text_file) {
+	if (!EditorDataDocument::is_text_resource(p_object)) {
 		return false;
 	}
-	const Ref<TextFile> file(const_cast<TextFile *>(text_file));
-	if (!EditorDataDocument::is_supported(file)) {
+	const Ref<Resource> file(const_cast<Resource *>(Object::cast_to<Resource>(p_object)));
+	if (!EditorDataDocument::is_data_file(file) || !EditorDataDocument::is_supported(file)) {
 		return false;
 	}
-	if (Object::cast_to<CSV>(text_file) || _file_extension(file) == "csv") {
+	if (EditorDataDocument::get_format_of(file)->get_format_name() == "CSV") {
 		return true; // A table whatever it holds: an empty or broken CSV says why.
 	}
 	if (EditorDataDocument::is_too_large(file)) {
 		return true; // The dock says that the file is too large, without reading it (#873).
 	}
-	const Ref<TextDataFile> data = make_data(file);
-	return data.is_valid() && !FileDataTable::find(data).is_empty();
+	return !FileDataTable::find(file).is_empty();
 }
 
 bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
@@ -186,35 +169,32 @@ bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
 	if (is_binary_file(p_object)) {
 		return true; // Its records, or its size until a BinaryLayout is assigned (#819).
 	}
-	const TextFile *file = Object::cast_to<TextFile>(p_object);
-	const TextDataFile *data = Object::cast_to<TextDataFile>(p_object);
-	if (!file || (data && !EditorDataDocument::is_supported(Ref<TextFile>(const_cast<TextFile *>(file))))) {
+	if (!EditorDataDocument::is_text_resource(p_object)) {
 		return false;
 	}
-	if (FileDataTreeDock::can_open_automatically(p_object)) {
-		return false;
-	}
-	return can_show(p_object) || data;
+	const Ref<Resource> file(const_cast<Resource *>(Object::cast_to<Resource>(p_object)));
+	return EditorDataDocument::is_data_file(file) && EditorDataDocument::is_supported(file) && !FileDataTreeDock::can_open_automatically(p_object);
 }
 
-String FileDataTablesDock::get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column) {
+String FileDataTablesDock::get_no_table_reason(const Ref<Resource> &p_file, String &r_hint, bool &r_first_column) {
 	r_first_column = false;
-	if (p_file.is_null() || p_data.is_null()) {
+	if (!EditorDataDocument::is_data_file(p_file)) {
 		r_hint = String();
 		return TTR("This file holds no table.");
 	}
-	const String error = p_data->get_error_message();
-	const bool is_csv = Object::cast_to<CSV>(p_data.ptr()) != nullptr;
-	if (!is_csv && p_file->get_text().strip_edges().is_empty()) {
+	int line = 0;
+	const String error = EditorDataDocument::get_error_of(p_file, line);
+	const bool is_csv = EditorDataDocument::get_format_of(p_file)->get_format_name() == "CSV";
+	const bool is_empty = EditorDataDocument::get_text_of(p_file.ptr()).strip_edges().is_empty();
+	if (!is_csv && is_empty) {
 		r_hint = TTR("Write a list of records in the script editor to make a table.");
 		return TTR("This file is empty.");
 	}
 	if (!error.is_empty()) {
-		const int line = p_data->get_error_line();
 		r_hint = error + "\n" + TTR("Fix it in the script editor.");
-		return line > 0 ? vformat(TTR("The text has an error in line %d."), line + (p_data->is_class("JSON") ? 1 : 0)) : TTR("The text has an error.");
+		return line > 0 ? vformat(TTR("The text has an error in line %d."), line) : TTR("The text has an error.");
 	}
-	if (is_csv && p_file->get_text().strip_edges().is_empty()) {
+	if (is_csv && is_empty) {
 		r_hint = TTR("Add its first column to start a table. The first line of a CSV file holds the column names.");
 		r_first_column = true;
 		return TTR("This CSV file is empty.");
@@ -333,7 +313,7 @@ String FileDataTablesDock::_get_path(const OpenFile &p_file) {
 }
 
 Ref<Resource> FileDataTablesDock::_get_resource(const OpenFile &p_file) {
-	return p_file.binary.is_valid() ? p_file.binary : Ref<Resource>(p_file.data);
+	return p_file.binary.is_valid() ? p_file.binary : p_file.file;
 }
 
 // ---- The edits of the dock (#481): a cell, a paste, a row or a column edit is one DataOperation (#555) and one action in the
@@ -719,7 +699,7 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		return true;
 	}
 	// Text typed in the Script tab since its last parse comes first, so the edit works on the current text.
-	const String error = EditorDataDocument::take_over_text(file->data);
+	const String error = EditorDataDocument::take_over_text(file->file);
 	if (!error.is_empty()) {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
@@ -786,7 +766,7 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 		const String old_id = file.table_id;
 		file.tables.clear();
 		file.table_id = String();
-		file.locations = FileDataTable::find(file.data);
+		file.locations = FileDataTable::find(file.file);
 		int index = file.locations.is_empty() ? -1 : 0;
 		for (int i = 0; i < file.locations.size(); i++) {
 			if (_table_id(file.locations[i]) == old_id) {
@@ -826,7 +806,7 @@ void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Loca
 	opened->get_table()->connect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 }
 
-void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
+void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	if (p_file.is_null()) {
 		return;
 	}
@@ -839,19 +819,17 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 		}
 	}
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_file);
-	const Ref<TextDataFile> file_data = make_data(p_file);
-	if (document.is_null() || file_data.is_null()) {
+	if (document.is_null() || !EditorDataDocument::is_data_file(p_file)) {
 		return;
 	}
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.file = p_file;
 	file.document = document;
-	file.data = file_data;
 	file.history_id = EditorDataDocument::acquire_history(p_file);
 	file.too_large = EditorDataDocument::is_too_large(p_file);
 	if (!file.too_large) {
-		file.locations = FileDataTable::find(file_data);
+		file.locations = FileDataTable::find(p_file);
 	}
 
 	const Dictionary layouts = EditorSettings::get_singleton() ? Dictionary(EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary())) : Dictionary();
@@ -1313,7 +1291,7 @@ void FileDataTablesDock::_update_grid() {
 	}
 	if (file->too_large) {
 		const String path = _get_path(*file);
-		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
+		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(EditorDataDocument::get_text_of(file->file.ptr()).utf8().length());
 		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(EditorDataDocument::get_max_file_size()), EditorDataDocument::SETTING_MAX_FILE_SIZE), false);
 		return;
 	}
@@ -1328,7 +1306,7 @@ void FileDataTablesDock::_update_grid() {
 	}
 	String hint;
 	bool first_column = false;
-	const String reason = get_no_table_reason(file->file, file->data, hint, first_column);
+	const String reason = get_no_table_reason(file->file, hint, first_column);
 	_show_empty(reason, hint, first_column);
 }
 
@@ -1617,7 +1595,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
-			const bool text_only = table->is_csv() || file->data->is_class("XML");
+			const bool text_only = table->is_csv() || EditorDataDocument::get_format_of(file->file)->get_format_name() == "XML";
 			_insert_column(column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
@@ -2419,9 +2397,8 @@ FileDataTablesDock::~FileDataTablesDock() {
 // FileDataTablesDockPlugin
 
 void FileDataTablesDockPlugin::edit(Object *p_object) {
-	TextFile *file = Object::cast_to<TextFile>(p_object);
-	if (file) {
-		dock->edit(Ref<TextFile>(file));
+	if (EditorDataDocument::is_text_resource(p_object)) {
+		dock->edit(Ref<Resource>(Object::cast_to<Resource>(p_object)));
 	} else if (FileDataTablesDock::is_binary_file(p_object)) {
 		dock->edit_binary(Ref<Resource>(Object::cast_to<Resource>(p_object)));
 	}

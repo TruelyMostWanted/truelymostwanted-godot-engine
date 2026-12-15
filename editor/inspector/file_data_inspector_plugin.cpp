@@ -75,7 +75,7 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	summary.file_name = p_path.get_file();
 	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
 	summary.format = format.is_valid() ? format->get_format_name() : p_path.get_extension().to_upper();
-	summary.size = format_size(FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : 0);
+	summary.size = format_size(FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : int64_t(p_unsaved_text.utf8().length()));
 	const String layout = p_path.get_basename() + "_data_layout." + p_path.get_extension();
 	if (FileAccess::exists(layout)) {
 		summary.layout = layout.get_file();
@@ -224,8 +224,7 @@ Control *FileDataInspectorPlugin::create_preview(const Summary &p_summary) {
 }
 
 bool FileDataInspectorPlugin::can_handle(Object *p_object) {
-	const Resource *resource = Object::cast_to<TextFile>(p_object);
-	return resource && EditorDataDocument::is_supported(Ref<Resource>(const_cast<Resource *>(resource)));
+	return EditorDataDocument::is_text_resource(p_object) && EditorDataDocument::is_supported(Ref<Resource>(Object::cast_to<Resource>(p_object)));
 }
 
 void FileDataInspectorPlugin::parse_begin(Object *p_object) {
@@ -234,5 +233,11 @@ void FileDataInspectorPlugin::parse_begin(Object *p_object) {
 	// A dock or the Script tab holds unsaved edits: the preview shows the text of the document, not the disk (#871).
 	const Ref<EditorDataDocument> document = EditorDataDocument::find(Ref<Resource>(const_cast<Resource *>(resource)));
 	const bool unsaved = document.is_valid() && document->is_unsaved();
+	if (EditorDataFormats::get_singleton()->get_format_for_file(resource->get_path()).is_null()) {
+		// Inside a scene, or not saved yet: no file with an ending, so the text of the resource under the ending of its class.
+		const PackedStringArray endings = EditorDataDocument::get_format_of(Ref<Resource>(const_cast<Resource *>(resource)))->get_file_endings();
+		add_custom_control(create_preview(summarize("data." + endings[0], EditorDataDocument::get_text_of(resource), true)));
+		return;
+	}
 	add_custom_control(create_preview(summarize(resource->get_path(), unsaved ? document->get_text() : String(), unsaved)));
 }

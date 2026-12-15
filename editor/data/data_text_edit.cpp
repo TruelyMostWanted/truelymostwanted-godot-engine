@@ -309,8 +309,26 @@ bool DataTextEdit::patch_value(const String &p_format, const String &p_text, con
 
 // INI reads a text without a target type as a list of records (a section is a record, its name is lost); a Dictionary as the
 // target type reads the whole text as one tree: the sections keep their names.
+static HashMap<String, DataTextEdit::TreeReader> tree_readers;
+
 static Variant _tree_type(const String &p_format) {
 	return p_format == "INI" ? Variant(int(Variant::DICTIONARY)) : Variant();
+}
+
+// The plain tree of the whole text. Null when the format has no Deserializer.
+static Ref<DataResult> _read_tree(const DataSerializeBackend::Format &p_format, const String &p_name, const String &p_text, const Ref<Resource> &p_options) {
+	if (const DataTextEdit::TreeReader *reader = tree_readers.getptr(p_name)) {
+		return (*reader)(p_text);
+	}
+	return DataSerializeBackend::read_plain_text(p_format, p_text, p_options, _tree_type(p_name));
+}
+
+void DataTextEdit::set_tree_reader(const String &p_format, TreeReader p_reader) {
+	if (p_reader) {
+		tree_readers[p_format] = p_reader;
+	} else {
+		tree_readers.erase(p_format);
+	}
 }
 
 static Ref<DataResult> _unavailable(const String &p_format) {
@@ -349,7 +367,7 @@ Variant DataTextEdit::get_tree_from_text(const String &p_format, const String &p
 	if (!format) {
 		return Variant();
 	}
-	const Ref<DataResult> result = DataSerializeBackend::read_plain_text(*format, p_text, p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format), _tree_type(p_format));
+	const Ref<DataResult> result = _read_tree(*format, p_format, p_text, p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format));
 	return result.is_valid() && result->is_ok() ? result->get_value() : Variant();
 }
 
@@ -384,7 +402,7 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 		return format ? DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The edit has no action.") : _unavailable(p_format);
 	}
 	const Ref<Resource> options = p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format);
-	const Ref<DataResult> read = DataSerializeBackend::read_plain_text(*format, p_text, options, _tree_type(p_format));
+	const Ref<DataResult> read = _read_tree(*format, p_format, p_text, options);
 	if (read.is_null() || !read->is_ok()) {
 		return read.is_valid() ? read : _unavailable(p_format);
 	}

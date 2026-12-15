@@ -35,6 +35,7 @@
 #include "core/object/class_db.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_serialize_menu_plugin.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/debugger/editor_debugger_inspector.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/docks/filesystem_dock.h"
@@ -603,7 +604,7 @@ void InspectorDock::update(Object *p_object) {
 
 	const bool is_object = p_object != nullptr;
 	const bool is_resource = is_object && p_object->is_class("Resource");
-	const bool is_text_file = is_object && p_object->is_class("TextFile") && !p_object->is_class("TextDataFile"); // Data files stay in the Inspector.
+	const bool is_text_file = is_object && p_object->is_class("TextFile") && !EditorDataDocument::is_data_file(Ref<Resource>(Object::cast_to<Resource>(p_object))); // Data files stay in the Inspector.
 	const bool is_node = is_object && p_object->is_class("Node");
 
 	object_menu->set_disabled(!is_object || is_text_file);

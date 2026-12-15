@@ -49,6 +49,8 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/object/message_queue.h"
 #include "core/object/undo_redo.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
@@ -274,7 +276,6 @@ TEST_CASE("[FileDataTablesDock] The dock shows files that hold a table") {
 	Ref<CSV> csv;
 	csv.instantiate();
 	CHECK(FileDataTablesDock::can_show(csv.ptr())); // An empty CSV says why it is empty.
-	CHECK(FileDataTablesDock::make_data(Ref<TextFile>(csv)) == Ref<TextDataFile>(csv));
 }
 
 TEST_CASE("[FileDataTablesDock] A layout is made from a table and gives the type suffixes") {
@@ -294,7 +295,6 @@ TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a ke
 	const Ref<TextDataFile> top = make_format("YAML", "- id: 1\n  name: sword\n- id: 2\n  name: shield\n");
 	REQUIRE(top.is_valid());
 	CHECK(top->get_error_message().is_empty());
-	CHECK(FileDataTablesDock::make_data(top) == top); // A data file of its own, no parsed copy.
 	Vector<FileDataTable::Location> locations = FileDataTable::find(top);
 	REQUIRE(locations.size() == 1);
 	CHECK(locations[0].row_count == 2);
@@ -353,6 +353,35 @@ TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") 
 	CHECK(table->get_cell(0, table->find_column("name")) == Variant("sword"));
 }
 
+TEST_CASE("[FileDataTablesDock] TOML: the only list of a file keeps its name (#879)") {
+	const String text = "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n";
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton()->get_format("TOML");
+	if (format.is_null()) {
+		return; // The module is not in this build.
+	}
+	const Variant tree = format->get_tree_from_text(text);
+	REQUIRE(tree.get_type() == Variant::DICTIONARY);
+	CHECK(Dictionary(tree).has("items"));
+
+	const Ref<TextDataFile> toml = make_format("TOML", text);
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(toml);
+	REQUIRE(locations.size() == 1);
+	CHECK(String(locations[0].name) == "items");
+	const Ref<FileDataTable> table = FileDataTable::create(toml, locations[0]);
+	// A changed cell, and an edit that writes the text again: the list stays `[[items]]`.
+	table->get_table()->set_cell(1, table->find_column("name"), "buckler");
+	table->flush();
+	CHECK(table->take_last_error() == OK);
+	CHECK(toml->get_text() == text.replace("shield", "buckler"));
+	table->get_table()->remove_rows(0);
+	table->flush();
+	CHECK(table->take_last_error() == OK);
+	CHECK(toml->get_text().begins_with("[[items]]\n"));
+	const Dictionary after = format->get_tree_from_text(toml->get_text());
+	REQUIRE(Array(after["items"]).size() == 1);
+	CHECK(Dictionary(Array(after["items"])[0])["name"] == Variant("buckler"));
+}
+
 TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#874 T9)") {
 	struct Case {
 		const char *format;
@@ -377,7 +406,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 		check_opens_in_tables(file, false);
 		String hint;
 		bool first_column = true;
-		CHECK(FileDataTablesDock::get_no_table_reason(file, file, hint, first_column).contains(c.reason));
+		CHECK(FileDataTablesDock::get_no_table_reason(file, hint, first_column).contains(c.reason));
 		CHECK_FALSE(hint.is_empty());
 		CHECK_FALSE(first_column);
 	}
@@ -387,7 +416,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 	check_opens_in_tables(make_format("CSV", ""), true);
 	String hint;
 	bool first_column = false;
-	CHECK(FileDataTablesDock::get_no_table_reason(csv, csv, hint, first_column).contains("CSV"));
+	CHECK(FileDataTablesDock::get_no_table_reason(csv, hint, first_column).contains("CSV"));
 	CHECK(first_column);
 }
 

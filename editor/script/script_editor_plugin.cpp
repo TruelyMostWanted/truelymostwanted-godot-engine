@@ -36,7 +36,6 @@
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/editor_language.h"
@@ -47,6 +46,8 @@
 #include "core/variant/dictionary.h"
 #include "core/version.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/doc/editor_help.h"
@@ -1740,12 +1741,11 @@ void DocumentEditorContainer::_file_dialog_action(const String &p_file) {
 					break;
 				}
 				// Truely: a new data file starts as a valid empty document ("{}" for JSON, "<root/>" for XML).
-				const String type = ResourceLoader::get_resource_type(p_file);
-				if (type == "JSON") {
+				const String ending = p_file.get_extension().to_lower();
+				if (ending == "json") {
 					file->store_string("{}\n");
-				} else if (ClassDB::is_parent_class(type, "TextDataFile") && ClassDB::can_instantiate(type)) {
-					const Ref<TextDataFile> data_file = Object::cast_to<TextDataFile>(ClassDB::instantiate(type));
-					file->store_string(data_file->encode_to_text());
+				} else if (ending == "xml") {
+					file->store_string("<root/>\n");
 				}
 			}
 
@@ -2927,15 +2927,15 @@ void DocumentEditorContainer::_reload_scripts(bool p_refresh_only) {
 				update_docs_from_script(scr);
 			}
 
-			Ref<TextDataFile> data_file = edited_res;
-			if (data_file.is_valid()) {
-				Ref<TextDataFile> rel_data_file = ResourceLoader::load(data_file->get_path(), data_file->get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
-				ERR_CONTINUE(rel_data_file.is_null());
-				data_file->parse(rel_data_file->get_parsed_text(), true);
+			Ref<JSON> json = edited_res;
+			if (json.is_valid()) {
+				Ref<JSON> rel_json = ResourceLoader::load(json->get_path(), json->get_class(), ResourceFormatLoader::CACHE_MODE_IGNORE);
+				ERR_CONTINUE(rel_json.is_null());
+				EditorDataDocument::set_text_of(json, rel_json->get_parsed_text());
 			}
 
 			Ref<TextFile> text_file = edited_res;
-			if (text_file.is_valid() && data_file.is_null()) {
+			if (text_file.is_valid() && json.is_null()) {
 				text_file->reload_from_file();
 			}
 
@@ -2976,7 +2976,7 @@ void DocumentEditorContainer::_reload_scripts(bool p_refresh_only) {
 void DocumentEditorContainer::_auto_format_text(ScriptEditorBase *p_seb) const {
 	// Data files keep the formatting of the user (the Data docks patch the text and keep it).
 	const Ref<Resource> edited = p_seb ? p_seb->get_edited_resource() : Ref<Resource>();
-	if (Object::cast_to<TextDataFile>(edited.ptr())) {
+	if (EditorDataDocument::is_data_file(edited)) {
 		return;
 	}
 	if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(p_seb)) {
@@ -4487,8 +4487,7 @@ void ScriptEditor::_on_find_in_files_result_selected(const String &fpath, int li
 			return;
 		} else {
 			Ref<Script> scr = res;
-			Ref<TextDataFile> data_file = res;
-			if (scr.is_valid() || data_file.is_valid()) {
+			if (scr.is_valid() || EditorDataDocument::is_data_file(res)) {
 				edit(scr);
 
 				ScriptTextEditor *ste = Object::cast_to<ScriptTextEditor>(get_current_editor());
@@ -4606,7 +4605,7 @@ ScriptEditor::ScriptEditor() {
 	script_editor = this;
 
 	script_container = memnew(DocumentEditorContainer(true, "ScriptEditor", "script_editor_cache.cfg"));
-	script_container->set_handled_resource_types({ "GDScript", "Script", "JSON", "TextDataFile" });
+	script_container->set_handled_resource_types({ "GDScript", "Script", "JSON", "TextFile" });
 	add_child(script_container);
 	connect("_focused", callable_mp(script_container, &DocumentEditorContainer::focus_active_editor));
 
@@ -4708,7 +4707,7 @@ void ScriptEditorPlugin::edit(Object *p_object) {
 			EditorNode::get_singleton()->load_scene_or_resource(res_path, false, false);
 		}
 		script_editor->edit(p_script);
-	} else if (Object::cast_to<TextFile>(p_object)) {
+	} else if (EditorDataDocument::is_text_resource(p_object)) {
 		script_editor->edit(Object::cast_to<Resource>(p_object));
 	}
 }
@@ -4716,12 +4715,11 @@ void ScriptEditorPlugin::edit(Object *p_object) {
 bool ScriptEditorPlugin::handles(Object *p_object) const {
 	if (Object::cast_to<Script>(p_object)) {
 		return true;
-	} else if (TextDataFile *data_file = Object::cast_to<TextDataFile>(p_object)) {
+	} else if (EditorDataDocument::is_text_resource(p_object)) {
 		// Only plain data files open as text (also the JSON class, which stops resource files of class JSON from getting
 		// confused with json files); a format resource embedded in a scene or saved as `.tres` stays in the inspector.
-		return data_file->is_recognized_path(data_file->get_path());
-	} else if (Object::cast_to<TextFile>(p_object)) {
-		return true;
+		const Ref<Resource> resource(Object::cast_to<Resource>(p_object));
+		return !EditorDataDocument::is_data_file(resource) || EditorDataFormats::get_singleton()->get_format_for_file(resource->get_path()).is_valid();
 	}
 
 	return p_object->is_class("Script");

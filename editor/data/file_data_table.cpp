@@ -252,19 +252,8 @@ static Variant::Type _binary_kind_type(int p_kind) {
 	return Variant::INT;
 }
 
-// The format of a data file, by the class of its resource (`CSV`, `INI`, `JSON`, `YAML`, `TOML`, `XML`, `CFG`).
 static Ref<EditorDataFormat> _format_of(const Ref<Resource> &p_resource) {
-	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
-	const String name = p_resource.is_valid() ? p_resource->get_class() : String();
-	if (!formats || !(name == "CSV" || name == "INI" || name == "JSON" || name == "YAML" || name == "TOML" || name == "XML" || name == "CFG")) {
-		return Ref<EditorDataFormat>();
-	}
-	return formats->get_format(name);
-}
-
-static String _path_of(const Ref<Resource> &p_resource) {
-	const Ref<TextFile> file = p_resource;
-	return file.is_valid() && file->get_path().is_empty() ? file->get_file_path() : p_resource->get_path();
+	return EditorDataDocument::is_data_file(p_resource) ? EditorDataDocument::get_format_of(p_resource) : Ref<EditorDataFormat>();
 }
 
 // The value at `p_path` of a tree; false when there is none.
@@ -598,8 +587,8 @@ void FileDataTable::_load() {
 		return;
 	}
 	format = _format_of(resource);
-	format_options = format.is_valid() ? format->create_file_options(_path_of(resource)) : Ref<Resource>();
-	const String file_class = resource.is_valid() ? resource->get_class() : String();
+	format_options = format.is_valid() ? format->create_file_options(EditorDataDocument::get_path_of(resource.ptr())) : Ref<Resource>();
+	const String file_class = format.is_valid() ? format->get_format_name() : String();
 	xml = file_class == "XML";
 	csv = file_class == "CSV";
 	text_cells = csv || file_class == "INI";
@@ -762,7 +751,6 @@ void FileDataTable::_commit() {
 		}
 		return;
 	}
-	TextDataFile *file = Object::cast_to<TextDataFile>(resource.ptr());
 	keyed = keyed && table->get_column_count() > 0 && table->get_column_name(0) == StringName(DataTableCodecContext::KEY_COLUMN);
 	if (keyed) {
 		_name_new_keys();
@@ -771,7 +759,7 @@ void FileDataTable::_commit() {
 	context.options.instantiate();
 	context.key_column = keyed ? StringName(DataTableCodecContext::KEY_COLUMN) : StringName();
 	Variant data;
-	if (file == nullptr || format.is_null() || DataTableRecords::write(FileDataRowSource(*table.ptr()), context, data) != OK) {
+	if (format.is_null() || DataTableRecords::write(FileDataRowSource(*table.ptr()), context, data) != OK) {
 		// A Key that is missing or taken: the dock reloads the file, the edit is undone.
 		last_error = context.error.contains("repeated") ? ERR_ALREADY_EXISTS : ERR_INVALID_DATA;
 		reload_after_commit = true;
@@ -786,10 +774,10 @@ void FileDataTable::_commit() {
 	}
 	if (err == OK && pending_text != _get_text()) {
 		// A format that writes the changed line again can drop the comment of that line: the notice says it (#581).
-		const String ending = resource->get_class().to_lower();
+		const String ending = format->get_format_name().to_lower();
 		const bool lost_comments = EditorDataDocument::count_comments(pending_text, ending) < EditorDataDocument::count_comments(_get_text(), ending);
 		writing = true;
-		err = file->parse(pending_text, true); // Emits `changed`.
+		err = EditorDataDocument::set_text_of(resource, pending_text); // Emits `changed`.
 		writing = false;
 		if (err == OK && lost_comments) {
 			text_notice = TTR("This edit could not keep the text of the file: comments and formatting will be rewritten on save.");
@@ -989,7 +977,7 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 // only the cells that differ are written, so the spelling of the other cells (1.50, escapes), comments and blank lines stay
 // (#581). False: not applicable.
 bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
-	const String class_name = resource.is_valid() ? resource->get_class() : String();
+	const String class_name = format.is_valid() ? format->get_format_name() : String();
 	if (class_name != "JSON" && class_name != "YAML" && !text_cells) {
 		return false;
 	}
@@ -1085,7 +1073,7 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 		return ERR_INVALID_PARAMETER; // A single node is one row: no row is added or removed.
 	}
 	const Dictionary record = rows[0];
-	const String class_name = resource->get_class();
+	const String class_name = format.is_valid() ? format->get_format_name() : String();
 	bool done = false;
 	if (class_name == "JSON" || class_name == "YAML" || text_cells) {
 		const String text_before = pending_text;
@@ -1108,13 +1096,14 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 		return locations;
 	}
 	Resource *res = p_resource.ptr();
-	// YAML (a module, so called by name): with several documents, a table edit would encode the first document
-	// only and the others would be lost.
-	if (res->has_method(SNAME("get_document_count")) && int(res->call(SNAME("get_document_count"))) > 1) {
+	const String text = EditorDataDocument::get_text_of(res);
+	// With several documents (YAML), a table edit would write the first document only and the others would be lost.
+	if (found_format->get_document_count(text) > 1) {
 		return locations;
 	}
-	const Variant root = found_format->get_tree_from_text(EditorDataDocument::get_text_of(res), found_format->create_file_options(_path_of(p_resource)));
-	if (res->get_class() == "CSV") {
+	const String format_name = found_format->get_format_name();
+	const Variant root = found_format->get_tree_from_text(text, found_format->create_file_options(EditorDataDocument::get_path_of(res)));
+	if (format_name == "CSV") {
 		// A CSV is a table whatever it holds: an empty or broken one says so (#874 A8). Every CSV is a table, also one with a
 		// path column (#824 decision of 2026-12-15).
 		Location found;
@@ -1125,13 +1114,13 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 	if (root.get_type() == Variant::NIL) {
 		return locations;
 	}
-	if (res->get_class() == "XML") {
+	if (format_name == "XML") {
 		if (root.get_type() == Variant::DICTIONARY) {
 			_find_xml(root, PackedStringArray(), String(Dictionary(root).get(TextValues::XML_KEY_NAME, String())), locations);
 		}
 		return locations;
 	}
-	if (res->get_class() == "INI") {
+	if (format_name == "INI") {
 		// One table per section prefix (`[Heroes.knight]`, `[items/0]`), one row per section; a section of plain values
 		// is a table of one row (#728). The sections are the top-level entries of the tree.
 		HashMap<String, int> group_of; // The table (prefix) of the sections `<prefix>.<row>`: its place in `locations`.
@@ -1452,17 +1441,14 @@ String FileDataTable::_get_text() const {
 }
 
 String FileDataTable::get_kept_text() const {
-	if (const TextDataFile *file = Object::cast_to<TextDataFile>(resource.ptr())) {
-		return file->get_parsed_text();
-	}
-	return String();
+	return format.is_valid() ? _get_text() : String();
 }
 
 bool FileDataTable::_set_text(const String &p_text) {
 	Error err = ERR_UNAVAILABLE;
 	writing = true;
-	if (TextDataFile *file = Object::cast_to<TextDataFile>(resource.ptr())) {
-		err = file->parse(p_text, true); // Emits `changed`.
+	if (format.is_valid()) {
+		err = EditorDataDocument::set_text_of(resource, p_text); // Emits `changed`.
 	}
 	writing = false;
 	reload();

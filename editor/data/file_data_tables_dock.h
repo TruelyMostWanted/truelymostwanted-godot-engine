@@ -83,7 +83,7 @@ public:
 //
 // A table is a list of records (FileDataTable::find()); columns are the variables of all records in order of first
 // appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
-// YAML too (#870), is a TextDataFile: the dock reads and writes the file itself. A binary layout file (`.bin`) has no
+// YAML too (#870), is a JSON or a TextFile with a format (EditorDataDocument::is_data_file()): the dock reads and writes the file itself. A binary layout file (`.bin`) has no
 // text: it is always edited here, through its BinaryLayout, and Save writes its records.
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
@@ -131,9 +131,8 @@ private:
 	};
 
 	struct OpenFile {
-		Ref<TextFile> file; // What the Script tab edits.
+		Ref<Resource> file; // What the Script tab edits: a JSON or a TextFile.
 		Ref<EditorDataDocument> document;
-		Ref<TextDataFile> data; // `file` itself: every format the dock shows is a TextDataFile.
 		// A binary layout file (BinaryRecordFile of the binary_layout module, #873 T7) instead of `file`: no text, no document,
 		// no modes; its records are edited here and written by Save.
 		Ref<Resource> binary;
@@ -315,9 +314,7 @@ public:
 	static bool can_open_automatically(const Object *p_object);
 	// Why the dock shows no table for a file: empty, an error with its line (r_hint names the error), an empty CSV
 	// (r_first_column: the dock offers its first column) or no list of records.
-	static String get_no_table_reason(const Ref<TextFile> &p_file, const Ref<TextDataFile> &p_data, String &r_hint, bool &r_first_column);
-	// The data a dock reads for a text file: the file itself when it is a TextDataFile (YAML too); null otherwise.
-	static Ref<TextDataFile> make_data(const Ref<TextFile> &p_file);
+	static String get_no_table_reason(const Ref<Resource> &p_file, String &r_hint, bool &r_first_column);
 	// A file name cut in the middle to `p_max` characters (`very_lon…ame.json`).
 	static String elide_middle(const String &p_text, int p_max);
 	// True when the value converts to the type without losing it (a cell "3" fits int, "five" does not).
@@ -348,7 +345,7 @@ public:
 	static void edit_retype_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
-	void edit(const Ref<TextFile> &p_file);
+	void edit(const Ref<Resource> &p_file);
 	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
 	static bool is_binary_file(const Object *p_object);
 	void edit_binary(const Ref<Resource> &p_file);

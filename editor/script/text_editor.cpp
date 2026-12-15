@@ -31,7 +31,7 @@
 #include "text_editor.h"
 
 #include "core/io/file_access.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
@@ -219,24 +219,9 @@ void TextEditor::_validate_script() {
 	}
 }
 
-String TextEditor::_get_file_path() const {
-	const Ref<TextFile> text_file = edited_res;
-	return edited_res->get_path().is_empty() && text_file.is_valid() ? text_file->get_file_path() : edited_res->get_path();
-}
-
-Ref<EditorDataFormat> TextEditor::_get_format() const {
-	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
-	if (formats == nullptr || edited_res.is_null()) {
-		return Ref<EditorDataFormat>();
-	}
-	const Ref<EditorDataFormat> format = formats->get_format_for_file(_get_file_path());
-	// A file that is not saved yet, or whose ending no format takes: the format has the name of its class (`CSV`).
-	return format.is_valid() ? format : formats->get_format(edited_res->get_class());
-}
-
 void TextEditor::_validate_data() {
 	// Live errors of the data files: the format names the line of the first error (EditorDataFormat.check_text()).
-	const Ref<EditorDataFormat> format = _get_format();
+	const Ref<EditorDataFormat> format = EditorDataDocument::get_format_of(edited_res);
 	if (json_edit == nullptr && format.is_null()) {
 		return;
 	}
@@ -254,7 +239,7 @@ void TextEditor::_validate_data() {
 		if (text.strip_edges().is_empty() || text.utf8().length() > max_size) {
 			return;
 		}
-		result = format->check_text(text, format->create_file_options(_get_file_path()));
+		result = format->check_text(text, format->create_file_options(EditorDataDocument::get_path_of(edited_res.ptr())));
 	}
 	if (result.is_null() || result->is_ok() || result->get_error() == ERR_UNAVAILABLE) {
 		return;

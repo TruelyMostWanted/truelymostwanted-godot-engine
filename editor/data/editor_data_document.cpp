@@ -37,13 +37,12 @@
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/io/text_values.h"
-#include "core/io/xml_format.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
@@ -150,14 +149,86 @@ String EditorDataDocument::step_history(int p_history_id, bool p_redo) {
 }
 
 String EditorDataDocument::get_text_of(const Resource *p_resource) {
-	if (const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource)) {
-		const String text = format->get_parsed_text();
-		return text.is_empty() ? format->encode_to_text() : text;
+	// JSON is Godot's class, a Resource and no TextFile: its text is the kept one, or its data.
+	if (const JSON *json = Object::cast_to<JSON>(p_resource)) {
+		const String text = json->get_parsed_text();
+		return text.is_empty() && json->get_data().get_type() != Variant::NIL ? JSON::stringify(json->get_data(), "\t", false, true) : text;
 	}
-	if (const TextFile *file = Object::cast_to<TextFile>(p_resource)) {
-		return file->get_text(); // Markdown (#617).
+	const TextFile *file = Object::cast_to<TextFile>(p_resource);
+	return file ? file->get_text() : String();
+}
+
+Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const String &p_text) {
+	ERR_FAIL_COND_V(!is_text_resource(p_resource.ptr()), ERR_INVALID_PARAMETER);
+	// Some classes emit `changed` with a new text, JSON and a plain TextFile do not: the docks follow exactly one signal.
+	const bool was_blocking = p_resource->is_blocking_signals();
+	p_resource->set_block_signals(true);
+	if (JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
+		json->parse(p_text, true);
+	} else {
+		Object::cast_to<TextFile>(p_resource.ptr())->set_text(p_text);
 	}
-	return String();
+	p_resource->set_block_signals(was_blocking);
+	p_resource->emit_changed();
+	int line = 0;
+	return get_error_of(p_resource, line).is_empty() ? OK : ERR_PARSE_ERROR;
+}
+
+String EditorDataDocument::get_error_of(const Ref<Resource> &p_resource, int &r_line) {
+	r_line = 0;
+	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
+		const String message = json->get_error_message();
+		r_line = message.is_empty() ? 0 : json->get_error_line() + 1; // JSON counts lines from 0.
+		return message;
+	}
+	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
+	if (!file) {
+		return String();
+	}
+	if (!file->get_error_message().is_empty()) {
+		r_line = file->get_error_line();
+		return file->get_error_message();
+	}
+	// A plain TextFile (`.cfg`, a format of a plugin) does not parse its text: its format does.
+	if (file->get_class_name() != TextFile::get_class_static() || !is_data_file(p_resource) || file->get_text().strip_edges().is_empty()) {
+		return String();
+	}
+	const Ref<EditorDataFormat> format = get_format_of(p_resource);
+	const Ref<DataResult> result = format->check_text(file->get_text(), format->create_file_options(get_path_of(p_resource.ptr())));
+	if (result.is_null() || result->is_ok() || result->get_error() == ERR_UNAVAILABLE) {
+		return String();
+	}
+	r_line = result->get_error_line();
+	return result->get_error_message();
+}
+
+bool EditorDataDocument::is_text_resource(const Object *p_object) {
+	return Object::cast_to<JSON>(p_object) || Object::cast_to<TextFile>(p_object);
+}
+
+String EditorDataDocument::get_path_of(const Resource *p_resource) {
+	if (!p_resource) {
+		return String();
+	}
+	const TextFile *file = Object::cast_to<TextFile>(p_resource);
+	return file && p_resource->get_path().is_empty() ? file->get_file_path() : p_resource->get_path();
+}
+
+Ref<EditorDataFormat> EditorDataDocument::get_format_of(const Ref<Resource> &p_resource) {
+	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	if (!formats || !is_text_resource(p_resource.ptr())) {
+		return Ref<EditorDataFormat>();
+	}
+	// A file that is not saved yet, or whose ending no format takes: the format has the name of its class (`CSV`).
+	const Ref<EditorDataFormat> by_ending = formats->get_format_for_file(get_path_of(p_resource.ptr()));
+	const Ref<EditorDataFormat> format = by_ending.is_valid() ? by_ending : formats->get_format(p_resource->get_class());
+	// A format that needs a layout (binary) has no text.
+	return format.is_valid() && format->get_layout_class().is_empty() ? format : Ref<EditorDataFormat>();
+}
+
+bool EditorDataDocument::is_data_file(const Ref<Resource> &p_resource) {
+	const Ref<EditorDataFormat> format = get_format_of(p_resource);
+	return format.is_valid() && format->get_format_name() != "Markdown";
 }
 
 TextEditorBase *EditorDataDocument::_get_text_editor(const Ref<Resource> &p_resource) {
@@ -170,19 +241,11 @@ TextEditorBase *EditorDataDocument::_get_text_editor(const Ref<Resource> &p_reso
 String EditorDataDocument::take_over_text(const Ref<Resource> &p_resource) {
 	TextEditorBase *text_editor = _get_text_editor(p_resource);
 	const TextEdit *text_edit = text_editor ? Object::cast_to<TextEdit>(text_editor->get_base_editor()) : nullptr;
-	TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
 	if (text_edit && text_edit->get_text() != _lf(get_text_of(p_resource.ptr()))) {
-		if (format) {
-			format->parse(text_edit->get_text(), true); // Emits `changed`.
-		}
+		set_text_of(p_resource, text_edit->get_text()); // The text typed since the last idle check.
 	}
-	if (text_edit && !format) {
-		TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-		if (file && text_edit->get_text() != file->get_text()) {
-			file->set_text(text_edit->get_text()); // Markdown (#617): the text typed since the last idle check.
-		}
-	}
-	return format ? format->get_error_message() : String();
+	int line = 0;
+	return get_error_of(p_resource, line);
 }
 
 void EditorDataDocument::push_text(const Ref<Resource> &p_resource) {
@@ -204,12 +267,11 @@ int64_t EditorDataDocument::get_max_file_size() {
 }
 
 bool EditorDataDocument::is_too_large(const Ref<Resource> &p_resource) {
-	const TextFile *file = Object::cast_to<TextFile>(p_resource.ptr());
-	if (!file) {
+	if (!is_text_resource(p_resource.ptr())) {
 		return false;
 	}
 	const int64_t limit = get_max_file_size();
-	if (get_text_of(file).length() > limit) {
+	if (get_text_of(p_resource.ptr()).length() > limit) {
 		return true;
 	}
 	const String path = p_resource->get_path();
@@ -322,24 +384,39 @@ static bool _is_numbered_section(const String &p_section) {
 }
 
 bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource) {
-	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
-	if (!format || Object::cast_to<CFG>(format) || is_too_large(p_resource)) {
+	const Ref<EditorDataFormat> format = get_format_of(p_resource);
+	const String name = format.is_valid() ? format->get_format_name() : String();
+	if (!is_data_file(p_resource) || name == "CFG" || is_too_large(p_resource)) {
 		return false;
 	}
-	if (Object::cast_to<CSV>(format)) {
+	if (name == "CSV") {
 		return true; // Every CSV is a table, also one with a path column (#824 decision of 2026-12-15): the Tree dock never opens CSV.
 	}
-	if (const INI *ini = Object::cast_to<INI>(format)) {
+	const Variant data = format->get_tree_from_text(get_text_of(p_resource.ptr()), format->create_file_options(get_path_of(p_resource.ptr())));
+	if (name == "INI") {
 		// Numbered sections are a table (#823 decision of 2026-12-15); named sections are a tree.
-		for (const String &section : ini->get_sections()) {
-			if (_is_numbered_section(section)) {
-				return true;
+		if (data.get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		for (const KeyValue<Variant, Variant> &kv : Dictionary(data)) {
+			if (kv.value.get_type() == Variant::ARRAY && !Array(kv.value).is_empty() && Array(kv.value)[0].get_type() == Variant::DICTIONARY) {
+				return true; // `[items/0]`, `[items/1]`: the tree gives them as a list.
+			}
+			if (kv.value.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			if (_is_numbered_section(String(kv.key))) {
+				return true; // `[item_1]`
+			}
+			for (const KeyValue<Variant, Variant> &sub : Dictionary(kv.value)) {
+				if (sub.value.get_type() == Variant::DICTIONARY && String(sub.key).is_valid_int()) {
+					return true; // `[items.0]`: the tree nests the sections by their names.
+				}
 			}
 		}
 		return false;
 	}
-	const Variant data = format->get_data();
-	if (Object::cast_to<XML>(format)) {
+	if (name == "XML") {
 		return data.get_type() == Variant::DICTIONARY && _has_element_list(data, 0);
 	}
 	// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
@@ -362,27 +439,18 @@ static bool _is_large_data_file(const String &p_path) {
 		return false;
 	}
 	const String type = ResourceLoader::get_resource_type(p_path);
-	if (!ClassDB::is_parent_class(type, "TextDataFile")) {
+	if (type != JSON::get_class_static() && !ClassDB::is_parent_class(type, TextFile::get_class_static())) {
 		return false; // .gdtable, SQLite, translation CSVs and catalogs load as they are.
+	}
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
+	if (format.is_null() || format->get_format_name() == "Markdown") {
+		return false;
 	}
 	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();
 }
 
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
-	const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr());
-	if (!text_file) {
-		return false;
-	}
-	const String path = p_resource->get_path();
-	if (_is_large_data_file(path)) {
-		return false;
-	}
-	if (Object::cast_to<TextDataFile>(text_file)) {
-		return true;
-	}
-	// A format that needs a layout (binary) has no text, so no document.
-	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(path.is_empty() ? text_file->get_file_path() : path) : Ref<EditorDataFormat>();
-	return format.is_valid() && format->get_layout_class().is_empty();
+	return is_text_resource(p_resource.ptr()) && !_is_large_data_file(p_resource->get_path()) && get_format_of(p_resource).is_valid();
 }
 
 Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resource) {
@@ -394,7 +462,7 @@ Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resou
 		return Ref<EditorDataDocument>(*existing);
 	}
 	Ref<EditorDataDocument> document;
-	document.instantiate(Ref<TextFile>(p_resource));
+	document.instantiate(p_resource);
 	return document;
 }
 
@@ -403,22 +471,31 @@ UndoRedo *EditorDataDocument::_get_history() const {
 }
 
 String EditorDataDocument::get_text() const {
-	return file->get_text();
+	return get_text_of(file.ptr());
+}
+
+void EditorDataDocument::_check_error() const {
+	// The format of a plain TextFile reads the whole text: once per text. The kept copy shares its memory with the text of the file.
+	const String text = get_text();
+	if (!error_checked || text != checked_text || file->get_class_name() != TextFile::get_class_static()) {
+		checked_error = get_error_of(file, checked_error_line);
+		checked_text = text;
+		error_checked = true;
+	}
 }
 
 bool EditorDataDocument::has_error() const {
-	return !file->get_error_message().is_empty();
+	return !get_error_message().is_empty();
 }
 
 String EditorDataDocument::get_error_message() const {
-	return file->get_error_message();
+	_check_error();
+	return checked_error;
 }
 
 int EditorDataDocument::get_error_line() const {
-	if (!has_error()) {
-		return 0;
-	}
-	return file->get_error_line() + (file->is_class("JSON") ? 1 : 0); // JSON counts lines from 0.
+	_check_error();
+	return checked_error_line;
 }
 
 int EditorDataDocument::count_comments(const String &p_text, const String &p_extension) {
@@ -461,8 +538,7 @@ int EditorDataDocument::get_comments_lost_by_dock_edit() const {
 	if (comment_loss_accepted) {
 		return 0;
 	}
-	const String path = file->get_path().is_empty() ? file->get_file_path() : file->get_path();
-	return count_comments(file->get_text(), path.get_extension());
+	return count_comments(get_text(), get_path_of(file.ptr()).get_extension());
 }
 
 String EditorDataDocument::can_edit() const {
@@ -491,16 +567,15 @@ void EditorDataDocument::set_mode(Mode p_mode) {
 }
 
 bool EditorDataDocument::commit_text(const String &p_text, const String &p_name) {
-	const String before = file->get_text();
+	const String before = get_text();
 	if (before == p_text) {
 		return false;
 	}
-	file->set_text(p_text);
-	const String after = file->get_text();
+	set_text_of(file, p_text);
+	const String after = get_text();
 	if (after == before) {
 		return false;
 	}
-	_notify_text_set();
 	const Array change = text_change(before, after);
 	const String name = p_name.is_empty() ? TTR("Edit Text") : p_name;
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
@@ -527,22 +602,14 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 }
 
 void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash) {
-	const String current = file->get_text();
+	const String current = get_text();
 	String text;
 	if (current.hash() != p_text_hash || !splice_text(current, p_change, p_redo, text)) {
 		ERR_PRINT_ED(TTR("The text changed outside the history of this file: the undo step is skipped."));
 		return; // The text is not the one the step was made on.
 	}
-	file->set_text(text);
-	_notify_text_set();
+	set_text_of(file, text);
 	emit_signal(SNAME("text_changed"));
-}
-
-void EditorDataDocument::_notify_text_set() {
-	// A data format resource emits `changed` when it parses the text; a plain TextFile (YAML) does not, and the docks follow it.
-	if (!Object::cast_to<TextDataFile>(file.ptr())) {
-		file->emit_changed();
-	}
 }
 
 void EditorDataDocument::_after_text_step() {
@@ -614,7 +681,7 @@ Error EditorDataDocument::save() {
 	{
 		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE, &err);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the data file '%s'.", path));
-		disk->store_string(file->get_text());
+		disk->store_string(get_text());
 		if (disk->get_error() != OK && disk->get_error() != ERR_FILE_EOF) {
 			return ERR_CANT_CREATE;
 		}
@@ -748,7 +815,7 @@ void EditorDataDocument::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("saved"));
 }
 
-EditorDataDocument::EditorDataDocument(const Ref<TextFile> &p_file) {
+EditorDataDocument::EditorDataDocument(const Ref<Resource> &p_file) {
 	file = p_file;
 	history_id = create_history_id();
 	registry.insert(file->get_instance_id(), this);

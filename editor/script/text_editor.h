@@ -62,8 +62,6 @@ class TextEditor : public TextEditorBase {
 	void _document_text_changed();
 	void _document_saved();
 	static CodeEdit *_create_text_edit(bool p_json);
-	String _get_file_path() const;
-	Ref<EditorDataFormat> _get_format() const;
 	void _clear_marks();
 	void _mark_line(int p_line);
 	void _validate_markdown();

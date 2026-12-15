@@ -31,10 +31,10 @@
 #include "script_editor_base.h"
 
 #include "core/io/file_access.h"
-#include "core/io/json.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/editor_node.h"
 #include "editor/script/find_in_files.h"
 #include "editor/script/script_editor_navigation_marker.h"
@@ -608,23 +608,8 @@ void TextEditorBase::set_edited_resource(const Ref<Resource> &p_res) {
 
 	edited_res = p_res;
 
-	Ref<TextFile> text_file = edited_res;
-	String text;
-	if (text_file.is_valid()) {
-		text = text_file->get_text();
-	}
-
-	// Data files (JSON, INI, CSV, ...): the kept text, or the data as text if it was changed (no kept text: set_data(), a
-	// new or reloaded file; the live parse of the Script tab would parse "" and report an empty text).
-	Ref<TextDataFile> data_file = edited_res;
-	if (data_file.is_valid()) {
-		text = data_file->get_parsed_text();
-		if (text.is_empty()) {
-			text = data_file->encode_to_text();
-		}
-	}
-
-	code_editor->get_text_editor()->set_text(text);
+	// A TextFile or a JSON: its text, or the data as text when no text is kept.
+	code_editor->get_text_editor()->set_text(EditorDataDocument::get_text_of(edited_res.ptr()));
 	code_editor->get_text_editor()->clear_undo_history();
 	code_editor->get_text_editor()->tag_saved_version();
 
@@ -650,16 +635,8 @@ void TextEditorBase::reload_text() {
 	int h = te->get_h_scroll();
 	int v = te->get_v_scroll();
 
-	Ref<TextFile> text_file = edited_res;
-	if (text_file.is_valid()) {
-		te->set_text(text_file->get_text());
-	}
-
-	// Truely (#481): set_data() drops the kept text (a table edit in the Tables dock): show the data.
-	Ref<TextDataFile> data_file = edited_res;
-	if (data_file.is_valid()) {
-		const String data_text = data_file->get_parsed_text();
-		te->set_text(data_text.is_empty() ? data_file->encode_to_text() : data_text);
+	if (EditorDataDocument::is_text_resource(edited_res.ptr())) {
+		te->set_text(EditorDataDocument::get_text_of(edited_res.ptr()));
 	}
 
 	Ref<Script> script = edited_res;
