@@ -422,6 +422,40 @@ TEST_CASE("[TextFile] The editor keeps an unread file safe until a reload reads 
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[TextFile] Saving keeps the byte order mark of the file (#879)") {
+	const String path = TestUtils::get_temp_path("text_file_bom.txt");
+	const Vector<uint8_t> plain = String("a;b\r\n1;2\r\n").to_utf8_buffer();
+	Vector<uint8_t> marked = { 0xEF, 0xBB, 0xBF };
+	marked.append_array(plain);
+	Ref<TextFile> file;
+	file.instantiate();
+	store_bytes(path, marked);
+	CHECK(file->load(path) == OK);
+	CHECK(file->get_text() == "a;b\r\n1;2\r\n");
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == marked);
+	file->set_text("x");
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 0xEF, 0xBB, 0xBF, 'x' }));
+	// The copy into a cached resource takes it over, a duplicate has none.
+	Ref<TextFile> cached;
+	cached.instantiate();
+	CHECK(cached->copy_from(file) == OK);
+	CHECK(cached->save(path) == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 0xEF, 0xBB, 0xBF, 'x' }));
+	const Ref<TextFile> copy = file->duplicate();
+	copy->set_text("x");
+	CHECK(copy->save(path) == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 'x' }));
+
+	// A file without the mark gets none, also after one with it.
+	store_bytes(path, plain);
+	CHECK(file->load(path) == OK);
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == plain);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[TextValues] A tree is read-only down to its leaves (#879)") {
 	Dictionary shared;
 	shared["x"] = 1;

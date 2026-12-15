@@ -571,7 +571,7 @@ TEST_CASE("[EditorDataDocument] Save is refused for a file without a path (#871 
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[EditorDataDocument] Save keeps a file that could not be read until a reload reads it (#879)") {
+TEST_CASE("[EditorDataDocument] Save keeps a file that could not be read, and the byte order mark of one that was (#879)") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
 	const String path = "user://test_document_unread.csv";
@@ -599,14 +599,14 @@ TEST_CASE("[EditorDataDocument] Save keeps a file that could not be read until a
 	CHECK(document->is_unsaved());
 	CHECK(FileAccess::get_file_as_bytes(path) == not_utf8);
 
-	store({ 'n', '\n', '1', '\n' });
+	store({ 0xEF, 0xBB, 0xBF, 'n', '\n', '1', '\n' });
 	EditorDataDocument::reload_from_disk(file);
 	CHECK(document->get_text() == "n\n1\n");
 	CHECK_FALSE(document->has_error());
 	REQUIRE(document->commit_text("n\n2\n"));
 	CHECK(document->save() == OK);
 	CHECK_FALSE(document->is_unsaved());
-	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 'n', '\n', '2', '\n' }));
+	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 0xEF, 0xBB, 0xBF, 'n', '\n', '2', '\n' }));
 
 	DirAccess::remove_absolute(path);
 	EditorDataDocument::test_undo_redo = nullptr;

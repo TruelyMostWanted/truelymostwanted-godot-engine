@@ -43,6 +43,7 @@ private:
 	String path;
 	// The files this resource tried to read and could not, with their full path. save() never overwrites them: the text is not theirs.
 	PackedStringArray unread_paths;
+	bool has_bom = false; // The file starts with a UTF-8 byte order mark. The text does not show it, save() writes it again.
 
 	int _find_unread_path(const String &p_path) const;
 	Error _read_text(const String &p_path);
@@ -66,7 +67,7 @@ public:
 	virtual String get_text() const;
 	virtual void set_text(const String &p_code);
 	virtual void reload_from_file() override;
-	// Also takes over what is no property: the text of a plain TextFile, the error and the files that could not be read.
+	// Also takes over what is no property: the text of a plain TextFile, the error, the byte order mark and the files that could not be read.
 	virtual Error copy_from(const Ref<Resource> &p_resource) override;
 
 	void set_file_path(const String &p_path) { path = p_path; }

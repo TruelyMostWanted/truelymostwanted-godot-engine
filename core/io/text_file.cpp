@@ -68,6 +68,7 @@ Error TextFile::copy_from(const Ref<Resource> &p_resource) {
 	}
 	path = other->path;
 	unread_paths = other->unread_paths;
+	has_bom = other->has_bom;
 	error_message = other->error_message;
 	error_line = other->error_line;
 	error_column = other->error_column;
@@ -101,6 +102,7 @@ Error TextFile::_read_text(const String &p_path) {
 	error_message = vformat("\"%s\" is not valid UTF-8.", p_path);
 	ERR_FAIL_COND_V_MSG(s.append_utf8((const char *)w) != OK, ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
 	text = s;
+	has_bom = len >= 3 && w[0] == 0xEF && w[1] == 0xBB && w[2] == 0xBF;
 	path = p_path;
 	_clear_error();
 #ifdef TOOLS_ENABLED
@@ -163,6 +165,11 @@ Error TextFile::save(const String &p_path) {
 	Error err = OK;
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't open '%s' for writing (in exported projects, res:// is read-only: use user://).", p_path));
+	if (has_bom) {
+		file->store_8(0xEF);
+		file->store_8(0xBB);
+		file->store_8(0xBF);
+	}
 	file->store_string(get_text());
 	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
 		return ERR_CANT_CREATE;
