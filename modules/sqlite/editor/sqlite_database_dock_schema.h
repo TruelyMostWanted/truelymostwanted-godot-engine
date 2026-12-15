@@ -116,7 +116,8 @@ public:
 		int64_t changed_rows = 0;
 	};
 	// Runs a script as one transaction (#825 decision 8): an error anywhere rolls every statement back and names the
-	// statement. BEGIN, COMMIT, ROLLBACK, SAVEPOINT, RELEASE and END of the script are skipped, so they cannot split it.
+	// statement. BEGIN, COMMIT and END of the script are skipped, so they cannot split it; ROLLBACK rolls the whole script
+	// back; SAVEPOINT, RELEASE and ROLLBACK TO run inside it.
 	static ScriptResult run_script(const Ref<SQLiteDatabase> &p_connection, const Vector<Statement> &p_statements);
 	// One page of the rows of one statement that returns rows, with the total count.
 	static ScriptResult read_page(const Ref<SQLiteDatabase> &p_connection, const String &p_sql, int64_t p_offset);

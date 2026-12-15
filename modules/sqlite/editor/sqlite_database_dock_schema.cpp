@@ -724,7 +724,21 @@ SQLiteDatabaseDockSchema::ScriptResult SQLiteDatabaseDockSchema::run_script(cons
 	for (int i = 0; i < p_statements.size(); i++) {
 		const Statement &statement = p_statements[i];
 		if (statement.transaction) {
-			continue; // The whole script is the transaction.
+			const String upper = statement.sql.strip_edges().to_upper();
+			const String word = upper.get_slicec(' ', 0).trim_suffix(";");
+			if (word == "BEGIN" || word == "COMMIT" || word == "END") {
+				continue; // The whole script is the transaction.
+			}
+			if (word == "ROLLBACK" && !upper.contains(" TO ")) {
+				// The script asks to keep nothing: every statement of it is rolled back.
+				if (p_connection->is_in_transaction()) {
+					p_connection->rollback();
+				}
+				result = ScriptResult();
+				result.error = vformat(TTR("Statement %d is ROLLBACK: nothing of the script was kept."), i + 1);
+				return result;
+			}
+			// SAVEPOINT, RELEASE and ROLLBACK TO run inside the transaction of the script.
 		}
 		ScriptResult rows;
 		Ref<SQLiteStatement> prepared = p_connection->prepare(statement.sql);

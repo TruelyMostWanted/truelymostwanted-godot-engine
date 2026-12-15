@@ -367,6 +367,15 @@ TEST_CASE("[SQLiteDatabaseDock] A script is one transaction: an error keeps noth
 	CHECK_FALSE(result.has_rows);
 	CHECK(result.changed_rows == 2);
 	CHECK(database->query("SELECT * FROM t;").size() == 2);
+
+	// A ROLLBACK of the script keeps nothing of it; a ROLLBACK TO a savepoint only undoes its part.
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("DELETE FROM t; ROLLBACK;"));
+	CHECK_FALSE(result.error.is_empty());
+	CHECK(database->query("SELECT * FROM t;").size() == 2);
+	result = SQLiteDatabaseDockSchema::run_script(database, SQLiteDatabaseDockSchema::split_statements("INSERT INTO t (v) VALUES ('c'); SAVEPOINT s; DELETE FROM t; ROLLBACK TO s; RELEASE s;"));
+	CHECK_MESSAGE(result.error.is_empty(), result.error);
+	CHECK(database->query("SELECT * FROM t;").size() == 3);
+	CHECK_FALSE(database->is_in_transaction());
 	database->close();
 }
 
