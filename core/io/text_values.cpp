@@ -190,3 +190,25 @@ TextValues::Format TextValues::get_format_for_extension(const String &p_extensio
 	}
 	return FORMAT_MAX;
 }
+
+void TextValues::make_tree_read_only(const Variant &p_tree) {
+	if (p_tree.get_type() == Variant::DICTIONARY) {
+		Dictionary map = p_tree;
+		if (map.is_read_only()) {
+			return;
+		}
+		map.make_read_only();
+		for (const KeyValue<Variant, Variant> &kv : map) {
+			make_tree_read_only(kv.value);
+		}
+	} else if (p_tree.get_type() == Variant::ARRAY) {
+		Array list = p_tree;
+		if (list.is_read_only()) {
+			return;
+		}
+		list.make_read_only();
+		for (const Variant &element : list) {
+			make_tree_read_only(element);
+		}
+	}
+}

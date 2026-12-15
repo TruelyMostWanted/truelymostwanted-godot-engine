@@ -32,16 +32,19 @@
 
 TEST_FORCE_LINK(test_text_file_hierarchy)
 
+#include "core/config/engine.h"
 #include "core/io/cfg_format.h"
 #include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/text_data_file.h"
 #include "core/io/text_file.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 #include "tests/test_utils.h"
 
@@ -219,6 +222,129 @@ TEST_CASE("[TextDataFile] reload_from_file picks up an external edit") {
 		CHECK_MESSAGE(!data_file->get_text().contains("1"), extension);
 		DirAccess::remove_absolute(file);
 	}
+}
+
+// A class that parses its text: "bad" in the text is an error in line 2.
+class HookedTextFile : public TextFile {
+	GDCLASS(HookedTextFile, TextFile);
+
+protected:
+	virtual Error _text_changed() override {
+		calls++;
+		if (text.contains("bad")) {
+			error_message = "The text is bad.";
+			error_line = 2;
+			return ERR_PARSE_ERROR;
+		}
+		return OK;
+	}
+
+public:
+	int calls = 0;
+};
+
+static void store_bytes(const String &p_path, const Vector<uint8_t> &p_bytes) {
+	const Ref<FileAccess> access = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(access.is_valid());
+	access->store_buffer(p_bytes);
+}
+
+TEST_CASE("[TextFile] Every way to a new text runs the hook, load() returns its error (#879)") {
+	const String path = TestUtils::get_temp_path("text_file_hook.txt");
+	Ref<HookedTextFile> file;
+	file.instantiate();
+	file->set_text("a\nbad");
+	CHECK(file->calls == 1);
+	CHECK(file->get_error_message() == "The text is bad.");
+	CHECK(file->get_error_line() == 2);
+	file->set_text("good");
+	CHECK(file->calls == 2);
+	CHECK(file->get_error_message().is_empty());
+	CHECK(file->get_error_line() == 0);
+
+	store_bytes(path, String("a\nbad").to_utf8_buffer());
+	CHECK(file->load(path) == ERR_PARSE_ERROR);
+	CHECK(file->calls == 3);
+	CHECK(file->get_text() == "a\nbad");
+	store_bytes(path, String("fine").to_utf8_buffer());
+	file->reload_from_file();
+	CHECK(file->calls == 4);
+	CHECK(file->get_text() == "fine");
+	CHECK(file->get_error_message().is_empty());
+
+	// A file that cannot be read: the error, and the text stays.
+	ERR_PRINT_OFF;
+	CHECK(file->load(TestUtils::get_temp_path("text_file_hook_missing.txt")) != OK);
+	CHECK(file->get_error_message().contains("text_file_hook_missing.txt"));
+	CHECK(file->get_error_line() == 0);
+	CHECK(file->get_text() == "fine");
+	store_bytes(path, Vector<uint8_t>({ 'a', 0xE9, 0x28, 0xFF }));
+	CHECK(file->load(path) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(file->get_error_message().contains("UTF-8"));
+	CHECK(file->get_text() == "fine");
+	CHECK(file->calls == 4);
+	file->set_text("new");
+	CHECK(file->get_error_message().is_empty());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a file without readable text to nobody (#879)") {
+	GDREGISTER_CLASS(HookedTextFile);
+	Ref<ResourceFormatLoaderTextData> loader;
+	loader.instantiate("HookedTextFile", Vector<String>({ "hooked" }));
+	const String path = TestUtils::get_temp_path("text_file_loader.hooked");
+	const bool hint_before = Engine::get_singleton()->is_editor_hint();
+	for (const bool editor : { false, true }) {
+		INFO(editor);
+		Engine::get_singleton()->set_editor_hint(editor);
+		Error err = FAILED;
+		store_bytes(path, String("good").to_utf8_buffer());
+		Ref<TextFile> file = loader->load(path, path, &err);
+		REQUIRE(file.is_valid());
+		CHECK(err == OK);
+		CHECK(file->get_text() == "good");
+
+		store_bytes(path, String("bad").to_utf8_buffer());
+		ERR_PRINT_OFF;
+		file = loader->load(path, path, &err);
+		CHECK(file.is_valid() == editor);
+		CHECK((err == OK) == editor);
+		if (file.is_valid()) {
+			CHECK(file->get_text() == "bad");
+			CHECK(file->get_error_line() == 2);
+		}
+		store_bytes(path, Vector<uint8_t>({ 'a', 0xE9, 0x28, 0xFF }));
+		file = loader->load(path, path, &err);
+		CHECK(file.is_null());
+		CHECK(err == ERR_INVALID_DATA);
+		file = loader->load(path + ".missing", path, &err);
+		CHECK(file.is_null());
+		CHECK(err != OK);
+		ERR_PRINT_ON;
+	}
+	Engine::get_singleton()->set_editor_hint(hint_before);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[TextValues] A tree is read-only down to its leaves (#879)") {
+	Dictionary shared;
+	shared["x"] = 1;
+	Array list;
+	list.push_back(shared);
+	list.push_back(Array{ 1, 2 });
+	Dictionary tree;
+	tree["list"] = list;
+	tree["again"] = shared;
+	tree["text"] = "a";
+	TextValues::make_tree_read_only(tree);
+	CHECK(tree.is_read_only());
+	CHECK(Array(tree["list"]).is_read_only());
+	CHECK(Dictionary(Array(tree["list"])[0]).is_read_only());
+	CHECK(Array(Array(tree["list"])[1]).is_read_only());
+	CHECK(Dictionary(tree["again"]).is_read_only());
+	CHECK_FALSE(Dictionary(tree.duplicate(true)).is_read_only());
+	TextValues::make_tree_read_only(3);
 }
 
 } // namespace TestTextFileHierarchy

@@ -72,6 +72,10 @@ public:
 	static Error write(Format p_format, const Variant &p_values, const String &p_indent, String &r_text, String &r_error);
 	static Error read(Format p_format, const String &p_text, Variant &r_values, String &r_error);
 
+	// Marks a tree of values read-only, with every Dictionary and Array in it: Dictionary.make_read_only() and
+	// Array.make_read_only() mark only themselves. A branch that is read-only already is taken as done (the copies of a YAML alias).
+	static void make_tree_read_only(const Variant &p_tree);
+
 	// The indentation of the Project Settings (`filesystem/resources/text_formats/indent`).
 	static String get_default_indent();
 

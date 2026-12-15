@@ -52,6 +52,9 @@ protected:
 
 	virtual bool editor_can_reload_from_file() override { return false; }
 	void _clear_error();
+	// Runs after the text changed (set_text(), load_text(), load(), reload_from_file()), with the error of the old text cleared.
+	// A class that parses its text does it here: it sets the error and returns it. Not bound.
+	virtual Error _text_changed() { return OK; }
 
 public:
 	virtual bool has_text() const;
@@ -61,6 +64,7 @@ public:
 
 	void set_file_path(const String &p_path) { path = p_path; }
 	String get_file_path() const { return path; }
+	// A file that cannot be read (missing, no UTF-8) sets the error message and leaves the text as it was.
 	Error load_text(const String &p_path);
 
 	// Reads the file into the text (like ConfigFile.load(); no resource cache, resource_path unchanged). The data

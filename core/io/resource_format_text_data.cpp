@@ -69,6 +69,32 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 	if (r_error) {
 		*r_error = ERR_FILE_CANT_OPEN;
 	}
+	const Ref<TextFile> file = _instantiate_format(format_class);
+	ERR_FAIL_COND_V(file.is_null(), Ref<Resource>());
+	const bool editor = Engine::get_singleton()->is_editor_hint();
+	const Ref<TextDataFile> format = file;
+	if (format.is_null()) {
+		const Error file_err = file->load(p_path);
+		if (file_err != OK) {
+			const String line = file->get_error_line() > 0 ? vformat(", on line %d", file->get_error_line()) : String();
+			const String message = vformat("Error parsing %s file at '%s'%s: %s", format_class, p_path, line, file->get_error_message());
+			// The editor gets the resource with its error, so the file can be repaired. A file that was not read at all (missing, no
+			// UTF-8) has no text: saving it would erase the file, so nobody gets it.
+			if (!editor || file->get_file_path().is_empty()) {
+				if (r_error) {
+					*r_error = file_err;
+				}
+				ERR_PRINT(message);
+				return Ref<Resource>();
+			}
+			WARN_PRINT(message);
+		}
+		if (r_error) {
+			*r_error = OK;
+		}
+		return file;
+	}
+
 	Error err = OK;
 	const String text = FileAccess::get_file_as_string(p_path, &err);
 	if (err != OK) {
@@ -77,20 +103,6 @@ Ref<Resource> ResourceFormatLoaderTextData::load(const String &p_path, const Str
 		}
 		return Ref<Resource>();
 	}
-
-	const Ref<TextFile> file = _instantiate_format(format_class);
-	ERR_FAIL_COND_V(file.is_null(), Ref<Resource>());
-	const Ref<TextDataFile> format = file;
-	if (format.is_null()) {
-		// A plain text file (like Markdown): the text is all it holds.
-		file->set_file_path(p_path);
-		file->set_text(text);
-		if (r_error) {
-			*r_error = OK;
-		}
-		return file;
-	}
-	const bool editor = Engine::get_singleton()->is_editor_hint();
 	format->apply_path_defaults(p_path);
 	// Only the editor keeps the text (comments and formatting survive saving); games do not keep a second copy.
 	err = format->parse(text, editor);
@@ -150,22 +162,7 @@ ResourceFormatSaverTextData::ResourceFormatSaverTextData(const StringName &p_cla
 Error ResourceFormatSaverTextData::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
 	const Ref<TextFile> text_file = p_resource;
 	ERR_FAIL_COND_V(text_file.is_null(), ERR_INVALID_PARAMETER);
-	const Ref<TextDataFile> format = p_resource;
-	if (format.is_null()) {
-		return text_file->save(p_path);
-	}
-	format->apply_path_defaults(p_path);
-	String text;
-	String message;
-	Error err = format->get_save_text(text, message);
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't save %s as '%s': %s", format_class, p_path, message));
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't open the file '%s' for writing (in exported projects, res:// is read-only: use user://).", p_path));
-	file->store_string(text);
-	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-	return OK;
+	return text_file->save(p_path);
 }
 
 void ResourceFormatSaverTextData::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

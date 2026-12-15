@@ -44,6 +44,8 @@ String TextFile::get_text() const {
 
 void TextFile::set_text(const String &p_code) {
 	text = p_code;
+	_clear_error();
+	_text_changed();
 }
 
 void TextFile::reload_from_file() {
@@ -55,6 +57,10 @@ void TextFile::warn_embedded(const String &p_file, const String &p_type, bool p_
 }
 
 Error TextFile::load_text(const String &p_path) {
+	// Stays when the file cannot be read; a text that was read clears it.
+	_clear_error();
+	error_message = vformat("Cannot read \"%s\".", p_path);
+
 	Vector<uint8_t> sourcef;
 	Error err;
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ, &err);
@@ -70,6 +76,7 @@ Error TextFile::load_text(const String &p_path) {
 	w[len] = 0;
 
 	String s;
+	error_message = vformat("\"%s\" is not valid UTF-8.", p_path);
 	ERR_FAIL_COND_V_MSG(s.append_utf8((const char *)w) != OK, ERR_INVALID_DATA, "Script '" + p_path + "' contains invalid unicode (UTF-8), so it was not loaded. Please ensure that scripts are saved in valid UTF-8 unicode.");
 	text = s;
 	path = p_path;
@@ -79,7 +86,7 @@ Error TextFile::load_text(const String &p_path) {
 		set_last_modified_time(FileAccess::get_modified_time(path));
 	}
 #endif // TOOLS_ENABLED
-	return OK;
+	return _text_changed();
 }
 
 void TextFile::_clear_error() {
