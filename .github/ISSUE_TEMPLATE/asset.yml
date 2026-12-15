@@ -1,0 +1,41 @@
+name: Asset task
+description: "Create or source one asset set: images, music, sfx, 3D models."
+title: "ASSET 🧱 Create "
+labels: ["type: asset"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "Which assets exist when this task is done, in one line."
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      value: |
+        - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] List: name, kind, format, size or length
+        - [ ] Files in the asset folders, import settings set
+        - [ ] License and source of each asset in the credits file
+    validations:
+      required: true

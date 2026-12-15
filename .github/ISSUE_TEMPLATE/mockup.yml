@@ -1,0 +1,82 @@
+name: Mockup
+description: "What it looks like: wireframes per state and the scene tree. No code."
+title: "MOCKUP 📐 Sketch "
+labels: ["type: mockup"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal of the UI"
+      description: "What the user wants to get done here, in one or two lines. Link the concept."
+    validations:
+      required: true
+
+  - type: textarea
+    id: screens
+    attributes:
+      label: "Screens and wireframes"
+      description: "One ASCII wireframe or image per screen and state (empty, loading, filled, error). Labels as the user reads them."
+    validations:
+      required: true
+
+  - type: textarea
+    id: flow
+    attributes:
+      label: "Flow and states"
+      description: "From the first click to done (mermaid). Input per step: mouse, keys, gamepad, touch."
+    validations:
+      required: true
+
+  - type: textarea
+    id: tree
+    attributes:
+      label: "Scene tree"
+      description: "Node type and name per screen; one PackedScene per reusable part."
+
+  - type: textarea
+    id: questions
+    attributes:
+      label: "Open Questions"
+      description: "One question per bullet, each with a recommendation. Empty when all is decided."
+      value: |
+        -
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance criteria"
+      description: "When is the mockup done?"
+      value: |
+        - [ ] Every screen and state sketched
+        - [ ] All questions answered in this issue
+        - [ ] Frozen by me
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      description: "Which parts of the project are affected?"
+      multiple: true
+      options:
+        - Core · core/ (Variant, Object, I/O, math)
+        - Scene · scene/ (nodes, resources, GUI)
+        - Servers · servers/ (rendering, physics, audio, navigation, text)
+        - Editor · editor/
+        - Modules · modules/ (GDScript, glTF, ...)
+        - .NET · modules/mono (C# bindings)
+        - Platform & drivers · platform/, drivers/
+        - Third-party · thirdparty/
+        - Build & CI · SCons, workflows, misc/
+        - Tests · tests/
+        - Docs · doc/ (class reference)
+    validations:
+      required: true
