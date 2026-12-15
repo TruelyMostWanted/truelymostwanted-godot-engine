@@ -1213,4 +1213,38 @@ TEST_CASE("[SettingsServer] _notify_value_applied() runs once per value that rea
 	memdelete(restarted);
 }
 
+#ifdef MODULE_YAML_ENABLED
+TEST_CASE("[SettingsServer] A .yaml and .yml path is written and read through the values table") {
+	TestSetup setup;
+	for (const String &extension : { String("yaml"), String("yml") }) {
+		const String path = temp_file("by_extension_yaml." + extension);
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		{
+			TestDomainServer *server = memnew(TestDomainServer);
+			server->domain = "test_formats";
+			server->set_file_path(path);
+			server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+			server->set_value("volume", 0.25);
+			server->set_value("quality", 2);
+			CHECK(server->apply() == OK);
+			CHECK(server->save() == OK);
+			memdelete(server);
+		}
+		const String text = FileAccess::get_file_as_string(path).strip_edges();
+		CHECK_FALSE(text.begins_with("{"));
+		CHECK_FALSE(text.begins_with("<"));
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		TestDomainServer *server = memnew(TestDomainServer);
+		server->domain = "test_formats";
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		CHECK(double(server->get_value("volume")) == doctest::Approx(0.25));
+		CHECK(int(server->get_value("quality")) == 2);
+		memdelete(server);
+	}
+}
+#endif // MODULE_YAML_ENABLED
+
 } // namespace TestSettingsServer
