@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #ifdef TOOLS_ENABLED
 
 #include "core/config/project_settings.h"
+#include "core/io/data_layout.h"
 #include "core/io/data_mapper.h"
 #include "core/io/data_mapper_options.h"
 #include "core/io/dir_access.h"
@@ -56,6 +57,10 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For json.
+
+#ifdef MODULE_JSON_ENABLED
+#include "modules/json/json_deserializer.h"
+#endif // MODULE_JSON_ENABLED
 
 namespace TestDataSerializeBackend {
 
@@ -1059,6 +1064,33 @@ TEST_CASE("[Editor][DataSerializeBackend] A read-only target names the file and 
 		FileAccess::set_read_only_attribute(path, false);
 	}
 	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_JSON_ENABLED
+
+#ifdef MODULE_JSON_ENABLED
+TEST_CASE("[Editor][DataSerializeBackend] The layout file keeps the type of every column for the loader (#879)") {
+	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
+	REQUIRE(json);
+	const String path = TestUtils::get_temp_path("layout_types.json");
+	const String layout_path = path.get_basename() + "_data_layout.json";
+	const Array items = _make_items(2);
+	const Ref<DataLayout> expected = DataSerializeBackend::make_layout(items);
+	REQUIRE(expected.is_valid());
+	PackedStringArray written;
+	String message;
+	REQUIRE(DataSerializeBackend::write_files(*json, path, items, DataSerializeBackend::create_options(*json), Ref<Resource>(), true, true, written, message) == OK);
+	const Ref<DataLayout> loaded = JSONDeserializer::load_layout(path);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(loaded->get_columns().size() == expected->get_columns().size());
+	for (int i = 0; i < expected->get_columns().size(); i++) {
+		const Ref<DataLayoutColumn> from = expected->get_columns()[i];
+		const Ref<DataLayoutColumn> to = loaded->get_columns()[i];
+		CHECK(to->get_name() == from->get_name());
+		CHECK(to->get_value_type() == from->get_value_type());
+		CHECK(to->get_kind() == from->get_kind());
+	}
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(layout_path);
 }
 #endif // MODULE_JSON_ENABLED
 

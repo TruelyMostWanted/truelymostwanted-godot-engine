@@ -365,7 +365,13 @@ static Array _data_serialize_layout_records(const Ref<DataLayout> &p_layout) {
 	Ref<DataMapperOptions> mapping;
 	mapping.instantiate();
 	for (int i = 0; i < p_layout->get_columns().size(); i++) {
-		records.push_back(DataMapper::get_singleton()->to_values(p_layout->get_columns()[i], mapping));
+		// The key of the type is `type` in a layout file: the loaders of the formats skip `value_type` and lose the type.
+		const Dictionary values = DataMapper::get_singleton()->to_values(p_layout->get_columns()[i], mapping);
+		Dictionary record;
+		for (const Variant &key : values.get_key_list()) {
+			record[String(key) == "value_type" ? Variant("type") : key] = values[key];
+		}
+		records.push_back(record);
 	}
 	return records;
 }
