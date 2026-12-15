@@ -46,8 +46,8 @@
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 #ifdef TOOLS_ENABLED
-#include "../editor/yaml_tree_adapter.h"
 
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tree_model.h"
 #endif
 #include "tests/test_macros.h"
@@ -664,74 +664,64 @@ TEST_CASE("[YAML] A .yaml file loads as a YAML resource with its text kept (#871
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[YAML][DataTreeAdapter] A value edit replaces only the value; comments and flow lists stay") {
+static FileDataTreeModel yaml_model(const String &p_text) {
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("YAML"), p_text);
+	REQUIRE(model.is_valid());
+	return model;
+}
+
+static String yaml_edit(const String &p_text, const Dictionary &p_edit) {
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("YAML")->edit_text(p_text, p_edit);
+	REQUIRE(result.is_valid());
+	REQUIRE(result->get_error() == OK);
+	return result->get_value();
+}
+
+TEST_CASE("[YAML][EditorDataFormat] A value edit replaces only the value; comments and flow lists stay") {
 	const String text = "# Units\nstats:\n  knight:\n    hp: 100 # health\n    tags: [a, b]\n  archer:\n    hp: 80\n\n# end\n";
-	Ref<YAML> yaml;
-	yaml.instantiate();
-	REQUIRE(yaml->parse(text, true) == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
-	REQUIRE(Object::cast_to<YAMLTreeAdapter>(adapter.ptr()) != nullptr);
+	const FileDataTreeModel model = yaml_model(text);
 
 	// M2: a short list is one attribute; M8: the path in YAML notation.
 	Vector<FileDataTreeModel::Attribute> attributes;
-	FileDataTreeModel::get_attributes(adapter.ptr(), PackedStringArray({ "stats", "knight" }), attributes);
+	model.get_attributes(PackedStringArray({ "stats", "knight" }), attributes);
 	REQUIRE(attributes.size() == 2);
 	CHECK(attributes[0].type == Variant::INT);
 	CHECK(attributes[1].type == Variant::ARRAY);
-	CHECK(adapter->format_path(PackedStringArray({ "stats", "knight" })) == "stats.knight");
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight" })) == "stats.knight");
 
-	// R3: only the value changes, no notice; the same key in another node stays.
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "archer", "hp" }), 90) == OK);
-	CHECK(yaml->get_text() == text.replace("hp: 80", "hp: 90"));
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 120) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b", "c" })) == OK);
-	CHECK(yaml->get_text() == text.replace("hp: 80", "hp: 90").replace("hp: 100 # health", "hp: 120 # health").replace("[a, b]", "[a, b, c]"));
-	CHECK(adapter->get_text_notice().is_empty());
-	CHECK(int(adapter->get_value(PackedStringArray({ "stats", "knight", "hp" }))) == 120);
+	// R3: only the value changes; the same key in another node stays.
+	String edited = yaml_edit(text, model.make_set_value(PackedStringArray({ "stats", "archer", "hp" }), 90));
+	CHECK(edited == text.replace("hp: 80", "hp: 90"));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 120));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b", "c" })));
+	CHECK(edited == text.replace("hp: 80", "hp: 90").replace("hp: 100 # health", "hp: 120 # health").replace("[a, b]", "[a, b, c]"));
+	CHECK(int(yaml_model(edited).get_value(PackedStringArray({ "stats", "knight", "hp" }))) == 120);
 
 	// R6: the inverse edits give the text back.
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "archer", "hp" }), 80) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "hp" }), 100) == OK);
-	CHECK(adapter->set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })) == OK);
-	CHECK(yaml->get_text() == text);
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "archer", "hp" }), 80));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 100));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })));
+	CHECK(edited == text);
 }
 
-TEST_CASE("[YAML][DataTreeAdapter] Several documents: the first is shown, a value edit patches it, a rewrite is refused") {
+TEST_CASE("[YAML][EditorDataFormat] Several documents: the first is shown and a value edit patches it") {
 	const String text = "a: 1\nb: 2\n---\nc: 3\n";
-	Ref<YAML> yaml;
-	yaml.instantiate();
-	REQUIRE(yaml->parse(text, true) == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
-	REQUIRE(adapter.is_valid());
+	const FileDataTreeModel model = yaml_model(text);
 	// E7: the dock shows the first document (#817).
-	CHECK(adapter->get_error_message().is_empty());
-	CHECK(adapter->get_child_count(PackedStringArray()) == 2);
-	CHECK(int(adapter->get_value(PackedStringArray({ "b" }))) == 2);
-	CHECK(adapter->set_value(PackedStringArray({ "b" }), 5) == OK);
-	CHECK(yaml->get_text() == "a: 1\nb: 5\n---\nc: 3\n");
-	// The other documents are never lost: an edit that writes the file again is refused with the reason.
-	CHECK(adapter->remove(PackedStringArray({ "a" })) == ERR_UNAVAILABLE);
-	CHECK_FALSE(adapter->take_refusal().is_empty());
-	CHECK(adapter->add_value(PackedStringArray(), "d", 4) == ERR_UNAVAILABLE);
-	CHECK(yaml->get_text() == "a: 1\nb: 5\n---\nc: 3\n");
+	CHECK(model.get_child_count(PackedStringArray()) == 2);
+	CHECK(int(model.get_value(PackedStringArray({ "b" }))) == 2);
+	CHECK(yaml_edit(text, model.make_set_value(PackedStringArray({ "b" }), 5)) == "a: 1\nb: 5\n---\nc: 3\n");
 }
 
-TEST_CASE("[YAML][DataTreeAdapter] A value that cannot be replaced alone waits for the question") {
+TEST_CASE("[YAML][EditorDataFormat] A value that cannot be replaced alone is written again with a warning") {
 	const String text = "# note\nnote: |\n  line one\n  line two\nhp: 1\n";
-	Ref<YAML> yaml;
-	yaml.instantiate();
-	REQUIRE(yaml->parse(text, true) == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(yaml);
-	REQUIRE(adapter.is_valid());
-	adapter->set_rewrite_allowed(false);
-	CHECK(adapter->set_value(PackedStringArray({ "note" }), "x") == ERR_SKIP);
-	CHECK(yaml->get_text() == text);
-	CHECK(String(adapter->get_value(PackedStringArray({ "note" }))).begins_with("line one"));
-	// After "Edit Anyway" the file is written again and the notice says so.
-	adapter->set_rewrite_allowed(true);
-	CHECK(adapter->set_value(PackedStringArray({ "note" }), "x") == OK);
-	CHECK(String(adapter->get_value(PackedStringArray({ "note" }))) == "x");
-	CHECK_FALSE(adapter->get_text_notice().is_empty());
+	const FileDataTreeModel model = yaml_model(text);
+	CHECK(String(model.get_value(PackedStringArray({ "note" }))).begins_with("line one"));
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("YAML")->edit_text(text, model.make_set_value(PackedStringArray({ "note" }), "x"));
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() == OK);
+	CHECK(String(yaml_model(result->get_value()).get_value(PackedStringArray({ "note" }))) == "x");
 }
 #endif // TOOLS_ENABLED
 

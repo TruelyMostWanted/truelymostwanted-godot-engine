@@ -172,13 +172,14 @@ Ref<Resource> YAMLEditorFormat::create_options() const {
 Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
-	// A list item (an index as the last segment) and a file of several documents are written again too.
+	// A list item (an index as the last segment) is written again too. A file of several documents is never written again
+	// (the other documents would be lost): its value edits are patched, any other edit is refused.
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(p_text, parsed);
 	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && !edit.path[edit.path.size() - 1].is_valid_int()) {
 		const Variant tree = get_tree_from_text(p_text, p_options);
 		Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
-		YAMLText::ParseResult parsed;
-		YAMLText::parse(p_text, parsed);
-		if (expected.get_type() != Variant::NIL && parsed.error == OK && parsed.documents.size() == 1 && DataTextEdit::apply(expected, edit) == OK) {
+		if (expected.get_type() != Variant::NIL && parsed.error == OK && DataTextEdit::apply(expected, edit) == OK) {
 			// The value as YAML on one line: a scalar, a short list in flow style `[a, b]`.
 			YAMLText::EmitOptions options;
 			options.flow = edit.value.get_type() == Variant::ARRAY || edit.value.get_type() == Variant::DICTIONARY;
@@ -198,6 +199,9 @@ Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Diction
 				return DataResult::create(text, OK);
 			}
 		}
+	}
+	if (parsed.error == OK && parsed.documents.size() > 1) {
+		return DataResult::create(Variant(), ERR_UNAVAILABLE, "This edit would write the file again and lose its other documents. Edit it in the script editor.");
 	}
 	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, true);
 	if (result->is_ok()) {

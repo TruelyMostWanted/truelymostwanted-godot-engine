@@ -267,25 +267,34 @@ String _ini_reorder(const INILines &p_lines, const Vector<INIBlock> &p_blocks, i
 
 // The patched text, or an empty String when the edit has no line patch.
 String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const Variant &p_tree, const Ref<Resource> &p_options) {
-	if (p_tree.get_type() != Variant::DICTIONARY || p_edit.path.is_empty() || p_edit.path.size() > 2) {
+	if (p_tree.get_type() != Variant::DICTIONARY || p_edit.path.is_empty()) {
 		return String();
 	}
 	const Dictionary tree = p_tree;
 	INILines lines(p_text);
-	const bool is_section = p_edit.path.size() == 1 && Variant(tree.get(p_edit.path[0], Variant())).get_type() == Variant::DICTIONARY;
+	// A section `[a/b]` is nested in the tree: its path is `a`, `b`; its header names the whole path joined with `/`.
+	Variant node = tree;
+	for (const String &segment : p_edit.path) {
+		node = node.get_type() == Variant::DICTIONARY ? Dictionary(node).get(segment, Variant()) : Variant();
+	}
 	const bool adds = p_edit.action == EditorDataFormat::ACTION_ADD_VALUE;
+	const bool is_section = !adds && node.get_type() == Variant::DICTIONARY;
 	// The key level the edit works on: a section name and a key, or a root key.
-	const bool in_section = adds ? p_edit.path.size() == 1 : p_edit.path.size() == 2;
-	const bool on_section = !adds && is_section;
+	const bool in_section = adds || p_edit.path.size() >= 2;
+	const String section_name = String("/").join(adds ? p_edit.path : p_edit.path.slice(0, p_edit.path.size() - 1));
+	const bool on_section = is_section;
+	if (on_section && p_edit.path.size() != 1) {
+		return String(); // A nested section: left to the merge.
+	}
 
 	if (adds) {
 		const String value = _ini_value_text(p_edit.value, p_options);
-		const bool section_ok = p_edit.path.size() == 1 && tree.get(p_edit.path[0], Variant()).get_type() == Variant::DICTIONARY;
+		const bool section_ok = node.get_type() == Variant::DICTIONARY;
 		if (value.is_empty() || p_edit.key.is_empty() || !section_ok || p_edit.index >= 0) {
 			return String();
 		}
 		int from, to, header;
-		_ini_range(lines, p_edit.path[0], true, from, to, header);
+		_ini_range(lines, section_name, true, from, to, header);
 		Vector<INIBlock> keys;
 		_ini_keys(lines, from, to, keys);
 		const int at = keys.is_empty() ? from : keys[keys.size() - 1].end;
@@ -343,7 +352,7 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 	}
 
 	int from, to, header;
-	_ini_range(lines, in_section ? p_edit.path[0] : String(), in_section, from, to, header);
+	_ini_range(lines, section_name, in_section, from, to, header);
 	if (in_section && header < 0) {
 		return String();
 	}
