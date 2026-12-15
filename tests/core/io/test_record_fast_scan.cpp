@@ -33,10 +33,12 @@
 
 TEST_FORCE_LINK(test_record_fast_scan)
 
+#include "core/io/csv_format.h"
 #include "core/io/csv_reader.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/record_reader.h"
 #include "core/io/xml_reader.h"
 #include "tests/test_utils.h"
@@ -124,16 +126,10 @@ static Ref<DataTable> make_table(int p_rows) {
 TEST_CASE("[RecordReader][FastScan] Written tables read the same through the fast and the generic readers") {
 	// 3000 rows are far more than one read window (64 KiB) in every format: records meet the window end.
 	const Ref<DataTable> table = make_table(3000);
-	const Vector<String> extensions = { "csv", "json", "ini", "xml" };
-	for (const String &extension : extensions) {
-		const String path = TestUtils::get_temp_path("fast_scan_table." + extension);
-		REQUIRE(table->save(path) == OK);
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
-		const String text = file->get_as_text();
-		file.unref();
-		DirAccess::remove_absolute(path);
-		check_same("fast_scan_written." + extension, text);
-	}
+	// Only CSV and JSON have a row cursor; the text comes from the stringify functions (the table has no writer).
+	const Array rows = table->get_rows();
+	check_same("fast_scan_written.csv", CSV::stringify(rows));
+	check_same("fast_scan_written.json", JSON::stringify(rows, "", true, true));
 }
 
 TEST_CASE("[RecordReader][FastScan] Shapes the generic readers handle are the same through the fast readers") {

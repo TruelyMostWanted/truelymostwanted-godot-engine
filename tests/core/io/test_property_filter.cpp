@@ -296,7 +296,7 @@ TEST_CASE("[PropertyFilter] The filter applies to Dictionary records and to a gi
 	REQUIRE(table.is_valid());
 	CHECK(column_names(table) == PackedStringArray({ "c", "a" }));
 	CHECK(table->get_cell(1, 0) == Variant(3.5));
-	const Ref<DataLayout> schema = DataLayout::create_from_class(make_holders());
+	const Ref<DataLayout> schema = DataLayout::create_from_array(make_holders());
 	REQUIRE(schema.is_valid());
 	table = DataTable::create_from_array(make_holders(), schema, make_options(PackedStringArray({ "hp", "title" })));
 	REQUIRE(table.is_valid());
