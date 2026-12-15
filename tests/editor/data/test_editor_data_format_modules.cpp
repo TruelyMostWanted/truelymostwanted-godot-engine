@@ -272,17 +272,252 @@ struct CommentSample {
 	const char *leaf; // set_value and remove.
 	const char *renamed; // rename.
 	const char *container; // add_value and add_container.
+	const char *expected[6]; // The text after each action, in the order of the list below.
 };
 
 static const CommentSample comment_samples[] = {
-	{ "INI", "; TOP\n\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core" },
-	{ "CFG", "; TOP\n\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core" },
-	{ "XML", "<!-- TOP -->\n\n<root>\n  <name id=\"a\">knight</name>\n  <hp>12</hp>\n  <!-- NEAR -->\n  <stats>7</stats>\n</root>\n<!-- END -->\n", "children/1", "children/0/attributes/id", "children" },
+	{ "INI", "; TOP\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core", { "; TOP\n"
+																															   "[core]\n"
+																															   "name=99\n"
+																															   "hp   =   12\n"
+																															   "; NEAR\n"
+																															   "[extra]\n"
+																															   "x=1\n"
+																															   "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "name=\"knight\"\n"
+																																	 "hp   =   12\n"
+																																	 "added=5\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "name=\"knight\"\n"
+																																	 "hp   =   12\n"
+																																	 "[core/box]\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "renamed=knight\n"
+																																	 "hp   =   12\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "hp   =   12\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "hp   =   12\n"
+																																	 "name=\"knight\"\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n" } },
+	{ "CFG", "; TOP\n[core]\nname=\"knight\"\nhp   =   12\n; NEAR\n[extra]\nx=1\n; END\n", "core/name", "core/name", "core", { "; TOP\n"
+																															   "[core]\n"
+																															   "name=\"99\"\n"
+																															   "hp   =   12\n"
+																															   "; NEAR\n"
+																															   "[extra]\n"
+																															   "x=1\n"
+																															   "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "name=\"knight\"\n"
+																																	 "hp   =   12\n"
+																																	 "added=\"5\"\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "name=\"knight\"\n"
+																																	 "hp   =   12\n"
+																																	 "box={}\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "renamed=\"knight\"\n"
+																																	 "hp   =   12\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "hp   =   12\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n",
+																																	 "; TOP\n"
+																																	 "[core]\n"
+																																	 "hp   =   12\n"
+																																	 "name=\"knight\"\n"
+																																	 "; NEAR\n"
+																																	 "[extra]\n"
+																																	 "x=1\n"
+																																	 "; END\n" } },
+	{ "XML", "<!-- TOP -->\n<root>\n  <name id=\"a\">knight</name>\n  <hp>12</hp>\n  <!-- NEAR -->\n  <stats>7</stats>\n</root>\n<!-- END -->\n", "children/1", "children/0/attributes/id", "children", { "<!-- TOP -->\n"
+																																																		  "<root>\n"
+																																																		  "  <name id=\"a\">99</name>\n"
+																																																		  "  <hp>12</hp>\n"
+																																																		  "  <!-- NEAR -->\n"
+																																																		  "  <stats>7</stats>\n"
+																																																		  "</root>\n"
+																																																		  "<!-- END -->\n",
+																																																				"<!-- TOP -->\n"
+																																																				"<root>\n"
+																																																				"  <name id=\"a\">knight</name>\n"
+																																																				"  <hp>12</hp>\n"
+																																																				"  <!-- NEAR -->\n"
+																																																				"  <stats>7</stats>\n"
+																																																				"  <added/>\n"
+																																																				"</root>\n"
+																																																				"<!-- END -->\n",
+																																																				"<!-- TOP -->\n"
+																																																				"<root>\n"
+																																																				"  <name id=\"a\">knight</name>\n"
+																																																				"  <hp>12</hp>\n"
+																																																				"  <!-- NEAR -->\n"
+																																																				"  <stats>7</stats>\n"
+																																																				"  <box/>\n"
+																																																				"</root>\n"
+																																																				"<!-- END -->\n",
+																																																				"<!-- TOP -->\n"
+																																																				"<root>\n"
+																																																				"  <name renamed=\"a\">knight</name>\n"
+																																																				"  <hp>12</hp>\n"
+																																																				"  <!-- NEAR -->\n"
+																																																				"  <stats>7</stats>\n"
+																																																				"</root>\n"
+																																																				"<!-- END -->\n",
+																																																				"<!-- TOP -->\n"
+																																																				"<root>\n"
+																																																				"  <name id=\"a\">knight</name>\n"
+																																																				"  <!-- NEAR -->\n"
+																																																				"  <stats>7</stats>\n"
+																																																				"</root>\n"
+																																																				"<!-- END -->\n",
+																																																				"<!-- TOP -->\n"
+																																																				"<root>\n"
+																																																				"  <hp>12</hp>\n"
+																																																				"  <name id=\"a\">knight</name>\n"
+																																																				"  <!-- NEAR -->\n"
+																																																				"  <stats>7</stats>\n"
+																																																				"</root>\n"
+																																																				"<!-- END -->\n" } },
 #ifdef MODULE_TOML_ENABLED
-	{ "TOML", "# TOP\n\nname = \"knight\"\nhp   =   12\n\n[stats]\n# NEAR\natk = 5\n# END\n", "name", "name", "" },
+	{ "TOML", "# TOP\nname = \"knight\"\nhp   =   12\n\n[stats]\n# NEAR\natk = 5\n# END\n", "name", "name", "", { "# TOP\n"
+																												  "name = \"99\"\n"
+																												  "hp   =   12\n"
+																												  "\n"
+																												  "[stats]\n"
+																												  "# NEAR\n"
+																												  "atk = 5\n"
+																												  "# END\n",
+																														"# TOP\n"
+																														"name = \"knight\"\n"
+																														"hp   =   12\n"
+																														"added = \"5\"\n"
+																														"\n"
+																														"[stats]\n"
+																														"# NEAR\n"
+																														"atk = 5\n"
+																														"# END\n",
+																														"# TOP\n"
+																														"name = \"knight\"\n"
+																														"hp   =   12\n"
+																														"\n"
+																														"[stats]\n"
+																														"# NEAR\n"
+																														"atk = 5\n"
+																														"[box]\n"
+																														"# END\n",
+																														"# TOP\n"
+																														"renamed = \"knight\"\n"
+																														"hp   =   12\n"
+																														"\n"
+																														"[stats]\n"
+																														"# NEAR\n"
+																														"atk = 5\n"
+																														"# END\n",
+																														"# TOP\n"
+																														"hp   =   12\n"
+																														"\n"
+																														"[stats]\n"
+																														"# NEAR\n"
+																														"atk = 5\n"
+																														"# END\n",
+																														"hp   =   12\n"
+																														"# TOP\n"
+																														"name = \"knight\"\n"
+																														"\n"
+																														"[stats]\n"
+																														"# NEAR\n"
+																														"atk = 5\n"
+																														"# END\n" } },
 #endif // MODULE_TOML_ENABLED
 #ifdef MODULE_YAML_ENABLED
-	{ "YAML", "# TOP\n\nname: knight\nhp:   12\nstats:\n  # NEAR\n  atk: 5\n# END\n", "name", "name", "" },
+	{ "YAML", "# TOP\nname: knight\nhp:   12\nstats:\n  # NEAR\n  atk: 5\n# END\n", "name", "name", "", { "# TOP\n"
+																										  "name: \"99\"\n"
+																										  "hp:   12\n"
+																										  "stats:\n"
+																										  "  # NEAR\n"
+																										  "  atk: 5\n"
+																										  "# END\n",
+																												"# TOP\n"
+																												"name: knight\n"
+																												"hp:   12\n"
+																												"stats:\n"
+																												"  # NEAR\n"
+																												"  atk: 5\n"
+																												"added: \"5\"\n"
+																												"# END\n",
+																												"# TOP\n"
+																												"name: knight\n"
+																												"hp:   12\n"
+																												"stats:\n"
+																												"  # NEAR\n"
+																												"  atk: 5\n"
+																												"box: {}\n"
+																												"# END\n",
+																												"# TOP\n"
+																												"renamed: knight\n"
+																												"hp:   12\n"
+																												"stats:\n"
+																												"  # NEAR\n"
+																												"  atk: 5\n"
+																												"# END\n",
+																												"# TOP\n"
+																												"hp:   12\n"
+																												"stats:\n"
+																												"  # NEAR\n"
+																												"  atk: 5\n"
+																												"# END\n",
+																												"hp:   12\n"
+																												"# TOP\n"
+																												"name: knight\n"
+																												"stats:\n"
+																												"  # NEAR\n"
+																												"  atk: 5\n"
+																												"# END\n" } },
 #endif // MODULE_YAML_ENABLED
 };
 
@@ -330,14 +565,12 @@ TEST_CASE("[EditorDataFormat][Modules] Comments outside an edit survive every ed
 			REQUIRE(result->get_error() == OK);
 			const String patched = result->get_value();
 			CHECK(result->get_warnings().is_empty());
-			CHECK(patched.contains("TOP"));
-			CHECK(patched.contains("NEAR"));
-			CHECK(patched.contains("END"));
-			CHECK(format->get_tree_from_text(patched).get_type() != Variant::NIL);
-			if (action == "add_value") {
-				CHECK(patched.contains("added"));
-				CHECK(patched.contains("   12") == text.contains("   12")); // The spacing of a line the edit did not touch.
+			int index = 0;
+			while (index < 6 && action != actions[index]) {
+				index++;
 			}
+			CHECK(patched == String(sample.expected[index])); // The edit, and every comment and line it did not touch as it was.
+			CHECK(format->get_tree_from_text(patched).get_type() != Variant::NIL);
 		}
 	}
 }

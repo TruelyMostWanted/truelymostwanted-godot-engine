@@ -399,10 +399,15 @@ static String _line_key(const String &p_line, DataTextEdit::CommentStyle p_style
 				key += p_line[++i];
 			} else if (c == quote) {
 				quote = 0;
+				if (p_style == DataTextEdit::COMMENTS_INI) {
+					key = key.substr(0, key.length() - 1);
+				}
 			}
 		} else if (c == '"' || c == '\'') {
 			quote = c;
-			key += c;
+			if (p_style != DataTextEdit::COMMENTS_INI) {
+				key += c; // INI writes a value without quotes where it can: `a="b"` and `a=b` read the same.
+			}
 		} else if ((p_style == DataTextEdit::COMMENTS_SEMICOLON && c == ';') ||
 				(p_style == DataTextEdit::COMMENTS_INI && (c == ';' || c == '#')) ||
 				(p_style == DataTextEdit::COMMENTS_HASH && c == '#' && previous <= ' ')) {
@@ -556,8 +561,7 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 		last = anchor;
 	}
 
-	// The lines above old data line `p_data` that stay when the line goes: the ones above the comment lines that touch it.
-	// A comment line (not a blank one) directly above a line describes it and goes with it.
+	// The comment and blank lines of a removed line stay: they go with the next line that stays (a comment outside the edit survives).
 	LocalVector<bool> old_kept;
 	LocalVector<bool> orphans_done;
 	old_kept.resize(n);
@@ -570,11 +574,7 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 		return p_data > 0 ? old_data[p_data - 1] + 1 : 0;
 	};
 	const auto orphans_end = [&](int p_data) {
-		int k = old_data[p_data];
-		while (k > run_start(p_data) && !old_lines[k - 1].strip_edges().is_empty()) {
-			k--;
-		}
-		return k;
+		return old_data[p_data]; // All the lines above the removed line.
 	};
 
 	Vector<String> out;
