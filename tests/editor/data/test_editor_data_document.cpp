@@ -50,10 +50,11 @@ TEST_FORCE_LINK(test_editor_data_document)
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
 
-#include "modules/modules_enabled.gen.h" // For toml, yaml.
+#include "modules/modules_enabled.gen.h" // For json, toml, yaml.
 
 namespace TestEditorDataDocument {
 
+#ifdef MODULE_JSON_ENABLED
 static Ref<JSON> make_json(const String &p_text, const String &p_path) {
 	Ref<JSON> json;
 	json.instantiate();
@@ -271,6 +272,8 @@ TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is 
 	memdelete(undo_redo);
 }
 
+#endif // MODULE_JSON_ENABLED
+
 TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quoted # are not") {
 	CHECK(EditorDataDocument::count_comments("# head\nhp = 100 # health\nname = \"a # b\"\n", "TOML") == 2);
 	CHECK(EditorDataDocument::count_comments("# head\nlist:\n  - a # one\nurl: x#y\n", "YML") == 2);
@@ -285,6 +288,7 @@ TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quo
 	CHECK(document->get_comments_lost_by_dock_edit() == 0); // JSON keeps its text: no question.
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[EditorDataDocument] A reload from disk ends the history and announces the new text (#871)") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
@@ -313,6 +317,22 @@ TEST_CASE("[EditorDataDocument] A reload from disk ends the history and announce
 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
+}
+
+TEST_CASE("[EditorDataDocument] A JSON file read again from disk keeps the layout of its text (#879)") {
+	const String path = TestUtils::get_temp_path("document_reload_layout.json");
+	const auto store = [&](const String &p_text) {
+		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(disk.is_valid());
+		disk->store_string(p_text);
+	};
+	store("{ \"a\":1 }");
+	const Ref<JSON> json = make_json("{ \"a\":1 }", path);
+	store("{ \"b\" : [1,2],\n\"a\":2 }\n");
+	EditorDataDocument::reload_from_disk(json);
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == "{ \"b\" : [1,2],\n\"a\":2 }\n");
+	CHECK(int(Dictionary(json->get_data())["a"]) == 2);
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[EditorDataDocument] Edit Mode is announced; a refusal names the line of the error (#871)") {
@@ -797,6 +817,7 @@ TEST_CASE("[EditorDataDocument] YAML with several documents is no table, also as
 	CHECK(FileDataTable::find(file).is_empty());
 }
 #endif // MODULE_YAML_ENABLED
+#endif // MODULE_JSON_ENABLED
 } // namespace TestEditorDataDocument
 
 #endif // TOOLS_ENABLED

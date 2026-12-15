@@ -39,6 +39,7 @@
 #include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_transfer_style.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/node_records_dialog.h"
 #include "editor/editor_node.h"
@@ -800,7 +801,7 @@ void DataSerializeAsDialog::_write() {
 		const Ref<Resource> written_resource = ResourceLoader::load(written[0]);
 		if (written_resource.is_valid()) {
 			if (written_resource->editor_can_reload_from_file()) {
-				written_resource->reload_from_file(); // A cached copy would show the text before the write.
+				EditorDataDocument::reload_from_disk(written_resource); // A cached copy would show the text before the write.
 			}
 			EditorNode::get_singleton()->edit_resource(written_resource);
 		}

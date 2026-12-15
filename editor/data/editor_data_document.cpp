@@ -775,7 +775,7 @@ bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, cons
 	if (refusal.is_empty()) {
 		return false;
 	}
-	if (EditorNode::get_singleton()) {
+	if (EditorNode::get_singleton() && EditorNode::get_singleton()->get_gui_base()->is_inside_tree()) { // Not while the editor is torn down.
 		// Ctrl+S saves the script and then everything else, so the same file is refused more than once.
 		const Window *open = EditorNode::get_singleton()->get_last_exclusive_window();
 		const AcceptDialog *dialog = Object::cast_to<AcceptDialog>(open);
@@ -840,7 +840,12 @@ void EditorDataDocument::reloaded() {
 
 void EditorDataDocument::reload_from_disk(const Ref<Resource> &p_resource) {
 	ERR_FAIL_COND(p_resource.is_null());
-	p_resource->reload_from_file();
+	const String path = p_resource->get_path();
+	if (Object::cast_to<JSON>(p_resource.ptr()) && FileAccess::exists(path)) {
+		set_text_of(p_resource, FileAccess::get_file_as_string(path)); // Godot's reload copies the data only: the layout of the text would be lost.
+	} else {
+		p_resource->reload_from_file();
+	}
 	const Ref<EditorDataDocument> document = find(p_resource);
 	if (document.is_valid()) {
 		document->reloaded(); // The data docks and the Inspector preview show the disk state.

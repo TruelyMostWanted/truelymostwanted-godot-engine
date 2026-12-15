@@ -2111,7 +2111,8 @@ void DocumentEditorContainer::_menu_option(int p_option) {
 				}
 
 				EditorNode::get_singleton()->push_item(resource.ptr());
-				EditorNode::get_singleton()->save_resource_as(resource);
+				// Truely (#879): a JSON file starts in its own folder, as the text files above.
+				EditorNode::get_singleton()->save_resource_as(resource, EditorDataDocument::is_data_file(resource) && resource->get_path().is_resource_file() ? resource->get_path().get_base_dir() : String());
 
 				if (scr.is_valid()) {
 					update_docs_from_script(scr);
@@ -2958,10 +2959,10 @@ void DocumentEditorContainer::apply_scripts() const {
 		if (!seb) {
 			continue;
 		}
-
 		if (EditorDataDocument::is_data_file(seb->get_edited_resource()) && !seb->is_unsaved()) {
 			continue; // Truely (#879): a final newline would mark a data file that nobody edited as unsaved.
 		}
+
 		_auto_format_text(seb);
 		if (TextEditorBase *teb = Object::cast_to<TextEditorBase>(seb)) {
 			teb->insert_final_newline();
@@ -3142,7 +3143,7 @@ Error DocumentEditorContainer::close_file(const String &p_file) {
 		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(i));
 		if (seb && seb->get_edited_resource()->get_path() == p_file) {
 			if (seb->is_unsaved()) {
-				seb->get_edited_resource()->reload_from_file();
+				EditorDataDocument::reload_from_disk(seb->get_edited_resource()); // Truely (#879): JSON keeps the layout of its text.
 			}
 			_close_tab(i, false);
 			return OK;
