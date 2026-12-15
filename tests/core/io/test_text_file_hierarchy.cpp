@@ -330,6 +330,98 @@ TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a
 	DirAccess::remove_absolute(path);
 }
 
+static const Vector<uint8_t> NOT_UTF8 = { 'a', ';', 0xE9, 0x28, 0xFF, '\n' }; // Text of an old Windows encoding.
+
+TEST_CASE("[TextFile] A file that could not be read is never overwritten (#879)") {
+	const String path = TestUtils::get_temp_path("text_file_unread.hooked");
+	const String other = TestUtils::get_temp_path("text_file_unread_copy.hooked");
+	Ref<HookedTextFile> file;
+	file.instantiate();
+	store_bytes(path, NOT_UTF8);
+	ERR_PRINT_OFF;
+	CHECK(file->load(path) == ERR_INVALID_DATA);
+	CHECK(file->save(path) != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == NOT_UTF8);
+	// A new text does not make the file read, nor does another file or another way to write the path.
+	file->set_text("typed");
+	CHECK(file->save(path) != OK);
+	CHECK(file->save(path.get_base_dir().path_join("./" + path.get_file())) != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == NOT_UTF8);
+	CHECK(file->save(other) == OK);
+	CHECK(FileAccess::get_file_as_string(other) == "typed");
+	CHECK(file->load(other) == OK);
+	CHECK(file->save(path) != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == NOT_UTF8);
+	Ref<ResourceFormatSaverTextData> saver;
+	saver.instantiate("HookedTextFile", Vector<String>({ "hooked" }));
+	CHECK(saver->save(file, path) != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == NOT_UTF8);
+	ERR_PRINT_ON;
+
+	// Converted and read again: saving works.
+	store_bytes(path, String("a;b").to_utf8_buffer());
+	CHECK(file->load(path) == OK);
+	file->set_text("a;c");
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == "a;c");
+
+	// An empty file was read. A file that is missing, or was deleted since, is new.
+	store_bytes(path, Vector<uint8_t>());
+	CHECK(file->load(path) == OK);
+	CHECK(file->save(path) == OK);
+	store_bytes(path, NOT_UTF8);
+	ERR_PRINT_OFF;
+	CHECK(file->load(path) == ERR_INVALID_DATA);
+	DirAccess::remove_absolute(path);
+	CHECK(file->load(path) != OK);
+	ERR_PRINT_ON;
+	file->set_text("new");
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == "new");
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(other);
+}
+
+TEST_CASE("[TextFile] The editor keeps an unread file safe until a reload reads it (#879)") {
+	GDREGISTER_CLASS(HookedTextFile);
+	Ref<ResourceFormatLoaderTextData> loader;
+	loader.instantiate("HookedTextFile", Vector<String>({ "hooked" }));
+	const String path = TestUtils::get_temp_path("text_file_unread_editor.hooked");
+	const bool hint_before = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	store_bytes(path, NOT_UTF8);
+	ERR_PRINT_OFF;
+	const Ref<TextFile> file = loader->load(path, path);
+	REQUIRE(file.is_valid());
+	file->set_path_cache(path); // As ResourceLoader does.
+	CHECK(file->save(path) != OK);
+	// CACHE_MODE_REPLACE reads the file again and copies it into the resource.
+	const Ref<TextFile> again = loader->load(path, path);
+	REQUIRE(again.is_valid());
+	file->set_text("typed");
+	CHECK(file->copy_from(again) == OK);
+	CHECK(file->get_text().is_empty());
+	CHECK(file->get_error_message().contains("UTF-8"));
+	CHECK(file->save(path) != OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == NOT_UTF8);
+	ERR_PRINT_ON;
+
+	store_bytes(path, String("good").to_utf8_buffer());
+	SUBCASE("reload_from_file()") {
+		file->reload_from_file();
+	}
+	SUBCASE("copy_from()") {
+		CHECK(file->copy_from(loader->load(path, path)) == OK);
+	}
+	CHECK(file->get_text() == "good");
+	CHECK(file->get_error_message().is_empty());
+	file->set_text("edited");
+	CHECK(file->save(path) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == "edited");
+	Engine::get_singleton()->set_editor_hint(hint_before);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[TextValues] A tree is read-only down to its leaves (#879)") {
 	Dictionary shared;
 	shared["x"] = 1;

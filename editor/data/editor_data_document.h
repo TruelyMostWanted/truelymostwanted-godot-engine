@@ -212,6 +212,8 @@ public:
 	// commit what they hold), writes the text to the path of the file, calls mark_saved() and emits `saved`. Refused
 	// without a path.
 	Error save();
+	// Shows why `p_path` is not saved: it holds a text file that could not be read (TextFile::get_save_refusal()). False when that is not the reason.
+	static bool show_save_refusal(const Ref<Resource> &p_resource, const String &p_path);
 	// Saves every document with unsaved edits and a path; returns how many were written.
 	static int save_all();
 	// The paths of the documents with unsaved edits, for the question before quitting.

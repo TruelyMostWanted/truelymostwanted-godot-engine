@@ -41,6 +41,11 @@ class TextFile : public Resource {
 
 private:
 	String path;
+	// The files this resource tried to read and could not, with their full path. save() never overwrites them: the text is not theirs.
+	PackedStringArray unread_paths;
+
+	int _find_unread_path(const String &p_path) const;
+	Error _read_text(const String &p_path);
 
 protected:
 	String text;
@@ -61,6 +66,8 @@ public:
 	virtual String get_text() const;
 	virtual void set_text(const String &p_code);
 	virtual void reload_from_file() override;
+	// Also takes over what is no property: the text of a plain TextFile, the error and the files that could not be read.
+	virtual Error copy_from(const Ref<Resource> &p_resource) override;
 
 	void set_file_path(const String &p_path) { path = p_path; }
 	String get_file_path() const { return path; }
@@ -70,8 +77,11 @@ public:
 	// Reads the file into the text (like ConfigFile.load(); no resource cache, resource_path unchanged). The data
 	// files parse it.
 	virtual Error load(const String &p_path);
-	// Writes the text to a file. The data files write their kept text or their data.
+	// Writes the text to a file. The data files write their kept text or their data. A file that load() could not read is not
+	// overwritten until it was read.
 	virtual Error save(const String &p_path);
+	// Why save() refuses `p_path`, empty when it does not. Not bound.
+	String get_save_refusal(const String &p_path) const;
 
 	// The error of the last read or parse: empty message when there was none; the line is 1-based, 0 = unknown.
 	String get_error_message() const { return error_message; }

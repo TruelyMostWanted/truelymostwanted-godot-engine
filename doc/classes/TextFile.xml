@@ -58,6 +58,7 @@
 			<param index="0" name="path" type="String" />
 			<description>
 				Writes the file at [param path]. The extension must be one of the file type ([code].txt[/code] and [code].log[/code] for [TextFile], the own extensions for a data file), else [constant ERR_FILE_UNRECOGNIZED] is returned.
+				A file that [method load] or [method load_text] could not read (for example because it is not valid UTF-8) is never overwritten: saving to its path returns [constant ERR_FILE_CANT_WRITE] until the file was read. Convert the file to UTF-8 and load it again, or save to another path.
 			</description>
 		</method>
 		<method name="set_text">

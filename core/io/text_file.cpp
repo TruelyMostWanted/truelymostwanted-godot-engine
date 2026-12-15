@@ -30,6 +30,8 @@
 
 #include "text_file.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -49,14 +51,34 @@ void TextFile::set_text(const String &p_code) {
 }
 
 void TextFile::reload_from_file() {
-	load_text(path);
+	// `path` is empty when the file was never read, and old after the file was moved.
+	const String resource_path = get_path();
+	load_text(resource_path.is_empty() || resource_path.contains("::") ? path : resource_path);
+}
+
+Error TextFile::copy_from(const Ref<Resource> &p_resource) {
+	const Error err = Resource::copy_from(p_resource);
+	const Ref<TextFile> other = p_resource;
+	if (err != OK || other.is_null()) {
+		return err;
+	}
+	const String other_text = other->get_text();
+	if (get_text() != other_text) {
+		set_text(other_text);
+	}
+	path = other->path;
+	unread_paths = other->unread_paths;
+	error_message = other->error_message;
+	error_line = other->error_line;
+	error_column = other->error_column;
+	return OK;
 }
 
 void TextFile::warn_embedded(const String &p_file, const String &p_type, bool p_saving) {
 	WARN_PRINT(vformat("'%s' %s a %s inside the resource file. Text files belong in their own file: save it as its own file (for example .json or .csv) and reference it by path.", p_file, p_saving ? "saves" : "stores", p_type));
 }
 
-Error TextFile::load_text(const String &p_path) {
+Error TextFile::_read_text(const String &p_path) {
 	// Stays when the file cannot be read; a text that was read clears it.
 	_clear_error();
 	error_message = vformat("Cannot read \"%s\".", p_path);
@@ -86,7 +108,43 @@ Error TextFile::load_text(const String &p_path) {
 		set_last_modified_time(FileAccess::get_modified_time(path));
 	}
 #endif // TOOLS_ENABLED
+	return OK;
+}
+
+Error TextFile::load_text(const String &p_path) {
+	const Error err = _read_text(p_path);
+	const int unread = _find_unread_path(p_path);
+	if (err != OK) {
+		if (unread < 0 && FileAccess::exists(p_path)) {
+			unread_paths.push_back(ProjectSettings::get_singleton()->globalize_path(p_path).simplify_path());
+		}
+		return err;
+	}
+	if (unread >= 0) {
+		unread_paths.remove_at(unread);
+	}
 	return _text_changed();
+}
+
+int TextFile::_find_unread_path(const String &p_path) const {
+	if (unread_paths.is_empty()) {
+		return -1;
+	}
+	const String full_path = ProjectSettings::get_singleton()->globalize_path(p_path).simplify_path();
+	const Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	for (int i = 0; i < unread_paths.size(); i++) {
+		if (unread_paths[i] == full_path || dir->is_equivalent(unread_paths[i], full_path)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+String TextFile::get_save_refusal(const String &p_path) const {
+	if (_find_unread_path(p_path) < 0 || !FileAccess::exists(p_path)) {
+		return String();
+	}
+	return vformat(RTR("\"%s\" could not be read, so it is not overwritten. Convert the file to UTF-8 and reload it, or save to another path."), p_path);
 }
 
 void TextFile::_clear_error() {
@@ -100,6 +158,8 @@ Error TextFile::load(const String &p_path) {
 }
 
 Error TextFile::save(const String &p_path) {
+	const String refusal = get_save_refusal(p_path);
+	ERR_FAIL_COND_V_MSG(!refusal.is_empty(), ERR_FILE_CANT_WRITE, refusal);
 	Error err = OK;
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't open '%s' for writing (in exported projects, res:// is read-only: use user://).", p_path));

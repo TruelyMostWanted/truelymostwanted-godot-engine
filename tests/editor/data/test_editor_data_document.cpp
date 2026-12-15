@@ -571,6 +571,48 @@ TEST_CASE("[EditorDataDocument] Save is refused for a file without a path (#871 
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[EditorDataDocument] Save keeps a file that could not be read until a reload reads it (#879)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	const String path = "user://test_document_unread.csv";
+	const auto store = [&](const Vector<uint8_t> &p_bytes) {
+		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(disk.is_valid());
+		disk->store_buffer(p_bytes);
+	};
+	const Vector<uint8_t> not_utf8 = { 'n', '\n', 0xE9, 0x28, 0xFF, '\n' };
+	store(not_utf8);
+	Ref<TextFile> file;
+	file.instantiate();
+	file->set_path_cache(path);
+	ERR_PRINT_OFF;
+	CHECK(file->load(path) == ERR_INVALID_DATA);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(file);
+	REQUIRE(document.is_valid());
+	CHECK(document->has_error());
+	document->mark_saved();
+	CHECK(document->save() != OK);
+	REQUIRE(document->commit_text("n\ntyped\n"));
+	CHECK(document->save() != OK);
+	CHECK(EditorDataDocument::save_all() == 0);
+	ERR_PRINT_ON;
+	CHECK(document->is_unsaved());
+	CHECK(FileAccess::get_file_as_bytes(path) == not_utf8);
+
+	store({ 'n', '\n', '1', '\n' });
+	EditorDataDocument::reload_from_disk(file);
+	CHECK(document->get_text() == "n\n1\n");
+	CHECK_FALSE(document->has_error());
+	REQUIRE(document->commit_text("n\n2\n"));
+	CHECK(document->save() == OK);
+	CHECK_FALSE(document->is_unsaved());
+	CHECK(FileAccess::get_file_as_bytes(path) == Vector<uint8_t>({ 'n', '\n', '2', '\n' }));
+
+	DirAccess::remove_absolute(path);
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 static int changed_count = 0;
 
 static void count_changed() {

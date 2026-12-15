@@ -1766,7 +1766,10 @@ void DocumentEditorContainer::_file_dialog_action(const String &p_file) {
 				Error err = _save_text_file(resource, path);
 
 				if (err != OK) {
-					EditorNode::get_singleton()->show_warning(TTR("Error saving file!"));
+					const Ref<TextFile> refused = resource;
+					if (refused.is_null() || refused->get_save_refusal(path).is_empty()) {
+						EditorNode::get_singleton()->show_warning(TTR("Error saving file!"));
+					}
 					return;
 				}
 
@@ -2480,18 +2483,11 @@ Error DocumentEditorContainer::_save_text_file(Ref<TextFile> p_text_file, const 
 	Ref<TextFile> sqscr = p_text_file;
 	ERR_FAIL_COND_V(sqscr.is_null(), ERR_INVALID_PARAMETER);
 
-	String source = sqscr->get_text();
-
-	Error err;
-	{
-		Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-
-		ERR_FAIL_COND_V_MSG(err, err, "Cannot save text file '" + p_path + "'.");
-
-		file->store_string(source);
-		if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-			return ERR_CANT_CREATE;
-		}
+	// TextFile writes the file, so one rule holds everywhere: a file that could not be read is not overwritten (#879).
+	const Error err = sqscr->save(p_path);
+	if (err != OK) {
+		EditorDataDocument::show_save_refusal(sqscr, p_path);
+		return err;
 	}
 
 	if (ResourceSaver::get_timestamp_on_save()) {

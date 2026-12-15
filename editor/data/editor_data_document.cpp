@@ -683,7 +683,13 @@ Error EditorDataDocument::save() {
 	ERR_FAIL_COND_V_MSG(!_has_own_path(), ERR_FILE_BAD_PATH, "EditorDataDocument: the file has no path to save to.");
 	emit_signal(SNAME("flush_requested"));
 	Error err = OK;
-	{
+	if (TextFile *text_file = Object::cast_to<TextFile>(file.ptr())) {
+		err = text_file->save(path);
+		if (err != OK) {
+			show_save_refusal(file, path);
+			return err;
+		}
+	} else {
 		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE, &err);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the data file '%s'.", path));
 		disk->store_string(get_text());
@@ -700,6 +706,15 @@ Error EditorDataDocument::save() {
 	mark_saved();
 	emit_signal(SNAME("saved"));
 	return OK;
+}
+
+bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
+	const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr());
+	const String refusal = text_file ? text_file->get_save_refusal(p_path) : String();
+	if (!refusal.is_empty() && EditorNode::get_singleton()) {
+		EditorNode::get_singleton()->show_warning(refusal);
+	}
+	return !refusal.is_empty();
 }
 
 int EditorDataDocument::save_all() {
