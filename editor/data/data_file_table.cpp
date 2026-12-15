@@ -49,6 +49,7 @@
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/file_data_tree_model.h"
 #include "servers/subtitle/subtitle.h"
 
@@ -1093,25 +1094,11 @@ bool DataFileTable::can_open_automatically(const Ref<Resource> &p_resource) {
 }
 
 int64_t DataFileTable::get_max_file_size() {
-	const ProjectSettings *settings = ProjectSettings::get_singleton();
-	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
-	const int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
-	// Above the document limit a file gets no EditorDataDocument, so the docks could not even say it is too large.
-	const int64_t document_limit = DataTableLoadTask::get_document_limit();
-	return document_limit > 0 ? MIN(limit, document_limit) : limit;
+	return EditorDataDocument::get_max_file_size();
 }
 
 bool DataFileTable::is_too_large(const Ref<Resource> &p_resource) {
-	const TextDataFile *format = Object::cast_to<TextDataFile>(p_resource.ptr());
-	if (!format) {
-		return false;
-	}
-	const int64_t limit = get_max_file_size();
-	if (format->get_parsed_text().length() > limit) {
-		return true;
-	}
-	const String path = p_resource->get_path();
-	return path.is_resource_file() && FileAccess::exists(path) && FileAccess::get_size(path) > limit;
+	return EditorDataDocument::is_too_large(p_resource);
 }
 
 void DataFileTable::setup(const Ref<Resource> &p_resource, const Location &p_location) {

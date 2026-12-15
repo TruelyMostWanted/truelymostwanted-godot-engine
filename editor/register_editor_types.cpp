@@ -389,7 +389,7 @@ void register_editor_types() {
 	// DataTableSchema files; the editor validates data files that match their `file_patterns`.
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data_tables/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
 	// Fork: the largest data file the Tables and Tree docks read (#873).
-	GLOBAL_DEF(PropertyInfo(Variant::INT, DataFileTable::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), DataFileTable::DEFAULT_MAX_FILE_SIZE_MB);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, EditorDataDocument::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB);
 
 	GLOBAL_DEF("editor/naming/default_signal_callback_name", "_on_{node_name}_{signal_name}");
 	GLOBAL_DEF("editor/naming/default_signal_callback_to_self_name", "_on_{signal_name}");

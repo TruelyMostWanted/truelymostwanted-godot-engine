@@ -170,7 +170,7 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 	if (Object::cast_to<CSV>(text_file) || _file_extension(file) == "csv") {
 		return true; // A table whatever it holds: an empty or broken CSV says why.
 	}
-	if (DataFileTable::is_too_large(file)) {
+	if (EditorDataDocument::is_too_large(file)) {
 		return true; // The dock says that the file is too large, without reading it (#873).
 	}
 	const Ref<TextDataFile> data = make_data(file);
@@ -816,7 +816,7 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 		if (file.document != p_document) {
 			continue;
 		}
-		file.too_large = DataFileTable::is_too_large(file.file);
+		file.too_large = EditorDataDocument::is_too_large(file.file);
 		if (file.too_large) {
 			continue; // A notice only: _get_table() gives no table.
 		}
@@ -898,7 +898,7 @@ void FileDataTablesDock::edit(const Ref<TextFile> &p_file) {
 	file.document = document;
 	file.data = file_data;
 	file.history_id = EditorDataDocument::acquire_history(p_file);
-	file.too_large = DataFileTable::is_too_large(p_file);
+	file.too_large = EditorDataDocument::is_too_large(p_file);
 	if (!file.too_large) {
 		file.locations = DataFileTable::find_tables(file_data);
 	}
@@ -941,7 +941,7 @@ void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	p_file.table_id = String();
 	EditorDataDocument::release_history(p_file.history_id);
 	p_file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history of a binary file.
-	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > DataFileTable::get_max_file_size();
+	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > EditorDataDocument::get_max_file_size();
 	p_file.locations = p_file.too_large ? Vector<DataFileTable::Location>() : DataFileTable::find_tables(p_file.binary);
 	if (!p_file.locations.is_empty()) {
 		_open_table(p_file, p_file.locations[0]);
@@ -1300,7 +1300,7 @@ void FileDataTablesDock::_update_grid() {
 	if (file->too_large) {
 		const String path = _get_path(*file);
 		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(file->file->get_text().utf8().length());
-		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(DataFileTable::get_max_file_size()), DataFileTable::SETTING_MAX_FILE_SIZE), false);
+		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(EditorDataDocument::get_max_file_size()), EditorDataDocument::SETTING_MAX_FILE_SIZE), false);
 		return;
 	}
 	if (file->binary.is_valid()) {

@@ -182,13 +182,13 @@ TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too larg
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": 1}, {"id": 2}])", true) == OK);
-	CHECK_FALSE(DataFileTable::is_too_large(json));
+	CHECK_FALSE(EditorDataDocument::is_too_large(json));
 	// A JSON string as long as the limit: the text is one character over it.
-	const String big = "\"" + String("x").repeat(int(DataFileTable::get_max_file_size()) - 1) + "\"";
+	const String big = "\"" + String("x").repeat(int(EditorDataDocument::get_max_file_size()) - 1) + "\"";
 	REQUIRE(json->parse(big, true) == OK);
-	CHECK(DataFileTable::is_too_large(json));
+	CHECK(EditorDataDocument::is_too_large(json));
 	CHECK(FileDataTablesDock::can_show(json.ptr())); // A scalar, but the dock takes it to say it is too large.
-	CHECK_FALSE(DataFileTable::can_open_automatically(json));
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(json));
 }
 
 // Sets the size limit of the docks and puts the old value back at the end of the scope (REQUIRE ends a case early).
@@ -197,58 +197,58 @@ struct MaxFileSizeScope {
 	bool had = false;
 	explicit MaxFileSizeScope(const Variant &p_megabytes) {
 		ProjectSettings *settings = ProjectSettings::get_singleton();
-		had = settings->has_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
-		old = settings->get_setting(DataFileTable::SETTING_MAX_FILE_SIZE);
-		settings->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, p_megabytes);
+		had = settings->has_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE);
+		old = settings->get_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE);
+		settings->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, p_megabytes);
 	}
 	~MaxFileSizeScope() {
-		ProjectSettings::get_singleton()->set_setting(DataFileTable::SETTING_MAX_FILE_SIZE, had ? old : Variant());
+		ProjectSettings::get_singleton()->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, had ? old : Variant());
 	}
 };
 
 TEST_CASE("[FileDataTablesDock] The size limit is the Project Setting data_files/docks/max_file_size_mb") {
-	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
+	CHECK(EditorDataDocument::get_max_file_size() == int64_t(EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
 	Ref<JSON> json;
 	json.instantiate();
 	// 1.5 MiB of text: too large under a limit of 1 MiB, fine under 2 MiB.
 	REQUIRE(json->parse("\"" + String("x").repeat(1536 * 1024) + "\"", true) == OK);
 	{
 		MaxFileSizeScope scope(1);
-		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
-		CHECK(DataFileTable::is_too_large(json));
+		CHECK(EditorDataDocument::get_max_file_size() == 1024 * 1024);
+		CHECK(EditorDataDocument::is_too_large(json));
 	}
 	{
 		MaxFileSizeScope scope(2);
-		CHECK_FALSE(DataFileTable::is_too_large(json));
+		CHECK_FALSE(EditorDataDocument::is_too_large(json));
 	}
 	{
 		// Never above the document limit: a larger file has no document, so it would get no notice at all.
 		MaxFileSizeScope scope(4096);
 		const int64_t document_limit = DataTableLoadTask::get_document_limit();
-		CHECK(DataFileTable::get_max_file_size() == (document_limit > 0 ? document_limit : int64_t(4096) * 1024 * 1024));
+		CHECK(EditorDataDocument::get_max_file_size() == (document_limit > 0 ? document_limit : int64_t(4096) * 1024 * 1024));
 	}
 	{
 		// 0 and negative values count as 1 MiB: a careless value never turns the check off or makes every file too large.
 		MaxFileSizeScope scope(0);
-		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		CHECK(EditorDataDocument::get_max_file_size() == 1024 * 1024);
 		MaxFileSizeScope negative(-5);
-		CHECK(DataFileTable::get_max_file_size() == 1024 * 1024);
+		CHECK(EditorDataDocument::get_max_file_size() == 1024 * 1024);
 	}
-	CHECK(DataFileTable::get_max_file_size() == int64_t(DataFileTable::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
+	CHECK(EditorDataDocument::get_max_file_size() == int64_t(EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB) * 1024 * 1024);
 }
 
 TEST_CASE("[FileDataTablesDock] A one-record file opens as a table of one row") {
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"id": 1, "name": "solo"}])", true) == OK);
-	CHECK(DataFileTable::can_open_automatically(json));
+	CHECK(EditorDataDocument::can_open_automatically(json));
 	const Vector<DataFileTable::Location> locations = DataFileTable::find_tables(json);
 	REQUIRE(locations.size() == 1);
 	const Ref<DataFileTable> file = DataFileTable::create_for(json, locations[0]);
 	REQUIRE(file.is_valid());
 	CHECK(file->get_row_count() == 1);
 	REQUIRE(json->parse("[]", true) == OK);
-	CHECK_FALSE(DataFileTable::can_open_automatically(json)); // No record: the dock says that it holds no table.
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(json)); // No record: the dock says that it holds no table.
 }
 
 TEST_CASE("[FileDataTablesDock] The dock shows files that hold a table") {

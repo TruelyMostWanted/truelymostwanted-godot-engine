@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "core/string/localization_catalog.h"
 #include "editor/data/data_file_table.h"
 #include "editor/data/data_tree_adapter.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/inspector/csv_inspector_plugin.h"
@@ -148,11 +149,11 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	// The dock that opens with each file instead (EditorPlugin::handles()): the Tables dock for every table.
 	CHECK(FileDataTablesDock::can_show(data_csv.ptr()));
 	CHECK(FileDataTablesDock::can_show(translation_csv.ptr()));
-	CHECK(DataFileTable::can_open_automatically(xml));
-	CHECK(DataFileTable::can_open_automatically(json));
+	CHECK(EditorDataDocument::can_open_automatically(xml));
+	CHECK(EditorDataDocument::can_open_automatically(json));
 
 	// INI: the Tree dock for every INI file with a recognized path, never the Tables dock.
-	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(ini));
 	CHECK_FALSE_MESSAGE(FileDataTreeDock::can_open_automatically(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
 	CHECK(FileDataTreeDock::can_open_automatically(ini.ptr()));
@@ -161,7 +162,7 @@ TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the do
 	cfg.instantiate();
 	cfg->set_path_cache("res://override.cfg");
 	CHECK(FileDataTreeDock::can_open_automatically(cfg.ptr()));
-	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(cfg));
 	// JSON: a tree too, but table-shaped data opens in the Tables dock.
 	CHECK_FALSE(FileDataTreeDock::can_open_automatically(json.ptr()));
 }
