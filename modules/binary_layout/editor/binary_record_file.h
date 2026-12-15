@@ -34,24 +34,14 @@
 
 #include "core/io/resource_loader.h"
 
-// A binary layout file (`.bin`) in the editor (#873, T7 of #874): the Tables dock shows its records once a BinaryLayout is
-// assigned (#819); without one only its size. Editor only, internal. Loading it reads nothing: the records are read when
-// the dock asks for them, with the layout next to the file (`<name>_binary_layout.tres`, what Serialize As writes) or one
-// set with set_layout(). Edits change the records in memory; save_records() writes them all through BinaryRecordWriter
-// (a temp file, renamed on success), so a refused write never leaves a half file.
+// A binary layout file (`.bin`) in the editor (#873, T7 of #874): the file and its BinaryLayout, nothing more. Loading it reads
+// nothing. The layout is the one next to the file (`<name>_binary_layout.tres`, what Serialize As writes) or one set with
+// set_layout(). The Tables dock reads and writes the records through BinaryEditorFormat. Editor only, internal.
 class BinaryRecordFile : public Resource {
 	GDCLASS(BinaryRecordFile, Resource);
 
 	Ref<BinaryLayout> layout;
 	String layout_path;
-	Array records;
-	Array saved_records;
-	bool read = false;
-	String read_error;
-	uint64_t read_time = 0; // Modified time and size of the file when it was read or saved.
-	int64_t read_size = -1;
-
-	void _stamp();
 
 protected:
 	static void _bind_methods();
@@ -61,30 +51,10 @@ public:
 	static String get_default_layout_path(const String &p_path) { return p_path.get_basename() + "_binary_layout.tres"; }
 
 	int64_t get_file_size() const;
-	// The layout the records are read with; the records are read again with the next get_records().
+	// The layout the records are read with.
 	void set_layout(const Ref<BinaryLayout> &p_layout, const String &p_path = String());
 	Ref<BinaryLayout> get_layout() const { return layout; }
 	String get_layout_path() const { return layout_path; }
-	// Reads the records with the layout. Why they cannot be read: no layout (empty message), a size that is no multiple of
-	// the record size, a reader error.
-	Error read_records();
-	bool is_readable();
-	String get_read_error() const { return read_error; }
-	const Array &get_records();
-	// Takes the records when every value fits its field (the writer's rules: range, text bytes, kind); else ERR_INVALID_DATA
-	// with the reason, and the records stay as they were.
-	Error set_records(const Array &p_records, String &r_message);
-	// True when the file on disk changed since its records were read or saved (Serialize As wrote it again).
-	bool is_changed_on_disk() const;
-	// True while the records differ from the file (undo back to the saved records is unmodified).
-	bool is_modified() const { return read && records != saved_records; }
-	// Writes the records to the file. Refused (nothing written) without readable records, or when the file changed on disk.
-	Error save_records(String &r_message);
-	String save_records_bind();
-	// For the Tables dock (through ClassDB, it cannot include the module): a copy of the records, and the records set; the
-	// result is the reason when a value does not fit its field, else empty.
-	Array get_records_copy() { return get_records(); }
-	String set_records_bind(const Array &p_records);
 };
 
 class ResourceFormatLoaderBinaryRecordFile : public ResourceFormatLoader {

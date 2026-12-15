@@ -137,6 +137,11 @@ private:
 		// A binary layout file (BinaryRecordFile of the binary_layout module, #873 T7) instead of `file`: no text, no document,
 		// no modes; its records are edited here and written by Save.
 		Ref<Resource> binary;
+		Array binary_saved; // The records as the file holds them (read or saved last): the table differs from them while it is modified.
+		String binary_error; // Why the layout does not read the file; empty: read, or no layout.
+		bool binary_read = false;
+		uint64_t binary_time = 0; // Modified time and size of the file when it was read or saved.
+		int64_t binary_size = -1;
 		int history_id = 0;
 		Vector<FileDataTable::Location> locations;
 		HashMap<String, Ref<FileDataTable>> tables;
@@ -215,6 +220,12 @@ private:
 	static Ref<Resource> _get_resource(const OpenFile &p_file);
 	bool _has_step(const OpenFile *p_file, bool p_redo) const;
 	void _reload_binary(OpenFile &p_file);
+	static void _stamp_binary(OpenFile &p_file);
+	bool _is_binary_modified(const OpenFile &p_file) const;
+	// True when the file changed on disk since its records were read or saved (Serialize As wrote it again).
+	static bool _is_binary_changed_on_disk(const OpenFile &p_file);
+	// Writes the records of the shown table with the layout of the file; the reason when it does not, else empty.
+	String _save_binary(OpenFile &p_file);
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<FileDataTable> _get_table() const;
@@ -238,7 +249,7 @@ private:
 	void _validate();
 	Ref<Texture2D> _get_kind_icon(const String &p_kind);
 
-	void _open_table(OpenFile &p_file, const FileDataTable::Location &p_location);
+	void _open_table(OpenFile &p_file, const FileDataTable::Location &p_location, const Ref<FileDataTable> &p_prepared = Ref<FileDataTable>());
 	void _close_file(int p_index);
 	void _resource_changed();
 	void _document_changed(int p_mode);

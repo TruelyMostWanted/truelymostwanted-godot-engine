@@ -46,6 +46,8 @@ public:
 		String key;
 		Variant value;
 		int index = -1;
+		// Optional: the text of `value` as the file spells it (a String, or a Dictionary of them). Only the INI line patch reads it.
+		Variant literal;
 	};
 
 	// The index of `p_segment` in an Array of `p_size` items, -1 if it is not one.

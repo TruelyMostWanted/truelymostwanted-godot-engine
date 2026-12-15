@@ -45,6 +45,8 @@
 #include "core/os/keyboard.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_file.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -807,13 +809,13 @@ void FileDataTablesDock::_file_removed(const String &p_file) {
 	}
 }
 
-void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Location &p_location) {
+void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Location &p_location, const Ref<FileDataTable> &p_prepared) {
 	const Ref<FileDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<FileDataTable>();
 	if (shown.is_valid() && shown->get_table()->is_connected(SNAME("changed"), callable_mp(this, &FileDataTablesDock::_queue_update))) {
 		shown->get_table()->disconnect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
 	}
 	const String id = _table_id(p_location);
-	Ref<FileDataTable> opened = p_file.tables.has(id) ? p_file.tables[id] : Ref<FileDataTable>();
+	Ref<FileDataTable> opened = p_file.tables.has(id) ? p_file.tables[id] : p_prepared;
 	if (opened.is_null()) {
 		opened = FileDataTable::create(_get_resource(p_file), p_location, p_file.layout);
 	}
@@ -892,12 +894,75 @@ void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	EditorDataDocument::release_history(p_file.history_id);
 	p_file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history of a binary file.
 	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > EditorDataDocument::get_max_file_size();
-	p_file.locations = p_file.too_large ? Vector<FileDataTable::Location>() : FileDataTable::find(p_file.binary);
-	if (!p_file.locations.is_empty()) {
-		_open_table(p_file, p_file.locations[0]);
+	p_file.binary_read = false;
+	p_file.binary_error = String();
+	p_file.binary_saved.clear();
+	p_file.locations.clear();
+	const Ref<Resource> binary_layout = p_file.binary->call(SNAME("get_layout"));
+	const Ref<EditorDataFormat> binary_format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format("Binary") : Ref<EditorDataFormat>();
+	if (!p_file.too_large && binary_layout.is_valid() && binary_format.is_valid()) {
+		_stamp_binary(p_file);
+		const Ref<DataResult> result = binary_format->read_file(_get_path(p_file), Ref<Resource>(), binary_layout);
+		if (result.is_valid() && result->is_ok() && result->get_value().get_type() == Variant::ARRAY) {
+			p_file.binary_saved = Array(result->get_value()).duplicate(true);
+			p_file.binary_read = true;
+			const Ref<FileDataTable> binary_table = FileDataTable::create_binary(p_file.binary, p_file.binary_saved);
+			if (binary_table.is_valid()) {
+				p_file.locations.push_back(binary_table->get_location());
+				_open_table(p_file, binary_table->get_location(), binary_table);
+			}
+		} else {
+			p_file.binary_error = result.is_valid() ? result->get_error_message() : String("The file cannot be read with this layout.");
+		}
 	}
 	message = String();
 	_queue_update();
+}
+
+void FileDataTablesDock::_stamp_binary(OpenFile &p_file) {
+	const String path = _get_path(p_file);
+	const bool exists = !path.is_empty() && FileAccess::exists(path);
+	p_file.binary_time = exists ? FileAccess::get_modified_time(path) : 0;
+	p_file.binary_size = exists ? int64_t(FileAccess::get_size(path)) : -1;
+}
+
+bool FileDataTablesDock::_is_binary_changed_on_disk(const OpenFile &p_file) {
+	const String path = _get_path(p_file);
+	if (!p_file.binary_read || path.is_empty()) {
+		return false;
+	}
+	const bool exists = FileAccess::exists(path);
+	return (exists ? int64_t(FileAccess::get_size(path)) : -1) != p_file.binary_size || (exists ? FileAccess::get_modified_time(path) : 0) != p_file.binary_time;
+}
+
+bool FileDataTablesDock::_is_binary_modified(const OpenFile &p_file) const {
+	if (p_file.binary.is_null() || !p_file.binary_read || !p_file.tables.has(p_file.table_id)) {
+		return false;
+	}
+	const Ref<FileDataTable> shown = p_file.tables[p_file.table_id];
+	return shown.is_valid() && shown->get_binary_records() != p_file.binary_saved; // Undo back to the saved records is unmodified.
+}
+
+String FileDataTablesDock::_save_binary(OpenFile &p_file) {
+	const Ref<FileDataTable> shown = p_file.tables.has(p_file.table_id) ? p_file.tables[p_file.table_id] : Ref<FileDataTable>();
+	const Ref<Resource> binary_layout = p_file.binary->call(SNAME("get_layout"));
+	const Ref<EditorDataFormat> binary_format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format("Binary") : Ref<EditorDataFormat>();
+	if (shown.is_null() || !p_file.binary_read) {
+		return binary_layout.is_null() ? TTR("The file has no BinaryLayout.") : p_file.binary_error;
+	}
+	if (binary_format.is_null()) {
+		return TTR("The file has no BinaryLayout.");
+	}
+	if (_is_binary_changed_on_disk(p_file)) {
+		return TTR("The file changed on disk since it was read; saving would overwrite that change. Undo the edits to read it again.");
+	}
+	const Ref<DataResult> result = binary_format->write_file(_get_path(p_file), shown->get_binary_records(), Ref<Resource>(), binary_layout);
+	if (result.is_null() || !result->is_ok()) {
+		return result.is_valid() && !result->get_error_message().is_empty() ? result->get_error_message() : String("The records cannot be written.");
+	}
+	p_file.binary_saved = shown->get_binary_records().duplicate(true);
+	_stamp_binary(p_file);
+	return String();
 }
 
 void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
@@ -925,10 +990,10 @@ void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
 void FileDataTablesDock::save_binary_files() {
 	grid->finish_cell_edit(); // Save takes the open cell.
 	for (OpenFile &file : open_files) {
-		if (file.binary.is_null() || !bool(file.binary->call(SNAME("is_modified")))) {
+		if (!_is_binary_modified(file)) {
 			continue;
 		}
-		const String error = file.binary->call(SNAME("save_records"));
+		const String error = _save_binary(file);
 		if (!error.is_empty()) {
 			_set_message(vformat(TTR("Could not save %s: %s"), _get_path(file).get_file(), error));
 			continue; // The edits stay; the next save tries again.
@@ -943,7 +1008,7 @@ void FileDataTablesDock::save_binary_files() {
 PackedStringArray FileDataTablesDock::get_unsaved_binary_paths() const {
 	PackedStringArray paths;
 	for (const OpenFile &file : open_files) {
-		if (file.binary.is_valid() && bool(file.binary->call(SNAME("is_modified")))) {
+		if (_is_binary_modified(file)) {
 			paths.push_back(_get_path(file));
 		}
 	}
@@ -1009,7 +1074,7 @@ void FileDataTablesDock::_update_files() {
 			continue;
 		}
 		TreeItem *item = files_tree->create_item(root);
-		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || (file.binary.is_valid() && bool(file.binary->call(SNAME("is_modified"))));
+		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || _is_binary_modified(file);
 		item->set_text(0, elide_middle(name + (unsaved ? "(*)" : ""), MAX_NAME_LENGTH));
 		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
 		item->set_text(1, path.get_base_dir());
@@ -1151,7 +1216,7 @@ void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
 			DisplayServer::get_singleton()->clipboard_set(_get_path(*file));
 			break;
 		case FILE_MENU_CLOSE:
-			if (file->binary.is_valid() && bool(file->binary->call(SNAME("is_modified")))) {
+			if (_is_binary_modified(*file)) {
 				_set_message(TTR("Save or undo the edits of this file before it is closed."));
 				break;
 			}
@@ -1258,7 +1323,7 @@ void FileDataTablesDock::_update_grid() {
 		if (Ref<Resource>(file->binary->call(SNAME("get_layout"))).is_null()) {
 			_show_empty(vformat(TTR("A binary file of %s."), size), vformat(TTR("Its records need a BinaryLayout: save one next to it as %s, or load one with the Layout menu."), _get_path(*file).get_file().get_basename() + "_binary_layout.tres"), false);
 		} else {
-			_show_empty(vformat(TTR("The BinaryLayout does not read this file (%s)."), size), String(file->binary->call(SNAME("get_read_error"))) + "\n" + TTR("Load the layout the file was written with."), false);
+			_show_empty(vformat(TTR("The BinaryLayout does not read this file (%s)."), size), file->binary_error + "\n" + TTR("Load the layout the file was written with."), false);
 		}
 		return;
 	}
@@ -1359,12 +1424,21 @@ void FileDataTablesDock::_update() {
 	if (file && file->too_large) {
 		file = nullptr; // Listed with its notice only (_update_grid()).
 	}
-	if (file && file->binary.is_valid() && !bool(file->binary->call(SNAME("is_modified"))) && bool(file->binary->call(SNAME("is_changed_on_disk")))) {
-		file->binary->call(SNAME("read_records"));
+	if (file && file->binary.is_valid() && !_is_binary_modified(*file) && _is_binary_changed_on_disk(*file)) {
 		_reload_binary(*file); // Written again on disk (Serialize As): its new records, nothing of the old view to keep.
 	}
 	if (file) {
-		file->locations = FileDataTable::find(_get_resource(*file));
+		if (file->binary.is_null()) {
+			file->locations = FileDataTable::find(_get_resource(*file));
+		} else {
+			file->locations.clear();
+			const Ref<FileDataTable> binary_table = _get_table();
+			if (binary_table.is_valid()) {
+				FileDataTable::Location location = binary_table->get_location();
+				location.row_count = binary_table->get_row_count();
+				file->locations.push_back(location);
+			}
+		}
 		// A table whose last row was removed stays listed: rows can be added again and undo stays reachable.
 		const Ref<FileDataTable> table = _get_table();
 		if (table.is_valid()) {
@@ -1923,7 +1997,7 @@ void FileDataTablesDock::load_layout(const String &p_path) {
 			_set_message(vformat(TTR("%s is no BinaryLayout."), p_path.get_file()));
 			return;
 		}
-		if (bool(file->binary->call(SNAME("is_modified")))) {
+		if (_is_binary_modified(*file)) {
 			_set_message(TTR("Save or undo the edits of this file before another layout reads it."));
 			return;
 		}

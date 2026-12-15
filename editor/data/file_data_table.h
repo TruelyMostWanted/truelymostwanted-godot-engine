@@ -98,6 +98,7 @@ private:
 	bool xml = false; // The rows are the child elements of an XML element.
 	bool text_cells = false; // CSV and INI: every cell of the text is text, an empty text is an absent cell.
 	bool csv = false;
+	Array binary_records; // A binary file (BinaryRecordFile): the records, as the table last held them; the layout types the columns.
 	mutable HashMap<String, String> ini_names; // The row of an INI table -> the name of its section.
 	String ini_group; // An INI table of the sections `[<ini_group>.<row>]`: the container is built from them (#728).
 	bool loading = false; // reload() runs: the table changes are no edits.
@@ -118,6 +119,7 @@ private:
 	bool _set_text(const String &p_text);
 	void _load();
 	void _commit();
+	String _check_binary_records(const Array &p_records) const;
 	Error _commit_rows(const Variant &p_data);
 	Error _commit_single(const Variant &p_data);
 	Error _commit_group(const Variant &p_data);
@@ -138,6 +140,10 @@ public:
 	static Vector<Location> find(const Ref<Resource> &p_resource);
 	// A table of `p_location` in the file, typed by `p_layout` (may be null).
 	static Ref<FileDataTable> create(const Ref<Resource> &p_resource, const Location &p_location, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
+	// The table of a binary file (BinaryRecordFile): `p_records` are its records read with its layout, one column per field. An
+	// edit is checked with the layout (the writer's rules) and refused with take_last_error(); Save writes get_binary_records().
+	static Ref<FileDataTable> create_binary(const Ref<Resource> &p_file, const Array &p_records);
+	const Array &get_binary_records() const { return binary_records; }
 	// The layout types the columns from now on; reloads.
 	void set_layout(const Ref<DataLayout> &p_layout);
 	Ref<DataLayout> get_layout() const { return layout; }

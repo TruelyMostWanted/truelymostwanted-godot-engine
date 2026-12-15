@@ -998,7 +998,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as
 		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 9);
 		DockScope::flush();
 		CHECK(table->get_cell(0, hp) == Variant(9));
-		CHECK(bool(file->call("is_modified")));
+		CHECK(!dock->get_unsaved_binary_paths().is_empty());
 		CHECK(dock->get_unsaved_binary_paths() == PackedStringArray{ path });
 		CHECK(FileAccess::get_file_as_bytes(path) == before);
 
@@ -1015,7 +1015,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as
 		REQUIRE(scope.enabled(FileDataTablesDock::TOOL_UNDO));
 		scope.press(FileDataTablesDock::TOOL_UNDO);
 		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(5));
-		CHECK_FALSE(bool(file->call("is_modified")));
+		CHECK_FALSE(!dock->get_unsaved_binary_paths().is_empty());
 		scope.press(FileDataTablesDock::TOOL_REDO);
 		CHECK(dock->get_shown_table()->get_cell(0, hp) == Variant(9));
 
@@ -1026,7 +1026,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as
 		// Save, read back with a new reader: equal.
 		dock->save_binary_files();
 		DockScope::flush();
-		CHECK_FALSE(bool(file->call("is_modified")));
+		CHECK_FALSE(!dock->get_unsaved_binary_paths().is_empty());
 		const Array expected = Array{ Dictionary{ { "name", "sword" }, { "hp", 9 } }, Dictionary{ { "name", "shield" }, { "hp", 3 } } };
 		CHECK(read_binary(path, layout) == expected);
 	}
@@ -1139,7 +1139,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved
 		// Serialize As writes the file again while an edit waits: Save is refused and the new file stays.
 		dock->get_grid()->emit_signal(SNAME("cell_edited"), 0, hp, 1);
 		DockScope::flush();
-		REQUIRE(bool(file->call("is_modified")));
+		REQUIRE(!dock->get_unsaved_binary_paths().is_empty());
 		write(Array{ Dictionary{ { "name", "axe" }, { "hp", 2 } } });
 		const PackedByteArray rewritten = FileAccess::get_file_as_bytes(path);
 		dock->save_binary_files();

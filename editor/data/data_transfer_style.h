@@ -83,7 +83,7 @@ inline void apply_input(LineEdit *p_edit) {
 }
 
 inline void apply_table(Tree *p_tree) {
-	p_tree->set_theme_type_variation(SNAME("FileDataTable"));
+	p_tree->set_theme_type_variation(SNAME("FileDataDialogTable"));
 	p_tree->set_hide_root(true);
 	p_tree->set_column_titles_visible(true);
 	p_tree->set_scroll_hint_mode(Tree::SCROLL_HINT_MODE_DISABLED);

@@ -268,7 +268,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		} trees[] = {
 			{ "FileDataList", clear, 4, 7, 10, 0, false },
 			{ "FileDataColumnTree", p.input, 4, 7, 10, 0, false },
-			{ "FileDataTable", p.input, 6, 9, 9, 9, true },
+			{ "FileDataDialogTable", p.input, 6, 9, 9, 9, true },
 			// The attribute table of the Tree dock: the panel color of the dock, the selected row as in the lists.
 			{ "FileDataAttributeTable", p.panel, 5, 9, 9, 9, false },
 		};

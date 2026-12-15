@@ -32,6 +32,7 @@
 
 #include "core/core_string_names.h"
 #include "core/io/data_table_codec.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/record_reader.h"
@@ -41,6 +42,7 @@
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/string/char_utils.h"
 #include "core/string/translation_server.h"
 #include "core/variant/variant_parser.h"
@@ -583,7 +585,7 @@ void FileDataTable::_load() {
 			names.push_back(layout_object->call(SNAME("get_field_name"), i));
 			types.push_back(_binary_kind_type(layout_object->call(SNAME("get_field_kind"), i)));
 		}
-		_fill(names, types, resource->call(SNAME("get_records_copy")));
+		_fill(names, types, binary_records);
 		return;
 	}
 	format = _format_of(resource);
@@ -665,26 +667,56 @@ static String _var_literal(const Variant &p_value) {
 }
 
 // A cell of a CSV holds the text as written: a value of a typed column is the text it writes as.
-static Variant _cell_value(const Variant &p_value, bool p_ini) {
+static Variant _cell_value(const Variant &p_value) {
 	if (p_value.get_type() == Variant::DICTIONARY) {
 		Dictionary written;
 		for (const KeyValue<Variant, Variant> &kv : Dictionary(p_value)) {
-			written[kv.key] = _cell_value(kv.value, p_ini);
+			written[kv.key] = _cell_value(kv.value);
 		}
 		return written;
 	}
 	if (p_value.get_type() == Variant::ARRAY) {
 		Array written;
 		for (const Variant &element : Array(p_value)) {
-			written.push_back(_cell_value(element, p_ini));
+			written.push_back(_cell_value(element));
 		}
 		return written;
 	}
 	if (!DataTableColumn::is_data_type(p_value.get_type())) {
 		return p_value;
 	}
-	// A CSV cell is the text of the value; an INI cell the literal of the file (`"bow"`, `-3.0`, `true`).
-	return p_ini ? Variant(_var_literal(p_value)) : Variant(DataTableColumn::value_to_text(p_value));
+	return DataTableColumn::value_to_text(p_value);
+}
+
+// The text an INI value takes after the `=`: text that reads as a number or a bool stays bare, other text is quoted as the
+// file does (`name="bow"`), any other value is its literal (`-3.0`). Void when the value has no line form.
+static Variant _ini_literal(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		Dictionary written;
+		for (const KeyValue<Variant, Variant> &kv : Dictionary(p_value)) {
+			const Variant literal = _ini_literal(kv.value);
+			if (literal.get_type() != Variant::STRING) {
+				return Variant();
+			}
+			written[kv.key] = literal;
+		}
+		return written;
+	}
+	if (p_value.get_type() == Variant::STRING) {
+		const String text = p_value;
+		const String stripped = text.strip_edges();
+		if (text.is_empty() || stripped != text || text.contains_char('"') || text.contains_char('\n') || text.begins_with(";") || text.begins_with("#")) {
+			return Variant();
+		}
+		if (text == "true" || text == "false" || text.is_valid_float()) {
+			return text;
+		}
+		return "\"" + text + "\"";
+	}
+	if (!DataTableColumn::is_data_type(p_value.get_type()) || p_value.get_type() == Variant::ARRAY) {
+		return Variant();
+	}
+	return _var_literal(p_value);
 }
 
 // Whether the cell of the text (`p_before`) and the cell of the table (`p_after`) are the same value: `007` and the int 7 of a
@@ -721,7 +753,14 @@ bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_vi
 			return false; // The whole table is no section.
 		}
 	}
-	const Ref<DataResult> result = format->edit_text(pending_text, EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value, false) : p_value, p_index), Ref<Resource>());
+	Dictionary edit = EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value) : p_value, p_index);
+	if (text_cells && !csv) {
+		const Variant literal = _ini_literal(p_value);
+		if (literal.get_type() == Variant::STRING || literal.get_type() == Variant::DICTIONARY) {
+			edit["literal"] = literal;
+		}
+	}
+	const Ref<DataResult> result = format->edit_text(pending_text, edit, Ref<Resource>());
 	if (result.is_null() || !result->is_ok() || result->get_value().get_type() != Variant::STRING) {
 		return false;
 	}
@@ -745,14 +784,13 @@ void FileDataTable::_commit() {
 			}
 			rows.push_back(record);
 		}
-		writing = true;
-		const String message = resource->call(SNAME("set_records_bind"), rows);
-		writing = false;
+		const String message = _check_binary_records(rows);
 		if (!message.is_empty()) {
 			last_error = ERR_INVALID_DATA; // The table shows the records again: the refused value goes back.
 			last_error_message = message;
 			reload_after_commit = true;
 		} else {
+			binary_records = rows;
 			last_error_message = String();
 		}
 		return;
@@ -1095,16 +1133,6 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 
 Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resource) {
 	Vector<Location> locations;
-	if (_is_binary(p_resource)) {
-		if (int64_t(p_resource->call(SNAME("get_file_size"))) > EditorDataDocument::get_max_file_size() || !bool(p_resource->call(SNAME("is_readable")))) {
-			return locations; // Too large to read here, no layout, or one that does not read the file: the dock says why.
-		}
-		Location found;
-		found.name = p_resource->get_path().get_file().get_basename();
-		found.row_count = Array(p_resource->call(SNAME("get_records_copy"))).size();
-		locations.push_back(found);
-		return locations;
-	}
 	const Ref<EditorDataFormat> found_format = _format_of(p_resource);
 	if (found_format.is_null()) {
 		return locations;
@@ -1179,7 +1207,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 }
 
 Ref<FileDataTable> FileDataTable::create(const Ref<Resource> &p_resource, const Location &p_location, const Ref<DataLayout> &p_layout) {
-	if (_format_of(p_resource).is_null() && !_is_binary(p_resource)) {
+	if (_format_of(p_resource).is_null()) {
 		return Ref<FileDataTable>();
 	}
 	Ref<FileDataTable> created;
@@ -1283,6 +1311,47 @@ void FileDataTable::reload() {
 	table->emit_signal(SNAME("columns_changed"));
 	table->emit_changed();
 	loading = false;
+}
+
+Ref<FileDataTable> FileDataTable::create_binary(const Ref<Resource> &p_file, const Array &p_records) {
+	if (!_is_binary(p_file)) {
+		return Ref<FileDataTable>();
+	}
+	Ref<FileDataTable> created;
+	created.instantiate();
+	created->resource = p_file;
+	created->binary_records = p_records.duplicate(true);
+	created->location.name = p_file->get_path().get_file().get_basename();
+	created->location.row_count = p_records.size();
+	p_file->connect_changed(callable_mp(created.ptr(), &FileDataTable::_file_changed));
+	created->reload();
+	return created;
+}
+
+// The reason `p_records` do not fit the layout of the file, empty when they do: the rows that differ from the last records are
+// written by the format to a scratch file (its rules: range, text bytes, kind) and the file is deleted again.
+String FileDataTable::_check_binary_records(const Array &p_records) const {
+	const Ref<EditorDataFormat> binary_format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format("Binary") : Ref<EditorDataFormat>();
+	const Ref<Resource> binary_layout = resource->call(SNAME("get_layout"));
+	if (binary_format.is_null() || binary_layout.is_null()) {
+		return TTR("The file has no BinaryLayout.");
+	}
+	Array changed;
+	for (int i = 0; i < p_records.size(); i++) {
+		if (i >= binary_records.size() || binary_records[i] != p_records[i]) {
+			changed.push_back(p_records[i]);
+		}
+	}
+	if (changed.is_empty()) {
+		return String();
+	}
+	const String scratch = OS::get_singleton()->get_cache_path().path_join("tables_dock_binary_check.bin");
+	const Ref<DataResult> result = binary_format->write_file(scratch, changed, Ref<Resource>(), binary_layout);
+	DirAccess::remove_absolute(scratch);
+	if (result.is_valid() && result->is_ok()) {
+		return String();
+	}
+	return result.is_valid() ? result->get_error_message() : String("The records cannot be written.");
 }
 
 void FileDataTable::flush() {

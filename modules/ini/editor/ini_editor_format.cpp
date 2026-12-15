@@ -172,6 +172,44 @@ String _ini_value_text(const Variant &p_value, const Ref<Resource> &p_options) {
 	return String();
 }
 
+// The text of the value of an edit: the literal the edit carries, else the module's writer.
+String _ini_edit_text(const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options) {
+	if (p_edit.literal.get_type() == Variant::STRING) {
+		return p_edit.literal;
+	}
+	return _ini_value_text(p_edit.value, p_options);
+}
+
+// A new section at the end of the text, `p_literal` (or the plain values) its keys; empty when a name or value cannot be a line.
+String _ini_new_section(const String &p_text, const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options) {
+	if (p_edit.key.is_empty() || p_edit.value.get_type() != Variant::DICTIONARY || p_edit.key.contains_char(']') || p_edit.key.contains_char('"') || p_edit.key.contains_char('\n')) {
+		return String();
+	}
+	const Dictionary values = p_edit.value;
+	const Dictionary literals = p_edit.literal.get_type() == Variant::DICTIONARY ? Dictionary(p_edit.literal) : Dictionary();
+	INILines lines(p_text);
+	String block = "[" + p_edit.key + "]" + lines.eol;
+	for (const KeyValue<Variant, Variant> &kv : values) {
+		if (kv.value.get_type() == Variant::DICTIONARY || kv.value.get_type() == Variant::ARRAY) {
+			return String();
+		}
+		const String name = kv.key;
+		const String value = literals.has(kv.key) && literals[kv.key].get_type() == Variant::STRING ? String(literals[kv.key]) : _ini_value_text(kv.value, p_options);
+		if (name.is_empty() || name.contains_char('=') || name.contains_char('[') || (value.is_empty() && kv.value.get_type() != Variant::STRING)) {
+			return String();
+		}
+		block += name + "=" + value + lines.eol;
+	}
+	String before = p_text;
+	if (!before.is_empty() && !before.ends_with("\n")) {
+		before += lines.eol;
+	}
+	if (!before.is_empty() && !before.ends_with("\n\n") && !before.ends_with("\r\n\r\n")) {
+		before += lines.eol;
+	}
+	return before + block;
+}
+
 // The root keys are the lines before the first header, a section's keys the lines up to the next header.
 void _ini_range(const INILines &p_lines, const String &p_section, bool p_has_section, int &r_from, int &r_to, int &r_header) {
 	r_header = -1;
@@ -290,8 +328,11 @@ String _ini_reorder(const INILines &p_lines, const Vector<INIBlock> &p_blocks, i
 
 // The patched text, or an empty String when the edit has no line patch.
 String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const Variant &p_tree, const Ref<Resource> &p_options) {
-	if (p_tree.get_type() != Variant::DICTIONARY || p_edit.path.is_empty()) {
+	if (p_tree.get_type() != Variant::DICTIONARY) {
 		return String();
+	}
+	if (p_edit.path.is_empty()) {
+		return p_edit.action == EditorDataFormat::ACTION_ADD_VALUE && p_edit.index < 0 ? _ini_new_section(p_text, p_edit, p_options) : String();
 	}
 	const Dictionary tree = p_tree;
 	INILines lines(p_text);
@@ -311,7 +352,7 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 	}
 
 	if (adds) {
-		const String value = _ini_value_text(p_edit.value, p_options);
+		const String value = _ini_edit_text(p_edit, p_options);
 		const bool section_ok = node.get_type() == Variant::DICTIONARY;
 		if (value.is_empty() || p_edit.key.is_empty() || !section_ok || p_edit.index >= 0) {
 			return String();
@@ -374,7 +415,14 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 			while (end < (int)lines.lines.size() && lines.is_blank(end) && top_index + 1 < tops.size()) {
 				end++;
 			}
-			return lines.text(0, tops[top_index].start) + lines.text(end, lines.lines.size());
+			// The comment lines at the very top of the file are the file's head: they stay with the first section removed.
+			int start = tops[top_index].start;
+			if (start == 0) {
+				while (start < end && lines.is_comment(start)) {
+					start++;
+				}
+			}
+			return lines.text(0, start) + lines.text(end, lines.lines.size());
 		}
 		return String();
 	}
@@ -410,7 +458,7 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 		if (content.contains(";") || content.contains("#")) {
 			return String();
 		}
-		const String value = _ini_value_text(p_edit.value, p_options);
+		const String value = _ini_edit_text(p_edit, p_options);
 		if (value.is_empty() && !(p_edit.value.get_type() == Variant::STRING)) {
 			return String();
 		}

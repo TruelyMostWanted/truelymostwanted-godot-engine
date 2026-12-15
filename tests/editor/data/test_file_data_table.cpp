@@ -258,8 +258,8 @@ TEST_CASE("[FileDataTable] INI: an edit of one table keeps the comments inside i
 	Ref<FileDataTable> table = FileDataTable::create(ini, locations[0]);
 	REQUIRE(table->get_row_count() == 2);
 
-	// A changed value changes its line only.
-	table->get_table()->set_cell(1, table->find_column("volume_db"), -3.0);
+	// A changed value changes its line only. The cells are text as written: the new text is `-3.0`.
+	table->get_table()->set_cell(1, table->find_column("volume_db"), "-3.0");
 	table->flush();
 	String expected = text.replace("volume_db=-6.0", "volume_db=-3.0");
 	CHECK(ini->get_parsed_text() == expected);
