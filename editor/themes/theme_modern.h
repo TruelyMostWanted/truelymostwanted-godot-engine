@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_theme_manager.h"
 
 class ThemeModern {
@@ -37,5 +38,7 @@ public:
 	static void populate_shared_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config);
 	static void populate_standard_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config);
 	static void populate_editor_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config);
+	// The colors of the data docks and dialogs in this theme.
+	static DataFileStyles::Palette make_data_file_palette(const EditorThemeManager::ThemeConfiguration &p_config);
 	static void populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config);
 };

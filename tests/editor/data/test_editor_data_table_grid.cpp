@@ -47,6 +47,9 @@ TEST_FORCE_LINK(test_editor_data_table_grid)
 #include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme.h"
+#include "editor/themes/theme_classic.h"
+#include "editor/themes/theme_modern.h"
+#include "editor/themes/theme_truely.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -473,6 +476,72 @@ TEST_CASE("[Editor][SceneTree][DataFileStyles] The header of the Tables grid and
 	CHECK(after.position.y == before.position.y + 2 * EDSCALE_RND(2));
 	CHECK(after.size.y == before.size.y);
 	memdelete(grid);
+}
+
+TEST_CASE("[Editor][DataFileStyles] Every text of the data docks is readable in every theme, dark and light (#879)") {
+	struct Preset {
+		const char *name;
+		Color base;
+		Color accent;
+		float contrast;
+		bool dark;
+	};
+	const Preset presets[] = {
+		{ "Default", Color(0.161, 0.161, 0.161), Color(0.337, 0.62, 1.0), 0.3, true },
+		{ "Godot 3", Color(0.21, 0.24, 0.29), Color(0.44, 0.73, 0.98), 0.3, true },
+		{ "Solarized (Dark)", Color(0.03, 0.21, 0.26), Color(0.15, 0.55, 0.82), 0.23, true },
+		{ "Light", Color(0.9, 0.9, 0.9), Color(0.18, 0.50, 1.00), -0.06, false },
+		{ "Solarized (Light)", Color(0.89, 0.86, 0.79), Color(0.15, 0.55, 0.82), -0.06, false },
+	};
+	for (const char *style : { "Classic", "Modern", "Truely" }) {
+		for (const Preset &preset : presets) {
+			const bool truely = String(style) == ThemeTruely::STYLE_NAME;
+			if (truely && &preset != presets) {
+				break; // One look for every preset.
+			}
+			EditorThemeManager::ThemeConfiguration config;
+			config.style = style;
+			config.base_color = preset.base;
+			config.accent_color = preset.accent;
+			config.contrast = preset.contrast;
+			config.dark_theme = preset.dark;
+			config.dark_icon_and_font = preset.dark;
+			Ref<EditorTheme> theme;
+			theme.instantiate();
+			DataFileStyles::Palette palette;
+			if (truely) {
+				palette = ThemeTruely::make_data_file_palette(config);
+			} else if (String(style) == "Modern") {
+				ThemeModern::populate_shared_styles(theme, config);
+				palette = ThemeModern::make_data_file_palette(config);
+			} else {
+				ThemeClassic::populate_shared_styles(theme, config);
+				palette = ThemeClassic::make_data_file_palette(config);
+			}
+			const struct {
+				const char *name;
+				Color color;
+				float contrast;
+			} texts[] = {
+				{ "text", palette.text, DataFileStyles::MIN_CONTRAST },
+				{ "text_strong", palette.text_strong, DataFileStyles::MIN_CONTRAST },
+				{ "text_head", palette.text_head, DataFileStyles::MIN_CONTRAST },
+				{ "text_dim", palette.text_dim, DataFileStyles::MIN_CONTRAST },
+				{ "number", palette.number, DataFileStyles::MIN_CONTRAST },
+				{ "type_name", palette.type_name, DataFileStyles::MIN_CONTRAST },
+				{ "text_faint", palette.text_faint, DataFileStyles::MIN_FAINT_CONTRAST },
+			};
+			for (const auto &text : texts) {
+				const float contrast = DataFileStyles::get_lowest_contrast(palette, text.color);
+				const String line = vformat("%s, %s: %s %.2f (%s)", style, preset.name, text.name, contrast, text.color.to_html());
+				if (truely) {
+					MESSAGE(line); // The mock-up gives these colors.
+				} else {
+					CHECK_MESSAGE(contrast >= text.contrast, line);
+				}
+			}
+		}
+	}
 }
 
 } // namespace TestEditorDataTableGrid

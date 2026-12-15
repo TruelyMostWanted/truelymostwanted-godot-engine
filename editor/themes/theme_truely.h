@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_theme_manager.h"
 
 // The Truely editor style (#894): the colors of the mock-ups of the data docks (wiki Planned-Version-0.3.3) for the whole editor.
@@ -44,5 +45,7 @@ public:
 	static void apply_text_colors(EditorThemeManager::ThemeConfiguration &p_config);
 	// The surfaces, buttons and borders, called by ThemeModern after it derived them.
 	static void apply_surface_colors(EditorThemeManager::ThemeConfiguration &p_config);
+	// The colors of the data docks and dialogs in this theme.
+	static DataFileStyles::Palette make_data_file_palette(const EditorThemeManager::ThemeConfiguration &p_config);
 	static void populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config);
 };

@@ -106,7 +106,7 @@ void ThemeTruely::apply_surface_colors(EditorThemeManager::ThemeConfiguration &p
 	p_config.disabled_border_color = BORDER;
 }
 
-void ThemeTruely::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+DataFileStyles::Palette ThemeTruely::make_data_file_palette(const EditorThemeManager::ThemeConfiguration &p_config) {
 	DataFileStyles::Palette palette;
 	palette.panel = PANEL;
 	palette.title = TITLE;
@@ -134,5 +134,9 @@ void ThemeTruely::populate_data_file_styles(const Ref<EditorTheme> &p_theme, Edi
 	palette.bad_background = Color::html("5a2a2e"); // td.bad
 	palette.bad_text = Color::html("ffb4b4");
 	palette.radius = 3;
-	DataFileStyles::populate(p_theme, p_config, palette);
+	return palette;
+}
+
+void ThemeTruely::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::populate(p_theme, p_config, make_data_file_palette(p_config));
 }

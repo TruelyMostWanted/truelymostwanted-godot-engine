@@ -67,21 +67,50 @@ static Color _text_on(const Color &p_fill) {
 	return _contrast(p_fill, Color(1, 1, 1)) >= _contrast(p_fill, Color(0, 0, 0)) ? Color(1, 1, 1) : Color(0, 0, 0);
 }
 
+float DataFileStyles::get_lowest_contrast(const Palette &p_palette, const Color &p_text) {
+	float lowest = 21.0f;
+	for (const Color &surface : { p_palette.panel, p_palette.head, p_palette.table_header, p_palette.input, p_palette.row_alt, p_palette.selected }) {
+		const Color background = p_palette.panel.blend(surface);
+		lowest = MIN(lowest, _contrast(background.blend(p_text), background));
+	}
+	return lowest;
+}
+
+// The text color, moved toward black or white (`p_limit`) only as far as it needs to reach the contrast on every surface.
+static Color _readable(const DataFileStyles::Palette &p_palette, const Color &p_text, const Color &p_limit, float p_contrast) {
+	for (int i = 0; i < 20; i++) {
+		const Color text = p_text.lerp(p_limit, i / 20.0f);
+		if (DataFileStyles::get_lowest_contrast(p_palette, text) >= p_contrast) {
+			return text;
+		}
+	}
+	return p_limit;
+}
+
 void DataFileStyles::fill_state_colors(Palette &r_palette, const EditorThemeManager::ThemeConfiguration &p_config) {
 	r_palette.primary = p_config.accent_color;
 	r_palette.primary_text = _text_on(r_palette.primary);
-	r_palette.selected = p_config.accent_color.lerp(r_palette.panel, 0.65);
 	// Every text tone derives from the main font color of the theme, which is light on dark surfaces and dark on light ones.
-	// Classic leaves the secondary color unset and uses the accent as the pressed color, so neither can be used directly.
+	// Classic uses the accent as the pressed color, so that one cannot be used.
 	r_palette.text = p_config.font_color;
-	r_palette.text_strong = p_config.font_hover_color.a > 0 ? p_config.font_hover_color : p_config.font_color;
-	r_palette.text_dim = p_config.font_secondary_color.a > 0 ? p_config.font_secondary_color : _faded(p_config.font_color, 0.65);
-	r_palette.text_head = r_palette.text_dim.lerp(p_config.font_color, 0.5);
-	// Faint text (placeholders, disabled items) stays readable: at least half of the font color.
+	r_palette.text_strong = p_config.font_hover_color;
+	// The selection is as close to the accent as the text allows.
+	for (int weight = 35; weight >= 10; weight -= 5) {
+		r_palette.selected = r_palette.panel.lerp(p_config.accent_color, weight / 100.0f);
+		if (_contrast(r_palette.selected.blend(r_palette.text), r_palette.selected) >= MIN_CONTRAST) {
+			break;
+		}
+	}
+	// Every tone stays readable on every surface, also on the selected row (#879).
+	const Color limit = p_config.mono_color_font;
+	r_palette.text_dim = _readable(r_palette, p_config.font_secondary_color, limit, MIN_CONTRAST);
+	r_palette.text_head = _readable(r_palette, r_palette.text_dim.lerp(p_config.font_color, 0.5), limit, MIN_CONTRAST);
+	// Faint text (placeholders, disabled items): at least half of the font color.
 	r_palette.text_faint = p_config.font_disabled_color;
 	r_palette.text_faint.a = MAX(r_palette.text_faint.a, 0.5f);
-	r_palette.number = p_config.success_color;
-	r_palette.type_name = p_config.accent_color.lerp(p_config.font_color, 0.35);
+	r_palette.text_faint = _readable(r_palette, r_palette.text_faint, limit, MIN_FAINT_CONTRAST);
+	r_palette.number = _readable(r_palette, p_config.success_color, limit, MIN_CONTRAST);
+	r_palette.type_name = _readable(r_palette, p_config.accent_color.lerp(p_config.font_color, 0.35), limit, MIN_CONTRAST);
 	r_palette.warning_text = p_config.warning_color;
 	r_palette.accent = p_config.accent_color;
 	r_palette.notice_background = p_config.warning_color.lerp(r_palette.panel, 0.75);

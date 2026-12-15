@@ -66,6 +66,11 @@ public:
 		int radius = 3;
 	};
 
+	static constexpr float MIN_CONTRAST = 4.5f; // Of a text on its surface (WCAG AA).
+	static constexpr float MIN_FAINT_CONTRAST = 3.0f; // Of placeholders and disabled items.
+	// The contrast of a text color on the surface of the docks where it is lowest.
+	static float get_lowest_contrast(const Palette &p_palette, const Color &p_text);
+
 	// Fills the colors every theme derives the same way from the configuration (text, states); the caller sets the surfaces first.
 	static void fill_state_colors(Palette &r_palette, const EditorThemeManager::ThemeConfiguration &p_config);
 	static void populate(const Ref<EditorTheme> &p_theme, const EditorThemeManager::ThemeConfiguration &p_config, const Palette &p_palette);

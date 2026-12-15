@@ -2990,7 +2990,7 @@ void ThemeModern::populate_editor_styles(const Ref<EditorTheme> &p_theme, Editor
 	}
 }
 
-void ThemeModern::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+DataFileStyles::Palette ThemeModern::make_data_file_palette(const EditorThemeManager::ThemeConfiguration &p_config) {
 	DataFileStyles::Palette palette;
 	palette.panel = p_config.surface_base_color;
 	palette.title = p_config.surface_lower_color;
@@ -3001,5 +3001,9 @@ void ThemeModern::populate_data_file_styles(const Ref<EditorTheme> &p_theme, Edi
 	palette.border = p_config.dark_color_1;
 	palette.row_alt = p_config.surface_base_color.lerp(p_config.surface_low_color, 0.5);
 	DataFileStyles::fill_state_colors(palette, p_config);
-	DataFileStyles::populate(p_theme, p_config, palette);
+	return palette;
+}
+
+void ThemeModern::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::populate(p_theme, p_config, make_data_file_palette(p_config));
 }
