@@ -787,6 +787,33 @@ TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	CHECK(copy->get_text("HELLO", "en") == "Hello");
 }
 
+TEST_CASE("[LocalizationCatalog] INI catalogs keep the bytes of 0.3.2 and hand-written ones still read (#879)") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	REQUIRE(catalog->load_from_text("keys,en,de\nA \\ \"\"q,12,true\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
+	catalog->set_text("MENU/START.x", "en", "Two\nlines \"x\" \\ \t=1; #2");
+	catalog->set_text("items/0", "de", String(U"Äpfel "));
+	const String text = U"[?catalog]\nlocales=[\"en\", \"de\"]\nchannel=&\"interface\"\n"
+						U"\n[A \\ \"\"q]\nen=\"12\"\nde=\"true\"\n"
+						U"\n[MENU/START.x]\nen=\"Two\\nlines \\\"x\\\" \\\\ \\t=1; #2\"\n"
+						U"\n[items/0]\nde=\"Äpfel \"\n";
+	CHECK(catalog->to_text(LocalizationCatalog::TEXT_FORMAT_INI) == text);
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	REQUIRE(copy->load_from_text(text, LocalizationCatalog::TEXT_FORMAT_INI) == OK);
+	CHECK(copy->to_text(LocalizationCatalog::TEXT_FORMAT_INI) == text);
+	CHECK(copy->get_text("MENU/START.x", "en") == "Two\nlines \"x\" \\ \t=1; #2");
+
+	// Comments, plain values, spaces and a section in two parts.
+	REQUIRE(catalog->load_from_text("; note\r\n[A]\r\nen = Hello\r\n# note\r\n[B]\r\nen=\"b\"\r\n[A]\r\nde=\"Hallo\"\r\n", LocalizationCatalog::TEXT_FORMAT_INI) == OK);
+	CHECK(catalog->get_text("A", "en") == "Hello");
+	CHECK(catalog->get_text("A", "de") == "Hallo");
+	CHECK(catalog->get_text("B", "en") == "b");
+	ERR_PRINT_OFF;
+	CHECK(catalog->load_from_text("[A]\nen=\"a\"\n[broken\n", LocalizationCatalog::TEXT_FORMAT_INI) != OK);
+	ERR_PRINT_ON;
+}
+
 TEST_CASE("[LocalizationCatalog] A new catalog saved as CSV is a localization table") {
 	// #346: the header with the context column and the tool locale, loaded back as a catalog.
 	const String tool_locale = TranslationServer::get_singleton()->get_tool_locale();

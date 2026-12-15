@@ -433,6 +433,87 @@ static Dictionary _ini_sections_to_tree(const LocalVector<ResourceTreeMapper::Se
 	}
 	return root;
 }
+
+Error ResourceTreeMapper::read_ini_values(const String &p_text, Dictionary &r_sections, String &r_error, int &r_line) {
+	r_sections = Dictionary();
+	r_error = String();
+	r_line = 0;
+	LocalVector<Section> sections;
+	const Error err = parse_ini_sections(p_text, sections, r_error, &r_line);
+	if (err != OK) {
+		return err;
+	}
+	Dictionary result;
+	for (const Section &section : sections) {
+		const Variant existing = result.get(section.first, Variant());
+		if (existing.get_type() == Variant::DICTIONARY) {
+			Dictionary keys = existing;
+			keys.merge(section.second, true);
+		} else {
+			result[section.first] = section.second.duplicate();
+		}
+	}
+	r_sections = result;
+	return OK;
+}
+
+Error ResourceTreeMapper::write_ini_values(const Dictionary &p_sections, const Options &p_options, String &r_text, String &r_error) {
+	Vector<String> section_names;
+	for (const KeyValue<Variant, Variant> &kv : p_sections) {
+		if (kv.value.get_type() != Variant::DICTIONARY) {
+			r_error = vformat("The section \"%s\" must be a Dictionary of keys.", String(kv.key));
+			return ERR_INVALID_DATA;
+		}
+		const String section_name = kv.key;
+		if (section_name.contains_char('\n') || section_name.contains_char(']')) {
+			r_error = vformat("\"%s\" is not a valid INI section name.", section_name);
+			return ERR_INVALID_DATA;
+		}
+		section_names.push_back(section_name);
+	}
+	if (p_options.sort_keys) {
+		section_names.sort();
+	}
+
+	String text;
+	// Pass 0 writes the keys without a section (section ""), without a header; pass 1 the sections.
+	bool first = true;
+	for (int pass = 0; pass < 2; pass++) {
+		for (const String &section_name : section_names) {
+			if (section_name.is_empty() != (pass == 0)) {
+				continue;
+			}
+			const Dictionary keys = p_sections.get(section_name, Dictionary());
+			if (pass == 0 && keys.is_empty()) {
+				continue;
+			}
+			if (!first) {
+				text += "\n";
+			}
+			first = false;
+			if (pass == 1) {
+				text += "[" + section_name + "]\n";
+			}
+			Vector<String> key_names;
+			for (const KeyValue<Variant, Variant> &kv : keys) {
+				key_names.push_back(kv.key);
+			}
+			if (p_options.sort_keys) {
+				key_names.sort();
+			}
+			for (const String &key : key_names) {
+				if (key.is_empty()) {
+					r_error = vformat("The section \"%s\" has an empty key.", section_name);
+					return ERR_INVALID_DATA;
+				}
+				text += key.property_name_encode() + "=" + ini_value_to_text(keys.get(key, Variant()), p_options.ini_plain_values) + "\n";
+			}
+		}
+	}
+	r_text = text;
+	return OK;
+}
+
 Error ResourceTreeMapper::parse_ini_tree(const String &p_text, Dictionary &r_tree, String &r_error) {
 	LocalVector<Section> sections;
 	const Error err = ResourceTreeMapper::parse_ini_sections(p_text, sections, r_error);

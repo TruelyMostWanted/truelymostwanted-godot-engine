@@ -39,84 +39,11 @@
 #include "core/variant/variant_parser.h"
 
 Error INI::parse_text(const String &p_text, Dictionary &r_data, String &r_error, int &r_line) {
-	r_data = Dictionary();
-	r_error = String();
-	r_line = 0;
-	LocalVector<ResourceTreeMapper::Section> sections;
-	const Error err = ResourceTreeMapper::parse_ini_sections(p_text, sections, r_error, &r_line);
-	if (err != OK) {
-		return err;
-	}
-	Dictionary result;
-	for (const ResourceTreeMapper::Section &section : sections) {
-		const Variant existing = result.get(section.first, Variant());
-		if (existing.get_type() == Variant::DICTIONARY) {
-			Dictionary keys = existing;
-			keys.merge(section.second, true);
-		} else {
-			result[section.first] = section.second.duplicate();
-		}
-	}
-	r_data = result;
-	return OK;
+	return ResourceTreeMapper::read_ini_values(p_text, r_data, r_error, r_line);
 }
 
 Error INI::write_text(const Dictionary &p_data, const Ref<SerializerOptions> &p_options, const Ref<INI> &p_format, String &r_text, String &r_error) {
-	const ResourceTreeMapper::Options options = SerializerOptions::get_text_options(p_options, p_format);
-	Vector<String> section_names;
-	for (const KeyValue<Variant, Variant> &kv : p_data) {
-		if (kv.value.get_type() != Variant::DICTIONARY) {
-			r_error = vformat("The section \"%s\" must be a Dictionary of keys.", String(kv.key));
-			return ERR_INVALID_DATA;
-		}
-		const String section_name = kv.key;
-		if (section_name.contains_char('\n') || section_name.contains_char(']')) {
-			r_error = vformat("\"%s\" is not a valid INI section name.", section_name);
-			return ERR_INVALID_DATA;
-		}
-		section_names.push_back(section_name);
-	}
-	if (options.sort_keys) {
-		section_names.sort();
-	}
-
-	String text;
-	// Pass 0 writes the keys without a section (section ""), without a header; pass 1 the sections.
-	bool first = true;
-	for (int pass = 0; pass < 2; pass++) {
-		for (const String &section_name : section_names) {
-			if (section_name.is_empty() != (pass == 0)) {
-				continue;
-			}
-			const Dictionary keys = p_data.get(section_name, Dictionary());
-			if (pass == 0 && keys.is_empty()) {
-				continue;
-			}
-			if (!first) {
-				text += "\n";
-			}
-			first = false;
-			if (pass == 1) {
-				text += "[" + section_name + "]\n";
-			}
-			Vector<String> key_names;
-			for (const KeyValue<Variant, Variant> &kv : keys) {
-				key_names.push_back(kv.key);
-			}
-			if (options.sort_keys) {
-				key_names.sort();
-			}
-			for (const String &key : key_names) {
-				if (key.is_empty()) {
-					r_error = vformat("The section \"%s\" has an empty key.", section_name);
-					return ERR_INVALID_DATA;
-				}
-				text += key.property_name_encode() + "=" + ResourceTreeMapper::ini_value_to_text(keys.get(key, Variant()), options.ini_plain_values) + "\n";
-			}
-		}
-	}
-	r_text = text;
-	return OK;
+	return ResourceTreeMapper::write_ini_values(p_data, SerializerOptions::get_text_options(p_options, p_format), r_text, r_error);
 }
 
 Error INI::_parse_data(const String &p_text, const Ref<SerializerOptions> &p_options, Variant &r_data, String &r_error, int &r_line, int &r_column) {

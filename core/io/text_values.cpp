@@ -31,8 +31,8 @@
 #include "text_values.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/os/mutex.h"
 
 namespace {
@@ -94,21 +94,23 @@ static Error _read_json(const String &p_text, Variant &r_values, String &r_error
 }
 
 static Error _write_ini(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
-	Ref<INI> ini;
-	ini.instantiate();
-	ini->set_data(p_values);
-	return ini->get_save_text(r_text, r_error);
+	if (p_values.get_type() != Variant::DICTIONARY) {
+		r_error = "The values of an INI file must be a Dictionary of sections.";
+		return ERR_INVALID_DATA;
+	}
+	return ResourceTreeMapper::write_ini_values(p_values, ResourceTreeMapper::get_default_options(), r_text, r_error);
 }
 
 static Error _read_ini(const String &p_text, Variant &r_values, String &r_error) {
-	Ref<INI> ini;
-	ini.instantiate();
-	const Error err = ini->parse(p_text);
+	Dictionary sections;
+	String error;
+	int line = 0;
+	const Error err = ResourceTreeMapper::read_ini_values(p_text, sections, error, line);
 	if (err != OK) {
-		r_error = vformat("line %d: %s", ini->get_error_line(), ini->get_error_message());
+		r_error = vformat("line %d: %s", line, error);
 		return err;
 	}
-	r_values = ini->get_data();
+	r_values = sections;
 	return OK;
 }
 

@@ -35,6 +35,7 @@
 #include "toml_options.h"
 #include "toml_reader.h"
 #include "toml_serializer.h"
+#include "toml_text.h"
 #include "toml_writer.h"
 
 #include "core/io/data_table.h"
@@ -67,7 +68,7 @@ static Error _write_toml_values(const Variant &p_values, const String &p_indent,
 		r_error = "The values of a TOML file must be a Dictionary.";
 		return ERR_INVALID_DATA;
 	}
-	return TOML::write_text(p_values, r_text, r_error);
+	return TOMLText::write(p_values, r_text, r_error);
 }
 
 static Error _read_toml_values(const String &p_text, Variant &r_values, String &r_error) {
@@ -75,7 +76,7 @@ static Error _read_toml_values(const String &p_text, Variant &r_values, String &
 	String error;
 	int line = 0;
 	int column = 0;
-	if (TOML::parse_text(p_text, tree, error, line, column) != OK) {
+	if (TOMLText::parse(p_text, tree, error, line, column) != OK) {
 		r_error = vformat("line %d, column %d: %s", line, column, error);
 		return ERR_PARSE_ERROR;
 	}

@@ -111,6 +111,11 @@ public:
 	static Error write_ini(const Ref<Resource> &p_resource, const Options &p_options, String &r_text, String &r_error);
 	static Error parse_ini(const String &p_text, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error);
 	static Error parse_ini_sections(const String &p_text, LocalVector<Section> &r_sections, String &r_error, int *r_error_line = nullptr);
+	// INI text with one Dictionary per section and Godot values (`name="Ann"`), as TextValues and the catalogs use it: the name of a
+	// section is one key whatever it holds (`[items/0]`), keys before the first section belong to the section "", repeated sections are
+	// merged. On an error, `r_line` is its 1-based line.
+	static Error read_ini_values(const String &p_text, Dictionary &r_sections, String &r_error, int &r_line);
+	static Error write_ini_values(const Dictionary &p_sections, const Options &p_options, String &r_text, String &r_error);
 	// The tree of an INI text, in the layout of encode_resource(), without creating a resource.
 	static Error parse_ini_tree(const String &p_text, Dictionary &r_tree, String &r_error);
 	// One INI value as text: Godot Variant syntax (strings quoted), or plain text other tools can read; and back (either mode).
