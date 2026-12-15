@@ -53,6 +53,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/margin_container.h"
@@ -1401,8 +1402,8 @@ FileDataTreeDock::FileDataTreeDock() {
 	left->add_child(nodes_pane);
 	nodes_head = memnew(PanelContainer);
 	nodes_pane->add_child(nodes_head);
-	HBoxContainer *nodes_row = memnew(HBoxContainer);
-	nodes_row->set_theme_type_variation(SNAME("FileDataToolRow"));
+	HFlowContainer *nodes_row = memnew(HFlowContainer);
+	nodes_row->set_theme_type_variation(SNAME("FileDataToolFlow"));
 	nodes_head->add_child(nodes_row);
 	nodes_head_label = memnew(Label(TTR("Nodes").to_upper()));
 	nodes_head_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1456,8 +1457,8 @@ FileDataTreeDock::FileDataTreeDock() {
 
 	toolbar = memnew(PanelContainer);
 	content_box->add_child(toolbar);
-	HBoxContainer *tools = memnew(HBoxContainer);
-	tools->set_theme_type_variation(SNAME("FileDataToolRow"));
+	HFlowContainer *tools = memnew(HFlowContainer);
+	tools->set_theme_type_variation(SNAME("FileDataToolFlow"));
 	toolbar->add_child(tools);
 	mode_switch = memnew(FileDataModeSwitch);
 	tools->add_child(mode_switch);

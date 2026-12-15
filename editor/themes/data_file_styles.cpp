@@ -435,6 +435,10 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_constant("margin_bottom", margin.name, EDSCALE_RND(margin.bottom));
 		}
 
+		p_theme->set_type_variation("FileDataToolFlow", "HFlowContainer"); // A toolbar that wraps in a narrow dock.
+		p_theme->set_constant("h_separation", "FileDataToolFlow", EDSCALE_RND(6));
+		p_theme->set_constant("v_separation", "FileDataToolFlow", EDSCALE_RND(4));
+
 		p_theme->set_type_variation("FileDataFormGrid", "GridContainer"); // Label and field pairs of a dialog.
 		p_theme->set_constant("h_separation", "FileDataFormGrid", EDSCALE_RND(8));
 		p_theme->set_constant("v_separation", "FileDataFormGrid", EDSCALE_RND(8));

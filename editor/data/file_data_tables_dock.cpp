@@ -62,6 +62,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/margin_container.h"
@@ -2099,8 +2100,8 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	// The toolbar of the mock-up: the mode switch, the rows, the columns, the sort order, undo and redo, the layout; the view
 	// mode shows the filter field instead of the buttons that move things.
 	toolbar_bar = _make_bar(p_right, SNAME("FileDataHeadBar"));
-	HBoxContainer *toolbar = memnew(HBoxContainer);
-	toolbar->set_theme_type_variation(SNAME("FileDataToolRow"));
+	HFlowContainer *toolbar = memnew(HFlowContainer);
+	toolbar->set_theme_type_variation(SNAME("FileDataToolFlow"));
 	toolbar_bar->add_child(toolbar);
 	const auto add_separator = [&]() {
 		VSeparator *separator = memnew(VSeparator);
