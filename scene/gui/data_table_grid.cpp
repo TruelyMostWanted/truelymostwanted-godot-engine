@@ -2464,8 +2464,8 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 	switch (p_id) {
 		case MENU_SORT_ASCENDING:
 		case MENU_SORT_DESCENDING: {
-			sort_order = p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING;
 			set_sort_column(menu_column);
+			set_sort_order(p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING); // Emits sort_changed when only the order changes.
 		} break;
 		case MENU_RENAME: {
 			begin_rename_column(menu_column);

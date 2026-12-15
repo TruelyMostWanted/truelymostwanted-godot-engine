@@ -1492,7 +1492,8 @@ Button *FileDataTablesDock::get_tool_button(Tool p_tool) const {
 }
 
 String FileDataTablesDock::get_status_text() const {
-	return status_label->get_text();
+	const String issues = status_issues_label->get_text();
+	return issues.is_empty() ? status_label->get_text() : status_label->get_text() + String(U" · ") + issues;
 }
 
 String FileDataTablesDock::get_empty_text() const {

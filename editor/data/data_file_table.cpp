@@ -605,6 +605,18 @@ protected:
 				}
 			}
 		}
+		// A moved column: the keys take the order of the columns (#874 A3), when the record has every key once.
+		const Variant now = adapter->get_container(p_path);
+		if (now.get_type() == Variant::DICTIONARY && Dictionary(now).keys() != after_keys && Dictionary(now).size() == after_keys.size()) {
+			for (int i = 0; i < after_keys.size(); i++) {
+				PackedStringArray cell_path = p_path;
+				cell_path.push_back(String(after_keys[i]));
+				const Error result = adapter->move(cell_path, i);
+				if (result != OK) {
+					return result;
+				}
+			}
+		}
 		return OK;
 	}
 
@@ -656,6 +668,7 @@ public:
 			if (r_locations.size() == found && !Object::cast_to<XML>(res) && DataTableRecords::is_single_record(adapter->get_container(PackedStringArray()))) {
 				Location location;
 				location.kind = SNAME("document");
+				location.key = String(); // The root.
 				location.row_count = 1;
 				r_locations.push_back(location);
 			}
