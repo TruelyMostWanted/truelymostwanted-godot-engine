@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		[DataTableReader] reads a table file in the formats that register a row cursor one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_JSON] and [constant DataTable.FORMAT_SQLITE] stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout), not the size of the file. A JSON file whose top value is an object is read whole once, up to 16 MiB.
+		Other formats are read by the reader of their module: [INIReader], [XMLReader], [YAMLReader] and [TOMLReader].
 		The cells have the types of their columns, the types the file declares, or the types of the [DataLayout] passed to [method open]. Text cells of untyped columns (CSV) become numbers or bools, cell by cell. A cell that does not convert to its column type is absent from the row.
 		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread. [method close], a new [method open], an error and freeing the reader release the file.
 		[codeblocks]
@@ -53,7 +54,7 @@
 		<method name="get_key_column" qualifiers="const">
 			<return type="StringName" />
 			<description>
-				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON, YAML, TOML, XML and INI files, CSV files with an empty first header cell, SQLite tables [code]WITHOUT ROWID[/code] and [code].gdtable[/code]/binary files with a key column declare one. Valid after [method open].
+				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON files, CSV files with an empty first header cell, SQLite tables [code]WITHOUT ROWID[/code] and [code].gdtable[/code]/binary files with a key column declare one. Valid after [method open].
 			</description>
 		</method>
 		<method name="get_row_count" qualifiers="const">
@@ -85,7 +86,7 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="layout" type="DataLayout" default="null" />
 			<description>
-				Opens the file at [param path] in the format of its extension and closes the previous file. [param layout] gives the types of the columns of the same name (the exact name). Returns [constant ERR_CANT_OPEN] and prints an error if the file cannot be read.
+				Opens the file at [param path] in the format of its extension and closes the previous file. [param layout] gives the types of the columns of the same name (the exact name). Returns [constant ERR_CANT_OPEN] and prints an error if the file cannot be read, also for an INI, XML, YAML or TOML file.
 			</description>
 		</method>
 		<method name="read_columns">
@@ -101,14 +102,14 @@
 			<param index="1" name="callback" type="Callable" />
 			<param index="2" name="count" type="int" default="-1" />
 			<description>
-				Reads the remaining rows (at most [param count], [code]-1[/code] for all) into the one object [param target] and calls [param callback] with it after each row. This allocates no object per row. [b]Do not keep [param target] (or let the callback store it)[/b]: the next row overwrites its properties, so copy what you need. A cell the row does not have resets its property to the value it had before the first row. If the callback returns [code]true[/code], reading stops after that row. Returns the number of rows read.
+				Reads the remaining rows (at most [param count], [code]-1[/code] for all) into the one object [param target], as [method read_object] does, and calls [param callback] with it after each row. This allocates no object per row. [b]Do not keep [param target] (or let the callback store it)[/b]: the next row overwrites its properties, so copy what you need. A cell the row does not have resets its property to the value it had before the first row. If the callback returns [code]true[/code], reading stops after that row. Returns the number of rows read.
 			</description>
 		</method>
 		<method name="read_object">
 			<return type="int" enum="Error" />
 			<param index="0" name="target" type="Object" />
 			<description>
-				Reads the next row and sets the property of [param target] for each cell that is present in the row. Returns [constant ERR_FILE_EOF] at the end of the file.
+				Reads the next row and sets the property of [param target] for each cell that is present in the row, in any name case (the column [code]item_name[/code] sets [code]item_name[/code] or [code]ItemName[/code]). Returns [constant ERR_FILE_EOF] at the end of the file.
 			</description>
 		</method>
 		<method name="read_row">

@@ -106,8 +106,9 @@
 			<param index="2" name="options" type="DataMapperOptions" default="null" />
 			<description>
 				Creates a table from an [Array]. A typed array of resources ([code]Array[Item][/code], a class or a script) has one column per stored property of the class, in declaration order (without [code]script[/code] and the properties of [Resource]); an empty typed array gives the columns and no rows. [member row_name] is the name of the class. A resource-valued property is decided over all elements: if every resource in it is saved in a file, the column holds their paths; a built-in resource (a sub-resource without a path) is a [Dictionary] of its fields with its class under [code]$type[/code]; if the property holds both, each cell keeps its own form, the path or the [Dictionary]. A [code]null[/code] resource is an absent cell. An [code]Array[Dictionary][/code] or an untyped array is a list of records, as in [method create_from_records].
-				[param layout] gives the columns instead of the class: each is read from the property or key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
-				[param options] chooses the columns: [member DataMapperOptions.selection] selects the properties. [code]null[/code] uses the defaults.
+				The columns have the property names in snake_case ([code]ItemName[/code] of a C# class is the column [code]item_name[/code]), or in the case of [member DataMapperOptions.name_case].
+				[param layout] gives the columns instead of the class: each is read from the property of the same name in any name case, or from the key of the same name, and a missing one is an absent cell. The elements must be of a [RefCounted] class; other arrays print an error and return [code]null[/code].
+				[param options] chooses the columns: [member DataMapperOptions.selection] selects the properties, in any name case, and [member DataMapperOptions.name_case] gives the case of the column names. [code]null[/code] uses the Project Settings.
 				[codeblocks]
 				[gdscript]
 				var items: Array[Item] = [Item.new(), Item.new()]
@@ -166,7 +167,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="target" type="Array" />
 			<description>
-				Clears [param target] and adds one element per row. The element type comes from the typed [param target]: a class or script gives one new instance per row whose properties are set from the cells; [code]Array[Dictionary][/code] and an untyped array get one record per row (an absent cell leaves its key out).
+				Clears [param target] and adds one element per row. The element type comes from the typed [param target]: a class or script gives one new instance per row whose properties are set from the cells (the column [code]item_name[/code] sets [code]item_name[/code] or [code]ItemName[/code]); [code]Array[Dictionary][/code] and an untyped array get one record per row (an absent cell leaves its key out).
 				A cell that is absent, and a property without a column, keep the default of the property. A cell is converted to the type of its property (text and whole numbers convert; the path of a resource is loaded); one that does not convert keeps the default. A column without a property is ignored. Each case prints one warning per column, not per cell.
 				Returns [constant ERR_INVALID_PARAMETER] if [param target] is typed with something else than a class, a script or [Dictionary], [constant ERR_LOCKED] if it is read-only, and [constant ERR_CANT_CREATE] if the class cannot be instantiated (not a [RefCounted], abstract).
 			</description>
@@ -405,7 +406,7 @@
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
-			The name of one row, such as [code]Item[/code]. Formats that name each row use it, such as an XML element per row. Empty: the format's default.
+			The name of one row, such as [code]Item[/code]. [method create_from_array] sets it to the name of the class. A [code].gdtable[/code] file does not keep it: it is empty after loading.
 		</member>
 		<member name="rows" type="Dictionary[]" setter="set_rows" getter="get_rows">
 			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.

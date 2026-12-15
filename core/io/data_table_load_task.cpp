@@ -86,7 +86,7 @@ Error DataTableLoadTask::start(const String &p_path, const Ref<DataLayout> &p_la
 
 void DataTableLoadTask::_read(uint64_t p_usec) {
 	if (!opened.is_set()) {
-		// The first step opens the file. Whole-file formats (JSON, YAML, TOML, INI, XML) parse here, on a worker thread
+		// The first step opens the file. A JSON file with an object at the top is parsed whole here, on a worker thread
 		// on the worker path.
 		chunk.clear();
 		chunk_error = reader->open(path, layout);
