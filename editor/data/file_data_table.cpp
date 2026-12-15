@@ -1060,6 +1060,9 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 			return false;
 		}
 	}
+	if (before_keys == after_keys) {
+		return true; // No column moved. Reading the text again for every row makes one edit of a long table take seconds.
+	}
 	// A moved column: the keys take the order of the columns (#874 A3), when the record has every key once.
 	const Variant now = _container_of(_tree_of(pending_text), p_path);
 	if (now.get_type() == Variant::DICTIONARY && Dictionary(now).keys() != after_keys && Dictionary(now).size() == after_keys.size()) {
