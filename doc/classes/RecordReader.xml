@@ -91,7 +91,7 @@
 		<method name="get_table_name" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the name of the table as the file gives it: the key a JSON or YAML list is under, the root element of an XML file, the section prefix of an INI file. Returns an empty string if the file does not name its table (a JSON list at the root, CSV).
+				Returns the name of the table as the file gives it: the key a JSON or YAML list is under, the root element of an XML file, the section prefix of an INI file (the text before [code].[/code] or [code]/[/code], or before the last [code]_[/code] of a name like [code]item_1[/code]). Returns an empty string if the file does not name its table (a JSON list at the root, CSV).
 			</description>
 		</method>
 		<method name="get_warning" qualifiers="const">
