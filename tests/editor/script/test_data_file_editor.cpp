@@ -376,6 +376,15 @@ TEST_CASE("[SceneTree][Editor][DataFileEditor] A dock edit replaces only the cha
 		CHECK(te->get_text() == text);
 		CHECK(te->get_caret_line() == 6);
 	}
+	// A fold outside the edit stays folded.
+	te->set_line_folding_enabled(true);
+	te->fold_line(1);
+	REQUIRE(te->is_line_folded(1));
+	document->commit_text(texts[0]);
+	CHECK(te->is_line_folded(1));
+	document->commit_text(text);
+	CHECK(te->is_line_folded(1));
+	te->unfold_line(1);
 	// A table edit arrives through reload_text().
 	SIGNAL_WATCH(te, "text_set");
 	EditorDataDocument::set_text_of(json, texts[2]);

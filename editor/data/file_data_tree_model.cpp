@@ -414,26 +414,24 @@ String FileDataTreeModel::format_path(const PackedStringArray &p_path) const {
 			if (segment.begins_with("@")) {
 				text += "/" + segment;
 			} else {
-				// The positions of the siblings are counted once for all of them.
 				const String parent_path = join_path(parent);
-				if (xml_positions.is_empty() || xml_positions_of != parent_path) {
-					xml_positions.clear();
-					xml_positions_of = parent_path;
+				if (!xml_positions.has(parent_path)) {
+					HashMap<String, int> &positions = xml_positions[parent_path];
 					LocalVector<Child> children;
 					_get_children(node, children);
 					HashMap<String, int> counts;
 					for (const Child &other : children) {
 						if (!other.segment.begins_with("@")) {
-							xml_positions[other.segment] = ++counts[other.key];
+							positions[other.segment] = ++counts[other.key];
 						}
 					}
 					for (const Child &other : children) {
 						if (!other.segment.begins_with("@") && counts[other.key] == 1) {
-							xml_positions[other.segment] = 0;
+							positions[other.segment] = 0;
 						}
 					}
 				}
-				const int position = xml_positions[segment];
+				const int position = xml_positions[parent_path][segment];
 				const String key = child.get_type() == Variant::DICTIONARY ? String(Dictionary(child).get(XML_NAME, String())) : String("#text");
 				text += "/" + key + (position > 0 ? vformat("[%d]", position) : String());
 			}

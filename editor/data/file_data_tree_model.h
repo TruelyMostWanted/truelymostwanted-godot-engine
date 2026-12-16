@@ -81,9 +81,9 @@ private:
 	Variant tree; // Null when the text does not parse.
 	String source; // The text of the tree (the spelling of JSON numbers).
 	bool xml = false;
-	// The elements under one XML element by their tag: segment -> position among those of the same tag, 0 when it is the only one.
-	mutable HashMap<String, int> xml_positions;
-	mutable String xml_positions_of; // The path of that element.
+	// The elements under an XML element (its path) by their tag: segment -> position among those of the same tag, 0 when it is the
+	// only one. Counted once for all siblings.
+	mutable HashMap<String, HashMap<String, int>> xml_positions;
 	bool ini = false; // The values of an INI text are text: a number or a bool shows as its type.
 
 	NodeKind _get_kind(const Variant &p_node) const;
