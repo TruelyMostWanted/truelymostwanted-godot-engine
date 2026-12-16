@@ -74,7 +74,7 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	Summary summary;
 	summary.file_name = p_path.get_file();
 	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
-	summary.format = format.is_valid() ? format->get_format_name() : p_path.get_extension().to_upper();
+	summary.format = format.is_valid() && p_path.get_extension().to_lower() != "tsv" ? format->get_format_name() : p_path.get_extension().to_upper();
 	summary.size = format_size(FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : int64_t(p_unsaved_text.utf8().length()));
 	const String layout = p_path.get_basename() + "_data_layout." + p_path.get_extension();
 	if (FileAccess::exists(layout)) {

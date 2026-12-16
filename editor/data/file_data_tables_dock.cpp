@@ -1107,7 +1107,7 @@ Ref<Texture2D> FileDataTablesDock::_get_kind_icon(const String &p_kind) {
 		return kind_icons[p_kind];
 	}
 	// The mock-up marks a file kind with a small rounded square in the color of its format; the colors are theme items.
-	const String key = p_kind == "yml" ? String("yaml") : (p_kind == "bin" ? String() : p_kind);
+	const String key = p_kind == "yml" ? String("yaml") : (p_kind == "tsv" ? String("csv") : (p_kind == "bin" ? String() : p_kind));
 	const StringName color_name = StringName("file_" + (key.is_empty() ? String("binary") : key));
 	Color color = get_theme_color(color_name, SNAME("FileData"));
 	const int size = MAX(get_theme_constant(SNAME("kind_mark_size"), SNAME("FileData")), 4);
