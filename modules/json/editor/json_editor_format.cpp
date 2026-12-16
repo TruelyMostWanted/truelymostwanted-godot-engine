@@ -336,11 +336,11 @@ Ref<DataResult> JSONEditorFormat::patch_text(const String &p_text, const Diction
 		return result;
 	}
 	// Other edits: the text must read back as the tree with the edit applied (a removed last `a` shows the first one).
-	Variant expected = get_tree_from_text(p_text, p_options);
+	Variant expected = get_shared_tree(p_text, p_options).duplicate(true);
 	if (!DataTextEdit::parse(p_edit, edit) || expected.get_type() == Variant::NIL || DataTextEdit::apply(expected, edit) != OK) {
 		return _failed();
 	}
-	const Variant read = get_tree_from_text(result->get_value(), p_options);
+	const Variant read = get_shared_tree(result->get_value(), p_options);
 	if (JSON::stringify(read, "", false, true) != JSON::stringify(expected, "", false, true)) {
 		return _failed();
 	}
@@ -577,12 +577,12 @@ bool JSONEditorFormat::patch_records(const String &p_text, const PackedStringArr
 		return true; // As patch_text(): `1.50` stays for the same value.
 	}
 	// The text must read back as the tree with the edits applied, as for one edit.
-	Variant expected = get_tree_from_text(p_text, p_options);
+	Variant expected = get_shared_tree(p_text, p_options).duplicate(true);
 	for (const Dictionary &source : p_edits) {
 		DataTextEdit::Edit edit;
 		if (!DataTextEdit::parse(source, edit) || DataTextEdit::apply(expected, edit) != OK) {
 			return false;
 		}
 	}
-	return JSON::stringify(get_tree_from_text(r_text, p_options), "", false, true) == JSON::stringify(expected, "", false, true);
+	return JSON::stringify(get_shared_tree(r_text, p_options), "", false, true) == JSON::stringify(expected, "", false, true);
 }

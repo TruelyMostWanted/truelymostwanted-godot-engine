@@ -594,7 +594,7 @@ void FileDataTable::_load() {
 	path = _split(String(location.key));
 	ini_group = String();
 	if (file_class == "INI" && path.size() == 1) {
-		const Variant flat = format->get_tree_from_text(_get_text(), Ref<Resource>());
+		const Variant flat = format->get_shared_tree(_get_text(), Ref<Resource>());
 		if (flat.get_type() == Variant::DICTIONARY && !Dictionary(flat).has(path[0])) {
 			for (const KeyValue<Variant, Variant> &kv : Dictionary(flat)) {
 				String table_name;
@@ -1054,9 +1054,9 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 // The values of the record at p_path that differ, are new or are gone, each as an edit (JSON, YAML).
 bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Dictionary &p_before_record, const Dictionary &p_after) {
 	// A renamed column: the key is renamed where it is, so it keeps its place in the record (#874 A3).
-	Dictionary p_before = p_before_record;
 	const Array before_keys = p_before_record.keys();
 	const Array after_keys = p_after.keys();
+	Dictionary p_before = before_keys == after_keys ? p_before_record : p_before_record.duplicate(); // The tree itself is shared.
 	Array now = before_keys.duplicate(); // The keys of the record after the edits.
 	for (int i = 0; i < before_keys.size() && before_keys.size() == after_keys.size(); i++) {
 		if (before_keys[i] != after_keys[i] && !p_after.has(before_keys[i]) && !p_before_record.has(after_keys[i])) {
@@ -1140,7 +1140,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 		return locations;
 	}
 	const String format_name = found_format->get_format_name();
-	const Variant root = found_format->get_tree_from_text(text, found_format->create_file_options(EditorDataDocument::get_path_of(res)));
+	const Variant root = found_format->get_shared_tree(text, found_format->create_file_options(EditorDataDocument::get_path_of(res)));
 	if (format_name == "CSV") {
 		// A CSV is a table whatever it holds: an empty or broken one says so (#874 A8). Every CSV is a table, also one with a
 		// path column (#824 decision of 2026-12-15).
@@ -1250,7 +1250,7 @@ void FileDataTable::_rows_removed(int p_row, int p_count) {
 }
 
 Variant FileDataTable::_tree_of(const String &p_text) const {
-	Variant read = format.is_valid() ? format->get_tree_from_text(p_text, format_options) : Variant();
+	Variant read = format.is_valid() ? format->get_shared_tree(p_text, format_options) : Variant();
 	if (!ini_group.is_empty() && read.get_type() == Variant::DICTIONARY) {
 		// The sections `[Heroes.knight]`, `[Heroes.archer]` are the rows `knight`, `archer` of the table `Heroes` (#728).
 		Dictionary root = Dictionary(read).duplicate();

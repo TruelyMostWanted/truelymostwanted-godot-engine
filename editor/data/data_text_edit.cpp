@@ -34,6 +34,7 @@
 #include "core/io/number_text.h"
 #include "core/templates/hash_map.h"
 #include "editor/data/data_serialize_backend.h"
+#include "editor/data/editor_data_formats.h"
 
 int DataTextEdit::index_of(const String &p_segment, int p_size) {
 	if (!p_segment.is_valid_int()) {
@@ -298,7 +299,7 @@ bool DataTextEdit::patch_value(const String &p_format, const String &p_text, con
 	for (int i = 0; i < MIN(p_spans.size(), tries); i++) {
 		const Vector2i span = p_spans[i];
 		const String text = p_text.substr(0, span.x) + p_value_text + p_text.substr(span.y);
-		if (get_tree_from_text(p_format, text, p_options) == p_expected) {
+		if (get_shared_tree(p_format, text, p_options) == p_expected) {
 			r_text = text;
 			return true;
 		}
@@ -370,6 +371,11 @@ Variant DataTextEdit::get_tree_from_text(const String &p_format, const String &p
 	return result.is_valid() && result->is_ok() ? result->get_value() : Variant();
 }
 
+Variant DataTextEdit::get_shared_tree(const String &p_format, const String &p_text, const Ref<Resource> &p_options) {
+	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format(p_format) : Ref<EditorDataFormat>();
+	return format.is_valid() ? format->get_shared_tree(p_text, p_options) : get_tree_from_text(p_format, p_text, p_options);
+}
+
 Ref<DataResult> DataTextEdit::check_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options) {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(p_format);
 	if (!format) {
@@ -433,11 +439,16 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 		edits.push_back(edit);
 	}
 	const Ref<Resource> options = p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format);
-	const Ref<DataResult> read = _read_tree(*format, p_format, p_text, options);
-	if (read.is_null() || !read->is_ok()) {
-		return read.is_valid() ? read : _unavailable(p_format);
+	Variant tree = get_shared_tree(p_format, p_text, p_options);
+	if (tree.get_type() == Variant::NIL) {
+		const Ref<DataResult> read = _read_tree(*format, p_format, p_text, options); // Its error.
+		if (read.is_null() || !read->is_ok()) {
+			return read.is_valid() ? read : _unavailable(p_format);
+		}
+		tree = read->get_value();
+	} else {
+		tree = tree.duplicate(true);
 	}
-	Variant tree = read->get_value();
 	for (const Edit &edit : edits) {
 		const Error err = apply(tree, edit);
 		if (err != OK) {
@@ -804,7 +815,7 @@ Ref<DataResult> DataTextEdit::rewrite_keeping(const String &p_format, const Stri
 	}
 	const String text = rewritten->get_value();
 	const String merged = merge_lines(p_text, text, p_style, p_reindent);
-	if (!merged.is_empty() && get_tree_from_text(p_format, merged, p_options) == get_tree_from_text(p_format, text, p_options)) {
+	if (!merged.is_empty() && (merged == text || get_shared_tree(p_format, merged, p_options) == get_tree_from_text(p_format, text, p_options))) {
 		return DataResult::create(merged, OK);
 	}
 	PackedStringArray warnings;

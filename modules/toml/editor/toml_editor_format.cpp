@@ -181,7 +181,7 @@ Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Diction
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
 	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && edit.value.get_type() != Variant::NIL) {
-		const Variant tree = get_tree_from_text(p_text, p_options);
+		const Variant tree = get_shared_tree(p_text, p_options);
 		Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
 		if (expected.get_type() != Variant::NIL && DataTextEdit::apply(expected, edit) == OK) {
 			Dictionary single;
@@ -214,7 +214,7 @@ Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Diction
 	}
 	const String text = result->get_value();
 	const String shorter = _drop_new_empty_headers(p_text, text);
-	if (shorter != text && get_tree_from_text(shorter, p_options) == get_tree_from_text(text, p_options)) {
+	if (shorter != text && get_shared_tree(text, p_options) == get_shared_tree(shorter, p_options)) {
 		r_patch.text = shorter;
 		return DataResult::create(shorter, OK, String(), 0, 0, String(), result->get_warnings());
 	}

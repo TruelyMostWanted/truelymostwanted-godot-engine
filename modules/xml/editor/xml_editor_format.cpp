@@ -297,7 +297,7 @@ Ref<DataResult> XMLEditorFormat::patch_text(const String &p_text, const Dictiona
 	if (!patched.is_empty()) {
 		// The span is taken when the text reads as the tree after the edit.
 		Variant expected = root.duplicate(true);
-		const Variant read = get_tree_from_text(patched, p_options);
+		const Variant read = get_shared_tree(patched, p_options);
 		DataTextEdit::Edit as_text = edit;
 		as_text.value = String(edit.value); // XML holds text only.
 		if (DataTextEdit::apply(expected, as_text) == OK && read.get_type() == Variant::DICTIONARY && _xml_same_tree(expected, read)) {
@@ -328,7 +328,7 @@ Ref<DataResult> XMLEditorFormat::patch_text(const String &p_text, const Dictiona
 	// The declaration, comments and indentation come back with the layout of the parsed text; the lines the edit did not touch
 	// stay as they were written.
 	const String merged = DataTextEdit::merge_lines(p_text, written, DataTextEdit::COMMENTS_XML, false);
-	if (!merged.is_empty() && get_tree_from_text(merged, p_options) == get_tree_from_text(written, p_options)) {
+	if (!merged.is_empty() && (merged == written || get_shared_tree(merged, p_options) == get_tree_from_text(written, p_options))) {
 		r_patch.text = merged;
 		return DataResult::create(merged, OK);
 	}

@@ -72,6 +72,8 @@ public:
 	static Ref<DataResult> write_text(const String &p_format, const Variant &p_values, const Ref<Resource> &p_options);
 	// The tree of a text, null if it does not parse.
 	static Variant get_tree_from_text(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
+	// The same, shared and read-only (EditorDataFormat::get_shared_tree()).
+	static Variant get_shared_tree(const String &p_format, const String &p_text, const Ref<Resource> &p_options);
 	// The own reader of the tree of a format, for one whose Deserializer gives less than the whole file: TOML gives a file with one
 	// `[[items]]` list as that list, without its name. Null takes it away.
 	typedef Ref<DataResult> (*TreeReader)(const String &p_text);

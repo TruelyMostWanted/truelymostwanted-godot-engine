@@ -473,13 +473,13 @@ String _ini_patch(const String &p_text, const DataTextEdit::Edit &p_edit, const 
 
 Ref<DataResult> INIEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
-	const Variant tree = get_tree_from_text(p_text, p_options);
+	const Variant tree = get_shared_tree(p_text, p_options);
 	if (DataTextEdit::parse(p_edit, edit) && tree.get_type() == Variant::DICTIONARY) {
 		const String patched = _ini_patch(p_text, edit, tree, p_options);
 		if (!patched.is_empty()) {
 			// The patch is taken when the text reads as the edited tree, the keys and sections in the order of the edit.
 			Variant expected = Dictionary(tree).duplicate(true);
-			const Variant read = get_tree_from_text(patched, p_options);
+			const Variant read = get_shared_tree(patched, p_options);
 			if (DataTextEdit::apply(expected, edit) == OK && read.get_type() == Variant::DICTIONARY && _ini_signature(expected) == _ini_signature(read)) {
 				r_patch.text = patched;
 				return DataResult::create(patched, OK);
@@ -496,7 +496,7 @@ Ref<DataResult> INIEditorFormat::patch_text(const String &p_text, const Dictiona
 bool INIEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
 	// The records are the sections: each one is a text of its own, so an edit reads only its section.
 	LocalVector<Vector2i> groups;
-	Variant expected = get_tree_from_text(p_text, p_options);
+	Variant expected = get_shared_tree(p_text, p_options).duplicate(true);
 	if (!p_container.is_empty() || expected.get_type() != Variant::DICTIONARY || !DataTextEdit::group_by_record(p_container, p_edits, groups)) {
 		return false;
 	}
@@ -552,5 +552,5 @@ bool INIEditorFormat::patch_records(const String &p_text, const PackedStringArra
 		}
 	}
 	r_text = text.as_string();
-	return _ini_signature(get_tree_from_text(r_text, p_options)) == _ini_signature(expected);
+	return _ini_signature(get_shared_tree(r_text, p_options)) == _ini_signature(expected);
 }

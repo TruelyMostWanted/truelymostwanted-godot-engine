@@ -152,7 +152,7 @@ void FileDataTreeModel::setup(const Ref<EditorDataFormat> &p_format, const Strin
 	xml_positions.clear();
 	xml = format.is_valid() && format->get_format_name() == "XML";
 	ini = format.is_valid() && format->get_format_name() == "INI";
-	tree = format.is_valid() ? format->get_tree_from_text(p_text) : Variant();
+	tree = format.is_valid() ? format->get_shared_tree(p_text) : Variant();
 }
 
 // The tree

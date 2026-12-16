@@ -60,6 +60,14 @@ protected:
 	GDVIRTUAL3RC(Ref<DataResult>, _edit_text, String, Dictionary, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
 
+	struct SharedTree {
+		ObjectID format;
+		String text;
+		String options;
+		Variant tree;
+	};
+	static inline SharedTree shared_trees[2]; // The newest first.
+
 public:
 	// The text after one edit and the span of the new text that the edit changed (-1: unknown, the whole text).
 	struct TextPatch {
@@ -94,6 +102,11 @@ public:
 	virtual Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const;
 	// The same from a text (the unsaved text of a document). Null if the format has no text or the text does not parse.
 	virtual Variant get_tree_from_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	// C++ only: the same tree, shared by everyone who asks for the same text: the steps of one edit and the docks that show a file read
+	// it once. Read-only, duplicate(true) gives one to change. Two texts are kept at most (before and after an edit).
+	Variant get_shared_tree(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;
+	// Drops the shared trees but the one of `p_text` (empty: all): the text of a file changed, or the file is closed.
+	static void release_shared_trees(const String &p_text = String());
 	// Whether the format reads `p_text`: OK, or the error with its line (1-based, 0 = unknown); the result has no value. The
 	// Script tab marks that line. Result without a virtual: ERR_UNAVAILABLE (the text is not checked).
 	virtual Ref<DataResult> check_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const;

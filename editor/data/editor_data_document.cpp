@@ -176,13 +176,18 @@ Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const Str
 	// Some classes emit `changed` with a new text, JSON and a plain TextFile do not: the docks follow exactly one signal.
 	const bool was_blocking = p_resource->is_blocking_signals();
 	p_resource->set_block_signals(true);
+	Error json_error = FAILED;
 	if (JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
-		json->parse(p_text, true);
+		json_error = json->parse(p_text, true);
 	} else {
 		Object::cast_to<TextFile>(p_resource.ptr())->set_text(p_text);
 	}
 	p_resource->set_block_signals(was_blocking);
+	EditorDataFormat::release_shared_trees(p_text);
 	p_resource->emit_changed();
+	if (json_error == OK && p_text.find_char(0xFFFD) < 0) {
+		return OK; // get_error_of() would parse it again.
+	}
 	int line = 0;
 	return get_error_of(p_resource, line).is_empty() ? OK : ERR_PARSE_ERROR;
 }
@@ -416,7 +421,7 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 	if (name == "CSV") {
 		return true; // Every CSV is a table, also one with a path column (#824 decision of 2026-12-15): the Tree dock never opens CSV.
 	}
-	const Variant data = format->get_tree_from_text(get_text_of(p_resource.ptr()), format->create_file_options(get_path_of(p_resource.ptr())));
+	const Variant data = format->get_shared_tree(get_text_of(p_resource.ptr()), format->create_file_options(get_path_of(p_resource.ptr())));
 	if (name == "INI") {
 		// Numbered sections are a table (#823 decision of 2026-12-15); named sections are a tree.
 		if (data.get_type() != Variant::DICTIONARY) {
@@ -939,6 +944,7 @@ EditorDataDocument::EditorDataDocument(const Ref<Resource> &p_file) {
 }
 
 EditorDataDocument::~EditorDataDocument() {
+	EditorDataFormat::release_shared_trees();
 	if (file.is_valid()) {
 		registry.erase(file->get_instance_id());
 	}

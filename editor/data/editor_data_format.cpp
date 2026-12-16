@@ -30,6 +30,7 @@
 
 #include "editor_data_format.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 String EditorDataFormat::get_format_name() const {
@@ -127,6 +128,57 @@ Dictionary EditorDataFormat::make_edit(const String &p_action, const PackedStrin
 	edit["value"] = p_value;
 	edit["index"] = p_index;
 	return edit;
+}
+
+static void _make_read_only(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		Dictionary dictionary = p_value;
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			_make_read_only(kv.value);
+		}
+		dictionary.make_read_only();
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		Array array = p_value;
+		for (const Variant &element : array) {
+			_make_read_only(element);
+		}
+		array.make_read_only();
+	}
+}
+
+Variant EditorDataFormat::get_shared_tree(const String &p_text, const Ref<Resource> &p_options) const {
+	// The options that change what a text reads as: their own values, or the project settings they are made from.
+	String options = p_options.is_valid() ? String() : itos(ProjectSettings::get_singleton()->get_version());
+	if (p_options.is_valid()) {
+		List<PropertyInfo> properties;
+		p_options->get_property_list(&properties);
+		for (const PropertyInfo &property : properties) {
+			if (property.usage & PROPERTY_USAGE_STORAGE) {
+				options += String(property.name) + "=" + p_options->get(property.name).stringify() + ";";
+			}
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (shared_trees[i].format == get_instance_id() && shared_trees[i].options == options && shared_trees[i].text == p_text) {
+			if (i > 0) {
+				SWAP(shared_trees[0], shared_trees[i]);
+			}
+			return shared_trees[0].tree;
+		}
+	}
+	const Variant tree = get_tree_from_text(p_text, p_options);
+	_make_read_only(tree);
+	shared_trees[1] = shared_trees[0];
+	shared_trees[0] = { get_instance_id(), p_text, options, tree };
+	return tree;
+}
+
+void EditorDataFormat::release_shared_trees(const String &p_text) {
+	for (SharedTree &shared : shared_trees) {
+		if (p_text.is_empty() || shared.text != p_text) {
+			shared = SharedTree();
+		}
+	}
 }
 
 Ref<DataResult> EditorDataFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {

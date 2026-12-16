@@ -171,6 +171,9 @@ Ref<DataResult> YAMLEditorFormat::check_text(const String &p_text, const Ref<Res
 }
 
 int YAMLEditorFormat::get_document_count(const String &p_text) const {
+	if (!p_text.contains("---") && !p_text.contains("...")) {
+		return 1; // Only these lines end a document.
+	}
 	YAMLText::ParseResult parsed;
 	YAMLText::parse(p_text, parsed);
 	return parsed.documents.size();
@@ -284,7 +287,7 @@ static String _keep_flow_lines(const String &p_old, const String &p_new) {
 
 // A new value of a key put into its place in the text.
 static bool _patch_value(const String &p_text, const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options, String &r_text) {
-	const Variant tree = DataTextEdit::get_tree_from_text("YAML", p_text, p_options);
+	const Variant tree = DataTextEdit::get_shared_tree("YAML", p_text, p_options);
 	Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
 	if (expected.get_type() == Variant::NIL || DataTextEdit::apply(expected, p_edit) != OK) {
 		return false;
@@ -313,7 +316,7 @@ static Ref<DataResult> _yaml_rewrite(const String &p_text, const Vector<Dictiona
 	}
 	const String text = result->get_value();
 	const String with_flow = _keep_flow_lines(p_text, text);
-	if (with_flow != text && DataTextEdit::get_tree_from_text("YAML", with_flow, p_options) == DataTextEdit::get_tree_from_text("YAML", text, p_options)) {
+	if (with_flow != text && DataTextEdit::get_shared_tree("YAML", text, p_options) == DataTextEdit::get_shared_tree("YAML", with_flow, p_options)) {
 		return DataResult::create(with_flow, OK, String(), 0, 0, String(), result->get_warnings());
 	}
 	return result;
@@ -324,16 +327,14 @@ Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Diction
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
 	// A list item (an index as the last segment) is written again too. A file of several documents is never written again
 	// (the other documents would be lost): its value edits are patched, any other edit is refused.
-	YAMLText::ParseResult parsed;
-	YAMLText::parse(p_text, parsed);
-	if (parsed.error == OK && DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && !edit.path[edit.path.size() - 1].is_valid_int()) {
+	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && !edit.path[edit.path.size() - 1].is_valid_int()) {
 		String text;
 		if (_patch_value(p_text, edit, p_options, text)) {
 			r_patch.text = text;
 			return DataResult::create(text, OK);
 		}
 	}
-	if (parsed.error == OK && parsed.documents.size() > 1) {
+	if (get_document_count(p_text) > 1 && get_shared_tree(p_text, p_options).get_type() != Variant::NIL) {
 		return DataResult::create(Variant(), ERR_UNAVAILABLE, "This edit would write the file again and lose its other documents. Edit it in the script editor.");
 	}
 	const Ref<DataResult> result = _yaml_rewrite(p_text, { p_edit }, p_options);
@@ -368,7 +369,7 @@ bool YAMLEditorFormat::patch_records(const String &p_text, const PackedStringArr
 	if (values < p_edits.size() || p_text.length() > DataTextEdit::MAX_PATCH_SIZE || !find_block(lines, p_container, from, to)) {
 		return false;
 	}
-	Variant expected = get_tree_from_text(p_text, p_options);
+	Variant expected = get_shared_tree(p_text, p_options).duplicate(true);
 	HashMap<String, Vector2i> records; // Index or key -> its lines.
 	int column_of_records = -1;
 	String last_record;
@@ -429,5 +430,5 @@ bool YAMLEditorFormat::patch_records(const String &p_text, const PackedStringArr
 		}
 	}
 	r_text = String("\n").join(lines);
-	return get_tree_from_text(r_text, p_options) == expected;
+	return get_shared_tree(r_text, p_options) == expected;
 }

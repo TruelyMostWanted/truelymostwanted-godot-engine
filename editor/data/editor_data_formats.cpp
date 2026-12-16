@@ -134,5 +134,6 @@ EditorDataFormats::EditorDataFormats() {
 }
 
 EditorDataFormats::~EditorDataFormats() {
+	EditorDataFormat::release_shared_trees();
 	singleton = nullptr;
 }
