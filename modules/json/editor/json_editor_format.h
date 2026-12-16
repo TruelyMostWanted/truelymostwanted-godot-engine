@@ -38,7 +38,7 @@ class JSONEditorFormat : public EditorDataFormat {
 	GDCLASS(JSONEditorFormat, EditorDataFormat);
 
 	static Ref<DataResult> _failed();
-	Ref<DataResult> _patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const;
+	Ref<DataResult> _patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, const String &p_unit, bool p_crlf, TextPatch &r_patch) const;
 
 public:
 	// Above this size an edit is verified on its changed part only (patch_text() verifies a text up to this size as a whole).
@@ -54,4 +54,5 @@ public:
 	virtual Ref<DataResult> check_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const override;
 	virtual Ref<Resource> create_options() const override;
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const override;
+	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const override;
 };

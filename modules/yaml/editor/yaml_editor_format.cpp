@@ -32,6 +32,7 @@
 
 #include "../yaml_text.h"
 
+#include "core/templates/hash_map.h"
 #include "editor/data/data_text_edit.h"
 
 // The column of the key of a line (after `- ` list marks) and its name; false for a blank or comment line.
@@ -281,6 +282,43 @@ static String _keep_flow_lines(const String &p_old, const String &p_new) {
 	return String("\n").join(kept);
 }
 
+// A new value of a key put into its place in the text.
+static bool _patch_value(const String &p_text, const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options, String &r_text) {
+	const Variant tree = DataTextEdit::get_tree_from_text("YAML", p_text, p_options);
+	Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
+	if (expected.get_type() == Variant::NIL || DataTextEdit::apply(expected, p_edit) != OK) {
+		return false;
+	}
+	// The value as YAML on one line: a scalar, a short list in flow style `[a, b]`.
+	YAMLText::EmitOptions options;
+	options.flow = p_edit.value.get_type() == Variant::ARRAY || p_edit.value.get_type() == Variant::DICTIONARY;
+	String value_text;
+	String error;
+	PackedStringArray parent = p_edit.path;
+	parent.resize(parent.size() - 1);
+	Vector<Vector2i> spans;
+	int from = 0;
+	int to = -1;
+	if (YAMLText::emit_document(p_edit.value, options, value_text, error) == OK && YAMLEditorFormat::find_block(p_text.split("\n"), parent, from, to)) {
+		DataTextEdit::find_key_value_spans(p_text, p_edit.path[p_edit.path.size() - 1], false, from, to, spans);
+	}
+	return DataTextEdit::patch_value("YAML", p_text, spans, value_text.trim_suffix("\n"), expected, p_options, r_text);
+}
+
+// The text written again from the edited tree, with the comments and the lists on one line of the text before.
+static Ref<DataResult> _yaml_rewrite(const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options) {
+	const Ref<DataResult> result = DataTextEdit::rewrite_keeping("YAML", p_text, p_edits, p_options, DataTextEdit::COMMENTS_HASH, true);
+	if (!result->is_ok()) {
+		return result;
+	}
+	const String text = result->get_value();
+	const String with_flow = _keep_flow_lines(p_text, text);
+	if (with_flow != text && DataTextEdit::get_tree_from_text("YAML", with_flow, p_options) == DataTextEdit::get_tree_from_text("YAML", text, p_options)) {
+		return DataResult::create(with_flow, OK, String(), 0, 0, String(), result->get_warnings());
+	}
+	return result;
+}
+
 Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
@@ -288,43 +326,108 @@ Ref<DataResult> YAMLEditorFormat::patch_text(const String &p_text, const Diction
 	// (the other documents would be lost): its value edits are patched, any other edit is refused.
 	YAMLText::ParseResult parsed;
 	YAMLText::parse(p_text, parsed);
-	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && !edit.path[edit.path.size() - 1].is_valid_int()) {
-		const Variant tree = get_tree_from_text(p_text, p_options);
-		Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
-		if (expected.get_type() != Variant::NIL && parsed.error == OK && DataTextEdit::apply(expected, edit) == OK) {
-			// The value as YAML on one line: a scalar, a short list in flow style `[a, b]`.
-			YAMLText::EmitOptions options;
-			options.flow = edit.value.get_type() == Variant::ARRAY || edit.value.get_type() == Variant::DICTIONARY;
-			String value_text;
-			String error;
-			PackedStringArray parent = edit.path;
-			parent.resize(parent.size() - 1);
-			Vector<Vector2i> spans;
-			int from = 0;
-			int to = -1;
-			if (YAMLText::emit_document(edit.value, options, value_text, error) == OK && find_block(p_text.split("\n"), parent, from, to)) {
-				DataTextEdit::find_key_value_spans(p_text, edit.path[edit.path.size() - 1], false, from, to, spans);
-			}
-			String text;
-			if (DataTextEdit::patch_value(get_format_name(), p_text, spans, value_text.trim_suffix("\n"), expected, p_options, text)) {
-				r_patch.text = text;
-				return DataResult::create(text, OK);
-			}
+	if (parsed.error == OK && DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && !edit.path[edit.path.size() - 1].is_valid_int()) {
+		String text;
+		if (_patch_value(p_text, edit, p_options, text)) {
+			r_patch.text = text;
+			return DataResult::create(text, OK);
 		}
 	}
 	if (parsed.error == OK && parsed.documents.size() > 1) {
 		return DataResult::create(Variant(), ERR_UNAVAILABLE, "This edit would write the file again and lose its other documents. Edit it in the script editor.");
 	}
-	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, true);
-	if (!result->is_ok()) {
-		return result;
+	const Ref<DataResult> result = _yaml_rewrite(p_text, { p_edit }, p_options);
+	if (result->is_ok()) {
+		r_patch.text = result->get_value();
 	}
-	const String text = result->get_value();
-	const String with_flow = _keep_flow_lines(p_text, text);
-	if (with_flow != text && get_tree_from_text(with_flow, p_options) == get_tree_from_text(text, p_options)) {
-		r_patch.text = with_flow;
-		return DataResult::create(with_flow, OK, String(), 0, 0, String(), result->get_warnings());
-	}
-	r_patch.text = text;
 	return result;
+}
+
+bool YAMLEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
+	LocalVector<Vector2i> groups;
+	if (get_document_count(p_text) > 1 || !DataTextEdit::group_by_record(p_container, p_edits, groups)) {
+		return false;
+	}
+	int values = 0;
+	for (const Dictionary &edit : p_edits) {
+		values += edit["action"] == Variant(ACTION_SET_VALUE) ? 1 : 0;
+	}
+	if (values == 0) {
+		const Ref<DataResult> result = _yaml_rewrite(p_text, p_edits, p_options);
+		if (!result->is_ok()) {
+			return false;
+		}
+		r_text = result->get_value();
+		r_warnings = result->get_warnings();
+		return true;
+	}
+	// New values only: each record is a text of its own, its lines as they are.
+	Vector<String> lines = p_text.split("\n");
+	int from = 0;
+	int to = -1;
+	if (values < p_edits.size() || p_text.length() > DataTextEdit::MAX_PATCH_SIZE || !find_block(lines, p_container, from, to)) {
+		return false;
+	}
+	Variant expected = get_tree_from_text(p_text, p_options);
+	HashMap<String, Vector2i> records; // Index or key -> its lines.
+	int column_of_records = -1;
+	String last_record;
+	int count = 0;
+	for (int i = from; i <= to; i++) {
+		int indent = 0;
+		int column = 0;
+		bool item = false;
+		String key;
+		if (!_yaml_tree_line_key(lines[i], indent, column, item, key)) {
+			continue;
+		}
+		if (column_of_records < 0) {
+			column_of_records = indent;
+		}
+		if (indent == column_of_records) {
+			last_record = item ? itos(count++) : key;
+			if (records.has(last_record) || (item ? false : count > 0)) {
+				return false;
+			}
+			records.insert(last_record, Vector2i(i, i));
+		} else if (indent < column_of_records) {
+			return false;
+		} else {
+			records[last_record].y = i;
+		}
+	}
+	const int depth = p_container.size();
+	for (const Vector2i &group : groups) {
+		const String segment = PackedStringArray(p_edits[group.x]["path"])[depth];
+		const Vector2i *range = records.getptr(segment);
+		if (!range) {
+			return false;
+		}
+		String record = String("\n").join(lines.slice(range->x, range->y + 1)) + "\n";
+		for (int e = group.x; e <= group.y; e++) {
+			DataTextEdit::Edit edit;
+			if (!DataTextEdit::parse(p_edits[e], edit) || DataTextEdit::apply(expected, edit) != OK || edit.path[edit.path.size() - 1].is_valid_int()) {
+				return false;
+			}
+			edit.path = edit.path.slice(depth);
+			if (count > 0) {
+				edit.path.set(0, "0"); // The only item of the list that the record is now.
+			}
+			String text;
+			if (!_patch_value(record, edit, p_options, text)) {
+				return false;
+			}
+			record = text;
+		}
+		// The value is on one line, so the lines stay lines; a longer list became one.
+		const Vector<String> changed = record.trim_suffix("\n").split("\n");
+		if (changed.size() != range->y - range->x + 1) {
+			return false;
+		}
+		for (int i = 0; i < changed.size(); i++) {
+			lines.write[range->x + i] = changed[i];
+		}
+	}
+	r_text = String("\n").join(lines);
+	return get_tree_from_text(r_text, p_options) == expected;
 }

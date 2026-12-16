@@ -30,6 +30,8 @@
 
 #include "ini_editor_format.h"
 
+#include "core/string/string_builder.h"
+#include "core/templates/hash_map.h"
 #include "editor/data/data_text_edit.h"
 
 PackedStringArray INIEditorFormat::get_file_endings() const {
@@ -484,9 +486,71 @@ Ref<DataResult> INIEditorFormat::patch_text(const String &p_text, const Dictiona
 			}
 		}
 	}
-	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_INI, false);
+	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, { p_edit }, p_options, DataTextEdit::COMMENTS_INI, false);
 	if (result->is_ok()) {
 		r_patch.text = result->get_value();
 	}
 	return result;
+}
+
+bool INIEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
+	// The records are the sections: each one is a text of its own, so an edit reads only its section.
+	LocalVector<Vector2i> groups;
+	Variant expected = get_tree_from_text(p_text, p_options);
+	if (!p_container.is_empty() || expected.get_type() != Variant::DICTIONARY || !DataTextEdit::group_by_record(p_container, p_edits, groups)) {
+		return false;
+	}
+	const INILines lines(p_text);
+	HashMap<String, Vector2i> sections; // Name -> its lines, without the comment lines above the next section.
+	String previous;
+	for (int i = 0; i < lines.lines.size(); i++) {
+		if (!lines.is_header(i)) {
+			continue;
+		}
+		if (Vector2i *range = sections.getptr(previous)) {
+			range->y = lines.block_start(i, range->x + 1);
+		}
+		previous = lines.header_name(i);
+		if (sections.has(previous)) {
+			return false; // A repeated section.
+		}
+		sections.insert(previous, Vector2i(i, lines.lines.size()));
+	}
+	HashMap<int, Vector2i> changes; // First line -> the line after the section and the group.
+	for (uint32_t g = 0; g < groups.size(); g++) {
+		const Vector2i *range = sections.getptr(PackedStringArray(p_edits[groups[g].x]["path"])[0]);
+		if (!range || changes.has(range->x)) {
+			return false;
+		}
+		changes.insert(range->x, Vector2i(range->y, g));
+	}
+	StringBuilder text;
+	for (int i = 0; i < lines.lines.size();) {
+		const Vector2i *change = changes.getptr(i);
+		if (!change) {
+			text += lines.lines[i++];
+			continue;
+		}
+		String section = lines.text(i, change->x);
+		for (int e = groups[change->y].x; e <= groups[change->y].y; e++) {
+			const Ref<DataResult> result = edit_text(section, p_edits[e], p_options);
+			if (!result->is_ok() || !result->get_warnings().is_empty()) {
+				return false;
+			}
+			section = result->get_value();
+		}
+		if (change->x < lines.lines.size() && !section.ends_with("\n")) {
+			return false;
+		}
+		text += section;
+		i = change->x;
+	}
+	for (const Dictionary &source : p_edits) {
+		DataTextEdit::Edit edit;
+		if (!DataTextEdit::parse(source, edit) || DataTextEdit::apply(expected, edit) != OK) {
+			return false;
+		}
+	}
+	r_text = text.as_string();
+	return _ini_signature(get_tree_from_text(r_text, p_options)) == _ini_signature(expected);
 }

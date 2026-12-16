@@ -715,7 +715,39 @@ bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_vi
 		}
 	}
 	const Dictionary edit = EditorDataFormat::make_edit(p_action, p_path, p_key, csv ? _cell_value(p_value) : p_value, p_index);
-	const Ref<DataResult> result = format->edit_text(pending_text, edit, format_options);
+	if (collecting) {
+		collected.push_back(edit);
+		return true;
+	}
+	return _apply_edit(edit);
+}
+
+// The edits collected since `collecting` was set, as one change of the text.
+bool FileDataTable::_apply_collected() {
+	const Vector<Dictionary> edits = collected;
+	collected.clear();
+	collecting = false;
+	if (edits.size() > 1) {
+		String text;
+		PackedStringArray warnings;
+		if (format->patch_records(pending_text, ini_group.is_empty() ? path : PackedStringArray(), edits, format_options, text, warnings)) {
+			pending_text = text;
+			if (!warnings.is_empty()) {
+				text_notice = warnings[0];
+			}
+			return true;
+		}
+	}
+	for (const Dictionary &edit : edits) {
+		if (!_apply_edit(edit)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FileDataTable::_apply_edit(const Dictionary &p_edit) {
+	const Ref<DataResult> result = format->edit_text(pending_text, p_edit, format_options);
 	if (result.is_null() || !result->is_ok() || result->get_value().get_type() != Variant::STRING) {
 		return false;
 	}
@@ -823,13 +855,17 @@ Error FileDataTable::_commit_group(const Variant &p_data) {
 			return ERR_INVALID_DATA;
 		}
 	}
-	for (int row = 0; row < keys.size(); row++) {
-		const Dictionary record = rows[keys[row]];
-		if (current.has(keys[row])) {
-			if (!_patch_record(_child_path(path, String(keys[row])), current[keys[row]], record)) {
-				return ERR_INVALID_DATA;
-			}
-		} else if (!_apply(EditorDataFormat::ACTION_ADD_VALUE, path, String(keys[row]), record)) {
+	collecting = true;
+	for (const Variant &key : keys) {
+		if (current.has(key)) {
+			_patch_record(_child_path(path, String(key)), current[key], rows[key]);
+		}
+	}
+	if (!_apply_collected()) {
+		return ERR_INVALID_DATA;
+	}
+	for (const Variant &key : keys) {
+		if (!current.has(key) && !_apply(EditorDataFormat::ACTION_ADD_VALUE, path, String(key), rows[key])) {
 			return ERR_INVALID_DATA;
 		}
 	}
@@ -996,21 +1032,21 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 		}
 	}
 	const String text_before = pending_text;
+	collecting = true;
 	for (int row = 0; row < count; row++) {
 		PackedStringArray row_path = path;
 		row_path.push_back(is_map ? String(new_keys[row]) : itos(row));
 		const Variant before = is_map ? Dictionary(old_data)[old_keys[row]] : Array(old_data)[row];
 		const Variant after = is_map ? Dictionary(p_data)[new_keys[row]] : Array(p_data)[row];
-		bool done = true;
-		if (before.get_type() != Variant::DICTIONARY || after.get_type() != Variant::DICTIONARY) {
-			done = _same_cell(before, after, text_cells) || _apply(EditorDataFormat::ACTION_SET_VALUE, row_path, String(), after);
-		} else {
-			done = _patch_record(row_path, before, after);
+		if (before.get_type() == Variant::DICTIONARY && after.get_type() == Variant::DICTIONARY) {
+			_patch_record(row_path, before, after);
+		} else if (!_same_cell(before, after, text_cells)) {
+			_apply(EditorDataFormat::ACTION_SET_VALUE, row_path, String(), after);
 		}
-		if (!done) {
-			pending_text = text_before;
-			return false; // The whole container is written instead.
-		}
+	}
+	if (!_apply_collected()) {
+		pending_text = text_before;
+		return false; // The whole container is written instead.
 	}
 	return true;
 }
@@ -1021,6 +1057,7 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 	Dictionary p_before = p_before_record;
 	const Array before_keys = p_before_record.keys();
 	const Array after_keys = p_after.keys();
+	Array now = before_keys.duplicate(); // The keys of the record after the edits.
 	for (int i = 0; i < before_keys.size() && before_keys.size() == after_keys.size(); i++) {
 		if (before_keys[i] != after_keys[i] && !p_after.has(before_keys[i]) && !p_before_record.has(after_keys[i])) {
 			if (!_apply(EditorDataFormat::ACTION_RENAME, _child_path(p_path, String(before_keys[i])), String(after_keys[i]), Variant())) {
@@ -1028,12 +1065,14 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 			}
 			p_before[after_keys[i]] = p_before_record[before_keys[i]];
 			p_before.erase(before_keys[i]);
+			now[i] = after_keys[i];
 		}
 	}
 	for (const KeyValue<Variant, Variant> &kv : p_after) {
 		bool done = true;
 		if (!p_before.has(kv.key)) {
 			done = _apply(EditorDataFormat::ACTION_ADD_VALUE, p_path, String(kv.key), kv.value);
+			now.push_back(kv.key);
 		} else if (!_same_cell(p_before[kv.key], kv.value, text_cells)) {
 			done = _apply(EditorDataFormat::ACTION_SET_VALUE, _child_path(p_path, String(kv.key)), String(), kv.value);
 		}
@@ -1042,20 +1081,21 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 		}
 	}
 	for (const Variant &key : p_before.keys()) {
-		if (!p_after.has(key) && !_apply(EditorDataFormat::ACTION_REMOVE, _child_path(p_path, String(key)), String(), Variant())) {
-			return false;
+		if (!p_after.has(key)) {
+			if (!_apply(EditorDataFormat::ACTION_REMOVE, _child_path(p_path, String(key)), String(), Variant())) {
+				return false;
+			}
+			now.erase(key);
 		}
 	}
-	if (before_keys == after_keys) {
-		return true; // No column moved. Reading the text again for every row makes one edit of a long table take seconds.
-	}
-	// A moved column: the keys take the order of the columns (#874 A3), when the record has every key once.
-	const Variant now = _container_of(_tree_of(pending_text), p_path);
-	if (now.get_type() == Variant::DICTIONARY && Dictionary(now).keys() != after_keys && Dictionary(now).size() == after_keys.size()) {
-		for (int i = 0; i < after_keys.size(); i++) {
+	// A moved column: the keys take the order of the columns (#874 A3). A key that is at its place already is not moved.
+	for (int i = 0; i < after_keys.size() && now != after_keys; i++) {
+		if (now[i] != after_keys[i]) {
 			if (!_apply(EditorDataFormat::ACTION_MOVE, _child_path(p_path, String(after_keys[i])), String(), Variant(), i)) {
 				return false;
 			}
+			now.erase(after_keys[i]);
+			now.insert(i, after_keys[i]);
 		}
 	}
 	return true;

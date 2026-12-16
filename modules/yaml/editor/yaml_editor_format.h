@@ -52,4 +52,5 @@ public:
 	virtual Ref<Resource> create_options() const override;
 	virtual int get_document_count(const String &p_text) const override;
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const override;
+	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const override;
 };

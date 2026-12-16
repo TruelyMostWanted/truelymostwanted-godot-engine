@@ -113,6 +113,10 @@ public:
 	// Applies one edit to `p_text` and gives the new text with the changed span (`TextPatch`); the C++ way of edit_text().
 	// The result without a value is an error (ERR_UNAVAILABLE: the format has no text edits).
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const;
+	// C++ only: many edits of the records of one container (a column added to each row, a pasted block) as one change. Every edit is
+	// one of a record (the path is `p_container`, the record and, but for an added value, the key), in the order of the records.
+	// The text is the one that the edits give one after the other. False: the format cannot, the caller makes them one by one.
+	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const { return false; }
 	// Applies `p_edit` (see make_edit()) to `p_text`; the value of the result is the new text.
 	Ref<DataResult> edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	static Dictionary make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key = String(), const Variant &p_value = Variant(), int p_index = -1);

@@ -31,6 +31,8 @@
 #include "json_editor_format.h"
 
 #include "core/io/json.h"
+#include "core/string/string_builder.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "editor/data/data_text_edit.h"
 
@@ -271,9 +273,9 @@ static bool _json_tree_has_non_finite(const Variant &p_value) {
 }
 
 // The text of a splice keeps the line ending of the file: new lines are CRLF in a CRLF file.
-static int _splice(String &r_text, int p_from, int p_to, const String &p_text) {
+static int _splice(String &r_text, int p_from, int p_to, const String &p_text, bool p_crlf) {
 	String inserted = p_text;
-	if (r_text.contains("\r\n")) {
+	if (p_crlf) {
 		inserted = inserted.replace("\r\n", "\n").replace("\n", "\r\n");
 	}
 	r_text = r_text.substr(0, p_from) + inserted + r_text.substr(p_to);
@@ -326,7 +328,7 @@ Ref<DataResult> JSONEditorFormat::patch_text(const String &p_text, const Diction
 		}
 		return result;
 	}
-	const Ref<DataResult> result = _patch(p_text, p_edit, p_options, r_patch);
+	const Ref<DataResult> result = _patch(p_text, p_edit, p_options, _json_tree_indent_unit(p_text), p_text.contains("\r\n"), r_patch);
 	DataTextEdit::Edit edit;
 	// A value edit finds the entry the reader keeps (the last of a repeated key); above 256 KiB only the changed fragment
 	// was verified.
@@ -345,7 +347,7 @@ Ref<DataResult> JSONEditorFormat::patch_text(const String &p_text, const Diction
 	return result;
 }
 
-Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
+Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, const String &p_unit, bool p_crlf, TextPatch &r_patch) const {
 	enum PatchKind {
 		PATCH_SET_VALUE,
 		PATCH_RENAME,
@@ -386,7 +388,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 	if (!_json_tree_locate(text, p_path, location)) {
 		return _failed();
 	}
-	const String unit = _json_tree_indent_unit(text);
+	const String &unit = p_unit;
 	const JSONTreeMember &member = location.member;
 	// Above 256 KiB only a fragment is verified: the located entry must be the one of the path.
 	if (!p_path.is_empty() && location.index >= 0) {
@@ -419,7 +421,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 				r_patch.from = r_patch.to = member.val_from;
 				return DataResult::create(text, OK);
 			}
-			const int length = _splice(result, member.val_from, member.val_to, _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, member.from)));
+			const int length = _splice(result, member.val_from, member.val_to, _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, member.from)), p_crlf);
 			if (result.length() != text.length() - (member.val_to - member.val_from) + length) {
 				return _failed();
 			}
@@ -429,7 +431,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 			return DataResult::create(result, OK);
 		}
 		case PATCH_RENAME: {
-			const int length = _splice(result, member.key_from, member.key_to, JSON::stringify(p_key));
+			const int length = _splice(result, member.key_from, member.key_to, JSON::stringify(p_key), p_crlf);
 			if (result.length() != text.length() - (member.key_to - member.key_from) + length) {
 				return _failed();
 			}
@@ -457,7 +459,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 				const String inner = unit.is_empty() ? String() : parent_indent + unit;
 				const String entry = (container.object ? entry_key + (unit.is_empty() ? ":" : ": ") : String()) + _json_tree_value_text(p_value, unit, inner);
 				removed = container.close - container.open - 1;
-				inserted = _splice(result, container.open + 1, container.close, unit.is_empty() ? entry : "\n" + inner + entry + "\n" + parent_indent);
+				inserted = _splice(result, container.open + 1, container.close, unit.is_empty() ? entry : "\n" + inner + entry + "\n" + parent_indent, p_crlf);
 			} else {
 				// Like the last entry: the white space before it and around its colon.
 				const JSONTreeMember &last = container.members[container.members.size() - 1];
@@ -467,7 +469,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 				}
 				const String gap = container.object ? text.substr(last.key_to, last.val_from - last.key_to) : String();
 				const String entry = entry_key + gap + _json_tree_value_text(p_value, unit, _json_tree_line_indent(text, last.from));
-				inserted = _splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry);
+				inserted = _splice(result, last.to, last.to, "," + text.substr(lead, last.from - lead) + entry, p_crlf);
 			}
 			if (result.length() != text.length() - removed + inserted) {
 				return _failed();
@@ -486,11 +488,11 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 		case PATCH_REMOVE: {
 			const int count = container.members.size();
 			if (count == 1) {
-				_splice(result, container.open + 1, container.close, String());
+				_splice(result, container.open + 1, container.close, String(), p_crlf);
 			} else if (location.index < count - 1) {
-				_splice(result, member.from, container.members[location.index + 1].from, String());
+				_splice(result, member.from, container.members[location.index + 1].from, String(), p_crlf);
 			} else {
-				_splice(result, container.members[location.index - 1].to, member.to, String());
+				_splice(result, container.members[location.index - 1].to, member.to, String(), p_crlf);
 			}
 		} break;
 		case PATCH_MOVE: {
@@ -510,7 +512,7 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 					moved += text.substr(container.members[i].to, container.members[i + 1].from - container.members[i].to);
 				}
 			}
-			_splice(result, container.members[0].from, container.members[count - 1].to, moved);
+			_splice(result, container.members[0].from, container.members[count - 1].to, moved, p_crlf);
 		} break;
 	}
 	// The end of the container moved by the difference in length.
@@ -519,4 +521,68 @@ Ref<DataResult> JSONEditorFormat::_patch(const String &p_text, const Dictionary 
 	r_patch.from = container.open;
 	r_patch.to = close + 1;
 	return DataResult::create(result, OK);
+}
+
+bool JSONEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
+	LocalVector<Vector2i> groups;
+	JSONTreeLocation location;
+	JSONTreeContainer container;
+	const char32_t *text = p_text.ptr();
+	if (!DataTextEdit::group_by_record(p_container, p_edits, groups) || !_json_tree_locate(p_text, p_container, location)) {
+		return false;
+	}
+	const int open = location.member.val_from;
+	if ((text[open] != '{' && text[open] != '[') || !_json_tree_scan(text, p_text.length(), open, container)) {
+		return false;
+	}
+	HashMap<String, int> places; // Key -> the last entry with it, as the reader keeps it.
+	for (uint32_t i = 0; i < container.members.size() && container.object; i++) {
+		places[_json_tree_key_of(p_text, container.members[i])] = i;
+	}
+	const String unit = _json_tree_indent_unit(p_text);
+	const bool crlf = p_text.contains("\r\n");
+	const int depth = p_container.size();
+	bool only_values = true;
+	StringBuilder result;
+	int done = 0; // Up to here the text is in the result.
+	for (const Vector2i &group : groups) {
+		const String segment = PackedStringArray(p_edits[group.x]["path"])[depth];
+		const int *place = places.getptr(segment);
+		const int index = container.object ? (place ? *place : -1) : DataTextEdit::index_of(segment, container.members.size());
+		if (index < 0 || container.members[index].val_from < done) {
+			return false; // Not in the order of the records.
+		}
+		// The record is a text of its own, behind the indentation of its line.
+		const JSONTreeMember &member = container.members[index];
+		const String indent = _json_tree_line_indent(p_text, member.from);
+		String record = indent + p_text.substr(member.val_from, member.val_to - member.val_from);
+		for (int e = group.x; e <= group.y; e++) {
+			Dictionary edit = p_edits[e].duplicate();
+			edit["path"] = PackedStringArray(edit["path"]).slice(depth + 1);
+			only_values = only_values && edit["action"] == Variant(ACTION_SET_VALUE);
+			TextPatch patch;
+			const Ref<DataResult> patched = _patch(record, edit, p_options, unit, crlf, patch);
+			if (!patched->is_ok()) {
+				return false;
+			}
+			record = patch.text;
+		}
+		result += p_text.substr(done, member.val_from - done);
+		result += record.substr(indent.length());
+		done = member.val_to;
+	}
+	result += p_text.substr(done);
+	r_text = result.as_string();
+	if (only_values) {
+		return true; // As patch_text(): `1.50` stays for the same value.
+	}
+	// The text must read back as the tree with the edits applied, as for one edit.
+	Variant expected = get_tree_from_text(p_text, p_options);
+	for (const Dictionary &source : p_edits) {
+		DataTextEdit::Edit edit;
+		if (!DataTextEdit::parse(source, edit) || DataTextEdit::apply(expected, edit) != OK) {
+			return false;
+		}
+	}
+	return JSON::stringify(get_tree_from_text(r_text, p_options), "", false, true) == JSON::stringify(expected, "", false, true);
 }

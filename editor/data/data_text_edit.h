@@ -33,6 +33,7 @@
 #include "core/io/data_result.h"
 #include "core/io/resource.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/local_vector.h"
 
 // What the text formats of the editor share (#879): one edit applied to a plain tree, and the calls of a format that go through
 // the module's own Deserializer, Serializer and Options (`<Prefix>Deserializer`, found by name in ClassDB). A format that has no
@@ -91,12 +92,15 @@ public:
 	// The text written again from the edited tree (`p_new`) with the comment lines, blank lines and the lines of the text before
 	// the edit (`p_old`) that the edit did not change: a line of the old text that reads the same as a new line stays as it was
 	// written (spaces, quotes, comment after the value), and the comment lines above it move with it. With `p_reindent` (YAML) a
-	// kept line takes the indentation of the new line. Empty if the merge is too large.
+	// kept line takes the indentation of the new line. Empty without a line to keep.
 	static String merge_lines(const String &p_old, const String &p_new, CommentStyle p_style, bool p_reindent);
 	// rewrite() followed by merge_lines(). The merged text is used only if it reads as the rewritten text; else the rewritten text
 	// is the value of the result and the result has a warning that the text was written again.
-	static Ref<DataResult> rewrite_keeping(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent);
+	static Ref<DataResult> rewrite_keeping(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent);
 
-	// Text to tree, the edit, tree to text. The value of the result is the new text.
-	static Ref<DataResult> rewrite(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options);
+	// The records (a child of the container at `p_container`) that the edits belong to: [first, last] edit of each, in order. False
+	// when an edit is none of a record.
+	static bool group_by_record(const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, LocalVector<Vector2i> &r_groups);
+	// Text to tree, the edits, tree to text. The value of the result is the new text.
+	static Ref<DataResult> rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options);
 };

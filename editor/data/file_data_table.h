@@ -84,6 +84,8 @@ private:
 	Ref<Resource> format_options; // What the ending of the file needs (a tab for `.tsv`); null: the defaults of the format.
 	PackedStringArray path; // The container in the tree (XML: the element).
 	Variant tree; // The tree of the text of the last load or write.
+	bool collecting = false; // _apply() only notes the edits; _apply_collected() makes them at once.
+	Vector<Dictionary> collected;
 	String pending_text; // The text while a write-back builds its edits.
 	String text_notice;
 	// The row of the text (at the last load or write-back) that each table row is, -1 for a new row.
@@ -128,6 +130,8 @@ private:
 	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin);
 	bool _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after);
 	bool _apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index = -1);
+	bool _apply_edit(const Dictionary &p_edit);
+	bool _apply_collected();
 	// The layout column of `p_name`: type, hint and required of a table column (null: no such column).
 	Ref<DataLayoutColumn> _layout_column(const StringName &p_name) const;
 	Ref<DataLayoutColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;

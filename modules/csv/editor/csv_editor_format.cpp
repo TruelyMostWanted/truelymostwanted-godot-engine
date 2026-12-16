@@ -75,8 +75,9 @@ Ref<Resource> CSVEditorFormat::create_file_options(const String &p_path) const {
 	return options;
 }
 
-Ref<DataResult> CSVEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
-	Ref<CSVOptions> options = p_options.is_valid() ? Ref<CSVOptions>(p_options) : Ref<CSVOptions>(create_options());
+// The text written again from the edited tree.
+static Ref<DataResult> _csv_rewrite(const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options) {
+	Ref<CSVOptions> options = p_options.is_valid() ? Ref<CSVOptions>(p_options) : Ref<CSVOptions>(DataTextEdit::create_options("CSV"));
 	if (options.is_valid() && options->get_separator().is_empty()) {
 		// The text is written again: it keeps the separator it has.
 		options = options->duplicate();
@@ -85,9 +86,23 @@ Ref<DataResult> CSVEditorFormat::patch_text(const String &p_text, const Dictiona
 			options->set_separator(reader->get_separator());
 		}
 	}
-	const Ref<DataResult> result = DataTextEdit::rewrite(get_format_name(), p_text, p_edit, options);
+	return DataTextEdit::rewrite("CSV", p_text, p_edits, options);
+}
+
+Ref<DataResult> CSVEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
+	const Ref<DataResult> result = _csv_rewrite(p_text, { p_edit }, p_options);
 	if (result->is_ok()) {
 		r_patch.text = result->get_value();
 	}
 	return result;
+}
+
+bool CSVEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
+	const Ref<DataResult> result = _csv_rewrite(p_text, p_edits, p_options);
+	if (!result->is_ok()) {
+		return false;
+	}
+	r_text = result->get_value();
+	r_warnings = result->get_warnings();
+	return true;
 }

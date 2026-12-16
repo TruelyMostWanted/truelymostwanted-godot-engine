@@ -33,7 +33,6 @@
 #include "core/io/file_access.h"
 #include "core/io/number_text.h"
 #include "core/templates/hash_map.h"
-#include "core/templates/local_vector.h"
 #include "editor/data/data_serialize_backend.h"
 
 int DataTextEdit::index_of(const String &p_segment, int p_size) {
@@ -395,11 +394,43 @@ Ref<Resource> DataTextEdit::create_options(const String &p_format) {
 	return format ? DataSerializeBackend::create_options(*format) : Ref<Resource>();
 }
 
-Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options) {
+bool DataTextEdit::group_by_record(const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, LocalVector<Vector2i> &r_groups) {
+	const int depth = p_container.size();
+	String record;
+	for (int i = 0; i < p_edits.size(); i++) {
+		const PackedStringArray path = p_edits[i]["path"];
+		const String action = p_edits[i]["action"];
+		const bool adds = action == "add_value" || action == "add_container";
+		if (path.size() != (adds ? depth + 1 : depth + 2)) {
+			return false;
+		}
+		for (int j = 0; j < depth; j++) {
+			if (path[j] != p_container[j]) {
+				return false;
+			}
+		}
+		if (r_groups.is_empty() || path[depth] != record) {
+			record = path[depth];
+			r_groups.push_back(Vector2i(i, i));
+		} else {
+			r_groups[r_groups.size() - 1].y = i;
+		}
+	}
+	return !r_groups.is_empty();
+}
+
+Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options) {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(p_format);
-	Edit edit;
-	if (!format || !parse(p_edit, edit)) {
-		return format ? DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The edit has no action.") : _unavailable(p_format);
+	if (!format) {
+		return _unavailable(p_format);
+	}
+	LocalVector<Edit> edits;
+	for (const Dictionary &source : p_edits) {
+		Edit edit;
+		if (!parse(source, edit)) {
+			return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The edit has no action.");
+		}
+		edits.push_back(edit);
 	}
 	const Ref<Resource> options = p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format);
 	const Ref<DataResult> read = _read_tree(*format, p_format, p_text, options);
@@ -407,9 +438,11 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 		return read.is_valid() ? read : _unavailable(p_format);
 	}
 	Variant tree = read->get_value();
-	const Error err = apply(tree, edit);
-	if (err != OK) {
-		return DataResult::create(Variant(), err, vformat("The edit \"%s\" does not fit the tree.", edit.action));
+	for (const Edit &edit : edits) {
+		const Error err = apply(tree, edit);
+		if (err != OK) {
+			return DataResult::create(Variant(), err, vformat("The edit \"%s\" does not fit the tree.", edit.action));
+		}
 	}
 	const Ref<DataResult> written = DataSerializeBackend::write_plain_text(*format, tree, options);
 	return written.is_valid() ? written : _unavailable(p_format);
@@ -481,15 +514,16 @@ static String _indent_of(const String &p_line) {
 	return p_line.substr(0, p_line.length() - p_line.strip_edges(true, false).length());
 }
 
+static constexpr int64_t MAX_MATCH_TABLE = 4 * 1024 * 1024; // Entries; two texts with more lines that differ are divided.
+
 // Adds the pairs (old line, new line) of the lines that read the same between p_from and p_to, in order.
 static void _match_lines(const LocalVector<int> &p_old, const LocalVector<int> &p_new, Vector2i p_from, Vector2i p_to, LocalVector<Vector2i> &r_pairs) {
 	while (p_from.x < p_to.x && p_from.y < p_to.y && p_old[p_from.x] == p_new[p_from.y]) {
 		r_pairs.push_back(p_from);
 		p_from += Vector2i(1, 1);
 	}
-	constexpr int64_t MAX_TABLE = 4 * 1024 * 1024;
 	const auto is_large = [&]() {
-		return int64_t(p_to.x - p_from.x + 1) * (p_to.y - p_from.y + 1) > MAX_TABLE;
+		return int64_t(p_to.x - p_from.x + 1) * (p_to.y - p_from.y + 1) > MAX_MATCH_TABLE;
 	};
 	// Only a long text is cut at its end too: among equal lines the table takes the first ones.
 	int tail = 0;
@@ -610,15 +644,33 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 	if (n == 0) {
 		return String();
 	}
-	// Equal keys get equal numbers: comparing lines is then comparing numbers.
+	// Equal keys get equal numbers: comparing lines is then comparing numbers. The equal lines at the start (and at the end of a long
+	// text, as in _match_lines()) need no key: a number of their own in both texts.
+	int head = 0;
+	while (head < MIN(n, m) && old_lines[old_data[head]] == new_lines[new_data[head]]) {
+		head++;
+	}
+	int tail = 0;
+	if (int64_t(n - head + 1) * (m - head + 1) > MAX_MATCH_TABLE) {
+		while (head + tail < MIN(n, m) && old_lines[old_data[n - 1 - tail]] == new_lines[new_data[m - 1 - tail]]) {
+			tail++;
+		}
+	}
 	HashMap<String, int> numbers;
 	const auto keys_of = [&](const Vector<String> &p_lines, const LocalVector<int> &p_data) {
+		const int count = p_data.size();
 		LocalVector<int> keys;
-		keys.reserve(p_data.size());
-		for (const int i : p_data) {
-			const String key = _line_key(p_lines[i], p_style);
-			const int *number = numbers.getptr(key);
-			keys.push_back(number ? *number : numbers.insert(key, numbers.size())->value);
+		keys.reserve(count);
+		for (int i = 0; i < count; i++) {
+			if (i < head) {
+				keys.push_back(-1 - i);
+			} else if (i >= count - tail) {
+				keys.push_back(-1 - head - (count - 1 - i));
+			} else {
+				const String key = _line_key(p_lines[p_data[i]], p_style);
+				const int *number = numbers.getptr(key);
+				keys.push_back(number ? *number : numbers.insert(key, numbers.size())->value);
+			}
 		}
 		return keys;
 	};
@@ -745,8 +797,8 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 	return crlf ? text.replace("\n", "\r\n") : text;
 }
 
-Ref<DataResult> DataTextEdit::rewrite_keeping(const String &p_format, const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent) {
-	const Ref<DataResult> rewritten = rewrite(p_format, p_text, p_edit, p_options);
+Ref<DataResult> DataTextEdit::rewrite_keeping(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, CommentStyle p_style, bool p_reindent) {
+	const Ref<DataResult> rewritten = rewrite(p_format, p_text, p_edits, p_options);
 	if (rewritten.is_null() || !rewritten->is_ok()) {
 		return rewritten;
 	}

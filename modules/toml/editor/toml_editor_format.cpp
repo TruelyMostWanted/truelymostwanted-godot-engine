@@ -208,7 +208,7 @@ Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Diction
 			}
 		}
 	}
-	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, p_edit, p_options, DataTextEdit::COMMENTS_HASH, false);
+	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, { p_edit }, p_options, DataTextEdit::COMMENTS_HASH, false);
 	if (!result->is_ok()) {
 		return result;
 	}

@@ -551,6 +551,89 @@ TEST_CASE("[EditorDataFormat] Long texts keep their comments when lines are writ
 	CHECK(merged == old_text.replace("hp = ", "health = ").replace(" # points", ""));
 }
 
+// A text with records, its container, and the names of its records.
+struct RecordSample {
+	const char *format;
+	const char *text;
+	const char *container;
+	const char *records[3];
+};
+
+static const RecordSample record_samples[] = {
+#ifdef MODULE_JSON_ENABLED
+	{ "JSON", "[\n\t{\n\t\t\"id\": 1,\n\t\t\"hp\": 1.50\n\t},\n\n\t{ \"id\": 2, \"hp\": 20 },\n\t{\n\t\t\"id\": 3,\n\t\t\"hp\": 30\n\t}\n]\n", "", { "0", "1", "2" } },
+	{ "JSON", "{\r\n  \"v\": 1,\r\n  \"items\": {\r\n    \"a\": {\r\n      \"id\": 1,\r\n      \"hp\": 10\r\n    },\r\n    \"b\": {\"id\": 2, \"hp\": 20},\r\n    \"c\": {\r\n      \"id\": 3,\r\n      \"hp\": 30\r\n    }\r\n  }\r\n}\r\n", "items", { "a", "b", "c" } },
+	{ "JSON", "[{\"id\":1,\"hp\":10},{\"id\":2,\"hp\":20},{\"id\":3,\"hp\":30}]", "", { "0", "1", "2" } },
+#endif
+#ifdef MODULE_YAML_ENABLED
+	{ "YAML", "# top\n- id: 1\n  hp: 10 # ten\n# second\n- id: 2\n  hp:   20\n\n- id: 3\n  hp: 30\n# end\n", "", { "0", "1", "2" } },
+	{ "YAML", "v: 1\nitems:\n  - id: 1\n    hp: 10 # ten\n    tags: [a, b]\n  # second\n  - id: 2\n    hp: 20\n    tags: [c]\n  - id: 3\n    hp: 30\n    tags: []\nlast: x\n", "items", { "0", "1", "2" } },
+	{ "YAML", "heroes:\n  a:\n    id: 1\n    hp: 10\n  # second\n  b:\n    id: 2\n    hp: 20\n  c:\n    id: 3\n    hp: 30\n", "heroes", { "a", "b", "c" } },
+#endif
+#ifdef MODULE_INI_ENABLED
+	{ "INI", "; top\n[a]\nid=1\n; points\nhp = 10\n\n; second\n[b]\nid=2\nhp=20 ; twenty\n\n[c]\nid=3\nhp=30\n; end\n", "", { "a", "b", "c" } },
+	{ "INI", "[a]\r\nid=1\r\nhp=10\r\n\r\n[b]\r\nid=2\r\nhp=20\r\n\r\n[c]\r\nid=3\r\nhp=30", "", { "a", "b", "c" } },
+#endif
+#ifdef MODULE_CSV_ENABLED
+	{ "CSV", "id;hp\n1;10\n2;\"2;0\"\n3;30\n", "", { "0", "1", "2" } },
+#endif
+};
+
+TEST_CASE("[EditorDataFormat][Modules] Edits of many records at once give the text of the same edits one by one (#879)") {
+	for (const RecordSample &sample : record_samples) {
+		const Ref<EditorDataFormat> format = get_format(sample.format);
+		REQUIRE(format.is_valid());
+		const PackedStringArray container = split_path(sample.container);
+		const auto path_to = [&](const char *p_record, const String &p_key) {
+			PackedStringArray path = container;
+			path.push_back(p_record);
+			if (!p_key.is_empty()) {
+				path.push_back(p_key);
+			}
+			return path;
+		};
+		const char *const kinds[] = { "paste", "two cells", "add", "add and move", "rename", "remove" };
+		for (const char *kind_name : kinds) {
+			const String kind = kind_name;
+			INFO(sample.text, kind);
+			Vector<Dictionary> edits;
+			for (const char *record : sample.records) {
+				if (kind == "paste" || kind == "two cells") {
+					edits.push_back(EditorDataFormat::make_edit("set_value", path_to(record, "hp"), String(), "77"));
+				}
+				if (kind == "two cells") {
+					edits.push_back(EditorDataFormat::make_edit("set_value", path_to(record, "id"), String(), "x"));
+				}
+				if (kind.begins_with("add")) {
+					edits.push_back(EditorDataFormat::make_edit("add_value", path_to(record, String()), "extra", "new"));
+				}
+				if (kind == "add and move") {
+					edits.push_back(EditorDataFormat::make_edit("move", path_to(record, "extra"), String(), Variant(), 1));
+				}
+				if (kind == "rename") {
+					edits.push_back(EditorDataFormat::make_edit("rename", path_to(record, "hp"), "health"));
+				}
+				if (kind == "remove") {
+					edits.push_back(EditorDataFormat::make_edit("remove", path_to(record, "hp")));
+				}
+			}
+			String expected = sample.text;
+			bool possible = true;
+			for (const Dictionary &edit : edits) {
+				const Ref<DataResult> result = format->edit_text(expected, edit);
+				possible = possible && result->is_ok();
+				expected = possible ? String(result->get_value()) : expected;
+			}
+			REQUIRE(possible);
+			String text;
+			PackedStringArray warnings;
+			CHECK(format->patch_records(sample.text, container, edits, Ref<Resource>(), text, warnings));
+			CHECK(text == expected);
+			CHECK(warnings.is_empty());
+		}
+	}
+}
+
 TEST_CASE("[EditorDataFormat][Modules] Comments outside an edit survive every edit action") {
 	const char *const actions[] = { "set_value", "add_value", "add_container", "rename", "remove", "move" };
 	for (const CommentSample &sample : comment_samples) {
