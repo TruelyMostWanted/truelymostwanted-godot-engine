@@ -86,7 +86,7 @@ static Ref<DataResult> _csv_rewrite(const String &p_text, const Vector<Dictionar
 			options->set_separator(reader->get_separator());
 		}
 	}
-	return DataTextEdit::rewrite("CSV", p_text, p_edits, options);
+	return DataTextEdit::rewrite("CSV", p_text, p_edits, options, DataTextEdit::get_shared_tree("CSV", p_text, p_options));
 }
 
 Ref<DataResult> CSVEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {

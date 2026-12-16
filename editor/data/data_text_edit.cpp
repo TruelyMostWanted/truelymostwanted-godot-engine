@@ -425,7 +425,7 @@ bool DataTextEdit::group_by_record(const PackedStringArray &p_container, const V
 	return !r_groups.is_empty();
 }
 
-Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options) {
+Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, const Variant &p_tree) {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(p_format);
 	if (!format) {
 		return _unavailable(p_format);
@@ -439,7 +439,7 @@ Ref<DataResult> DataTextEdit::rewrite(const String &p_format, const String &p_te
 		edits.push_back(edit);
 	}
 	const Ref<Resource> options = p_options.is_valid() ? p_options : DataSerializeBackend::create_options(*format);
-	Variant tree = get_shared_tree(p_format, p_text, p_options);
+	Variant tree = p_tree.get_type() == Variant::NIL ? get_shared_tree(p_format, p_text, p_options) : p_tree;
 	if (tree.get_type() == Variant::NIL) {
 		const Ref<DataResult> read = _read_tree(*format, p_format, p_text, options); // Its error.
 		if (read.is_null() || !read->is_ok()) {

@@ -103,6 +103,7 @@ public:
 	// The records (a child of the container at `p_container`) that the edits belong to: [first, last] edit of each, in order. False
 	// when an edit is none of a record.
 	static bool group_by_record(const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, LocalVector<Vector2i> &r_groups);
-	// Text to tree, the edits, tree to text. The value of the result is the new text.
-	static Ref<DataResult> rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options);
+	// Text to tree, the edits, tree to text. The value of the result is the new text. `p_tree`: the shared tree of the text,
+	// for a caller whose `p_options` are only for the writing.
+	static Ref<DataResult> rewrite(const String &p_format, const String &p_text, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, const Variant &p_tree = Variant());
 };
