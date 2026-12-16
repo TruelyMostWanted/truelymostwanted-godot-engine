@@ -89,6 +89,7 @@ private:
 
 	UndoRedo *_get_history() const;
 	void _apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash);
+	static void _apply_change_step(uint64_t p_document_id, const Array &p_change, bool p_redo, uint32_t p_text_hash);
 	void _check_error() const;
 	void _after_text_step();
 	void _update_unsaved();

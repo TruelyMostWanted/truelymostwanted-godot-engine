@@ -98,6 +98,22 @@ TEST_CASE("[EditorDataDocument] Edit Mode is refused while the text has an error
 	CHECK(EditorDataDocument::get_text_of(json.ptr()) == "{"); // The unsaved text stays as it is.
 }
 
+TEST_CASE("[EditorDataDocument] A typed step does not keep its document (#879)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	const Ref<JSON> json = make_json(R"({"a": 1})", "res://test_document_release.json");
+	Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	CHECK(document->commit_text(R"({"a": 2})"));
+	// The document owns its history: a step that held the document would keep both until the editor ends.
+	document.unref();
+	CHECK(EditorDataDocument::find(json).is_null());
+	undo_redo->undo(); // A step without its document changes nothing.
+	CHECK(EditorDataDocument::get_text_of(json.ptr()) == R"({"a": 2})");
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[EditorDataDocument] One undo step per commit, shared undo and unsaved state") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;

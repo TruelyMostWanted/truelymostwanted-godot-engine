@@ -613,8 +613,11 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 		history->create_action(name);
 	}
 	// Each step knows the whole text it starts from, so a step on another text is refused instead of splicing at a wrong place.
-	history->add_do_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, true, before.hash()));
-	history->add_undo_method(callable_mp(this, &EditorDataDocument::_apply_change).bind(change, false, after.hash()));
+	// The steps name the document by its id: a method of the document would hold a reference, so the document and its history
+	// would keep each other until the editor ends (and the document would delete the history a second time then).
+	const uint64_t id = get_instance_id();
+	history->add_do_method(callable_mp_static(&EditorDataDocument::_apply_change_step).bind(id, change, true, before.hash()));
+	history->add_undo_method(callable_mp_static(&EditorDataDocument::_apply_change_step).bind(id, change, false, after.hash()));
 	if (undo_redo) {
 		undo_redo->commit_action(false);
 	} else {
@@ -624,6 +627,12 @@ bool EditorDataDocument::commit_text(const String &p_text, const String &p_name)
 	emit_signal(SNAME("text_changed"));
 	_update_unsaved();
 	return true;
+}
+
+void EditorDataDocument::_apply_change_step(uint64_t p_document_id, const Array &p_change, bool p_redo, uint32_t p_text_hash) {
+	if (EditorDataDocument *document = ObjectDB::get_instance<EditorDataDocument>(ObjectID(p_document_id))) {
+		document->_apply_change(p_change, p_redo, p_text_hash);
+	}
 }
 
 void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint32_t p_text_hash) {

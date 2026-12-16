@@ -315,6 +315,23 @@ TEST_CASE("[FileDataTable] TSV: the tab separates whatever the cells hold, an ed
 	CHECK(String(edited->get_value()) == "id;name\n1;Bob\n");
 }
 
+TEST_CASE("[FileDataTable] INI: a new row of numbered sections gets the next number (#879)") {
+	const String text = "; items\n[item_1]\nhp=10\n\n[item_2]\nhp=20\n\n[item_7]\nhp=70\n";
+	const Ref<TextFile> ini = make_ini(text);
+	const Vector<Location> locations = FileDataTable::find(ini);
+	REQUIRE(locations.size() == 1);
+	Ref<FileDataTable> table = FileDataTable::create(ini, locations[0]);
+	REQUIRE(table->get_row_count() == 3);
+	REQUIRE(table->get_column_type(0) == Variant::INT);
+	table->get_table()->insert_row(1);
+	table->flush();
+	CHECK(table->get_last_error() == OK);
+	REQUIRE(table->get_row_count() == 4);
+	CHECK(ini->get_text().contains("[item_8]"));
+	CHECK(ini->get_text().begins_with("; items\n[item_1]\nhp=10\n"));
+	CHECK(table->get_cell(3, 0) == Variant(8));
+}
+
 TEST_CASE("[FileDataTable] INI: an edit of one table keeps the comments inside it") {
 	const String master = "[Audiobus.Master]\n; master volume\nvolume_db = 0.0\nmuted=false\n; end of master\n\n";
 	const String music = "; the music bus\n[Audiobus.Music]\nvolume_db=-6.0\n; music is loud\nmuted=true\n\n";

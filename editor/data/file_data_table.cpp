@@ -1415,15 +1415,24 @@ void FileDataTable::_fill(const LocalVector<StringName> &p_names, const LocalVec
 
 // New rows without a Key get one, so a row can be added before its Key is typed.
 void FileDataTable::_name_new_keys() {
+	const bool numbered = table->get_column_type(0) == Variant::INT; // `[item_1]`, `{"1": ...}`: the next number.
+	int64_t next_number = 0;
 	HashSet<String> used;
 	for (int row = 0; row < table->get_row_count(); row++) {
 		if (table->has_cell(row, 0)) {
+			if (numbered) {
+				next_number = MAX(next_number, int64_t(table->get_cell(row, 0)) + 1);
+			}
 			used.insert(DataTable::value_to_text(table->get_cell(row, 0)));
 		}
 	}
 	loading = true; // Not an edit of the user.
 	for (int row = 0; row < table->get_row_count(); row++) {
 		if (!table->has_cell(row, 0)) {
+			if (numbered) {
+				table->set_cell(row, 0, next_number++);
+				continue;
+			}
 			String key = "new_key";
 			for (int count = 2; used.has(key); count++) {
 				key = "new_key_" + itos(count);
