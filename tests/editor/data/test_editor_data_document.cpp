@@ -288,6 +288,35 @@ TEST_CASE("[EditorDataDocument] A failed save keeps the edit as unsaved until th
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[EditorDataDocument] A file imported again or changed outside keeps the unsaved edit until it is asked (#879)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	const String path = TestUtils::get_temp_path("document_changed_outside.json");
+	const auto write = [&](const String &p_text) {
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_text);
+	};
+	write(R"({"a": 1})");
+	const Ref<JSON> json = make_json(R"({"a": 1})", path);
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	document->mark_saved();
+	CHECK(document->commit_text(R"({"a": 777})"));
+	write(R"({"a": 5, "b": 6})");
+	EditorDataDocument::file_changed_on_disk(json);
+	CHECK(document->get_text() == R"({"a": 777})");
+	CHECK(document->is_unsaved());
+	EditorDataDocument::reload_from_disk(json); // The answer "Reload".
+	CHECK(document->get_text() == R"({"a": 5, "b": 6})");
+	CHECK_FALSE(document->is_unsaved());
+	write(R"({"a": 8})");
+	EditorDataDocument::file_changed_on_disk(json); // Nothing unsaved: read without a question.
+	CHECK(document->get_text() == R"({"a": 8})");
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[EditorDataDocument] An undo that lands on an error leaves Edit Mode") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;

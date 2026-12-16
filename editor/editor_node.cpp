@@ -1401,17 +1401,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 
 	if (changed.size()) {
 		for (Ref<Resource> &res : changed) {
-			// Truely (#871): a data file open in the Script tab is asked for there on focus in, like a script; reading it
-			// here first would show the disk text as unsaved before the question.
-			const Ref<EditorDataDocument> data_document = EditorDataDocument::find(res);
-			if (data_document.is_valid() && ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->get_script_container()->get_resource_editor(res)) {
-				continue;
-			}
-			if (EditorDataDocument::must_ask_before_reload(res)) {
-				EditorDataDocument::ask_reload_from_disk(res); // Open only in a dock: its unsaved edits are not lost silently.
-				continue;
-			}
-			EditorDataDocument::reload_from_disk(res);
+			EditorDataDocument::file_changed_on_disk(res); // Truely (#871).
 		}
 	}
 }
@@ -1558,7 +1548,7 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 		// Reload normally.
 		Ref<Resource> resource = ResourceCache::get_ref(res_path);
 		if (resource.is_valid()) {
-			resource->reload_from_file();
+			EditorDataDocument::file_changed_on_disk(resource); // Truely (#879): a CSV is imported again after each outside change.
 		}
 	}
 

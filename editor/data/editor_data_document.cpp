@@ -943,6 +943,20 @@ void EditorDataDocument::ask_reload_from_disk(const Ref<Resource> &p_resource) {
 	dialog->popup_centered();
 }
 
+void EditorDataDocument::file_changed_on_disk(const Ref<Resource> &p_resource) {
+	ERR_FAIL_COND(p_resource.is_null());
+	// A data file open in the Script tab is asked for there on focus in, like a script; reading it here first would lose its
+	// edits before the question.
+	if (find(p_resource).is_valid() && _get_text_editor(p_resource)) {
+		return;
+	}
+	if (must_ask_before_reload(p_resource)) {
+		ask_reload_from_disk(p_resource); // Open only in a dock: its unsaved edits are not lost silently.
+		return;
+	}
+	reload_from_disk(p_resource);
+}
+
 bool EditorDataDocument::must_ask_before_reload(const Ref<Resource> &p_resource) {
 	const Ref<EditorDataDocument> document = find(p_resource);
 	return document.is_valid() && document->is_unsaved();

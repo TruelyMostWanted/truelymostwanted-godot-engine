@@ -244,6 +244,8 @@ public:
 	static void reload_from_disk(const Ref<Resource> &p_resource);
 	// An external change of a file with unsaved dock edits and no Script tab: asks before reload_from_disk().
 	static void ask_reload_from_disk(const Ref<Resource> &p_resource);
+	// The file of a loaded resource has other bytes now: reads it again, or asks first when it has unsaved edits.
+	static void file_changed_on_disk(const Ref<Resource> &p_resource);
 	// True when an external change of a file not open in the Script tab must ask first: its document has unsaved edits.
 	static bool must_ask_before_reload(const Ref<Resource> &p_resource);
 	// The document of a file if one exists; never creates one.
