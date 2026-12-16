@@ -195,6 +195,25 @@ TEST_CASE("[FileDataTreeModel][XML] An attribute and a text-only child element a
 	CHECK(nodes[0].key == "stats");
 }
 
+TEST_CASE("[FileDataTreeModel][XML] A new or empty element has a row in the tree and takes a text in the list (#879)") {
+	const FileDataTreeModel model = make_model("XML", "<npc>\n\t<name>Ada</name>\n</npc>\n");
+	const String text = edit_text("XML", model.get_source(), model.make_add_container(path_of({ "0" }), "gear", FileDataTreeModel::NODE_KIND_NAMED));
+	CHECK(text.contains("<gear/>"));
+	const FileDataTreeModel added = make_model("XML", text);
+	LocalVector<FileDataTreeModel::Entry> nodes;
+	added.get_nodes(path_of({ "0" }), nodes);
+	REQUIRE(nodes.size() == 1u);
+	CHECK(nodes[0].key == "gear");
+	const PackedStringArray gear = path_of({ "0", nodes[0].segment });
+	Vector<FileDataTreeModel::Attribute> attributes;
+	added.get_attributes(path_of({ "0" }), attributes);
+	REQUIRE(attributes.size() == 2);
+	CHECK(attributes[1].name == "gear");
+	CHECK(attributes[1].value == Variant(""));
+	CHECK(edit_text("XML", text, added.make_set_value(gear, "Bow")).contains("<gear>Bow</gear>"));
+	CHECK(edit_text("XML", text, added.make_add_container(gear, "ring", FileDataTreeModel::NODE_KIND_NAMED)).contains("<ring/>"));
+}
+
 TEST_CASE("[FileDataTreeModel][XML] The own text of an element is an attribute next to its attributes") {
 	const FileDataTreeModel model = make_model("XML", R"(<npc id="7">Ada<stats><hp>3</hp></stats></npc>)");
 	Vector<FileDataTreeModel::Attribute> attributes;

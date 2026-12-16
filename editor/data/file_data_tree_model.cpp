@@ -173,7 +173,8 @@ bool FileDataTreeModel::_is_leaf_element(const Variant &p_element) const {
 
 FileDataTreeModel::NodeKind FileDataTreeModel::_get_kind(const Variant &p_node) const {
 	if (p_node.get_type() == Variant::DICTIONARY) {
-		return xml && _is_leaf_element(p_node) ? NODE_KIND_VALUE : NODE_KIND_NAMED;
+		// An empty element (`<gear/>`) can get children, so it is a node too; get_attributes() lists it as well.
+		return xml && _is_leaf_element(p_node) && !Array(Dictionary(p_node).get(XML_CHILDREN, Array())).is_empty() ? NODE_KIND_VALUE : NODE_KIND_NAMED;
 	}
 	return p_node.get_type() == Variant::ARRAY && _is_container(p_node) ? NODE_KIND_INDEXED : NODE_KIND_VALUE;
 }
@@ -368,7 +369,7 @@ Variant FileDataTreeModel::get_value(const PackedStringArray &p_path) const {
 				text += String(child);
 			}
 		}
-		return _get_kind(node) == NODE_KIND_VALUE ? Variant(text) : node;
+		return _is_leaf_element(node) ? Variant(text) : node;
 	}
 	if (ini && node.get_type() == Variant::STRING) {
 		const String text = String(node).strip_edges();
@@ -513,7 +514,8 @@ void FileDataTreeModel::get_attributes(const PackedStringArray &p_path, Vector<A
 	LocalVector<Entry> entries;
 	get_children(p_path, 0, -1, entries);
 	for (const Entry &entry : entries) {
-		if (entry.kind != NODE_KIND_VALUE) {
+		const bool empty_element = xml && entry.kind == NODE_KIND_NAMED && entry.child_count == 0; // Its text can be typed here.
+		if (entry.kind != NODE_KIND_VALUE && !empty_element) {
 			continue;
 		}
 		PackedStringArray path = p_path;

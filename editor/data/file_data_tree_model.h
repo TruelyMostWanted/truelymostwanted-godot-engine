@@ -43,6 +43,7 @@
 //
 // A node is a child that holds children (an object, a list of objects, an INI section, an XML element, a TOML table). An
 // attribute is every other child: a scalar, a short list of scalars, the attribute or text-only child element of an XML element.
+// An empty XML element can become either, so it is listed as both.
 //
 // A path is a list of segments: a key, a decimal index, or for an XML element "@attribute". Its text form (join_path()) separates
 // the segments with "/" and escapes "~" as "~0" and "/" as "~1". An XML document is its element tree: the empty path holds the
