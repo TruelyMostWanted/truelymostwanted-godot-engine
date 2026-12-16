@@ -32,6 +32,7 @@
 
 #include "core/io/data_layout.h"
 #include "core/io/resource.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "editor/data/editor_data_format.h"
 
@@ -80,6 +81,9 @@ private:
 	Variant tree; // Null when the text does not parse.
 	String source; // The text of the tree (the spelling of JSON numbers).
 	bool xml = false;
+	// The elements under one XML element by their tag: segment -> position among those of the same tag, 0 when it is the only one.
+	mutable HashMap<String, int> xml_positions;
+	mutable String xml_positions_of; // The path of that element.
 	bool ini = false; // The values of an INI text are text: a number or a bool shows as its type.
 
 	NodeKind _get_kind(const Variant &p_node) const;
@@ -87,7 +91,10 @@ private:
 	// `p_list_items`: an Array of values lists its items too (the root of a file).
 	void _get_children(const Variant &p_node, LocalVector<Child> &r_children, bool p_list_items = false) const;
 	Variant _get_root() const;
+	// The child `p_segment` of a node, without listing its siblings (a list can have thousands).
+	bool _get_child(const Variant &p_node, const String &p_segment, bool p_list_items, Variant &r_child) const;
 	bool _resolve(const PackedStringArray &p_path, Variant &r_node) const;
+	int _count_nodes(const Variant &p_node, bool p_list_items) const;
 	void _find_in(const Variant &p_node, const String &p_query, int p_max, PackedStringArray &r_path, Vector<PackedStringArray> &r_paths) const;
 	// The path of the format tree for a path of the model (XML: "@id" is attributes/id, an index is children/<index>).
 	PackedStringArray _to_edit_path(const PackedStringArray &p_path) const;

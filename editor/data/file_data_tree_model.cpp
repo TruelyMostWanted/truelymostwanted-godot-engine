@@ -149,6 +149,7 @@ bool FileDataTreeModel::is_plain_name(const String &p_segment) {
 void FileDataTreeModel::setup(const Ref<EditorDataFormat> &p_format, const String &p_text) {
 	format = p_format;
 	source = p_text;
+	xml_positions.clear();
 	xml = format.is_valid() && format->get_format_name() == "XML";
 	ini = format.is_valid() && format->get_format_name() == "INI";
 	tree = format.is_valid() ? format->get_tree_from_text(p_text) : Variant();
@@ -236,26 +237,53 @@ void FileDataTreeModel::_get_children(const Variant &p_node, LocalVector<Child> 
 	}
 }
 
+bool FileDataTreeModel::_get_child(const Variant &p_node, const String &p_segment, bool p_list_items, Variant &r_child) const {
+	Array items;
+	if (xml && p_node.get_type() == Variant::DICTIONARY) {
+		const Dictionary element = p_node;
+		if (p_segment.begins_with("@")) {
+			const Dictionary attributes = element.get(XML_ATTRIBUTES, Dictionary());
+			const Variant *value = attributes.getptr(p_segment.substr(1));
+			r_child = value ? *value : Variant();
+			return value != nullptr;
+		}
+		items = element.get(XML_CHILDREN, Array());
+	} else if (p_node.get_type() == Variant::DICTIONARY) {
+		const Dictionary dictionary = p_node;
+		const Variant *value = dictionary.getptr(p_segment);
+		if (value) {
+			r_child = *value;
+			return true;
+		}
+		for (const KeyValue<Variant, Variant> &kv : dictionary) { // A key that is no text (YAML `1:`).
+			if (kv.key.get_type() != Variant::STRING && String(kv.key) == p_segment) {
+				r_child = kv.value;
+				return true;
+			}
+		}
+		return false;
+	} else if (p_node.get_type() == Variant::ARRAY && (p_list_items || _is_container(p_node))) {
+		items = p_node;
+	}
+	const int64_t index = p_segment.is_valid_int() ? p_segment.to_int() : -1;
+	if (index < 0 || index >= items.size() || itos(index) != p_segment) {
+		return false;
+	}
+	r_child = items[index];
+	return true;
+}
+
 bool FileDataTreeModel::_resolve(const PackedStringArray &p_path, Variant &r_node) const {
 	if (tree.get_type() == Variant::NIL) {
 		return false;
 	}
 	r_node = _get_root();
 	for (int i = 0; i < p_path.size(); i++) {
-		const String &segment = p_path[i];
-		LocalVector<Child> children;
-		_get_children(r_node, children, i == 0);
-		bool found = false;
-		for (const Child &child : children) {
-			if (child.segment == segment) {
-				r_node = child.node;
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
+		Variant child;
+		if (!_get_child(r_node, p_path[i], i == 0, child)) {
 			return false;
 		}
+		r_node = child;
 	}
 	return true;
 }
@@ -377,29 +405,40 @@ String FileDataTreeModel::format_path(const PackedStringArray &p_path) const {
 	if (xml) {
 		String text;
 		Variant node = _get_root();
+		PackedStringArray parent;
 		for (const String &segment : p_path) {
-			LocalVector<Child> children;
-			_get_children(node, children);
-			for (const Child &child : children) {
-				if (child.segment != segment) {
-					continue;
-				}
-				if (segment.begins_with("@")) {
-					text += "/" + segment;
-				} else {
-					int same = 0;
-					int position = 0;
+			Variant child;
+			if (!_get_child(node, segment, false, child)) {
+				continue;
+			}
+			if (segment.begins_with("@")) {
+				text += "/" + segment;
+			} else {
+				// The positions of the siblings are counted once for all of them.
+				const String parent_path = join_path(parent);
+				if (xml_positions.is_empty() || xml_positions_of != parent_path) {
+					xml_positions.clear();
+					xml_positions_of = parent_path;
+					LocalVector<Child> children;
+					_get_children(node, children);
+					HashMap<String, int> counts;
 					for (const Child &other : children) {
-						if (other.key == child.key && !other.segment.begins_with("@")) {
-							same++;
-							position = other.segment == segment ? same : position;
+						if (!other.segment.begins_with("@")) {
+							xml_positions[other.segment] = ++counts[other.key];
 						}
 					}
-					text += "/" + child.key + (same > 1 ? vformat("[%d]", position) : String());
+					for (const Child &other : children) {
+						if (!other.segment.begins_with("@") && counts[other.key] == 1) {
+							xml_positions[other.segment] = 0;
+						}
+					}
 				}
-				node = child.node;
-				break;
+				const int position = xml_positions[segment];
+				const String key = child.get_type() == Variant::DICTIONARY ? String(Dictionary(child).get(XML_NAME, String())) : String("#text");
+				text += "/" + key + (position > 0 ? vformat("[%d]", position) : String());
 			}
+			node = child;
+			parent.push_back(segment);
 		}
 		return text.is_empty() ? String("/") : text;
 	}
@@ -521,16 +560,24 @@ bool FileDataTreeModel::has_nodes(const PackedStringArray &p_path) const {
 	return (int)entries.size() >= SCAN_LIMIT;
 }
 
-int FileDataTreeModel::count_nodes(const PackedStringArray &p_path) const {
-	LocalVector<Entry> nodes;
-	get_nodes(p_path, nodes);
-	int count = nodes.size();
-	for (const Entry &node : nodes) {
-		PackedStringArray path = p_path;
-		path.push_back(node.segment);
-		count += count_nodes(path);
+int FileDataTreeModel::_count_nodes(const Variant &p_node, bool p_list_items) const {
+	LocalVector<Child> children;
+	_get_children(p_node, children, p_list_items);
+	int count = 0;
+	for (const Child &child : children) {
+		if (child.kind != NODE_KIND_VALUE) {
+			count += 1 + _count_nodes(child.node, false);
+		}
 	}
 	return count;
+}
+
+int FileDataTreeModel::count_nodes(const PackedStringArray &p_path) const {
+	Variant node;
+	if (!_resolve(p_path, node) || (!p_path.is_empty() && _get_kind(node) == NODE_KIND_VALUE)) {
+		return 0;
+	}
+	return _count_nodes(node, p_path.is_empty());
 }
 
 bool FileDataTreeModel::is_record_list(const PackedStringArray &p_path) const {
