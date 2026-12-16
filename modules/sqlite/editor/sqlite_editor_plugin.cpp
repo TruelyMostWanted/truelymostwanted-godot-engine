@@ -35,6 +35,7 @@
 
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
@@ -199,6 +200,9 @@ String SQLiteEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
 }
 
 void SQLiteEditorPlugin::save_external_data() {
+	if (EditorDataDocument::is_quitting()) {
+		return; // Quitting without saving drops the pending edits.
+	}
 	// A failed save keeps the edits pending, so get_unsaved_status() asks again; the dock shows why.
 	if (!dock->save_all()) {
 		dock->make_visible();

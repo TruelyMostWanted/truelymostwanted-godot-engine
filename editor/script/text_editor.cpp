@@ -276,6 +276,10 @@ bool TextEditor::is_unsaved() {
 }
 
 void TextEditor::tag_saved_version() {
+	if (document.is_valid() && !EditorDataDocument::is_written(edited_res, edited_res->get_path())) {
+		EditorDataDocument::show_save_error(edited_res->get_path());
+		return; // `(*)` stays until the file is written.
+	}
 	TextEditorBase::tag_saved_version();
 	if (document.is_valid()) {
 		document->mark_saved();

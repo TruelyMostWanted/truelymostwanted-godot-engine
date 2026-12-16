@@ -1898,7 +1898,9 @@ void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_docume
 void FileDataTablesDock::resource_saved(Object *p_resource) {
 	for (const OpenFile &file : open_files) {
 		if (file.file.ptr() == p_resource) {
-			file.document->mark_saved(); // Emits `saved`.
+			if (EditorDataDocument::is_written(file.file, file.file->get_path())) {
+				file.document->mark_saved(); // Emits `saved`.
+			}
 			return;
 		}
 	}
@@ -2432,7 +2434,7 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 }
 
 void FileDataTablesDockPlugin::save_external_data() {
-	if (EditorNode::get_singleton()->is_exiting()) {
+	if (EditorDataDocument::is_quitting()) {
 		return; // Quitting without saving drops the pending changes.
 	}
 	EditorDataDocument::save_all();

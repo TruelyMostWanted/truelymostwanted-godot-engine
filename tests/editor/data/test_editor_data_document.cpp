@@ -226,6 +226,68 @@ TEST_CASE("[EditorDataDocument] A JSON file that is not UTF-8 shows its error an
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[EditorDataDocument] A failed save keeps the edit as unsaved until the file is written (#879)") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	const bool safe_save = FileAccess::is_backup_save_enabled();
+	FileAccess::set_backup_save(true); // As in the editor: a save replaces the file when it is closed.
+	for (const char *ending_text : { "json", "txt", "csv" }) {
+		const String ending = ending_text;
+		const String path = TestUtils::get_temp_path("document_failed_save." + ending);
+		const String original = ending == "json" ? String(R"({"a": 1})") : String("a,b\n1,2\n");
+		const String edited = ending == "json" ? String(R"({"a": 2})") : String("a,b\n1,3\n");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(original);
+		file.unref();
+		Ref<Resource> resource;
+		if (ending == "json") {
+			resource = make_json(original, path);
+		} else {
+			Ref<TextFile> text_file;
+			text_file.instantiate();
+			REQUIRE(text_file->load_text(path) == OK);
+			text_file->set_path_cache(path);
+			resource = text_file;
+		}
+		CHECK(EditorDataDocument::is_written(resource, path));
+		const Ref<EditorDataDocument> document = EditorDataDocument::get_for(resource);
+		if (document.is_null()) {
+			CHECK(ending == "txt"); // No data file: only the check of the Script tab.
+			EditorDataDocument::set_text_of(resource, edited);
+			CHECK_FALSE(EditorDataDocument::is_written(resource, path));
+			continue;
+		}
+		document->mark_saved();
+		CHECK(document->commit_text(edited));
+		CHECK(document->is_unsaved());
+#ifdef WINDOWS_ENABLED
+		ERR_PRINT_OFF;
+		{
+			const Ref<FileAccess> locked = FileAccess::open(path, FileAccess::READ_WRITE); // Another program has the file.
+			REQUIRE(locked.is_valid());
+			CHECK(document->save() != OK);
+		}
+		CHECK(document->is_unsaved());
+		CHECK(FileAccess::get_file_as_string(path) == original);
+		REQUIRE(FileAccess::set_read_only_attribute(path, true) == OK);
+		CHECK(EditorDataDocument::get_save_refusal(resource, path).contains(path));
+		CHECK(document->save() != OK);
+		ERR_PRINT_ON;
+		CHECK(document->is_unsaved());
+		CHECK(FileAccess::get_file_as_string(path) == original);
+		FileAccess::set_read_only_attribute(path, false);
+#endif
+		CHECK(document->save() == OK);
+		CHECK_FALSE(document->is_unsaved());
+		CHECK(FileAccess::get_file_as_string(path) == edited);
+		undo_redo->clear_history();
+	}
+	FileAccess::set_backup_save(safe_save);
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[EditorDataDocument] An undo that lands on an error leaves Edit Mode") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;

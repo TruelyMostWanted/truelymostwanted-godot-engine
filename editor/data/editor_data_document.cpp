@@ -752,16 +752,19 @@ Error EditorDataDocument::save() {
 	Error err = OK;
 	if (TextFile *text_file = Object::cast_to<TextFile>(file.ptr())) {
 		err = text_file->save(path);
-		if (err != OK) {
-			return err;
-		}
 	} else {
-		const Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE, &err);
-		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the data file '%s'.", path));
-		disk->store_string(get_text());
-		if (disk->get_error() != OK && disk->get_error() != ERR_FILE_EOF) {
-			return ERR_CANT_CREATE;
+		Ref<FileAccess> disk = FileAccess::open(path, FileAccess::WRITE, &err);
+		if (err == OK) {
+			disk->store_string(get_text());
+			disk.unref(); // The safe save of the editor replaces the file only now.
 		}
+	}
+	if (err == OK && !is_written(file, path)) {
+		err = ERR_FILE_CANT_WRITE;
+	}
+	if (err != OK) {
+		show_save_error(path);
+		return err;
 	}
 	if (ResourceSaver::get_timestamp_on_save()) {
 		file->set_last_modified_time(FileAccess::get_modified_time(path)); // Not read back as a change from outside.
@@ -774,6 +777,9 @@ Error EditorDataDocument::save() {
 }
 
 String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
+	if (is_text_resource(p_resource.ptr()) && FileAccess::exists(p_path) && FileAccess::get_read_only_attribute(p_path)) {
+		return vformat(TTR("\"%s\" is read-only, so it is not overwritten. Its edits stay open as unsaved."), p_path);
+	}
 	if (const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr())) {
 		return text_file->get_save_refusal(p_path);
 	}
@@ -782,6 +788,33 @@ String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, con
 		return vformat(TTR("\"%s\" could not be read, so it is not overwritten. Convert the file to UTF-8 and reload it, or save to another path."), p_path);
 	}
 	return String();
+}
+
+bool EditorDataDocument::is_written(const Ref<Resource> &p_resource, const String &p_path) {
+	if (!is_text_resource(p_resource.ptr()) || p_path.is_empty() || p_path.contains("::")) {
+		return true; // Not a text file of its own.
+	}
+	Error err = OK;
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_path, &err);
+	const CharString text = get_text_of(p_resource.ptr()).utf8();
+	const bool has_bom = bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+	const int64_t start = has_bom && bytes.size() != text.length() ? 3 : 0;
+	return err == OK && bytes.size() - start == text.length() && (text.length() == 0 || memcmp(bytes.ptr() + start, text.get_data(), text.length()) == 0);
+}
+
+void EditorDataDocument::show_save_error(const String &p_path) {
+	const String message = vformat(TTR("\"%s\" was not written: the file is in use, locked or read-only. Its edits stay open as unsaved."), p_path);
+	if (EditorToaster::get_singleton() && !is_quitting()) {
+		EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_ERROR);
+	} else {
+		ERR_PRINT(message);
+	}
+}
+
+bool EditorDataDocument::is_quitting() {
+	// SceneTree.quit() in a plugin skips the question for unsaved files; the editor then leaves the tree without is_exiting().
+	EditorNode *editor = EditorNode::get_singleton();
+	return editor && (editor->is_exiting() || !editor->get_gui_base()->is_inside_tree());
 }
 
 bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
@@ -803,6 +836,9 @@ bool EditorDataDocument::show_save_refusal(const Ref<Resource> &p_resource, cons
 }
 
 int EditorDataDocument::save_all() {
+	if (is_quitting()) {
+		return 0; // Quitting without saving drops the edits.
+	}
 	Vector<Ref<EditorDataDocument>> documents; // Copied first: a flush may change the registry.
 	for (const KeyValue<ObjectID, EditorDataDocument *> &E : registry) {
 		if (E.value->_has_own_path()) {

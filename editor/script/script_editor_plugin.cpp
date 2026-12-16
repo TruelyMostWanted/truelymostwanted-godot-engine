@@ -2565,8 +2565,12 @@ Error DocumentEditorContainer::_save_text_file(Ref<TextFile> p_text_file, const 
 	if (EditorDataDocument::show_save_refusal(sqscr, p_path)) {
 		return ERR_FILE_CANT_WRITE;
 	}
-	const Error err = sqscr->save(p_path);
+	Error err = sqscr->save(p_path);
+	if (err == OK && !EditorDataDocument::is_written(sqscr, p_path)) {
+		err = ERR_FILE_CANT_WRITE;
+	}
 	if (err != OK) {
+		EditorDataDocument::show_save_error(p_path);
 		return err;
 	}
 
@@ -2896,6 +2900,10 @@ void DocumentEditorContainer::save_all_scripts() {
 		ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(i));
 		if (!seb) {
 			continue;
+		}
+
+		if (EditorDataDocument::is_quitting() && EditorDataDocument::is_data_file(seb->get_edited_resource())) {
+			continue; // Truely (#879): quitting without saving writes no data file.
 		}
 
 		_auto_format_text(seb);

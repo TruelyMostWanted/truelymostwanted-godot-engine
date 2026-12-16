@@ -227,6 +227,12 @@ public:
 	static String get_save_refusal(const Ref<Resource> &p_resource, const String &p_path);
 	// Shows get_save_refusal(). False when that is not the reason.
 	static bool show_save_refusal(const Ref<Resource> &p_resource, const String &p_path);
+	// True when the file on disk holds the text of the resource. The safe save of the editor replaces the file when it is closed
+	// and reports a locked one to nobody, so every save of a text file asks here before `(*)` goes.
+	static bool is_written(const Ref<Resource> &p_resource, const String &p_path);
+	static void show_save_error(const String &p_path);
+	// True from the moment the editor quits; nothing unsaved is written then.
+	static bool is_quitting();
 	// Saves every document with unsaved edits and a path; returns how many were written.
 	static int save_all();
 	// The paths of the documents with unsaved edits, for the question before quitting.
