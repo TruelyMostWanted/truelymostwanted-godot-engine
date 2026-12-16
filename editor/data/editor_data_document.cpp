@@ -178,7 +178,11 @@ Error EditorDataDocument::set_text_of(const Ref<Resource> &p_resource, const Str
 	p_resource->set_block_signals(true);
 	Error json_error = FAILED;
 	if (JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
-		json_error = json->parse(p_text, true);
+		if (p_text.find_char(0xFFFD) >= 0 && is_not_utf8(json->get_path())) {
+			json->set_data(Variant()); // The text of a file that cannot be read stays empty, as in the other formats.
+		} else {
+			json_error = json->parse(p_text, true);
+		}
 	} else {
 		Object::cast_to<TextFile>(p_resource.ptr())->set_text(p_text);
 	}
@@ -196,9 +200,7 @@ String EditorDataDocument::get_error_of(const Ref<Resource> &p_resource, int &r_
 	r_line = 0;
 	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
 		// Godot reads bytes that are no UTF-8 as U+FFFD and reports nothing.
-		const int replaced = json->get_parsed_text().find_char(0xFFFD);
-		if (replaced >= 0 && is_not_utf8(json->get_path())) {
-			r_line = json->get_parsed_text().substr(0, replaced).count("\n") + 1;
+		if ((json->get_parsed_text().is_empty() || json->get_parsed_text().find_char(0xFFFD) >= 0) && is_not_utf8(json->get_path())) {
 			return vformat(TTR("\"%s\" is not valid UTF-8."), json->get_path());
 		}
 		// Godot keeps the message after a later good text, so the text is asked again.
@@ -489,6 +491,11 @@ Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resou
 	EditorDataDocument **existing = registry.getptr(p_resource->get_instance_id());
 	if (existing) {
 		return Ref<EditorDataDocument>(*existing);
+	}
+	if (const JSON *json = Object::cast_to<JSON>(p_resource.ptr())) {
+		if (json->get_parsed_text().find_char(0xFFFD) >= 0 && is_not_utf8(json->get_path())) {
+			set_text_of(p_resource, json->get_parsed_text()); // Empties it: the Script tab shows no broken letters.
+		}
 	}
 	Ref<EditorDataDocument> document;
 	document.instantiate(p_resource);

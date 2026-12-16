@@ -210,7 +210,7 @@ TEST_CASE("[EditorDataDocument] A JSON file that is not UTF-8 shows its error an
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
 	REQUIRE(document.is_valid());
 	CHECK(document->get_error_message().contains("UTF-8"));
-	CHECK(document->get_error_line() == 2);
+	CHECK(document->get_text().is_empty()); // As the other formats: no broken letters.
 	document->set_mode(EditorDataDocument::MODE_EDIT);
 	CHECK(document->get_mode() == EditorDataDocument::MODE_VIEW);
 	CHECK(document->save() != OK);
