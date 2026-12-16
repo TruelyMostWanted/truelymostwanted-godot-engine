@@ -297,6 +297,14 @@ int64_t EditorDataDocument::get_max_file_size() {
 	return document_limit > 0 ? MIN(limit, document_limit) : limit;
 }
 
+String EditorDataDocument::get_too_large_hint() {
+	const int64_t limit = get_max_file_size();
+	const int64_t document_limit = DataTableLoadTask::get_document_limit();
+	// The smaller one of two settings counts: raising the other one would change nothing.
+	const String setting = document_limit > 0 && document_limit <= limit ? String("filesystem/data_tables/document_limit_mb") : String(SETTING_MAX_FILE_SIZE);
+	return vformat(TTR("The docks show files up to %s (Project Setting \"%s\"). Edit the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(limit), setting);
+}
+
 bool EditorDataDocument::is_too_large(const Ref<Resource> &p_resource) {
 	if (!is_text_resource(p_resource.ptr())) {
 		return false;
@@ -465,7 +473,7 @@ const StringName &EditorDataDocument::tree_dock() {
 }
 
 // A text data file above the document limit is no document of the docks; it opens as plain text.
-static bool _is_large_data_file(const String &p_path) {
+bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 	if (p_path.contains("::") || DataTableLoadTask::check_path(p_path) != OK) {
 		return false;
 	}
@@ -481,7 +489,7 @@ static bool _is_large_data_file(const String &p_path) {
 }
 
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
-	return is_text_resource(p_resource.ptr()) && !_is_large_data_file(p_resource->get_path()) && get_format_of(p_resource).is_valid();
+	return is_text_resource(p_resource.ptr()) && !is_above_document_limit(p_resource->get_path()) && get_format_of(p_resource).is_valid();
 }
 
 Ref<EditorDataDocument> EditorDataDocument::get_for(const Ref<Resource> &p_resource) {

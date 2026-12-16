@@ -173,6 +173,9 @@ bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
 		return false;
 	}
 	const Ref<Resource> file(const_cast<Resource *>(Object::cast_to<Resource>(p_object)));
+	if (EditorDataDocument::is_above_document_limit(file->get_path())) {
+		return true; // Opens as plain text; this dock says why it shows no rows (#873).
+	}
 	return EditorDataDocument::is_data_file(file) && EditorDataDocument::is_supported(file) && !FileDataTreeDock::can_open_automatically(p_object);
 }
 
@@ -819,6 +822,11 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	}
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_file);
 	if (document.is_null() || !EditorDataDocument::is_data_file(p_file)) {
+		if (EditorDataDocument::is_above_document_limit(p_file->get_path())) {
+			current = -1;
+			elsewhere_path = p_file->get_path(); // Only the notice (_update_grid()).
+			_queue_update();
+		}
 		return;
 	}
 	open_files.push_back(OpenFile());
@@ -1276,6 +1284,10 @@ void FileDataTablesDock::_update_grid() {
 	}
 	grid->set_visible(false);
 	empty_box->set_visible(true);
+	if (!file && !elsewhere_path.is_empty() && EditorDataDocument::is_above_document_limit(elsewhere_path)) {
+		_show_empty(vformat(TTR("%s is too large to show here (%s)."), elsewhere_path.get_file(), String::humanize_size(FileAccess::get_size(elsewhere_path))), EditorDataDocument::get_too_large_hint(), false);
+		return;
+	}
 	if (!file && !elsewhere_path.is_empty()) {
 		_show_empty(vformat(TTR("%s opened in the Tree dock."), elsewhere_path.get_file()), TTR("It holds no table to show here. Select a file in the Files list to show its tables."), false);
 		return;
@@ -1287,7 +1299,7 @@ void FileDataTablesDock::_update_grid() {
 	if (file->too_large) {
 		const String path = _get_path(*file);
 		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(EditorDataDocument::get_text_of(file->file.ptr()).utf8().length());
-		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), vformat(TTR("The Tables dock shows files up to %s (Project Setting \"%s\"). Open the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(EditorDataDocument::get_max_file_size()), EditorDataDocument::SETTING_MAX_FILE_SIZE), false);
+		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), EditorDataDocument::get_too_large_hint(), false);
 		return;
 	}
 	if (file->binary.is_valid()) {

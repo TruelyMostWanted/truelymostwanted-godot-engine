@@ -212,6 +212,30 @@ TEST_CASE("[FileDataTablesDock] Attributes of XML elements are the columns") {
 	CHECK(file->get_column_name(2) == StringName("armor"));
 }
 
+TEST_CASE("[FileDataTablesDock] A file above the document limit opens the dock, which names the limit and its setting (#879)") {
+	const String path = TestUtils::get_temp_path("tables_above_limit.csv");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("a,b\n" + String("1,2\n").repeat(300000)); // 1.1 MiB
+	}
+	const Variant document_limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 1);
+	Ref<TextFile> csv;
+	csv.instantiate();
+	csv->set_path_cache(path);
+	if (EditorDataDocument::is_above_document_limit(path)) { // Only with the csv module.
+		CHECK(FileDataTablesDock::can_open_automatically(csv.ptr()));
+		CHECK(EditorDataDocument::get_for(csv).is_null()); // Still plain text for the Script tab (#870).
+		CHECK(EditorDataDocument::get_too_large_hint().contains("filesystem/data_tables/document_limit_mb"));
+		CHECK(EditorDataDocument::get_too_large_hint().contains(String::humanize_size(1024 * 1024)));
+	} else {
+		CHECK_FALSE(ClassDB::class_exists("CSV"));
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", document_limit);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[FileDataTablesDock] A file above the size limit is shown as too large, without reading it") {
 	Ref<JSON> json;
 	json.instantiate();
