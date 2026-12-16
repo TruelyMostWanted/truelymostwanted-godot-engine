@@ -272,8 +272,6 @@ TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is 
 	memdelete(undo_redo);
 }
 
-#endif // MODULE_JSON_ENABLED
-
 TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quoted # are not") {
 	CHECK(EditorDataDocument::count_comments("# head\nhp = 100 # health\nname = \"a # b\"\n", "TOML") == 2);
 	CHECK(EditorDataDocument::count_comments("# head\nlist:\n  - a # one\nurl: x#y\n", "YML") == 2);
@@ -288,7 +286,6 @@ TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quo
 	CHECK(document->get_comments_lost_by_dock_edit() == 0); // JSON keeps its text: no question.
 }
 
-#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[EditorDataDocument] A reload from disk ends the history and announces the new text (#871)") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
 	EditorDataDocument::test_undo_redo = undo_redo;
