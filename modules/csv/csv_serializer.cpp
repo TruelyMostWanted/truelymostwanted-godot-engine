@@ -54,7 +54,7 @@ static bool _find_reserved(const Variant &p_record, const String &p_prefix, Stri
 			return true;
 		}
 		const Variant &value = record[key];
-		if (_find_reserved(value, p_prefix + name + ".", r_variable)) {
+		if (value.get_type() == Variant::DICTIONARY && _find_reserved(value, p_prefix + name + ".", r_variable)) {
 			return true;
 		}
 		if (value.get_type() == Variant::ARRAY) {
@@ -126,7 +126,7 @@ Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSV
 	for (int i = 0; i < source.size(); i++) {
 		Ref<DataResult> result;
 		result.instantiate();
-		const Variant plain = mapper->value_to_plain(source[i], PropertyInfo(), settings, vformat("[%d]", i), result.ptr());
+		const Variant plain = mapper->value_to_plain(source[i], PropertyInfo(), settings, "[" + itos(i) + "]", result.ptr());
 		if (!result->is_ok()) {
 			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), 0, 0, result->get_error_variable(), result->get_warnings());
 		}
