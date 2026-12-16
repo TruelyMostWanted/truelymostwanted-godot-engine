@@ -200,8 +200,7 @@ inline void popup_in_editor(Window *p_dialog, const Size2 &p_min_size, ScrollCon
 		}
 	}
 	if (!p_dialog->is_inside_tree()) {
-		p_dialog->popup_centered_clamped(p_min_size, 0.9);
-		return;
+		return; // The editor quits: nobody sees a dialog any more.
 	}
 	const Rect2i area = editor_area(p_dialog);
 	const Size2i max_size = editor_max_size(p_dialog);
