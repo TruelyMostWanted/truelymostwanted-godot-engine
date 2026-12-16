@@ -50,8 +50,10 @@ const Color ROW_ALT = Color::html("272d37"); // tr:nth-child(even)
 const Color TEXT = Color::html("cdd3de");
 const Color TEXT_STRONG = Color::html("e6e9ef");
 const Color TEXT_LABEL = Color::html("aeb6c4");
-const Color TEXT_DIM = Color::html("8d96a5");
-const Color TEXT_FAINT = Color::html("6f7888");
+// The mock-up tones of small text, lightened to a contrast of at least 4.5 on every panel (#881).
+const Color TEXT_DIM = Color::html("98a1b0");
+const Color TEXT_HINT = Color::html("949dac");
+const Color TEXT_DISABLED = Color::html("6f7888");
 } //namespace
 
 void ThemeTruely::configure(EditorThemeManager::ThemeConfiguration &p_config) {
@@ -74,10 +76,10 @@ void ThemeTruely::apply_text_colors(EditorThemeManager::ThemeConfiguration &p_co
 	p_config.font_hover_color = TEXT_STRONG;
 	p_config.font_pressed_color = TEXT_STRONG;
 	p_config.font_hover_pressed_color = Color(1, 1, 1);
-	p_config.font_disabled_color = TEXT_FAINT;
+	p_config.font_disabled_color = TEXT_DISABLED;
 	// Read-only text (a locked script) is dimmed through the alpha, as in the mock-up and in Classic.
 	p_config.font_readonly_color = Color(TEXT.r, TEXT.g, TEXT.b, 0.65);
-	p_config.font_placeholder_color = TEXT_FAINT;
+	p_config.font_placeholder_color = TEXT_HINT;
 }
 
 void ThemeTruely::apply_surface_colors(EditorThemeManager::ThemeConfiguration &p_config) {
@@ -122,11 +124,11 @@ DataFileStyles::Palette ThemeTruely::make_data_file_palette(const EditorThemeMan
 	palette.text_strong = TEXT_STRONG;
 	palette.text_head = TEXT_LABEL;
 	palette.text_dim = TEXT_DIM;
-	palette.text_faint = TEXT_FAINT;
+	palette.text_faint = TEXT_HINT;
 	palette.number = Color::html("a5d6a7"); // td.num
 	palette.row_alt = ROW_ALT;
 	palette.row_line = ROW_LINE;
-	palette.type_name = Color::html("6f93cf"); // th small
+	palette.type_name = Color::html("7fa0d8"); // th small
 	palette.warning_text = Color::html("e0a458");
 	palette.accent = ACCENT;
 	palette.notice_background = Color::html("4a3d1f"); // .bar
