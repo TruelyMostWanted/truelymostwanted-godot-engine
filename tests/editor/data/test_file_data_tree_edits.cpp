@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_file_data_tree_edits)
 
 #include "modules/modules_enabled.gen.h" // For toml, yaml.
 
+#if defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestFileDataTreeEdits {
 
 static PackedStringArray path_of(std::initializer_list<String> p_segments) {
@@ -359,5 +360,7 @@ TEST_CASE("[FileDataTreeModel][INI] Insert and Delete of the top sections are un
 }
 
 } // namespace TestFileDataTreeEdits
+
+#endif // MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED

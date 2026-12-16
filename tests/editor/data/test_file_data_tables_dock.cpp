@@ -72,6 +72,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "modules/binary_layout/editor/binary_record_file.h"
 #endif
 
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestFileDataTablesDock {
 
 // An XML file with a text; null when the module is off.
@@ -1321,5 +1322,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved
 #endif // MODULE_BINARY_LAYOUT_ENABLED
 
 } // namespace TestFileDataTablesDock
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED

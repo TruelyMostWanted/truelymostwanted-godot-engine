@@ -65,6 +65,7 @@ TEST_FORCE_LINK(test_data_file_editor)
 #include "modules/yaml/editor/yaml_syntax_highlighter.h"
 #endif
 
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestDataFileEditor {
 
 // A CSV file with a text; null when the module is off.
@@ -352,5 +353,7 @@ TEST_CASE("[SceneTree][Editor][DataFileEditor] The text is shown once, when the 
 }
 
 } // namespace TestDataFileEditor
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED

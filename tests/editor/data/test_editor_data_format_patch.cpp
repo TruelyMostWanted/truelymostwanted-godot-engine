@@ -38,6 +38,9 @@ TEST_FORCE_LINK(test_editor_data_format_patch)
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 
+#include "modules/modules_enabled.gen.h" // For ini, xml.
+
+#if defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestEditorDataFormatPatch {
 
 static Ref<EditorDataFormat> get_format(const String &p_name) {
@@ -191,5 +194,7 @@ TEST_CASE("[EditorDataFormat][XML][Patch] A long list: the value of its last ele
 }
 
 } // namespace TestEditorDataFormatPatch
+
+#endif // MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED
