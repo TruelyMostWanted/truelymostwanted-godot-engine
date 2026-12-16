@@ -46,6 +46,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/object/class_db.h"
 #include "core/object/method_bind.h"
 #include "core/variant/typed_array.h"
+#include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_serialize_as_dialog.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_serialize_settings_popup.h"
@@ -807,6 +808,61 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 	memdelete(root);
 	DirAccess::remove_absolute(folder_a);
 	DirAccess::remove_absolute(folder_b);
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] A single resource comes back from every format, also below its name; a foreign file is refused (#879)") {
+	Ref<SerializeBackendTestItem> item = _make_items(1)[0];
+	item->set_item_name("Solo");
+	item->set_hp(42);
+	const String folder = "user://serialize_single";
+	DirAccess::make_dir_recursive_absolute(folder);
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (format.binary) {
+			continue; // Covered with a picked BinaryLayout by S13.
+		}
+		for (const char *entry_name : { "", "Resource", "My Gear" }) {
+			const String name = entry_name;
+			if (!name.is_empty() && !format.has_name) {
+				continue;
+			}
+			if (format.name == "XML" && name.contains_char(' ')) {
+				continue; // An element name has no space.
+			}
+			const String label = vformat("%s, name \"%s\"", format.name, name);
+			const String path = folder.path_join("solo." + format.ending);
+			Dictionary fields;
+			if (format.has_name) {
+				fields["name"] = name;
+			}
+			const Ref<Resource> options = DataSerializeAsDialog::resolve_options(format, true, Ref<Resource>(), fields);
+			PackedStringArray written;
+			String message;
+			const Error err = DataSerializeBackend::write_files(format, path, item, options, Ref<Resource>(), true, true, written, message);
+			REQUIRE_MESSAGE(err == OK, label, ": ", message);
+			PackedStringArray names;
+			// The dialog starts without a name.
+			const Ref<DataResult> back = DataDeserializeFromDialog::read_resource(format, path, "SerializeBackendTestItem", DataSerializeBackend::create_options(format), Ref<Resource>(), String(), names);
+			REQUIRE_MESSAGE(back.is_valid(), label);
+			REQUIRE_MESSAGE(back->is_ok(), label, ": ", back->get_error_message());
+			const Ref<SerializeBackendTestItem> read = back->get_value();
+			if (read.is_null()) {
+				FAIL_CHECK(label); // A REQUIRE does not leave the case here.
+				continue;
+			}
+			CHECK_MESSAGE(read->get_item_name() == "Solo", label, ": ", FileAccess::get_file_as_string(path));
+			CHECK_MESSAGE(read->get_hp() == 42, label);
+			const Ref<DataResult> other = DataSerializeBackend::read_file(format, path, "DataMapperOptions", options, Ref<Resource>());
+			const Ref<DataResult> plain = DataSerializeBackend::read_plain(format, path, options);
+			if (other->is_ok()) {
+				CHECK_MESSAGE(DataDeserializeFromDialog::has_no_known_variable(plain->get_value(), other->get_warnings()), label, ": ", plain->get_value());
+			}
+			CHECK_FALSE_MESSAGE(DataDeserializeFromDialog::has_no_known_variable(plain->get_value(), back->get_warnings()), label);
+			for (const String &file : DirAccess::get_files_at(folder)) {
+				DirAccess::remove_absolute(folder.path_join(file));
+			}
+		}
+	}
+	DirAccess::remove_absolute(folder);
 }
 
 TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its scope and filter; CSV names one layout file per table (#869 S7)") {

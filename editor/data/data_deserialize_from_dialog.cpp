@@ -299,16 +299,78 @@ void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	if (names.is_empty()) {
 		return;
 	}
-	const int selected = get_list_index(names, chosen_list);
-	for (int i = 0; i < names.size(); i++) {
-		list_choice->add_item(names[i]);
-	}
-	list_choice->select(selected);
-	chosen_list = names[selected];
+	_show_list_choice(names);
 	p_options->set("name", chosen_list);
-	if (names.size() > 1) {
-		list_label->get_parent_control()->show();
+}
+
+void DataDeserializeFromDialog::_show_list_choice(const PackedStringArray &p_names) {
+	list_choice->clear();
+	list_label->get_parent_control()->set_visible(p_names.size() > 1);
+	if (p_names.is_empty()) {
+		return;
 	}
+	for (const String &name : p_names) {
+		list_choice->add_item(name);
+	}
+	const int selected = get_list_index(p_names, chosen_list);
+	list_choice->select(selected);
+	chosen_list = p_names[selected];
+}
+
+bool DataDeserializeFromDialog::has_no_known_variable(const Variant &p_plain, const PackedStringArray &p_warnings) {
+	HashSet<String> unknown;
+	for (const String &warning : p_warnings) {
+		unknown.insert(_unknown_name(warning));
+	}
+	const Array records = p_plain.get_type() == Variant::ARRAY ? Array(p_plain) : Array({ p_plain });
+	bool has_keys = false;
+	for (const Variant &record : records) {
+		if (record.get_type() != Variant::DICTIONARY) {
+			return false;
+		}
+		for (const Variant &key : Dictionary(record).get_key_list()) {
+			has_keys = true;
+			if (!unknown.has(String(key).to_snake_case())) { // The mapper names them so.
+				return false;
+			}
+		}
+	}
+	return has_keys;
+}
+
+Ref<DataResult> DataDeserializeFromDialog::read_resource(const DataSerializeBackend::Format &p_format, const String &p_path, const Variant &p_type, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, const String &p_chosen, PackedStringArray &r_names) {
+	r_names.clear();
+	const Ref<DataResult> result = DataSerializeBackend::read_file(p_format, p_path, p_type, p_options, p_binary_layout);
+	if (!p_format.has_name || result.is_null() || !result->is_ok() || p_options.is_null() || !String(p_options->get("name")).is_empty()) {
+		return result;
+	}
+	const Ref<DataResult> plain = DataSerializeBackend::read_plain(p_format, p_path, p_options);
+	if (plain.is_null() || !plain->is_ok() || plain->get_value().get_type() != Variant::DICTIONARY || !has_no_known_variable(plain->get_value(), result->get_warnings())) {
+		return result;
+	}
+	// Serialize As writes a resource under its name (TOML: `[Resource]`): the variables are one level below.
+	const Dictionary document = plain->get_value();
+	for (const Variant &key : document.get_key_list()) {
+		const Variant &entry = document[key];
+		// INI writes a named record as the first of a list: `[Resource/0]`.
+		const bool first_of_list = p_format.name == "INI" && entry.get_type() == Variant::ARRAY && Array(entry).size() == 1 && Array(entry)[0].get_type() == Variant::DICTIONARY;
+		if (entry.get_type() == Variant::DICTIONARY || first_of_list) {
+			r_names.push_back(key);
+		}
+	}
+	if (r_names.is_empty()) {
+		return result;
+	}
+	String name = r_names[get_list_index(r_names, p_chosen)];
+	if (p_format.name == "INI") {
+		name = name.replace("%", "%25").replace("/", "%2F"); // The name is a section path there.
+	}
+	p_options->set("name", name);
+	const Ref<DataResult> named = DataSerializeBackend::read_plain(p_format, p_path, p_options);
+	if (named.is_valid() && named->is_ok() && named->get_value().get_type() == Variant::ARRAY && Array(named->get_value()).size() == 1) {
+		return DataMapper::get_singleton()->try_from_values(Array(named->get_value())[0], p_type, p_options->get("mapping"));
+	}
+	return DataSerializeBackend::read_file(p_format, p_path, p_type, p_options, p_binary_layout);
 }
 
 void DataDeserializeFromDialog::_list_selected(int p_index) {
@@ -495,6 +557,10 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 		_set_blocked(vformat(TTRN("%d value does not fit. Fix the file first.", "%d values do not fit. Fix the file first.", bad.size()), bad.size()));
 		return;
 	}
+	if (!record_class.is_empty() && plain_result.is_valid() && has_no_known_variable(plain_result->get_value(), result->get_warnings())) {
+		_set_blocked(vformat(TTR("The file has no variable of %s."), record_class));
+		return;
+	}
 	pending.valid = true;
 	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
 	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, _get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, _get_member(), count_file));
@@ -512,7 +578,9 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	} else {
 		type = holder->get_class();
 	}
-	const Ref<DataResult> result = DataSerializeBackend::read_file(format, path, type, p_options, _get_binary_layout(path));
+	PackedStringArray names;
+	const Ref<DataResult> result = read_resource(format, path, type, p_options, _get_binary_layout(path), chosen_list, names);
+	_show_list_choice(names);
 	if (result.is_null()) {
 		_set_blocked(vformat(TTR("%s cannot read this value."), format.name));
 		return;
@@ -546,6 +614,11 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		}
 	}
 	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
+	const Ref<DataResult> plain = DataSerializeBackend::read_plain(format, path, p_options);
+	if (plain.is_valid() && has_no_known_variable(plain->get_value(), result->get_warnings())) {
+		_set_blocked(vformat(TTR("The file has no variable of %s."), DataSerializeBackend::get_record_class(holder)));
+		return;
+	}
 	pending.valid = true;
 	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
 	footer_label->set_text(vformat(TTR("Replaces %d variables of %s with the values of the file."), pending.changes.size(), _get_member().is_empty() ? request.get_origin() : _get_member()));

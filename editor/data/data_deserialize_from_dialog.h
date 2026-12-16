@@ -97,6 +97,11 @@ public:
 	static PackedStringArray get_list_names(const Variant &p_plain);
 	// The index of the list to select: the chosen name, else the first list.
 	static int get_list_index(const PackedStringArray &p_names, const String &p_chosen);
+	// True when the file has variables, but not one that the class knows: nothing of it would be read.
+	static bool has_no_known_variable(const Variant &p_plain, const PackedStringArray &p_warnings);
+	// Reads one resource. When its variables are below a name (`[Resource]`), reads that one and sets the name in p_options;
+	// r_names has every name of the file that can be picked.
+	static Ref<DataResult> read_resource(const DataSerializeBackend::Format &p_format, const String &p_path, const Variant &p_type, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout, const String &p_chosen, PackedStringArray &r_names);
 	// The line of a note about a bad value (bug 39): the file line of its row (flat formats); in a nested file the line of the
 	// key of `p_variable` in record `p_record` of `p_records`, searched in `p_text` after the list `p_list` (0: not found).
 	static int get_bad_line(bool p_flat, const String &p_text, const Array &p_records, int p_record, const String &p_variable, const String &p_list = String());
@@ -119,6 +124,7 @@ private:
 	void _show_failure(const String &p_message, int p_line, const String &p_variable);
 	void _add_note(int p_line, const String &p_where, const String &p_note, bool p_bad);
 	void _pick_list(const Ref<Resource> &p_options);
+	void _show_list_choice(const PackedStringArray &p_names);
 	void _list_selected(int p_index);
 	void _load_collection(const Ref<Resource> &p_options);
 	void _load_resource(const Ref<Resource> &p_options);
