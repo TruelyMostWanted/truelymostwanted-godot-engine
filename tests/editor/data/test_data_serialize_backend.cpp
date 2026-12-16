@@ -891,7 +891,6 @@ TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticke
 		DirAccess::remove_absolute(file);
 	}
 }
-#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come back when unticked and after a reopen (#869 M2, M3)") {
 	MemoryScope scope;
@@ -924,6 +923,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come ba
 	DataSerializeAsDialog::load_start(*json, "res://data/other.json", request, loaded, file_memory);
 	CHECK(request.use_project_defaults);
 }
+#endif // MODULE_JSON_ENABLED
 
 // The warnings and errors printed to the console while it is alive.
 struct ConsoleCollector {
@@ -1065,9 +1065,7 @@ TEST_CASE("[Editor][DataSerializeBackend] A read-only target names the file and 
 	}
 	DirAccess::remove_absolute(path);
 }
-#endif // MODULE_JSON_ENABLED
 
-#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[Editor][DataSerializeBackend] The layout file keeps the type of every column for the loader (#879)") {
 	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
 	REQUIRE(json);
@@ -1092,7 +1090,6 @@ TEST_CASE("[Editor][DataSerializeBackend] The layout file keeps the type of ever
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(layout_path);
 }
-#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with the dialog fields; Load takes a copy or refuses another class (#869 M11)") {
 	CHECK(DataSerializeSettingsPopup::get_default_save_path("res://data/items.json") == "res://data/items_options.tres");
@@ -1134,6 +1131,7 @@ TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with th
 	}
 	DirAccess::remove_absolute(path);
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#869 M12)") {
 	DataSerializeBackend::Format fake;

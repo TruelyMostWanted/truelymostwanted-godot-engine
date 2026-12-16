@@ -59,6 +59,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv.
+
 namespace TestDataTableContainer {
 
 // name (String), hp (int); hp 40, 55, 30.
@@ -577,6 +579,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 	translation_server->set_locale(old_locale);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table off the main thread") {
 	const String path = TestUtils::get_temp_path("container_load.csv");
 	{
@@ -638,6 +641,7 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 	SIGNAL_UNWATCH(box, "load_finished");
 	memdelete(box);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is connected once") {
 	// The editor grid's set_source() sets the grid's table itself; the container then sets the same table.
@@ -660,6 +664,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is c
 	memdelete(box);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the memory budget") {
 	const String path = TestUtils::get_temp_path("container_paged.csv");
 	{
@@ -716,6 +721,7 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	SIGNAL_UNWATCH(box, "load_finished");
 	memdelete(box);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
 	const String path = TestUtils::get_temp_path("container_paged.gdtable");
@@ -748,6 +754,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and
 	memdelete(box);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
 	const String path = TestUtils::get_temp_path("container_attached.csv");
 	{
@@ -843,6 +850,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes i
 	CHECK(table->get_row_count() == 0);
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[SceneTree][DataTableContainer] A refusal message goes with the next accepted edit, a message of the owner stays (#877)") {
 	DataTableContainer *box = make_container(make_table());
