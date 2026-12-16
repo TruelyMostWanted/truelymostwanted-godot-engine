@@ -333,6 +333,74 @@ TEST_CASE("[Editor][DataFileEditor] Save All of a file open in a Script tab keep
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[SceneTree][Editor][DataFileEditor] A dock edit replaces only the changed lines: caret, folds and marks stay (#879)") {
+	const String text = "{\n\t\"a\": {\n\t\t\"x\": 1\n\t},\n\t\"b\": 2,\n\t\"c\": 3,\n\t\"d\": 4\n}\n";
+	Ref<JSON> json;
+	json.instantiate();
+	json->parse(text, true);
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(json);
+	REQUIRE(document.is_valid());
+	ED_SHORTCUT("script_text_editor/goto_line", "Go to Line"); // The Script tab makes it in the editor.
+	TextEditor *editor = memnew(TextEditor);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	editor->set_edited_resource(json);
+	CodeEdit *te = editor->get_code_editor()->get_text_editor();
+	REQUIRE(te->get_text() == text);
+
+	te->set_caret_line(6);
+	te->set_caret_column(2);
+	te->set_line_background_color(6, Color(1, 0, 0));
+	te->set_line_as_bookmarked(7, true);
+	const String texts[] = {
+		text.replace("\"b\": 2", "\"b\": 20"), // One line changed.
+		text.replace("\t\"b\": 2,\n", ""), // Removed.
+		text.replace("\t\"b\": 2,\n", "\t\"b\": 2,\n\t\"b2\": 2,\n\t\"b3\": 2,\n"), // Added.
+		text.replace("\"b\": 2", "\"b\": [\n1,\n2]"), // One line to three.
+		"\n\n" + text, // At the start.
+		text + "\n", // At the end.
+		text.strip_edges(),
+		text.replace("\n", "\r\n"),
+	};
+	for (const String &next : texts) {
+		INFO(next);
+		document->commit_text(next);
+		CHECK(te->get_text() == next.remove_char('\r'));
+		CHECK(te->get_line(te->get_caret_line()) == "\t\"d\": 4"); // The caret, the mark and the bookmark go with their lines.
+		CHECK(te->get_caret_column() == 2);
+		CHECK(te->get_line_background_color(te->get_caret_line()) == Color(1, 0, 0));
+		CHECK(te->is_line_bookmarked(te->get_caret_line() + 1));
+		CHECK_FALSE(te->has_undo()); // The undo of the tab is the one of the document.
+		CHECK_FALSE(document->undo().is_empty());
+		CHECK(te->get_text() == text);
+		CHECK(te->get_caret_line() == 6);
+	}
+	// A table edit arrives through reload_text().
+	SIGNAL_WATCH(te, "text_set");
+	EditorDataDocument::set_text_of(json, texts[2]);
+	editor->reload_text();
+	CHECK(te->get_text() == texts[2]);
+	CHECK(te->get_caret_line() == 8);
+	EditorDataDocument::set_text_of(json, text);
+	editor->reload_text();
+	CHECK(te->get_text() == text);
+	SIGNAL_CHECK_FALSE("text_set"); // The whole text was never set again.
+	SIGNAL_UNWATCH(te, "text_set");
+	// The caret inside the changed line keeps its place; nothing in common sets the whole text.
+	te->set_caret_line(4);
+	te->set_caret_column(3);
+	document->commit_text(texts[0]);
+	CHECK(te->get_caret_line() == 4);
+	CHECK(te->get_caret_column() == 3);
+	document->commit_text("[1]");
+	CHECK(te->get_text() == "[1]");
+
+	memdelete(editor);
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 TEST_CASE("[SceneTree][Editor][DataFileEditor] The text is shown once, when the editor is in the tree") {
 	Ref<TextFile> file;
 	file.instantiate();

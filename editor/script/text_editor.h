@@ -63,6 +63,7 @@ class TextEditor : public TextEditorBase {
 	void _commit_pending();
 	void _document_mode_changed(int p_mode);
 	void _document_text_changed();
+	bool _show_changed_lines(const String &p_text);
 	void _document_saved();
 	void _document_unsaved_changed();
 	static CodeEdit *_create_text_edit(bool p_json);
@@ -91,6 +92,7 @@ protected:
 	virtual bool _edit_option(int p_op) override;
 
 public:
+	virtual void reload_text() override;
 	virtual void apply_code() override;
 	virtual bool is_unsaved() override;
 	virtual void tag_saved_version() override;

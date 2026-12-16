@@ -151,20 +151,104 @@ void TextEditor::_notification(int p_what) {
 	}
 }
 
+// Replaces only the lines that differ from p_text: setting the whole text lays every line out again and drops the folds. The caret
+// and the scroll position stay. False when the text is the same.
+bool TextEditor::_show_changed_lines(const String &p_text) {
+	CodeEdit *te = code_editor->get_text_editor();
+	const String text = p_text.remove_char('\r'); // As TextEdit does.
+	const int old_count = te->get_line_count();
+	const int length = text.length();
+	const char32_t *chars = text.ptr();
+	// The equal lines at the start; `from` is the start of the first line that differs.
+	int head = 0;
+	int from = 0;
+	while (head < old_count && from <= length) {
+		const String line = te->get_line(head);
+		const int end = from + line.length();
+		if (end > length || (end < length && chars[end] != '\n') || (!line.is_empty() && memcmp(line.ptr(), chars + from, line.length() * sizeof(char32_t)) != 0)) {
+			break;
+		}
+		head++;
+		from = end + 1;
+	}
+	if (head == old_count && from == length + 1) {
+		return false;
+	}
+	// The equal lines at the end; `to` is the end of the last line that differs.
+	int tail = 0;
+	int to = length;
+	while (head + tail < old_count && to >= from) {
+		const String line = te->get_line(old_count - 1 - tail);
+		const int start = to - line.length();
+		if (start < from || (start > 0 && chars[start - 1] != '\n') || (!line.is_empty() && memcmp(line.ptr(), chars + start, line.length() * sizeof(char32_t)) != 0)) {
+			break;
+		}
+		tail++;
+		to = start - 1;
+	}
+	if (head + tail == 0) {
+		TextEditorBase::reload_text(); // Nothing stays.
+		return true;
+	}
+
+	const int caret_line = te->get_caret_line();
+	const int caret_column = te->get_caret_column();
+	const int h_scroll = te->get_h_scroll();
+	const double v_scroll = te->get_v_scroll();
+	const int last = old_count - 1 - tail; // The last old line that differs.
+	const bool adds = to >= from;
+	const String lines = adds ? text.substr(from, to - from) : String();
+	te->begin_complex_operation();
+	if (last >= head && adds) {
+		te->remove_text(head, 0, last, te->get_line(last).length());
+		te->insert_text(lines, head, 0);
+	} else if (last >= head && head > 0) {
+		te->remove_text(head - 1, te->get_line(head - 1).length(), last, te->get_line(last).length());
+	} else if (last >= head) {
+		te->remove_text(0, 0, last + 1, 0);
+	} else if (head > 0) {
+		te->insert_text("\n" + lines, head - 1, te->get_line(head - 1).length());
+	} else {
+		te->insert_text(lines + "\n", 0, 0, true);
+	}
+	te->end_complex_operation();
+	if (caret_line >= head && caret_line <= last) {
+		// The caret was in the lines that changed: it keeps its place.
+		te->set_caret_line(MIN(caret_line, te->get_line_count() - 1), false);
+		te->set_caret_column(caret_column, false);
+	}
+	te->set_h_scroll(h_scroll);
+	te->set_v_scroll(v_scroll);
+
+	te->clear_undo_history(); // The undo is the one of the document.
+	te->tag_saved_version();
+	_saved_update();
+	code_editor->update_line_and_column();
+	if (editor_enabled) {
+		_validate_script();
+	}
+	return true;
+}
+
+// The docks push the text of their edits here (EditorDataDocument::push_text()).
+void TextEditor::reload_text() {
+	if (document.is_null() || text_pending) {
+		TextEditorBase::reload_text();
+		return;
+	}
+	_document_text_changed();
+}
+
 void TextEditor::_document_text_changed() {
 	if (text_pending) {
 		return;
 	}
-	CodeEdit *te = code_editor->get_text_editor();
-	if (te->get_text() == document->get_text()) {
-		return;
-	}
 	reloading = true;
-	reload_text();
-	te->clear_undo_history();
+	if (_show_changed_lines(document->get_text())) {
+		commit_pending = false;
+		emit_signal(SNAME("name_changed"));
+	}
 	reloading = false;
-	commit_pending = false;
-	emit_signal(SNAME("name_changed"));
 }
 
 void TextEditor::_document_unsaved_changed() {
