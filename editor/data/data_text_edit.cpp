@@ -481,6 +481,104 @@ static String _indent_of(const String &p_line) {
 	return p_line.substr(0, p_line.length() - p_line.strip_edges(true, false).length());
 }
 
+// Adds the pairs (old line, new line) of the lines that read the same between p_from and p_to, in order.
+static void _match_lines(const LocalVector<int> &p_old, const LocalVector<int> &p_new, Vector2i p_from, Vector2i p_to, LocalVector<Vector2i> &r_pairs) {
+	while (p_from.x < p_to.x && p_from.y < p_to.y && p_old[p_from.x] == p_new[p_from.y]) {
+		r_pairs.push_back(p_from);
+		p_from += Vector2i(1, 1);
+	}
+	constexpr int64_t MAX_TABLE = 4 * 1024 * 1024;
+	const auto is_large = [&]() {
+		return int64_t(p_to.x - p_from.x + 1) * (p_to.y - p_from.y + 1) > MAX_TABLE;
+	};
+	// Only a long text is cut at its end too: among equal lines the table takes the first ones.
+	int tail = 0;
+	while (p_from.x < p_to.x && p_from.y < p_to.y && (tail > 0 || is_large()) && p_old[p_to.x - 1] == p_new[p_to.y - 1]) {
+		p_to -= Vector2i(1, 1);
+		tail++;
+	}
+	const int n = p_to.x - p_from.x;
+	const int m = p_to.y - p_from.y;
+	if (n > 0 && m > 0 && !is_large()) {
+		// Longest common run.
+		LocalVector<int> table;
+		table.resize_initialized((n + 1) * (m + 1));
+		for (int i = n - 1; i >= 0; i--) {
+			for (int j = m - 1; j >= 0; j--) {
+				table[i * (m + 1) + j] = p_old[p_from.x + i] == p_new[p_from.y + j] ? table[(i + 1) * (m + 1) + j + 1] + 1 : MAX(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
+			}
+		}
+		for (int i = 0, j = 0; i < n && j < m;) {
+			if (p_old[p_from.x + i] == p_new[p_from.y + j]) {
+				r_pairs.push_back(p_from + Vector2i(i, j));
+				i++;
+				j++;
+			} else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) {
+				i++;
+			} else {
+				j++;
+			}
+		}
+	} else if (n > 0 && m > 0) {
+		// Too large for a table: the lines that are in both texts exactly once divide it, each part is matched on its own.
+		HashMap<int, Vector2i> once; // Key -> its line in both texts (-1: none, -2: more than one).
+		for (int i = p_from.x; i < p_to.x; i++) {
+			if (Vector2i *place = once.getptr(p_old[i])) {
+				place->x = -2;
+			} else {
+				once.insert(p_old[i], Vector2i(i, -1));
+			}
+		}
+		for (int j = p_from.y; j < p_to.y; j++) {
+			if (Vector2i *place = once.getptr(p_new[j])) {
+				place->y = place->y == -1 ? j : -2;
+			}
+		}
+		// The longest run of them that is in order in both texts.
+		LocalVector<Vector2i> lines;
+		LocalVector<int> previous;
+		LocalVector<int> ends; // Length - 1 -> the line that ends the best run of this length.
+		for (int j = p_from.y; j < p_to.y; j++) {
+			const Vector2i *place = once.getptr(p_new[j]);
+			if (!place || place->x < 0 || place->y < 0) {
+				continue;
+			}
+			int low = 0;
+			int high = ends.size();
+			while (low < high) {
+				const int middle = (low + high) / 2;
+				if (lines[ends[middle]].x < place->x) {
+					low = middle + 1;
+				} else {
+					high = middle;
+				}
+			}
+			previous.push_back(low > 0 ? ends[low - 1] : -1);
+			if (low == (int)ends.size()) {
+				ends.push_back(lines.size());
+			} else {
+				ends[low] = lines.size();
+			}
+			lines.push_back(*place);
+		}
+		LocalVector<Vector2i> run;
+		for (int at = ends.is_empty() ? -1 : ends[ends.size() - 1]; at >= 0; at = previous[at]) {
+			run.push_back(lines[at]);
+		}
+		for (int i = int(run.size()) - 1; i >= 0; i--) {
+			_match_lines(p_old, p_new, p_from, run[i], r_pairs);
+			r_pairs.push_back(run[i]);
+			p_from = run[i] + Vector2i(1, 1);
+		}
+		if (!run.is_empty()) {
+			_match_lines(p_old, p_new, p_from, p_to, r_pairs);
+		}
+	}
+	for (int i = 0; i < tail; i++) {
+		r_pairs.push_back(p_to + Vector2i(i, i));
+	}
+}
+
 String DataTextEdit::merge_lines(const String &p_old, const String &p_new, CommentStyle p_style, bool p_reindent) {
 	const bool crlf = p_old.contains("\r\n");
 	Vector<String> old_lines = p_old.replace("\r\n", "\n").split("\n");
@@ -509,26 +607,27 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 	}
 	const int n = old_data.size();
 	const int m = new_data.size();
-	if (n == 0 || (int64_t)(n + 1) * (m + 1) > 4 * 1024 * 1024) {
+	if (n == 0) {
 		return String();
 	}
-	LocalVector<String> old_keys;
-	LocalVector<String> new_keys;
-	for (const int i : old_data) {
-		old_keys.push_back(_line_key(old_lines[i], p_style));
-	}
-	for (const int i : new_data) {
-		new_keys.push_back(_line_key(new_lines[i], p_style));
-	}
-
-	// Longest common run of lines that read the same (the lines of the edit do not match).
-	LocalVector<int> table;
-	table.resize((n + 1) * (m + 1));
-	for (int i = n - 1; i >= 0; i--) {
-		for (int j = m - 1; j >= 0; j--) {
-			table[i * (m + 1) + j] = old_keys[i] == new_keys[j] ? table[(i + 1) * (m + 1) + j + 1] + 1 : MAX(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
+	// Equal keys get equal numbers: comparing lines is then comparing numbers.
+	HashMap<String, int> numbers;
+	const auto keys_of = [&](const Vector<String> &p_lines, const LocalVector<int> &p_data) {
+		LocalVector<int> keys;
+		keys.reserve(p_data.size());
+		for (const int i : p_data) {
+			const String key = _line_key(p_lines[i], p_style);
+			const int *number = numbers.getptr(key);
+			keys.push_back(number ? *number : numbers.insert(key, numbers.size())->value);
 		}
-	}
+		return keys;
+	};
+	const LocalVector<int> old_keys = keys_of(old_lines, old_data);
+	const LocalVector<int> new_keys = keys_of(new_lines, new_data);
+
+	// The lines that read the same in both texts, in order (the lines of the edit do not match).
+	LocalVector<Vector2i> anchors;
+	_match_lines(old_keys, new_keys, Vector2i(0, 0), Vector2i(n, m), anchors);
 	LocalVector<int> partner_of_new; // The old data line of a new data line, -1 without one.
 	LocalVector<bool> old_taken;
 	partner_of_new.resize(m);
@@ -539,22 +638,12 @@ String DataTextEdit::merge_lines(const String &p_old, const String &p_new, Comme
 	for (int i = 0; i < n; i++) {
 		old_taken[i] = false;
 	}
-	LocalVector<Vector2i> anchors; // The matched pairs in order.
-	for (int i = 0, j = 0; i < n && j < m;) {
-		if (old_keys[i] == new_keys[j]) {
-			partner_of_new[j] = i;
-			old_taken[i] = true;
-			anchors.push_back(Vector2i(i, j));
-			i++;
-			j++;
-		} else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) {
-			i++;
-		} else {
-			j++;
-		}
+	for (const Vector2i &anchor : anchors) {
+		partner_of_new[anchor.y] = anchor.x;
+		old_taken[anchor.x] = true;
 	}
 	// A line that moved: the same text in another place.
-	HashMap<String, Vector<int>> loose;
+	HashMap<int, Vector<int>> loose;
 	for (int i = n - 1; i >= 0; i--) {
 		if (!old_taken[i]) {
 			loose[old_keys[i]].push_back(i);

@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_editor_data_format_modules)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "editor/data/data_text_edit.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 
@@ -523,6 +524,31 @@ static const CommentSample comment_samples[] = {
 
 static PackedStringArray split_path(const String &p_path) {
 	return p_path.is_empty() ? PackedStringArray() : p_path.split("/");
+}
+
+TEST_CASE("[EditorDataFormat] Long texts keep their comments when lines are written again (#879)") {
+	// One line gone from 3000: its comment stays, like in a short text.
+	String old_text;
+	String new_text;
+	String expected;
+	for (int i = 0; i < 3000; i++) {
+		const String line = vformat("key_%d = %d\n", i, i);
+		old_text += vformat("# about %d\n", i) + line;
+		expected += vformat("# about %d\n", i) + (i == 1500 ? String() : line);
+		new_text += i == 1500 ? String() : line;
+	}
+	CHECK(DataTextEdit::merge_lines(old_text, new_text, DataTextEdit::COMMENTS_HASH, false) == expected);
+
+	// One key renamed in each of 1000 records: every record has a changed line.
+	old_text = String();
+	new_text = String();
+	for (int i = 0; i < 1000; i++) {
+		const String head = vformat("id = %d\nname = \"same\"\n", i);
+		old_text += vformat("[[items]]\n# note %d\n", i) + head + vformat("hp = %d # points\n\n", i % 100);
+		new_text += "[[items]]\n" + head + vformat("health = %d\n", i % 100);
+	}
+	const String merged = DataTextEdit::merge_lines(old_text, new_text, DataTextEdit::COMMENTS_HASH, false);
+	CHECK(merged == old_text.replace("hp = ", "health = ").replace(" # points", ""));
 }
 
 TEST_CASE("[EditorDataFormat][Modules] Comments outside an edit survive every edit action") {
