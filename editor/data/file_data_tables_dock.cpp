@@ -1391,8 +1391,15 @@ void FileDataTablesDock::_update_status() {
 
 void FileDataTablesDock::_update() {
 	update_queued = false;
-	updating = true;
 	OpenFile *file = _get_file();
+	update_hidden = is_inside_tree() && !is_visible_in_tree();
+	if (update_hidden) {
+		if (file && !file->too_large && file->file.is_valid()) {
+			EditorDataDocument::push_text(file->file); // An undo step of a table can run from the Script tab.
+		}
+		return;
+	}
+	updating = true;
 	if (file && file->too_large) {
 		file = nullptr; // Listed with its notice only (_update_grid()).
 	}
@@ -2306,6 +2313,11 @@ void FileDataTablesDock::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			if (grid) {
 				_apply_style();
+			}
+		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (update_hidden && is_visible_in_tree()) {
+				_queue_update();
 			}
 		} break;
 	}

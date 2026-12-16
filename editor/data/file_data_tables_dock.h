@@ -159,6 +159,7 @@ private:
 	String elsewhere_path; // The file the Tree dock took last (bug 23), while no file of the list is shown.
 	String message;
 	bool update_queued = false;
+	bool update_hidden = false; // Something changed while another dock was shown: _update() runs when this one is.
 	bool updating = false;
 	String file_filter;
 	String table_filter;

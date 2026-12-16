@@ -702,6 +702,10 @@ void FileDataTreeDock::_update_status() {
 
 void FileDataTreeDock::_update() {
 	update_queued = false;
+	update_hidden = is_inside_tree() && !is_visible_in_tree();
+	if (update_hidden) {
+		return; // The text can change many times until the dock is shown.
+	}
 	updating = true;
 	OpenFile *file = _get_file();
 	if (file) {
@@ -1263,6 +1267,11 @@ void FileDataTreeDock::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			if (attribute_tree) {
 				_apply_style();
+			}
+		} break;
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (update_hidden && is_visible_in_tree()) {
+				_queue_update();
 			}
 		} break;
 	}

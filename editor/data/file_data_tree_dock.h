@@ -108,6 +108,7 @@ class FileDataTreeDock : public EditorDock {
 	LocalVector<OpenFile> open_files;
 	int current = -1;
 	bool update_queued = false;
+	bool update_hidden = false; // Something changed while another dock was shown: _update() runs when this one is.
 	bool updating = false; // The lists are built: their signals are no user actions.
 	HashMap<String, TreeItem *> node_items; // join_path() -> item of the Nodes tree.
 	String message; // The last result of an action, shown in the status line.

@@ -603,6 +603,30 @@ TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] The Files l
 	memdelete(tree_dock);
 }
 
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A hidden dock shows the changes when it is shown again (#879)") {
+	DockScope scope("JSON", ITEMS);
+	FileDataTreeDock *tree_dock = memnew(FileDataTreeDock);
+	SceneTree::get_singleton()->get_root()->add_child(tree_dock);
+	tree_dock->edit(scope.file);
+	DockScope::flush();
+	for (Control *dock : { (Control *)scope.dock, (Control *)tree_dock }) {
+		Tree *list = find_tree(dock, "FileDataList");
+		REQUIRE(list);
+		scope.document()->mark_saved();
+		DockScope::flush();
+		const String saved = list->get_root()->get_first_child()->get_text(0);
+		dock->hide();
+		REQUIRE(scope.document()->commit_text(scope.text() + " ", "Edit"));
+		DockScope::flush();
+		CHECK(list->get_root()->get_first_child()->get_text(0) == saved); // Nothing was built.
+		dock->show();
+		DockScope::flush();
+		CHECK(list->get_root()->get_first_child()->get_text(0) != saved);
+		CHECK(list->get_root()->get_first_child()->get_text(0).ends_with("(*)"));
+	}
+	memdelete(tree_dock);
+}
+
 TEST_CASE("[FileDataNameList][SceneTree][Editor] Only a name wider than the whole list is shortened, and is shown in full again in a wider one (#879)") {
 	const String name = "enemies_of_the_northern_mountains.json (*)";
 	for (const bool trims_notes : { true, false }) {
