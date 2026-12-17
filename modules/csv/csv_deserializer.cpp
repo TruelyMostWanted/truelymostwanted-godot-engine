@@ -193,6 +193,17 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<Data
 		}
 		for (int i = 0; i < batch.size(); i++) {
 			const Dictionary record = batch[i];
+			bool complete = true;
+			for (const KeyValue<Variant, Variant> &kv : record) {
+				if (String(kv.value).is_empty()) {
+					complete = false;
+					break;
+				}
+			}
+			if (complete) {
+				r_rows.push_back(record); // The record of the reader belongs to nobody else.
+				continue;
+			}
 			Dictionary row;
 			for (const Variant &key : record.get_key_list()) {
 				if (!String(record[key]).is_empty()) {
@@ -207,7 +218,18 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<Data
 	return p_reader->get_result();
 }
 
-static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, Array &r_rows, PackedStringArray &r_warnings) {
+// Whether a row with these columns is a plain value already: no object inside and no name the flat tables reserve.
+static bool _is_flat(const PackedStringArray &p_columns) {
+	for (const String &name : p_columns) {
+		if (name.contains_char('.') || name.contains_char('\\') || DataMapper::is_reserved_name(name)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// `r_flat`: the rows were read here and are plain values already.
+static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, Array &r_rows, PackedStringArray &r_warnings, bool &r_flat) {
 	if (p_table.get_type() == Variant::ARRAY) {
 		r_rows = p_table;
 		return DataResult::create(Variant(), OK);
@@ -217,6 +239,7 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 	}
 	const Ref<CSVReader> reader = CSVReader::open_text(p_table, p_options);
 	const Ref<DataResult> result = _read_rows(reader, p_typing, r_rows);
+	r_flat = _is_flat(reader->get_column_names());
 	r_warnings.append_array(result->get_warnings());
 	if (!result->is_ok()) {
 		return DataResult::create(Variant(), result->get_error(), vformat("Table \"%s\": %s", p_name, result->get_error_message()), result->get_error_line(), result->get_error_column());
@@ -253,6 +276,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	const bool has_inner = p_tables.size() > 1;
 	PackedStringArray warnings;
 	Dictionary rows_by_table;
+	bool flat = false;
 	for (const Variant &key : p_tables.get_key_list()) {
 		const String name = String(key);
 		Ref<CSVOptions> table_options = p_options;
@@ -273,7 +297,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			typing = p_layout.is_valid() ? p_layout : (p_options->get_layout().is_valid() ? p_options->get_layout() : p_request.element_layout);
 		}
 		Array rows;
-		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, rows, warnings);
+		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, rows, warnings, flat);
 		if (!result->is_ok()) {
 			return result;
 		}
@@ -293,6 +317,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 		}
 		warnings.append_array(typed->get_warnings());
 		main_rows = typed->get_value();
+		flat = false; // A converted cell can be an object.
 		rows_by_table[main_name] = main_rows;
 	}
 
@@ -315,7 +340,8 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			seen.insert(value);
 		}
 	}
-	const Variant values = DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
+	const bool is_plain = flat && !has_inner && key.is_empty();
+	const Variant values = is_plain ? Variant(main_rows) : DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
 	if (values.get_type() == Variant::NIL) {
 		return _fail(has_inner ? ERR_FILE_NOT_FOUND : ERR_INVALID_DATA, "The tables do not fit together (a missing inner table or a row without a parent).");
 	}
