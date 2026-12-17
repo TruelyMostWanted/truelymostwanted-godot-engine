@@ -1292,6 +1292,7 @@ bool FileDataTable::is_cell_read_only(int p_row, int p_column) const {
 }
 
 void FileDataTable::reload() {
+	stale = false;
 	issue_messages.clear();
 	missing_cells.clear();
 	dirty = false;
@@ -1351,7 +1352,17 @@ String FileDataTable::_check_binary_records(const Array &p_records) const {
 	return result.is_valid() ? result->get_error_message() : String("The records cannot be written.");
 }
 
+void FileDataTable::set_hidden(bool p_hidden) {
+	hidden = p_hidden;
+	if (!hidden && stale) {
+		reload();
+	}
+}
+
 void FileDataTable::flush() {
+	if (stale) {
+		reload(); // An undo step of a hidden table: it works on the current rows.
+	}
 	if (!dirty || loading) {
 		return;
 	}
@@ -1370,7 +1381,12 @@ void FileDataTable::flush() {
 }
 
 void FileDataTable::_file_changed() {
-	if (!writing && !loading) {
+	if (writing || loading) {
+		return;
+	}
+	if (hidden) {
+		stale = true;
+	} else {
 		reload();
 	}
 }

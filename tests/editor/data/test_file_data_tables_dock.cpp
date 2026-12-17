@@ -1027,6 +1027,66 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column edits are written at o
 	}
 }
 
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A table opened before reads the file again only when it is needed (#879)") {
+	DockScope scope("JSON", R"({"first": [{"n": 1}, {"n": 2}], "second": [{"m": 1}]})");
+	scope.edit_mode();
+	const TypedArray<Node> lists = scope.dock->find_children("*", "FileDataNameList", true, false);
+	REQUIRE(lists.size() == 2); // Files and Tables.
+	Tree *list = Object::cast_to<Tree>(lists[1]);
+	const auto open_table = [&](int p_index) {
+		list->get_root()->get_child(p_index)->select(0);
+		DockScope::flush();
+	};
+	const auto add_column = [&](const String &p_name) {
+		scope.dock->get_grid()->emit_signal(SNAME("column_edit_requested"), 1, DataTableGrid::COLUMN_ACTION_INSERT, Dictionary{ { "name", p_name }, { "type", Variant::BOOL } });
+		DockScope::flush();
+	};
+	const Ref<FileDataTable> first = scope.dock->get_shown_table();
+	REQUIRE(first->find_column("n") == 0);
+	const String original = scope.text();
+	add_column("a");
+	const String with_a = scope.text();
+	REQUIRE(with_a != original);
+
+	open_table(1);
+	const Ref<FileDataTable> second = scope.dock->get_shown_table();
+	REQUIRE(second != first);
+	SIGNAL_WATCH(first->get_table().ptr(), SNAME("columns_changed"));
+	add_column("b");
+	const String with_b = scope.text();
+	REQUIRE(with_b != with_a);
+	SIGNAL_CHECK_FALSE(SNAME("columns_changed")); // Nobody shows it: nothing is read.
+	CHECK(first->is_stale());
+
+	// Text typed in the Script tab: the list counts its rows, the table has them when it is shown again.
+	REQUIRE(scope.document()->commit_text(with_b.replace("{\"n\": 1", "{\"n\": 0}, {\"n\": 1"), "Edit"));
+	DockScope::flush();
+	REQUIRE(scope.text() != with_b);
+	CHECK(first->get_row_count() == 2);
+	CHECK(list->get_root()->get_child(0)->get_text(1).begins_with("3 "));
+	SIGNAL_UNWATCH(first->get_table().ptr(), SNAME("columns_changed"));
+	open_table(0);
+	CHECK(scope.dock->get_shown_table() == first);
+	CHECK(first->get_row_count() == 3);
+	CHECK_FALSE(first->is_stale());
+
+	// The undo of a step of a hidden table works on its current rows.
+	open_table(1);
+	for (const String &text : { with_b, with_a, original }) {
+		CHECK_FALSE(scope.document()->undo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == text);
+	}
+	for (const String &text : { with_a, with_b }) {
+		CHECK_FALSE(scope.document()->redo().is_empty());
+		DockScope::flush();
+		CHECK(scope.text() == text);
+	}
+	open_table(0);
+	CHECK(first->get_row_count() == 2);
+	CHECK(first->find_column("a") == 1);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column actions undo and redo one by one, in order (#874 A4)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();

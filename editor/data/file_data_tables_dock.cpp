@@ -803,6 +803,10 @@ void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Loca
 	if (opened.is_null()) {
 		return;
 	}
+	if (shown.is_valid() && shown != opened) {
+		shown->set_hidden(true);
+	}
+	opened->set_hidden(false);
 	p_file.tables[id] = opened;
 	p_file.table_id = id;
 	opened->get_table()->connect_changed(callable_mp(this, &FileDataTablesDock::_queue_update));
@@ -1090,7 +1094,7 @@ void FileDataTablesDock::_update_tables() {
 			continue;
 		}
 		const String id = _table_id(location);
-		const int rows = file->tables.has(id) && file->tables[id].is_valid() ? file->tables[id]->get_row_count() : location.row_count;
+		const int rows = file->tables.has(id) && file->tables[id].is_valid() && !file->tables[id]->is_stale() ? file->tables[id]->get_row_count() : location.row_count;
 		TreeItem *item = tables_tree->add_row(name, vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
 		item->set_icon(0, _get_kind_icon("table"));
 		item->set_custom_color(1, small_color);

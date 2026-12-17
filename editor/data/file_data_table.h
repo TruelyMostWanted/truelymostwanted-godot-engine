@@ -107,6 +107,8 @@ private:
 	bool loading = false; // reload() runs: the table changes are no edits.
 	bool writing = false; // The table writes to the file: its `changed` is no external change.
 	bool dirty = false; // The table was edited: flush() writes it to the file.
+	bool hidden = false; // See set_hidden().
+	bool stale = false; // The file changed while hidden: the rows are old.
 	Error last_error = OK; // The error of the last write-back, see take_last_error().
 	String last_error_message;
 	bool reload_after_commit = false; // The file differs from the table after _commit(): flush() reloads.
@@ -154,6 +156,9 @@ public:
 	Ref<DataLayout> get_layout() const { return layout; }
 	// Rebuilds the columns and rows from the file.
 	void reload();
+	// A table that nobody shows reads a changed file not at once, but when it is shown again or its next step runs (flush()).
+	void set_hidden(bool p_hidden);
+	bool is_stale() const { return stale; }
 	// Writes the edits of the table to the file.
 	void flush();
 	// The table of this one becomes a table that something else fills and owns, the page of a DataTableView (#557): no
