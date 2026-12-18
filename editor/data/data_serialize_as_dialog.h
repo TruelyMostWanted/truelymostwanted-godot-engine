@@ -136,7 +136,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	void _path_selected(const String &p_path);
 	void _layout_choice_selected(int p_index);
 	void _layout_file_selected(const String &p_path);
-	void _custom_action(const String &p_action);
+	void _popup_settings();
 	void _settings_confirmed(bool p_use_defaults);
 	void _scope_toggled(bool p_on, int p_which);
 	void _node_item_edited();

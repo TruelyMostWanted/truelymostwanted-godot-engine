@@ -430,10 +430,7 @@ void DataSerializeAsDialog::_layout_file_selected(const String &p_path) {
 	_refresh();
 }
 
-void DataSerializeAsDialog::_custom_action(const String &p_action) {
-	if (p_action != "settings") {
-		return;
-	}
+void DataSerializeAsDialog::_popup_settings() {
 	if (custom_options.is_valid()) {
 		settings_popup->popup_for(format, custom_options, request.use_project_defaults, TTR("this file"), DataSerializeBackend::get_variables(value), _get_path(), _resolve_options());
 	}
@@ -628,7 +625,7 @@ void DataSerializeAsDialog::_refresh_node_records() {
 	for (int c = 0; c < columns.size(); c++) {
 		node_preview->set_column_title(c, columns[c]);
 		node_preview->set_column_title_alignment(c, HORIZONTAL_ALIGNMENT_LEFT);
-		// node_path and type keep their text; the variables share the rest and are cut with an ellipsis.
+		// The type keeps its text; the path and the variables share the rest and are cut with an ellipsis, also in a narrow column.
 		node_preview->set_column_expand(c, true);
 		node_preview->set_column_clip_content(c, c >= 2);
 	}
@@ -642,7 +639,7 @@ void DataSerializeAsDialog::_refresh_node_records() {
 			const String text = cell.get_type() == Variant::NIL ? String() : String(cell).replace("\n", " ").replace("\t", " ");
 			item->set_text(c, text);
 			item->set_tooltip_text(c, text);
-			item->set_text_overrun_behavior(c, TextServer::OVERRUN_TRIM_ELLIPSIS);
+			item->set_text_overrun_behavior(c, c == 1 ? TextServer::OVERRUN_NO_TRIMMING : TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
 			if (cell.get_type() == Variant::FLOAT || cell.get_type() == Variant::INT) {
 				item->set_custom_color(c, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 				item->set_text_alignment(c, HORIZONTAL_ALIGNMENT_RIGHT);
@@ -999,7 +996,16 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	root->add_child(size_hint_label);
 
 	settings_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_dim());
-	root->add_child(settings_label);
+	settings_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	HBoxContainer *settings_row = memnew(HBoxContainer);
+	settings_row->add_child(settings_label);
+	settings_button = memnew(Button(TTR("Settings...")));
+	DataTransferStyle::apply_button(settings_button);
+	settings_button->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+	settings_button->set_tooltip_text(TTR("The options of this format for this export, filled with the Project Settings. It never changes the Project Settings."));
+	settings_button->connect(SceneStringName(pressed), callable_mp(this, &DataSerializeAsDialog::_popup_settings));
+	settings_row->add_child(settings_button);
+	root->add_child(settings_row);
 	message_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	root->add_child(message_label);
 	ending_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
@@ -1009,10 +1015,6 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	layout_note_label->hide();
 	root->add_child(layout_note_label);
 
-	settings_button = add_button(TTR("Settings..."), false, "settings");
-	DataTransferStyle::apply_button(settings_button);
-	settings_button->set_tooltip_text(TTR("The options of this format for this export, filled with the Project Settings. It never changes the Project Settings."));
-	connect("custom_action", callable_mp(this, &DataSerializeAsDialog::_custom_action));
 	DataTransferStyle::arrange_footer(this);
 
 	path_dialog = memnew(EditorFileDialog);
