@@ -326,6 +326,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **NumberText** (#721): internal C++ helpers `NumberText::int_fits()`, `NumberText::to_int()`, `NumberText::to_float()` and `NumberText::float_to_int()` that read a number text without the console output of `String::to_int()` (beyond 64 bits) and `String::to_float()` (exponent beyond 511, `1e999`). Files: `core/io/number_text.h`.
   Details: The type inference of `DataTable` and the text conversions of `DataTableColumn`, `INI`, `XML` and the resource text serializer use them instead of printing once per cell: a number beyond double stays text, a whole number beyond 64 bits is text in a data table column and a float in INI and XML. `to_int()` and the one-argument `to_float()` clamp silently (64 bits, infinity) for any text: tags, binding texts, hint strings, path segments, subtitle times; `float_to_int()` rejects a NaN or a float beyond 64 bits instead of the undefined cast. Not a class.
 
+**TextLoad** (#913): internal C++ helper `TextLoad::file_as_text()`. Reads a whole text file for the readers that parse a `String` (YAML, TOML): a file of ASCII without NUL is widened byte by byte, any other file goes through the UTF-8 decoder as `FileAccess::get_as_text()` does. Files: `core/io/text_load.h`.
+
 ### O
 
 **Opus audio** (`AudioStreamOpus`, `ResourceImporterOpus`, #199): Opus audio import and runtime loading, carried from the Godot PR godotengine/godot#117921. Files: `modules/opus/`. Wiki: [Opus-Audio](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Opus-Audio).

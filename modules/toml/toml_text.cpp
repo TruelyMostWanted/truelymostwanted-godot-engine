@@ -63,6 +63,9 @@ struct TOMLTextParser {
 	HashSet<const void *> closed;
 	// Arrays created by [[header]].
 	HashSet<const void *> table_arrays;
+	// Bare keys read before, shared by every table that has the key.
+	LocalVector<String> key_cache;
+	int key_hint = 0;
 
 	char32_t peek(int p_offset = 0) const {
 		const int at = pos + p_offset;
@@ -161,6 +164,7 @@ struct TOMLTextParser {
 		return p_c == 0 || p_c == ' ' || p_c == '\t' || p_c == '\r' || p_c == '\n' || p_c == ',' || p_c == ']' || p_c == '}' || p_c == '#';
 	}
 
+	String bare_key(int p_start, int p_length);
 	bool parse(const String &p_text);
 	bool parse_header();
 	bool parse_key(LocalVector<String> &r_parts);
@@ -180,6 +184,24 @@ struct TOMLTextParser {
 	bool parse_number(const String &p_token, Variant &r_value);
 	int read_digits(int p_count);
 };
+
+// A bare key as a String; the keys of the first tables are kept and shared by the later ones.
+String TOMLTextParser::bare_key(int p_start, int p_length) {
+	const int count = key_cache.size();
+	for (int n = 0; n < count; n++) {
+		const int at = (key_hint + n) % count;
+		const String &key = key_cache[at];
+		if (key.length() == p_length && memcmp(key.ptr(), src + p_start, size_t(p_length) * sizeof(char32_t)) == 0) {
+			key_hint = at + 1;
+			return key;
+		}
+	}
+	String key = String::utf32(Span(src + p_start, p_length));
+	if (count < 64 && p_length <= 64) {
+		key_cache.push_back(key);
+	}
+	return key;
+}
 
 bool TOMLTextParser::parse(const String &p_text) {
 	src = p_text.ptr();
@@ -387,17 +409,19 @@ bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
 		const int key_end = pos;
 		skip_ws();
 		if (peek() == '=') {
-			const String key = String::utf32(Span(src + key_start, key_end - key_start));
+			const String key = bare_key(key_start, key_end - key_start);
 			advance();
 			skip_ws();
 			Variant value;
 			if (!parse_value(value, 0)) {
 				return false;
 			}
-			if (p_table.has(key)) {
+			const int before = p_table.size();
+			Variant &slot = p_table[key];
+			if (p_table.size() == before) {
 				return fail(vformat("The key '%s' is defined twice.", key));
 			}
-			p_table[key] = value;
+			slot = value;
 			return true;
 		}
 		pos = key_start;
@@ -551,7 +575,11 @@ bool TOMLTextParser::parse_basic_string(String &r_text) {
 		while (pos < len && !_is_string_stop(src[pos], '"')) {
 			pos++;
 		}
-		r_text += String::utf32(Span(src + start, pos - start));
+		if (r_text.is_empty()) {
+			r_text = String::utf32(Span(src + start, pos - start));
+		} else {
+			r_text += String::utf32(Span(src + start, pos - start));
+		}
 	}
 }
 
@@ -1071,7 +1099,7 @@ bool TOMLText::is_bare_key_char(char32_t p_c) {
 	return TOMLTextParser::is_bare_key_char(p_c);
 }
 
-Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column) {
+Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count) {
 	TOMLTextParser reader;
 	if (!reader.parse(p_text)) {
 		r_data = Dictionary();
@@ -1084,6 +1112,9 @@ Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error,
 	r_error = String();
 	r_line = 0;
 	r_column = 0;
+	if (r_line_count) {
+		*r_line_count = reader.line; // The parser passed every line break.
+	}
 	return OK;
 }
 
