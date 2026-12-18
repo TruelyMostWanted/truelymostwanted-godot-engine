@@ -45,6 +45,7 @@
 #include "editor/themes/editor_theme.h"
 #include "editor/themes/theme_classic.h"
 #include "editor/themes/theme_modern.h"
+#include "editor/themes/theme_truely.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_line.h"
 #include "scene/resources/style_box_texture.h"
@@ -178,7 +179,7 @@ Ref<EditorTheme> EditorThemeManager::_create_base_theme(const Ref<EditorTheme> &
 
 	print_verbose(vformat("EditorTheme: Generating new theme for the config '%d'.", theme->get_generated_hash()));
 
-	bool is_default_style = config.style == "Modern";
+	bool is_default_style = config.style != "Classic"; // Modern and Truely.
 	if (is_default_style) {
 		ThemeModern::populate_shared_styles(theme, config);
 	} else {
@@ -226,9 +227,14 @@ Ref<EditorTheme> EditorThemeManager::_create_base_theme(const Ref<EditorTheme> &
 	if (is_default_style) {
 		ThemeModern::populate_standard_styles(theme, config);
 		ThemeModern::populate_editor_styles(theme, config);
+		ThemeModern::populate_data_file_styles(theme, config);
+		if (config.style == ThemeTruely::STYLE_NAME) {
+			ThemeTruely::populate_data_file_styles(theme, config);
+		}
 	} else {
 		ThemeClassic::populate_standard_styles(theme, config);
 		ThemeClassic::populate_editor_styles(theme, config);
+		ThemeClassic::populate_data_file_styles(theme, config);
 	}
 
 	_populate_text_editor_styles(theme, config);
@@ -430,6 +436,9 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 
 	config.dark_theme = is_dark_theme();
 	config.dark_icon_and_font = is_dark_icon_and_font();
+	if (config.style == ThemeTruely::STYLE_NAME) {
+		ThemeTruely::configure(config);
+	}
 
 	config.base_margin = config.base_spacing;
 	config.increased_margin = config.base_spacing + config.extra_spacing * 0.75;
@@ -745,11 +754,17 @@ void EditorThemeManager::set_theme_outdated() {
 }
 
 bool EditorThemeManager::is_dark_theme() {
+	if (String(EDITOR_GET("interface/theme/style")) == ThemeTruely::STYLE_NAME) {
+		return true; // A dark style whatever the color preset (ThemeTruely::configure()).
+	}
 	Color base_color = EDITOR_GET("interface/theme/base_color");
 	return base_color.get_luminance() < 0.5;
 }
 
 bool EditorThemeManager::is_dark_icon_and_font() {
+	if (String(EDITOR_GET("interface/theme/style")) == ThemeTruely::STYLE_NAME) {
+		return true;
+	}
 	int icon_font_color_setting = EDITOR_GET("interface/theme/icon_and_font_color");
 	if (icon_font_color_setting == ColorMode::AUTO_COLOR) {
 		return is_dark_theme();

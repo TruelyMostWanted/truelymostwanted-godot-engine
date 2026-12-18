@@ -33,12 +33,11 @@
 #include "json_options.h"
 
 #include "core/io/data_result.h"
+#include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
-// RecordWindow reads the file in chunks of 64 KiB.
-#include "core/io/record_reader.h"
 
 // Receives the bytes of a value that JSONReader.copy_value() passes through (the writer copies the entries of a file that
 // it does not replace).
@@ -129,6 +128,8 @@ public:
 
 	bool is_open() const { return opened; }
 	Variant read_record();
+	// C++: steps over the next record of a list without building its values (a cursor seeks with it). False at the end or on an error.
+	bool skip_record();
 	Array read_records(int p_count);
 	bool is_eof() const { return eof; }
 	// C++: inside a list of records (not a single value); the file size and the bytes read so far (request progress).

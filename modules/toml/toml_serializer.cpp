@@ -269,7 +269,7 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 		return p_read;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read->get_value(), p_type, p_options->get_mapping());
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(DataMapper::unwrap_value_records(p_read->get_value(), p_type), p_type, p_options->get_mapping());
 		PackedStringArray warnings = p_read->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
@@ -299,7 +299,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 	if (!p_read->is_ok()) {
 		return p_read;
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read->get_value(), p_target, p_options->get_mapping());
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(DataMapper::unwrap_value_records(p_read->get_value(), p_target), p_target, p_options->get_mapping());
 	PackedStringArray warnings = p_read->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {

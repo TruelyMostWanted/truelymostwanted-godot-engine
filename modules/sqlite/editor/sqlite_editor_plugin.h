@@ -35,10 +35,11 @@
 #include "scene/gui/box_container.h"
 
 class Label;
+class SQLiteDatabaseDock;
 class Tree;
 
 // The tables of a database file in the Inspector: "name (rows)", the columns in the tooltip. A read-only summary that
-// follows the file system; the Data Tables dock opens with the file (#437, #464).
+// follows the file system; the SQLite Database dock opens with the file (#437, #464).
 class SQLiteTableOverview : public VBoxContainer {
 	GDCLASS(SQLiteTableOverview, VBoxContainer);
 
@@ -64,9 +65,11 @@ public:
 	virtual void parse_begin(Object *p_object) override;
 };
 
-// Opens database files in the Database dock; adds the table overview to the Inspector.
+// Opens database files in the SQLite Database dock; adds the table overview to the Inspector.
 class SQLiteEditorPlugin : public EditorPlugin {
 	GDCLASS(SQLiteEditorPlugin, EditorPlugin);
+
+	SQLiteDatabaseDock *dock = nullptr;
 
 public:
 	virtual String get_plugin_name() const override { return "SQLite"; }

@@ -38,8 +38,7 @@ class Button;
 class DataTable;
 class DataTableGrid;
 class DataTableLoadTask;
-class DataTableSchema;
-class SerializerOptions;
+class DataLayout;
 class HBoxContainer;
 class HFlowContainer;
 class Label;
@@ -74,6 +73,7 @@ private:
 	HBoxContainer *status_bar = nullptr;
 	Label *status_label = nullptr;
 	Label *message_label = nullptr;
+	String refusal_message; // The shown message is a refusal: the next accepted edit clears it.
 	LineEdit *goto_edit = nullptr;
 	Label *empty_label = nullptr;
 
@@ -110,9 +110,9 @@ private:
 	bool view_load_signaled = false;
 	int64_t view_estimate = 0; // What the file costs as a DataTable, read once when the view is attached.
 	bool setting_view = false; // _setup_view() sets the view's table, which may still be null while indexing.
-	bool view_owned = true; // False: the Data Tables dock owns the view (attach_view()); closing the container only lets go.
+	bool view_owned = true; // False: the Tables dock owns the view (attach_view()); closing the container only lets go.
 	void _setup_view(const Ref<DataTableView> &p_view);
-	Error _open_view(const String &p_path, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options);
+	Error _open_view(const String &p_path, const Ref<DataLayout> &p_layout);
 	void _close_view();
 	void _view_state_changed(int p_state);
 	void _view_progressed(float p_progress);
@@ -156,6 +156,8 @@ private:
 
 	void _cell_edited(int p_row, int p_column, const Variant &p_value);
 	void _cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	void _cells_refused(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message);
+	void _clear_refusal();
 	void _row_add_requested(int p_row);
 	void _rows_removal_requested(const PackedInt32Array &p_rows);
 	void _column_edit_requested(int p_column, int p_action, const Variant &p_value);
@@ -175,12 +177,12 @@ public:
 	Ref<DataTable> get_table() const;
 	// Shows a new table and fills it from the file off the main thread (on the Web, a few milliseconds per frame).
 	// The table is read-only until load_finished.
-	Error load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	Error load_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	bool is_loading() const;
 	// True when load_table() opened the file as a DataTableView (it is above the memory budget).
 	bool is_paged() const { return view.is_valid(); }
 	Ref<DataTableView> get_view() const { return view; }
-	// Shows the page table of a view that another owner opened (the Data Tables dock, #557): the paging bar, the search and the
+	// Shows the page table of a view that another owner opened (the Tables dock, #557): the paging bar, the search and the
 	// column titles scan the file; the edits are the owner's (commit_edits off: the grid's signals only report them).
 	void attach_view(const Ref<DataTableView> &p_view);
 	void cancel_load();

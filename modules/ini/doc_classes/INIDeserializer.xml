@@ -72,6 +72,15 @@
 				Like [method deserialize]; the result holds the value, or the error with its line, and the warnings.
 			</description>
 		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" />
+			<param index="2" name="options" type="INIOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], but returns a [DataResult] and prints nothing. Without a [param type] (null), the values are typed by the layout file [code]&lt;name&gt;_data_layout[/code] next to the file, so [code]12[/code] reads as an [int] and not as the text "12".
+			</description>
+		</method>
 		<method name="try_deserialize_from_file_into" qualifiers="static">
 			<return type="DataResult" />
 			<param index="0" name="path" type="String" />

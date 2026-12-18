@@ -55,7 +55,6 @@ static const ProjectSettingsMigration::Rename project_settings_renames[] = {
 	{ "application/data_tables/document_limit_mb", "filesystem/data_tables/document_limit_mb", 756 },
 	{ "application/data_tables/undo_confirm_mb", "filesystem/data_tables/undo_confirm_mb", 756 },
 	{ "application/data_tables/memory_budget_mb", "filesystem/data_tables/memory_budget_mb", 756 },
-	{ "filesystem/data/schema_files", "filesystem/data_tables/schema_files", 756 },
 	{ "audio/info/read_file_tags", "audio/general/read_file_tags", 756 },
 	{ "flow_graph/export/convert_text_to_binary", "editor/export/convert_flow_graphs_to_binary", 756 },
 	{ "tile_map/path_graph/neighbors_data_layer", "navigation/path_graph/neighbors_data_layer", 756 },

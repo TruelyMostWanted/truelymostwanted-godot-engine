@@ -30,17 +30,11 @@
 
 // The codecs of the core formats (JSON, CSV, INI, XML) and the record rules shared with the YAML and TOML modules.
 
-#include "core/io/csv_reader.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_column.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
-#include "core/io/record_reader.h"
-#include "core/io/record_writer.h"
-#include "core/io/xml_format.h"
-#include "core/io/xml_reader.h"
-#include "core/io/xml_writer.h"
+#include "core/io/xml_markup.h"
 #include "core/string/string_builder.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -73,7 +67,7 @@ Variant DataTableRecords::to_tree_value(const Variant &p_value) {
 		case Variant::STRING_NAME:
 			return String(p_value);
 		default:
-			return DataTableColumn::value_to_text(p_value);
+			return DataTable::value_to_text(p_value);
 	}
 }
 
@@ -88,7 +82,7 @@ String DataTableRecords::get_key_issue(const DataTableRowSource &p_source, const
 		if (!p_source.get_cell(row, key_index, value)) {
 			return vformat("row %d has no Key, a dictionary of records needs one", row);
 		}
-		const String key = DataTableColumn::value_to_text(value);
+		const String key = DataTable::value_to_text(value);
 		if (keys.has(key)) {
 			return vformat("the Key \"%s\" of row %d is repeated, a dictionary of records needs unique keys", key, row);
 		}
@@ -134,7 +128,7 @@ Error DataTableRecords::write(const DataTableRowSource &p_source, DataTableCodec
 			list[row] = record;
 		} else {
 			p_source.get_cell(row, key_index, value);
-			map[DataTableColumn::value_to_text(value)] = record;
+			map[DataTable::value_to_text(value)] = record;
 		}
 	}
 	if (keyed) {
@@ -345,7 +339,7 @@ Error DataTableRecords::read(const Variant &p_document, DataTableCodecContext &r
 // readers undo it.
 
 String DataTableXml::escape_name(const String &p_name) {
-	if (XMLRecordWriter::is_valid_name(p_name) && !p_name.contains("_x")) {
+	if (XMLMarkup::is_valid_name(p_name) && !p_name.contains("_x")) {
 		return p_name;
 	}
 	if (p_name.is_empty()) {
@@ -355,7 +349,7 @@ String DataTableXml::escape_name(const String &p_name) {
 	for (int i = 0; i < p_name.length(); i++) {
 		const String single = p_name.substr(i, 1);
 		const bool escaped_start = p_name[i] == '_' && i + 7 <= p_name.length() && p_name[i + 1] == 'x' && p_name[i + 6] == '_' && p_name.substr(i + 2, 4).is_valid_hex_number(false);
-		if (escaped_start || !XMLRecordWriter::is_valid_name(i == 0 ? single : "a" + single)) {
+		if (escaped_start || !XMLMarkup::is_valid_name(i == 0 ? single : "a" + single)) {
 			name += vformat("_x%04X_", (uint32_t)p_name[i]);
 		} else {
 			name += single;
@@ -380,124 +374,4 @@ StringName DataTableXml::unescape_name(const String &p_name) {
 		}
 	}
 	return name;
-}
-
-// Record readers and writers.
-
-Error DataTableRecordIO::read(RecordReader &r_reader, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
-	while (!r_reader.is_eof()) {
-		const Error err = r_reader.read_into(r_sink);
-		if (err == ERR_FILE_EOF) {
-			break;
-		}
-		if (err != OK) {
-			r_context.error = r_reader.get_error_message();
-			return err;
-		}
-	}
-	if (!r_reader.get_table_name().is_empty()) {
-		r_context.table_name = r_reader.get_table_name();
-	}
-	if (!r_reader.get_row_name().is_empty()) {
-		r_context.row_name = r_reader.get_row_name();
-	}
-	if (r_reader.is_keyed()) {
-		r_context.key_column = r_reader.get_key_name();
-	}
-	return OK;
-}
-
-Error DataTableRecordIO::read_with(const DataTableCodec &p_codec, const String &p_path, const PackedByteArray *p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) {
-	Ref<RecordReader> reader = p_codec.create_reader();
-	reader->set_table_hint(r_context.table_name);
-	reader->set_extension(r_context.extension);
-	const Error err = p_bytes ? reader->open_bytes(*p_bytes, r_context.options, r_context.format) : reader->open_file(p_path, r_context.options, r_context.format);
-	if (err != OK) {
-		r_context.error = reader->get_error_message();
-		return err;
-	}
-	const Error read_error = read(*reader.ptr(), r_context, r_sink);
-	reader->close();
-	return read_error;
-}
-
-Error DataTableRecordIO::write(RecordWriter &r_writer, const DataTableRowSource &p_source, DataTableCodecContext &r_context, bool p_keyed) {
-	const String issue = p_keyed ? DataTableRecords::get_key_issue(p_source, r_context) : String();
-	if (!issue.is_empty()) {
-		r_context.error = issue;
-		r_writer.abort(issue);
-		return ERR_INVALID_DATA;
-	}
-	r_writer.set_table_name(r_context.table_name);
-	r_writer.set_row_name(r_context.row_name);
-	PackedStringArray names;
-	for (int column = 0; column < p_source.get_column_count(); column++) {
-		names.push_back(p_source.get_column_name(column));
-	}
-	r_writer.set_columns(names);
-	if (p_keyed && r_context.is_keyed(p_source)) {
-		r_writer.set_key_column(r_context.key_column);
-		r_writer.set_keys_checked(true);
-	} else if (r_context.is_keyed(p_source)) {
-		r_writer.set_marked_key(r_context.key_column);
-	}
-	const int row_count = p_source.get_row_count();
-	for (int row = 0; row < row_count; row++) {
-		const Error err = r_writer.write_row_from(p_source, row);
-		if (err != OK) {
-			r_context.error = r_writer.get_error_message();
-			return err;
-		}
-	}
-	const Error err = r_writer.close();
-	if (err != OK) {
-		r_context.error = r_writer.get_error_message();
-	}
-	return err;
-}
-
-void DataTable::_register_core_codecs() {
-	DataTableCodec json;
-	json.extensions = "json";
-	json.float_numbers = true;
-	json.keyed = true;
-	json.create_reader = []() -> Ref<RecordReader> { return memnew(JSONRecordReader); };
-	json.create_writer = []() -> Ref<RecordWriter> { return memnew(JSONRecordWriter); };
-	register_codec(FORMAT_JSON, json);
-
-	DataTableCodec csv;
-	csv.extensions = "csv,tsv";
-	csv.text_cells = true;
-	csv.flat = true;
-	csv.create_reader = []() -> Ref<RecordReader> { return memnew(CSVRecordReader); };
-	csv.create_writer = []() -> Ref<RecordWriter> { return memnew(CSVRecordWriter); };
-	register_codec(FORMAT_CSV, csv);
-
-	DataTableCodec ini;
-	ini.extensions = "ini,cfg";
-	ini.text_cells = true;
-	ini.keyed = true;
-	ini.get_table_names = [](const String &p_path, DataTableCodecContext &r_context, PackedStringArray &r_names) -> Error {
-		Ref<INIRecordReader> reader;
-		reader.instantiate();
-		const Error err = reader->open_file(p_path, r_context.options, r_context.format);
-		if (err != OK) {
-			r_context.error = reader->get_error_message();
-			return err;
-		}
-		r_names = reader->get_file_tables();
-		reader->close();
-		return OK;
-	};
-	ini.create_reader = []() -> Ref<RecordReader> { return memnew(INIRecordReader); };
-	ini.create_writer = []() -> Ref<RecordWriter> { return memnew(INIRecordWriter); };
-	register_codec(FORMAT_INI, ini);
-
-	DataTableCodec xml;
-	xml.extensions = "xml";
-	xml.text_cells = true;
-	xml.flat = true;
-	xml.create_reader = []() -> Ref<RecordReader> { return memnew(XMLRecordReader); };
-	xml.create_writer = []() -> Ref<RecordWriter> { return memnew(XMLRecordWriter); };
-	register_codec(FORMAT_XML, xml);
 }

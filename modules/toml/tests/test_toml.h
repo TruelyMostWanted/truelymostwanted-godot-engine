@@ -31,6 +31,7 @@
 #pragma once
 
 #include "../toml.h"
+#include "../toml_text.h"
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -43,10 +44,10 @@
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
-#include "../editor/toml_inspector_plugin.h"
-#include "../editor/toml_tree_adapter.h"
 
-#include "editor/data/data_file_table.h"
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_table.h"
+#include "editor/data/file_data_tree_model.h"
 #endif
 
 namespace TestTOML {
@@ -241,6 +242,15 @@ inline void check_toml_settings(const Ref<Resource> &p_resource) {
 	CHECK(settings->get_tint() == Color(1, 0, 0, 1));
 }
 
+static Dictionary parse_tree(const String &p_text) {
+	Dictionary tree;
+	String error;
+	int line = 0;
+	int column = 0;
+	CHECK_MESSAGE(TOMLText::parse(p_text, tree, error, line, column) == OK, error);
+	return tree;
+}
+
 TEST_CASE("[TOML] Parse tables, arrays of tables and inline tables") {
 	const String text = R"(# Comment line
 title = "TOML" # Comment after a value
@@ -266,7 +276,8 @@ color = "gray"
 point = { x = 1, y = 2, nested.deep = "yes" }
 )";
 	TOML toml;
-	REQUIRE(toml.parse(text) == OK);
+	toml.set_text(text);
+	REQUIRE(toml.get_error_message().is_empty());
 	const Dictionary data = toml.get_data();
 	CHECK(String(data["title"]) == "TOML");
 	CHECK(int(data["quoted key"]) == 1);
@@ -318,7 +329,7 @@ trimmed in raw strings.
 apos = ''''That,' she said, 'is still pointless.''''
 empty = ""
 )");
-	const Dictionary data = TOML::parse_string(text);
+	const Dictionary data = parse_tree(text);
 	CHECK(String(data["basic"]) == String::utf8("tab\there \"quoted\" \\ \xC3\xA9 \xF0\x9F\x98\x80"));
 	CHECK(String(data["literal"]) == "C:\\Users\\nodejs\\templates");
 	CHECK(String(data["multi"]) == "Roses are red\nViolets are blue");
@@ -330,7 +341,7 @@ empty = ""
 	CHECK(String(data["empty"]).is_empty());
 
 	// Windows line breaks.
-	const Dictionary crlf = TOML::parse_string("a = 1\r\nb = \"\"\"\r\nx\r\ny\"\"\"\r\n");
+	const Dictionary crlf = parse_tree("a = 1\r\nb = \"\"\"\r\nx\r\ny\"\"\"\r\n");
 	CHECK(int(crlf["a"]) == 1);
 	CHECK(String(crlf["b"]) == "x\ny");
 }
@@ -365,7 +376,7 @@ nested = [
 	2,
 ]
 )";
-	const Dictionary data = TOML::parse_string(text);
+	const Dictionary data = parse_tree(text);
 	CHECK(int64_t(data["int1"]) == 99);
 	CHECK(int64_t(data["int2"]) == -17);
 	CHECK(int64_t(data["int3"]) == 1000000);
@@ -432,20 +443,16 @@ TEST_CASE("[TOML] Errors with line and column") {
 	};
 	for (const Case &c : cases) {
 		TOML toml;
-		CHECK_MESSAGE(toml.parse(String(c.text)) == ERR_PARSE_ERROR, c.text);
+		toml.set_text(String(c.text));
 		CHECK_MESSAGE(toml.get_error_line() == c.line, c.text);
 		CHECK_MESSAGE(toml.get_error_column() > 0, c.text);
 		CHECK_FALSE_MESSAGE(toml.get_error_message().is_empty(), c.text);
 	}
-
-	ERR_PRINT_OFF;
-	CHECK(TOML::parse_string("a = ").is_empty());
-	ERR_PRINT_ON;
 }
 
 TEST_CASE("[TOML] Plain keys, numbers and strings (the short paths) read like the general ones") {
 	// A bare key with spaces around the `=`, a dotted key and a quoted key go to the general key parser.
-	const Dictionary keys = TOML::parse_string("a=1\n  b\t=\t2\nc.d = 3\n\"e f\" = 4\n'g' = 5\nh-i_j9 = 6\n");
+	const Dictionary keys = parse_tree("a=1\n  b\t=\t2\nc.d = 3\n\"e f\" = 4\n'g' = 5\nh-i_j9 = 6\n");
 	CHECK(int(keys["a"]) == 1);
 	CHECK(int(keys["b"]) == 2);
 	CHECK(int(Dictionary(keys["c"])["d"]) == 3);
@@ -453,7 +460,7 @@ TEST_CASE("[TOML] Plain keys, numbers and strings (the short paths) read like th
 	CHECK(int(keys["g"]) == 5);
 	CHECK(int(keys["h-i_j9"]) == 6);
 	// Plain and other number forms.
-	const Dictionary numbers = TOML::parse_string("zero = 0\nneg = -12\nbig = 999999999999999999\nbigger = 1234567890123456789\nneg0 = -0\nf1 = 3.25\nf2 = -0.5\nf3 = 0.0\nf4 = 123456.789012\nf5 = 1.5e3\nf6 = 1_0.5\nlong = 1.12345678901234567890123456789\n");
+	const Dictionary numbers = parse_tree("zero = 0\nneg = -12\nbig = 999999999999999999\nbigger = 1234567890123456789\nneg0 = -0\nf1 = 3.25\nf2 = -0.5\nf3 = 0.0\nf4 = 123456.789012\nf5 = 1.5e3\nf6 = 1_0.5\nlong = 1.12345678901234567890123456789\n");
 	CHECK(numbers["zero"] == Variant(0));
 	CHECK(numbers["neg"] == Variant(-12));
 	CHECK(numbers["big"] == Variant(int64_t(999999999999999999)));
@@ -468,7 +475,7 @@ TEST_CASE("[TOML] Plain keys, numbers and strings (the short paths) read like th
 	CHECK(double(numbers["f6"]) == 10.5);
 	CHECK(double(numbers["long"]) == doctest::Approx(1.1234567890123457));
 	// Strings: runs of plain characters around escapes and non-ASCII text, empty strings, a tab.
-	const Dictionary strings = TOML::parse_string(String::utf8("a = \"plain\"\nb = \"x\\ty\\\\z\"\nc = \"\\u00E9 \xC3\xA4\xC3\xB6 end\"\nd = ''\nf =\"tab\there\"\ng = \"\"\n"));
+	const Dictionary strings = parse_tree(String::utf8("a = \"plain\"\nb = \"x\\ty\\\\z\"\nc = \"\\u00E9 \xC3\xA4\xC3\xB6 end\"\nd = ''\nf =\"tab\there\"\ng = \"\"\n"));
 	CHECK(String(strings["a"]) == "plain");
 	CHECK(String(strings["b"]) == "x\ty\\z");
 	CHECK(String(strings["c"]) == String::utf8("\xC3\xA9 \xC3\xA4\xC3\xB6 end"));
@@ -493,7 +500,7 @@ TEST_CASE("[TOML] Plain keys, numbers and strings (the short paths) read like th
 	};
 	for (const Case &c : cases) {
 		TOML toml;
-		CHECK_MESSAGE(toml.parse(String(c.text)) == ERR_PARSE_ERROR, c.text);
+		toml.set_text(String(c.text));
 		CHECK_MESSAGE(toml.get_error_line() == c.line, c.text);
 		CHECK_MESSAGE(toml.get_error_column() == c.column, c.text);
 	}
@@ -533,7 +540,9 @@ TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 	data["tags"] = tags;
 	data["odd\nkey"] = 1;
 
-	const String text = TOML::stringify(data);
+	String text;
+	String error;
+	REQUIRE(TOMLText::write(data, text, error) == OK);
 	CHECK(text.contains("\"odd\\nkey\" = 1\n"));
 	CHECK(text.begins_with("name = \"Game\"\n\"$type\" = \"Settings\"\nvolume = 0.1\n"));
 	CHECK(text.contains("\n[window]\nwidth = 1280\nscale = 1.5\nintegral = 2.0\n"));
@@ -546,7 +555,7 @@ TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 	CHECK(text.find("[window]") < text.find("[[players]]"));
 	CHECK(text.find("[[players]]") < text.find("[empty]"));
 
-	const Dictionary back = TOML::parse_string(text);
+	const Dictionary back = parse_tree(text);
 	CHECK(String(back["name"]) == "Game");
 	CHECK(double(Dictionary(back["window"])["integral"]) == 2.0);
 	CHECK(Dictionary(back["window"])["integral"].get_type() == Variant::FLOAT);
@@ -561,264 +570,126 @@ TEST_CASE("[TOML] Stringify keeps key order and reads back") {
 	// Objects can't be written.
 	Dictionary invalid;
 	invalid["object"] = Vector2(1, 2);
-	ERR_PRINT_OFF;
-	CHECK(TOML::stringify(invalid).is_empty());
-	ERR_PRINT_ON;
-}
-
-TEST_CASE("[TOML] Resource round trip as text") {
-	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	Ref<SerializerOptions> marked;
-	marked.instantiate();
-	marked->set_include_metadata(true);
-	const String text = TOML::serialize(settings, marked);
-	CHECK(text.begins_with("\"$type\" = \"TOMLTestSettings\"\n\"$format_version\" = 1\n"));
-	// Plain keys in property order, then sub-tables and arrays of tables in property order.
-	CHECK(text.find("volume = ") < text.find("title = "));
-	CHECK_FALSE(text.contains("spare")); // null: left out.
-	CHECK(text.find("title = ") < text.find("numbers = [4, -7]"));
-	CHECK(text.find("numbers = ") < text.find("tint = \"#ff0000ff\""));
-	CHECK(text.find("tint = ") < text.find("\n[main]\n"));
-	CHECK(text.find("\n[main]\n") < text.find("\n[main.child]\n"));
-	CHECK(text.find("\n[main.child]\n") < text.find("\n[[entries]]\n"));
-	CHECK(text.find("\n[[entries]]\n") < text.find("\n[entries.child]\n"));
-	CHECK(text.find("\n[entries.child]\n") < text.find("\n[extra]\n"));
-	CHECK(text.contains("mode = \"Angry\""));
-	CHECK(text.contains("\"key with spaces\" = true"));
-	CHECK(text.count("\"$type\"") == 1);
-
-	check_toml_settings(TOML::deserialize(text));
-
-	// Without "$type", the type hint gives the class.
-	const String untyped = text.replace("\"$type\" = \"TOMLTestSettings\"\n", "");
-	check_toml_settings(TOML::deserialize(untyped, "TOMLTestSettings"));
-	ERR_PRINT_OFF;
-	CHECK(TOML::deserialize(untyped).is_null());
-	ERR_PRINT_ON;
-
-	Ref<SerializerOptions> numbers_options;
-	numbers_options.instantiate();
-	numbers_options->set_enums_as_names(false);
-	const String numbers = TOML::serialize(settings, numbers_options);
-	CHECK(numbers.contains("mode = 5"));
-	check_toml_settings(TOML::deserialize(numbers, "TOMLTestSettings"));
-}
-
-TEST_CASE("[TOML] Hand-written resource file") {
-	register_toml_test_classes();
-	const String text = R"(# Settings written by hand.
-"$type" = "TOMLTestSettings"
-volume = 1
-title = 'Literal \ title'
-entries = [
-	{ name = "Inline", level = 2, mode = "Happy" },
-]
-
-[main]
-name = "Ann"
-level = 0x10
-offset = [1.5, 2]
-)";
-	const Ref<TOMLTestSettings> settings = TOML::deserialize(text);
-	REQUIRE(settings.is_valid());
-	CHECK(settings->get_volume() == 1.0);
-	CHECK(settings->get_title() == "Literal \\ title");
-	REQUIRE(settings->get_main().is_valid());
-	CHECK(settings->get_main()->get_level() == 16);
-	CHECK(settings->get_main()->get_offset() == Vector2(1.5, 2));
-	const TypedArray<TOMLTestEntry> entries = settings->get_entries();
-	REQUIRE(entries.size() == 1);
-	const Ref<TOMLTestEntry> entry = entries[0];
-	CHECK(entry->get_entry_name() == "Inline");
-	CHECK(entry->get_mode() == 6);
-}
-
-TEST_CASE("[TOML] Through ResourceSaver and ResourceLoader") {
-	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	const String path = TestUtils::get_temp_path("toml_settings.toml");
-	CHECK(ResourceSaver::save(Ref<Resource>(settings), path) == OK);
-	CHECK(ResourceLoader::get_resource_type(path) == "TOMLTestSettings");
-
-	check_toml_settings(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE));
-	check_toml_settings(ResourceLoader::load(path, "TOMLTestSettings", ResourceFormatLoader::CACHE_MODE_IGNORE));
-	DirAccess::remove_absolute(path);
-}
-
-TEST_CASE("[TOML] Registered as text format FORMAT_TOML") {
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	REQUIRE(serializer != nullptr);
-	CHECK(serializer->get_available_formats().has(ResourceTextSerializer::FORMAT_TOML));
-	CHECK(serializer->is_format_available(ResourceTextSerializer::FORMAT_TOML));
-	CHECK(serializer->can_serialize(make_toml_settings(), ResourceTextSerializer::FORMAT_TOML));
-
-	const Ref<TOMLTestSettings> settings = make_toml_settings();
-	Ref<SerializerOptions> marked;
-	marked.instantiate();
-	marked->set_include_metadata(true); // The type of the root, so deserialize() needs no type hint.
-	const String text = serializer->serialize(settings, ResourceTextSerializer::FORMAT_TOML, marked);
-	CHECK(text == TOML::serialize(settings, marked));
-	check_toml_settings(serializer->deserialize(text, ResourceTextSerializer::FORMAT_TOML));
-}
-
-TEST_CASE("[TOML] Resource API: dotted table paths and plain files") {
-	Ref<TOML> toml;
-	toml.instantiate();
-	CHECK(toml->get_recognized_extensions() == PackedStringArray({ "toml" }));
-	toml->set_value("server.limits", "players", 8);
-	toml->set_value("", "title", "Game");
-	toml->set_value(TOML::escape_table_name("a.b"), "x", 1);
-	CHECK(toml->has_table("server"));
-	CHECK(toml->has_table("server.limits"));
-	CHECK(toml->has_table_key("server.limits", "players"));
-	CHECK(int(toml->get_value("server.limits", "players")) == 8);
-	CHECK(toml->get_value("missing", "key", 3) == Variant(3));
-	CHECK(toml->get_tables() == PackedStringArray({ "server", "server.limits", "a\\.b" }));
-	CHECK(TOML::split_table_path("a\\.b.c") == Vector<String>({ "a.b", "c" }));
-	CHECK(toml->get_table_keys("") == PackedStringArray({ "server", "title", "a.b" }));
-	toml->erase_table_key("server.limits", "players");
-	CHECK_FALSE(toml->has_table_key("server.limits", "players"));
-	toml->erase_table("server");
-	CHECK_FALSE(toml->has_table("server"));
-
-	const String path = TestUtils::get_temp_path("toml_plain.toml");
-	REQUIRE(ResourceSaver::save(toml, path) == OK);
-	CHECK_FALSE(FileAccess::get_file_as_string(path).contains("$type"));
-	CHECK(ResourceLoader::get_resource_type(path) == "TOML");
-	const Ref<TOML> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded.is_valid());
-	CHECK(loaded->get_value("", "title") == "Game");
-	DirAccess::remove_absolute(path);
+	CHECK(TOMLText::write(invalid, text, error) != OK);
+	CHECK_FALSE(error.is_empty());
 }
 
 #ifdef TOOLS_ENABLED
-TEST_CASE("[SceneTree][TOMLInspectorView] Format and row count") {
+TEST_CASE("[SceneTree][TOML] The tree of the format") {
 	Ref<TOML> toml;
 	toml.instantiate();
-	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
-	Ref<EditorInspectorPluginTOML> plugin;
-	plugin.instantiate();
-	CHECK(plugin->can_handle(toml.ptr()));
-	for (const char *other : { "CSV", "INI", "XML", "JSON", "YAML" }) {
-		if (ClassDB::class_exists(other)) {
-			const Ref<RefCounted> format = Object::cast_to<RefCounted>(ClassDB::instantiate(other));
-			CHECK_FALSE(plugin->can_handle(format.ptr()));
-		}
-	}
-	// The view shows the format and the top-level rows only; the Data Tree dock shows the tree of the TOML adapter.
-	CHECK(DataFileInspectorView::get_row_count(toml) == 3);
-	CHECK(DataFileInspectorView::get_summary_text(toml) == "3 rows");
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
-	LocalVector<DataTreeAdapter::Entry> rows;
-	adapter->get_children(PackedStringArray(), 0, -1, rows);
+	toml->set_text("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n");
+	REQUIRE(toml->get_error_message().is_empty());
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("TOML"), toml->get_text());
+	REQUIRE(model.is_valid());
+	LocalVector<FileDataTreeModel::Entry> rows;
+	model.get_children(PackedStringArray(), 0, -1, rows);
 	REQUIRE(rows.size() == 3);
 	CHECK(rows[0].key == "title");
-	CHECK(rows[0].type == "String");
-	CHECK(rows[1].type == "Table");
-	CHECK(rows[1].value == "1 key");
-	CHECK(rows[2].type == "Array of Tables");
-	CHECK(rows[2].kind == DataTreeAdapter::NODE_KIND_INDEXED);
-
-	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array()));
-	CHECK_FALSE(TOMLTreeAdapter::is_array_of_tables(Array({ 1, 2 })));
+	CHECK(rows[0].kind == FileDataTreeModel::NODE_KIND_VALUE);
+	CHECK(rows[1].kind == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(rows[1].child_count == 1);
+	CHECK(rows[2].kind == FileDataTreeModel::NODE_KIND_INDEXED);
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] Paths and edits through the TOML API") {
-	Ref<TOML> toml;
-	toml.instantiate();
-	REQUIRE(toml->parse("title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n") == OK);
-	const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-	REQUIRE(Object::cast_to<TOMLTreeAdapter>(adapter.ptr()) != nullptr);
+// The text after one edit of the model; the edit must be done.
+static String toml_edit(const String &p_text, const Dictionary &p_edit, Error *r_error = nullptr) {
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("TOML")->edit_text(p_text, p_edit);
+	REQUIRE(result.is_valid());
+	if (r_error) {
+		*r_error = result->get_error();
+		return result->get_error() == OK ? String(result->get_value()) : p_text;
+	}
+	REQUIRE(result->get_error() == OK);
+	return result->get_value();
+}
+
+static FileDataTreeModel toml_model(const String &p_text) {
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("TOML"), p_text);
+	REQUIRE(model.is_valid());
+	return model;
+}
+
+TEST_CASE("[TOML][EditorDataFormat] Paths and edits through the format") {
+	String text = "title = \"Game\"\n\n[server]\nport = 8080\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n";
+	FileDataTreeModel model = toml_model(text);
 
 	// Tables are named, an array of tables is indexed; TOML dotted keys as path text.
-	CHECK(adapter->get_kind(PackedStringArray({ "server" })) == DataTreeAdapter::NODE_KIND_NAMED);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("archer"));
-	CHECK(adapter->format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
-	CHECK(adapter->format_path(PackedStringArray({ "server", "host name" })) == "server.\"host name\"");
-	CHECK(adapter->get_value_types(PackedStringArray()).has(Variant::INT));
+	CHECK(model.get_kind(PackedStringArray({ "server" })) == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(model.get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("archer"));
+	CHECK(model.format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
+	CHECK(model.format_path(PackedStringArray({ "server", "host name" })) == "server.\"host name\"");
 
-	// In tables: TOML.set_value() and erase_table_key().
-	CHECK(adapter->set_value(PackedStringArray({ "server", "port" }), 9090) == OK);
-	CHECK(int(toml->get_value("server", "port")) == 9090);
-	CHECK(adapter->set_value(PackedStringArray({ "server", "port" }), Variant()) == ERR_INVALID_PARAMETER);
-	CHECK(adapter->add_value(PackedStringArray({ "server" }), "host", "localhost") == OK);
-	CHECK(adapter->add_value(PackedStringArray({ "server" }), "host", "again") == ERR_ALREADY_EXISTS);
-	CHECK(String(toml->get_value("server", "host")) == "localhost");
-	CHECK(adapter->remove(PackedStringArray({ "server", "host" })) == OK);
-	CHECK_FALSE(toml->has_table_key("server", "host"));
+	text = toml_edit(text, model.make_set_value(PackedStringArray({ "server", "port" }), 9090));
+	model = toml_model(text);
+	CHECK(int(model.get_value(PackedStringArray({ "server", "port" }))) == 9090);
+	text = toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "localhost"));
+	Error error = OK;
+	model = toml_model(text);
+	const String unchanged = toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "again"), &error);
+	CHECK(error == ERR_ALREADY_EXISTS);
+	CHECK_FALSE(unchanged.contains("again"));
+	CHECK(String(toml_model(text).get_value(PackedStringArray({ "server", "host" }))) == "localhost");
+	text = toml_edit(text, model.make_remove(PackedStringArray({ "server", "host" })));
+	CHECK_FALSE(text.contains("host"));
 
-	// Inside an array of tables: through `data`; the text is encoded again.
-	CHECK(adapter->set_value(PackedStringArray({ "unit", "0", "name" }), "paladin") == OK);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("paladin"));
-	CHECK(adapter->move(PackedStringArray({ "unit", "1" }), 0) == OK);
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("archer"));
-	CHECK(adapter->get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("paladin"));
-	CHECK(adapter->remove(PackedStringArray({ "server" })) == OK);
-	CHECK_FALSE(toml->has_table("server"));
-	CHECK(toml->encode_to_text().contains("paladin"));
+	// Inside an array of tables, a move of an item and a table removed.
+	text = toml_edit(text, model.make_set_value(PackedStringArray({ "unit", "0", "name" }), "paladin"));
+	model = toml_model(text);
+	CHECK(model.get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("paladin"));
+	text = toml_edit(text, model.make_move(PackedStringArray({ "unit", "1" }), 0));
+	model = toml_model(text);
+	CHECK(model.get_value(PackedStringArray({ "unit", "0", "name" })) == Variant("archer"));
+	CHECK(model.get_value(PackedStringArray({ "unit", "1", "name" })) == Variant("paladin"));
+	text = toml_edit(text, model.make_remove(PackedStringArray({ "server" })));
+	CHECK_FALSE(text.contains("[server]"));
+	CHECK(text.contains("paladin"));
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] A sub-container edit sets the notice when the replaced block had a comment") {
-	for (int with_comment = 0; with_comment < 2; with_comment++) {
-		Ref<TOML> toml;
-		toml.instantiate();
-		const String text = String("title = \"Game\"\n\n[server]\n") + (with_comment ? "# the port\n" : "") + "port = 8080\n\n[other]\nx = 1\n";
-		REQUIRE(toml->parse(text, true) == OK);
-		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-		Dictionary server;
-		server["port"] = 9090;
-		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
-		CHECK(int(toml->get_value("server", "port")) == 9090);
-		CHECK(adapter->get_text_notice().is_empty() == (with_comment == 0));
-	}
+TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables show as their header") {
+	const String text = "# Game\ntitle = \"Game\" # name\npoint.x = 1\n\n[stats.knight]\nhp = 100 # health\ntags = [\"a\", \"b\"]\n\n[[unit]]\nname = \"knight\"\n\n[[unit]]\nname = \"archer\"\n";
+	FileDataTreeModel model = toml_model(text);
+
+	// M5: a table and an array of tables are nodes, a dotted key a node with its key; M2: a short list is one attribute.
+	CHECK(model.get_kind(PackedStringArray({ "stats", "knight" })) == FileDataTreeModel::NODE_KIND_NAMED);
+	CHECK(model.get_kind(PackedStringArray({ "unit" })) == FileDataTreeModel::NODE_KIND_INDEXED);
+	CHECK(int(model.get_value(PackedStringArray({ "point", "x" }))) == 1);
+	CHECK(model.get_kind(PackedStringArray({ "stats", "knight", "tags" })) == FileDataTreeModel::NODE_KIND_VALUE);
+	// M8: a table as its header, a key as a dotted key.
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
+	// An array of tables as the file writes it (#824): `[[unit]]`, its second table `[[unit]][1]`.
+	CHECK(model.format_path(PackedStringArray({ "unit" })) == "[[unit]]");
+	CHECK(model.format_path(PackedStringArray({ "unit", "1" })) == "[[unit]][1]");
+	CHECK(model.format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");
+
+	// R4: comments stay, no empty header `[stats]` appears.
+	String edited = toml_edit(text, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 120));
+	CHECK(edited == text.replace("hp = 100", "hp = 120"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "unit", "1", "name" }), "paladin"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "point", "x" }), 2));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a" })));
+	CHECK(edited == text.replace("hp = 100", "hp = 120").replace("\"archer\"", "\"paladin\"").replace("point.x = 1", "point.x = 2").replace("[\"a\", \"b\"]", "[\"a\"]"));
+	CHECK_FALSE(edited.contains("[stats]"));
+
+	// R6: the inverse edits give the text back.
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 100));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "unit", "1", "name" }), "archer"));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "point", "x" }), 1));
+	edited = toml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })));
+	CHECK(edited == text);
 }
 
-TEST_CASE("[TOML][DataTreeAdapter] A key edit sets the notice when the text had a comment") {
-	// Per case: a comment line, a '#' only inside strings (no comment), a trailing comment.
-	const char *texts[3] = { "# note\n[server]\nport = 8080\n", "[server]\nport = 8080\nname = \"a#b\"\n", "[server]\nport = 8080 # the port\n" };
-	const bool lost[3] = { true, false, true };
-	for (int edit = 0; edit < 3; edit++) {
-		for (int c = 0; c < 3; c++) {
-			Ref<TOML> toml;
-			toml.instantiate();
-			REQUIRE(toml->parse(texts[c], true) == OK);
-			const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-			Error err = FAILED;
-			if (edit == 0) {
-				err = adapter->set_value(PackedStringArray({ "server", "port" }), 9090);
-			} else if (edit == 1) {
-				err = adapter->add_value(PackedStringArray({ "server" }), "host", "x");
-			} else {
-				err = adapter->remove(PackedStringArray({ "server", "port" }));
-			}
-			CHECK(err == OK);
-			CHECK(adapter->get_text_notice().is_empty() == !lost[c]);
-		}
-	}
-}
-
-TEST_CASE("[TOML][DataTreeAdapter] A container edit that drops a blank line sets the notice") {
-	for (int with_blank = 0; with_blank < 2; with_blank++) {
-		Ref<TOML> toml;
-		toml.instantiate();
-		REQUIRE(toml->parse(String("[server]\nport = 8080\n") + (with_blank ? "\n" : "") + "host = \"a\"\n\n[other]\nx = 1\n", true) == OK);
-		const Ref<DataTreeAdapter> adapter = DataTreeAdapter::create_for(toml);
-		Dictionary server;
-		server["port"] = 9090;
-		server["host"] = "a";
-		CHECK(adapter->set_container(PackedStringArray({ "server" }), server, PackedInt32Array()) == OK);
-		CHECK(toml->get_parsed_text().ends_with("[other]\nx = 1\n"));
-		CHECK(adapter->get_text_notice().is_empty() == (with_blank == 0));
-	}
-}
-TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comments sets the notice") {
+TEST_CASE("[TOML][FileDataTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();
-	REQUIRE(toml->parse("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n", true) == OK);
-	DataFileTable::Location location;
-	location.kind = SNAME("document");
-	location.key = String(); // The file root, as the Data Tree dock opens it.
-	Ref<DataFileTable> root = DataFileTable::create_for(toml, location);
+	toml->set_text("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n");
+	REQUIRE(toml->get_error_message().is_empty());
+	FileDataTable::Location location;
+	location.key = String(); // The file root, as the Tree dock opens it.
+	Ref<FileDataTable> root = FileDataTable::create(toml, location);
 	REQUIRE(root.is_valid());
 	const int title = root->get_table()->find_row("title");
 	const int value = root->find_column("value");
@@ -827,9 +698,9 @@ TEST_CASE("[TOML][DataFileTable] An edit of the file root that loses the comment
 	CHECK(root->get_text_notice().is_empty());
 	root->get_table()->set_cell(title, value, "PT");
 	root->flush();
-	CHECK(toml->get_value("", "title") == Variant("PT"));
-	// The data is encoded again: the comments are gone, and the dock tells it (finding 5 of #729).
-	CHECK_FALSE(toml->get_parsed_text().contains("# the title"));
+	CHECK(Dictionary(toml->get_data())["title"] == Variant("PT"));
+	// The line of the changed key is written again: its comment is gone, and the dock tells it (finding 5 of #729).
+	CHECK_FALSE(toml->get_text().contains("# the title"));
 	CHECK_FALSE(root->get_text_notice().is_empty());
 }
 #endif // TOOLS_ENABLED

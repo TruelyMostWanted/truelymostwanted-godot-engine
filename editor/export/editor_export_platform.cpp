@@ -40,6 +40,7 @@
 #include "core/io/file_access_pack.h" // PACK_HEADER_MAGIC, PACK_FORMAT_VERSION
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/resource_format_text_data.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
@@ -647,7 +648,8 @@ void EditorExportPlatform::_export_find_resources(EditorFileSystemDirectory *p_d
 	}
 
 	for (int i = 0; i < p_dir->get_file_count(); i++) {
-		if (p_dir->get_file_type(i) == "TextFile") {
+		// Truely: `override.cfg` and `export_presets.cfg` only go along through the include filter (#879).
+		if (p_dir->get_file_type(i) == "TextFile" || ResourceFormatLoaderTextData::is_engine_file(p_dir->get_file_path(i))) {
 			continue;
 		}
 		p_paths.insert(p_dir->get_file_path(i));
@@ -661,7 +663,8 @@ void EditorExportPlatform::_export_find_customized_resources(const Ref<EditorExp
 	}
 
 	for (int i = 0; i < p_dir->get_file_count(); i++) {
-		if (p_dir->get_file_type(i) == "TextFile") {
+		// Truely: `override.cfg` and `export_presets.cfg` only go along through the include filter (#879).
+		if (p_dir->get_file_type(i) == "TextFile" || ResourceFormatLoaderTextData::is_engine_file(p_dir->get_file_path(i))) {
 			continue;
 		}
 		String path = p_dir->get_file_path(i);

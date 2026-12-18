@@ -91,55 +91,28 @@ namespace Godot
         };
 
         /// <summary>
-        /// Opens the file at <paramref name="path"/> and reads it into typed columns. Read the rows with
+        /// Wraps <paramref name="table"/> in typed columns. Read the rows with
         /// <see cref="DataTableRows{T}.ReadPage"/> or look one up with <see cref="DataTableRows{T}.GetByKey"/>.
-        /// Returns <see langword="null"/> if the file does not read.
         /// </summary>
-        public static DataTableRows<T>? Open<T>(string path, SerializerOptions? options = null)
+        public static DataTableRows<T> Open<T>(DataTable table)
             where T : IDataTableRow<T>, new()
         {
-            DataTable? table = DataTable.LoadTable(path, null, options);
-            return table is null ? null : new DataTableRows<T>(table);
-        }
-
-        /// <summary>Reads all rows of the file at <paramref name="path"/>. Returns <see langword="null"/> if the file does not read.</summary>
-        public static List<T>? LoadAll<T>(string path, SerializerOptions? options = null)
-            where T : IDataTableRow<T>, new()
-        {
-            using DataTableRows<T>? rows = Open<T>(path, options);
-            if (rows is null)
-            {
-                return null;
-            }
-            foreach (string warning in rows.Warnings)
-            {
-                GD.PushWarning(warning);
-            }
-            return rows.ReadPage(rows.RowCount);
-        }
-
-        /// <summary>Reads all rows of the file at <paramref name="path"/> into an array. Returns <see langword="null"/> if the file does not read.</summary>
-        public static T[]? LoadArray<T>(string path, SerializerOptions? options = null)
-            where T : IDataTableRow<T>, new()
-        {
-            return LoadAll<T>(path, options)?.ToArray();
+            return new DataTableRows<T>(table);
         }
 
         /// <summary>
-        /// Writes <paramref name="items"/> to the file at <paramref name="path"/>, in the format of its extension:
-        /// one column per member, an enum as its member name.
+        /// Builds a table from <paramref name="items"/>: one column per member, an enum as its member name.
         /// </summary>
-        public static Error SaveAll<T>(IEnumerable<T> items, string path, SerializerOptions? options = null)
+        public static DataTable ToTable<T>(IEnumerable<T> items)
             where T : IDataTableRow<T>, new()
         {
             DataTableRowSlot[] slots = T.RowColumns;
-            using var table = new DataTable { RowName = typeof(T).Name };
+            var table = new DataTable { RowName = typeof(T).Name };
             foreach (DataTableRowSlot slot in slots)
             {
                 table.AddColumn(slot.Name, TypeOf(slot.Kind));
             }
-            // One dictionary per row, disposed after Add, in chunks: the memory stays at one chunk. With
-            // DataTable.set_column_values (#590) this becomes one packed array per column.
+            // One dictionary per row, disposed after Add, in chunks: the memory stays at one chunk.
             var records = new Array<Dictionary>();
             foreach (T item in items)
             {
@@ -163,31 +136,28 @@ namespace Godot
                 }
             }
             table.AddRows(records);
-            return table.Save(path, options);
+            return table;
         }
     }
 
     /// <summary>
-    /// Loads a data file (JSON, CSV, INI, XML, YAML, TOML, .gdtable, SQLite, by extension) into objects of your own
-    /// class <typeparamref name="T"/> and saves them back. The class has <see cref="DataTableRowAttribute"/>; a
+    /// Reads a <see cref="DataTable"/> into objects of your own class <typeparamref name="T"/>. The class has <see cref="DataTableRowAttribute"/>; a
     /// source generator writes the code that sets its members (no reflection, no delegates: safe for AOT and iOS).
-    /// The file is read by the engine into typed columns; <typeparamref name="T"/> is built from one array per
-    /// column, so loading has one interop call per column, not per cell or row (saving builds one dictionary per
-    /// row). <see cref="DataTableRows.Open{T}"/> reads the whole file into memory. A column that is missing in the
+    /// <typeparamref name="T"/> is built from one array per column, so reading has one interop call per column,
+    /// not per cell or row (<see cref="DataTableRows.ToTable{T}"/> builds one dictionary per row). A column that is missing in the
     /// file keeps the value of the constructor; a file column without a member is ignored; an absent cell or a cell that does
     /// not convert to the type of the member gives the default of that type (not the value of the constructor).
     /// The engine converts a column to the type of its member in place; cells that do not convert (text in an
     /// integer column, a float with a fraction in an integer column) give the default of the type. Each column
     /// with such cells adds one entry to <see cref="Warnings"/>
-    /// (<see cref="DataTableRows.LoadAll{T}"/> and <see cref="DataTableRows.LoadArray{T}"/> print them with
-    /// <see cref="GD.PushWarning(string)"/>).
+    /// (print them with <see cref="GD.PushWarning(string)"/>).
     /// </summary>
     /// <example>
     /// <code>
     /// [DataTableRow(KeyColumn = nameof(Id))]
     /// public partial class Item { public long Id; public string Name = ""; public ItemType Type; }
-    /// List&lt;Item&gt; items = DataTableRows.LoadAll&lt;Item&gt;("user://items.csv");
-    /// DataTableRows.SaveAll(items, "user://items.json");
+    /// using DataTableRows&lt;Item&gt; rows = DataTableRows.Open&lt;Item&gt;(table);
+    /// List&lt;Item&gt; items = rows.ReadPage(rows.RowCount);
     /// </code>
     /// </example>
     public sealed class DataTableRows<T> : IDisposable where T : IDataTableRow<T>, new()
@@ -236,9 +206,14 @@ namespace Godot
             {
                 byName.TryAdd(table.GetColumnName(i).ToString(), i);
             }
+            // A column matches its member in any name case: `item_name` is ItemName. The exact name wins.
+            for (int i = 0; i < count; i++)
+            {
+                byName.TryAdd(table.GetColumnName(i).ToString().ToSnakeCase(), i);
+            }
             for (int slot = 0; slot < slots.Length; slot++)
             {
-                if (!byName.TryGetValue(slots[slot].Name, out int column))
+                if (!byName.TryGetValue(slots[slot].Name, out int column) && !byName.TryGetValue(slots[slot].Name.ToSnakeCase(), out column))
                 {
                     continue;
                 }
@@ -247,10 +222,10 @@ namespace Godot
                 if (fileType != type)
                 {
                     // The table is private to this object, so it is converted in place.
-                    DataTableValidation? validation = table.SetColumnType(column, type);
-                    if (validation is not null && !validation.IsValid())
+                    DataResult? result = table.SetColumnType(column, type);
+                    if (result is not null && !result.IsOk())
                     {
-                        _warnings.Add($"{typeof(T).Name}.{slots[slot].Name}: {validation.GetIssueCount()} cells do not convert to {type} and give the default of the type (a float column into an integer member converts only whole numbers).");
+                        _warnings.Add($"{typeof(T).Name}.{slots[slot].Name}: {result.GetWarnings().Length} cells do not convert to {type} and give the default of the type (a float column into an integer member converts only whole numbers).");
                     }
                 }
                 // One interop call per column.
@@ -272,8 +247,8 @@ namespace Godot
                         break;
                 }
             }
-            // The key column, under the name the file has (columns match ignoring case).
-            if (T.RowKeyColumn.Length != 0 && byName.TryGetValue(T.RowKeyColumn, out int keyColumn))
+            // The key column, under the name the file has (columns match in any name case).
+            if (T.RowKeyColumn.Length != 0 && (byName.TryGetValue(T.RowKeyColumn, out int keyColumn) || byName.TryGetValue(T.RowKeyColumn.ToSnakeCase(), out keyColumn)))
             {
                 table.SetKeyColumn(table.GetColumnName(keyColumn));
                 _hasKey = true;

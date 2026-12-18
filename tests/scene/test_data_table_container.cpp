@@ -35,8 +35,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/config/project_settings.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
 #include "core/io/data_table_view.h"
 #include "core/io/file_access.h"
 #include "core/object/message_queue.h"
@@ -58,6 +58,8 @@ TEST_FORCE_LINK(test_data_table_container)
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For csv.
 
 namespace TestDataTableContainer {
 
@@ -318,24 +320,26 @@ TEST_CASE("[SceneTree][DataTableContainer] Undo and redo of edits") {
 
 	SUBCASE("Column settings survive retype and removal") {
 		box->get_grid()->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE);
-		const Ref<DataTableColumn> hp = Array(table->get_columns())[1];
-		hp->set_pattern("^[0-9]+$");
-		hp->set_required(true);
+		const Ref<DataLayoutColumn> hp = Array(table->get_columns())[1];
+		hp->set_kind(DataLayoutColumn::KIND_ENUM);
+		hp->set_enum_names(PackedStringArray({ "A", "B" }));
+		ERR_PRINT_OFF; // The enum does not fit a text column: the kind is ignored with a warning.
 		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_RETYPE, int(Variant::STRING)));
 		undo_redo->undo();
+		ERR_PRINT_ON;
 		CHECK(table->get_column_type(1) == Variant::INT);
 		CHECK(table->get_cell(0, 1) == Variant(40));
-		const Ref<DataTableColumn> after_retype = Array(table->get_columns())[1];
-		CHECK(after_retype->get_pattern() == "^[0-9]+$");
-		CHECK(after_retype->is_required());
+		const Ref<DataLayoutColumn> after_retype = Array(table->get_columns())[1];
+		CHECK(after_retype->get_kind() == DataLayoutColumn::KIND_ENUM);
+		CHECK(after_retype->get_enum_names() == PackedStringArray({ "A", "B" }));
 
 		CHECK(box->get_grid()->apply_column_edit(1, DataTableGrid::COLUMN_ACTION_REMOVE));
 		CHECK(table->get_column_count() == 1);
 		undo_redo->undo();
 		CHECK(table->get_column_count() == 2);
-		const Ref<DataTableColumn> restored = Array(table->get_columns())[1];
-		CHECK(restored->get_pattern() == "^[0-9]+$");
-		CHECK(restored->is_required());
+		const Ref<DataLayoutColumn> restored = Array(table->get_columns())[1];
+		CHECK(restored->get_kind() == DataLayoutColumn::KIND_ENUM);
+		CHECK(restored->get_enum_names() == PackedStringArray({ "A", "B" }));
 		CHECK(table->get_cell(1, 1) == Variant(55));
 	}
 
@@ -575,6 +579,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Paging bar and page size") {
 	translation_server->set_locale(old_locale);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table off the main thread") {
 	const String path = TestUtils::get_temp_path("container_load.csv");
 	{
@@ -636,6 +641,7 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 	SIGNAL_UNWATCH(box, "load_finished");
 	memdelete(box);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is connected once") {
 	// The editor grid's set_source() sets the grid's table itself; the container then sets the same table.
@@ -658,6 +664,7 @@ TEST_CASE("[SceneTree][DataTableContainer] A table set on the grid directly is c
 	memdelete(box);
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the memory budget") {
 	const String path = TestUtils::get_temp_path("container_paged.csv");
 	{
@@ -699,9 +706,13 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	CHECK(sizes->get_item_count() == 4);
 	CHECK(sizes->get_selected_id() == 1000);
 	CHECK(sizes->is_item_disabled(sizes->get_item_index(0)));
-	// An edit of the grid goes to the view.
+	// A paged CSV file is read-only: the grid takes no edit and the view refuses one that arrives anyway.
+	CHECK(view->is_read_only());
+	CHECK_FALSE(box->get_grid()->is_editable());
+	ERR_PRINT_OFF;
 	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
-	CHECK(view->is_modified());
+	ERR_PRINT_ON;
+	CHECK_FALSE(view->is_modified());
 	// Back to a small file: a full load.
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 	REQUIRE(box->load_table(path) == OK);
@@ -710,7 +721,40 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	SIGNAL_UNWATCH(box, "load_finished");
 	memdelete(box);
 }
+#endif // MODULE_CSV_ENABLED
 
+TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
+	const String path = TestUtils::get_temp_path("container_paged.gdtable");
+	{
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("name", Variant::STRING);
+		table->add_column("hp", Variant::INT);
+		for (int row = 0; row < 30000; row++) {
+			table->add_row(Dictionary{ { "name", vformat("Unit %d", row) }, { "hp", (row * 7919) % 10007 } });
+		}
+		REQUIRE(table->save(path) == OK);
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
+	DataTableContainer *box = make_container(Ref<DataTable>());
+	REQUIRE(box->load_table(path) == OK);
+	CHECK(box->is_paged());
+	for (int i = 0; i < 100000 && box->is_loading(); i++) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(100);
+	}
+	const Ref<DataTableView> view = box->get_view();
+	REQUIRE(view.is_valid());
+	CHECK_FALSE(view->is_read_only());
+	CHECK(box->get_grid()->is_editable());
+	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
+	CHECK(view->is_modified());
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
+	box->cancel_load();
+	memdelete(box);
+}
+
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
 	const String path = TestUtils::get_temp_path("container_attached.csv");
 	{
@@ -734,6 +778,7 @@ TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the
 	box->get_grid()->set_commit_edits(false); // A dock answers the grid's signals itself.
 	box->attach_view(view);
 	CHECK(box->is_paged());
+	CHECK_FALSE(box->get_grid()->is_editable()); // A CSV view is read-only.
 	CHECK(box->get_view() == view);
 	CHECK(box->get_page_count() == 3);
 	box->set_page(1);
@@ -804,6 +849,30 @@ TEST_CASE("[SceneTree][DataTableContainer] A container that owns a view closes i
 	CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	CHECK(table->get_row_count() == 0);
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
+}
+#endif // MODULE_CSV_ENABLED
+
+TEST_CASE("[SceneTree][DataTableContainer] A refusal message goes with the next accepted edit, a message of the owner stays (#877)") {
+	DataTableContainer *box = make_container(make_table());
+	Label *message = Object::cast_to<Label>(box->get_status_bar()->get_child(2));
+	REQUIRE(message != nullptr);
+	DataTableGrid *grid = box->get_grid();
+	grid->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), PackedStringArray({ "lots" }), "\"lots\" is no whole number.");
+	CHECK(message->get_text() == "\"lots\" is no whole number.");
+	grid->emit_signal(SNAME("cell_edited"), 0, 1, 60);
+	CHECK(message->get_text().is_empty());
+
+	// A paste with refused cells: the message of the paste stays.
+	grid->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ 70 });
+	grid->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 2 }), PackedInt32Array({ 1 }), PackedStringArray({ "x" }), "1 cell refused.");
+	CHECK(message->get_text() == "1 cell refused.");
+	grid->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 1 }), PackedInt32Array({ 1 }), Array{ 75 });
+	CHECK(message->get_text().is_empty());
+
+	box->set_status_message("saved");
+	grid->emit_signal(SNAME("cell_edited"), 0, 1, 61);
+	CHECK(message->get_text() == "saved");
+	memdelete(box);
 }
 
 } // namespace TestDataTableContainer

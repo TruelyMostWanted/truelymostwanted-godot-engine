@@ -39,7 +39,6 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_map.h"
-#include "editor/data/data_table_actions.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
@@ -47,6 +46,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/pck_extract_dialog.h"
+#include "editor/gui/editor_data_table_grid.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
 #include "editor/inspector/editor_property_name_processor.h"
@@ -899,7 +899,7 @@ void PCKPackageDock::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
-			DataTableActions::style_toolbar(container, this);
+			EditorDataTableGrid::style_toolbar(container, this);
 			container->get_add_button()->set_tooltip_text(TTR("Add files to the pack."));
 			container->get_remove_button()->set_tooltip_text(TTR("Remove the selected files from the pack."));
 			add_folder_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
@@ -963,19 +963,31 @@ PCKPackageDock::PCKPackageDock() {
 	split->add_child(container);
 
 	HFlowContainer *toolbar = container->get_toolbar();
-	add_folder_button = DataTableActions::make_tool_button(TTR("Add all files of a folder, with their paths."));
+	add_folder_button = memnew(Button);
+	add_folder_button->set_theme_type_variation(SceneStringName(FlatButton));
+	add_folder_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY); // The keys stay with the table.
+	add_folder_button->set_tooltip_text(TTR("Add all files of a folder, with their paths."));
 	add_folder_button->set_text(TTR("Add Folder..."));
 	add_folder_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_file_dialog).bind(FILE_ACTION_ADD_FOLDER));
 	toolbar->add_child(add_folder_button);
-	build_button = DataTableActions::make_tool_button(TTR("Build a pack file from this description."));
+	build_button = memnew(Button);
+	build_button->set_theme_type_variation(SceneStringName(FlatButton));
+	build_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY); // The keys stay with the table.
+	build_button->set_tooltip_text(TTR("Build a pack file from this description."));
 	build_button->set_text(TTR("Build Pack..."));
 	build_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_build_dialog));
 	toolbar->add_child(build_button);
-	create_description_button = DataTableActions::make_tool_button(TTR("Save an editable description of this pack: every file is taken from this pack."));
+	create_description_button = memnew(Button);
+	create_description_button->set_theme_type_variation(SceneStringName(FlatButton));
+	create_description_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY); // The keys stay with the table.
+	create_description_button->set_tooltip_text(TTR("Save an editable description of this pack: every file is taken from this pack."));
 	create_description_button->set_text(TTR("Create Description..."));
 	create_description_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_file_dialog).bind(FILE_ACTION_CREATE_DESCRIPTION));
 	toolbar->add_child(create_description_button);
-	extract_button = DataTableActions::make_tool_button(TTR("Write the files of this pack into a folder of the project."));
+	extract_button = memnew(Button);
+	extract_button->set_theme_type_variation(SceneStringName(FlatButton));
+	extract_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY); // The keys stay with the table.
+	extract_button->set_tooltip_text(TTR("Write the files of this pack into a folder of the project."));
 	extract_button->set_text(TTR("Extract Pack..."));
 	extract_button->connect(SceneStringName(pressed), callable_mp(this, &PCKPackageDock::_popup_extract_dialog));
 	toolbar->add_child(extract_button);

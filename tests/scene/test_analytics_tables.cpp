@@ -34,13 +34,11 @@ TEST_FORCE_LINK(test_analytics_tables)
 
 #include "core/config/project_settings.h"
 #include "core/config/project_settings_migration.h"
+#include "core/io/data_result.h"
+#include "core/io/data_table.h"
 #include "scene/resources/achievements.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/statistics.h"
-
-#ifdef TOOLS_ENABLED
-#include "editor/data/data_file_table.h"
-#endif
 
 namespace TestAnalyticsTables {
 
@@ -313,19 +311,7 @@ TEST_CASE("[Achievements] set_from_data_table() skips empty rows and does not ad
 	CHECK(Ref<Achievement>(achievements->get_entries()[0]) == only_id);
 }
 
-// The rows that validate() reports as a repeated id.
-static PackedInt32Array duplicate_rows(const Ref<DataTable> &p_table) {
-	PackedInt32Array rows;
-	const Ref<DataTableValidation> issues = p_table->validate();
-	for (int i = 0; i < issues->get_issue_count(); i++) {
-		if (issues->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY && issues->get_issue_column_name(i) == "id") {
-			rows.push_back(issues->get_issue_row(i));
-		}
-	}
-	return rows;
-}
-
-TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique, validate() reports an id used twice") {
+TEST_CASE("[Statistics][Achievements] to_data_table() takes the id as key column, validate() reports an id used twice") {
 	Ref<Statistics> statistics;
 	statistics.instantiate();
 	TypedArray<Statistic> stats;
@@ -336,7 +322,11 @@ TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique
 		stats.push_back(statistic);
 	}
 	statistics->set_entries(stats);
-	CHECK(duplicate_rows(statistics->to_data_table()) == PackedInt32Array({ 1 }));
+	const Ref<DataTable> stat_table = statistics->to_data_table();
+	CHECK(stat_table->get_key_column() == StringName("id"));
+	const Ref<DataResult> stat_result = stat_table->validate();
+	REQUIRE(stat_result->get_warnings().size() == 1);
+	CHECK(stat_result->get_warnings()[0] == "Row 2: \"id\": the key \"kills\" is already used by row 1.");
 
 	Ref<Achievements> achievements;
 	achievements.instantiate();
@@ -348,56 +338,10 @@ TEST_CASE("[Statistics][Achievements] to_data_table() marks the id column unique
 		list.push_back(achievement);
 	}
 	achievements->set_entries(list);
-	CHECK(duplicate_rows(achievements->to_data_table()) == PackedInt32Array({ 2 }));
+	const Ref<DataResult> achievement_result = achievements->to_data_table()->validate();
+	REQUIRE(achievement_result->get_warnings().size() == 1);
+	CHECK(achievement_result->get_warnings()[0] == "Row 3: \"id\": the key \"slayer\" is already used by row 1.");
 }
-
-#ifdef TOOLS_ENABLED
-TEST_CASE("[Achievements][Editor] a refused edit in the Data Table dock reverts the cell and keeps the reason") {
-	Ref<Achievements> achievements;
-	achievements.instantiate();
-	Ref<Achievement> achievement;
-	achievement.instantiate();
-	achievement->set_id("a");
-	achievement->set_display_name("A");
-	TypedArray<Achievement> list;
-	list.push_back(achievement);
-	achievements->set_entries(list);
-
-	Ref<DataFileTable> file;
-	for (const DataFileTable::Location &location : DataFileTable::find_tables(achievements)) {
-		if (location.kind == SNAME("resource")) {
-			file = DataFileTable::create_for(achievements, location);
-		}
-	}
-	REQUIRE(file.is_valid());
-	const int conditions_column = file->find_column("conditions");
-	const int name_column = file->find_column("display_name");
-	REQUIRE(conditions_column >= 0);
-
-	// A condition text that does not parse: the achievement keeps its old (empty) conditions, the cell shows them again.
-	file->get_table()->set_cell(0, conditions_column, "kills >>> 1");
-	ERR_PRINT_OFF;
-	file->flush();
-	ERR_PRINT_ON;
-	CHECK(String(file->get_table()->get_cell(0, conditions_column)).is_empty());
-	CHECK(file->get_last_error_message().contains("do not parse"));
-	CHECK(file->take_last_error() == ERR_PARSE_ERROR);
-	CHECK(file->get_last_error_message().is_empty());
-
-	// A new row whose id is taken: nothing changes, the row stays and is empty again.
-	file->get_table()->add_row();
-	file->get_table()->set_cell(1, file->find_column("id"), "a");
-	ERR_PRINT_OFF;
-	file->flush();
-	ERR_PRINT_ON;
-	CHECK(file->get_row_count() == 2);
-	CHECK_FALSE(file->get_table()->has_cell(1, file->find_column("id")));
-	CHECK(file->get_last_error_message().contains("twice"));
-	CHECK(file->take_last_error() == ERR_INVALID_DATA);
-	REQUIRE(achievements->get_entries().size() == 1);
-	CHECK(String(file->get_table()->get_cell(0, name_column)) == "A");
-}
-#endif
 
 TEST_CASE("[ProjectSettings] ProjectSettingsMigration moves the old statistics and achievements keys") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();

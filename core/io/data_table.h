@@ -30,15 +30,17 @@
 
 #pragma once
 
+#include "core/io/data_layout.h"
+#include "core/io/data_mapper_options.h"
+#include "core/io/data_result.h"
 #include "core/io/data_table_codec.h"
-#include "core/io/data_table_schema.h"
 #include "core/io/resource.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/binder_common.h"
 
-// A table whose columns are the columns of a DataTableSchema. Cells are stored per column (Structure of Arrays): a
+// A table whose columns are the columns of a DataLayout. Cells are stored per column (Structure of Arrays): a
 // packed array for int, float and bool columns, one UTF-8 buffer plus offsets (StringColumn) for String and
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
 // column marks absent cells with one bit per row, allocated with its first absent cell.
@@ -74,14 +76,12 @@ private:
 	class RowSource;
 
 	static inline DataTableCodec codecs[FORMAT_MAX];
-	static void _register_core_codecs();
+	static inline HashMap<String, DataTableRowCursorOpen> row_cursors;
 	static void _register_binary_codec();
-	static DataTableCodecContext _make_context(const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format = Ref<Resource>());
 	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
 	// Moves the dense cells of a sink column into the table column of the same type.
 	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
-	void _take_rows(RowSink &p_sink, const DataTableCodec &p_codec, const Ref<DataTableSchema> &p_hint, const DataTableCodecContext &p_context);
-	static Ref<DataTable> _create_from(const Variant &p_input, Format p_format, const Ref<DataTableSchema> &p_schema, const Ref<SerializerOptions> &p_options, const Ref<Resource> &p_text_format, const StringName &p_table_name = StringName());
+	void _take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context);
 	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
 	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
 	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
@@ -89,7 +89,7 @@ private:
 	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		Variant::Type type = Variant::NIL;
 		Vector<int64_t> ints;
 		Vector<double> floats;
@@ -129,31 +129,34 @@ private:
 	// The present cells of one column, kept while the column is rebuilt.
 	struct ColumnCells {
 		StringName name;
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		LocalVector<int32_t> rows;
 		LocalVector<Variant> values;
 		bool restored = false;
 	};
 
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	StringName table_name;
 	StringName row_name;
 	LocalVector<Column> columns;
 	int row_count = 0;
-	bool updating_schema = false;
+	bool updating_layout = false;
+	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
+	bool matrix = false;
+	Variant::Type matrix_type = Variant::NIL;
 	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
 	mutable HashMap<Variant, int> key_rows;
 	mutable bool key_rows_valid = false;
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed();
-	void _schema_changed();
+	void _layout_changed();
 	void _field_changed();
-	void _watch_field(const Ref<DataTableColumn> &p_field, bool p_watch);
-	void _insert_field(int p_column, const Ref<DataTableColumn> &p_field);
-	Ref<DataTableValidation> _sync_columns();
+	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);
+	void _insert_field(int p_column, const Ref<DataLayoutColumn> &p_field);
+	Ref<DataResult> _sync_columns();
 	ColumnCells _take_cells(int p_column) const;
-	void _restore_cells(int p_column, const ColumnCells &p_cells, DataTableValidation *r_validation);
+	void _restore_cells(int p_column, const ColumnCells &p_cells, PackedStringArray &r_misfits);
 	bool _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);
 	void _emit_columns_changed();
 	void _set_data(const Array &p_data);
@@ -161,7 +164,7 @@ private:
 	void _compact_texts();
 	// The table's own schema before a change that only this table should see: created if none, a shared saved schema is
 	// duplicated first (as _duplicate()).
-	void _own_schema();
+	void _own_layout();
 
 	// Storage: the cells are kept in memory. Indices are checked before; _set_cell() gets a value of the column type;
 	// _insert_rows() and _insert_column() add absent cells; the column of _insert_column() and _remove_column()
@@ -181,16 +184,16 @@ protected:
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:
-	void set_schema(const Ref<DataTableSchema> &p_schema);
-	Ref<DataTableSchema> get_schema() const { return schema; }
+	void set_layout(const Ref<DataLayout> &p_layout);
+	Ref<DataLayout> get_layout() const { return layout; }
 	void set_table_name(const StringName &p_name);
 	StringName get_table_name() const { return table_name; }
 	void set_row_name(const StringName &p_name);
 	StringName get_row_name() const { return row_name; }
 
-	// The columns of the schema (a copy of the list); setting them keeps the cells of columns whose name survives.
-	void set_columns(const TypedArray<DataTableColumn> &p_columns);
-	TypedArray<DataTableColumn> get_columns() const;
+	// The columns of the layout (a copy of the list); setting them keeps the cells of columns whose name survives.
+	void set_columns(const TypedArray<DataLayoutColumn> &p_columns);
+	TypedArray<DataLayoutColumn> get_columns() const;
 	int get_column_count() const { return columns.size(); }
 	StringName get_column_name(int p_column) const;
 	Variant::Type get_column_type(int p_column) const;
@@ -201,8 +204,8 @@ public:
 	Dictionary get_column_types() const;
 	void remove_column(int p_column);
 	void rename_column(int p_column, const StringName &p_name);
-	// Converts the cells with DataTableColumn.coerce(); cells that do not convert become absent and are reported.
-	Ref<DataTableValidation> set_column_type(int p_column, Variant::Type p_type);
+	// Converts the cells with DataLayoutColumn.coerce(); cells that do not convert become absent and are reported.
+	Ref<DataResult> set_column_type(int p_column, Variant::Type p_type);
 
 	int get_row_count() const;
 	void add_row(const Dictionary &p_values = Dictionary());
@@ -254,62 +257,60 @@ public:
 	Error revert_operation(const Ref<DataOperation> &p_operation);
 	// C++ (DataTableLoadTask): the table is being filled; operations are refused until it ends.
 	void set_load_running(bool p_running) { load_running = p_running; }
-	// C++: a copy for a background save (EditorDataFile): packed columns are shared until one side writes, text
-	// columns and the fields are copied, so edits of this table during the save do not reach the copy.
-	Ref<DataTable> create_snapshot() const;
-	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
+	Ref<DataResult> validate() const;
 
 	static Ref<DataTable> create_from_records(const Array &p_records);
 
 	// Arrays: a typed array of resources (RefCounted classes, scripts) gives one column per stored property, an
 	// Array[Dictionary] or untyped array is a list of records. A schema overrides the columns of the class.
-	// `p_options` chooses the properties (`property_filter`, `filter_mode`) and how nested resources become cells (`nested_mode`).
-	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	// `p_options` chooses the columns (`selection.properties`) and the case of their names (`name_case`).
+	static Ref<DataTable> create_from_array(const Array &p_array, const Ref<DataLayout> &p_layout = Ref<DataLayout>(), const Ref<DataMapperOptions> &p_options = Ref<DataMapperOptions>());
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
-	// Like save() and load_table() + fill_array(), without the intermediate table.
-	static Error save_array(const Array &p_array, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	static Error load_array(const String &p_path, Array p_target, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableValidation> &p_validation = Ref<DataTableValidation>(), const Ref<Resource> &p_text_format = Ref<Resource>());
 
-	// Formats. The text written is canonical: no comments, the order and indent of the options.
-	String to_text(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
-	PackedByteArray to_bytes(Format p_format, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
-	static Ref<DataTable> create_from_text(const String &p_text, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	static Ref<DataTable> create_from_bytes(const PackedByteArray &p_bytes, Format p_format, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	// The format from the file extension. The current schema gives the types of the matching columns.
-	Error load(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	Error save(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	// C++ only (the .gdtable resource loader and saver, SQLite): the codec of the file extension, binary or SQLite. The current
+	// schema gives the types of the matching columns.
+	Error load(const String &p_path);
+	// `p_column_major`: the cells of a .gdtable file column by column instead of row by row.
+	Error save(const String &p_path, bool p_column_major = false) const;
 	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
-	Error save_rows(const DataTableRowSource &p_source, const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	Error save_rows(const DataTableRowSource &p_source, const String &p_path) const;
 	static String take_last_load_error() {
 		const String error = last_load_error;
 		last_load_error = String();
 		return error;
 	}
-	static Ref<DataTable> load_table(const String &p_path, const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<Resource> &p_text_format = Ref<Resource>());
-	// The tables of a file in file order (#728): the INI section prefixes, the SQLite tables. Empty for a format with one
-	// table per file or a file that cannot be read. `table_name` selects one of them for load().
-	static PackedStringArray get_file_table_names(const String &p_path);
-	// C++: one table of a text with several (an INI section prefix, #728), as create_from_text(). Not bound.
-	static Ref<DataTable> create_from_text_table(const String &p_text, Format p_format, const StringName &p_table_name, const Ref<Resource> &p_text_format = Ref<Resource>());
-	// Empty if the table fits the format, else why not (no codec, a nested column in a flat format).
-	String get_format_issue(Format p_format) const;
-
 	// Codecs (C++ only): modules register theirs at initialization and remove them at uninitialization.
 	static void register_codec(Format p_format, const DataTableCodec &p_codec);
 	static void unregister_codec(Format p_format);
 	// Null if the format has no codec in this build.
 	static const DataTableCodec *get_codec(Format p_format);
+	// Row cursors (C++ only): `p_endings` is comma separated ("csv,tsv"). The module that reads a file type registers its
+	// opener at initialization and removes it at uninitialization; DataTableReader opens the file through it.
+	static void register_row_cursor(const String &p_endings, DataTableRowCursorOpen p_open);
+	static void unregister_row_cursor(const String &p_endings);
+	// The opener of the file ending of `p_path`, or null.
+	static DataTableRowCursorOpen get_row_cursor_opener(const String &p_path);
+	// The layout column of a file column by its exact name, or -1 (C++ only). DataLayout::find_column() also matches
+	// "HP" and "hp", "pos.x" and "pos"; a file may hold both as columns of their own types.
+	static int find_layout_column(const Ref<DataLayout> &p_layout, const String &p_name);
 	// FORMAT_MAX if no codec reads the extension of `p_path`.
 	static Format get_format_from_path(const String &p_path);
 	static String get_format_name(Format p_format);
+	// The value as cell text: numbers, bools and strings plainly, other types with var_to_str().
+	static String value_to_text(const Variant &p_value);
+	// Converts `p_value` to `p_type` if it has that type, is text of that type, or is a compatible number or
+	// array (an int field takes a float without fraction, as JSON numbers are floats). NIL = any type.
+	static bool coerce(Variant::Type p_type, const Variant &p_value, Variant &r_value);
+	static bool text_to_type(Variant::Type p_type, const String &p_text, Variant &r_value);
+	static bool is_data_type(Variant::Type p_type);
 	// A value as a cell of a column of `p_type` (set_cell() rules); false if it does not convert.
 	static bool convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
 	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
 	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
 	// The type of a column of cell texts as load() infers it with `infer_types`: INT, FLOAT or BOOL when every text is that
-	// literal (INT and FLOAT make FLOAT), else STRING. Used by the Data Tree for XML attributes (#729).
+	// literal (INT and FLOAT make FLOAT), else STRING. Used by the Tree dock for XML attributes (#729).
 	static Variant::Type infer_text_type(const LocalVector<Variant> &p_texts);
 
 	DataTable();

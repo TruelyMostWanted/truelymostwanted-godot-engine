@@ -250,6 +250,24 @@ TEST_CASE("[DataMapper] Missing and unknown variables are warnings, once per nam
 	CHECK(found_unknown);
 }
 
+TEST_CASE("[DataMapper] A missing variable that stays null is no warning: formats without null leave it out (#879)") {
+	register_test_classes();
+	Dictionary record;
+	record["item_name"] = "No child";
+	record["price"] = 1;
+	record["unit_price"] = 1.0;
+	record["rarity"] = 0;
+	record["kind"] = 0;
+	record["value"] = 0;
+	record["tint"] = "#ffffffff";
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(record, "DmItem");
+	REQUIRE(result->is_ok());
+	CHECK_MESSAGE(!String(" ").join(result->get_warnings()).contains("\"child\""), String(" ").join(result->get_warnings()));
+	record.erase("price");
+	const Ref<DataResult> without_price = DataMapper::get_singleton()->try_from_values(record, "DmItem");
+	CHECK(String(" ").join(without_price->get_warnings()).contains("\"price\" missing in 1 records"));
+}
+
 TEST_CASE("[DataMapper] An object that holds itself is a cycle") {
 	register_test_classes();
 	Ref<DmItem> item = make_item("loop", 1, 0);
@@ -634,6 +652,32 @@ TEST_CASE("[DataMapper] A dictionary key with a dot is escaped in flat column na
 	CHECK(row.has("prices.iron\\.sword"));
 	const Dictionary back = Array(mapper->tables_to_values(tables, "shop"))[0];
 	CHECK(Dictionary(back["prices"])["iron.sword"] == Variant(120));
+}
+
+TEST_CASE("[DataMapper] unwrap_value_records gives the values of a typed Array of simple values (#868 S3)") {
+	Array type;
+	type.set_typed(Variant::INT, StringName(), Variant());
+	Dictionary one, two;
+	one["value"] = 1;
+	two["value"] = 2;
+	Array records;
+	records.push_back(one);
+	records.push_back(two);
+	const Variant values = DataMapper::unwrap_value_records(records, type);
+	CHECK(values.get_type() == Variant::ARRAY);
+	CHECK(Array(values).size() == 2);
+	CHECK(Array(values)[0] == Variant(1));
+	CHECK(Array(values)[1] == Variant(2));
+	// Anything else stays as it is: an untyped list, a record with more than `value`, a typed list of vectors.
+	CHECK(DataMapper::unwrap_value_records(records, Array()) == Variant(records));
+	Dictionary wide = one.duplicate();
+	wide["name"] = "x";
+	Array mixed;
+	mixed.push_back(wide);
+	CHECK(DataMapper::unwrap_value_records(mixed, type) == Variant(mixed));
+	Array vectors;
+	vectors.set_typed(Variant::VECTOR2, StringName(), Variant());
+	CHECK(DataMapper::unwrap_value_records(records, vectors) == Variant(records));
 }
 
 } // namespace TestDataMapper

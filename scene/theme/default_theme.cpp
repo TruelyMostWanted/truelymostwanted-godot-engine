@@ -545,18 +545,6 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("line_spacing", "CodeEdit", Math::round(4 * scale));
 	theme->set_constant("outline_size", "CodeEdit", 0);
 
-	// DataEdit (fork, #584): the colors of the format highlighters and of the marked lines; the rest comes from CodeEdit.
-	theme->set_color("mark_color", "DataEdit", Color(0.9, 0.29, 0.3, 0.2));
-	theme->set_color("mark_gutter_color", "DataEdit", Color(0.9, 0.29, 0.3));
-	theme->set_color("symbol_color", "DataEdit", Color(0.67, 0.79, 1));
-	theme->set_color("number_color", "DataEdit", Color(0.63, 1, 0.88));
-	theme->set_color("string_color", "DataEdit", Color(1, 0.93, 0.63));
-	theme->set_color("comment_color", "DataEdit", Color(0.8, 0.81, 0.82, 0.5));
-	theme->set_color("keyword_color", "DataEdit", Color(1, 0.44, 0.52));
-	theme->set_color("function_color", "DataEdit", Color(0.34, 0.7, 1));
-	theme->set_color("member_variable_color", "DataEdit", Color(0.74, 0.88, 1));
-	theme->set_color("base_type_color", "DataEdit", Color(0.26, 1, 0.76));
-
 	// JSONEdit (fork, #841): the background of the error line.
 	theme->set_color("mark_color", "JSONEdit", Color(0.9, 0.29, 0.3, 0.2));
 
@@ -1027,12 +1015,16 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_font_size(SceneStringName(font_size), "DataTableGrid", -1);
 	theme->set_font("title_button_font", "DataTableGrid", Ref<Font>());
 	theme->set_font_size("title_button_font_size", "DataTableGrid", -1);
+	theme->set_font("absent_font", "DataTableGrid", Ref<Font>());
 	theme->set_color(SceneStringName(font_color), "DataTableGrid", control_font_low_color);
 	theme->set_color("font_selected_color", "DataTableGrid", control_font_pressed_color);
 	theme->set_color("font_disabled_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("title_button_color", "DataTableGrid", control_font_color);
+	theme->set_color("title_type_color", "DataTableGrid", control_font_disabled_color);
 	theme->set_color("guide_color", "DataTableGrid", Color(0.7, 0.7, 0.7, 0.25));
+	theme->set_color("row_stripe_color", "DataTableGrid", Color(0, 0, 0, 0));
 	theme->set_color("row_header_duplicate_color", "DataTableGrid", Color(1, 0.45, 0.4));
+	theme->set_color("title_invalid_color", "DataTableGrid", Color(1, 0.45, 0.4));
 	theme->set_icon("checked", "DataTableGrid", icons["checked"]);
 	theme->set_icon("unchecked", "DataTableGrid", icons["unchecked"]);
 	theme->set_icon("sort_ascending", "DataTableGrid", icons["arrow_up"]);

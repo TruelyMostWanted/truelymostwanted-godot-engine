@@ -687,13 +687,17 @@ Ref<DataTable> Subtitle::to_data_table() const {
 	table->add_column(SNAME("off_screen"), Variant::BOOL);
 	table->add_column(SNAME("placement"), Variant::INT);
 	table->add_column(SNAME("translation_context"), Variant::STRING);
-	const TypedArray<DataTableColumn> columns = table->get_columns();
+	const TypedArray<DataLayoutColumn> columns = table->get_columns();
 	const char *const enum_columns[2] = { "kind", "placement" };
 	const String enum_hints[2] = { _get_segment_enum_hint("Kind", "KIND_"), _get_segment_enum_hint("Placement", "PLACEMENT_") };
 	for (int idx = 0; idx < 2; idx++) {
-		Ref<DataTableColumn> field = columns[table->find_column(enum_columns[idx])];
-		field->set_hint(PROPERTY_HINT_ENUM);
-		field->set_hint_string(enum_hints[idx]);
+		Ref<DataLayoutColumn> field = columns[table->find_column(enum_columns[idx])];
+		PackedStringArray names;
+		for (const String &item : enum_hints[idx].split(",", false)) {
+			names.push_back(item); // "Name:value", as the enum hint of a property.
+		}
+		field->set_kind(DataLayoutColumn::KIND_ENUM);
+		field->set_enum_names(names);
 	}
 	TypedArray<Dictionary> rows;
 	for (const Ref<SubtitleSegment> &segment : segments) {

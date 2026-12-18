@@ -53,6 +53,7 @@ Ref<DataResult> CSVLayoutFile::load(const String &p_data_path) {
 	options->set_header(true);
 	options->set_separator(",");
 	Ref<CSVReader> reader = CSVReader::open(path, options);
+	reader->refuse_similar_names();
 	Array records;
 	while (true) {
 		const Variant record = reader->read_record();

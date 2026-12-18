@@ -30,10 +30,12 @@
 
 #pragma once
 
-#include "core/io/data_table_validation.h"
+#include "core/io/data_result.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/script/script_editor_base.h"
 
-class DataEdit;
+class EditorDataFormat;
+class FileDataLockBar;
 
 class TextEditor : public TextEditorBase {
 	GDCLASS(TextEditor, TextEditorBase);
@@ -42,15 +44,33 @@ class TextEditor : public TextEditorBase {
 
 	static inline EditMenus *edit_menus = nullptr;
 
-	// Data files (JSON, INI, CSV, XML, TOML, YAML) are edited in a DataEdit, which marks the lines of the parse error or of
-	// the schema issues; this editor shows the first issue in the status bar and cycles the caret over the lines (#584).
-	DataEdit *data_edit = nullptr;
+	// The text control of a `.json` file: JSONEdit, which checks and marks its text itself. Null for the other files and
+	// without the json module: a plain CodeEdit, where this editor marks the line that the format of the file reports.
+	CodeEdit *json_edit = nullptr;
+	Color marked_color = Color(0, 0, 0, 0); // The color of the marks that are shown; transparent: none.
 
-	// Lines (0-based) of the issues of a Markdown file, which has no DataEdit (module markdown, #617).
-	Vector<int> markdown_issue_lines;
+	// The document of a data file (#871): one text, one undo history and the mode, shared with the docks. Null for the other text
+	// files. What is typed is committed to it after each typing pause; in Edit Mode this tab is read-only.
+	Ref<EditorDataDocument> document;
+	FileDataLockBar *lock_bar = nullptr;
+	bool commit_pending = false;
+	bool reloading = false;
+	bool opening = false; // enable_editor() runs: the tab is shown for the first time.
+	uint64_t checked_text = 0; // The text of the last live check (hash and length); 0: none.
+	bool text_pending = false; // The text is shown when the editor enters the tree.
 
+	void _text_typed();
+	void _commit_pending();
+	void _document_mode_changed(int p_mode);
+	void _document_text_changed();
+	bool _show_changed_lines(const String &p_text);
+	void _document_saved();
+	void _document_unsaved_changed();
+	static CodeEdit *_create_text_edit(bool p_json);
+	void _clear_marks();
+	void _mark_line(int p_line);
 	void _validate_markdown();
-	void _caret_changed();
+	void _validate_data();
 	void _update_mark_color();
 	bool _requires_space_indent() const;
 	void _apply_space_indent();
@@ -65,11 +85,20 @@ protected:
 		EditMenusTEB(DocumentEditorContainer *p_document_editor_container) : EditMenus(p_document_editor_container) {}
 	};
 
+	void _notification(int p_what);
+	virtual void _show_edited_text() override;
 	virtual void _validate_script() override;
+	virtual void _text_edit_gui_input(const Ref<InputEvent> &p_ev) override;
+	virtual bool _edit_option(int p_op) override;
 
 public:
+	virtual void reload_text() override;
 	virtual void apply_code() override;
+	virtual bool is_unsaved() override;
+	virtual void tag_saved_version() override;
+	virtual bool is_locked() const override;
 	virtual void set_edited_resource(const Ref<Resource> &p_res) override;
+	virtual void enable_editor() override;
 	virtual void update_settings() override;
 	virtual void convert_indent() override;
 
@@ -77,5 +106,6 @@ public:
 
 	static void register_editor();
 
-	TextEditor(bool p_data_file = false);
+	// `p_json`: the text control is a JSONEdit, if the json module is in the build.
+	TextEditor(bool p_json = false);
 };

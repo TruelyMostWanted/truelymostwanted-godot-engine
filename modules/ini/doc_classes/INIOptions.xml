@@ -51,6 +51,7 @@
 		</member>
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 			The names and types that type the text of a read without a type. A layout file next to the data file is used before it. [code]null[/code]: all values stay text.
+			The layout describes one record. Sections below one name ([code][Audiobus/Master][/code], [code][Audiobus/Music][/code]) are the records of the list [code]Audiobus[/code]: set [member name] to [code]Audiobus[/code] to type them. A whole file of different sections, read without [member name], keeps the values of its sections as text; read it into a class with typed variables instead.
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become plain values. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.

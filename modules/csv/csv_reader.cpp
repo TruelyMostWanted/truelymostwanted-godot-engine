@@ -45,7 +45,7 @@ void CSVReader::_fail(Error p_error, const String &p_message, int p_line, int p_
 	eof = true;
 }
 
-int CSVReader::_read_cells(LocalVector<String> &r_cells) {
+int CSVReader::_read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cell_columns) {
 	r_cells.clear();
 	// Empty lines are skipped.
 	while (true) {
@@ -67,6 +67,9 @@ int CSVReader::_read_cells(LocalVector<String> &r_cells) {
 	LocalVector<uint8_t> buffer;
 	while (true) {
 		buffer.clear();
+		if (r_cell_columns) {
+			r_cell_columns->push_back(column);
+		}
 		int c = window.peek();
 		if (c == '"') {
 			const int quote_line = window.line;
@@ -186,7 +189,8 @@ bool CSVReader::_read_header() {
 		return true;
 	}
 	LocalVector<String> cells;
-	const int state = _read_cells(cells);
+	LocalVector<int> cell_columns;
+	const int state = _read_cells(cells, &cell_columns);
 	if (state < 0) {
 		return false;
 	}
@@ -195,22 +199,37 @@ bool CSVReader::_read_header() {
 		return true;
 	}
 	HashSet<String> seen;
+	HashSet<String> seen_normal;
 	for (uint32_t i = 0; i < cells.size(); i++) {
 		const String &name = cells[i];
 		if (name.is_empty()) {
-			_fail(ERR_INVALID_DATA, vformat("The header has an empty column name (column %d).", i + 1), 1, 0);
+			_fail(ERR_INVALID_DATA, vformat("The header has an empty column name (column %d).", i + 1), 1, cell_columns[i]);
 			return false;
 		}
+		if (seen.has(name)) {
+			_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" appears twice in the header.", name), 1, cell_columns[i]);
+			return false;
+		}
+		seen.insert(name);
 		const String normal = name.to_lower().replace("_", "");
-		if (seen.has(normal)) {
-			_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" appears twice in the header (names that differ only in case are the same column).", name), 1, 0);
-			return false;
+		if (seen_normal.has(normal) && similar_name.is_empty()) {
+			similar_name = name;
+			similar_column = cell_columns[i];
 		}
-		seen.insert(normal);
+		seen_normal.insert(normal);
 		column_names.push_back(name);
 	}
 	record_line = 1;
 	return true;
+}
+
+bool CSVReader::refuse_similar_names() {
+	if (similar_name.is_empty()) {
+		return true;
+	}
+	_fail(ERR_DUPLICATE_SYMBOL, vformat("The column \"%s\" is ambiguous: another column has the same name except for case and underscores, and both fit the same variable.", similar_name), 1, similar_column);
+	close();
+	return false;
 }
 
 void CSVReader::_start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_options) {
@@ -231,6 +250,8 @@ void CSVReader::_start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_o
 	if (!_read_header()) {
 		opened = false;
 		window.close();
+	} else if (options->get_layout().is_valid()) {
+		refuse_similar_names();
 	}
 }
 

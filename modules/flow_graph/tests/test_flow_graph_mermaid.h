@@ -183,28 +183,4 @@ TEST_CASE("[FlowGraph][Mermaid] Saves and loads as .mmd") {
 	check_same_graph(graph, loaded);
 }
 
-TEST_CASE("[FlowGraph] Round trip through ResourceTextSerializer (JSON, YAML, TOML)") {
-	int event_id;
-	const Ref<FlowGraph> graph = make_full_graph(event_id);
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	REQUIRE(serializer != nullptr);
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
-	for (ResourceTextSerializer::Format format : { ResourceTextSerializer::FORMAT_JSON, ResourceTextSerializer::FORMAT_YAML, ResourceTextSerializer::FORMAT_TOML }) {
-		if (!ResourceTextSerializer::has_format_implementation(format)) {
-			continue; // The module of the format is not built.
-		}
-		const String text = serializer->serialize(graph, format, options);
-		CHECK_FALSE(text.is_empty());
-		const Ref<FlowGraph> loaded = serializer->deserialize(text, format);
-		check_same_graph(graph, loaded);
-		REQUIRE(loaded->get_frames().size() == 1);
-		const Ref<FlowEmitEventNode> event = loaded->get_node(event_id);
-		REQUIRE(event.is_valid());
-		CHECK(event->get_title() == "Say \"hi\" #1\nsecond line");
-		CHECK(loaded->add_node(memnew(FlowEndNode)) == event_id + 1);
-	}
-}
-
 } // namespace TestFlowGraphMermaid

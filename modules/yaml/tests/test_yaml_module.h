@@ -30,18 +30,26 @@
 
 #pragma once
 
+#include "../yaml.h"
 #include "../yaml_deserializer.h"
 #include "../yaml_options.h"
 #include "../yaml_reader.h"
 #include "../yaml_serializer.h"
 #include "../yaml_writer.h"
 
+#include "core/config/engine.h"
 #include "core/io/data_layout.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
+#ifdef TOOLS_ENABLED
+
+#include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tree_model.h"
+#endif
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -622,5 +630,84 @@ TEST_CASE("[YAMLDeserializer] request_ reads a typed array and reports the resul
 	CHECK(target.size() == 2);
 	DirAccess::remove_file_or_error(path);
 }
+
+TEST_CASE("[YAML] The data of the resource is the first document, of any type (#879)") {
+	Ref<YAML> yaml;
+	yaml.instantiate();
+	CHECK(yaml->get_data() == Variant());
+	yaml->set_text("- 1\n- two\n---\nsecond: true\n");
+	REQUIRE(yaml->get_error_message().is_empty());
+	CHECK(yaml->get_data() == Variant(Array{ 1, "two" }));
+	yaml->set_text("just text\n");
+	CHECK(yaml->get_data() == Variant("just text"));
+	// A text without a value is one null document.
+	for (const char *text : { "", "# only a comment\n", "---\n" }) {
+		yaml->set_text(text);
+		CHECK_MESSAGE(yaml->get_error_message().is_empty(), text);
+		CHECK_MESSAGE(yaml->get_data() == Variant(), text);
+	}
+}
+
+#ifdef TOOLS_ENABLED
+static FileDataTreeModel yaml_model(const String &p_text) {
+	FileDataTreeModel model;
+	model.setup(EditorDataFormats::get_singleton()->get_format("YAML"), p_text);
+	REQUIRE(model.is_valid());
+	return model;
+}
+
+static String yaml_edit(const String &p_text, const Dictionary &p_edit) {
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("YAML")->edit_text(p_text, p_edit);
+	REQUIRE(result.is_valid());
+	REQUIRE(result->get_error() == OK);
+	return result->get_value();
+}
+
+TEST_CASE("[YAML][EditorDataFormat] A value edit replaces only the value; comments and flow lists stay") {
+	const String text = "# Units\nstats:\n  knight:\n    hp: 100 # health\n    tags: [a, b]\n  archer:\n    hp: 80\n\n# end\n";
+	const FileDataTreeModel model = yaml_model(text);
+
+	// M2: a short list is one attribute; M8: the path in YAML notation.
+	Vector<FileDataTreeModel::Attribute> attributes;
+	model.get_attributes(PackedStringArray({ "stats", "knight" }), attributes);
+	REQUIRE(attributes.size() == 2);
+	CHECK(attributes[0].type == Variant::INT);
+	CHECK(attributes[1].type == Variant::ARRAY);
+	CHECK(model.format_path(PackedStringArray({ "stats", "knight" })) == "stats.knight");
+
+	// R3: only the value changes; the same key in another node stays.
+	String edited = yaml_edit(text, model.make_set_value(PackedStringArray({ "stats", "archer", "hp" }), 90));
+	CHECK(edited == text.replace("hp: 80", "hp: 90"));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 120));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b", "c" })));
+	CHECK(edited == text.replace("hp: 80", "hp: 90").replace("hp: 100 # health", "hp: 120 # health").replace("[a, b]", "[a, b, c]"));
+	CHECK(int(yaml_model(edited).get_value(PackedStringArray({ "stats", "knight", "hp" }))) == 120);
+
+	// R6: the inverse edits give the text back.
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "archer", "hp" }), 80));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "hp" }), 100));
+	edited = yaml_edit(edited, model.make_set_value(PackedStringArray({ "stats", "knight", "tags" }), Array({ "a", "b" })));
+	CHECK(edited == text);
+}
+
+TEST_CASE("[YAML][EditorDataFormat] Several documents: the first is shown and a value edit patches it") {
+	const String text = "a: 1\nb: 2\n---\nc: 3\n";
+	const FileDataTreeModel model = yaml_model(text);
+	// E7: the dock shows the first document (#817).
+	CHECK(model.get_child_count(PackedStringArray()) == 2);
+	CHECK(int(model.get_value(PackedStringArray({ "b" }))) == 2);
+	CHECK(yaml_edit(text, model.make_set_value(PackedStringArray({ "b" }), 5)) == "a: 1\nb: 5\n---\nc: 3\n");
+}
+
+TEST_CASE("[YAML][EditorDataFormat] A value that cannot be replaced alone is written again with a warning") {
+	const String text = "# note\nnote: |\n  line one\n  line two\nhp: 1\n";
+	const FileDataTreeModel model = yaml_model(text);
+	CHECK(String(model.get_value(PackedStringArray({ "note" }))).begins_with("line one"));
+	const Ref<DataResult> result = EditorDataFormats::get_singleton()->get_format("YAML")->edit_text(text, model.make_set_value(PackedStringArray({ "note" }), "x"));
+	REQUIRE(result.is_valid());
+	CHECK(result->get_error() == OK);
+	CHECK(String(yaml_model(result->get_value()).get_value(PackedStringArray({ "note" }))) == "x");
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestYAMLModule

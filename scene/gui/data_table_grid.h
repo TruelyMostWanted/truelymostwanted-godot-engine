@@ -92,7 +92,7 @@ private:
 		mutable int auto_width_rows = -1; // Rows sampled for auto_width; 0: measured without rows, measured again when rows arrive.
 		bool expand = false;
 		bool editable = true;
-		Ref<DataTableColumn> field;
+		Ref<DataLayoutColumn> field;
 		bool has_enum = false;
 		PackedStringArray enum_names;
 		Array enum_values;
@@ -106,6 +106,8 @@ private:
 		Rect2 name;
 		Ref<Texture2D> type_icon;
 		String type_name;
+		Rect2 suffix;
+		String suffix_text;
 	};
 
 	struct AccessibilityRow {
@@ -128,6 +130,7 @@ private:
 	int filter_column = FILTER_ALL_COLUMNS;
 	bool filter_case_sensitive = false;
 	bool applying_filter = false;
+	String absent_text; // Drawn in an absent cell; empty: a dimmed dash.
 
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
@@ -175,6 +178,7 @@ private:
 	int edit_column = -1;
 	Variant edit_value;
 	bool edit_value_set = false;
+	String edit_text; // The typed text while it is no value of the column type (R7: refused with a message).
 
 	// Header editing: the inline name editor, the column menu with its type submenu, and the question before a
 	// retype that loses cells.
@@ -230,12 +234,16 @@ private:
 		int font_size = 0;
 		Ref<Font> title_button_font;
 		int title_button_font_size = 0;
+		Ref<Font> absent_font;
 		Color font_color;
 		Color font_selected_color;
 		Color font_disabled_color;
 		Color title_button_color;
+		Color title_type_color;
 		Color guide_color;
+		Color row_stripe_color; // Every second row; transparent: no stripes.
 		Color row_header_duplicate_color;
+		Color title_invalid_color; // The column title editor while the name is empty or taken.
 
 		Ref<Texture2D> checked;
 		Ref<Texture2D> unchecked;
@@ -261,7 +269,7 @@ private:
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
 
-	Ref<DataTableColumn> _get_field(int p_column) const;
+	Ref<DataLayoutColumn> _get_field(int p_column) const;
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
@@ -333,6 +341,9 @@ private:
 	void _option_selected(int p_index);
 	void _editor_popup_closed();
 	void _editor_text_changed(const String &p_text);
+	void _editor_typed(const String &p_text);
+	void _refuse_cell_edit();
+	String _describe_refused(const PackedInt32Array &p_columns, const PackedStringArray &p_texts) const;
 	void _editor_lines_changed();
 	bool _text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const;
 
@@ -366,6 +377,10 @@ protected:
 	virtual bool _is_cell_editable(int p_row, int p_column) const { return true; }
 	// The name drawn in a column title; the default is the column name. A subclass shows readable titles here.
 	virtual String _get_column_title(int p_column) const;
+	// A second text after the name in a column title, drawn small in title_type_color (a type, a key mark); C++ only.
+	virtual String _get_column_title_suffix(int p_column) const { return String(); }
+	// Whether the cell is drawn in the absent_font (italic, as the absent text); C++ only.
+	virtual bool _is_cell_italic(int p_row, int p_column) const { return false; }
 	// An icon for the type in a column title; null draws the type name.
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const;
 	// Whether the row matches the filter: the text in a cell of the column (FILTER_ALL_COLUMNS: any cell).
@@ -394,7 +409,7 @@ protected:
 	GDVIRTUAL2RC(String, _get_cell_tooltip, int, int)
 	// The value that dropping `p_data` on a cell writes, or null to refuse the drop. The default takes a resource
 	// path (a String, or the first String of a PackedStringArray) and checks it against the column's file or
-	// resource type hint (see PROPERTY_HINT_FILE and PROPERTY_HINT_RESOURCE_TYPE of DataTableColumn).
+	// resource type hint (see the kinds of DataLayoutColumn).
 	virtual Variant _get_drop_value(int p_row, int p_column, const Variant &p_data) const;
 	bool _drop_matches_column(int p_column, const String &p_path) const;
 	// The first editable column that takes the drop for a new row; only when row_drop_requested is connected.
@@ -427,6 +442,12 @@ public:
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
 	void set_column_edit(BitField<ColumnPermission> p_edit);
 	BitField<ColumnPermission> get_column_edit() const { return column_edit; }
+
+	// Measures the automatic column widths again, after a subclass changed its titles. C++ only.
+	void reset_auto_column_widths();
+	// The text drawn in an absent cell (SQLite: NULL); the default is a dimmed dash. C++ only.
+	void set_absent_text(const String &p_text);
+	String get_absent_text() const { return absent_text; }
 
 	void set_filter_text(const String &p_text);
 	String get_filter_text() const { return filter_text; }
@@ -479,6 +500,8 @@ public:
 	bool edit_cell(int p_row, int p_column);
 	void submit_cell_edit(const Variant &p_value);
 	void cancel_cell_edit();
+	// Ends an open cell edit as a focus change does: writes the value when the text is one of the column, else cancels.
+	void finish_cell_edit();
 	bool is_editing() const { return cell_editor != nullptr; }
 	int get_edit_column() const { return edit_column; }
 	void set_cell_edit_value(const Variant &p_value);

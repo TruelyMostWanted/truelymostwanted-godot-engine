@@ -34,6 +34,7 @@
 // The number comes from truely/version.txt (SemVer) and is generated at build time into
 // core/truely_version.gen.h by core/truely_version_builders.py. version.py is never changed.
 
+#include "core/string/ustring.h"
 #include "core/truely_version.gen.h" // IWYU pragma: export
 #include "core/version.h" // IWYU pragma: export
 
@@ -47,13 +48,15 @@
 // Example: 0.1.0 will be 0x000100.
 #define TRUELY_VERSION_HEX (0x10000 * TRUELY_VERSION_MAJOR + 0x100 * TRUELY_VERSION_MINOR + TRUELY_VERSION_PATCH)
 
-// Shown version, like GODOT_VERSION_NUMBER: the patch number only when it isn't 0.
-// Example: "0.2" for 0.2.0, "0.2.1" for 0.2.1.
-#if TRUELY_VERSION_PATCH
-#define TRUELY_VERSION_SHORT TRUELY_VERSION_NUMBER
-#else
-#define TRUELY_VERSION_SHORT _MKSTR(TRUELY_VERSION_MAJOR) "." _MKSTR(TRUELY_VERSION_MINOR)
-#endif
+// Example: "Truely 0.3.3" (no "v", the patch number is always shown).
+#define TRUELY_VERSION_FULL_NAME TRUELY_VERSION_NAME " " TRUELY_VERSION_NUMBER
 
-// Example: "Truely v0.2"
-#define TRUELY_VERSION_FULL_NAME TRUELY_VERSION_NAME " v" TRUELY_VERSION_SHORT
+// Label of the editor status bar, the startup header and the window title.
+// Example: "Truely 0.3.3 (Godot 4.8.0-stable-dotnet)". "dotnet" replaces Godot's "mono".
+inline String truely_version_label() {
+	String config = String(GODOT_VERSION_MODULE_CONFIG).replace(".mono", ".dotnet");
+#ifdef REAL_T_IS_DOUBLE
+	config += ".double";
+#endif
+	return String(TRUELY_VERSION_FULL_NAME " (Godot " GODOT_VERSION_BRANCH "." _MKSTR(GODOT_VERSION_PATCH) "-" GODOT_VERSION_STATUS) + config.replace(".", "-") + ")";
+}

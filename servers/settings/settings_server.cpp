@@ -33,14 +33,12 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/config/settings.h"
-#include "core/io/csv_format.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/main_loop.h"
@@ -248,8 +246,8 @@ void SettingsServer::snap_resource_floats(const Ref<Resource> &p_resource) {
 void SettingsServer::register_settings() {
 	// No folder picker: PROPERTY_HINT_DIR browses only `res://`, and the folder belongs in `user://` (#404).
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_GENERAL_FOLDER, PROPERTY_HINT_PLACEHOLDER_TEXT, "user://settings"), "user://settings");
-	// Values of ResourceTextSerializer::Format.
-	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML"), ResourceTextSerializer::FORMAT_INI);
+	// Values of SettingsServer::TextFormat.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_GENERAL_DEFAULT_FORMAT, PROPERTY_HINT_ENUM, "JSON,INI,CSV,XML,TOML"), TEXT_FORMAT_INI);
 	GLOBAL_DEF(SETTING_ONLY_CHANGED, true);
 	GLOBAL_DEF(SETTING_AUTOSAVE, true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, SETTING_CONFIRMATION_TIMEOUT, PROPERTY_HINT_RANGE, "1,120,0.5,or_greater,suffix:s"), 15.0);
@@ -279,37 +277,42 @@ void SettingsServer::register_domain_settings(const StringName &p_domain, bool p
 	}
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, get_domain_setting_name(p_domain, SETTING_KEY_FILE_NAME)), String(p_domain));
 	GLOBAL_DEF(get_domain_setting_name(p_domain, SETTING_KEY_OVERRIDE_FORMAT), false);
-	// Values of ResourceTextSerializer::Format. CSV only for list domains.
+	// Values of TextValues::Format. CSV only for list domains.
 	const String formats = p_csv ? "JSON:0,INI:1,CSV:2,XML:3,TOML:4" : "JSON:0,INI:1,XML:3,TOML:4";
-	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), ResourceTextSerializer::FORMAT_INI);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, get_domain_setting_name(p_domain, SETTING_KEY_FORMAT), PROPERTY_HINT_ENUM, formats), TEXT_FORMAT_INI);
 	// The optional project defaults of the domain (read by _initialize()), with a file picker (#404).
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, get_domain_setting_name(p_domain, SETTING_KEY_DEFAULTS), PROPERTY_HINT_FILE, "*.tres,*.res"), String());
 }
 
 // A format value of the project settings: a Format value, or a format name written by hand into project.godot ("json", "ini", ...).
-static ResourceTextSerializer::Format _parse_format_setting(const Variant &p_value) {
-	int format = ResourceTextSerializer::FORMAT_INI;
+static TextValues::Format _parse_format_setting(const Variant &p_value) {
+	int format = TextValues::FORMAT_INI;
 	if (p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME) {
-		format = ResourceTextSerializer::get_format_for_extension(p_value);
+		format = TextValues::get_format_for_extension(p_value);
 	} else if (p_value.get_type() == Variant::INT) {
 		format = p_value;
 	}
-	if (format < 0 || format >= ResourceTextSerializer::FORMAT_MAX) {
-		return ResourceTextSerializer::FORMAT_INI;
+	// The settings accept the formats of SettingsServer.TextFormat; YAML only by the extension of a path.
+	if (format < 0 || format > SettingsServer::TEXT_FORMAT_TOML) {
+		return TextValues::FORMAT_INI;
 	}
-	return ResourceTextSerializer::Format(format);
+	return TextValues::Format(format);
 }
 
-ResourceTextSerializer::Format SettingsServer::get_storage_format() {
-	return _parse_format_setting(_get_project_setting(SETTING_GENERAL_DEFAULT_FORMAT, ResourceTextSerializer::FORMAT_INI));
+SettingsServer::TextFormat SettingsServer::get_storage_format() {
+	return TextFormat(int(_parse_format_setting(_get_project_setting(SETTING_GENERAL_DEFAULT_FORMAT, TEXT_FORMAT_INI))));
 }
 
-ResourceTextSerializer::Format SettingsServer::_get_configured_format() const {
+bool SettingsServer::_is_format_available(TextValues::Format p_format) {
+	return p_format == TextValues::FORMAT_CSV || TextValues::has_format(p_format);
+}
+
+TextValues::Format SettingsServer::_get_configured_format() const {
 	const StringName domain = get_domain();
 	if (domain != StringName() && bool(_get_project_setting(get_domain_setting_name(domain, SETTING_KEY_OVERRIDE_FORMAT), false))) {
-		return _parse_format_setting(_get_project_setting(get_domain_setting_name(domain, SETTING_KEY_FORMAT), ResourceTextSerializer::FORMAT_INI));
+		return _parse_format_setting(_get_project_setting(get_domain_setting_name(domain, SETTING_KEY_FORMAT), TextValues::FORMAT_INI));
 	}
-	return get_storage_format();
+	return TextValues::Format(int(get_storage_format()));
 }
 
 bool SettingsServer::is_valid_file_name(const String &p_file_name) {
@@ -379,9 +382,9 @@ Variant SettingsServer::_validate_setting(const StringName &p_name, const Varian
 	return p_value;
 }
 
-String SettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
+String SettingsServer::_get_storage_type_for_text(const String &p_text, TextValues::Format p_format) const {
 	const Ref<Resource> storage_defaults = _settings_to_storage_for_format(defaults, p_format);
-	return ResourceTextSerializer::get_type_name(storage_defaults.ptr());
+	return ResourceTreeMapper::get_type_name(storage_defaults.ptr());
 }
 
 String SettingsServer::_rename_type_names(const String &p_text, const Dictionary &p_names) {
@@ -419,37 +422,37 @@ Dictionary SettingsServer::_migrate_settings(int p_from_version, const Dictionar
 	return p_data;
 }
 
-ResourceTextSerializer::Format SettingsServer::_get_file_format() {
-	const ResourceTextSerializer::Format format = _get_configured_format();
-	if (format == ResourceTextSerializer::FORMAT_CSV) {
+TextValues::Format SettingsServer::_get_file_format() {
+	const TextValues::Format format = _get_configured_format();
+	if (format == TextValues::FORMAT_CSV) {
 		if (!format_warned) {
 			format_warned = true;
 			WARN_PRINT(vformat("Settings domain \"%s\" is not a list domain and can't be stored as CSV; INI is used.", get_domain()));
 		}
-		return ResourceTextSerializer::FORMAT_INI;
+		return TextValues::FORMAT_INI;
 	}
-	if (!ResourceTextSerializer::has_format_implementation(format)) {
+	if (!_is_format_available(format)) {
 		if (!format_warned) {
 			format_warned = true;
-			WARN_PRINT(vformat("Settings domain \"%s\": the text format %s is not available (module disabled); INI is used.", get_domain(), ResourceTextSerializer::get_format_display_name(format)));
+			WARN_PRINT(vformat("Settings domain \"%s\": the text format %s is not available (module disabled); INI is used.", get_domain(), TextValues::get_name(format)));
 		}
-		return ResourceTextSerializer::FORMAT_INI;
+		return TextValues::FORMAT_INI;
 	}
 	return format;
 }
 
-ResourceTextSerializer::Format SettingsServer::_get_format_for_path(const String &p_path) {
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(p_path.get_extension());
-	if (format != ResourceTextSerializer::FORMAT_MAX && ResourceTextSerializer::has_format_implementation(format)) {
+TextValues::Format SettingsServer::_get_format_for_path(const String &p_path) {
+	const TextValues::Format format = TextValues::get_format_for_extension(p_path.get_extension());
+	if (format != TextValues::FORMAT_MAX && _is_format_available(format)) {
 		return format;
 	}
-	const ResourceTextSerializer::Format fallback = _get_file_format();
+	const TextValues::Format fallback = _get_file_format();
 	if (format_warned_path != p_path) {
 		format_warned_path = p_path;
-		if (format == ResourceTextSerializer::FORMAT_MAX) {
-			ERR_PRINT(vformat("Settings domain \"%s\": the extension of \"%s\" belongs to no text format (use .json, .ini, .csv, .xml, .toml, .yaml or .yml); the file is read and written as %s, the format of the domain (\"%s\" or \"%s\").", get_domain(), p_path, ResourceTextSerializer::get_format_display_name(fallback), SETTING_GENERAL_DEFAULT_FORMAT, get_domain_setting_name(get_domain(), SETTING_KEY_FORMAT)));
+		if (format == TextValues::FORMAT_MAX) {
+			ERR_PRINT(vformat("Settings domain \"%s\": the extension of \"%s\" belongs to no text format (use .json, .ini, .csv, .xml, .toml, .yaml or .yml); the file is read and written as %s, the format of the domain (\"%s\" or \"%s\").", get_domain(), p_path, TextValues::get_name(fallback), SETTING_GENERAL_DEFAULT_FORMAT, get_domain_setting_name(get_domain(), SETTING_KEY_FORMAT)));
 		} else {
-			ERR_PRINT(vformat("Settings domain \"%s\": the text format %s of \"%s\" is not available (module disabled); the file is read and written as %s, the format of the domain (\"%s\" or \"%s\").", get_domain(), ResourceTextSerializer::get_format_display_name(format), p_path, ResourceTextSerializer::get_format_display_name(fallback), SETTING_GENERAL_DEFAULT_FORMAT, get_domain_setting_name(get_domain(), SETTING_KEY_FORMAT)));
+			ERR_PRINT(vformat("Settings domain \"%s\": the text format %s of \"%s\" is not available (module disabled); the file is read and written as %s, the format of the domain (\"%s\" or \"%s\").", get_domain(), TextValues::get_name(format), p_path, TextValues::get_name(fallback), SETTING_GENERAL_DEFAULT_FORMAT, get_domain_setting_name(get_domain(), SETTING_KEY_FORMAT)));
 		}
 	}
 	return fallback;
@@ -1149,7 +1152,7 @@ String SettingsServer::get_file_path() const {
 	}
 	const StringName domain = get_domain();
 	ERR_FAIL_COND_V_MSG(domain == StringName(), String(), "A settings server needs a domain name: implement _get_domain().");
-	const String extension = ResourceTextSerializer::get_format_file_extension(const_cast<SettingsServer *>(this)->_get_file_format());
+	const String extension = TextValues::get_extension(const_cast<SettingsServer *>(this)->_get_file_format());
 	return get_storage_folder().path_join(_get_file_name() + "." + extension);
 }
 
@@ -1213,16 +1216,16 @@ Error SettingsServer::load() {
 	Ref<Resource> loaded;
 	PackedStringArray present;
 	// The extension decides; an unknown extension is read in the format of the domain.
-	const ResourceTextSerializer::Format format = _get_format_for_path(read_path);
-	if (err == OK && format != ResourceTextSerializer::FORMAT_CSV) {
+	const TextValues::Format format = _get_format_for_path(read_path);
+	if (err == OK && format != TextValues::FORMAT_CSV) {
 		text = _rename_type_names(text, _get_legacy_type_names(text));
 	}
 	const String type_name = _get_storage_type_for_text(text, format);
 
 	if (err != OK) {
 		error = vformat("can't read the file (%s)", error_names[err]);
-	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = CSV::parse_resource(text, type_name, ResourceTextSerializer::get_default_options(), loaded, error);
+	} else if (format == TextValues::FORMAT_CSV) {
+		err = ResourceTreeMapper::parse_csv(text, type_name, ResourceTreeMapper::get_default_options(), loaded, error);
 		if (err == OK) {
 			// CSV holds only the list; the other values keep their defaults.
 			LocalVector<PropertyInfo> infos;
@@ -1235,28 +1238,36 @@ Error SettingsServer::load() {
 		}
 	} else {
 		Dictionary tree;
-		if (format == ResourceTextSerializer::FORMAT_JSON) {
+		if (format == TextValues::FORMAT_JSON) {
 			Ref<JSON> json;
 			json.instantiate();
 			err = json->parse(text);
 			if (err != OK) {
-				error = vformat("JSON parse error on line %d: %s", json->get_error_line(), json->get_error_message());
+				// Godot counts the lines of a JSON error from 0, the other formats from 1.
+				error = vformat("JSON parse error on line %d: %s", json->get_error_line() + 1, json->get_error_message());
 			} else if (json->get_data().get_type() != Variant::DICTIONARY) {
 				err = ERR_INVALID_DATA;
 				error = "the JSON must contain an object";
 			} else {
 				tree = json->get_data();
 			}
-		} else if (format == ResourceTextSerializer::FORMAT_INI || format == ResourceTextSerializer::FORMAT_MAX) {
-			err = INI::parse_tree(text, tree, error);
+		} else if (format == TextValues::FORMAT_INI || format == TextValues::FORMAT_MAX) {
+			err = ResourceTreeMapper::parse_ini_tree(text, tree, error);
 		} else {
-			// XML, TOML, YAML: the format reads the resource, the tree is taken from it. These files hold all values
-			// (see save()), so every value of the tree is present in the file.
-			const ResourceTextSerializer::Options read_options = ResourceTextSerializer::get_default_options();
-			Ref<Resource> parsed;
-			err = ResourceTextSerializer::parse_format(format, text, type_name, read_options, parsed, error);
-			if (err == OK) {
-				err = ResourceTextSerializer::encode_resource(parsed, read_options, true, tree, error);
+			// XML, TOML, YAML: the format gives the tree of the file. A value the file does not hold keeps its default.
+			if (format == TextValues::FORMAT_XML) {
+				Variant values;
+				err = ResourceTreeMapper::read_xml_tree(text, values, error);
+				tree = values;
+			} else {
+				Variant values;
+				err = TextValues::read(format, text, values, error);
+				if (err == OK && values.get_type() != Variant::DICTIONARY) {
+					err = ERR_INVALID_DATA;
+					error = "the file must hold one mapping of keys";
+				} else {
+					tree = values;
+				}
 			}
 		}
 		if (err == OK) {
@@ -1290,7 +1301,7 @@ Error SettingsServer::load() {
 					present.push_back(key);
 				}
 			}
-			err = ResourceTextSerializer::decode_resource(tree, decode_type, loaded, error);
+			err = ResourceTreeMapper::decode_resource(tree, decode_type, loaded, error);
 		}
 	}
 	if (err == OK && loaded.is_valid()) {
@@ -1346,8 +1357,8 @@ Error SettingsServer::save() {
 	// While a confirmation is pending, the confirmed state is saved.
 	const Ref<Resource> data = confirmation_active ? confirmation_backup : applied;
 
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
-	const ResourceTextSerializer::Format format = _get_format_for_path(path);
+	ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
+	const TextValues::Format format = _get_format_for_path(path);
 	String text;
 	String error;
 	Error err = OK;
@@ -1356,12 +1367,12 @@ Error SettingsServer::save() {
 	if (storage.is_null()) {
 		err = ERR_INVALID_DATA;
 		error = "the settings can't be converted to their storage form";
-	} else if (format == ResourceTextSerializer::FORMAT_CSV) {
-		err = CSV::write_resource(storage, options, text, error);
+	} else if (format == TextValues::FORMAT_CSV) {
+		err = ResourceTreeMapper::write_csv(storage, options, text, error);
 	} else {
 		Ref<Resource> copy = storage == data ? data->duplicate(false) : storage;
 		copy->set_meta(META_SETTINGS_VERSION, get_format_version());
-		const bool tree_format = format == ResourceTextSerializer::FORMAT_JSON || format == ResourceTextSerializer::FORMAT_INI || format == ResourceTextSerializer::FORMAT_MAX;
+		const bool tree_format = format == TextValues::FORMAT_JSON || format == TextValues::FORMAT_INI || format == TextValues::FORMAT_MAX;
 		// Only JSON and INI are read back as a tree with the missing values taken from the defaults.
 		if (tree_format && bool(_get_project_setting(SETTING_ONLY_CHANGED, true))) {
 			// The serializer compares a value with its default by `==`, which compares the resources of a list by
@@ -1378,14 +1389,20 @@ Error SettingsServer::save() {
 			}
 			options.defaults = compared_defaults;
 		}
-		if (format == ResourceTextSerializer::FORMAT_JSON) {
-			err = JSON::write_resource(copy, options, text, error);
+		if (format == TextValues::FORMAT_JSON) {
+			err = ResourceTreeMapper::write_json(copy, options, text, error);
 		} else if (tree_format) {
 			// Plain INI: players and other tools can edit it.
 			options.ini_plain_values = true;
-			err = INI::write_resource(copy, options, text, error);
+			err = ResourceTreeMapper::write_ini(copy, options, text, error);
 		} else {
-			err = ResourceTextSerializer::write_format(format, copy, options, text, error);
+			Dictionary tree;
+			err = ResourceTreeMapper::encode_resource(copy, options, true, tree, error);
+			if (err == OK && format == TextValues::FORMAT_XML) {
+				err = ResourceTreeMapper::write_xml_tree(tree, options.indent, text, error);
+			} else if (err == OK) {
+				err = TextValues::write(format, tree, options.indent, text, error);
+			}
 		}
 	}
 	String message;
@@ -1577,6 +1594,12 @@ void SettingsServer::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("confirmation_requested", PropertyInfo(Variant::FLOAT, "timeout_sec")));
 	ADD_SIGNAL(MethodInfo("confirmation_finished", PropertyInfo(Variant::BOOL, "kept")));
 	ADD_SIGNAL(MethodInfo("restart_required", PropertyInfo(Variant::PACKED_STRING_ARRAY, "names")));
+
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_JSON);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_INI);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_CSV);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_XML);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_TOML);
 
 	BIND_ENUM_CONSTANT(APPLY_MODE_IMMEDIATE);
 	BIND_ENUM_CONSTANT(APPLY_MODE_MANUAL);

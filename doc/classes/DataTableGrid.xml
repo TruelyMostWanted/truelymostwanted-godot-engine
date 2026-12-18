@@ -429,6 +429,15 @@
 				Emitted once per paste ([kbd]Ctrl + V[/kbd]) with every changed cell: the table row, the column and the new value (of the column type) at the same index. Cells that are read-only, unchanged or do not convert are left out. With [member commit_edits], the table already holds the values; without it, the owner applies them, for example as one undo step.
 			</description>
 		</signal>
+		<signal name="cells_refused">
+			<param index="0" name="rows" type="PackedInt32Array" />
+			<param index="1" name="columns" type="PackedInt32Array" />
+			<param index="2" name="texts" type="PackedStringArray" />
+			<param index="3" name="message" type="String" />
+			<description>
+				Emitted when a typed or pasted text is no value of its column type, for example [code]abc[/code] in an [int] column. Those cells keep their values; a paste still takes the values that fit. [param message] says why in one sentence (the first refused text, its column and type, and how many were left out), ready to show to the user.
+			</description>
+		</signal>
 		<signal name="column_edit_requested">
 			<param index="0" name="column" type="int" />
 			<param index="1" name="action" type="int" />
@@ -485,6 +494,11 @@
 		<signal name="selection_changed">
 			<description>
 				Emitted when the selected rows or cells, or the selected cell, changed.
+			</description>
+		</signal>
+		<signal name="sort_changed">
+			<description>
+				Emitted when [member sort_column] or [member sort_order] changed, by a click on a column title, the column menu or code. The rows of [member table] keep their order; only the view is sorted.
 			</description>
 		</signal>
 	</signals>
@@ -555,7 +569,7 @@
 			Text color of the cells.
 		</theme_item>
 		<theme_item name="font_disabled_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 0.5)">
-			Color of the row numbers, the type names in the titles and the dash of absent cells.
+			Color of the row numbers and the dash of absent cells.
 		</theme_item>
 		<theme_item name="font_selected_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
 			Text color of selected cells.
@@ -566,8 +580,17 @@
 		<theme_item name="row_header_duplicate_color" data_type="color" type="Color" default="Color(1, 0.45, 0.4, 1)">
 			Text color of a key in the row header that an earlier row uses already.
 		</theme_item>
+		<theme_item name="row_stripe_color" data_type="color" type="Color" default="Color(0, 0, 0, 0)">
+			Background of every second row. Transparent: the rows have no stripes.
+		</theme_item>
 		<theme_item name="title_button_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
 			Text color of the column titles.
+		</theme_item>
+		<theme_item name="title_invalid_color" data_type="color" type="Color" default="Color(1, 0.45, 0.4, 1)">
+			Text color of the column title editor while the typed name is empty or used by another column.
+		</theme_item>
+		<theme_item name="title_type_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 0.5)">
+			Color of the type names and the small second text in the titles.
 		</theme_item>
 		<theme_item name="h_separation" data_type="constant" type="int" default="4">
 			Horizontal space between the text and the edges of a cell.
@@ -577,6 +600,9 @@
 		</theme_item>
 		<theme_item name="v_separation" data_type="constant" type="int" default="4">
 			Vertical space added to the text height of a row.
+		</theme_item>
+		<theme_item name="absent_font" data_type="font" type="Font">
+			Font of absent cells (the dash or the absent text), for example an italic font. Empty: the font of the cells.
 		</theme_item>
 		<theme_item name="font" data_type="font" type="Font">
 			Font of the cells and row numbers.

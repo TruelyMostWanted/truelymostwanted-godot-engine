@@ -35,11 +35,14 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/error/error_macros.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_array.h"
+#include "core/io/data_table_reader.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
-#include "core/io/serializer_options.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
+#include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For yaml, toml.
 
@@ -279,10 +282,59 @@ struct ErrorCollector {
 	~ErrorCollector() { remove_error_handler(&handler); }
 };
 
+// Property names as C# classes declare them.
+class ArrayTestPascalCost : public Resource {
+	GDCLASS(ArrayTestPascalCost, Resource);
+
+	int unit_price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_unit_price", "value"), &ArrayTestPascalCost::set_unit_price);
+		ClassDB::bind_method(D_METHOD("get_unit_price"), &ArrayTestPascalCost::get_unit_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "UnitPrice"), "set_unit_price", "get_unit_price");
+	}
+
+public:
+	void set_unit_price(int p_value) { unit_price = p_value; }
+	int get_unit_price() const { return unit_price; }
+};
+
+class ArrayTestPascal : public Resource {
+	GDCLASS(ArrayTestPascal, Resource);
+
+	String item_name = "unnamed";
+	int hp = 10;
+	Ref<ArrayTestPascalCost> base_cost;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &ArrayTestPascal::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &ArrayTestPascal::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &ArrayTestPascal::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &ArrayTestPascal::get_hp);
+		ClassDB::bind_method(D_METHOD("set_base_cost", "value"), &ArrayTestPascal::set_base_cost);
+		ClassDB::bind_method(D_METHOD("get_base_cost"), &ArrayTestPascal::get_base_cost);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "ItemName"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "Hp"), "set_hp", "get_hp");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "BaseCost", PROPERTY_HINT_RESOURCE_TYPE, "ArrayTestPascalCost"), "set_base_cost", "get_base_cost");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_hp(int p_value) { hp = p_value; }
+	int get_hp() const { return hp; }
+	void set_base_cost(const Ref<ArrayTestPascalCost> &p_value) { base_cost = p_value; }
+	Ref<ArrayTestPascalCost> get_base_cost() const { return base_cost; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(ArrayTestItem);
+		GDREGISTER_CLASS(ArrayTestPascalCost);
+		GDREGISTER_CLASS(ArrayTestPascal);
 		GDREGISTER_CLASS(ArrayTestCapped);
 		GDREGISTER_CLASS(ArrayTestCondition);
 		GDREGISTER_CLASS(ArrayTestEliteCondition);
@@ -424,53 +476,6 @@ TEST_CASE("[DataTable][Array] An array that is neither typed with a class nor re
 	ERR_PRINT_ON;
 }
 
-TEST_CASE("[DataTable][Array] save_array and load_array round trip in every core format") {
-	const TypedArray<ArrayTestItem> items = make_items();
-	for (const char *extension : { "json", "csv", "ini", "xml" }) {
-		INFO(extension);
-		const String path = String("user://test_data_table_array.") + extension;
-		REQUIRE(DataTable::save_array(items, path) == OK);
-		TypedArray<ArrayTestItem> back;
-		REQUIRE(DataTable::load_array(path, back) == OK);
-		check_items(back);
-	}
-	// The same file as a table.
-	const Ref<DataTable> table = DataTable::load_table("user://test_data_table_array.csv");
-	REQUIRE(table.is_valid());
-	CHECK(table->get_row_count() == 3);
-	CHECK(FileAccess::get_file_as_string("user://test_data_table_array.csv").begins_with("item_name,hp,price,offset\n"));
-}
-
-TEST_CASE("[DataTable][Array] load_array of records infers the types") {
-	TypedArray<Dictionary> records;
-	records.push_back(Dictionary{ { "Id", 1 }, { "Name", "knight" } });
-	records.push_back(Dictionary{ { "Id", 2 }, { "Name", "mage" } });
-	for (const char *extension : { "csv", "json" }) {
-		INFO(extension);
-		const String path = String("user://test_data_table_array_records.") + extension;
-		REQUIRE(DataTable::save_array(records, path) == OK);
-		TypedArray<Dictionary> back;
-		REQUIRE(DataTable::load_array(path, back) == OK);
-		REQUIRE(back.size() == 2);
-		CHECK(Dictionary(back[1]) == Dictionary{ { "Id", 2 }, { "Name", "mage" } });
-	}
-}
-
-TEST_CASE("[DataTable][Array] Records with keys that are no strings are kept") {
-	TypedArray<Dictionary> records;
-	Dictionary record;
-	record["Id"] = 1;
-	record[5] = "five";
-	records.push_back(record);
-	const Ref<DataTable> table = DataTable::create_from_array(records);
-	REQUIRE(table.is_valid());
-	const int column = table->find_column("5");
-	REQUIRE(column != -1);
-	CHECK(table->get_cell(0, column) == "five");
-	REQUIRE(DataTable::save_array(records, "user://test_data_table_array_keys.json") == OK);
-	CHECK(FileAccess::get_file_as_string("user://test_data_table_array_keys.json").contains("\"5\": \"five\""));
-}
-
 TEST_CASE("[DataTable][Array] A file never sets the script or the internals of a resource") {
 	register_test_classes();
 	Ref<DataTable> table;
@@ -509,15 +514,6 @@ TEST_CASE("[DataTable][Array] A setter that adjusts a value is accepted silently
 	CHECK(errors.messages.size() == 0);
 }
 
-TEST_CASE("[DataTable][Array] Errors leave the target untouched") {
-	TypedArray<ArrayTestItem> items = make_items();
-	ERR_PRINT_OFF;
-	CHECK(DataTable::load_array("user://test_data_table_array_missing.json", items) != OK);
-	CHECK(DataTable::load_array("user://test_data_table_array.unknown", items) == ERR_FILE_UNRECOGNIZED);
-	ERR_PRINT_ON;
-	CHECK(items.size() == 3);
-}
-
 static Ref<RowTestItem> make_row(int p_id, const String &p_name, int p_type, int p_rarity) {
 	Ref<RowTestItem> item;
 	item.instantiate();
@@ -545,122 +541,6 @@ static TypedArray<RowTestItem> make_rows() {
 	return rows;
 }
 
-TEST_CASE("[DataTable][Array] load_array fills every field of an item class in every format") {
-	const TypedArray<RowTestItem> rows = make_rows();
-	LocalVector<String> extensions = { "json", "csv", "ini", "xml", "gdtable" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
-	for (const String &extension : extensions) {
-		INFO(extension);
-		const String path = "user://test_data_table_rows." + extension;
-		REQUIRE(DataTable::save_array(rows, path) == OK);
-		TypedArray<RowTestItem> back;
-		ErrorCollector errors;
-		REQUIRE(DataTable::load_array(path, back) == OK);
-		CHECK(errors.messages.size() == 0);
-		REQUIRE(back.size() == 3);
-		for (int i = 0; i < 3; i++) {
-			const Ref<RowTestItem> expected = rows[i];
-			const Ref<RowTestItem> item = back[i];
-			REQUIRE(item.is_valid());
-			CHECK(item->get_id() == expected->get_id());
-			CHECK(item->get_item_name() == expected->get_item_name());
-			CHECK(item->get_description() == expected->get_description());
-			CHECK(item->get_item_level() == expected->get_item_level());
-			CHECK(item->get_buy_price() == expected->get_buy_price());
-			CHECK(item->get_sell_price() == expected->get_sell_price());
-			CHECK(item->get_required_level() == expected->get_required_level());
-			CHECK(item->get_item_type() == expected->get_item_type());
-			CHECK(item->get_rarity() == expected->get_rarity());
-			CHECK(item->get_max_stack_size() == expected->get_max_stack_size());
-			CHECK(item->get_tradable() == expected->get_tradable());
-			CHECK(item->get_weight() == expected->get_weight());
-		}
-	}
-}
-
-TEST_CASE("[DataTable][Array] Enums are read by name, by value and by any spelling") {
-	register_test_classes();
-	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_enums.csv", FileAccess::WRITE);
-	REQUIRE(file.is_valid());
-	file->store_string("id,item_type,rarity\n1,ARMOR,rare\n2,potion,Epic\n3,2,5\n4,Unknown,Common\n");
-	file.unref();
-	TypedArray<RowTestItem> items;
-	Ref<DataTableValidation> validation;
-	validation.instantiate();
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_enums.csv", items, Ref<SerializerOptions>(), validation) == OK);
-	REQUIRE(items.size() == 4);
-	CHECK(Ref<RowTestItem>(items[0])->get_item_type() == 1);
-	CHECK(Ref<RowTestItem>(items[0])->get_rarity() == 5); // Explicit value in the hint.
-	CHECK(Ref<RowTestItem>(items[1])->get_item_type() == 2);
-	CHECK(Ref<RowTestItem>(items[1])->get_rarity() == 6);
-	CHECK(Ref<RowTestItem>(items[2])->get_item_type() == 2);
-	CHECK(Ref<RowTestItem>(items[2])->get_rarity() == 5);
-	CHECK(Ref<RowTestItem>(items[3])->get_item_type() == 0); // A name that is no member keeps the default.
-	CHECK(Ref<RowTestItem>(items[3])->get_rarity() == 0);
-	bool found_mismatch = false;
-	for (int i = 0; i < validation->get_issue_count(); i++) {
-		found_mismatch = found_mismatch || (validation->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_TYPE_MISMATCH && validation->get_issue_column_name(i) == "item_type" && validation->get_issue_row(i) == 3);
-	}
-	CHECK(found_mismatch);
-}
-
-TEST_CASE("[DataTable][Array] Missing and extra columns go into the validation and print nothing") {
-	register_test_classes();
-	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_columns.csv", FileAccess::WRITE);
-	REQUIRE(file.is_valid());
-	file->store_string("id,item_name,color\n7,Axe,red\n");
-	file.unref();
-	TypedArray<RowTestItem> items;
-	Ref<DataTableValidation> validation;
-	validation.instantiate();
-	{
-		ErrorCollector errors;
-		REQUIRE(DataTable::load_array("user://test_data_table_rows_columns.csv", items, Ref<SerializerOptions>(), validation) == OK);
-		CHECK(errors.messages.size() == 0);
-	}
-	REQUIRE(items.size() == 1);
-	CHECK(Ref<RowTestItem>(items[0])->get_id() == 7);
-	CHECK(Ref<RowTestItem>(items[0])->get_weight() == 0.5); // Missing column: the default.
-	int unknown = 0;
-	int missing = 0;
-	for (int i = 0; i < validation->get_issue_count(); i++) {
-		unknown += validation->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_UNKNOWN_COLUMN && validation->get_issue_column_name(i) == "color";
-		missing += validation->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_MISSING_COLUMN;
-	}
-	CHECK(unknown == 1);
-	CHECK(missing == 10); // Twelve properties, two in the file.
-	// Without a validation the extra column is a warning, the missing ones are silent.
-	TypedArray<RowTestItem> again;
-	ErrorCollector warnings;
-	ERR_PRINT_OFF;
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_columns.csv", again) == OK);
-	ERR_PRINT_ON;
-	CHECK(warnings.messages.size() == 1);
-}
-
-TEST_CASE("[DataTable][Array] Typed cells honor the setter of the property") {
-	register_test_classes();
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("capped", Variant::INT);
-	table->add_row(Dictionary{ { "capped", 50 } });
-	table->add_row(Dictionary{ { "capped", 500 } });
-	table->add_row(Dictionary{ { "capped", 600 } });
-	REQUIRE(table->save("user://test_data_table_rows_capped.gdtable") == OK);
-	TypedArray<ArrayTestCapped> items;
-	ErrorCollector errors;
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_capped.gdtable", items) == OK);
-	REQUIRE(items.size() == 3);
-	CHECK(Ref<ArrayTestCapped>(items[0])->get_capped() == 50);
-	CHECK(Ref<ArrayTestCapped>(items[1])->get_capped() == 100); // The setter ran.
-	CHECK(errors.messages.size() == 0);
-}
-
 TEST_CASE("[DataTable][Array] DataTableArrayIndex finds elements by key and follows changes") {
 	TypedArray<RowTestItem> rows = make_rows();
 	const Ref<DataTableArrayIndex> index = DataTableArrayIndex::create(rows, "id");
@@ -681,50 +561,6 @@ TEST_CASE("[DataTable][Array] DataTableArrayIndex finds elements by key and foll
 	TypedArray<int> numbers;
 	CHECK(DataTableArrayIndex::create(numbers, "id").is_null());
 	ERR_PRINT_ON;
-}
-
-TEST_CASE("[DataTable][Array] A setter that returns a value does not write through a null return") {
-	register_test_classes();
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("count", Variant::INT);
-	table->add_row(Dictionary{ { "count", 5 } });
-	REQUIRE(table->save("user://test_data_table_rows_returning.gdtable") == OK);
-	TypedArray<ArrayTestReturning> items;
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_returning.gdtable", items) == OK);
-	REQUIRE(items.size() == 1);
-	CHECK(Ref<ArrayTestReturning>(items[0])->get_count() == 5);
-}
-
-TEST_CASE("[DataTable][Array] Enum names that are the same after normalizing keep the first and warn") {
-	register_test_classes();
-	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_enum.csv", FileAccess::WRITE);
-	REQUIRE(file.is_valid());
-	file->store_string("kind\nab\n");
-	file.unref();
-	TypedArray<ArrayTestReturning> items;
-	ErrorCollector errors;
-	ERR_PRINT_OFF;
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_enum.csv", items) == OK);
-	ERR_PRINT_ON;
-	REQUIRE(items.size() == 1);
-	CHECK(Ref<ArrayTestReturning>(items[0])->get_kind() == 0); // "A_B" is the first.
-	CHECK(errors.messages.size() == 1);
-}
-
-TEST_CASE("[DataTable][Array] The validation is ignored for Dictionary targets") {
-	Ref<FileAccess> file = FileAccess::open("user://test_data_table_rows_records.csv", FileAccess::WRITE);
-	REQUIRE(file.is_valid());
-	file->store_string("id,name\n1,Axe\n");
-	file.unref();
-	TypedArray<Dictionary> records;
-	Ref<DataTableValidation> validation;
-	validation.instantiate();
-	ErrorCollector errors;
-	REQUIRE(DataTable::load_array("user://test_data_table_rows_records.csv", records, Ref<SerializerOptions>(), validation) == OK);
-	CHECK(records.size() == 1);
-	CHECK(validation->get_issue_count() == 0);
-	CHECK(errors.messages.size() == 0);
 }
 
 TEST_CASE("[DataTable][Array] DataTableArrayIndex ignores null and empty keys") {
@@ -793,36 +629,6 @@ static void check_achievements(const Array &p_achievements) {
 	CHECK(condition->get_next().is_null());
 }
 
-TEST_CASE("[DataTable][Array] Sub-resources are written as data and external resources as their path") {
-	PathGuard icon;
-	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
-	LocalVector<String> extensions = { "json", "ini", "csv", "xml" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
-	for (const String &extension : extensions) {
-		INFO(extension);
-		const String path = "user://test_data_table_achievements." + extension;
-		REQUIRE(DataTable::save_array(achievements, path) == OK);
-		const String text = FileAccess::get_file_as_string(path);
-		CHECK(text.contains(ACHIEVEMENT_ICON));
-		CHECK(text.contains("kills"));
-		CHECK_FALSE(text.contains(ICON_SECRET)); // The fields of a resource in a file are not written, only its path.
-		CHECK_FALSE(text.contains("Object("));
-		CHECK_FALSE(text.contains("<ArrayTestCondition"));
-		CHECK_FALSE(text.contains(".ctex"));
-		TypedArray<ArrayTestAchievement> back;
-		REQUIRE(DataTable::load_array(path, back) == OK);
-		check_achievements(back);
-	}
-	const String json = FileAccess::get_file_as_string("user://test_data_table_achievements.json");
-	CHECK(json.contains("\"amount\""));
-	CHECK(json.contains("\"kind\""));
-}
-
 TEST_CASE("[DataTable][Array] Create Table keeps sub-resources as records and external resources as paths") {
 	PathGuard icon;
 	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
@@ -843,41 +649,6 @@ TEST_CASE("[DataTable][Array] Create Table keeps sub-resources as records and ex
 	check_achievements(back);
 }
 
-TEST_CASE("[DataTable][Array] A subclass and a null element of a sub-resource array come back as they were") {
-	PathGuard icon;
-	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
-	const Ref<ArrayTestAchievement> achievement = achievements[0];
-	Ref<ArrayTestEliteCondition> elite;
-	elite.instantiate();
-	elite->set_kind("boss");
-	elite->set_rank(3);
-	TypedArray<ArrayTestCondition> conditions = achievement->get_conditions();
-	conditions.insert(0, elite);
-	conditions.insert(1, Variant());
-	achievement->set_conditions(conditions);
-	for (const char *extension : { "json", "ini" }) {
-		INFO(extension);
-		const String path = String("user://test_data_table_achievements_sub.") + extension;
-		REQUIRE(DataTable::save_array(achievements, path) == OK);
-		TypedArray<ArrayTestAchievement> back;
-		ErrorCollector errors;
-		REQUIRE(DataTable::load_array(path, back) == OK);
-		CHECK(errors.messages.size() == 0);
-		REQUIRE(back.size() == 1);
-		const TypedArray<ArrayTestCondition> back_conditions = Ref<ArrayTestAchievement>(back[0])->get_conditions();
-		REQUIRE(back_conditions.size() == 3);
-		const Ref<ArrayTestEliteCondition> back_elite = back_conditions[0];
-		REQUIRE(back_elite.is_valid());
-		CHECK(back_elite->get_kind() == "boss");
-		CHECK(back_elite->get_rank() == 3);
-		CHECK(back_conditions[1].get_type() == Variant::NIL);
-		const Ref<ArrayTestCondition> base = back_conditions[2];
-		REQUIRE(base.is_valid());
-		CHECK(base->get_class() == "ArrayTestCondition");
-		CHECK(base->get_kind() == "kills");
-	}
-}
-
 TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one warning") {
 	PathGuard icon;
 	const TypedArray<ArrayTestAchievement> achievements = make_achievements(icon);
@@ -885,7 +656,9 @@ TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one w
 	condition->set_next(condition);
 	{
 		ErrorCollector errors;
+		ERR_PRINT_OFF;
 		const Ref<DataTable> table = DataTable::create_from_array(achievements);
+		ERR_PRINT_ON;
 		CHECK(table.is_valid());
 		int cuts = 0;
 		for (const String &message : errors.messages) {
@@ -896,200 +669,139 @@ TEST_CASE("[DataTable][Array] A sub-resource that holds itself is cut with one w
 	condition->set_next(Ref<Resource>()); // Free the cycle.
 }
 
-// How an element holds a resource in the mixed-column cases: none, a resource in a file, a built-in resource.
-enum MixedForm {
-	MIXED_NULL,
-	MIXED_FILE,
-	MIXED_EMBEDDED,
-};
-
-static const MixedForm MIXED_CASES[][4] = {
-	{ MIXED_FILE, MIXED_FILE, MIXED_FILE, MIXED_FILE },
-	{ MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_EMBEDDED },
-	{ MIXED_FILE, MIXED_EMBEDDED, MIXED_EMBEDDED, MIXED_FILE },
-	{ MIXED_EMBEDDED, MIXED_FILE, MIXED_FILE, MIXED_EMBEDDED },
-	{ MIXED_NULL, MIXED_EMBEDDED, MIXED_FILE, MIXED_NULL },
-	{ MIXED_NULL, MIXED_EMBEDDED, MIXED_NULL, MIXED_EMBEDDED },
-};
-static const char *MIXED_CASE_NAMES[] = { "all in files", "all built in", "file first", "built-in first", "nulls, mixed", "nulls, built in" };
-
-// The resource of row `p_row`: a built-in condition holds the resource in a file as its own `next` in odd rows.
-static Ref<Resource> make_mixed_value(MixedForm p_form, int p_row, const Ref<Resource> &p_file) {
-	if (p_form == MIXED_FILE) {
-		return p_file;
+static TypedArray<ArrayTestPascal> make_pascal_items() {
+	register_test_classes();
+	TypedArray<ArrayTestPascal> items;
+	for (int i = 0; i < 2; i++) {
+		Ref<ArrayTestPascalCost> cost;
+		cost.instantiate();
+		cost->set_unit_price(5 + i);
+		Ref<ArrayTestPascal> item;
+		item.instantiate();
+		item->set_item_name(i == 0 ? "Sword" : "Shield");
+		item->set_hp(40 + i);
+		item->set_base_cost(cost);
+		items.push_back(item);
 	}
-	if (p_form == MIXED_NULL) {
-		return Ref<Resource>();
-	}
-	Ref<ArrayTestCondition> embedded;
-	embedded.instantiate();
-	embedded->set_kind(vformat("embedded-%d", p_row));
-	embedded->set_amount(10 + p_row);
-	if (p_row % 2 == 1) {
-		embedded->set_next(p_file);
-	}
-	return embedded;
+	return items;
 }
 
-static void check_mixed_value(const Ref<Resource> &p_value, MixedForm p_form, int p_row) {
-	INFO("row ", p_row);
-	if (p_form == MIXED_NULL) {
-		CHECK(p_value.is_null());
-		return;
+static PackedStringArray get_column_names(const Ref<DataTable> &p_table) {
+	PackedStringArray names;
+	for (int i = 0; i < p_table->get_column_count(); i++) {
+		names.push_back(p_table->get_column_name(i));
 	}
-	REQUIRE(p_value.is_valid());
-	if (p_form == MIXED_FILE) {
-		CHECK(p_value->get_path() == ACHIEVEMENT_ICON);
-		return;
-	}
-	const Ref<ArrayTestCondition> embedded = p_value;
-	REQUIRE(embedded.is_valid());
-	CHECK(embedded->is_built_in());
-	CHECK(embedded->get_class() == "ArrayTestCondition");
-	CHECK(embedded->get_kind() == vformat("embedded-%d", p_row));
-	CHECK(embedded->get_amount() == 10 + p_row);
-	if (p_row % 2 == 1) {
-		REQUIRE(embedded->get_next().is_valid());
-		CHECK(embedded->get_next()->get_path() == ACHIEVEMENT_ICON);
-	} else {
-		CHECK(embedded->get_next().is_null());
-	}
+	return names;
 }
 
-// Rows of conditions (`next` is declared as the class of its resources: CSV and INI flatten it when all are built in)
-// and of achievements (`icon` is declared as Resource: never flattened).
-static void make_mixed_rows(const MixedForm *p_forms, const Ref<Resource> &p_file, TypedArray<ArrayTestCondition> &r_conditions, TypedArray<ArrayTestAchievement> &r_achievements) {
-	for (int row = 0; row < 4; row++) {
-		Ref<ArrayTestCondition> condition;
-		condition.instantiate();
-		condition->set_kind(vformat("row-%d", row));
-		condition->set_next(make_mixed_value(p_forms[row], row, p_file));
-		r_conditions.push_back(condition);
-		Ref<ArrayTestAchievement> achievement;
-		achievement.instantiate();
-		achievement->set_title(vformat("row-%d", row));
-		achievement->set_icon(make_mixed_value(p_forms[row], row, p_file));
-		r_achievements.push_back(achievement);
-	}
-}
+TEST_CASE("[DataTable][Array] Properties in PascalCase are columns in snake_case and back") {
+	const TypedArray<ArrayTestPascal> items = make_pascal_items();
+	const Ref<DataTable> table = DataTable::create_from_array(items);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "item_name", "hp", "base_cost" }));
+	CHECK(table->get_cell(1, 0) == Variant("Shield"));
+	CHECK(table->get_cell(1, 1) == Variant(41));
+	CHECK(table->has_cell(0, 2));
 
-static void check_mixed_rows(const MixedForm *p_forms, const Array &p_conditions, const Array &p_achievements) {
-	REQUIRE(p_conditions.size() == 4);
-	REQUIRE(p_achievements.size() == 4);
-	for (int row = 0; row < 4; row++) {
-		const Ref<ArrayTestCondition> condition = p_conditions[row];
-		REQUIRE(condition.is_valid());
-		CHECK(condition->get_kind() == vformat("row-%d", row));
-		check_mixed_value(condition->get_next(), p_forms[row], row);
-		const Ref<ArrayTestAchievement> achievement = p_achievements[row];
-		REQUIRE(achievement.is_valid());
-		CHECK(achievement->get_title() == vformat("row-%d", row));
-		check_mixed_value(achievement->get_icon(), p_forms[row], row);
-	}
-}
-
-TEST_CASE("[DataTable][Array] A column of resources in files and built-in ones keeps each cell in its own form") {
-	PathGuard file;
-	make_achievements(file); // The resource in a file.
-	LocalVector<String> extensions = { "json", "csv", "ini", "cfg", "xml" };
-#ifdef MODULE_YAML_ENABLED
-	extensions.push_back("yaml");
-#endif
-#ifdef MODULE_TOML_ENABLED
-	extensions.push_back("toml");
-#endif
-	for (int index = 0; index < int(sizeof(MIXED_CASES) / sizeof(MIXED_CASES[0])); index++) {
-		INFO(MIXED_CASE_NAMES[index]);
-		const MixedForm *forms = MIXED_CASES[index];
-		TypedArray<ArrayTestCondition> conditions;
-		TypedArray<ArrayTestAchievement> achievements;
-		make_mixed_rows(forms, file.resource, conditions, achievements);
-		for (const String &extension : extensions) {
-			INFO(extension);
-			const String conditions_path = "user://test_data_table_mixed_conditions." + extension;
-			const String achievements_path = "user://test_data_table_mixed_achievements." + extension;
-			REQUIRE(DataTable::save_array(conditions, conditions_path) == OK);
-			REQUIRE(DataTable::save_array(achievements, achievements_path) == OK);
-			for (const String &path : { conditions_path, achievements_path }) {
-				const String text = FileAccess::get_file_as_string(path);
-				CHECK_FALSE(text.contains(ICON_SECRET)); // A resource in a file is only its path, never its fields.
-				CHECK_FALSE(text.contains("res://{"));
-			}
-			TypedArray<ArrayTestCondition> back_conditions;
-			TypedArray<ArrayTestAchievement> back_achievements;
-			ErrorCollector errors;
-			REQUIRE(DataTable::load_array(conditions_path, back_conditions) == OK);
-			REQUIRE(DataTable::load_array(achievements_path, back_achievements) == OK);
-			CHECK(errors.messages.size() == 0);
-			check_mixed_rows(forms, back_conditions, back_achievements);
-		}
-		// The DataTable: Create Table and back, in every nested mode.
-		for (const SerializerOptions::NestedLayout mode : { SerializerOptions::NESTED_DEFAULT, SerializerOptions::NESTED_FLATTEN, SerializerOptions::NESTED_OBJECT, SerializerOptions::NESTED_PATH }) {
-			INFO("DataTable, nested mode ", int(mode));
-			Ref<SerializerOptions> options;
-			options.instantiate();
-			options->set_nested_mode(mode);
-			const Ref<DataTable> conditions_table = DataTable::create_from_array(conditions, Ref<DataTableSchema>(), options);
-			const Ref<DataTable> achievements_table = DataTable::create_from_array(achievements, Ref<DataTableSchema>(), options);
-			REQUIRE(conditions_table.is_valid());
-			REQUIRE(achievements_table.is_valid());
-			TypedArray<ArrayTestCondition> back_conditions;
-			TypedArray<ArrayTestAchievement> back_achievements;
-			ErrorCollector errors;
-			CHECK(conditions_table->fill_array(back_conditions) == OK);
-			CHECK(achievements_table->fill_array(back_achievements) == OK);
-			CHECK(errors.messages.size() == 0);
-			check_mixed_rows(forms, back_conditions, back_achievements);
-		}
-	}
-}
-
-TEST_CASE("[DataTable][Array] A record written as the text of a path column is read back as the resource") {
-	// Files written before the fix: a built-in resource in a column of paths, as record text.
-	PathGuard file;
-	make_achievements(file);
-	Ref<FileAccess> csv = FileAccess::open("user://test_data_table_mixed_old.csv", FileAccess::WRITE);
-	REQUIRE(csv.is_valid());
-	csv->store_string("title,icon\nfirst,res://array_test_icon.tres\nsecond,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"embedded-1\"\", \"\"amount\"\": 11, \"\"next\"\": \"\"res://array_test_icon.tres\"\" }\"\n");
-	csv.unref();
-	TypedArray<ArrayTestAchievement> back;
-	ErrorCollector errors;
-	REQUIRE(DataTable::load_array("user://test_data_table_mixed_old.csv", back) == OK);
-	CHECK(errors.messages.size() == 0);
+	TypedArray<ArrayTestPascal> back;
+	REQUIRE(table->fill_array(back) == OK);
 	REQUIRE(back.size() == 2);
-	check_mixed_value(Ref<ArrayTestAchievement>(back[0])->get_icon(), MIXED_FILE, 0);
-	check_mixed_value(Ref<ArrayTestAchievement>(back[1])->get_icon(), MIXED_EMBEDDED, 1);
+	const Ref<ArrayTestPascal> shield = back[1];
+	CHECK(shield->get_item_name() == "Shield");
+	CHECK(shield->get_hp() == 41);
+	REQUIRE(shield->get_base_cost().is_valid());
+	CHECK(shield->get_base_cost()->get_unit_price() == 6);
+
+	const TypedArray<ArrayTestPascal> none;
+	CHECK(get_column_names(DataTable::create_from_array(none)) == PackedStringArray({ "item_name", "hp", "base_cost" }));
+	CHECK(Ref<ArrayTestPascal>(DataTableArrayIndex::create(items, "item_name")->get_by_key("Shield")) == Ref<ArrayTestPascal>(items[1]));
 }
 
-TEST_CASE("[DataTable][Array] A path inside a record that does not load or is of another class leaves the field null with a warning") {
-	PathGuard file;
-	make_achievements(file);
-	PathGuard other;
-	other.resource = make_item("other", 1, 1.0);
-	other.resource->set_path("res://array_test_other_item.tres", true);
-	Ref<FileAccess> csv = FileAccess::open("user://test_data_table_record_paths.csv", FileAccess::WRITE);
-	REQUIRE(csv.is_valid());
-	csv->store_string("title,icon\n"
-					  "missing,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"a\"\", \"\"next\"\": \"\"res://array_test_missing.tres\"\" }\"\n"
-					  "other,\"{ \"\"$type\"\": \"\"ArrayTestCondition\"\", \"\"kind\"\": \"\"b\"\", \"\"next\"\": \"\"res://array_test_other_item.tres\"\" }\"\n");
-	csv.unref();
-	TypedArray<ArrayTestAchievement> back;
-	ErrorCollector errors;
-	REQUIRE(DataTable::load_array("user://test_data_table_record_paths.csv", back) == OK);
+TEST_CASE("[DataTable][Array] The options give the name case and the selection of PascalCase properties") {
+	const TypedArray<ArrayTestPascal> items = make_pascal_items();
+	Ref<DataMapperOptions> options;
+	options.instantiate();
+	options->set_name_case(DataMapperOptions::NAME_CASE_AS_DECLARED);
+	Ref<DataTable> table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "ItemName", "Hp", "BaseCost" }));
+	CHECK(table->get_cell(0, 0) == Variant("Sword"));
+	options->set_name_case(DataMapperOptions::NAME_CASE_CAMEL);
+	table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+	CHECK(get_column_names(table) == PackedStringArray({ "itemName", "hp", "baseCost" }));
+	TypedArray<ArrayTestPascal> back;
+	REQUIRE(table->fill_array(back) == OK);
 	REQUIRE(back.size() == 2);
-	const char *kinds[] = { "a", "b" };
-	for (int row = 0; row < 2; row++) {
-		INFO("row ", row);
-		const Ref<ArrayTestCondition> icon = Ref<ArrayTestAchievement>(back[row])->get_icon();
-		REQUIRE(icon.is_valid()); // The record is kept; only its field is left out.
-		CHECK(icon->get_kind() == kinds[row]);
-		CHECK(icon->get_next().is_null());
+	CHECK(Ref<ArrayTestPascal>(back[0])->get_item_name() == "Sword");
+
+	// The selection takes the declared name and every other case form; the columns keep the name case.
+	options->set_name_case(DataMapperOptions::NAME_CASE_SNAKE);
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	options->set_selection(selection);
+	for (const char *name : { "ItemName", "item_name", "itemName" }) {
+		selection->set_properties(PackedStringArray({ name, "BaseCost.UnitPrice" }));
+		table = DataTable::create_from_array(items, Ref<DataLayout>(), options);
+		REQUIRE(table.is_valid());
+		CHECK(get_column_names(table) == PackedStringArray({ "item_name", "base_cost.unit_price" }));
+		CHECK(table->get_cell(1, 0) == Variant("Shield"));
+		CHECK(table->get_cell(1, 1) == Variant(6));
 	}
-	int warnings = 0;
-	for (const String &message : errors.messages) {
-		warnings += message.contains("The column \"icon\": 2 cells");
-	}
-	CHECK(warnings == 1);
+	TypedArray<ArrayTestPascal> nested;
+	REQUIRE(table->fill_array(nested) == OK);
+	REQUIRE(nested.size() == 2);
+	REQUIRE(Ref<ArrayTestPascal>(nested[1])->get_base_cost().is_valid());
+	CHECK(Ref<ArrayTestPascal>(nested[1])->get_base_cost()->get_unit_price() == 6);
+
+	// A layout of the caller names the columns.
+	const Ref<DataLayout> layout = DataLayout::create_from_record(Dictionary{ { "item_name", "" }, { "hp", 1 } });
+	table = DataTable::create_from_array(items, layout);
+	REQUIRE(table.is_valid());
+	CHECK(get_column_names(table) == PackedStringArray({ "item_name", "hp" }));
+	CHECK(table->get_cell(1, 1) == Variant(41));
+	CHECK(table->get_cell(0, 0) == Variant("Sword"));
+}
+
+static bool stop_at_shield(Object *p_target) {
+	return String(p_target->get("ItemName")) == "Shield";
+}
+
+TEST_CASE("[DataTable][Array] A file fills objects with properties in PascalCase") {
+	const Ref<DataTable> table = DataTable::create_from_array(make_pascal_items());
+	REQUIRE(table.is_valid());
+	const String path = TestUtils::get_temp_path("pascal.gdtable");
+	REQUIRE(table->save(path) == OK);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	Ref<ArrayTestPascal> item;
+	item.instantiate();
+	CHECK(reader->read_object(item.ptr()) == OK);
+	CHECK(item->get_item_name() == "Sword");
+	CHECK(item->get_hp() == 40);
+	// Another class in the same reader finds its own properties.
+	Ref<ArrayTestItem> snake;
+	snake.instantiate();
+	CHECK(reader->read_object(snake.ptr()) == OK);
+	CHECK(snake->get_item_name() == "Shield");
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->read_each_into(item.ptr(), callable_mp_static(&stop_at_shield)) == 2);
+	CHECK(item->get_item_name() == "Shield");
+	reader->close();
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestDataTableArray
+
+TEST_CASE("[DataTable][Array] Records with keys that are no strings are kept") {
+	TypedArray<Dictionary> records;
+	Dictionary record;
+	record["Id"] = 1;
+	record[5] = "five";
+	records.push_back(record);
+	const Ref<DataTable> table = DataTable::create_from_array(records);
+	REQUIRE(table.is_valid());
+	const int column = table->find_column("5");
+	REQUIRE(column != -1);
+	CHECK(table->get_cell(0, column) == "five");
+}
