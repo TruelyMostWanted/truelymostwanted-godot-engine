@@ -87,6 +87,9 @@ public:
 	PackedStringArray get_column_names() const { return column_names; }
 	String get_separator() const { return String::chr(separator); }
 	Variant read_record();
+	// C++ only (the row cursor): the cells of the next record in the order of the columns (a short line has fewer), valid until
+	// the next read. Null at the end or on an error, as read_record().
+	const LocalVector<String> *read_cells();
 	Array read_records(int p_count);
 	bool is_eof();
 	int get_line() const { return record_line; }

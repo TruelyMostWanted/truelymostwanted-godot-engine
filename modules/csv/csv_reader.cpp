@@ -318,28 +318,36 @@ Ref<CSVReader> CSVReader::open_text(const String &p_text, const Ref<CSVOptions> 
 	return reader;
 }
 
-Variant CSVReader::read_record() {
+const LocalVector<String> *CSVReader::read_cells() {
 	if (!opened || eof) {
-		return Variant();
+		return nullptr;
 	}
 	LocalVector<String> &cells = row_cells;
 	const int state = _read_cells(cells);
 	if (state <= 0) {
 		eof = true;
-		return Variant();
+		return nullptr;
 	}
 	if (cells.size() > uint32_t(column_names.size())) {
 		_fail(ERR_INVALID_DATA, vformat("The line has %d cells but there are %d columns.", int(cells.size()), column_names.size()), record_line, 0);
-		return Variant();
+		return nullptr;
 	}
 	if (cells.size() < uint32_t(column_names.size())) {
 		if (short_records++ == 0) {
 			first_short_line = record_line;
 		}
 	}
+	return &cells;
+}
+
+Variant CSVReader::read_record() {
+	const LocalVector<String> *cells = read_cells();
+	if (cells == nullptr) {
+		return Variant();
+	}
 	Dictionary record;
-	for (uint32_t i = 0; i < cells.size(); i++) {
-		record[column_names[i]] = cells[i];
+	for (uint32_t i = 0; i < cells->size(); i++) {
+		record[column_names[i]] = (*cells)[i];
 	}
 	return record;
 }
