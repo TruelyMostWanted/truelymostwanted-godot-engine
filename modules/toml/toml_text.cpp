@@ -31,6 +31,7 @@
 #include "toml_text.h"
 
 #include "core/io/data_mapper.h"
+#include "core/io/key_cache.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "core/string/char_utils.h"
@@ -63,9 +64,7 @@ struct TOMLTextParser {
 	HashSet<const void *> closed;
 	// Arrays created by [[header]].
 	HashSet<const void *> table_arrays;
-	// Bare keys read before, shared by every table that has the key.
-	LocalVector<String> key_cache;
-	int key_hint = 0;
+	KeyCache key_cache; // The bare keys.
 
 	char32_t peek(int p_offset = 0) const {
 		const int at = pos + p_offset;
@@ -164,7 +163,6 @@ struct TOMLTextParser {
 		return p_c == 0 || p_c == ' ' || p_c == '\t' || p_c == '\r' || p_c == '\n' || p_c == ',' || p_c == ']' || p_c == '}' || p_c == '#';
 	}
 
-	String bare_key(int p_start, int p_length);
 	bool parse(const String &p_text);
 	bool parse_header();
 	bool parse_key(LocalVector<String> &r_parts);
@@ -184,24 +182,6 @@ struct TOMLTextParser {
 	bool parse_number(const String &p_token, Variant &r_value);
 	int read_digits(int p_count);
 };
-
-// A bare key as a String; the keys of the first tables are kept and shared by the later ones.
-String TOMLTextParser::bare_key(int p_start, int p_length) {
-	const int count = key_cache.size();
-	for (int n = 0; n < count; n++) {
-		const int at = (key_hint + n) % count;
-		const String &key = key_cache[at];
-		if (key.length() == p_length && memcmp(key.ptr(), src + p_start, size_t(p_length) * sizeof(char32_t)) == 0) {
-			key_hint = at + 1;
-			return key;
-		}
-	}
-	String key = String::utf32(Span(src + p_start, p_length));
-	if (count < 64 && p_length <= 64) {
-		key_cache.push_back(key);
-	}
-	return key;
-}
 
 bool TOMLTextParser::parse(const String &p_text) {
 	src = p_text.ptr();
@@ -409,7 +389,7 @@ bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
 		const int key_end = pos;
 		skip_ws();
 		if (peek() == '=') {
-			const String key = bare_key(key_start, key_end - key_start);
+			const String key = key_cache.get(src + key_start, key_end - key_start, [&]() { return String::utf32(Span(src + key_start, key_end - key_start)); });
 			advance();
 			skip_ws();
 			Variant value;

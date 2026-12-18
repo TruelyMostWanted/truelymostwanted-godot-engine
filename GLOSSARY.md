@@ -269,6 +269,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### L
 
+**KeyCache** (#913): internal C++ helper, the keys a text reader (INI, JSON, TOML, YAML) read last as shared `String`s, so a key that every record has is built once. 256 places by hash: the time per key does not grow with the number of different keys. File: `core/io/key_cache.h`.
+
 **LanguageSettings** / **LanguageSettingsServer** (#357): settings domain for the game's locale and the locale channels `interface`, `audio`, `subtitles` (empty = same as language, #357). Files: `servers/settings/language_settings*.*`. Wiki: [Language-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Language-Settings).
 
 **Load request** (`LoadRequest`, #467 (concept), #488, #489, #490): one `RefCounted` request for everything that loads: resources with their dependencies (`add_resource()`), the files of a `FilesManifest` (`add_manifest()`), `Preloads` into the `ResourceDatabase` (`add_preloads()`), scenes built in slices (`add_scene()`, `get_node()`), many instances added in slices (`add_spawn()`, `setup(node, index)`) and custom steps of the game (`add_custom()`, `complete_unit()`); a step is again a `LoadRequest`. Files: `scene/main/load_request.*`, `scene/main/load_request_observer.*`. Wiki: [Class-LoadRequest](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-LoadRequest).

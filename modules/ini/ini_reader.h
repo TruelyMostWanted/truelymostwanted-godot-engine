@@ -34,6 +34,7 @@
 
 #include "core/io/data_result.h"
 #include "core/io/ini_text.h"
+#include "core/io/key_cache.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_set.h"
 
@@ -66,12 +67,6 @@ class INIReader : public RefCounted {
 	int record_count = 0;
 	String last_label;
 
-	// A key read before: the bytes decide equality, the String is shared by every entry of that key.
-	struct KeyEntry {
-		String key;
-		LocalVector<uint8_t> bytes;
-	};
-	static constexpr uint32_t KEY_CACHE_SIZE = 64;
 	// What the fast path made of a line that holds only ASCII.
 	enum FastKind {
 		FAST_NONE, // Anything else: the general path reads the line.
@@ -86,13 +81,10 @@ class INIReader : public RefCounted {
 		int64_t value_length = 0;
 	};
 
-	LocalVector<KeyEntry *> key_cache;
-	uint32_t key_hint = 0;
+	KeyCache key_cache;
 
 	static FastKind _classify_fast(const uint8_t *p_line, int64_t p_length, FastLine &r_fast);
 	static String _ascii_string(const uint8_t *p_bytes, int64_t p_length);
-	const String &_key_string(const uint8_t *p_bytes, int64_t p_length, String &r_scratch);
-	void _clear_keys();
 
 	void _fail(Error p_error, const String &p_message, int p_line);
 	void _warn(int p_line, const String &p_message);

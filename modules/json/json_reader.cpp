@@ -136,75 +136,49 @@ bool JSONReader::_parse_key(String &r_key) {
 	if (!_take_plain_string(bytes, length)) {
 		return _parse_string(r_key);
 	}
-	const uint32_t count = key_cache.size();
-	for (uint32_t n = 0; n < count; n++) {
-		uint32_t at = key_hint + n;
-		if (at >= count) {
-			at -= count;
-		}
-		const KeyEntry *entry = key_cache[at];
-		if (entry->bytes.size() == uint32_t(length) && memcmp(entry->bytes.ptr(), bytes, length) == 0) {
-			key_hint = at + 1;
-			r_key = entry->key;
-			return true;
-		}
-	}
-	r_key = String::utf8((const char *)bytes, length);
-	if (count < KEY_CACHE_SIZE && length <= 64) {
-		KeyEntry *entry = memnew(KeyEntry);
-		entry->key = r_key;
-		entry->bytes.resize(length);
-		memcpy(entry->bytes.ptr(), bytes, length);
-		key_cache.push_back(entry);
-	}
+	r_key = key_cache.get(bytes, length, [&]() { return String::utf8((const char *)bytes, length); });
 	return true;
 }
 
-// The entry of a key for a row: the cached one, a new cached one, or one that lives until the next row (the cache is full).
-JSONReader::KeyEntry *JSONReader::_key_entry(const uint8_t *p_bytes, int p_length) {
-	const uint32_t count = key_cache.size();
-	for (uint32_t n = 0; n < count; n++) {
-		uint32_t at = key_hint + n;
-		if (at >= count) {
-			at -= count;
-		}
-		KeyEntry *entry = key_cache[at];
-		if (entry->bytes.size() == uint32_t(p_length) && memcmp(entry->bytes.ptr(), p_bytes, p_length) == 0) {
-			key_hint = at + 1;
-			if (entry->name.is_empty()) {
-				entry->name = StringName(entry->key); // A key that _parse_key() cached.
+JSONReader::RowKey *JSONReader::_row_key(const uint8_t *p_bytes, int p_length) {
+	if (row_key_next < row_key_order.size()) {
+		RowKey *expected = row_key_order[row_key_next];
+		if (expected->key.length() == p_length) {
+			const char32_t *key = expected->key.ptr();
+			int i = 0;
+			while (i < p_length && p_bytes[i] < 0x80 && key[i] == p_bytes[i]) {
+				i++;
 			}
-			return entry;
+			if (i == p_length) {
+				row_key_next++;
+				return expected;
+			}
 		}
 	}
-	for (KeyEntry *entry : row_keys) {
-		if (entry->bytes.size() == uint32_t(p_length) && memcmp(entry->bytes.ptr(), p_bytes, p_length) == 0) {
-			return entry;
-		}
+	return _row_key(String::utf8((const char *)p_bytes, p_length));
+}
+
+JSONReader::RowKey *JSONReader::_row_key(const String &p_key) {
+	RowKey **found = row_keys.getptr(p_key);
+	RowKey *entry = found ? *found : nullptr;
+	if (entry == nullptr) {
+		entry = memnew(RowKey);
+		entry->key = p_key;
+		entry->name = p_key;
+		entry->order = row_key_order.size();
+		row_keys.insert(p_key, entry);
+		row_key_order.push_back(entry);
 	}
-	KeyEntry *entry = memnew(KeyEntry);
-	entry->key = String::utf8((const char *)p_bytes, p_length);
-	entry->name = StringName(entry->key);
-	entry->bytes.resize(p_length);
-	memcpy(entry->bytes.ptr(), p_bytes, p_length);
-	if (count < KEY_CACHE_SIZE && p_length <= 64) {
-		key_cache.push_back(entry);
-	} else {
-		row_keys.push_back(entry);
-	}
+	row_key_next = entry->order + 1;
 	return entry;
 }
 
 void JSONReader::_clear_keys() {
-	for (KeyEntry *entry : key_cache) {
+	for (RowKey *entry : row_key_order) {
 		memdelete(entry);
 	}
-	for (KeyEntry *entry : row_keys) {
-		memdelete(entry);
-	}
-	key_cache.clear();
+	row_key_order.clear();
 	row_keys.clear();
-	key_hint = 0;
 }
 
 bool JSONReader::_parse_string(String &r_string) {
@@ -966,7 +940,7 @@ int JSONReader::_take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<
 		return 0;
 	}
 	const int delimiter = *at++;
-	KeyEntry *entry = _key_entry(key, key_length);
+	RowKey *entry = _row_key(key, key_length);
 	if (entry->stamp == row_stamp) {
 		return 0; // Twice in the object: with a warning.
 	}
@@ -1017,19 +991,11 @@ bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector
 		if (_peek() != '"') {
 			return _fail(ERR_PARSE_ERROR, "Expected a key in double quotes.");
 		}
-		String general_key;
-		const uint8_t *bytes = nullptr;
-		int length = 0;
-		CharString general_bytes;
-		if (!_take_plain_string(bytes, length)) {
-			if (!_parse_string(general_key)) {
-				return false;
-			}
-			general_bytes = general_key.utf8();
-			bytes = (const uint8_t *)general_bytes.get_data();
-			length = general_bytes.length();
+		String key;
+		if (!_parse_string(key)) {
+			return false;
 		}
-		KeyEntry *entry = _key_entry(bytes, length);
+		RowKey *entry = _row_key(key);
 		if (!_expect(':')) {
 			return false;
 		}
@@ -1076,10 +1042,10 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 	if (!opened || eof || error != OK || mode != MODE_LIST) {
 		return 0;
 	}
-	for (KeyEntry *entry : row_keys) {
-		memdelete(entry);
+	if (row_key_order.size() > MAX_ROW_KEYS) {
+		_clear_keys();
 	}
-	row_keys.clear();
+	row_key_next = 0;
 	row_stamp++;
 	record_start = window.get_position();
 	if (!_skip_space()) {
@@ -1151,6 +1117,7 @@ Ref<DataResult> JSONReader::get_result() const {
 
 void JSONReader::close() {
 	_clear_keys();
+	key_cache.clear();
 	window.close();
 	opened = false;
 	eof = true;

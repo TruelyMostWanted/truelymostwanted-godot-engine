@@ -202,40 +202,6 @@ String INIReader::_ascii_string(const uint8_t *p_bytes, int64_t p_length) {
 	return text;
 }
 
-// The String of a key; the keys of the first records are kept and found again by their bytes, in the order they came.
-const String &INIReader::_key_string(const uint8_t *p_bytes, int64_t p_length, String &r_scratch) {
-	const uint32_t count = key_cache.size();
-	for (uint32_t n = 0; n < count; n++) {
-		uint32_t at = key_hint + n;
-		if (at >= count) {
-			at -= count;
-		}
-		const KeyEntry *entry = key_cache[at];
-		if (entry->bytes.size() == p_length && memcmp(entry->bytes.ptr(), p_bytes, p_length) == 0) {
-			key_hint = at + 1;
-			return entry->key;
-		}
-	}
-	r_scratch = _ascii_string(p_bytes, p_length);
-	if (count < KEY_CACHE_SIZE && p_length <= 64) {
-		KeyEntry *entry = memnew(KeyEntry);
-		entry->key = r_scratch;
-		entry->bytes.resize(p_length);
-		memcpy(entry->bytes.ptr(), p_bytes, p_length);
-		key_cache.push_back(entry);
-		return entry->key;
-	}
-	return r_scratch;
-}
-
-void INIReader::_clear_keys() {
-	for (KeyEntry *entry : key_cache) {
-		memdelete(entry);
-	}
-	key_cache.clear();
-	key_hint = 0;
-}
-
 bool INIReader::_next_record(Dictionary &r_record) {
 	if (!opened || (eof && !has_pending) || error != OK) {
 		return false;
@@ -292,8 +258,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 			} else {
 				continue;
 			}
-			String scratch;
-			const String &key = _key_string(fast.key, fast.key_length, scratch);
+			const String key = key_cache.get(fast.key, fast.key_length, [&]() { return _ascii_string(fast.key, fast.key_length); });
 			const int before = target->size();
 			Variant &slot = (*target)[key];
 			if (target->size() > before) {
@@ -512,7 +477,7 @@ void INIReader::close() {
 	eof = true;
 	has_pending = false;
 	labels.clear();
-	_clear_keys();
+	key_cache.clear();
 }
 
 void INIReader::_bind_methods() {

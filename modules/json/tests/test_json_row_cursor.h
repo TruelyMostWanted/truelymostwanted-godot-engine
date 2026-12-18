@@ -314,6 +314,80 @@ TEST_CASE("[JSONReader][RowCursor] Typed cells at every place of the chunk borde
 	}
 }
 
+TEST_CASE("[JSONReader][RowCursor] An empty key and keys that are equal after decoding") {
+	Error error = OK;
+	// No column can have an empty name: its cells go into the last column before, as with append_chunk().
+	Ref<DataTable> table = read_both_ways("[{\"a\":1,\"\":2},{\"a\":5}]", 100, Ref<DataLayout>(), Dictionary(), error);
+	CHECK(error == ERR_FILE_EOF);
+	REQUIRE(table->get_row_count() == 2);
+	CHECK(table->get_cell(0, 0) == Variant(2));
+	CHECK(table->get_cell(1, 0) == Variant(5));
+	table->add_row();
+	CHECK_FALSE(table->has_cell(2, 0));
+	for (const char *text : { "[{\"\":1},{\"\":2}]", "[{\"a\":\"x\",\"\":\"longer\"},{\"a\":\"y\"},{\"\":\"z\"}]", "[{\"a\":1,\"\":2.5},{\"a\":5}]" }) {
+		INFO(text);
+		read_both_ways(text, 100, Ref<DataLayout>(), Dictionary(), error);
+		read_both_ways(text, 1, Ref<DataLayout>(), Dictionary(), error);
+	}
+
+	Ref<JSONReader> reader = JSONReader::open_text("[{\"\":1},{\"\":2},{\"\":3,\"\":4}]");
+	const Array records = reader->read_records(3);
+	REQUIRE(records.size() == 3);
+	CHECK(Dictionary(records[1])[""] == Variant(2));
+	CHECK(Dictionary(records[2])[""] == Variant(4));
+	LocalVector<JSONReader::RowEntry> entries;
+	LocalVector<char> texts;
+	Variant other;
+	reader = JSONReader::open_text("[{\"\":1},{\"\":\"\"},{\"\\u0061\":1,\"a\":2}]");
+	for (int i = 0; i < 3; i++) {
+		REQUIRE(reader->read_row_entries(entries, other, &texts) == 1);
+		REQUIRE(entries.size() == 1); // The escaped `a` is the plain one.
+	}
+	CHECK(entries[0].value == Variant(2));
+	CHECK(reader->get_result()->get_warnings().size() == 1);
+
+	// FF and FE are both U+FFFD: one key, the last value (null) wins.
+	const char bytes[] = "[{\"\xFF\":1,\"\xFE\":null}]";
+	PackedByteArray data;
+	data.resize(sizeof(bytes) - 1);
+	memcpy(data.ptrw(), bytes, sizeof(bytes) - 1);
+	const JSONRowFile file(data);
+	ERR_PRINT_OFF;
+	reader = JSONReader::open(file.path);
+	REQUIRE(reader->read_row_entries(entries, other, &texts) == 1);
+	ERR_PRINT_ON;
+	REQUIRE(entries.size() == 1);
+	CHECK_FALSE(entries[0].is_text);
+	CHECK(entries[0].value == Variant());
+	CHECK(reader->get_result()->get_warnings().size() == 1);
+}
+
+TEST_CASE("[JSONReader][RowCursor] Rows with many keys, in other orders and next to nested objects") {
+	String text = "[";
+	for (int row = 0; row < 6; row++) {
+		text += row == 0 ? "{" : ",{";
+		text += vformat("\"id\":%d,\"nested\":{", row);
+		for (int i = 0; i < 100; i++) {
+			text += vformat("%s\"n%d\":%d", i == 0 ? "" : ",", row * 100 + i, i);
+		}
+		text += "}";
+		for (int i = 0; i < 300; i++) {
+			const int key = row % 2 == 0 ? i : 299 - i;
+			if (key % 7 != row) {
+				text += vformat(",\"k%d\":%d", key, key * 10 + row);
+			}
+		}
+		text += "}";
+	}
+	Error error = OK;
+	const Ref<DataTable> table = read_both_ways(text + "]", 4, Ref<DataLayout>(), Dictionary(), error);
+	CHECK(error == ERR_FILE_EOF);
+	REQUIRE(table->get_row_count() == 6);
+	CHECK(table->get_column_count() == 302);
+	CHECK(table->get_cell(3, table->find_column("k299")) == Variant(2993));
+	CHECK_FALSE(table->has_cell(5, table->find_column("k299")));
+}
+
 TEST_CASE("[JSONReader] An error after entries read in one run has the line, column and key of the value") {
 	LocalVector<JSONReader::RowEntry> entries;
 	LocalVector<char> texts;

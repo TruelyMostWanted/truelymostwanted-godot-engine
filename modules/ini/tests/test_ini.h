@@ -584,4 +584,23 @@ TEST_CASE("[INI] Invalid UTF-8 in a line reads like Godot reads it") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[INIReader] Records with more keys than the key cache holds") {
+	String text;
+	for (int row = 0; row < 3; row++) {
+		text += vformat("[r%d]\n", row);
+		for (int i = 0; i < 1000; i++) {
+			text += vformat("key%d=%d\n", i, i + row);
+		}
+	}
+	Ref<INIReader> reader = INIReader::open_text(text);
+	const Array records = reader->read_records(10);
+	REQUIRE(records.size() == 3);
+	for (int row = 0; row < 3; row++) {
+		const Dictionary record = records[row];
+		REQUIRE(record.size() == 1000);
+		CHECK(String(record["key999"]) == itos(999 + row));
+		CHECK(String(record["key0"]) == itos(row));
+	}
+}
+
 } // namespace TestINI

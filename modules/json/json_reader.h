@@ -33,8 +33,10 @@
 #include "json_options.h"
 
 #include "core/io/data_result.h"
+#include "core/io/key_cache.h"
 #include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
@@ -90,21 +92,21 @@ private:
 	int64_t byte_size = 0;
 	// The key whose value is being read (a local of _parse_value()), for the variable of an error and a warning.
 	const String *current_key = nullptr;
-	// A key read before: the bytes decide equality, the String is shared by every object that has the key.
-	struct KeyEntry {
+	KeyCache key_cache;
+	// A key of the rows read by read_row_entries(), kept for the rows that follow.
+	struct RowKey {
 		String key;
 		StringName name;
-		LocalVector<uint8_t> bytes;
-		// The record that last had the key (RowEntries::stamp) and the place of its entry in the row.
+		// The row that last had the key (`row_stamp`) and the place of its entry there.
 		uint32_t stamp = 0;
 		uint32_t index = 0;
+		uint32_t order = 0; // The place in `row_key_order`.
 		int column = -1;
 	};
-	static constexpr uint32_t KEY_CACHE_SIZE = 64;
-	LocalVector<KeyEntry *> key_cache;
-	uint32_t key_hint = 0;
-	// The keys of the row being read that the cache does not hold; freed with the next row.
-	LocalVector<KeyEntry *> row_keys;
+	static constexpr uint32_t MAX_ROW_KEYS = 65536; // With more, the next row starts again without keys.
+	HashMap<String, RowKey *> row_keys;
+	LocalVector<RowKey *> row_key_order;
+	uint32_t row_key_next = 0; // The key expected next: rows mostly have the same keys in the same order.
 	uint32_t row_stamp = 0;
 	LocalVector<uint8_t> scratch;
 
@@ -135,7 +137,8 @@ private:
 	bool _take_plain_string(const uint8_t *&r_bytes, int &r_length);
 	bool _parse_string(String &r_string);
 	bool _parse_key(String &r_key);
-	KeyEntry *_key_entry(const uint8_t *p_bytes, int p_length);
+	RowKey *_row_key(const uint8_t *p_bytes, int p_length);
+	RowKey *_row_key(const String &p_key);
 	int _take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<char> &r_texts);
 	bool _parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector<char> *r_texts);
 	static bool _scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value);

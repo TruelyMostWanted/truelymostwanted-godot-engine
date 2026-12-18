@@ -708,6 +708,8 @@ TEST_CASE("[YAML][EditorDataFormat] A value that cannot be replaced alone is wri
 	CHECK(result->get_error() == OK);
 	CHECK(String(yaml_model(result->get_value()).get_value(PackedStringArray({ "note" }))) == "x");
 }
+#endif // TOOLS_ENABLED
+
 // ---- The parser paths that read a line without general scanning (#913) ----
 
 static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
@@ -807,6 +809,30 @@ TEST_CASE("[YAMLReader] Invalid UTF-8 in a file reads like Godot reads it") {
 	DirAccess::remove_absolute(path);
 }
 
-#endif // TOOLS_ENABLED
+TEST_CASE("[YAMLReader] Records with more keys than the key cache holds, and an empty key") {
+	String text;
+	for (int row = 0; row < 3; row++) {
+		for (int i = 0; i < 1000; i++) {
+			text += vformat("%skey%d: %d\n", i == 0 ? "- " : "  ", i, i + row);
+		}
+	}
+	Ref<YAMLReader> reader = YAMLReader::open_text(text);
+	const Array records = reader->read_records(10);
+	REQUIRE(records.size() == 3);
+	for (int row = 0; row < 3; row++) {
+		const Dictionary record = records[row];
+		REQUIRE(record.size() == 1000);
+		CHECK(String(record["key999"]) == itos(999 + row));
+		CHECK(String(record["key0"]) == itos(row));
+	}
+
+	// The empty key is no plain key the cache keeps.
+	Ref<YAMLReader> empty = YAMLReader::open_text("- \"\": 1\n  a: 2\n- : 3\n  a: 4\n- : 5\n");
+	const Array rows = empty->read_records(5);
+	REQUIRE(rows.size() == 3);
+	CHECK(Dictionary(rows[0])[""] == Variant(1));
+	CHECK(Dictionary(rows[1])[""] == Variant(3));
+	CHECK(Dictionary(rows[2])[""] == Variant(5));
+}
 
 } // namespace TestYAMLModule

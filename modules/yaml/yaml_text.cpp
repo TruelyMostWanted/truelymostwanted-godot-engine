@@ -30,6 +30,7 @@
 
 #include "yaml_text.h"
 
+#include "core/io/key_cache.h"
 #include "core/io/number_text.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
@@ -229,9 +230,7 @@ struct YAMLTextParser {
 	// The last plain mapping key found by check_mapping_key(): where it starts and where its colon is, for parse_key().
 	int key_check_from = -1;
 	int key_check_colon = -1;
-	// Keys read before, shared by every mapping of the same key.
-	LocalVector<String> key_cache;
-	int key_hint = 0;
+	KeyCache key_cache; // The plain keys.
 
 	struct State {
 		int pos = 0;
@@ -402,7 +401,6 @@ struct YAMLTextParser {
 		return fail(vformat("Unexpected '%s' after the value.", String::chr(peek())));
 	}
 
-	String key_string(int p_from, int p_length);
 	bool parse_plain_fast(int p_parent_indent, int &r_from, int &r_length);
 	void resolve_plain_fast(int p_from, int p_length, Variant &r_value);
 	bool parse(const String &p_text);
@@ -431,24 +429,6 @@ struct YAMLTextParser {
 	bool parse_flow_node(int p_parent_indent, Variant &r_value, int p_depth);
 	bool read_plain_flow(String &r_text);
 };
-
-// The key as a String; the keys of the first mappings are kept and shared by the later ones.
-String YAMLTextParser::key_string(int p_from, int p_length) {
-	const int count = key_cache.size();
-	for (int n = 0; n < count; n++) {
-		const int at = (key_hint + n) % count;
-		const String &key = key_cache[at];
-		if (key.length() == p_length && memcmp(key.ptr(), src + p_from, size_t(p_length) * sizeof(char32_t)) == 0) {
-			key_hint = at + 1;
-			return key;
-		}
-	}
-	String key = text.substr(p_from, p_length);
-	if (count < 64 && p_length <= 64) {
-		key_cache.push_back(key);
-	}
-	return key;
-}
 
 bool YAMLTextParser::parse(const String &p_text) {
 	text = p_text.find_char('\r') >= 0 ? p_text.replace("\r\n", "\n").replace("\r", "\n") : p_text;
@@ -649,7 +629,7 @@ bool YAMLTextParser::parse_key(String &r_key, bool &r_plain) {
 			}
 		}
 		pos = stop; // A key holds no line break.
-		r_key = key_string(from, last - from);
+		r_key = key_cache.get(src + from, last - from, [&]() { return text.substr(from, last - from); });
 	} else if (!parse_quoted(r_key)) {
 		return false;
 	}
