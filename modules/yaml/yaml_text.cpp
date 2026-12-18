@@ -30,12 +30,14 @@
 
 #include "yaml_text.h"
 
+#include "core/io/key_cache.h"
 #include "core/io/number_text.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "core/string/char_utils.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 // Nesting limit for reading and writing; keeps the recursion within the small stack of the Web export.
 static constexpr int YAML_MAX_DEPTH = 256;
@@ -225,6 +227,10 @@ struct YAMLTextParser {
 	HashMap<String, Variant> anchors;
 	int64_t anchor_bytes = 0;
 	int64_t copy_bytes = 0;
+	// The last plain mapping key found by check_mapping_key(): where it starts and where its colon is, for parse_key().
+	int key_check_from = -1;
+	int key_check_colon = -1;
+	KeyCache key_cache; // The plain keys.
 
 	struct State {
 		int pos = 0;
@@ -364,9 +370,7 @@ struct YAMLTextParser {
 				advance();
 				continue;
 			}
-			for (int i = 0; i < spaces; i++) {
-				advance();
-			}
+			pos += spaces; // Spaces hold no line break.
 			if (blanks != spaces) {
 				return fail("Tabs can't be used for indentation.");
 			}
@@ -397,6 +401,8 @@ struct YAMLTextParser {
 		return fail(vformat("Unexpected '%s' after the value.", String::chr(peek())));
 	}
 
+	bool parse_plain_fast(int p_parent_indent, int &r_from, int &r_length);
+	void resolve_plain_fast(int p_from, int p_length, Variant &r_value);
 	bool parse(const String &p_text);
 	bool parse_block_node(int p_parent_indent, bool p_allow_sequence_at_parent, Variant &r_value, int p_depth);
 	bool parse_node_at(int p_indent, int p_parent_indent, Variant &r_value, int p_depth);
@@ -425,7 +431,7 @@ struct YAMLTextParser {
 };
 
 bool YAMLTextParser::parse(const String &p_text) {
-	text = p_text.replace("\r\n", "\n").replace("\r", "\n");
+	text = p_text.find_char('\r') >= 0 ? p_text.replace("\r\n", "\n").replace("\r", "\n") : p_text;
 	if (!text.is_empty() && text[0] == 0xFEFF) {
 		text = text.substr(1);
 	}
@@ -589,6 +595,8 @@ bool YAMLTextParser::check_mapping_key(bool &r_is_key) {
 	for (int i = 0; peek(i) != 0 && peek(i) != '\n'; i++) {
 		if (peek(i) == ':' && _is_ws_or_end(peek(i + 1))) {
 			r_is_key = true;
+			key_check_from = pos;
+			key_check_colon = pos + i;
 			return true;
 		}
 		if (peek(i) == '#' && i > 0 && _is_blank(peek(i - 1))) {
@@ -604,13 +612,24 @@ bool YAMLTextParser::parse_key(String &r_key, bool &r_plain) {
 	if (r_plain) {
 		const int from = pos;
 		int last = pos;
-		while (!at_end() && peek() != '\n' && !(peek() == ':' && _is_ws_or_end(peek(1)))) {
-			if (!_is_blank(peek())) {
-				last = pos + 1;
+		int stop = pos;
+		if (key_check_from == pos) {
+			// check_mapping_key() found the colon of this key already.
+			stop = key_check_colon;
+			last = stop;
+			while (last > from && _is_blank(src[last - 1])) {
+				last--;
 			}
-			advance();
+		} else {
+			while (stop < len && src[stop] != '\n' && !(src[stop] == ':' && _is_ws_or_end(stop + 1 < len ? src[stop + 1] : 0))) {
+				if (!_is_blank(src[stop])) {
+					last = stop + 1;
+				}
+				stop++;
+			}
 		}
-		r_key = text.substr(from, last - from);
+		pos = stop; // A key holds no line break.
+		r_key = key_cache.get(src + from, last - from, [&]() { return text.substr(from, last - from); });
 	} else if (!parse_quoted(r_key)) {
 		return false;
 	}
@@ -685,10 +704,12 @@ bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map
 				return false;
 			}
 		} else {
-			if (r_map.has(key)) {
+			const int before = r_map.size();
+			Variant &slot = r_map[key];
+			if (r_map.size() == before) {
 				warn(key_line, vformat("The key \"%s\" is twice in one mapping, the last one wins.", key));
 			}
-			r_map[key] = value;
+			slot = value;
 		}
 
 		int indent = 0;
@@ -888,6 +909,15 @@ bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, i
 	} else if (at_end() || c == '\n' || c == '#') {
 		plain = true; // Empty value.
 	} else {
+		int fast_from = 0;
+		int fast_length = 0;
+		if (parse_plain_fast(p_parent_indent, fast_from, fast_length)) {
+			if (!finish_line()) {
+				return false;
+			}
+			resolve_plain_fast(fast_from, fast_length, r_value);
+			return true;
+		}
 		if (!parse_plain_block(p_parent_indent, scalar)) {
 			return false;
 		}
@@ -897,6 +927,75 @@ bool YAMLTextParser::parse_inline_value(int p_parent_indent, Variant &r_value, i
 		return false;
 	}
 	return apply_scalar(scalar, plain, r_value);
+}
+
+// A plain value on one line that nothing continues: no `:` and `#` in it and a next line that is no continuation. Leaves
+// `pos` at the end of the value, as read_plain_line() does.
+bool YAMLTextParser::parse_plain_fast(int p_parent_indent, int &r_from, int &r_length) {
+	int i = pos;
+	int last = pos;
+	while (i < len && src[i] != '\n') {
+		const char32_t c = src[i];
+		if (c == ':' || c == '#') {
+			return false;
+		}
+		if (!_is_blank(c)) {
+			last = i + 1;
+		}
+		i++;
+	}
+	if (i < len) {
+		int next = i + 1;
+		int spaces = 0;
+		while (next + spaces < len && src[next + spaces] == ' ') {
+			spaces++;
+		}
+		if (next + spaces < len) {
+			const char32_t c = src[next + spaces];
+			if (spaces > p_parent_indent || c == '\t' || c == '\n' || c == '#') {
+				return false;
+			}
+		}
+	}
+	r_from = pos;
+	r_length = last - pos;
+	pos = last;
+	return true;
+}
+
+// What _resolve_plain() makes of the text at `p_from`, without a String for a boolean and an integer of up to 18 digits.
+void YAMLTextParser::resolve_plain_fast(int p_from, int p_length, Variant &r_value) {
+	const char32_t *s = src + p_from;
+	if (p_length == 4 && s[0] == 't' && s[1] == 'r' && s[2] == 'u' && s[3] == 'e') {
+		r_value = true;
+		return;
+	}
+	if (p_length == 5 && s[0] == 'f' && s[1] == 'a' && s[2] == 'l' && s[3] == 's' && s[4] == 'e') {
+		r_value = false;
+		return;
+	}
+	const bool negative = p_length > 0 && s[0] == '-';
+	const int digits = p_length - (negative ? 1 : 0);
+	if (digits >= 1 && digits <= 18) {
+		int64_t value = 0;
+		bool all = true;
+		for (int i = negative ? 1 : 0; i < p_length; i++) {
+			if (s[i] < '0' || s[i] > '9') {
+				all = false;
+				break;
+			}
+			value = value * 10 + (s[i] - '0');
+		}
+		if (all) {
+			r_value = negative ? -value : value;
+			return;
+		}
+	}
+	String warning;
+	_resolve_plain(text.substr(p_from, p_length), r_value, &warning);
+	if (!warning.is_empty()) {
+		warn(line, warning);
+	}
 }
 
 bool YAMLTextParser::read_plain_line(String &r_text) {
@@ -985,6 +1084,18 @@ bool YAMLTextParser::parse_quoted(String &r_text) {
 	const char32_t quote = peek();
 	const int open_line = line;
 	const int open_column = column() + 1;
+	{
+		// A string on one line without escapes is the text between the quotes.
+		int i = pos + 1;
+		while (i < len && src[i] != quote && src[i] != '\n' && !(quote == '"' && src[i] == '\\')) {
+			i++;
+		}
+		if (i < len && src[i] == quote && !(quote == '\'' && i + 1 < len && src[i + 1] == '\'')) {
+			r_text = text.substr(pos + 1, i - pos - 1);
+			pos = i + 1;
+			return true;
+		}
+	}
 	advance();
 	String result;
 	int keep = 0; // Length of `result` without blanks that a line break folds away.

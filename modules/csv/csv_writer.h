@@ -36,6 +36,7 @@
 #include "core/io/file_access.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 
 // Writes flat records as CSV lines (#843). Writes `<path>.tmp` and renames it on close(); a writer freed without close() or
 // after an error deletes the temp file and leaves the old file as it was. One 64 KiB buffer. One thread at a time.
@@ -57,6 +58,8 @@ class CSVWriter : public RefCounted {
 	String newline = "\n";
 	PackedStringArray columns;
 	HashSet<String> column_set;
+	LocalVector<Variant> column_keys; // The columns as keys of a record.
+	LocalVector<const Variant *> record_values; // The values of the record being written, null where it has none.
 	Error error = OK;
 	String message;
 

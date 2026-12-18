@@ -31,6 +31,7 @@
 #include "yaml_reader.h"
 
 #include "core/io/file_access.h"
+#include "core/io/text_load.h"
 #include "core/object/class_db.h"
 
 bool YAMLReader::_fail(Error p_error, const String &p_message) {
@@ -102,7 +103,7 @@ Error YAMLReader::_open(const String &p_path, const String *p_text, const Ref<YA
 			return error;
 		}
 		byte_size = int64_t(file->get_length());
-		text = file->get_as_utf8_string();
+		text = TextLoad::file_as_text(file);
 	}
 	opened = true;
 	YAMLText::ParseResult parsed;

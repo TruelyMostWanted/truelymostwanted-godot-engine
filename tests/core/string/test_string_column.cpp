@@ -186,6 +186,37 @@ TEST_CASE("[StringColumn] write_to() writes the compact layout and does not chan
 	CHECK(empty_copy.is_empty());
 }
 
+TEST_CASE("[StringColumn] Append the rows of another column") {
+	StringColumn more;
+	more.append("cc");
+	more.append("");
+	more.append("d");
+	StringColumn column;
+	column.append_rows(more);
+	column.append_rows(StringColumn());
+	column.append("e");
+	column.append_rows(more);
+	CHECK(column.is_compact());
+	REQUIRE(column.size() == 7);
+	CHECK(column.get(0) == "cc");
+	CHECK(column.get(1).is_empty());
+	CHECK(column.get(3) == "e");
+	CHECK(column.get(4) == "cc");
+	CHECK(column.get(6) == "d");
+
+	// A loose column, as the target and as the source.
+	column.set(1, "longer");
+	REQUIRE_FALSE(column.is_compact());
+	column.append_rows(more);
+	REQUIRE(column.size() == 10);
+	CHECK(column.get(1) == "longer");
+	CHECK(column.get(9) == "d");
+	more.append_rows(column);
+	REQUIRE(more.size() == 13);
+	CHECK(more.get(4) == "longer");
+	CHECK(more.get(12) == "d");
+}
+
 TEST_CASE("[StringColumn] Compact data") {
 	StringColumn column;
 	column.append("one");

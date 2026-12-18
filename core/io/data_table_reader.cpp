@@ -185,12 +185,12 @@ int64_t DataTableReader::get_row_count() const {
 	return cursor ? cursor->get_row_count() : 0;
 }
 
-Error DataTableReader::_read_next(bool p_convert) {
+Error DataTableReader::_read_cursor_row(DataTableRowSink &r_sink) {
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
 	if (cursor->is_eof()) {
 		return ERR_FILE_EOF;
 	}
-	const Error err = cursor->read_row(capture, context);
+	const Error err = cursor->read_row(r_sink, context);
 	if (err != OK) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
 		// Only the cursor closes: the columns stay until the next open(), so the rows read before can still be
@@ -200,32 +200,43 @@ Error DataTableReader::_read_next(bool p_convert) {
 		ERR_FAIL_V_MSG(err, message);
 	}
 	_sync_columns();
-	capture.reserve_columns(names.size());
 	row_index++;
+	return OK;
+}
+
+bool DataTableReader::_convert_cell(int p_column, Variant &r_cell) const {
+	const Variant::Type type = types[p_column];
+	if (!text_cells && !float_numbers && (type == Variant::NIL || type == r_cell.get_type())) {
+		return true; // The cell has the type of its column (binary): nothing to convert.
+	}
+	if (float_numbers && type == Variant::NIL && r_cell.get_type() == Variant::FLOAT && double(r_cell) == Math::floor(double(r_cell)) && Math::abs(double(r_cell)) < 9007199254740992.0) {
+		r_cell = int64_t(double(r_cell));
+		return true;
+	}
+	Variant value;
+	if (!DataTable::convert_read_cell(type, r_cell, text_cells, true, value)) {
+		return false;
+	}
+	r_cell = value;
+	return true;
+}
+
+Error DataTableReader::_read_next(bool p_convert) {
+	const Error err = _read_cursor_row(capture);
+	if (err != OK) {
+		return err;
+	}
+	capture.reserve_columns(names.size());
 	if (!p_convert) {
 		return OK;
 	}
 	refused_texts.clear();
 	refused_texts.resize_initialized(names.size());
-	const bool as_is = !text_cells && !float_numbers;
-	Variant value;
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
-		if (!capture.present[i]) {
-			continue;
-		}
-		const Variant::Type type = types[i];
-		Variant &cell = capture.values[i];
-		if (as_is && (type == Variant::NIL || type == cell.get_type())) {
-			continue; // The cell has the type of its column (binary): nothing to convert.
-		}
-		if (float_numbers && type == Variant::NIL && cell.get_type() == Variant::FLOAT && double(cell) == Math::floor(double(cell)) && Math::abs(double(cell)) < 9007199254740992.0) {
-			cell = int64_t(double(cell));
-		} else if (DataTable::convert_read_cell(type, cell, text_cells, true, value)) {
-			cell = value;
-		} else {
+		if (capture.present[i] && !_convert_cell(i, capture.values[i])) {
 			// Like DataTable.load(): a cell that does not convert to its column type is absent.
 			capture.present[i] = 0;
-			refused_texts[i] = cell.is_string();
+			refused_texts[i] = capture.values[i].is_string();
 		}
 	}
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
@@ -323,11 +334,9 @@ Error DataTableReader::read_chunk(DataTableChunk &r_chunk, int p_max_rows, uint6
 	return is_eof() ? ERR_FILE_EOF : OK;
 }
 
-void DataTableReader::append_chunk(const Ref<DataTable> &p_table, const DataTableChunk &p_chunk) {
-	ERR_FAIL_COND(p_table.is_null());
-	LocalVector<int> table_columns;
-	table_columns.resize(p_chunk.columns.size());
-	for (uint32_t i = 0; i < p_chunk.columns.size(); i++) {
+void DataTableReader::_prepare_columns(const Ref<DataTable> &p_table, uint32_t p_count, LocalVector<int> &r_columns) {
+	r_columns.resize(p_count);
+	for (uint32_t i = 0; i < p_count; i++) {
 		int column = p_table->find_column(names[i]);
 		const Variant::Type type = running_types[i] == Variant::VARIANT_MAX ? Variant::NIL : running_types[i];
 		if (column == -1) {
@@ -339,21 +348,209 @@ void DataTableReader::append_chunk(const Ref<DataTable> &p_table, const DataTabl
 			p_table->set_column_type(column, type);
 			applied_types[i] = running_types[i];
 		}
-		table_columns[i] = column;
+		r_columns[i] = column;
 	}
 	if (p_table->get_row_count() == 0 && p_table->get_key_column() == StringName() && context.key_column != StringName()) {
 		p_table->set_key_column(context.key_column);
 	}
+}
+
+void DataTableReader::append_chunk(const Ref<DataTable> &p_table, const DataTableChunk &p_chunk) {
+	ERR_FAIL_COND(p_table.is_null());
+	LocalVector<int> table_columns;
+	_prepare_columns(p_table, p_chunk.columns.size(), table_columns);
 	p_table->append_chunk(p_chunk, table_columns);
+}
+
+Variant DataTableRowBatch::Cells::get(uint32_t p_row) const {
+	switch (type) {
+		case Variant::INT:
+			return ints[p_row];
+		case Variant::FLOAT:
+			return floats[p_row];
+		case Variant::BOOL:
+			return bools[p_row] != 0;
+		case Variant::STRING:
+			return texts.get(p_row);
+		case Variant::NIL:
+			return values[p_row];
+		default:
+			return Variant();
+	}
+}
+
+void DataTableRowBatch::Cells::_resize_cells(uint32_t p_rows) {
+	switch (type) {
+		case Variant::INT:
+			ints.resize_initialized(p_rows);
+			break;
+		case Variant::FLOAT:
+			floats.resize_initialized(p_rows);
+			break;
+		case Variant::BOOL:
+			bools.resize_initialized(p_rows);
+			break;
+		case Variant::STRING:
+			texts.resize(p_rows);
+			break;
+		case Variant::NIL:
+			values.resize(p_rows);
+			break;
+		default:
+			break;
+	}
+}
+
+void DataTableRowBatch::Cells::resize(uint32_t p_rows) {
+	if (present.size() != p_rows) {
+		_resize_cells(p_rows);
+		present.resize_initialized(p_rows);
+	}
+}
+
+bool DataTableRowBatch::Cells::_start(uint32_t p_row, Variant::Type p_type) {
+	resize(p_row); // The rows between have no cell; a cell that is set again is replaced.
+	if (type == p_type) {
+		return type != Variant::NIL;
+	}
+	if (type == Variant::VARIANT_MAX) {
+		type = p_type;
+		_resize_cells(p_row);
+		return type != Variant::NIL;
+	}
+	if (type != Variant::NIL) {
+		// A cell of another type: every cell keeps its own type from here.
+		values.reserve(p_row + 1);
+		for (uint32_t row = 0; row < p_row; row++) {
+			values.push_back(present[row] ? get(row) : Variant());
+		}
+		type = Variant::NIL;
+		ints.reset();
+		floats.reset();
+		bools.reset();
+		texts.clear();
+	}
+	return false;
+}
+
+void DataTableRowBatch::Cells::set(uint32_t p_row, const Variant &p_value) {
+	const Variant::Type value_type = p_value.get_type();
+	const bool scalar = value_type == Variant::INT || value_type == Variant::FLOAT || value_type == Variant::BOOL || value_type == Variant::STRING;
+	if (!_start(p_row, scalar ? value_type : Variant::NIL)) {
+		values.push_back(p_value);
+	} else if (value_type == Variant::INT) {
+		ints.push_back(p_value.operator int64_t());
+	} else if (value_type == Variant::FLOAT) {
+		floats.push_back(p_value.operator double());
+	} else if (value_type == Variant::BOOL) {
+		bools.push_back(p_value.operator bool() ? 1 : 0);
+	} else if (!texts.append(p_value.operator String())) {
+		texts.append(nullptr, 0); // Over 4 GiB of text in one column.
+	}
+	present.push_back(1);
+}
+
+void DataTableRowBatch::Cells::set_text(uint32_t p_row, const char *p_utf8, uint32_t p_length) {
+	if (!_start(p_row, Variant::STRING)) {
+		values.push_back(String::utf8(p_utf8, p_length));
+	} else if (!texts.append(p_utf8, p_length)) {
+		texts.append(nullptr, 0); // Over 4 GiB of text in one column.
+	}
+	present.push_back(1);
+}
+
+class DataTableReader::BatchSink : public DataTableRowSink {
+	DataTableReader &reader;
+	DataTableRowBatch &batch;
+
+	// A cursor may add a column with its first cell.
+	bool _has_column(int p_column) {
+		if (p_column >= int(batch.columns.size())) {
+			reader._sync_columns();
+			batch.columns.resize(reader.names.size());
+		}
+		return p_column >= 0 && p_column < int(batch.columns.size());
+	}
+
+public:
+	virtual int add_column(const StringName &p_name, Variant::Type p_type) override { return reader.capture.add_column(p_name, p_type); }
+	virtual void add_row() override {}
+
+	virtual void set_cell(int p_column, const Variant &p_value) override {
+		ERR_FAIL_COND(!_has_column(p_column));
+		DataTableRowBatch::Cells &cells = batch.columns[p_column];
+		Variant cell = p_value;
+		if (reader._convert_cell(p_column, cell)) {
+			cells.set(batch.rows, cell);
+		} else {
+			cells.resize(batch.rows); // Like DataTable.load(): a cell that does not convert to its column type is absent.
+		}
+	}
+
+	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) override {
+		ERR_FAIL_COND(!_has_column(p_column));
+		const Variant::Type type = reader.types[p_column];
+		bool plain = type == Variant::STRING || (type == Variant::NIL && !reader.text_cells);
+		for (uint32_t i = 0; i < p_length && plain; i++) {
+			plain = uint8_t(p_utf8[i]) - 1u < 0x7F; // ASCII without NUL: the bytes are the text. String reads the rest, with its checks.
+		}
+		if (plain) {
+			batch.columns[p_column].set_text(batch.rows, p_utf8, p_length);
+		} else {
+			set_cell(p_column, String::utf8(p_utf8, p_length));
+		}
+	}
+
+	BatchSink(DataTableReader &p_reader, DataTableRowBatch &r_batch) :
+			reader(p_reader), batch(r_batch) {}
+};
+
+Error DataTableReader::_read_batch(DataTableRowBatch &r_batch, int p_max_rows, uint64_t p_max_usec) {
+	const uint64_t start = p_max_usec > 0 ? OS::get_singleton()->get_ticks_usec() : 0;
+	BatchSink sink(*this, r_batch);
+	Error err = OK;
+	while (r_batch.rows < p_max_rows) {
+		if (p_max_usec > 0 && (r_batch.rows & 255) == 255 && OS::get_singleton()->get_ticks_usec() - start >= p_max_usec) {
+			break;
+		}
+		err = _read_cursor_row(sink);
+		if (err != OK) {
+			break;
+		}
+		r_batch.rows++;
+	}
+	if (r_batch.rows == 0) {
+		return err;
+	}
+	r_batch.columns.resize(names.size());
+	for (uint32_t i = 0; i < r_batch.columns.size(); i++) {
+		DataTableRowBatch::Cells &cells = r_batch.columns[i];
+		cells.resize(r_batch.rows); // Also drops the cells of a row that failed.
+		if (types[i] != Variant::NIL) {
+			continue;
+		}
+		for (int row = 0; row < r_batch.rows; row++) {
+			if (cells.present[row]) {
+				running_types[i] = widen_type(running_types[i], cells.is_typed() ? cells.type : cells.values[row].get_type());
+				if (cells.is_typed()) {
+					break; // The others have the same type.
+				}
+			}
+		}
+	}
+	return err == OK && is_eof() && r_batch.rows >= p_max_rows ? ERR_FILE_EOF : err;
 }
 
 Error DataTableReader::read_rows(const Ref<DataTable> &p_table, int p_max_rows, int p_max_usec) {
 	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V(p_max_rows <= 0, ERR_INVALID_PARAMETER);
-	DataTableChunk chunk;
-	const Error err = read_chunk(chunk, p_max_rows, uint64_t(MAX(p_max_usec, 0)));
-	if (chunk.rows > 0) {
-		append_chunk(p_table, chunk);
+	ERR_FAIL_NULL_V_MSG(cursor, ERR_UNCONFIGURED, "The DataTableReader is closed.");
+	DataTableRowBatch batch;
+	const Error err = _read_batch(batch, p_max_rows, uint64_t(MAX(p_max_usec, 0)));
+	if (batch.rows > 0) {
+		LocalVector<int> table_columns;
+		_prepare_columns(p_table, batch.columns.size(), table_columns);
+		p_table->append_batch(batch, table_columns);
 	}
 	return err;
 }

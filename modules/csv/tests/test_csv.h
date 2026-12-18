@@ -525,4 +525,158 @@ TEST_CASE("[CSV] The resource of a .tsv file is separated by tabs, the Project S
 	settings->set_setting(CSVOptions::SETTING_SEPARATOR, separator);
 }
 
+// ---- The reader paths that take a whole cell from the chunk (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[CSV] Records across the 64 KiB chunk border read as written") {
+	const String path = TestUtils::get_temp_path("test_csv_chunk.csv");
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "id,name,note,empty,last\r\n";
+		Array expected;
+		for (int i = 0; i < 1500; i++) {
+			// A plain cell, a quoted one, one with a doubled quote, one with a line break, an empty one and a non-ASCII one.
+			text += vformat("%d,%s,\"say \"\"hi\"\" %d\",,\"a\nb\"\r\n", i, String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i), i);
+			Dictionary record;
+			record["id"] = itos(i);
+			record["name"] = String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i);
+			record["note"] = vformat("say \"hi\" %d", i);
+			record["empty"] = "";
+			record["last"] = "a\nb";
+			expected.push_back(record);
+		}
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<CSVReader> reader = CSVReader::open(path);
+		const Array records = reader->read_records(2000);
+		REQUIRE(records.size() == 1500);
+		CHECK(records == expected);
+		CHECK(reader->get_result()->is_ok());
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] An error behind the 64 KiB chunk border keeps its line and column") {
+	const String path = TestUtils::get_temp_path("test_csv_chunk_error.csv");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "id,name\n";
+		int lines = 1;
+		for (int i = 0; i < 6000; i++) {
+			text += vformat("%d,Item %d\n", i, i);
+			lines++;
+		}
+		text += String("x").repeat(offset) + "1,\"ab\"cd\"\n";
+		lines++;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<CSVReader> reader = CSVReader::open(path);
+		reader->read_records(8000);
+		const Ref<DataResult> result = reader->get_result();
+		CHECK(result->get_error() == ERR_PARSE_ERROR);
+		CHECK(result->get_error_line() == lines);
+		CHECK(result->get_error_column() == offset + 7);
+		CHECK(result->get_error_message() == "Text after the closing quote of a cell.");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] Cells at the end of the file and of a chunk, quotes at the end and invalid UTF-8") {
+	Ref<CSVReader> end_plain = CSVReader::open_text("a,b\n1,2");
+	const Array plain = end_plain->read_records(2);
+	REQUIRE(plain.size() == 1);
+	CHECK(Dictionary(plain[0])["b"] == "2");
+	Ref<CSVReader> end_quoted = CSVReader::open_text("a,b\n1,\"2\"");
+	const Array quoted = end_quoted->read_records(2);
+	REQUIRE(quoted.size() == 1);
+	CHECK(Dictionary(quoted[0])["b"] == "2");
+	CHECK(end_quoted->get_result()->is_ok());
+	Ref<CSVReader> unclosed = CSVReader::open_text("a,b\n1,\"2");
+	unclosed->read_records(2);
+	CHECK(unclosed->get_result()->get_error() == ERR_PARSE_ERROR);
+
+	const String path = TestUtils::get_temp_path("test_csv_utf8.csv");
+	const char bytes[] = "v,w\nx\xFF\xC3y,\"calf\xC3\xA9\"\n";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<CSVReader> reader = CSVReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] The writer quotes separators, quotes and line breaks and checks the keys of a record") {
+	Ref<CSVWriter> writer = CSVWriter::open_text();
+	CHECK(writer->write_record(Dictionary{ { "a", "x;y" }, { "b", "say \"hi\"" }, { "c", "one\ntwo" } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "a", "one\rtwo" }, { "b", "end " }, { "c", "," } }) == OK);
+	// Another order of the keys, then missing keys and a null.
+	CHECK(writer->write_record(Dictionary{ { "c", 1.5 }, { "a", true }, { "b", 7 } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "b", Variant() } }) == OK);
+	CHECK(writer->write_record(Dictionary()) == OK);
+	const String expected = "a,b,c\nx;y,\"say \"\"hi\"\"\",\"one\ntwo\"\n\"one\rtwo\",\"end \",\",\"\ntrue,7,1.5\n,,\n,,\n";
+	CHECK(writer->get_text() == expected);
+	// As many keys as columns, one of them unknown; the unknown key is named before a value that is not simple.
+	CHECK(writer->write_record(Dictionary{ { "a", Array{ Dictionary() } }, { "b", 1 }, { "other", 2 } }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message().contains("\"other\""));
+	CHECK(writer->get_text() == expected);
+
+	// Columns of a caller that has one name twice: an unknown key is still found.
+	Ref<CSVWriter> twice = CSVWriter::open_text(Ref<CSVOptions>(), PackedStringArray{ "a", "a" });
+	CHECK(twice->write_record(Dictionary{ { "a", 1 } }) == OK);
+	CHECK(twice->write_record(Dictionary{ { "a", 1 }, { "b", 2 } }) == ERR_INVALID_DATA);
+	CHECK(twice->get_text() == "a,a\n1,1\n");
+
+	// A key that is no text matches a column by its text, but gives no cell.
+	Ref<CSVWriter> number = CSVWriter::open_text();
+	CHECK(number->write_record(Dictionary{ { "1", "x" }, { "b", "y" } }) == OK);
+	CHECK(number->write_record(Dictionary{ { 1, "x" }, { "b", "y" } }) == OK);
+	CHECK(number->get_text() == "1,b\nx,y\n,y\n");
+}
+
+TEST_CASE("[CSV] The writer quotes the separator of its options only") {
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_separator(";");
+	Ref<CSVWriter> writer = CSVWriter::open_text(options);
+	CHECK(writer->write_record(Dictionary{ { "a", "x;y" }, { "b", "x,y" }, { "c", 1 } }) == OK);
+	CHECK(writer->get_text() == "a;b;c\n\"x;y\";x,y;1\n");
+}
+
+TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read one by one") {
+	const String path = TestUtils::get_temp_path("csv_typed_cells.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("i,f,b,s,mixed,empty\n1,1.5,true,x,7,\n007,2,false,,text,\n-3,,true,\"a,b\",1.5,\n");
+	}
+	for (const int step : { 1, 2, 10 }) {
+		Ref<DataTable> tables[2];
+		for (int way = 0; way < 2; way++) {
+			tables[way].instantiate();
+			Ref<DataTableReader> reader;
+			reader.instantiate();
+			REQUIRE(reader->open(path) == OK);
+			while (!reader->is_eof()) {
+				if (way == 0) {
+					reader->read_rows(tables[way], step);
+				} else {
+					DataTableChunk chunk;
+					reader->read_chunk(chunk, step);
+					reader->append_chunk(tables[way], chunk);
+				}
+			}
+		}
+		REQUIRE(tables[0]->get_row_count() == 3);
+		CHECK(tables[0]->get_column_types() == tables[1]->get_column_types());
+		CHECK(tables[0]->get_rows() == tables[1]->get_rows());
+		CHECK(tables[0]->get_column_type(2) == Variant::BOOL);
+		CHECK_FALSE(tables[0]->has_cell(0, 5));
+	}
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestCSV

@@ -65,18 +65,39 @@ int CSVReader::_read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cel
 	record_line = window.line;
 	int64_t record_bytes = 0;
 	LocalVector<uint8_t> buffer;
+	String cell;
 	while (true) {
 		buffer.clear();
 		if (r_cell_columns) {
 			r_cell_columns->push_back(column);
 		}
 		int c = window.peek();
+		bool taken = false;
 		if (c == '"') {
 			const int quote_line = window.line;
 			const int quote_column = column;
 			window.next();
 			column++;
-			while (true) {
+			// A quoted cell without a doubled quote or a line break that lies in the chunk: the run up to the closing quote.
+			{
+				const uint8_t *base = window.chunk.ptr() + window.chunk_position;
+				const int available = window.chunk_length - window.chunk_position;
+				int i = 0;
+				while (i < available && base[i] != '"' && base[i] != '\n') {
+					i++;
+				}
+				if (i + 1 < available && base[i] == '"' && base[i + 1] != '"' && record_bytes + i <= MAX_RECORD_SIZE) {
+					const int next_byte = base[i + 1];
+					if (next_byte == separator || next_byte == '\r' || next_byte == '\n') {
+						cell = i == 0 ? String() : String::utf8((const char *)base, i);
+						window.chunk_position += i + 1;
+						column += i + 1;
+						record_bytes += i;
+						taken = true;
+					}
+				}
+			}
+			while (!taken) {
 				c = window.next();
 				if (c < 0) {
 					_fail(ERR_PARSE_ERROR, "The quoted cell is not closed.", quote_line, quote_column);
@@ -103,13 +124,31 @@ int CSVReader::_read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cel
 					return -1;
 				}
 			}
-			c = window.peek();
-			if (c >= 0 && c != separator && c != '\r' && c != '\n') {
-				_fail(ERR_PARSE_ERROR, "Text after the closing quote of a cell.", window.line, column);
-				return -1;
+			if (!taken) {
+				c = window.peek();
+				if (c >= 0 && c != separator && c != '\r' && c != '\n') {
+					_fail(ERR_PARSE_ERROR, "Text after the closing quote of a cell.", window.line, column);
+					return -1;
+				}
 			}
 		} else {
-			while ((c = window.peek()) >= 0 && c != separator && c != '\r' && c != '\n') {
+			// An unquoted cell that lies in the chunk with its end: the run up to the separator or line break.
+			if (c >= 0) {
+				const uint8_t *base = window.chunk.ptr() + window.chunk_position;
+				const int available = window.chunk_length - window.chunk_position;
+				int i = 0;
+				while (i < available && base[i] != separator && base[i] != '\r' && base[i] != '\n') {
+					i++;
+				}
+				if (i < available && record_bytes + i <= MAX_RECORD_SIZE) {
+					cell = i == 0 ? String() : String::utf8((const char *)base, i);
+					window.chunk_position += i;
+					column += i;
+					record_bytes += i;
+					taken = true;
+				}
+			}
+			while (!taken && (c = window.peek()) >= 0 && c != separator && c != '\r' && c != '\n') {
 				window.next();
 				column++;
 				buffer.push_back(uint8_t(c));
@@ -119,7 +158,7 @@ int CSVReader::_read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cel
 				}
 			}
 		}
-		r_cells.push_back(buffer.is_empty() ? String() : String::utf8((const char *)buffer.ptr(), int(buffer.size())));
+		r_cells.push_back(taken ? cell : (buffer.is_empty() ? String() : String::utf8((const char *)buffer.ptr(), int(buffer.size()))));
 		c = window.peek();
 		if (c == separator) {
 			window.next();
@@ -279,28 +318,36 @@ Ref<CSVReader> CSVReader::open_text(const String &p_text, const Ref<CSVOptions> 
 	return reader;
 }
 
-Variant CSVReader::read_record() {
+const LocalVector<String> *CSVReader::read_cells() {
 	if (!opened || eof) {
-		return Variant();
+		return nullptr;
 	}
-	LocalVector<String> cells;
+	LocalVector<String> &cells = row_cells;
 	const int state = _read_cells(cells);
 	if (state <= 0) {
 		eof = true;
-		return Variant();
+		return nullptr;
 	}
 	if (cells.size() > uint32_t(column_names.size())) {
 		_fail(ERR_INVALID_DATA, vformat("The line has %d cells but there are %d columns.", int(cells.size()), column_names.size()), record_line, 0);
-		return Variant();
+		return nullptr;
 	}
 	if (cells.size() < uint32_t(column_names.size())) {
 		if (short_records++ == 0) {
 			first_short_line = record_line;
 		}
 	}
+	return &cells;
+}
+
+Variant CSVReader::read_record() {
+	const LocalVector<String> *cells = read_cells();
+	if (cells == nullptr) {
+		return Variant();
+	}
 	Dictionary record;
-	for (uint32_t i = 0; i < cells.size(); i++) {
-		record[column_names[i]] = cells[i];
+	for (uint32_t i = 0; i < cells->size(); i++) {
+		record[column_names[i]] = (*cells)[i];
 	}
 	return record;
 }

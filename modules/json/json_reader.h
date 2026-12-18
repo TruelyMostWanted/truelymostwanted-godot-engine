@@ -33,8 +33,10 @@
 #include "json_options.h"
 
 #include "core/io/data_result.h"
+#include "core/io/key_cache.h"
 #include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
@@ -55,6 +57,17 @@ class JSONReader : public RefCounted {
 public:
 	static constexpr int64_t MAX_RECORD_SIZE = 16 * 1024 * 1024;
 	static constexpr int MAX_DEPTH = 512;
+
+	// One entry of a record read by read_row_entries(): the key (valid until the next read) and its value, or the place of
+	// its text in `r_texts`. `column` is for the caller: -1 until it sets it, kept for the key in the records that follow.
+	struct RowEntry {
+		const StringName *name = nullptr;
+		int *column = nullptr;
+		Variant value;
+		bool is_text = false;
+		uint32_t text_start = 0;
+		uint32_t text_length = 0;
+	};
 
 private:
 	enum Mode {
@@ -77,7 +90,24 @@ private:
 	int column = 1;
 	int64_t record_start = 0;
 	int64_t byte_size = 0;
-	String current_key;
+	// The key whose value is being read (a local of _parse_value()), for the variable of an error and a warning.
+	const String *current_key = nullptr;
+	KeyCache key_cache;
+	// A key of the rows read by read_row_entries(), kept for the rows that follow.
+	struct RowKey {
+		String key;
+		StringName name;
+		// The row that last had the key (`row_stamp`) and the place of its entry there.
+		uint32_t stamp = 0;
+		uint32_t index = 0;
+		uint32_t order = 0; // The place in `row_key_order`.
+		int column = -1;
+	};
+	static constexpr uint32_t MAX_ROW_KEYS = 65536; // With more, the next row starts again without keys.
+	HashMap<String, RowKey *> row_keys;
+	LocalVector<RowKey *> row_key_order;
+	uint32_t row_key_next = 0; // The key expected next: rows mostly have the same keys in the same order.
+	uint32_t row_stamp = 0;
 	LocalVector<uint8_t> scratch;
 
 	Error error = OK;
@@ -104,7 +134,16 @@ private:
 	bool _skip_space();
 	bool _expect(char p_char);
 	bool _parse_value(Variant &r_value, int p_depth);
+	bool _take_plain_string(const uint8_t *&r_bytes, int &r_length);
 	bool _parse_string(String &r_string);
+	bool _parse_key(String &r_key);
+	RowKey *_row_key(const uint8_t *p_bytes, int p_length);
+	RowKey *_row_key(const String &p_key);
+	int _take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<char> &r_texts);
+	bool _parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector<char> *r_texts);
+	static bool _scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value);
+	bool _parse_number_fast(Variant &r_value);
+	void _clear_keys();
 	bool _parse_number(Variant &r_value);
 	bool _parse_literal(const char *p_word, const Variant &p_value, Variant &r_value);
 	bool _check_size();
@@ -130,6 +169,11 @@ public:
 	Variant read_record();
 	// C++: steps over the next record of a list without building its values (a cursor seeks with it). False at the end or on an error.
 	bool skip_record();
+	// C++ (the JSON row cursor): the next record of a list without a Dictionary. An object gives its entries in the order of
+	// their first appearance, a repeated key keeping its place and its last value (a null stays as an entry): 1. Any other
+	// value is in `r_other`: 2. 0 at the end or on an error. The same warnings and errors as read_record().
+	// With `r_texts` the plain texts are bytes there (cleared first), not a String in the value.
+	int read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other, LocalVector<char> *r_texts = nullptr);
 	Array read_records(int p_count);
 	bool is_eof() const { return eof; }
 	// C++: inside a list of records (not a single value); the file size and the bytes read so far (request progress).

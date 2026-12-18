@@ -40,7 +40,7 @@ bool JSONReader::_fail(Error p_error, const String &p_message) {
 		error_message = p_message;
 		error_line = window.line;
 		error_column = column;
-		error_variable = current_key;
+		error_variable = current_key ? *current_key : String();
 	}
 	eof = true;
 	pending_value = false;
@@ -99,7 +99,97 @@ bool JSONReader::_parse_literal(const char *p_word, const Variant &p_value, Vari
 	return true;
 }
 
+// A string without escapes and control characters that lies in the chunk with both quotes: its bytes, taken from the window.
+// Takes nothing otherwise, the general path reads it (and reports what is wrong with it).
+bool JSONReader::_take_plain_string(const uint8_t *&r_bytes, int &r_length) {
+	if (_peek() != '"') {
+		return false;
+	}
+	const uint8_t *base = window.chunk.ptr() + window.chunk_position;
+	const int available = window.chunk_length - window.chunk_position;
+	int i = 1;
+	int continuation = 0;
+	while (i < available) {
+		const uint8_t c = base[i];
+		if (c == '"') {
+			break;
+		}
+		if (c < 0x20 || c == '\\') {
+			return false;
+		}
+		continuation += (c & 0xC0) == 0x80;
+		i++;
+	}
+	if (i >= available) {
+		return false;
+	}
+	r_bytes = base + 1;
+	r_length = i - 1;
+	window.chunk_position += i + 1;
+	column += i + 1 - continuation;
+	return true;
+}
+
+bool JSONReader::_parse_key(String &r_key) {
+	const uint8_t *bytes = nullptr;
+	int length = 0;
+	if (!_take_plain_string(bytes, length)) {
+		return _parse_string(r_key);
+	}
+	r_key = key_cache.get(bytes, length, [&]() { return String::utf8((const char *)bytes, length); });
+	return true;
+}
+
+JSONReader::RowKey *JSONReader::_row_key(const uint8_t *p_bytes, int p_length) {
+	if (row_key_next < row_key_order.size()) {
+		RowKey *expected = row_key_order[row_key_next];
+		if (expected->key.length() == p_length) {
+			const char32_t *key = expected->key.ptr();
+			int i = 0;
+			while (i < p_length && p_bytes[i] < 0x80 && key[i] == p_bytes[i]) {
+				i++;
+			}
+			if (i == p_length) {
+				row_key_next++;
+				return expected;
+			}
+		}
+	}
+	return _row_key(String::utf8((const char *)p_bytes, p_length));
+}
+
+JSONReader::RowKey *JSONReader::_row_key(const String &p_key) {
+	RowKey **found = row_keys.getptr(p_key);
+	RowKey *entry = found ? *found : nullptr;
+	if (entry == nullptr) {
+		entry = memnew(RowKey);
+		entry->key = p_key;
+		entry->name = p_key;
+		entry->order = row_key_order.size();
+		row_keys.insert(p_key, entry);
+		row_key_order.push_back(entry);
+	}
+	row_key_next = entry->order + 1;
+	return entry;
+}
+
+void JSONReader::_clear_keys() {
+	for (RowKey *entry : row_key_order) {
+		memdelete(entry);
+	}
+	row_key_order.clear();
+	row_keys.clear();
+}
+
 bool JSONReader::_parse_string(String &r_string) {
+	{
+		const uint8_t *bytes = nullptr;
+		int length = 0;
+		if (_take_plain_string(bytes, length)) {
+			r_string = String::utf8((const char *)bytes, length);
+			return true;
+		}
+	}
 	// The opening quote is at the window.
 	_next();
 	scratch.clear();
@@ -208,7 +298,89 @@ bool JSONReader::_parse_string(String &r_string) {
 	return true;
 }
 
+// A number with a character after it, read from the bytes: an integer of up to 18 digits, or a decimal
+// read by String::to_float() as before. False when the number is odd or the bytes end in it.
+// Also false for an exponent of three digits: to_float() can warn about it, and an entry that is read again must not warn twice.
+bool JSONReader::_scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value) {
+	const uint8_t *base = p_bytes;
+	const int available = p_available;
+	int i = 0;
+	const bool negative = available > 0 && base[0] == '-';
+	if (negative) {
+		i++;
+	}
+	const int integer_start = i;
+	while (i < available && base[i] >= '0' && base[i] <= '9') {
+		i++;
+	}
+	const int integer_digits = i - integer_start;
+	if (integer_digits == 0 || (base[integer_start] == '0' && integer_digits > 1)) {
+		return false;
+	}
+	bool is_float = false;
+	if (i < available && base[i] == '.') {
+		is_float = true;
+		i++;
+		const int fraction_start = i;
+		while (i < available && base[i] >= '0' && base[i] <= '9') {
+			i++;
+		}
+		if (i == fraction_start) {
+			return false;
+		}
+	}
+	if (i < available && (base[i] == 'e' || base[i] == 'E')) {
+		is_float = true;
+		i++;
+		if (i < available && (base[i] == '+' || base[i] == '-')) {
+			i++;
+		}
+		const int exponent_start = i;
+		while (i < available && base[i] >= '0' && base[i] <= '9') {
+			i++;
+		}
+		if (i == exponent_start || i - exponent_start > 2) {
+			return false;
+		}
+	}
+	if (i >= available) {
+		return false;
+	}
+	if (is_float) {
+		if (i >= 64) {
+			return false;
+		}
+		char text[64];
+		memcpy(text, base, i);
+		text[i] = '\0';
+		r_value = String::to_float(text);
+	} else if (integer_digits <= 18) {
+		int64_t value = 0;
+		for (int d = integer_start; d < i; d++) {
+			value = value * 10 + (base[d] - '0');
+		}
+		r_value = negative ? -value : value;
+	} else {
+		return false;
+	}
+	r_length = i;
+	return true;
+}
+
+bool JSONReader::_parse_number_fast(Variant &r_value) {
+	int length = 0;
+	if (!_scan_number(window.chunk.ptr() + window.chunk_position, window.chunk_length - window.chunk_position, length, r_value)) {
+		return false;
+	}
+	window.chunk_position += length;
+	column += length;
+	return true;
+}
+
 bool JSONReader::_parse_number(Variant &r_value) {
+	if (_peek() >= 0 && _parse_number_fast(r_value)) {
+		return true;
+	}
 	LocalVector<char> text;
 	bool is_float = false;
 	const auto digits = [&]() {
@@ -265,7 +437,7 @@ bool JSONReader::_parse_number(Variant &r_value) {
 			r_value = negative ? int64_t(0 - magnitude) : int64_t(magnitude);
 			return true;
 		}
-		_warn(vformat("The integer at \"%s\" is outside int64 and is read as float.", current_key));
+		_warn(vformat("The integer at \"%s\" is outside int64 and is read as float.", current_key ? *current_key : String()));
 	}
 	r_value = String(text.ptr()).to_float();
 	return true;
@@ -301,20 +473,22 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					return _fail(ERR_PARSE_ERROR, "Expected a key in double quotes.");
 				}
 				String key;
-				if (!_parse_string(key) || !_expect(':')) {
+				if (!_parse_key(key) || !_expect(':')) {
 					return false;
 				}
-				const String saved_key = current_key;
-				current_key = key;
+				const String *saved_key = current_key;
+				current_key = &key;
 				Variant value;
 				if (!_parse_value(value, p_depth + 1)) {
 					return false;
 				}
 				current_key = saved_key;
-				if (dictionary.has(key)) {
+				const int before = dictionary.size();
+				Variant &slot = dictionary[key];
+				if (dictionary.size() == before) {
 					_warn(vformat("The key \"%s\" is twice in one object, the last one wins.", key));
 				}
-				dictionary[key] = value;
+				slot = value;
 				first = false;
 				if (!_check_size() || !_skip_space()) {
 					return false;
@@ -679,6 +853,221 @@ Variant JSONReader::read_record() {
 	return value;
 }
 
+// An entry with a plain value (a text without escapes, a number, true, false, null) that lies in the chunk with the `,` or
+// `}` after it: returns that character. Takes nothing and returns 0 otherwise, the general path reads the entry then (and
+// reports what is wrong with it).
+int JSONReader::_take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<char> &r_texts) {
+	const uint8_t *start = window.chunk.ptr() + window.chunk_position;
+	const uint8_t *end = window.chunk.ptr() + window.chunk_length;
+	const uint8_t *at = start;
+	const uint8_t *line_start = start;
+	int lines = 0;
+	int continuation = 0; // Bytes of the last line that are no character of their own.
+	const auto skip_space = [&]() {
+		while (at < end && (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n')) {
+			if (*at++ == '\n') {
+				lines++;
+				line_start = at;
+				continuation = 0;
+			}
+		}
+		return at < end;
+	};
+	// From the opening quote to behind the closing one.
+	const auto take_text = [&](const uint8_t *&r_bytes, int &r_length) {
+		r_bytes = ++at;
+		while (at < end && *at != '"') {
+			if (*at < 0x20 || *at == '\\') {
+				return false;
+			}
+			continuation += (*at & 0xC0) == 0x80;
+			at++;
+		}
+		r_length = int(at - r_bytes);
+		return at++ < end;
+	};
+	const auto take_word = [&](const char *p_word, int p_length) {
+		if (end - at < p_length || memcmp(at, p_word, p_length) != 0) {
+			return false;
+		}
+		at += p_length;
+		return true;
+	};
+
+	const uint8_t *key = nullptr;
+	int key_length = 0;
+	if (!skip_space() || *at != '"' || !take_text(key, key_length) || !skip_space() || *at != ':') {
+		return 0;
+	}
+	at++;
+	if (!skip_space()) {
+		return 0;
+	}
+	RowEntry row_entry;
+	const uint8_t *text = nullptr;
+	int length = 0;
+	switch (*at) {
+		case '"':
+			if (!take_text(text, length)) {
+				return 0;
+			}
+			row_entry.is_text = true;
+			break;
+		case 't':
+			if (!take_word("true", 4)) {
+				return 0;
+			}
+			row_entry.value = true;
+			break;
+		case 'f':
+			if (!take_word("false", 5)) {
+				return 0;
+			}
+			row_entry.value = false;
+			break;
+		case 'n':
+			if (!take_word("null", 4)) {
+				return 0;
+			}
+			break;
+		default:
+			if (!_scan_number(at, int(end - at), length, row_entry.value)) {
+				return 0;
+			}
+			at += length;
+			break;
+	}
+	if (window.get_position() + (at - start) - record_start > MAX_RECORD_SIZE || !skip_space() || (*at != ',' && *at != '}')) {
+		return 0;
+	}
+	const int delimiter = *at++;
+	RowKey *entry = _row_key(key, key_length);
+	if (entry->stamp == row_stamp) {
+		return 0; // Twice in the object: with a warning.
+	}
+	entry->stamp = row_stamp;
+	entry->index = r_entries.size();
+	row_entry.name = &entry->name;
+	row_entry.column = &entry->column;
+	if (row_entry.is_text) {
+		row_entry.text_start = r_texts.size();
+		row_entry.text_length = length;
+		if (length > 0) {
+			r_texts.resize(row_entry.text_start + length);
+			memcpy(r_texts.ptr() + row_entry.text_start, text, length);
+		}
+	}
+	r_entries.push_back(std::move(row_entry));
+	window.chunk_position += int(at - start);
+	window.line += lines;
+	column = (lines > 0 ? 1 : column) + int(at - line_start) - continuation;
+	return delimiter;
+}
+
+// The object of a record into entries, with the checks and messages of the object case of _parse_value().
+bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector<char> *r_texts) {
+	_next(); // The `{`.
+	bool first = true;
+	while (true) {
+		if (r_texts) {
+			const int delimiter = _take_plain_entry(r_entries, *r_texts);
+			if (delimiter == '}') {
+				return true;
+			}
+			if (delimiter == ',') {
+				first = false;
+				continue;
+			}
+		}
+		if (!_skip_space()) {
+			return false;
+		}
+		if (_peek() == '}') {
+			if (!first) {
+				return _fail(ERR_PARSE_ERROR, "A trailing comma is not allowed.");
+			}
+			_next();
+			return true;
+		}
+		if (_peek() != '"') {
+			return _fail(ERR_PARSE_ERROR, "Expected a key in double quotes.");
+		}
+		String key;
+		if (!_parse_string(key)) {
+			return false;
+		}
+		RowKey *entry = _row_key(key);
+		if (!_expect(':')) {
+			return false;
+		}
+		const String *saved_key = current_key;
+		current_key = &entry->key;
+		Variant value;
+		if (!_parse_value(value, 1)) {
+			return false;
+		}
+		current_key = saved_key;
+		if (entry->stamp == row_stamp) {
+			_warn(vformat("The key \"%s\" is twice in one object, the last one wins.", entry->key));
+			r_entries[entry->index].value = value;
+			r_entries[entry->index].is_text = false;
+		} else {
+			entry->stamp = row_stamp;
+			entry->index = r_entries.size();
+			RowEntry row_entry;
+			row_entry.name = &entry->name;
+			row_entry.column = &entry->column;
+			row_entry.value = value;
+			r_entries.push_back(row_entry);
+		}
+		first = false;
+		if (!_check_size() || !_skip_space()) {
+			return false;
+		}
+		const int d = _next();
+		if (d == '}') {
+			return true;
+		}
+		if (d != ',') {
+			return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+		}
+	}
+}
+
+int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other, LocalVector<char> *r_texts) {
+	r_entries.clear();
+	if (r_texts) {
+		r_texts->clear();
+	}
+	r_other = Variant();
+	if (!opened || eof || error != OK || mode != MODE_LIST) {
+		return 0;
+	}
+	if (row_key_order.size() > MAX_ROW_KEYS) {
+		_clear_keys();
+	}
+	row_key_next = 0;
+	row_stamp++;
+	record_start = window.get_position();
+	if (!_skip_space()) {
+		return 0;
+	}
+	if (_peek() == '{') {
+		if (!_parse_row_object(r_entries, r_texts)) {
+			return 0;
+		}
+		_advance_list(false);
+		return 1;
+	}
+	Variant value;
+	if (!_parse_value(value, 0)) {
+		return 0;
+	}
+	_advance_list(false);
+	r_other = value;
+	return 2;
+}
+
 bool JSONReader::skip_record() {
 	if (!opened || eof || error != OK || mode != MODE_LIST) {
 		return false;
@@ -728,6 +1117,8 @@ Ref<DataResult> JSONReader::get_result() const {
 }
 
 void JSONReader::close() {
+	_clear_keys();
+	key_cache.clear();
 	window.close();
 	opened = false;
 	eof = true;

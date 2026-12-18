@@ -969,4 +969,54 @@ TEST_CASE("[DataTable][Binary] Two key flags in a .gdtable file: the first wins"
 	CHECK(back->find_row(2) == 1);
 }
 
+TEST_CASE("[DataTableReader] Typed cells of a .gdtable file give the same table as cells read one by one") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "i", Variant::INT }, { "f", Variant::FLOAT }, { "b", Variant::BOOL }, { "s", Variant::STRING }, { "n", Variant::STRING_NAME }, { "v", Variant::VECTOR2 }, { "any", Variant::NIL }, { "none", Variant::INT } });
+	table->add_row(Dictionary{ { "i", 1 }, { "f", 1.5 }, { "b", true }, { "s", String::utf8("Gr\xC3\xB6\xC3\x9Fi") }, { "n", "name" }, { "v", Vector2(1, 2) }, { "any", 7 } });
+	table->add_row(Dictionary());
+	table->add_row(Dictionary{ { "s", "" }, { "any", "text" } });
+	table->add_row(Dictionary{ { "i", -3 }, { "f", 0.0 }, { "b", false }, { "n", "" }, { "v", Vector2() }, { "any", Array{ 1, "x" } } });
+	const String path = TestUtils::get_temp_path("typed_cells.gdtable");
+	const Ref<DataLayout> layout = TestDataTableFiles::layout_from_types(Dictionary{ { "i", Variant::FLOAT }, { "f", Variant::STRING }, { "s", Variant::INT }, { "n", Variant::STRING }, { "any", Variant::INT } });
+	for (const bool column_major : { false, true }) {
+		REQUIRE(table->save(path, column_major) == OK);
+		for (const int step : { 1, 3, 10 }) {
+			const Ref<DataTable> back = TestDataTableFiles::read_table_both_ways(path, step);
+			if (step >= table->get_row_count()) {
+				check_same(back, table); // In smaller steps the mixed column becomes text before its Array comes.
+			}
+			const Ref<DataTable> typed = TestDataTableFiles::read_table_both_ways(path, step, layout);
+			CHECK(typed->get_row_count() == 4);
+		}
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTableReader] A column name twice in a .gdtable file: both columns go into one, the last cell wins") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "ab", Variant::INT }, { "cd", Variant::INT } });
+	table->add_rows({ Dictionary{ { "ab", 1 }, { "cd", 2 } }, Dictionary{ { "ab", 5 } } });
+	PackedByteArray bytes = to_bytes(table);
+	int renamed = 0;
+	for (int i = 4; i + 1 < bytes.size(); i++) {
+		if (bytes[i] == 'c' && bytes[i + 1] == 'd' && bytes[i - 4] == 2) {
+			bytes.set(i, 'a');
+			bytes.set(i + 1, 'b');
+			renamed++;
+		}
+	}
+	REQUIRE(renamed == 1);
+	const TempFile file("name_twice.gdtable");
+	REQUIRE(write_file("name_twice.gdtable", bytes) == file.path);
+	const Ref<DataTable> back = TestDataTableFiles::read_table_both_ways(file.path, 10);
+	REQUIRE(back->get_row_count() == 2);
+	CHECK(back->get_column_count() == 1);
+	CHECK(back->get_cell(0, 0) == Variant(2));
+	CHECK(back->get_cell(1, 0) == Variant(5));
+	back->add_row();
+	CHECK_FALSE(back->has_cell(2, 0));
+}
+
 } // namespace TestDataTableBinary

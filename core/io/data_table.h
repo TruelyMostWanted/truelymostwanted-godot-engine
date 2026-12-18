@@ -45,6 +45,7 @@
 // StringName columns, a Variant array for every other type. A cell that a row does not have is absent (not null); a
 // column marks absent cells with one bit per row, allocated with its first absent cell.
 struct DataTableChunk;
+struct DataTableRowBatch;
 class DataOperation;
 
 class DataTable : public Resource {
@@ -215,6 +216,8 @@ public:
 	// C++ (DataTableReader::append_chunk()): appends the rows of a chunk, column by column (`p_columns`: the table column
 	// of each chunk column), with one rows_inserted.
 	void append_chunk(const DataTableChunk &p_chunk, const LocalVector<int> &p_columns);
+	// C++ (DataTableReader::read_rows()): the same for typed cells, a column of the same type is copied as a whole.
+	void append_batch(const DataTableRowBatch &p_batch, const LocalVector<int> &p_columns);
 	void remove_rows(int p_row, int p_count = 1);
 	void clear_rows();
 	Dictionary get_row(int p_row) const;

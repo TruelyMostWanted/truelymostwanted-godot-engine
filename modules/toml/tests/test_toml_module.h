@@ -342,4 +342,122 @@ TEST_CASE("[TOML] The options keep their defaults and the try_ calls return the 
 	CHECK(!TOMLSerializer::try_serialize_to_file("res://does_not_exist_dir/x.toml", Array())->is_ok());
 }
 
+// ---- The reader paths that read a bare key, a string run and a number straight from the text (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[TOMLReader] Records of a file over 64 KiB read as written") {
+	const String path = TestUtils::get_temp_path("test_toml_big.toml");
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "# " + String("x").repeat(offset) + "\n";
+		Array expected;
+		for (int i = 0; i < 600; i++) {
+			text += vformat("[[Items]]\r\nid = %d\r\nname = \"Item %d\"\r\nprice = %d.25\r\non = true\r\nnote = \"a\\tb \\\"q\\\" %s\"\r\nlit = 'c:\\dir %d'\r\nneg = -%d\r\n\r\n", i, i, i, String::chr(0xE4), i, i);
+			Dictionary record;
+			record["id"] = i;
+			record["name"] = vformat("Item %d", i);
+			record["price"] = i + 0.25;
+			record["on"] = true;
+			record["note"] = vformat("a\tb \"q\" %s", String::chr(0xE4));
+			record["lit"] = vformat("c:\\dir %d", i);
+			record["neg"] = -i;
+			expected.push_back(record);
+		}
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<TOMLReader> reader = TOMLReader::open(path);
+		const Array records = reader->read_records(1000);
+		REQUIRE(records.size() == 600);
+		CHECK(records == expected);
+		CHECK(reader->get_result()->is_ok());
+		CHECK(reader->get_line() == text.count("\n") + 1);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[TOMLReader] An error behind 64 KiB of a file keeps its line and column") {
+	const String path = TestUtils::get_temp_path("test_toml_big_error.toml");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "# " + String("x").repeat(offset) + "\n";
+		int lines = 1;
+		for (int i = 0; i < 3000; i++) {
+			text += vformat("[[Items]]\nid = %d\nname = \"Item %d\"\n", i, i);
+			lines += 3;
+		}
+		const String bad = "k = \"" + String::chr(0xE4) + "\" @";
+		text += bad + "\n";
+		lines++;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<TOMLReader> reader = TOMLReader::open(path);
+		const Ref<DataResult> result = reader->get_result();
+		CHECK(result->get_error() == ERR_PARSE_ERROR);
+		CHECK(result->get_error_line() == lines);
+		CHECK(result->get_error_column() == bad.find("@") + 1);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[TOMLReader] Repeated keys, escapes, comments and odd numbers") {
+	Ref<TOMLReader> twice = TOMLReader::open_text("a = 1\nb = 2\na = 3\n");
+	CHECK(twice->get_result()->get_error() == ERR_PARSE_ERROR);
+	CHECK(twice->get_result()->get_error_line() == 3);
+	CHECK(twice->get_line() == 3);
+
+	Ref<TOMLReader> reader = TOMLReader::open_text("a = 0\nb = -7\nc = 1.5e3\nd = 0x1F\ne = 1_000\nf = \"\\u00e4\\n\"\ng = ''\nh = \"\"\n# done\n");
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	const Dictionary r = records[0];
+	CHECK(r["a"] == Variant(0));
+	CHECK(r["b"] == Variant(-7));
+	CHECK(r["c"] == Variant(1500.0));
+	CHECK(r["d"] == Variant(31));
+	CHECK(r["e"] == Variant(1000));
+	CHECK(r["f"] == String::chr(0xE4) + "\n");
+	CHECK(r["g"] == "");
+	CHECK(r["h"] == "");
+	CHECK(reader->get_line() == 10);
+
+	const char *bad[] = { "a = 01\n", "a = 1.\n", "a = 1__0\n", "a = \"x\ny\"\n", "a = trxe\n", "a = 99999999999999999999\n" };
+	for (const char *text : bad) {
+		Ref<TOMLReader> broken = TOMLReader::open_text(text);
+		CHECK_MESSAGE(broken->get_result()->get_error() == ERR_PARSE_ERROR, text);
+	}
+}
+
+TEST_CASE("[TOMLReader] Invalid UTF-8 in a file reads like Godot reads it") {
+	const String path = TestUtils::get_temp_path("test_toml_utf8.toml");
+	const char bytes[] = "v = \"x\xFF\xC3y\"\nw = \"calf\xC3\xA9\"\n";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<TOMLReader> reader = TOMLReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[TOMLReader] Records with more keys than the key cache holds") {
+	String text;
+	for (int row = 0; row < 3; row++) {
+		text += "[[items]]\n";
+		for (int i = 0; i < 1000; i++) {
+			text += vformat("key%d = %d\n", i, i + row);
+		}
+	}
+	Ref<TOMLReader> reader = TOMLReader::open_text(text);
+	const Array records = reader->read_records(10);
+	REQUIRE(records.size() == 3);
+	for (int row = 0; row < 3; row++) {
+		const Dictionary record = records[row];
+		REQUIRE(record.size() == 1000);
+		CHECK(String(record["key999"]) == itos(999 + row));
+		CHECK(String(record["key0"]) == itos(row));
+	}
+}
+
 } // namespace TestTOMLModule

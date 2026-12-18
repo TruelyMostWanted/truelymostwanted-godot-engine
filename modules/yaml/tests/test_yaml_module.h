@@ -710,4 +710,129 @@ TEST_CASE("[YAML][EditorDataFormat] A value that cannot be replaced alone is wri
 }
 #endif // TOOLS_ENABLED
 
+// ---- The parser paths that read a line without general scanning (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[YAMLReader] Records of a file over 64 KiB read like the same text read from memory") {
+	const String path = TestUtils::get_temp_path("test_yaml_chunk.yaml");
+	// Every offset moves the lines over the border; the lines mix plain, quoted, escaped and non-ASCII values.
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "# " + String("x").repeat(offset) + "\n";
+		for (int i = 0; i < 600; i++) {
+			text += vformat("- id: %d\n  name: \"Item %d\"\n  price: %d.5\n  on: true\n  note: 'it''s %d'\n  esc: \"a\\tb %d\"\n  umlaut: \"%s %d\"\n  plain: some text %d\n", i, i, i, i, i, String::chr(0xE4), i, i);
+		}
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<YAMLReader> from_file = YAMLReader::open(path);
+		Ref<YAMLReader> from_text = YAMLReader::open_text(text);
+		const Array a = from_file->read_records(1000);
+		const Array b = from_text->read_records(1000);
+		REQUIRE(a.size() == 600);
+		CHECK(a == b);
+		CHECK(from_file->get_result()->is_ok());
+		const Dictionary last = a[599];
+		CHECK(last["id"] == Variant(599));
+		CHECK(last["name"] == "Item 599");
+		CHECK(last["price"] == Variant(599.5));
+		CHECK(last["on"] == Variant(true));
+		CHECK(last["note"] == "it's 599");
+		CHECK(last["esc"] == "a\tb 599");
+		CHECK(last["umlaut"] == String::chr(0xE4) + " 599");
+		CHECK(last["plain"] == "some text 599");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[YAMLReader] An error behind 64 KiB of a file keeps its line and column") {
+	const String path = TestUtils::get_temp_path("test_yaml_chunk_error.yaml");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "# " + String("x").repeat(offset) + "\n";
+		int lines = 1;
+		for (int i = 0; i < 1500; i++) {
+			text += vformat("- id: %d\n  name: \"Item %d\"\n", i, i);
+			lines += 2;
+		}
+		text += "  broken: [1, 2\n";
+		lines++;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<YAMLReader> from_file = YAMLReader::open(path);
+		Ref<YAMLReader> from_text = YAMLReader::open_text(text);
+		const Ref<DataResult> a = from_file->get_result();
+		const Ref<DataResult> b = from_text->get_result();
+		CHECK(a->get_error() == ERR_PARSE_ERROR);
+		CHECK(a->get_error_line() >= lines);
+		CHECK(a->get_error_line() == b->get_error_line());
+		CHECK(a->get_error_column() == b->get_error_column());
+		CHECK(a->get_error_message() == b->get_error_message());
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[YAMLReader] CR LF, escapes, quotes, repeated keys and plain values with a colon or comment") {
+	Ref<YAMLReader> reader = YAMLReader::open_text("- a: 1\r\n  b: -7\r\n  c: '#'\r\n  d: \"x\\ny\"\r\n  a: 2\r\n  e: 10:30\r\n  f: a#b\r\n  g: 12 # c\r\n  h: 007\r\n  i: +5\r\n  j: ~\r\n  k:\r\n  l: 1.50\r\n  m: 9223372036854775807\r\n  n: 1234567890123456789\r\n  o: folded\r\n    more\r\n");
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	const Dictionary r = records[0];
+	CHECK(r["a"] == Variant(2)); // The last one wins, with a warning.
+	CHECK(r["b"] == Variant(-7));
+	CHECK(r["c"] == "#");
+	CHECK(r["d"] == "x\ny");
+	CHECK(r["e"] == "10:30");
+	CHECK(r["f"] == "a#b");
+	CHECK(r["g"] == Variant(12));
+	CHECK(r["h"] == Variant(7));
+	CHECK(r["i"] == "+5");
+	CHECK(r["j"].get_type() == Variant::NIL);
+	CHECK(r["k"].get_type() == Variant::NIL);
+	CHECK(r["l"] == Variant(1.5));
+	CHECK(r["m"] == Variant(INT64_MAX));
+	CHECK(r["n"] == Variant(int64_t(1234567890123456789)));
+	CHECK(r["o"] == "folded more");
+	CHECK(reader->get_result()->get_warnings().size() == 1);
+}
+
+TEST_CASE("[YAMLReader] Invalid UTF-8 in a file reads like Godot reads it") {
+	const String path = TestUtils::get_temp_path("test_yaml_utf8.yaml");
+	const char bytes[] = "- v: \"x\xFF\xC3y\"\n  w: calf\xC3\xA9\n";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<YAMLReader> reader = YAMLReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[YAMLReader] Records with more keys than the key cache holds, and an empty key") {
+	String text;
+	for (int row = 0; row < 3; row++) {
+		for (int i = 0; i < 1000; i++) {
+			text += vformat("%skey%d: %d\n", i == 0 ? "- " : "  ", i, i + row);
+		}
+	}
+	Ref<YAMLReader> reader = YAMLReader::open_text(text);
+	const Array records = reader->read_records(10);
+	REQUIRE(records.size() == 3);
+	for (int row = 0; row < 3; row++) {
+		const Dictionary record = records[row];
+		REQUIRE(record.size() == 1000);
+		CHECK(String(record["key999"]) == itos(999 + row));
+		CHECK(String(record["key0"]) == itos(row));
+	}
+
+	// The empty key is no plain key the cache keeps.
+	Ref<YAMLReader> empty = YAMLReader::open_text("- \"\": 1\n  a: 2\n- : 3\n  a: 4\n- : 5\n");
+	const Array rows = empty->read_records(5);
+	REQUIRE(rows.size() == 3);
+	CHECK(Dictionary(rows[0])[""] == Variant(1));
+	CHECK(Dictionary(rows[1])[""] == Variant(3));
+	CHECK(Dictionary(rows[2])[""] == Variant(5));
+}
+
 } // namespace TestYAMLModule

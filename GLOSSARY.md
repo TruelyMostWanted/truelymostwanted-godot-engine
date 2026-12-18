@@ -163,7 +163,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
   Details: Streams BINARY, CSV, JSON and SQLite through the `DataTableRowCursor` that core or the module of the format registers.
 
 **Data table row cursor** (`DataTableRowCursor`, #528): C++ interface of a codec that reads a file one row at a time (columns, row count or -1, `is_eof()`, `read_row()` into a `DataTableRowSink`, `seek_row()` or `ERR_UNAVAILABLE`), from `DataTableCodec::open_cursor`; it owns its file. Files: `core/io/data_table_codec.h`.
-  Details: `DataTableReader` owns and frees it. The binary cursor decodes from a chunk buffer (one per column for the columns layout).
+  Details: `DataTableReader` owns and frees it. The binary cursor decodes from a chunk buffer (one per column for the columns layout). `read_rows()` collects its rows in a `DataTableRowBatch` (C++ only): one typed array per column, copied into the table as a whole.
 
 **Data table schema** (`DataTableSchema`, `DataTableColumn`, `DataTableValidation`, `DataTableValidationOptions`, removed in #879): the columns of a `DataTable` are the `DataLayoutColumn`s of its `DataLayout` (names and types only, `key_column` on the layout); `DataTable.validate()`, `LocalizationCatalog.validate()` and `CSV.validate_translation()` return a `DataResult` whose warnings list every problem as a line of text. Files: `core/io/data_layout.*`, `core/io/data_layout_column.*`, `core/io/data_result.*`.
   Details: A file column is matched to the layout column of the same exact name (`DataTable::find_layout_column()`, C++ only); `DataLayout.find_column()` also matches another case and the part before a dot, so `HP` and `hp`, `pos` and `pos.x` stay columns of their own in a file. `Statistics.to_data_table()` and `Achievements.to_data_table()` take `id` as key column: `validate()` reports an id used twice.
@@ -269,6 +269,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### L
 
+**KeyCache** (#913): internal C++ helper, the keys a text reader (INI, JSON, TOML, YAML) read last as shared `String`s, so a key that every record has is built once. 256 places by hash: the time per key does not grow with the number of different keys. File: `core/io/key_cache.h`.
+
 **LanguageSettings** / **LanguageSettingsServer** (#357): settings domain for the game's locale and the locale channels `interface`, `audio`, `subtitles` (empty = same as language, #357). Files: `servers/settings/language_settings*.*`. Wiki: [Language-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Language-Settings).
 
 **Load request** (`LoadRequest`, #467 (concept), #488, #489, #490): one `RefCounted` request for everything that loads: resources with their dependencies (`add_resource()`), the files of a `FilesManifest` (`add_manifest()`), `Preloads` into the `ResourceDatabase` (`add_preloads()`), scenes built in slices (`add_scene()`, `get_node()`), many instances added in slices (`add_spawn()`, `setup(node, index)`) and custom steps of the game (`add_custom()`, `complete_unit()`); a step is again a `LoadRequest`. Files: `scene/main/load_request.*`, `scene/main/load_request_observer.*`. Wiki: [Class-LoadRequest](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-LoadRequest).
@@ -325,6 +327,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **NumberText** (#721): internal C++ helpers `NumberText::int_fits()`, `NumberText::to_int()`, `NumberText::to_float()` and `NumberText::float_to_int()` that read a number text without the console output of `String::to_int()` (beyond 64 bits) and `String::to_float()` (exponent beyond 511, `1e999`). Files: `core/io/number_text.h`.
   Details: The type inference of `DataTable` and the text conversions of `DataTableColumn`, `INI`, `XML` and the resource text serializer use them instead of printing once per cell: a number beyond double stays text, a whole number beyond 64 bits is text in a data table column and a float in INI and XML. `to_int()` and the one-argument `to_float()` clamp silently (64 bits, infinity) for any text: tags, binding texts, hint strings, path segments, subtitle times; `float_to_int()` rejects a NaN or a float beyond 64 bits instead of the undefined cast. Not a class.
+
+**TextLoad** (#913): internal C++ helper `TextLoad::file_as_text()`. Reads a whole text file for the readers that parse a `String` (YAML, TOML): a file of ASCII without NUL is widened byte by byte, any other file goes through the UTF-8 decoder as `FileAccess::get_as_text()` does. Files: `core/io/text_load.h`.
 
 ### O
 

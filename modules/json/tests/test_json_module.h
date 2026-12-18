@@ -546,4 +546,157 @@ TEST_CASE("[SceneTree][JSONEdit] The check marks the error line") {
 	memdelete(edit);
 }
 
+// ---- The reader paths that take a whole string or number from the chunk (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[JSONReader] Records across the 64 KiB chunk border read as written") {
+	const String path = TestUtils::get_temp_path("test_json_chunk.json");
+	// Every offset moves strings and numbers over the border.
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "[" + String(" ").repeat(offset);
+		Array expected;
+		for (int i = 0; i < 600; i++) {
+			text += vformat("%s{\"id\":%d,\"name\":\"Item %d\",\"price\":%d.25,\"on\":true,\"note\":\"a\\tb \\\"q\\\" %s\",\"neg\":-%d,\"big\":123456789012345678901234,\"exp\":1.5e3,\"none\":null}\n", i == 0 ? "" : ",", i, i, i, String::chr(0xE4), i);
+			Dictionary record;
+			record["id"] = i;
+			record["name"] = vformat("Item %d", i);
+			record["price"] = i + 0.25;
+			record["on"] = true;
+			record["note"] = vformat("a\tb \"q\" %s", String::chr(0xE4));
+			record["neg"] = -i;
+			record["big"] = 123456789012345678901234.0;
+			record["exp"] = 1500.0;
+			record["none"] = Variant();
+			expected.push_back(record);
+		}
+		text += "]";
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<JSONReader> reader = JSONReader::open(path);
+		const Array records = reader->read_records(1000);
+		REQUIRE(records.size() == 600);
+		CHECK(records == expected);
+		CHECK(reader->get_result()->is_ok());
+		CHECK(reader->get_result()->get_warnings().size() == 1); // The integer outside int64, once.
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[JSONReader] An error behind the 64 KiB chunk border keeps its line and column") {
+	const String path = TestUtils::get_temp_path("test_json_chunk_error.json");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "[\n";
+		int lines = 2;
+		for (int i = 0; i < 2000; i++) {
+			text += vformat("{\"id\":%d,\"name\":\"Item %d\"},\n", i, i);
+			lines++;
+		}
+		const String bad = String(" ").repeat(offset) + "{\"ae\":\"" + String::chr(0xE4) + "\",\"x\":@}";
+		text += bad;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<JSONReader> reader = JSONReader::open(path);
+		reader->read_records(5000);
+		const Ref<DataResult> result = reader->get_result();
+		CHECK(result->get_error() == ERR_PARSE_ERROR);
+		CHECK(result->get_error_line() == lines);
+		CHECK(result->get_error_column() == bad.find("@") + 1); // Characters, not bytes.
+		CHECK(result->get_error_message() == "Unexpected character, expected a value.");
+		CHECK(result->get_error_variable() == "x");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[JSONReader] Numbers, strings with escapes, repeated keys and the errors of odd ones") {
+	Ref<JSONReader> reader = JSONReader::open_text("[{\"a\":-0,\"b\":0,\"c\":1e2,\"d\":1E-2,\"e\":0.1,\"f\":-12.5e+1,\"g\":123456789012345678,\"h\":\"\\u00e4\\n\\/\",\"a\":7}]");
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	const Dictionary r = records[0];
+	CHECK(r["a"] == Variant(7)); // The last one wins, with a warning.
+	CHECK(r["b"] == Variant(0));
+	CHECK(r["c"] == Variant(100.0));
+	CHECK(r["d"] == Variant(0.01));
+	CHECK(r["e"] == Variant(0.1));
+	CHECK(r["f"] == Variant(-125.0));
+	CHECK(r["g"] == Variant(int64_t(123456789012345678)));
+	CHECK(r["h"] == String::chr(0xE4) + "\n/");
+	CHECK(reader->get_result()->get_warnings().size() == 1);
+
+	const char *bad[] = { "[01]", "[-]", "[1.]", "[1e]", "[\"a\nb\"]", "[\"\\q\"]", "[trxe]", "[{\"a\":1,}]" };
+	for (const char *text : bad) {
+		Ref<JSONReader> broken = JSONReader::open_text(text);
+		broken->read_records(2);
+		CHECK_MESSAGE(broken->get_result()->get_error() == ERR_PARSE_ERROR, text);
+	}
+	Ref<JSONReader> leading = JSONReader::open_text("[01]");
+	leading->read_records(2);
+	CHECK(leading->get_result()->get_error_message() == "A number cannot have a leading zero.");
+	CHECK(leading->get_result()->get_error_column() == 3);
+}
+
+TEST_CASE("[JSONReader] Invalid UTF-8 in a string reads like Godot reads it") {
+	const String path = TestUtils::get_temp_path("test_json_utf8.json");
+	const char bytes[] = "[{\"v\":\"x\xFF\xC3y\",\"w\":\"calf\xC3\xA9\"}]";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<JSONReader> reader = JSONReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[JSONReader] The entries of a record keep the first place and the last value of a key") {
+	Ref<JSONReader> reader = JSONReader::open_text("[{\"a\":1,\"b\":null,\"a\":2,\"c\":[1,{\"d\":2}],\"b\":\"x\"},5,{\"b\":3}]");
+	LocalVector<JSONReader::RowEntry> entries;
+	Variant other;
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 3);
+	CHECK(*entries[0].name == StringName("a"));
+	CHECK(entries[0].value == Variant(2));
+	CHECK(*entries[1].name == StringName("b"));
+	CHECK(entries[1].value == "x");
+	CHECK(*entries[2].name == StringName("c"));
+	CHECK(Array(entries[2].value).size() == 2);
+	CHECK(reader->get_result()->get_warnings().size() == 2);
+	REQUIRE(reader->read_row_entries(entries, other) == 2);
+	CHECK(other == Variant(5));
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].value == Variant(3));
+	CHECK(reader->read_row_entries(entries, other) == 0);
+	CHECK(reader->get_result()->is_ok());
+}
+
+TEST_CASE("[JSONReader] A record with more keys than the key cache holds, and an error in a record, read as entries") {
+	String text = "[{";
+	for (int i = 0; i < 100; i++) {
+		text += vformat("%s\"key%d\":%d", i == 0 ? "" : ",", i, i);
+	}
+	text += ",\"key99\":-1},{\"key0\":7,\"key99\":8}]";
+	Ref<JSONReader> reader = JSONReader::open_text(text);
+	LocalVector<JSONReader::RowEntry> entries;
+	Variant other;
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 100);
+	CHECK(entries[99].value == Variant(-1));
+	CHECK(*entries[99].name == StringName("key99"));
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 2);
+	CHECK(*entries[1].name == StringName("key99"));
+	CHECK(entries[1].value == Variant(8));
+
+	Ref<JSONReader> broken = JSONReader::open_text("[{\"a\":1},{\"a\":@}]");
+	REQUIRE(broken->read_row_entries(entries, other) == 1);
+	CHECK(broken->read_row_entries(entries, other) == 0);
+	CHECK(broken->get_result()->get_error() == ERR_PARSE_ERROR);
+	CHECK(broken->get_result()->get_error_column() == 15);
+	CHECK(broken->get_result()->get_error_variable() == "a");
+}
+
 } // namespace TestJSONModule

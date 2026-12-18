@@ -92,7 +92,45 @@ void XMLReader::_skip_space() {
 	}
 }
 
-bool XMLReader::_read_name(String &r_name) {
+bool XMLReader::_read_name(String &r_name, const NameEntry **r_entry) {
+	if (r_entry) {
+		*r_entry = nullptr;
+	}
+	// Fast path: the whole name is in the chunk; a known name gives its String without a copy.
+	const uint8_t *window = source.window();
+	const int64_t available = source.window_size();
+	if (available > 0 && XMLText::is_name_start(char32_t(window[0]))) {
+		int64_t length = 1;
+		while (length < available && XMLText::is_name_char(char32_t(window[length]))) {
+			length++;
+		}
+		if (length < available && length <= 64) {
+			for (const NameEntry *entry : name_cache) {
+				if (entry->bytes.size() == length && memcmp(entry->bytes.ptr(), window, length) == 0) {
+					source.skip(length, 0);
+					r_name = entry->name;
+					if (r_entry) {
+						*r_entry = entry;
+					}
+					return true;
+				}
+			}
+			String name = String::utf8((const char *)window, length);
+			if (name_cache.size() < NAME_CACHE_SIZE) {
+				NameEntry *entry = memnew(NameEntry);
+				entry->name = name;
+				entry->bytes.resize(length);
+				memcpy(entry->bytes.ptr(), window, length);
+				name_cache.push_back(entry);
+				if (r_entry) {
+					*r_entry = entry;
+				}
+			}
+			source.skip(length, 0);
+			r_name = name;
+			return true;
+		}
+	}
 	LocalVector<uint8_t> bytes;
 	int c = source.peek();
 	if (c < 0 || !XMLText::is_name_start(char32_t(c))) {
@@ -109,6 +147,26 @@ bool XMLReader::_read_name(String &r_name) {
 	}
 	r_name = String::utf8((const char *)bytes.ptr(), bytes.size());
 	return true;
+}
+
+// Takes `<bytes of the open name>>` when it is all in the chunk; takes nothing otherwise.
+bool XMLReader::_match_end_name(const NameEntry *p_entry) {
+	if (!p_entry) {
+		return false;
+	}
+	const int64_t length = p_entry->bytes.size();
+	if (source.window_size() > length && memcmp(source.window(), p_entry->bytes.ptr(), length) == 0 && source.window()[length] == '>') {
+		source.skip(length + 1, 0);
+		return true;
+	}
+	return false;
+}
+
+void XMLReader::_clear_names() {
+	for (NameEntry *entry : name_cache) {
+		memdelete(entry);
+	}
+	name_cache.clear();
 }
 
 // After the `&`: one of the five predefined entities or a character number.
@@ -359,17 +417,94 @@ bool XMLReader::_read_start_tag(const String &p_name, Dictionary &r_attributes, 
 
 // ---- Content ----
 
+// An element with only text, all of it in the chunk with its end tag: gives the value without the general loop. False (nothing
+// taken) when it is not that simple.
+bool XMLReader::_read_leaf(const NameEntry *p_entry, Variant &r_value) {
+	if (!p_entry) {
+		return false;
+	}
+	const uint8_t *window = source.window();
+	const int64_t available = source.window_size();
+	const int64_t name_length = p_entry->bytes.size();
+	int64_t length = 0;
+	int lines = 0;
+	while (length < available) {
+		const uint8_t c = window[length];
+		if (c == '<' || c == '&' || c == '\r') {
+			break;
+		}
+		lines += c == '\n';
+		length++;
+	}
+	if (length + 2 + name_length >= available || window[length] != '<' || window[length + 1] != '/') {
+		return false;
+	}
+	if (memcmp(window + length + 2, p_entry->bytes.ptr(), name_length) != 0 || window[length + 2 + name_length] != '>') {
+		return false;
+	}
+	if (source.get_consumed() - record_start + length + 3 + name_length > XMLText::MAX_RECORD_SIZE) {
+		return false;
+	}
+	if (length == 0) {
+		r_value = Dictionary();
+	} else {
+		const String text = String::utf8((const char *)window, length);
+		// A first byte of printable ASCII is not white space, so only other texts need the strip.
+		if ((window[0] <= 0x20 || window[0] >= 0x7F) && text.strip_edges().is_empty()) {
+			r_value = Dictionary();
+		} else {
+			r_value = text;
+		}
+	}
+	source.skip(length + 3 + name_length, lines);
+	return true;
+}
+
+// An element after its `<`: name, start tag and content. A tag without attributes (the common case) makes no Dictionary.
+bool XMLReader::_read_element(int p_depth, String &r_name, Variant &r_value) {
+	const NameEntry *entry = nullptr;
+	if (!_read_name(r_name, &entry)) {
+		return false;
+	}
+	const int c = source.peek();
+	if (c == '>') {
+		source.next();
+		return _read_content(r_name, entry, nullptr, false, p_depth, r_value);
+	}
+	if (c == '/') {
+		source.next();
+		if (!_expect('>')) {
+			return false;
+		}
+		return _read_content(r_name, entry, nullptr, true, p_depth, r_value);
+	}
+	Dictionary attributes;
+	bool empty = false;
+	if (!_read_start_tag(r_name, attributes, empty)) {
+		return false;
+	}
+	return _read_content(r_name, entry, &attributes, empty, p_depth, r_value);
+}
+
 // Reads the content of an element up to its end tag and gives the plain value: a Dictionary of the attributes, the children
 // and the text (key `text`), a String for an element with only text, an Array for an element whose children are all entries.
-bool XMLReader::_read_content(const String &p_name, Dictionary &p_attributes, bool p_empty, int p_depth, Variant &r_value) {
+bool XMLReader::_read_content(const String &p_name, const NameEntry *p_entry, const Dictionary *p_attributes, bool p_empty, int p_depth, Variant &r_value) {
 	if (p_depth > XMLText::MAX_DEPTH) {
 		_fail(ERR_PARSE_ERROR, vformat("The elements are nested deeper than %d levels.", XMLText::MAX_DEPTH));
 		return false;
 	}
-	const String record_name = options->get_record_name();
+	const bool no_attributes = !p_attributes || p_attributes->is_empty();
+	if (!p_empty && no_attributes && _read_leaf(p_entry, r_value)) {
+		return true;
+	}
 	LocalVector<String> names;
 	LocalVector<Variant> values;
 	LocalVector<uint8_t> text_bytes;
+	// Children of an element without attributes go straight into the result Dictionary (see below).
+	const String record_name = options->get_record_name();
+	bool direct = false;
+	Dictionary direct_result;
+	HashSet<String> direct_lists;
 	while (!p_empty) {
 		if (source.get_consumed() - record_start > XMLText::MAX_RECORD_SIZE) {
 			_fail(ERR_OUT_OF_MEMORY, "A record is larger than 16 MiB.");
@@ -381,18 +516,20 @@ bool XMLReader::_read_content(const String &p_name, Dictionary &p_attributes, bo
 			return false;
 		}
 		if (c != '<') {
-			source.next();
 			if (c == '&') {
+				source.next();
 				if (!_read_reference(text_bytes)) {
 					return false;
 				}
 			} else if (c == '\r') {
+				source.next();
 				if (source.peek() == '\n') {
 					continue;
 				}
 				text_bytes.push_back('\n');
 			} else {
-				text_bytes.push_back(uint8_t(c));
+				// A run of plain text; it stops where the size check must look again.
+				source.take_text(text_bytes, XMLText::MAX_RECORD_SIZE + 1 - (source.get_consumed() - record_start));
 			}
 			continue;
 		}
@@ -400,17 +537,19 @@ bool XMLReader::_read_content(const String &p_name, Dictionary &p_attributes, bo
 		const int kind = source.peek();
 		if (kind == '/') {
 			source.next();
-			String end_name;
-			if (!_read_name(end_name)) {
-				return false;
-			}
-			_skip_space();
-			if (!_expect('>')) {
-				return false;
-			}
-			if (end_name != p_name) {
-				_fail(ERR_PARSE_ERROR, vformat("The end tag </%s> does not match <%s>.", end_name, p_name));
-				return false;
+			if (!_match_end_name(p_entry)) {
+				String end_name;
+				if (!_read_name(end_name)) {
+					return false;
+				}
+				_skip_space();
+				if (!_expect('>')) {
+					return false;
+				}
+				if (end_name != p_name) {
+					_fail(ERR_PARSE_ERROR, vformat("The end tag </%s> does not match <%s>.", end_name, p_name));
+					return false;
+				}
 			}
 			break;
 		}
@@ -447,20 +586,47 @@ bool XMLReader::_read_content(const String &p_name, Dictionary &p_attributes, bo
 			continue;
 		}
 		String child_name;
-		Dictionary child_attributes;
-		bool child_empty = false;
-		if (!_read_name(child_name) || !_read_start_tag(child_name, child_attributes, child_empty)) {
+		Variant child_value;
+		if (!_read_element(p_depth + 1, child_name, child_value)) {
 			return false;
 		}
-		Variant child_value;
-		if (!_read_content(child_name, child_attributes, child_empty, p_depth + 1, child_value)) {
-			return false;
+		if (names.is_empty() && !direct) {
+			// The first child decides: a name other than the list entry name can never end as a list.
+			direct = no_attributes && child_name != record_name;
+		}
+		if (direct) {
+			const int before = direct_result.size();
+			Variant &slot = direct_result[child_name];
+			if (direct_result.size() > before) {
+				slot = child_value;
+			} else if (!direct_lists.has(child_name)) {
+				direct_lists.insert(child_name);
+				Array list;
+				list.push_back(slot);
+				list.push_back(child_value);
+				slot = list;
+			} else {
+				Array list = slot;
+				list.push_back(child_value);
+			}
+			continue;
 		}
 		names.push_back(child_name);
 		values.push_back(child_value);
 	}
 	const String text = String::utf8((const char *)text_bytes.ptr(), text_bytes.size());
-	if (p_attributes.is_empty() && names.is_empty()) {
+	if (direct) {
+		r_value = direct_result;
+		const String stripped = text.strip_edges();
+		if (!stripped.is_empty()) {
+			if (direct_result.has("text")) {
+				_warn(vformat("<%s> has text and a member named \"text\", the text counts.", p_name));
+			}
+			direct_result["text"] = stripped;
+		}
+		return true;
+	}
+	if (no_attributes && names.is_empty()) {
 		// Only text is a simple value; nothing at all is an empty object.
 		if (text.strip_edges().is_empty()) {
 			r_value = Dictionary();
@@ -481,17 +647,36 @@ bool XMLReader::_read_content(const String &p_name, Dictionary &p_attributes, bo
 		for (const Variant &value : values) {
 			list.push_back(value);
 		}
-		if (!p_attributes.is_empty()) {
+		if (!no_attributes) {
 			_warn(vformat("The attributes of <%s> are dropped: its children are a list.", p_name));
 		}
 		r_value = list;
 		return true;
 	}
-	Dictionary result = p_attributes;
+	Dictionary result = no_attributes ? Dictionary() : *p_attributes;
 	HashSet<String> child_names;
 	HashSet<String> lists;
 	for (uint32_t i = 0; i < names.size(); i++) {
 		const String &name = names[i];
+		if (no_attributes) {
+			// Without attributes a member of the same name can only come from an earlier child.
+			Variant *found = result.getptr(name);
+			if (!found) {
+				result[name] = values[i];
+				continue;
+			}
+			if (!lists.has(name)) {
+				lists.insert(name);
+				Array list;
+				list.push_back(*found);
+				list.push_back(values[i]);
+				*found = list;
+			} else {
+				Array list = *found;
+				list.push_back(values[i]);
+			}
+			continue;
+		}
 		if (!child_names.has(name)) {
 			child_names.insert(name);
 			if (result.has(name)) {
@@ -630,7 +815,7 @@ bool XMLReader::_next_record(Variant &r_record) {
 	record_start = source.get_consumed();
 	if (single) {
 		Variant value;
-		if (!_read_content(top_name, top_attributes, top_empty, 0, value)) {
+		if (!_read_content(top_name, nullptr, &top_attributes, top_empty, 0, value)) {
 			return false;
 		}
 		eof = true;
@@ -642,13 +827,8 @@ bool XMLReader::_next_record(Variant &r_record) {
 	}
 	has_child = false;
 	String name;
-	Dictionary attributes;
-	bool empty = false;
-	if (!_read_name(name) || !_read_start_tag(name, attributes, empty)) {
-		return false;
-	}
 	Variant value;
-	if (!_read_content(name, attributes, empty, 1, value)) {
+	if (!_read_element(1, name, value)) {
 		return false;
 	}
 	r_record = value;
@@ -687,6 +867,7 @@ Ref<DataResult> XMLReader::get_result() const {
 
 void XMLReader::close() {
 	source.close();
+	_clear_names();
 	opened = false;
 	eof = true;
 	has_child = false;

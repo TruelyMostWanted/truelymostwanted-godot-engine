@@ -138,4 +138,19 @@ TEST_CASE("[SQLite][DataTable] A layout types a text key of the database as int"
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[SQLite][DataTableReader] Typed cells give the same table as cells read one by one") {
+	// SQLite keeps the type of each value: a text in an INTEGER column, a NULL, a BLOB, a column without a type.
+	const String path = _make_database("typed_cells.db", "CREATE TABLE t (i INTEGER, r REAL, s TEXT, b BOOLEAN, d BLOB, any);"
+														 "INSERT INTO t VALUES (1, 1.5, 'x', 1, x'0102', 1);"
+														 "INSERT INTO t VALUES ('word', 2, NULL, 0, NULL, 'text');"
+														 "INSERT INTO t VALUES (NULL, NULL, '', NULL, x'', 2.5);");
+	for (const int step : { 1, 2, 10 }) {
+		const Ref<DataTable> table = TestDataTableFiles::read_table_both_ways(path, step);
+		REQUIRE(table->get_row_count() == 3);
+		CHECK(table->get_cell(0, 0) == Variant(1));
+		CHECK_FALSE(table->has_cell(1, 2));
+	}
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestSQLiteDataTable

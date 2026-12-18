@@ -586,4 +586,114 @@ TEST_CASE("[XML] The element tree written and read again is the same") {
 	CHECK(written.contains("<note a=\"x\">Hi &lt;you&gt;</note>"));
 }
 
+// ---- The reader paths that take runs of bytes (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[XML] Records across the 64 KiB chunk border read like the same text read at once") {
+	const String path = TestUtils::get_temp_path("test_xml_chunk.xml");
+	// Every offset moves the tags, names and texts over the border; the second text has a CR LF, an entity and an umlaut.
+	for (int offset = 0; offset < 48; offset += 1) {
+		String text = "<list>" + String(" ").repeat(offset);
+		for (int i = 0; i < 700; i++) {
+			text += vformat("<record><id>%d</id><name>item &amp; %d</name><note>line one\r\nline two %s %d</note><empty></empty></record>\n", i, i, String::chr(0xE4), i);
+		}
+		text += "</list>";
+		{
+			const CharString bytes = text.utf8();
+			_write_bytes(path, bytes.get_data(), bytes.length());
+		}
+		Ref<XMLReader> from_file = XMLReader::open(path);
+		Ref<XMLReader> from_text = XMLReader::open_text(text);
+		const Array a = from_file->read_records(1000);
+		const Array b = from_text->read_records(1000);
+		REQUIRE(a.size() == 700);
+		CHECK(a == b);
+		CHECK(from_file->get_result()->is_ok());
+		CHECK(Dictionary(a[699])["note"] == "line one\nline two " + String::chr(0xE4) + " 699");
+		CHECK(Dictionary(a[699])["name"] == "item & 699");
+		CHECK(Dictionary(a[699])["empty"].get_type() == Variant::DICTIONARY);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[XML] An error behind the 64 KiB chunk border keeps its line") {
+	const String path = TestUtils::get_temp_path("test_xml_chunk_error.xml");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "<list>" + String(" ").repeat(offset) + "\n";
+		int lines = 2;
+		for (int i = 0; i < 1200; i++) {
+			text += vformat("<record><id>%d</id><note>some text\n</note></record>\n", i);
+			lines += 2;
+		}
+		text += "<record><id>1</id></wrong>\n";
+		{
+			const CharString bytes = text.utf8();
+			_write_bytes(path, bytes.get_data(), bytes.length());
+		}
+		Ref<XMLReader> from_file = XMLReader::open(path);
+		Ref<XMLReader> from_text = XMLReader::open_text(text);
+		from_file->read_records(5000);
+		from_text->read_records(5000);
+		const Ref<DataResult> a = from_file->get_result();
+		const Ref<DataResult> b = from_text->get_result();
+		CHECK(a->get_error() == ERR_PARSE_ERROR);
+		CHECK(a->get_error_line() == lines);
+		CHECK(b->get_error_line() == lines);
+		CHECK(a->get_error_message() == "The end tag </wrong> does not match <record>.");
+		CHECK(a->get_error_message() == b->get_error_message());
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[XML] CR LF, escapes, repeated names and attributes in the fast paths") {
+	// A CR LF in a text is one LF, a lone CR is a LF; the strip drops the outer white space of a text with children.
+	const Ref<DataResult> lines = XMLDeserializer::try_deserialize("<l><record><v>a\r\nb\rc</v><w> padded </w></record></l>", Variant());
+	REQUIRE(lines->is_ok());
+	const Dictionary first = Array(lines->get_value())[0];
+	CHECK(first["v"] == "a\nb\nc");
+	CHECK(first["w"] == " padded "); // An element with only text keeps its text as it is.
+
+	// A name used twice becomes a list, a third entry joins it; an attribute with the name of a child warns.
+	const Ref<DataResult> twice = XMLDeserializer::try_deserialize("<l><record><a>1</a><a>2</a><a>3</a><b>x</b></record></l>", Variant());
+	REQUIRE(twice->is_ok());
+	const Dictionary entry = Array(twice->get_value())[0];
+	CHECK(Array(entry["a"]).size() == 3);
+	CHECK(Array(entry["a"])[2] == "3");
+	CHECK(entry["b"] == "x");
+	const Ref<DataResult> clash = XMLDeserializer::try_deserialize("<l><record a=\"1\"><a>2</a><a>3</a></record></l>", Variant());
+	REQUIRE(clash->is_ok());
+	CHECK(clash->get_warnings().size() == 1);
+	CHECK(Array(Dictionary(Array(clash->get_value())[0])["a"]).size() == 2);
+
+	// A text next to children is the member `text`, with a warning when a child has that name.
+	const Ref<DataResult> mixed = XMLDeserializer::try_deserialize("<l><record>hello <b>x</b> world</record></l>", Variant());
+	REQUIRE(mixed->is_ok());
+	CHECK(Dictionary(Array(mixed->get_value())[0])["text"] == "hello  world");
+
+	// An end tag with a longer name than the open one is a mismatch, also for a name that starts the same.
+	CHECK(XMLDeserializer::try_deserialize("<l><record><ab>1</abc></record></l>", Variant())->get_error() == ERR_PARSE_ERROR);
+	CHECK(XMLDeserializer::try_deserialize("<l><record><abc>1</ab></record></l>", Variant())->get_error() == ERR_PARSE_ERROR);
+	// White space in the end tag is allowed.
+	CHECK(XMLDeserializer::try_deserialize("<l><record><a>1</a ></record></l>", Variant())->is_ok());
+}
+
+TEST_CASE("[XML] Invalid UTF-8 in a text reads like Godot reads it") {
+	const String path = TestUtils::get_temp_path("test_xml_utf8.xml");
+	const char bytes[] = "<l><record><v>a\xFF\xC3"
+						 "b</v><w>calf\xC3\xA9</w></record></l>";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<XMLReader> reader = XMLReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("a\xFF\xC3"
+													  "b"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestXML

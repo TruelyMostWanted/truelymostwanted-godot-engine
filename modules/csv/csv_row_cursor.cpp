@@ -50,19 +50,7 @@ class CSVRowCursor : public DataTableRowCursor {
 	Ref<CSVReader> reader;
 	PackedStringArray names;
 	int64_t row = 0;
-	Variant pending;
-	bool has_pending = false;
-
-	// Reads the record that follows into `pending`.
-	Error _fetch(DataTableCodecContext &r_context) {
-		pending = reader->read_record();
-		has_pending = true;
-		if (pending.get_type() == Variant::NIL && !reader->get_result()->is_ok()) {
-			r_context.error = reader->get_result()->get_error_message();
-			return reader->get_result()->get_error();
-		}
-		return OK;
-	}
+	bool ended = false; // A read found no further record.
 
 	// CSVReader only reads forward: a row before the current one starts over.
 	Error _skip_to(int64_t p_row, DataTableCodecContext &r_context) {
@@ -83,7 +71,7 @@ public:
 	Error open(const String &p_path, DataTableCodecContext &r_context) {
 		path = p_path;
 		row = 0;
-		has_pending = false;
+		ended = false;
 		reader = CSVReader::open(p_path);
 		// The rows of a table go into classes and layouts, which take a column by its name in any case.
 		if (reader.is_null() || !reader->refuse_similar_names() || !reader->is_open()) {
@@ -100,31 +88,25 @@ public:
 	virtual int64_t get_row_count() const override { return is_eof() ? row : -1; }
 	virtual bool has_text_cells() const override { return true; }
 	virtual bool is_eof() const override {
-		if (has_pending) {
-			return pending.get_type() == Variant::NIL;
-		}
-		return reader.is_null() || reader->is_eof();
+		return ended || reader.is_null() || reader->is_eof();
 	}
 
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override {
-		if (!has_pending) {
-			const Error err = _fetch(r_context);
-			if (err != OK) {
-				return err;
+		const LocalVector<String> *cells = ended ? nullptr : reader->read_cells();
+		if (cells == nullptr) {
+			if (!ended && !reader->get_result()->is_ok()) {
+				ended = true;
+				r_context.error = reader->get_result()->get_error_message();
+				return reader->get_result()->get_error();
 			}
-		}
-		if (pending.get_type() == Variant::NIL) {
+			ended = true;
 			return ERR_FILE_EOF;
 		}
-		const Dictionary record = pending;
-		has_pending = false;
-		pending = Variant();
 		r_sink.add_row();
-		for (int column = 0; column < names.size(); column++) {
-			const Variant *cell = record.getptr(names[column]);
+		for (uint32_t column = 0; column < cells->size(); column++) {
 			// An empty cell is absent, as in every table file.
-			if (cell && !String(*cell).is_empty()) {
-				r_sink.set_cell(column, *cell);
+			if (!(*cells)[column].is_empty()) {
+				r_sink.set_cell(column, (*cells)[column]);
 			}
 		}
 		row++;

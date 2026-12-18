@@ -33,6 +33,7 @@
 #include "toml_text.h"
 
 #include "core/io/file_access.h"
+#include "core/io/text_load.h"
 #include "core/object/class_db.h"
 
 void TOMLReader::_fail(Error p_error, const String &p_message, int p_line, int p_column) {
@@ -63,12 +64,12 @@ static bool _is_toml_table_list(const Variant &p_value) {
 
 void TOMLReader::_load(const String &p_text, const Ref<TOMLOptions> &p_options) {
 	options = TOMLOptions::resolve(p_options);
-	line_count = p_text.count("\n") + 1;
 	Dictionary top;
 	String message;
 	int line = 0;
 	int column = 0;
-	if (TOMLText::parse(p_text, top, message, line, column) != OK) {
+	if (TOMLText::parse(p_text, top, message, line, column, &line_count) != OK) {
+		line_count = p_text.count("\n") + 1;
 		_fail(ERR_PARSE_ERROR, message, line, column);
 		return;
 	}
@@ -108,7 +109,7 @@ Ref<TOMLReader> TOMLReader::open(const String &p_path, const Ref<TOMLOptions> &p
 		reader->_fail(ERR_OUT_OF_MEMORY, "The file is larger than 256 MiB.");
 		return reader;
 	}
-	const String text = file->get_as_text();
+	const String text = TextLoad::file_as_text(file);
 	file.unref();
 	reader->_load(text, p_options);
 	return reader;

@@ -70,8 +70,10 @@ void CSVWriter::_begin(const Ref<CSVOptions> &p_options, const String &p_path_hi
 void CSVWriter::_set_columns(const PackedStringArray &p_columns) {
 	columns = p_columns;
 	column_set.clear();
+	column_keys.clear();
 	for (const String &name : columns) {
 		column_set.insert(name);
+		column_keys.push_back(name);
 	}
 	columns_known = true;
 }
@@ -154,7 +156,12 @@ bool CSVWriter::_cell_text(const Variant &p_value, const String &p_column, Strin
 void CSVWriter::_write_cell(const String &p_cell, bool p_only_column) {
 	bool quote = p_only_column && p_cell.is_empty();
 	if (!quote && !p_cell.is_empty()) {
-		quote = p_cell[0] == ' ' || p_cell[p_cell.length() - 1] == ' ' || p_cell.contains_char(separator) || p_cell.contains_char('"') || p_cell.contains_char('\n') || p_cell.contains_char('\r');
+		const char32_t *chars = p_cell.ptr();
+		const int length = p_cell.length();
+		quote = chars[0] == ' ' || chars[length - 1] == ' ';
+		for (int i = 0; i < length && !quote; i++) {
+			quote = chars[i] == separator || chars[i] == '"' || chars[i] == '\n' || chars[i] == '\r';
+		}
 	}
 	if (quote) {
 		buffer += "\"" + p_cell.replace("\"", "\"\"") + "\"";
@@ -216,19 +223,29 @@ Error CSVWriter::write_record(const Variant &p_record) {
 	if (!header_written && _write_header() != OK) {
 		return error;
 	}
-	for (const Variant &key : record.get_key_list()) {
-		if (!column_set.has(String(key))) {
-			_fail(ERR_INVALID_DATA, vformat("The record has the column \"%s\", which the first record (or the layout) does not have.", String(key)));
-			return error;
+	int found = 0;
+	record_values.clear();
+	for (const Variant &key : column_keys) {
+		const Variant *value = record.has(key) ? record.getptr(key) : nullptr;
+		record_values.push_back(value);
+		found += value ? 1 : 0;
+	}
+	// Every key is a column when as many columns (each name once) were found as the record has keys.
+	if (found != record.size() || column_set.size() != column_keys.size()) {
+		for (const Variant &key : record.get_key_list()) {
+			if (!column_set.has(String(key))) {
+				_fail(ERR_INVALID_DATA, vformat("The record has the column \"%s\", which the first record (or the layout) does not have.", String(key)));
+				return error;
+			}
 		}
 	}
 	Vector<String> cells;
-	for (const String &name : columns) {
-		String text;
-		if (record.has(name) && !_cell_text(record[name], name, text)) {
+	cells.resize(columns.size());
+	String *texts = cells.ptrw();
+	for (int i = 0; i < columns.size(); i++) {
+		if (record_values[i] && !_cell_text(*record_values[i], columns[i], texts[i])) {
 			return error;
 		}
-		cells.push_back(text);
 	}
 	_write_line(cells);
 	return error;

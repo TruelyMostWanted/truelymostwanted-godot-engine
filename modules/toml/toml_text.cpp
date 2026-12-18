@@ -31,6 +31,7 @@
 #include "toml_text.h"
 
 #include "core/io/data_mapper.h"
+#include "core/io/key_cache.h"
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "core/string/char_utils.h"
@@ -63,6 +64,7 @@ struct TOMLTextParser {
 	HashSet<const void *> closed;
 	// Arrays created by [[header]].
 	HashSet<const void *> table_arrays;
+	KeyCache key_cache; // The bare keys.
 
 	char32_t peek(int p_offset = 0) const {
 		const int at = pos + p_offset;
@@ -387,17 +389,19 @@ bool TOMLTextParser::parse_key_value(Dictionary &p_table) {
 		const int key_end = pos;
 		skip_ws();
 		if (peek() == '=') {
-			const String key = String::utf32(Span(src + key_start, key_end - key_start));
+			const String key = key_cache.get(src + key_start, key_end - key_start, [&]() { return String::utf32(Span(src + key_start, key_end - key_start)); });
 			advance();
 			skip_ws();
 			Variant value;
 			if (!parse_value(value, 0)) {
 				return false;
 			}
-			if (p_table.has(key)) {
+			const int before = p_table.size();
+			Variant &slot = p_table[key];
+			if (p_table.size() == before) {
 				return fail(vformat("The key '%s' is defined twice.", key));
 			}
-			p_table[key] = value;
+			slot = value;
 			return true;
 		}
 		pos = key_start;
@@ -551,7 +555,11 @@ bool TOMLTextParser::parse_basic_string(String &r_text) {
 		while (pos < len && !_is_string_stop(src[pos], '"')) {
 			pos++;
 		}
-		r_text += String::utf32(Span(src + start, pos - start));
+		if (r_text.is_empty()) {
+			r_text = String::utf32(Span(src + start, pos - start));
+		} else {
+			r_text += String::utf32(Span(src + start, pos - start));
+		}
 	}
 }
 
@@ -1071,7 +1079,7 @@ bool TOMLText::is_bare_key_char(char32_t p_c) {
 	return TOMLTextParser::is_bare_key_char(p_c);
 }
 
-Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column) {
+Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count) {
 	TOMLTextParser reader;
 	if (!reader.parse(p_text)) {
 		r_data = Dictionary();
@@ -1084,6 +1092,9 @@ Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error,
 	r_error = String();
 	r_line = 0;
 	r_column = 0;
+	if (r_line_count) {
+		*r_line_count = reader.line; // The parser passed every line break.
+	}
 	return OK;
 }
 

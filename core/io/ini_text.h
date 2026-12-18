@@ -78,6 +78,8 @@ public:
 	// The next line without its line break; false at the end of the data, or when the line is longer than `p_max`
 	// bytes (`r_too_long`).
 	bool read_line(String &r_line, int64_t p_max, bool &r_too_long);
+	// The same line as bytes, without a String: `r_data` stays valid until the next read.
+	bool read_line_view(const uint8_t *&r_data, int64_t &r_length, int64_t p_max, bool &r_too_long);
 	// The 1-based number of the line read last.
 	int get_line() const { return line; }
 };

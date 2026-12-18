@@ -925,6 +925,63 @@ void DataTable::append_chunk(const DataTableChunk &p_chunk, const LocalVector<in
 	emit_changed();
 }
 
+void DataTable::append_batch(const DataTableRowBatch &p_batch, const LocalVector<int> &p_columns) {
+	ERR_FAIL_COND(p_columns.size() != p_batch.columns.size());
+	if (p_batch.rows == 0) {
+		return;
+	}
+	const int at = get_row_count();
+	const int count = p_batch.rows;
+	_insert_rows(at, count);
+	// Two columns of a file can be one column of the table (a name twice, an empty name): the cells of the later one go over
+	// those of the first, cell by cell.
+	LocalVector<uint8_t> filled;
+	filled.resize_initialized(get_column_count());
+	Variant typed;
+	for (uint32_t i = 0; i < p_columns.size(); i++) {
+		ERR_CONTINUE(p_columns[i] < 0 || p_columns[i] >= get_column_count());
+		const bool first = !filled[p_columns[i]];
+		filled[p_columns[i]] = 1;
+		Column &column = columns[p_columns[i]];
+		const DataTableRowBatch::Cells &cells = p_batch.columns[i];
+		const uint8_t *present = cells.present.ptr();
+		if (!first || !cells.is_typed() || cells.type != column.type) {
+			for (int row = 0; row < count; row++) {
+				if (present[row] && _data_table_convert(column.type, cells.get(row), typed)) {
+					_set_cell(at + row, p_columns[i], typed);
+				}
+			}
+			continue;
+		}
+		switch (column.type) {
+			case Variant::INT:
+				memcpy(column.ints.ptrw() + at, cells.ints.ptr(), sizeof(int64_t) * count);
+				break;
+			case Variant::FLOAT:
+				memcpy(column.floats.ptrw() + at, cells.floats.ptr(), sizeof(double) * count);
+				break;
+			case Variant::BOOL:
+				memcpy(column.bools.ptrw() + at, cells.bools.ptr(), count);
+				break;
+			default:
+				column.texts.resize(at); // The empty rows of _insert_rows().
+				column.texts.append_rows(cells.texts);
+				break;
+		}
+		for (int row = 0; row < count; row++) {
+			if (present[row]) {
+				_data_table_set_bit(column.absent_bits, at + row, false);
+				column.absent_count--;
+			}
+		}
+	}
+	if (count * 2 >= at) {
+		_compact_texts();
+	}
+	emit_signal(SNAME("rows_inserted"), at, count);
+	emit_changed();
+}
+
 void DataTable::insert_row(int p_row, const Dictionary &p_values) {
 	ERR_FAIL_INDEX(p_row, get_row_count() + 1);
 	const int rows = get_row_count();
