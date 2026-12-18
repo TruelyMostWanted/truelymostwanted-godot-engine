@@ -638,6 +638,15 @@ TEST_CASE("[CSV] The writer quotes separators, quotes and line breaks and checks
 	CHECK(number->get_text() == "1,b\nx,y\n,y\n");
 }
 
+TEST_CASE("[CSV] The writer quotes the separator of its options only") {
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_separator(";");
+	Ref<CSVWriter> writer = CSVWriter::open_text(options);
+	CHECK(writer->write_record(Dictionary{ { "a", "x;y" }, { "b", "x,y" }, { "c", 1 } }) == OK);
+	CHECK(writer->get_text() == "a;b;c\n\"x;y\";x,y;1\n");
+}
+
 TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read one by one") {
 	const String path = TestUtils::get_temp_path("csv_typed_cells.csv");
 	{
