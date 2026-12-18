@@ -85,6 +85,31 @@ bool YAMLReader::_select(const Variant &p_document) {
 	return true;
 }
 
+// The text of the file as FileAccess::get_as_utf8_string() gives it; a file of ASCII is widened without the UTF-8 decoder.
+static String _read_text(const Ref<FileAccess> &p_file) {
+	const uint64_t length = p_file->get_length();
+	Vector<uint8_t> bytes;
+	bytes.resize(length + 1);
+	uint8_t *data = bytes.ptrw();
+	ERR_FAIL_COND_V(p_file->get_buffer(data, length) != length, String());
+	data[length] = 0;
+	bool plain = true;
+	for (uint64_t i = 0; i < length; i++) {
+		plain &= uint8_t(data[i] - 1) < 0x7F;
+	}
+	String text;
+	if (!plain) {
+		text.append_utf8((const char *)data, length);
+		return text;
+	}
+	text.resize_uninitialized(length + 1);
+	char32_t *out = text.ptrw();
+	for (uint64_t i = 0; i <= length; i++) {
+		out[i] = data[i];
+	}
+	return text;
+}
+
 Error YAMLReader::_open(const String &p_path, const String *p_text, const Ref<YAMLOptions> &p_options) {
 	options = YAMLOptions::resolve(p_options);
 	path = p_path;
@@ -102,7 +127,7 @@ Error YAMLReader::_open(const String &p_path, const String *p_text, const Ref<YA
 			return error;
 		}
 		byte_size = int64_t(file->get_length());
-		text = file->get_as_utf8_string();
+		text = _read_text(file);
 	}
 	opened = true;
 	YAMLText::ParseResult parsed;
