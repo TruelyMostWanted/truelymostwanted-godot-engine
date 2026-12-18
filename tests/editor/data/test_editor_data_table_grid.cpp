@@ -123,7 +123,21 @@ static String column_title(const Ref<Resource> &p_resource, const StringName &p_
 	return title;
 }
 
-TEST_CASE("[SceneTree][EditorDataTableGrid] A file table shows its column names as titles") {
+TEST_CASE("[SceneTree][EditorDataTableGrid] Resource tables show the Inspector names as titles, files and catalogs their column names") {
+	EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton() ? nullptr : memnew(EditorPropertyNameProcessor);
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	CHECK(column_title(subtitle, "start_time") == "Start Time");
+	CHECK(column_title(subtitle, "translation_context") == "Translation Context");
+
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text("menu.start", "en", "Start");
+	CHECK(column_title(catalog, "key") == "key");
+	CHECK(column_title(catalog, "en") == "en");
+	if (names) {
+		memdelete(names);
+	}
 	const Ref<TextFile> csv = make_csv("display_name,hp\nArcher,40\n");
 	CHECK(column_title(csv, "display_name") == "display_name");
 }

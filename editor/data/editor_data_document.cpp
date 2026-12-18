@@ -237,6 +237,10 @@ bool EditorDataDocument::is_text_resource(const Object *p_object) {
 	return Object::cast_to<JSON>(p_object) || Object::cast_to<TextFile>(p_object);
 }
 
+bool EditorDataDocument::is_table_resource(const Object *p_object) {
+	return Object::cast_to<Resource>(p_object) && !is_text_resource(p_object) && p_object->has_method(SNAME("to_data_table")) && p_object->has_method(SNAME("set_from_data_table"));
+}
+
 String EditorDataDocument::get_path_of(const Resource *p_resource) {
 	if (!p_resource) {
 		return String();
@@ -489,6 +493,9 @@ bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 }
 
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
+	if (is_table_resource(p_resource.ptr())) {
+		return true;
+	}
 	return is_text_resource(p_resource.ptr()) && !is_above_document_limit(p_resource->get_path()) && get_format_of(p_resource).is_valid();
 }
 
@@ -764,6 +771,18 @@ Error EditorDataDocument::save() {
 	if (show_save_refusal(file, path)) {
 		return ERR_FILE_CANT_WRITE;
 	}
+	if (is_table_resource(file.ptr())) {
+		// Through the editor, as from the Inspector: it names a failed save and tells the others (`resource_saved`).
+		if (EditorNode::get_singleton()) {
+			EditorNode::get_singleton()->save_resource_in_path(file, path); // The Tables dock calls mark_saved() on `resource_saved`.
+			return is_unsaved() ? ERR_FILE_CANT_WRITE : OK;
+		}
+		const Error save_err = ResourceSaver::save(file, path);
+		if (save_err == OK) {
+			mark_saved();
+		}
+		return save_err;
+	}
 	Error err = OK;
 	const OwnSaveErrors own_errors;
 	if (TextFile *text_file = Object::cast_to<TextFile>(file.ptr())) {
@@ -793,7 +812,7 @@ Error EditorDataDocument::save() {
 }
 
 String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
-	if (is_text_resource(p_resource.ptr()) && FileAccess::exists(p_path) && FileAccess::get_read_only_attribute(p_path)) {
+	if ((is_text_resource(p_resource.ptr()) || is_table_resource(p_resource.ptr())) && FileAccess::exists(p_path) && FileAccess::get_read_only_attribute(p_path)) {
 		return vformat(TTR("\"%s\" is read-only, so it is not overwritten. Its edits stay open as unsaved."), p_path);
 	}
 	if (const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr())) {

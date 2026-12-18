@@ -174,7 +174,7 @@ LocalizationCatalogIssues::LocalizationCatalogIssues(const Ref<LocalizationCatal
 	missing_tree->set_column_titles_visible(true);
 	missing_tree->set_column_title(0, TTR("Missing translations"));
 	missing_tree->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
-	missing_tree->set_tooltip_text(TTR("Missing translations per locale."));
+	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Tables dock."));
 	add_child(missing_tree);
 
 	// Large catalogs: validated once after a burst of edits, like the Tables dock.
@@ -194,7 +194,8 @@ void EditorInspectorPluginLocalizationCatalog::parse_begin(Object *p_object) {
 	const Ref<LocalizationCatalog> catalog(Object::cast_to<LocalizationCatalog>(p_object));
 	VBoxContainer *box = memnew(VBoxContainer);
 
-	box->add_child(memnew(LocalizationCatalogIssues(catalog)));
+	// No dock button: the Tables dock opens with the catalog (FileDataTablesDock::can_open_automatically()).
+	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Tables dock.
 
 	add_custom_control(box);
 }

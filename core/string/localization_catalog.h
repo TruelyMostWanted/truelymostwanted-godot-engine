@@ -200,6 +200,9 @@ public:
 	// locales (the plural rules of the ones that stay are kept). A row without a key is skipped. A key twice
 	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
 	Error set_from_data_table(const Ref<DataTable> &p_table);
+	// The check of set_from_data_table(), which changes nothing (C++ only, for the Tables dock). Gives the plural form of each
+	// row: 0 a key, 1 and more a further form of the key above, -1 a row without a key.
+	Error check_data_table(const Ref<DataTable> &p_table, LocalVector<int> &r_row_forms, String &r_error) const;
 
 	// Keys defined twice in the loaded text, locales that are not standard locale codes and, with `p_missing_translations`,
 	// missing translations. ERR_INVALID_DATA with the first problem as message and every problem as a warning.

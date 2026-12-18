@@ -33,6 +33,8 @@
 #include "core/config/project_settings.h"
 #include "core/error/error_list.h"
 #include "core/input/input_event.h"
+#include "core/io/config_file.h"
+#include "core/io/csv_text.h"
 #include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
@@ -42,12 +44,14 @@
 #include "core/object/class_db.h"
 #include "core/object/undo_redo.h"
 #include "core/os/keyboard.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_name_list.h"
 #include "editor/data/file_data_tree_dock.h"
+#include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
@@ -59,6 +63,7 @@
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/translations/editor_locale_dialog.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
@@ -76,6 +81,7 @@
 #include "scene/resources/image_texture.h"
 #include "scene/scene_string_names.h"
 #include "servers/display/display_server.h"
+#include "servers/subtitle/subtitle.h"
 
 // FileDataTablesGrid
 
@@ -146,6 +152,9 @@ static String _table_id(const FileDataTable::Location &p_location) {
 }
 
 bool FileDataTablesDock::can_show(const Object *p_object) {
+	if (EditorDataDocument::is_table_resource(p_object)) {
+		return true;
+	}
 	if (!EditorDataDocument::is_text_resource(p_object)) {
 		return false;
 	}
@@ -168,6 +177,12 @@ bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
 	// here on request, and a data file the Tree dock does not take opens here and says why it holds no table.
 	if (is_binary_file(p_object)) {
 		return true; // Its records, or its size until a BinaryLayout is assigned (#819).
+	}
+	if (EditorDataDocument::is_table_resource(p_object)) {
+		// A catalog at any size; the Subtitles dock edits subtitles; the others are converted to a table, so not a large one.
+		const String path = Object::cast_to<Resource>(p_object)->get_path();
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_object) && path.is_resource_file() && FileAccess::exists(path) && int64_t(FileAccess::get_size(path)) > EditorDataDocument::get_max_file_size();
+		return !large && !Object::cast_to<Subtitle>(p_object);
 	}
 	if (!EditorDataDocument::is_text_resource(p_object)) {
 		return false;
@@ -670,6 +685,19 @@ Ref<FileDataTable> FileDataTablesDock::_get_table() const {
 	return table;
 }
 
+Ref<LocalizationCatalog> FileDataTablesDock::_get_catalog() const {
+	const OpenFile *file = _get_file();
+	return file ? Ref<LocalizationCatalog>(file->file) : Ref<LocalizationCatalog>();
+}
+
+String FileDataTablesDock::_get_title(const OpenFile &p_file) {
+	const String name = _get_path(p_file).get_file();
+	if (!name.is_empty() || _get_resource(p_file).is_null()) {
+		return name;
+	}
+	return vformat(TTR("[unsaved %s]"), _get_resource(p_file)->get_class());
+}
+
 bool FileDataTablesDock::_is_edit_mode() const {
 	const OpenFile *file = _get_file();
 	if (file && file->binary.is_valid()) {
@@ -825,11 +853,10 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 		}
 	}
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_file);
-	if (document.is_null() || !EditorDataDocument::is_data_file(p_file)) {
+	const bool is_resource = EditorDataDocument::is_table_resource(p_file.ptr());
+	if (document.is_null() || (!is_resource && !EditorDataDocument::is_data_file(p_file))) {
 		if (EditorDataDocument::is_above_document_limit(p_file->get_path())) {
-			current = -1;
-			elsewhere_path = p_file->get_path(); // Only the notice (_update_grid()).
-			_queue_update();
+			_show_elsewhere(p_file->get_path());
 		}
 		return;
 	}
@@ -841,6 +868,12 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	file.too_large = EditorDataDocument::is_too_large(p_file);
 	if (!file.too_large) {
 		file.locations = FileDataTable::find(p_file);
+	}
+	const String import_path = EditorDataDocument::get_path_of(p_file.ptr()) + ".import";
+	if (!is_resource && FileAccess::exists(import_path)) {
+		Ref<ConfigFile> import_config;
+		import_config.instantiate();
+		file.imported_translation = import_config->load(import_path) == OK && String(import_config->get_value("remap", "importer", String())) == "csv_translation";
 	}
 
 	const Dictionary layouts = EditorSettings::get_singleton() ? Dictionary(EditorSettings::get_singleton()->get_project_metadata("file_data_tables_dock", "layouts", Dictionary())) : Dictionary();
@@ -1014,9 +1047,16 @@ void FileDataTablesDock::show_opened_elsewhere(const Ref<Resource> &p_resource) 
 			return;
 		}
 	}
+	_show_elsewhere(p_resource->get_path());
+}
+
+void FileDataTablesDock::_show_elsewhere(const String &p_path) {
 	current = -1;
-	elsewhere_path = p_resource->get_path();
+	elsewhere_path = p_path;
 	message = String();
+	if (EditorDataDocument::is_above_document_limit(p_path) && !oversize_paths.has(p_path)) {
+		oversize_paths.push_back(p_path);
+	}
 	_queue_update();
 }
 
@@ -1059,13 +1099,15 @@ void FileDataTablesDock::_update_files() {
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
 		const OpenFile &file = open_files[idx];
 		const String path = _get_path(file);
-		const String name = path.get_file();
+		const String name = _get_title(file);
 		if (!file_filter.is_empty() && !name.containsn(file_filter)) {
 			continue;
 		}
 		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || _is_binary_modified(file);
-		TreeItem *item = files_tree->add_row(FileDataNameList::get_file_text(path, unsaved), path.get_base_dir());
-		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
+		const String text = FileDataNameList::get_file_text(name, unsaved);
+		TreeItem *item = files_tree->add_row(file.too_large ? vformat(TTR("%s (too large)"), text) : text, path.get_base_dir());
+		const bool has_class_icon = EditorDataDocument::is_table_resource(file.file.ptr()) && EditorNode::get_singleton();
+		item->set_icon(0, has_class_icon ? EditorNode::get_singleton()->get_object_icon(file.file.ptr()) : _get_kind_icon(path.get_extension().to_lower()));
 		item->set_custom_color(1, small_color);
 		item->set_tooltip_text(0, path);
 		item->set_tooltip_text(1, path);
@@ -1074,15 +1116,30 @@ void FileDataTablesDock::_update_files() {
 			item->select(0);
 		}
 	}
-	const bool empty = open_files.is_empty();
+	// Files above the document limit are listed too, behind the others (#879). One that got smaller is selected anew.
+	for (int i = oversize_paths.size() - 1; i >= 0; i--) {
+		if (!EditorDataDocument::is_above_document_limit(oversize_paths[i])) {
+			oversize_paths.remove_at(i);
+		}
+	}
+	for (const String &path : oversize_paths) {
+		if (!file_filter.is_empty() && !path.get_file().containsn(file_filter)) {
+			continue;
+		}
+		TreeItem *item = files_tree->add_row(vformat(TTR("%s (too large)"), path.get_file()), path.get_base_dir());
+		item->set_icon(0, _get_kind_icon(path.get_extension().to_lower()));
+		item->set_custom_color(0, small_color);
+		item->set_custom_color(1, small_color);
+		item->set_tooltip_text(0, path);
+		item->set_tooltip_text(1, path);
+		item->set_metadata(0, path);
+		if (current < 0 && path == elsewhere_path) {
+			item->select(0);
+		}
+	}
+	const bool empty = open_files.is_empty() && oversize_paths.is_empty();
 	files_tree->set_visible(!empty);
 	files_empty_label->set_visible(empty);
-	// A file above the document limit is not listed, but it is open: the list never says that no file is open (#879).
-	if (!elsewhere_path.is_empty() && EditorDataDocument::is_above_document_limit(elsewhere_path)) {
-		files_empty_label->set_text(vformat(TTR("%s is too large to show here."), elsewhere_path.get_file()));
-	} else {
-		files_empty_label->set_text(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table in the FileSystem dock."));
-	}
 }
 
 void FileDataTablesDock::_update_tables() {
@@ -1093,7 +1150,7 @@ void FileDataTablesDock::_update_tables() {
 		return;
 	}
 	const Color small_color = tables_tree->get_theme_color(SNAME("text_dim"), SNAME("FileData"));
-	const String base_name = _get_path(*file).get_file().get_basename();
+	const String base_name = _get_title(*file).get_basename();
 	for (const FileDataTable::Location &location : file->locations) {
 		const String name = location.name.is_empty() ? base_name : location.name;
 		if (!table_filter.is_empty() && !name.containsn(table_filter)) {
@@ -1145,7 +1202,12 @@ void FileDataTablesDock::_files_selected() {
 	}
 	const TreeItem *item = files_tree->get_selected();
 	if (item) {
-		current = item->get_metadata(0);
+		const Variant file = item->get_metadata(0);
+		if (file.get_type() == Variant::STRING) {
+			_show_elsewhere(file);
+			return;
+		}
+		current = file;
 		elsewhere_path = String();
 		message = String();
 		_queue_update();
@@ -1186,6 +1248,8 @@ void FileDataTablesDock::_tables_menu_requested(const Vector2 &p_position, int p
 	if (p_mouse_button != (int)MouseButton::RIGHT || !tables_tree->get_selected()) {
 		return;
 	}
+	table_menu->set_item_disabled(table_menu->get_item_index(TABLE_MENU_CREATE_LAYOUT), !layout_button->is_visible());
+	table_menu->set_item_disabled(table_menu->get_item_index(TABLE_MENU_SAVE_POT), !Object::cast_to<TextLocalizationCatalog>(_get_catalog().ptr()));
 	table_menu->set_position(tables_tree->get_screen_position() + p_position);
 	table_menu->reset_size();
 	table_menu->popup();
@@ -1193,19 +1257,26 @@ void FileDataTablesDock::_tables_menu_requested(const Vector2 &p_position, int p
 
 void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
 	const OpenFile *file = _get_file();
-	if (!file) {
+	const String path = file ? _get_path(*file) : elsewhere_path;
+	if (path.is_empty() && !file) {
 		return;
 	}
 	switch (p_id) {
 		case FILE_MENU_SHOW_IN_FILESYSTEM:
 			if (FileSystemDock::get_singleton()) {
-				FileSystemDock::get_singleton()->navigate_to_path(_get_path(*file));
+				FileSystemDock::get_singleton()->navigate_to_path(path);
 			}
 			break;
 		case FILE_MENU_COPY_PATH:
-			DisplayServer::get_singleton()->clipboard_set(_get_path(*file));
+			DisplayServer::get_singleton()->clipboard_set(path);
 			break;
 		case FILE_MENU_CLOSE:
+			if (!file) {
+				oversize_paths.erase(path);
+				elsewhere_path = String();
+				_queue_update();
+				break;
+			}
 			if (_is_binary_modified(*file)) {
 				_set_message(TTR("Save or undo the edits of this file before it is closed."));
 				break;
@@ -1224,6 +1295,12 @@ void FileDataTablesDock::_table_menu_id_pressed(int p_id) {
 		case TABLE_MENU_COPY_NAME:
 			if (item) {
 				DisplayServer::get_singleton()->clipboard_set(item->get_text(0));
+			}
+			break;
+		case TABLE_MENU_SAVE_POT:
+			if (_get_catalog().is_valid()) {
+				pot_dialog->set_current_path(_get_path(*_get_file()).get_slice("::", 0).get_basename() + ".pot");
+				pot_dialog->popup_file_dialog();
 			}
 			break;
 	}
@@ -1257,12 +1334,111 @@ void FileDataTablesDock::_validate() {
 	const OpenFile *file = _get_file();
 	const Ref<FileDataTable> table = _get_table();
 	issue_count = 0;
+	translation_text = String();
 	if (!file || table.is_null()) {
+		return;
+	}
+	if (_get_catalog().is_valid() || file->imported_translation || is_translation_csv(table)) {
+		_validate_translation();
 		return;
 	}
 	const Vector<FileDataTable::CellIssue> issues = find_misfits(table->get_table(), file->layout);
 	table->set_issues(issues);
 	issue_count = issues.size();
+}
+
+static Vector<String> _get_header(const Ref<FileDataTable> &p_table) {
+	Vector<String> header;
+	for (int column = 0; column < p_table->get_column_count(); column++) {
+		header.push_back(p_table->get_column_name(column));
+	}
+	return header;
+}
+
+bool FileDataTablesDock::is_translation_csv(const Ref<FileDataTable> &p_table) {
+	if (p_table.is_null() || !p_table->is_csv()) {
+		return false;
+	}
+	CSVText::TranslationHeader roles;
+	CSVText::check_translation_header(_get_header(p_table), roles);
+	return roles.is_translation_table();
+}
+
+// Missing translations are gaps, counted per locale, not issues (#346).
+void FileDataTablesDock::_validate_translation() {
+	const Ref<FileDataTable> table = _get_table();
+	const Ref<LocalizationCatalog> catalog = _get_catalog();
+	const auto text = [&](int p_row, int p_column) {
+		return p_column >= 0 && table->has_cell(p_row, p_column) ? String(table->get_cell(p_row, p_column)) : String();
+	};
+	Vector<FileDataTable::CellIssue> issues;
+	PackedStringArray problems; // Without a cell.
+	LocalVector<int> locale_columns;
+	LocalVector<int> key_rows; // The rows whose translations can be missing.
+	if (catalog.is_valid()) {
+		for (const String &locale : catalog->get_locales()) {
+			locale_columns.push_back(table->find_column(locale));
+		}
+		const int key_column = table->find_column(SNAME("key"));
+		LocalVector<int> row_forms;
+		String error;
+		catalog->check_data_table(table->get_table(), row_forms, error);
+		for (uint32_t row = 0; row < row_forms.size(); row++) {
+			if (row_forms[row] == 0) {
+				key_rows.push_back(row);
+			}
+			for (int column = 0; row_forms[row] < 0 && column < table->get_column_count(); column++) {
+				if (!text(row, column).is_empty()) {
+					issues.push_back({ int(row), key_column, TTR("A row without a key is not saved.") });
+					break;
+				}
+			}
+		}
+		problems = catalog->validate(false)->get_warnings();
+	} else {
+		CSVText::TranslationHeader roles;
+		CSVText::check_translation_header(_get_header(table), roles, &problems);
+		for (const KeyValue<int, String> &kv : roles.locale_columns) {
+			locale_columns.push_back(kv.key);
+		}
+		HashSet<String> ids;
+		for (int row = 0; roles.has_known_language && row < table->get_row_count(); row++) {
+			// Rows without a key are empty or further plural forms (a locale may have fewer forms).
+			const String key = text(row, 0);
+			if (key.is_empty() || key.to_lower() == "?pluralrule") {
+				continue;
+			}
+			key_rows.push_back(row);
+			const String id = text(row, roles.context_column) + String::chr(4) + key;
+			if (ids.has(id)) {
+				issues.push_back({ row, 0, vformat(TTR("The key \"%s\" is used twice."), key) });
+			}
+			ids.insert(id);
+		}
+	}
+	issue_count = problems.size() + issues.size();
+	PackedStringArray missing_texts;
+	for (const int column : locale_columns) {
+		if (column < 0) {
+			continue;
+		}
+		int missing = 0;
+		for (const int row : key_rows) {
+			if (text(row, column).is_empty()) {
+				issues.push_back({ row, column, String(), true });
+				missing++;
+			}
+		}
+		missing_texts.push_back(LocalizationCatalogSummary::get_missing_text(table->get_column_name(column), missing));
+	}
+	table->set_issues(issues);
+	PackedStringArray parts;
+	parts.push_back(vformat(TTR("%d keys, %d locales"), key_rows.size(), locale_columns.size()));
+	if (!missing_texts.is_empty()) {
+		parts.push_back(vformat(TTR("Missing translations: %s"), String(", ").join(missing_texts)));
+	}
+	parts.push_back(LocalizationCatalogSummary::get_issue_text(issue_count, problems.is_empty() ? TTR("hover a marked cell") : problems[0]));
+	translation_text = String(U" · ").join(parts);
 }
 
 void FileDataTablesDock::_update_grid() {
@@ -1274,10 +1450,15 @@ void FileDataTablesDock::_update_grid() {
 	}
 	const bool edit = _is_edit_mode();
 	grid->set_editable(edit && table.is_valid());
-	grid->set_column_edit(edit && !(file && file->binary.is_valid()) ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	const bool catalog = _get_catalog().is_valid(); // Its locales and notes are edited in the menu of the dock.
+	grid->set_column_edit(edit && !catalog && !(file && file->binary.is_valid()) ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	PackedStringArray suffixes;
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
+		if (catalog) {
+			suffixes.push_back(String()); // Every column is text.
+			continue;
+		}
 		const Ref<DataLayoutColumn> layout_column = file && file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(column))) : Ref<DataLayoutColumn>();
 		suffixes.push_back(layout_column.is_valid() ? get_type_suffix(layout_column->get_value_type(), layout_column->get_effective_kind()) : get_type_suffix(table->get_column_type(column), DataLayoutColumn::KIND_NONE));
 	}
@@ -1303,7 +1484,7 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (!file) {
-		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table in the FileSystem dock. It shows here."), false);
+		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
 		return;
 	}
 	if (file->too_large) {
@@ -1348,12 +1529,17 @@ void FileDataTablesDock::_update_toolbar() {
 	row_up_button->set_disabled(!edit || selected_rows == 0 || sorted);
 	row_down_button->set_disabled(!edit || selected_rows == 0 || sorted);
 	add_column_button->set_disabled(!edit || !has_table || binary); // The layout gives the columns of a binary file.
-	column_left_button->set_disabled(!edit || binary || grid->get_selected_cell().x <= 0);
-	column_right_button->set_disabled(!edit || !has_table || binary || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
+	const bool catalog = _get_catalog().is_valid();
+	add_column_button->set_text(String(U"+ ") + (catalog ? TTR("Locale...") : TTR("Column")));
+	add_column_button->set_tooltip_text(catalog ? TTR("Pick a language and optionally a script and country; the locale becomes a column. Right-click a column title for the other column actions.") : TTR("Add a column after the selected one."));
+	column_left_button->set_disabled(!edit || binary || catalog || grid->get_selected_cell().x <= 0);
+	column_right_button->set_disabled(!edit || !has_table || binary || catalog || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
 	apply_sort_button->set_disabled(!edit || !sorted || filtered);
 	undo_button->set_disabled(!edit || !_has_step(file, false));
 	redo_button->set_disabled(!edit || !_has_step(file, true));
 	layout_button->set_disabled(!file);
+	// The columns of a translation are text, a resource types its own.
+	layout_button->set_visible(!file || !(EditorDataDocument::is_table_resource(file->file.ptr()) || file->imported_translation || is_translation_csv(table)));
 	String layout_name = TTR("none");
 	if (binary) {
 		const String binary_layout = file->binary->call(SNAME("get_layout_path"));
@@ -1367,6 +1553,8 @@ void FileDataTablesDock::_update_toolbar() {
 	for (Button *button : { row_up_button, row_down_button, column_left_button, column_right_button, apply_sort_button }) {
 		button->set_visible(edit);
 	}
+	column_left_button->set_visible(edit && !catalog);
+	column_right_button->set_visible(edit && !catalog);
 	for (int i = 1; i <= 3; i++) {
 		separators[i]->set_visible(edit);
 	}
@@ -1377,7 +1565,9 @@ void FileDataTablesDock::_update_toolbar() {
 		grid->set_filter_text(String());
 	}
 	notice_bar->set_visible(file && has_table && !edit);
-	if (file) {
+	if (file && EditorDataDocument::is_table_resource(file->file.ptr())) {
+		notice_label->set_text(vformat(TTR("View Mode: this table shows %s read-only. Switch to Edit Mode to change it."), _get_title(*file)));
+	} else if (file) {
 		notice_label->set_text(vformat(TTR("View Mode: this table mirrors %s. Edit the file in the script editor, or switch to Edit Mode."), _get_path(*file).get_file()));
 	}
 }
@@ -1390,10 +1580,10 @@ void FileDataTablesDock::_update_status() {
 		parts.push_back(message);
 	}
 	if (file) {
-		parts.push_back(_get_path(*file).get_file());
+		parts.push_back(_get_title(*file));
 		if (table.is_valid()) {
 			const FileDataTable::Location &location = table->get_location();
-			parts.push_back(location.name.is_empty() ? _get_path(*file).get_file().get_basename() : location.name);
+			parts.push_back(location.name.is_empty() ? _get_title(*file).get_basename() : location.name);
 			parts.push_back(vformat(TTRN("%s row", "%s rows", table->get_row_count()), DataTableGrid::format_count(table->get_row_count())));
 			if (!_is_edit_mode()) {
 				parts.push_back(TTR("read-only"));
@@ -1402,10 +1592,12 @@ void FileDataTablesDock::_update_status() {
 	}
 	status_label->set_text(String(U" · ").join(parts));
 	PackedStringArray right;
-	if (issue_count > 0) {
+	if (!translation_text.is_empty()) {
+		right.push_back(translation_text);
+	} else if (issue_count > 0) {
 		right.push_back(vformat(TTRN("%d cell does not fit its type", "%d cells do not fit their type", issue_count), issue_count));
 	}
-	if (table.is_valid() && _is_edit_mode() && file->binary.is_null()) {
+	if (table.is_valid() && _is_edit_mode() && EditorDataDocument::is_text_resource(file->file.ptr())) {
 		right.push_back(TTR("Locked while this file is open in the script editor."));
 	}
 	status_issues_label->set_text(String(U" · ").join(right));
@@ -1568,13 +1760,28 @@ void FileDataTablesDock::_row_menu_id_pressed(int p_id) {
 	}
 }
 
+int FileDataTablesDock::_get_row_after_forms(int p_row) const {
+	const Ref<LocalizationCatalog> catalog = _get_catalog();
+	const Ref<FileDataTable> table = _get_table();
+	int row = p_row;
+	if (catalog.is_valid() && table.is_valid()) {
+		LocalVector<int> row_forms;
+		String error;
+		catalog->check_data_table(table->get_table(), row_forms, error);
+		while (row > 0 && row < (int)row_forms.size() && row_forms[row] > 0) {
+			row++; // The forms stay with their key.
+		}
+	}
+	return row;
+}
+
 void FileDataTablesDock::_row_add_requested(int p_row) {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_row_add_requested).bind(p_row))) {
 		return;
 	}
 	const OpenFile *file = _get_file();
 	const Ref<FileDataTable> table = _get_table();
-	const int row = edit_insert_row(file->history_id, table, p_row);
+	const int row = edit_insert_row(file->history_id, table, _get_row_after_forms(p_row));
 	if (row >= 0 && row < table->get_row_count()) {
 		grid->select_cell(row, 0);
 		grid->ensure_cell_visible(row, 0);
@@ -1588,8 +1795,8 @@ void FileDataTablesDock::_rows_removal_requested(const PackedInt32Array &p_rows)
 }
 
 void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, const Variant &p_value) {
-	if (_get_file() && _get_file()->binary.is_valid()) {
-		return; // The BinaryLayout gives the columns.
+	if (_get_catalog().is_valid() || (_get_file() && _get_file()->binary.is_valid())) {
+		return; // The BinaryLayout gives the columns; a catalog has its own menu.
 	}
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_column_edit_requested).bind(p_column, p_action, p_value))) {
 		return;
@@ -1619,7 +1826,8 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 		case DataTableGrid::COLUMN_ACTION_INSERT: {
 			// CSV cells and XML attributes are text; the other formats take any value.
 			const Dictionary column = p_value;
-			const bool text_only = table->is_csv() || EditorDataDocument::get_format_of(file->file)->get_format_name() == "XML";
+			const Ref<EditorDataFormat> file_format = EditorDataDocument::get_format_of(file->file); // None for a resource.
+			const bool text_only = table->is_csv() || (file_format.is_valid() && file_format->get_format_name() == "XML");
 			_insert_column(column["name"], text_only ? Variant::STRING : Variant::Type(int(column["type"])), p_column);
 		} break;
 		case DataTableGrid::COLUMN_ACTION_REMOVE:
@@ -1651,6 +1859,8 @@ void FileDataTablesDock::_duplicate_rows() {
 	}
 	const OpenFile *file = _get_file();
 	const Ref<FileDataTable> table = _get_table();
+	// A table resource refuses a key twice.
+	const StringName key_name = _get_catalog().is_valid() ? StringName("key") : (table->is_resource_table() ? table->get_table()->get_key_column() : StringName());
 	Vector<int> rows;
 	for (int row : grid->get_selected_rows()) {
 		rows.push_back(row);
@@ -1661,11 +1871,12 @@ void FileDataTablesDock::_duplicate_rows() {
 		Dictionary values;
 		for (int column = 0; column < table->get_column_count(); column++) {
 			// The key of a copy is typed in: a taken key is refused.
-			if (table->has_cell(rows[i], column) && table->get_column_name(column) != StringName("Key")) {
-				values[table->get_column_name(column)] = table->get_cell(rows[i], column);
+			const StringName name = table->get_column_name(column);
+			if (table->has_cell(rows[i], column) && name != StringName("Key") && name != key_name) {
+				values[name] = table->get_cell(rows[i], column);
 			}
 		}
-		edit_insert_row(file->history_id, table, rows[i] + 1, values);
+		edit_insert_row(file->history_id, table, _get_row_after_forms(rows[i] + 1), values);
 	}
 }
 
@@ -1725,6 +1936,13 @@ void FileDataTablesDock::_add_column_requested() {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_requested))) {
 		return;
 	}
+	if (_get_catalog().is_valid()) {
+		_popup_locale_dialog();
+		return;
+	}
+	adding_note = false;
+	column_dialog->set_title(TTR("Add Column"));
+	column_name_edit->set_placeholder(String());
 	column_name_edit->set_text(String());
 	DataTransferStyle::popup_in_editor(column_dialog, Size2(360, 0) * EDSCALE);
 	column_name_edit->grab_focus();
@@ -1735,6 +1953,10 @@ void FileDataTablesDock::_add_column_confirmed() {
 	if (name.is_empty() || !_can_edit(callable_mp(this, &FileDataTablesDock::_add_column_confirmed))) {
 		return;
 	}
+	if (adding_note) {
+		add_note_column(name);
+		return;
+	}
 	const Ref<FileDataTable> table = _get_table();
 	if (table->find_column(name) >= 0) {
 		_set_message(vformat(TTR("The column \"%s\" exists already."), name));
@@ -1742,6 +1964,130 @@ void FileDataTablesDock::_add_column_confirmed() {
 	}
 	const int selected = grid->get_selected_cell().x;
 	_insert_column(name, Variant::STRING, selected >= 0 ? selected + 1 : table->get_column_count());
+}
+
+// Localization catalogs
+
+void FileDataTablesDock::_popup_locale_dialog() {
+	if (!locale_dialog) {
+		locale_dialog = memnew(EditorLocaleDialog);
+		locale_dialog->connect("locale_selected", callable_mp(this, &FileDataTablesDock::add_locale));
+		add_child(locale_dialog);
+	}
+	locale_dialog->popup_locale_dialog();
+}
+
+void FileDataTablesDock::_popup_note_dialog() {
+	adding_note = true;
+	column_dialog->set_title(TTR("Add Note Column"));
+	column_name_edit->set_placeholder(TTR("A translator note, such as \"max_length\""));
+	column_name_edit->set_text(String());
+	DataTransferStyle::popup_in_editor(column_dialog, Size2(360, 0) * EDSCALE);
+	column_name_edit->grab_focus();
+}
+
+void FileDataTablesDock::_column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button) {
+	const Ref<LocalizationCatalog> catalog = _get_catalog();
+	const Ref<FileDataTable> table = _get_table();
+	if (p_mouse_button != (int)MouseButton::RIGHT || catalog.is_null() || table.is_null() || !_is_edit_mode()) {
+		return;
+	}
+	menu_column = p_column;
+	const String name = p_column >= 0 && p_column < table->get_column_count() ? String(table->get_column_name(p_column)) : String();
+	catalog_column_menu->clear();
+	catalog_column_menu->add_item(TTR("Add Locale..."), CATALOG_COLUMN_ADD_LOCALE);
+	catalog_column_menu->add_item(TTR("Add Note Column..."), CATALOG_COLUMN_ADD_NOTE);
+	if (catalog->has_locale(name)) {
+		catalog_column_menu->add_separator();
+		catalog_column_menu->add_item(vformat(TTR("Remove Locale \"%s\" from Catalog"), name), CATALOG_COLUMN_REMOVE);
+	} else if (name.begins_with("_")) {
+		catalog_column_menu->add_separator();
+		catalog_column_menu->add_item(vformat(TTR("Remove Note Column \"%s\""), name.substr(1)), CATALOG_COLUMN_REMOVE);
+	}
+	catalog_column_menu->set_position(grid->get_screen_position() + p_position);
+	catalog_column_menu->reset_size();
+	catalog_column_menu->popup();
+}
+
+void FileDataTablesDock::_catalog_column_menu_id_pressed(int p_id) {
+	switch (p_id) {
+		case CATALOG_COLUMN_ADD_LOCALE:
+			_popup_locale_dialog();
+			break;
+		case CATALOG_COLUMN_ADD_NOTE:
+			_popup_note_dialog();
+			break;
+		case CATALOG_COLUMN_REMOVE:
+			remove_catalog_column(menu_column);
+			break;
+	}
+}
+
+bool FileDataTablesDock::add_locale(const String &p_locale) {
+	if (p_locale.is_empty() || _get_catalog().is_null() || !_can_edit()) {
+		return false;
+	}
+	const Ref<FileDataTable> table = _get_table();
+	if (table->find_column(p_locale) >= 0) {
+		_set_message(vformat(TTR("The catalog has the locale \"%s\" already."), p_locale));
+		return false;
+	}
+	// Behind the other locales: a catalog lists its note columns last.
+	return edit_apply(_get_file()->history_id, TTR("Add Locale"), table, DataOperation::insert_column(p_locale, Variant::STRING, table->find_column(SNAME("notes"))));
+}
+
+bool FileDataTablesDock::add_note_column(const String &p_name) {
+	const String note = p_name.strip_edges().trim_prefix("_");
+	if (note.is_empty() || _get_catalog().is_null() || !_can_edit()) {
+		return false;
+	}
+	const Ref<FileDataTable> table = _get_table();
+	if (table->find_column("_" + note) >= 0 || note == "notes" || note == "key" || note == "context" || note == "plural" || note == "type") {
+		_set_message(vformat(TTR("\"%s\" is a note column or a reserved name already."), note));
+		return false;
+	}
+	return edit_apply(_get_file()->history_id, TTR("Add Note Column"), table, DataOperation::insert_column("_" + note, Variant::STRING, table->get_column_count()));
+}
+
+bool FileDataTablesDock::remove_catalog_column(int p_column) {
+	const Ref<LocalizationCatalog> catalog = _get_catalog();
+	if (catalog.is_null() || !_can_edit()) {
+		return false;
+	}
+	const Ref<FileDataTable> table = _get_table();
+	ERR_FAIL_INDEX_V(p_column, table->get_column_count(), false);
+	const String name = table->get_column_name(p_column);
+	const bool is_locale = catalog->has_locale(name);
+	if (!is_locale && !name.begins_with("_")) {
+		return false; // The key, context, plural (type) and notes columns are always there.
+	}
+	return edit_apply(_get_file()->history_id, vformat(is_locale ? TTR("Remove Locale %s") : TTR("Remove Note Column %s"), name.trim_prefix("_")), table, DataOperation::remove_column(p_column), true);
+}
+
+Error FileDataTablesDock::save_pot(const String &p_path) {
+	const Ref<TextLocalizationCatalog> catalog = _get_catalog();
+	ERR_FAIL_COND_V(catalog.is_null(), ERR_UNAVAILABLE);
+	Error err = OK;
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	if (file.is_null()) {
+		_set_message(vformat(TTR("Can't save \"%s\"."), p_path));
+		return err;
+	}
+	file->store_string(catalog->to_po());
+	file->close();
+	if (EditorFileSystem::get_singleton()) {
+		EditorFileSystem::get_singleton()->update_file(p_path); // Listed in the FileSystem dock right away.
+	}
+	_set_message(vformat(TTR("Saved \"%s\"."), p_path));
+	return OK;
+}
+
+void FileDataTablesDock::_scene_saved(const String &p_path) {
+	for (const OpenFile &file : open_files) {
+		if (file.document.is_valid() && _get_path(file).begins_with(p_path + "::")) {
+			file.document->mark_saved(); // A resource built into the scene.
+		}
+	}
 }
 
 void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type p_type, int p_at) {
@@ -1897,6 +2243,10 @@ void FileDataTablesDock::_set_layout_column_type(const Ref<DataLayout> &p_layout
 
 void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_document) {
 	for (OpenFile &file : open_files) {
+		const LocalizationCatalog *catalog = Object::cast_to<LocalizationCatalog>(file.file.ptr());
+		if (file.document == p_document && catalog && _get_path(file).get_extension().to_lower() == LocalizationCatalog::BINARY_EXTENSION && !catalog->get_note_columns().is_empty()) {
+			_set_message(TTR("Translator notes are not stored in .lcat: save the catalog as CSV, JSON or another text format to keep them."));
+		}
 		if (file.document != p_document || !file.layout_dirty) {
 			continue;
 		}
@@ -2100,7 +2450,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
-	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table in the FileSystem dock.")));
+	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table, or a localization catalog, in the FileSystem dock.")));
 	files_empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
 	files_empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	files_empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
@@ -2137,6 +2487,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	table_menu = memnew(PopupMenu);
 	table_menu->add_item(TTR("Create DataLayout from This Table..."), TABLE_MENU_CREATE_LAYOUT);
 	table_menu->add_item(TTR("Copy Name"), TABLE_MENU_COPY_NAME);
+	table_menu->add_item(TTR("Save POT..."), TABLE_MENU_SAVE_POT);
 	table_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_table_menu_id_pressed));
 	add_child(table_menu);
 }
@@ -2235,6 +2586,7 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	grid->connect("cell_clicked", callable_mp(this, &FileDataTablesDock::_cell_clicked));
 	grid->connect("row_add_requested", callable_mp(this, &FileDataTablesDock::_row_add_requested));
 	grid->connect("rows_removal_requested", callable_mp(this, &FileDataTablesDock::_rows_removal_requested));
+	grid->connect("column_title_clicked", callable_mp(this, &FileDataTablesDock::_column_title_clicked));
 	grid->connect("column_edit_requested", callable_mp(this, &FileDataTablesDock::_column_edit_requested));
 	grid->connect("selection_changed", callable_mp(this, &FileDataTablesDock::_selection_changed));
 	grid->connect("sort_changed", callable_mp(this, &FileDataTablesDock::_selection_changed)); // Apply Sort Order, row moves.
@@ -2287,6 +2639,10 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	row_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_row_menu_id_pressed));
 	add_child(row_menu);
 
+	catalog_column_menu = memnew(PopupMenu);
+	catalog_column_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_catalog_column_menu_id_pressed));
+	add_child(catalog_column_menu);
+
 	comment_dialog = memnew(ConfirmationDialog);
 	comment_dialog->set_title(TTR("Comments Will Be Removed"));
 	comment_dialog->set_ok_button_text(TTR("Edit Anyway"));
@@ -2317,6 +2673,13 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	layout_dialog->add_filter("*.tres,*.res", TTR("DataLayout"));
 	layout_dialog->connect("file_selected", callable_mp(this, &FileDataTablesDock::_layout_file_selected));
 	add_child(layout_dialog);
+
+	pot_dialog = memnew(EditorFileDialog);
+	pot_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	pot_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
+	pot_dialog->add_filter("*.pot", TTR("gettext Template"));
+	pot_dialog->connect("file_selected", callable_mp(this, &FileDataTablesDock::save_pot));
+	add_child(pot_dialog);
 }
 
 void FileDataTablesDock::_apply_style() {
@@ -2326,11 +2689,6 @@ void FileDataTablesDock::_apply_style() {
 	layout_button->set_icon_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	layout_button->set_expand_icon(false);
 	kind_icons.clear();
-	// Files and Tables share the height; each shows at least three whole rows (#879: Files showed about 2.5).
-	for (Tree *list : { (Tree *)files_tree, (Tree *)tables_tree }) {
-		const int row = list->get_theme_font(SceneStringName(font))->get_height(list->get_theme_font_size(SceneStringName(font_size))) + list->get_theme_constant(SNAME("v_separation")) + int(4 * EDSCALE);
-		list->set_custom_minimum_size(Size2(0, row * 3));
-	}
 	_queue_update(); // The kind icons.
 }
 
@@ -2344,6 +2702,7 @@ void FileDataTablesDock::_notification(int p_what) {
 			if (EditorNode::get_singleton()) {
 				// The Script tab saves a data file through the editor, not through its document.
 				EditorNode::get_singleton()->connect(SNAME("resource_saved"), callable_mp(this, &FileDataTablesDock::resource_saved));
+				EditorNode::get_singleton()->connect(SNAME("scene_saved"), callable_mp(this, &FileDataTablesDock::_scene_saved));
 			}
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
@@ -2428,7 +2787,7 @@ FileDataTablesDock::~FileDataTablesDock() {
 // FileDataTablesDockPlugin
 
 void FileDataTablesDockPlugin::edit(Object *p_object) {
-	if (EditorDataDocument::is_text_resource(p_object)) {
+	if (EditorDataDocument::is_text_resource(p_object) || EditorDataDocument::is_table_resource(p_object)) {
 		dock->edit(Ref<Resource>(Object::cast_to<Resource>(p_object)));
 	} else if (FileDataTablesDock::is_binary_file(p_object)) {
 		dock->edit_binary(Ref<Resource>(Object::cast_to<Resource>(p_object)));

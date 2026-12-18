@@ -35,6 +35,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/resource_error_capture.h"
 #include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/math/math_funcs.h"
@@ -42,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/char_utils.h"
+#include "core/string/localization_catalog.h"
 #include "core/string/translation_server.h"
 #include "core/variant/variant_parser.h"
 #include "editor/data/editor_data_document.h"
@@ -572,7 +574,99 @@ static String _csv_line(const PackedStringArray &p_cells, char32_t p_separator) 
 	return line;
 }
 
+bool FileDataTable::is_resource_table() const {
+	return EditorDataDocument::is_table_resource(resource.ptr());
+}
+
+// A row the resource does not hold: one without any cell, in a catalog one without a key. It waits in the table for its values.
+bool FileDataTable::_is_waiting_row(const Ref<DataTable> &p_table, int p_row) const {
+	if (Object::cast_to<LocalizationCatalog>(resource.ptr())) {
+		const int key_column = p_table->find_column(SNAME("key"));
+		return key_column < 0 || !p_table->has_cell(p_row, key_column) || String(p_table->get_cell(p_row, key_column)).is_empty();
+	}
+	for (int column = 0; column < p_table->get_column_count(); column++) {
+		if (p_table->has_cell(p_row, column)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void FileDataTable::_load_resource() {
+	TypedArray<Dictionary> rows;
+	Ref<DataLayout> columns;
+	const int row_count = table->get_row_count();
+	if (refused) {
+		// The table as it was before the edit. Rows the edit added come back empty, so the operations of the history still fit.
+		rows = taken_rows.duplicate();
+		columns = taken_layout;
+		while (rows.size() < row_count) {
+			rows.push_back(Dictionary());
+		}
+		refused = false;
+	} else {
+		const Ref<DataTable> source = resource->call(SNAME("to_data_table"));
+		ERR_FAIL_COND(source.is_null());
+		rows = source->get_rows();
+		columns = source->get_layout();
+		int waiting = 0;
+		for (int row = 0; row < source->get_row_count(); row++) {
+			waiting += _is_waiting_row(source, row) ? 1 : 0;
+		}
+		for (int row = 0; row < row_count; row++) {
+			if (_is_waiting_row(table, row) && --waiting < 0) {
+				rows.push_back(table->get_row(row));
+			}
+		}
+	}
+	table->clear_rows();
+	table->set_layout(columns.is_valid() ? Ref<DataLayout>(columns->duplicate(true)) : columns);
+	table->set_rows(rows);
+	taken_rows = table->get_rows();
+	taken_layout = columns;
+}
+
+void FileDataTable::_commit_resource() {
+	const LocalizationCatalog *catalog = Object::cast_to<LocalizationCatalog>(resource.ptr());
+	TextLocalizationCatalog *texts = Object::cast_to<TextLocalizationCatalog>(resource.ptr());
+	for (int i = 0; texts && i < texts->get_locales().size(); i++) {
+		const String locale = texts->get_locales()[i];
+		plural_rules[locale] = texts->get_plural_rule(locale);
+	}
+	Error err = OK;
+	String message;
+	if (catalog) {
+		LocalVector<int> row_forms;
+		err = catalog->check_data_table(table, row_forms, message); // A taken key is told in the dock, not printed.
+	}
+	if (err == OK) {
+		ResourceErrorCapture capture; // The resource prints why it refuses a table; the dock shows it.
+		err = Error(int(resource->call(SNAME("set_from_data_table"), table)));
+		message = capture.get_message();
+	}
+	if (err != OK) {
+		last_error = err;
+		last_error_message = message;
+		refused = true;
+		reload_after_commit = true;
+		return;
+	}
+	for (int i = 0; texts && i < texts->get_locales().size(); i++) {
+		const String locale = texts->get_locales()[i];
+		const String *rule = plural_rules.getptr(locale);
+		if (rule && texts->get_plural_rule(locale) != *rule) {
+			texts->set_plural_rule(locale, *rule);
+		}
+	}
+	taken_rows = table->get_rows();
+	taken_layout = table->get_layout()->duplicate(true);
+}
+
 void FileDataTable::_load() {
+	if (is_resource_table()) {
+		_load_resource();
+		return;
+	}
 	if (_is_binary(resource)) {
 		// One column per field of the layout, typed by its kind; the records are plain values.
 		LocalVector<StringName> names;
@@ -634,12 +728,33 @@ void FileDataTable::_load() {
 	if (xml) {
 		_infer_text_columns(sink);
 	}
-	if (csv && sink.names.is_empty()) {
-		// A header without a row has no record to name its columns (#874 A8).
-		for (const String &title : _csv_header(_get_text(), format_options, nullptr)) {
-			sink.names.push_back(title);
-			sink.types.push_back(Variant::STRING);
-			sink.typed.push_back(true);
+	if (csv) {
+		// The header names the columns and their order: a record has no cell for an empty one (#874 A8, #879).
+		const PackedStringArray titles = _csv_header(_get_text(), format_options, nullptr);
+		csv_header = true; // CSVOptions.header can be off: the names come from the options.
+		for (const StringName &name : sink.names) {
+			csv_header = csv_header && titles.has(name);
+		}
+		if (csv_header) {
+			LocalVector<StringName> names;
+			LocalVector<Variant::Type> types;
+			for (const String &title : titles) {
+				const int64_t column = sink.names.find(title);
+				names.push_back(title);
+				if (column != -1) {
+					types.push_back(sink.types[column]);
+				} else {
+					// No cell gives the type: the column keeps the one it has, so undo finds the shape it left (#873).
+					const int shown = table->find_column(title);
+					types.push_back(shown == -1 ? Variant::STRING : table->get_column_type(shown));
+				}
+			}
+			sink.names = names;
+			sink.types = types;
+			sink.typed.resize(names.size());
+			for (bool &typed : sink.typed) {
+				typed = true;
+			}
 		}
 	}
 	keyed = context.key_column == StringName(DataTableCodecContext::KEY_COLUMN);
@@ -760,6 +875,10 @@ bool FileDataTable::_apply_edit(const Dictionary &p_edit) {
 }
 
 void FileDataTable::_commit() {
+	if (is_resource_table()) {
+		_commit_resource();
+		return;
+	}
 	if (_is_binary(resource)) {
 		Array rows;
 		for (int row = 0; row < table->get_row_count(); row++) {
@@ -905,7 +1024,16 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 	Dictionary map;
 	const Array keys = keyed ? Dictionary(p_data).keys() : Array();
 	for (int row = 0; row < table->get_row_count(); row++) {
-		const Dictionary record = keyed ? Dictionary(Dictionary(p_data)[keys[row]]) : Dictionary(Array(p_data)[row]);
+		Dictionary record = keyed ? Dictionary(Dictionary(p_data)[keys[row]]) : Dictionary(Array(p_data)[row]);
+		if (csv) {
+			// An empty cell keeps its place in the line, so the columns of the file keep their order.
+			Dictionary line;
+			for (int column = 0; column < table->get_column_count(); column++) {
+				const String name = table->get_column_name(column);
+				line[name] = record.get(name, String());
+			}
+			record = line;
+		}
 		bool was_plain = origin[row] >= 0 && origin[row] < (int)plain.size() ? plain[origin[row]] : all_plain;
 		if (const bool *by_key = keyed ? plain_by_key.getptr(String(keys[row])) : nullptr) {
 			was_plain = *by_key;
@@ -930,9 +1058,31 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 	}
 	const Variant container = keyed ? Variant(map) : Variant(list);
 	if (_patch_cells(container, rows_origin)) {
-		return OK;
+		return csv ? _drop_empty_columns() : OK;
 	}
 	return _apply(EditorDataFormat::ACTION_SET_VALUE, path, String(), container) ? OK : ERR_INVALID_DATA;
+}
+
+// A removed column without a cell is in no record, only in the header of the CSV: the records are written without it, with the
+// texts they have.
+Error FileDataTable::_drop_empty_columns() {
+	bool dropped = false;
+	for (const String &title : csv_header ? _csv_header(pending_text, format_options, nullptr) : PackedStringArray()) {
+		dropped = dropped || table->find_column(title) == -1;
+	}
+	if (!dropped) {
+		return OK;
+	}
+	Array lines;
+	for (const Variant &record : Array(_container_of(_tree_of(pending_text), path))) {
+		Dictionary line;
+		for (int column = 0; column < table->get_column_count(); column++) {
+			const String name = table->get_column_name(column);
+			line[name] = Dictionary(record).get(name, String());
+		}
+		lines.push_back(line);
+	}
+	return _apply(EditorDataFormat::ACTION_SET_VALUE, path, String(), lines) ? OK : ERR_INVALID_DATA;
 }
 
 // The child elements of the XML element: the record of a row is its attributes (as text), the rest of an element that was
@@ -1129,6 +1279,10 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 
 Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resource) {
 	Vector<Location> locations;
+	if (EditorDataDocument::is_table_resource(p_resource.ptr())) {
+		locations.push_back(Location()); // The resource is the table; its rows are counted once it is open.
+		return locations;
+	}
 	const Ref<EditorDataFormat> found_format = _format_of(p_resource);
 	if (found_format.is_null()) {
 		return locations;
@@ -1204,7 +1358,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 }
 
 Ref<FileDataTable> FileDataTable::create(const Ref<Resource> &p_resource, const Location &p_location, const Ref<DataLayout> &p_layout) {
-	if (_format_of(p_resource).is_null()) {
+	if (_format_of(p_resource).is_null() && !EditorDataDocument::is_table_resource(p_resource.ptr())) {
 		return Ref<FileDataTable>();
 	}
 	Ref<FileDataTable> created;
@@ -1521,15 +1675,19 @@ bool FileDataTable::_set_text(const String &p_text) {
 
 FileDataTable::CellState FileDataTable::get_cell_state(int p_row, int p_column) const {
 	const int64_t key = _file_data_table_cell_key(p_row, p_column);
-	if (!issue_messages.has(key)) {
-		return CELL_STATE_NONE;
+	if (issue_messages.has(key)) {
+		return CELL_STATE_INVALID;
 	}
-	return missing_cells.has(key) ? CELL_STATE_MISSING : CELL_STATE_INVALID;
+	return missing_cells.has(key) ? CELL_STATE_MISSING : CELL_STATE_NONE;
 }
 
 String FileDataTable::get_cell_message(int p_row, int p_column) const {
-	const String *message = issue_messages.getptr(_file_data_table_cell_key(p_row, p_column));
-	return message ? *message : String();
+	const int64_t key = _file_data_table_cell_key(p_row, p_column);
+	const String *message = issue_messages.getptr(key);
+	if (message) {
+		return *message;
+	}
+	return missing_cells.has(key) ? vformat(TTR("Missing translation for \"%s\"."), get_column_name(p_column)) : String();
 }
 
 void FileDataTable::set_issues(const Vector<CellIssue> &p_issues) {
@@ -1537,6 +1695,10 @@ void FileDataTable::set_issues(const Vector<CellIssue> &p_issues) {
 	missing_cells.clear();
 	for (const CellIssue &issue : p_issues) {
 		if (issue.row < 0 || issue.row >= get_row_count() || issue.column < 0 || issue.column >= get_column_count()) {
+			continue;
+		}
+		if (issue.missing) {
+			missing_cells.insert(_file_data_table_cell_key(issue.row, issue.column));
 			continue;
 		}
 		String &message = issue_messages[_file_data_table_cell_key(issue.row, issue.column)];

@@ -454,6 +454,64 @@ TEST_CASE("[FileDataTablesDock] A large edit is applied without asking when no e
 	memdelete(undo_redo);
 }
 
+TEST_CASE("[FileDataTablesDock] Undo puts removed catalog keys back at their place") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	for (const char *key : { "a", "b", "c", "d" }) {
+		catalog->add_key(key);
+		catalog->set_text(key, "en", String(key).to_upper());
+	}
+	catalog->set_note("b", "note of b");
+	Ref<FileDataTable> table = open_table(catalog);
+	REQUIRE(table.is_valid());
+	const int en = table->find_column("en");
+	REQUIRE(en >= 0);
+
+	FileDataTablesDock::edit_remove_rows(0, table, PackedInt32Array({ 1, 2 }));
+	CHECK(catalog->get_key_count() == 2);
+	CHECK(catalog->get_key(1) == StringName("d"));
+
+	CHECK(undo_redo->undo());
+	CHECK(table->get_row_count() == 4);
+	for (int row = 0; row < 4; row++) {
+		CHECK(catalog->get_key(row) == StringName(String::chr('a' + row)));
+		CHECK(table->get_cell(row, en) == Variant(String::chr('A' + row)));
+	}
+	CHECK(catalog->get_note("b") == "note of b");
+
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
+TEST_CASE("[FileDataTablesDock] The key of a new catalog row is undone") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	catalog->add_key("a");
+	Ref<FileDataTable> keys = open_table(catalog);
+	REQUIRE(keys.is_valid());
+	const int row = FileDataTablesDock::edit_insert_row(0, keys, 1);
+	CHECK(row == 1);
+	CHECK(FileDataTablesDock::edit_set_cells(0, keys, PackedInt32Array({ row }), PackedInt32Array({ 0 }), Array{ "b" }));
+	CHECK(catalog->has_key("b"));
+	CHECK(undo_redo->undo());
+	CHECK_FALSE(catalog->has_key("b"));
+	CHECK(keys->get_row_count() == 2); // The row without a key is back.
+	CHECK(undo_redo->redo());
+	CHECK(catalog->find_key("b") == 1);
+	CHECK(undo_redo->undo());
+	CHECK(undo_redo->undo());
+	CHECK(keys->get_row_count() == 1);
+
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+
 } // namespace TestFileDataTablesEdits
 
 #endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED

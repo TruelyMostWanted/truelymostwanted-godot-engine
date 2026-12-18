@@ -44,11 +44,13 @@
 class Button;
 class ConfirmationDialog;
 class EditorFileDialog;
+class EditorLocaleDialog;
 class FileDataModeSwitch;
 class FileDataNameList;
 class HBoxContainer;
 class Label;
 class LineEdit;
+class LocalizationCatalog;
 class MenuButton;
 class PanelContainer;
 class PopupMenu;
@@ -86,6 +88,11 @@ public:
 // appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
 // YAML too (#870), is a JSON or a TextFile with a format (EditorDataDocument::is_data_file()): the dock reads and writes the file itself. A binary layout file (`.bin`) has no
 // text: it is always edited here, through its BinaryLayout, and Save writes its records.
+//
+// A resource that is a table (EditorDataDocument::is_table_resource()) opens too, with both modes. A localization catalog has
+// one row per key (and per further plural form) and one column per locale and translator note: missing translations are gaps in
+// the warning color, counted per locale; `+ Locale...` and the right-click menu of the titles edit its columns, the right-click
+// menu of the Tables list saves a POT. A translation CSV stays a CSV with its missing translations marked.
 class FileDataTablesDock : public EditorDock {
 	GDCLASS(FileDataTablesDock, EditorDock);
 
@@ -123,6 +130,13 @@ private:
 	enum TableMenu {
 		TABLE_MENU_CREATE_LAYOUT,
 		TABLE_MENU_COPY_NAME,
+		TABLE_MENU_SAVE_POT,
+	};
+
+	enum CatalogColumnMenu {
+		CATALOG_COLUMN_ADD_LOCALE,
+		CATALOG_COLUMN_ADD_NOTE,
+		CATALOG_COLUMN_REMOVE,
 	};
 
 	enum LayoutMenu {
@@ -132,7 +146,7 @@ private:
 	};
 
 	struct OpenFile {
-		Ref<Resource> file; // What the Script tab edits: a JSON or a TextFile.
+		Ref<Resource> file; // What the Script tab edits (a JSON or a TextFile), or a table resource.
 		Ref<EditorDataDocument> document;
 		// A binary layout file (BinaryRecordFile of the binary_layout module, #873 T7) instead of `file`: no text, no document,
 		// no modes; its records are edited here and written by Save.
@@ -149,6 +163,7 @@ private:
 		Ref<DataLayout> layout;
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
+		bool imported_translation = false; // A CSV whose import settings make it a translation.
 		bool too_large = false; // FileDataTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
@@ -156,6 +171,7 @@ private:
 
 	LocalVector<OpenFile> open_files;
 	int current = -1;
+	PackedStringArray oversize_paths; // Files above the document limit: listed and marked, never read.
 	String elsewhere_path; // The file the Tree dock took last (bug 23), while no file of the list is shown.
 	String message;
 	bool update_queued = false;
@@ -164,7 +180,10 @@ private:
 	String file_filter;
 	String table_filter;
 	bool layout_saving = false; // The layout dialog saves a new layout (else it loads one).
-	int issue_count = 0; // Cells that do not fit the layout.
+	int issue_count = 0; // Cells that do not fit the layout; problems of a translation table.
+	String translation_text; // The counts of a translation table for the status line; empty for other tables.
+	int menu_column = -1; // Of `catalog_column_menu`.
+	bool adding_note = false; // `column_dialog` asks for a translator note column.
 	ObjectID shown_document;
 	HashMap<String, Ref<Texture2D>> kind_icons; // Per file kind, until the theme changes.
 
@@ -215,6 +234,9 @@ private:
 	ConfirmationDialog *comment_dialog = nullptr;
 	LineEdit *column_name_edit = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
+	PopupMenu *catalog_column_menu = nullptr;
+	EditorLocaleDialog *locale_dialog = nullptr; // Made when it is first used.
+	EditorFileDialog *pot_dialog = nullptr;
 
 	static String _get_path(const OpenFile &p_file);
 	static Ref<Resource> _get_resource(const OpenFile &p_file);
@@ -229,6 +251,19 @@ private:
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<FileDataTable> _get_table() const;
+	// The shown catalog, null for another file.
+	Ref<LocalizationCatalog> _get_catalog() const;
+	static String _get_title(const OpenFile &p_file);
+	// Shows a path that is no open file: the notice, and an entry in the list for a file above the document limit.
+	void _show_elsewhere(const String &p_path);
+	// The row behind the plural forms of the key above `p_row` of a catalog; other tables: `p_row`.
+	int _get_row_after_forms(int p_row) const;
+	void _validate_translation();
+	void _popup_locale_dialog();
+	void _popup_note_dialog();
+	void _column_title_clicked(int p_column, const Vector2 &p_position, int p_mouse_button);
+	void _catalog_column_menu_id_pressed(int p_id);
+	void _scene_saved(const String &p_path);
 	bool _is_edit_mode() const;
 	bool _can_edit(const Callable &p_replay = Callable()); // p_replay: the edit, run again after "Edit Anyway".
 	Callable comment_replay;
@@ -344,6 +379,17 @@ public:
 	static void edit_rename_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column, const StringName &p_name);
 	static void edit_retype_column(int p_history_id, const Ref<FileDataTable> &p_table, int p_column, Variant::Type p_type, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 
+	// A CSV whose header holds translations: every column after the first is a locale, a note (`_`) or `?context` / `?plural`.
+	// One other column ("hp") makes it a data CSV, also when another column looks like a locale ("id").
+	static bool is_translation_csv(const Ref<FileDataTable> &p_table);
+	// The edits of the columns of the shown catalog, one undo step each. False, with the reason in the status line, when the
+	// locale or note is there already or the name is reserved.
+	bool add_locale(const String &p_locale);
+	bool add_note_column(const String &p_name); // The `_` is optional.
+	bool remove_catalog_column(int p_column); // A locale or a note column.
+	// Writes the gettext template of the shown text catalog.
+	Error save_pot(const String &p_path);
+
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<Resource> &p_file);
 	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
@@ -377,7 +423,7 @@ public:
 	~FileDataTablesDock();
 };
 
-// Opens the dock when a data file with a table is selected (the old Tables dock keeps catalogs, databases and resources).
+// Opens the dock when a data file with a table or a resource that is a table (a localization catalog) is selected.
 class FileDataTablesDockPlugin : public EditorPlugin {
 	GDCLASS(FileDataTablesDockPlugin, EditorPlugin);
 

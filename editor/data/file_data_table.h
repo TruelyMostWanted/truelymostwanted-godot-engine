@@ -49,6 +49,9 @@ class EditorDataFormat;
 // A write-back is one flush(), run after an operation (the edits of the Tables dock) or before the resource is read. `origin`
 // follows the rows through inserts and removals, so flush() knows which row of the text each table row was.
 //
+// A resource with to_data_table() and set_from_data_table() (a localization catalog, Achievements, Statistics, a script
+// resource) has no text: the table is the one it returns, and a write-back gives the whole table back to it.
+//
 // The columns are the table's own: built from the file, typed by the file's values, and by the layout of the file when every
 // cell of the column converts (the layout never changes the file's structure). Editor only (an internal class).
 class FileDataTable : public RefCounted {
@@ -74,7 +77,7 @@ public:
 
 private:
 	HashMap<int64_t, String> issue_messages; // (row << 32) | column -> messages of set_issues().
-	HashSet<int64_t> missing_cells; // Keys of `issue_messages` that are gaps (missing translations), not errors.
+	HashSet<int64_t> missing_cells; // Gaps (missing translations), not errors.
 
 	Ref<Resource> resource; // The file: a JSON or a TextFile whose text the table reads and writes.
 	Location location;
@@ -101,6 +104,12 @@ private:
 	bool xml = false; // The rows are the child elements of an XML element.
 	bool text_cells = false; // CSV and INI: every cell of the text is text, an empty text is an absent cell.
 	bool csv = false;
+	bool csv_header = false; // The first line of the CSV names the columns.
+	// A table resource: the rows and columns as it last took them. A refused write-back shows them again.
+	TypedArray<Dictionary> taken_rows;
+	Ref<DataLayout> taken_layout;
+	bool refused = false;
+	HashMap<String, String> plural_rules; // Locale -> plural rule of a text catalog: a removed locale that undo puts back keeps it.
 	Array binary_records; // A binary file (BinaryRecordFile): the records, as the table last held them; the layout types the columns.
 	mutable HashMap<String, String> ini_names; // The row of an INI table -> the name of its section.
 	String ini_group; // An INI table of the sections `[<ini_group>.<row>]`: the container is built from them (#728).
@@ -124,8 +133,12 @@ private:
 	bool _set_text(const String &p_text);
 	void _load();
 	void _commit();
+	void _load_resource();
+	void _commit_resource();
+	bool _is_waiting_row(const Ref<DataTable> &p_table, int p_row) const;
 	String _check_binary_records(const Array &p_records) const;
 	Error _commit_rows(const Variant &p_data);
+	Error _drop_empty_columns();
 	Error _commit_single(const Variant &p_data);
 	Error _commit_group(const Variant &p_data);
 	bool _write_elements(const Array &p_records, const PackedInt32Array &p_origin);
@@ -197,6 +210,8 @@ public:
 	bool is_single_record() const { return single_record; }
 	// A CSV: the table is the whole text, every cell is text as written.
 	bool is_csv() const { return csv; }
+	// The table of a resource, not of a text: see EditorDataDocument::is_table_resource().
+	bool is_resource_table() const;
 	bool is_column_read_only(int p_column) const { return false; }
 	// A nested container in a cell is no value of the row: it is a table of its own, opened from the tree.
 	bool is_cell_read_only(int p_row, int p_column) const;
@@ -209,6 +224,7 @@ public:
 		int row = 0;
 		int column = 0;
 		String message;
+		bool missing = false; // A gap, in the warning color; it needs no message.
 	};
 	void set_issues(const Vector<CellIssue> &p_issues);
 
