@@ -351,7 +351,6 @@ static String get_full_version_string() {
 	return String(GODOT_VERSION_FULL_BUILD) + hash;
 }
 
-// Truely: the startup header shows the Godot base without the build name ("truely"), which the Truely version already says.
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 static Vector<String> get_files_with_extension(const String &p_root, const String &p_extension) {
 	Vector<String> paths;
