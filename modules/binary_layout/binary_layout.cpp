@@ -408,6 +408,7 @@ struct FieldSpec {
 struct Built {
 	Vector<FieldSpec> specs;
 	Dictionary inner;
+	PackedStringArray dropped; // Variables of type Nil: no value to hold (the `script` of records without a script).
 };
 } //namespace
 
@@ -497,6 +498,10 @@ static Error _collect(const Ref<DataLayout> &p_layout, const String &p_prefix, V
 			continue;
 		}
 		const String path = p_prefix + String(column->get_name());
+		if (column->get_value_type() == Variant::NIL) {
+			r_built.dropped.push_back(path);
+			continue;
+		}
 		BinaryLayout::FieldKind kind = BinaryLayout::FIELD_INT64;
 		bool is_object = false;
 		bool is_list = false;
@@ -552,6 +557,9 @@ Error BinaryLayout::build_level(const Ref<DataLayout> &p_layout, bool p_linked, 
 	Error err = _collect(p_layout, String(), r_stack, built, r_message);
 	if (err != OK) {
 		return err;
+	}
+	if (!built.dropped.is_empty()) {
+		WARN_PRINT(vformat("BinaryLayout: left out the variables of type Nil, no field kind holds them: \"%s\".", String("\", \"").join(built.dropped)));
 	}
 	Ref<BinaryLayout> layout;
 	layout.instantiate();

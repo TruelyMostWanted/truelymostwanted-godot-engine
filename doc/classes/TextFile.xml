@@ -4,7 +4,7 @@
 		A resource that holds the text of a file.
 	</brief_description>
 	<description>
-		Holds the text of a plain text file ([code].txt[/code], [code].log[/code]) as it is. [method load] reads a file, [method save] writes one. A text that is parsed into values is held by [TextDataFile] and its classes ([JSON], [CSV], [INI], [CFG], [XML], [TOML], YAML). Text files are never stored inside a [code].tres[/code] or [code].res[/code] file: a scene saves only the path.
+		Holds the text of a plain text file ([code].txt[/code], [code].log[/code]) as it is. [method load] reads a file, [method save] writes one. A text that is parsed into values is held by [CSV], [INI], [TOML], [XML] and [YAML]. A [code].cfg[/code] file loads as a [TextFile]; [ConfigFile] reads its values. Text files are never stored inside a [code].tres[/code] or [code].res[/code] file: a scene saves only the path.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -12,26 +12,25 @@
 		<method name="get_error_column" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the 1-based column of the error of the last call to [method load] (or [method TextDataFile.parse] in a data file), or [code]0[/code] if there was no error or the column is unknown.
+				Returns the 1-based column of the error of the last call to [method load] or [method set_text], or [code]0[/code] if there was no error or the column is unknown.
 			</description>
 		</method>
 		<method name="get_error_line" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the 1-based line of the error of the last call to [method load] (or [method TextDataFile.parse] in a data file), or [code]0[/code] if there was no error.
-				[b]Note:[/b] [JSON] keeps the 0-based value of Godot for compatibility.
+				Returns the 1-based line of the error of the last call to [method load] or [method set_text], or [code]0[/code] if there was no error.
 			</description>
 		</method>
 		<method name="get_error_message" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the error message of the last call to [method load] (or [method TextDataFile.parse] in a data file), or an empty [String] if there was no error.
+				Returns the error message of the last call to [method load] or [method set_text], or an empty [String] if there was no error.
 			</description>
 		</method>
 		<method name="get_text" qualifiers="const">
 			<return type="String" />
 			<description>
-				Returns the text of the file. For a data file this is the text that [method save] writes: the kept text if [member TextDataFile.data] has not changed since, otherwise [member TextDataFile.data] encoded in the format.
+				Returns the text of the file. [method save] writes it unchanged.
 			</description>
 		</method>
 		<method name="has_text" qualifiers="const">
@@ -59,13 +58,15 @@
 			<param index="0" name="path" type="String" />
 			<description>
 				Writes the file at [param path]. The extension must be one of the file type ([code].txt[/code] and [code].log[/code] for [TextFile], the own extensions for a data file), else [constant ERR_FILE_UNRECOGNIZED] is returned.
+				A file that [method load] or [method load_text] could not read (for example because it is not valid UTF-8) is never overwritten: saving to its path returns [constant ERR_FILE_CANT_WRITE] until the file was read. Convert the file to UTF-8 and load it again, or save to another path.
+				A UTF-8 byte order mark at the start of the file that was read is written again. [method get_text] does not show it, and a duplicate of this resource has none.
 			</description>
 		</method>
 		<method name="set_text">
 			<return type="void" />
 			<param index="0" name="text" type="String" />
 			<description>
-				Sets the text of the file. A data file parses [param text] and keeps it, see [method TextDataFile.parse].
+				Sets the text of the file. A data file such as [TOML] reads [param text] into its [code]data[/code].
 			</description>
 		</method>
 	</methods>

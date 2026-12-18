@@ -88,7 +88,7 @@ public:
 };
 
 // Base of the highlighters of the data formats. The rules are a DataSyntaxHighlighter of the runtime (the highlighter
-// DataEdit uses); this class only gives it the colors of the editor settings.
+// DataSyntaxHighlighter::create() gives); this class only gives it the colors of the editor settings.
 class EditorDataSyntaxHighlighter : public EditorSyntaxHighlighter {
 	GDCLASS(EditorDataSyntaxHighlighter, EditorSyntaxHighlighter)
 

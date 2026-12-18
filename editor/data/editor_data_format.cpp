@@ -30,6 +30,7 @@
 
 #include "editor_data_format.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 
 String EditorDataFormat::get_format_name() const {
@@ -100,12 +101,100 @@ Ref<Resource> EditorDataFormat::create_options() const {
 	return options;
 }
 
-Ref<DataResult> EditorDataFormat::set_value(const String &p_text, const String &p_variable, const Variant &p_value, const Ref<Resource> &p_options) const {
+Variant EditorDataFormat::get_tree_from_text(const String &p_text, const Ref<Resource> &p_options) const {
+	Variant tree;
+	GDVIRTUAL_CALL(_get_tree_from_text, p_text, p_options, tree);
+	return tree;
+}
+
+Ref<DataResult> EditorDataFormat::check_text(const String &p_text, const Ref<Resource> &p_options) const {
 	Ref<DataResult> result;
-	if (GDVIRTUAL_CALL(_set_value, p_text, p_variable, p_value, p_options, result) && result.is_valid()) {
+	GDVIRTUAL_CALL(_check_text, p_text, p_options, result);
+	return result.is_valid() ? result : DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not check its text.", get_format_name()));
+}
+
+const char *const EditorDataFormat::ACTION_SET_VALUE = "set_value";
+const char *const EditorDataFormat::ACTION_ADD_VALUE = "add_value";
+const char *const EditorDataFormat::ACTION_ADD_CONTAINER = "add_container";
+const char *const EditorDataFormat::ACTION_RENAME = "rename";
+const char *const EditorDataFormat::ACTION_REMOVE = "remove";
+const char *const EditorDataFormat::ACTION_MOVE = "move";
+
+Dictionary EditorDataFormat::make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key, const Variant &p_value, int p_index) {
+	Dictionary edit;
+	edit["action"] = p_action;
+	edit["path"] = p_path;
+	edit["key"] = p_key;
+	edit["value"] = p_value;
+	edit["index"] = p_index;
+	return edit;
+}
+
+static void _make_read_only(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		Dictionary dictionary = p_value;
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			_make_read_only(kv.value);
+		}
+		dictionary.make_read_only();
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		Array array = p_value;
+		for (const Variant &element : array) {
+			_make_read_only(element);
+		}
+		array.make_read_only();
+	}
+}
+
+Variant EditorDataFormat::get_shared_tree(const String &p_text, const Ref<Resource> &p_options) const {
+	// The options that change what a text reads as: their own values, or the project settings they are made from.
+	String options = p_options.is_valid() ? String() : itos(ProjectSettings::get_singleton()->get_version());
+	if (p_options.is_valid()) {
+		List<PropertyInfo> properties;
+		p_options->get_property_list(&properties);
+		for (const PropertyInfo &property : properties) {
+			if (property.usage & PROPERTY_USAGE_STORAGE) {
+				options += String(property.name) + "=" + p_options->get(property.name).stringify() + ";";
+			}
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (shared_trees[i].format == get_instance_id() && shared_trees[i].options == options && shared_trees[i].text == p_text) {
+			if (i > 0) {
+				SWAP(shared_trees[0], shared_trees[i]);
+			}
+			return shared_trees[0].tree;
+		}
+	}
+	const Variant tree = get_tree_from_text(p_text, p_options);
+	_make_read_only(tree);
+	shared_trees[1] = shared_trees[0];
+	shared_trees[0] = { get_instance_id(), p_text, options, tree };
+	return tree;
+}
+
+void EditorDataFormat::release_shared_trees(const String &p_text) {
+	for (SharedTree &shared : shared_trees) {
+		if (p_text.is_empty() || shared.text != p_text) {
+			shared = SharedTree();
+		}
+	}
+}
+
+Ref<DataResult> EditorDataFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
+	Ref<DataResult> result;
+	if (GDVIRTUAL_CALL(_edit_text, p_text, p_edit, p_options, result) && result.is_valid()) {
+		if (result->is_ok()) {
+			r_patch.text = result->get_value();
+		}
 		return result;
 	}
-	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not change values in its text.", get_format_name()));
+	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not change its text.", get_format_name()));
+}
+
+Ref<DataResult> EditorDataFormat::edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options) const {
+	TextPatch patch;
+	return patch_text(p_text, p_edit, p_options, patch);
 }
 
 void EditorDataFormat::_bind_methods() {
@@ -117,9 +206,12 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("read_file", "path", "options", "layout"), &EditorDataFormat::read_file, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("list_tables", "path", "options", "layout"), &EditorDataFormat::list_tables, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_tree", "path", "options", "layout"), &EditorDataFormat::get_tree, DEFVAL(Ref<Resource>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("get_tree_from_text", "text", "options"), &EditorDataFormat::get_tree_from_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("check_text", "text", "options"), &EditorDataFormat::check_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_layout_class"), &EditorDataFormat::get_layout_class);
 	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
-	ClassDB::bind_method(D_METHOD("set_value", "text", "variable", "value", "options"), &EditorDataFormat::set_value, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("edit_text", "text", "edit", "options"), &EditorDataFormat::edit_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_static_method("EditorDataFormat", D_METHOD("make_edit", "action", "path", "key", "value", "index"), &EditorDataFormat::make_edit, DEFVAL(String()), DEFVAL(Variant()), DEFVAL(-1));
 
 	GDVIRTUAL_BIND(_get_format_name);
 	GDVIRTUAL_BIND(_get_file_endings);
@@ -128,7 +220,9 @@ void EditorDataFormat::_bind_methods() {
 	GDVIRTUAL_BIND(_read_file, "path", "options", "layout");
 	GDVIRTUAL_BIND(_list_tables, "path", "options", "layout");
 	GDVIRTUAL_BIND(_get_tree, "path", "options", "layout");
+	GDVIRTUAL_BIND(_get_tree_from_text, "text", "options");
+	GDVIRTUAL_BIND(_check_text, "text", "options");
 	GDVIRTUAL_BIND(_get_layout_class);
 	GDVIRTUAL_BIND(_create_options);
-	GDVIRTUAL_BIND(_set_value, "text", "variable", "value", "options");
+	GDVIRTUAL_BIND(_edit_text, "text", "edit", "options");
 }

@@ -30,6 +30,6 @@
 
 #pragma once
 
-// DataTable.FORMAT_SQLITE.
+// The SQLite row cursor of DataTableReader.
 void register_sqlite_data_table_codec();
 void unregister_sqlite_data_table_codec();

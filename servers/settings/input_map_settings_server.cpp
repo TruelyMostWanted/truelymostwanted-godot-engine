@@ -199,8 +199,8 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage(const Ref<Resource> &
 	return storage;
 }
 
-Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<Resource> &p_settings, ResourceTextSerializer::Format p_format) const {
-	if (p_format != ResourceTextSerializer::FORMAT_CSV) {
+Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<Resource> &p_settings, TextValues::Format p_format) const {
+	if (p_format != TextValues::FORMAT_CSV) {
 		return _settings_to_storage(p_settings);
 	}
 	// CSV: one row per event; an action without events is one row with an empty input.
@@ -243,17 +243,17 @@ Ref<Resource> InputMapSettingsServer::_settings_to_storage_for_format(const Ref<
 
 // The type of the root resource of a text file with a type tag: the first `$type` key (JSON, INI, TOML, YAML) or
 // the `type` attribute of the root element (XML). Empty if the file has none.
-static String _get_root_type(const String &p_text, ResourceTextSerializer::Format p_format) {
+static String _get_root_type(const String &p_text, TextValues::Format p_format) {
 	int start = -1;
-	if (p_format == ResourceTextSerializer::FORMAT_XML) {
+	if (p_format == TextValues::FORMAT_XML) {
 		start = p_text.find(" type=");
 		if (start >= 0) {
 			start += 6;
 		}
 	} else {
-		start = p_text.find(ResourceTextSerializer::KEY_TYPE);
+		start = p_text.find(ResourceTreeMapper::KEY_TYPE);
 		if (start >= 0) {
-			start += int(strlen(ResourceTextSerializer::KEY_TYPE));
+			start += int(strlen(ResourceTreeMapper::KEY_TYPE));
 		}
 	}
 	if (start < 0) {
@@ -270,10 +270,10 @@ static String _get_root_type(const String &p_text, ResourceTextSerializer::Forma
 	return p_text.substr(start, end - start);
 }
 
-String InputMapSettingsServer::_get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const {
+String InputMapSettingsServer::_get_storage_type_for_text(const String &p_text, TextValues::Format p_format) const {
 	// Version 2 files: `action,deadzone,bindings` in CSV, the type InputMapSettings in the other formats
 	// (JSON and INI files are migrated as a tree, see _migrate_settings()).
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
+	if (p_format == TextValues::FORMAT_CSV) {
 		const String header = p_text.get_slicec('\n', 0);
 		return header.contains("bindings") ? String(InputMapSettings::get_class_static()) : String(InputMapSettingEvents::get_class_static());
 	}

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../ini.h"
 #include "../ini_options.h"
 #include "../ini_reader.h"
 #include "../ini_serializer.h"
@@ -350,6 +351,72 @@ TEST_CASE("[INI] A file call writes and reads the layout file of typed objects")
 	DirAccess::remove_absolute(layout_path);
 }
 
+TEST_CASE("[INI] The sections below a name are records the layout types; a whole file of sections stays text") {
+	const String text = "[Audiobus/Master]\nvolume_db=0.5\nmuted=true\n\n[Audiobus/Music]\nvolume_db=-6.0\nmuted=false\n";
+	Ref<DataLayoutColumn> volume;
+	volume.instantiate();
+	volume->set_name("volume_db");
+	volume->set_value_type(Variant::FLOAT);
+	Ref<DataLayoutColumn> muted;
+	muted.instantiate();
+	muted->set_name("muted");
+	muted->set_value_type(Variant::BOOL);
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns({ volume, muted });
+	Ref<INIOptions> options;
+	options.instantiate();
+	options->set_layout(layout);
+	options->set_entry_name("Audiobus");
+	const Array buses = INIDeserializer::deserialize(text, Variant(), options);
+	REQUIRE(buses.size() == 2);
+	CHECK(Dictionary(buses[1])["volume_db"] == Variant(-6.0));
+	CHECK(Dictionary(buses[0])["muted"] == Variant(true));
+
+	options->set_entry_name(String());
+	const Dictionary whole = INIDeserializer::deserialize(text, Variant(), options);
+	CHECK(Dictionary(Dictionary(whole["Audiobus"])["Music"])["volume_db"] == Variant("-6.0"));
+}
+
+TEST_CASE("[INI] The data of the resource is the whole file as text values (#879)") {
+	Ref<INI> ini;
+	ini.instantiate();
+	ini->set_text("; head\nversion=2\n[video]\nwindow.width=800\ntitle=\"My Game\"\n\n[items/0]\nname=sword\n[items/1]\nname=bow\n[0]\na=1\n[Audiobus.Master]\nmute=true\n");
+	REQUIRE(ini->get_error_message().is_empty());
+	const Dictionary data = ini->get_data();
+	CHECK(data.keys() == Array({ "version", "video", "items", "0", "Audiobus.Master" }));
+	CHECK(data["version"] == Variant("2"));
+	const Dictionary video = data["video"];
+	CHECK(Dictionary(video["window"])["width"] == Variant("800"));
+	CHECK(video["title"] == Variant("My Game"));
+	const Array items = data["items"];
+	REQUIRE(items.size() == 2);
+	CHECK(Dictionary(items[1])["name"] == Variant("bow"));
+	CHECK(Dictionary(data["Audiobus.Master"])["mute"] == Variant("true"));
+
+	struct Case {
+		const char *text;
+		int line;
+	};
+	const Case cases[] = {
+		{ "[a]\nsize=1\nsize.x=2\n", 3 }, // A value and a section.
+		{ "[a]\nsize.x=2\nsize=1\n", 3 },
+		{ "a=1\n[a]\n", 2 },
+		{ "[items/1]\nname=bow\n", 1 }, // Skips an index.
+		{ "[res://a]\nx=1\n", 1 }, // An empty name.
+		{ "a=\"one\ntwo\"\n", 1 }, // A value over two lines, also when the second one looks like an entry.
+		{ "a=\"one\nb=two\"\n", 1 },
+		{ "a=[\n1,\n]\n", 2 },
+		{ "a=1\n[broken\n", 2 },
+	};
+	for (const Case &c : cases) {
+		ini->set_text(c.text);
+		CHECK_MESSAGE(ini->get_error_line() == c.line, c.text);
+		CHECK_FALSE_MESSAGE(ini->get_error_message().is_empty(), c.text);
+		CHECK_MESSAGE(Dictionary(ini->get_data()).is_empty(), c.text);
+	}
+}
+
 TEST_CASE("[INI] The try_ calls return the error instead of printing it and the options keep their defaults") {
 	Ref<INIOptions> options;
 	options.instantiate();
@@ -364,6 +431,64 @@ TEST_CASE("[INI] The try_ calls return the error instead of printing it and the 
 
 	const Ref<DataResult> result = INISerializer::try_serialize_to_file("res://does_not_exist_dir/x.ini", Array());
 	CHECK(!result->is_ok());
+}
+
+TEST_CASE("[INI] Named sections read as a Dictionary when the target type is a Dictionary, else as records (#868)") {
+	const String text = "[stats]\nhp=10\nmp=4\n";
+	const Variant untyped = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(untyped.get_type() == Variant::ARRAY); // Without a target type: records, as before.
+	CHECK(Array(untyped).size() == 1);
+
+	const Variant typed = INIDeserializer::deserialize(text, Variant::DICTIONARY);
+	REQUIRE(typed.get_type() == Variant::DICTIONARY);
+	const Dictionary stats = Dictionary(typed)["stats"];
+	CHECK(stats["hp"] == "10");
+	CHECK(stats["mp"] == "4");
+
+	Dictionary target;
+	CHECK(INIDeserializer::deserialize_into(text, target) == OK);
+	REQUIRE(target.has("stats"));
+	CHECK(Dictionary(target["stats"])["hp"] == "10");
+
+	// A Dictionary written to INI comes back as the same Dictionary.
+	Dictionary written;
+	Dictionary inner;
+	inner["hp"] = "10";
+	written["stats"] = inner;
+	CHECK(INIDeserializer::deserialize(INISerializer::serialize(written), Variant::DICTIONARY) == Variant(written));
+}
+
+TEST_CASE("[INI] A Dictionary with a list and a nested Dictionary reads back as that Dictionary (#868)") {
+	Dictionary bow;
+	bow["id"] = 1;
+	bow["name"] = "bow";
+	Dictionary axe;
+	axe["id"] = 2;
+	axe["name"] = "axe";
+	Dictionary stats;
+	stats["hp"] = 10;
+	Dictionary value;
+	value["title"] = "Armory";
+	value["weapons"] = Array{ bow, axe };
+	value["stats"] = stats;
+	const String text = INISerializer::serialize(value);
+	CHECK(text.contains("[weapons/0]"));
+	const Variant back = INIDeserializer::deserialize(text, Variant());
+	REQUIRE(back.get_type() == Variant::DICTIONARY);
+	const Dictionary dictionary = back;
+	CHECK(dictionary["title"] == "Armory");
+	REQUIRE(dictionary["weapons"].get_type() == Variant::ARRAY);
+	const Array weapons = dictionary["weapons"];
+	REQUIRE(weapons.size() == 2);
+	CHECK(Dictionary(weapons[1])["name"] == "axe");
+	CHECK(Dictionary(dictionary["stats"])["hp"] == "10");
+
+	// Lists of records keep reading as records, with numbered or named sections.
+	const Array records = INIDeserializer::deserialize("[0]\nid=a\n[1]\nid=b\n", Variant());
+	CHECK(records.size() == 2);
+	const Variant named = INIDeserializer::deserialize("[knight]\nhp=10\n[archer]\nhp=8\n", Variant());
+	REQUIRE(named.get_type() == Variant::ARRAY);
+	CHECK(Array(named).size() == 2);
 }
 
 } // namespace TestINI

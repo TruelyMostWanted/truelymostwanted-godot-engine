@@ -36,7 +36,6 @@ TEST_FORCE_LINK(test_editor_data_format)
 
 #include "core/object/class_db.h"
 #include "editor/data/data_format_export_plugin.h"
-#include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 
@@ -60,27 +59,14 @@ TEST_CASE("[EditorDataFormat] Calls a format does not implement report ERR_UNAVA
 	format.instantiate();
 	CHECK(format->write_file("user://x.tst", Variant())->get_error() == ERR_UNAVAILABLE);
 	CHECK(format->read_file("user://x.tst")->get_error() == ERR_UNAVAILABLE);
-	CHECK(format->set_value("", "a", 1)->get_error() == ERR_UNAVAILABLE);
+	CHECK(format->edit_text("", EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, PackedStringArray(), String(), 1))->get_error() == ERR_UNAVAILABLE);
 	CHECK(format->list_tables("user://x.tst").is_empty());
 	CHECK(format->get_tree("user://x.tst").get_type() == Variant::NIL);
+	CHECK(format->get_tree_from_text("{}").get_type() == Variant::NIL);
 	CHECK(format->create_options().is_null());
 	CHECK(format->get_layout_class().is_empty());
 	CHECK_FALSE(format->nests());
 	CHECK_FALSE(format->handles_file("user://x.tst"));
-}
-
-TEST_CASE("[DataTableEditorFormat] A format of a DataTable codec gives its name, endings and nesting") {
-	const Ref<DataTableEditorFormat> format = memnew(DataTableEditorFormat(DataTable::FORMAT_JSON));
-	if (DataTable::get_codec(DataTable::FORMAT_JSON)) {
-		CHECK(format->get_format_name() == DataTable::get_format_name(DataTable::FORMAT_JSON));
-		CHECK(format->get_file_endings().has("json"));
-		CHECK(format->nests());
-		CHECK(format->handles_file("res://a/items.JSON"));
-	}
-	const Ref<DataTableEditorFormat> flat = memnew(DataTableEditorFormat(DataTable::FORMAT_CSV));
-	if (DataTable::get_codec(DataTable::FORMAT_CSV)) {
-		CHECK_FALSE(flat->nests());
-	}
 }
 
 TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered format claims its ending") {
@@ -91,6 +77,12 @@ TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered form
 		CHECK(DataFormatExportPlugin::is_data_file("res://data/items.JSON"));
 	}
 	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://items"));
+	// Godot's own files: a packed `override.cfg` would change the settings of the game.
+	if (formats->has_format("CFG")) {
+		CHECK(DataFormatExportPlugin::is_data_file("res://settings.cfg"));
+	}
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://override.cfg"));
+	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://export_presets.cfg"));
 }
 
 class TestPluginFormat : public EditorDataFormat {
@@ -125,18 +117,6 @@ TEST_CASE("[EditorDataFormats] A second format for a taken ending registers and 
 	CHECK(formats->get_format_for_file("res://a.zzdup") == first);
 	CHECK(formats->unregister_format("First"));
 	CHECK(formats->unregister_format("Second"));
-}
-
-TEST_CASE("[DataTableEditorFormat] The table filters skip plugin formats and name the binary format Binary") {
-	EditorDataFormats *formats = EditorDataFormats::get_singleton();
-	REQUIRE(formats != nullptr);
-	const Ref<EditorDataFormat> plugin = memnew(TestPluginFormat("Plugin", "zzp"));
-	REQUIRE(formats->register_format(plugin) == OK);
-	const PackedStringArray filters = DataTableEditorFormat::get_table_file_filters();
-	CHECK_FALSE(filters.has("*.zzp ; Plugin"));
-	CHECK(formats->get_file_filters().has("*.zzp ; Plugin"));
-	CHECK_FALSE(String(",").join(filters).contains("BINARY"));
-	CHECK(formats->unregister_format("Plugin"));
 }
 
 } // namespace TestEditorDataFormat

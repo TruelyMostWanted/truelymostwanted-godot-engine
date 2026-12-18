@@ -48,7 +48,7 @@ class RecordSettingsServer : public SettingsServer {
 protected:
 	static void _bind_methods();
 
-	virtual ResourceTextSerializer::Format _get_file_format() override;
+	virtual TextValues::Format _get_file_format() override;
 	virtual void _validate_loaded_settings(const Ref<Resource> &p_settings) override;
 
 	GDVIRTUAL0RC(StringName, _get_records_property)

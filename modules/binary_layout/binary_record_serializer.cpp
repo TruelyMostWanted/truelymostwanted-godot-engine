@@ -57,7 +57,7 @@ static bool _find_reserved(const Variant &p_record, const String &p_prefix, Stri
 			return true;
 		}
 		const Variant &value = record[key];
-		if (_find_reserved(value, p_prefix + name + ".", r_variable)) {
+		if (value.get_type() == Variant::DICTIONARY && _find_reserved(value, p_prefix + name + ".", r_variable)) {
 			return true;
 		}
 		if (value.get_type() == Variant::ARRAY) {
@@ -127,6 +127,7 @@ struct TablePlan {
 		LocalVector<String> members; // The columns below an object.
 	};
 	LocalVector<Source> sources;
+	bool all_direct = false; // Every column is a field and every field a column: the row is the record.
 };
 } //namespace
 
@@ -189,8 +190,13 @@ static void _make_plan(const Ref<BinaryLayout> &p_layout, const Dictionary &p_fi
 			}
 		}
 	}
+	r_plan.all_direct = consumed.size() == fields.size();
+	for (uint32_t i = 0; i < fields.size() && r_plan.all_direct; i++) {
+		r_plan.all_direct = fields[i].kind != BinaryLayout::FIELD_OBJECT && !r_plan.sources[i].direct.is_empty();
+	}
 	for (const Variant &key : p_first_row.get_key_list()) {
 		if (!consumed.has(String(key))) {
+			r_plan.all_direct = false;
 			r_warnings.push_back(vformat("Table \"%s\": the column \"%s\" has no field in the layout; it is not written.", p_table, String(key)));
 		}
 	}
@@ -306,7 +312,7 @@ Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, cons
 	for (int i = 0; i < source.size(); i++) {
 		Ref<DataResult> result;
 		result.instantiate();
-		const Variant plain = mapper->value_to_plain(source[i], PropertyInfo(), settings, vformat("[%d]", i), result.ptr());
+		const Variant plain = mapper->value_to_plain(source[i], PropertyInfo(), settings, "[" + itos(i) + "]", result.ptr());
 		if (!result->is_ok()) {
 			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), 0, 0, result->get_error_variable(), result->get_warnings());
 		}
@@ -385,7 +391,7 @@ Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, cons
 		}
 		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_bytes(layout);
 		for (int i = 0; i < table_rows.size() && writer->get_result()->is_ok(); i++) {
-			writer->write_record(_prepare_row(layout, plan, table_rows[i], i));
+			writer->write_record(plan.all_direct ? table_rows[i] : Variant(_prepare_row(layout, plan, table_rows[i], i)));
 		}
 		writer->close();
 		const Ref<DataResult> written = writer->get_result();

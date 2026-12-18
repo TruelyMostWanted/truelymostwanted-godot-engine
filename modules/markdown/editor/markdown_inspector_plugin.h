@@ -39,7 +39,7 @@ class RichTextLabel;
 class Timer;
 
 // The inspector view of a Markdown file: the section and issue count and the rendered preview (to_bbcode), read-only.
-// The text is edited in the text editor, the outline in the Data Tree dock (#617).
+// The text is edited in the text editor, the outline in the Tree dock (#617).
 class MarkdownInspectorView : public VBoxContainer {
 	GDCLASS(MarkdownInspectorView, VBoxContainer);
 

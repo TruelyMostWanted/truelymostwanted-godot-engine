@@ -30,6 +30,7 @@
 
 #include "sqlite_vfs.h"
 
+#include "core/config/engine.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/os/mutex.h"
@@ -474,5 +475,9 @@ void SQLiteVFS::finalize() {
 }
 
 bool SQLiteVFS::is_read_only_path(const char *p_path) {
+	// The editor works on the project folder, so res:// is writable there.
+	if (Engine::get_singleton() && Engine::get_singleton()->is_editor_hint()) {
+		return false;
+	}
 	return p_path && strncmp(p_path, "res://", 6) == 0;
 }

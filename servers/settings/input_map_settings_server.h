@@ -94,8 +94,8 @@ protected:
 	virtual Dictionary _migrate_settings(int p_from_version, const Dictionary &p_data) override;
 	virtual Ref<Resource> _settings_to_storage(const Ref<Resource> &p_settings) const override;
 	virtual Ref<Resource> _settings_from_storage(const Ref<Resource> &p_storage) const override;
-	virtual Ref<Resource> _settings_to_storage_for_format(const Ref<Resource> &p_settings, ResourceTextSerializer::Format p_format) const override;
-	virtual String _get_storage_type_for_text(const String &p_text, ResourceTextSerializer::Format p_format) const override;
+	virtual Ref<Resource> _settings_to_storage_for_format(const Ref<Resource> &p_settings, TextValues::Format p_format) const override;
+	virtual String _get_storage_type_for_text(const String &p_text, TextValues::Format p_format) const override;
 
 	virtual Ref<Resource> _create_default_settings() const override;
 	virtual void _apply_settings(const Ref<Resource> &p_settings, const PackedStringArray &p_names) override;

@@ -36,17 +36,33 @@
 #include "json_options.h"
 #include "json_reader.h"
 #include "json_request.h"
+#include "json_row_cursor.h"
 #include "json_serializer.h"
 #include "json_writer.h"
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
+#include "editor/json_editor_format.h"
+#endif // TOOLS_ENABLED
+
 void initialize_json_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(JSONEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<JSONEditorFormat>(memnew(JSONEditorFormat)));
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 
 	JSONOptions::register_settings();
+	register_json_row_cursor();
 	GDREGISTER_CLASS(JSONOptions);
 	GDREGISTER_CLASS(JSONReader);
 	GDREGISTER_CLASS(JSONWriter);
@@ -57,10 +73,19 @@ void initialize_json_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_json_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("JSON");
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 
 	JSONRequestJob::cancel_all();
+	unregister_json_row_cursor();
 	JSONOptions::unregister_settings();
 }

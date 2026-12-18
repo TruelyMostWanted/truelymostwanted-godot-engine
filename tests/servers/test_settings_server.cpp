@@ -38,7 +38,7 @@ TEST_FORCE_LINK(test_settings_server)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -46,8 +46,11 @@ TEST_FORCE_LINK(test_settings_server)
 #include "servers/settings/record_settings_server.h"
 #include "servers/settings/settings_server.h"
 #include "servers/settings/settings_server_manager.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For yaml.
 
 namespace TestSettingsServer {
 
@@ -231,7 +234,7 @@ struct TestSetup {
 	}
 	~TestSetup() {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
-		ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
+		ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_INI);
 	}
 };
 
@@ -260,7 +263,7 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/folder"));
 	CHECK(ProjectSettings::get_singleton()->has_setting("settings/general/apply_on_startup"));
 	CHECK(manager->get_storage_folder() == "user://settings");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_INI);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_INI);
 
 	TestDomainServer *server = memnew(TestDomainServer);
 	CHECK(manager->register_server(server) == OK);
@@ -270,12 +273,12 @@ TEST_CASE("[SettingsServer] Manager singleton, registration and project settings
 	CHECK(server->get_file_path() == "user://settings/test_domain.ini");
 
 	// The format is an enum; a name written by hand into project.godot is accepted too.
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_JSON);
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_JSON);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
 	CHECK(server->get_file_path() == "user://settings/test_domain.json");
 	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", "json");
-	CHECK(manager->get_storage_format() == ResourceTextSerializer::FORMAT_JSON);
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
+	CHECK(manager->get_storage_format() == SettingsServer::TEXT_FORMAT_JSON);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_INI);
 
 	TestDomainServer *duplicate = memnew(TestDomainServer);
 	ERR_PRINT_OFF;
@@ -366,6 +369,9 @@ TEST_CASE("[SettingsServer] revert() after set_value() gives back the applied st
 TEST_CASE("[SettingsServer] Save, restart and apply on startup (INI, JSON and XML)") {
 	TestSetup setup;
 	for (const String &extension : { String("ini"), String("json"), String("xml") }) {
+		if (!TextTreeShim::has_format_implementation(TextTreeShim::get_format_for_extension(extension))) {
+			continue; // The XML module is not in this build.
+		}
 		const String path = temp_file("startup." + extension);
 		// Every round starts from the project defaults of the engine.
 		TestEngine::volume = 0.5;
@@ -605,7 +611,7 @@ TEST_CASE("[SettingsServer] Autosave writes once after apply") {
 
 TEST_CASE("[SettingsServer] List domain: entries and the same values in CSV, JSON and INI") {
 	TestSetup setup;
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_CSV);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_CSV);
 	TestListServer *server = memnew(TestListServer);
 	CHECK(server->get_file_path() == "user://settings/test_list.csv");
 	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
@@ -645,7 +651,7 @@ TEST_CASE("[SettingsServer] List domain: entries and the same values in CSV, JSO
 
 TEST_CASE("[SettingsServer] Single domains fall back from CSV to INI") {
 	TestSetup setup;
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_CSV);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_CSV);
 	TestDomainServer *server = memnew(TestDomainServer);
 	ERR_PRINT_OFF;
 	CHECK(server->get_file_path().get_extension() == "ini");
@@ -866,7 +872,7 @@ static void reset_domain_settings(const StringName &p_domain) {
 	ProjectSettings *project_settings = ProjectSettings::get_singleton();
 	project_settings->set_setting(SettingsServer::get_domain_setting_name(p_domain, "file_name"), String(p_domain));
 	project_settings->set_setting(SettingsServer::get_domain_setting_name(p_domain, "override_format"), false);
-	project_settings->set_setting(SettingsServer::get_domain_setting_name(p_domain, "format"), ResourceTextSerializer::FORMAT_INI);
+	project_settings->set_setting(SettingsServer::get_domain_setting_name(p_domain, "format"), TextTreeShim::FORMAT_INI);
 }
 
 TEST_CASE("[SettingsServer] Domain project settings: file name, format override, runtime path wins") {
@@ -896,18 +902,18 @@ TEST_CASE("[SettingsServer] Domain project settings: file name, format override,
 	CHECK(server->get_file_path() == "user://settings/test_paths.ini");
 
 	// Path composition: <folder>/<file_name>.<extension of the effective format>.
-	project_settings->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_JSON);
+	project_settings->set_setting("settings/general/default_format", TextTreeShim::FORMAT_JSON);
 	CHECK(server->get_file_path() == "user://settings/test_paths.json");
 	project_settings->set_setting(file_name_setting, "player_one");
 	CHECK(server->get_file_path() == "user://settings/player_one.json");
 
 	// The format of the domain is only used with override_format.
-	project_settings->set_setting(format_setting, ResourceTextSerializer::FORMAT_INI);
+	project_settings->set_setting(format_setting, TextTreeShim::FORMAT_INI);
 	CHECK(server->get_file_path() == "user://settings/player_one.json");
 	project_settings->set_setting(override_setting, true);
 	CHECK(server->get_file_path() == "user://settings/player_one.ini");
-	project_settings->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
-	project_settings->set_setting(format_setting, ResourceTextSerializer::FORMAT_JSON);
+	project_settings->set_setting("settings/general/default_format", TextTreeShim::FORMAT_INI);
+	project_settings->set_setting(format_setting, TextTreeShim::FORMAT_JSON);
 	CHECK(server->get_file_path() == "user://settings/player_one.json");
 
 	// A relative subfolder in the file name; save() creates it.
@@ -982,8 +988,8 @@ TEST_CASE("[SettingsServer] An invalid file name of the domain is rejected") {
 TEST_CASE("[SettingsServer] The extension of the runtime path picks the format") {
 	TestSetup setup;
 	for (const String &extension : { String("json"), String("ini"), String("xml"), String("toml"), String("yaml"), String("yml") }) {
-		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-		if (!ResourceTextSerializer::has_format_implementation(format)) {
+		const TextTreeShim::Format format = TextTreeShim::get_format_for_extension(extension);
+		if (!TextTreeShim::has_format_implementation(format)) {
 			continue; // The TOML or YAML module is not in this build.
 		}
 		const String path = temp_file("by_extension." + extension);
@@ -1002,9 +1008,9 @@ TEST_CASE("[SettingsServer] The extension of the runtime path picks the format")
 			memdelete(server);
 		}
 		const String text = FileAccess::get_file_as_string(path).strip_edges();
-		if (format == ResourceTextSerializer::FORMAT_JSON) {
+		if (format == TextTreeShim::FORMAT_JSON) {
 			CHECK(text.begins_with("{"));
-		} else if (format == ResourceTextSerializer::FORMAT_XML) {
+		} else if (format == TextTreeShim::FORMAT_XML) {
 			CHECK(text.begins_with("<"));
 		} else {
 			CHECK_FALSE(text.begins_with("{"));
@@ -1025,7 +1031,7 @@ TEST_CASE("[SettingsServer] The extension of the runtime path picks the format")
 TEST_CASE("[SettingsServer] An unknown extension falls back to the format of the domain") {
 	TestSetup setup;
 	const String path = temp_file("unknown_extension.cfg");
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_JSON);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_JSON);
 
 	TestDomainServer *server = memnew(TestDomainServer);
 	server->domain = "test_unknown_extension";
@@ -1049,6 +1055,36 @@ TEST_CASE("[SettingsServer] An unknown extension falls back to the format of the
 	ERR_PRINT_ON;
 	CHECK(int(loaded->get_value("quality")) == 0);
 	memdelete(loaded);
+}
+
+static void _collect_message(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+	*static_cast<String *>(p_self) += String::utf8(p_error) + String::utf8(p_errorexp) + "\n";
+}
+
+TEST_CASE("[SettingsServer] The message for a broken JSON file counts lines from 1 (#879)") {
+	TestSetup setup;
+	TestDomainServer *server = memnew(TestDomainServer);
+	const String path = temp_file("broken_line.json");
+	server->set_file_path(path);
+	const auto load_message = [&](const String &p_text) {
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(p_text);
+		file->close();
+		String message;
+		ErrorHandlerList handler;
+		handler.errfunc = _collect_message;
+		handler.userdata = &message;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+		CHECK(server->load() != OK);
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+		return message;
+	};
+	CHECK(load_message("{ \"volume\": x }").contains("on line 1:"));
+	CHECK(load_message("{\n\"volume\": x }").contains("on line 2:"));
+	memdelete(server);
 }
 
 TEST_CASE("[SettingsServer] load_failed and save_failed report the error and the path") {
@@ -1212,5 +1248,39 @@ TEST_CASE("[SettingsServer] _notify_value_applied() runs once per value that rea
 	CHECK(restarted->notified == PackedStringArray({ "quality=2" }));
 	memdelete(restarted);
 }
+
+#ifdef MODULE_YAML_ENABLED
+TEST_CASE("[SettingsServer] A .yaml and .yml path is written and read through the values table") {
+	TestSetup setup;
+	for (const String &extension : { String("yaml"), String("yml") }) {
+		const String path = temp_file("by_extension_yaml." + extension);
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		{
+			TestDomainServer *server = memnew(TestDomainServer);
+			server->domain = "test_formats";
+			server->set_file_path(path);
+			server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+			server->set_value("volume", 0.25);
+			server->set_value("quality", 2);
+			CHECK(server->apply() == OK);
+			CHECK(server->save() == OK);
+			memdelete(server);
+		}
+		const String text = FileAccess::get_file_as_string(path).strip_edges();
+		CHECK_FALSE(text.begins_with("{"));
+		CHECK_FALSE(text.begins_with("<"));
+		TestEngine::volume = 0.5;
+		TestEngine::quality = 1;
+		TestDomainServer *server = memnew(TestDomainServer);
+		server->domain = "test_formats";
+		server->set_file_path(path);
+		CHECK(server->load() == OK);
+		CHECK(double(server->get_value("volume")) == doctest::Approx(0.25));
+		CHECK(int(server->get_value("quality")) == 2);
+		memdelete(server);
+	}
+}
+#endif // MODULE_YAML_ENABLED
 
 } // namespace TestSettingsServer

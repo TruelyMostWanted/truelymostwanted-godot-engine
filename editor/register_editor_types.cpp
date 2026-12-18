@@ -39,18 +39,23 @@
 #include "editor/animation/animation_tree_editor_plugin.h"
 #include "editor/audio/audio_stream_randomizer_editor_plugin.h"
 #include "editor/audio/subtitles_dock.h"
-#include "editor/data/data_file_table.h"
-#include "editor/data/data_table_editor.h"
+#include "editor/data/cfg_editor_format.h"
+#include "editor/data/data_deserialize_from_dialog.h"
+#include "editor/data/data_serialize_as_dialog.h"
+#include "editor/data/data_serialize_layout_dialog.h"
+#include "editor/data/data_serialize_menu_plugin.h"
+#include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_table_editor_format.h"
-#include "editor/data/data_tree_editor.h"
-#include "editor/data/editor_data_file.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_table.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_plugin.h"
 #include "editor/docks/filesystem_dock.h"
-#include "editor/docks/node_records_dialog.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -189,7 +194,6 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorPaths);
 	GDREGISTER_VIRTUAL_CLASS(EditorDataFormat);
 	GDREGISTER_ABSTRACT_CLASS(EditorDataFormats);
-	GDREGISTER_INTERNAL_CLASS(DataTableEditorFormat);
 	GDREGISTER_ABSTRACT_CLASS(ScenePaint2DEditor);
 	GDREGISTER_VIRTUAL_CLASS(EditorPlugin);
 	GDREGISTER_CLASS(EditorTranslationParserPlugin);
@@ -235,14 +239,19 @@ void register_editor_types() {
 	// Fork: connects its own `confirmed` signal in the constructor, which needs the class in ClassDB (#754).
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
-	GDREGISTER_INTERNAL_CLASS(DataFileTable);
+	GDREGISTER_INTERNAL_CLASS(FileDataTable);
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
-	GDREGISTER_INTERNAL_CLASS(EditorDataFile); // Fork: one model per data file (#554).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
-	GDREGISTER_INTERNAL_CLASS(NodeRecordsDialog); // Fork: the node records dialog of the Scene dock (#838).
+	GDREGISTER_INTERNAL_CLASS(DataSerializeMenuPlugin); // #868
+	GDREGISTER_INTERNAL_CLASS(DataSerializeAsDialog);
+	GDREGISTER_INTERNAL_CLASS(DataSerializeSettingsPopup);
+	GDREGISTER_INTERNAL_CLASS(DataSerializeLayoutDialog);
+	GDREGISTER_INTERNAL_CLASS(DataDeserializeFromDialog);
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
 	GDREGISTER_INTERNAL_CLASS(PreloadsSettingsEditor); // Fork: the Project Settings tab "Preloads" (#757).
+	GDREGISTER_INTERNAL_CLASS(EditorDataDocument); // Fork: one data file with View Mode and Edit Mode (#871).
+	GDREGISTER_INTERNAL_CLASS(FileDataTablesDock); // Fork: the Tables dock of data files (#873).
 	GDREGISTER_CLASS(EditorResourcePicker);
 	GDREGISTER_CLASS(EditorScriptPicker);
 	GDREGISTER_ABSTRACT_CLASS(EditorUndoRedoManager);
@@ -282,8 +291,8 @@ void register_editor_types() {
 
 	// This list is alphabetized, and plugins that depend on Node2D or Node3D are in their own section below.
 	EditorPlugins::add_by_type<AnimationTreeEditorPlugin>();
-	EditorPlugins::add_by_type<DataTableEditorPlugin>();
-	EditorPlugins::add_by_type<DataTreeEditorPlugin>();
+	EditorPlugins::add_by_type<FileDataTablesDockPlugin>();
+	EditorPlugins::add_by_type<FileDataTreeDockPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
@@ -375,8 +384,8 @@ void register_editor_types() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "editor/script/templates_search_path", PROPERTY_HINT_DIR), "res://script_templates");
 	// Fork (#757): the Preloads tab edits these two; hidden from the General tab like `autoload/`.
 	PreloadsSettingsEditor::hide_settings_from_general();
-	// DataTableSchema files; the editor validates data files that match their `file_patterns`.
-	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "filesystem/data_tables/schema_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.tres,*.res", Variant::STRING, PROPERTY_HINT_FILE)), PackedStringArray());
+	// Fork: the largest data file the Tables and Tree docks read (#873).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, EditorDataDocument::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB);
 
 	GLOBAL_DEF("editor/naming/default_signal_callback_name", "_on_{node_name}_{signal_name}");
 	GLOBAL_DEF("editor/naming/default_signal_callback_to_self_name", "_on_{signal_name}");
@@ -402,7 +411,10 @@ void register_editor_types() {
 	Engine::Singleton formats_singleton = Engine::Singleton("EditorDataFormats", _editor_data_formats);
 	formats_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(formats_singleton);
-	DataTableEditorFormat::register_all();
+	GDREGISTER_INTERNAL_CLASS(CFGEditorFormat);
+	GDREGISTER_INTERNAL_CLASS(DataTableEditorFormat);
+	_editor_data_formats->register_format(Ref<CFGEditorFormat>(memnew(CFGEditorFormat)));
+	_editor_data_formats->register_format(Ref<DataTableEditorFormat>(memnew(DataTableEditorFormat)));
 
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.

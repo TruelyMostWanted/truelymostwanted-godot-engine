@@ -83,6 +83,9 @@ public:
 	// Whether a value of this type is written as a record of parts (`x`, `y`, `position.x`, ...), and whether the parts are integers.
 	static bool has_parts(Variant::Type p_type);
 	static bool has_integer_parts(Variant::Type p_type);
+	// The values of a read as a typed Array of simple values wants them: a list of records `{value: N}` (how a table, a TOML
+	// array of tables or an INI section holds one value per row) gives the list of the values. Anything else comes back as is.
+	static Variant unwrap_value_records(const Variant &p_values, const Variant &p_type);
 	// The one text form of a list of simple values (#843): elements joined by `,`; an element that is empty or holds `,`, `"` or
 	// outer spaces is written `"..."` with `"` doubled. A format applies only its own quoting around the whole text.
 	static String list_to_text(const Array &p_elements);
@@ -95,6 +98,9 @@ public:
 	static Vector<String> split_column(const String &p_column);
 	// A variable name in the form of `p_case` (snake_case is Godot's to_snake_case()).
 	static String convert_name(const String &p_name, DataMapperOptions::NameStyle p_case);
+	// The variable of `p_object` that a column or key `p_name` stands for, in any name case (the rule of from_values_into()).
+	// The exact name wins; `p_name` itself when there is no such variable.
+	static StringName find_variable(const Object *p_object, const StringName &p_name);
 	// One flat row back to a record: `position.x` and `position.y` become `position: {x, y}`; an object of only empty cells is
 	// null. The step behind tables_to_values(), also used by NodeRecords.apply() (#838).
 	static Dictionary group_columns(const Dictionary &p_row);

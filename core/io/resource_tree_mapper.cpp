@@ -1,0 +1,1617 @@
+/**************************************************************************/
+/*  resource_tree_mapper.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "resource_tree_mapper.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/csv_text.h"
+#include "core/io/missing_resource.h"
+#include "core/io/number_text.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_tree_mapper_internal.h"
+#include "core/io/text_values.h"
+#include "core/math/aabb.h"
+#include "core/math/basis.h"
+#include "core/math/color.h"
+#include "core/math/plane.h"
+#include "core/math/projection.h"
+#include "core/math/quaternion.h"
+#include "core/math/rect2.h"
+#include "core/math/rect2i.h"
+#include "core/math/transform_2d.h"
+#include "core/math/transform_3d.h"
+#include "core/math/vector4.h"
+#include "core/math/vector4i.h"
+#include "core/object/class_db.h"
+#include "core/object/script_language.h"
+#include "core/templates/hash_set.h"
+#include "core/variant/variant_parser.h"
+
+// Reserved keys. Property names cannot start with `$` in GDScript or C#, so these never collide with properties.
+static constexpr const char *KEY_TYPE = ResourceTreeMapper::KEY_TYPE;
+static constexpr const char *KEY_FORMAT_VERSION = "$format_version";
+static constexpr const char *KEY_SCRIPT = "$script";
+
+static constexpr const char *SETTING_INDENT = "filesystem/resources/text_formats/indent";
+static constexpr const char *SETTING_CSV_DELIMITER = "filesystem/resources/text_formats/csv_delimiter";
+
+// Set while a resource is encoded with Options.full_precision_floats (see _plain_real()).
+static thread_local bool tls_full_precision_floats = false;
+
+namespace {
+
+struct FullPrecisionScope {
+	bool previous = false;
+	explicit FullPrecisionScope(bool p_enable) {
+		previous = tls_full_precision_floats;
+		tls_full_precision_floats = p_enable;
+	}
+	~FullPrecisionScope() {
+		tls_full_precision_floats = previous;
+	}
+};
+
+} // namespace
+
+/////////////////////////////////////////////////////////////////////////////
+// Settings and options.
+
+void ResourceTreeMapper::register_settings() {
+	GLOBAL_DEF(SETTING_INDENT, "  ");
+	GLOBAL_DEF(SETTING_CSV_DELIMITER, ",");
+}
+
+ResourceTreeMapper::Options ResourceTreeMapper::get_default_options() {
+	Options options;
+	options.indent = TextValues::get_default_indent();
+	options.csv_delimiter = String::chr(CSVText::get_default_delimiter());
+	return options;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Types.
+
+bool ResourceTreeMapper::is_resource_type(const String &p_type) {
+	if (p_type.is_empty()) {
+		return false;
+	}
+	// Renamed classes of old files.
+	const String type_name = ClassDB::get_compatibility_remapped_class(p_type);
+	if (ClassDB::class_exists(type_name)) {
+		return ClassDB::is_parent_class(type_name, Resource::get_class_static());
+	}
+	if (ScriptServer::is_global_class(type_name)) {
+		return ClassDB::is_parent_class(ScriptServer::get_global_class_native_base(type_name), Resource::get_class_static());
+	}
+	return false;
+}
+
+String ResourceTreeMapper::get_type_name(const Object *p_object) {
+	ERR_FAIL_NULL_V(p_object, String());
+	const Ref<Script> script = p_object->get_script();
+	if (script.is_valid() && script->get_global_name() != StringName()) {
+		return script->get_global_name();
+	}
+	return p_object->get_class();
+}
+
+bool ResourceTreeMapper::is_of_type(const Ref<Resource> &p_resource, const String &p_type) {
+	if (p_resource.is_null()) {
+		return false;
+	}
+	if (p_type.is_empty() || p_resource->is_class(p_type)) {
+		return true;
+	}
+	Ref<Script> script = p_resource->get_script();
+	while (script.is_valid()) {
+		if (String(script->get_global_name()) == p_type) {
+			return true;
+		}
+		script = script->get_base_script();
+	}
+	return false;
+}
+
+static Ref<Resource> _instantiate_script(const Ref<Script> &p_script, String &r_error) {
+	if (p_script.is_null()) {
+		r_error = "Invalid script.";
+		return Ref<Resource>();
+	}
+	if (p_script->is_abstract()) {
+		r_error = vformat("Script '%s' is abstract.", p_script->get_path());
+		return Ref<Resource>();
+	}
+	const StringName native = p_script->get_instance_base_type();
+	if (!ClassDB::is_parent_class(native, Resource::get_class_static()) || !ClassDB::can_instantiate(native)) {
+		r_error = vformat("Script '%s' does not extend an instantiable Resource class.", p_script->get_path());
+		return Ref<Resource>();
+	}
+	Object *object = ClassDB::instantiate(native);
+	Resource *resource = Object::cast_to<Resource>(object);
+	if (resource == nullptr) {
+		if (object != nullptr) {
+			memdelete(object);
+		}
+		r_error = vformat("Can't create an instance of '%s'.", native);
+		return Ref<Resource>();
+	}
+	Ref<Resource> ref(resource);
+	ref->set_script(p_script);
+	return ref;
+}
+
+Ref<Resource> ResourceTreeMapper::instantiate_type(const String &p_type, String &r_error) {
+	const String type_name = ClassDB::get_compatibility_remapped_class(p_type); // Renamed classes of old files.
+	if (ClassDB::class_exists(type_name)) {
+		if (!ClassDB::is_parent_class(type_name, Resource::get_class_static())) {
+			r_error = vformat("'%s' is not a Resource class.", type_name);
+			return Ref<Resource>();
+		}
+		if (!ClassDB::can_instantiate(type_name)) {
+			r_error = vformat("'%s' can't be instantiated (abstract or not exposed).", type_name);
+			return Ref<Resource>();
+		}
+		Object *object = ClassDB::instantiate(type_name);
+		Resource *resource = Object::cast_to<Resource>(object);
+		if (resource == nullptr) {
+			if (object != nullptr) {
+				memdelete(object);
+			}
+			r_error = vformat("Can't create an instance of '%s'.", type_name);
+			return Ref<Resource>();
+		}
+		return Ref<Resource>(resource);
+	}
+	if (ScriptServer::is_global_class(type_name)) {
+		const String path = ScriptServer::get_global_class_path(type_name);
+		const Ref<Script> script = ResourceLoader::load(path, Script::get_class_static());
+		if (script.is_null()) {
+			r_error = vformat("Can't load the script '%s' of class '%s'.", path, type_name);
+			return Ref<Resource>();
+		}
+		return _instantiate_script(script, r_error);
+	}
+	r_error = vformat("Unknown type '%s'.", type_name);
+	return Ref<Resource>();
+}
+
+// An instance of the same type, for comparing with defaults.
+static Ref<Resource> _instantiate_like(const Ref<Resource> &p_resource, String &r_error) {
+	const Ref<Script> script = p_resource->get_script();
+	if (script.is_valid()) {
+		return _instantiate_script(script, r_error);
+	}
+	return ResourceTreeMapper::instantiate_type(p_resource->get_class(), r_error);
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Properties.
+
+static bool _is_serialized_property(const PropertyInfo &p_info) {
+	if (!(p_info.usage & PROPERTY_USAGE_STORAGE) || (p_info.usage & PROPERTY_USAGE_RESOURCE_NOT_PERSISTENT)) {
+		return false;
+	}
+	if (p_info.name == "script" || p_info.name == "resource_path" || p_info.name == META_PROPERTY_MISSING_RESOURCES || p_info.name.begins_with("__editor")) {
+		return false;
+	}
+	return true;
+}
+
+// Values of the base class Resource that are only written when they are set.
+static bool _is_skipped_default(const String &p_name, const Variant &p_value) {
+	if (p_name == "resource_local_to_scene") {
+		return !bool(p_value);
+	}
+	if (p_name == "resource_name") {
+		return String(p_value).is_empty();
+	}
+	return false;
+}
+
+static void _get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+	List<PropertyInfo> list;
+	p_object->get_property_list(&list);
+	for (const PropertyInfo &info : list) {
+		if (_is_serialized_property(info)) {
+			r_properties.push_back(info);
+		}
+	}
+}
+
+void ResourceTreeMapper::get_serialized_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+	_get_serialized_properties(p_object, r_properties);
+}
+
+typedef Pair<String, int64_t> EnumValue;
+
+static bool _get_enum_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values) {
+	if (p_info.type != Variant::INT) {
+		return false;
+	}
+	if (p_info.hint == PROPERTY_HINT_ENUM && !p_info.hint_string.is_empty()) {
+		int64_t next = 0;
+		const Vector<String> entries = p_info.hint_string.split(",");
+		for (const String &entry : entries) {
+			String name = entry;
+			int64_t value = next;
+			const int colon = entry.rfind_char(':');
+			if (colon >= 0 && entry.substr(colon + 1).strip_edges().is_valid_int()) {
+				name = entry.substr(0, colon);
+				value = NumberText::to_int(entry.substr(colon + 1).strip_edges());
+			}
+			name = name.strip_edges();
+			if (!name.is_empty()) {
+				r_values.push_back(EnumValue(name, value));
+			}
+			next = int64_t(uint64_t(value) + 1); // Wraps instead of overflowing (#721).
+		}
+		return !r_values.is_empty();
+	}
+	if ((p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM) && !(p_info.usage & PROPERTY_USAGE_CLASS_IS_BITFIELD)) {
+		const String class_enum = p_info.class_name;
+		const int dot = class_enum.rfind_char('.');
+		if (dot <= 0) {
+			return false;
+		}
+		const StringName class_name = class_enum.substr(0, dot);
+		const StringName enum_name = class_enum.substr(dot + 1);
+		if (!ClassDB::class_exists(class_name)) {
+			return false;
+		}
+		List<StringName> constants;
+		ClassDB::get_enum_constants(class_name, enum_name, &constants);
+		for (const StringName &constant : constants) {
+			bool valid = false;
+			const int64_t value = ClassDB::get_integer_constant(class_name, constant, &valid);
+			if (valid) {
+				r_values.push_back(EnumValue(constant, value));
+			}
+		}
+		return !r_values.is_empty();
+	}
+	return false;
+}
+
+bool ResourceTreeMapper::is_enum_property(const PropertyInfo &p_info) {
+	LocalVector<EnumValue> values;
+	return _get_enum_values(p_info, values);
+}
+
+bool ResourceTreeMapper::get_enum_values(const PropertyInfo &p_info, Dictionary &r_values) {
+	LocalVector<EnumValue> values;
+	if (!_get_enum_values(p_info, values)) {
+		return false;
+	}
+	for (const EnumValue &value : values) {
+		r_values[value.first] = value.second;
+	}
+	return true;
+}
+
+// Element type of an Array property: from the typed array value, and enum names from the hint ("2/2:A,B").
+static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
+	PropertyInfo element;
+	element.usage = PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_NIL_IS_VARIANT;
+	r_script = Variant();
+	if (p_array.get_type() == Variant::ARRAY) {
+		const Array array = p_array;
+		if (array.is_typed()) {
+			element.type = Variant::Type(array.get_typed_builtin());
+			element.class_name = array.get_typed_class_name();
+			r_script = array.get_typed_script();
+		}
+	}
+	if (p_array_info.hint == PROPERTY_HINT_ARRAY_TYPE && !p_array_info.hint_string.is_empty()) {
+		const String hint = p_array_info.hint_string;
+		const int colon = hint.find_char(':');
+		const String prefix = colon > 0 ? hint.substr(0, colon) : String();
+		const String type_part = prefix.get_slicec('/', 0);
+		const int64_t type = colon > 0 && type_part.is_valid_int() ? NumberText::to_int(type_part) : -1;
+		if (type >= 0 && type < Variant::VARIANT_MAX) {
+			element.type = Variant::Type(type);
+			const int64_t property_hint = prefix.contains_char('/') ? NumberText::to_int(prefix.get_slicec('/', 1)) : -1;
+			if (property_hint >= 0 && property_hint < PROPERTY_HINT_MAX) {
+				element.hint = PropertyHint(property_hint);
+			}
+			element.hint_string = hint.substr(colon + 1);
+		} else if (element.type == Variant::OBJECT && element.class_name == StringName()) {
+			element.class_name = hint;
+		}
+	}
+	return element;
+}
+
+// Declared type of a resource value: the script class, the resource hint or the class name.
+static String _get_declared_type(const PropertyInfo &p_info, const Variant &p_script) {
+	const Ref<Script> script = p_script;
+	if (script.is_valid() && script->get_global_name() != StringName()) {
+		return script->get_global_name();
+	}
+	if (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE && !p_info.hint_string.is_empty() && !p_info.hint_string.contains_char(',')) {
+		return p_info.hint_string;
+	}
+	return p_info.class_name;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Plain values.
+
+// Shortest decimal form of a real_t, so 0.1f is written as 0.1 and not as 0.10000000149011612,
+// unless Options.full_precision_floats asks for the exact value.
+static double _plain_real(real_t p_value) {
+#ifdef REAL_T_IS_DOUBLE
+	return p_value;
+#else
+	if (tls_full_precision_floats) {
+		return p_value;
+	}
+	return String::num_scientific(p_value).to_float();
+#endif
+}
+
+static double _plain_float32(float p_value) {
+	if (tls_full_precision_floats) {
+		return p_value;
+	}
+	return String::num_scientific(p_value).to_float();
+}
+
+// A plain float that is exactly a 32-bit float (a C++ `float` property read as a Variant, such as 0.2f read as
+// 0.20000000298023224) is written in its shortest 32-bit form (0.2), like the components of vectors. Other values,
+// such as 0.1 + 0.2, are 64-bit and written exactly. Options.full_precision_floats writes every value exactly.
+static double _plain_float(double p_value) {
+	if (tls_full_precision_floats || !Math::is_finite(p_value)) {
+		return p_value;
+	}
+	const float as_float32 = float(p_value);
+	if (double(as_float32) != p_value) {
+		return p_value;
+	}
+	return String::num_scientific(as_float32).to_float();
+}
+
+static bool _is_math_type(Variant::Type p_type) {
+	switch (p_type) {
+		case Variant::VECTOR2:
+		case Variant::VECTOR2I:
+		case Variant::RECT2:
+		case Variant::RECT2I:
+		case Variant::VECTOR3:
+		case Variant::VECTOR3I:
+		case Variant::TRANSFORM2D:
+		case Variant::VECTOR4:
+		case Variant::VECTOR4I:
+		case Variant::PLANE:
+		case Variant::QUATERNION:
+		case Variant::AABB:
+		case Variant::BASIS:
+		case Variant::TRANSFORM3D:
+		case Variant::PROJECTION:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static bool _is_packed_type(Variant::Type p_type) {
+	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX;
+}
+
+static Variant::Type _packed_element_type(Variant::Type p_type) {
+	switch (p_type) {
+		case Variant::PACKED_BYTE_ARRAY:
+		case Variant::PACKED_INT32_ARRAY:
+		case Variant::PACKED_INT64_ARRAY:
+			return Variant::INT;
+		case Variant::PACKED_FLOAT32_ARRAY:
+		case Variant::PACKED_FLOAT64_ARRAY:
+			return Variant::FLOAT;
+		case Variant::PACKED_STRING_ARRAY:
+			return Variant::STRING;
+		case Variant::PACKED_VECTOR2_ARRAY:
+			return Variant::VECTOR2;
+		case Variant::PACKED_VECTOR3_ARRAY:
+			return Variant::VECTOR3;
+		case Variant::PACKED_COLOR_ARRAY:
+			return Variant::COLOR;
+		case Variant::PACKED_VECTOR4_ARRAY:
+			return Variant::VECTOR4;
+		default:
+			return Variant::NIL;
+	}
+}
+
+// Components of a math type, in a fixed order (vectors x, y, z, w; rects position then size; matrices row by row or column by column).
+static void _math_to_components(const Variant &p_value, LocalVector<double> &r_components, bool &r_integer) {
+	r_integer = false;
+	switch (p_value.get_type()) {
+		case Variant::VECTOR2: {
+			const Vector2 v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.x), _plain_real(v.y) };
+		} break;
+		case Variant::VECTOR2I: {
+			const Vector2i v = p_value;
+			r_components = LocalVector<double>{ double(v.x), double(v.y) };
+			r_integer = true;
+		} break;
+		case Variant::RECT2: {
+			const Rect2 v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.position.x), _plain_real(v.position.y), _plain_real(v.size.x), _plain_real(v.size.y) };
+		} break;
+		case Variant::RECT2I: {
+			const Rect2i v = p_value;
+			r_components = LocalVector<double>{ double(v.position.x), double(v.position.y), double(v.size.x), double(v.size.y) };
+			r_integer = true;
+		} break;
+		case Variant::VECTOR3: {
+			const Vector3 v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.x), _plain_real(v.y), _plain_real(v.z) };
+		} break;
+		case Variant::VECTOR3I: {
+			const Vector3i v = p_value;
+			r_components = LocalVector<double>{ double(v.x), double(v.y), double(v.z) };
+			r_integer = true;
+		} break;
+		case Variant::TRANSFORM2D: {
+			const Transform2D v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.columns[0].x), _plain_real(v.columns[0].y), _plain_real(v.columns[1].x), _plain_real(v.columns[1].y), _plain_real(v.columns[2].x), _plain_real(v.columns[2].y) };
+		} break;
+		case Variant::VECTOR4: {
+			const Vector4 v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.x), _plain_real(v.y), _plain_real(v.z), _plain_real(v.w) };
+		} break;
+		case Variant::VECTOR4I: {
+			const Vector4i v = p_value;
+			r_components = LocalVector<double>{ double(v.x), double(v.y), double(v.z), double(v.w) };
+			r_integer = true;
+		} break;
+		case Variant::PLANE: {
+			const Plane v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.normal.x), _plain_real(v.normal.y), _plain_real(v.normal.z), _plain_real(v.d) };
+		} break;
+		case Variant::QUATERNION: {
+			const Quaternion v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.x), _plain_real(v.y), _plain_real(v.z), _plain_real(v.w) };
+		} break;
+		case Variant::AABB: {
+			const ::AABB v = p_value;
+			r_components = LocalVector<double>{ _plain_real(v.position.x), _plain_real(v.position.y), _plain_real(v.position.z), _plain_real(v.size.x), _plain_real(v.size.y), _plain_real(v.size.z) };
+		} break;
+		case Variant::BASIS: {
+			const Basis v = p_value;
+			r_components.clear();
+			for (int i = 0; i < 3; i++) {
+				for (int j = 0; j < 3; j++) {
+					r_components.push_back(_plain_real(v.rows[i][j]));
+				}
+			}
+		} break;
+		case Variant::TRANSFORM3D: {
+			const Transform3D v = p_value;
+			r_components.clear();
+			for (int i = 0; i < 3; i++) {
+				for (int j = 0; j < 3; j++) {
+					r_components.push_back(_plain_real(v.basis.rows[i][j]));
+				}
+			}
+			for (int i = 0; i < 3; i++) {
+				r_components.push_back(_plain_real(v.origin[i]));
+			}
+		} break;
+		case Variant::PROJECTION: {
+			const Projection v = p_value;
+			r_components.clear();
+			for (int i = 0; i < 4; i++) {
+				for (int j = 0; j < 4; j++) {
+					r_components.push_back(_plain_real(v.columns[i][j]));
+				}
+			}
+		} break;
+		case Variant::COLOR: {
+			const Color v = p_value;
+			r_components = LocalVector<double>{ _plain_float32(v.r), _plain_float32(v.g), _plain_float32(v.b), _plain_float32(v.a) };
+		} break;
+		default: {
+			r_components.clear();
+		} break;
+	}
+}
+
+static bool _components_to_math(Variant::Type p_type, const LocalVector<double> &p_c, Variant &r_value) {
+	const uint32_t n = p_c.size();
+	switch (p_type) {
+		case Variant::VECTOR2: {
+			if (n != 2) {
+				return false;
+			}
+			r_value = Vector2(p_c[0], p_c[1]);
+		} break;
+		case Variant::VECTOR2I: {
+			if (n != 2) {
+				return false;
+			}
+			r_value = Vector2i(int32_t(p_c[0]), int32_t(p_c[1]));
+		} break;
+		case Variant::RECT2: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Rect2(p_c[0], p_c[1], p_c[2], p_c[3]);
+		} break;
+		case Variant::RECT2I: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Rect2i(int32_t(p_c[0]), int32_t(p_c[1]), int32_t(p_c[2]), int32_t(p_c[3]));
+		} break;
+		case Variant::VECTOR3: {
+			if (n != 3) {
+				return false;
+			}
+			r_value = Vector3(p_c[0], p_c[1], p_c[2]);
+		} break;
+		case Variant::VECTOR3I: {
+			if (n != 3) {
+				return false;
+			}
+			r_value = Vector3i(int32_t(p_c[0]), int32_t(p_c[1]), int32_t(p_c[2]));
+		} break;
+		case Variant::TRANSFORM2D: {
+			if (n != 6) {
+				return false;
+			}
+			r_value = Transform2D(p_c[0], p_c[1], p_c[2], p_c[3], p_c[4], p_c[5]);
+		} break;
+		case Variant::VECTOR4: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Vector4(p_c[0], p_c[1], p_c[2], p_c[3]);
+		} break;
+		case Variant::VECTOR4I: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Vector4i(int32_t(p_c[0]), int32_t(p_c[1]), int32_t(p_c[2]), int32_t(p_c[3]));
+		} break;
+		case Variant::PLANE: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Plane(p_c[0], p_c[1], p_c[2], p_c[3]);
+		} break;
+		case Variant::QUATERNION: {
+			if (n != 4) {
+				return false;
+			}
+			r_value = Quaternion(p_c[0], p_c[1], p_c[2], p_c[3]);
+		} break;
+		case Variant::AABB: {
+			if (n != 6) {
+				return false;
+			}
+			r_value = ::AABB(Vector3(p_c[0], p_c[1], p_c[2]), Vector3(p_c[3], p_c[4], p_c[5]));
+		} break;
+		case Variant::BASIS: {
+			if (n != 9) {
+				return false;
+			}
+			r_value = Basis(p_c[0], p_c[1], p_c[2], p_c[3], p_c[4], p_c[5], p_c[6], p_c[7], p_c[8]);
+		} break;
+		case Variant::TRANSFORM3D: {
+			if (n != 12) {
+				return false;
+			}
+			r_value = Transform3D(Basis(p_c[0], p_c[1], p_c[2], p_c[3], p_c[4], p_c[5], p_c[6], p_c[7], p_c[8]), Vector3(p_c[9], p_c[10], p_c[11]));
+		} break;
+		case Variant::PROJECTION: {
+			if (n != 16) {
+				return false;
+			}
+			r_value = Projection(Vector4(p_c[0], p_c[1], p_c[2], p_c[3]), Vector4(p_c[4], p_c[5], p_c[6], p_c[7]), Vector4(p_c[8], p_c[9], p_c[10], p_c[11]), Vector4(p_c[12], p_c[13], p_c[14], p_c[15]));
+		} break;
+		case Variant::COLOR: {
+			if (n == 3) {
+				r_value = Color(p_c[0], p_c[1], p_c[2]);
+			} else if (n == 4) {
+				r_value = Color(p_c[0], p_c[1], p_c[2], p_c[3]);
+			} else {
+				return false;
+			}
+		} break;
+		default:
+			return false;
+	}
+	return true;
+}
+
+static bool _to_double(const Variant &p_value, double &r_value) {
+	switch (p_value.get_type()) {
+		case Variant::BOOL:
+			r_value = bool(p_value) ? 1.0 : 0.0;
+			return true;
+		case Variant::INT:
+			r_value = double(int64_t(p_value));
+			return true;
+		case Variant::FLOAT:
+			r_value = double(p_value);
+			return true;
+		case Variant::STRING:
+		case Variant::STRING_NAME: {
+			const String text = String(p_value).strip_edges();
+			// Beyond double (`1e999`) the text does not convert (#721).
+			return (text.is_valid_int() || text.is_valid_float()) && NumberText::to_float(text, r_value);
+		}
+		default:
+			return false;
+	}
+}
+
+static bool _to_int(const Variant &p_value, int64_t &r_value) {
+	switch (p_value.get_type()) {
+		case Variant::BOOL:
+			r_value = bool(p_value) ? 1 : 0;
+			return true;
+		case Variant::INT:
+			r_value = p_value;
+			return true;
+		case Variant::FLOAT:
+			return NumberText::float_to_int(double(p_value), r_value); // A NaN or beyond 64 bits does not convert (#721).
+		case Variant::STRING:
+		case Variant::STRING_NAME: {
+			const String text = String(p_value).strip_edges();
+			if (text.is_valid_int()) {
+				if (!NumberText::int_fits(text)) {
+					return false; // Beyond 64 bits (#721).
+				}
+				r_value = text.to_int();
+				return true;
+			}
+			double number = 0.0;
+			return text.is_valid_float() && NumberText::to_float(text, number) && NumberText::float_to_int(number, r_value);
+		}
+		default:
+			return false;
+	}
+}
+
+static bool _to_components(const Variant &p_value, LocalVector<double> &r_components) {
+	r_components.clear();
+	const Variant::Type type = p_value.get_type();
+	if (_is_math_type(type) || type == Variant::COLOR) {
+		bool integer = false;
+		_math_to_components(p_value, r_components, integer);
+		return true;
+	}
+	if (type == Variant::ARRAY || (_is_packed_type(type) && _packed_element_type(type) != Variant::STRING)) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			double value = 0.0;
+			if (!_to_double(array[i], value)) {
+				return false;
+			}
+			r_components.push_back(value);
+		}
+		return true;
+	}
+	if (type == Variant::STRING || type == Variant::STRING_NAME) {
+		String text = String(p_value).strip_edges();
+		const int open = text.find_char('(');
+		if (open >= 0) {
+			const int close = text.rfind_char(')');
+			text = text.substr(open + 1, (close > open ? close : text.length()) - open - 1);
+		}
+		text = text.trim_prefix("[").trim_suffix("]").strip_edges();
+		if (text.is_empty()) {
+			return false;
+		}
+		const Vector<String> parts = text.split(",");
+		for (const String &part : parts) {
+			double value = 0.0;
+			if (!_to_double(part, value)) {
+				return false;
+			}
+			r_components.push_back(value);
+		}
+		return true;
+	}
+	return false;
+}
+
+// "#rrggbbaa" if that is exact, else an array of floats, so no precision is lost.
+static Variant _color_to_plain(const Color &p_color) {
+	const String html = "#" + p_color.to_html(true);
+	if (Color::html(html) == p_color) {
+		return html;
+	}
+	LocalVector<double> components;
+	bool integer = false;
+	_math_to_components(p_color, components, integer);
+	Array array;
+	for (double c : components) {
+		array.push_back(c);
+	}
+	return array;
+}
+
+static bool _string_to_color(const String &p_text, Color &r_color) {
+	const String text = p_text.strip_edges();
+	if (Color::html_is_valid(text)) {
+		r_color = Color::html(text);
+		return true;
+	}
+	const Color invalid(-1, -1, -1, -1);
+	const Color named = Color::named(text, invalid);
+	if (named != invalid) {
+		r_color = named;
+		return true;
+	}
+	return false;
+}
+
+// Splits a plain list ("a, b, \"c, d\"") into its elements. Quoted elements are unescaped.
+static Array _split_plain_list(const String &p_text, LocalVector<bool> &r_quoted) {
+	Array result;
+	r_quoted.clear();
+	String text = p_text.strip_edges();
+	if (text.is_empty()) {
+		return result;
+	}
+	String current;
+	bool in_quotes = false;
+	bool quoted = false;
+	for (int i = 0; i < text.length(); i++) {
+		const char32_t c = text[i];
+		if (in_quotes) {
+			if (c == '\\' && i + 1 < text.length()) {
+				current += c;
+				current += text[++i];
+			} else if (c == '"') {
+				in_quotes = false;
+			} else {
+				current += c;
+			}
+		} else if (c == '"' && current.strip_edges().is_empty()) {
+			in_quotes = true;
+			quoted = true;
+			current = String();
+		} else if (c == ',') {
+			result.push_back(quoted ? current.c_unescape() : current.strip_edges());
+			r_quoted.push_back(quoted);
+			current = String();
+			quoted = false;
+		} else {
+			current += c;
+		}
+	}
+	result.push_back(quoted ? current.c_unescape() : current.strip_edges());
+	r_quoted.push_back(quoted);
+	return result;
+}
+
+// Section paths use `/` between parts; parts are escaped so keys such as "metadata/x" stay one part.
+String ResourceTreeMapper::section_part_encode(const String &p_part) {
+	return p_part.replace("%", "%25").replace("/", "%2F").replace("]", "%5D");
+}
+
+String ResourceTreeMapper::section_part_decode(const String &p_part) {
+	return p_part.replace("%2F", "/").replace("%5D", "]").replace("%25", "%");
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Encoder: Resource -> tree.
+
+namespace {
+
+struct TreeEncoder {
+	bool plain = true;
+	bool enums_as_names = true;
+	bool include_type_marker = false; // `$type` of the root.
+	bool include_format_version = false; // `$format_version` of the root.
+	Ref<Resource> defaults; // Root values equal to these are skipped.
+	LocalVector<ResourceTreeMapper::Section> *sections = nullptr;
+	HashSet<const Resource *> stack;
+	String error;
+
+	Dictionary encode_resource(const Ref<Resource> &p_resource, const String &p_declared, bool p_root, const String &p_path);
+	Variant encode_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_script, const String &p_path, bool &r_omit);
+};
+
+Dictionary TreeEncoder::encode_resource(const Ref<Resource> &p_resource, const String &p_declared, bool p_root, const String &p_path) {
+	Dictionary result;
+	if (stack.has(p_resource.ptr())) {
+		error = vformat("The resource at '%s' contains itself (a cycle); cycles can't be written as text.", p_path);
+		return result;
+	}
+	stack.insert(p_resource.ptr());
+
+	if (sections != nullptr) {
+		// The section is added before its children, so parents come first in the file.
+		sections->push_back(ResourceTreeMapper::Section(p_path, result));
+	}
+
+	const String type = ResourceTreeMapper::get_type_name(p_resource.ptr());
+	if (p_root ? include_type_marker : type != p_declared) {
+		result[KEY_TYPE] = type;
+	}
+	if (p_root && include_format_version) {
+		result[KEY_FORMAT_VERSION] = int(ResourceTreeMapper::TEXT_LAYOUT_VERSION);
+	}
+	const Ref<Script> script = p_resource->get_script();
+	if (script.is_valid() && script->get_global_name() == StringName()) {
+		result[KEY_SCRIPT] = script->get_path();
+	}
+
+	LocalVector<PropertyInfo> properties;
+	_get_serialized_properties(p_resource.ptr(), properties);
+	for (const PropertyInfo &info : properties) {
+		const Variant value = p_resource->get(info.name);
+		if (_is_skipped_default(info.name, value)) {
+			continue;
+		}
+		if (p_root && defaults.is_valid() && !info.name.begins_with("metadata/")) {
+			bool has_default = false;
+			const Variant default_value = defaults->get(info.name, &has_default);
+			if (has_default && default_value == value) {
+				continue;
+			}
+		}
+		bool omit = false;
+		const Variant encoded = encode_value(value, info, Variant(), p_path + "/" + ResourceTreeMapper::section_part_encode(info.name), omit);
+		if (!error.is_empty()) {
+			break;
+		}
+		if (!omit) {
+			result[info.name] = encoded;
+		}
+	}
+
+	stack.erase(p_resource.ptr());
+	return result;
+}
+
+Variant TreeEncoder::encode_value(const Variant &p_value, const PropertyInfo &p_info, const Variant &p_script, const String &p_path, bool &r_omit) {
+	r_omit = false;
+	const Variant::Type type = p_value.get_type();
+	switch (type) {
+		case Variant::NIL:
+		case Variant::BOOL:
+		case Variant::STRING:
+			return p_value;
+		case Variant::FLOAT:
+			return _plain_float(p_value);
+		case Variant::INT: {
+			if (enums_as_names) {
+				LocalVector<EnumValue> values;
+				if (_get_enum_values(p_info, values)) {
+					const int64_t number = p_value;
+					for (const EnumValue &value : values) {
+						if (value.second == number) {
+							return value.first;
+						}
+					}
+				}
+			}
+			return p_value;
+		}
+		case Variant::STRING_NAME:
+		case Variant::NODE_PATH:
+			return plain ? Variant(String(p_value)) : p_value;
+		case Variant::COLOR:
+			return plain ? _color_to_plain(p_value) : p_value;
+		case Variant::OBJECT: {
+			const Ref<Resource> resource = p_value;
+			if (resource.is_null()) {
+				if (p_value.get_validated_object() != nullptr) {
+					WARN_PRINT(vformat("'%s' holds an object that is not a Resource; it is written as null.", p_path));
+				}
+				return Variant();
+			}
+			if (!resource->is_built_in()) {
+				// A resource in its own file is written as its path.
+				return resource->get_path();
+			}
+			const Dictionary nested = encode_resource(resource, _get_declared_type(p_info, p_script), false, p_path);
+			if (sections != nullptr) {
+				r_omit = true;
+				return Variant();
+			}
+			return nested;
+		}
+		case Variant::ARRAY: {
+			const Array array = p_value;
+			Variant element_script;
+			const PropertyInfo element_info = _get_element_info(p_info, p_value, element_script);
+			Array result;
+			int omitted = 0;
+			for (int i = 0; i < array.size(); i++) {
+				bool omit = false;
+				const Variant element = encode_value(array[i], element_info, element_script, p_path + "/" + itos(i), omit);
+				if (!error.is_empty()) {
+					return Variant();
+				}
+				if (omit) {
+					omitted++;
+				}
+				result.push_back(element);
+			}
+			if (omitted > 0 && omitted == array.size()) {
+				// All elements are INI sections.
+				r_omit = true;
+				return Variant();
+			}
+			return result;
+		}
+		case Variant::DICTIONARY: {
+			const Dictionary dict = p_value;
+			PropertyInfo value_info;
+			Variant value_script;
+			if (dict.is_typed_value()) {
+				value_info.type = Variant::Type(dict.get_typed_value_builtin());
+				value_info.class_name = dict.get_typed_value_class_name();
+				value_script = dict.get_typed_value_script();
+			}
+			Dictionary result;
+			int omitted = 0;
+			for (const KeyValue<Variant, Variant> &kv : dict) {
+				bool omit = false;
+				const Variant key = plain ? Variant(String(kv.key)) : kv.key;
+				const Variant value = encode_value(kv.value, value_info, value_script, p_path + "/" + ResourceTreeMapper::section_part_encode(String(kv.key)), omit);
+				if (!error.is_empty()) {
+					return Variant();
+				}
+				if (omit) {
+					omitted++;
+				} else {
+					result[key] = value;
+				}
+			}
+			if (omitted > 0 && result.is_empty()) {
+				r_omit = true;
+				return Variant();
+			}
+			return result;
+		}
+		case Variant::RID:
+		case Variant::CALLABLE:
+		case Variant::SIGNAL: {
+			WARN_PRINT(vformat("'%s' has the type %s, which can't be written as text; it is skipped.", p_path, Variant::get_type_name(type)));
+			r_omit = true;
+			return Variant();
+		}
+		default:
+			break;
+	}
+
+	if (!plain) {
+		return p_value;
+	}
+	if (_is_math_type(type)) {
+		LocalVector<double> components;
+		bool integer = false;
+		_math_to_components(p_value, components, integer);
+		Array result;
+		for (double c : components) {
+			if (integer) {
+				result.push_back(int64_t(c));
+			} else {
+				result.push_back(c);
+			}
+		}
+		return result;
+	}
+	if (_is_packed_type(type)) {
+		const Array array = p_value;
+		PropertyInfo element_info;
+		element_info.type = _packed_element_type(type);
+		Array result;
+		for (int i = 0; i < array.size(); i++) {
+			bool omit = false;
+			result.push_back(encode_value(array[i], element_info, Variant(), p_path + "/" + itos(i), omit));
+		}
+		return result;
+	}
+	return p_value;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Decoder: tree -> Resource.
+
+enum DecodeResult {
+	DECODE_OK,
+	DECODE_SKIP, // Empty value: keep the default without a warning.
+	DECODE_FAILED, // Value does not fit: keep the default with a warning.
+};
+
+struct TreeDecoder {
+	String error;
+	int depth = 0;
+
+	Ref<Resource> decode_resource(const Dictionary &p_data, const String &p_declared, const Variant &p_script, const String &p_where);
+	DecodeResult decode_value(const Variant &p_data, const PropertyInfo &p_info, const Variant &p_current, const Variant &p_script, const String &p_where, Variant &r_value);
+	Variant decode_variant(const Variant &p_data, const String &p_where);
+};
+
+Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const String &p_declared, const Variant &p_script, const String &p_where) {
+	if (depth > Variant::MAX_RECURSION_DEPTH) {
+		error = vformat("'%s' is nested too deeply.", p_where);
+		return Ref<Resource>();
+	}
+
+	String type;
+	const Variant type_value = p_data.get(KEY_TYPE, Variant());
+	if (type_value.get_type() == Variant::STRING || type_value.get_type() == Variant::STRING_NAME) {
+		type = type_value;
+		if (!ResourceTreeMapper::is_resource_type(type)) {
+			if (depth == 0 && p_declared.is_empty()) {
+				error = vformat("'%s' is not a known Resource type.", type);
+				return Ref<Resource>();
+			}
+			WARN_PRINT(vformat("'%s': '%s' is not a known Resource type; the declared type is used.", p_where, type));
+			type = String();
+		}
+	}
+
+	String instantiate_error;
+	Ref<Resource> resource;
+	const Ref<Script> declared_script = p_script;
+	if (!type.is_empty()) {
+		resource = ResourceTreeMapper::instantiate_type(type, instantiate_error);
+	} else if (declared_script.is_valid()) {
+		resource = _instantiate_script(declared_script, instantiate_error);
+	} else if (!p_declared.is_empty()) {
+		resource = ResourceTreeMapper::instantiate_type(p_declared, instantiate_error);
+	} else {
+		instantiate_error = vformat("'%s' has no type: add the key \"%s\" or pass a type hint.", p_where, KEY_TYPE);
+	}
+	if (resource.is_null()) {
+		if (depth == 0) {
+			error = instantiate_error;
+		} else {
+			WARN_PRINT(vformat("'%s': %s", p_where, instantiate_error));
+		}
+		return Ref<Resource>();
+	}
+
+	const Variant script_path = p_data.get(KEY_SCRIPT, Variant());
+	if (script_path.get_type() == Variant::STRING && resource->get_script_instance() == nullptr) {
+		const Ref<Script> script = ResourceLoader::load(script_path, Script::get_class_static());
+		if (script.is_valid()) {
+			resource->set_script(script);
+		} else {
+			WARN_PRINT(vformat("'%s': can't load the script '%s'.", p_where, script_path));
+		}
+	}
+
+	LocalVector<PropertyInfo> properties;
+	_get_serialized_properties(resource.ptr(), properties);
+	HashMap<String, PropertyInfo> by_name;
+	for (const PropertyInfo &info : properties) {
+		by_name.insert(info.name, info);
+	}
+
+	depth++;
+	for (const KeyValue<Variant, Variant> &kv : p_data) {
+		const String key = kv.key;
+		if (key == KEY_TYPE || key == KEY_SCRIPT) {
+			continue;
+		}
+		if (key == KEY_FORMAT_VERSION) {
+			int64_t version = 0;
+			if (_to_int(kv.value, version) && version > ResourceTreeMapper::TEXT_LAYOUT_VERSION) {
+				WARN_PRINT(vformat("'%s' was written with format version %d; this engine reads version %d.", p_where, version, int(ResourceTreeMapper::TEXT_LAYOUT_VERSION)));
+			}
+			continue;
+		}
+		const String where = p_where + "/" + key;
+		const PropertyInfo *found = by_name.getptr(key);
+		if (found == nullptr) {
+			if (key.begins_with("metadata/")) {
+				resource->set_meta(key.substr(9), decode_variant(kv.value, where));
+			} else {
+				WARN_PRINT(vformat("'%s': unknown key, skipped (%s has no stored property '%s').", where, ResourceTreeMapper::get_type_name(resource.ptr()), key));
+			}
+			continue;
+		}
+		const PropertyInfo &info = *found;
+		Variant value;
+		const DecodeResult result = decode_value(kv.value, info, resource->get(info.name), Variant(), where, value);
+		if (!error.is_empty()) {
+			depth--;
+			return Ref<Resource>();
+		}
+		if (result == DECODE_FAILED) {
+			WARN_PRINT(vformat("'%s': the value does not fit the type %s; the default is kept.", where, Variant::get_type_name(info.type)));
+			continue;
+		}
+		if (result == DECODE_SKIP) {
+			continue;
+		}
+		bool valid = false;
+		resource->set(info.name, value, &valid);
+		if (!valid) {
+			WARN_PRINT(vformat("'%s': the value could not be set.", where));
+		}
+	}
+	depth--;
+	return resource;
+}
+
+Variant TreeDecoder::decode_variant(const Variant &p_data, const String &p_where) {
+	if (p_data.get_type() == Variant::DICTIONARY) {
+		const Dictionary dict = p_data;
+		const Variant type = dict.get(KEY_TYPE, Variant());
+		if (type.get_type() == Variant::STRING && ResourceTreeMapper::is_resource_type(type)) {
+			depth++;
+			const Ref<Resource> resource = decode_resource(dict, String(), Variant(), p_where);
+			depth--;
+			return resource;
+		}
+		Dictionary result;
+		for (const KeyValue<Variant, Variant> &kv : dict) {
+			result[kv.key] = decode_variant(kv.value, p_where + "/" + String(kv.key));
+		}
+		return result;
+	}
+	if (p_data.get_type() == Variant::ARRAY) {
+		const Array array = p_data;
+		Array result;
+		for (int i = 0; i < array.size(); i++) {
+			result.push_back(decode_variant(array[i], p_where + "/" + itos(i)));
+		}
+		return result;
+	}
+	return p_data;
+}
+
+DecodeResult TreeDecoder::decode_value(const Variant &p_data, const PropertyInfo &p_info, const Variant &p_current, const Variant &p_script, const String &p_where, Variant &r_value) {
+	const Variant::Type target = p_info.type;
+	const Variant::Type source = p_data.get_type();
+	const bool is_text = source == Variant::STRING || source == Variant::STRING_NAME;
+	const bool empty_text = is_text && String(p_data).strip_edges().is_empty();
+
+	switch (target) {
+		case Variant::NIL: {
+			r_value = decode_variant(p_data, p_where);
+			return DECODE_OK;
+		}
+		case Variant::BOOL: {
+			if (source == Variant::BOOL) {
+				r_value = p_data;
+				return DECODE_OK;
+			}
+			if (source == Variant::INT || source == Variant::FLOAT) {
+				r_value = double(p_data) != 0.0;
+				return DECODE_OK;
+			}
+			if (is_text) {
+				if (empty_text) {
+					return DECODE_SKIP;
+				}
+				const String text = String(p_data).strip_edges().to_lower();
+				if (text == "true" || text == "yes" || text == "on" || text == "1") {
+					r_value = true;
+					return DECODE_OK;
+				}
+				if (text == "false" || text == "no" || text == "off" || text == "0") {
+					r_value = false;
+					return DECODE_OK;
+				}
+			}
+			return DECODE_FAILED;
+		}
+		case Variant::INT: {
+			if (is_text) {
+				if (empty_text) {
+					return DECODE_SKIP;
+				}
+				LocalVector<EnumValue> values;
+				if (_get_enum_values(p_info, values)) {
+					const String text = String(p_data).strip_edges();
+					for (const EnumValue &value : values) {
+						if (value.first == text) {
+							r_value = value.second;
+							return DECODE_OK;
+						}
+					}
+					for (const EnumValue &value : values) {
+						if (value.first.nocasecmp_to(text) == 0) {
+							r_value = value.second;
+							return DECODE_OK;
+						}
+					}
+				}
+			}
+			int64_t number = 0;
+			if (_to_int(p_data, number)) {
+				r_value = number;
+				return DECODE_OK;
+			}
+			return DECODE_FAILED;
+		}
+		case Variant::FLOAT: {
+			if (empty_text) {
+				return DECODE_SKIP;
+			}
+			double number = 0.0;
+			if (_to_double(p_data, number)) {
+				r_value = number;
+				return DECODE_OK;
+			}
+			return DECODE_FAILED;
+		}
+		case Variant::STRING: {
+			if (source == Variant::NIL) {
+				r_value = String();
+			} else if (source == Variant::DICTIONARY || source == Variant::ARRAY) {
+				return DECODE_FAILED;
+			} else {
+				r_value = String(p_data);
+			}
+			return DECODE_OK;
+		}
+		case Variant::STRING_NAME: {
+			if (source == Variant::DICTIONARY || source == Variant::ARRAY) {
+				return DECODE_FAILED;
+			}
+			r_value = source == Variant::NIL ? StringName() : StringName(String(p_data));
+			return DECODE_OK;
+		}
+		case Variant::NODE_PATH: {
+			if (source == Variant::DICTIONARY || source == Variant::ARRAY) {
+				return DECODE_FAILED;
+			}
+			r_value = source == Variant::NIL ? NodePath() : NodePath(String(p_data));
+			return DECODE_OK;
+		}
+		case Variant::COLOR: {
+			if (source == Variant::COLOR) {
+				r_value = p_data;
+				return DECODE_OK;
+			}
+			if (is_text) {
+				if (empty_text) {
+					return DECODE_SKIP;
+				}
+				Color color;
+				if (_string_to_color(p_data, color)) {
+					r_value = color;
+					return DECODE_OK;
+				}
+			}
+			LocalVector<double> components;
+			if (_to_components(p_data, components) && _components_to_math(Variant::COLOR, components, r_value)) {
+				return DECODE_OK;
+			}
+			return DECODE_FAILED;
+		}
+		case Variant::OBJECT: {
+			if (source == Variant::NIL || empty_text || (is_text && String(p_data).strip_edges() == "null")) {
+				r_value = Variant();
+				return DECODE_OK;
+			}
+			if (source == Variant::OBJECT) {
+				r_value = p_data;
+				return DECODE_OK;
+			}
+			const String declared = _get_declared_type(p_info, p_script);
+			const Ref<Script> declared_script = p_script;
+			if (declared_script.is_null() && !declared.is_empty() && !ResourceTreeMapper::is_resource_type(declared)) {
+				// Only resources can be read from text.
+				return DECODE_FAILED;
+			}
+			if (is_text) {
+				const String path = String(p_data).strip_edges();
+				const Ref<Resource> resource = ResourceLoader::load(path, ResourceTreeMapper::is_resource_type(declared) ? declared : String());
+				if (resource.is_null()) {
+					WARN_PRINT(vformat("'%s': can't load the resource '%s'.", p_where, path));
+					return DECODE_SKIP;
+				}
+				r_value = resource;
+				return DECODE_OK;
+			}
+			if (source == Variant::DICTIONARY) {
+				const Ref<Resource> resource = decode_resource(p_data, declared, p_script, p_where);
+				if (!error.is_empty()) {
+					return DECODE_FAILED;
+				}
+				if (resource.is_null()) {
+					return DECODE_SKIP;
+				}
+				r_value = resource;
+				return DECODE_OK;
+			}
+			return DECODE_FAILED;
+		}
+		case Variant::ARRAY: {
+			Array input;
+			LocalVector<bool> quoted;
+			if (source == Variant::ARRAY) {
+				input = p_data;
+			} else if (_is_packed_type(source)) {
+				input = p_data;
+			} else if (is_text) {
+				input = _split_plain_list(p_data, quoted);
+			} else if (source == Variant::NIL) {
+				input = Array();
+			} else {
+				input.push_back(p_data);
+			}
+
+			Variant element_script;
+			const PropertyInfo element_info = _get_element_info(p_info, p_current, element_script);
+			Array result;
+			if (p_current.get_type() == Variant::ARRAY) {
+				const Array current = p_current;
+				if (current.is_typed()) {
+					result.set_typed(current.get_typed_builtin(), current.get_typed_class_name(), current.get_typed_script());
+				}
+			}
+			for (int i = 0; i < input.size(); i++) {
+				Variant element = input[i];
+				if (is_text && element_info.type == Variant::NIL && i < int(quoted.size()) && !quoted[i]) {
+					// Untyped list in plain text: numbers and booleans get their type back.
+					element = ResourceTreeMapper::ini_text_to_value(element);
+				}
+				Variant value;
+				const DecodeResult element_result = decode_value(element, element_info, Variant(), element_script, p_where + "/" + itos(i), value);
+				if (!error.is_empty()) {
+					return DECODE_FAILED;
+				}
+				if (element_result != DECODE_OK) {
+					WARN_PRINT(vformat("'%s/%d': the element does not fit the type %s; it is skipped.", p_where, i, Variant::get_type_name(element_info.type)));
+					continue;
+				}
+				result.push_back(value);
+			}
+			r_value = result;
+			return DECODE_OK;
+		}
+		case Variant::DICTIONARY: {
+			Dictionary input;
+			if (source == Variant::DICTIONARY) {
+				input = p_data;
+			} else if (is_text) {
+				if (empty_text) {
+					r_value = Dictionary();
+					return DECODE_OK;
+				}
+				const Variant parsed = ResourceTreeMapper::ini_text_to_value(p_data);
+				if (parsed.get_type() != Variant::DICTIONARY) {
+					return DECODE_FAILED;
+				}
+				input = parsed;
+			} else if (source == Variant::NIL) {
+				r_value = Dictionary();
+				return DECODE_OK;
+			} else {
+				return DECODE_FAILED;
+			}
+
+			PropertyInfo key_info;
+			PropertyInfo value_info;
+			Variant value_script;
+			Dictionary result;
+			if (p_current.get_type() == Variant::DICTIONARY) {
+				const Dictionary current = p_current;
+				if (current.is_typed()) {
+					result.set_typed(current.get_typed_key_builtin(), current.get_typed_key_class_name(), current.get_typed_key_script(), current.get_typed_value_builtin(), current.get_typed_value_class_name(), current.get_typed_value_script());
+					key_info.type = Variant::Type(current.get_typed_key_builtin());
+					key_info.class_name = current.get_typed_key_class_name();
+					value_info.type = Variant::Type(current.get_typed_value_builtin());
+					value_info.class_name = current.get_typed_value_class_name();
+					value_script = current.get_typed_value_script();
+				}
+			}
+			for (const KeyValue<Variant, Variant> &kv : input) {
+				Variant key;
+				Variant value;
+				const String where = p_where + "/" + String(kv.key);
+				if (decode_value(kv.key, key_info, Variant(), Variant(), where, key) != DECODE_OK) {
+					WARN_PRINT(vformat("'%s': the key does not fit the type %s; it is skipped.", where, Variant::get_type_name(key_info.type)));
+					continue;
+				}
+				if (decode_value(kv.value, value_info, Variant(), value_script, where, value) != DECODE_OK) {
+					if (!error.is_empty()) {
+						return DECODE_FAILED;
+					}
+					WARN_PRINT(vformat("'%s': the value does not fit the type %s; it is skipped.", where, Variant::get_type_name(value_info.type)));
+					continue;
+				}
+				result[key] = value;
+			}
+			r_value = result;
+			return DECODE_OK;
+		}
+		case Variant::RID:
+		case Variant::CALLABLE:
+		case Variant::SIGNAL:
+			return DECODE_FAILED;
+		default:
+			break;
+	}
+
+	if (source == target) {
+		r_value = p_data;
+		return DECODE_OK;
+	}
+	if (_is_math_type(target)) {
+		if (empty_text) {
+			return DECODE_SKIP;
+		}
+		LocalVector<double> components;
+		if (_to_components(p_data, components) && _components_to_math(target, components, r_value)) {
+			return DECODE_OK;
+		}
+		return DECODE_FAILED;
+	}
+	if (_is_packed_type(target)) {
+		Array input;
+		LocalVector<bool> quoted;
+		if (source == Variant::ARRAY || _is_packed_type(source)) {
+			input = p_data;
+		} else if (is_text) {
+			const Variant::Type element_type = _packed_element_type(target);
+			if (element_type == Variant::VECTOR2 || element_type == Variant::VECTOR3 || element_type == Variant::VECTOR4 || element_type == Variant::COLOR) {
+				// A list of vectors can't be written as one plain list; it comes as JSON.
+				const Variant parsed = ResourceTreeMapper::ini_text_to_value(p_data);
+				if (parsed.get_type() != Variant::ARRAY && !_is_packed_type(parsed.get_type())) {
+					return empty_text ? DECODE_SKIP : DECODE_FAILED;
+				}
+				input = parsed;
+			} else {
+				input = _split_plain_list(p_data, quoted);
+			}
+		} else if (source == Variant::NIL) {
+			input = Array();
+		} else {
+			return DECODE_FAILED;
+		}
+		PropertyInfo element_info;
+		element_info.type = _packed_element_type(target);
+		Array elements;
+		for (int i = 0; i < input.size(); i++) {
+			Variant value;
+			if (decode_value(input[i], element_info, Variant(), Variant(), p_where + "/" + itos(i), value) != DECODE_OK) {
+				return DECODE_FAILED;
+			}
+			elements.push_back(value);
+		}
+		const Variant elements_variant = elements;
+		const Variant *args[1] = { &elements_variant };
+		Callable::CallError call_error;
+		Variant::construct(target, r_value, args, 1, call_error);
+		return call_error.error == Callable::CallError::CALL_OK ? DECODE_OK : DECODE_FAILED;
+	}
+	return DECODE_FAILED;
+}
+
+} // namespace
+
+/////////////////////////////////////////////////////////////////////////////
+// Tree API.
+
+// Options.sort_keys: sorts every Dictionary of the tree in place.
+static void _sort_tree_keys(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		Dictionary dictionary = p_value;
+		dictionary.sort();
+		for (const KeyValue<Variant, Variant> &kv : dictionary) {
+			_sort_tree_keys(kv.value);
+		}
+	} else if (p_value.get_type() == Variant::ARRAY) {
+		const Array array = p_value;
+		for (int i = 0; i < array.size(); i++) {
+			_sort_tree_keys(array[i]);
+		}
+	}
+}
+
+Error ResourceTreeMapper::encode_resource(const Ref<Resource> &p_resource, const Options &p_options, bool p_plain, Dictionary &r_tree, String &r_error, LocalVector<Section> *r_sections) {
+	if (p_resource.is_null()) {
+		r_error = "The resource is null.";
+		return ERR_INVALID_PARAMETER;
+	}
+	const FullPrecisionScope precision(p_options.full_precision_floats);
+	TreeEncoder encoder;
+	encoder.plain = p_plain;
+	encoder.enums_as_names = p_options.enums_as_names;
+	encoder.include_type_marker = p_options.include_type_marker;
+	encoder.include_format_version = p_options.include_format_version;
+	encoder.defaults = p_options.defaults;
+	encoder.sections = r_sections;
+	r_tree = encoder.encode_resource(p_resource, String(), true, SECTION_ROOT);
+	if (!encoder.error.is_empty()) {
+		r_error = encoder.error;
+		return ERR_INVALID_DATA;
+	}
+	if (p_options.sort_keys) {
+		// INI sections share their Dictionary with the tree, so sorting the tree sorts most of them too.
+		_sort_tree_keys(r_tree);
+		if (r_sections != nullptr) {
+			for (Section &section : *r_sections) {
+				section.second.sort();
+			}
+		}
+	}
+	return OK;
+}
+
+Error ResourceTreeMapper::decode_resource(const Dictionary &p_tree, const String &p_type_hint, Ref<Resource> &r_resource, String &r_error) {
+	const String hint = p_type_hint == "Resource" ? String() : p_type_hint;
+	TreeDecoder decoder;
+	r_resource = decoder.decode_resource(p_tree, hint, Variant(), SECTION_ROOT);
+	if (!decoder.error.is_empty() || r_resource.is_null()) {
+		r_error = decoder.error.is_empty() ? String("The resource could not be created.") : decoder.error;
+		r_resource.unref();
+		return ERR_INVALID_DATA;
+	}
+	if (!hint.is_empty() && !is_of_type(r_resource, hint)) {
+		r_error = vformat("The file contains a %s, but a %s was expected.", get_type_name(r_resource.ptr()), hint);
+		r_resource.unref();
+		return ERR_INVALID_DATA;
+	}
+	return OK;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// Shared with the CSV parser.
+
+bool ResourceTreeMapperInternal::is_packed_type(Variant::Type p_type) {
+	return _is_packed_type(p_type);
+}
+
+bool ResourceTreeMapperInternal::is_skipped_default(const String &p_name, const Variant &p_value) {
+	return _is_skipped_default(p_name, p_value);
+}
+
+Ref<Resource> ResourceTreeMapperInternal::instantiate_script(const Ref<Script> &p_script, String &r_error) {
+	return _instantiate_script(p_script, r_error);
+}
+
+Ref<Resource> ResourceTreeMapperInternal::instantiate_like(const Ref<Resource> &p_resource, String &r_error) {
+	return _instantiate_like(p_resource, r_error);
+}
+
+PropertyInfo ResourceTreeMapperInternal::get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
+	return _get_element_info(p_array_info, p_array, r_script);
+}
+
+String ResourceTreeMapperInternal::get_declared_type(const PropertyInfo &p_info, const Variant &p_script) {
+	return _get_declared_type(p_info, p_script);
+}
+
+Variant ResourceTreeMapperInternal::encode_plain_value(const Variant &p_value, const PropertyInfo &p_info, bool p_enums_as_names, bool p_full_precision, const String &p_path, bool &r_omit) {
+	const FullPrecisionScope precision(p_full_precision);
+	TreeEncoder encoder;
+	encoder.plain = true;
+	encoder.enums_as_names = p_enums_as_names;
+	return encoder.encode_value(p_value, p_info, Variant(), p_path, r_omit);
+}

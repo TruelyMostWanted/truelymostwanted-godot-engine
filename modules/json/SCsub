@@ -8,3 +8,6 @@ env_json = env_modules.Clone()
 
 # Own JSON reader and writer on the shared RecordWindow, no third-party code.
 env_json.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_json.add_source_files(env.modules_sources, "editor/*.cpp")

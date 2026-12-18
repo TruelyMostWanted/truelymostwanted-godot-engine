@@ -30,6 +30,7 @@
 
 #include "data_operation.h"
 
+#include "core/io/data_table.h"
 #include "core/object/class_db.h"
 
 // Constructors.
@@ -95,7 +96,7 @@ Ref<DataOperation> DataOperation::order_rows(const PackedInt32Array &p_order) {
 
 Ref<DataOperation> DataOperation::insert_column(const StringName &p_name, Variant::Type p_type, int p_at) {
 	ERR_FAIL_COND_V_MSG(p_name == StringName(), Ref<DataOperation>(), "A column needs a name.");
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_INSERT_COLUMN;
@@ -137,7 +138,7 @@ Ref<DataOperation> DataOperation::rename_column(int p_column, const StringName &
 
 Ref<DataOperation> DataOperation::set_column_type(int p_column, Variant::Type p_type) {
 	ERR_FAIL_COND_V_MSG(p_column < 0, Ref<DataOperation>(), "The column must not be negative.");
-	ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
+	ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(p_type), Ref<DataOperation>(), vformat("%s is not a data type.", Variant::get_type_name(p_type)));
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_SET_COLUMN_TYPE;
@@ -250,7 +251,7 @@ Error DataOperation::check(const DataTable *p_table, String *r_message) const {
 			for (uint32_t i = 0; i < rows.size(); i++) {
 				DATA_OPERATION_REFUSE_IF(rows[i] >= row_count || columns[i] >= column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Cell (%d, %d) is out of range (%d rows, %d columns).", rows[i], columns[i], row_count, column_count));
 				Variant typed;
-				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTableColumn::value_to_text(values[i]), p_table->get_column_name(columns[i])));
+				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTable::value_to_text(values[i]), p_table->get_column_name(columns[i])));
 			}
 			break;
 		case KIND_ROWS:
@@ -429,21 +430,23 @@ void DataOperation::_take_column(DataTable *p_table, int p_column) {
 	p_table->_key_rows_changed();
 	p_table->_watch_field(extra->kept->field, false);
 	p_table->columns.remove_at(p_column);
-	p_table->updating_schema = true;
-	p_table->schema->remove_column(p_column);
-	p_table->updating_schema = false;
+	p_table->updating_layout = true;
+	TypedArray<DataLayoutColumn> remaining = p_table->layout->get_columns();
+	remaining.remove_at(p_column);
+	p_table->layout->set_columns(remaining);
+	p_table->updating_layout = false;
 }
 
 void DataOperation::_put_column(DataTable *p_table, int p_column) {
-	const Ref<DataTableColumn> field = extra->kept->field;
-	TypedArray<DataTableColumn> fields = p_table->schema->get_columns();
+	const Ref<DataLayoutColumn> field = extra->kept->field;
+	TypedArray<DataLayoutColumn> fields = p_table->layout->get_columns();
 	fields.insert(p_column, field);
-	p_table->updating_schema = true;
-	p_table->schema->set_columns(fields);
+	p_table->updating_layout = true;
+	p_table->layout->set_columns(fields);
 	if (extra->kept_key) {
-		p_table->schema->set_key_column(field->get_column_name());
+		p_table->layout->set_key_column(field->get_name());
 	}
-	p_table->updating_schema = false;
+	p_table->updating_layout = false;
 	p_table->columns.insert(p_column, std::move(*extra->kept));
 	memdelete(extra->kept);
 	extra->kept = nullptr;
@@ -543,9 +546,9 @@ Error DataOperation::_revert(DataTable *p_table) {
 			return OK;
 		case KIND_SET_COLUMN_TYPE:
 			// The old column comes back as it was, also the cells that did not convert to the new type.
-			p_table->updating_schema = true;
+			p_table->updating_layout = true;
 			extra->kept->field->set_value_type(extra->kept->type);
-			p_table->updating_schema = false;
+			p_table->updating_layout = false;
 			p_table->columns[extra->column] = std::move(*extra->kept);
 			memdelete(extra->kept);
 			extra->kept = nullptr;
