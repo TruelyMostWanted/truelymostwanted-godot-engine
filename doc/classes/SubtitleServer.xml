@@ -105,7 +105,7 @@
 		<method name="load_project_speakers">
 			<return type="void" />
 			<description>
-				Loads the [DialogueSpeakers] of [member ProjectSettings.audio/subtitles/speakers] into [member speakers] (an empty list if the setting is empty or the file cannot be loaded as [DialogueSpeakers]). Called when the server starts. Afterwards the server loads the speakers again by itself when the setting names another file, or on the next change of the project settings if the last load failed. Edits of the loaded resource reach the server through its [signal Resource.changed].
+				Loads the [DialogueSpeakers] of [member ProjectSettings.audio/subtitles/speakers] into [member speakers] (an empty list if the setting is empty or the file cannot be loaded as [DialogueSpeakers]). Called once at startup, after the scene types are registered (so a [code].tres[/code] file loads). Afterwards the server loads the speakers again by itself when the setting names another file, or on the next change of the project settings if the last load failed. Edits of the loaded resource reach the server through its [signal Resource.changed].
 			</description>
 		</method>
 		<method name="pause">

@@ -589,11 +589,7 @@ SubtitleServer::SubtitleServer() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_SPEAKERS, PROPERTY_HINT_FILE, "*.tres,*.res"), "");
 	speakers.instantiate();
 	speakers->connect_changed(callable_mp(this, &SubtitleServer::_speakers_changed));
-	// Startup: project settings, resource UIDs and the server types are ready here. A speakers file that cannot
-	// be loaded yet is tried again on the next change of the project settings.
-	if (ProjectSettings::get_singleton() != nullptr) {
-		load_project_speakers();
-	}
+	// The speakers file is loaded by Main after the scene types are registered (the `.tres` loader is added there).
 }
 
 SubtitleServer::~SubtitleServer() {
