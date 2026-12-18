@@ -59,6 +59,7 @@ class CSVWriter : public RefCounted {
 	PackedStringArray columns;
 	HashSet<String> column_set;
 	LocalVector<Variant> column_keys; // The columns as keys of a record.
+	LocalVector<const Variant *> record_values; // The values of the record being written, null where it has none.
 	Error error = OK;
 	String message;
 

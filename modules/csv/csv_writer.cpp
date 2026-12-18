@@ -224,11 +224,11 @@ Error CSVWriter::write_record(const Variant &p_record) {
 		return error;
 	}
 	int found = 0;
-	LocalVector<const Variant *> values;
-	values.reserve(column_keys.size());
+	record_values.clear();
 	for (const Variant &key : column_keys) {
-		values.push_back(record.has(key) ? record.getptr(key) : nullptr);
-		found += values[values.size() - 1] ? 1 : 0;
+		const Variant *value = record.has(key) ? record.getptr(key) : nullptr;
+		record_values.push_back(value);
+		found += value ? 1 : 0;
 	}
 	// Every key is a column when as many columns (each name once) were found as the record has keys.
 	if (found != record.size() || column_set.size() != column_keys.size()) {
@@ -243,7 +243,7 @@ Error CSVWriter::write_record(const Variant &p_record) {
 	cells.resize(columns.size());
 	String *texts = cells.ptrw();
 	for (int i = 0; i < columns.size(); i++) {
-		if (values[i] && !_cell_text(*values[i], columns[i], texts[i])) {
+		if (record_values[i] && !_cell_text(*record_values[i], columns[i], texts[i])) {
 			return error;
 		}
 	}
