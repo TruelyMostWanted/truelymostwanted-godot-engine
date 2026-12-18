@@ -817,11 +817,6 @@ public:
 	}
 };
 
-// Lower case without spaces, underscores and dashes: "TWO_HANDED", "TwoHanded" and "Two Handed" are the same enum name.
-String _array_enum_key(const String &p_name) {
-	return p_name.strip_edges().to_lower().replace(" ", "").replace("_", "").replace("-", "");
-}
-
 // Adds the cells it gets to new elements of a typed array of resources. A column without a property is ignored, a cell
 // that does not convert to the property type is left at its default; both are reported once per column (as warnings). The typed cells of binary files go straight to the property: the
 // native setter by ptrcall (int, float, bool), `Object::set()` for script classes (it honors setters and `_set()`).
@@ -1060,17 +1055,7 @@ public:
 		column.type = info != nullptr ? info->type : Variant::NIL;
 		if (info != nullptr) {
 			column.setter = _find_setter(column.property, info->type);
-			Dictionary values;
-			if (info->type == Variant::INT && ResourceTreeMapper::get_enum_values(*info, values)) {
-				for (const KeyValue<Variant, Variant> &entry : values) {
-					const String key = _array_enum_key(entry.key);
-					if (column.enum_values.has(key)) {
-						WARN_PRINT(vformat("The enum names \"%s\" of \"%s\" are the same after normalizing; the first one is used.", entry.key, p_name));
-						continue;
-					}
-					column.enum_values[key] = entry.value;
-				}
-			}
+			column.enum_values = ResourceTreeMapper::get_enum_cell_values(*info);
 		}
 		columns.push_back(column);
 		return columns.size() - 1;
@@ -1101,7 +1086,7 @@ public:
 		ArrayConvertState state;
 		if (column.type == Variant::OBJECT) {
 			converted = _array_object_from_cell(p_value, properties[column.property], state, value);
-		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(_array_enum_key(p_value))) != nullptr) {
+		} else if (!column.enum_values.is_empty() && (cell_type == Variant::STRING || cell_type == Variant::STRING_NAME) && (enum_value = column.enum_values.getptr(ResourceTreeMapper::get_enum_key(p_value))) != nullptr) {
 			value = *enum_value; // An enum by name.
 			converted = true;
 		} else if ((column.type == Variant::STRING || column.type == Variant::STRING_NAME) && cell_type != Variant::STRING && cell_type != Variant::STRING_NAME) {

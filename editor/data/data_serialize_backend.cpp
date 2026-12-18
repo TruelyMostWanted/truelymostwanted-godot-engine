@@ -561,11 +561,11 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 				// `Quest, with index and reward.* as columns`.
 				Vector<String> extras;
 				for (const String &column : header) {
-					const String name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
-					if (name == "index" && !inner) {
-						extras.push_back(name);
-					} else if (name.contains(".") && !name.begins_with("parent")) {
-						const String shown = name.get_slicec('.', 0) + ".*";
+					const String column_name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
+					if (column_name == "index" && !inner) {
+						extras.push_back(column_name);
+					} else if (column_name.contains(".") && !column_name.begins_with("parent")) {
+						const String shown = column_name.get_slicec('.', 0) + ".*";
 						if (!extras.has(shown)) {
 							extras.push_back(shown);
 						}
@@ -579,9 +579,9 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			}
 			if (inner) {
 				for (const String &column : header) {
-					const String name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
-					if (name == "parent" || name.begins_with("parent_")) {
-						file.linked_by = vformat(TTR("%s = index of its %s"), name, record_class.is_empty() ? TTR("parent") : record_class.to_lower());
+					const String column_name = column.strip_edges().trim_prefix("\"").trim_suffix("\"");
+					if (column_name == "parent" || column_name.begins_with("parent_")) {
+						file.linked_by = vformat(TTR("%s = index of its %s"), column_name, record_class.is_empty() ? TTR("parent") : record_class.to_lower());
 						break;
 					}
 				}

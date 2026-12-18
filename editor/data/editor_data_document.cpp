@@ -237,6 +237,18 @@ bool EditorDataDocument::is_text_resource(const Object *p_object) {
 	return Object::cast_to<JSON>(p_object) || Object::cast_to<TextFile>(p_object);
 }
 
+bool EditorDataDocument::is_table_resource(const Object *p_object) {
+	if (!Object::cast_to<Resource>(p_object) || is_text_resource(p_object)) {
+		return false;
+	}
+	const ScriptInstance *script = p_object->get_script_instance();
+	if (script && script->is_placeholder()) {
+		// A script that is not @tool does not run in the editor: only the methods of the class itself can be called.
+		return ClassDB::has_method(p_object->get_class_name(), SNAME("to_data_table")) && ClassDB::has_method(p_object->get_class_name(), SNAME("set_from_data_table"));
+	}
+	return p_object->has_method(SNAME("to_data_table")) && p_object->has_method(SNAME("set_from_data_table"));
+}
+
 String EditorDataDocument::get_path_of(const Resource *p_resource) {
 	if (!p_resource) {
 		return String();
@@ -489,6 +501,9 @@ bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 }
 
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {
+	if (is_table_resource(p_resource.ptr())) {
+		return true;
+	}
 	return is_text_resource(p_resource.ptr()) && !is_above_document_limit(p_resource->get_path()) && get_format_of(p_resource).is_valid();
 }
 
@@ -662,8 +677,10 @@ void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint3
 		ERR_PRINT_ED(TTR("The text changed outside the history of this file: the undo step is skipped."));
 		return; // The text is not the one the step was made on.
 	}
+	stepping = true;
 	set_text_of(file, text);
 	emit_signal(SNAME("text_changed"));
+	stepping = false;
 }
 
 void EditorDataDocument::_after_text_step() {
@@ -727,8 +744,12 @@ void EditorDataDocument::_filesystem_changed() {
 }
 
 bool EditorDataDocument::is_unsaved() const {
-	if (missing) {
-		return true; // The text is nowhere on disk.
+	return missing || has_unsaved_edits(); // Missing: the text is nowhere on disk.
+}
+
+bool EditorDataDocument::has_unsaved_edits() const {
+	if (stepping) {
+		return last_unsaved; // The EditorUndoRedoManager counts a step only after it ran; `_update_unsaved()` follows then.
 	}
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
@@ -752,6 +773,31 @@ void EditorDataDocument::mark_saved() {
 	emit_signal(SNAME("saved"));
 }
 
+void EditorDataDocument::mark_unsaved() {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		undo_redo->set_history_as_unsaved(history_id);
+	} else {
+		saved_version = UINT64_MAX; // No step of the history has it.
+	}
+	_update_unsaved();
+}
+
+String EditorDataDocument::get_scene_path_of(const Ref<Resource> &p_resource) {
+	return p_resource.is_valid() && p_resource->get_path().contains("::") ? p_resource->get_path().get_slice("::", 0) : String();
+}
+
+void EditorDataDocument::mark_scene_unsaved(const Ref<Resource> &p_resource) {
+	const String scene_path = get_scene_path_of(p_resource);
+	if (scene_path.is_empty() || !EditorNode::get_singleton()) {
+		return;
+	}
+	const int scene_history = EditorNode::get_editor_data().get_scene_history_id_from_path(scene_path);
+	if (scene_history > 0) {
+		EditorUndoRedoManager::get_singleton()->set_history_as_unsaved(scene_history);
+	}
+}
+
 bool EditorDataDocument::_has_own_path() const {
 	const String path = file->get_path();
 	return !path.is_empty() && !path.contains("::"); // Not a new file and not a built-in resource.
@@ -763,6 +809,18 @@ Error EditorDataDocument::save() {
 	emit_signal(SNAME("flush_requested"));
 	if (show_save_refusal(file, path)) {
 		return ERR_FILE_CANT_WRITE;
+	}
+	if (is_table_resource(file.ptr())) {
+		// Through the editor, as from the Inspector: it names a failed save and tells the others (`resource_saved`).
+		if (EditorNode::get_singleton()) {
+			EditorNode::get_singleton()->save_resource_in_path(file, path); // The Tables dock calls mark_saved() on `resource_saved`.
+			return is_unsaved() ? ERR_FILE_CANT_WRITE : OK;
+		}
+		const Error save_err = ResourceSaver::save(file, path);
+		if (save_err == OK) {
+			mark_saved();
+		}
+		return save_err;
 	}
 	Error err = OK;
 	const OwnSaveErrors own_errors;
@@ -793,7 +851,7 @@ Error EditorDataDocument::save() {
 }
 
 String EditorDataDocument::get_save_refusal(const Ref<Resource> &p_resource, const String &p_path) {
-	if (is_text_resource(p_resource.ptr()) && FileAccess::exists(p_path) && FileAccess::get_read_only_attribute(p_path)) {
+	if ((is_text_resource(p_resource.ptr()) || is_table_resource(p_resource.ptr())) && FileAccess::exists(p_path) && FileAccess::get_read_only_attribute(p_path)) {
 		return vformat(TTR("\"%s\" is read-only, so it is not overwritten. Its edits stay open as unsaved."), p_path);
 	}
 	if (const TextFile *text_file = Object::cast_to<TextFile>(p_resource.ptr())) {
@@ -871,6 +929,10 @@ int EditorDataDocument::save_all() {
 		}
 	}
 	return saved;
+}
+
+bool EditorDataDocument::loses_edits_on_close() const {
+	return has_unsaved_edits() && _has_own_path(); // A built-in resource keeps its edits in its scene.
 }
 
 PackedStringArray EditorDataDocument::get_unsaved_paths() {

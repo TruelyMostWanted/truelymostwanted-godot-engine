@@ -141,6 +141,15 @@ Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
+String EditorDataTableGrid::_get_column_title(int p_column) const {
+	const String name = DataTableGrid::_get_column_title(p_column);
+	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
+	if (!names || file.is_null() || !file->is_resource_table() || Object::cast_to<LocalizationCatalog>(file->get_resource().ptr())) {
+		return name;
+	}
+	return names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style());
+}
+
 Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
 	const FileDataTable *source = file.ptr();
 	if (!source) {

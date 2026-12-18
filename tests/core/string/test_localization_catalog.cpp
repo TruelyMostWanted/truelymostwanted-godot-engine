@@ -497,6 +497,10 @@ TEST_CASE("[LocalizationCatalog] Resource catalog and translation_remaps") {
 	catalog->set_expected_type("res://icon.png", "Texture2D");
 	CHECK(catalog->get_expected_type("res://icon.png") == "Texture2D");
 	for (const LocalizationCatalog::TextFormat format : { LocalizationCatalog::TEXT_FORMAT_CSV, LocalizationCatalog::TEXT_FORMAT_JSON, LocalizationCatalog::TEXT_FORMAT_XML }) {
+		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
+		if (!ClassDB::class_exists(format_classes[format])) {
+			continue; // Module disabled.
+		}
 		Ref<ResourceLocalizationCatalog> copy;
 		copy.instantiate();
 		REQUIRE(copy->load_from_text(catalog->to_text(format), format) == OK);

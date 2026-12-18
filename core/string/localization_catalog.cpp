@@ -871,18 +871,19 @@ int LocalizationCatalog::get_plural_form_number(const String &p_plural) {
 	return p_plural.is_valid_int() ? int(CLAMP(NumberText::to_int(p_plural), int64_t(0), int64_t(INT32_MAX))) : 0;
 }
 
-Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
+Error LocalizationCatalog::check_data_table(const Ref<DataTable> &p_table, LocalVector<int> &r_row_forms, String &r_error) const {
 	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	r_row_forms.clear();
 	const int key_column = p_table->find_column(SNAME("key"));
-	ERR_FAIL_COND_V_MSG(key_column < 0, ERR_INVALID_DATA, "The table needs the column \"key\".");
+	if (key_column < 0) {
+		r_error = "The table needs the column \"key\".";
+		return ERR_INVALID_DATA;
+	}
 	const int context_column = p_table->find_column(SNAME("context"));
 	const int extra_column = p_table->find_column(_get_extra_name());
 	const auto cell_text = [&](int p_row, int p_column) {
 		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
 	};
-	// Check the rows before anything changes. The plural form of each row: 0 a key, 1 and more a further form of the
-	// key above, -1 a row without a key.
-	LocalVector<int> row_forms;
 	HashSet<String> key_ids;
 	String last_key, last_context;
 	bool has_base = false;
@@ -891,18 +892,36 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 		const String context = cell_text(row, context_column);
 		const int form = key.is_empty() ? -1 : get_plural_form_number(cell_text(row, extra_column));
 		if (form > 0 && has_base && key == last_key && context == last_context) {
-			row_forms.push_back(form);
+			r_row_forms.push_back(form);
 			continue;
 		}
-		row_forms.push_back(key.is_empty() ? -1 : 0);
+		r_row_forms.push_back(key.is_empty() ? -1 : 0);
 		if (!key.is_empty()) {
-			ERR_FAIL_COND_V_MSG(key_ids.has(context + "" + key), ERR_INVALID_DATA, vformat("The table has the key \"%s\"%s twice (row %d).", key, context.is_empty() ? String() : vformat(" with the context \"%s\"", context), row));
+			if (key_ids.has(context + "" + key)) {
+				r_error = vformat("The table has the key \"%s\"%s twice (row %d).", key, context.is_empty() ? String() : vformat(" with the context \"%s\"", context), row);
+				return ERR_INVALID_DATA;
+			}
 			key_ids.insert(context + "" + key);
 			last_key = key;
 			last_context = context;
 			has_base = true;
 		}
 	}
+	return OK;
+}
+
+Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
+	ERR_FAIL_COND_V(p_table.is_null(), ERR_INVALID_PARAMETER);
+	LocalVector<int> row_forms;
+	String table_error;
+	const Error table_err = check_data_table(p_table, row_forms, table_error); // Before anything changes.
+	ERR_FAIL_COND_V_MSG(table_err != OK, table_err, table_error);
+	const int key_column = p_table->find_column(SNAME("key"));
+	const int context_column = p_table->find_column(SNAME("context"));
+	const int extra_column = p_table->find_column(_get_extra_name());
+	const auto cell_text = [&](int p_row, int p_column) {
+		return p_column >= 0 && p_table->has_cell(p_row, p_column) ? String(p_table->get_cell(p_row, p_column)) : String();
+	};
 	HashMap<String, String> plural_rules;
 	for (const LocaleColumn *column : columns) {
 		plural_rules[column->locale] = column->plural_rule;

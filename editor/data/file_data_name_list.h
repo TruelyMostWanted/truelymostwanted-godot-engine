@@ -34,7 +34,7 @@
 
 // A list of the data docks with a name and a note per row: the files with their folder, the tables with their row count (#879).
 // The name comes first: its column is as wide as the longest name. Only a name wider than the room is shortened in the middle,
-// and shown in full again when there is room.
+// and shown in full again when there is room. The list has room for three whole rows and keeps the selected one in view.
 class FileDataNameList : public Tree {
 	GDCLASS(FileDataNameList, Tree);
 
@@ -42,6 +42,7 @@ class FileDataNameList : public Tree {
 	bool fit_queued = false;
 
 	void _queue_fit();
+	void _fit();
 	void _fit_names();
 
 protected:

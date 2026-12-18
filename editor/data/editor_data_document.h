@@ -49,6 +49,8 @@ class UndoRedo;
 // - One undo history (`history_id`) for the text and the docks: Ctrl+Z, `(*)` and Save read it.
 // - Registry: one document per TextFile instance (get_for()); users keep a Ref, the last one frees it and the history goes
 //   with it. A moved file keeps its document. SQLite, binary files and files above the document limit have none.
+// - A table resource (is_table_resource(): a localization catalog, Achievements, ...) has a document without a text: its mode,
+//   history and save work as for a text file, no Script tab is locked. Without a path of its own it is saved with its scene.
 class EditorDataDocument : public RefCounted {
 	GDCLASS(EditorDataDocument, RefCounted);
 
@@ -84,6 +86,7 @@ private:
 	StringName edited_in;
 	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
 	bool last_unsaved = false; // What `unsaved_changed` announced last.
+	bool stepping = false; // An undo or redo step of the history is changing the text.
 	bool missing = false; // Deleted on disk by another program; see check_missing().
 	bool comment_loss_accepted = false; // Asked once per document: a dock edit may drop the comments.
 
@@ -129,6 +132,9 @@ public:
 	// What the docks, the Script tab and the Inspector know about a data file: a JSON (Godot's class, a Resource) or a TextFile.
 	// Its format comes from the ending of its file, so a new format needs no class here.
 	static bool is_text_resource(const Object *p_object);
+	// A resource that is a table itself: it has to_data_table() and set_from_data_table() (catalogs, Achievements, Statistics,
+	// text insertion values, pack lists, a script resource of the user). The Tables dock edits it.
+	static bool is_table_resource(const Object *p_object);
 	// While one lives, a data file is written and show_save_error() names a failed write: the editor's own "Unable to write
 	// to file" dialog (FileAccess close notification) stays closed, so one failure gives one message (#879).
 	struct OwnSaveErrors {
@@ -181,8 +187,8 @@ public:
 	static const StringName &tables_dock();
 	static const StringName &tree_dock();
 
-	// True for a text file with a format (get_format_of()) that is not above the document limit. False for SQLite, binary files,
-	// large files.
+	// True for a text file with a format (get_format_of()) that is not above the document limit, and for a table resource. False
+	// for SQLite, binary files, large files.
 	static bool is_supported(const Ref<Resource> &p_resource);
 	// The document of a file; created on first use. Null when !is_supported().
 	static Ref<EditorDataDocument> get_for(const Ref<Resource> &p_resource);
@@ -230,6 +236,15 @@ public:
 	// Script tab and the docks; `unsaved_changed` is emitted when it changes. Whoever wrote the file calls mark_saved(), which
 	// emits `saved`.
 	bool is_unsaved() const;
+	// is_unsaved() without a file that was deleted on disk: steps of the history that are not saved.
+	bool has_unsaved_edits() const;
+	// Whether a dock must not close the file now: its unsaved edits are nowhere else.
+	bool loses_edits_on_close() const;
+	// The file differs from the disk whatever step the history is at: an undo step was dropped.
+	void mark_unsaved();
+	// The scene a built-in resource lies in, else an empty String; an edit of the resource marks that scene as unsaved.
+	static String get_scene_path_of(const Ref<Resource> &p_resource);
+	static void mark_scene_unsaved(const Ref<Resource> &p_resource);
 	void mark_saved();
 	// True while the file is deleted on disk (not through the FileSystem dock, which closes the file): the text stays open as
 	// unsaved, a toast says so once, and saving writes the file again.

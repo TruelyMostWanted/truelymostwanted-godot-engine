@@ -791,6 +791,45 @@ TEST_CASE("[DataTable][Array] A file fills objects with properties in PascalCase
 	DirAccess::remove_absolute(path);
 }
 
+static bool keep_reading(Object *p_target) {
+	return false;
+}
+
+TEST_CASE("[DataTable][Array] The row reader sets an enum by its name, as fill_array does") {
+	const String path = TestUtils::get_temp_path("enum_names.csv");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("item_name,item_type,rarity\nPlate,Armor,rare\nElixir,2,EPIC\n");
+	}
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	Ref<RowTestItem> item;
+	item.instantiate();
+	if (reader->open(path) == OK) { // Only with the csv module.
+		CHECK(reader->read_object(item.ptr()) == OK);
+		CHECK(item->get_item_type() == 1);
+		CHECK(item->get_rarity() == 5);
+		CHECK(reader->read_each_into(item.ptr(), callable_mp_static(&keep_reading)) == 1);
+		CHECK(item->get_item_type() == 2); // A number stays a number.
+		CHECK(item->get_rarity() == 6);
+
+		// Also when the layout of the class types the column as int.
+		Ref<DataTable> typed;
+		typed.instantiate();
+		typed->add_column("item_type", Variant::INT);
+		typed->add_column("rarity", Variant::INT);
+		REQUIRE(reader->open(path, typed->get_layout()) == OK);
+		Ref<RowTestItem> row;
+		row.instantiate();
+		CHECK(reader->read_object(row.ptr()) == OK);
+		CHECK(row->get_item_type() == 1);
+		CHECK(row->get_rarity() == 5);
+		reader->close();
+	}
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestDataTableArray
 
 TEST_CASE("[DataTable][Array] Records with keys that are no strings are kept") {

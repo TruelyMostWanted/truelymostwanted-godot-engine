@@ -315,6 +315,26 @@ bool ResourceTreeMapper::get_enum_values(const PropertyInfo &p_info, Dictionary 
 	return true;
 }
 
+String ResourceTreeMapper::get_enum_key(const String &p_name) {
+	return p_name.strip_edges().to_lower().replace(" ", "").replace("_", "").replace("-", "");
+}
+
+Dictionary ResourceTreeMapper::get_enum_cell_values(const PropertyInfo &p_info) {
+	Dictionary cell_values;
+	Dictionary values;
+	if (p_info.type == Variant::INT && get_enum_values(p_info, values)) {
+		for (const KeyValue<Variant, Variant> &entry : values) {
+			const String key = get_enum_key(entry.key);
+			if (cell_values.has(key)) {
+				WARN_PRINT(vformat("The enum names \"%s\" of \"%s\" are the same after normalizing; the first one is used.", entry.key, p_info.name));
+				continue;
+			}
+			cell_values[key] = entry.value;
+		}
+	}
+	return cell_values;
+}
+
 // Element type of an Array property: from the typed array value, and enum names from the hint ("2/2:A,B").
 static PropertyInfo _get_element_info(const PropertyInfo &p_array_info, const Variant &p_array, Variant &r_script) {
 	PropertyInfo element;

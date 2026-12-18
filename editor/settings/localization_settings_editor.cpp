@@ -876,7 +876,7 @@ LocalizationSettingsEditor::LocalizationSettingsEditor() {
 	pot_add_title->connect(SceneStringName(toggled), callable_mp(this, &LocalizationSettingsEditor::_pot_option_toggled).bind(SETTING_POT_ADD_TITLE));
 	pot_options->add_child(pot_add_title);
 
-	_add_section(TTRC("POT Generation"), TTRC("A POT template of the strings in scenes, scripts and resources, as in Godot; drag to reorder. The POT of a text catalog is saved with \"Save POT\" in the Tables dock."), pot_box);
+	_add_section(TTRC("POT Generation"), TTRC("A POT template of the strings in scenes, scripts and resources, as in Godot; drag to reorder. The POT of a text catalog is saved with \"Save POT...\" in the context menu of its entry in the Tables dock."), pot_box);
 
 	pot_files_dialog = memnew(EditorFileDialog);
 	pot_files_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILES);

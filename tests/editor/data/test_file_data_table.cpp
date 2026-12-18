@@ -38,12 +38,21 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/pck_package.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/string/localization_catalog.h"
+#include "core/string/text_insertion_values.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_table.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
+#include "scene/resources/achievement.h"
+#include "scene/resources/achievements.h"
+#include "scene/resources/statistics.h"
+#include "servers/subtitle/subtitle.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
@@ -592,6 +601,256 @@ TEST_CASE("[FileDataTable] An empty column stays over a reload, so column operat
 	REQUIRE(json->parse("[\n\t{ \"name\": \"knight\" }\n]\n", true) == OK);
 	table->reload();
 	CHECK(table->get_column_count() == 1);
+}
+
+TEST_CASE("[FileDataTable] Empty cells keep the column order of a CSV") {
+	const Ref<TextFile> csv = make_csv("id,note,hp,empty\n1,,5,\n2,old,6,\n");
+	REQUIRE(csv.is_valid());
+	Ref<FileDataTable> table = open_table(csv);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_column_count() == 4);
+	CHECK(table->get_column_name(1) == StringName("note"));
+	CHECK(table->get_column_name(3) == StringName("empty"));
+	table->get_table()->set_cell(0, 2, "7");
+	table->flush();
+	CHECK(csv->get_text() == "id,note,hp,empty\n1,,7,\n2,old,6,\n");
+	table->get_table()->erase_cell(1, 1);
+	table->flush();
+	CHECK(csv->get_text() == "id,note,hp,empty\n1,,7,\n2,,6,\n");
+	table->get_table()->set_cell(1, 3, "new");
+	table->flush();
+	CHECK(csv->get_text() == "id,note,hp,empty\n1,,7,\n2,,6,new\n");
+	// A column without a cell can be added and removed too.
+	table->get_table()->add_column("later", Variant::STRING);
+	table->flush();
+	CHECK(csv->get_text() == "id,note,hp,empty,later\n1,,7,,\n2,,6,new,\n");
+	table->get_table()->remove_column(1);
+	table->flush();
+	CHECK(csv->get_text() == "id,hp,empty,later\n1,7,,\n2,6,new,\n");
+	CHECK(table->get_column_count() == 4);
+}
+
+TEST_CASE("[FileDataTable] Localization catalog") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	catalog->add_locale("de");
+	catalog->add_key("hello");
+	catalog->set_text("hello", "en", "Hello");
+	catalog->add_key("apple");
+	catalog->set_plural_key("apple", "apples");
+	catalog->set_plural_texts("apple", "en", PackedStringArray({ "apple", "apples" }));
+	CHECK(FileDataTablesDock::can_open_automatically(catalog.ptr())); // In the Tables dock (#481).
+
+	Ref<FileDataTable> table = open_table(catalog);
+	REQUIRE(table.is_valid());
+	CHECK(table->is_resource_table());
+	CHECK(table->get_column_name(0) == StringName("key"));
+	CHECK(table->get_column_name(1) == StringName("context"));
+	CHECK(table->get_column_name(2) == StringName("plural"));
+	const int en = table->find_column("en");
+	const int de = table->find_column("de");
+	REQUIRE(en >= 0);
+	REQUIRE(de >= 0);
+	CHECK(table->find_column("notes") >= 0);
+	CHECK(table->get_row_count() == 3); // The plural form of "apple" is a row.
+	CHECK(table->get_cell(0, en) == Variant("Hello"));
+	CHECK(table->get_cell(1, en) == Variant("apple"));
+	CHECK(table->get_cell(2, en) == Variant("apples"));
+	CHECK(table->get_cell(2, table->find_column("plural")) == Variant("1"));
+	CHECK(table->get_kept_text().is_empty()); // No text: undo reverts the operations.
+
+	table->get_table()->set_cell(0, de, "Hallo");
+	table->flush();
+	CHECK(catalog->get_text("hello", "de") == "Hallo");
+	table->get_table()->set_cell(1, de, "Apfel");
+	table->get_table()->set_cell(2, de, "Aepfel");
+	table->flush();
+	CHECK(catalog->get_plural_texts("apple", "de") == PackedStringArray({ "Apfel", "Aepfel" }));
+	table->get_table()->set_cell(0, 0, "hi"); // Renames the key.
+	table->flush();
+	CHECK(catalog->has_key("hi"));
+	CHECK_FALSE(catalog->has_key("hello"));
+
+	// A row without a key stays in the table, not in the catalog, until it has a key.
+	table->get_table()->add_row();
+	table->flush();
+	CHECK(table->get_row_count() == 4);
+	CHECK(catalog->get_key_count() == 2);
+	table->get_table()->set_cell(3, 0, "bye");
+	table->flush();
+	CHECK(catalog->has_key("bye"));
+	table->get_table()->remove_rows(3);
+	table->flush();
+	CHECK_FALSE(catalog->has_key("bye"));
+
+	// An empty row waits for its values over a reload; a change of the catalog shows in the table.
+	table->get_table()->add_row();
+	table->flush();
+	catalog->set_text("late", "en", "Late");
+	CHECK(table->get_row_count() == 5);
+	CHECK(table->get_cell(3, en) == Variant("Late"));
+	// So does a row with a text and no key yet.
+	table->get_table()->set_cell(4, en, "Typed first");
+	table->flush();
+	catalog->set_text("late", "en", "Later");
+	REQUIRE(table->get_row_count() == 5);
+	CHECK(table->get_cell(4, en) == Variant("Typed first"));
+	table->get_table()->remove_rows(4);
+	table->flush();
+
+	// A key twice is not applied and not printed as an error; the dock shows the reason.
+	const int rows = table->get_row_count();
+	table->get_table()->add_row(Dictionary({ { "key", "hi" }, { "en", "Twice" } }));
+	table->flush();
+	CHECK(table->get_row_count() == rows + 1);
+	CHECK(catalog->get_text("hi", "en") != "Twice");
+	CHECK_MESSAGE(table->get_last_error_message().contains("\"hi\" twice"), table->get_last_error_message());
+	CHECK(table->take_last_error() == ERR_INVALID_DATA);
+	table->get_table()->remove_rows(rows);
+	table->flush();
+	CHECK(table->get_last_error() == OK);
+
+	table->get_table()->add_column("fr");
+	table->flush();
+	CHECK(catalog->has_locale("fr"));
+	table->get_table()->rename_column(table->find_column("fr"), "es");
+	table->flush();
+	CHECK(catalog->has_locale("es"));
+	CHECK_FALSE(catalog->has_locale("fr"));
+
+	// Reload after `changed`.
+	catalog->add_locale("it");
+	catalog->emit_changed();
+	CHECK(table->find_column("it") != -1);
+	// A locale that left the catalog leaves the table, also without a text.
+	catalog->remove_locale("it");
+	CHECK(table->find_column("it") == -1);
+}
+
+TEST_CASE("[FileDataTable] A refused key puts the cell back, also behind a waiting row") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	for (const char *key : { "a", "b", "c" }) {
+		catalog->set_text(key, "en", String(key).to_upper());
+	}
+	Ref<FileDataTable> table = open_table(catalog);
+	REQUIRE(table.is_valid());
+	const int en = table->find_column("en");
+	table->get_table()->apply_operation(DataOperation::insert_rows(1, TypedArray<Dictionary>({ Dictionary({ { "en", "waits" } }) })));
+	table->flush();
+	table->get_table()->set_cell(3, 0, "a");
+	table->flush();
+	CHECK(table->take_last_error() == ERR_INVALID_DATA);
+	REQUIRE(table->get_row_count() == 4);
+	CHECK(table->get_cell(0, 0) == Variant("a"));
+	CHECK(table->get_cell(1, en) == Variant("waits")); // At its place.
+	CHECK(table->get_cell(2, 0) == Variant("b"));
+	CHECK(table->get_cell(3, 0) == Variant("c"));
+	CHECK(catalog->get_key_count() == 3);
+}
+
+TEST_CASE("[FileDataTable][CSV][Measure] One cell edit in a sparse CSV of 1 MB (#879)") {
+	const int column_count = 60;
+	String text = "id";
+	for (int column = 1; column < column_count; column++) {
+		text += ",column" + itos(column);
+	}
+	text += "\n";
+	int row_count = 0;
+	while (text.length() < 1024 * 1024) {
+		text += itos(row_count);
+		for (int column = 1; column < column_count; column++) {
+			text += (column + row_count) % 10 == 0 ? ",value" + itos(row_count) : String(",");
+		}
+		text += "\n";
+		row_count++;
+	}
+	Ref<TextFile> file;
+	file.instantiate();
+	file->set_path("res://sparse.csv");
+	file->set_text(text);
+	Ref<FileDataTable> table = open_table(file);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == row_count);
+	for (int i = 0; i < 2; i++) {
+		const int column = i % 2 == 0 ? 10 : 11; // Row 0: a filled and an empty cell.
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		table->get_table()->set_cell(0, column, "new" + itos(i));
+		table->flush();
+		MESSAGE(vformat("MEASURE sparse CSV (%d chars, %d rows, %d columns), %s cell: %d us", text.length(), row_count, column_count, i % 2 == 0 ? "filled" : "empty", OS::get_singleton()->get_ticks_usec() - start));
+		CHECK(table->take_last_error() == OK);
+	}
+	CHECK(file->get_text() == text.replace_first(",value0,,", ",new0,new1,"));
+}
+
+TEST_CASE("[FileDataTable] Resource catalogs and the other resources with a table") {
+	Ref<ResourceLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_localized_path("res://logo.png", "de", "res://logo_de.png");
+	catalog->set_expected_type("res://logo.png", "Texture2D");
+	Ref<FileDataTable> paths = open_table(catalog);
+	REQUIRE(paths.is_valid());
+	const int type = paths->find_column("type");
+	REQUIRE(type == 2);
+	CHECK(paths->get_cell(0, type) == Variant("Texture2D"));
+	paths->get_table()->set_cell(0, paths->find_column("de"), "res://logo_de2.png");
+	paths->flush();
+	CHECK(catalog->get_localized_path("res://logo.png", "de") == "res://logo_de2.png");
+	CHECK(catalog->get_expected_type("res://logo.png") == StringName("Texture2D"));
+
+	Ref<Achievements> achievements;
+	achievements.instantiate();
+	Ref<TextInsertionValues> values;
+	values.instantiate();
+	Ref<Subtitle> subtitle;
+	subtitle.instantiate();
+	Ref<Statistics> statistics;
+	statistics.instantiate();
+	Ref<PCKPackage> package;
+	package.instantiate();
+	REQUIRE(package->add_file_from_buffer("a.txt", Vector<uint8_t>({ 1, 2 })) == OK);
+	for (const Ref<Resource> &resource : { Ref<Resource>(achievements), Ref<Resource>(values), Ref<Resource>(catalog), Ref<Resource>(statistics), Ref<Resource>(package) }) {
+		CHECK(FileDataTablesDock::can_show(resource.ptr()));
+		CHECK(FileDataTablesDock::can_open_automatically(resource.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(resource.ptr()));
+		CHECK(EditorDataDocument::get_for(resource).is_valid());
+	}
+	CHECK(FileDataTablesDock::can_show(subtitle.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_open_automatically(subtitle.ptr())); // The Subtitles dock edits it.
+	Ref<Resource> plain;
+	plain.instantiate();
+	CHECK_FALSE(FileDataTablesDock::can_show(plain.ptr()));
+	CHECK(EditorDataDocument::get_for(plain).is_null());
+
+	Ref<FileDataTable> counters = open_table(statistics);
+	REQUIRE(counters.is_valid());
+	counters->get_table()->add_row(Dictionary({ { "id", "kills" }, { "display_name", "Kills" }, { "value_type", "int" } }));
+	counters->flush();
+	CHECK(counters->take_last_error() == OK);
+	CHECK(Ref<DataTable>(statistics->to_data_table())->get_row_count() == 1);
+	Ref<FileDataTable> files = open_table(package);
+	REQUIRE(files.is_valid());
+	REQUIRE(files->get_row_count() == 1);
+	files->get_table()->set_cell(0, files->find_column("destination_path"), "res://b.txt");
+	files->flush();
+	CHECK(files->take_last_error() == OK);
+	CHECK(package->has_file("b.txt"));
+	CHECK_FALSE(package->has_file("a.txt"));
+
+	// An edit lands in the resource; a refused one says why.
+	Ref<FileDataTable> table = open_table(achievements);
+	REQUIRE(table.is_valid());
+	table->get_table()->add_row(Dictionary({ { "id", "first_win" }, { "display_name", "First Win" } }));
+	table->flush();
+	CHECK(table->take_last_error() == OK);
+	CHECK(Ref<DataTable>(achievements->to_data_table())->get_row_count() == 1);
+	table->get_table()->add_row(Dictionary({ { "id", "first_win" } }));
+	ERR_PRINT_OFF;
+	table->flush();
+	ERR_PRINT_ON;
+	CHECK(table->get_last_error() != OK);
+	CHECK(Ref<DataTable>(achievements->to_data_table())->get_row_count() == 1);
 }
 
 } // namespace TestFileDataTable

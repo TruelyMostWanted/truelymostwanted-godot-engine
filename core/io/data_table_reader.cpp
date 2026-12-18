@@ -32,6 +32,7 @@
 
 #include "core/io/data_mapper.h"
 #include "core/io/data_table.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 
@@ -204,6 +205,8 @@ Error DataTableReader::_read_next(bool p_convert) {
 	if (!p_convert) {
 		return OK;
 	}
+	refused_texts.clear();
+	refused_texts.resize_initialized(names.size());
 	const bool as_is = !text_cells && !float_numbers;
 	Variant value;
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
@@ -222,6 +225,7 @@ Error DataTableReader::_read_next(bool p_convert) {
 		} else {
 			// Like DataTable.load(): a cell that does not convert to its column type is absent.
 			capture.present[i] = 0;
+			refused_texts[i] = cell.is_string();
 		}
 	}
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
@@ -363,17 +367,46 @@ void DataTableReader::_find_target_properties(Object *p_target) {
 		target_script = script_id;
 		target_columns.clear();
 		target_properties.clear();
+		target_enums.clear();
 	}
+	LocalVector<PropertyInfo> properties;
 	for (uint32_t i = 0; i < names.size(); i++) {
 		if (i == target_columns.size()) {
 			target_columns.push_back(StringName());
 			target_properties.push_back(StringName());
+			target_enums.push_back(Dictionary());
 		}
 		if (target_columns[i] != names[i]) {
 			target_columns[i] = names[i];
 			target_properties[i] = DataMapper::find_variable(p_target, names[i]);
+			target_enums[i] = Dictionary();
+			if (properties.is_empty()) {
+				DataMapper::get_stored_properties(p_target, properties);
+			}
+			for (const PropertyInfo &info : properties) {
+				if (info.name == target_properties[i]) {
+					target_enums[i] = ResourceTreeMapper::get_enum_cell_values(info);
+					break;
+				}
+			}
 		}
 	}
+}
+
+bool DataTableReader::_set_target(Object *p_target, uint32_t p_column) const {
+	const Variant &cell = capture.values[p_column];
+	if ((capture.present[p_column] || refused_texts[p_column]) && cell.is_string() && !target_enums[p_column].is_empty()) {
+		const Variant *value = target_enums[p_column].getptr(ResourceTreeMapper::get_enum_key(cell));
+		if (value) {
+			p_target->set(target_properties[p_column], *value);
+			return true;
+		}
+	}
+	if (!capture.present[p_column]) {
+		return false;
+	}
+	p_target->set(target_properties[p_column], cell);
+	return true;
 }
 
 Error DataTableReader::read_object(Object *p_target) {
@@ -384,9 +417,7 @@ Error DataTableReader::read_object(Object *p_target) {
 	}
 	_find_target_properties(p_target);
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
-		if (capture.present[i]) {
-			p_target->set(target_properties[i], capture.values[i]);
-		}
+		_set_target(p_target, i);
 	}
 	return OK;
 }
@@ -409,7 +440,9 @@ int64_t DataTableReader::read_each_into(Object *p_target, const Callable &p_call
 			initial.push_back(p_target->get(target_properties[i]));
 		}
 		for (uint32_t i = 0; i < capture.values.size(); i++) {
-			p_target->set(target_properties[i], capture.present[i] ? capture.values[i] : initial[i]);
+			if (!_set_target(p_target, i)) {
+				p_target->set(target_properties[i], initial[i]);
+			}
 		}
 		rows++;
 		const Variant target_arg(p_target);

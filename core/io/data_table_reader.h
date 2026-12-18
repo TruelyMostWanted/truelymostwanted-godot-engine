@@ -97,6 +97,8 @@ class DataTableReader : public RefCounted {
 	// The columns as properties of the objects read_object() and read_each_into() fill; looked up once per class and column.
 	LocalVector<StringName> target_columns;
 	LocalVector<StringName> target_properties;
+	LocalVector<uint8_t> refused_texts; // Per column of the last row: the cell is absent, its text did not convert to the column type.
+	LocalVector<Dictionary> target_enums; // Name to value of an enum property (ResourceTreeMapper::get_enum_cell_values()).
 	StringName target_class;
 	ObjectID target_script;
 	LocalVector<Variant> keys;
@@ -116,6 +118,9 @@ class DataTableReader : public RefCounted {
 	// reader.
 	Error _read_next(bool p_convert);
 	void _find_target_properties(Object *p_target);
+	// Sets the property of a cell; an enum also by its name, as DataTable.fill_array() and the deserializers do. False for an
+	// absent cell.
+	bool _set_target(Object *p_target, uint32_t p_column) const;
 	// The cells of the row in `capture`.
 	Dictionary _get_row() const;
 	// Opens the cursor again and reads forward to `p_row` (cursors that cannot seek).

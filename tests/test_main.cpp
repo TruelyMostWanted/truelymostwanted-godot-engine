@@ -174,6 +174,9 @@ struct GodotTestCaseListener : public doctest::IReporter {
 #endif // NAVIGATION_3D_DISABLED
 
 	void test_case_start(const doctest::TestCaseData &p_in) override {
+		// As Main::setup() does. Per case: a test that renames the project (test_logger.cpp) moves `user://` to a new folder.
+		OS::get_singleton()->ensure_user_data_dir();
+
 		reinitialize();
 
 		String name = String(p_in.m_name);

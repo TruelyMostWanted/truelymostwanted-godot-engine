@@ -45,7 +45,9 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/script_language.h"
 #include "core/object/undo_redo.h"
+#include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
@@ -55,6 +57,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/settings/editor_command_palette.h"
 #include "scene/gui/button.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -522,12 +525,15 @@ public:
 
 	static void flush() { MessageQueue::get_singleton()->flush(); }
 
-	DockScope(const StringName &p_class, const String &p_text) {
+	DockScope(const StringName &p_class, const String &p_text) :
+			DockScope(make_format(p_class, p_text)) {}
+
+	explicit DockScope(const Ref<Resource> &p_file) {
 		undo_redo = memnew(UndoRedo);
 		EditorDataDocument::test_undo_redo = undo_redo;
 		dock = memnew(FileDataTablesDock);
 		SceneTree::get_singleton()->get_root()->add_child(dock);
-		file = make_format(p_class, p_text);
+		file = p_file;
 		dock->edit(file);
 		flush();
 	}
@@ -600,6 +606,39 @@ static void check_file_name(Tree *p_list, float p_width, const String &p_name) {
 	CHECK(item->get_text(0) == p_name);
 	CHECK(p_list->get_column_width(0) >= item->get_minimum_size(0).width);
 	CHECK(p_list->get_column_width(0) + p_list->get_column_width(1) <= p_width);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] The lists have room for three whole rows, the open file is in view (#879)") {
+	DockScope scope("JSON", ITEMS);
+	FileDataTreeDock *tree_dock = memnew(FileDataTreeDock);
+	SceneTree::get_singleton()->get_root()->add_child(tree_dock);
+	Vector<Ref<Resource>> files;
+	for (int i = 0; i < 6; i++) {
+		files.push_back(make_format("JSON", ITEMS));
+		files[i]->set_path_cache(vformat("res://test_lists_%d.json", i));
+		scope.dock->edit(files[i]);
+		tree_dock->edit(files[i]);
+	}
+	for (Control *dock : { (Control *)scope.dock, (Control *)tree_dock }) {
+		Tree *list = find_tree(dock, "FileDataList");
+		REQUIRE(list);
+		set_list_font(list);
+		dock->set_size(Size2(900, 330));
+		for (int i = 0; i < 4; i++) {
+			DockScope::flush(); // The minimum size, the layout, the scroll position.
+		}
+		TreeItem *first = list->get_root()->get_first_child();
+		REQUIRE(first);
+		const float room = list->get_size().height - list->get_theme_stylebox(SceneStringName(panel))->get_minimum_size().height;
+		CHECK(list->get_item_rect(first).size.height > 10);
+		CHECK(room >= 3 * list->get_item_rect(first).size.height);
+		REQUIRE(list->get_selected());
+		const Rect2 open = list->get_item_rect(list->get_selected());
+		CHECK(open.position.y >= 0);
+		CHECK(open.get_end().y <= list->get_size().height);
+	}
+	memdelete(tree_dock);
+	DockScope::flush();
 }
 
 TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] The Files list shows the full file name, the folder is shortened (#879)") {
@@ -762,6 +801,493 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes ne
 	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
 }
 
+// Localization catalogs (#879): what the Data Table dock of 0.3.2 could do.
+
+static Ref<TextLocalizationCatalog> make_catalog() {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_locale("en");
+	catalog->add_locale("de");
+	catalog->set_channel("ui");
+	catalog->set_plural_rule("de", "nplurals=2; plural=(n != 1);");
+	catalog->set_text("hello", "en", "Hello");
+	catalog->set_text("hello", "de", "Hallo");
+	catalog->set_text("back", "en", "Back", "menu");
+	catalog->set_plural_key("apple", "apples");
+	catalog->set_plural_texts("apple", "en", PackedStringArray({ "apple", "apples" }));
+	catalog->set_note("hello", "greeting");
+	return catalog;
+}
+
+// Emitted by the grid for a typed cell.
+static void type_cell(DockScope &p_scope, int p_row, int p_column, const String &p_text) {
+	p_scope.dock->get_grid()->emit_signal(SNAME("cell_edited"), p_row, p_column, p_text);
+	DockScope::flush();
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A catalog opens with both modes, missing translations are gaps") {
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	DockScope scope(catalog);
+	scope.document()->mark_saved(); // The undo history of the test starts here.
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_row_count() == 4);
+	const int en = table->find_column("en");
+	const int de = table->find_column("de");
+	// Rows: hello, back @ menu, apple, the further plural form of apple.
+	CHECK(table->get_cell_state(0, de) == FileDataTable::CELL_STATE_NONE);
+	CHECK(table->get_cell_state(1, de) == FileDataTable::CELL_STATE_MISSING);
+	CHECK(table->get_cell_state(2, de) == FileDataTable::CELL_STATE_MISSING);
+	CHECK(table->get_cell_state(3, de) == FileDataTable::CELL_STATE_NONE); // A locale may have fewer forms.
+	CHECK(table->get_cell_state(1, en) == FileDataTable::CELL_STATE_NONE);
+	CHECK(table->get_cell_message(1, de).contains("de"));
+	CHECK(table->get_cell_message(0, de).is_empty());
+	const String status = scope.dock->get_status_text();
+	CHECK_MESSAGE(status.contains("3 keys, 2 locales"), status);
+	CHECK_MESSAGE(status.contains("Missing translations: en: 0, de: 2"), status);
+	CHECK_MESSAGE(status.contains("No issues"), status);
+	CHECK_MESSAGE(status.contains("read-only"), status);
+	CHECK_MESSAGE(status.contains("[unsaved TextLocalizationCatalog]"), status);
+
+	// View Mode takes no edit.
+	CHECK_FALSE(scope.enabled(FileDataTablesDock::TOOL_ADD_ROW));
+	type_cell(scope, 1, de, "Nein");
+	CHECK(catalog->get_text("back", "de", "menu").is_empty());
+	CHECK_FALSE(scope.dock->add_locale("fr"));
+
+	scope.edit_mode();
+	CHECK(scope.enabled(FileDataTablesDock::TOOL_ADD_ROW));
+	CHECK_FALSE(scope.dock->get_status_text().contains("script editor")); // No Script tab is locked.
+	CHECK_FALSE(scope.document()->is_unsaved());
+	type_cell(scope, 1, de, U"Zurück");
+	CHECK(catalog->get_text("back", "de", "menu") == U"Zurück");
+	CHECK(table->get_cell_state(1, de) == FileDataTable::CELL_STATE_NONE);
+	CHECK(scope.dock->get_status_text().contains("de: 1"));
+	CHECK(scope.document()->is_unsaved());
+	CHECK(catalog->get_channel() == StringName("ui"));
+	CHECK(catalog->get_note("hello") == "greeting");
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(catalog->get_text("back", "de", "menu").is_empty());
+	CHECK_FALSE(scope.document()->is_unsaved());
+	CHECK(scope.dock->get_status_text().contains("de: 2"));
+	scope.press(FileDataTablesDock::TOOL_REDO);
+	CHECK(catalog->get_text("back", "de", "menu") == U"Zurück");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Catalog keys: add, rename, paste, duplicate, remove, a taken key") {
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	DockScope scope(catalog);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	const int en = table->find_column("en");
+	const int de = table->find_column("de");
+
+	type_cell(scope, 0, 0, "welcome");
+	CHECK(catalog->get_text("welcome", "de") == "Hallo");
+	CHECK_FALSE(catalog->has_key("hello"));
+
+	// A taken key is refused with the reason, nothing is recorded.
+	const int steps = scope.undo_redo->get_history_count();
+	type_cell(scope, 0, 0, "apple");
+	CHECK(table->get_cell(0, 0) == Variant("welcome"));
+	CHECK(catalog->has_key("welcome"));
+	CHECK(scope.undo_redo->get_history_count() == steps);
+	CHECK_MESSAGE(scope.dock->get_status_text().contains("\"apple\" twice"), scope.dock->get_status_text());
+
+	// A new row behind a key goes behind its plural forms; a text without a key is an issue until it has one.
+	scope.dock->get_grid()->select_row(2);
+	scope.press(FileDataTablesDock::TOOL_ADD_ROW);
+	REQUIRE(table->get_row_count() == 5);
+	CHECK(table->get_cell(3, 2) == Variant("1"));
+	CHECK_FALSE(table->has_cell(4, 0));
+	type_cell(scope, 4, en, "Bye");
+	CHECK(table->get_cell_state(4, 0) == FileDataTable::CELL_STATE_INVALID);
+	CHECK(scope.dock->get_status_text().contains("1 issue"));
+	type_cell(scope, 4, 0, "bye");
+	CHECK(catalog->get_text("bye", "en") == "Bye");
+	CHECK(scope.dock->get_status_text().contains("No issues"));
+
+	// Paste over several cells is one step.
+	scope.dock->get_grid()->emit_signal(SNAME("cells_pasted"), PackedInt32Array({ 0, 4 }), PackedInt32Array({ de, de }), Array{ "Willkommen", U"Tschüss" });
+	DockScope::flush();
+	CHECK(catalog->get_text("welcome", "de") == "Willkommen");
+	CHECK(catalog->get_text("bye", "de") == U"Tschüss");
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(catalog->get_text("welcome", "de") == "Hallo");
+	CHECK(catalog->get_text("bye", "de").is_empty());
+
+	// The copy of a key waits for its own key.
+	scope.dock->get_grid()->select_row(0);
+	scope.press(FileDataTablesDock::TOOL_DUPLICATE_ROWS);
+	REQUIRE(table->get_row_count() == 6);
+	CHECK_FALSE(table->has_cell(1, 0));
+	CHECK(table->get_cell(1, de) == Variant("Hallo"));
+	CHECK(catalog->get_key_count() == 4);
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+
+	// A key and its forms are removed and come back.
+	scope.dock->get_grid()->select_row(2);
+	scope.dock->get_grid()->select_row(3, false);
+	scope.press(FileDataTablesDock::TOOL_DELETE_ROWS);
+	CHECK_FALSE(catalog->has_key("apple"));
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(catalog->get_plural_texts("apple", "en") == PackedStringArray({ "apple", "apples" }));
+	CHECK(catalog->get_plural_key("apple") == "apples");
+	CHECK(catalog->find_key("apple") == 2);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Add Locale, Remove Locale and Add Note Column of a catalog are undone") {
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	DockScope scope(catalog);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	const Dictionary before = catalog->get("data");
+
+	CHECK(scope.dock->get_tool_button(FileDataTablesDock::TOOL_ADD_COLUMN)->get_text().contains("Locale"));
+	CHECK(scope.dock->add_locale("fr"));
+	DockScope::flush();
+	CHECK(catalog->get_locales() == PackedStringArray({ "en", "de", "fr" }));
+	CHECK(table->find_column("fr") == table->find_column("de") + 1);
+	CHECK(scope.dock->get_status_text().contains("fr: 3"));
+	CHECK_FALSE(scope.dock->add_locale("fr"));
+	CHECK_MESSAGE(scope.dock->get_status_text().contains("has the locale \"fr\" already"), scope.dock->get_status_text());
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK_FALSE(catalog->has_locale("fr"));
+	CHECK(Dictionary(catalog->get("data")) == before);
+
+	CHECK(scope.dock->remove_catalog_column(table->find_column("de")));
+	DockScope::flush();
+	CHECK(catalog->get_locales() == PackedStringArray({ "en" }));
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(catalog->get_plural_rule("de") == "nplurals=2; plural=(n != 1);");
+	CHECK(Dictionary(catalog->get("data")) == before); // Texts, order, rule, channel and notes.
+
+	CHECK(scope.dock->add_note_column("_max_length"));
+	DockScope::flush();
+	CHECK(catalog->get_note_columns().has("max_length"));
+	CHECK(table->find_column("_max_length") == table->get_column_count() - 1);
+	CHECK_FALSE(scope.dock->add_note_column("max_length"));
+	CHECK_FALSE(scope.dock->add_note_column("context"));
+	type_cell(scope, 0, table->find_column("_max_length"), "12");
+	CHECK(catalog->get_note("hello", StringName(), "max_length") == "12");
+	CHECK(scope.dock->remove_catalog_column(table->find_column("_max_length")));
+	CHECK_FALSE(catalog->get_note_columns().has("max_length"));
+	for (int i = 0; i < 3; i++) {
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+	}
+	CHECK(Dictionary(catalog->get("data")) == before);
+	CHECK_FALSE(scope.dock->remove_catalog_column(0)); // The key column stays.
+	CHECK_FALSE(scope.dock->remove_catalog_column(table->find_column("notes")));
+}
+
+// Presses Close in the menu of the Files list. Its text is translated when an earlier test set the editor language.
+static void press_close(const DockScope &p_scope) {
+	for (const Variant &node : p_scope.dock->find_children("*", "PopupMenu", true, false)) {
+		PopupMenu *menu = Object::cast_to<PopupMenu>(node);
+		if (menu->get_item_count() > 0 && menu->get_item_text(0) == TTR("Show in FileSystem")) {
+			menu->emit_signal(SceneStringName(id_pressed), menu->get_item_id(menu->get_item_count() - 1)); // Close.
+			DockScope::flush();
+			return;
+		}
+	}
+	FAIL("The Files menu is missing.");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Close keeps a file with unsaved edits open and says why (#879)") {
+	const String path = TestUtils::get_temp_path("close_catalog.tres");
+	REQUIRE(ResourceSaver::save(make_catalog(), path) == OK);
+	const Ref<TextLocalizationCatalog> catalog = ResourceLoader::load(path);
+	REQUIRE(catalog.is_valid());
+	{
+		DockScope scope(catalog);
+		scope.document()->mark_saved();
+		scope.edit_mode();
+		const Ref<FileDataTable> table = scope.dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		type_cell(scope, 1, table->find_column("de"), U"Zurück");
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table() == table);
+		CHECK_MESSAGE(scope.dock->get_status_text().contains("Save or undo"), scope.dock->get_status_text());
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table().is_null());
+
+		// Deleted on disk, without an edit: it can be closed.
+		scope.dock->edit(catalog);
+		DockScope::flush();
+		scope.document()->mark_saved();
+		DirAccess::remove_absolute(path);
+		CHECK(scope.document()->check_missing());
+		CHECK(scope.document()->is_unsaved());
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table().is_null());
+	}
+
+	// Built into a scene: the scene keeps the edits, and it is the one to mark as unsaved.
+	const Ref<TextLocalizationCatalog> built_in = make_catalog();
+	CHECK(EditorDataDocument::get_scene_path_of(built_in).is_empty());
+	built_in->set_path("res://close_catalog.tscn::1");
+	CHECK(EditorDataDocument::get_scene_path_of(built_in) == "res://close_catalog.tscn");
+	DockScope scope(built_in);
+	scope.document()->mark_saved();
+	scope.edit_mode();
+	type_cell(scope, 1, scope.dock->get_shown_table()->find_column("de"), U"Zurück");
+	CHECK(scope.document()->is_unsaved());
+	CHECK_FALSE(scope.document()->loses_edits_on_close());
+	press_close(scope);
+	CHECK(scope.dock->get_shown_table().is_null());
+	CHECK(built_in->get_text("back", "de", "menu") == U"Zurück");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Undo never meets another row after the catalog changed elsewhere (#879)") {
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	DockScope scope(catalog);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	const int de = table->find_column("de");
+	FileDataTablesDock::edit_insert_row(scope.document()->get_history_id(), table, 1, Dictionary());
+	DockScope::flush();
+	REQUIRE(table->get_row_count() == 5);
+
+	SUBCASE("A text changed: the empty row keeps its place and is undone") {
+		catalog->set_text("hello", "en", "Hi");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 5);
+		CHECK_FALSE(table->has_cell(1, 0));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(table->get_row_count() == 4);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(catalog->get_text("hello", "en") == "Hi");
+	}
+	SUBCASE("One key replaced by another, the same count: the step is dropped") {
+		catalog->remove_key("hello");
+		catalog->set_text("bye", "en", "Bye");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 5);
+		scope.document()->mark_saved();
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(catalog->has_key("back", "menu"));
+		CHECK(catalog->has_key("apple"));
+		CHECK(catalog->has_key("bye"));
+		CHECK(scope.document()->is_unsaved());
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(table->get_row_count() == 5);
+	}
+	SUBCASE("A cell step does not write into the text of another key") {
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		type_cell(scope, 0, de, "Servus");
+		catalog->remove_key("hello");
+		catalog->set_text("bye", "de", "Ade");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 4);
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->get_text("back", "de", "menu").is_empty());
+		CHECK(catalog->get_text("bye", "de") == "Ade");
+	}
+	SUBCASE("A key typed twice is undone step by step") {
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		type_cell(scope, 0, 0, "one");
+		type_cell(scope, 0, 0, "two");
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->has_key("one"));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->has_key("hello"));
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(catalog->has_key("two"));
+	}
+}
+
+// A table resource like one with a script of the user: its table has no columns.
+class ColumnlessTableResource : public Resource {
+	GDCLASS(ColumnlessTableResource, Resource);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("to_data_table"), &ColumnlessTableResource::to_data_table);
+		ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &ColumnlessTableResource::set_from_data_table);
+	}
+
+public:
+	int rows = 0;
+
+	Ref<DataTable> to_data_table() const { return memnew(DataTable); }
+	Error set_from_data_table(const Ref<DataTable> &p_table) {
+		rows = p_table->get_row_count();
+		return OK;
+	}
+};
+
+// The instance of a script without @tool in the editor: it names the methods of the script, and none can be called.
+class SleepingScriptInstance : public PlaceHolderScriptInstance {
+public:
+	bool has_method(const StringName &p_method) const override { return true; }
+
+	explicit SleepingScriptInstance(Object *p_owner) :
+			PlaceHolderScriptInstance(nullptr, Ref<Script>(), p_owner) {}
+};
+
+TEST_CASE("[FileDataTablesDock] A resource whose script does not run in the editor is no table (#879)") {
+	Ref<Resource> sleeping;
+	sleeping.instantiate();
+	sleeping->set_script_instance(memnew(SleepingScriptInstance(sleeping.ptr())));
+	REQUIRE(sleeping->has_method("to_data_table"));
+	CHECK_FALSE(EditorDataDocument::is_table_resource(sleeping.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_show(sleeping.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_open_automatically(sleeping.ptr()));
+
+	// The methods of the class itself still run.
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	catalog->set_script_instance(memnew(SleepingScriptInstance(catalog.ptr())));
+	CHECK(EditorDataDocument::is_table_resource(catalog.ptr()));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A resource table without columns takes a row (#879)") {
+	GDREGISTER_CLASS(ColumnlessTableResource);
+	Ref<ColumnlessTableResource> resource;
+	resource.instantiate();
+	DockScope scope(resource);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_count() == 0);
+	FileDataTablesDock::edit_insert_row(scope.document()->get_history_id(), table, 0, Dictionary());
+	DockScope::flush();
+	CHECK(table->get_row_count() == 1);
+	CHECK(resource->rows == 1);
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(table->get_row_count() == 0);
+	CHECK(resource->rows == 0);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A catalog is saved in its own format and reloaded from disk, Save POT writes the template") {
+	for (const String &ending : {
+				 String("tres"),
+				 String("lcat"),
+				 String("csv"),
+				 String("json"),
+				 String("ini"),
+				 String("xml"),
+#ifdef MODULE_TOML_ENABLED
+				 String("toml"),
+#endif
+#ifdef MODULE_YAML_ENABLED
+				 String("yaml"),
+#endif
+		 }) {
+		const String path = TestUtils::get_temp_path("tables_dock_catalog." + ending);
+		Ref<TextLocalizationCatalog> catalog = make_catalog();
+		REQUIRE(ResourceSaver::save(catalog, path) == OK);
+		catalog = ResourceLoader::load(path, "TextLocalizationCatalog", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(catalog.is_valid());
+		catalog->set_path_cache(path);
+		{
+			DockScope scope(catalog);
+			scope.edit_mode();
+			const Ref<FileDataTable> table = scope.dock->get_shown_table();
+			REQUIRE(table.is_valid());
+			// A .tres lists the keys by name.
+			const auto find_row = [](const Ref<FileDataTable> &p_table, const String &p_key) {
+				int row = 0;
+				while (row < p_table->get_row_count() - 1 && p_table->get_cell(row, 0) != Variant(p_key)) {
+					row++;
+				}
+				return row;
+			};
+			type_cell(scope, find_row(table, "back"), table->find_column("de"), U"Zurück");
+			CHECK(EditorDataDocument::get_unsaved_paths().has(path)); // Asked for before quitting.
+			CHECK(EditorDataDocument::must_ask_before_reload(catalog)); // A change on disk never drops the edit silently.
+			CHECK(EditorDataDocument::save_all() == 1);
+			DockScope::flush();
+			CHECK_FALSE(scope.document()->is_unsaved());
+			if (ending == "lcat") {
+				catalog->set_note("hello", "greeting");
+				scope.document()->mark_saved();
+				CHECK_MESSAGE(scope.dock->get_status_text().contains("not stored in .lcat"), scope.dock->get_status_text());
+			}
+			const Ref<TextLocalizationCatalog> saved = ResourceLoader::load(path, "TextLocalizationCatalog", ResourceFormatLoader::CACHE_MODE_IGNORE);
+			REQUIRE(saved.is_valid());
+			CHECK_MESSAGE(saved->get_text("back", "de", "menu") == U"Zurück", ending);
+			CHECK_MESSAGE(saved->get_plural_texts("apple", "en").size() == 2, ending);
+
+			// Another program writes the file.
+			saved->set_text("hello", "de", "Moin");
+			REQUIRE(ResourceSaver::save(saved, path) == OK);
+			// What reload_from_file() does for a file of the project (`res://`); the test file is outside.
+			catalog->copy_from(ResourceLoader::load(path, "TextLocalizationCatalog", ResourceFormatLoader::CACHE_MODE_IGNORE));
+			scope.document()->reloaded();
+			DockScope::flush();
+			const Ref<FileDataTable> read = scope.dock->get_shown_table();
+			REQUIRE(read.is_valid());
+			CHECK_MESSAGE(read->get_cell(find_row(read, "hello"), read->find_column("de")) == Variant("Moin"), ending);
+
+			const String pot = TestUtils::get_temp_path("tables_dock_catalog.pot");
+			CHECK(scope.dock->save_pot(pot) == OK);
+			const String text = FileAccess::get_file_as_string(pot);
+			CHECK(text == catalog->to_po());
+			CHECK(text.contains("msgctxt \"menu\""));
+			DirAccess::remove_absolute(pot);
+		}
+		DirAccess::remove_absolute(path);
+	}
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A translation CSV shows its gaps, a data CSV stays data") {
+	{
+		DockScope scope("CSV", "keys,?context,en,de,_note\nHELLO,,Hello,,greeting\nBACK,menu,Back,Zurueck,\nBACK,,Back,Hinten,\nHELLO,,Hi,Hi,\n");
+		const Ref<FileDataTable> table = scope.dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		CHECK(FileDataTablesDock::is_translation_csv(table));
+		CHECK(table->get_column_name(1) == StringName("?context")); // The order of the header, though the first row has no context.
+		CHECK(table->get_cell_state(0, 3) == FileDataTable::CELL_STATE_MISSING);
+		CHECK(table->get_cell_state(1, 4) == FileDataTable::CELL_STATE_NONE); // A note is no translation.
+		CHECK(table->get_cell_state(3, 0) == FileDataTable::CELL_STATE_INVALID); // HELLO twice.
+		CHECK(table->get_cell_state(2, 0) == FileDataTable::CELL_STATE_NONE); // Another context.
+		const String status = scope.dock->get_status_text();
+		CHECK_MESSAGE(status.contains("Missing translations: en: 0, de: 1"), status);
+		CHECK_MESSAGE(status.contains("1 issue"), status);
+		scope.edit_mode();
+		type_cell(scope, 0, 3, "Hallo");
+		CHECK_MESSAGE(scope.text().contains("HELLO,,Hello,Hallo,greeting"), scope.text());
+		CHECK(scope.dock->get_tool_button(FileDataTablesDock::TOOL_ADD_COLUMN)->get_text().contains("Column"));
+	}
+	{
+		// A new locale without a text yet is a column too.
+		DockScope scope("CSV", "keys,en,fr\nHELLO,Hello,\n");
+		REQUIRE(scope.dock->get_shown_table().is_valid());
+		CHECK(scope.dock->get_shown_table()->find_column("fr") == 2);
+		CHECK_MESSAGE(scope.dock->get_status_text().contains("fr: 1"), scope.dock->get_status_text());
+	}
+	// A column that looks like a locale ("id" is Indonesian) next to data columns: a data CSV.
+	for (const char *text : { "unit,id,hp\nknight,1,\n", "name,it,count\na,,1\n", "name,hp\nknight,\n", "keys\nA\n" }) {
+		DockScope scope("CSV", text);
+		const Ref<FileDataTable> table = scope.dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		CHECK_FALSE(FileDataTablesDock::is_translation_csv(table));
+		CHECK(table->get_cell_state(0, table->get_column_count() - 1) == FileDataTable::CELL_STATE_NONE);
+		CHECK_FALSE(scope.dock->get_status_text().contains("Missing"));
+	}
+}
+
+TEST_CASE("[FileDataTablesDock] Catalogs and CSVs opened as TextFile open in the Tables dock") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	CHECK(FileDataTablesDock::can_show(catalog.ptr()));
+	CHECK(FileDataTablesDock::can_open_automatically(catalog.ptr()));
+	Ref<TextFile> text_file;
+	text_file.instantiate();
+	text_file->set_path_cache("res://translations.csv");
+	CHECK(FileDataTablesDock::can_show(text_file.ptr()));
+	CHECK(FileDataTablesDock::can_open_automatically(text_file.ptr()));
+	text_file->set_path_cache("res://notes.txt");
+	CHECK_FALSE(FileDataTablesDock::can_show(text_file.ptr()));
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file above the document limit, never \"No data file open\" (#879)") {
 	const String path = TestUtils::get_temp_path("tables_list_above_limit.csv");
 	{
@@ -781,8 +1307,23 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file a
 		csv->set_path_cache(path);
 		dock->show_opened_elsewhere(csv);
 		DockScope::flush();
-		CHECK_MESSAGE(dock->get_files_empty_text().contains("tables_list_above_limit.csv"), dock->get_files_empty_text());
 		CHECK_FALSE(dock->get_files_empty_text().contains("No data file open"));
+		// Listed and marked, also behind an open file.
+		Tree *list = find_tree(dock, "FileDataList");
+		REQUIRE(list);
+		CHECK(list->is_visible());
+		REQUIRE(list->get_root()->get_first_child());
+		CHECK(String(list->get_root()->get_first_child()->get_metadata(1)) == "tables_list_above_limit.csv (too large)");
+		CHECK(list->get_selected() == list->get_root()->get_first_child());
+		const Ref<Resource> small = make_format("JSON", ITEMS);
+		dock->edit(small);
+		DockScope::flush();
+		REQUIRE(list->get_root()->get_child_count() == 2);
+		CHECK(dock->get_shown_table().is_valid());
+		list->get_root()->get_child(1)->select(0);
+		DockScope::flush();
+		CHECK(dock->get_shown_table().is_null());
+		CHECK(list->get_selected() == list->get_root()->get_child(1));
 		memdelete(dock);
 		DockScope::flush();
 		if (EditorCommandPalette::get_singleton()) {

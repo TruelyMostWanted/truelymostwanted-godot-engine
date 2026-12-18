@@ -40,14 +40,25 @@ void FileDataNameList::_queue_fit() {
 		return;
 	}
 	fit_queued = true;
-	callable_mp(this, &FileDataNameList::_fit_names).call_deferred();
+	callable_mp(this, &FileDataNameList::_fit).call_deferred();
+}
+
+void FileDataNameList::_fit() {
+	fit_queued = false;
+	if (!get_root() || !get_root()->get_first_child()) {
+		return;
+	}
+	_fit_names();
+	// The height of a drawn row: the font, the icon, the margins and the separation of the theme (#879).
+	const float row_height = get_item_rect(get_root()->get_first_child()).size.height;
+	const Ref<StyleBox> panel = get_theme_stylebox(SceneStringName(panel));
+	set_custom_minimum_size(Size2(0, Math::ceil(row_height * 3 + (panel.is_valid() ? panel->get_minimum_size().height : 0))));
+	if (get_selected()) {
+		scroll_to_item(get_selected());
+	}
 }
 
 void FileDataNameList::_fit_names() {
-	fit_queued = false;
-	if (!get_root()) {
-		return;
-	}
 	const Ref<StyleBox> panel = get_theme_stylebox(SceneStringName(panel));
 	float room = get_size().width - (panel.is_valid() ? panel->get_minimum_size().width : 0) - get_theme_constant(SNAME("item_margin"));
 	if (get_vscroll_bar()->is_visible()) {
