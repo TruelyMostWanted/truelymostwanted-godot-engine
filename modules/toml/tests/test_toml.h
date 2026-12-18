@@ -628,8 +628,9 @@ TEST_CASE("[TOML][EditorDataFormat] Paths and edits through the format") {
 	text = toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "localhost"));
 	Error error = OK;
 	model = toml_model(text);
-	toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "again"), &error);
+	const String unchanged = toml_edit(text, model.make_add_value(PackedStringArray({ "server" }), "host", "again"), &error);
 	CHECK(error == ERR_ALREADY_EXISTS);
+	CHECK_FALSE(unchanged.contains("again"));
 	CHECK(String(toml_model(text).get_value(PackedStringArray({ "server", "host" }))) == "localhost");
 	text = toml_edit(text, model.make_remove(PackedStringArray({ "server", "host" })));
 	CHECK_FALSE(text.contains("host"));
