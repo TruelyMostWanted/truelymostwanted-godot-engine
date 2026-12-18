@@ -39,8 +39,10 @@
 #include "editor/data/data_serialize_backend.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/main/node.h"
+#include "scene/resources/theme.h"
 
 void DataSerializeMenuPlugin::_ensure_dialogs() {
 	if (serialize_dialog) {
@@ -163,12 +165,17 @@ void DataSerializeMenuPlugin::_add_entries(const Dictionary &p_target) {
 		return;
 	}
 	const bool empty = p_target.get("empty", false);
+	// Icons as the neighbors (Copy Value, Paste Value) have them (#879).
+	const Ref<Theme> theme = EditorNode::get_singleton() ? EditorNode::get_singleton()->get_editor_theme() : Ref<Theme>();
+	const auto icon = [&theme](const char *p_name) {
+		return theme.is_valid() && theme->has_icon(p_name, EditorStringName(EditorIcons)) ? theme->get_icon(p_name, EditorStringName(EditorIcons)) : Ref<Texture2D>();
+	};
 	if (!empty) {
-		add_context_submenu_item(TTR("Serialize As"), create_format_menu(p_target), Ref<Texture2D>());
+		add_context_submenu_item(TTR("Serialize As"), create_format_menu(p_target), icon("Save"));
 	}
-	add_context_menu_item(TTR("Deserialize From..."), callable_mp(this, &DataSerializeMenuPlugin::_deserialize_item).bind(p_target), Ref<Texture2D>());
+	add_context_menu_item(TTR("Deserialize From..."), callable_mp(this, &DataSerializeMenuPlugin::_deserialize_item).bind(p_target), icon("Load"));
 	if (!empty && sqlite_handler.is_valid()) {
-		add_context_submenu_item(TTR("Save In SQLite Database"), create_sqlite_menu(p_target), Ref<Texture2D>());
+		add_context_submenu_item(TTR("Save In SQLite Database"), create_sqlite_menu(p_target), icon("SQLiteDatabase"));
 	}
 }
 

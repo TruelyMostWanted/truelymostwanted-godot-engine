@@ -37,9 +37,11 @@
 #include "core/string/translation_server.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "editor/gui/create_dialog.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_toaster.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 
 static const char *TYPES = "TEXT,INTEGER,REAL,BLOB";
@@ -173,14 +175,23 @@ void DataCreateTableDialog::_update() {
 	}
 	// Said here, with Create disabled: a warning after the click came behind the closed dialog (#868).
 	const String database_path = get_open_path(database_edit->get_text().strip_edges());
+	bool table_exists = false;
 	if (hint.is_empty() && FileAccess::exists(database_path)) {
 		Ref<SQLiteDatabase> probe;
 		probe.instantiate();
 		const String table = table_edit->get_text().strip_edges();
 		if (probe->open(database_path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK && probe->has_table(table)) {
-			hint = vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), table);
+			table_exists = true;
+			hint = vformat(TTR("The table \"%s\" exists already in this database. Enter another name, or use Insert Into Table."), table);
 		}
 		probe->close();
+	}
+	// The field that has to change shows it: a warning icon and the error color (#879).
+	table_edit->set_right_icon(table_exists && is_inside_tree() ? get_editor_theme_icon(SNAME("StatusWarning")) : Ref<Texture2D>());
+	if (table_exists && is_inside_tree()) {
+		table_edit->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
+	} else {
+		table_edit->remove_theme_color_override(SceneStringName(font_color));
 	}
 	message_label->set_text(hint);
 	message_label->set_visible(!message_label->get_text().is_empty());
@@ -272,7 +283,7 @@ void DataCreateTableDialog::_item_edited() {
 Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, const String &p_table, const PackedStringArray &p_definitions, const PackedStringArray &p_names, const PackedStringArray &p_entry_columns, const Array &p_rows, int &r_inserted, String &r_message) {
 	r_inserted = 0;
 	if (p_db->has_table(p_table)) {
-		r_message = vformat(TTR("The table \"%s\" exists already in this database. Use Insert Into Table."), p_table);
+		r_message = vformat(TTR("The table \"%s\" exists already in this database. Enter another name, or use Insert Into Table."), p_table);
 		return ERR_ALREADY_EXISTS;
 	}
 	PackedStringArray used;
