@@ -41,6 +41,8 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "core/os/os.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, json.
+
 namespace TestDataTableView {
 
 static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
@@ -48,7 +50,7 @@ static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
 static constexpr int NAME_COUNT = 12;
 
 // id, name (many ties, some names share their first 8 bytes), score (every 7th cell empty: absent) and ratio.
-static String write_table(const String &p_name, int p_rows) {
+[[maybe_unused]] static String write_table(const String &p_name, int p_rows) {
 	const String path = TestUtils::get_temp_path(p_name);
 	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 	REQUIRE(file.is_valid());
@@ -56,6 +58,37 @@ static String write_table(const String &p_name, int p_rows) {
 	for (int row = 0; row < p_rows; row++) {
 		const String score = row % 7 == 3 ? String() : itos((row * 37) % 101);
 		file->store_string(vformat("%d,%s,%s,%s\n", row, String::utf8(NAMES[(row * 5) % NAME_COUNT]), score, String::num((row * 13) % 17 * 0.5)));
+	}
+	return path;
+}
+
+// The same rows as write_table() as a .gdtable (a CSV view is read-only); `r_table` is the table the file holds.
+static Ref<DataTable> make_table(int p_rows) {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->add_column("name", Variant::STRING);
+	table->add_column("score", Variant::INT);
+	table->add_column("ratio", Variant::FLOAT);
+	for (int row = 0; row < p_rows; row++) {
+		Dictionary values;
+		values["id"] = row;
+		values["name"] = String::utf8(NAMES[(row * 5) % NAME_COUNT]);
+		if (row % 7 != 3) {
+			values["score"] = (row * 37) % 101;
+		}
+		values["ratio"] = (row * 13) % 17 * 0.5;
+		table->add_row(values);
+	}
+	return table;
+}
+
+static String write_gdtable(const String &p_name, int p_rows, Ref<DataTable> *r_table = nullptr) {
+	const String path = TestUtils::get_temp_path(p_name);
+	const Ref<DataTable> table = make_table(p_rows);
+	REQUIRE(table->save(path) == OK);
+	if (r_table) {
+		*r_table = table;
 	}
 	return path;
 }
@@ -111,6 +144,7 @@ static Vector<int> to_vector(const PackedInt32Array &p_array) {
 	return result;
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 	for (const bool threaded : { false, true }) {
 		const String path = write_table("view_pages.csv", 1050);
@@ -141,11 +175,12 @@ TEST_CASE("[DataTableView] Indexes the file and fills the page table") {
 		CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	}
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 	const String path = write_table("view_sort.csv", 700);
-	const Ref<DataTable> full = DataTable::load_table(path);
-	REQUIRE(full.is_valid());
+	const Ref<DataTable> full = make_table(700); // The rows of write_table().
 	for (const bool threaded : { false, true }) {
 		Ref<DataTableView> view = open_view(path, threaded, 64);
 		// The int column with absent cells, the string column with ties and equal prefixes, the float column.
@@ -161,10 +196,12 @@ TEST_CASE("[DataTableView] Sorts like DataTable.get_sorted_rows()") {
 		CHECK(view->get_row_id(5) == 5);
 	}
 }
+#endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] Filters rows and sorts the matches") {
 	const String path = write_table("view_filter.csv", 400);
-	const Ref<DataTable> full = DataTable::load_table(path);
+	const Ref<DataTable> full = make_table(400);
 	Ref<DataTableView> view = open_view(path, false, 50);
 	CHECK(view->filter("Common_PREFIX_a", 1, false) == OK);
 	wait_ready(view, false);
@@ -203,10 +240,28 @@ TEST_CASE("[DataTableView] Filters rows and sorts the matches") {
 	CHECK(view->sort(-1) == OK);
 	CHECK(view->get_row_count() == 400);
 }
+#endif // MODULE_CSV_ENABLED
+
+static void check_same_rows(const Ref<DataTableView> &p_view, const Ref<DataTable> &p_expected) {
+	const Ref<DataTable> table = p_view->get_table();
+	CHECK(p_view->get_row_count() == p_expected->get_row_count());
+	for (int page = 0; page < p_view->get_page_count(); page++) {
+		p_view->set_page(page);
+		for (int row = 0; row < table->get_row_count(); row++) {
+			const int view_row = page * p_view->get_page_size() + row;
+			for (int column = 0; column < p_expected->get_column_count(); column++) {
+				CHECK(table->has_cell(row, column) == p_expected->has_cell(view_row, column));
+				if (table->has_cell(row, column) && p_expected->has_cell(view_row, column)) {
+					CHECK(table->get_cell(row, column) == p_expected->get_cell(view_row, column));
+				}
+			}
+		}
+	}
+}
 
 TEST_CASE("[DataTableView] Edits, saves and keeps row ids across the save") {
-	const String path = write_table("view_edit.csv", 60);
-	const Ref<DataTable> expected = DataTable::load_table(path);
+	Ref<DataTable> expected;
+	const String path = write_gdtable("view_edit.gdtable", 60, &expected);
 	REQUIRE(expected.is_valid());
 	Ref<DataTableView> view = open_view(path, false, 20);
 	const Ref<DataTable> table = view->get_table();
@@ -259,9 +314,10 @@ TEST_CASE("[DataTableView] Edits, saves and keeps row ids across the save") {
 	CHECK_FALSE(view->is_modified());
 	CHECK(view->get_generation() == 1);
 	CHECK(view->get_row_count() == expected->get_row_count());
-	const Ref<DataTable> saved = DataTable::load_table(path);
-	REQUIRE(saved.is_valid());
-	CHECK(saved->to_text(DataTable::FORMAT_CSV) == expected->to_text(DataTable::FORMAT_CSV));
+	{
+		const Ref<DataTableView> saved = open_view(path, false, 20);
+		check_same_rows(saved, expected);
+	}
 	CHECK(view->translate_row_id(0, 0) == 0);
 	CHECK(view->translate_row_id(60, 0) == 2); // The inserted row.
 	CHECK(view->translate_row_id(2, 0) == 3);
@@ -307,23 +363,6 @@ static Ref<DataTable> make_binary_table(const String &p_path, int p_rows) {
 	return table;
 }
 
-static void check_same_rows(const Ref<DataTableView> &p_view, const Ref<DataTable> &p_expected) {
-	const Ref<DataTable> table = p_view->get_table();
-	CHECK(p_view->get_row_count() == p_expected->get_row_count());
-	for (int page = 0; page < p_view->get_page_count(); page++) {
-		p_view->set_page(page);
-		for (int row = 0; row < table->get_row_count(); row++) {
-			const int view_row = page * p_view->get_page_size() + row;
-			for (int column = 0; column < p_expected->get_column_count(); column++) {
-				CHECK(table->has_cell(row, column) == p_expected->has_cell(view_row, column));
-				if (table->has_cell(row, column) && p_expected->has_cell(view_row, column)) {
-					CHECK(table->get_cell(row, column) == p_expected->get_cell(view_row, column));
-				}
-			}
-		}
-	}
-}
-
 TEST_CASE("[DataTableView] Edits and saves a binary table row by row") {
 	const String path = TestUtils::get_temp_path("view_binary.gdtable");
 	const Ref<DataTable> expected = make_binary_table(path, 700);
@@ -352,9 +391,7 @@ TEST_CASE("[DataTableView] Edits and saves a binary table row by row") {
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path)));
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 	check_same_rows(view, expected);
-	const Ref<DataTable> saved = DataTable::load_table(path);
-	REQUIRE(saved.is_valid());
-	CHECK(saved->to_text(DataTable::FORMAT_CSV) == expected->to_text(DataTable::FORMAT_CSV));
+	check_same_rows(open_view(path, false, 50), expected); // The file holds the same rows.
 	// The sort and filter of the view stay across a save.
 	CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
 	wait_ready(view, false);
@@ -394,11 +431,12 @@ TEST_CASE("[DataTableView] A failed save keeps the file and the edits") {
 	DirAccess::remove_absolute(blocked);
 	CHECK(view->save() == OK);
 	CHECK(view->get_generation() == 1);
-	CHECK(int(DataTable::load_table(path)->get_cell(2, 2)) == 777);
+	CHECK(int(open_view(path, false, 50)->get_table()->get_cell(2, 2)) == 777);
 	CHECK_FALSE(FileAccess::exists(save_temp_of(path) + ".tmp"));
 }
 
-TEST_CASE("[DataTableView] Pages, edits and saves a JSON file, also a dictionary of records") {
+#ifdef MODULE_JSON_ENABLED
+TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	for (const bool threaded : { false, true }) {
 		const String path = TestUtils::get_temp_path("view_records.json");
 		{
@@ -409,24 +447,16 @@ TEST_CASE("[DataTableView] Pages, edits and saves a JSON file, also a dictionary
 			}
 			file->store_string("]\n");
 		}
-		const Ref<DataTable> expected = DataTable::load_table(path);
-		REQUIRE(expected.is_valid());
 		Ref<DataTableView> view = open_view(path, threaded, 40);
 		CHECK(view->get_row_count() == 300);
+		CHECK(view->get_page_count() == 8);
 		view->set_page(2);
 		CHECK(int(view->get_table()->get_cell(0, 0)) == 80);
-		CHECK(view->set_cell(0, 2, 99) == OK);
-		expected->set_cell(80, 2, 99);
-		CHECK(view->remove_rows(PackedInt32Array({ 1 })).size() == 1);
-		expected->remove_rows(81, 1);
-		CHECK(view->save() == OK);
-		wait_ready(view, threaded);
-		CHECK(view->get_row_count() == 299);
-		CHECK(DataTable::load_table(path)->to_text(DataTable::FORMAT_CSV) == expected->to_text(DataTable::FORMAT_CSV));
+		CHECK(String(view->get_table()->get_cell(1, 1)) == "n267");
 		view->close();
 	}
 
-	// A dictionary of records: the key column of the file is the key column of the saved file.
+	// A dictionary of records: the keys are the key column of the page table.
 	const String keyed_path = TestUtils::get_temp_path("view_keyed.json");
 	{
 		Ref<FileAccess> file = FileAccess::open(keyed_path, FileAccess::WRITE);
@@ -436,23 +466,77 @@ TEST_CASE("[DataTableView] Pages, edits and saves a JSON file, also a dictionary
 		}
 		file->store_string("}\n");
 	}
-	const Ref<DataTable> keyed = DataTable::load_table(keyed_path);
-	REQUIRE(keyed.is_valid());
-	REQUIRE(keyed->get_key_column() != StringName());
 	Ref<DataTableView> view = open_view(keyed_path, false, 30);
+	CHECK(view->get_row_count() == 120);
 	view->set_page(1);
-	CHECK(view->get_table()->get_key_column() == keyed->get_key_column());
+	CHECK(view->get_table()->get_key_column() != StringName());
+	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
+}
+#endif // MODULE_JSON_ENABLED
+
+TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save") {
+	const String path = TestUtils::get_temp_path("view_keyed.gdtable");
+	{
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("Key", Variant::STRING);
+		table->add_column("x", Variant::INT);
+		table->add_column("label", Variant::STRING);
+		for (int row = 0; row < 120; row++) {
+			table->add_row(Dictionary{ { "Key", vformat("key_%03d", row) }, { "x", row }, { "label", vformat("l%d", row) } });
+		}
+		table->set_key_column("Key");
+		REQUIRE(table->save(path) == OK);
+	}
+	Ref<DataTableView> view = open_view(path, false, 30);
+	view->set_page(1);
+	CHECK(view->get_table()->get_key_column() == StringName("Key"));
 	CHECK(view->set_cell(3, view->get_table()->find_column("x"), 4242) == OK);
 	CHECK(view->save() == OK);
 	wait_ready(view, false);
-	CHECK(FileAccess::get_file_as_string(keyed_path).strip_edges().begins_with("{"));
-	const Ref<DataTable> reloaded = DataTable::load_table(keyed_path);
-	REQUIRE(reloaded.is_valid());
-	CHECK(reloaded->get_key_column() == keyed->get_key_column());
-	CHECK(reloaded->get_row_count() == 120);
-	CHECK(int(reloaded->get_cell(33, reloaded->find_column("x"))) == 4242);
+	Ref<DataTableView> reopened = open_view(path, false, 40);
+	CHECK(reopened->get_table()->get_key_column() == StringName("Key"));
+	CHECK(reopened->get_row_count() == 120);
+	CHECK(int(reopened->get_table()->get_cell(33, reopened->get_table()->find_column("x"))) == 4242);
 }
 
+#if defined(MODULE_CSV_ENABLED) && defined(MODULE_JSON_ENABLED)
+TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is not") {
+	const String csv_path = write_table("view_readonly.csv", 30);
+	const String json_path = TestUtils::get_temp_path("view_readonly.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
+		file->store_string("[{\"id\": 1, \"name\": \"a\"}, {\"id\": 2, \"name\": \"b\"}]\n");
+	}
+	for (const String &path : { csv_path, json_path }) {
+		const Vector<uint8_t> before = FileAccess::get_file_as_bytes(path);
+		Ref<DataTableView> view = open_view(path, false, 10);
+		CHECK(view->is_read_only());
+		ERR_PRINT_OFF;
+		CHECK(view->set_cell(0, 0, 5) == ERR_UNAVAILABLE);
+		CHECK(view->set_row_cell(0, 0, 5) == ERR_UNAVAILABLE);
+		CHECK(view->insert_row(0) == -1);
+		CHECK(view->remove_rows(PackedInt32Array({ 0 })).is_empty());
+		CHECK(view->save() == ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+		CHECK_FALSE(view->is_modified());
+		// Paging, sort, filter and search stay.
+		CHECK(view->sort(0, DataTable::SORT_ORDER_DESCENDING) == OK);
+		wait_ready(view, false);
+		CHECK(view->filter("a", 1, false) == OK);
+		wait_ready(view, false);
+		CHECK(view->get_row_count() > 0);
+		view->close();
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+		CHECK_FALSE(FileAccess::exists(save_temp_of(path)));
+	}
+	Ref<DataTableView> binary = open_view(write_gdtable("view_readonly.gdtable", 30), false, 10);
+	CHECK_FALSE(binary->is_read_only());
+	CHECK(binary->set_cell(0, 0, 5) == OK);
+}
+#endif // MODULE_CSV_ENABLED && MODULE_JSON_ENABLED
+
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state") {
 	const String path = TestUtils::get_temp_path("view_broken.json");
 	{
@@ -485,9 +569,10 @@ TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state")
 		CHECK(view->get_state() == DataTableView::STATE_CLOSED);
 	}
 }
+#endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as they were") {
-	const String path = write_table("view_cancel.csv", 3000);
+	const String path = write_gdtable("view_cancel.gdtable", 3000);
 	Ref<DataTableView> view = open_view(path, false, 100);
 	CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
 	wait_ready(view, false);
@@ -586,16 +671,18 @@ TEST_CASE("[DataTableView] NaN sorts last and values without a number order by t
 
 TEST_CASE("[DataTableView] Text sorts with long shared prefixes stay in a small budget") {
 	// Names that share their first 18 bytes, with duplicates: the first 8 bytes tie for every row.
-	const String path = TestUtils::get_temp_path("view_prefix.csv");
-	{
-		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		file->store_string("id,name\n");
-		for (int row = 0; row < 2500; row++) {
-			file->store_string(vformat("%d,https://example.org/item/%04d%s\n", row, (row * 7919) % 1500, row % 50 == 0 ? "/a_very_long_tail_that_goes_on_and_on_and_on_to_make_more_passes" : ""));
-		}
+	const String path = TestUtils::get_temp_path("view_prefix.gdtable");
+	Ref<DataTable> full;
+	full.instantiate();
+	full->add_column("id", Variant::INT);
+	full->add_column("name", Variant::STRING);
+	for (int row = 0; row < 2500; row++) {
+		Dictionary values;
+		values["id"] = row;
+		values["name"] = vformat("https://example.org/item/%04d%s", (row * 7919) % 1500, row % 50 == 0 ? "/a_very_long_tail_that_goes_on_and_on_and_on_to_make_more_passes" : "");
+		full->add_row(values);
 	}
-	const Ref<DataTable> full = DataTable::load_table(path);
-	REQUIRE(full.is_valid());
+	REQUIRE(full->save(path) == OK);
 	for (const int64_t budget : { int64_t(0), int64_t(2500) * 8, int64_t(2500) * 24 }) {
 		Ref<DataTableView> view = open_view(path, false, 500);
 		view->set_refine_budget(budget); // 0: the default, a quarter of the memory budget.
@@ -628,7 +715,7 @@ TEST_CASE("[DataTableView] Text sorts with long shared prefixes stay in a small 
 }
 
 TEST_CASE("[DataTableView] Rows inserted into a filtered view stay at their position") {
-	const String path = write_table("view_filter_insert.csv", 200);
+	const String path = write_gdtable("view_filter_insert.gdtable", 200);
 	Ref<DataTableView> view = open_view(path, false, 20);
 	CHECK(view->filter("common_prefix_a", 1, false) == OK);
 	wait_ready(view, false);
@@ -662,7 +749,7 @@ TEST_CASE("[DataTableView] Rows inserted into a filtered view stay at their posi
 }
 
 TEST_CASE("[DataTableView] Restores removed rows once and removes many rows of a sorted view") {
-	const String path = write_table("view_restore.csv", 500);
+	const String path = write_gdtable("view_restore.gdtable", 500);
 	Ref<DataTableView> view = open_view(path, false, 100);
 	CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
 	wait_ready(view, false);
@@ -696,6 +783,7 @@ TEST_CASE("[DataTableView] Restores removed rows once and removes many rows of a
 	CHECK(view->find_view_rows(PackedInt32Array({ sorted[0], sorted[499], 9999 })) == PackedInt32Array({ 0, 499, -1 }));
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/memory_budget_mb"));
 	CHECK(DataTableView::get_memory_budget() == int64_t(256) * 1024 * 1024);
@@ -717,5 +805,6 @@ TEST_CASE("[DataTableView] The budget setting and which files page") {
 	CHECK(view->sort(0) == ERR_UNCONFIGURED);
 	ERR_PRINT_ON;
 }
+#endif // MODULE_CSV_ENABLED
 
 } // namespace TestDataTableView

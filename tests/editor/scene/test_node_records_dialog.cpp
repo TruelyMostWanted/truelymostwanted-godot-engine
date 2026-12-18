@@ -59,16 +59,6 @@ static Node *make_tree() {
 	return root;
 }
 
-TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] The class is registered and its signals are connected") {
-	CHECK(ClassDB::class_exists("NodeRecordsDialog"));
-	NodeRecordsDialog *dialog = memnew(NodeRecordsDialog);
-	// The connections of the constructor fail with an error when the class is not registered.
-	CHECK(dialog->has_connections("confirmed"));
-	CHECK(dialog->has_connections("canceled"));
-	CHECK(dialog->has_connections("visibility_changed"));
-	memdelete(dialog);
-}
-
 TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] The nodes follow the scope") {
 	Node *root = make_tree();
 	LocalVector<Node *> nodes;

@@ -30,15 +30,15 @@
 
 #include "sprite_sheet.h"
 
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
-#include "core/io/ini_format.h"
+#include "core/io/ini_text.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/io/resource_uid.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
 #include "scene/resources/sprite_frames.h"
@@ -962,7 +962,7 @@ String SpriteSheet::_write_json(const String &p_indent) const {
 
 Error SpriteSheet::parse_csv(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
-	const Vector<Vector<String>> rows = CSV::parse_rows(p_text, ',');
+	const Vector<Vector<String>> rows = CSVText::parse_rows(p_text, ',');
 	if (rows.size() < 2 || rows[0].size() < 2 || rows[0][0].strip_edges() != KEY_TEXTURE_PATH) {
 		r_error = vformat("The first row must be \"%s,<path>\" and the second row the column names.", KEY_TEXTURE_PATH);
 		return ERR_PARSE_ERROR;
@@ -1021,7 +1021,7 @@ String SpriteSheet::_write_csv() const {
 	Vector<String> first_row;
 	first_row.push_back(KEY_TEXTURE_PATH);
 	first_row.push_back(_get_written_texture_path());
-	String text = CSV::write_row(first_row, ',');
+	String text = CSVText::write_row(first_row, ',');
 
 	Vector<String> header;
 	header.push_back(KEY_NAME);
@@ -1035,7 +1035,7 @@ String SpriteSheet::_write_csv() const {
 		header.push_back(KEY_SOURCE_WIDTH);
 		header.push_back(KEY_SOURCE_HEIGHT);
 	}
-	text += CSV::write_row(header, ',');
+	text += CSVText::write_row(header, ',');
 
 	for (const KeyValue<StringName, Region> &E : regions) {
 		const Rect2i &rect = E.value.rect;
@@ -1052,7 +1052,7 @@ String SpriteSheet::_write_csv() const {
 			row.push_back(itos(rect.size.x + margin.size.x));
 			row.push_back(itos(rect.size.y + margin.size.y));
 		}
-		text += CSV::write_row(row, ',');
+		text += CSVText::write_row(row, ',');
 	}
 	return text;
 }
@@ -1062,14 +1062,42 @@ String SpriteSheet::_write_csv() const {
 
 Error SpriteSheet::parse_ini(const String &p_text, String &r_texture_path, LocalVector<Entry> &r_entries, String &r_error) {
 	r_entries.clear();
-	LocalVector<ResourceTextSerializer::Section> sections;
-	if (INI::parse_sections(p_text, sections, r_error) != OK) {
-		return ERR_PARSE_ERROR;
-	}
+	// The sections in file order: keys before the first section are skipped. A value is an integer, a number or text.
+	INIText::LineSource source;
+	source.open_text(p_text);
+	String line;
+	bool too_long = false;
 	bool has_header = false;
-	for (const ResourceTextSerializer::Section &section : sections) {
+	bool in_section = false;
+	LocalVector<Pair<String, Dictionary>> sections;
+	while (source.read_line(line, INIText::MAX_RECORD_SIZE, too_long)) {
+		String head;
+		String value;
+		String message;
+		const INIText::LineKind kind = INIText::classify(line, head, value, message);
+		if (kind == INIText::LINE_ERROR || too_long) {
+			r_error = vformat("Line %d: %s", source.get_line(), too_long ? String("the line is too long.") : message);
+			return ERR_PARSE_ERROR;
+		}
+		if (kind == INIText::LINE_SECTION) {
+			sections.push_back(Pair<String, Dictionary>(INIText::decode_value(head), Dictionary()));
+			in_section = true;
+		} else if (kind == INIText::LINE_ENTRY && in_section) {
+			const String text = INIText::decode_value(value);
+			Variant parsed = text;
+			if (value.begins_with("\"")) {
+				// A quoted value is text.
+			} else if (text.is_valid_int()) {
+				parsed = NumberText::to_int(text);
+			} else if (text.is_valid_float()) {
+				parsed = text.to_float();
+			}
+			sections[sections.size() - 1].second[INIText::decode_value(head)] = parsed;
+		}
+	}
+	for (const Pair<String, Dictionary> &section : sections) {
 		if (section.first.is_empty()) {
-			continue; // Keys before the first section.
+			continue;
 		}
 		if (!has_header && section.first == INI_SECTION_ATLAS) {
 			has_header = true;
@@ -1231,67 +1259,92 @@ Error SpriteSheet::import_texture_packer_json(const String &p_text, const String
 /////////////////////////////////////////////////////////////////////////////
 // Text.
 
-Error SpriteSheet::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format) {
+static String _get_text_format_name(SpriteSheet::TextFormat p_format) {
+	switch (p_format) {
+		case SpriteSheet::TEXT_FORMAT_JSON:
+			return "JSON";
+		case SpriteSheet::TEXT_FORMAT_INI:
+			return "INI";
+		case SpriteSheet::TEXT_FORMAT_CSV:
+			return "CSV";
+	}
+	return itos(p_format);
+}
+
+Error SpriteSheet::load_from_text(const String &p_text, TextFormat p_format) {
 	String path;
 	LocalVector<Entry> entries;
 	String error;
 	Error err = OK;
 	switch (p_format) {
-		case ResourceTextSerializer::FORMAT_JSON:
+		case TEXT_FORMAT_JSON:
 			err = parse_json(p_text, path, entries, error);
 			break;
-		case ResourceTextSerializer::FORMAT_CSV:
+		case TEXT_FORMAT_CSV:
 			err = parse_csv(p_text, path, entries, error);
 			break;
-		case ResourceTextSerializer::FORMAT_INI:
+		case TEXT_FORMAT_INI:
 			err = parse_ini(p_text, path, entries, error);
 			break;
 		default:
-			ERR_FAIL_V_MSG(ERR_UNAVAILABLE, vformat("SpriteSheet: the text format %s is not supported (JSON, CSV or INI expected).", ResourceTextSerializer::get_format_display_name(p_format)));
+			ERR_FAIL_V_MSG(ERR_UNAVAILABLE, vformat("SpriteSheet: the text format %s is not supported (JSON, CSV or INI expected).", _get_text_format_name(p_format)));
 	}
-	return _load_entries(err, path, entries, error, ResourceTextSerializer::get_format_display_name(p_format));
+	return _load_entries(err, path, entries, error, _get_text_format_name(p_format));
 }
 
-String SpriteSheet::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
+String SpriteSheet::to_text(TextFormat p_format) const {
 	switch (p_format) {
-		case ResourceTextSerializer::FORMAT_JSON:
-			return _write_json(ResourceTextSerializer::get_options(Ref<SerializerOptions>(), p_text_format).indent);
-		case ResourceTextSerializer::FORMAT_CSV:
+		case TEXT_FORMAT_JSON:
+			return _write_json(TextValues::get_default_indent());
+		case TEXT_FORMAT_CSV:
 			return _write_csv();
-		case ResourceTextSerializer::FORMAT_INI:
+		case TEXT_FORMAT_INI:
 			return _write_ini();
 		default:
 			break;
 	}
-	ERR_FAIL_V_MSG(String(), vformat("SpriteSheet: the text format %s is not supported (JSON, CSV or INI expected).", ResourceTextSerializer::get_format_display_name(p_format)));
+	ERR_FAIL_V_MSG(String(), vformat("SpriteSheet: the text format %s is not supported (JSON, CSV or INI expected).", _get_text_format_name(p_format)));
 }
 
 /////////////////////////////////////////////////////////////////////////////
 // Files.
 
+static bool _get_format_of_path(const String &p_path, SpriteSheet::TextFormat &r_format) {
+	const TextValues::Format format = TextValues::get_format_for_extension(p_path.get_extension());
+	switch (format) {
+		case TextValues::FORMAT_JSON:
+			r_format = SpriteSheet::TEXT_FORMAT_JSON;
+			return true;
+		case TextValues::FORMAT_INI:
+			r_format = SpriteSheet::TEXT_FORMAT_INI;
+			return true;
+		case TextValues::FORMAT_CSV:
+			r_format = SpriteSheet::TEXT_FORMAT_CSV;
+			return true;
+		default:
+			return false;
+	}
+}
+
 Error SpriteSheet::load_from_file(const String &p_path) {
 	Error err = OK;
 	const String text = FileAccess::get_file_as_string(p_path, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("SpriteSheet: cannot read \"%s\".", p_path));
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(p_path.get_extension());
-	if (format == ResourceTextSerializer::FORMAT_JSON) {
+	TextFormat format = TEXT_FORMAT_JSON;
+	ERR_FAIL_COND_V_MSG(!_get_format_of_path(p_path, format), ERR_FILE_UNRECOGNIZED, vformat("SpriteSheet: unknown file extension of \"%s\" (json, csv or ini expected).", p_path));
+	if (format == TEXT_FORMAT_JSON) {
 		Dictionary root;
 		String error;
 		if (_parse_json_root(text, root, error) == OK && root.has("frames")) {
 			return import_texture_packer_json(text, p_path.get_base_dir());
 		}
 	}
-	if (format == ResourceTextSerializer::FORMAT_JSON || format == ResourceTextSerializer::FORMAT_CSV || format == ResourceTextSerializer::FORMAT_INI) {
-		return load_from_text(text, format);
-	}
-	ERR_FAIL_V_MSG(ERR_FILE_UNRECOGNIZED, vformat("SpriteSheet: unknown file extension of \"%s\" (json, csv or ini expected).", p_path));
+	return load_from_text(text, format);
 }
 
 Error SpriteSheet::save_to_file(const String &p_path) const {
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(p_path.get_extension());
-	if (format != ResourceTextSerializer::FORMAT_JSON && format != ResourceTextSerializer::FORMAT_CSV && format != ResourceTextSerializer::FORMAT_INI) {
-		ERR_FAIL_V_MSG(ERR_FILE_UNRECOGNIZED, vformat("SpriteSheet: unknown file extension of \"%s\" (json, csv or ini expected).", p_path));
-	}
+	TextFormat format = TEXT_FORMAT_JSON;
+	ERR_FAIL_COND_V_MSG(!_get_format_of_path(p_path, format), ERR_FILE_UNRECOGNIZED, vformat("SpriteSheet: unknown file extension of \"%s\" (json, csv or ini expected).", p_path));
 	const String text = to_text(format);
 	Error err = OK;
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
@@ -1336,7 +1389,7 @@ void SpriteSheet::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_sprite_frames", "prefix", "fps"), &SpriteSheet::create_sprite_frames, DEFVAL(String()), DEFVAL(5.0));
 
 	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &SpriteSheet::load_from_text);
-	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &SpriteSheet::to_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("to_text", "format"), &SpriteSheet::to_text);
 	ClassDB::bind_method(D_METHOD("import_texture_packer_json", "json", "base_dir"), &SpriteSheet::import_texture_packer_json, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &SpriteSheet::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &SpriteSheet::save_to_file);
@@ -1352,4 +1405,8 @@ void SpriteSheet::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "regions", PROPERTY_HINT_DICTIONARY_TYPE, "StringName;Rect2i"), "set_regions", "get_regions");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "margins", PROPERTY_HINT_DICTIONARY_TYPE, "StringName;Rect2i"), "set_margins", "get_margins");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "region_order", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "_set_region_order", "_get_region_order");
+
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_JSON);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_INI);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_CSV);
 }

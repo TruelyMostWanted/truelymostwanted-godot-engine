@@ -160,7 +160,9 @@ private:
 			// Cached values.
 			int line_count = 0;
 			int height = 0;
-			int width = 0;
+			mutable int width = 0;
+			mutable bool width_estimated = false; // The line has no layout yet.
+			bool has_inline_objects = false;
 			mutable float indent_ofs = -1.0;
 
 			Line() {
@@ -196,6 +198,15 @@ private:
 		int tab_size = 4;
 		int gutter_count = 0;
 		bool indent_wrapped_lines = false;
+
+		// Deferred layout: in large texts without line wrapping, plain lines are only laid out when they are read.
+		static constexpr int DEFERRED_LAYOUT_MIN_LINES = 2000;
+		static constexpr int MAX_WIDTH_MEASURED_LINES = 32;
+		LocalVector<float> plain_advances; // By Latin-1 character, negative if the character is not plain. Empty if outdated.
+
+		void _update_plain_advances();
+		int _estimate_line_width(const Line &p_line, const String &p_text, float p_tab_width);
+		void _measure_line_width(const Line &p_line) const;
 
 	public:
 		void set_tab_size(int p_tab_size);

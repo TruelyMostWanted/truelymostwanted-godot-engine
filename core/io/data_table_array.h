@@ -35,12 +35,13 @@
 #include "core/variant/array.h"
 
 // Finds the elements of a typed array of objects by the value of one property (the key column, #552), for the arrays
-// DataTable.load_array() fills (#590). The index is built on the first lookup.
+// DataTable.fill_array() fills (#590). The index is built on the first lookup.
 class DataTableArrayIndex : public RefCounted {
 	GDCLASS(DataTableArrayIndex, RefCounted);
 
 	Array array;
 	StringName key_column;
+	StringName key_property; // The declared name of the key column in the elements (`ItemId` for `item_id`).
 	HashMap<String, int> index;
 	bool built = false;
 	int built_size = 0;

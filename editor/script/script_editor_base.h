@@ -76,6 +76,8 @@ public:
 	virtual void apply_code() = 0;
 	virtual void validate_script() = 0;
 	virtual bool is_unsaved() = 0;
+	// A data file in Edit Mode: the tab is read-only and the title says so (#871).
+	virtual bool is_locked() const { return false; }
 	virtual void tag_saved_version();
 
 	virtual void add_syntax_highlighter(Ref<EditorSyntaxHighlighter> p_highlighter) {}
@@ -186,6 +188,7 @@ protected:
 	virtual bool _edit_option(int p_op);
 
 	virtual void _load_theme_settings();
+	virtual void _show_edited_text();
 	virtual void _validate_script();
 	void _saved_update();
 
@@ -240,7 +243,7 @@ public:
 	virtual void validate_script() override { code_editor->validate_script(); }
 	bool get_validation_success() { return validation_success; }
 
-	// `p_text_editor`: the CodeEdit of the editor (a DataEdit for data files), or null for a new CodeEdit.
+	// `p_text_editor`: the CodeEdit of the editor (a JSONEdit for a JSON file), or null for a new CodeEdit.
 	TextEditorBase(CodeEdit *p_text_editor = nullptr);
 	~TextEditorBase();
 };

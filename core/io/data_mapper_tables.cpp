@@ -42,6 +42,10 @@
 // - Reading: an object inside whose cells are all empty is null (CSV cannot tell the two apart).
 
 static void _set_path(Dictionary &r_target, const String &p_path, const Variant &p_value) {
+	if (!p_path.contains_char('.') && !p_path.contains_char('\\')) {
+		r_target[p_path] = p_value; // Nearly every column: one name.
+		return;
+	}
 	const Vector<String> parts = DataMapper::split_column(p_path);
 	Dictionary current = r_target;
 	for (int i = 0; i < parts.size() - 1; i++) {
@@ -124,6 +128,7 @@ static Error _build_table(const Array &p_items, const Array &p_parents, bool p_l
 	struct Entry {
 		Dictionary row;
 		Variant parent;
+		bool complete = false; // Its columns are the first ones of the table, in the same order.
 	};
 	LocalVector<Entry> entries;
 	LocalVector<String> inner_order;
@@ -167,12 +172,19 @@ static Error _build_table(const Array &p_items, const Array &p_parents, bool p_l
 			columns.push_back(column);
 		}
 	}
-	for (const Entry &entry : entries) {
+	for (Entry &entry : entries) {
+		uint32_t position = 0;
+		entry.complete = true;
 		for (const Variant &k : entry.row.get_key_list()) {
-			if (!seen.has(String(k))) {
-				seen.insert(String(k));
-				columns.push_back(String(k));
+			const String column = k;
+			if (position >= columns.size() || columns[position] != column) {
+				if (!seen.has(column)) {
+					seen.insert(column);
+					columns.push_back(column);
+				}
+				entry.complete = entry.complete && columns[position] == column;
 			}
+			position++;
 		}
 	}
 	if (!p_key.is_empty() && !seen.has(p_key) && !entries.is_empty()) {
@@ -194,6 +206,10 @@ static Error _build_table(const Array &p_items, const Array &p_parents, bool p_l
 	}
 	Array rows;
 	for (uint32_t i = 0; i < entries.size(); i++) {
+		if (entries[i].complete && !p_linked && !(owns && p_key.is_empty()) && uint32_t(entries[i].row.size()) == columns.size()) {
+			rows.push_back(entries[i].row); // Every column in order: no second Dictionary.
+			continue;
+		}
 		Dictionary row;
 		if (owns && p_key.is_empty()) {
 			row["index"] = int(i);
@@ -317,7 +333,7 @@ static Error _read_table(const Dictionary &p_tables, const String &p_name, const
 	// Inner rows by the parent they link to.
 	HashMap<String, HashMap<String, Array>> by_parent; // variable -> parent -> items
 	HashSet<String> outer_refs;
-	for (int i = 0; i < rows.size(); i++) {
+	for (int i = 0; i < rows.size() && !inner.is_empty(); i++) {
 		const Dictionary row = rows[i];
 		outer_refs.insert(String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant())));
 	}
@@ -354,7 +370,7 @@ static Error _read_table(const Dictionary &p_tables, const String &p_name, const
 			_set_path(record, column, row[k]);
 		}
 		_null_empty_groups(record);
-		const String ref = String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant()));
+		const String ref = inner.is_empty() ? String() : String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant()));
 		for (const String &table : inner) {
 			const String variable = table.substr(prefix.length());
 			const HashMap<String, Array>::ConstIterator group = by_parent[variable].find(ref);

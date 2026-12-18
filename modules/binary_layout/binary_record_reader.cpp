@@ -78,7 +78,9 @@ Ref<BinaryRecordReader> BinaryRecordReader::open_bytes(const PackedByteArray &p_
 	reader->backing = p_bytes;
 	Ref<FileAccessMemory> memory;
 	memory.instantiate();
-	memory->open_custom(reader->backing.ptr(), reader->backing.size());
+	// A memory file without data is an error for FileAccessMemory: no bytes need an address too.
+	static const uint8_t no_bytes = 0;
+	memory->open_custom(reader->backing.is_empty() ? &no_bytes : reader->backing.ptr(), reader->backing.size());
 	reader->_start(memory, p_layout);
 	return reader;
 }

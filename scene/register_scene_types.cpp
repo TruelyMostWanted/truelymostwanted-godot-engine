@@ -73,7 +73,6 @@
 #include "scene/gui/command_console.h"
 #include "scene/gui/command_line.h"
 #include "scene/gui/control.h"
-#include "scene/gui/data_edit.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/dialogs.h"
@@ -485,6 +484,14 @@ static Ref<ResourceFormatSaverFontFile> resource_saver_font_file;
 static Ref<ResourceFormatLoaderFontFile> resource_loader_font_file;
 static Ref<ResourceFormatLoaderSystemFont> resource_loader_system_font;
 
+void register_text_resource_loader() {
+	if (resource_loader_text.is_valid()) {
+		return;
+	}
+	resource_loader_text.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_text, true);
+}
+
 void register_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Register Types");
 
@@ -526,8 +533,7 @@ void register_scene_types() {
 	resource_saver_text.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_text, true);
 
-	resource_loader_text.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_text, true);
+	register_text_resource_loader();
 
 	if constexpr (GD_IS_CLASS_ENABLED(Shader)) {
 		resource_saver_shader.instantiate();
@@ -693,8 +699,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CodeEdit);
 	GDREGISTER_CLASS(SyntaxHighlighter);
 	GDREGISTER_CLASS(CodeHighlighter);
-	GDREGISTER_CLASS(DataEdit); // Fork: CodeEdit that checks JSON, CSV, INI, XML, YAML and TOML while typing (#584).
-	// Runtime highlighters of DataEdit, created by DataSyntaxHighlighter::create() (#584).
+	// Runtime highlighters of the data formats, created by DataSyntaxHighlighter::create() (#584).
 	GDREGISTER_INTERNAL_CLASS(DataSyntaxHighlighter);
 	GDREGISTER_INTERNAL_CLASS(DataCodeSyntaxHighlighter);
 	GDREGISTER_INTERNAL_CLASS(JSONSyntaxHighlighter);
@@ -1560,6 +1565,14 @@ void register_scene_types() {
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Types");
 }
 
+void unregister_text_resource_loader() {
+	if (resource_loader_text.is_null()) {
+		return;
+	}
+	ResourceLoader::remove_resource_format_loader(resource_loader_text);
+	resource_loader_text.unref();
+}
+
 void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
@@ -1642,8 +1655,7 @@ void unregister_scene_types() {
 	ResourceSaver::remove_resource_format_saver(resource_saver_text);
 	resource_saver_text.unref();
 
-	ResourceLoader::remove_resource_format_loader(resource_loader_text);
-	resource_loader_text.unref();
+	unregister_text_resource_loader();
 
 	if constexpr (GD_IS_CLASS_ENABLED(Shader)) {
 		ResourceSaver::remove_resource_format_saver(resource_saver_shader);

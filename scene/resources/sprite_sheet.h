@@ -31,8 +31,6 @@
 #pragma once
 
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
-#include "core/io/serializer_options.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
@@ -137,14 +135,20 @@ public:
 	Ref<AtlasTexture> get_region_texture(const StringName &p_name);
 	Ref<SpriteFrames> create_sprite_frames(const String &p_prefix = String(), double p_fps = 5.0);
 
-	// Fixed text layouts (see the class reference): FORMAT_JSON, FORMAT_CSV and FORMAT_INI; other formats are ERR_UNAVAILABLE.
-	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format);
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	// The text layouts of a sheet. The numbers are the ones of the removed `Format` enum of the old text serializer.
+	enum TextFormat {
+		TEXT_FORMAT_JSON = 0,
+		TEXT_FORMAT_INI = 1,
+		TEXT_FORMAT_CSV = 2,
+	};
+
+	// Fixed text layouts (see the class reference); another value is ERR_UNAVAILABLE. JSON is indented as the Project Settings say.
+	Error load_from_text(const String &p_text, TextFormat p_format);
+	String to_text(TextFormat p_format) const;
 	// TexturePacker JSON (Hash or Array). `meta.image` is relative to `p_base_dir`.
 	Error import_texture_packer_json(const String &p_text, const String &p_base_dir = String());
 
-	// By extension (ResourceTextSerializer::get_format_for_extension()): .json (own layout, or TexturePacker if it
-	// has a "frames" key), .csv, .ini.
+	// By extension: .json (own layout, or TexturePacker if it has a "frames" key), .csv, .ini.
 	Error load_from_file(const String &p_path);
 	Error save_to_file(const String &p_path) const;
 
@@ -157,3 +161,5 @@ public:
 	// On error, the atlas is unchanged.
 	Error apply_entries(const String &p_texture_path, const LocalVector<Entry> &p_entries, String &r_error);
 };
+
+VARIANT_ENUM_CAST(SpriteSheet::TextFormat);

@@ -679,6 +679,18 @@ Variant JSONReader::read_record() {
 	return value;
 }
 
+bool JSONReader::skip_record() {
+	if (!opened || eof || error != OK || mode != MODE_LIST) {
+		return false;
+	}
+	record_start = window.get_position();
+	if (!_scan_raw(nullptr)) {
+		return false;
+	}
+	_advance_list(false);
+	return error == OK;
+}
+
 Array JSONReader::read_records(int p_count) {
 	Array records;
 	for (int i = 0; i < p_count && !eof; i++) {

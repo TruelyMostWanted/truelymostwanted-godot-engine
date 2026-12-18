@@ -30,14 +30,16 @@
 
 #pragma once
 
-#include "editor/data/data_file_table.h"
+#include "editor/data/file_data_table.h"
 #include "scene/gui/data_table_grid.h"
 
+class Control;
+class DataTableContainer;
 class EditorProperty;
 
 // DataTableGrid for the editor: cells edit with the Inspector's EditorProperty of the column type and hint, the
-// titles show Variant type icons, and the look follows the editor theme of Tree. With a DataFileTable (#481),
-// the cells show its DataFileTable::get_cell_state(): invalid cells in the error color, missing translations in
+// titles show Variant type icons, and the look follows the editor theme of Tree. With a FileDataTable (#481),
+// the cells show its FileDataTable::get_cell_state(): invalid cells in the error color, missing translations in
 // the warning color, pending SQLite edits in the accent color, each with its message as tooltip. A cell the source
 // locks (a nested Array or Dictionary of a document) is not edited but activated (`cell_activated`) and shows a
 // summary: `{3 keys}` or `[4 items]`.
@@ -47,7 +49,7 @@ class EditorDataTableGrid : public DataTableGrid {
 
 	static constexpr const char *CELL_PROPERTY = "cell";
 
-	Ref<DataFileTable> file; // The source of the table: cell states and read-only cells.
+	Ref<FileDataTable> file; // The source of the table: cell states and read-only cells.
 
 	void _property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing);
 	Color _get_state_color(int p_row, int p_column) const;
@@ -63,7 +65,6 @@ protected:
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
 	// A resource table (Achievements, Statistics, a Subtitle, a script resource) titles its property columns as the
 	// Inspector does ("Display Name"); files, databases and localization catalogs (locale codes) keep the column names.
-	virtual String _get_column_title(int p_column) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
 	virtual String _get_cell_tooltip(int p_row, int p_column) const override;
@@ -75,7 +76,11 @@ public:
 	// Shadows DataTableGrid::set_table(): another table clears the filter (a reload of the same table keeps it).
 	void set_table(const Ref<DataTable> &p_table);
 	// Shows the table of a data file, with its cell states.
-	void set_source(const Ref<DataFileTable> &p_file);
+	void set_source(const Ref<FileDataTable> &p_file);
+
+	// The add, remove, undo and redo buttons of a container's toolbar as flat icon buttons whose tooltip names the key (the
+	// look of the toolbars of the data docks). Call it again when the theme changes.
+	static void style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner);
 
 	// Defines the DataTableGrid theme items in the editor theme from its Tree items, so every data dock looks like the
 	// other editor trees and themes can still style DataTableGrid.

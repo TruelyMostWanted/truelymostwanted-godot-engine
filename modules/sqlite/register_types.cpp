@@ -42,11 +42,15 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
-#include "editor/database_table_dialog.h"
+#include "editor/data_create_table_dialog.h"
+#include "editor/data_insert_into_table_dialog.h"
+#include "editor/data_save_in_sqlite_database_dialog.h"
 #include "editor/plugins/editor_plugin.h"
-#include "editor/sqlite_data_table_panel.h"
+#include "editor/sqlite_database_dock.h"
+#include "editor/sqlite_database_dock_prompts.h"
+#include "editor/sqlite_database_dock_rows.h"
 #include "editor/sqlite_editor_plugin.h"
-#include "editor/sqlite_table_file.h"
+#include "editor/sqlite_new_table_dialog.h"
 #endif
 
 static Ref<ResourceFormatLoaderSQLite> resource_loader_sqlite;
@@ -56,10 +60,16 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		// Internal: no class reference, no scripting API; ClassDB knows their signals (the dialog connects to its own "confirmed").
-		GDREGISTER_INTERNAL_CLASS(SQLiteDataTablePanel);
-		DataTableEditor::register_extension(&SQLiteDataTablePanel::create);
-		GDREGISTER_INTERNAL_CLASS(DatabaseTableDialog);
-		DataFileTable::register_source("sqlite", &SQLiteTableFile::find, []() -> Ref<DataFileTable> { return memnew(SQLiteTableFile); });
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockGrid);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDock);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockRows);
+		GDREGISTER_INTERNAL_CLASS(SQLiteNewTableDialog);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockChangeTypeDialog);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockUnsavedDialog);
+		GDREGISTER_INTERNAL_CLASS(DataSaveInSQLiteDatabaseDialog); // #868
+		GDREGISTER_INTERNAL_CLASS(DataCreateTableDialog);
+		GDREGISTER_INTERNAL_CLASS(DataInsertIntoTableDialog);
+		DataSaveInSQLiteDatabaseDialog::register_handler();
 		EditorPlugins::add_by_type<SQLiteEditorPlugin>();
 	}
 #endif

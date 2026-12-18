@@ -32,10 +32,9 @@
 
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/number_text.h"
 #include "core/io/resource_loader.h"
-#include "core/io/serializer_options.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/text_insertion_server.h"
@@ -59,13 +58,13 @@ static uint64_t _data_table_grid_text_key(int p_row, int p_column) {
 }
 
 // The items of an enum hint ("A,B,C" or "A:1,B:4"): names and values. A String column stores the names.
-static bool _data_table_grid_enum_items(const Ref<DataTableColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
-	if (p_field.is_null() || p_field->get_hint() != PROPERTY_HINT_ENUM) {
+static bool _data_table_grid_enum_items(const Ref<DataLayoutColumn> &p_field, PackedStringArray &r_names, Array &r_values) {
+	if (p_field.is_null() || p_field->to_property_info().hint != PROPERTY_HINT_ENUM) {
 		return false;
 	}
 	const bool text = p_field->get_value_type() == Variant::STRING || p_field->get_value_type() == Variant::STRING_NAME;
 	int64_t next = 0;
-	for (const String &item : p_field->get_hint_string().split(",", false)) {
+	for (const String &item : p_field->to_property_info().hint_string.split(",", false)) {
 		const int colon = item.rfind_char(':');
 		String item_name = item.strip_edges();
 		if (colon >= 0 && !text) {
@@ -217,8 +216,8 @@ void DataTableGrid::_table_columns_changed() {
 			}
 		}
 		// Field, enum items and type, read once per column change instead of per cell.
-		const Ref<DataTableSchema> schema = table->get_schema();
-		view.field = schema.is_valid() ? schema->get_column(view.name) : Ref<DataTableColumn>();
+		const Ref<DataLayout> layout = table->get_layout();
+		view.field = layout.is_valid() ? layout->get_column(view.name) : Ref<DataLayoutColumn>();
 		view.has_enum = _data_table_grid_enum_items(view.field, view.enum_names, view.enum_values);
 		column_views.push_back(view);
 	}
@@ -232,7 +231,7 @@ void DataTableGrid::_table_columns_changed() {
 		cursor_column = _skip_header_column(cursor_column, 1);
 	}
 	// A reload can drop rows without rows_removed: the cursor and the anchor stay on rows of the table. Not
-	// while a source loads (no rows yet; DataFileTable emits columns_changed again with its rows).
+	// while a source loads (no rows yet; FileDataTable emits columns_changed again with its rows).
 	const int rows = table.is_valid() ? table->get_row_count() : 0;
 	if (rows > 0 && cursor_row >= rows) {
 		cursor_row = rows - 1;
@@ -523,8 +522,8 @@ int DataTableGrid::get_table_row(int p_view_row) const {
 	return view_mapped ? view_to_table[p_view_row] : p_view_row;
 }
 
-Ref<DataTableColumn> DataTableGrid::_get_field(int p_column) const {
-	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataTableColumn>();
+Ref<DataLayoutColumn> DataTableGrid::_get_field(int p_column) const {
+	return p_column >= 0 && p_column < int(column_views.size()) ? column_views[p_column].field : Ref<DataLayoutColumn>();
 }
 
 String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
@@ -546,11 +545,11 @@ String DataTableGrid::_get_cell_text(int p_row, int p_column) const {
 	if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
 		return String(U" \u00B7 ").join(value.operator PackedStringArray()); // One line in the cell (middle dot between the forms), one per item in tooltip and copy.
 	}
-	return DataTableColumn::value_to_text(value);
+	return DataTable::value_to_text(value);
 }
 
 static String _data_table_grid_value_lines(const Variant &p_value) {
-	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTableColumn::value_to_text(p_value);
+	return p_value.get_type() == Variant::PACKED_STRING_ARRAY ? String("\n").join(p_value.operator PackedStringArray()) : DataTable::value_to_text(p_value);
 }
 
 // Layout.
@@ -609,7 +608,7 @@ int DataTableGrid::_get_row_header_column() const {
 }
 
 String DataTableGrid::_get_row_header_text(int p_row, int p_header_column) const {
-	return p_row >= 0 && table->has_cell(p_row, p_header_column) ? DataTableColumn::value_to_text(table->get_cell(p_row, p_header_column)) : String();
+	return p_row >= 0 && table->has_cell(p_row, p_header_column) ? DataTable::value_to_text(table->get_cell(p_row, p_header_column)) : String();
 }
 
 // A column step that never lands on the hidden key column (its width is 0): in `p_direction`, else the other way.
@@ -684,7 +683,7 @@ int DataTableGrid::get_column_width(int p_column) const {
 		const float scale = get_theme_default_base_scale();
 		float width = 48 * scale;
 		if (theme_cache.title_button_font.is_valid()) {
-			String title = _get_column_title(p_column);
+			String title = _get_column_title(p_column) + " " + _get_column_title_suffix(p_column);
 			if (column_types_visible) {
 				title += "  " + Variant::get_type_name(table->get_column_type(p_column));
 			}
@@ -865,7 +864,16 @@ DataTableGrid::TitleLayout DataTableGrid::_get_title_layout(int p_column) const 
 			}
 		}
 	}
-	layout.name = Rect2(x, title.position.y, MAX(0, right - x), title.size.y);
+	layout.suffix_text = _get_column_title_suffix(p_column);
+	float name_width = MAX(0, right - x);
+	if (!layout.suffix_text.is_empty()) {
+		// The name keeps its width; the suffix follows it and is cut by the column's edge.
+		const float full = font->get_string_size(_get_column_title(p_column), HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.title_button_font_size).x;
+		name_width = MIN(name_width, full);
+		const float suffix_x = x + name_width + theme_cache.h_separation;
+		layout.suffix = Rect2(suffix_x, title.position.y, MAX(0, right - suffix_x), title.size.y);
+	}
+	layout.name = Rect2(x, title.position.y, name_width, title.size.y);
 	return layout;
 }
 
@@ -974,9 +982,10 @@ void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, con
 	const Color color = custom_color.a > 0 ? custom_color : p_color;
 	if (!table->has_cell(p_row, p_column)) {
 		// Absent: a dimmed dash, so an absent cell differs from an empty text.
-		const String dash = String::chr(0x2013);
-		const float baseline = p_rect.position.y + (p_rect.size.y - theme_cache.font->get_height(theme_cache.font_size)) / 2 + theme_cache.font->get_ascent(theme_cache.font_size);
-		draw_string(theme_cache.font, Point2(p_rect.position.x + margin, baseline), dash, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
+		const String dash = absent_text.is_empty() ? String::chr(0x2013) : absent_text;
+		const Ref<Font> &absent_font = theme_cache.absent_font.is_valid() ? theme_cache.absent_font : theme_cache.font;
+		const float baseline = p_rect.position.y + (p_rect.size.y - absent_font->get_height(theme_cache.font_size)) / 2 + absent_font->get_ascent(theme_cache.font_size);
+		draw_string(absent_font, Point2(p_rect.position.x + margin, baseline), dash, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, theme_cache.font_disabled_color);
 		return;
 	}
 	const Variant::Type type = table->get_column_type(p_column);
@@ -1004,7 +1013,7 @@ void DataTableGrid::_draw_cell(int p_row, int p_column, const Rect2 &p_rect, con
 		line = *cached;
 	} else {
 		line.instantiate();
-		line->add_string(_get_cell_text(p_row, p_column), theme_cache.font, theme_cache.font_size);
+		line->add_string(_get_cell_text(p_row, p_column), _is_cell_italic(p_row, p_column) && theme_cache.absent_font.is_valid() ? theme_cache.absent_font : theme_cache.font, theme_cache.font_size);
 		line->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		line->set_horizontal_alignment(_data_table_grid_is_number(type) || _data_table_grid_is_number(value.get_type()) ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT);
 		text_cache.insert(key, line);
@@ -1137,6 +1146,8 @@ void DataTableGrid::_notification(int p_what) {
 					draw_style_box(focused ? theme_cache.selected_focus_style : theme_cache.selected_style, row_rect);
 				} else if (view_row == hovered_view_row && theme_cache.hovered_style.is_valid()) {
 					draw_style_box(theme_cache.hovered_style, row_rect);
+				} else if (view_row % 2 == 1 && theme_cache.row_stripe_color.a > 0) {
+					draw_rect(row_rect, theme_cache.row_stripe_color); // Every second row (`tables-dock-view.png`).
 				}
 				for (int column = first_column; column < last_column; column++) {
 					const Rect2 cell(edges[column], y, edges[column + 1] - edges[column], row_height);
@@ -1205,11 +1216,16 @@ void DataTableGrid::_notification(int p_what) {
 						if (layout.type_icon.is_valid()) {
 							draw_texture(layout.type_icon, layout.type.position);
 						} else {
-							draw_string(title_font, Point2(layout.type.position.x, baseline), layout.type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, theme_cache.font_disabled_color);
+							draw_string(title_font, Point2(layout.type.position.x, baseline), layout.type_name, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, theme_cache.title_type_color);
 						}
 					}
 					if (layout.name.has_area()) {
 						draw_string(title_font, Point2(layout.name.position.x, baseline), _get_column_title(column), HORIZONTAL_ALIGNMENT_LEFT, layout.name.size.x, title_size, theme_cache.title_button_color);
+					}
+					if (layout.suffix.has_area()) {
+						const int suffix_size = MAX(1, title_size - 2);
+						const float suffix_baseline = baseline + (title_font->get_ascent(suffix_size) - title_font->get_ascent(title_size)) / 2.0;
+						draw_string(title_font, Point2(layout.suffix.position.x, suffix_baseline), layout.suffix_text, HORIZONTAL_ALIGNMENT_LEFT, layout.suffix.size.x, suffix_size, theme_cache.title_type_color);
 					}
 				}
 				if (number_width > 0 && theme_cache.title_button_style.is_valid()) {
@@ -1437,9 +1453,9 @@ void DataTableGrid::_accessibility_action_set_value(const Variant &p_data, int p
 	if (table.is_null() || p_row >= table->get_row_count() || p_column >= int(column_views.size()) || !editable || !column_views[p_column].editable) {
 		return;
 	}
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	Variant value;
-	if (field.is_valid() ? field->convert_text(p_data, value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_data, value)) {
+	if (DataTable::text_to_type(table->get_column_type(p_column), p_data, value)) {
 		_write_cell(p_row, p_column, value);
 	}
 }
@@ -1730,7 +1746,7 @@ void DataTableGrid::deselect_all() {
 void DataTableGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	Variant value = p_value;
 	const Variant::Type type = table->get_column_type(p_column);
-	if (type != Variant::NIL && !DataTableColumn::coerce(type, p_value, value)) {
+	if (type != Variant::NIL && !DataTable::coerce(type, p_value, value)) {
 		ERR_FAIL_MSG(vformat("DataTableGrid: the value \"%s\" does not convert to the type %s of column \"%s\".", p_value, Variant::get_type_name(type), table->get_column_name(p_column)));
 	}
 	if (table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column) == value) {
@@ -1796,7 +1812,7 @@ String DataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 }
 
 Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	const Variant::Type type = table->get_column_type(p_column);
 	PackedStringArray names;
 	Array values;
@@ -1810,23 +1826,13 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		option->connect(SceneStringName(item_selected), callable_mp(this, &DataTableGrid::_option_selected));
 		return option;
 	}
-	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
 	const bool own_float_text = type == Variant::FLOAT && _has_own_float_text(p_column);
 	if (type == Variant::INT || (type == Variant::FLOAT && !own_float_text)) {
 		SpinBox *spin = memnew(SpinBox);
 		spin->set_allow_greater(true);
 		spin->set_allow_lesser(true);
 		spin->set_step(type == Variant::INT ? 1 : 0.001);
-		const Vector<String> range = hint_string.split(",");
-		if (field.is_valid() && field->get_hint() == PROPERTY_HINT_RANGE && range.size() >= 2) {
-			spin->set_min(NumberText::to_float(range[0]));
-			spin->set_max(NumberText::to_float(range[1]));
-			spin->set_allow_greater(false);
-			spin->set_allow_lesser(false);
-			if (range.size() >= 3 && range[2].is_valid_float()) {
-				spin->set_step(NumberText::to_float(range[2]));
-			}
-		} else if (type == Variant::FLOAT) {
+		if (type == Variant::FLOAT) {
 			// No limits; the arrows step by 0.001 (a range relative to a far minimum would round away the decimals). The
 			// step is the finest that still shows the value as typed: a step of 0 shows 16 decimals (1.2345600000000001),
 			// so it keeps the 15 significant digits of a double, at most 9 decimals (the most a SpinBox shows).
@@ -1845,6 +1851,7 @@ Control *DataTableGrid::_create_default_cell_editor(int p_row, int p_column) {
 		}
 		spin->set_value(edit_value);
 		spin->connect(SceneStringName(value_changed), callable_mp(this, &DataTableGrid::set_cell_edit_value));
+		spin->get_line_edit()->connect(SceneStringName(text_changed), callable_mp(this, &DataTableGrid::_editor_typed)); // R7.
 		spin->get_line_edit()->select_all();
 		return spin;
 	}
@@ -1882,18 +1889,23 @@ void DataTableGrid::_editor_popup_closed() {
 }
 
 void DataTableGrid::_editor_text_changed(const String &p_text) {
-	const Ref<DataTableColumn> field = _get_field(edit_column);
+	const Ref<DataLayoutColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
 	Variant value = _parse_cell_text(edit_row, edit_column, p_text);
 	if (value.get_type() != Variant::NIL) {
 		set_cell_edit_value(value);
 	} else if (type == Variant::STRING || type == Variant::STRING_NAME) {
 		set_cell_edit_value(p_text);
-	} else if (field.is_valid() ? field->convert_text(p_text, value) : DataTableColumn::text_to_type(type, p_text, value)) {
+	} else if (DataTable::text_to_type(type, p_text, value)) {
 		set_cell_edit_value(value);
 	} else {
 		edit_value_set = false; // Not a value of the column type (yet).
+		edit_text = p_text;
 	}
+}
+
+void DataTableGrid::_editor_typed(const String &p_text) {
+	edit_text = p_text; // A SpinBox reads it on Enter; a text it cannot read is refused with a message.
 }
 
 void DataTableGrid::_editor_lines_changed() {
@@ -1910,11 +1922,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 		return false;
 	}
 	if (cell_editor) {
-		if (edit_value_set) {
-			submit_cell_edit(edit_value);
-		} else {
-			cancel_cell_edit();
-		}
+		finish_cell_edit();
 	}
 	if (select_mode == SELECTION_KIND_ROWS && is_row_selected(p_row)) {
 		// A row of the selection: only the cursor moves, so an edit keeps the other selected rows.
@@ -1934,12 +1942,6 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	edit_row = p_row;
 	edit_column = p_column;
 	edit_value = table->has_cell(p_row, p_column) ? table->get_cell(p_row, p_column) : Variant();
-	if (!table->has_cell(p_row, p_column)) {
-		const Ref<DataTableColumn> field = _get_field(p_column);
-		if (field.is_valid()) {
-			edit_value = field->get_default_value();
-		}
-	}
 	edit_value_set = false;
 	Control *editor = _create_cell_editor(p_row, p_column);
 	if (!editor) {
@@ -1972,6 +1974,7 @@ void DataTableGrid::_close_cell_editor() {
 	edit_column = -1;
 	edit_value = Variant();
 	edit_value_set = false;
+	edit_text = String();
 	if (cursor_column >= 0) {
 		cursor_column = _skip_header_column(cursor_column, 1); // The key was edited in the gutter.
 	}
@@ -2027,26 +2030,59 @@ void DataTableGrid::_viewport_focus_changed(Control *p_control) {
 	if (!cell_editor || (p_control && (p_control == cell_editor || cell_editor->is_ancestor_of(p_control)))) {
 		return;
 	}
+	finish_cell_edit();
+}
+
+void DataTableGrid::finish_cell_edit() {
+	if (!cell_editor) {
+		return;
+	}
 	if (edit_value_set) {
 		submit_cell_edit(edit_value);
 	} else {
-		cancel_cell_edit();
+		_refuse_cell_edit();
 	}
+}
+
+void DataTableGrid::_refuse_cell_edit() {
+	// A typed text that is no value of the column type: the cell keeps its value and the owner is told why (R7).
+	const int row = edit_row;
+	const int column = edit_column;
+	const String text = edit_text;
+	cancel_cell_edit();
+	Variant value;
+	if (!text.is_empty() && row >= 0 && column >= 0 && !_text_to_cell_value(row, column, text, value)) {
+		const PackedInt32Array columns = { column };
+		const PackedStringArray texts = { text };
+		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, _describe_refused(columns, texts));
+	}
+}
+
+String DataTableGrid::_describe_refused(const PackedInt32Array &p_columns, const PackedStringArray &p_texts) const {
+	ERR_FAIL_COND_V(p_columns.is_empty() || p_columns.size() != p_texts.size(), String());
+	const int column = p_columns[0];
+	const String name = table->get_column_name(column);
+	const String type = Variant::get_type_name(table->get_column_type(column));
+	if (p_columns.size() == 1) {
+		return vformat(RTR("\"%s\" is not a value of the column \"%s\" (%s). Nothing was changed."), p_texts[0], name, type);
+	}
+	return vformat(RTR("%d values do not fit their column and were left out; the first: \"%s\" in \"%s\" (%s)."), p_columns.size(), p_texts[0], name, type);
 }
 
 // Drops: a path dropped on a cell is written to it.
 
 bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) const {
-	const Ref<DataTableColumn> field = _get_field(p_column);
+	const Ref<DataLayoutColumn> field = _get_field(p_column);
 	Variant converted;
-	if (!DataTableColumn::coerce(table->get_column_type(p_column), p_path, converted)) {
+	if (!DataTable::coerce(table->get_column_type(p_column), p_path, converted)) {
 		return false;
 	}
 	if (field.is_null()) {
 		return true;
 	}
-	if (field->get_hint() == PROPERTY_HINT_FILE || field->get_hint() == PROPERTY_HINT_GLOBAL_FILE) {
-		const PackedStringArray filters = field->get_hint_string().split(",", false);
+	const PropertyInfo hint_info = field->to_property_info();
+	if (hint_info.hint == PROPERTY_HINT_FILE || hint_info.hint == PROPERTY_HINT_GLOBAL_FILE) {
+		const PackedStringArray filters = hint_info.hint_string.split(",", false);
 		for (const String &filter : filters) {
 			if (p_path.get_file().matchn(filter.strip_edges())) {
 				return true;
@@ -2054,14 +2090,14 @@ bool DataTableGrid::_drop_matches_column(int p_column, const String &p_path) con
 		}
 		return filters.is_empty();
 	}
-	if (field->get_hint() == PROPERTY_HINT_RESOURCE_TYPE) {
+	if (hint_info.hint == PROPERTY_HINT_RESOURCE_TYPE) {
 		const String type = ResourceLoader::get_resource_type(p_path);
-		for (const String &accepted : field->get_hint_string().split(",", false)) {
+		for (const String &accepted : hint_info.hint_string.split(",", false)) {
 			if (ClassDB::is_parent_class(type, accepted.strip_edges())) {
 				return true;
 			}
 		}
-		return field->get_hint_string().is_empty();
+		return hint_info.hint_string.is_empty();
 	}
 	return true;
 }
@@ -2143,7 +2179,7 @@ PackedInt32Array DataTableGrid::_get_type_choices(int p_column) const {
 	PackedInt32Array types = _get_column_types(p_column);
 	if (types.is_empty()) {
 		for (int type = Variant::NIL; type < Variant::VARIANT_MAX; type++) {
-			if (DataTableColumn::is_data_type(Variant::Type(type))) {
+			if (DataTable::is_data_type(Variant::Type(type))) {
 				types.push_back(type);
 			}
 		}
@@ -2170,7 +2206,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 		case COLUMN_ACTION_RETYPE: {
 			ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
 			const Variant::Type type = Variant::Type(int(p_value));
-			ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
+			ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
 			if (!_can_edit_header(COLUMN_PERMISSION_RETYPE, p_column) || type == table->get_column_type(p_column)) {
 				return false;
 			}
@@ -2189,7 +2225,7 @@ bool DataTableGrid::apply_column_edit(int p_column, ColumnAction p_action, const
 				name = vformat("column_%d", number);
 			}
 			const Variant::Type type = Variant::Type(int(options.get("type", Variant::NIL)));
-			ERR_FAIL_COND_V_MSG(!DataTableColumn::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
+			ERR_FAIL_COND_V_MSG(!DataTable::is_data_type(type), false, vformat("DataTableGrid: %s is not a data type.", Variant::get_type_name(type)));
 			Dictionary column_value;
 			column_value["name"] = name;
 			column_value["type"] = int(type);
@@ -2240,7 +2276,7 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 	int lost = 0;
 	for (int row = 0; row < table->get_row_count(); row++) {
 		Variant converted;
-		if (table->has_cell(row, p_column) && !DataTableColumn::coerce(p_type, table->get_cell(row, p_column), converted)) {
+		if (table->has_cell(row, p_column) && !DataTable::coerce(p_type, table->get_cell(row, p_column), converted)) {
 			lost++;
 		}
 	}
@@ -2412,8 +2448,8 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 	switch (p_id) {
 		case MENU_SORT_ASCENDING:
 		case MENU_SORT_DESCENDING: {
-			sort_order = p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING;
 			set_sort_column(menu_column);
+			set_sort_order(p_id == MENU_SORT_ASCENDING ? DataTable::SORT_ORDER_ASCENDING : DataTable::SORT_ORDER_DESCENDING); // Emits sort_changed when only the order changes.
 		} break;
 		case MENU_RENAME: {
 			begin_rename_column(menu_column);
@@ -2487,7 +2523,7 @@ void DataTableGrid::_title_editor_submitted(const String &p_text) {
 		}
 		if (!problem.is_empty()) {
 			title_editor->set_tooltip_text(problem);
-			title_editor->add_theme_color_override(SNAME("font_color"), Color(1, 0.45, 0.4));
+			title_editor->add_theme_color_override(SNAME("font_color"), theme_cache.title_invalid_color);
 			return;
 		}
 	}
@@ -2563,15 +2599,16 @@ void DataTableGrid::_copy_selection() const {
 		}
 		csv_rows.push_back(cells);
 	}
-	Ref<CSV> tab_format;
-	tab_format.instantiate();
-	tab_format->set_delimiter("\t");
-	tab_format->set_headers(false);
 	String text;
-	String error;
-	if (CSV::write_text(csv_rows, Ref<SerializerOptions>(), tab_format, text, error) == OK) {
-		DisplayServer::get_singleton()->clipboard_set(text);
+	for (int i = 0; i < csv_rows.size(); i++) {
+		const PackedStringArray cells = csv_rows[i];
+		Vector<String> row;
+		for (const String &cell : cells) {
+			row.push_back(cell);
+		}
+		text += CSVText::write_row(row, '\t');
 	}
+	DisplayServer::get_singleton()->clipboard_set(text);
 }
 
 // The text of a copied cell as a value: in the format of _get_cell_text() (also the name of an enum item).
@@ -2592,22 +2629,26 @@ bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p
 			return true;
 		}
 	}
-	return view.field.is_valid() ? view.field->convert_text(p_text, r_value) : DataTableColumn::text_to_type(table->get_column_type(p_column), p_text, r_value);
+	return DataTable::text_to_type(table->get_column_type(p_column), p_text, r_value);
 }
 
 void DataTableGrid::_paste() {
 	if (table.is_null() || cursor_row < 0 || cursor_column < 0) {
 		return;
 	}
-	Ref<CSV> tab_format;
-	tab_format.instantiate();
-	tab_format->set_delimiter("\t");
-	tab_format->set_headers(false);
-	Array csv_rows;
+	Vector<Vector<String>> parsed_rows;
 	String error;
 	int line = 0;
-	if (CSV::parse_text(DisplayServer::get_singleton()->clipboard_get(), Ref<SerializerOptions>(), tab_format, csv_rows, error, line) != OK) {
+	if (CSVText::parse_rows(DisplayServer::get_singleton()->clipboard_get(), '\t', parsed_rows, error, line) != OK) {
 		return;
+	}
+	Array csv_rows;
+	for (const Vector<String> &parsed_row : parsed_rows) {
+		PackedStringArray cells;
+		for (const String &cell : parsed_row) {
+			cells.push_back(cell);
+		}
+		csv_rows.push_back(cells);
 	}
 	int first_view_row = get_view_row(cursor_row);
 	int first_column = cursor_column;
@@ -2619,6 +2660,9 @@ void DataTableGrid::_paste() {
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	PackedInt32Array refused_rows;
+	PackedInt32Array refused_columns;
+	PackedStringArray refused_texts;
 	const int row_count = _get_view_row_count();
 	for (int i = 0; i < csv_rows.size() && first_view_row + i < row_count; i++) {
 		const PackedStringArray cells = csv_rows[i];
@@ -2630,6 +2674,11 @@ void DataTableGrid::_paste() {
 			}
 			Variant value;
 			if (!_text_to_cell_value(row, column, cells[j], value)) {
+				if (!cells[j].is_empty()) { // Pasted values that fit are kept; the others are named once (R7).
+					refused_rows.push_back(row);
+					refused_columns.push_back(column);
+					refused_texts.push_back(cells[j]);
+				}
 				continue;
 			}
 			if (table->has_cell(row, column) && table->get_cell(row, column) == value) {
@@ -2640,15 +2689,17 @@ void DataTableGrid::_paste() {
 			values.push_back(value);
 		}
 	}
-	if (rows.is_empty()) {
-		return;
-	}
-	if (commit_edits) {
-		for (int i = 0; i < rows.size(); i++) {
-			table->set_cell(rows[i], columns[i], values[i]);
+	if (!rows.is_empty()) {
+		if (commit_edits) {
+			for (int i = 0; i < rows.size(); i++) {
+				table->set_cell(rows[i], columns[i], values[i]);
+			}
 		}
+		emit_signal(SNAME("cells_pasted"), rows, columns, values);
 	}
-	emit_signal(SNAME("cells_pasted"), rows, columns, values);
+	if (!refused_rows.is_empty()) {
+		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, _describe_refused(refused_columns, refused_texts));
+	}
 }
 
 // Input.
@@ -2707,11 +2758,7 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	const int row = edit_row;
 	const int column = edit_column;
 	if (cell_editor) { // Unless the editor submitted itself on focus loss.
-		if (edit_value_set) {
-			submit_cell_edit(edit_value);
-		} else {
-			cancel_cell_edit();
-		}
+		finish_cell_edit();
 	}
 	grab_focus();
 	get_viewport()->set_input_as_handled();
@@ -3048,10 +3095,6 @@ String DataTableGrid::get_tooltip(const Point2 &p_pos) const {
 	const int title_column = _get_title_column_at(p_pos, on_edge);
 	if (title_column >= 0) {
 		String tooltip = String(table->get_column_name(title_column)) + ": " + Variant::get_type_name(table->get_column_type(title_column));
-		const Ref<DataTableColumn> field = _get_field(title_column);
-		if (field.is_valid() && !field->get_description().is_empty()) {
-			tooltip += "\n" + field->get_description();
-		}
 		return tooltip;
 	}
 	const int header_column = _get_row_header_column();
@@ -3195,12 +3238,22 @@ void DataTableGrid::set_column_titles_visible(bool p_visible) {
 	queue_redraw();
 }
 
-void DataTableGrid::set_column_types_visible(bool p_visible) {
-	column_types_visible = p_visible;
+void DataTableGrid::set_absent_text(const String &p_text) {
+	absent_text = p_text;
+	queue_redraw();
+}
+
+void DataTableGrid::reset_auto_column_widths() {
 	for (ColumnView &view : column_views) {
 		view.auto_width = -1;
 	}
 	_queue_layout();
+	queue_redraw();
+}
+
+void DataTableGrid::set_column_types_visible(bool p_visible) {
+	column_types_visible = p_visible;
+	reset_auto_column_widths();
 	_update_scrollbars();
 	queue_redraw();
 }
@@ -3208,22 +3261,30 @@ void DataTableGrid::set_column_types_visible(bool p_visible) {
 void DataTableGrid::set_sort_column(int p_column) {
 	ERR_FAIL_COND(p_column < SORT_COLUMN_NONE);
 	cancel_cell_edit();
+	const bool changed = sort_column != p_column;
 	sort_column = p_column;
 	sort_dirty = true;
 	extent_first = -1;
 	queue_accessibility_update();
 	text_cache.clear();
 	queue_redraw();
+	if (changed) {
+		emit_signal(SNAME("sort_changed"));
+	}
 }
 
 void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	ERR_FAIL_INDEX(int(p_order), DataTable::SORT_ORDER_DESCENDING + 1);
 	cancel_cell_edit();
+	const bool changed = sort_order != p_order;
 	sort_order = p_order;
 	sort_dirty = true;
 	extent_first = -1;
 	queue_accessibility_update();
 	queue_redraw();
+	if (changed) {
+		emit_signal(SNAME("sort_changed"));
+	}
 }
 
 void DataTableGrid::set_column_edit(BitField<ColumnPermission> p_edit) {
@@ -3370,9 +3431,11 @@ void DataTableGrid::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("cell_edited", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::NIL, "value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT)));
 	ADD_SIGNAL(MethodInfo("cell_activated", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column")));
 	ADD_SIGNAL(MethodInfo("cell_clicked", PropertyInfo(Variant::INT, "row"), PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
+	ADD_SIGNAL(MethodInfo("cells_refused", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows"), PropertyInfo(Variant::PACKED_INT32_ARRAY, "columns"), PropertyInfo(Variant::PACKED_STRING_ARRAY, "texts"), PropertyInfo(Variant::STRING, "message")));
 	ADD_SIGNAL(MethodInfo("cells_pasted", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows"), PropertyInfo(Variant::PACKED_INT32_ARRAY, "columns"), PropertyInfo(Variant::ARRAY, "values")));
 	ADD_SIGNAL(MethodInfo("empty_clicked", PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("selection_changed"));
+	ADD_SIGNAL(MethodInfo("sort_changed"));
 	ADD_SIGNAL(MethodInfo("column_title_clicked", PropertyInfo(Variant::INT, "column"), PropertyInfo(Variant::VECTOR2, "at_position"), PropertyInfo(Variant::INT, "mouse_button_index")));
 	ADD_SIGNAL(MethodInfo("rows_removal_requested", PropertyInfo(Variant::PACKED_INT32_ARRAY, "rows")));
 	ADD_SIGNAL(MethodInfo("row_add_requested", PropertyInfo(Variant::INT, "row")));
@@ -3417,12 +3480,16 @@ void DataTableGrid::_bind_methods() {
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, font_size);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, title_button_font);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DataTableGrid, title_button_font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, DataTableGrid, absent_font);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_selected_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, font_disabled_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_button_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_type_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, guide_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_stripe_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, row_header_duplicate_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DataTableGrid, title_invalid_color);
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, checked);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, DataTableGrid, unchecked);

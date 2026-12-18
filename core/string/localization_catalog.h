@@ -30,12 +30,11 @@
 
 #pragma once
 
+#include "core/io/data_result.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_validation.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
 #include "core/os/mutex.h"
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
@@ -79,6 +78,7 @@ private:
 	bool skip_notes = false; // Set by the loader outside the editor: runtime lookups don't need notes.
 	PackedStringArray duplicates; // Entry names found more than once by the last load from text (validate()).
 	String source_path; // Binary file the unloaded columns are read from.
+	String text_path; // Text file the catalog was loaded from, for the lines of validate().
 	StringName channel;
 	mutable Mutex load_mutex;
 
@@ -96,8 +96,6 @@ private:
 	Dictionary _get_entry(uint32_t p_row) const;
 	// `r_column_of_field` caches the column per field name. With `p_replace`, fields missing in the entry are cleared.
 	void _set_entry(uint32_t p_row, const Dictionary &p_entry, HashMap<String, LocaleColumn *> &r_column_of_field, bool p_replace);
-	// The line of every key row in CSV text (key cells in row order), for validate().
-	static LocalVector<int> _get_csv_key_lines(const String &p_text, const String &p_delimiter);
 	Error _load_rows(const Array &p_rows);
 	Array _get_rows() const;
 	Error _read_binary(const Ref<FileAccess> &p_file, const String &p_path);
@@ -203,13 +201,26 @@ public:
 	// (with the same context) gives ERR_INVALID_DATA and changes nothing.
 	Error set_from_data_table(const Ref<DataTable> &p_table);
 
-	// Missing translations (EMPTY_REQUIRED), keys defined twice in the loaded text (DUPLICATE_KEY) and locales that
-	// are not standard locale codes (INVALID_LOCALE). Catalogs loaded from a text file get line numbers.
-	Ref<DataTableValidation> validate(const Ref<DataTableValidationOptions> &p_options = Ref<DataTableValidationOptions>()) const;
+	// Keys defined twice in the loaded text, locales that are not standard locale codes and, with `p_missing_translations`,
+	// missing translations. ERR_INVALID_DATA with the first problem as message and every problem as a warning.
+	// A catalog loaded from a text file gives the line of the first problem as error line and the line in every warning; without a
+	// file, or when the key is no longer in it, the line is 0.
+	Ref<DataResult> validate(bool p_missing_translations = true) const;
 
-	// CSV text without options uses the delimiter (`,`, `;` or tab) found in its header row.
-	Error load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>());
-	String to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format = Ref<Resource>()) const;
+	// The text formats of a catalog. The numbers are the ones of the removed `Format` enum of the old text serializer.
+	enum TextFormat {
+		TEXT_FORMAT_JSON = 0,
+		TEXT_FORMAT_INI = 1,
+		TEXT_FORMAT_CSV = 2,
+		TEXT_FORMAT_XML = 3,
+		TEXT_FORMAT_TOML = 4,
+		TEXT_FORMAT_YAML = 5,
+	};
+
+	// The text options are the Project Settings of the format. CSV text reads the delimiter (`,`, `;` or tab) found in its
+	// header row and writes the delimiter of the Project Settings. TOML and YAML need their module (ERR_UNAVAILABLE without).
+	Error load_from_text(const String &p_text, TextFormat p_format);
+	String to_text(TextFormat p_format) const;
 	Error load_from_file(const String &p_path);
 	Error save_to_file(const String &p_path);
 
@@ -290,3 +301,5 @@ public:
 	// Also the text formats, so catalogs edited in the editor save back to their file.
 	virtual bool recognize_path(const Ref<Resource> &p_resource, const String &p_path) const override;
 };
+
+VARIANT_ENUM_CAST(LocalizationCatalog::TextFormat);

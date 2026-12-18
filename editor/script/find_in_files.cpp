@@ -35,6 +35,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -1354,7 +1355,7 @@ void FindInFilesResultsPanel::_apply_replaces_in_file(const String &p_fpath, con
 
 		Ref<Resource> res = ResourceCache::get_ref(p_fpath);
 		if (res.is_valid()) {
-			res->reload_from_file();
+			EditorDataDocument::reload_from_disk(res); // Truely (#879): JSON keeps the layout of its text.
 		}
 
 		EditorFileSystem::get_singleton()->update_file(p_fpath);

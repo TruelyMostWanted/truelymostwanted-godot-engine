@@ -35,6 +35,9 @@ TEST_FORCE_LINK(test_text_edit)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/input/input_map.h"
+#include "core/math/random_pcg.h"
+#include "core/object/callable_mp.h"
+#include "scene/gui/code_edit.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/scene_tree.h"
 #include "tests/display_server_mock.h"
@@ -8570,6 +8573,266 @@ TEST_CASE("[SceneTree][TextEdit] gutters") {
 	SIGNAL_UNWATCH(text_edit, "gutter_clicked");
 	SIGNAL_UNWATCH(text_edit, "gutter_added");
 	SIGNAL_UNWATCH(text_edit, "gutter_removed");
+	memdelete(text_edit);
+}
+
+// Updates the wrapping width and the scroll bars, they depend on each other.
+static void update_text_edit_layout(TextEdit *p_text_edit) {
+	const Size2 size = p_text_edit->get_size();
+	p_text_edit->set_size(size + Size2(1, 0));
+	p_text_edit->set_size(size);
+}
+
+// Large texts without line wrapping lay out their lines on demand, short texts lay out every line at once.
+// Compares a large text with the same lines in short texts.
+static void check_large_text(CodeEdit *p_text_edit, int p_hidden_line_count = 0, const Callable &p_inline_object_parser = Callable()) {
+	constexpr int PART_SIZE = 1000;
+	const int line_count = p_text_edit->get_line_count();
+	REQUIRE(line_count > PART_SIZE * 2);
+
+	CodeEdit *part = memnew(CodeEdit);
+	SceneTree::get_singleton()->get_root()->add_child(part);
+	part->set_size(p_text_edit->get_size());
+	part->set_layout_direction(p_text_edit->get_layout_direction());
+	part->set_inline_object_handlers(p_inline_object_parser, Callable(), Callable());
+	part->set_tab_size(p_text_edit->get_tab_size());
+	part->add_theme_font_size_override("font_size", p_text_edit->get_theme_font_size("font_size"));
+	part->set_line_wrapping_mode(p_text_edit->get_line_wrapping_mode());
+
+	update_text_edit_layout(p_text_edit);
+
+	// Read the values of the whole text first, reading single lines lays them out.
+	const int total_visible_line_count = p_text_edit->get_total_visible_line_count();
+	const int line_height = p_text_edit->get_line_height();
+
+	int expected_visible_line_count = 0;
+	int expected_line_height = 0;
+	int expected_max_width = 0;
+	int wrong_wrap_counts = 0;
+	int wrong_widths = 0;
+	int wrong_wrapped_texts = 0;
+	int wrong_rects = 0;
+	for (int from = 0; from < line_count; from += PART_SIZE) {
+		const int to = MIN(from + PART_SIZE, line_count);
+		PackedStringArray lines;
+		for (int i = from; i < to; i++) {
+			lines.push_back(p_text_edit->get_line(i));
+		}
+		part->set_text(String("\n").join(lines));
+		REQUIRE(part->get_line_count() == to - from);
+		update_text_edit_layout(part);
+
+		expected_visible_line_count += part->get_total_visible_line_count();
+		expected_line_height = MAX(expected_line_height, part->get_line_height());
+		for (int i = from; i < to; i++) {
+			const int part_line = i - from;
+			expected_max_width = MAX(expected_max_width, part->get_line_width(part_line));
+			wrong_wrap_counts += p_text_edit->get_line_wrap_count(i) != part->get_line_wrap_count(part_line);
+			wrong_widths += p_text_edit->get_line_width(i) != part->get_line_width(part_line);
+			wrong_widths += p_text_edit->get_line_width(i, 0) != part->get_line_width(part_line, 0);
+			wrong_wrapped_texts += p_text_edit->get_line_wrapped_text(i) != part->get_line_wrapped_text(part_line);
+		}
+
+		// Positions in the viewport.
+		if (p_hidden_line_count == 0 && to - from == PART_SIZE && part->get_line_height() == line_height) {
+			const int line = from + PART_SIZE / 2;
+			p_text_edit->set_line_as_first_visible(line);
+			part->set_line_as_first_visible(line - from);
+			p_text_edit->set_h_scroll(0);
+			part->set_h_scroll(0);
+			for (int i = 0; i < 5; i++) {
+				const int column = p_text_edit->get_line(line + i).length() / 2;
+				wrong_rects += p_text_edit->get_rect_at_line_column(line + i, column) != part->get_rect_at_line_column(line - from + i, column);
+				const Point2i pos = Point2i(40, line_height * i + line_height / 2);
+				wrong_rects += p_text_edit->get_line_column_at_pos(pos) != part->get_line_column_at_pos(pos) + Point2i(0, from);
+				wrong_rects += p_text_edit->get_word_at_pos(pos) != part->get_word_at_pos(pos);
+			}
+		}
+	}
+	memdelete(part);
+
+	CHECK(total_visible_line_count == expected_visible_line_count - p_hidden_line_count);
+	CHECK(line_height == expected_line_height);
+	CHECK(wrong_wrap_counts == 0);
+	CHECK(wrong_widths == 0);
+	CHECK(wrong_wrapped_texts == 0);
+	CHECK(wrong_rects == 0);
+
+	// All lines are laid out now.
+	CHECK(p_text_edit->get_total_visible_line_count() == total_visible_line_count);
+	CHECK(p_text_edit->get_line_height() == line_height);
+	if (p_hidden_line_count == 0 && p_text_edit->get_line_wrapping_mode() == TextEdit::LINE_WRAPPING_NONE) {
+		update_text_edit_layout(p_text_edit);
+		if (p_text_edit->get_h_scroll_bar()->is_visible()) {
+			CHECK(int(p_text_edit->get_h_scroll_bar()->get_max()) == expected_max_width);
+		} else {
+			CHECK(expected_max_width < p_text_edit->get_size().x);
+		}
+	}
+}
+
+static Array parse_large_text_objects(const String &p_text) {
+	Array objects;
+	const int column = p_text.find_char('X');
+	if (column > 0) {
+		Dictionary info;
+		info["column"] = column;
+		info["width_ratio"] = 1.5;
+		objects.push_back(info);
+	}
+	return objects;
+}
+
+TEST_CASE("[SceneTree][TextEdit] large text") {
+	const String characters = String::utf8("abc XYZ_09(){}\"'.,;:-+=/\\fi AV To \t\u00e4\u00f6\u00df\u00e9 ");
+	RandomPCG rng(899);
+	auto random_line = [&](bool p_plain) {
+		String line = String("\t").repeat(rng.rand(4));
+		const int length = rng.rand(60);
+		for (int i = 0; i < length; i++) {
+			line += characters[rng.rand(characters.length())];
+		}
+		if (!p_plain && rng.rand(50) == 0) {
+			line += String::utf8("\u65e5\u672c \u0416 \U0001f600");
+		}
+		if (!p_plain && rng.rand(50) == 0) {
+			line += String::chr(0x2028) + "second row";
+		}
+		return line;
+	};
+	auto random_text = [&](int p_line_count, bool p_plain) {
+		PackedStringArray lines;
+		for (int i = 0; i < p_line_count; i++) {
+			lines.push_back(random_line(p_plain));
+		}
+		return String("\n").join(lines);
+	};
+
+	CodeEdit *text_edit = memnew(CodeEdit);
+	SceneTree::get_singleton()->get_root()->add_child(text_edit);
+	text_edit->set_size(Size2(200, 200));
+
+	SUBCASE("[TextEdit] plain text") {
+		const String text = random_text(3000, true);
+		text_edit->set_text(text);
+		CHECK(text_edit->get_text() == text);
+		CHECK(text_edit->get_total_visible_line_count() == 3000);
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] longest line is known before the lines are read") {
+		const String longest_line = String("word ").repeat(50);
+		text_edit->set_text(random_text(1500, true) + "\n" + longest_line + "\n" + random_text(1500, true));
+		text_edit->set_size(Size2(201, 200));
+		const int scroll_max = text_edit->get_h_scroll_bar()->get_max();
+		CHECK(scroll_max == text_edit->get_line_width(1500));
+
+		// The scroll bars stay the same while scrolling.
+		const int v_scroll_max = text_edit->get_v_scroll_bar()->get_max();
+		for (int i = 0; i < 3000; i += 100) {
+			text_edit->set_line_as_first_visible(i);
+			text_edit->set_size(Size2(200 + i % 200, 200));
+			CHECK(text_edit->get_first_visible_line() == i);
+			text_edit->get_line_width(i);
+		}
+		text_edit->set_size(Size2(201, 200));
+		CHECK(int(text_edit->get_h_scroll_bar()->get_max()) == scroll_max);
+		CHECK(int(text_edit->get_v_scroll_bar()->get_max()) == v_scroll_max);
+
+		// Removing the longest line.
+		text_edit->remove_line_at(1500);
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] other scripts, line breaks and edits") {
+		const String text = random_text(3000, false);
+		text_edit->set_text(text);
+		check_large_text(text_edit);
+
+		text_edit->set_text(text);
+		text_edit->clear_undo_history();
+		for (int i = 0; i < 300; i++) {
+			const int line = rng.rand(text_edit->get_line_count());
+			const int column = rng.rand(text_edit->get_line(line).length() + 1);
+			switch (rng.rand(5)) {
+				case 0: {
+					text_edit->insert_text(random_text(1 + rng.rand(5), false), line, column);
+				} break;
+				case 1: {
+					const int to_line = MIN(line + (int)rng.rand(4), text_edit->get_line_count() - 1);
+					const int to_column = to_line == line ? text_edit->get_line(line).length() : rng.rand(text_edit->get_line(to_line).length() + 1);
+					text_edit->remove_text(line, column, to_line, to_column);
+				} break;
+				case 2: {
+					text_edit->set_line(line, random_line(false));
+				} break;
+				case 3: {
+					text_edit->set_caret_line(line);
+					text_edit->set_caret_column(column);
+					text_edit->insert_text_at_caret("typed");
+				} break;
+				case 4: {
+					text_edit->set_line_as_center_visible(line);
+				} break;
+			}
+		}
+		const String edited_text = text_edit->get_text();
+		check_large_text(text_edit);
+
+		while (text_edit->has_undo()) {
+			text_edit->undo();
+		}
+		CHECK(text_edit->get_text() == text);
+		check_large_text(text_edit);
+		while (text_edit->has_redo()) {
+			text_edit->redo();
+		}
+		CHECK(text_edit->get_text() == edited_text);
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] settings") {
+		text_edit->set_text(random_text(2500, false));
+		text_edit->set_tab_size(7);
+		check_large_text(text_edit);
+		text_edit->add_theme_font_size_override("font_size", 27);
+		check_large_text(text_edit);
+		text_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_BOUNDARY);
+		check_large_text(text_edit);
+		text_edit->set_line_wrapping_mode(TextEdit::LINE_WRAPPING_NONE);
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] inline objects") {
+		const Callable parser = callable_mp_static(&parse_large_text_objects);
+		text_edit->set_inline_object_handlers(parser, Callable(), Callable());
+		text_edit->set_text(random_text(2500, true));
+		check_large_text(text_edit, 0, parser);
+		text_edit->add_theme_font_size_override("font_size", 27);
+		check_large_text(text_edit, 0, parser);
+	}
+
+	SUBCASE("[TextEdit] right-to-left layout") {
+		text_edit->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		text_edit->set_text(random_text(2500, true));
+		check_large_text(text_edit);
+	}
+
+	SUBCASE("[TextEdit] folded lines") {
+		text_edit->set_line_folding_enabled(true);
+		PackedStringArray lines;
+		for (int i = 0; i < 2500; i++) {
+			lines.push_back(i % 10 == 0 ? String("block") : String("\tline ") + itos(i));
+		}
+		text_edit->set_text(String("\n").join(lines));
+		for (int i = 0; i < 100; i++) {
+			text_edit->fold_line(i * 20);
+		}
+		check_large_text(text_edit, 900);
+		text_edit->unfold_all_lines();
+		check_large_text(text_edit);
+	}
+
 	memdelete(text_edit);
 }
 

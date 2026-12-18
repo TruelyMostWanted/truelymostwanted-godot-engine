@@ -37,7 +37,7 @@ TEST_FORCE_LINK(test_settings_float_precision)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"

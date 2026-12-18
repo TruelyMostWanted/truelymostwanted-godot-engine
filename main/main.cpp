@@ -96,6 +96,7 @@
 #include "servers/rendering/rendering_server_default.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/window_settings_server.h"
+#include "servers/subtitle/subtitle_server.h"
 #include "servers/text/text_server.h"
 #include "servers/text/text_server_dummy.h"
 #include "servers/user_values/user_values_server.h"
@@ -351,15 +352,6 @@ static String get_full_version_string() {
 	return String(GODOT_VERSION_FULL_BUILD) + hash;
 }
 
-// Truely: the startup header shows the Godot base without the build name ("truely"), which the Truely version already says.
-static String get_header_version_string() {
-	String hash = String(GODOT_VERSION_HASH);
-	if (!hash.is_empty()) {
-		hash = "." + hash.left(9);
-	}
-	return String(GODOT_VERSION_FULL_CONFIG) + hash;
-}
-
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 static Vector<String> get_files_with_extension(const String &p_root, const String &p_extension) {
 	Vector<String> paths;
@@ -417,19 +409,19 @@ void finalize_theme_db() {
 #endif
 
 void Main::print_header(bool p_rich) {
+	// Truely: the version label first, e.g. "Truely 0.3.3 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
+	String header = truely_version_label();
+	if (!String(GODOT_VERSION_HASH).is_empty()) {
+		header += " [" + String(GODOT_VERSION_HASH).left(9) + "]";
+	}
 	if (GODOT_VERSION_TIMESTAMP > 0) {
 		// Version timestamp available.
-		if (p_rich) {
-			Engine::get_singleton()->print_header_rich(String(TRUELY_VERSION_FULL_NAME " - ") + "\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_header_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
-		} else {
-			Engine::get_singleton()->print_header(String(TRUELY_VERSION_FULL_NAME " - ") + String(GODOT_VERSION_NAME) + " v" + get_header_version_string() + " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC) - " + String(GODOT_VERSION_WEBSITE));
-		}
+		header += " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC)";
+	}
+	if (p_rich) {
+		Engine::get_singleton()->print_header_rich(header + " - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
 	} else {
-		if (p_rich) {
-			Engine::get_singleton()->print_header_rich(String(TRUELY_VERSION_FULL_NAME " - ") + "\u001b[38;5;39m" + String(GODOT_VERSION_NAME) + "\u001b[0m v" + get_header_version_string() + " - \u001b[4m" + String(GODOT_VERSION_WEBSITE));
-		} else {
-			Engine::get_singleton()->print_header(String(TRUELY_VERSION_FULL_NAME " - ") + String(GODOT_VERSION_NAME) + " v" + get_header_version_string() + " - " + String(GODOT_VERSION_WEBSITE));
-		}
+		Engine::get_singleton()->print_header(header + " - " + String(GODOT_VERSION_WEBSITE));
 	}
 }
 
@@ -2170,6 +2162,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif // DEBUG_ENABLED
 
 	OS::get_singleton()->_in_editor = editor;
+	// Settings can name a `.tres` resource (catalog manifests): the text loader must exist while project.godot is parsed.
+	register_text_resource_loader();
 	if (globals->setup(project_path, main_pack, false, editor) == OK) {
 #ifdef TOOLS_ENABLED
 		found_project = true;
@@ -3164,6 +3158,7 @@ error:
 
 	unregister_core_driver_types();
 	unregister_core_extensions();
+	unregister_text_resource_loader();
 
 	memdelete(engine);
 	engine = nullptr;
@@ -3959,6 +3954,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 	// After the scene types and modules: `.tres` catalogs and the TOML/YAML formats can be loaded.
 	TextLocalizationServer::get_singleton()->load_project_catalogs();
 	ResourceLocalizationServer::get_singleton()->load_project_catalogs();
+	// Same reason: the speakers file is usually a `.tres`.
+	SubtitleServer::get_singleton()->load_project_speakers();
 
 #ifdef TOOLS_ENABLED
 	ClassDB::set_current_api(ClassDB::API_EDITOR);

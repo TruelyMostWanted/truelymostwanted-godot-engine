@@ -36,8 +36,8 @@
 #include "scene/resources/syntax_highlighter.h"
 
 // Runtime syntax highlighters of the data formats (#584). The rules of a format live here (JSON, INI, CSV, XML) or in
-// the module of the format (YAML, TOML); the colors come from the owner: DataEdit takes them from its theme, the
-// editor highlighters from the editor settings.
+// the module of the format (YAML, TOML); the colors come from the owner: the
+// editor highlighters take them from the editor settings.
 class DataSyntaxHighlighter : public SyntaxHighlighter {
 	GDCLASS(DataSyntaxHighlighter, SyntaxHighlighter)
 

@@ -98,9 +98,7 @@ private:
 
 	// The input (copied: the view may change while the scan runs).
 	String path;
-	Ref<SerializerOptions> options;
-	Ref<Resource> text_format;
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	Ref<DataTableReader> reader; // The index pass reads with the reader of the view; a view pass opens its own.
 	int column_count = 0;
 	int sort_column = -1;
@@ -212,13 +210,12 @@ public:
 
 private:
 	String path;
-	Ref<SerializerOptions> options;
-	Ref<Resource> text_format;
-	Ref<DataTableSchema> schema;
+	Ref<DataLayout> layout;
 	Ref<DataTableReader> reader; // The page reader, main thread (the indexing scan uses it while the state is STATE_INDEXING).
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
+	bool read_only = false; // A text file (CSV, JSON): paged, sorted, filtered and searched, never edited or saved.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
 	int32_t source_rows = 0; // The rows of the file.
@@ -282,16 +279,18 @@ public:
 	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
 	static int64_t estimate_table_bytes(const String &p_path);
 	// Whether a file of this format is paged: CSV and the other text records, and the binary rows layout.
-	static bool is_pageable(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static bool is_pageable(const String &p_path);
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
-	static bool needs_view(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>());
+	static bool needs_view(const String &p_path);
 
 	// Opens the file; the indexing runs in the background (state_changed). ERR_UNAVAILABLE: the format is not pageable (read
 	// the table whole). Errors of the file are the error code.
-	Error open(const String &p_path, const Ref<SerializerOptions> &p_options = Ref<SerializerOptions>(), const Ref<DataTableSchema> &p_schema = Ref<DataTableSchema>(), const Ref<Resource> &p_text_format = Ref<Resource>());
+	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
+	// True for a CSV or JSON file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
+	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
 	float get_progress() const;
 	// Stops a running scan (an indexing pass closes the view).
@@ -329,7 +328,7 @@ public:
 	int insert_row(int p_page_row, const Dictionary &p_values = Dictionary());
 	// Removes rows of the page; returns their row ids.
 	PackedInt32Array remove_rows(const PackedInt32Array &p_page_rows);
-	// Removes rows by row id, on a page or not (C++: the undo history of the Data Tables dock); returns the ids removed.
+	// Removes rows by row id, on a page or not (C++: the undo history of the Tables dock); returns the ids removed.
 	PackedInt32Array remove_row_ids(const PackedInt32Array &p_row_ids);
 	// The same by row id (the operations of an undo history): any row of the view, on a page or not.
 	Error set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present = true);
