@@ -81,6 +81,10 @@ public:
 	static bool is_enum_property(const PropertyInfo &p_info);
 	// The names and values of an enum property (enum hint or enum class), or false.
 	static bool get_enum_values(const PropertyInfo &p_info, Dictionary &r_values);
+	// The same values by get_enum_key() of their name, for the cells of a table; empty if the property is no enum.
+	static Dictionary get_enum_cell_values(const PropertyInfo &p_info);
+	// Lower case without spaces, underscores and dashes: "TWO_HANDED", "TwoHanded" and "Two Handed" are the same enum name.
+	static String get_enum_key(const String &p_name);
 
 	// Type names.
 	static bool is_resource_type(const String &p_type);
