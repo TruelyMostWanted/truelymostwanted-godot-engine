@@ -30,6 +30,10 @@
 
 #pragma once
 
+// The `.tres`/`.escn` loader. Main calls it before `project.godot` is parsed, so settings can name text resources;
+// register_scene_types() calls it again (no effect when registered).
+void register_text_resource_loader();
+void unregister_text_resource_loader();
 void register_scene_types();
 void unregister_scene_types();
 void register_scene_singletons();

@@ -2171,6 +2171,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif // DEBUG_ENABLED
 
 	OS::get_singleton()->_in_editor = editor;
+	// Settings can name a `.tres` resource (catalog manifests): the text loader must exist while project.godot is parsed.
+	register_text_resource_loader();
 	if (globals->setup(project_path, main_pack, false, editor) == OK) {
 #ifdef TOOLS_ENABLED
 		found_project = true;
@@ -3165,6 +3167,7 @@ error:
 
 	unregister_core_driver_types();
 	unregister_core_extensions();
+	unregister_text_resource_loader();
 
 	memdelete(engine);
 	engine = nullptr;
