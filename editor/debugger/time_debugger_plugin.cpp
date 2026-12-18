@@ -195,6 +195,8 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 			item->set_tooltip_text(column, item->get_text(column));
 		}
 	}
+	// The countdown (for example "10300.95 s") must not be cut; the minimum width stays the lower limit.
+	timers->set_column_clip_content(1, false);
 	updating = false;
 	_update_controls();
 }
