@@ -32,7 +32,6 @@
 
 #include "core/io/file_access.h"
 #include "core/io/text_file.h"
-#include "core/templates/hash_set.h"
 #include "core/templates/pair.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/editor_data_document.h"
@@ -57,16 +56,18 @@ String FileDataInspectorPlugin::format_size(int64_t p_bytes) {
 }
 
 // The lists of a value: an Array, or the Arrays among the values of a Dictionary.
-static void _collect_lists(const Variant &p_value, Vector<Array> &r_lists) {
+// The lists of records, also below nested objects (XML elements, YAML and TOML sections); `r_values` counts the plain values
+// of a file without a list.
+static void _collect_lists(const Variant &p_value, Vector<Array> &r_lists, int &r_values, int p_depth = 0) {
 	if (p_value.get_type() == Variant::ARRAY) {
 		r_lists.push_back(p_value);
-	} else if (p_value.get_type() == Variant::DICTIONARY) {
+	} else if (p_value.get_type() == Variant::DICTIONARY && p_depth < 16) {
 		const Dictionary dictionary = p_value;
 		for (const Variant &key : dictionary.get_key_list()) {
-			if (dictionary[key].get_type() == Variant::ARRAY) {
-				r_lists.push_back(dictionary[key]);
-			}
+			_collect_lists(dictionary[key], r_lists, r_values, p_depth + 1);
 		}
+	} else if (p_value.get_type() != Variant::DICTIONARY) {
+		r_values++;
 	}
 }
 
@@ -75,7 +76,8 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	summary.file_name = p_path.get_file();
 	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
 	summary.format = format.is_valid() && p_path.get_extension().to_lower() != "tsv" ? format->get_format_name() : p_path.get_extension().to_upper();
-	summary.size = format_size(FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : int64_t(p_unsaved_text.utf8().length()));
+	const int64_t bytes = FileAccess::exists(p_path) ? int64_t(FileAccess::get_size(p_path)) : int64_t(p_unsaved_text.utf8().length());
+	summary.size = format_size(bytes);
 	const String layout = p_path.get_basename() + "_data_layout." + p_path.get_extension();
 	if (FileAccess::exists(layout)) {
 		summary.layout = layout.get_file();
@@ -88,6 +90,10 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 			serializer = &candidate;
 			break;
 		}
+	}
+	if (bytes > EditorDataDocument::get_max_file_size()) {
+		summary.content = TTR("Too large for a preview.") + " " + EditorDataDocument::get_too_large_hint(); // Not read: it would block the editor.
+		return summary;
 	}
 	if (!p_unsaved && EditorDataDocument::is_not_utf8(p_path)) {
 		summary.content = vformat(TTR("\"%s\" is not valid UTF-8."), p_path); // Said once, not for every wrong byte.
@@ -109,21 +115,22 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 	}
 	summary.ok = true;
 	Vector<Array> lists;
-	_collect_lists(result->get_value(), lists);
-	HashSet<String> names;
+	int values = 0;
+	_collect_lists(result->get_value(), lists, values);
 	int records = 0;
 	for (const Array &list : lists) {
 		records += list.size();
-		for (int i = 0; i < list.size() && names.size() < 1000; i++) {
-			if (list[i].get_type() == Variant::DICTIONARY) {
-				for (const Variant &key : Dictionary(list[i]).get_key_list()) {
-					names.insert(String(key));
-				}
-			}
-		}
 	}
 	summary.record_count = records;
-	summary.content = vformat(TTRN("%d list", "%d lists", lists.size()), lists.size()) + String(U" · ") + vformat(TTRN("%d record", "%d records", records), records) + String(U" · ") + vformat(TTRN("%d name", "%d names", names.size()), names.size());
+	// Short, so the Inspector does not cut it: `3 records`, `2 lists · 5 records`, `4 values` (#879).
+	if (lists.is_empty()) {
+		summary.content = vformat(TTRN("%d value", "%d values", values), values);
+	} else {
+		summary.content = vformat(TTRN("%d record", "%d records", records), records);
+		if (lists.size() > 1) {
+			summary.content = vformat(TTRN("%d list", "%d lists", lists.size()), lists.size()) + String(U" · ") + summary.content;
+		}
+	}
 	if (lists.is_empty() || lists[0].is_empty() || lists[0][0].get_type() != Variant::DICTIONARY) {
 		return summary;
 	}

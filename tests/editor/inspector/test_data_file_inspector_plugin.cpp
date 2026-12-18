@@ -34,7 +34,10 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
@@ -50,6 +53,7 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
 
@@ -114,6 +118,11 @@ TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: re
 		const FileDataInspectorPlugin::Summary summary = FileDataInspectorPlugin::summarize("data." + ending, EditorDataDocument::get_text_of(file.ptr()), true);
 		CHECK(summary.ok);
 		CHECK(summary.format == file->get_class());
+		if (file == xml || file == json || file == data_csv) {
+			// The records also below nested elements: never "0 lists · 0 records" for XML (#879).
+			CHECK_MESSAGE(summary.record_count == 2, summary.content);
+			CHECK_MESSAGE(summary.content == "2 records", summary.content);
+		}
 		Control *view = FileDataInspectorPlugin::create_preview(summary);
 		int buttons = 0;
 		collect_buttons(view, buttons);
@@ -142,6 +151,28 @@ TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: re
 	CHECK_FALSE(EditorDataDocument::can_open_automatically(cfg));
 	// JSON: a tree too, but table-shaped data opens in the Tables dock.
 	CHECK_FALSE(FileDataTreeDock::can_open_automatically(json.ptr()));
+}
+
+TEST_CASE("[FileDataInspectorPlugin] A file above the size limit of the docks is not read and says why (#879)") {
+	const String path = TestUtils::get_temp_path("inspector_too_large.json");
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant previous = settings->has_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE) ? settings->get_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE) : Variant();
+	settings->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, 1);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[");
+		for (int i = 0; i < 120000; i++) { // 1.3 MB
+			file->store_string("{\"id\": 1},");
+		}
+		file->store_string("{\"id\": 1}]");
+	}
+	const FileDataInspectorPlugin::Summary summary = FileDataInspectorPlugin::summarize(path);
+	CHECK_FALSE(summary.ok);
+	CHECK(summary.record_count == 0);
+	CHECK_MESSAGE(summary.content.contains(EditorDataDocument::SETTING_MAX_FILE_SIZE), summary.content);
+	settings->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, previous); // Null removes it again.
+	DirAccess::remove_absolute(path);
 }
 
 TEST_CASE("[FileDataTable] find() cost on large files") {
