@@ -151,6 +151,9 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 		}
 		item->set_text(3, vformat("x%s", String::num(double(entry["scale"]))));
 		item->set_text(4, bool(entry["paused"]) ? TTR("Paused") : String());
+		for (int column = 1; column < clocks->get_columns(); column++) {
+			item->set_text_overrun_behavior(column, TextServer::OVERRUN_NO_TRIMMING);
+		}
 		if (builtin) {
 			item->set_custom_color(0, gray);
 		}
@@ -191,12 +194,13 @@ void TimeDebuggerPanel::set_state(const Array &p_clocks, const StringName &p_sel
 		item->set_text(0, name.is_empty() ? TTR("(unnamed)") : name);
 		item->set_text(1, vformat("%s s", String::num(double(entry["left"]), 2)));
 		item->set_text(2, !bool(entry["running"]) ? TTR("Stopped") : (bool(entry["paused"]) ? TTR("Paused") : TTR("Running")));
+		// A tree column only grows with its text when the cell does not trim it ("10300.95 s" must stay whole).
+		item->set_text_overrun_behavior(1, TextServer::OVERRUN_NO_TRIMMING);
+		item->set_text_overrun_behavior(2, TextServer::OVERRUN_NO_TRIMMING);
 		for (int column = 0; column < timers->get_columns(); column++) {
 			item->set_tooltip_text(column, item->get_text(column));
 		}
 	}
-	// The countdown (for example "10300.95 s") must not be cut; the minimum width stays the lower limit.
-	timers->set_column_clip_content(1, false);
 	updating = false;
 	_update_controls();
 }
@@ -347,7 +351,7 @@ TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session
 	clocks->set_column_custom_minimum_width(3, 90 * EDSCALE);
 	clocks->set_column_custom_minimum_width(4, 70 * EDSCALE);
 	for (int column = 0; column < clocks->get_columns(); column++) {
-		clocks->set_column_clip_content(column, true);
+		clocks->set_column_clip_content(column, column == 0);
 	}
 	clocks->set_hide_root(true);
 	clocks->set_select_mode(Tree::SELECT_ROW);
@@ -371,7 +375,7 @@ TimeDebuggerPanel::TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session
 	timers->set_h_size_flags(SIZE_EXPAND_FILL);
 	timers->set_v_size_flags(SIZE_EXPAND_FILL);
 	for (int column = 0; column < timers->get_columns(); column++) {
-		timers->set_column_clip_content(column, true);
+		timers->set_column_clip_content(column, column == 0);
 	}
 	timers->set_column_custom_minimum_width(0, 100 * EDSCALE);
 	split->add_child(timers);
