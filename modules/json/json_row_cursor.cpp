@@ -51,6 +51,7 @@ class JSONRowCursor : public DataTableRowCursor {
 	bool has_pending = false;
 	// A row of a streamed list is read as entries, not as a Dictionary (JSONReader::read_row_entries()).
 	LocalVector<JSONReader::RowEntry> pending_entries;
+	LocalVector<char> pending_texts;
 	bool pending_row = false;
 	bool pending_end = false;
 
@@ -112,7 +113,7 @@ class JSONRowCursor : public DataTableRowCursor {
 		if (held) {
 			pending = row < held_rows.size() ? held_rows[row] : Variant();
 		} else {
-			const int kind = reader->read_row_entries(pending_entries, pending);
+			const int kind = reader->read_row_entries(pending_entries, pending, &pending_texts);
 			pending_row = kind == 1;
 			if (kind == 0 || (kind == 2 && pending.get_type() == Variant::NIL)) {
 				pending = Variant();
@@ -215,8 +216,16 @@ public:
 			r_sink.add_row();
 			for (const JSONReader::RowEntry &entry : pending_entries) {
 				// A null is an absent cell, as in every table file.
-				if (entry.value.get_type() != Variant::NIL) {
-					r_sink.set_cell(_column(*entry.name), entry.value);
+				if (!entry.is_text && entry.value.get_type() == Variant::NIL) {
+					continue;
+				}
+				if (*entry.column < 0) {
+					*entry.column = _column(*entry.name);
+				}
+				if (entry.is_text) {
+					r_sink.set_text(*entry.column, pending_texts.ptr() + entry.text_start, entry.text_length);
+				} else {
+					r_sink.set_cell(*entry.column, entry.value);
 				}
 			}
 			row++;

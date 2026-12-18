@@ -67,6 +67,8 @@ public:
 	// False (nothing added) if the column would exceed 4 GiB.
 	bool append(const char *p_utf8, uint32_t p_length);
 	bool append(const String &p_text);
+	// The rows of another column at the end.
+	void append_rows(const StringColumn &p_rows);
 	// Empty rows.
 	void insert_rows(uint32_t p_at, uint32_t p_count);
 	void remove_rows(uint32_t p_at, uint32_t p_count);

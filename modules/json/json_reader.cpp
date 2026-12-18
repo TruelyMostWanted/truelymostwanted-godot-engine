@@ -324,11 +324,11 @@ bool JSONReader::_parse_string(String &r_string) {
 	return true;
 }
 
-// A number that lies in the chunk with a character after it, read from the bytes: an integer of up to 18 digits, or a decimal
-// read by String::to_float() as before. Takes nothing when the number is odd or the chunk ends in it.
-bool JSONReader::_parse_number_fast(Variant &r_value) {
-	const uint8_t *base = window.chunk.ptr() + window.chunk_position;
-	const int available = window.chunk_length - window.chunk_position;
+// A number with a character after it, read from the bytes: an integer of up to 18 digits, or a decimal
+// read by String::to_float() as before. False when the number is odd or the bytes end in it.
+bool JSONReader::_scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value) {
+	const uint8_t *base = p_bytes;
+	const int available = p_available;
 	int i = 0;
 	const bool negative = available > 0 && base[0] == '-';
 	if (negative) {
@@ -388,8 +388,17 @@ bool JSONReader::_parse_number_fast(Variant &r_value) {
 	} else {
 		return false;
 	}
-	window.chunk_position += i;
-	column += i;
+	r_length = i;
+	return true;
+}
+
+bool JSONReader::_parse_number_fast(Variant &r_value) {
+	int length = 0;
+	if (!_scan_number(window.chunk.ptr() + window.chunk_position, window.chunk_length - window.chunk_position, length, r_value)) {
+		return false;
+	}
+	window.chunk_position += length;
+	column += length;
 	return true;
 }
 
@@ -869,11 +878,132 @@ Variant JSONReader::read_record() {
 	return value;
 }
 
+// An entry with a plain value (a text without escapes, a number, true, false, null) that lies in the chunk with the `,` or
+// `}` after it: returns that character. Takes nothing and returns 0 otherwise, the general path reads the entry then (and
+// reports what is wrong with it).
+int JSONReader::_take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<char> &r_texts) {
+	const uint8_t *start = window.chunk.ptr() + window.chunk_position;
+	const uint8_t *end = window.chunk.ptr() + window.chunk_length;
+	const uint8_t *at = start;
+	const uint8_t *line_start = start;
+	int lines = 0;
+	int continuation = 0; // Bytes of the last line that are no character of their own.
+	const auto skip_space = [&]() {
+		while (at < end && (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n')) {
+			if (*at++ == '\n') {
+				lines++;
+				line_start = at;
+				continuation = 0;
+			}
+		}
+		return at < end;
+	};
+	// From the opening quote to behind the closing one.
+	const auto take_text = [&](const uint8_t *&r_bytes, int &r_length) {
+		r_bytes = ++at;
+		while (at < end && *at != '"') {
+			if (*at < 0x20 || *at == '\\') {
+				return false;
+			}
+			continuation += (*at & 0xC0) == 0x80;
+			at++;
+		}
+		r_length = int(at - r_bytes);
+		return at++ < end;
+	};
+	const auto take_word = [&](const char *p_word, int p_length) {
+		if (end - at < p_length || memcmp(at, p_word, p_length) != 0) {
+			return false;
+		}
+		at += p_length;
+		return true;
+	};
+
+	const uint8_t *key = nullptr;
+	int key_length = 0;
+	if (!skip_space() || *at != '"' || !take_text(key, key_length) || !skip_space() || *at != ':') {
+		return 0;
+	}
+	at++;
+	if (!skip_space()) {
+		return 0;
+	}
+	RowEntry row_entry;
+	const uint8_t *text = nullptr;
+	int length = 0;
+	switch (*at) {
+		case '"':
+			if (!take_text(text, length)) {
+				return 0;
+			}
+			row_entry.is_text = true;
+			break;
+		case 't':
+			if (!take_word("true", 4)) {
+				return 0;
+			}
+			row_entry.value = true;
+			break;
+		case 'f':
+			if (!take_word("false", 5)) {
+				return 0;
+			}
+			row_entry.value = false;
+			break;
+		case 'n':
+			if (!take_word("null", 4)) {
+				return 0;
+			}
+			break;
+		default:
+			if (!_scan_number(at, int(end - at), length, row_entry.value)) {
+				return 0;
+			}
+			at += length;
+			break;
+	}
+	if (window.get_position() + (at - start) - record_start > MAX_RECORD_SIZE || !skip_space() || (*at != ',' && *at != '}')) {
+		return 0;
+	}
+	const int delimiter = *at++;
+	KeyEntry *entry = _key_entry(key, key_length);
+	if (entry->stamp == row_stamp) {
+		return 0; // Twice in the object: with a warning.
+	}
+	entry->stamp = row_stamp;
+	entry->index = r_entries.size();
+	row_entry.name = &entry->name;
+	row_entry.column = &entry->column;
+	if (row_entry.is_text) {
+		row_entry.text_start = r_texts.size();
+		row_entry.text_length = length;
+		if (length > 0) {
+			r_texts.resize(row_entry.text_start + length);
+			memcpy(r_texts.ptr() + row_entry.text_start, text, length);
+		}
+	}
+	r_entries.push_back(std::move(row_entry));
+	window.chunk_position += int(at - start);
+	window.line += lines;
+	column = (lines > 0 ? 1 : column) + int(at - line_start) - continuation;
+	return delimiter;
+}
+
 // The object of a record into entries, with the checks and messages of the object case of _parse_value().
-bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries) {
+bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector<char> *r_texts) {
 	_next(); // The `{`.
 	bool first = true;
 	while (true) {
+		if (r_texts) {
+			const int delimiter = _take_plain_entry(r_entries, *r_texts);
+			if (delimiter == '}') {
+				return true;
+			}
+			if (delimiter == ',') {
+				first = false;
+				continue;
+			}
+		}
 		if (!_skip_space()) {
 			return false;
 		}
@@ -913,11 +1043,13 @@ bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries) {
 		if (entry->stamp == row_stamp) {
 			_warn(vformat("The key \"%s\" is twice in one object, the last one wins.", entry->key));
 			r_entries[entry->index].value = value;
+			r_entries[entry->index].is_text = false;
 		} else {
 			entry->stamp = row_stamp;
 			entry->index = r_entries.size();
 			RowEntry row_entry;
 			row_entry.name = &entry->name;
+			row_entry.column = &entry->column;
 			row_entry.value = value;
 			r_entries.push_back(row_entry);
 		}
@@ -935,8 +1067,11 @@ bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries) {
 	}
 }
 
-int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other) {
+int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other, LocalVector<char> *r_texts) {
 	r_entries.clear();
+	if (r_texts) {
+		r_texts->clear();
+	}
 	r_other = Variant();
 	if (!opened || eof || error != OK || mode != MODE_LIST) {
 		return 0;
@@ -951,7 +1086,7 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 		return 0;
 	}
 	if (_peek() == '{') {
-		if (!_parse_row_object(r_entries)) {
+		if (!_parse_row_object(r_entries, r_texts)) {
 			return 0;
 		}
 		_advance_list(false);

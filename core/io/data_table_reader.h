@@ -34,6 +34,7 @@
 #include "core/io/data_layout_column.h"
 #include "core/io/data_table_codec.h"
 #include "core/object/ref_counted.h"
+#include "core/string/string_column.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
@@ -77,6 +78,36 @@ struct DataTableChunk {
 	void clear();
 };
 
+// The rows of one read_rows() step: the converted cells per reader column in the array of their type, as DataTable stores
+// them. A column whose cells have different or other types keeps them as Variants.
+struct DataTableRowBatch {
+	struct Cells {
+		// INT, FLOAT, BOOL or STRING: the array that holds the cells. NIL: `values`. VARIANT_MAX: no cell yet.
+		Variant::Type type = Variant::VARIANT_MAX;
+		LocalVector<int64_t> ints;
+		LocalVector<double> floats;
+		LocalVector<uint8_t> bools;
+		StringColumn texts;
+		LocalVector<Variant> values;
+		LocalVector<uint8_t> present; // One per row so far, also the size of the array in use.
+
+		bool is_typed() const { return type != Variant::NIL && type != Variant::VARIANT_MAX; }
+		Variant get(uint32_t p_row) const;
+		// Sets the cell of `p_row`, the last row so far or a later one.
+		void set(uint32_t p_row, const Variant &p_value);
+		void set_text(uint32_t p_row, const char *p_utf8, uint32_t p_length);
+		// Cuts the rows from `p_rows` on, or adds rows without a cell.
+		void resize(uint32_t p_rows);
+
+	private:
+		void _resize_cells(uint32_t p_rows);
+		// Ready for a cell of `p_type` in `p_row`: false if it goes into `values`.
+		bool _start(uint32_t p_row, Variant::Type p_type);
+	};
+	LocalVector<Cells> columns;
+	int rows = 0;
+};
+
 // Reads a table file row by row. BINARY, CSV and SQLite stream from the file (memory bounded by a row and the read
 // buffer); the other formats are parsed once and iterated. Not a Resource.
 class DataTableReader : public RefCounted {
@@ -111,9 +142,18 @@ class DataTableReader : public RefCounted {
 	// The absent cells of the columns of the last read_columns().
 	Vector<PackedInt64Array> page_absent;
 
+	class BatchSink; // The rows of a cursor into a DataTableRowBatch.
+
 	DataTableRowCursor *_open_cursor();
 	void _sync_columns();
 	Variant::Type _get_column_type(int p_column) const;
+	// The next row of the cursor into `r_sink`. A read error closes the reader.
+	Error _read_cursor_row(DataTableRowSink &r_sink);
+	// The cell as a cell of its column; false if it does not convert.
+	bool _convert_cell(int p_column, Variant &r_cell) const;
+	// The table column of each of the first `p_count` reader columns, added or retyped to its running type.
+	void _prepare_columns(const Ref<DataTable> &p_table, uint32_t p_count, LocalVector<int> &r_columns);
+	Error _read_batch(DataTableRowBatch &r_batch, int p_max_rows, uint64_t p_max_usec);
 	// The next row into `capture`, converted to the column types unless `p_convert` is false (skipped). A read error closes the
 	// reader.
 	Error _read_next(bool p_convert);

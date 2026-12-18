@@ -56,10 +56,15 @@ public:
 	static constexpr int64_t MAX_RECORD_SIZE = 16 * 1024 * 1024;
 	static constexpr int MAX_DEPTH = 512;
 
-	// One entry of a record read by read_row_entries(): the key (valid until the next read) and its value.
+	// One entry of a record read by read_row_entries(): the key (valid until the next read) and its value, or the place of
+	// its text in `r_texts`. `column` is for the caller: -1 until it sets it, kept for the key in the records that follow.
 	struct RowEntry {
 		const StringName *name = nullptr;
+		int *column = nullptr;
 		Variant value;
+		bool is_text = false;
+		uint32_t text_start = 0;
+		uint32_t text_length = 0;
 	};
 
 private:
@@ -93,6 +98,7 @@ private:
 		// The record that last had the key (RowEntries::stamp) and the place of its entry in the row.
 		uint32_t stamp = 0;
 		uint32_t index = 0;
+		int column = -1;
 	};
 	static constexpr uint32_t KEY_CACHE_SIZE = 64;
 	LocalVector<KeyEntry *> key_cache;
@@ -130,7 +136,9 @@ private:
 	bool _parse_string(String &r_string);
 	bool _parse_key(String &r_key);
 	KeyEntry *_key_entry(const uint8_t *p_bytes, int p_length);
-	bool _parse_row_object(LocalVector<RowEntry> &r_entries);
+	int _take_plain_entry(LocalVector<RowEntry> &r_entries, LocalVector<char> &r_texts);
+	bool _parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector<char> *r_texts);
+	static bool _scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value);
 	bool _parse_number_fast(Variant &r_value);
 	void _clear_keys();
 	bool _parse_number(Variant &r_value);
@@ -161,7 +169,8 @@ public:
 	// C++ (the JSON row cursor): the next record of a list without a Dictionary. An object gives its entries in the order of
 	// their first appearance, a repeated key keeping its place and its last value (a null stays as an entry): 1. Any other
 	// value is in `r_other`: 2. 0 at the end or on an error. The same warnings and errors as read_record().
-	int read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other);
+	// With `r_texts` the plain texts are bytes there (cleared first), not a String in the value.
+	int read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other, LocalVector<char> *r_texts = nullptr);
 	Array read_records(int p_count);
 	bool is_eof() const { return eof; }
 	// C++: inside a list of records (not a single value); the file size and the bytes read so far (request progress).

@@ -196,6 +196,25 @@ bool StringColumn::append(const String &p_text) {
 	return added;
 }
 
+void StringColumn::append_rows(const StringColumn &p_rows) {
+	const uint32_t rows = size();
+	const uint32_t count = p_rows.size();
+	const uint32_t start = bytes.size();
+	if (!ends.is_empty() || !p_rows.ends.is_empty() || uint64_t(start) + p_rows.bytes.size() >= UINT32_MAX) {
+		for (uint32_t row = 0; row < count; row++) {
+			if (!append(p_rows.get_ptr(row), p_rows.get_length(row))) {
+				append(nullptr, 0);
+			}
+		}
+		return;
+	}
+	_append_bytes(p_rows.bytes.ptr(), p_rows.bytes.size());
+	offsets.resize(rows + 1 + count);
+	for (uint32_t row = 1; row <= count; row++) {
+		offsets[rows + row] = start + p_rows.offsets[row];
+	}
+}
+
 void StringColumn::insert_rows(uint32_t p_at, uint32_t p_count) {
 	ERR_FAIL_COND(p_at > size());
 	if (ends.is_empty()) {
