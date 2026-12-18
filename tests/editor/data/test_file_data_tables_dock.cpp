@@ -762,6 +762,37 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes ne
 	CHECK(scope.dock->get_shown_table()->get_row_count() == 3);
 }
 
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file above the document limit, never \"No data file open\" (#879)") {
+	const String path = TestUtils::get_temp_path("tables_list_above_limit.csv");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("a,b\n" + String("1,2\n").repeat(300000)); // 1.1 MiB
+	}
+	const Variant document_limit = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", 1);
+	if (EditorDataDocument::is_above_document_limit(path)) { // Only with the csv module.
+		FileDataTablesDock *dock = memnew(FileDataTablesDock); // No file listed, as in the editor before the large file.
+		SceneTree::get_singleton()->get_root()->add_child(dock);
+		DockScope::flush();
+		CHECK(dock->get_files_empty_text().contains("No data file open"));
+		Ref<TextFile> csv;
+		csv.instantiate();
+		csv->set_path_cache(path);
+		dock->show_opened_elsewhere(csv);
+		DockScope::flush();
+		CHECK_MESSAGE(dock->get_files_empty_text().contains("tables_list_above_limit.csv"), dock->get_files_empty_text());
+		CHECK_FALSE(dock->get_files_empty_text().contains("No data file open"));
+		memdelete(dock);
+		DockScope::flush();
+		if (EditorCommandPalette::get_singleton()) {
+			memdelete(EditorCommandPalette::get_singleton());
+		}
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/document_limit_mb", document_limit);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] One DataLayout shared by two files: Change Type reaches both, a Script tab save saves it (#873)") {
 	const String a_path = TestUtils::get_temp_path("tables_dock_shared_a.json");
 	const String b_path = TestUtils::get_temp_path("tables_dock_shared_b.json");

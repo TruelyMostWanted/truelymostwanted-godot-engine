@@ -695,7 +695,7 @@ void FileDataTreeDock::_update_status() {
 	status_label->set_text(text);
 	String note = file->notice;
 	if (note.is_empty() && editing) {
-		note = TTR("file locked in the script editor");
+		note = TTR("Locked while this file is open in the script editor.");
 	}
 	lock_label->set_text(note);
 }
@@ -1423,6 +1423,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	VBoxContainer *nodes_pane = memnew(VBoxContainer);
 	nodes_pane->set_theme_type_variation(SNAME("FileDataStack"));
 	nodes_pane->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	nodes_pane->set_stretch_ratio(2); // The tree of a file needs the room; the Files list holds a few names (#879).
 	left->add_child(nodes_pane);
 	nodes_head = memnew(PanelContainer);
 	nodes_pane->add_child(nodes_head);
@@ -1503,9 +1504,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	redo_button = _make_button(U"↷", TTR("Redo"));
 	redo_button->connect(SceneStringName(pressed), callable_mp(this, &FileDataTreeDock::_redo));
 	tools->add_child(redo_button);
-	Control *spacer = memnew(Control);
-	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	tools->add_child(spacer);
+	tools->add_child(memnew(VSeparator));
 	layout_button = memnew(MenuButton);
 	layout_button->set_text(TTR("Layout: none") + String(U" \u25BE"));
 	layout_button->set_tooltip_text(TTR("The DataLayout of the selected node. It gives the types of its attributes."));
@@ -1517,14 +1516,12 @@ FileDataTreeDock::FileDataTreeDock() {
 	layout_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTreeDock::_layout_menu_id_pressed));
 	tools->add_child(layout_button);
 
-	search_edit = memnew(LineEdit);
-	search_edit->set_placeholder(TTR("Search"));
+	// One toolbar row as in the Tables dock, the filter below it (#879).
+	search_edit = _make_filter(content_box);
+	search_edit->set_placeholder(TTR("Filter attributes"));
 	search_edit->set_tooltip_text(TTR("Shows the attributes whose name or value contains the text. Enter goes to the next node that has it."));
-	search_edit->set_clear_button_enabled(false);
-	search_edit->set_custom_minimum_size(Size2(120, 0) * EDSCALE);
 	search_edit->connect(SceneStringName(text_changed), callable_mp(this, &FileDataTreeDock::_search_changed));
 	search_edit->connect(SceneStringName(text_submitted), callable_mp(this, &FileDataTreeDock::_search_submitted));
-	tools->add_child(search_edit);
 
 	path_bar = memnew(PanelContainer);
 	content_box->add_child(path_bar);

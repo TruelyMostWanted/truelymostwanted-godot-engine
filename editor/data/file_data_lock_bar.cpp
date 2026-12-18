@@ -44,7 +44,8 @@ void FileDataLockBar::_update() {
 		return;
 	}
 	const String dock = String(document->get_edited_in());
-	note->set_text(dock.is_empty() ? TTR("Edited in a dock. Read-only here.") : vformat(TTR("Edited in the %s dock. Read-only here."), dock));
+	// Paired with the note of the docks, "Locked while this file is open in the script editor." (#879).
+	note->set_text(dock.is_empty() ? TTR("Locked while this file is edited in a dock. Switch to View Mode to edit it here.") : vformat(TTR("Locked while this file is edited in the %s dock. Switch to View Mode to edit it here."), dock));
 }
 
 void FileDataLockBar::_switch_pressed() {

@@ -36,7 +36,7 @@
 class Button;
 class Label;
 
-// The amber bar above a locked Script tab in Edit Mode (mock-up `modes.png`): "Edited in the Tree dock. Read-only here." and
+// The amber bar above a locked Script tab in Edit Mode (mock-up `modes.png`): "Locked while this file is edited in the Tree dock. ..." and
 // the button "Switch to View Mode". Hidden in View Mode.
 class FileDataLockBar : public PanelContainer {
 	GDCLASS(FileDataLockBar, PanelContainer);

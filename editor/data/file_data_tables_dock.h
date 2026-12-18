@@ -371,6 +371,7 @@ public:
 	Ref<FileDataTable> get_shown_table() const { return _get_table(); }
 	String get_status_text() const;
 	String get_empty_text() const;
+	String get_files_empty_text() const; // The text of the Files list while it lists no file.
 
 	FileDataTablesDock();
 	~FileDataTablesDock();

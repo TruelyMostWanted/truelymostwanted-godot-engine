@@ -1077,6 +1077,12 @@ void FileDataTablesDock::_update_files() {
 	const bool empty = open_files.is_empty();
 	files_tree->set_visible(!empty);
 	files_empty_label->set_visible(empty);
+	// A file above the document limit is not listed, but it is open: the list never says that no file is open (#879).
+	if (!elsewhere_path.is_empty() && EditorDataDocument::is_above_document_limit(elsewhere_path)) {
+		files_empty_label->set_text(vformat(TTR("%s is too large to show here."), elsewhere_path.get_file()));
+	} else {
+		files_empty_label->set_text(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table in the FileSystem dock."));
+	}
 }
 
 void FileDataTablesDock::_update_tables() {
@@ -1400,7 +1406,7 @@ void FileDataTablesDock::_update_status() {
 		right.push_back(vformat(TTRN("%d cell does not fit its type", "%d cells do not fit their type", issue_count), issue_count));
 	}
 	if (table.is_valid() && _is_edit_mode() && file->binary.is_null()) {
-		right.push_back(TTR("file locked in the script editor"));
+		right.push_back(TTR("Locked while this file is open in the script editor."));
 	}
 	status_issues_label->set_text(String(U" · ").join(right));
 }
@@ -2039,6 +2045,10 @@ String FileDataTablesDock::get_empty_text() const {
 	return empty_box->is_visible() ? empty_label->get_text() : String();
 }
 
+String FileDataTablesDock::get_files_empty_text() const {
+	return files_empty_label->is_visible() ? files_empty_label->get_text() : String();
+}
+
 // Build
 
 static Button *_make_button(const String &p_text, const String &p_tooltip) {
@@ -2206,7 +2216,10 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	notice_bar = _make_bar(p_right, SNAME("FileDataNoticeBar"));
 	notice_label = memnew(Label);
 	notice_label->set_theme_type_variation(SNAME("FileDataNoticeLabel"));
-	notice_label->set_clip_text(true);
+	// Wraps in a narrow dock instead of cutting the hint how to edit (#879).
+	notice_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	notice_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	notice_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	notice_bar->add_child(notice_label);
 
 	grid = memnew(FileDataTablesGrid);
@@ -2313,6 +2326,11 @@ void FileDataTablesDock::_apply_style() {
 	layout_button->set_icon_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	layout_button->set_expand_icon(false);
 	kind_icons.clear();
+	// Files and Tables share the height; each shows at least three whole rows (#879: Files showed about 2.5).
+	for (Tree *list : { (Tree *)files_tree, (Tree *)tables_tree }) {
+		const int row = list->get_theme_font(SceneStringName(font))->get_height(list->get_theme_font_size(SceneStringName(font_size))) + list->get_theme_constant(SNAME("v_separation")) + int(4 * EDSCALE);
+		list->set_custom_minimum_size(Size2(0, row * 3));
+	}
 	_queue_update(); // The kind icons.
 }
 
