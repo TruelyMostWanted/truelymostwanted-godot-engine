@@ -77,6 +77,7 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 STATIC_TEST_HELPER = re.compile(
     r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
 )
+THREADS_MACRO = re.compile(r"\bTHREADS_ENABLED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
@@ -194,10 +195,11 @@ def _conditional_lines(lines: list[str]) -> list[bool]:
     return inside
 
 
-def _unguarded_helper_findings(path: Path, code: str) -> list[str]:
-    """P32: a `static` helper outside every `#if` whose uses are all inside one (-Werror=unused-function when off)."""
+def _unguarded_helper_findings(path: Path, code: str, macro: re.Pattern[str] | None = None) -> list[str]:
+    """P32: a `static` helper outside every `#if` whose uses are all inside one (-Werror=unused-function when off).
+    With `macro` only the branches that need it count, so a use in the `#else` branch is fine."""
     lines = code.split("\n")
-    inside = _conditional_lines(lines)
+    inside = _guarded_lines(lines, macro) if macro else _conditional_lines(lines)
     findings = []
     for m in STATIC_TEST_HELPER.finditer(code):
         line = code.count("\n", 0, m.start(1))
@@ -548,6 +550,14 @@ def check(paths: list[Path]) -> list[str]:
                     findings.append(
                         f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
                     )
+        if path.suffix == ".cpp" and len(parts) > 1 and parts[0] != "tests":
+            # Outside the tests only helpers that this change adds: upstream files stay as they are.
+            added = _added_text(path)
+            findings += [
+                f
+                for f in _unguarded_helper_findings(path, code, THREADS_MACRO)
+                if f.split("`")[1].split()[1].split("(")[0] in added
+            ]
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] == "tests":
             findings += _module_format_findings(path, code)
             findings += _module_class_findings(path, code)

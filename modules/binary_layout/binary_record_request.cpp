@@ -52,12 +52,6 @@ static void _finish(uint64_t p_job) {
 	memdelete(job);
 }
 
-static void _main_phase(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	job->work->run_main();
-	_finish(p_job);
-}
-
 static void _main_all(uint64_t p_job) {
 	Job *job = (Job *)(uintptr_t)p_job;
 	if (job->work->run_worker()) {
@@ -67,6 +61,12 @@ static void _main_all(uint64_t p_job) {
 }
 
 #ifdef THREADS_ENABLED
+static void _main_phase(uint64_t p_job) {
+	Job *job = (Job *)(uintptr_t)p_job;
+	job->work->run_main();
+	_finish(p_job);
+}
+
 static void _worker_task(void *p_job) {
 	Job *job = (Job *)p_job;
 	const bool main_follows = job->work->run_worker();
