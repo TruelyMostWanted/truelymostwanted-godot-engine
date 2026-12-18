@@ -250,6 +250,24 @@ TEST_CASE("[DataMapper] Missing and unknown variables are warnings, once per nam
 	CHECK(found_unknown);
 }
 
+TEST_CASE("[DataMapper] A missing variable that stays null is no warning: formats without null leave it out (#879)") {
+	register_test_classes();
+	Dictionary record;
+	record["item_name"] = "No child";
+	record["price"] = 1;
+	record["unit_price"] = 1.0;
+	record["rarity"] = 0;
+	record["kind"] = 0;
+	record["value"] = 0;
+	record["tint"] = "#ffffffff";
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(record, "DmItem");
+	REQUIRE(result->is_ok());
+	CHECK_MESSAGE(!String(" ").join(result->get_warnings()).contains("\"child\""), String(" ").join(result->get_warnings()));
+	record.erase("price");
+	const Ref<DataResult> without_price = DataMapper::get_singleton()->try_from_values(record, "DmItem");
+	CHECK(String(" ").join(without_price->get_warnings()).contains("\"price\" missing in 1 records"));
+}
+
 TEST_CASE("[DataMapper] An object that holds itself is a cycle") {
 	register_test_classes();
 	Ref<DmItem> item = make_item("loop", 1, 0);

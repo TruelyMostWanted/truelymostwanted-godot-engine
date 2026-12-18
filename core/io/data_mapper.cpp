@@ -1528,7 +1528,11 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		const Variant *found = by_name.getptr(snake);
 		if (found == nullptr) {
-			p_context.warn("missing", snake);
+			// A null variable stays null: YAML, TOML and XML have no null and leave the variable out (#879).
+			const Variant current = p_object->get(info.name);
+			if (current.get_type() != Variant::NIL && !(current.get_type() == Variant::OBJECT && current.get_validated_object() == nullptr)) {
+				p_context.warn("missing", snake);
+			}
 			continue;
 		}
 		used.insert(snake);
