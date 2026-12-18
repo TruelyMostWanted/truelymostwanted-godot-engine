@@ -86,6 +86,7 @@ private:
 	StringName edited_in;
 	uint64_t saved_version = 0; // Only without the EditorUndoRedoManager (unit tests).
 	bool last_unsaved = false; // What `unsaved_changed` announced last.
+	bool stepping = false; // An undo or redo step of the history is changing the text.
 	bool missing = false; // Deleted on disk by another program; see check_missing().
 	bool comment_loss_accepted = false; // Asked once per document: a dock edit may drop the comments.
 

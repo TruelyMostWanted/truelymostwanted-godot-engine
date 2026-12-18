@@ -677,8 +677,10 @@ void EditorDataDocument::_apply_change(const Array &p_change, bool p_redo, uint3
 		ERR_PRINT_ED(TTR("The text changed outside the history of this file: the undo step is skipped."));
 		return; // The text is not the one the step was made on.
 	}
+	stepping = true;
 	set_text_of(file, text);
 	emit_signal(SNAME("text_changed"));
+	stepping = false;
 }
 
 void EditorDataDocument::_after_text_step() {
@@ -746,6 +748,9 @@ bool EditorDataDocument::is_unsaved() const {
 }
 
 bool EditorDataDocument::has_unsaved_edits() const {
+	if (stepping) {
+		return last_unsaved; // The EditorUndoRedoManager counts a step only after it ran; `_update_unsaved()` follows then.
+	}
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		return undo_redo->has_history(history_id) && undo_redo->is_history_unsaved(history_id);

@@ -220,7 +220,12 @@ TEST_CASE("[TextFile] The loader gives an invalid file to the editor only, and a
 	loader.instantiate("HookedTextFile", Vector<String>({ "hooked" }));
 	const String path = TestUtils::get_temp_path("text_file_loader.hooked");
 	const bool hint_before = Engine::get_singleton()->is_editor_hint();
-	for (const bool editor : { false, true }) {
+#ifdef TOOLS_ENABLED
+	const Vector<bool> hints = { false, true };
+#else
+	const Vector<bool> hints = { false }; // A template has no editor hint.
+#endif // TOOLS_ENABLED
+	for (const bool editor : hints) {
 		INFO(editor);
 		Engine::get_singleton()->set_editor_hint(editor);
 		Error err = FAILED;
@@ -307,6 +312,7 @@ TEST_CASE("[TextFile] A file that could not be read is never overwritten (#879)"
 	DirAccess::remove_absolute(other);
 }
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[TextFile] The editor keeps an unread file safe until a reload reads it (#879)") {
 	GDREGISTER_CLASS(HookedTextFile);
 	Ref<ResourceFormatLoaderTextData> loader;
@@ -346,6 +352,7 @@ TEST_CASE("[TextFile] The editor keeps an unread file safe until a reload reads 
 	Engine::get_singleton()->set_editor_hint(hint_before);
 	DirAccess::remove_absolute(path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[TextFile] Saving keeps the byte order mark of the file (#879)") {
 	const String path = TestUtils::get_temp_path("text_file_bom.txt");
