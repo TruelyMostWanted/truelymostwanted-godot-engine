@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
+#include "scene/theme/theme_db.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
@@ -748,6 +749,27 @@ TEST_CASE("[SceneTree][DataTableGrid] A double click on a title renames the colu
 	memdelete(grid);
 }
 
+TEST_CASE("[SceneTree][DataTableGrid] An empty or taken column name colors the title editor with the theme color (#893)") {
+	CHECK(ThemeDB::get_singleton()->get_default_theme()->get_color("title_invalid_color", "DataTableGrid") == Color(1, 0.45, 0.4));
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	const Color own(0.2, 0.9, 0.3);
+	grid->add_theme_color_override("title_invalid_color", own);
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+	for (const String &name : { String(), String("name") }) {
+		REQUIRE(grid->begin_rename_column(1));
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		editor->set_text(name);
+		editor->emit_signal(SNAME("text_submitted"), name);
+		CHECK(editor->get_theme_color(SNAME("font_color")) == own);
+		CHECK_FALSE(editor->get_tooltip_text().is_empty());
+		CHECK(table->get_column_name(1) == StringName("hp"));
+		grid->cancel_cell_edit();
+	}
+	memdelete(grid);
+}
+
 TEST_CASE("[SceneTree][DataTableGrid] The type menu retypes a column and asks before cells are lost") {
 	Ref<DataTable> table = make_table();
 	DataTableGrid *grid = make_grid(table);
@@ -955,13 +977,13 @@ static Ref<DataTable> make_drop_table() {
 	table->add_column("tex", Variant::STRING);
 	table->add_column("count", Variant::INT);
 	table->add_column("kind", Variant::INT);
-	const Ref<DataTableSchema> schema = table->get_schema();
-	schema->get_column("image")->set_hint(PROPERTY_HINT_FILE);
-	schema->get_column("image")->set_hint_string("*.png,*.jpg");
-	schema->get_column("tex")->set_hint(PROPERTY_HINT_RESOURCE_TYPE);
-	schema->get_column("tex")->set_hint_string("Texture2D");
-	schema->get_column("kind")->set_hint(PROPERTY_HINT_ENUM);
-	schema->get_column("kind")->set_hint_string("Speaker:0,Dialogue:1,Narrative:5");
+	const Ref<DataLayout> schema = table->get_layout();
+	schema->get_column("image")->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+	schema->get_column("tex")->set_value_type(Variant::OBJECT);
+	schema->get_column("tex")->set_kind(DataLayoutColumn::KIND_RESOURCE_PATH);
+	schema->get_column("tex")->set_object_class("Texture2D");
+	schema->get_column("kind")->set_kind(DataLayoutColumn::KIND_ENUM);
+	schema->get_column("kind")->set_enum_names(String("Speaker:0,Dialogue:1,Narrative:5").split(","));
 	Dictionary row;
 	row["kind"] = 1;
 	table->add_row(row);
@@ -1026,7 +1048,6 @@ TEST_CASE("[SceneTree][DataTableGrid] A dropped path is written to the cell if t
 	SUBCASE("File hint: only the listed extensions") {
 		CHECK(grid->can_drop_data(image_cell, "res://pic.PNG"));
 		CHECK(grid->can_drop_data(image_cell, "res://pic.jpg"));
-		CHECK_FALSE(grid->can_drop_data(image_cell, "res://pic.tres"));
 	}
 
 	SUBCASE("Resource type hint: only resources of the type") {
@@ -1493,6 +1514,96 @@ TEST_CASE("[SceneTree][DataTableGrid] The row header column: menu action, hidden
 
 	CHECK(grid->apply_column_edit(0, DataTableGrid::COLUMN_ACTION_ROW_HEADER, false));
 	CHECK(table->get_key_column() == StringName());
+	memdelete(grid);
+}
+
+// Records each cells_refused of a grid.
+class RefusalRecorder : public Object {
+public:
+	int count = 0;
+	PackedInt32Array rows;
+	PackedInt32Array columns;
+	PackedStringArray texts;
+	String message;
+	void record(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const PackedStringArray &p_texts, const String &p_message) {
+		count++;
+		rows = p_rows;
+		columns = p_columns;
+		texts = p_texts;
+		message = p_message;
+	}
+};
+
+TEST_CASE("[SceneTree][DataTableGrid] A text that is no value of a typed column is refused with the reason (#877 R7)") {
+	Ref<DataTable> table = make_table();
+	DataTableGrid *grid = make_grid(table);
+	grid->grab_focus();
+	RefusalRecorder refusals;
+	grid->connect("cells_refused", callable_mp(&refusals, &RefusalRecorder::record));
+	SIGNAL_WATCH(grid, "cell_edited");
+
+	SUBCASE("A typed text: the cell keeps its value, the owner is told why") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		LineEdit *line = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner()); // The text of the SpinBox.
+		REQUIRE(line != nullptr);
+		line->set_text("abc");
+		line->emit_signal(SceneStringName(text_changed), "abc");
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(grid->is_editing());
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(refusals.count == 1);
+		CHECK(refusals.rows == PackedInt32Array({ 0 }));
+		CHECK(refusals.columns == PackedInt32Array({ 1 }));
+		CHECK(refusals.texts == PackedStringArray({ "abc" }));
+		CHECK_MESSAGE(refusals.message == "\"abc\" is not a value of the column \"hp\" (int). Nothing was changed.", refusals.message);
+		SIGNAL_CHECK_FALSE("cell_edited");
+	}
+
+	SUBCASE("The value the cell already holds is no refusal") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		LineEdit *line = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner());
+		REQUIRE(line != nullptr);
+		line->set_text("40");
+		line->emit_signal(SceneStringName(text_changed), "40");
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(refusals.count == 0);
+	}
+
+	SUBCASE("Escape cancels without a message") {
+		grid->select_cell(0, 1);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		LineEdit *line = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner());
+		REQUIRE(line != nullptr);
+		line->set_text("abc");
+		line->emit_signal(SceneStringName(text_changed), "abc");
+		SEND_GUI_KEY_EVENT(Key::ESCAPE);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+		CHECK(refusals.count == 0);
+	}
+
+	SUBCASE("A paste keeps the values that fit and names the refused ones once") {
+		SIGNAL_WATCH(grid, "cells_pasted");
+		DisplayServer::get_singleton()->clipboard_set("Bard\tabc\nDruid\txyz");
+		grid->set_select_mode(DataTableGrid::SELECTION_KIND_CELLS);
+		grid->select_cell(3, 0);
+		SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(table->get_cell(3, 0) == Variant("Bard"));
+		CHECK(table->get_cell(4, 0) == Variant("Druid"));
+		CHECK(table->get_cell(3, 1) == Variant(35));
+		CHECK(table->get_cell(4, 1) == Variant(50));
+		CHECK(refusals.count == 1); // Once per paste.
+		CHECK(refusals.rows == PackedInt32Array({ 3, 4 }));
+		CHECK(refusals.columns == PackedInt32Array({ 1, 1 }));
+		CHECK(refusals.texts == PackedStringArray({ "abc", "xyz" }));
+		CHECK_MESSAGE(refusals.message == "2 values do not fit their column and were left out; the first: \"abc\" in \"hp\" (int).", refusals.message);
+		SIGNAL_DISCARD("cells_pasted");
+		SIGNAL_UNWATCH(grid, "cells_pasted");
+	}
+
+	SIGNAL_UNWATCH(grid, "cell_edited");
 	memdelete(grid);
 }
 

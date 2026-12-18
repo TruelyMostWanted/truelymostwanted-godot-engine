@@ -18,7 +18,7 @@
 		[/csharp]
 		[/codeblocks]
 		Besides [code].tres[/code], a sheet is read from and written to three fixed text layouts with [method load_from_text] and [method to_text] (or [method load_from_file] and [method save_to_file]) and can import TexturePacker JSON files (Hash and Array), the sprite sheet format used by Phaser and PixiJS:
-		[b]JSON[/b] ([constant ResourceTextSerializer.FORMAT_JSON]): an object with the keys [code]TexturePath[/code] and [code]AtlasImages[/code]; [code]AtlasImages[/code] maps each sprite name to an object with [code]X[/code], [code]Y[/code], [code]Width[/code] and [code]Height[/code], in region order. Unknown keys are ignored.
+		[b]JSON[/b] ([constant TEXT_FORMAT_JSON]): an object with the keys [code]TexturePath[/code] and [code]AtlasImages[/code]; [code]AtlasImages[/code] maps each sprite name to an object with [code]X[/code], [code]Y[/code], [code]Width[/code] and [code]Height[/code], in region order. Unknown keys are ignored.
 		[codeblock lang=text]
 		{
 			"TexturePath": "res://ui/icons.png",
@@ -28,9 +28,9 @@
 			}
 		}
 		[/codeblock]
-		[b]CSV[/b] ([constant ResourceTextSerializer.FORMAT_CSV]): the first row is [code]TexturePath,&lt;path&gt;[/code], the second row the column names [code]Name,X,Y,Width,Height[/code], then one row per sprite.
-		[b]INI[/b] ([constant ResourceTextSerializer.FORMAT_INI]): a section [code][Atlas][/code] with the key [code]TexturePath[/code], then one section per sprite with the keys [code]X[/code], [code]Y[/code], [code]Width[/code] and [code]Height[/code].
-		All three layouts have the optional keys (or columns) [code]MarginX[/code], [code]MarginY[/code], [code]SourceWidth[/code] and [code]SourceHeight[/code] for regions with a margin (see [method set_region_margin]); they are written only for regions that have one. CSV rows and INI sections are read and written with the same rules as the text formats of [ResourceTextSerializer] (quoting, comments, byte order mark).
+		[b]CSV[/b] ([constant TEXT_FORMAT_CSV]): the first row is [code]TexturePath,&lt;path&gt;[/code], the second row the column names [code]Name,X,Y,Width,Height[/code], then one row per sprite.
+		[b]INI[/b] ([constant TEXT_FORMAT_INI]): a section [code][Atlas][/code] with the key [code]TexturePath[/code], then one section per sprite with the keys [code]X[/code], [code]Y[/code], [code]Width[/code] and [code]Height[/code].
+		All three layouts have the optional keys (or columns) [code]MarginX[/code], [code]MarginY[/code], [code]SourceWidth[/code] and [code]SourceHeight[/code] for regions with a margin (see [method set_region_margin]); they are written only for regions that have one. CSV rows and INI sections are read and written with the rules of the CSV and INI text formats (quoting, comments, byte order mark).
 		Loading is all-or-nothing: the text is parsed and every region is validated first. On an error, the atlas is not changed and the error message names the sprite.
 		[b]Note:[/b] Like other resources, a [SpriteSheet] is not thread-safe. Use it from one thread at a time.
 	</description>
@@ -163,24 +163,24 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
 			<description>
-				Reads the file at [param path] and loads it with [method load_from_text] in the format of its extension (see [method ResourceTextSerializer.get_format_from_extension]): [code].json[/code], [code].csv[/code] or [code].ini[/code]. A [code].json[/code] file whose object has a [code]frames[/code] key is imported with [method import_texture_packer_json] instead (relative image paths are resolved against the folder of the file). Returns [constant ERR_FILE_UNRECOGNIZED] for other extensions.
+				Reads the file at [param path] and loads it with [method load_from_text] in the format of its extension: [code].json[/code], [code].csv[/code] or [code].ini[/code]. A [code].json[/code] file whose object has a [code]frames[/code] key is imported with [method import_texture_packer_json] instead (relative image paths are resolved against the folder of the file). Returns [constant ERR_FILE_UNRECOGNIZED] for other extensions.
 			</description>
 		</method>
 		<method name="load_from_text">
 			<return type="int" enum="Error" />
 			<param index="0" name="text" type="String" />
-			<param index="1" name="format" type="int" enum="ResourceTextSerializer.Format" />
+			<param index="1" name="format" type="int" enum="SpriteSheet.TextFormat" />
 			<description>
-				Replaces the texture and all regions with the content of [param text] in the layout of [param format] described in the class description: [constant ResourceTextSerializer.FORMAT_JSON] (keeping the order of [code]AtlasImages[/code]), [constant ResourceTextSerializer.FORMAT_CSV] (column names in any order and case) or [constant ResourceTextSerializer.FORMAT_INI] (the first section [code][Atlas][/code] holds the texture path, every other section is a sprite). Other formats print an error and return [constant ERR_UNAVAILABLE].
+				Replaces the texture and all regions with the content of [param text] in the layout of [param format] described in the class description: [constant TEXT_FORMAT_JSON] (keeping the order of [code]AtlasImages[/code]), [constant TEXT_FORMAT_CSV] (column names in any order and case) or [constant TEXT_FORMAT_INI] (the first section [code][Atlas][/code] holds the texture path, every other section is a sprite). Another value prints an error and returns [constant ERR_UNAVAILABLE].
 				The texture path is stored in [member texture_path]. If it equals [member texture_path] or the resource path of the current [member texture], the current texture is kept; otherwise it is loaded with [method ResourceLoader.load] (any path the engine can load, including [code]uid://[/code] and path prefixes such as [code]mods://[/code]). A missing texture path, a texture that cannot be loaded, an invalid name or a region outside the texture is an error; the sheet is then not changed.
 				[codeblocks]
 				[gdscript]
 				var sheet = SpriteSheet.new()
-				var error = sheet.load_from_text(FileAccess.get_file_as_string("res://ui/icons.csv"), ResourceTextSerializer.FORMAT_CSV)
+				var error = sheet.load_from_text(FileAccess.get_file_as_string("res://ui/icons.csv"), SpriteSheet.TEXT_FORMAT_CSV)
 				[/gdscript]
 				[csharp]
 				var sheet = new SpriteSheet();
-				Error error = sheet.LoadFromText(FileAccess.GetFileAsString("res://ui/icons.csv"), ResourceTextSerializer.Format.Csv);
+				Error error = sheet.LoadFromText(FileAccess.GetFileAsString("res://ui/icons.csv"), SpriteSheet.TextFormat.Csv);
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -266,21 +266,17 @@
 		</method>
 		<method name="to_text" qualifiers="const">
 			<return type="String" />
-			<param index="0" name="format" type="int" enum="ResourceTextSerializer.Format" />
-			<param index="1" name="text_format" type="Resource" default="null" />
+			<param index="0" name="format" type="int" enum="SpriteSheet.TextFormat" />
 			<description>
-				Returns the sheet as text in the layout of [param format] described in the class description, with the regions in their order: [constant ResourceTextSerializer.FORMAT_JSON], [constant ResourceTextSerializer.FORMAT_CSV] (the margin columns are written only if at least one region has a margin) or [constant ResourceTextSerializer.FORMAT_INI]. Other formats print an error and return an empty string.
-				[param text_format] is a [JSON] whose [member JSON.indent] sets the indentation per level (an empty string writes one line). The layouts are fixed, so other options do not apply. If [param text_format] is [code]null[/code], the project settings [code]filesystem/resources/text_formats/*[/code] are used.
+				Returns the sheet as text in the layout of [param format] described in the class description, with the regions in their order: [constant TEXT_FORMAT_JSON], [constant TEXT_FORMAT_CSV] (the margin columns are written only if at least one region has a margin) or [constant TEXT_FORMAT_INI]. Another value prints an error and returns an empty string.
+				The indentation of the JSON is the Project Setting [member ProjectSettings.filesystem/resources/text_formats/indent] (an empty string writes one line). The layouts are fixed, so other options do not apply.
 				[code]TexturePath[/code] is [member texture_path] if it is set; otherwise the [code]uid://[/code] path of [member texture] if the texture has a UID, otherwise its resource path.
 				[codeblocks]
 				[gdscript]
-				var json = JSON.new()
-				json.indent = "\t"
-				var text = sheet.to_text(ResourceTextSerializer.FORMAT_JSON, json)
+				var text = sheet.to_text(SpriteSheet.TEXT_FORMAT_JSON)
 				[/gdscript]
 				[csharp]
-				var json = new Json { Indent = "\t" };
-				string text = sheet.ToText(ResourceTextSerializer.Format.Json, json);
+				string text = sheet.ToText(SpriteSheet.TextFormat.Json);
 				[/csharp]
 				[/codeblocks]
 			</description>
@@ -308,4 +304,15 @@
 			The texture path read from the last loaded text file, written back unchanged by [method to_text], so paths with a prefix such as [code]mods://[/code] or [code]uid://[/code] round-trip as text. Empty if [member texture] was set from code.
 		</member>
 	</members>
+	<constants>
+		<constant name="TEXT_FORMAT_JSON" value="0" enum="TextFormat">
+			The JSON layout with the keys [code]TexturePath[/code] and [code]AtlasImages[/code].
+		</constant>
+		<constant name="TEXT_FORMAT_INI" value="1" enum="TextFormat">
+			The INI layout with a section [code][Atlas][/code] and one section per sprite.
+		</constant>
+		<constant name="TEXT_FORMAT_CSV" value="2" enum="TextFormat">
+			The CSV layout with the row [code]TexturePath,&lt;path&gt;[/code], a row of column names and one row per sprite.
+		</constant>
+	</constants>
 </class>

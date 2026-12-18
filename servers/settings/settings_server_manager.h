@@ -81,7 +81,7 @@ public:
 	bool has_dirty_servers() const;
 
 	String get_storage_folder() const;
-	ResourceTextSerializer::Format get_storage_format() const;
+	SettingsServer::TextFormat get_storage_format() const;
 	SettingsServer::ApplyPhase get_startup_phase() const;
 
 	// Called from main/main.cpp for games (not in the editor or the project manager).

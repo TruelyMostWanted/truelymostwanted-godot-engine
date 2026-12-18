@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="YAML" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A YAML file as a resource, with its text and its values.
+	</brief_description>
+	<description>
+		A [code].yaml[/code] or [code].yml[/code] file loads as a [YAML] resource. [member text] is the text of the file with its comments, and [member data] gives the first document of the file, read-only.
+		To change a value, change a deep copy of [member data] and write it with [YAMLSerializer]. The new text has no comments. To keep them, change [member text] and call [method TextFile.save].
+		[codeblocks]
+		[gdscript]
+		@export var units: YAML # Accepts only YAML files.
+
+		func _ready():
+			print(units.data["items"][0]["name"]) # Prints knight
+
+			var values = units.data.duplicate(true)
+			values["items"][0]["hp"] = 120
+			YAMLSerializer.serialize_to_file("user://units.yaml", values)
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Yaml Units { get; set; } // Accepts only YAML files.
+
+		public override void _Ready()
+		{
+			var items = Units.Data.AsGodotDictionary()["items"].AsGodotArray();
+			GD.Print(items[0].AsGodotDictionary()["name"]); // Prints knight
+
+			var values = Units.Data.AsGodotDictionary().Duplicate(true);
+			values["items"].AsGodotArray()[0].AsGodotDictionary()["hp"] = 120;
+			YamlSerializer.SerializeToFile("user://units.yaml", values);
+		}
+		[/csharp]
+		[/codeblocks]
+		A file with several documents (separated by [code]---[/code]) gives the first one here, [method YAMLReader.read_documents] gives all. A file that is not valid YAML does not load: [method @GDScript.load] prints the error with its line and returns [code]null[/code].
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]units.load(units.resource_path)[/code]. The editor does this when the file changes on disk.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The first document of the file: a [Dictionary], an [Array] or a plain value, read-only at every level. It is [code]null[/code] without a text and after an error. Use [method Dictionary.duplicate] or [method Array.duplicate] for a copy that can be changed.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message] and [method TextFile.get_error_line] tell why.
+		</member>
+	</members>
+</class>

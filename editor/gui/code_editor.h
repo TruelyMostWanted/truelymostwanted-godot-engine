@@ -300,6 +300,6 @@ public:
 
 	void validate_script();
 
-	// `p_text_editor`: the CodeEdit to use (a DataEdit for data files, #584), or null for a new CodeEdit.
+	// `p_text_editor`: the CodeEdit to use (a JSONEdit for a JSON file), or null for a new CodeEdit.
 	CodeTextEditor(CodeEdit *p_text_editor = nullptr);
 };

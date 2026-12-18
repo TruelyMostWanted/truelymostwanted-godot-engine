@@ -30,28 +30,18 @@
 
 #pragma once
 
-#include "core/io/data_table.h"
 #include "editor/data/editor_data_format.h"
 
-// An EditorDataFormat for one file format of DataTable (JSON, CSV, INI, XML, YAML, TOML, Binary, SQLite) that has a codec in
-// this build (#830). The editor registers one per codec until the format modules register their own; the docks and
-// Serialize As see only EditorDataFormat. Name, endings, nesting and table names come from the codec.
+// A `.gdtable` file (the DataTable resource) in the editor (#879): the rows as a list of records. The file is a resource and has no text
+// the user edits, so the format gives no tree from a text and no text edits.
 class DataTableEditorFormat : public EditorDataFormat {
 	GDCLASS(DataTableEditorFormat, EditorDataFormat);
 
-	DataTable::Format table_format = DataTable::FORMAT_MAX;
-
 public:
-	String get_format_name() const override;
-	PackedStringArray get_file_endings() const override;
-	bool nests() const override;
-	PackedStringArray list_tables(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
-
-	// Registers one format per codec of this build in EditorDataFormats; skips names that are taken.
-	static void register_all();
-	// File dialog filters of the registered formats that DataTable can save and load (a plugin format has no codec).
-	static PackedStringArray get_table_file_filters();
-
-	DataTableEditorFormat(DataTable::Format p_format = DataTable::FORMAT_MAX) :
-			table_format(p_format) {}
+	virtual String get_format_name() const override { return "GDTable"; }
+	virtual PackedStringArray get_file_endings() const override;
+	virtual bool nests() const override { return false; }
+	virtual Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
+	virtual Ref<DataResult> read_file(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
+	virtual Variant get_tree(const String &p_path, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
 };

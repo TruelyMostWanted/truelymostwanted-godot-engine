@@ -126,18 +126,12 @@ void LocalizationCatalogIssues::_queue_update() {
 
 void LocalizationCatalogIssues::_update() {
 	// Missing translations are gaps, not errors (#346): listed per locale below, the fallback locales fill them.
-	const Ref<DataTableValidation> result = catalog->validate();
-	int issue_count = 0;
-	String first_issue;
-	for (int i = 0; i < result->get_issue_count(); i++) {
-		if (result->get_issue_kind(i) != DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED) {
-			first_issue = issue_count == 0 ? result->get_issue_message(i) : first_issue;
-			issue_count++;
-		}
-	}
+	const Ref<DataResult> result = catalog->validate(false);
+	const int issue_count = result->get_warnings().size();
+	const String first_issue = result->get_error_message();
 	status->set_text(LocalizationCatalogSummary::get_issue_text(issue_count, first_issue));
 
-	// Missing keys per locale, collapsed; the Data Tables dock shows them in place.
+	// Missing keys per locale, collapsed; the Tables dock shows them in place.
 	missing_tree->clear();
 	TreeItem *root = missing_tree->create_item();
 	const int key_count = catalog->get_key_count();
@@ -180,10 +174,10 @@ LocalizationCatalogIssues::LocalizationCatalogIssues(const Ref<LocalizationCatal
 	missing_tree->set_column_titles_visible(true);
 	missing_tree->set_column_title(0, TTR("Missing translations"));
 	missing_tree->set_custom_minimum_size(Size2(0, 120 * EDSCALE));
-	missing_tree->set_tooltip_text(TTR("Missing translations per locale. Edit them in the Data Tables dock."));
+	missing_tree->set_tooltip_text(TTR("Missing translations per locale."));
 	add_child(missing_tree);
 
-	// Large catalogs: validated once after a burst of edits, like the Data Tables dock.
+	// Large catalogs: validated once after a burst of edits, like the Tables dock.
 	update_timer = memnew(Timer);
 	update_timer->set_one_shot(true);
 	update_timer->set_wait_time(0.5);
@@ -200,8 +194,7 @@ void EditorInspectorPluginLocalizationCatalog::parse_begin(Object *p_object) {
 	const Ref<LocalizationCatalog> catalog(Object::cast_to<LocalizationCatalog>(p_object));
 	VBoxContainer *box = memnew(VBoxContainer);
 
-	// No dock button: the Data Tables dock opens with the catalog (DataTableEditor::can_open_automatically()).
-	box->add_child(memnew(LocalizationCatalogIssues(catalog))); // Follows edits in the Data Tables dock.
+	box->add_child(memnew(LocalizationCatalogIssues(catalog)));
 
 	add_custom_control(box);
 }

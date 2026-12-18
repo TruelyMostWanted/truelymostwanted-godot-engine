@@ -35,8 +35,7 @@
 
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/resource_text_serializer.h"
-#include "core/io/serializer_options.h"
+#include "core/io/resource_tree_mapper.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -313,20 +312,6 @@ TEST_CASE("[FlowGraph] Saves and loads as .tres") {
 	REQUIRE(loaded->get_frames().size() == 1);
 	CHECK(Ref<FlowFrame>(loaded->get_frames()[0])->get_node_ids() == PackedInt32Array({ start, branch }));
 	CHECK(loaded->add_node(memnew(FlowEndNode)) == 4); // next_node_id is stored.
-}
-
-TEST_CASE("[FlowGraph] Round trip through ResourceTextSerializer (JSON)") {
-	int start, branch, end, get;
-	Ref<FlowGraph> graph = make_graph(start, branch, end, get);
-	ResourceTextSerializer *serializer = ResourceTextSerializer::get_singleton();
-	REQUIRE(serializer != nullptr);
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
-	const String text = serializer->serialize(graph, ResourceTextSerializer::FORMAT_JSON, options);
-	CHECK_FALSE(text.is_empty());
-	const Ref<FlowGraph> loaded = serializer->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
-	check_same_graph(graph, loaded);
 }
 
 TEST_CASE("[FlowGraph] A graph with 1000 connections saves and loads") {

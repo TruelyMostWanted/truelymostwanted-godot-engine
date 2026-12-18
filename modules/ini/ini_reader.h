@@ -31,9 +31,9 @@
 #pragma once
 
 #include "ini_options.h"
-#include "ini_text.h"
 
 #include "core/io/data_result.h"
+#include "core/io/ini_text.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_set.h"
 

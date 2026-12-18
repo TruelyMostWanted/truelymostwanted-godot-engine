@@ -39,9 +39,10 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
+#include "editor/markdown_editor_format.h"
 #include "editor/markdown_inspector_plugin.h"
-#include "editor/markdown_tree_adapter.h"
 #endif // TOOLS_ENABLED
 
 static Ref<ResourceFormatLoaderTextData> resource_loader_markdown;
@@ -50,6 +51,10 @@ static Ref<ResourceFormatSaverTextData> resource_saver_markdown;
 void initialize_markdown_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(MarkdownEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<MarkdownEditorFormat>(memnew(MarkdownEditorFormat)));
+		}
 		EditorNode::add_init_callback(&EditorInspectorPluginMarkdown::register_plugin);
 		return;
 	}
@@ -61,10 +66,6 @@ void initialize_markdown_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(MarkdownSection);
 	GDREGISTER_CLASS(Markdown);
 	GDREGISTER_CLASS(MarkdownEdit);
-#ifdef TOOLS_ENABLED
-	DataTreeAdapter::register_adapter("Markdown", &MarkdownTreeAdapter::create);
-#endif // TOOLS_ENABLED
-
 	const Vector<String> extensions = { "md" };
 	resource_loader_markdown.instantiate("Markdown", extensions);
 	ResourceLoader::add_resource_format_loader(resource_loader_markdown);
@@ -73,6 +74,14 @@ void initialize_markdown_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_markdown_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("Markdown");
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

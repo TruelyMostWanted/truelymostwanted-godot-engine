@@ -30,50 +30,39 @@
 
 #include "data_table_editor_format.h"
 
-#include "editor/data/editor_data_formats.h"
-
-String DataTableEditorFormat::get_format_name() const {
-	return table_format == DataTable::FORMAT_BINARY ? String("Binary") : DataTable::get_format_name(table_format);
-}
+#include "core/io/data_table.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 
 PackedStringArray DataTableEditorFormat::get_file_endings() const {
 	PackedStringArray endings;
-	const DataTableCodec *codec = DataTable::get_codec(table_format);
-	if (codec && codec->extensions) {
-		for (const String &ending : String(codec->extensions).split(",", false)) {
-			endings.push_back(ending.strip_edges().to_lower());
-		}
-	}
+	endings.push_back("gdtable");
 	return endings;
 }
 
-bool DataTableEditorFormat::nests() const {
-	const DataTableCodec *codec = DataTable::get_codec(table_format);
-	return codec && !codec->flat && table_format != DataTable::FORMAT_BINARY;
-}
-
-PackedStringArray DataTableEditorFormat::list_tables(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
-	return DataTable::get_file_table_names(p_path);
-}
-
-void DataTableEditorFormat::register_all() {
-	EditorDataFormats *formats = EditorDataFormats::get_singleton();
-	ERR_FAIL_NULL(formats);
-	for (int format = 0; format < DataTable::FORMAT_MAX; format++) {
-		if (DataTable::get_codec(DataTable::Format(format))) {
-			formats->register_format(memnew(DataTableEditorFormat(DataTable::Format(format))));
-		}
+Ref<DataResult> DataTableEditorFormat::read_file(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	Error err = OK;
+	const Ref<DataTable> table = ResourceLoader::load(p_path, "DataTable", ResourceFormatLoader::CACHE_MODE_IGNORE, &err);
+	if (table.is_null()) {
+		return DataResult::create(Variant(), err == OK ? ERR_FILE_UNRECOGNIZED : err, vformat("Cannot read the table \"%s\".", p_path));
 	}
+	Array records;
+	for (int i = 0; i < table->get_row_count(); i++) {
+		records.push_back(table->get_row(i));
+	}
+	return DataResult::create(records, OK);
 }
 
-PackedStringArray DataTableEditorFormat::get_table_file_filters() {
-	PackedStringArray filters;
-	EditorDataFormats *formats = EditorDataFormats::get_singleton();
-	ERR_FAIL_NULL_V(formats, filters);
-	for (const Ref<EditorDataFormat> &format : formats->get_formats_list()) {
-		if (Object::cast_to<DataTableEditorFormat>(format.ptr())) {
-			filters.push_back(EditorDataFormats::get_format_filter(format));
-		}
+Variant DataTableEditorFormat::get_tree(const String &p_path, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	const Ref<DataResult> result = read_file(p_path);
+	return result->is_ok() ? result->get_value() : Variant();
+}
+
+Ref<DataResult> DataTableEditorFormat::write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options, const Ref<Resource> &p_layout) const {
+	if (p_values.get_type() != Variant::ARRAY) {
+		return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "A table takes a list of records.");
 	}
-	return filters;
+	const Ref<DataTable> table = DataTable::create_from_records(p_values);
+	const Error err = ResourceSaver::save(table, p_path);
+	return DataResult::create(err == OK ? Variant(p_path) : Variant(), err, err == OK ? String() : vformat("Cannot write the table \"%s\".", p_path));
 }

@@ -45,6 +45,6 @@ public:
 	static bool initialize();
 	static void finalize();
 
-	// res:// is read-only for databases, in the editor and in exported projects.
+	// res:// is read-only for databases in a running or exported project; the editor can write it.
 	static bool is_read_only_path(const char *p_path);
 };

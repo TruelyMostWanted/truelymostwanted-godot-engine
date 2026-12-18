@@ -182,8 +182,10 @@ static Dictionary _plain_record(const Dictionary &p_record, const HashMap<String
 // All records of a reader as rows. `p_plain`: for the mapper (see _plain_record), else as the reader gives them.
 static Ref<DataResult> _read_rows(const Ref<BinaryRecordReader> &p_reader, const Ref<BinaryLayout> &p_layout, bool p_plain, Array &r_rows) {
 	HashMap<String, uint8_t> kinds;
+	bool has_parts = false; // Else the record of the reader is the plain one already.
 	for (const BinaryLayout::Field &field : p_layout->get_fields()) {
 		kinds[String(field.name)] = field.kind;
+		has_parts = has_parts || field.kind == BinaryLayout::FIELD_VECTOR2 || field.kind == BinaryLayout::FIELD_VECTOR3 || field.kind == BinaryLayout::FIELD_COLOR || field.kind == BinaryLayout::FIELD_OBJECT;
 	}
 	while (true) {
 		const Array batch = p_reader->read_records(1024);
@@ -191,7 +193,7 @@ static Ref<DataResult> _read_rows(const Ref<BinaryRecordReader> &p_reader, const
 			break;
 		}
 		for (int i = 0; i < batch.size(); i++) {
-			r_rows.push_back(p_plain ? _plain_record(batch[i], kinds) : Dictionary(batch[i]));
+			r_rows.push_back(p_plain && has_parts ? _plain_record(batch[i], kinds) : Dictionary(batch[i]));
 		}
 	}
 	return p_reader->get_result();
@@ -205,6 +207,20 @@ static bool _has_table(const Dictionary &p_tables, const String &p_name) {
 		}
 	}
 	return false;
+}
+
+// Whether a record of the layout is a plain value already: no list, no object inside and no name the flat tables reserve.
+static bool _is_flat(const Ref<BinaryLayout> &p_layout) {
+	if (!p_layout->get_inner_layouts().is_empty()) {
+		return false;
+	}
+	for (const BinaryLayout::Field &field : p_layout->get_fields()) {
+		const String name = field.name;
+		if (name.contains_char('.') || name.contains_char('\\') || DataMapper::is_reserved_name(name)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 // The plain values of the tables (name -> bytes or rows).
@@ -285,7 +301,8 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	if (p_request.shape == SHAPE_PLAIN) {
 		return DataResult::create(main_rows, OK, String(), 0, 0, String(), warnings);
 	}
-	const Variant values = DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
+	const bool is_flat = p_tables.size() == 1 && key.is_empty() && _is_flat(p_layout);
+	const Variant values = is_flat ? Variant(main_rows) : DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
 	if (values.get_type() == Variant::NIL) {
 		return _fail(p_tables.size() > 1 ? ERR_FILE_NOT_FOUND : ERR_INVALID_DATA, "The tables do not fit together (a missing inner table or a row without a parent).");
 	}

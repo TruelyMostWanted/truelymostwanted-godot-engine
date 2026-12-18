@@ -32,13 +32,12 @@
 
 TEST_FORCE_LINK(test_localization_catalog)
 
-#include "core/io/csv_format.h"
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
-#include "core/io/serializer_options.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/localization_catalog.h"
@@ -47,6 +46,8 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "core/string/translation_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h"
 
 namespace TestLocalizationCatalog {
 
@@ -66,7 +67,7 @@ static Ref<TextLocalizationCatalog> make_text_catalog() {
 							  U"BYE,,,,Bye,\n");
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	REQUIRE(catalog->load_from_text(csv, ResourceTextSerializer::FORMAT_CSV) == OK);
+	REQUIRE(catalog->load_from_text(csv, LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	return catalog;
 }
 
@@ -175,7 +176,7 @@ TEST_CASE("[LocalizationCatalog] Note columns without notes are kept") {
 	REQUIRE(catalog->get_note_columns() == PackedStringArray({ "max_length" }));
 	Ref<TextLocalizationCatalog> copy;
 	copy.instantiate();
-	REQUIRE(copy->load_from_text(catalog->to_text(ResourceTextSerializer::FORMAT_JSON), ResourceTextSerializer::FORMAT_JSON) == OK);
+	REQUIRE(copy->load_from_text(catalog->to_text(LocalizationCatalog::TEXT_FORMAT_JSON), LocalizationCatalog::TEXT_FORMAT_JSON) == OK);
 	CHECK(copy->get_note_columns() == PackedStringArray({ "max_length" }));
 }
 
@@ -310,17 +311,17 @@ TEST_CASE("[LocalizationCatalog] set_from_data_table() checks the table before i
 TEST_CASE("[LocalizationCatalog] Text formats round trip") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
 	const Variant data = catalog->get("data");
-	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
+	for (int format = 0; format <= LocalizationCatalog::TEXT_FORMAT_YAML; format++) {
 		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
 		if (!ClassDB::class_exists(format_classes[format])) {
 			continue; // Module disabled.
 		}
 		CAPTURE(format_classes[format]);
-		const String text = catalog->to_text(ResourceTextSerializer::Format(format));
+		const String text = catalog->to_text(LocalizationCatalog::TextFormat(format));
 		REQUIRE_FALSE(text.is_empty());
 		Ref<TextLocalizationCatalog> copy;
 		copy.instantiate();
-		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::Format(format)) == OK);
+		REQUIRE(copy->load_from_text(text, LocalizationCatalog::TextFormat(format)) == OK);
 		CHECK(copy->get("data") == data);
 		CHECK(copy->get_plural_text("APPLE", "de", 3) == String(U"%d Äpfel"));
 	}
@@ -424,7 +425,7 @@ TEST_CASE("[LocalizationCatalog] Translator notes round trip in every text forma
 	CHECK(catalog->get_note("HELLO", StringName(), "plural").is_empty());
 	CHECK(catalog->get_note_columns().size() == 2);
 
-	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
+	for (int format = 0; format <= LocalizationCatalog::TEXT_FORMAT_YAML; format++) {
 		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
 		if (!ClassDB::class_exists(format_classes[format])) {
 			continue; // Module disabled.
@@ -432,7 +433,7 @@ TEST_CASE("[LocalizationCatalog] Translator notes round trip in every text forma
 		CAPTURE(format_classes[format]);
 		Ref<TextLocalizationCatalog> copy;
 		copy.instantiate();
-		REQUIRE(copy->load_from_text(catalog->to_text(ResourceTextSerializer::Format(format)), ResourceTextSerializer::Format(format)) == OK);
+		REQUIRE(copy->load_from_text(catalog->to_text(LocalizationCatalog::TextFormat(format)), LocalizationCatalog::TextFormat(format)) == OK);
 		CHECK(copy->get_note("HELLO") == "greeting");
 		CHECK(copy->get_note("HELLO", "menu") == "Main menu button");
 		CHECK(copy->get_note("APPLE", StringName(), "max_length") == "12");
@@ -495,7 +496,7 @@ TEST_CASE("[LocalizationCatalog] Resource catalog and translation_remaps") {
 
 	catalog->set_expected_type("res://icon.png", "Texture2D");
 	CHECK(catalog->get_expected_type("res://icon.png") == "Texture2D");
-	for (const ResourceTextSerializer::Format format : { ResourceTextSerializer::FORMAT_CSV, ResourceTextSerializer::FORMAT_JSON, ResourceTextSerializer::FORMAT_XML }) {
+	for (const LocalizationCatalog::TextFormat format : { LocalizationCatalog::TEXT_FORMAT_CSV, LocalizationCatalog::TEXT_FORMAT_JSON, LocalizationCatalog::TEXT_FORMAT_XML }) {
 		Ref<ResourceLocalizationCatalog> copy;
 		copy.instantiate();
 		REQUIRE(copy->load_from_text(catalog->to_text(format), format) == OK);
@@ -662,17 +663,17 @@ TEST_CASE("[LocalizationCatalog] Plural forms are no packed array text in any fo
 	catalog->set_plural_key("PEAR", "PEARS");
 	const Variant data = catalog->get("data");
 
-	for (int format = 0; format < ResourceTextSerializer::FORMAT_MAX; format++) {
+	for (int format = 0; format <= LocalizationCatalog::TEXT_FORMAT_YAML; format++) {
 		const char *format_classes[] = { "JSON", "INI", "CSV", "XML", "TOML", "YAML" };
 		if (!ClassDB::class_exists(format_classes[format])) {
 			continue; // Module disabled.
 		}
 		CAPTURE(format_classes[format]);
-		const String text = catalog->to_text(ResourceTextSerializer::Format(format));
+		const String text = catalog->to_text(LocalizationCatalog::TextFormat(format));
 		CHECK_FALSE(text.contains("PackedStringArray"));
 		Ref<TextLocalizationCatalog> copy;
 		copy.instantiate();
-		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::Format(format)) == OK);
+		REQUIRE(copy->load_from_text(text, LocalizationCatalog::TextFormat(format)) == OK);
 		CHECK(copy->get_plural_texts("APPLE", "en", "fruit") == PackedStringArray({ "%d apple", "%d apples" }));
 		CHECK(copy->get_plural_texts("APPLE", "de", "fruit") == PackedStringArray({ "%d Apfel", "%d Apfels" }));
 		CHECK(copy->get_plural_texts("PEAR", "de") == PackedStringArray({ "eine Birne", "viele Birnen" }));
@@ -689,103 +690,126 @@ TEST_CASE("[LocalizationCatalog] Plural forms are no packed array text in any fo
 
 TEST_CASE("[LocalizationCatalog] validate() reports missing translations, duplicates and invalid locales") {
 	Ref<TextLocalizationCatalog> catalog = make_text_catalog();
-	Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_row(0) == 4);
-	CHECK(result->get_issue_column(0) == 1);
-	CHECK(result->get_issue_column_name(0) == StringName("de"));
-	CHECK(result->get_issue_path(0) == "BYE");
+	Ref<DataResult> result = catalog->validate();
+	CHECK_FALSE(result->is_ok());
+	REQUIRE(result->get_warnings().size() == 1);
+	CHECK(result->get_error_message() == "\"BYE\" has no \"de\" translation.");
 
-	REQUIRE(catalog->load_from_text("keys,en,de\nA,a,\nB,b,\nA,a2,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	REQUIRE(catalog->load_from_text("keys,en,de\nA,a,\nB,b,\nA,a2,\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(catalog->get_key_count() == 2);
 	result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 3);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_DUPLICATE_KEY);
-	CHECK(result->get_issue_row(0) == 0);
-	CHECK(result->get_issue_kind(1) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
-	CHECK(result->get_issue_kind(2) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	REQUIRE(result->get_warnings().size() == 3);
+	CHECK(result->get_warnings()[0] == "\"A\" is defined more than once; the definitions are merged.");
+	CHECK(result->get_warnings()[1].contains("has no \"de\" translation"));
+	CHECK(result->get_warnings()[2].contains("has no \"de\" translation"));
+	CHECK(catalog->validate(false)->get_warnings().size() == 1); // Without the missing translations.
 	catalog->clear();
-	CHECK(catalog->validate()->is_valid()); // Duplicates belong to the last load.
+	CHECK(catalog->validate()->is_ok()); // Duplicates belong to the last load.
 
 	Ref<TextLocalizationCatalog> invalid_locale;
 	invalid_locale.instantiate();
 	invalid_locale->set_text("A", "qqq", "a");
 	result = invalid_locale->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_kind(0) == DataTableValidation::ISSUE_KIND_INVALID_LOCALE);
-
-	// Options limit the issues.
-	Ref<DataTableValidationOptions> options;
-	options.instantiate();
-	options->set_stop_on_first(true);
-	REQUIRE(catalog->load_from_text("keys,en,de\nA,,\nB,,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
-	CHECK(catalog->validate(options)->get_issue_count() == 1);
-	CHECK(catalog->validate()->get_issue_count() == 4);
+	REQUIRE(result->get_warnings().size() == 1);
+	CHECK(result->get_error_message() == "\"qqq\" is not a known locale code.");
 }
 
 TEST_CASE("[LocalizationCatalog] validate() gives lines for catalogs loaded from text files") {
-	// CSV: the line of the key row, also after quoted line breaks and plural rows.
-	const String csv_path = TestUtils::get_temp_path("validate_catalog.csv");
-	{
-		Ref<FileAccess> file = FileAccess::open(csv_path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("keys,?plural,en,de\nA,,a,\"Zeile\nzwei\"\nAPPLE,APPLES,apple,\n,,apples,\nB,,b,\n");
-	}
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	REQUIRE(catalog->load_from_file(csv_path) == OK);
-	catalog->set_path_cache(csv_path);
-	Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 2);
-	CHECK(result->get_issue_path(0) == "APPLE");
-	CHECK(result->get_issue_line(0) == 4);
-	CHECK(result->get_issue_path(1) == "B");
-	CHECK(result->get_issue_line(1) == 6);
-	DirAccess::remove_absolute(csv_path);
-
-	// JSON: the line of the entry.
-	const String json_path = TestUtils::get_temp_path("validate_catalog.json");
-	{
-		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
+	const auto load = [&](const String &p_extension, const String &p_text) {
+		const String path = TestUtils::get_temp_path("validate_catalog." + p_extension);
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 		REQUIRE(file.is_valid());
-		file->store_string("{\n\t\"A\": {\n\t\t\"en\": \"a\",\n\t\t\"de\": \"a\"\n\t},\n\t\"B\": {\n\t\t\"en\": \"b\"\n\t}\n}\n");
-	}
-	REQUIRE(catalog->load_from_file(json_path) == OK);
-	catalog->set_path_cache(json_path);
+		file->store_string(p_text);
+		file->close();
+		REQUIRE(catalog->load_from_file(path) == OK);
+		const Ref<DataResult> result = catalog->validate();
+		DirAccess::remove_absolute(path);
+		return result;
+	};
+	// CSV: the line of the key row, also after quoted line breaks and plural rows.
+	const String csv = "keys,?plural,en,de\nA,,a,\"Zeile\nzwei\"\nAPPLE,APPLES,apple,\n,,apples,\nB,,b,\n";
+	Ref<DataResult> result = load("csv", csv);
+	CHECK(result->get_error_line() == 4);
+	CHECK(result->get_error_message() == "\"APPLE\" has no \"de\" translation.");
+	CHECK(result->get_warnings() == PackedStringArray({ "Line 4: \"APPLE\" has no \"de\" translation.", "Line 6: \"B\" has no \"de\" translation." }));
+
+	// A duplicate: the line of the later definition. A locale of the header: line 1.
+	result = load("csv", "keys,?context,en,qqq\nA,,a,a\nB,x,b,b\n\nB,x,b2,b2\n");
+	CHECK(result->get_error_line() == 5);
+	CHECK(result->get_warnings() == PackedStringArray({ "Line 5: \"B@x\" is defined more than once; the definitions are merged.", "Line 1: \"qqq\" is not a known locale code." }));
+
+	// JSON: the line of the entry, not of a text that is the same word.
+	result = load("json", "{\n\t\"A\": {\n\t\t\"en\": \"B\",\n\t\t\"de\": \"a\"\n\t},\n\t\"B\": {\n\t\t\"en\": \"b\"\n\t}\n}\n");
+	CHECK(result->get_error_line() == 6);
+	REQUIRE(result->get_warnings().size() == 1);
+
+	result = load("ini", "[A]\nen=\"B\"\nde=\"a\"\n\n[B]\nen=\"b\"\n");
+	CHECK(result->get_error_line() == 5);
+#ifdef MODULE_XML_ENABLED
+	result = load("xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<catalog locales=\"en,de\">\n\t<message key=\"A\">\n\t\t<text locale=\"en\">B</text>\n\t\t<text locale=\"de\">a</text>\n\t</message>\n\t<message key=\"B\">\n\t\t<text locale=\"en\">b</text>\n\t</message>\n</catalog>\n");
+	CHECK(result->get_error_line() == 7);
+#endif
+#ifdef MODULE_YAML_ENABLED
+	result = load("yaml", "A:\n  en: B\n  de: a\nB:\n  en: b\n");
+	CHECK(result->get_error_line() == 4);
+#endif
+
+	// Without a file there is no line.
+	REQUIRE(catalog->load_from_text(csv, LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 1);
-	CHECK(result->get_issue_line(0) == 6);
-	DirAccess::remove_absolute(json_path);
+	CHECK(result->get_error_line() == 0);
+	CHECK(result->get_warnings()[0] == "\"APPLE\" has no \"de\" translation.");
 }
 
 TEST_CASE("[LocalizationCatalog] CSV delimiters and serializer options") {
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	REQUIRE(catalog->load_from_text("keys;en;de\nHELLO;Hello, world;Hallo, Welt\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	REQUIRE(catalog->load_from_text("keys;en;de\nHELLO;Hello, world;Hallo, Welt\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(catalog->get_text("HELLO", "de") == "Hallo, Welt");
-	REQUIRE(catalog->load_from_text("keys\ten\tde\nHELLO\tHello\tHallo\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	REQUIRE(catalog->load_from_text("keys\ten\tde\nHELLO\tHello\tHallo\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(catalog->get_text("HELLO", "de") == "Hallo");
 
-	Ref<CSV> semicolon_format;
-	semicolon_format.instantiate();
-	semicolon_format->set_delimiter(";");
-	const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
+	// The Project Settings give the delimiter of the text written.
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String delimiter_setting = "filesystem/resources/text_formats/csv_delimiter";
+	const Variant old_delimiter = settings->get_setting(delimiter_setting);
+	settings->set_setting(delimiter_setting, ";");
+	const String text = catalog->to_text(LocalizationCatalog::TEXT_FORMAT_CSV);
+	settings->set_setting(delimiter_setting, old_delimiter);
 	CHECK(text.begins_with("keys;en;de"));
 	Ref<TextLocalizationCatalog> copy;
 	copy.instantiate();
-	REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV, semicolon_format) == OK);
+	REQUIRE(copy->load_from_text(text, LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(copy->get_text("HELLO", "en") == "Hello");
-	CHECK(semicolon_format->has_headers()); // The caller's format is not changed.
-	CHECK(semicolon_format->get_delimiter() == ";");
+}
 
-	CHECK(Ref<JSON>(ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_JSON)).is_valid());
-	const Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(ResourceTextSerializer::FORMAT_CSV, semicolon_format);
-	REQUIRE(format.is_valid());
-	const CSV *catalog_csv = Object::cast_to<CSV>(format.ptr());
-	REQUIRE(catalog_csv != nullptr);
-	CHECK(catalog_csv->get_delimiter() == ";");
-	CHECK(catalog_csv->has_headers());
+TEST_CASE("[LocalizationCatalog] INI catalogs keep the bytes of 0.3.2 and hand-written ones still read (#879)") {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	REQUIRE(catalog->load_from_text("keys,en,de\nA \\ \"\"q,12,true\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
+	catalog->set_text("MENU/START.x", "en", "Two\nlines \"x\" \\ \t=1; #2");
+	catalog->set_text("items/0", "de", String(U"Äpfel "));
+	const String text = U"[?catalog]\nlocales=[\"en\", \"de\"]\nchannel=&\"interface\"\n"
+						U"\n[A \\ \"\"q]\nen=\"12\"\nde=\"true\"\n"
+						U"\n[MENU/START.x]\nen=\"Two\\nlines \\\"x\\\" \\\\ \\t=1; #2\"\n"
+						U"\n[items/0]\nde=\"Äpfel \"\n";
+	CHECK(catalog->to_text(LocalizationCatalog::TEXT_FORMAT_INI) == text);
+	Ref<TextLocalizationCatalog> copy;
+	copy.instantiate();
+	REQUIRE(copy->load_from_text(text, LocalizationCatalog::TEXT_FORMAT_INI) == OK);
+	CHECK(copy->to_text(LocalizationCatalog::TEXT_FORMAT_INI) == text);
+	CHECK(copy->get_text("MENU/START.x", "en") == "Two\nlines \"x\" \\ \t=1; #2");
+
+	// Comments, plain values, spaces and a section in two parts.
+	REQUIRE(catalog->load_from_text("; note\r\n[A]\r\nen = Hello\r\n# note\r\n[B]\r\nen=\"b\"\r\n[A]\r\nde=\"Hallo\"\r\n", LocalizationCatalog::TEXT_FORMAT_INI) == OK);
+	CHECK(catalog->get_text("A", "en") == "Hello");
+	CHECK(catalog->get_text("A", "de") == "Hallo");
+	CHECK(catalog->get_text("B", "en") == "b");
+	ERR_PRINT_OFF;
+	CHECK(catalog->load_from_text("[A]\nen=\"a\"\n[broken\n", LocalizationCatalog::TEXT_FORMAT_INI) != OK);
+	ERR_PRINT_ON;
 }
 
 TEST_CASE("[LocalizationCatalog] A new catalog saved as CSV is a localization table") {
@@ -796,21 +820,21 @@ TEST_CASE("[LocalizationCatalog] A new catalog saved as CSV is a localization ta
 	Ref<ResourceLocalizationCatalog> resource_catalog;
 	resource_catalog.instantiate();
 	for (const Ref<LocalizationCatalog> &catalog : { Ref<LocalizationCatalog>(text_catalog), Ref<LocalizationCatalog>(resource_catalog) }) {
-		const String text = catalog->to_text(ResourceTextSerializer::FORMAT_CSV);
+		const String text = catalog->to_text(LocalizationCatalog::TEXT_FORMAT_CSV);
 		CHECK(text.strip_edges() == "keys,?context," + tool_locale);
 		Ref<LocalizationCatalog> copy = Object::cast_to<LocalizationCatalog>(ClassDB::instantiate(catalog->get_class()));
 		REQUIRE(copy.is_valid());
-		REQUIRE(copy->load_from_text(text, ResourceTextSerializer::FORMAT_CSV) == OK);
+		REQUIRE(copy->load_from_text(text, LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 		CHECK(copy->get_key_count() == 0);
 		CHECK(copy->get_locales() == PackedStringArray({ tool_locale }));
 	}
 
 	// Without locale columns the catalog is empty; unknown column names are still no localization table.
-	CHECK(text_catalog->load_from_text("keys\n", ResourceTextSerializer::FORMAT_CSV) == OK);
-	CHECK(text_catalog->load_from_text("keys,?context,_notes\nHELLO,,note\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	CHECK(text_catalog->load_from_text("keys\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
+	CHECK(text_catalog->load_from_text("keys,?context,_notes\nHELLO,,note\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(text_catalog->get_key_count() == 1);
 	ERR_PRINT_OFF;
-	CHECK(text_catalog->load_from_text("id,1234\n1,a\n", ResourceTextSerializer::FORMAT_CSV) == ERR_INVALID_DATA);
+	CHECK(text_catalog->load_from_text("id,1234\n1,a\n", LocalizationCatalog::TEXT_FORMAT_CSV) == ERR_INVALID_DATA);
 	ERR_PRINT_ON;
 }
 
@@ -818,16 +842,16 @@ TEST_CASE("[LocalizationCatalog] Empty cells and empty locale columns are valid"
 	// #346: a partly filled and a completely empty locale load, save and validate as missing translations only.
 	Ref<TextLocalizationCatalog> catalog;
 	catalog.instantiate();
-	REQUIRE(catalog->load_from_text("keys,en,es,pt\nHELLO,Hello,Hola,\nBYE,Bye,,\n", ResourceTextSerializer::FORMAT_CSV) == OK);
+	REQUIRE(catalog->load_from_text("keys,en,es,pt\nHELLO,Hello,Hola,\nBYE,Bye,,\n", LocalizationCatalog::TEXT_FORMAT_CSV) == OK);
 	CHECK(catalog->get_locales() == PackedStringArray({ "en", "es", "pt" }));
 	CHECK(catalog->get_missing_rows("es") == PackedInt32Array({ 1 }));
 	CHECK(catalog->get_missing_rows("pt") == PackedInt32Array({ 0, 1 }));
-	const Ref<DataTableValidation> result = catalog->validate();
-	REQUIRE(result->get_issue_count() == 3);
-	for (int i = 0; i < result->get_issue_count(); i++) {
-		CHECK(result->get_issue_kind(i) == DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED);
+	const Ref<DataResult> result = catalog->validate();
+	REQUIRE(result->get_warnings().size() == 3);
+	for (const String &message : result->get_warnings()) {
+		CHECK(message.contains("translation.")); // Only missing translations.
 	}
-	CHECK(catalog->to_text(ResourceTextSerializer::FORMAT_CSV).begins_with("keys,en,es,pt\n"));
+	CHECK(catalog->to_text(LocalizationCatalog::TEXT_FORMAT_CSV).begins_with("keys,en,es,pt\n"));
 
 	const String path = TestUtils::get_temp_path("gaps.lcat");
 	REQUIRE(catalog->save_to_file(path) == OK);

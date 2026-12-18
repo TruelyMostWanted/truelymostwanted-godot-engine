@@ -39,6 +39,9 @@
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/button.h"
+#include "scene/gui/data_table_container.h"
+#include "scene/scene_string_names.h"
 
 // The edited cell is set before its editor exists: the property editor reads the value while it is created.
 bool EditorDataTableGrid::_get(const StringName &p_name, Variant &r_ret) const {
@@ -67,9 +70,9 @@ void EditorDataTableGrid::_property_changed(const StringName &p_property, const 
 	if (p_changing) {
 		return;
 	}
-	const Ref<DataTableSchema> schema = get_table()->get_schema();
-	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(get_table()->get_column_name(get_edit_column())) : Ref<DataTableColumn>();
-	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->get_hint() == PROPERTY_HINT_ENUM)) {
+	const Ref<DataLayout> layout = get_table()->get_layout();
+	const Ref<DataLayoutColumn> field = layout.is_valid() ? layout->get_column(get_table()->get_column_name(get_edit_column())) : Ref<DataLayoutColumn>();
+	if (type == Variant::OBJECT || type == Variant::COLOR || type == Variant::BOOL || (field.is_valid() && field->to_property_info().hint == PROPERTY_HINT_ENUM)) {
 		submit_cell_edit(p_value);
 	}
 }
@@ -84,13 +87,14 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	if (type == Variant::NIL && get_cell_edit_value().get_type() == Variant::PACKED_STRING_ARRAY) {
 		return nullptr; // Plural forms in a Variant column: the grid's lines editor, one form per line.
 	}
-	const Ref<DataTableSchema> schema = source->get_schema();
-	const Ref<DataTableColumn> field = schema.is_valid() ? schema->get_column(source->get_column_name(p_column)) : Ref<DataTableColumn>();
-	const PropertyHint hint = field.is_valid() ? field->get_hint() : PROPERTY_HINT_NONE;
+	const Ref<DataLayout> layout = source->get_layout();
+	const Ref<DataLayoutColumn> field = layout.is_valid() ? layout->get_column(source->get_column_name(p_column)) : Ref<DataLayoutColumn>();
+	const PropertyInfo field_info = field.is_valid() ? field->to_property_info() : PropertyInfo();
+	const PropertyHint hint = field_info.hint;
 	if (hint == PROPERTY_HINT_ENUM) {
 		return nullptr; // The grid's list shows an absent cell empty (the property editor shows <null>).
 	}
-	const String hint_string = field.is_valid() ? field->get_hint_string() : String();
+	const String hint_string = field_info.hint_string;
 	EditorProperty *property = EditorInspector::instantiate_property_editor(this, type, CELL_PROPERTY, hint, hint_string, PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_NIL_IS_VARIANT);
 	if (!property) {
 		return nullptr;
@@ -137,27 +141,16 @@ Ref<Texture2D> EditorDataTableGrid::_get_column_type_icon(int p_column) const {
 	return get_editor_theme_icon(type == Variant::NIL ? StringName("Variant") : StringName(Variant::get_type_name(type)));
 }
 
-String EditorDataTableGrid::_get_column_title(int p_column) const {
-	const String name = DataTableGrid::_get_column_title(p_column);
-	const EditorPropertyNameProcessor *names = EditorPropertyNameProcessor::get_singleton();
-	if (!names || file.is_null() || file->get_location().kind != SNAME("resource") || Object::cast_to<LocalizationCatalog>(file->get_resource().ptr())) {
-		return name;
-	}
-	return names->process_name(name, EditorPropertyNameProcessor::get_default_inspector_style());
-}
-
 Color EditorDataTableGrid::_get_state_color(int p_row, int p_column) const {
-	const DataFileTable *source = file.ptr();
+	const FileDataTable *source = file.ptr();
 	if (!source) {
 		return Color(0, 0, 0, 0);
 	}
 	switch (source->get_cell_state(p_row, p_column)) {
-		case DataFileTable::CELL_STATE_INVALID:
+		case FileDataTable::CELL_STATE_INVALID:
 			return get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-		case DataFileTable::CELL_STATE_MISSING:
+		case FileDataTable::CELL_STATE_MISSING:
 			return get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-		case DataFileTable::CELL_STATE_MODIFIED:
-			return get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
 		default:
 			return Color(0, 0, 0, 0);
 	}
@@ -177,9 +170,9 @@ Color EditorDataTableGrid::_get_cell_font_color(int p_row, int p_column) const {
 	if (color.a > 0) {
 		return color;
 	}
-	const DataFileTable *source = file.ptr();
+	const FileDataTable *source = file.ptr();
 	// Invalid values stay readable in the error color; gaps and pending edits are marked by their background.
-	return source && source->get_cell_state(p_row, p_column) == DataFileTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
+	return source && source->get_cell_state(p_row, p_column) == FileDataTable::CELL_STATE_INVALID ? _get_state_color(p_row, p_column) : Color(0, 0, 0, 0);
 }
 
 String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
@@ -187,9 +180,9 @@ String EditorDataTableGrid::_get_cell_tooltip(int p_row, int p_column) const {
 	if (!tooltip.is_empty()) {
 		return tooltip;
 	}
-	const DataFileTable *source = file.ptr();
+	const FileDataTable *source = file.ptr();
 	if (source && !source->get_cell_path(p_row, p_column).is_empty()) {
-		return TTR("Nested data, read-only. Double-click selects it in the Data Tree.");
+		return TTR("Nested data, read-only. Double-click selects it in the Tree dock.");
 	}
 	return source ? source->get_cell_message(p_row, p_column) : String();
 }
@@ -202,7 +195,7 @@ Node *EditorDataTableGrid::_get_scene_root() const {
 // embedded resource); nodes of the Scene dock write their path relative to the scene root into a NodePath
 // column, and their text (the `text` property, if the node has one) or else their path into a text column.
 Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
-	const DataFileTable *source = file.ptr();
+	const FileDataTable *source = file.ptr();
 	if (source && source->is_cell_read_only(p_row, p_column)) {
 		return Variant();
 	}
@@ -253,7 +246,7 @@ void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	DataTableGrid::set_table(p_table);
 }
 
-void EditorDataTableGrid::set_source(const Ref<DataFileTable> &p_file) {
+void EditorDataTableGrid::set_source(const Ref<FileDataTable> &p_file) {
 	set_table(p_file.is_valid() ? p_file->get_table() : Ref<DataTable>());
 	file = p_file;
 }
@@ -268,6 +261,12 @@ void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 	for (const char *color_name : { "font_color", "font_selected_color", "font_disabled_color", "title_button_color", "guide_color" }) {
 		p_theme->set_color(color_name, grid, p_theme->get_color(color_name, tree));
 	}
+	p_theme->set_color("title_type_color", grid, p_theme->get_color("font_disabled_color", tree));
+	p_theme->set_color("title_invalid_color", grid, p_theme->get_color(SNAME("error_color"), EditorStringName(Editor)));
+	// Every second row a little lighter (dark themes) or darker (light themes), as the mock-ups draw the grids.
+	Color stripe = p_theme->get_color("font_color", tree);
+	stripe.a = 0.04;
+	p_theme->set_color("row_stripe_color", grid, stripe);
 	for (const char *font_name : { "font", "title_button_font" }) {
 		p_theme->set_font(font_name, grid, p_theme->get_font(font_name, tree));
 	}
@@ -285,4 +284,24 @@ void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {
 }
 
 EditorDataTableGrid::EditorDataTableGrid() {
+}
+
+void EditorDataTableGrid::style_toolbar(DataTableContainer *p_container, const Control *p_theme_owner) {
+	struct ToolbarButton {
+		Button *button;
+		const char *icon;
+		String tooltip;
+	};
+	const ToolbarButton buttons[] = {
+		{ p_container->get_add_button(), "Add", TTR("Add a row after the selected one (Insert).") },
+		{ p_container->get_remove_button(), "Remove", TTR("Remove the selected rows (Delete).") },
+		{ p_container->get_undo_button(), "RotateLeft", vformat(TTR("Undo (%s)."), ED_GET_SHORTCUT("ui_undo")->get_as_text()) },
+		{ p_container->get_redo_button(), "RotateRight", vformat(TTR("Redo (%s)."), ED_GET_SHORTCUT("ui_redo")->get_as_text()) },
+	};
+	for (const ToolbarButton &entry : buttons) {
+		entry.button->set_theme_type_variation(SceneStringName(FlatButton));
+		entry.button->set_button_icon(p_theme_owner->get_editor_theme_icon(entry.icon));
+		entry.button->set_text(String());
+		entry.button->set_tooltip_text(entry.tooltip);
+	}
 }

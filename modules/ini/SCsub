@@ -8,3 +8,6 @@ env_ini = env_modules.Clone()
 
 # Own INI reader and writer, no third-party code.
 env_ini.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_ini.add_source_files(env.modules_sources, "editor/*.cpp")

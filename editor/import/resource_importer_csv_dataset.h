@@ -42,7 +42,7 @@ class ResourceImporterCSVDataset : public ResourceImporter {
 public:
 	static constexpr const char *IMPORTER_NAME = "csv_dataset";
 
-	// True if the first line of the file is a translation header (CSV::TranslationHeader::is_translation_table()).
+	// True if the first line of the file is a translation header (CSVText::TranslationHeader::is_translation_table()).
 	static bool is_translation_file(const String &p_path);
 
 	virtual String get_importer_name() const override { return IMPORTER_NAME; }

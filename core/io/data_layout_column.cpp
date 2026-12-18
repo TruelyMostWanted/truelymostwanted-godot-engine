@@ -78,23 +78,23 @@ StringName DataLayoutColumn::get_object_class() const {
 	return object_class;
 }
 
-DataLayoutColumn::ColumnKind DataLayoutColumn::get_effective_kind() const {
-	bool valid = true;
-	switch (kind) {
+bool DataLayoutColumn::is_kind_of_type(ColumnKind p_kind, Variant::Type p_type) {
+	switch (p_kind) {
 		case KIND_NONE:
-			break;
+			return true;
 		case KIND_ENUM:
 		case KIND_FLAGS:
-			valid = value_type == Variant::INT;
-			break;
+			return p_type == Variant::INT;
 		case KIND_RESOURCE_PATH:
-			valid = value_type == Variant::OBJECT || value_type == Variant::STRING;
-			break;
+			return p_type == Variant::OBJECT || p_type == Variant::STRING;
 		case KIND_NODE_PATH:
-			valid = value_type == Variant::OBJECT;
-			break;
+			return p_type == Variant::OBJECT;
 	}
-	if (!valid) {
+	return false;
+}
+
+DataLayoutColumn::ColumnKind DataLayoutColumn::get_effective_kind() const {
+	if (!is_kind_of_type(kind, value_type)) {
 		WARN_PRINT(vformat("The column \"%s\" has a kind that does not fit its value_type; the kind is ignored.", name));
 		return KIND_NONE;
 	}

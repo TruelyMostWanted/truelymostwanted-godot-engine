@@ -1,0 +1,294 @@
+/**************************************************************************/
+/*  test_data_table_selection.cpp                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_data_table_selection)
+
+#include "core/error/error_macros.h"
+#include "core/io/data_mapper_options.h"
+#include "core/io/data_table.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/property_selection.h"
+#include "core/object/class_db.h"
+#include "tests/test_utils.h"
+
+namespace TestDataTableSelection {
+
+class FilterNested : public Resource {
+	GDCLASS(FilterNested, Resource);
+
+	String label = "none";
+	int price = 1;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_label", "value"), &FilterNested::set_label);
+		ClassDB::bind_method(D_METHOD("get_label"), &FilterNested::get_label);
+		ClassDB::bind_method(D_METHOD("set_price", "value"), &FilterNested::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &FilterNested::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "label"), "set_label", "get_label");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	void set_label(const String &p_value) { label = p_value; }
+	String get_label() const { return label; }
+	void set_price(int p_value) { price = p_value; }
+	int get_price() const { return price; }
+};
+
+class FilterHolder : public Resource {
+	GDCLASS(FilterHolder, Resource);
+
+	String title = "t";
+	int hp = 10;
+	Vector2 offset;
+	Color tint;
+	Ref<FilterNested> data;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &FilterHolder::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &FilterHolder::get_title);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &FilterHolder::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &FilterHolder::get_hp);
+		ClassDB::bind_method(D_METHOD("set_offset", "value"), &FilterHolder::set_offset);
+		ClassDB::bind_method(D_METHOD("get_offset"), &FilterHolder::get_offset);
+		ClassDB::bind_method(D_METHOD("set_tint", "value"), &FilterHolder::set_tint);
+		ClassDB::bind_method(D_METHOD("get_tint"), &FilterHolder::get_tint);
+		ClassDB::bind_method(D_METHOD("set_data", "value"), &FilterHolder::set_data);
+		ClassDB::bind_method(D_METHOD("get_data"), &FilterHolder::get_data);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "hp"), "set_hp", "get_hp");
+		ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "offset"), "set_offset", "get_offset");
+		ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint"), "set_tint", "get_tint");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "data", PROPERTY_HINT_RESOURCE_TYPE, "FilterNested"), "set_data", "get_data");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_hp(int p_value) { hp = p_value; }
+	int get_hp() const { return hp; }
+	void set_offset(const Vector2 &p_value) { offset = p_value; }
+	Vector2 get_offset() const { return offset; }
+	void set_tint(const Color &p_value) { tint = p_value; }
+	Color get_tint() const { return tint; }
+	void set_data(const Ref<FilterNested> &p_value) { data = p_value; }
+	Ref<FilterNested> get_data() const { return data; }
+};
+
+class FilterOuter : public Resource {
+	GDCLASS(FilterOuter, Resource);
+
+	Ref<FilterHolder> holder;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_holder", "value"), &FilterOuter::set_holder);
+		ClassDB::bind_method(D_METHOD("get_holder"), &FilterOuter::get_holder);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "holder", PROPERTY_HINT_RESOURCE_TYPE, "FilterHolder"), "set_holder", "get_holder");
+	}
+
+public:
+	void set_holder(const Ref<FilterHolder> &p_value) { holder = p_value; }
+	Ref<FilterHolder> get_holder() const { return holder; }
+};
+
+class FilterNestedExtra : public FilterNested {
+	GDCLASS(FilterNestedExtra, FilterNested);
+
+	int bonus = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_bonus", "value"), &FilterNestedExtra::set_bonus);
+		ClassDB::bind_method(D_METHOD("get_bonus"), &FilterNestedExtra::get_bonus);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "bonus"), "set_bonus", "get_bonus");
+	}
+
+public:
+	void set_bonus(int p_value) { bonus = p_value; }
+	int get_bonus() const { return bonus; }
+};
+
+// A resource that holds the next one of its own class: a chain deeper than MAX_FLATTEN_DEPTH.
+class FilterChain : public Resource {
+	GDCLASS(FilterChain, Resource);
+
+	int value = 0;
+	Ref<FilterChain> next;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_value", "value"), &FilterChain::set_value);
+		ClassDB::bind_method(D_METHOD("get_value"), &FilterChain::get_value);
+		ClassDB::bind_method(D_METHOD("set_next", "value"), &FilterChain::set_next);
+		ClassDB::bind_method(D_METHOD("get_next"), &FilterChain::get_next);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "value"), "set_value", "get_value");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "next", PROPERTY_HINT_RESOURCE_TYPE, "FilterChain"), "set_next", "get_next");
+	}
+
+public:
+	void set_value(int p_value) { value = p_value; }
+	int get_value() const { return value; }
+	void set_next(const Ref<FilterChain> &p_value) { next = p_value; }
+	Ref<FilterChain> get_next() const { return next; }
+};
+
+// Counts the warnings and keeps the last message.
+struct WarningCounter {
+	static void _handle(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		WarningCounter *self = (WarningCounter *)p_self;
+		if (p_type == ERR_HANDLER_WARNING) {
+			self->count++;
+			self->last = String::utf8(p_errorexp != nullptr && p_errorexp[0] != '\0' ? p_errorexp : p_error);
+		}
+	}
+	WarningCounter() {
+		handler.errfunc = _handle;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningCounter() { remove_error_handler(&handler); }
+
+	ErrorHandlerList handler;
+	int count = 0;
+	String last;
+};
+
+static void register_test_classes() {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(FilterNested);
+		GDREGISTER_CLASS(FilterHolder);
+		GDREGISTER_CLASS(FilterOuter);
+	}
+}
+
+static TypedArray<FilterHolder> make_holders() {
+	TypedArray<FilterHolder> holders;
+	for (int i = 0; i < 2; i++) {
+		Ref<FilterHolder> holder;
+		holder.instantiate();
+		holder->set_title(i == 0 ? "Ann" : "Bob");
+		holder->set_hp(20 + i);
+		holder->set_offset(Vector2(i, 2));
+		Ref<FilterNested> nested;
+		nested.instantiate();
+		nested->set_label(i == 0 ? "sword" : "shield");
+		nested->set_price(5 + i);
+		holder->set_data(nested);
+		holders.push_back(holder);
+	}
+	return holders;
+}
+
+static Ref<DataMapperOptions> make_options(const PackedStringArray &p_filter) {
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	selection->set_properties(p_filter);
+	Ref<DataMapperOptions> options;
+	options.instantiate();
+	options->set_selection(selection);
+	return options;
+}
+
+static PackedStringArray column_names(const Ref<DataTable> &p_table) {
+	PackedStringArray names;
+	for (int i = 0; i < p_table->get_column_count(); i++) {
+		names.push_back(p_table->get_column_name(i));
+	}
+	return names;
+}
+
+TEST_CASE("[DataTable][PropertySelection] Names in any case and dotted paths, in filter order, duplicates once") {
+	register_test_classes();
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "hp", "title", "data.price", "Hp" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp", "title", "data.price" }));
+	CHECK(table->get_row_count() == 2);
+	CHECK(table->get_cell(0, 0) == Variant(20));
+	CHECK(table->get_cell(1, 1) == "Bob");
+	CHECK(table->get_cell(1, 2) == Variant(6));
+}
+
+TEST_CASE("[DataTable][PropertySelection] An unknown entry is a warning, not an error") {
+	register_test_classes();
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "nope", "c:FilterHolder", "hp" })));
+	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp" }));
+}
+
+TEST_CASE("[DataTable][PropertySelection] An empty filter is all properties") {
+	register_test_classes();
+	const Ref<DataTable> filtered = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray()));
+	const Ref<DataTable> plain = DataTable::create_from_array(make_holders());
+	REQUIRE(filtered.is_valid());
+	REQUIRE(plain.is_valid());
+	CHECK(column_names(filtered) == column_names(plain));
+}
+
+TEST_CASE("[DataTable][PropertySelection] The filter applies to Dictionary records and to a given schema") {
+	register_test_classes();
+	Array records;
+	records.push_back(Dictionary{ { "a", 1 }, { "b", "x" }, { "c", 2.5 } });
+	records.push_back(Dictionary{ { "a", 2 }, { "b", "y" }, { "c", 3.5 } });
+	Ref<DataTable> table = DataTable::create_from_array(records, Ref<DataLayout>(), make_options(PackedStringArray({ "c", "a" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "c", "a" }));
+	CHECK(table->get_cell(1, 0) == Variant(3.5));
+	const Ref<DataLayout> schema = DataLayout::create_from_array(make_holders());
+	REQUIRE(schema.is_valid());
+	table = DataTable::create_from_array(make_holders(), schema, make_options(PackedStringArray({ "hp", "title" })));
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table) == PackedStringArray({ "hp", "title" }));
+	CHECK(table->get_cell(0, 0) == Variant(20));
+}
+
+TEST_CASE("[DataTable][PropertySelection] Null options, an empty entry and a missing nested field") {
+	register_test_classes();
+	const Ref<DataTable> plain = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), Ref<DataMapperOptions>());
+	REQUIRE(plain.is_valid());
+	CHECK(plain->get_column_count() == 5);
+	ERR_PRINT_OFF;
+	const Ref<DataTable> table = DataTable::create_from_array(make_holders(), Ref<DataLayout>(), make_options(PackedStringArray({ "", "data.nope", "hp" })));
+	ERR_PRINT_ON;
+	REQUIRE(table.is_valid());
+	CHECK(column_names(table).has("hp"));
+	CHECK_FALSE(column_names(table).has(""));
+}
+
+} // namespace TestDataTableSelection

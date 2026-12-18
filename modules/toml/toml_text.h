@@ -49,6 +49,9 @@ bool is_bare_key_char(char32_t p_c);
 // text in the form of the file. On an error, `r_line` and `r_column` (1-based) point at the problem.
 Error parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column);
 
+// A whole tree of values as text, as the settings files and catalogs are written.
+Error write(const Dictionary &p_data, String &r_text, String &r_error);
+
 // A key: bare when it holds only `A-Za-z0-9_-`, else a basic string.
 String format_key(const String &p_key);
 // A basic string on one line: quote, backslash, line feed and tab escaped, the other control characters as unicode escapes.

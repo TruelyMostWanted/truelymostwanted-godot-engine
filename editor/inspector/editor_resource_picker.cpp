@@ -32,11 +32,13 @@
 
 #include "core/input/input.h"
 #include "core/io/resource_loader.h"
-#include "core/io/text_data_file.h"
+#include "core/io/text_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/audio/audio_stream_preview.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
 #include "editor/doc/editor_help.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/docks/scene_tree_dock.h"
@@ -666,8 +668,8 @@ void EditorResourcePicker::_edit_menu_cbk(int p_which) {
 				}
 				pending_new_file = resp;
 				new_file_dialog->clear_filters();
-				if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(resp.ptr())) {
-					for (const String &E : data_file->get_recognized_extensions()) {
+				if (EditorDataDocument::is_data_file(resp)) {
+					for (const String &E : EditorDataDocument::get_format_of(resp)->get_file_endings()) {
 						new_file_dialog->add_filter("*." + E, E.to_upper());
 					}
 				} else {

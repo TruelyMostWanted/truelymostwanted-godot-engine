@@ -39,6 +39,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 
 namespace {
@@ -154,8 +155,37 @@ static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layo
 	}
 }
 
-// All records of a reader as rows; an empty cell is left out (the variable keeps its class default).
-static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows) {
+// The empty value of a column the layout types as a text or a list: CSV writes that value as an empty cell (#814).
+static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layout) {
+	HashMap<String, Variant> values;
+	if (p_layout.is_null()) {
+		return values;
+	}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		if (column.is_null()) {
+			continue;
+		}
+		const Variant::Type type = column->get_value_type();
+		const bool text_or_list = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
+		if (text_or_list) {
+			Variant empty;
+			Callable::CallError call_error;
+			Variant::construct(type, empty, nullptr, 0, call_error);
+			values.insert(String(column->get_name()), empty);
+		}
+	}
+	return values;
+}
+
+// All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
+// any other empty cell is left out (the variable keeps its class default).
+static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
+	if (p_layout.is_valid() && !p_reader->refuse_similar_names()) {
+		return p_reader->get_result();
+	}
+	const HashMap<String, Variant> empty_values = _empty_cell_values(p_layout);
 	while (true) {
 		const Array batch = p_reader->read_records(1024);
 		if (batch.is_empty()) {
@@ -163,10 +193,23 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows)
 		}
 		for (int i = 0; i < batch.size(); i++) {
 			const Dictionary record = batch[i];
+			bool complete = true;
+			for (const KeyValue<Variant, Variant> &kv : record) {
+				if (String(kv.value).is_empty()) {
+					complete = false;
+					break;
+				}
+			}
+			if (complete) {
+				r_rows.push_back(record); // The record of the reader belongs to nobody else.
+				continue;
+			}
 			Dictionary row;
 			for (const Variant &key : record.get_key_list()) {
 				if (!String(record[key]).is_empty()) {
 					row[key] = record[key];
+				} else if (const Variant *empty = empty_values.getptr(String(key))) {
+					row[key] = *empty;
 				}
 			}
 			r_rows.push_back(row);
@@ -175,7 +218,18 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, Array &r_rows)
 	return p_reader->get_result();
 }
 
-static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, Array &r_rows, PackedStringArray &r_warnings) {
+// Whether a row with these columns is a plain value already: no object inside and no name the flat tables reserve.
+static bool _is_flat(const PackedStringArray &p_columns) {
+	for (const String &name : p_columns) {
+		if (name.contains_char('.') || name.contains_char('\\') || DataMapper::is_reserved_name(name)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// `r_flat`: the rows were read here and are plain values already.
+static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, Array &r_rows, PackedStringArray &r_warnings, bool &r_flat) {
 	if (p_table.get_type() == Variant::ARRAY) {
 		r_rows = p_table;
 		return DataResult::create(Variant(), OK);
@@ -184,12 +238,22 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 		return _fail(ERR_INVALID_DATA, vformat("The table \"%s\" is neither CSV text nor a list of records.", p_name));
 	}
 	const Ref<CSVReader> reader = CSVReader::open_text(p_table, p_options);
-	const Ref<DataResult> result = _read_rows(reader, r_rows);
+	const Ref<DataResult> result = _read_rows(reader, p_typing, r_rows);
+	r_flat = _is_flat(reader->get_column_names());
 	r_warnings.append_array(result->get_warnings());
 	if (!result->is_ok()) {
 		return DataResult::create(Variant(), result->get_error(), vformat("Table \"%s\": %s", p_name, result->get_error_message()), result->get_error_line(), result->get_error_column());
 	}
 	return result;
+}
+
+static bool _has_column(const Array &p_rows, const String &p_column) {
+	for (int i = 0; i < p_rows.size(); i++) {
+		if (Dictionary(p_rows[i]).has(p_column)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // The plain values of the tables (name -> CSV text or rows). `p_layout` types the text cells of the main table.
@@ -212,6 +276,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	const bool has_inner = p_tables.size() > 1;
 	PackedStringArray warnings;
 	Dictionary rows_by_table;
+	bool flat = false;
 	for (const Variant &key : p_tables.get_key_list()) {
 		const String name = String(key);
 		Ref<CSVOptions> table_options = p_options;
@@ -226,14 +291,23 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			table_options = p_options->duplicate();
 			table_options->set_layout(p_layout.is_valid() ? p_layout : p_request.element_layout);
 		}
+		// The layout that types the empty cells: the given one, else the one of the type (#814).
+		Ref<DataLayout> typing;
+		if (name == main_name) {
+			typing = p_layout.is_valid() ? p_layout : (p_options->get_layout().is_valid() ? p_options->get_layout() : p_request.element_layout);
+		}
 		Array rows;
-		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, rows, warnings);
+		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, rows, warnings, flat);
 		if (!result->is_ok()) {
 			return result;
 		}
 		rows_by_table[name] = rows;
 	}
 	Array main_rows = rows_by_table[main_name];
+	if (!has_inner && _has_column(main_rows, "index")) {
+		// `index` links the rows to inner tables (`<name>.<variable>.csv`); text alone does not hold them.
+		return _fail(ERR_FILE_NOT_FOUND, vformat("The table \"%s\" has an index column, but its inner tables are missing: read the file, or pass the tables.", main_name));
+	}
 
 	// The layout types the cells when the call names no type.
 	if (p_request.shape == SHAPE_PLAIN && p_layout.is_valid()) {
@@ -243,6 +317,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 		}
 		warnings.append_array(typed->get_warnings());
 		main_rows = typed->get_value();
+		flat = false; // A converted cell can be an object.
 		rows_by_table[main_name] = main_rows;
 	}
 
@@ -265,7 +340,8 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			seen.insert(value);
 		}
 	}
-	const Variant values = DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
+	const bool is_plain = flat && !has_inner && key.is_empty();
+	const Variant values = is_plain ? Variant(main_rows) : DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
 	if (values.get_type() == Variant::NIL) {
 		return _fail(has_inner ? ERR_FILE_NOT_FOUND : ERR_INVALID_DATA, "The tables do not fit together (a missing inner table or a row without a parent).");
 	}
@@ -308,12 +384,12 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 	if (p_request.shape == SHAPE_PLAIN) {
 		converted = p_values;
 	} else if (p_request.into) {
-		converted = mapper->try_from_values_into(p_values->get_value(), p_request.type, p_options->get_mapping());
+		converted = mapper->try_from_values_into(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
 		if (converted->is_ok()) {
 			converted = DataResult::create(Variant(), OK, String(), 0, 0, String(), converted->get_warnings());
 		}
 	} else {
-		converted = mapper->try_from_values(p_values->get_value(), p_request.type, p_options->get_mapping());
+		converted = mapper->try_from_values(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
 	}
 	if (!converted->is_ok()) {
 		return DataResult::create(Variant(), converted->get_error(), converted->get_error_message(), converted->get_error_line(), converted->get_error_column(), converted->get_error_variable(), converted->get_warnings());
@@ -382,11 +458,22 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	}
 	const Ref<CSVReader> reader = CSVReader::open(p_path, main_options);
 	Array main_rows;
-	const Ref<DataResult> read = _read_rows(reader, main_rows);
+	const Ref<DataResult> read = _read_rows(reader, layout.is_valid() ? layout : request.element_layout, main_rows);
 	if (!read->is_ok()) {
 		return DataResult::create(Variant(), read->get_error(), vformat("\"%s\": %s", p_path, read->get_error_message()), read->get_error_line(), read->get_error_column());
 	}
 	tables[base] = main_rows;
+	// Without a type the inner tables are the files `<base>.<variable>.<ext>` next to the data, when its rows carry an index.
+	HashSet<String> found_names;
+	if (names.is_empty() && request.element_layout.is_null() && _has_column(main_rows, "index")) {
+		for (const String &file : DirAccess::get_files_at(directory.is_empty() ? String(".") : directory)) {
+			if (file != p_path.get_file() && file.begins_with(base + ".") && file.get_extension() == extension && !file.get_basename().ends_with("_data_layout")) {
+				names.push_back(file.get_basename());
+				found_names.insert(file.get_basename());
+			}
+		}
+		names.sort();
+	}
 	for (const String &name : names) {
 		const String inner_path = (directory.is_empty() ? String() : directory + "/") + name + "." + extension;
 		if (!FileAccess::exists(inner_path)) {
@@ -397,9 +484,25 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		inner_options->set_header(true);
 		const Ref<CSVReader> inner_reader = CSVReader::open(inner_path, inner_options);
 		Array inner_rows;
-		const Ref<DataResult> inner_read = _read_rows(inner_reader, inner_rows);
+		const Ref<DataResult> inner_read = _read_rows(inner_reader, Ref<DataLayout>(), inner_rows);
 		if (!inner_read->is_ok()) {
 			return DataResult::create(Variant(), inner_read->get_error(), vformat("\"%s\": %s", inner_path, inner_read->get_error_message()), inner_read->get_error_line(), inner_read->get_error_column());
+		}
+		if (found_names.has(name) && !_has_column(inner_rows, "parent")) {
+			continue; // A file of the same name that is no inner table, such as `data.old.csv`.
+		}
+		if (request.shape == SHAPE_PLAIN && options->get_layout().is_null() && CSVLayoutFile::exists(inner_path)) {
+			// The layout file of the inner table types its cells, as the one of the main table does.
+			const Ref<DataResult> inner_layout = CSVLayoutFile::load(inner_path);
+			if (!inner_layout->is_ok()) {
+				return inner_layout;
+			}
+			const Ref<DataResult> typed = Ref<DataLayout>(inner_layout->get_value())->convert_values(inner_rows);
+			if (!typed->is_ok()) {
+				return _fail(typed->get_error(), vformat("\"%s\": %s", inner_path, typed->get_error_message()), typed->get_error_variable());
+			}
+			warnings.append_array(typed->get_warnings());
+			inner_rows = typed->get_value();
 		}
 		tables[name] = inner_rows;
 	}
@@ -407,7 +510,12 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	if (values->is_ok()) {
 		warnings.append_array(read->get_warnings());
 		warnings.append_array(values->get_warnings());
-		values = DataResult::create(values->get_value(), OK, String(), 0, 0, String(), warnings);
+		Variant value = values->get_value();
+		if (request.shape == SHAPE_PLAIN && tables.size() > 1 && value.get_type() == Variant::ARRAY && Array(value).size() == 1 && Array(value)[0].get_type() == Variant::DICTIONARY) {
+			// One row with inner tables, read without a type, is a Dictionary with lists inside (`{ "weapons": [...], "gold": 30 }`).
+			value = Array(value)[0];
+		}
+		values = DataResult::create(value, OK, String(), 0, 0, String(), warnings);
 	}
 	return _apply(values, request, options);
 }
@@ -473,6 +581,10 @@ Ref<DataResult> CSVDeserializer::try_deserialize_into(const String &p_text, cons
 	return _from_text(p_text, p_target, true, p_options);
 }
 
+Ref<DataResult> CSVDeserializer::try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<CSVOptions> &p_options) {
+	return _from_file(p_path, p_type, false, p_options);
+}
+
 Ref<DataResult> CSVDeserializer::try_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options) {
 	return _from_file(p_path, p_target, true, p_options);
 }
@@ -514,6 +626,7 @@ void CSVDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("deserialize_tables_into", "tables", "target", "options"), &CSVDeserializer::deserialize_tables_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize", "text", "type", "options"), &CSVDeserializer::try_deserialize, DEFVAL(Variant()), DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_into", "text", "target", "options"), &CSVDeserializer::try_deserialize_into, DEFVAL(Ref<CSVOptions>()));
+	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_from_file", "path", "type", "options"), &CSVDeserializer::try_deserialize_from_file, DEFVAL(Variant()), DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_from_file_into", "path", "target", "options"), &CSVDeserializer::try_deserialize_from_file_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("try_deserialize_tables_into", "tables", "target", "options"), &CSVDeserializer::try_deserialize_tables_into, DEFVAL(Ref<CSVOptions>()));
 	ClassDB::bind_static_method("CSVDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &CSVDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<CSVOptions>()));

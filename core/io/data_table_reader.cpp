@@ -30,49 +30,10 @@
 
 #include "data_table_reader.h"
 
+#include "core/io/data_mapper.h"
 #include "core/io/data_table.h"
-#include "core/io/record_reader.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
-
-// The formats without a cursor: the file is read once into a table, whose rows are then iterated.
-class DataTableWholeCursor : public DataTableRowCursor {
-	Ref<DataTable> table;
-	int64_t row = 0;
-
-public:
-	explicit DataTableWholeCursor(const Ref<DataTable> &p_table) :
-			table(p_table) {}
-
-	virtual int get_column_count() const override { return table->get_column_count(); }
-	virtual StringName get_column_name(int p_column) const override { return table->get_column_name(p_column); }
-	virtual Variant::Type get_column_type(int p_column) const override { return table->get_column_type(p_column); }
-	virtual int64_t get_row_count() const override { return table->get_row_count(); }
-	virtual bool is_eof() const override { return row >= table->get_row_count(); }
-
-	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override {
-		if (is_eof()) {
-			return ERR_FILE_EOF;
-		}
-		r_sink.add_row();
-		for (int column = 0; column < table->get_column_count(); column++) {
-			if (table->has_cell(row, column)) {
-				r_sink.set_cell(column, table->get_cell(row, column));
-			}
-		}
-		row++;
-		return OK;
-	}
-
-	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
-		if (p_row < 0 || p_row > table->get_row_count()) {
-			r_context.error = vformat("Row %d is outside the %d rows.", p_row, table->get_row_count());
-			return ERR_PARAMETER_RANGE_ERROR;
-		}
-		row = p_row;
-		return OK;
-	}
-};
 
 int DataTableRowCapture::add_column(const StringName &p_name, Variant::Type p_type) {
 	for (uint32_t i = 0; i < names.size(); i++) {
@@ -142,66 +103,38 @@ void DataTableReader::_sync_columns() {
 }
 
 Variant::Type DataTableReader::_get_column_type(int p_column) const {
-	const int field = schema.is_valid() ? schema->find_column(names[p_column]) : -1;
+	const int field = DataTable::find_layout_column(layout, names[p_column]);
 	if (field != -1) {
-		return Ref<DataTableColumn>(schema->get_columns()[field])->get_value_type();
+		return Ref<DataLayoutColumn>(layout->get_columns()[field])->get_value_type();
 	}
 	return p_column < cursor->get_column_count() ? cursor->get_column_type(p_column) : Variant::NIL;
 }
 
 DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
-	const DataTable::Format format = DataTable::get_format_from_path(path);
-	const DataTableCodec *codec = DataTable::get_codec(format);
-	if (codec == nullptr) {
-		context.error = "No DataTable format reads the file.";
+	const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path);
+	if (opener == nullptr) {
+		context.error = "A DataTableReader reads .gdtable, SQLite, CSV and JSON files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
 		return nullptr;
 	}
-	text_cells = codec->text_cells;
-	float_numbers = codec->float_numbers;
-	if (codec->open_cursor) {
-		return codec->open_cursor(path, context);
+	DataTableRowCursor *opened = opener(path, context);
+	if (opened) {
+		text_cells = opened->has_text_cells();
+		float_numbers = opened->has_float_numbers();
 	}
-	if (codec->create_reader) {
-		Ref<RecordReader> reader = codec->create_reader();
-		reader->set_extension(path.get_extension().to_lower());
-		if (reader->open_file(path, context.options, context.format) != OK) {
-			context.error = reader->get_error_message();
-			return nullptr;
-		}
-		if (reader->is_keyed()) {
-			context.key_column = reader->get_key_name();
-		}
-		return memnew(RecordReaderCursor(reader));
-	}
-	const Ref<DataTable> table = DataTable::load_table(path, schema, context.options, context.format);
-	if (table.is_null()) {
-		context.error = "The file cannot be read as a table.";
-		return nullptr;
-	}
-	context.key_column = table->get_key_column();
-	// The table has typed its cells already.
-	text_cells = false;
-	float_numbers = false;
-	return memnew(DataTableWholeCursor(table));
+	return opened;
 }
 
-Error DataTableReader::open(const String &p_path, const Ref<SerializerOptions> &p_options, const Ref<DataTableSchema> &p_schema, const Ref<Resource> &p_text_format) {
+Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layout) {
 	close();
 	path = p_path;
-	schema = p_schema;
+	layout = p_layout;
 	context = DataTableCodecContext();
-	context.options = p_options;
-	context.format = p_text_format;
-	if (context.options.is_null()) {
-		context.options.instantiate();
-	}
-	context.extension = p_path.get_extension().to_lower();
-	if (schema.is_valid()) {
-		for (const Variant &field : schema->get_columns()) {
-			const Ref<DataTableColumn> column = field;
+	if (layout.is_valid()) {
+		for (const Variant &field : layout->get_columns()) {
+			const Ref<DataLayoutColumn> column = field;
 			if (column.is_valid()) {
-				context.expected_columns[String(column->get_column_name())] = int(column->get_value_type());
+				context.expected_columns[String(column->get_name())] = int(column->get_value_type());
 			}
 		}
 	}
@@ -230,16 +163,16 @@ bool DataTableReader::is_eof() const {
 	return cursor == nullptr || cursor->is_eof();
 }
 
-TypedArray<DataTableColumn> DataTableReader::get_columns() const {
-	TypedArray<DataTableColumn> columns;
+TypedArray<DataLayoutColumn> DataTableReader::get_columns() const {
+	TypedArray<DataLayoutColumn> columns;
 	for (uint32_t i = 0; i < names.size(); i++) {
-		const int field = schema.is_valid() ? schema->find_column(names[i]) : -1;
-		Ref<DataTableColumn> column;
+		const int field = DataTable::find_layout_column(layout, names[i]);
+		Ref<DataLayoutColumn> column;
 		if (field != -1) {
-			column = Ref<DataTableColumn>(schema->get_columns()[field])->duplicate();
+			column = Ref<DataLayoutColumn>(layout->get_columns()[field])->duplicate();
 		} else {
 			column.instantiate();
-			column->set_column_name(names[i]);
+			column->set_name(names[i]);
 			column->set_value_type(_get_column_type(i));
 		}
 		columns.push_back(column);
@@ -271,7 +204,6 @@ Error DataTableReader::_read_next(bool p_convert) {
 	if (!p_convert) {
 		return OK;
 	}
-	const bool infer = context.options->is_infer_types();
 	const bool as_is = !text_cells && !float_numbers;
 	Variant value;
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
@@ -285,7 +217,7 @@ Error DataTableReader::_read_next(bool p_convert) {
 		}
 		if (float_numbers && type == Variant::NIL && cell.get_type() == Variant::FLOAT && double(cell) == Math::floor(double(cell)) && Math::abs(double(cell)) < 9007199254740992.0) {
 			cell = int64_t(double(cell));
-		} else if (DataTable::convert_read_cell(type, cell, text_cells, infer, value)) {
+		} else if (DataTable::convert_read_cell(type, cell, text_cells, true, value)) {
 			cell = value;
 		} else {
 			// Like DataTable.load(): a cell that does not convert to its column type is absent.
@@ -422,15 +354,38 @@ Error DataTableReader::read_rows(const Ref<DataTable> &p_table, int p_max_rows, 
 	return err;
 }
 
+void DataTableReader::_find_target_properties(Object *p_target) {
+	const StringName class_name = p_target->get_class_name();
+	const Variant script = p_target->get_script();
+	const ObjectID script_id = script.get_type() == Variant::OBJECT && script.operator Object *() != nullptr ? script.operator Object *()->get_instance_id() : ObjectID();
+	if (class_name != target_class || script_id != target_script) {
+		target_class = class_name;
+		target_script = script_id;
+		target_columns.clear();
+		target_properties.clear();
+	}
+	for (uint32_t i = 0; i < names.size(); i++) {
+		if (i == target_columns.size()) {
+			target_columns.push_back(StringName());
+			target_properties.push_back(StringName());
+		}
+		if (target_columns[i] != names[i]) {
+			target_columns[i] = names[i];
+			target_properties[i] = DataMapper::find_variable(p_target, names[i]);
+		}
+	}
+}
+
 Error DataTableReader::read_object(Object *p_target) {
 	ERR_FAIL_NULL_V(p_target, ERR_INVALID_PARAMETER);
 	const Error err = _read_next(true);
 	if (err != OK) {
 		return err;
 	}
+	_find_target_properties(p_target);
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
 		if (capture.present[i]) {
-			p_target->set(names[i], capture.values[i]);
+			p_target->set(target_properties[i], capture.values[i]);
 		}
 	}
 	return OK;
@@ -447,11 +402,14 @@ int64_t DataTableReader::read_each_into(Object *p_target, const Callable &p_call
 		if (_read_next(true) != OK) {
 			break;
 		}
+		if (initial.size() < capture.values.size()) {
+			_find_target_properties(p_target);
+		}
 		for (uint32_t i = initial.size(); i < capture.values.size(); i++) {
-			initial.push_back(p_target->get(names[i]));
+			initial.push_back(p_target->get(target_properties[i]));
 		}
 		for (uint32_t i = 0; i < capture.values.size(); i++) {
-			p_target->set(names[i], capture.present[i] ? capture.values[i] : initial[i]);
+			p_target->set(target_properties[i], capture.present[i] ? capture.values[i] : initial[i]);
 		}
 		rows++;
 		const Variant target_arg(p_target);
@@ -632,7 +590,7 @@ DataTableReader::~DataTableReader() {
 }
 
 void DataTableReader::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("open", "path", "options", "schema", "text_format"), &DataTableReader::open, DEFVAL(Ref<SerializerOptions>()), DEFVAL(Ref<DataTableSchema>()), DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("open", "path", "layout"), &DataTableReader::open, DEFVAL(Ref<DataLayout>()));
 	ClassDB::bind_method(D_METHOD("close"), &DataTableReader::close);
 	ClassDB::bind_method(D_METHOD("is_open"), &DataTableReader::is_open);
 	ClassDB::bind_method(D_METHOD("is_eof"), &DataTableReader::is_eof);

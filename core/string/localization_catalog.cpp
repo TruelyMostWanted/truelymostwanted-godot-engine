@@ -32,13 +32,12 @@
 
 #include "core/config/engine.h"
 #include "core/io/config_file.h"
-#include "core/io/csv_format.h"
+#include "core/io/csv_text.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
-#include "core/io/serializer_options.h"
-#include "core/io/text_data_file.h"
-#include "core/io/xml_format.h"
+#include "core/io/text_values.h"
+#include "core/io/xml_parser.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "core/string/plural_rules.h"
@@ -598,6 +597,7 @@ void LocalizationCatalog::clear() {
 	note_columns.clear();
 	duplicates.clear();
 	source_path = String();
+	text_path = String();
 	emit_changed();
 }
 
@@ -986,92 +986,163 @@ Error LocalizationCatalog::set_from_data_table(const Ref<DataTable> &p_table) {
 
 static String _detect_csv_delimiter(const String &p_text);
 
-LocalVector<int> LocalizationCatalog::_get_csv_key_lines(const String &p_text, const String &p_delimiter) {
-	// Key rows are the lines after the header whose first cell is not empty and not a `?` row (plural rules);
-	// line breaks inside quoted cells don't start a row.
-	LocalVector<int> lines;
-	const char32_t delimiter = p_delimiter.is_empty() ? U',' : p_delimiter[0];
-	int line = 1;
-	bool in_quotes = false;
-	bool row_start = false; // The header row is skipped.
-	for (int i = 0; i < p_text.length(); i++) {
-		const char32_t c = p_text[i];
-		if (row_start) {
-			row_start = false;
-			if (c != delimiter && c != U'\n' && c != U'\r' && c != U'?') {
-				lines.push_back(line);
-			}
-		}
-		if (c == U'"') {
-			in_quotes = !in_quotes;
-		} else if (c == U'\n') {
-			line++;
-			row_start = !in_quotes;
-		}
-	}
-	return lines;
+static void _add_entry_line(HashMap<String, LocalVector<int>> &r_lines, const String &p_name, int p_line) {
+	r_lines[p_name].push_back(p_line);
 }
 
-Ref<DataTableValidation> LocalizationCatalog::validate(const Ref<DataTableValidationOptions> &p_options) const {
-	Ref<DataTableValidation> result;
-	result.instantiate();
-	result->apply_options(p_options);
+// A quoted or plain name, as YAML, TOML and INI write keys and section labels.
+static String _unquote_entry_name(const String &p_text) {
+	const String name = p_text.strip_edges();
+	if (name.length() >= 2 && (name[0] == '"' || name[0] == '\'') && name[name.length() - 1] == name[0]) {
+		const String inner = name.substr(1, name.length() - 2);
+		return name[0] == '"' ? inner.c_unescape() : inner.replace("''", "'");
+	}
+	return name;
+}
+
+// The 1-based lines of every entry of a catalog text, in file order (`key` or `key@context`). A locale in the header of a CSV text
+// is the entry `?<locale>`: no key starts with `?`. Entries written in another shape (an inline table of TOML) are not found.
+static void _find_entry_lines(const String &p_text, TextValues::Format p_format, HashMap<String, LocalVector<int>> &r_lines) {
+	switch (p_format) {
+		case TextValues::FORMAT_CSV: {
+			Vector<Vector<String>> rows;
+			LocalVector<int> row_lines;
+			String error;
+			int error_line = 0;
+			if (CSVText::parse_rows(p_text, _detect_csv_delimiter(p_text)[0], rows, error, error_line, &row_lines) != OK || rows.is_empty()) {
+				return;
+			}
+			CSVText::TranslationHeader header;
+			CSVText::check_translation_header(rows[0], header);
+			for (const KeyValue<int, String> &column : header.locale_columns) {
+				_add_entry_line(r_lines, "?" + column.value, row_lines[0]);
+			}
+			for (int i = 1; i < rows.size(); i++) {
+				const Vector<String> &row = rows[i];
+				if (row[0].is_empty() || row[0].to_lower() == "?pluralrule") {
+					continue; // A further plural form or the plural rules.
+				}
+				const String context = header.context_column != -1 && header.context_column < row.size() ? row[header.context_column] : String();
+				_add_entry_line(r_lines, context.is_empty() ? row[0] : row[0] + "@" + context, row_lines[i]);
+			}
+		} break;
+		case TextValues::FORMAT_JSON: {
+			// The strings of the top object that are followed by a colon.
+			int line = 1;
+			int depth = 0;
+			const int length = p_text.length();
+			for (int i = 0; i < length; i++) {
+				const char32_t c = p_text[i];
+				if (c == '\n') {
+					line++;
+				} else if (c == '{' || c == '[') {
+					depth++;
+				} else if (c == '}' || c == ']') {
+					depth--;
+				} else if (c == '"') {
+					const int start = i + 1;
+					for (i = start; i < length && p_text[i] != '"'; i++) {
+						i += p_text[i] == '\\' ? 1 : 0;
+					}
+					int next = i + 1;
+					while (next < length && is_whitespace(p_text[next])) {
+						next++;
+					}
+					if (depth == 1 && next < length && p_text[next] == ':') {
+						_add_entry_line(r_lines, p_text.substr(start, i - start).c_unescape(), line);
+					}
+				}
+			}
+		} break;
+		case TextValues::FORMAT_XML: {
+			Ref<XMLParser> parser;
+			parser.instantiate();
+			if (parser->open_buffer(p_text.to_utf8_buffer()) != OK) {
+				return;
+			}
+			while (parser->read() == OK) {
+				if (parser->get_node_type() == XMLParser::NODE_ELEMENT && parser->get_node_name() == "message") {
+					const String key = parser->get_named_attribute_value_safe("key");
+					const String context = parser->get_named_attribute_value_safe("context");
+					_add_entry_line(r_lines, context.is_empty() ? key : key + "@" + context, parser->get_current_line() + 1);
+				}
+			}
+		} break;
+		default: {
+			// INI and TOML name an entry in a section header, YAML in a key without indentation.
+			const bool yaml = p_format == TextValues::FORMAT_YAML;
+			const PackedStringArray text_lines = p_text.split("\n");
+			for (int i = 0; i < text_lines.size(); i++) {
+				const String text_line = yaml ? text_lines[i].strip_edges(false, true) : text_lines[i].strip_edges();
+				if (yaml && !text_line.is_empty() && !is_whitespace(text_line[0]) && text_line[0] != '#') {
+					const int colon = text_line.ends_with(":") ? text_line.length() - 1 : text_line.find(": ");
+					if (colon > 0) {
+						_add_entry_line(r_lines, _unquote_entry_name(text_line.left(colon)), i + 1);
+					}
+				} else if (!yaml && text_line.begins_with("[") && text_line.ends_with("]")) {
+					_add_entry_line(r_lines, _unquote_entry_name(text_line.substr(1, text_line.length() - 2)), i + 1);
+				}
+			}
+		} break;
+	}
+}
+
+Ref<DataResult> LocalizationCatalog::validate(bool p_missing_translations) const {
+	struct Problem {
+		String entry; // As in _find_entry_lines().
+		int occurrence = 0; // Which definition of the entry.
+		String message;
+	};
+	LocalVector<Problem> problems;
 	const auto entry_name = [this](uint32_t p_row) {
 		String key, context;
 		_split_id(ids.get(p_row), key, context);
 		return context.is_empty() ? key : key + "@" + context;
 	};
 
+	HashMap<String, int> definitions;
 	for (const String &duplicate : duplicates) {
-		if (result->is_full()) {
-			break;
-		}
-		const int at = duplicate.rfind_char('@');
-		const int row = at < 0 ? find_key(duplicate) : find_key(duplicate.left(at), duplicate.substr(at + 1));
-		const int row_or_none = row < 0 ? DataTableValidation::POSITION_NONE : row;
-		result->add_issue(DataTableValidation::ISSUE_KIND_DUPLICATE_KEY, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate), StringName(), DataTableValidation::join_path(String(), duplicate), row_or_none);
+		const int occurrence = ++definitions[duplicate];
+		problems.push_back({ duplicate, occurrence, vformat("\"%s\" is defined more than once; the definitions are merged.", duplicate) });
 	}
 	const Vector<String> languages = TranslationServer::get_singleton()->get_all_languages();
-	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
+	for (uint32_t i = 0; i < columns.size(); i++) {
 		const String &locale = columns[i]->locale;
 		if (TranslationServer::get_singleton()->standardize_locale(locale) != locale || !languages.has(locale.get_slicec('_', 0))) {
-			result->add_issue(DataTableValidation::ISSUE_KIND_INVALID_LOCALE, vformat("\"%s\" is not a known locale code.", locale), locale, locale, DataTableValidation::POSITION_NONE, i);
+			problems.push_back({ "?" + locale, 0, vformat("\"%s\" is not a known locale code.", locale) });
 		}
 	}
-	for (uint32_t i = 0; i < columns.size() && !result->is_full(); i++) {
+	for (uint32_t i = 0; p_missing_translations && i < columns.size(); i++) {
 		if (columns[i]->translated == ids.size()) {
 			continue; // Known without loading the column.
 		}
 		const LocaleColumn *column = get_locale_column(i);
 		ERR_CONTINUE(!column);
-		for (uint32_t row = 0; row < ids.size() && !result->is_full(); row++) {
+		for (uint32_t row = 0; row < ids.size(); row++) {
 			if (column->cells.get_length(row) == 0) {
 				const String entry = entry_name(row);
-				result->add_issue(DataTableValidation::ISSUE_KIND_EMPTY_REQUIRED, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale), column->locale, DataTableValidation::join_path(String(), entry), row, i);
+				problems.push_back({ entry, 0, vformat("\"%s\" has no \"%s\" translation.", entry, column->locale) });
 			}
 		}
+	}
+	if (problems.is_empty()) {
+		return DataResult::create(Variant(), OK);
 	}
 
-	// Lines from the text file the catalog was loaded from.
-	const String path = get_path();
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(path.get_extension());
-	if (result->is_valid() || format == ResourceTextSerializer::FORMAT_MAX || !FileAccess::exists(path)) {
-		return result;
+	HashMap<String, LocalVector<int>> entry_lines;
+	if (!text_path.is_empty() && FileAccess::exists(text_path)) {
+		_find_entry_lines(FileAccess::get_file_as_string(text_path), TextValues::get_format_for_extension(text_path.get_extension()), entry_lines);
 	}
-	const String text = FileAccess::get_file_as_string(path);
-	if (format != ResourceTextSerializer::FORMAT_CSV) {
-		result->resolve_lines(text);
-	} else if (duplicates.is_empty()) {
-		// The catalog rows are the key rows of the file in order.
-		const LocalVector<int> lines = _get_csv_key_lines(text, _detect_csv_delimiter(text));
-		for (int i = 0; i < result->get_issue_count(); i++) {
-			const int row = result->get_issue_row(i);
-			if (row >= 0 && row < (int)lines.size()) {
-				result->set_issue_line(i, lines[row]);
-			}
-		}
+	PackedStringArray warnings;
+	int first_line = 0;
+	for (uint32_t i = 0; i < problems.size(); i++) {
+		const Problem &problem = problems[i];
+		const LocalVector<int> *lines = entry_lines.getptr(problem.entry);
+		const int line = lines != nullptr ? (*lines)[MIN(uint32_t(problem.occurrence), lines->size() - 1)] : 0;
+		first_line = i == 0 ? line : first_line;
+		warnings.push_back(line > 0 ? vformat("Line %d: %s", line, problem.message) : problem.message);
 	}
-	return result;
+	return DataResult::create(Variant(), ERR_INVALID_DATA, problems[0].message, first_line, 0, String(), warnings);
 }
 
 void LocalizationCatalog::_set_data(const Dictionary &p_data) {
@@ -1130,18 +1201,18 @@ void LocalizationCatalog::_set_data(const Dictionary &p_data) {
 static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_name) {
 	Dictionary data;
 	Dictionary rules;
-	const Dictionary root_attributes = p_root.get(XML::KEY_ATTRIBUTES, Dictionary());
+	const Dictionary root_attributes = p_root.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary());
 	const String locales = root_attributes.get("locales", String());
-	const Array children = p_root.get(XML::KEY_CHILDREN, Array());
+	const Array children = p_root.get(TextValues::XML_KEY_CHILDREN, Array());
 	for (const Variant &child_variant : children) {
 		if (child_variant.get_type() != Variant::DICTIONARY) {
 			continue;
 		}
 		const Dictionary child = child_variant;
-		const String element_name = child.get(XML::KEY_NAME, String());
-		const Dictionary attributes = child.get(XML::KEY_ATTRIBUTES, Dictionary());
+		const String element_name = child.get(TextValues::XML_KEY_NAME, String());
+		const Dictionary attributes = child.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary());
 		if (element_name == "plural_rule") {
-			rules[attributes.get("locale", String())] = child.get(XML::KEY_TEXT, String());
+			rules[attributes.get("locale", String())] = child.get(TextValues::XML_KEY_TEXT, String());
 			continue;
 		}
 		if (element_name != "message") {
@@ -1154,23 +1225,23 @@ static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_n
 		entry["_context"] = context;
 		entry["_" + p_extra_name] = attributes.get(p_extra_name, String());
 		Dictionary forms_of_locale;
-		const Array texts = child.get(XML::KEY_CHILDREN, Array());
+		const Array texts = child.get(TextValues::XML_KEY_CHILDREN, Array());
 		for (const Variant &text_variant : texts) {
 			if (text_variant.get_type() != Variant::DICTIONARY) {
 				continue;
 			}
 			const Dictionary text = text_variant;
-			const String text_element = text.get(XML::KEY_NAME, String());
+			const String text_element = text.get(TextValues::XML_KEY_NAME, String());
 			if (text_element == "note") {
-				entry["_" + String(Dictionary(text.get(XML::KEY_ATTRIBUTES, Dictionary())).get("name", String()))] = text.get(XML::KEY_TEXT, String());
+				entry["_" + String(Dictionary(text.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).get("name", String()))] = text.get(TextValues::XML_KEY_TEXT, String());
 				continue;
 			}
 			if (text_element != "text") {
 				continue;
 			}
-			const String locale = Dictionary(text.get(XML::KEY_ATTRIBUTES, Dictionary())).get("locale", String());
+			const String locale = Dictionary(text.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).get("locale", String());
 			Array forms = forms_of_locale.get(locale, Array());
-			forms.push_back(text.get(XML::KEY_TEXT, String()));
+			forms.push_back(text.get(TextValues::XML_KEY_TEXT, String()));
 			forms_of_locale[locale] = forms;
 		}
 		for (const KeyValue<Variant, Variant> &kv : forms_of_locale) {
@@ -1192,10 +1263,10 @@ static Dictionary _xml_to_data(const Dictionary &p_root, const String &p_extra_n
 
 static Dictionary _make_xml_element(const String &p_name, const Dictionary &p_attributes, const Variant &p_text = Variant()) {
 	Dictionary element;
-	element[XML::KEY_NAME] = p_name;
-	element[XML::KEY_ATTRIBUTES] = p_attributes;
+	element[TextValues::XML_KEY_NAME] = p_name;
+	element[TextValues::XML_KEY_ATTRIBUTES] = p_attributes;
 	if (p_text.get_type() != Variant::NIL) {
-		element[XML::KEY_TEXT] = p_text;
+		element[TextValues::XML_KEY_TEXT] = p_text;
 	}
 	return element;
 }
@@ -1250,7 +1321,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 			}
 		}
 		Dictionary message = _make_xml_element("message", attributes);
-		message[XML::KEY_CHILDREN] = texts;
+		message[TextValues::XML_KEY_CHILDREN] = texts;
 		children.push_back(message);
 	}
 	Dictionary root_attributes;
@@ -1261,7 +1332,7 @@ static Dictionary _data_to_xml(const Dictionary &p_data, const String &p_extra_n
 		root_attributes["notes"] = String(",").join(notes);
 	}
 	Dictionary root = _make_xml_element("catalog", root_attributes);
-	root[XML::KEY_CHILDREN] = children;
+	root[TextValues::XML_KEY_CHILDREN] = children;
 	return root;
 }
 
@@ -1272,10 +1343,8 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 	clear();
 	ERR_FAIL_COND_V_MSG(p_rows.is_empty(), ERR_INVALID_DATA, "The CSV text has no header row.");
 	const PackedStringArray header_row = p_rows[0];
-	CSV::TranslationHeader header;
-	Ref<DataTableValidation> issues;
-	issues.instantiate();
-	CSV::check_translation_header(header_row, header, issues.ptr());
+	CSVText::TranslationHeader header;
+	CSVText::check_translation_header(header_row, header);
 	// A header with only the key, `?` and `_` columns is an empty catalog, not a data table (#346).
 	bool has_locale_columns = false;
 	for (int i = 1; i < header_row.size() && !has_locale_columns; i++) {
@@ -1490,40 +1559,27 @@ static String _detect_csv_delimiter(const String &p_text) {
 	return delimiter;
 }
 
-// CSV is read and written as rows: no header mode. A new JSON indents with a tab, as catalogs always did.
-static Ref<TextDataFile> _create_text_format(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format, const String &p_text = String()) {
-	Ref<TextDataFile> format = ResourceTextSerializer::create_data_format(p_format, p_text_format);
-	const Ref<JSON> json = format;
-	if (json.is_valid() && Ref<JSON>(p_text_format).is_null()) {
-		json->set_indent("\t");
-	}
-	const Ref<CSV> csv = format;
-	if (csv.is_valid()) {
-		csv->set_headers(false);
-		if (p_text_format.is_null() && !p_text.is_empty()) {
-			csv->set_delimiter(_detect_csv_delimiter(p_text));
-		}
-	}
-	return format;
-}
-
-Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) {
-	Variant data;
-	Error err = OK;
+Error LocalizationCatalog::load_from_text(const String &p_text, TextFormat p_format) {
+	ERR_FAIL_INDEX_V(p_format, int(TextValues::FORMAT_MAX), ERR_INVALID_PARAMETER);
 	String error;
-	int line = 0;
-	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format, p_text);
-	ERR_FAIL_COND_V(format.is_null(), ERR_UNAVAILABLE);
-	err = format->parse(p_text);
-	data = format->get_data();
-	error = format->get_error_message();
-	line = format->get_error_line();
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
+	Error err = OK;
+	if (p_format == TEXT_FORMAT_CSV) {
+		// Rows, no header mode.
+		Vector<Vector<String>> rows;
+		int line = 0;
+		err = CSVText::parse_rows(p_text, _detect_csv_delimiter(p_text)[0], rows, error, line);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (line %d): %s", line, error));
+		Array data;
+		for (const Vector<String> &row : rows) {
+			data.push_back(PackedStringArray(row));
+		}
 		err = _load_rows(data);
 	} else {
+		Variant data;
+		err = TextValues::read(TextValues::Format(p_format), p_text, data, error);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't parse the localization catalog (%s): %s", TextValues::get_name(TextValues::Format(p_format)), error));
 		ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_INVALID_DATA, "A localization catalog must be a Dictionary of keys.");
-		_set_data(p_format == ResourceTextSerializer::FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
+		_set_data(p_format == TEXT_FORMAT_XML ? _xml_to_data(data, _get_extra_name()) : Dictionary(data));
 	}
 	// Built by appending (here and in _set_data()): drop the spare capacity. The catalog is not shared yet.
 	ids.compact();
@@ -1533,18 +1589,26 @@ Error LocalizationCatalog::load_from_text(const String &p_text, ResourceTextSeri
 	return err;
 }
 
-String LocalizationCatalog::to_text(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_text_format) const {
-	Variant data;
-	if (p_format == ResourceTextSerializer::FORMAT_CSV) {
-		data = _get_rows();
-	} else {
-		data = p_format == ResourceTextSerializer::FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
+String LocalizationCatalog::to_text(TextFormat p_format) const {
+	ERR_FAIL_INDEX_V(p_format, int(TextValues::FORMAT_MAX), String());
+	String text;
+	if (p_format == TEXT_FORMAT_CSV) {
+		const char32_t delimiter = CSVText::get_default_delimiter();
+		const Array rows = _get_rows();
+		for (int i = 0; i < rows.size(); i++) {
+			const PackedStringArray row = rows[i];
+			Vector<String> cells;
+			for (const String &cell : row) {
+				cells.push_back(cell);
+			}
+			text += CSVText::write_row(cells, delimiter);
+		}
+		return text;
 	}
-	const Ref<TextDataFile> format = _create_text_format(p_format, p_text_format);
-	ERR_FAIL_COND_V(format.is_null(), String());
-	format->set_data(data);
-	String text, error;
-	const Error err = format->get_save_text(text, error);
+	const Dictionary data = p_format == TEXT_FORMAT_XML ? _data_to_xml(_get_data(), _get_extra_name()) : _get_data();
+	String error;
+	// A new JSON indents with a tab, as catalogs always did.
+	const Error err = TextValues::write(TextValues::Format(p_format), data, p_format == TEXT_FORMAT_JSON ? String("\t") : String(), text, error);
 	ERR_FAIL_COND_V_MSG(err != OK, String(), error);
 	return text;
 }
@@ -1641,11 +1705,15 @@ Error LocalizationCatalog::load_from_file(const String &p_path) {
 		ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Can't open the localization catalog '%s'.", p_path));
 		return _read_binary(file, p_path);
 	}
-	const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-	ERR_FAIL_COND_V_MSG(format == ResourceTextSerializer::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
+	const TextValues::Format format = TextValues::get_format_for_extension(extension);
+	ERR_FAIL_COND_V_MSG(format == TextValues::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
 	const String text = FileAccess::get_file_as_string(p_path, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't read the localization catalog '%s'.", p_path));
-	return load_from_text(text, format);
+	err = load_from_text(text, TextFormat(format));
+	if (err == OK) {
+		text_path = p_path;
+	}
+	return err;
 }
 
 Error LocalizationCatalog::save_to_file(const String &p_path) {
@@ -1655,9 +1723,9 @@ Error LocalizationCatalog::save_to_file(const String &p_path) {
 	ERR_FAIL_COND_V(err != OK, err);
 	String text;
 	if (extension != BINARY_EXTENSION) {
-		const ResourceTextSerializer::Format format = ResourceTextSerializer::get_format_for_extension(extension);
-		ERR_FAIL_COND_V_MSG(format == ResourceTextSerializer::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
-		text = to_text(format);
+		const TextValues::Format format = TextValues::get_format_for_extension(extension);
+		ERR_FAIL_COND_V_MSG(format == TextValues::FORMAT_MAX, ERR_FILE_UNRECOGNIZED, vformat("'%s' has no localization catalog extension (%s).", p_path, String(", ").join(get_file_extensions())));
+		text = to_text(TextFormat(format));
 		ERR_FAIL_COND_V(text.is_empty(), ERR_INVALID_DATA);
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
@@ -1719,10 +1787,10 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_entry", "key", "entry", "context"), &LocalizationCatalog::set_entry, DEFVAL(StringName()));
 	ClassDB::bind_method(D_METHOD("to_data_table"), &LocalizationCatalog::to_data_table);
 	ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &LocalizationCatalog::set_from_data_table);
-	ClassDB::bind_method(D_METHOD("validate", "options"), &LocalizationCatalog::validate, DEFVAL(Ref<DataTableValidationOptions>()));
+	ClassDB::bind_method(D_METHOD("validate", "missing_translations"), &LocalizationCatalog::validate, DEFVAL(true));
 
-	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format", "text_format"), &LocalizationCatalog::load_from_text, DEFVAL(Ref<Resource>()));
-	ClassDB::bind_method(D_METHOD("to_text", "format", "text_format"), &LocalizationCatalog::to_text, DEFVAL(Ref<Resource>()));
+	ClassDB::bind_method(D_METHOD("load_from_text", "text", "format"), &LocalizationCatalog::load_from_text);
+	ClassDB::bind_method(D_METHOD("to_text", "format"), &LocalizationCatalog::to_text);
 	ClassDB::bind_method(D_METHOD("load_from_file", "path"), &LocalizationCatalog::load_from_file);
 	ClassDB::bind_method(D_METHOD("save_to_file", "path"), &LocalizationCatalog::save_to_file);
 
@@ -1732,6 +1800,13 @@ void LocalizationCatalog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_channel", "channel"), &LocalizationCatalog::set_channel);
 	ClassDB::bind_method(D_METHOD("get_channel"), &LocalizationCatalog::get_channel);
 	ClassDB::bind_static_method("LocalizationCatalog", D_METHOD("get_file_extensions"), &LocalizationCatalog::get_file_extensions);
+
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_JSON);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_INI);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_CSV);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_XML);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_TOML);
+	BIND_ENUM_CONSTANT(TEXT_FORMAT_YAML);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "channel"), "set_channel", "get_channel");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");

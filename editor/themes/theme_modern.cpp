@@ -33,8 +33,10 @@
 #include "core/math/math_defs.h"
 #include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
+#include "editor/themes/theme_truely.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/resources/dpi_texture.h"
 #include "scene/resources/image_texture.h"
@@ -130,6 +132,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_config.font_readonly_color = Color(p_config.mono_color_font.r, p_config.mono_color_font.g, p_config.mono_color_font.b, 0.65);
 		p_config.font_placeholder_color = p_config.font_disabled_color;
 		p_config.font_outline_color = Color(1, 1, 1, 0);
+		if (p_config.style == ThemeTruely::STYLE_NAME) {
+			ThemeTruely::apply_text_colors(p_config);
+		}
 
 		// Colors designed for dark backgrounds, even when using a light theme.
 		// This is used for 3D editor overlay texts.
@@ -212,6 +217,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_config.shadow_color = Color(0, 0, 0, p_config.dark_theme ? 0.3 : 0.1);
 		p_config.selection_color = p_config.accent_color * Color(1, 1, 1, 0.4);
 		p_config.disabled_border_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.7);
+		if (p_config.style == ThemeTruely::STYLE_NAME) {
+			ThemeTruely::apply_surface_colors(p_config);
+		}
 		p_config.disabled_bg_color = p_config.mono_color.inverted().lerp(p_config.base_color, 0.9);
 		p_config.separator_color = p_config.dark_theme ? Color(0, 0, 0, 0.4) : Color(0, 0, 0, 0.2);
 
@@ -2980,4 +2988,22 @@ void ThemeModern::populate_editor_styles(const Ref<EditorTheme> &p_theme, Editor
 		p_theme->set_type_variation("NoBorderOpenXR", "NoBorderAnimation");
 		p_theme->set_constant("margin_bottom", "NoBorderOpenXR", -panel_margin);
 	}
+}
+
+DataFileStyles::Palette ThemeModern::make_data_file_palette(const EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::Palette palette;
+	palette.panel = p_config.surface_base_color;
+	palette.title = p_config.surface_lower_color;
+	palette.head = p_config.surface_low_color;
+	palette.table_header = p_config.surface_low_color;
+	palette.button = p_config.surface_higher_color;
+	palette.input = p_config.surface_lowest_color;
+	palette.border = p_config.dark_color_1;
+	palette.row_alt = p_config.surface_base_color.lerp(p_config.surface_low_color, 0.5);
+	DataFileStyles::fill_state_colors(palette, p_config);
+	return palette;
+}
+
+void ThemeModern::populate_data_file_styles(const Ref<EditorTheme> &p_theme, EditorThemeManager::ThemeConfiguration &p_config) {
+	DataFileStyles::populate(p_theme, p_config, make_data_file_palette(p_config));
 }

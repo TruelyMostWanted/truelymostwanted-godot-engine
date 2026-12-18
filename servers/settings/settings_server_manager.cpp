@@ -228,7 +228,7 @@ String SettingsServerManager::get_storage_folder() const {
 	return SettingsServer::get_storage_folder();
 }
 
-ResourceTextSerializer::Format SettingsServerManager::get_storage_format() const {
+SettingsServer::TextFormat SettingsServerManager::get_storage_format() const {
 	return SettingsServer::get_storage_format();
 }
 

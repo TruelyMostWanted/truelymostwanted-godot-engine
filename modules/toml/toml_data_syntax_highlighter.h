@@ -32,7 +32,7 @@
 
 #include "scene/resources/data_syntax_highlighter.h"
 
-// Runtime highlighter of TOML text (#584): the rules of the format, colors from the owner (DataEdit or the editor).
+// Runtime highlighter of TOML text (#584): the rules of the format, colors from the owner (a CodeEdit or the editor).
 // Registered as the factory of the format, so it is gone when the module is disabled.
 class TOMLSyntaxHighlighter : public DataCodeSyntaxHighlighter {
 	GDCLASS(TOMLSyntaxHighlighter, DataCodeSyntaxHighlighter)
