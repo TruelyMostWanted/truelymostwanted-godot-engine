@@ -41,9 +41,17 @@ namespace TestTruelyVersion {
 TEST_CASE("[TruelyVersion] Version macros are consistent") {
 	CHECK_EQ(String(TRUELY_VERSION_NUMBER), vformat("%d.%d.%d", TRUELY_VERSION_MAJOR, TRUELY_VERSION_MINOR, TRUELY_VERSION_PATCH));
 	CHECK_EQ(TRUELY_VERSION_HEX, (TRUELY_VERSION_MAJOR << 16) | (TRUELY_VERSION_MINOR << 8) | TRUELY_VERSION_PATCH);
-	const String shown = TRUELY_VERSION_PATCH == 0 ? vformat("%d.%d", TRUELY_VERSION_MAJOR, TRUELY_VERSION_MINOR) : String(TRUELY_VERSION_NUMBER);
-	CHECK_EQ(String(TRUELY_VERSION_SHORT), shown);
-	CHECK_EQ(String(TRUELY_VERSION_FULL_NAME), String("Truely v") + shown);
+	CHECK_EQ(String(TRUELY_VERSION_FULL_NAME), String("Truely ") + TRUELY_VERSION_NUMBER);
+}
+
+TEST_CASE("[TruelyVersion] The version label names Truely and the Godot base without mono") {
+	const String label = truely_version_label();
+	const String godot = vformat("%d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
+	CHECK(label.begins_with(String("Truely ") + TRUELY_VERSION_NUMBER + " (Godot " + godot));
+	CHECK(label.ends_with(")"));
+	CHECK_FALSE(label.contains("mono"));
+	CHECK_FALSE(label.contains(" v"));
+	CHECK_EQ(label.contains("-dotnet"), String(GODOT_VERSION_MODULE_CONFIG).contains("mono"));
 }
 
 TEST_CASE("[TruelyVersion] Engine.get_version_info() has the Truely version") {

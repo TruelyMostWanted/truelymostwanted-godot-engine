@@ -412,7 +412,7 @@ void EditorNode::_update_title() {
 		// Display the "modified" mark before anything else so that it can always be seen in the OS task bar.
 		title = vformat("(*) %s", title);
 	}
-	DisplayServer::get_singleton()->window_set_title(title + String(" - ") + GODOT_VERSION_NAME + " (" TRUELY_VERSION_FULL_NAME ")");
+	DisplayServer::get_singleton()->window_set_title(title + String(" - ") + truely_version_label());
 	if (project_title) {
 		project_title->set_text(title);
 	}
