@@ -99,7 +99,6 @@ int test_main(int argc, char *argv[]) {
 		ERR_FAIL_COND_V(da.is_null(), 0);
 		ERR_FAIL_COND_V_MSG(da->erase_contents_recursive() != OK, 0, "Failed to delete files");
 	}
-	OS::get_singleton()->ensure_user_data_dir(); // As Main::setup() does: tests write to `user://`, which a new profile does not have.
 
 	// Run custom test tools.
 	if (test_commands) {
@@ -175,6 +174,9 @@ struct GodotTestCaseListener : public doctest::IReporter {
 #endif // NAVIGATION_3D_DISABLED
 
 	void test_case_start(const doctest::TestCaseData &p_in) override {
+		// As Main::setup() does. Per case: a test that renames the project (test_logger.cpp) moves `user://` to a new folder.
+		OS::get_singleton()->ensure_user_data_dir();
+
 		reinitialize();
 
 		String name = String(p_in.m_name);
