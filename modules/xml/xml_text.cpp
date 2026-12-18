@@ -95,7 +95,7 @@ void ByteSource::close() {
 	first = true;
 }
 
-int ByteSource::peek() {
+int ByteSource::_peek_slow() {
 	if (!open) {
 		return -1;
 	}
@@ -105,8 +105,8 @@ int ByteSource::peek() {
 	return data[position];
 }
 
-int ByteSource::next() {
-	const int c = peek();
+int ByteSource::_next_slow() {
+	const int c = _peek_slow();
 	if (c < 0) {
 		return -1;
 	}
@@ -116,6 +116,36 @@ int ByteSource::next() {
 		line++;
 	}
 	return c;
+}
+
+void ByteSource::take_text(LocalVector<uint8_t> &r_bytes, int64_t p_max) {
+	while (p_max > 0) {
+		if (position >= length && _peek_slow() < 0) {
+			return;
+		}
+		const int64_t limit = MIN(length - position, p_max);
+		const uint8_t *start = data + position;
+		int64_t i = 0;
+		int lines = 0;
+		while (i < limit) {
+			const uint8_t c = start[i];
+			if (c == '<' || c == '&' || c == '\r') {
+				break;
+			}
+			lines += c == '\n';
+			i++;
+		}
+		if (i > 0) {
+			const uint32_t old_size = r_bytes.size();
+			r_bytes.resize(old_size + i);
+			memcpy(r_bytes.ptr() + old_size, start, i);
+			skip(i, lines);
+			p_max -= i;
+		}
+		if (i < limit) {
+			return;
+		}
+	}
 }
 
 // ---- Names and text ----

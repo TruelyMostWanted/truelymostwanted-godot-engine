@@ -51,6 +51,14 @@ public:
 	};
 
 private:
+	// An element name read before: the bytes decide equality, the String is shared by every tag of that name.
+	struct NameEntry {
+		String name;
+		LocalVector<uint8_t> bytes;
+	};
+	static constexpr uint32_t NAME_CACHE_SIZE = 64;
+
+	LocalVector<NameEntry *> name_cache;
 	Ref<XMLOptions> options;
 	XMLText::ByteSource source;
 	Mode mode = MODE_AUTO;
@@ -74,7 +82,8 @@ private:
 	void _start(const Ref<XMLOptions> &p_options);
 	bool _expect(char p_char);
 	void _skip_space();
-	bool _read_name(String &r_name);
+	bool _read_name(String &r_name, const NameEntry **r_entry = nullptr);
+	bool _match_end_name(const NameEntry *p_entry);
 	bool _read_reference(LocalVector<uint8_t> &r_bytes);
 	bool _read_attribute_value(String &r_value);
 	bool _skip_until(const char *p_end);
@@ -82,7 +91,10 @@ private:
 	bool _read_prolog();
 	bool _check_declaration(const String &p_text);
 	bool _read_start_tag(const String &p_name, Dictionary &r_attributes, bool &r_empty);
-	bool _read_content(const String &p_name, Dictionary &p_attributes, bool p_empty, int p_depth, Variant &r_value);
+	bool _read_leaf(const NameEntry *p_entry, Variant &r_value);
+	bool _read_element(int p_depth, String &r_name, Variant &r_value);
+	bool _read_content(const String &p_name, const NameEntry *p_entry, const Dictionary *p_attributes, bool p_empty, int p_depth, Variant &r_value);
+	void _clear_names();
 	bool _read_top();
 	void _seek_child();
 	void _ensure_started();

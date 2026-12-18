@@ -59,6 +59,8 @@ class ByteSource {
 	bool first = true;
 
 	bool _fill();
+	int _peek_slow();
+	int _next_slow();
 
 public:
 	Error open_file(const String &p_path);
@@ -66,9 +68,30 @@ public:
 	void close();
 	bool is_open() const { return open; }
 	// The next byte without taking it, or -1 at the end.
-	int peek();
+	int peek() { return position < length ? data[position] : _peek_slow(); }
 	// Takes the next byte, or -1 at the end.
-	int next();
+	int next() {
+		if (position >= length) {
+			return _next_slow();
+		}
+		const int c = data[position++];
+		consumed++;
+		if (c == '\n') {
+			line++;
+		}
+		return c;
+	}
+	// The bytes left in the current chunk (none at a chunk border, or at the end). Run helpers read here and take with skip().
+	const uint8_t *window() const { return data + position; }
+	int64_t window_size() const { return length - position; }
+	// Takes `p_count` bytes of the window, which hold `p_lines` line feeds.
+	void skip(int64_t p_count, int p_lines) {
+		position += p_count;
+		consumed += p_count;
+		line += p_lines;
+	}
+	// Appends the bytes up to (not including) the next `<`, `&` or CR to `r_bytes`, at most `p_max` of them, across chunk borders.
+	void take_text(LocalVector<uint8_t> &r_bytes, int64_t p_max);
 	int get_line() const { return line; }
 	// The number of bytes taken so far (a record counts its own bytes against MAX_RECORD_SIZE).
 	int64_t get_consumed() const { return consumed; }
