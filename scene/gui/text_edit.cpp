@@ -45,6 +45,7 @@
 #include "core/string/string_builder.h"
 #include "scene/gui/label.h"
 #include "scene/main/window.h"
+#include "scene/resources/text_line.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
@@ -128,14 +129,23 @@ int TextEdit::Text::get_line_width(int p_line, int p_wrap_index) const {
 
 int TextEdit::Text::get_max_width() const {
 	if (max_line_width_dirty) {
-		int new_max_line_width = 0;
-		for (const Line &l : text) {
-			if (l.hidden) {
-				continue;
+		// If the widest line only has an estimated width, lay it out and search again.
+		for (int i = 0; i < MAX_WIDTH_MEASURED_LINES; i++) {
+			const Line *widest = nullptr;
+			for (const Line &l : text) {
+				if (l.hidden) {
+					continue;
+				}
+				if (!widest || l.width > widest->width || (l.width == widest->width && !l.width_estimated)) {
+					widest = &l;
+				}
 			}
-			new_max_line_width = MAX(new_max_line_width, l.width);
+			max_line_width = widest ? widest->width : 0;
+			if (!widest || !widest->width_estimated) {
+				break;
+			}
+			_measure_line_width(*widest);
 		}
-		max_line_width = new_max_line_width;
 	}
 
 	return max_line_width;
@@ -193,6 +203,7 @@ Vector<Vector2i> TextEdit::Text::get_line_wrap_ranges(int p_line) const {
 
 const Ref<TextParagraph> TextEdit::Text::get_line_data(int p_line) const {
 	ERR_FAIL_INDEX_V(p_line, (int)text.size(), Ref<TextParagraph>());
+	_measure_line_width(text[p_line]);
 	return text[p_line].data_buf;
 }
 
@@ -270,6 +281,75 @@ inline bool is_inline_info_valid(const Variant &p_info) {
 	return true;
 }
 
+void TextEdit::Text::_update_plain_advances() {
+	constexpr int PROBE_LENGTH = 16; // Average over some characters, the advances can be rounded.
+
+	plain_advances.resize(256);
+	for (float &advance : plain_advances) {
+		advance = -1.0;
+	}
+	float max_ascent = 0.0;
+	float max_descent = 0.0;
+	for (int i = 0; i < 256; i++) {
+		if (i < 0x20 || (i >= 0x7f && i <= 0xa0) || i == 0xad) {
+			continue; // Control characters, line breaks, no-break space and soft hyphen.
+		}
+
+		Ref<TextLine> probe;
+		probe.instantiate();
+		probe->add_string(String::chr(i).repeat(PROBE_LENGTH), font, font_size, language);
+		const float ascent = probe->get_line_ascent();
+		const float descent = probe->get_line_descent();
+		if (i == 0x20) {
+			max_ascent = ascent;
+			max_descent = descent;
+			if (probe->get_size().y > font_height) {
+				return; // Every line is taller than the font, use the real layouts.
+			}
+		}
+		// A fallback font can make the line taller.
+		if (ascent <= max_ascent && descent <= max_descent) {
+			plain_advances[i] = probe->get_line_width() / PROBE_LENGTH;
+		}
+	}
+}
+
+// Returns the width of a line that needs no layout yet, or -1. Such a line has one row with the height of the font.
+int TextEdit::Text::_estimate_line_width(const Line &p_line, const String &p_text, float p_tab_width) {
+	if (width > 0 || (int)text.size() < DEFERRED_LAYOUT_MIN_LINES || draw_control_chars || p_line.has_inline_objects) {
+		return -1;
+	}
+	if (plain_advances.is_empty()) {
+		_update_plain_advances();
+	}
+
+	double line_width = 0.0;
+	double tab_offset = 0.0; // Since the last tab.
+	const int length = p_text.length();
+	const char32_t *chars = p_text.ptr();
+	for (int i = 0; i < length; i++) {
+		if (chars[i] == '\t' && p_tab_width > 0.0) {
+			line_width += (Math::floor(tab_offset / p_tab_width) + 1.0) * p_tab_width;
+			tab_offset = 0.0;
+			continue;
+		}
+		if (chars[i] >= plain_advances.size() || plain_advances[chars[i]] < 0.0) {
+			return -1;
+		}
+		tab_offset += plain_advances[chars[i]];
+	}
+	return line_width + tab_offset;
+}
+
+void TextEdit::Text::_measure_line_width(const Line &p_line) const {
+	if (!p_line.width_estimated) {
+		return;
+	}
+	p_line.width_estimated = false;
+	p_line.width = p_line.data_buf->get_size().x;
+	max_line_width_dirty = true;
+}
+
 void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 	ERR_FAIL_INDEX(p_line, (int)text.size());
 
@@ -305,6 +385,7 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 	const Array &bidi_override_with_ime = (!text_line.ime_data.is_empty()) ? text_line.ime_bidi_override : text_line.bidi_override;
 
 	if (p_text_changed) {
+		text_line.has_inline_objects = false;
 		int from = 0;
 		if (inline_object_parser.is_valid()) {
 			// Insert inline object.
@@ -321,6 +402,7 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 					String left_string = text_with_ime.substr(from, start - from);
 					text_line.data_buf->add_string(left_string, font, font_size, language);
 					text_line.data_buf->add_object(info, Vector2(font_height * width_ratio, font_height), INLINE_ALIGNMENT_CENTER, 0);
+					text_line.has_inline_objects = true;
 					from = start;
 				}
 			}
@@ -341,7 +423,7 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 		}
 
 		// Update inline object sizes.
-		for (int i = 0; i < text_line.data_buf->get_line_count(); i++) {
+		for (int i = 0; text_line.has_inline_objects && i < text_line.data_buf->get_line_count(); i++) {
 			for (Variant key : text_line.data_buf->get_line_objects(i)) {
 				if (!is_inline_info_valid(key)) {
 					continue;
@@ -354,15 +436,20 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 	}
 
 	// Apply tab align.
+	float tab_width = 0.0;
 	if (tab_size > 0) {
 		Vector<float> tabs;
 		tabs.push_back(MAX(1, (font->get_char_size(' ', font_size).width + font->get_spacing(TextServer::SPACING_SPACE)) * tab_size));
 		text_line.data_buf->tab_align(tabs);
+		tab_width = tabs[0];
 	}
+
+	const int estimated_width = _estimate_line_width(text_line, text_with_ime, tab_width);
+	text_line.width_estimated = estimated_width >= 0;
 
 	// Update wrap amount.
 	const int old_line_count = text_line.line_count;
-	text_line.line_count = text_line.data_buf->get_line_count();
+	text_line.line_count = text_line.width_estimated ? 1 : text_line.data_buf->get_line_count();
 	if (!text_line.hidden && text_line.line_count != old_line_count) {
 		total_visible_line_count += text_line.line_count - old_line_count;
 	}
@@ -370,7 +457,7 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 	// Update height.
 	const int old_height = text_line.height;
 	text_line.height = font_height;
-	for (int i = 0; i < text_line.line_count; i++) {
+	for (int i = 0; !text_line.width_estimated && i < text_line.line_count; i++) {
 		text_line.height = MAX(text_line.height, text_line.data_buf->get_line_size(i).y);
 	}
 
@@ -385,7 +472,7 @@ void TextEdit::Text::invalidate_cache(int p_line, bool p_text_changed) {
 
 	// Update width.
 	const int old_width = text_line.width;
-	text_line.width = get_line_width(p_line);
+	text_line.width = text_line.width_estimated ? estimated_width : get_line_width(p_line);
 
 	if (!text_line.hidden) {
 		// If this line has shrunk, this may no longer be the longest line.
@@ -422,6 +509,7 @@ void TextEdit::Text::invalidate_font() {
 	if (font.is_valid() && font_size > 0) {
 		font_height = font->get_height(font_size);
 	}
+	plain_advances.clear();
 
 	for (int i = 0; i < (int)text.size(); i++) {
 		invalidate_cache(i, false);
@@ -440,6 +528,7 @@ void TextEdit::Text::invalidate_all() {
 	if (font.is_valid() && font_size > 0) {
 		font_height = font->get_height(font_size);
 	}
+	plain_advances.clear();
 
 	for (int i = 0; i < (int)text.size(); i++) {
 		invalidate_cache(i, true);
