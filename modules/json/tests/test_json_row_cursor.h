@@ -403,4 +403,37 @@ TEST_CASE("[JSONReader] An error after entries read in one run has the line, col
 	}
 }
 
+TEST_CASE("[JSONReader][RowCursor] A number outside float warns once, also when its entry is read again") {
+	struct WarningCounter {
+		ErrorHandlerList handler;
+		int count = 0;
+		static void count_message(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+			if (p_type == ERR_HANDLER_WARNING && String::utf8(p_error).contains("Exponent too high")) {
+				((WarningCounter *)p_self)->count++;
+			}
+		}
+	};
+	LocalVector<JSONReader::RowEntry> entries;
+	LocalVector<char> texts;
+	Variant other;
+	for (const char *text : { "[{\"a\":1e99999}]", "[{\"a\":1,\"a\":1e99999}]", "[{\"a\":1e99999 5}]" }) {
+		WarningCounter counter;
+		counter.handler.errfunc = &WarningCounter::count_message;
+		counter.handler.userdata = &counter;
+		Ref<JSONReader> reader = JSONReader::open_text(text);
+		add_error_handler(&counter.handler);
+		ERR_PRINT_OFF;
+		reader->read_row_entries(entries, other, &texts);
+		ERR_PRINT_ON;
+		remove_error_handler(&counter.handler);
+		CHECK_MESSAGE(counter.count == 1, text);
+	}
+	// Three digits that a float can hold: the same value without a warning.
+	Ref<JSONReader> reader = JSONReader::open_text("[{\"a\":1.5e-300,\"b\":2e200}]");
+	REQUIRE(reader->read_row_entries(entries, other, &texts) == 1);
+	REQUIRE(entries.size() == 2);
+	CHECK(entries[0].value == Variant(String("1.5e-300").to_float()));
+	CHECK(entries[1].value == Variant(String("2e200").to_float()));
+}
+
 } // namespace TestJSONRowCursor

@@ -300,6 +300,7 @@ bool JSONReader::_parse_string(String &r_string) {
 
 // A number with a character after it, read from the bytes: an integer of up to 18 digits, or a decimal
 // read by String::to_float() as before. False when the number is odd or the bytes end in it.
+// Also false for an exponent of three digits: to_float() can warn about it, and an entry that is read again must not warn twice.
 bool JSONReader::_scan_number(const uint8_t *p_bytes, int p_available, int &r_length, Variant &r_value) {
 	const uint8_t *base = p_bytes;
 	const int available = p_available;
@@ -338,7 +339,7 @@ bool JSONReader::_scan_number(const uint8_t *p_bytes, int p_available, int &r_le
 		while (i < available && base[i] >= '0' && base[i] <= '9') {
 			i++;
 		}
-		if (i == exponent_start) {
+		if (i == exponent_start || i - exponent_start > 2) {
 			return false;
 		}
 	}
