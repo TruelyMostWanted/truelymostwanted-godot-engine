@@ -99,6 +99,7 @@ int test_main(int argc, char *argv[]) {
 		ERR_FAIL_COND_V(da.is_null(), 0);
 		ERR_FAIL_COND_V_MSG(da->erase_contents_recursive() != OK, 0, "Failed to delete files");
 	}
+	OS::get_singleton()->ensure_user_data_dir(); // As Main::setup() does: tests write to `user://`, which a new profile does not have.
 
 	// Run custom test tools.
 	if (test_commands) {
