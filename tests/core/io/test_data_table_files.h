@@ -32,6 +32,7 @@
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
+#include "tests/test_macros.h"
 
 namespace TestDataTableFiles {
 
@@ -83,6 +84,31 @@ inline Ref<DataTable> read_table(const String &p_path, const Ref<DataLayout> &p_
 		}
 	}
 	return table;
+}
+
+// Reads the file with read_rows() (typed cells) and with read_chunk() and append_chunk() (a Variant per cell), `p_step` rows
+// at a time, and checks that both give the same table. Returns it.
+inline Ref<DataTable> read_table_both_ways(const String &p_path, int p_step, const Ref<DataLayout> &p_layout = Ref<DataLayout>()) {
+	Ref<DataTable> tables[2];
+	for (int way = 0; way < 2; way++) {
+		tables[way].instantiate();
+		Ref<DataTableReader> reader;
+		reader.instantiate();
+		REQUIRE(reader->open(p_path, p_layout) == OK);
+		while (!reader->is_eof()) {
+			if (way == 0) {
+				reader->read_rows(tables[way], p_step);
+			} else {
+				DataTableChunk chunk;
+				reader->read_chunk(chunk, p_step);
+				reader->append_chunk(tables[way], chunk);
+			}
+		}
+	}
+	CHECK(tables[0]->get_column_types() == tables[1]->get_column_types());
+	CHECK(tables[0]->get_rows() == tables[1]->get_rows());
+	CHECK(tables[0]->get_key_column() == tables[1]->get_key_column());
+	return tables[0];
 }
 
 } // namespace TestDataTableFiles
