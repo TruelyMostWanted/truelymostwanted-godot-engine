@@ -88,6 +88,8 @@ public:
 	void set_state(const Array &p_clocks, const StringName &p_selected, const Array &p_timers);
 	void clear();
 	StringName get_selected() const { return selected; }
+	Tree *get_clocks_tree() const { return clocks; }
+	Tree *get_timers_tree() const { return timers; }
 
 	TimeDebuggerPanel(const Ref<EditorDebuggerSession> &p_session);
 };
