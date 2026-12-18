@@ -765,6 +765,7 @@ Error EditorDataDocument::save() {
 		return ERR_FILE_CANT_WRITE;
 	}
 	Error err = OK;
+	const OwnSaveErrors own_errors;
 	if (TextFile *text_file = Object::cast_to<TextFile>(file.ptr())) {
 		err = text_file->save(path);
 	} else {
@@ -818,9 +819,11 @@ bool EditorDataDocument::is_written(const Ref<Resource> &p_resource, const Strin
 }
 
 void EditorDataDocument::show_save_error(const String &p_path) {
-	const String message = vformat(TTR("\"%s\" was not written: the file is in use, locked or read-only. Its edits stay open as unsaved."), p_path);
+	// Short in the toast, which covers the status line; the output log keeps the detail and how to retry (#879).
+	const String message = vformat(TTR("\"%s\" could not be written (in use or read-only). Changes kept."), p_path);
 	if (EditorToaster::get_singleton() && !is_quitting()) {
 		EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_ERROR);
+		print_line(vformat(TTR("\"%s\" was not written: another program has it open or locked, or it is read-only. Its edits stay open as unsaved; close the other program or clear the read-only flag, then save again."), p_path));
 	} else {
 		ERR_PRINT(message);
 	}

@@ -129,6 +129,16 @@ public:
 	// What the docks, the Script tab and the Inspector know about a data file: a JSON (Godot's class, a Resource) or a TextFile.
 	// Its format comes from the ending of its file, so a new format needs no class here.
 	static bool is_text_resource(const Object *p_object);
+	// While one lives, a data file is written and show_save_error() names a failed write: the editor's own "Unable to write
+	// to file" dialog (FileAccess close notification) stays closed, so one failure gives one message (#879).
+	struct OwnSaveErrors {
+		static inline int depth = 0;
+		explicit OwnSaveErrors(bool p_active = true) :
+				active(p_active) { depth += active ? 1 : 0; }
+		~OwnSaveErrors() { depth -= active ? 1 : 0; }
+		bool active;
+	};
+	static bool has_own_save_errors() { return OwnSaveErrors::depth > 0; }
 	// The path of the file; for a TextFile that is not in the resource cache the path it was read from.
 	static String get_path_of(const Resource *p_resource);
 	// The format by the ending, without a known ending by the name of the class (a file that is not saved yet). Null: none, or

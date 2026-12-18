@@ -2565,7 +2565,11 @@ Error DocumentEditorContainer::_save_text_file(Ref<TextFile> p_text_file, const 
 	if (EditorDataDocument::show_save_refusal(sqscr, p_path)) {
 		return ERR_FILE_CANT_WRITE;
 	}
-	Error err = sqscr->save(p_path);
+	Error err = OK;
+	{
+		const EditorDataDocument::OwnSaveErrors own_errors;
+		err = sqscr->save(p_path);
+	}
 	if (err == OK && !EditorDataDocument::is_written(sqscr, p_path)) {
 		err = ERR_FILE_CANT_WRITE;
 	}

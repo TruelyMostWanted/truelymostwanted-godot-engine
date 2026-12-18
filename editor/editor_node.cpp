@@ -1847,7 +1847,12 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 	}
 
 	String path = ProjectSettings::get_singleton()->localize_path(p_path);
-	Error err = ResourceSaver::save(p_resource, path, flg | ResourceSaver::FLAG_REPLACE_SUBRESOURCE_PATHS);
+	Error err = OK;
+	{
+		// Truely (#879): a data file names its own failed write (EditorDataDocument::show_save_error()).
+		const EditorDataDocument::OwnSaveErrors own_errors(EditorDataDocument::is_text_resource(p_resource.ptr()));
+		err = ResourceSaver::save(p_resource, path, flg | ResourceSaver::FLAG_REPLACE_SUBRESOURCE_PATHS);
+	}
 
 	if (err != OK) {
 		if (ResourceLoader::is_imported(p_resource->get_path())) {
@@ -7351,6 +7356,9 @@ void EditorNode::_add_dropped_files_recursive(const Vector<String> &p_files, Str
 }
 
 void EditorNode::_file_access_close_error_notify(const String &p_str) {
+	if (EditorDataDocument::has_own_save_errors()) {
+		return; // Truely (#879): the data file shows its own message.
+	}
 	callable_mp_static(&EditorNode::_file_access_close_error_notify_impl).call_deferred(p_str);
 }
 
