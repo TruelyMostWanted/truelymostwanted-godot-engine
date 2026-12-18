@@ -43,6 +43,7 @@ class DataLayout : public Resource {
 	GDCLASS(DataLayout, Resource);
 
 	TypedArray<DataLayoutColumn> columns;
+	StringName key_column;
 
 protected:
 	static void _bind_methods();
@@ -50,6 +51,9 @@ protected:
 public:
 	void set_columns(const TypedArray<DataLayoutColumn> &p_columns);
 	TypedArray<DataLayoutColumn> get_columns() const;
+	// The column that names the rows of a table (a String or int column); empty = none. The layout holds the name only: DataTable checks it.
+	void set_key_column(const StringName &p_column);
+	StringName get_key_column() const;
 
 	// The type forms of DataMapper.from_values (no Variant.Type). `options.selection` picks the columns.
 	// Null and an error for an unknown type (ERR_INVALID_PARAMETER) or two names that differ only in case (ERR_DUPLICATE_SYMBOL).

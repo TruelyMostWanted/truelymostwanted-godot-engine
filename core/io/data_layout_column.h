@@ -71,6 +71,8 @@ public:
 
 	// The kind that counts: a pair of value_type and kind that is not valid acts as KIND_NONE, with a warning.
 	ColumnKind get_effective_kind() const;
+	// True when a column of the type can have the kind.
+	static bool is_kind_of_type(ColumnKind p_kind, Variant::Type p_type);
 	// name, value_type, hint, hint_string, class_name, usage: the stock inspector editors take it.
 	Dictionary get_property_info() const;
 	PropertyInfo to_property_info() const;

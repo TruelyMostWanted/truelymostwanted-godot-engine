@@ -33,10 +33,10 @@
 TEST_FORCE_LINK(test_number_text)
 
 #include "core/input/input_action.h"
+#include "core/io/data_layout_column.h"
 #include "core/io/data_table.h"
-#include "core/io/data_table_column.h"
 #include "core/io/number_text.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/string/text_insertion_values.h"
 #include "tests/test_tools.h"
 
@@ -96,52 +96,6 @@ TEST_CASE("[NumberText] float_to_int() rejects a NaN and values beyond 64 bits")
 	CHECK_FALSE(NumberText::float_to_int(Math::NaN, value));
 	CHECK_FALSE(NumberText::float_to_int(Math::INF, value));
 	CHECK(value == 7);
-}
-
-TEST_CASE("[NumberText][DataTableColumn] Enum and range hints with numbers beyond 64 bits or double") {
-	ErrorDetector errors;
-	Ref<DataTableColumn> column;
-	column.instantiate();
-	column->set_hint(PROPERTY_HINT_ENUM);
-	column->set_hint_string(vformat("A:%s,B,C:%s", TOO_BIG, TOO_SMALL));
-	String message;
-	CHECK(column->check_hint(Variant(INT64_MAX), message) == DataTableValidation::ISSUE_KIND_MAX);
-	CHECK(column->check_hint(Variant(INT64_MIN), message) == DataTableValidation::ISSUE_KIND_MAX); // B wraps around.
-	CHECK(column->check_hint(Variant(int64_t(5)), message) == DataTableValidation::ISSUE_KIND_NOT_IN_ENUM);
-
-	column->set_hint(PROPERTY_HINT_RANGE);
-	column->set_hint_string("-1e999,1e999");
-	CHECK(column->check_hint(Variant(1e300), message) == DataTableValidation::ISSUE_KIND_MAX);
-	CHECK_FALSE(errors.has_error);
-}
-
-TEST_CASE("[NumberText][ResourceTextSerializer] A float beyond 64 bits does not convert to an int property") {
-	ErrorDetector errors;
-	for (const Variant &number : { Variant(1e300), Variant(-1e300), Variant(Math::NaN), Variant(String("1e300")), Variant(String(TOO_BIG)) }) {
-		Dictionary tree;
-		tree["$type"] = "DataTableColumn";
-		tree["hint"] = number;
-		Ref<Resource> decoded;
-		String error;
-		ERR_PRINT_OFF;
-		ResourceTextSerializer::decode_resource(tree, String(), decoded, error);
-		ERR_PRINT_ON;
-		const Ref<DataTableColumn> column = decoded;
-		if (column.is_valid()) {
-			CHECK(column->get_hint() == PROPERTY_HINT_NONE);
-		}
-	}
-	errors.clear();
-	Dictionary tree;
-	tree["$type"] = "DataTableColumn";
-	tree["hint"] = 2.0;
-	Ref<Resource> decoded;
-	String error;
-	CHECK(ResourceTextSerializer::decode_resource(tree, String(), decoded, error) == OK);
-	const Ref<DataTableColumn> column = decoded;
-	REQUIRE(column.is_valid());
-	CHECK(column->get_hint() == PROPERTY_HINT_ENUM);
-	CHECK_FALSE(errors.has_error);
 }
 
 TEST_CASE("[NumberText][InputAction] Binding texts with numbers beyond 64 bits") {

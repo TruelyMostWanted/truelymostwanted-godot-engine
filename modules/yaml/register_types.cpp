@@ -30,22 +30,28 @@
 
 #include "register_types.h"
 
+#include "yaml.h"
 #include "yaml_data_syntax_highlighter.h"
-#include "yaml_data_table_codec.h"
 #include "yaml_deserializer.h"
 #include "yaml_options.h"
 #include "yaml_reader.h"
-#include "yaml_records.h"
 #include "yaml_request.h"
 #include "yaml_serializer.h"
+#include "yaml_text.h"
 #include "yaml_writer.h"
 
 #include "core/io/data_table.h"
+#include "core/io/resource_format_text_data.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/io/text_values.h"
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
 #include "editor/editor_node.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/yaml_editor_format.h"
 #include "editor/yaml_syntax_highlighter.h"
 
 static void _register_yaml_syntax_highlighter() {
@@ -63,9 +69,41 @@ static Ref<DataSyntaxHighlighter> _create_yaml_data_highlighter() {
 }
 #endif // ADVANCED_GUI_DISABLED
 
+static Error _write_yaml_values(const Variant &p_values, const String &p_indent, String &r_text, String &r_error) {
+	const String indent = p_indent.is_empty() ? TextValues::get_default_indent() : p_indent;
+	YAMLText::EmitOptions options;
+	options.flow = indent.is_empty();
+	int width = 0;
+	for (int i = 0; i < indent.length(); i++) {
+		width += indent[i] == '\t' ? 4 : 1; // YAML has no tabs in indentation.
+	}
+	options.indent_width = MAX(width, 1);
+	return YAMLText::emit_document(p_values, options, r_text, r_error);
+}
+
+static Error _read_yaml_values(const String &p_text, Variant &r_values, String &r_error) {
+	YAMLText::ParseResult parsed;
+	YAMLText::parse(p_text, parsed);
+	if (parsed.error != OK) {
+		r_error = vformat("line %d, column %d: %s", parsed.line, parsed.column, parsed.message);
+		return ERR_PARSE_ERROR;
+	}
+	// An empty file (or one with only comments) is an empty mapping; a file of several documents gives the first.
+	const bool empty = p_text.strip_edges().is_empty() || parsed.documents.is_empty() || parsed.documents[0].get_type() == Variant::NIL;
+	r_values = empty ? Variant(Dictionary()) : parsed.documents[0];
+	return OK;
+}
+
+static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_yaml;
+static Ref<ResourceFormatSaverTextData> resource_saver_text_data_yaml;
+
 void initialize_yaml_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(YAMLEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<YAMLEditorFormat>(memnew(YAMLEditorFormat)));
+		}
 		EditorNode::add_init_callback(&_register_yaml_syntax_highlighter);
 		return;
 	}
@@ -80,26 +118,40 @@ void initialize_yaml_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(YAMLWriter);
 	GDREGISTER_ABSTRACT_CLASS(YAMLSerializer);
 	GDREGISTER_ABSTRACT_CLASS(YAMLDeserializer);
-	// The 0.3.2 reader and writer of the DataTable codec, until #879.
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordFile);
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordReader);
-	GDREGISTER_INTERNAL_CLASS(YAMLRecordWriter);
+	GDREGISTER_CLASS(YAML); // The .yaml/.yml data file resource (#871).
 #ifndef ADVANCED_GUI_DISABLED
-	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter of DataEdit (#584).
+	GDREGISTER_INTERNAL_CLASS(YAMLSyntaxHighlighter); // Runtime highlighter (#584).
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_YAML, &_create_yaml_data_highlighter);
 #endif // ADVANCED_GUI_DISABLED
 
-	// DataTable.load()/save() and to_text()/create_from_text() with FORMAT_YAML.
-	register_yaml_data_table_codec();
+	// .yaml and .yml open as YAML resources like the other data formats (#871): the Script tab and the data docks edit the text.
+	resource_loader_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
+	ResourceLoader::add_resource_format_loader(resource_loader_text_data_yaml);
+	resource_saver_text_data_yaml.instantiate("YAML", Vector<String>{ "yaml", "yml" });
+	ResourceSaver::add_resource_format_saver(resource_saver_text_data_yaml);
+
+	TextValues::register_format(TextValues::FORMAT_YAML, &_write_yaml_values, &_read_yaml_values);
 }
 
 void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("YAML");
+		}
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 
+	TextValues::unregister_format(TextValues::FORMAT_YAML);
+	ResourceLoader::remove_resource_format_loader(resource_loader_text_data_yaml);
+	resource_loader_text_data_yaml.unref();
+	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_yaml);
+	resource_saver_text_data_yaml.unref();
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_YAML);
-	unregister_yaml_data_table_codec();
 	YAMLRequestJob::cancel_all();
 	YAMLOptions::unregister_settings();
 }

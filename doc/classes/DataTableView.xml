@@ -6,13 +6,14 @@
 	<description>
 		[DataTableView] shows a table file, such as a CSV with a million rows, one page at a time. It indexes the file in the background, reads the rows of the current [member page] into one [DataTable] ([method get_table]) and sorts and filters the whole file by scanning one column. The file is not loaded whole: memory use is the page, a list of row ids (4 bytes per row) and, while a scan runs, one sort key per row. A [DataTableGrid] or [DataTableContainer] shows [method get_table] unchanged; the table is refilled when the page changes, so its signals tell the grid.
 		A table is paged when its estimated size as a [DataTable] is above the project setting [member ProjectSettings.filesystem/data_tables/memory_budget_mb] ([method needs_view]). [method DataTableContainer.load_table] checks it for you. Use [DataTableView] yourself for tools and games that handle large data files.
-		[b]Which files:[/b] CSV, JSON and binary tables in the rows layout ([method is_pageable]). [method open] returns [constant @GlobalScope.ERR_UNAVAILABLE] for other files: load them with [method DataTable.load].
+		[b]Which files:[/b] CSV, JSON and binary tables in the rows layout ([method is_pageable]). [method open] returns [constant @GlobalScope.ERR_UNAVAILABLE] for other files.
+		[b]Read-only text files:[/b] a CSV or JSON file is paged, sorted, filtered and searched, but never edited: its edit methods and [method save] return [constant @GlobalScope.ERR_UNAVAILABLE] with an error message that names the file ([method is_read_only]). A [code].gdtable[/code] file can be edited and saved. To edit a large text file, raise the memory budget, or read it with its [code]Deserializer[/code] and write it with its [code]Serializer[/code].
 		[b]Row ids:[/b] the rows of the file are [code]0[/code] to [code]get_row_count() - 1[/code] when the file is opened; rows inserted later get the next ids. A page row, a sorted or filtered view and an edit are all mapped through the row id ([method get_row_id]). A [method save] renumbers the rows ([method get_generation] counts the saves); [method translate_row_id] gives the new id of an id of an older generation, so an undo history that holds row ids stays valid.
 		[b]Threads:[/b] the indexing and the scans run on a worker thread. Without threads (Web) they run for a few milliseconds per frame, so a scan of a very large file takes seconds of frames and the application stays responsive. The signals and the page table are used on the main thread only.
 		[codeblocks]
 		[gdscript]
 		var view := DataTableView.new()
-		view.open("user://items.csv")
+		view.open("user://items.gdtable")
 		$DataTableGrid.table = view.get_table()
 		await view.state_changed # Ready.
 		view.page = 3 # Refills the table with rows 3072 to 4095.
@@ -23,7 +24,7 @@
 		[/gdscript]
 		[csharp]
 		var view = new DataTableView();
-		view.Open("user://items.csv");
+		view.Open("user://items.gdtable");
 		GetNode&lt;DataTableGrid&gt;("DataTableGrid").Table = view.GetTable();
 		await ToSignal(view, DataTableView.SignalName.StateChanged); // Ready.
 		view.Page = 3; // Refills the table with rows 3072 to 4095.
@@ -60,7 +61,7 @@
 			<param index="0" name="page_row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Erases the cell of a row of the page (the cell becomes absent). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned.
+				Erases the cell of a row of the page (the cell becomes absent). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned and [constant @GlobalScope.ERR_UNAVAILABLE] for a CSV or JSON file ([method is_read_only]).
 			</description>
 		</method>
 		<method name="estimate_table_bytes" qualifiers="static">
@@ -197,15 +198,19 @@
 		<method name="is_pageable" qualifiers="static">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns [code]true[/code] if a file of this format can be opened as a [DataTableView]: CSV, JSON and binary tables in the rows layout.
+			</description>
+		</method>
+		<method name="is_read_only" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] for a CSV or JSON file: [method save] and the edit methods return [constant @GlobalScope.ERR_UNAVAILABLE]. A [code].gdtable[/code] view is editable.
 			</description>
 		</method>
 		<method name="needs_view" qualifiers="static">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
 			<description>
 				Returns [code]true[/code] if the file is pageable and its estimate ([method estimate_table_bytes]) is above [method get_memory_budget]. A budget of [code]0[/code] never pages.
 			</description>
@@ -213,12 +218,9 @@
 		<method name="open">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
-			<param index="1" name="options" type="SerializerOptions" default="null" />
-			<param index="2" name="schema" type="DataTableSchema" default="null" />
-			<param index="3" name="text_format" type="Resource" default="null" />
+			<param index="1" name="layout" type="DataLayout" default="null" />
 			<description>
 				Opens the file and starts indexing it in the background ([constant STATE_INDEXING]); [signal state_changed] tells when the first page is ready. Returns [constant @GlobalScope.ERR_UNAVAILABLE] if the format cannot be paged, and the error of the file otherwise.
-				[param text_format]: A [JSON] (or [CSV], [INI] or [XML]) whose properties set the text, for example [member JSON.indent]; [code]null[/code] uses the project settings.
 			</description>
 		</method>
 		<method name="register_row_alias">

@@ -36,11 +36,17 @@
 #include "../csv_serializer.h"
 #include "../csv_writer.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/data_layout.h"
+#include "core/io/data_table.h"
+#include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/resource.h"
+#include "core/io/resource_loader.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 namespace TestCSV {
 
@@ -74,11 +80,36 @@ public:
 	int get_rarity() const { return rarity; }
 };
 
+// A list of texts in a cell: an empty list must come back empty, not null.
+class CsvTagged : public Resource {
+	GDCLASS(CsvTagged, Resource);
+
+	String item_name;
+	PackedStringArray tags;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &CsvTagged::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &CsvTagged::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_tags", "value"), &CsvTagged::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &CsvTagged::get_tags);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_tags(const PackedStringArray &p_value) { tags = p_value; }
+	PackedStringArray get_tags() const { return tags; }
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
+		GDREGISTER_CLASS(CsvTagged);
 	}
 }
 
@@ -121,9 +152,26 @@ TEST_CASE("[CSV] The reader reports errors with line and column") {
 	unclosed->read_record();
 	CHECK(unclosed->get_result()->get_error() == ERR_PARSE_ERROR);
 	CHECK(unclosed->get_result()->get_error_line() == 2);
-	Ref<CSVReader> duplicate = CSVReader::open_text("Grid_Size,gridSize\n1,2\n");
+	Ref<CSVReader> duplicate = CSVReader::open_text("size,size\n1,2\n");
 	CHECK_FALSE(duplicate->is_open());
 	CHECK(duplicate->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+	// Names that differ only in case are two columns (#879), but both fit the same variable of a class or layout.
+	CHECK(CSVReader::open_text("Grid_Size,gridSize\n1,2\n")->is_open());
+	Ref<DataLayoutColumn> grid_size;
+	grid_size.instantiate();
+	grid_size->set_name("grid_size");
+	TypedArray<DataLayoutColumn> layout_columns;
+	layout_columns.push_back(grid_size);
+	Ref<CSVOptions> with_layout;
+	with_layout.instantiate();
+	Ref<DataLayout> one_column;
+	one_column.instantiate();
+	one_column->set_columns(layout_columns);
+	with_layout->set_layout(one_column);
+	Ref<CSVReader> ambiguous = CSVReader::open_text("Grid_Size,gridSize\n1,2\n", with_layout);
+	CHECK_FALSE(ambiguous->is_open());
+	CHECK(ambiguous->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+	CHECK(ambiguous->get_result()->get_error_column() == 11);
 	Ref<CSVReader> wide = CSVReader::open_text("a\n1,2\n");
 	wide->read_record();
 	CHECK(wide->get_result()->get_error() == ERR_INVALID_DATA);
@@ -271,6 +319,210 @@ TEST_CASE("[CSV] A missing file is an error result, not a crash") {
 	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file_into("user://csv_test_missing.csv", target);
 	CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
 	CHECK(result->get_value().get_type() == Variant::NIL);
+}
+
+TEST_CASE("[CSV] Without a header line, the layout names the columns: a round trip keeps empty texts and lists") {
+	_register_test_classes();
+	TypedArray<CsvTagged> items;
+	Ref<CsvTagged> first;
+	first.instantiate();
+	first->set_item_name("sword");
+	first->set_tags(PackedStringArray({ "sharp", "steel" }));
+	items.push_back(first);
+	Ref<CsvTagged> second;
+	second.instantiate(); // Empty name, empty list.
+	items.push_back(second);
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_header(false);
+	options->set_layout(DataLayout::create_from_class(String("CsvTagged")));
+	REQUIRE(options->get_layout().is_valid());
+	const Ref<DataResult> written = CSVSerializer::try_serialize(items, options);
+	REQUIRE(written->is_ok());
+	const String text = written->get_value();
+	CHECK_FALSE(text.begins_with("item_name"));
+
+	TypedArray<CsvTagged> back;
+	const Ref<DataResult> read = CSVDeserializer::try_deserialize_into(text, back, options);
+	CHECK_MESSAGE(read->is_ok(), read->get_error_message());
+	REQUIRE(back.size() == 2);
+	const Ref<CsvTagged> first_back = back[0];
+	const Ref<CsvTagged> second_back = back[1];
+	CHECK(first_back->get_item_name() == "sword");
+	CHECK(first_back->get_tags() == PackedStringArray({ "sharp", "steel" }));
+	CHECK(second_back->get_item_name().is_empty());
+	CHECK(second_back->get_tags().is_empty());
+	// Read without a type: the empty list of the second record must not turn into null.
+	const Ref<DataResult> plain = CSVDeserializer::try_deserialize(text, Variant(), options);
+	REQUIRE(plain->is_ok());
+	const Array records = plain->get_value();
+	REQUIRE(records.size() == 2);
+	const Variant tags = Dictionary(records[1]).get("tags", Variant());
+	CHECK_MESSAGE(tags.get_type() != Variant::NIL, "The empty list reads back as null.");
+	CHECK(tags.get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(Dictionary(records[1]).get("item_name", Variant()) == Variant(String()));
+	CHECK_MESSAGE(plain->get_warnings().is_empty(), "An empty cell of a typed column is not missing.");
+}
+
+TEST_CASE("[CSV] With a header line, an empty cell of a typed column reads as the empty value; without a layout it stays absent") {
+	_register_test_classes();
+	const String text = "item_name,tags\nsword,\"sharp,steel\"\n,\n";
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_layout(DataLayout::create_from_class(String("CsvTagged")));
+	REQUIRE(options->get_layout().is_valid());
+	const Ref<DataResult> typed = CSVDeserializer::try_deserialize(text, Variant(), options);
+	REQUIRE(typed->is_ok());
+	const Array records = typed->get_value();
+	REQUIRE(records.size() == 2);
+	const Dictionary second = records[1];
+	CHECK(second.get("tags", Variant()).get_type() == Variant::PACKED_STRING_ARRAY);
+	CHECK(PackedStringArray(second.get("tags", Variant())).is_empty());
+	CHECK(second.get("item_name", Variant()) == Variant(String()));
+	CHECK_MESSAGE(typed->get_warnings().is_empty(), "An empty cell of a typed column is not missing.");
+
+	// Into a class: the class layout types the empty cells.
+	TypedArray<CsvTagged> back;
+	const Ref<DataResult> into = CSVDeserializer::try_deserialize_into(text, back);
+	CHECK_MESSAGE(into->is_ok(), into->get_error_message());
+	REQUIRE(back.size() == 2);
+	CHECK(Ref<CsvTagged>(back[1])->get_tags().is_empty());
+
+	// No layout: the empty cells stay absent.
+	const Ref<DataResult> plain = CSVDeserializer::try_deserialize(text);
+	REQUIRE(plain->is_ok());
+	const Array plain_records = plain->get_value();
+	REQUIRE(plain_records.size() == 2);
+	CHECK_FALSE(Dictionary(plain_records[1]).has("tags"));
+	CHECK_FALSE(Dictionary(plain_records[1]).has("item_name"));
+}
+
+TEST_CASE("[CSV] Without a type, a file call finds the inner tables next to the file and ignores other files of the name") {
+	Dictionary sword;
+	sword["name"] = "Sword";
+	sword["damage"] = 12;
+	Array weapons;
+	weapons.push_back(sword);
+	Dictionary nested;
+	nested["weapons"] = weapons;
+	nested["gold"] = 30;
+	const String folder = "user://csv_test_inner";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const String path = folder.path_join("data.csv");
+	REQUIRE(CSVSerializer::try_serialize_to_file(path, nested)->is_ok());
+	REQUIRE(FileAccess::exists(folder.path_join("data.weapons.csv")));
+	// A careless copy next to it: no `parent` column, so it is no inner table.
+	Ref<FileAccess> old = FileAccess::open(folder.path_join("data.old.csv"), FileAccess::WRITE);
+	old->store_string("gold\n5\n");
+	old.unref();
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize_from_file(path);
+	CHECK_MESSAGE(result->is_ok(), result->get_error_message());
+	// One row with inner tables, read without a type, is the Dictionary with its lists (#826, #868 S3), not a list of one record.
+	REQUIRE(result->get_value().get_type() == Variant::DICTIONARY);
+	const Dictionary record = result->get_value();
+	CHECK(record.get("gold", Variant()) == Variant("30")); // Without a type or layout file the cells are text.
+	const Array inner = record.get("weapons", Array());
+	REQUIRE(inner.size() == 1);
+	CHECK(Dictionary(inner[0]).get("name", "") == Variant("Sword"));
+	// The text call cannot see the files next to it: it gives an error, not half the value.
+	const Ref<DataResult> text_result = CSVDeserializer::try_deserialize(FileAccess::get_file_as_string(path));
+	CHECK(text_result->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(text_result->get_error_message().contains("inner tables are missing"));
+	for (const String &file : DirAccess::get_files_at(folder)) {
+		DirAccess::remove_absolute(folder.path_join(file));
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[CSV][DataTableReader] The row cursor reads text cells, leaves empty cells absent and seeks both ways") {
+	const String path = TestUtils::get_temp_path("csv_row_cursor.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("Id,Name\n1,Anna\n2,\n3,Cleo\n");
+	}
+	REQUIRE(DataTable::get_row_cursor_opener(path) != nullptr);
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(path) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 1 }, { "Name", "Anna" } });
+	CHECK(reader->read_row() == Dictionary{ { "Id", 2 } });
+	CHECK(reader->seek_row(0) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 1 }, { "Name", "Anna" } });
+	CHECK(reader->seek_row(2) == OK);
+	CHECK(reader->read_row() == Dictionary{ { "Id", 3 }, { "Name", "Cleo" } });
+	ERR_PRINT_OFF;
+	CHECK(reader->seek_row(9) == ERR_PARAMETER_RANGE_ERROR);
+	ERR_PRINT_ON;
+	CHECK(reader->get_row_index() == 3);
+	reader.unref();
+	CHECK(DirAccess::remove_absolute(path) == OK);
+}
+
+TEST_CASE("[CSV] The data of the resource is one dictionary per line, the header decides (#879)") {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	REQUIRE(csv.is_valid());
+
+	// A column named "index" is a column like any other, every line has every column.
+	csv->set_text("index;name\n0;\"Ann; B\"\n\n1;\n2\n");
+	REQUIRE(csv->get_error_message().is_empty());
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "index", "0" }, { "name", "Ann; B" } }, Dictionary{ { "index", "1" }, { "name", "" } }, Dictionary{ { "index", "2" }, { "name", "" } } }));
+
+	// Only a repeated name is refused: two names that differ in case or underscores are two columns.
+	csv->set_text("Name,name,na_me\nAnn,Bob,Lee\n");
+	CHECK(csv->get_error_message().is_empty());
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "Name", "Ann" }, { "name", "Bob" }, { "na_me", "Lee" } } }));
+	CHECK(CSVDeserializer::deserialize("Name,name\nAnn,Bob\n") == Array{ Dictionary{ { "Name", "Ann" }, { "name", "Bob" } } });
+
+	struct Case {
+		const char *text;
+		int line;
+		int column;
+	};
+	const Case cases[] = {
+		{ "id,,hp\n1,2,3\n", 1, 4 }, // An empty name.
+		{ "id,\"hp\",hp\n1,2,3\n", 1, 9 }, // A repeated name.
+		{ "id,hp\n1,2\n3,4,5\n", 3, 0 }, // More cells than columns.
+		{ "id,hp\n1,\"2\n", 2, 3 }, // A quote that is not closed.
+	};
+	for (const Case &c : cases) {
+		csv->set_text(c.text);
+		CHECK_FALSE_MESSAGE(csv->get_error_message().is_empty(), c.text);
+		CHECK_MESSAGE(csv->get_error_line() == c.line, c.text);
+		CHECK_MESSAGE(csv->get_error_column() == c.column, c.text);
+		CHECK_MESSAGE(csv->get("data") == Variant(Array()), c.text);
+	}
+}
+
+TEST_CASE("[CSV] The resource of a .tsv file is separated by tabs, the Project Settings change no resource (#879)") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant header = settings->get_setting(CSVOptions::SETTING_HEADER);
+	const Variant separator = settings->get_setting(CSVOptions::SETTING_SEPARATOR);
+	settings->set_setting(CSVOptions::SETTING_HEADER, false);
+	settings->set_setting(CSVOptions::SETTING_SEPARATOR, ";");
+	const String path = TestUtils::get_temp_path("csv_resource.tsv");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("id\tfirst, middle, last\n1\tAnn, B, Lee\n"); // More commas than tabs.
+	}
+	const Variant expected = Array{ Dictionary{ { "id", "1" }, { "first, middle, last", "Ann, B, Lee" } } };
+	const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get("data") == expected);
+	const Ref<TextFile> tsv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	REQUIRE(tsv.is_valid());
+	CHECK(tsv->load(path) == OK);
+	CHECK(tsv->get("data") == expected);
+	tsv->set_text(tsv->get_text()); // An edit in a tab of the editor.
+	CHECK(tsv->get("data") == expected);
+	DirAccess::remove_absolute(path);
+
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	csv->set_text("id,name\n1,Ann\n");
+	CHECK(csv->get("data") == Variant(Array{ Dictionary{ { "id", "1" }, { "name", "Ann" } } }));
+	settings->set_setting(CSVOptions::SETTING_HEADER, header);
+	settings->set_setting(CSVOptions::SETTING_SEPARATOR, separator);
 }
 
 } // namespace TestCSV

@@ -36,8 +36,8 @@ TEST_FORCE_LINK(test_audio_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/io/ini_format.h"
 #include "core/io/json.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/math/math_funcs.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_server.h"
@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_audio_settings_server)
 #include "servers/settings/audio_device_settings_server.h"
 #include "servers/settings/audio_settings.h"
 #include "servers/settings/settings_server_manager.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
@@ -70,7 +71,7 @@ struct TestSetup {
 	}
 	~TestSetup() {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
-		ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_INI);
+		ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_INI);
 	}
 };
 
@@ -132,7 +133,7 @@ TEST_CASE("[Audio][AudioDeviceSettingsServer] Both domains are engine singletons
 
 	CHECK(audio->get_file_path() == "user://settings/audio_device.ini");
 	CHECK(buses->get_file_path() == "user://settings/audio_bus.ini");
-	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", ResourceTextSerializer::FORMAT_CSV);
+	ProjectSettings::get_singleton()->set_setting("settings/general/default_format", TextTreeShim::FORMAT_CSV);
 	CHECK(buses->get_file_path() == "user://settings/audio_bus.csv");
 	ERR_PRINT_OFF;
 	// The devices are one record: no CSV.
@@ -488,19 +489,19 @@ TEST_CASE("[Audio][AudioBusSettingsServer] Typed bus signals fire once per appli
 	memdelete(server);
 }
 
-static String write_typed(ResourceTextSerializer::Format p_format, const Ref<Resource> &p_resource) {
-	ResourceTextSerializer::Options options = ResourceTextSerializer::get_default_options();
+static String write_typed(TextTreeShim::Format p_format, const Ref<Resource> &p_resource) {
+	ResourceTreeMapper::Options options = ResourceTreeMapper::get_default_options();
 	options.include_type_marker = true; // Files of the older version carry the type.
 	String text;
 	String error;
 	Error err = OK;
-	if (p_format == ResourceTextSerializer::FORMAT_JSON) {
-		err = JSON::write_resource(p_resource, options, text, error);
-	} else if (p_format == ResourceTextSerializer::FORMAT_INI) {
+	if (p_format == TextTreeShim::FORMAT_JSON) {
+		err = ResourceTreeMapper::write_json(p_resource, options, text, error);
+	} else if (p_format == TextTreeShim::FORMAT_INI) {
 		options.ini_plain_values = true;
-		err = INI::write_resource(p_resource, options, text, error);
+		err = ResourceTreeMapper::write_ini(p_resource, options, text, error);
 	} else {
-		err = ResourceTextSerializer::write_format(p_format, p_resource, options, text, error);
+		err = TextTreeShim::write_format(p_format, p_resource, options, text, error);
 	}
 	REQUIRE_MESSAGE(err == OK, error);
 	return text;
@@ -509,12 +510,12 @@ static String write_typed(ResourceTextSerializer::Format p_format, const Ref<Res
 TEST_CASE("[Audio][AudioBusSettingsServer] Files with the type names before the rename load without a warning") {
 	TestSetup setup;
 	AudioServer *audio_server = AudioServer::get_singleton();
-	for (int format_index = 0; format_index < ResourceTextSerializer::FORMAT_MAX; format_index++) {
-		const ResourceTextSerializer::Format format = ResourceTextSerializer::Format(format_index);
-		if (format == ResourceTextSerializer::FORMAT_CSV || !ResourceTextSerializer::has_format_implementation(format)) {
+	for (int format_index = 0; format_index < TextTreeShim::FORMAT_MAX; format_index++) {
+		const TextTreeShim::Format format = TextTreeShim::Format(format_index);
+		if (format == TextTreeShim::FORMAT_CSV || !TextTreeShim::has_format_implementation(format)) {
 			continue; // CSV has no type tag.
 		}
-		const String extension = ResourceTextSerializer::get_format_file_extension(format);
+		const String extension = TextTreeShim::get_format_file_extension(format);
 		const String path = temp_file("old_names." + extension);
 		TypedArray<AudioBusSetting> buses;
 		buses.push_back(make_bus("Master", 0.0));
@@ -552,7 +553,7 @@ TEST_CASE("[Audio][AudioBusSettingsServer] A bus read from a file knows which va
 	tree["volume_db"] = -12.0;
 	Ref<Resource> loaded;
 	String error;
-	REQUIRE(ResourceTextSerializer::decode_resource(tree, "AudioBusSetting", loaded, error) == OK);
+	REQUIRE(ResourceTreeMapper::decode_resource(tree, "AudioBusSetting", loaded, error) == OK);
 	const Ref<AudioBusSetting> bus = loaded;
 	REQUIRE(bus.is_valid());
 	CHECK(bus->has_value(AudioBusSetting::STORED_VOLUME));

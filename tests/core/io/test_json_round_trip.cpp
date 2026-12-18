@@ -32,17 +32,19 @@
 
 TEST_FORCE_LINK(test_json_round_trip)
 
-#include "core/io/data_table_column.h"
-#include "core/io/data_table_schema.h"
+#include "core/io/data_layout.h"
+#include "core/io/data_layout_column.h"
+#include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "core/io/serializer_options.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/typed_dictionary.h"
+#include "tests/core/io/text_tree_shim.h"
 #include "tests/test_utils.h"
 
 // Round trips of resources through JSON text (#612). They ran on the base branch before the parsers were reworked
@@ -214,10 +216,10 @@ static void register_test_classes() {
 }
 
 // The options that write the `$type` of the root: the only lines that change when the option is renamed (#612).
-static Ref<SerializerOptions> marker_options() {
-	Ref<SerializerOptions> options;
-	options.instantiate();
-	options->set_include_metadata(true);
+static ResourceTreeMapper::Options marker_options() {
+	ResourceTreeMapper::Options options;
+	options.include_type_marker = true;
+	options.include_format_version = true;
 	return options;
 }
 
@@ -298,32 +300,31 @@ static void check_top(const Ref<Resource> &p_resource) {
 }
 
 TEST_CASE("[JSON][RoundTrip] Three levels, typed arrays, typed dictionaries and subclasses") {
+	const TextTreeShim shim_json;
 	const Ref<RtTop> top = make_top();
-	const String text = JSON::serialize(top, marker_options());
+	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON, marker_options());
 	CHECK(text.contains("\"$type\": \"RtTop\""));
 	// Only the subclass value of a declared RtLeaf carries a type (polymorphism).
 	CHECK(text.contains("\"$type\": \"RtLeafBig\""));
 	CHECK_FALSE(text.contains("\"$type\": \"RtLeaf\""));
-	check_top(JSON::deserialize(text));
+	check_top(shim_json.deserialize(text, TextTreeShim::FORMAT_JSON));
 	// A type hint replaces the `$type` of the root.
-	Ref<JSON> format;
-	format.instantiate();
-	format->set_indent("");
-	const String compact = JSON::serialize(top, Ref<SerializerOptions>(), format);
-	check_top(JSON::deserialize(compact, "RtTop"));
+	const String unmarked = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
+	check_top(shim_json.deserialize(unmarked, TextTreeShim::FORMAT_JSON, "RtTop"));
 }
 
 TEST_CASE("[JSON][RoundTrip] int and float keep their type with a type hint") {
+	const TextTreeShim shim_json;
 	register_test_classes();
 	Ref<RtTop> top = make_top();
 	top->set_number(3);
 	top->set_ratio(3.0);
-	const String text = JSON::serialize(top, Ref<SerializerOptions>());
+	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
 	// The float is written as a float, the integer as an integer.
 	CHECK(text.contains("\"number\": 3"));
 	CHECK_FALSE(text.contains("\"number\": 3.0"));
 	CHECK(text.contains("\"ratio\": 3.0"));
-	const Ref<RtTop> back = JSON::deserialize(text, "RtTop");
+	const Ref<RtTop> back = shim_json.deserialize(text, TextTreeShim::FORMAT_JSON, "RtTop");
 	REQUIRE(back.is_valid());
 	CHECK(back->get_number() == 3);
 	CHECK(back->get_ratio() == 3.0);
@@ -332,25 +333,26 @@ TEST_CASE("[JSON][RoundTrip] int and float keep their type with a type hint") {
 	Ref<RtMid> mid;
 	mid.instantiate();
 	mid->set_any(5);
-	const Ref<RtMid> int_back = JSON::deserialize(JSON::serialize(mid, Ref<SerializerOptions>()), "RtMid");
+	const Ref<RtMid> int_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON), TextTreeShim::FORMAT_JSON, "RtMid");
 	REQUIRE(int_back.is_valid());
 	CHECK(double(int_back->get_any()) == 5.0);
 	mid->set_any(5.5);
-	const Ref<RtMid> float_back = JSON::deserialize(JSON::serialize(mid, Ref<SerializerOptions>()), "RtMid");
+	const Ref<RtMid> float_back = shim_json.deserialize(shim_json.serialize(mid, TextTreeShim::FORMAT_JSON), TextTreeShim::FORMAT_JSON, "RtMid");
 	REQUIRE(float_back.is_valid());
 	CHECK(double(float_back->get_any()) == 5.5);
 	CHECK(float_back->get_any().get_type() == Variant::FLOAT);
 }
 
 TEST_CASE("[JSON][RoundTrip] A shared sub-resource is written twice and read as two resources") {
+	const TextTreeShim shim_json;
 	register_test_classes();
 	Ref<RtTop> top;
 	top.instantiate();
 	const Ref<RtLeaf> shared = make_leaf("shared", 1.0, 4);
 	top->set_first(shared);
 	top->set_second(shared);
-	const String text = JSON::serialize(top, Ref<SerializerOptions>());
-	const Ref<RtTop> back = JSON::deserialize(text, "RtTop");
+	const String text = shim_json.serialize(top, TextTreeShim::FORMAT_JSON);
+	const Ref<RtTop> back = shim_json.deserialize(text, TextTreeShim::FORMAT_JSON, "RtTop");
 	REQUIRE(back.is_valid());
 	check_leaf(back->get_first(), "shared", 1.0, 4);
 	check_leaf(back->get_second(), "shared", 1.0, 4);
@@ -359,6 +361,7 @@ TEST_CASE("[JSON][RoundTrip] A shared sub-resource is written twice and read as 
 }
 
 TEST_CASE("[JSON][RoundTrip] A reference cycle ends without a crash") {
+	const TextTreeShim shim_json;
 	register_test_classes();
 	Ref<RtNode> a;
 	a.instantiate();
@@ -369,7 +372,7 @@ TEST_CASE("[JSON][RoundTrip] A reference cycle ends without a crash") {
 	a->set_next(b);
 	b->set_next(a);
 	ERR_PRINT_OFF;
-	const String text = JSON::serialize(a, Ref<SerializerOptions>());
+	const String text = shim_json.serialize(a, TextTreeShim::FORMAT_JSON);
 	ERR_PRINT_ON;
 	// Documented result: the call returns an empty text and prints the error "contains itself (a cycle)".
 	CHECK(text.is_empty());
@@ -397,47 +400,6 @@ TEST_CASE("[JSON][RoundTrip] from_native and to_native keep their results") {
 	CHECK(denied.get_type() != Variant::OBJECT);
 }
 
-TEST_CASE("[JSON][RoundTrip] int and float without a type hint and with a schema") {
-	register_test_classes();
-	// Without a type hint, the root type comes from `$type`; the declared property types keep int and float.
-	Ref<RtTop> top = make_top();
-	top->set_number(3);
-	top->set_ratio(3.0);
-	const Ref<RtTop> back = JSON::deserialize(JSON::serialize(top, marker_options()));
-	REQUIRE(back.is_valid());
-	CHECK(back->get_number() == 3);
-	CHECK(back->get_ratio() == 3.0);
-
-	// Plain data has no declared type: JSON numbers read as float, as in Godot.
-	Ref<JSON> json;
-	json.instantiate();
-	REQUIRE(json->parse("[{\"n\": 3, \"r\": 3.0}]") == OK);
-	const Dictionary row = Array(json->get_data())[0];
-	CHECK(row["n"].get_type() == Variant::FLOAT);
-	CHECK(row["r"].get_type() == Variant::FLOAT);
-
-	// With a schema, the column type decides: a whole float is an int, 3.5 is not.
-	Ref<DataTableSchema> schema;
-	schema.instantiate();
-	Ref<DataTableColumn> n_column;
-	n_column.instantiate();
-	n_column->set_column_name("n");
-	n_column->set_value_type(Variant::INT);
-	schema->add_column(n_column);
-	Ref<DataTableColumn> r_column;
-	r_column.instantiate();
-	r_column->set_column_name("r");
-	r_column->set_value_type(Variant::FLOAT);
-	schema->add_column(r_column);
-	CHECK(json->validate(schema)->is_valid());
-	Variant typed;
-	REQUIRE(DataTableColumn::coerce(Variant::INT, row["n"], typed));
-	CHECK(typed.get_type() == Variant::INT);
-	CHECK(int64_t(typed) == 3);
-	REQUIRE(json->parse("[{\"n\": 3.5, \"r\": 1}]") == OK);
-	CHECK_FALSE(json->validate(schema)->is_valid());
-}
-
 // Counts the warnings of the resource loaders and savers about text files inside a resource file.
 struct EmbeddedWarnings {
 	static void _handle(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
@@ -458,7 +420,7 @@ struct EmbeddedWarnings {
 	int count = 0;
 };
 
-TEST_CASE("[JSON][RoundTrip] An old .tres holding a JSON still loads, with the warning") {
+TEST_CASE("[JSON][RoundTrip] A .tres holding a JSON loads without a warning, like in Godot") {
 	const String path = TestUtils::get_temp_path("json_round_trip_old.tres");
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -473,18 +435,18 @@ TEST_CASE("[JSON][RoundTrip] An old .tres holding a JSON still loads, with the w
 	const Ref<JSON> json = loaded->get_meta("json");
 	REQUIRE(json.is_valid());
 	CHECK(int(Dictionary(json->get_data())["a"]) == 1);
-	CHECK(warnings.count == 1);
+	CHECK(warnings.count == 0); // JSON is Godot's class, no text file.
 }
 
-TEST_CASE("[JSON][RoundTrip] An embedded JSON warns when a .tres or .res is saved and loaded") {
-	Ref<JSON> json;
-	json.instantiate();
-	Dictionary data;
-	data["a"] = 1;
-	json->set_data(data);
+TEST_CASE("[INI][RoundTrip] An embedded text file warns when a .tres or .res is saved and loaded") {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_null()) {
+		return; // The module is off.
+	}
+	ini->set_text("[s]\na=1\n");
 	Ref<Resource> holder;
 	holder.instantiate();
-	holder->set_meta("json", json);
+	holder->set_meta("ini", ini);
 	for (const String extension : { "tres", "res" }) {
 		const String path = TestUtils::get_temp_path("json_round_trip_embedded." + extension);
 		EmbeddedWarnings warnings;
@@ -498,9 +460,9 @@ TEST_CASE("[JSON][RoundTrip] An embedded JSON warns when a .tres or .res is save
 		ERR_PRINT_ON;
 		REQUIRE(loaded.is_valid());
 		CHECK_MESSAGE(warnings.count == 2, extension);
-		const Ref<JSON> loaded_json = loaded->get_meta("json");
-		REQUIRE(loaded_json.is_valid());
-		CHECK(int(Dictionary(loaded_json->get_data())["a"]) == 1);
+		const Ref<TextFile> loaded_ini = loaded->get_meta("ini");
+		REQUIRE(loaded_ini.is_valid());
+		CHECK(Dictionary(Dictionary(loaded_ini->get("data"))["s"])["a"] == Variant("1"));
 	}
 }
 

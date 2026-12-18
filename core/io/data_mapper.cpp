@@ -199,6 +199,24 @@ static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r
 	}
 }
 
+StringName DataMapper::find_variable(const Object *p_object, const StringName &p_name) {
+	ERR_FAIL_NULL_V(p_object, p_name);
+	List<PropertyInfo> list;
+	p_object->get_property_list(&list);
+	for (const PropertyInfo &info : list) {
+		if (info.name == p_name) {
+			return p_name;
+		}
+	}
+	const String snake = String(p_name).to_snake_case();
+	for (const PropertyInfo &info : list) {
+		if (_is_mapped_property(info) && info.name.to_snake_case() == snake) {
+			return info.name;
+		}
+	}
+	return p_name;
+}
+
 static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValue> &r_values) {
 	const int dot = p_class_enum.rfind_char('.');
 	if (dot > 0) {
@@ -767,6 +785,29 @@ bool DataMapper::has_parts(Variant::Type p_type) {
 
 bool DataMapper::has_integer_parts(Variant::Type p_type) {
 	return _math_is_integer(p_type);
+}
+
+Variant DataMapper::unwrap_value_records(const Variant &p_values, const Variant &p_type) {
+	if (p_type.get_type() != Variant::ARRAY || p_values.get_type() != Variant::ARRAY) {
+		return p_values;
+	}
+	const Array type = p_type;
+	if (!type.is_typed()) {
+		return p_values;
+	}
+	const Variant::Type element = Variant::Type(type.get_typed_builtin());
+	if (element == Variant::NIL || element == Variant::OBJECT || element == Variant::DICTIONARY || element == Variant::ARRAY || has_parts(element)) {
+		return p_values;
+	}
+	const Array records = p_values;
+	Array unwrapped;
+	for (const Variant &record : records) {
+		if (record.get_type() != Variant::DICTIONARY || Dictionary(record).size() != 1 || !Dictionary(record).has("value")) {
+			return p_values; // Not all records of one value: nothing to unwrap.
+		}
+		unwrapped.push_back(Dictionary(record)["value"]);
+	}
+	return unwrapped;
 }
 
 static bool _dm_is_packed_type(Variant::Type p_type) {
@@ -1487,7 +1528,11 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		const Variant *found = by_name.getptr(snake);
 		if (found == nullptr) {
-			p_context.warn("missing", snake);
+			// A null variable stays null: YAML, TOML and XML have no null and leave the variable out (#879).
+			const Variant current = p_object->get(info.name);
+			if (current.get_type() != Variant::NIL && !(current.get_type() == Variant::OBJECT && current.get_validated_object() == nullptr)) {
+				p_context.warn("missing", snake);
+			}
 			continue;
 		}
 		used.insert(snake);

@@ -33,7 +33,7 @@
 #include "csv_options.h"
 
 #include "core/io/data_result.h"
-#include "core/io/record_reader.h"
+#include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
 
 // Reads a CSV file (RFC 4180, UTF-8) line by line: one 64 KiB chunk and one record in memory (#843). One record is one
@@ -50,6 +50,8 @@ private:
 	CharString text_backing;
 	char separator = ',';
 	PackedStringArray column_names;
+	String similar_name; // The first column whose name differs from another one only in case or underscores.
+	int similar_column = 0;
 	bool opened = false;
 	bool eof = false;
 	int column = 1;
@@ -63,7 +65,7 @@ private:
 
 	void _fail(Error p_error, const String &p_message, int p_line, int p_column);
 	// 1: a record was read, 0: the end of the file, -1: an error (set).
-	int _read_cells(LocalVector<String> &r_cells);
+	int _read_cells(LocalVector<String> &r_cells, LocalVector<int> *r_cell_columns = nullptr);
 	char _detect_separator();
 	bool _read_header();
 	void _start(const Ref<FileAccess> &p_file, const Ref<CSVOptions> &p_options);
@@ -75,6 +77,9 @@ public:
 	static Ref<CSVReader> open(const String &p_path, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
 	// C++ only: the same reader over a text.
 	static Ref<CSVReader> open_text(const String &p_text, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
+
+	// C++ only: for a read into a class or a layout. Fails when two columns fit the same variable, such as `Name` and `name`.
+	bool refuse_similar_names();
 
 	bool is_open() const { return opened; }
 	PackedStringArray get_column_names() const { return column_names; }

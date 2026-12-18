@@ -34,9 +34,10 @@
 
 class EditorFileSystemDirectory;
 
-// Exports the data files of every registered EditorDataFormat (#830). The export skips `TextFile` endings, and data files are no
-// resources, so without this plugin `res://items.toml` would be missing from the PCK under "Export all resources". A file the
-// preset removes stays out; the include filter of the preset still decides the other files.
+// Exports the data files that are plain text files, such as `.cfg` and `.md` (#830, #879): the export skips the type `TextFile`,
+// so without this plugin they would be missing from the PCK under "Export all resources". The other data files have a class of
+// their own (`INI`, `CSV`, `JSON`, ...) and are exported like every resource. A file the preset removes stays out; the include
+// filter of the preset still decides the other files.
 class DataFormatExportPlugin : public EditorExportPlugin {
 	GDCLASS(DataFormatExportPlugin, EditorExportPlugin);
 

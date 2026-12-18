@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="INI" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An INI file as a resource, with its text and its values.
+	</brief_description>
+	<description>
+		An [code].ini[/code] file loads as an [INI] resource. [member text] is the text of the file with its comments, and [member data] gives the whole file as a read-only [Dictionary]. INI has no types, so every value is a [String]. Typed values come from [INIDeserializer].
+		[code]/[/code] in the name of a section and [code].[/code] in a key nest: [code]window.width=800[/code] in [code][video][/code] is [code]data["video"]["window"]["width"][/code]. The sections [code][items/0][/code] and [code][items/1][/code] become an [Array].
+		To change a value, change a deep copy of [member data] and write it with [INISerializer]. The new text has no comments. To keep them, change [member text] and call [method TextFile.save].
+		[codeblocks]
+		[gdscript]
+		@export var config: INI # Accepts only INI files.
+
+		func _ready():
+			print(config.data["video"]["width"].to_int()) # Prints 800
+
+			var values = config.data.duplicate(true)
+			values["video"]["width"] = 1280
+			INISerializer.serialize_to_file("user://config.ini", values)
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Ini Config { get; set; } // Accepts only INI files.
+
+		public override void _Ready()
+		{
+			var video = Config.Data.AsGodotDictionary()["video"].AsGodotDictionary();
+			GD.Print(video["width"].AsString().ToInt()); // Prints 800
+
+			var values = Config.Data.AsGodotDictionary().Duplicate(true);
+			values["video"].AsGodotDictionary()["width"] = 1280;
+			IniSerializer.SerializeToFile("user://config.ini", values);
+		}
+		[/csharp]
+		[/codeblocks]
+		These files do not load; [method @GDScript.load] prints the error with its line and returns [code]null[/code]: a name that is a value and a section ([code]size=1[/code] beside [code]size.x=2[/code]), a list that skips an index ([code][items/1][/code] without [code][items/0][/code]), an empty name as in [code][res://a][/code], and a value over several lines.
+		[b]Note:[/b] Use [ConfigFile] for files with values of Godot such as [code]Vector2(1, 2)[/code], and for encrypted files.
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]config.load(config.resource_path)[/code]. The editor does this when the file changes on disk.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The values of the whole file as a [Dictionary] in the order of the file, read-only at every level. Keys before the first section are at the top. It is empty without a text and after an error. Use [method Dictionary.duplicate] for a copy that can be changed.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message] and [method TextFile.get_error_line] tell why.
+		</member>
+	</members>
+</class>

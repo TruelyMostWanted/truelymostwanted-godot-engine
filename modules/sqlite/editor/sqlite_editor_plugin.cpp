@@ -31,10 +31,12 @@
 #include "sqlite_editor_plugin.h"
 
 #include "../sqlite_database.h"
+#include "sqlite_database_dock.h"
 
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
-#include "editor/data/data_table_editor.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/docks/editor_dock_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/label.h"
@@ -83,7 +85,7 @@ void SQLiteTableOverview::_update() {
 		}
 
 		TreeItem *item = tree->create_item(root);
-		// "name (rows)", like the side bar of the Data Tables dock; the columns are in the tooltip.
+		// "name (rows)", like the side bar of the SQLite Database dock; the columns are in the tooltip.
 		item->set_text(0, vformat("%s (%s)", table, count_on_demand ? String("?") : itos(database->get_row_count(table))));
 		item->set_metadata(0, table);
 		String tooltip = String("\n").join(lines);
@@ -113,7 +115,7 @@ void SQLiteTableOverview::_count_rows() {
 void SQLiteTableOverview::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			// The tables change in the Data Tables dock or outside of the editor.
+			// The tables change in the SQLite Database dock or outside of the editor.
 			if (EditorFileSystem::get_singleton()) {
 				EditorFileSystem::get_singleton()->connect(SNAME("filesystem_changed"), callable_mp(this, &SQLiteTableOverview::_update));
 			}
@@ -136,7 +138,7 @@ SQLiteTableOverview::SQLiteTableOverview(const String &p_path) {
 	summary_label->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
 	add_child(summary_label);
 
-	// No dock button: the Data Tables dock opens with the file (SQLiteEditorPlugin::handles(), #464).
+	// No dock button: the SQLite Database dock opens with the file (SQLiteEditorPlugin::handles(), #464).
 	tree = memnew(Tree);
 	tree->set_hide_root(true);
 	tree->set_custom_minimum_size(Size2(0, 120) * EDSCALE);
@@ -161,7 +163,7 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 	Label *hint = memnew(Label);
 	hint->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint->set_custom_minimum_size(Size2(100, 0) * EDSCALE);
-	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the Data Tables dock."));
+	hint->set_text(TTR("Save the database to a .db file first. It has no database file yet: save it as .db, .sqlite, .sqlite3 or .db3 to create an empty database, then select the file to see and edit its tables in the SQLite Database dock."));
 	add_custom_control(hint);
 }
 
@@ -169,20 +171,22 @@ void EditorInspectorPluginSQLite::parse_begin(Object *p_object) {
 
 void SQLiteEditorPlugin::edit(Object *p_object) {
 	// The dock stays at the last database when something else is edited (ARCHITECTURE.md 7.3).
+	const SQLiteDatabase *database = Object::cast_to<SQLiteDatabase>(p_object);
 	if (handles(p_object)) {
-		DataTableEditor::get_singleton()->edit(Ref<Resource>(Object::cast_to<SQLiteDatabase>(p_object)));
+		dock->edit_path(database->get_path());
 	}
 }
 
 bool SQLiteEditorPlugin::handles(Object *p_object) const {
-	// Double-click on a database file; a database without a file has no tables to edit.
+	// Double-click on a database file, with or without tables; a database without a file has nothing to show.
 	const SQLiteDatabase *database = Object::cast_to<SQLiteDatabase>(p_object);
 	return database && !database->is_built_in() && ResourceFormatLoaderSQLite::is_database_path(database->get_path());
 }
 
 void SQLiteEditorPlugin::make_visible(bool p_visible) {
+	// Opens only: the dock closes with its own close button.
 	if (p_visible) {
-		DataTableEditor::get_singleton()->make_visible();
+		dock->make_visible();
 	}
 }
 
@@ -191,18 +195,25 @@ String SQLiteEditorPlugin::get_unsaved_status(const String &p_for_scene) const {
 	if (!p_for_scene.is_empty()) {
 		return String();
 	}
-	const PackedStringArray paths = DataTableEditor::get_singleton()->get_unsaved_paths();
+	const PackedStringArray paths = dock->get_unsaved_paths();
 	return paths.is_empty() ? String() : TTR("Save the pending edits of these databases before closing?") + "\n" + String("\n").join(paths);
 }
 
 void SQLiteEditorPlugin::save_external_data() {
+	if (EditorDataDocument::is_quitting()) {
+		return; // Quitting without saving drops the pending edits.
+	}
 	// A failed save keeps the edits pending, so get_unsaved_status() asks again; the dock shows why.
-	if (!DataTableEditor::get_singleton()->save_all()) {
-		DataTableEditor::get_singleton()->make_visible();
+	if (!dock->save_all()) {
+		dock->make_visible();
 	}
 }
 
 SQLiteEditorPlugin::SQLiteEditorPlugin() {
+	dock = memnew(SQLiteDatabaseDock);
+	EditorDockManager::get_singleton()->add_dock(dock);
+	dock->close();
+
 	Ref<EditorInspectorPluginSQLite> plugin;
 	plugin.instantiate();
 	add_inspector_plugin(plugin);

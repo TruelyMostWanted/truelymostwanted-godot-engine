@@ -34,78 +34,50 @@ TEST_FORCE_LINK(test_data_file_inspector_plugin)
 
 #ifdef TOOLS_ENABLED
 
-#include "core/io/cfg_format.h"
-#include "core/io/csv_format.h"
+#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
-#include "core/io/ini_format.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/json.h"
-#include "core/io/xml_format.h"
+#include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
-#include "editor/data/data_file_table.h"
-#include "editor/data/data_table_editor.h"
-#include "editor/data/data_tree_adapter.h"
-#include "editor/data/data_tree_editor.h"
-#include "editor/inspector/csv_inspector_plugin.h"
+#include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/file_data_table.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/data/file_data_tree_dock.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
-#include "editor/inspector/ini_inspector_plugin.h"
-#include "editor/inspector/xml_inspector_plugin.h"
+#include "editor/inspector/file_data_inspector_plugin.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+
+#if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestDataFileInspectorPlugin {
 
-TEST_CASE("[SceneTree][DataFileInspectorView] One plugin per format") {
-	Ref<EditorInspectorPluginDataFile> plugins[] = { memnew(EditorInspectorPluginCSV), memnew(EditorInspectorPluginINI), memnew(EditorInspectorPluginXML), memnew(EditorInspectorPluginJSON) };
-	Ref<Resource> resources[] = { memnew(CSV), memnew(INI), memnew(XML), memnew(JSON) };
-	// Each plugin takes its own format only; the YAML and TOML modules have their own plugins.
-	for (int plugin = 0; plugin < 4; plugin++) {
-		for (int format = 0; format < 4; format++) {
-			CHECK_MESSAGE(plugins[plugin]->can_handle(resources[format].ptr()) == (plugin == format), vformat("plugin %d, format %d", plugin, format));
-		}
-		for (const char *module_class : { "YAML", "TOML" }) {
-			if (ClassDB::class_exists(module_class)) {
-				const Ref<RefCounted> module_format = Object::cast_to<RefCounted>(ClassDB::instantiate(module_class));
-				CHECK_FALSE(plugins[plugin]->can_handle(module_format.ptr()));
-			}
-		}
+// An XML file with a text; null when the module is off.
+static Ref<TextFile> make_xml(const String &p_text) {
+	const Ref<TextFile> xml = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("XML")));
+	if (xml.is_valid()) {
+		xml->set_text(p_text);
+		REQUIRE(xml->get_error_message().is_empty());
 	}
+	return xml;
 }
 
-TEST_CASE("[SceneTree][DataFileInspectorView] Format and row count") {
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(csv) == 2);
-	CHECK(DataFileInspectorView::get_summary_text(csv) == "2 rows");
-
-	// A path CSV (Path,Key,Value) counts its top-level paths, as the Data Tree does.
-	Ref<CSV> path_csv;
-	path_csv.instantiate();
-	REQUIRE(path_csv->parse("Path,Key,Value\nunits/knight,hp,100\nunits/knight,mp,5\nunits/archer,hp,60\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(path_csv) == DataTreeAdapter::create_for(path_csv)->get_child_count(PackedStringArray()));
-
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("version=2\n\n[player]\nname=\"knight\"\nhp=100\n") == OK);
-	CHECK(DataFileInspectorView::get_row_count(ini) == 2); // The key without a section and the section.
-	CHECK(DataFileInspectorView::get_summary_text(ini) == "2 rows");
-
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<units version=\"1\"><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
-	CHECK(DataFileInspectorView::get_row_count(xml) == 2); // The child nodes of the root element.
-
-	Ref<JSON> json;
-	json.instantiate();
-	REQUIRE(json->parse(R"({"a": 1})") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "1 row");
-	REQUIRE(json->parse(R"([1, 2, 3])") == OK);
-	CHECK(DataFileInspectorView::get_summary_text(json) == "3 rows");
-	CHECK(json->parse("[1, 2") != OK);
-	CHECK(DataFileInspectorView::get_summary_text(json).begins_with("Parse error at line"));
+// A CSV file with a text; null when the module is off.
+static Ref<TextFile> make_csv(const String &p_text) {
+	const Ref<TextFile> csv = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("CSV")));
+	if (csv.is_valid()) {
+		csv->set_text(p_text);
+		REQUIRE(csv->get_error_message().is_empty());
+	}
+	return csv;
 }
 
 // The buttons anywhere below `p_node`.
@@ -117,73 +89,101 @@ static void collect_buttons(const Node *p_node, int &r_count) {
 	}
 }
 
-TEST_CASE("[SceneTree][DataFileInspectorView] Read-only, no dock buttons, the docks open with the file") {
-	Ref<CSV> data_csv;
-	data_csv.instantiate();
-	REQUIRE(data_csv->parse("name,hp\nknight,100\narcher,80\n") == OK);
-	Ref<CSV> translation_csv;
-	translation_csv.instantiate();
-	REQUIRE(translation_csv->parse("keys,en,de\nHELLO,Hello,Hallo\n") == OK);
-	Ref<INI> ini;
-	ini.instantiate();
-	REQUIRE(ini->parse("[player]\nhp=100\n\n[enemy]\nhp=50\n") == OK);
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>") == OK);
+// An INI file with a text; null when the module is off.
+static Ref<TextFile> make_ini(const String &p_text) {
+	const Ref<TextFile> ini = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("INI")));
+	if (ini.is_valid()) {
+		ini->set_text(p_text);
+		REQUIRE(ini->get_error_message().is_empty());
+	}
+	return ini;
+}
+
+TEST_CASE("[SceneTree][FileDataInspectorPlugin] One preview for every format: read-only, no dock buttons, the docks open with the file") {
+	const Ref<TextFile> data_csv = make_csv("name,hp\nknight,100\narcher,80\n");
+	const Ref<TextFile> translation_csv = make_csv("keys,en,de\nHELLO,Hello,Hallo\n");
+	const Ref<TextFile> ini = make_ini("[player]\nhp=100\n\n[enemy]\nhp=50\n");
+	const Ref<TextFile> xml = make_xml("<units><unit id=\"knight\"/><unit id=\"archer\"/></units>");
 	Ref<JSON> json;
 	json.instantiate();
 	REQUIRE(json->parse(R"([{"name": "knight"}, {"name": "archer"}])") == OK);
 
-	// Every view is the format and the row count: a label, no button, no tree, no table.
+	// One preview for every format, also for a resource without a file: no button, no tree, no field.
+	Ref<FileDataInspectorPlugin> plugin;
+	plugin.instantiate();
 	for (const Ref<Resource> &file : { Ref<Resource>(data_csv), Ref<Resource>(translation_csv), Ref<Resource>(ini), Ref<Resource>(xml), Ref<Resource>(json) }) {
-		DataFileInspectorView *view = memnew(DataFileInspectorView(file));
+		INFO(file->get_class());
+		CHECK(plugin->can_handle(file.ptr()));
+		const String ending = EditorDataDocument::get_format_of(file)->get_file_endings()[0];
+		const FileDataInspectorPlugin::Summary summary = FileDataInspectorPlugin::summarize("data." + ending, EditorDataDocument::get_text_of(file.ptr()), true);
+		CHECK(summary.ok);
+		CHECK(summary.format == file->get_class());
+		if (file == xml || file == json || file == data_csv) {
+			// The records also below nested elements: never "0 lists · 0 records" for XML (#879).
+			CHECK_MESSAGE(summary.record_count == 2, summary.content);
+			CHECK_MESSAGE(summary.content == "2 records", summary.content);
+		}
+		Control *view = FileDataInspectorPlugin::create_preview(summary);
 		int buttons = 0;
 		collect_buttons(view, buttons);
-		CHECK_MESSAGE(buttons == 0, file->get_class());
-		CHECK_MESSAGE(view->find_children("*", "Tree", true, false).is_empty(), file->get_class());
-		CHECK_MESSAGE(view->find_children("*", "LineEdit", true, false).is_empty(), file->get_class());
+		CHECK(buttons == 0);
+		CHECK(view->find_children("*", "Tree", true, false).is_empty());
+		CHECK(view->find_children("*", "LineEdit", true, false).is_empty());
 		memdelete(view);
 	}
 
-	// The dock that opens with each file instead (EditorPlugin::handles()): the Data Tables dock for every table.
-	CHECK(DataFileTable::can_open_automatically(data_csv));
-	CHECK(DataTableEditor::can_edit(data_csv.ptr()));
-	CHECK(DataTableEditor::can_edit(translation_csv.ptr()));
-	CHECK(DataFileTable::can_open_automatically(translation_csv));
-	CHECK(DataFileTable::can_open_automatically(xml));
-	CHECK(DataFileTable::can_open_automatically(json));
-	Ref<TextLocalizationCatalog> catalog;
-	catalog.instantiate();
-	CHECK(DataTableEditor::can_edit(catalog.ptr()));
+	// The dock that opens with each file instead (EditorPlugin::handles()): the Tables dock for every table.
+	CHECK(FileDataTablesDock::can_show(data_csv.ptr()));
+	CHECK(FileDataTablesDock::can_show(translation_csv.ptr()));
+	CHECK(EditorDataDocument::can_open_automatically(xml));
+	CHECK(EditorDataDocument::can_open_automatically(json));
 
-	// INI: the Data Tree dock for every INI file with a recognized path, never the Data Tables dock.
-	CHECK_FALSE(DataFileTable::can_open_automatically(ini));
-	CHECK_FALSE_MESSAGE(DataTreeEditor::can_edit(ini.ptr()), "No path: nothing to edit and save in the dock.");
+	// INI: the Tree dock for every INI file with a recognized path, never the Tables dock.
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(ini));
+	CHECK_FALSE_MESSAGE(FileDataTreeDock::can_open_automatically(ini.ptr()), "No path: nothing to edit and save in the dock.");
 	ini->set_path_cache("res://game.ini");
-	CHECK(DataTreeEditor::can_edit(ini.ptr()));
-	CHECK(DataTreeEditor::can_open_automatically(ini.ptr()));
-	// CFG: a flat file in the Data Tree dock, never auto-opened as a table.
-	Ref<CFG> cfg;
+	CHECK(FileDataTreeDock::can_open_automatically(ini.ptr()));
+	// CFG: a flat file in the Tree dock, never auto-opened as a table.
+	Ref<TextFile> cfg;
 	cfg.instantiate();
 	cfg->set_path_cache("res://override.cfg");
-	CHECK(DataTreeEditor::can_edit(cfg.ptr()));
-	CHECK_FALSE(DataFileTable::can_open_automatically(cfg));
-	// JSON: a tree too, but table-shaped data opens in Data Tables.
-	CHECK(DataTreeEditor::can_edit(json.ptr()));
-	CHECK_FALSE(DataTreeEditor::can_open_automatically(json.ptr()));
+	CHECK(FileDataTreeDock::can_open_automatically(cfg.ptr()));
+	CHECK_FALSE(EditorDataDocument::can_open_automatically(cfg));
+	// JSON: a tree too, but table-shaped data opens in the Tables dock.
+	CHECK_FALSE(FileDataTreeDock::can_open_automatically(json.ptr()));
 }
 
-TEST_CASE("[DataFileTable] find_tables() cost on large files") {
-	// The Data Tables dock looks for the file's tables when the file opens (DataFileTable::find_tables()).
+TEST_CASE("[FileDataInspectorPlugin] A file above the size limit of the docks is not read and says why (#879)") {
+	const String path = TestUtils::get_temp_path("inspector_too_large.json");
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant previous = settings->has_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE) ? settings->get_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE) : Variant();
+	settings->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, 1);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[");
+		for (int i = 0; i < 120000; i++) { // 1.3 MB
+			file->store_string("{\"id\": 1},");
+		}
+		file->store_string("{\"id\": 1}]");
+	}
+	const FileDataInspectorPlugin::Summary summary = FileDataInspectorPlugin::summarize(path);
+	CHECK_FALSE(summary.ok);
+	CHECK(summary.record_count == 0);
+	CHECK_MESSAGE(summary.content.contains(EditorDataDocument::SETTING_MAX_FILE_SIZE), summary.content);
+	settings->set_setting(EditorDataDocument::SETTING_MAX_FILE_SIZE, previous); // Null removes it again.
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[FileDataTable] find() cost on large files") {
+	// The Tables dock looks for the file's tables when the file opens (FileDataTable::find()).
 	String csv_text = "name,class,hp\n";
 	for (int i = 0; i < 100000; i++) {
 		csv_text += vformat("unit_%d,warrior,%d\n", i, i % 200);
 	}
-	Ref<CSV> csv;
-	csv.instantiate();
-	REQUIRE(csv->parse(csv_text) == OK);
+	const Ref<TextFile> csv = make_csv(csv_text);
 	uint64_t start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DataFileTable::find_tables(csv).size() == 1);
+	CHECK(FileDataTable::find(csv).size() == 1);
 	const uint64_t csv_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	Array records;
@@ -197,7 +197,7 @@ TEST_CASE("[DataFileTable] find_tables() cost on large files") {
 	json.instantiate();
 	json->set_data(records);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DataFileTable::find_tables(json).size() == 1);
+	CHECK(FileDataTable::find(json).size() == 1);
 	const uint64_t json_usec = OS::get_singleton()->get_ticks_usec() - start;
 
 	String xml_text = "<units>";
@@ -205,13 +205,11 @@ TEST_CASE("[DataFileTable] find_tables() cost on large files") {
 		xml_text += vformat("<unit id=\"unit_%d\" hp=\"%d\"/>", i, i % 200);
 	}
 	xml_text += "</units>";
-	Ref<XML> xml;
-	xml.instantiate();
-	REQUIRE(xml->parse(xml_text) == OK);
+	const Ref<TextFile> xml = make_xml(xml_text);
 	start = OS::get_singleton()->get_ticks_usec();
-	CHECK(DataFileTable::find_tables(xml).size() == 1);
+	CHECK(FileDataTable::find(xml).size() == 1);
 	const uint64_t xml_usec = OS::get_singleton()->get_ticks_usec() - start;
-	MESSAGE(vformat("find_tables(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
+	MESSAGE(vformat("find(): CSV 100 000 rows %d us, JSON 20 000 records %d us, XML 20 000 elements %d us.", csv_usec, json_usec, xml_usec));
 }
 
 TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] The row count follows the table") {
@@ -242,9 +240,11 @@ TEST_CASE("[SceneTree][EditorInspectorPluginDataTable] row_name and columns are 
 	CHECK(plugin->parse_property(table.ptr(), type, "row_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
 	CHECK(plugin->parse_property(table.ptr(), Variant::ARRAY, "columns", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
 	CHECK_FALSE(plugin->parse_property(table.ptr(), type, "table_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
-	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataTableSchema", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(table.ptr(), Variant::OBJECT, "schema", PROPERTY_HINT_RESOURCE_TYPE, "DataLayout", PROPERTY_USAGE_DEFAULT));
 }
 
 } // namespace TestDataFileInspectorPlugin
+
+#endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED
 
 #endif // TOOLS_ENABLED

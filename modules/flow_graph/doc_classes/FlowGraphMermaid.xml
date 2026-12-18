@@ -6,7 +6,7 @@
 	<description>
 		Mermaid flowcharts render on GitHub and in many tools, and they diff line by line. [FlowGraphMermaid] writes the structure of a [FlowGraph] as plain Mermaid and keeps everything else in [code]%% flow:[/code] comment lines, which Mermaid ignores. The round trip is lossless: node types, properties, ports, connections, frames, variables and editor data come back unchanged. Files with the extension [code].mmd[/code] load and save as [FlowGraph] through [ResourceLoader] and [ResourceSaver].
 		[b]Mapping:[/b]
-		- A node with id [code]3[/code] is [code]n3["Title"][/code] (start and end nodes as stadium [code]n3(["Title"])[/code], branch nodes as rhombus [code]n3{"Title"}[/code]), followed by [code]%% flow:node n3 {...}[/code] with its type and stored properties as JSON (the tree of the JSON format of [ResourceTextSerializer]).
+		- A node with id [code]3[/code] is [code]n3["Title"][/code] (start and end nodes as stadium [code]n3(["Title"])[/code], branch nodes as rhombus [code]n3{"Title"}[/code]), followed by [code]%% flow:node n3 {...}[/code] with its type and stored properties as JSON.
 		- A flow connection is [code]n3 --&gt;|out| n5[/code]. The label is the output port; [code]out:enter[/code] if the input port is not [code]in[/code].
 		- A data connection is the dotted [code]n4 -.-&gt;|value:condition| n1[/code], or [code]%% flow:edge n4 value n1 condition[/code] if [member FlowGraphMermaidOptions.draw_data_connections] is [code]false[/code].
 		- A frame is [code]subgraph f0["Title"][/code] listing its nodes, then [code]end[/code] and [code]%% flow:frame f0 {...}[/code].

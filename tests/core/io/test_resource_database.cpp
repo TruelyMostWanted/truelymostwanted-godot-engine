@@ -34,9 +34,10 @@ TEST_FORCE_LINK(test_resource_database)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
@@ -347,7 +348,10 @@ TEST_CASE("[ResourceDatabase] A .tres with the old type PreloadList loads as Pre
 
 TEST_CASE("[ResourceDatabase] A JSON text with the old type PreloadList loads as Preloads") {
 	const String text = "{\"$type\": \"PreloadList\", \"paths\": [\"res://a.tres\"]}";
-	const Ref<Preloads> loaded = ResourceTextSerializer::get_singleton()->deserialize(text, ResourceTextSerializer::FORMAT_JSON);
+	Ref<Resource> resource;
+	String error;
+	REQUIRE(ResourceTreeMapper::parse_json(text, "", resource, error) == OK);
+	const Ref<Preloads> loaded = resource;
 	REQUIRE(loaded.is_valid());
 	CHECK(loaded->get_class() == "Preloads");
 	CHECK(loaded->get_paths() == PackedStringArray({ "res://a.tres" }));

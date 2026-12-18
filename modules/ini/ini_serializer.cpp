@@ -35,6 +35,8 @@
 
 #include "core/io/data_layout_column.h"
 #include "core/io/data_mapper.h"
+#include "core/io/file_access.h"
+#include "core/io/ini_text.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -261,8 +263,41 @@ static Ref<DataResult> _read_values(const Ref<INIReader> &p_reader) {
 	return DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
 }
 
-static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options) {
-	return _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
+// True when the caller wants a Dictionary: the type TYPE_DICTIONARY, a typed Dictionary or a Dictionary to fill.
+static bool _wants_dictionary(const Variant &p_type) {
+	return p_type.get_type() == Variant::DICTIONARY || (p_type.get_type() == Variant::INT && int64_t(p_type) == Variant::DICTIONARY);
+}
+
+static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options, bool p_dictionary = false) {
+	const bool whole_text = p_options->get_entry_name().is_empty();
+	if (p_dictionary && whole_text && (!p_file || FileAccess::exists(p_text_or_path))) {
+		// `[stats]`-only text is ambiguous: with a Dictionary as the target type it reads as that Dictionary, without one
+		// as records (#815, 2026-12-15). A missing file goes on to the reader, which names it.
+		Dictionary root;
+		String message;
+		int line = 0;
+		if (!INIText::parse_document(p_file ? FileAccess::get_file_as_string(p_text_or_path) : p_text_or_path, root, message, line)) {
+			return _failure(ERR_PARSE_ERROR, message, line);
+		}
+		return DataResult::create(root, OK);
+	}
+	const Ref<DataResult> records = _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
+	if (records->is_ok() || !whole_text) {
+		return records;
+	}
+	// A Dictionary with a list, as INISerializer writes it (`[weapons/0]` without a `[weapons]` record), is no list of
+	// records: it reads back as that Dictionary. Only texts the record reader refuses are read again this way (#868).
+	const String text = !p_file ? p_text_or_path : (FileAccess::exists(p_text_or_path) ? FileAccess::get_file_as_string(p_text_or_path) : String());
+	if (!INIText::is_document(text)) {
+		return records;
+	}
+	Dictionary root;
+	String message;
+	int line = 0;
+	if (!INIText::parse_document(text, root, message, line)) {
+		return _failure(ERR_PARSE_ERROR, message, line);
+	}
+	return DataResult::create(root, OK);
 }
 
 static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<INIOptions> &p_options, const String &p_path) {
@@ -270,7 +305,7 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 		return p_read;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read->get_value(), p_type, p_options->get_mapping());
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(DataMapper::unwrap_value_records(p_read->get_value(), p_type), p_type, p_options->get_mapping());
 		PackedStringArray warnings = p_read->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
@@ -300,7 +335,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 	if (!p_read->is_ok()) {
 		return p_read;
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read->get_value(), p_target, p_options->get_mapping());
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(DataMapper::unwrap_value_records(p_read->get_value(), p_target), p_target, p_options->get_mapping());
 	PackedStringArray warnings = p_read->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
@@ -311,37 +346,42 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 
 Variant INIDeserializer::deserialize(const String &p_text, const Variant &p_type, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _value_or_print(_with_type(_read(p_text, false, options), p_type, options, String()), "INIDeserializer");
+	return _value_or_print(_with_type(_read(p_text, false, options, _wants_dictionary(p_type)), p_type, options, String()), "INIDeserializer");
 }
 
 Variant INIDeserializer::deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _value_or_print(_with_type(_read(p_path, true, options), p_type, options, p_path), "INIDeserializer");
+	return _value_or_print(_with_type(_read(p_path, true, options, _wants_dictionary(p_type)), p_type, options, p_path), "INIDeserializer");
 }
 
 Error INIDeserializer::deserialize_into(const String &p_text, const Variant &p_target, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _error_or_print(_with_target(_read(p_text, false, options), p_target, options), "INIDeserializer");
+	return _error_or_print(_with_target(_read(p_text, false, options, _wants_dictionary(p_target)), p_target, options), "INIDeserializer");
 }
 
 Error INIDeserializer::deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _error_or_print(_with_target(_read(p_path, true, options), p_target, options), "INIDeserializer");
+	return _error_or_print(_with_target(_read(p_path, true, options, _wants_dictionary(p_target)), p_target, options), "INIDeserializer");
 }
 
 Ref<DataResult> INIDeserializer::try_deserialize(const String &p_text, const Variant &p_type, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _with_type(_read(p_text, false, options), p_type, options, String());
+	return _with_type(_read(p_text, false, options, _wants_dictionary(p_type)), p_type, options, String());
+}
+
+Ref<DataResult> INIDeserializer::try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<INIOptions> &p_options) {
+	const Ref<INIOptions> options = INIOptions::resolve(p_options);
+	return _with_type(_read(p_path, true, options, _wants_dictionary(p_type)), p_type, options, p_path);
 }
 
 Ref<DataResult> INIDeserializer::try_deserialize_into(const String &p_text, const Variant &p_target, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _with_target(_read(p_text, false, options), p_target, options);
+	return _with_target(_read(p_text, false, options, _wants_dictionary(p_target)), p_target, options);
 }
 
 Ref<DataResult> INIDeserializer::try_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<INIOptions> &p_options) {
 	const Ref<INIOptions> options = INIOptions::resolve(p_options);
-	return _with_target(_read(p_path, true, options), p_target, options);
+	return _with_target(_read(p_path, true, options, _wants_dictionary(p_target)), p_target, options);
 }
 
 // ---- Requests ----
@@ -371,7 +411,7 @@ static void _finish_job(int64_t p_job) {
 
 static void _run_job(INIJob *p_job) {
 	if (p_job->reading) {
-		const Ref<DataResult> read = _read(p_job->path, true, p_job->options);
+		const Ref<DataResult> read = _read(p_job->path, true, p_job->options, _wants_dictionary(p_job->value));
 		if (p_job->options->is_build_on_worker()) {
 			p_job->result = _with_target(read, p_job->value, p_job->options);
 		} else {
@@ -447,6 +487,7 @@ void INIDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("deserialize_into", "text", "target", "options"), &INIDeserializer::deserialize_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize", "text", "type", "options"), &INIDeserializer::try_deserialize, DEFVAL(Ref<INIOptions>()));
+	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_from_file", "path", "type", "options"), &INIDeserializer::try_deserialize_from_file, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_into", "text", "target", "options"), &INIDeserializer::try_deserialize_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("try_deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::try_deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));
 	ClassDB::bind_static_method("INIDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &INIDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<INIOptions>()));

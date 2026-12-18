@@ -465,6 +465,11 @@ Ref<DataResult> XMLDeserializer::try_deserialize(const String &p_text, const Var
 	return _with_type(_read(p_text, false, options, _shape_of(p_type)), p_type, options, String());
 }
 
+Ref<DataResult> XMLDeserializer::try_deserialize_from_file(const String &p_path, const Variant &p_type, const Ref<XMLOptions> &p_options) {
+	const Ref<XMLOptions> options = XMLOptions::resolve(p_options);
+	return _with_type(_read(p_path, true, options, _shape_of(p_type)), p_type, options, p_path);
+}
+
 Ref<DataResult> XMLDeserializer::try_deserialize_into(const String &p_text, const Variant &p_target, const Ref<XMLOptions> &p_options) {
 	const Ref<XMLOptions> options = XMLOptions::resolve(p_options);
 	return _with_target(_read(p_text, false, options, _shape_of(p_target)), p_target, options);
@@ -580,6 +585,7 @@ void XMLDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("deserialize_into", "text", "target", "options"), &XMLDeserializer::deserialize_into, DEFVAL(Ref<XMLOptions>()));
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("deserialize_from_file_into", "path", "target", "options"), &XMLDeserializer::deserialize_from_file_into, DEFVAL(Ref<XMLOptions>()));
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("try_deserialize", "text", "type", "options"), &XMLDeserializer::try_deserialize, DEFVAL(Ref<XMLOptions>()));
+	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("try_deserialize_from_file", "path", "type", "options"), &XMLDeserializer::try_deserialize_from_file, DEFVAL(Ref<XMLOptions>()));
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("try_deserialize_into", "text", "target", "options"), &XMLDeserializer::try_deserialize_into, DEFVAL(Ref<XMLOptions>()));
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("try_deserialize_from_file_into", "path", "target", "options"), &XMLDeserializer::try_deserialize_from_file_into, DEFVAL(Ref<XMLOptions>()));
 	ClassDB::bind_static_method("XMLDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &XMLDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<XMLOptions>()));

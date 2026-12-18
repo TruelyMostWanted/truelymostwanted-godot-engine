@@ -30,6 +30,7 @@
 
 #include "text_insertion_values.h"
 
+#include "core/io/data_table.h"
 #include "core/io/number_text.h"
 #include "core/object/class_db.h"
 
@@ -80,7 +81,7 @@ Ref<DataTable> TextInsertionValues::to_data_table() const {
 	for (const KeyValue<StringName, Variant> &E : values) {
 		Dictionary row;
 		row["insertion"] = String(E.key);
-		row["text"] = E.value.get_type() == Variant::FLOAT ? DataTableColumn::value_to_text(E.value) : String(E.value);
+		row["text"] = E.value.get_type() == Variant::FLOAT ? DataTable::value_to_text(E.value) : String(E.value);
 		table->add_row(row);
 	}
 	return table;

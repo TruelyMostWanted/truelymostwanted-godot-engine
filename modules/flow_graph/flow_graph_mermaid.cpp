@@ -35,7 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/number_text.h"
-#include "core/io/resource_text_serializer.h"
+#include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
 
@@ -120,9 +120,9 @@ String _unescape_label(const String &p_text) {
 String _to_json(const Ref<Resource> &p_resource, std::initializer_list<const char *> p_skip_keys) {
 	Dictionary tree;
 	String error;
-	ResourceTextSerializer::Options options;
+	ResourceTreeMapper::Options options;
 	options.include_type_marker = true; // The loader needs the node class.
-	const Error err = ResourceTextSerializer::encode_resource(p_resource, options, true, tree, error);
+	const Error err = ResourceTreeMapper::encode_resource(p_resource, options, true, tree, error);
 	ERR_FAIL_COND_V_MSG(err != OK, "{}", error);
 	for (const char *key : p_skip_keys) {
 		tree.erase(key);
@@ -532,7 +532,7 @@ struct MermaidReader {
 		Ref<FlowGraph> graph;
 		if (graph_tree_line > 0) {
 			Ref<Resource> resource;
-			if (ResourceTextSerializer::decode_resource(graph_tree, "FlowGraph", resource, error) != OK) {
+			if (ResourceTreeMapper::decode_resource(graph_tree, "FlowGraph", resource, error) != OK) {
 				error_line = graph_tree_line;
 				return Ref<FlowGraph>();
 			}
@@ -572,7 +572,7 @@ struct MermaidReader {
 			}
 			if (node.tree_line > 0) {
 				Ref<Resource> resource;
-				if (ResourceTextSerializer::decode_resource(node.tree, "FlowNode", resource, error) != OK) {
+				if (ResourceTreeMapper::decode_resource(node.tree, "FlowNode", resource, error) != OK) {
 					error = vformat("Node \"%s\": %s", node.id, error);
 					error_line = node.tree_line;
 					return Ref<FlowGraph>();
@@ -653,7 +653,7 @@ struct MermaidReader {
 			Ref<FlowFrame> frame;
 			if (const Dictionary *tree = frame_trees.getptr(mermaid_frame.id)) {
 				Ref<Resource> resource;
-				if (ResourceTextSerializer::decode_resource(*tree, "FlowFrame", resource, error) != OK) {
+				if (ResourceTreeMapper::decode_resource(*tree, "FlowFrame", resource, error) != OK) {
 					error_line = frame_tree_lines[mermaid_frame.id];
 					return Ref<FlowGraph>();
 				}

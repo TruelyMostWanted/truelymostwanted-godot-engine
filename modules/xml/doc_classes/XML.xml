@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="XML" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An XML file as a resource, with its text and its elements.
+	</brief_description>
+	<description>
+		An [code].xml[/code] file loads as an [XML] resource. [member text] is the text of the file with its comments, and [member data] gives its root element as a read-only [Dictionary]. Typed values come from [XMLDeserializer].
+		Every element is a [Dictionary] with these keys:
+		- [code]name[/code]: the name of the element.
+		- [code]attributes[/code]: a [Dictionary] from the name of an attribute to its value, a [String].
+		- [code]children[/code]: an [Array] with the child elements and the texts between them in the order of the file. A text is a [String].
+		- [code skip-lint]text[/code]: the texts of the element in one [String].
+		[codeblocks]
+		[gdscript]
+		@export var level: XML # Accepts only XML files.
+
+		func _ready():
+			# &lt;level name="Cave"&gt;&lt;spawn x="4"/&gt;&lt;/level&gt;
+			print(level.data["attributes"]["name"]) # Prints Cave
+			for child in level.data["children"]:
+				if child is Dictionary and child["name"] == "spawn":
+					print(child["attributes"]["x"].to_int()) # Prints 4
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Xml Level { get; set; } // Accepts only XML files.
+
+		public override void _Ready()
+		{
+			// &lt;level name="Cave"&gt;&lt;spawn x="4"/&gt;&lt;/level&gt;
+			var root = Level.Data.AsGodotDictionary();
+			GD.Print(root["attributes"].AsGodotDictionary()["name"]); // Prints Cave
+			foreach (var child in root["children"].AsGodotArray())
+			{
+				if (child.VariantType == Variant.Type.Dictionary &amp;&amp; child.AsGodotDictionary()["name"].AsString() == "spawn")
+				{
+					GD.Print(child.AsGodotDictionary()["attributes"].AsGodotDictionary()["x"].AsString().ToInt()); // Prints 4
+				}
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		A file that is not valid XML does not load; [method @GDScript.load] prints the error with its line and returns [code]null[/code].
+		[b]Note:[/b] The elements are read only, and [XMLSerializer] does not write them back. To change a file of another program, change [member text] and call [method TextFile.save].
+		[b]Note:[/b] [XMLReader] reads a large file record by record.
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]level.load(level.resource_path)[/code]. The editor does this when the file changes on disk.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The root element as a [Dictionary], read-only at every level. It is empty without a text and after an error.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message] and [method TextFile.get_error_line] tell why.
+		</member>
+	</members>
+</class>

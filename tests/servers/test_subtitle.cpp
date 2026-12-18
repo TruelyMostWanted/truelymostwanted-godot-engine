@@ -501,11 +501,11 @@ TEST_CASE("[Subtitle] to_data_table() and set_from_data_table() round trip") {
 	CHECK(table->get_column_type(table->find_column("start_time")) == Variant::FLOAT);
 	CHECK(table->get_cell(0, table->find_column("text")) == "Hello\nworld");
 	CHECK(int(table->get_cell(0, table->find_column("kind"))) == SubtitleSegment::KIND_MUSIC);
-	const Ref<DataTableColumn> kind_field = Array(table->get_columns())[table->find_column("kind")];
-	CHECK(kind_field->get_hint() == PROPERTY_HINT_ENUM);
-	CHECK(kind_field->get_hint_string() == "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On Screen Text:6");
-	const Ref<DataTableColumn> placement_field = Array(table->get_columns())[table->find_column("placement")];
-	CHECK(placement_field->get_hint_string() == "Auto:0,Bottom:1,Top:2");
+	const Ref<DataLayoutColumn> kind_field = Array(table->get_columns())[table->find_column("kind")];
+	CHECK(kind_field->get_kind() == DataLayoutColumn::KIND_ENUM);
+	CHECK(kind_field->to_property_info().hint_string == "Dialog:0,Narration:1,Sound:2,Reaction:3,Music:4,Lyrics:5,On Screen Text:6");
+	const Ref<DataLayoutColumn> placement_field = Array(table->get_columns())[table->find_column("placement")];
+	CHECK(placement_field->to_property_info().hint_string == "Auto:0,Bottom:1,Top:2");
 
 	Ref<Subtitle> copy;
 	copy.instantiate();

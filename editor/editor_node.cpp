@@ -44,7 +44,6 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_own_formats.h"
 #include "core/io/resource_saver.h"
-#include "core/io/text_data_file.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
@@ -61,7 +60,9 @@
 #include "editor/audio/audio_stream_preview.h"
 #include "editor/audio/editor_audio_buses.h"
 #include "editor/data/data_format_export_plugin.h"
-#include "editor/data/data_table_editor.h" // Truely (#554).
+#include "editor/data/data_serialize_menu_plugin.h" // Truely (#868).
+#include "editor/data/editor_data_document.h" // Truely (#871).
+#include "editor/data/editor_data_format.h"
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -411,7 +412,7 @@ void EditorNode::_update_title() {
 		// Display the "modified" mark before anything else so that it can always be seen in the OS task bar.
 		title = vformat("(*) %s", title);
 	}
-	DisplayServer::get_singleton()->window_set_title(title + String(" - ") + GODOT_VERSION_NAME + " (" TRUELY_VERSION_FULL_NAME ")");
+	DisplayServer::get_singleton()->window_set_title(title + String(" - ") + truely_version_label());
 	if (project_title) {
 		project_title->set_text(title);
 	}
@@ -1400,7 +1401,7 @@ void EditorNode::_resources_changed(const Vector<String> &p_resources) {
 
 	if (changed.size()) {
 		for (Ref<Resource> &res : changed) {
-			res->reload_from_file();
+			EditorDataDocument::file_changed_on_disk(res); // Truely (#871).
 		}
 	}
 }
@@ -1547,7 +1548,7 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 		// Reload normally.
 		Ref<Resource> resource = ResourceCache::get_ref(res_path);
 		if (resource.is_valid()) {
-			resource->reload_from_file();
+			EditorDataDocument::file_changed_on_disk(resource); // Truely (#879): a CSV is imported again after each outside change.
 		}
 	}
 
@@ -1769,12 +1770,6 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 
 	Error err;
 
-	// Truely (#554): a table file above the document limit loads in the background in the Data Tables dock (FileSystem
-	// double-click, Quick Open, ...) instead of as a text document.
-	if (DataTableEditor::open_large(p_resource)) {
-		return OK;
-	}
-
 	Ref<Resource> res;
 	// Truely (#403): a data file listed in a localization catalog manifest opens as its catalog.
 	const StringName catalog_class = LocalizationCatalogEditorPlugin::get_manifest_catalog_class(p_resource);
@@ -1841,6 +1836,9 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 	if (saving_resources_in_path.has(p_resource)) {
 		return;
 	}
+	if (EditorDataDocument::show_save_refusal(p_resource, ProjectSettings::get_singleton()->localize_path(p_path))) {
+		return; // Truely (#879): a text file that could not be read is never overwritten.
+	}
 	saving_resources_in_path.insert(p_resource);
 
 	int flg = 0;
@@ -1849,7 +1847,12 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 	}
 
 	String path = ProjectSettings::get_singleton()->localize_path(p_path);
-	Error err = ResourceSaver::save(p_resource, path, flg | ResourceSaver::FLAG_REPLACE_SUBRESOURCE_PATHS);
+	Error err = OK;
+	{
+		// Truely (#879): a data file names its own failed write (EditorDataDocument::show_save_error()).
+		const EditorDataDocument::OwnSaveErrors own_errors(EditorDataDocument::is_text_resource(p_resource.ptr()));
+		err = ResourceSaver::save(p_resource, path, flg | ResourceSaver::FLAG_REPLACE_SUBRESOURCE_PATHS);
+	}
 
 	if (err != OK) {
 		if (ResourceLoader::is_imported(p_resource->get_path())) {
@@ -1893,7 +1896,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 // file has a `.import` (Keep File, CSV Dataset), or a localization catalog read from such a file (#346).
 // It is edited and saved like a file without import.
 static bool _is_data_source_file(const Resource *p_resource) {
-	return (Object::cast_to<TextDataFile>(p_resource) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
+	return (EditorDataDocument::is_data_file(Ref<Resource>(const_cast<Resource *>(p_resource))) || Object::cast_to<LocalizationCatalog>(p_resource)) && p_resource->get_import_path().is_empty();
 }
 
 void EditorNode::save_resource(const Ref<Resource> &p_resource) {
@@ -1966,8 +1969,8 @@ void EditorNode::save_resource_as(const Ref<Resource> &p_resource, const String 
 	// Truely: data files (JSON, CSV, INI, XML, TOML, YAML) and localization catalogs (`lcat` first, #403) list their
 	// own extensions first, the first one preselected.
 	PackedStringArray own_extensions;
-	if (const TextDataFile *data_file = Object::cast_to<TextDataFile>(p_resource.ptr())) {
-		own_extensions = data_file->get_recognized_extensions();
+	if (EditorDataDocument::is_data_file(p_resource)) {
+		own_extensions = EditorDataDocument::get_format_of(p_resource)->get_file_endings();
 	} else if (Object::cast_to<LocalizationCatalog>(p_resource.ptr())) {
 		own_extensions = LocalizationCatalog::get_file_extensions();
 	} else if (p_resource->get_class_name() == JSON::get_class_static()) {
@@ -2538,6 +2541,9 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 		if (Object::cast_to<AudioStream>(res.ptr()) && FileAccess::exists(E + ".import")) {
 			continue;
 		}
+		if (EditorDataDocument::show_save_refusal(res, E)) {
+			continue; // Truely (#879).
+		}
 		if (!script_was_saved) {
 			Ref<Script> scr = res;
 			script_was_saved = scr.is_valid();
@@ -2555,7 +2561,7 @@ int EditorNode::_save_external_resources(bool p_also_save_external_data) {
 			EditorPlugin *plugin = editor_data.get_editor_plugin(i);
 			if (!plugin->get_unsaved_status().is_empty()) {
 				plugin->save_external_data();
-				saved++;
+				saved += plugin->get_unsaved_status().is_empty() ? 1 : 0; // Truely (#879): a refused file is not counted.
 			}
 		}
 	}
@@ -2768,6 +2774,7 @@ void EditorNode::_save_all_scenes() {
 		}
 	}
 	save_default_environment();
+	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock, also when no scene is unsaved.
 
 	if (!scenes_to_save_as.is_empty()) {
 		_proceed_save_asing_scene_tabs();
@@ -7349,6 +7356,9 @@ void EditorNode::_add_dropped_files_recursive(const Vector<String> &p_files, Str
 }
 
 void EditorNode::_file_access_close_error_notify(const String &p_str) {
+	if (EditorDataDocument::has_own_save_errors()) {
+		return; // Truely (#879): the data file shows its own message.
+	}
 	callable_mp_static(&EditorNode::_file_access_close_error_notify_impl).call_deferred(p_str);
 }
 
@@ -8838,10 +8848,12 @@ EditorNode::EditorNode() {
 		import_csv_translation.instantiate();
 		ResourceFormatImporter::get_singleton()->add_importer(import_csv_translation);
 
-		// Truely: data CSVs (#393).
-		Ref<ResourceImporterCSVDataset> import_csv_dataset;
-		import_csv_dataset.instantiate();
-		ResourceFormatImporter::get_singleton()->add_importer(import_csv_dataset);
+		// Truely: data CSVs (#393), with the class of the csv module.
+		if (ClassDB::class_exists("CSV")) {
+			Ref<ResourceImporterCSVDataset> import_csv_dataset;
+			import_csv_dataset.instantiate();
+			ResourceFormatImporter::get_singleton()->add_importer(import_csv_dataset);
+		}
 
 		Ref<ResourceImporterWAV> import_wav;
 		import_wav.instantiate();
@@ -9507,6 +9519,7 @@ EditorNode::EditorNode() {
 
 	memnew(InspectorDock(editor_data));
 	editor_dock_manager->add_dock(InspectorDock::get_singleton());
+	DataSerializeMenuPlugin::create(); // Truely (#868): Serialize As, Deserialize From, Save In SQLite Database.
 
 	memnew(SignalsDock);
 	editor_dock_manager->add_dock(SignalsDock::get_singleton());
@@ -9999,6 +10012,7 @@ EditorNode::~EditorNode() {
 	EditorInspector::cleanup_plugins();
 	EditorTranslationParser::get_singleton()->clean_parsers();
 	ResourceImporterScene::clean_up_importer_plugins();
+	DataSerializeMenuPlugin::cleanup(); // Truely (#868): before the manager, the static list frees the plugins.
 	EditorContextMenuPluginManager::cleanup();
 
 	remove_print_handler(&print_handler);

@@ -1295,7 +1295,7 @@
 			The editor theme spacing preset to use. See also [member interface/theme/base_spacing] and [member interface/theme/additional_spacing].
 		</member>
 		<member name="interface/theme/style" type="String" setter="" getter="">
-			The editor theme style to use.
+			The editor theme style to use: [code]Modern[/code] (default), [code]Classic[/code], or [code]Truely[/code] (Modern with a fixed dark, flat palette).
 		</member>
 		<member name="interface/theme/use_monospace_font_for_editor_symbols" type="bool" setter="" getter="">
 			If [code]true[/code], use the monospace font for some labels in the editor that display code symbols, such as signals, properties, and methods.
@@ -1636,9 +1636,6 @@
 		</member>
 		<member name="text_editor/data_files/live_parse_max_size_mb" type="int" setter="" getter="">
 			The largest data file (JSON, INI, CSV, XML, TOML, YAML), in MiB, that the script editor parses while typing to show parse errors and schema issues. Larger files are only parsed when saved.
-		</member>
-		<member name="text_editor/data_files/schema_validation_max_size_mb" type="int" setter="" getter="">
-			The largest data file, in MiB, that the script editor validates against its [DataTableSchema] (see [member ProjectSettings.filesystem/data_tables/schema_files]) while typing. Larger files up to [member text_editor/data_files/live_parse_max_size_mb] only show parse errors.
 		</member>
 		<member name="text_editor/external/exec_flags" type="String" setter="" getter="">
 			The command-line arguments to pass to the external text editor that is run when [member text_editor/external/use_external_editor] is [code]true[/code]. See also [member text_editor/external/exec_path].
