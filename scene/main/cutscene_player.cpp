@@ -365,6 +365,19 @@ void CutscenePlayer::_notification(int p_what) {
 	}
 }
 
+void CutscenePlayer::set_skip_action(const StringName &p_action) {
+	skip_action = p_action;
+	update_configuration_warnings();
+}
+
+PackedStringArray CutscenePlayer::get_configuration_warnings() const {
+	PackedStringArray warnings = Node::get_configuration_warnings();
+	if (skip_action == StringName() || !InputMap::get_singleton()->has_action(skip_action)) {
+		warnings.push_back(RTR("skip_action is empty or not in the Input Map: only skip() skips the cutscene."));
+	}
+	return warnings;
+}
+
 void CutscenePlayer::set_cutscene(const Ref<Cutscene> &p_cutscene) {
 	cutscene = p_cutscene;
 }

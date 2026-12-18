@@ -104,9 +104,9 @@ void CutscenePreview::_update() {
 	if (!cutscene->is_skippable()) {
 		lines.push_back(TTR("Skipping: off"));
 	} else if (cutscene->get_skip_hold_time() > 0.0) {
-		lines.push_back(vformat(TTR("Skipping: hold for %.2f s"), cutscene->get_skip_hold_time()));
+		lines.push_back(vformat(TTR("Skipping: hold %s for %.2f s"), "CutscenePlayer.skip_action", cutscene->get_skip_hold_time()));
 	} else {
-		lines.push_back(TTR("Skipping: press"));
+		lines.push_back(vformat(TTR("Skipping: press %s (default: %s)"), "CutscenePlayer.skip_action", "ui_cancel"));
 	}
 	details->set_text(String("\n").join(lines));
 	const PackedStringArray problems = cutscene->validate();

@@ -290,6 +290,24 @@ TEST_CASE("[TimeServer] Clocks: physics, unscaled and tree pause") {
 	server->free_rid(always);
 }
 
+TEST_CASE("[SceneTree][TimeServer] Physics tick counts one physics step on unscaled clocks (#898)") {
+	SceneTree *tree = SceneTree::get_singleton();
+	TimeServer *server = TimeServer::get_singleton();
+	const double step = 1.0 / Engine::get_singleton()->get_user_physics_ticks_per_second();
+	const RID unscaled = make_timer(10.0);
+	server->timer_set_clock(unscaled, "physics_unscaled");
+	const RID always = make_timer(10.0);
+	server->timer_set_clock(always, "physics_always_unscaled");
+	server->timer_start(unscaled);
+	server->timer_start(always);
+	tree->physics_process(step);
+	tree->physics_process(step);
+	CHECK(server->timer_get_time_left(unscaled) == doctest::Approx(10.0 - 2 * step));
+	CHECK(server->timer_get_time_left(always) == doctest::Approx(10.0 - 2 * step));
+	server->free_rid(unscaled);
+	server->free_rid(always);
+}
+
 TEST_CASE("[TimeServer] Many timers: heap order and stale entries") {
 	TimeServer *server = TimeServer::get_singleton();
 	reset_events();

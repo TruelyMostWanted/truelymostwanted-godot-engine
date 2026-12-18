@@ -99,8 +99,9 @@ public:
 	NodePath get_subtitle_player() const { return subtitle_player; }
 	void set_scene_parent(const NodePath &p_path) { scene_parent = p_path; }
 	NodePath get_scene_parent() const { return scene_parent; }
-	void set_skip_action(const StringName &p_action) { skip_action = p_action; }
+	void set_skip_action(const StringName &p_action);
 	StringName get_skip_action() const { return skip_action; }
+	virtual PackedStringArray get_configuration_warnings() const override;
 
 	void prepare();
 	void play();

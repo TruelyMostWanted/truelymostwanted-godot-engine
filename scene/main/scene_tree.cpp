@@ -799,7 +799,9 @@ bool SceneTree::process(double p_time) {
 void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 	// Truely (#379, #790): Timer nodes, code timers and named clocks live in TimeServer.
 	if (TimeServer::get_singleton()) {
-		TimeServer::get_singleton()->process(p_delta, Engine::get_singleton()->get_process_step(), p_physics_frame, paused || suspended);
+		// A physics tick counts one full physics step on the unscaled clocks (#898), not the render frame's step.
+		const double unscaled_step = p_physics_frame ? 1.0 / Engine::get_singleton()->get_user_physics_ticks_per_second() : Engine::get_singleton()->get_process_step();
+		TimeServer::get_singleton()->process(p_delta, unscaled_step, p_physics_frame, paused || suspended);
 	}
 
 	_THREAD_SAFE_METHOD_
