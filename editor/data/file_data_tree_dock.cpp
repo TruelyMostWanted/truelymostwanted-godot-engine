@@ -1461,6 +1461,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	nodes_tree->set_column_custom_minimum_width(1, 40 * EDSCALE);
 	nodes_tree->set_select_mode(Tree::SELECT_ROW);
 	nodes_tree->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	nodes_tree->set_custom_minimum_size(Size2(0, 90) * EDSCALE); // The Files list above keeps its rows in a low dock, the tree too.
 	nodes_tree->connect("item_selected", callable_mp(this, &FileDataTreeDock::_node_selected));
 	nodes_tree->connect("item_collapsed", callable_mp(this, &FileDataTreeDock::_node_collapsed));
 	nodes_tree->connect("item_activated", callable_mp(this, &FileDataTreeDock::_node_activated));
