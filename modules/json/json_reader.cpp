@@ -40,7 +40,7 @@ bool JSONReader::_fail(Error p_error, const String &p_message) {
 		error_message = p_message;
 		error_line = window.line;
 		error_column = column;
-		error_variable = current_key;
+		error_variable = current_key ? *current_key : String();
 	}
 	eof = true;
 	pending_value = false;
@@ -99,7 +99,84 @@ bool JSONReader::_parse_literal(const char *p_word, const Variant &p_value, Vari
 	return true;
 }
 
+// A string without escapes and control characters that lies in the chunk with both quotes: its bytes, taken from the window.
+// Takes nothing otherwise, the general path reads it (and reports what is wrong with it).
+bool JSONReader::_take_plain_string(const uint8_t *&r_bytes, int &r_length) {
+	if (_peek() != '"') {
+		return false;
+	}
+	const uint8_t *base = window.chunk.ptr() + window.chunk_position;
+	const int available = window.chunk_length - window.chunk_position;
+	int i = 1;
+	int continuation = 0;
+	while (i < available) {
+		const uint8_t c = base[i];
+		if (c == '"') {
+			break;
+		}
+		if (c < 0x20 || c == '\\') {
+			return false;
+		}
+		continuation += (c & 0xC0) == 0x80;
+		i++;
+	}
+	if (i >= available) {
+		return false;
+	}
+	r_bytes = base + 1;
+	r_length = i - 1;
+	window.chunk_position += i + 1;
+	column += i + 1 - continuation;
+	return true;
+}
+
+bool JSONReader::_parse_key(String &r_key) {
+	const uint8_t *bytes = nullptr;
+	int length = 0;
+	if (!_take_plain_string(bytes, length)) {
+		return _parse_string(r_key);
+	}
+	const uint32_t count = key_cache.size();
+	for (uint32_t n = 0; n < count; n++) {
+		uint32_t at = key_hint + n;
+		if (at >= count) {
+			at -= count;
+		}
+		const KeyEntry *entry = key_cache[at];
+		if (entry->bytes.size() == uint32_t(length) && memcmp(entry->bytes.ptr(), bytes, length) == 0) {
+			key_hint = at + 1;
+			r_key = entry->key;
+			return true;
+		}
+	}
+	r_key = String::utf8((const char *)bytes, length);
+	if (count < KEY_CACHE_SIZE && length <= 64) {
+		KeyEntry *entry = memnew(KeyEntry);
+		entry->key = r_key;
+		entry->bytes.resize(length);
+		memcpy(entry->bytes.ptr(), bytes, length);
+		key_cache.push_back(entry);
+	}
+	return true;
+}
+
+void JSONReader::_clear_keys() {
+	for (KeyEntry *entry : key_cache) {
+		memdelete(entry);
+	}
+	key_cache.clear();
+	key_hint = 0;
+}
+
 bool JSONReader::_parse_string(String &r_string) {
+	{
+		const uint8_t *bytes = nullptr;
+		int length = 0;
+		if (_take_plain_string(bytes, length)) {
+			r_string = String::utf8((const char *)bytes, length);
+			return true;
+		}
+	}
 	// The opening quote is at the window.
 	_next();
 	scratch.clear();
@@ -208,7 +285,79 @@ bool JSONReader::_parse_string(String &r_string) {
 	return true;
 }
 
+// A number that lies in the chunk with a character after it, read from the bytes: an integer of up to 18 digits, or a decimal
+// read by String::to_float() as before. Takes nothing when the number is odd or the chunk ends in it.
+bool JSONReader::_parse_number_fast(Variant &r_value) {
+	const uint8_t *base = window.chunk.ptr() + window.chunk_position;
+	const int available = window.chunk_length - window.chunk_position;
+	int i = 0;
+	const bool negative = available > 0 && base[0] == '-';
+	if (negative) {
+		i++;
+	}
+	const int integer_start = i;
+	while (i < available && base[i] >= '0' && base[i] <= '9') {
+		i++;
+	}
+	const int integer_digits = i - integer_start;
+	if (integer_digits == 0 || (base[integer_start] == '0' && integer_digits > 1)) {
+		return false;
+	}
+	bool is_float = false;
+	if (i < available && base[i] == '.') {
+		is_float = true;
+		i++;
+		const int fraction_start = i;
+		while (i < available && base[i] >= '0' && base[i] <= '9') {
+			i++;
+		}
+		if (i == fraction_start) {
+			return false;
+		}
+	}
+	if (i < available && (base[i] == 'e' || base[i] == 'E')) {
+		is_float = true;
+		i++;
+		if (i < available && (base[i] == '+' || base[i] == '-')) {
+			i++;
+		}
+		const int exponent_start = i;
+		while (i < available && base[i] >= '0' && base[i] <= '9') {
+			i++;
+		}
+		if (i == exponent_start) {
+			return false;
+		}
+	}
+	if (i >= available) {
+		return false;
+	}
+	if (is_float) {
+		if (i >= 64) {
+			return false;
+		}
+		char text[64];
+		memcpy(text, base, i);
+		text[i] = '\0';
+		r_value = String::to_float(text);
+	} else if (integer_digits <= 18) {
+		int64_t value = 0;
+		for (int d = integer_start; d < i; d++) {
+			value = value * 10 + (base[d] - '0');
+		}
+		r_value = negative ? -value : value;
+	} else {
+		return false;
+	}
+	window.chunk_position += i;
+	column += i;
+	return true;
+}
+
 bool JSONReader::_parse_number(Variant &r_value) {
+	if (_peek() >= 0 && _parse_number_fast(r_value)) {
+		return true;
+	}
 	LocalVector<char> text;
 	bool is_float = false;
 	const auto digits = [&]() {
@@ -265,7 +414,7 @@ bool JSONReader::_parse_number(Variant &r_value) {
 			r_value = negative ? int64_t(0 - magnitude) : int64_t(magnitude);
 			return true;
 		}
-		_warn(vformat("The integer at \"%s\" is outside int64 and is read as float.", current_key));
+		_warn(vformat("The integer at \"%s\" is outside int64 and is read as float.", current_key ? *current_key : String()));
 	}
 	r_value = String(text.ptr()).to_float();
 	return true;
@@ -301,20 +450,22 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					return _fail(ERR_PARSE_ERROR, "Expected a key in double quotes.");
 				}
 				String key;
-				if (!_parse_string(key) || !_expect(':')) {
+				if (!_parse_key(key) || !_expect(':')) {
 					return false;
 				}
-				const String saved_key = current_key;
-				current_key = key;
+				const String *saved_key = current_key;
+				current_key = &key;
 				Variant value;
 				if (!_parse_value(value, p_depth + 1)) {
 					return false;
 				}
 				current_key = saved_key;
-				if (dictionary.has(key)) {
+				const int before = dictionary.size();
+				Variant &slot = dictionary[key];
+				if (dictionary.size() == before) {
 					_warn(vformat("The key \"%s\" is twice in one object, the last one wins.", key));
 				}
-				dictionary[key] = value;
+				slot = value;
 				first = false;
 				if (!_check_size() || !_skip_space()) {
 					return false;
@@ -728,6 +879,7 @@ Ref<DataResult> JSONReader::get_result() const {
 }
 
 void JSONReader::close() {
+	_clear_keys();
 	window.close();
 	opened = false;
 	eof = true;

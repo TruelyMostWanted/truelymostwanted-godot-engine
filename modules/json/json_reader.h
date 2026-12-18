@@ -77,7 +77,16 @@ private:
 	int column = 1;
 	int64_t record_start = 0;
 	int64_t byte_size = 0;
-	String current_key;
+	// The key whose value is being read (a local of _parse_value()), for the variable of an error and a warning.
+	const String *current_key = nullptr;
+	// A key read before: the bytes decide equality, the String is shared by every object that has the key.
+	struct KeyEntry {
+		String key;
+		LocalVector<uint8_t> bytes;
+	};
+	static constexpr uint32_t KEY_CACHE_SIZE = 64;
+	LocalVector<KeyEntry *> key_cache;
+	uint32_t key_hint = 0;
 	LocalVector<uint8_t> scratch;
 
 	Error error = OK;
@@ -104,7 +113,11 @@ private:
 	bool _skip_space();
 	bool _expect(char p_char);
 	bool _parse_value(Variant &r_value, int p_depth);
+	bool _take_plain_string(const uint8_t *&r_bytes, int &r_length);
 	bool _parse_string(String &r_string);
+	bool _parse_key(String &r_key);
+	bool _parse_number_fast(Variant &r_value);
+	void _clear_keys();
 	bool _parse_number(Variant &r_value);
 	bool _parse_literal(const char *p_word, const Variant &p_value, Variant &r_value);
 	bool _check_size();
