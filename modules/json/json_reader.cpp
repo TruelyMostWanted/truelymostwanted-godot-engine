@@ -160,11 +160,50 @@ bool JSONReader::_parse_key(String &r_key) {
 	return true;
 }
 
+// The entry of a key for a row: the cached one, a new cached one, or one that lives until the next row (the cache is full).
+JSONReader::KeyEntry *JSONReader::_key_entry(const uint8_t *p_bytes, int p_length) {
+	const uint32_t count = key_cache.size();
+	for (uint32_t n = 0; n < count; n++) {
+		uint32_t at = key_hint + n;
+		if (at >= count) {
+			at -= count;
+		}
+		KeyEntry *entry = key_cache[at];
+		if (entry->bytes.size() == uint32_t(p_length) && memcmp(entry->bytes.ptr(), p_bytes, p_length) == 0) {
+			key_hint = at + 1;
+			if (entry->name.is_empty()) {
+				entry->name = StringName(entry->key); // A key that _parse_key() cached.
+			}
+			return entry;
+		}
+	}
+	for (KeyEntry *entry : row_keys) {
+		if (entry->bytes.size() == uint32_t(p_length) && memcmp(entry->bytes.ptr(), p_bytes, p_length) == 0) {
+			return entry;
+		}
+	}
+	KeyEntry *entry = memnew(KeyEntry);
+	entry->key = String::utf8((const char *)p_bytes, p_length);
+	entry->name = StringName(entry->key);
+	entry->bytes.resize(p_length);
+	memcpy(entry->bytes.ptr(), p_bytes, p_length);
+	if (count < KEY_CACHE_SIZE && p_length <= 64) {
+		key_cache.push_back(entry);
+	} else {
+		row_keys.push_back(entry);
+	}
+	return entry;
+}
+
 void JSONReader::_clear_keys() {
 	for (KeyEntry *entry : key_cache) {
 		memdelete(entry);
 	}
+	for (KeyEntry *entry : row_keys) {
+		memdelete(entry);
+	}
 	key_cache.clear();
+	row_keys.clear();
 	key_hint = 0;
 }
 
@@ -828,6 +867,103 @@ Variant JSONReader::read_record() {
 	// The end or an error behind the record shows in is_eof() and get_result(); the record itself was read.
 	_advance_list(false);
 	return value;
+}
+
+// The object of a record into entries, with the checks and messages of the object case of _parse_value().
+bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries) {
+	_next(); // The `{`.
+	bool first = true;
+	while (true) {
+		if (!_skip_space()) {
+			return false;
+		}
+		if (_peek() == '}') {
+			if (!first) {
+				return _fail(ERR_PARSE_ERROR, "A trailing comma is not allowed.");
+			}
+			_next();
+			return true;
+		}
+		if (_peek() != '"') {
+			return _fail(ERR_PARSE_ERROR, "Expected a key in double quotes.");
+		}
+		String general_key;
+		const uint8_t *bytes = nullptr;
+		int length = 0;
+		CharString general_bytes;
+		if (!_take_plain_string(bytes, length)) {
+			if (!_parse_string(general_key)) {
+				return false;
+			}
+			general_bytes = general_key.utf8();
+			bytes = (const uint8_t *)general_bytes.get_data();
+			length = general_bytes.length();
+		}
+		KeyEntry *entry = _key_entry(bytes, length);
+		if (!_expect(':')) {
+			return false;
+		}
+		const String *saved_key = current_key;
+		current_key = &entry->key;
+		Variant value;
+		if (!_parse_value(value, 1)) {
+			return false;
+		}
+		current_key = saved_key;
+		if (entry->stamp == row_stamp) {
+			_warn(vformat("The key \"%s\" is twice in one object, the last one wins.", entry->key));
+			r_entries[entry->index].value = value;
+		} else {
+			entry->stamp = row_stamp;
+			entry->index = r_entries.size();
+			RowEntry row_entry;
+			row_entry.name = &entry->name;
+			row_entry.value = value;
+			r_entries.push_back(row_entry);
+		}
+		first = false;
+		if (!_check_size() || !_skip_space()) {
+			return false;
+		}
+		const int d = _next();
+		if (d == '}') {
+			return true;
+		}
+		if (d != ',') {
+			return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+		}
+	}
+}
+
+int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other) {
+	r_entries.clear();
+	r_other = Variant();
+	if (!opened || eof || error != OK || mode != MODE_LIST) {
+		return 0;
+	}
+	for (KeyEntry *entry : row_keys) {
+		memdelete(entry);
+	}
+	row_keys.clear();
+	row_stamp++;
+	record_start = window.get_position();
+	if (!_skip_space()) {
+		return 0;
+	}
+	if (_peek() == '{') {
+		if (!_parse_row_object(r_entries)) {
+			return 0;
+		}
+		_advance_list(false);
+		return 1;
+	}
+	Variant value;
+	if (!_parse_value(value, 0)) {
+		return 0;
+	}
+	_advance_list(false);
+	r_other = value;
+	return 2;
 }
 
 bool JSONReader::skip_record() {

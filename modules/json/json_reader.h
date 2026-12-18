@@ -56,6 +56,12 @@ public:
 	static constexpr int64_t MAX_RECORD_SIZE = 16 * 1024 * 1024;
 	static constexpr int MAX_DEPTH = 512;
 
+	// One entry of a record read by read_row_entries(): the key (valid until the next read) and its value.
+	struct RowEntry {
+		const StringName *name = nullptr;
+		Variant value;
+	};
+
 private:
 	enum Mode {
 		MODE_NONE,
@@ -82,11 +88,18 @@ private:
 	// A key read before: the bytes decide equality, the String is shared by every object that has the key.
 	struct KeyEntry {
 		String key;
+		StringName name;
 		LocalVector<uint8_t> bytes;
+		// The record that last had the key (RowEntries::stamp) and the place of its entry in the row.
+		uint32_t stamp = 0;
+		uint32_t index = 0;
 	};
 	static constexpr uint32_t KEY_CACHE_SIZE = 64;
 	LocalVector<KeyEntry *> key_cache;
 	uint32_t key_hint = 0;
+	// The keys of the row being read that the cache does not hold; freed with the next row.
+	LocalVector<KeyEntry *> row_keys;
+	uint32_t row_stamp = 0;
 	LocalVector<uint8_t> scratch;
 
 	Error error = OK;
@@ -116,6 +129,8 @@ private:
 	bool _take_plain_string(const uint8_t *&r_bytes, int &r_length);
 	bool _parse_string(String &r_string);
 	bool _parse_key(String &r_key);
+	KeyEntry *_key_entry(const uint8_t *p_bytes, int p_length);
+	bool _parse_row_object(LocalVector<RowEntry> &r_entries);
 	bool _parse_number_fast(Variant &r_value);
 	void _clear_keys();
 	bool _parse_number(Variant &r_value);
@@ -143,6 +158,10 @@ public:
 	Variant read_record();
 	// C++: steps over the next record of a list without building its values (a cursor seeks with it). False at the end or on an error.
 	bool skip_record();
+	// C++ (the JSON row cursor): the next record of a list without a Dictionary. An object gives its entries in the order of
+	// their first appearance, a repeated key keeping its place and its last value (a null stays as an entry): 1. Any other
+	// value is in `r_other`: 2. 0 at the end or on an error. The same warnings and errors as read_record().
+	int read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_other);
 	Array read_records(int p_count);
 	bool is_eof() const { return eof; }
 	// C++: inside a list of records (not a single value); the file size and the bytes read so far (request progress).

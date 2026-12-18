@@ -651,4 +651,52 @@ TEST_CASE("[JSONReader] Invalid UTF-8 in a string reads like Godot reads it") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[JSONReader] The entries of a record keep the first place and the last value of a key") {
+	Ref<JSONReader> reader = JSONReader::open_text("[{\"a\":1,\"b\":null,\"a\":2,\"c\":[1,{\"d\":2}],\"b\":\"x\"},5,{\"b\":3}]");
+	LocalVector<JSONReader::RowEntry> entries;
+	Variant other;
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 3);
+	CHECK(*entries[0].name == StringName("a"));
+	CHECK(entries[0].value == Variant(2));
+	CHECK(*entries[1].name == StringName("b"));
+	CHECK(entries[1].value == "x");
+	CHECK(*entries[2].name == StringName("c"));
+	CHECK(Array(entries[2].value).size() == 2);
+	CHECK(reader->get_result()->get_warnings().size() == 2);
+	REQUIRE(reader->read_row_entries(entries, other) == 2);
+	CHECK(other == Variant(5));
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].value == Variant(3));
+	CHECK(reader->read_row_entries(entries, other) == 0);
+	CHECK(reader->get_result()->is_ok());
+}
+
+TEST_CASE("[JSONReader] A record with more keys than the key cache holds, and an error in a record, read as entries") {
+	String text = "[{";
+	for (int i = 0; i < 100; i++) {
+		text += vformat("%s\"key%d\":%d", i == 0 ? "" : ",", i, i);
+	}
+	text += ",\"key99\":-1},{\"key0\":7,\"key99\":8}]";
+	Ref<JSONReader> reader = JSONReader::open_text(text);
+	LocalVector<JSONReader::RowEntry> entries;
+	Variant other;
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 100);
+	CHECK(entries[99].value == Variant(-1));
+	CHECK(*entries[99].name == StringName("key99"));
+	REQUIRE(reader->read_row_entries(entries, other) == 1);
+	REQUIRE(entries.size() == 2);
+	CHECK(*entries[1].name == StringName("key99"));
+	CHECK(entries[1].value == Variant(8));
+
+	Ref<JSONReader> broken = JSONReader::open_text("[{\"a\":1},{\"a\":@}]");
+	REQUIRE(broken->read_row_entries(entries, other) == 1);
+	CHECK(broken->read_row_entries(entries, other) == 0);
+	CHECK(broken->get_result()->get_error() == ERR_PARSE_ERROR);
+	CHECK(broken->get_result()->get_error_column() == 15);
+	CHECK(broken->get_result()->get_error_variable() == "a");
+}
+
 } // namespace TestJSONModule

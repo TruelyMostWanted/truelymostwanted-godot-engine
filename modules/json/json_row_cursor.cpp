@@ -49,6 +49,10 @@ class JSONRowCursor : public DataTableRowCursor {
 	int64_t row = 0;
 	Variant pending;
 	bool has_pending = false;
+	// A row of a streamed list is read as entries, not as a Dictionary (JSONReader::read_row_entries()).
+	LocalVector<JSONReader::RowEntry> pending_entries;
+	bool pending_row = false;
+	bool pending_end = false;
 
 	int _column(const StringName &p_name) {
 		const int *found = indices.getptr(p_name);
@@ -104,15 +108,21 @@ class JSONRowCursor : public DataTableRowCursor {
 
 	// Reads the record that follows into `pending`.
 	Error _fetch(DataTableCodecContext &r_context) {
+		pending_row = false;
 		if (held) {
 			pending = row < held_rows.size() ? held_rows[row] : Variant();
 		} else {
-			pending = reader->read_record();
-			if (pending.get_type() == Variant::NIL && !reader->get_result()->is_ok()) {
-				r_context.error = reader->get_result()->get_error_message();
-				return reader->get_result()->get_error();
+			const int kind = reader->read_row_entries(pending_entries, pending);
+			pending_row = kind == 1;
+			if (kind == 0 || (kind == 2 && pending.get_type() == Variant::NIL)) {
+				pending = Variant();
+				if (!reader->get_result()->is_ok()) {
+					r_context.error = reader->get_result()->get_error_message();
+					return reader->get_result()->get_error();
+				}
 			}
 		}
+		pending_end = !pending_row && pending.get_type() == Variant::NIL;
 		has_pending = true;
 		return OK;
 	}
@@ -131,11 +141,12 @@ class JSONRowCursor : public DataTableRowCursor {
 			return OK;
 		}
 		if (has_pending && row < p_row) {
-			if (pending.get_type() == Variant::NIL) {
+			if (pending_end) {
 				return ERR_FILE_EOF;
 			}
 			has_pending = false;
 			pending = Variant();
+			pending_row = false;
 			row++;
 		}
 		while (row < p_row) {
@@ -183,7 +194,7 @@ public:
 	virtual int64_t get_byte_position() const override { return held || reader.is_null() ? -1 : reader->get_byte_position(); }
 	virtual bool is_eof() const override {
 		if (has_pending) {
-			return pending.get_type() == Variant::NIL;
+			return pending_end;
 		}
 		return held ? row >= held_rows.size() : (reader.is_null() || reader->is_eof());
 	}
@@ -195,8 +206,21 @@ public:
 				return err;
 			}
 		}
-		if (pending.get_type() == Variant::NIL) {
+		if (pending_end) {
 			return ERR_FILE_EOF;
+		}
+		if (pending_row) {
+			has_pending = false;
+			pending_row = false;
+			r_sink.add_row();
+			for (const JSONReader::RowEntry &entry : pending_entries) {
+				// A null is an absent cell, as in every table file.
+				if (entry.value.get_type() != Variant::NIL) {
+					r_sink.set_cell(_column(*entry.name), entry.value);
+				}
+			}
+			row++;
+			return OK;
 		}
 		const Variant record = pending;
 		has_pending = false;
