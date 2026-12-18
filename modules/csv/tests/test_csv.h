@@ -610,4 +610,65 @@ TEST_CASE("[CSV] Cells at the end of the file and of a chunk, quotes at the end 
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[CSV] The writer quotes separators, quotes and line breaks and checks the keys of a record") {
+	Ref<CSVWriter> writer = CSVWriter::open_text();
+	CHECK(writer->write_record(Dictionary{ { "a", "x;y" }, { "b", "say \"hi\"" }, { "c", "one\ntwo" } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "a", "one\rtwo" }, { "b", "end " }, { "c", "," } }) == OK);
+	// Another order of the keys, then missing keys and a null.
+	CHECK(writer->write_record(Dictionary{ { "c", 1.5 }, { "a", true }, { "b", 7 } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "b", Variant() } }) == OK);
+	CHECK(writer->write_record(Dictionary()) == OK);
+	const String expected = "a,b,c\nx;y,\"say \"\"hi\"\"\",\"one\ntwo\"\n\"one\rtwo\",\"end \",\",\"\ntrue,7,1.5\n,,\n,,\n";
+	CHECK(writer->get_text() == expected);
+	// As many keys as columns, one of them unknown; the unknown key is named before a value that is not simple.
+	CHECK(writer->write_record(Dictionary{ { "a", Array{ Dictionary() } }, { "b", 1 }, { "other", 2 } }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message().contains("\"other\""));
+	CHECK(writer->get_text() == expected);
+
+	// Columns of a caller that has one name twice: an unknown key is still found.
+	Ref<CSVWriter> twice = CSVWriter::open_text(Ref<CSVOptions>(), PackedStringArray{ "a", "a" });
+	CHECK(twice->write_record(Dictionary{ { "a", 1 } }) == OK);
+	CHECK(twice->write_record(Dictionary{ { "a", 1 }, { "b", 2 } }) == ERR_INVALID_DATA);
+	CHECK(twice->get_text() == "a,a\n1,1\n");
+
+	// A key that is no text matches a column by its text, but gives no cell.
+	Ref<CSVWriter> number = CSVWriter::open_text();
+	CHECK(number->write_record(Dictionary{ { "1", "x" }, { "b", "y" } }) == OK);
+	CHECK(number->write_record(Dictionary{ { 1, "x" }, { "b", "y" } }) == OK);
+	CHECK(number->get_text() == "1,b\nx,y\n,y\n");
+}
+
+TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read one by one") {
+	const String path = TestUtils::get_temp_path("csv_typed_cells.csv");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("i,f,b,s,mixed,empty\n1,1.5,true,x,7,\n007,2,false,,text,\n-3,,true,\"a,b\",1.5,\n");
+	}
+	for (const int step : { 1, 2, 10 }) {
+		Ref<DataTable> tables[2];
+		for (int way = 0; way < 2; way++) {
+			tables[way].instantiate();
+			Ref<DataTableReader> reader;
+			reader.instantiate();
+			REQUIRE(reader->open(path) == OK);
+			while (!reader->is_eof()) {
+				if (way == 0) {
+					reader->read_rows(tables[way], step);
+				} else {
+					DataTableChunk chunk;
+					reader->read_chunk(chunk, step);
+					reader->append_chunk(tables[way], chunk);
+				}
+			}
+		}
+		REQUIRE(tables[0]->get_row_count() == 3);
+		CHECK(tables[0]->get_column_types() == tables[1]->get_column_types());
+		CHECK(tables[0]->get_rows() == tables[1]->get_rows());
+		CHECK(tables[0]->get_column_type(2) == Variant::BOOL);
+		CHECK_FALSE(tables[0]->has_cell(0, 5));
+	}
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestCSV
