@@ -60,6 +60,8 @@ private:
 	String message;
 	int error_line = 0;
 	int error_column = 0;
+	// The cells of the record being read, kept between records.
+	LocalVector<String> row_cells;
 	int short_records = 0;
 	int first_short_line = 0;
 

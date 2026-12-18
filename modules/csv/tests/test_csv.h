@@ -525,4 +525,89 @@ TEST_CASE("[CSV] The resource of a .tsv file is separated by tabs, the Project S
 	settings->set_setting(CSVOptions::SETTING_SEPARATOR, separator);
 }
 
+// ---- The reader paths that take a whole cell from the chunk (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[CSV] Records across the 64 KiB chunk border read as written") {
+	const String path = TestUtils::get_temp_path("test_csv_chunk.csv");
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "id,name,note,empty,last\r\n";
+		Array expected;
+		for (int i = 0; i < 1500; i++) {
+			// A plain cell, a quoted one, one with a doubled quote, one with a line break, an empty one and a non-ASCII one.
+			text += vformat("%d,%s,\"say \"\"hi\"\" %d\",,\"a\\nb\"\r\n", i, String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i), i);
+			text = text.replace("a\\nb", "a\nb");
+			Dictionary record;
+			record["id"] = itos(i);
+			record["name"] = String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i);
+			record["note"] = vformat("say \"hi\" %d", i);
+			record["empty"] = "";
+			record["last"] = "a\nb";
+			expected.push_back(record);
+		}
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<CSVReader> reader = CSVReader::open(path);
+		const Array records = reader->read_records(2000);
+		REQUIRE(records.size() == 1500);
+		CHECK(records == expected);
+		CHECK(reader->get_result()->is_ok());
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] An error behind the 64 KiB chunk border keeps its line and column") {
+	const String path = TestUtils::get_temp_path("test_csv_chunk_error.csv");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "id,name\n";
+		int lines = 1;
+		for (int i = 0; i < 6000; i++) {
+			text += vformat("%d,Item %d\n", i, i);
+			lines++;
+		}
+		text += String("x").repeat(offset) + "1,\"ab\"cd\"\n";
+		lines++;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<CSVReader> reader = CSVReader::open(path);
+		reader->read_records(8000);
+		const Ref<DataResult> result = reader->get_result();
+		CHECK(result->get_error() == ERR_PARSE_ERROR);
+		CHECK(result->get_error_line() == lines);
+		CHECK(result->get_error_column() == offset + 7);
+		CHECK(result->get_error_message() == "Text after the closing quote of a cell.");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] Cells at the end of the file and of a chunk, quotes at the end and invalid UTF-8") {
+	Ref<CSVReader> end_plain = CSVReader::open_text("a,b\n1,2");
+	const Array plain = end_plain->read_records(2);
+	REQUIRE(plain.size() == 1);
+	CHECK(Dictionary(plain[0])["b"] == "2");
+	Ref<CSVReader> end_quoted = CSVReader::open_text("a,b\n1,\"2\"");
+	const Array quoted = end_quoted->read_records(2);
+	REQUIRE(quoted.size() == 1);
+	CHECK(Dictionary(quoted[0])["b"] == "2");
+	CHECK(end_quoted->get_result()->is_ok());
+	Ref<CSVReader> unclosed = CSVReader::open_text("a,b\n1,\"2");
+	unclosed->read_records(2);
+	CHECK(unclosed->get_result()->get_error() == ERR_PARSE_ERROR);
+
+	const String path = TestUtils::get_temp_path("test_csv_utf8.csv");
+	const char bytes[] = "v,w\nx\xFF\xC3y,\"calf\xC3\xA9\"\n";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<CSVReader> reader = CSVReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestCSV
