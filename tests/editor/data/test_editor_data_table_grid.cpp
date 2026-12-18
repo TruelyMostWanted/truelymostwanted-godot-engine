@@ -537,11 +537,7 @@ TEST_CASE("[Editor][DataFileStyles] Every text of the data docks is readable in 
 			for (const auto &text : texts) {
 				const float contrast = DataFileStyles::get_lowest_contrast(palette, text.color);
 				const String line = vformat("%s, %s: %s %.2f (%s)", style, preset.name, text.name, contrast, text.color.to_html());
-				if (truely) {
-					MESSAGE(line); // The mock-up gives these colors.
-				} else {
-					CHECK_MESSAGE(contrast >= text.contrast, line);
-				}
+				CHECK_MESSAGE(contrast >= text.contrast, line);
 			}
 		}
 	}

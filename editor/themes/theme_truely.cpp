@@ -136,6 +136,12 @@ DataFileStyles::Palette ThemeTruely::make_data_file_palette(const EditorThemeMan
 	palette.bad_background = Color::html("5a2a2e"); // td.bad
 	palette.bad_text = Color::html("ffb4b4");
 	palette.radius = 3;
+	// The mock-up tones, lightened as far as the selected row needs (#879): every text reads with 4.5 there, too.
+	const Color white(1, 1, 1);
+	palette.text_head = DataFileStyles::make_readable(palette, palette.text_head, white, DataFileStyles::MIN_CONTRAST);
+	palette.text_dim = DataFileStyles::make_readable(palette, palette.text_dim, white, DataFileStyles::MIN_CONTRAST);
+	palette.type_name = DataFileStyles::make_readable(palette, palette.type_name, white, DataFileStyles::MIN_CONTRAST);
+	palette.text_faint = DataFileStyles::make_readable(palette, palette.text_faint, white, DataFileStyles::MIN_FAINT_CONTRAST);
 	return palette;
 }
 

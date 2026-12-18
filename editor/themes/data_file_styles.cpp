@@ -77,10 +77,10 @@ float DataFileStyles::get_lowest_contrast(const Palette &p_palette, const Color 
 }
 
 // The text color, moved toward black or white (`p_limit`) only as far as it needs to reach the contrast on every surface.
-static Color _readable(const DataFileStyles::Palette &p_palette, const Color &p_text, const Color &p_limit, float p_contrast) {
+Color DataFileStyles::make_readable(const Palette &p_palette, const Color &p_text, const Color &p_limit, float p_contrast) {
 	for (int i = 0; i < 20; i++) {
 		const Color text = p_text.lerp(p_limit, i / 20.0f);
-		if (DataFileStyles::get_lowest_contrast(p_palette, text) >= p_contrast) {
+		if (get_lowest_contrast(p_palette, text) >= p_contrast) {
 			return text;
 		}
 	}
@@ -103,14 +103,14 @@ void DataFileStyles::fill_state_colors(Palette &r_palette, const EditorThemeMana
 	}
 	// Every tone stays readable on every surface, also on the selected row (#879).
 	const Color limit = p_config.mono_color_font;
-	r_palette.text_dim = _readable(r_palette, p_config.font_secondary_color, limit, MIN_CONTRAST);
-	r_palette.text_head = _readable(r_palette, r_palette.text_dim.lerp(p_config.font_color, 0.5), limit, MIN_CONTRAST);
+	r_palette.text_dim = make_readable(r_palette, p_config.font_secondary_color, limit, MIN_CONTRAST);
+	r_palette.text_head = make_readable(r_palette, r_palette.text_dim.lerp(p_config.font_color, 0.5), limit, MIN_CONTRAST);
 	// Faint text (placeholders, disabled items): at least half of the font color.
 	r_palette.text_faint = p_config.font_disabled_color;
 	r_palette.text_faint.a = MAX(r_palette.text_faint.a, 0.5f);
-	r_palette.text_faint = _readable(r_palette, r_palette.text_faint, limit, MIN_FAINT_CONTRAST);
-	r_palette.number = _readable(r_palette, p_config.success_color, limit, MIN_CONTRAST);
-	r_palette.type_name = _readable(r_palette, p_config.accent_color.lerp(p_config.font_color, 0.35), limit, MIN_CONTRAST);
+	r_palette.text_faint = make_readable(r_palette, r_palette.text_faint, limit, MIN_FAINT_CONTRAST);
+	r_palette.number = make_readable(r_palette, p_config.success_color, limit, MIN_CONTRAST);
+	r_palette.type_name = make_readable(r_palette, p_config.accent_color.lerp(p_config.font_color, 0.35), limit, MIN_CONTRAST);
 	r_palette.warning_text = p_config.warning_color;
 	r_palette.accent = p_config.accent_color;
 	r_palette.notice_background = p_config.warning_color.lerp(r_palette.panel, 0.75);

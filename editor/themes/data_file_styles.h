@@ -70,6 +70,8 @@ public:
 	static constexpr float MIN_FAINT_CONTRAST = 3.0f; // Of placeholders and disabled items.
 	// The contrast of a text color on the surface of the docks where it is lowest.
 	static float get_lowest_contrast(const Palette &p_palette, const Color &p_text);
+	// The text color, moved toward `p_limit` (black or white) only as far as it needs to reach `p_contrast` on every surface.
+	static Color make_readable(const Palette &p_palette, const Color &p_text, const Color &p_limit, float p_contrast);
 
 	// Fills the colors every theme derives the same way from the configuration (text, states); the caller sets the surfaces first.
 	static void fill_state_colors(Palette &r_palette, const EditorThemeManager::ThemeConfiguration &p_config);

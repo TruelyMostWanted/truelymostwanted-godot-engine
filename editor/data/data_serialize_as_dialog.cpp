@@ -638,7 +638,11 @@ void DataSerializeAsDialog::_refresh_node_records() {
 		TreeItem *item = node_preview->create_item(tree_root);
 		for (int c = 0; c < columns.size(); c++) {
 			const Variant cell = record.get(columns[c], Variant());
-			item->set_text(c, cell.get_type() == Variant::NIL ? String() : String(cell));
+			// One line, cut with an ellipsis; the whole value in the tooltip. A nested value keeps the full text color.
+			const String text = cell.get_type() == Variant::NIL ? String() : String(cell).replace("\n", " ").replace("\t", " ");
+			item->set_text(c, text);
+			item->set_tooltip_text(c, text);
+			item->set_text_overrun_behavior(c, TextServer::OVERRUN_TRIM_ELLIPSIS);
 			if (cell.get_type() == Variant::FLOAT || cell.get_type() == Variant::INT) {
 				item->set_custom_color(c, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 				item->set_text_alignment(c, HORIZONTAL_ALIGNMENT_RIGHT);
@@ -930,6 +934,7 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 
 	name_edit = memnew(LineEdit);
 	DataTransferStyle::apply_input(name_edit);
+	name_edit->set_placeholder(TTR("Optional: the name of the list in the file"));
 	name_edit->set_tooltip_text(TTR("The name of the list in the file. Empty in JSON writes just the list; a name writes { \"Items\": [ ... ] }."));
 	name_edit->connect(SceneStringName(text_changed), callable_mp(this, &DataSerializeAsDialog::_text_changed));
 	add_row(TTR("Name"), name_edit, &name_label);
