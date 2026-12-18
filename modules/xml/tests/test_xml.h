@@ -600,7 +600,7 @@ TEST_CASE("[XML] Records across the 64 KiB chunk border read like the same text 
 	for (int offset = 0; offset < 48; offset += 1) {
 		String text = "<list>" + String(" ").repeat(offset);
 		for (int i = 0; i < 700; i++) {
-			text += vformat("<record><id>%d</id><name>item &amp; %d</name><note>line one\r\nline two \u00e4 %d</note><empty></empty></record>\n", i, i, i);
+			text += vformat("<record><id>%d</id><name>item &amp; %d</name><note>line one\r\nline two %s %d</note><empty></empty></record>\n", i, i, String::chr(0xE4), i);
 		}
 		text += "</list>";
 		{
@@ -614,7 +614,7 @@ TEST_CASE("[XML] Records across the 64 KiB chunk border read like the same text 
 		REQUIRE(a.size() == 700);
 		CHECK(a == b);
 		CHECK(from_file->get_result()->is_ok());
-		CHECK(Dictionary(a[699])["note"] == "line one\nline two \u00e4 699");
+		CHECK(Dictionary(a[699])["note"] == "line one\nline two " + String::chr(0xE4) + " 699");
 		CHECK(Dictionary(a[699])["name"] == "item & 699");
 		CHECK(Dictionary(a[699])["empty"].get_type() == Variant::DICTIONARY);
 	}

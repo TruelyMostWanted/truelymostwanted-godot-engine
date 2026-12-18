@@ -491,4 +491,97 @@ TEST_CASE("[INI] A Dictionary with a list and a nested Dictionary reads back as 
 	CHECK(Array(named).size() == 2);
 }
 
+// ---- The reader paths that work on the bytes of a line (#913) ----
+
+static void _write_bytes(const String &p_path, const char *p_bytes, int p_length) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer((const uint8_t *)p_bytes, p_length);
+}
+
+TEST_CASE("[INI] Records across the 64 KiB chunk border read like the same text read at once") {
+	const String path = TestUtils::get_temp_path("test_ini_chunk.ini");
+	// Every offset moves the lines over the border; the lines mix plain, quoted, escaped and non-ASCII values.
+	for (int offset = 0; offset < 48; offset++) {
+		String text = "; " + String("x").repeat(offset) + "\n";
+		for (int i = 0; i < 700; i++) {
+			text += vformat("[Items.%d]\nid=%d\nname=\"Item %d\"\nnote = \"say \\\"hi\\\" \\n %d\"\nplain =  text  %d  \numlaut=\"%s %d\"\n[Items.%d/reward]\ngold=%d\n\n", i, i, i, i, i, String::chr(0xE4), i, i, i * 3);
+		}
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<INIReader> from_file = INIReader::open(path);
+		Ref<INIReader> from_text = INIReader::open_text(text);
+		const Array a = from_file->read_records(1000);
+		const Array b = from_text->read_records(1000);
+		REQUIRE(a.size() == 700);
+		CHECK(a == b);
+		CHECK(from_file->get_result()->is_ok());
+		const Dictionary last = a[699];
+		CHECK(last["name"] == "Item 699");
+		CHECK(last["note"] == "say \"hi\" \n 699");
+		CHECK(last["plain"] == "text  699");
+		CHECK(last["umlaut"] == String::chr(0xE4) + " 699");
+		CHECK(Dictionary(last["reward"])["gold"] == "2097");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[INI] An error behind the 64 KiB chunk border keeps its line") {
+	const String path = TestUtils::get_temp_path("test_ini_chunk_error.ini");
+	for (int offset = 0; offset < 8; offset++) {
+		String text = "; " + String("x").repeat(offset) + "\n";
+		int lines = 1;
+		for (int i = 0; i < 2000; i++) {
+			text += vformat("[%d]\nkey=value %d\n", i, i);
+			lines += 2;
+		}
+		text += "this line has no equal sign\n";
+		lines++;
+		const CharString bytes = text.utf8();
+		_write_bytes(path, bytes.get_data(), bytes.length());
+		Ref<INIReader> from_file = INIReader::open(path);
+		Ref<INIReader> from_text = INIReader::open_text(text);
+		from_file->read_records(5000);
+		from_text->read_records(5000);
+		const Ref<DataResult> a = from_file->get_result();
+		const Ref<DataResult> b = from_text->get_result();
+		CHECK(a->get_error() == ERR_PARSE_ERROR);
+		CHECK(a->get_error_line() == lines);
+		CHECK(b->get_error_line() == lines);
+		CHECK(a->get_error_message() == "'key=value' expected.");
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[INI] CR LF, quotes, escapes, repeated keys and odd keys") {
+	Ref<INIReader> reader = INIReader::open_text("[a]\r\nplain = text \r\nquoted=\"x\"\r\nopen=\"x\" tail\r\nempty=\r\nlone=\"\r\nescaped=\"a\\\"b\\\\c\"\r\n1=one\r\nk=1\r\nk=2\r\n");
+	const Array records = reader->read_records(2);
+	const Ref<DataResult> result = reader->get_result();
+	REQUIRE(result->is_ok());
+	REQUIRE(records.size() == 1);
+	const Dictionary a = records[0];
+	CHECK(a["plain"] == "text");
+	CHECK(a["quoted"] == "x");
+	CHECK(a["open"] == "\"x\" tail");
+	CHECK(a["empty"] == "");
+	CHECK(a["lone"] == "\"");
+	CHECK(a["escaped"] == "a\"b\\c");
+	CHECK(a["1"] == "one");
+	CHECK(a["k"] == "2");
+	CHECK(result->get_warnings().size() == 1);
+	CHECK(String(result->get_warnings()[0]).begins_with("Line 10:"));
+}
+
+TEST_CASE("[INI] Invalid UTF-8 in a line reads like Godot reads it") {
+	const String path = TestUtils::get_temp_path("test_ini_utf8.ini");
+	const char bytes[] = "[a]\nv=x\xFF\xC3y\nw=calf\xC3\xA9\n";
+	_write_bytes(path, bytes, sizeof(bytes) - 1);
+	Ref<INIReader> reader = INIReader::open(path);
+	const Array records = reader->read_records(2);
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["v"] == String::utf8("x\xFF\xC3y"));
+	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestINI

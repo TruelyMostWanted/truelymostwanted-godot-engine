@@ -86,6 +86,16 @@ void LineSource::close() {
 }
 
 bool LineSource::read_line(String &r_line, int64_t p_max, bool &r_too_long) {
+	const uint8_t *data_view = nullptr;
+	int64_t view_length = 0;
+	if (!read_line_view(data_view, view_length, p_max, r_too_long)) {
+		return false;
+	}
+	r_line = String::utf8((const char *)data_view, view_length);
+	return true;
+}
+
+bool LineSource::read_line_view(const uint8_t *&r_data, int64_t &r_length, int64_t p_max, bool &r_too_long) {
 	r_too_long = false;
 	if (!open) {
 		return false;
@@ -93,6 +103,9 @@ bool LineSource::read_line(String &r_line, int64_t p_max, bool &r_too_long) {
 	bytes.clear();
 	bool any = false;
 	bool terminated = false;
+	// A line that lies in the chunk is given as it is; one over a chunk border is joined in `bytes`.
+	const uint8_t *direct = nullptr;
+	int64_t direct_length = 0;
 	while (!terminated) {
 		if (position >= length && !_fill()) {
 			break;
@@ -105,28 +118,35 @@ bool LineSource::read_line(String &r_line, int64_t p_max, bool &r_too_long) {
 			r_too_long = true;
 			return false;
 		}
+		position += take + (newline ? 1 : 0);
+		any = true;
+		terminated = newline != nullptr;
+		if (terminated && bytes.is_empty()) {
+			direct = begin;
+			direct_length = take;
+			break;
+		}
 		const uint32_t old_size = bytes.size();
 		bytes.resize(old_size + take);
 		if (take > 0) {
 			memcpy(bytes.ptr() + old_size, begin, take);
 		}
-		position += take + (newline ? 1 : 0);
-		any = true;
-		terminated = newline != nullptr;
 	}
 	if (!any) {
 		return false;
 	}
 	line++;
-	uint32_t start = 0;
-	uint32_t end = bytes.size();
-	if (line == 1 && end >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+	const uint8_t *start_ptr = direct ? direct : bytes.ptr();
+	int64_t start = 0;
+	int64_t end = direct ? direct_length : int64_t(bytes.size());
+	if (line == 1 && end >= 3 && start_ptr[0] == 0xEF && start_ptr[1] == 0xBB && start_ptr[2] == 0xBF) {
 		start = 3;
 	}
-	if (end > start && bytes[end - 1] == '\r') {
+	if (end > start && start_ptr[end - 1] == '\r') {
 		end--;
 	}
-	r_line = String::utf8((const char *)bytes.ptr() + start, end - start);
+	r_data = start_ptr + start;
+	r_length = end - start;
 	return true;
 }
 
