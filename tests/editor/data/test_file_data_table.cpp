@@ -38,8 +38,10 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/pck_package.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/string/localization_catalog.h"
 #include "core/string/text_insertion_values.h"
 #include "editor/data/editor_data_document.h"
@@ -49,6 +51,7 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "editor/data/file_data_tree_dock.h"
 #include "scene/resources/achievement.h"
 #include "scene/resources/achievements.h"
+#include "scene/resources/statistics.h"
 #include "servers/subtitle/subtitle.h"
 #include "tests/test_utils.h"
 
@@ -747,6 +750,40 @@ TEST_CASE("[FileDataTable] A refused key puts the cell back, also behind a waiti
 	CHECK(catalog->get_key_count() == 3);
 }
 
+TEST_CASE("[FileDataTable][CSV][Measure] One cell edit in a sparse CSV of 1 MB (#879)") {
+	const int column_count = 60;
+	String text = "id";
+	for (int column = 1; column < column_count; column++) {
+		text += ",column" + itos(column);
+	}
+	text += "\n";
+	int row_count = 0;
+	while (text.length() < 1024 * 1024) {
+		text += itos(row_count);
+		for (int column = 1; column < column_count; column++) {
+			text += (column + row_count) % 10 == 0 ? ",value" + itos(row_count) : String(",");
+		}
+		text += "\n";
+		row_count++;
+	}
+	Ref<TextFile> file;
+	file.instantiate();
+	file->set_path("res://sparse.csv");
+	file->set_text(text);
+	Ref<FileDataTable> table = open_table(file);
+	REQUIRE(table.is_valid());
+	REQUIRE(table->get_row_count() == row_count);
+	for (int i = 0; i < 2; i++) {
+		const int column = i % 2 == 0 ? 10 : 11; // Row 0: a filled and an empty cell.
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		table->get_table()->set_cell(0, column, "new" + itos(i));
+		table->flush();
+		MESSAGE(vformat("MEASURE sparse CSV (%d chars, %d rows, %d columns), %s cell: %d us", text.length(), row_count, column_count, i % 2 == 0 ? "filled" : "empty", OS::get_singleton()->get_ticks_usec() - start));
+		CHECK(table->take_last_error() == OK);
+	}
+	CHECK(file->get_text() == text.replace_first(",value0,,", ",new0,new1,"));
+}
+
 TEST_CASE("[FileDataTable] Resource catalogs and the other resources with a table") {
 	Ref<ResourceLocalizationCatalog> catalog;
 	catalog.instantiate();
@@ -768,7 +805,12 @@ TEST_CASE("[FileDataTable] Resource catalogs and the other resources with a tabl
 	values.instantiate();
 	Ref<Subtitle> subtitle;
 	subtitle.instantiate();
-	for (const Ref<Resource> &resource : { Ref<Resource>(achievements), Ref<Resource>(values), Ref<Resource>(catalog) }) {
+	Ref<Statistics> statistics;
+	statistics.instantiate();
+	Ref<PCKPackage> package;
+	package.instantiate();
+	REQUIRE(package->add_file_from_buffer("a.txt", Vector<uint8_t>({ 1, 2 })) == OK);
+	for (const Ref<Resource> &resource : { Ref<Resource>(achievements), Ref<Resource>(values), Ref<Resource>(catalog), Ref<Resource>(statistics), Ref<Resource>(package) }) {
 		CHECK(FileDataTablesDock::can_show(resource.ptr()));
 		CHECK(FileDataTablesDock::can_open_automatically(resource.ptr()));
 		CHECK_FALSE(FileDataTreeDock::can_open_automatically(resource.ptr()));
@@ -780,6 +822,21 @@ TEST_CASE("[FileDataTable] Resource catalogs and the other resources with a tabl
 	plain.instantiate();
 	CHECK_FALSE(FileDataTablesDock::can_show(plain.ptr()));
 	CHECK(EditorDataDocument::get_for(plain).is_null());
+
+	Ref<FileDataTable> counters = open_table(statistics);
+	REQUIRE(counters.is_valid());
+	counters->get_table()->add_row(Dictionary({ { "id", "kills" }, { "display_name", "Kills" }, { "value_type", "int" } }));
+	counters->flush();
+	CHECK(counters->take_last_error() == OK);
+	CHECK(Ref<DataTable>(statistics->to_data_table())->get_row_count() == 1);
+	Ref<FileDataTable> files = open_table(package);
+	REQUIRE(files.is_valid());
+	REQUIRE(files->get_row_count() == 1);
+	files->get_table()->set_cell(0, files->find_column("destination_path"), "res://b.txt");
+	files->flush();
+	CHECK(files->take_last_error() == OK);
+	CHECK(package->has_file("b.txt"));
+	CHECK_FALSE(package->has_file("a.txt"));
 
 	// An edit lands in the resource; a refused one says why.
 	Ref<FileDataTable> table = open_table(achievements);

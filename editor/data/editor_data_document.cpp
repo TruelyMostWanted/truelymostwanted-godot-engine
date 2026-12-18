@@ -238,7 +238,15 @@ bool EditorDataDocument::is_text_resource(const Object *p_object) {
 }
 
 bool EditorDataDocument::is_table_resource(const Object *p_object) {
-	return Object::cast_to<Resource>(p_object) && !is_text_resource(p_object) && p_object->has_method(SNAME("to_data_table")) && p_object->has_method(SNAME("set_from_data_table"));
+	if (!Object::cast_to<Resource>(p_object) || is_text_resource(p_object)) {
+		return false;
+	}
+	const ScriptInstance *script = p_object->get_script_instance();
+	if (script && script->is_placeholder()) {
+		// A script that is not @tool does not run in the editor: only the methods of the class itself can be called.
+		return ClassDB::has_method(p_object->get_class_name(), SNAME("to_data_table")) && ClassDB::has_method(p_object->get_class_name(), SNAME("set_from_data_table"));
+	}
+	return p_object->has_method(SNAME("to_data_table")) && p_object->has_method(SNAME("set_from_data_table"));
 }
 
 String EditorDataDocument::get_path_of(const Resource *p_resource) {
@@ -734,9 +742,10 @@ void EditorDataDocument::_filesystem_changed() {
 }
 
 bool EditorDataDocument::is_unsaved() const {
-	if (missing) {
-		return true; // The text is nowhere on disk.
-	}
+	return missing || has_unsaved_edits(); // Missing: the text is nowhere on disk.
+}
+
+bool EditorDataDocument::has_unsaved_edits() const {
 	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	if (undo_redo) {
 		return undo_redo->has_history(history_id) && undo_redo->is_history_unsaved(history_id);
@@ -757,6 +766,31 @@ void EditorDataDocument::mark_saved() {
 	}
 	_update_unsaved();
 	emit_signal(SNAME("saved"));
+}
+
+void EditorDataDocument::mark_unsaved() {
+	EditorUndoRedoManager *undo_redo = test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
+	if (undo_redo) {
+		undo_redo->set_history_as_unsaved(history_id);
+	} else {
+		saved_version = UINT64_MAX; // No step of the history has it.
+	}
+	_update_unsaved();
+}
+
+String EditorDataDocument::get_scene_path_of(const Ref<Resource> &p_resource) {
+	return p_resource.is_valid() && p_resource->get_path().contains("::") ? p_resource->get_path().get_slice("::", 0) : String();
+}
+
+void EditorDataDocument::mark_scene_unsaved(const Ref<Resource> &p_resource) {
+	const String scene_path = get_scene_path_of(p_resource);
+	if (scene_path.is_empty() || !EditorNode::get_singleton()) {
+		return;
+	}
+	const int scene_history = EditorNode::get_editor_data().get_scene_history_id_from_path(scene_path);
+	if (scene_history > 0) {
+		EditorUndoRedoManager::get_singleton()->set_history_as_unsaved(scene_history);
+	}
 }
 
 bool EditorDataDocument::_has_own_path() const {
@@ -890,6 +924,10 @@ int EditorDataDocument::save_all() {
 		}
 	}
 	return saved;
+}
+
+bool EditorDataDocument::loses_edits_on_close() const {
+	return has_unsaved_edits() && _has_own_path(); // A built-in resource keeps its edits in its scene.
 }
 
 PackedStringArray EditorDataDocument::get_unsaved_paths() {

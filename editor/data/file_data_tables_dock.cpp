@@ -362,8 +362,27 @@ static void _commit_action(UndoRedo *p_history) {
 	}
 }
 
-static void _apply_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
+// Whether the table has the shape the step was made on. Else the step is dropped: it would meet another row. The file stays
+// unsaved then, the history no longer tells its state.
+static bool _fits_step(const Ref<FileDataTable> &p_table, uint32_t p_shape) {
+	if (p_table->get_shape_hash() == p_shape) {
+		return true;
+	}
+	const Ref<EditorDataDocument> document = EditorDataDocument::find(p_table->get_resource());
+	if (document.is_valid()) {
+		document->mark_unsaved();
+	}
+	if (EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(TTR("The rows were changed elsewhere: this step no longer fits and was skipped."), EditorToaster::SEVERITY_WARNING);
+	}
+	return false;
+}
+
+static void _apply_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change, uint32_t p_shape) {
 	p_table->flush();
+	if (p_operation->is_applied() || !_fits_step(p_table, p_shape)) {
+		return; // Applied already: its undo was dropped.
+	}
 	String text;
 	const bool exact = EditorDataDocument::splice_text(p_table->get_kept_text(), p_text_change, true, text);
 	if (p_table->get_table()->apply_operation(p_operation) != OK) {
@@ -376,8 +395,11 @@ static void _apply_step(const Ref<FileDataTable> &p_table, const Ref<DataOperati
 }
 
 // Reverts the operation and gives the file its exact text back.
-static void _revert_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change) {
+static void _revert_step(const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, const Array &p_text_change, uint32_t p_shape) {
 	p_table->flush();
+	if (!p_operation->is_applied() || !_fits_step(p_table, p_shape)) {
+		return; // Not applied: its redo was dropped.
+	}
 	String text;
 	// An edit that dropped the text keeps the whole text before it: undo gives it back and clears the notice (#581).
 	const bool dropped = p_text_change.size() == 1;
@@ -407,8 +429,11 @@ static void _set_text_step(const Ref<FileDataTable> &p_table, const String &p_te
 
 // One cell set to an absolute value and text, so that a merged step (MERGE_ENDS keeps the first undo and the last do) needs no
 // state of the steps it replaced. An empty text: the source keeps none. `p_dropped`: the edit dropped the text, undo gives it back.
-static void _set_cell_step(const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped) {
+static void _set_cell_step(const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped, uint32_t p_shape) {
 	p_table->flush();
+	if (!_fits_step(p_table, p_shape)) {
+		return;
+	}
 	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
 	if (p_table->get_table()->apply_operation(operation) != OK) {
 		return;
@@ -493,6 +518,7 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 	}
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
+	const uint32_t shape_before = p_table->get_shape_hash();
 	if (p_do_also.is_valid()) {
 		p_do_also.call();
 	}
@@ -527,8 +553,8 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 		history->add_do_method(p_do_also);
 		history->add_undo_method(p_undo_also);
 	}
-	history->add_do_method(callable_mp_static(&_apply_step).bind(p_table, p_operation, text_change));
-	history->add_undo_method(callable_mp_static(&_revert_step).bind(p_table, p_operation, text_change));
+	history->add_do_method(callable_mp_static(&_apply_step).bind(p_table, p_operation, text_change, shape_before));
+	history->add_undo_method(callable_mp_static(&_revert_step).bind(p_table, p_operation, text_change, p_table->get_shape_hash()));
 	_commit_action(history);
 	last_cell_edit = CellEditKey();
 	return true;
@@ -549,6 +575,7 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	const Variant old_value = p_table->has_cell(p_row, p_column) ? p_table->get_cell(p_row, p_column) : Variant();
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
+	const uint32_t shape_before = p_table->get_shape_hash();
 	if (p_table->get_table()->apply_operation(operation) != OK) {
 		return false;
 	}
@@ -568,10 +595,13 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	// A saved step stays as it was saved: the edit after a save is a step of its own.
 	EditorUndoRedoManager *undo_redo = EditorDataDocument::test_undo_redo ? nullptr : EditorUndoRedoManager::get_singleton();
 	const bool saved = undo_redo && undo_redo->has_history(p_history_id) && !undo_redo->is_history_unsaved(p_history_id);
-	UndoRedo *history = _begin_action(p_history_id, p_name, key == last_cell_edit && !saved ? UndoRedo::MERGE_ENDS : UndoRedo::MERGE_DISABLE);
+	// A new key is a step of its own too: the merged step would not know the shape between the two.
+	const uint32_t shape_after = p_table->get_shape_hash();
+	const bool merges = key == last_cell_edit && !saved && shape_before == shape_after;
+	UndoRedo *history = _begin_action(p_history_id, p_name, merges ? UndoRedo::MERGE_ENDS : UndoRedo::MERGE_DISABLE);
 	ERR_FAIL_NULL_V(history, false);
-	history->add_do_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, p_value, text_after, false));
-	history->add_undo_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, old_value, text_before, dropped));
+	history->add_do_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, p_value, text_after, false, shape_before));
+	history->add_undo_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, old_value, text_before, dropped, shape_after));
 	_commit_action(history);
 	last_cell_edit = key;
 	return true;
@@ -1277,7 +1307,10 @@ void FileDataTablesDock::_file_menu_id_pressed(int p_id) {
 				_queue_update();
 				break;
 			}
-			if (_is_binary_modified(*file)) {
+			if (file->document.is_valid()) {
+				grid->finish_cell_edit(); // An open cell edit may be the only change.
+			}
+			if (_is_binary_modified(*file) || (file->document.is_valid() && file->document->loses_edits_on_close())) {
 				_set_message(TTR("Save or undo the edits of this file before it is closed."));
 				break;
 			}

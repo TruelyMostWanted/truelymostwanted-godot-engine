@@ -1337,7 +1337,9 @@ TEST_CASE("[TimeServer] A removed clock slot is reused and an old timer does not
 	const RID rid = make_timer(3.0);
 	server->timer_set_clock(rid, "first");
 	server->timer_start(rid);
+	ERR_PRINT_OFF; // Warns that the timer moved.
 	server->remove_clock("first");
+	ERR_PRINT_ON;
 	CHECK(server->timer_get_clock(rid) == StringName("game"));
 
 	server->add_clock(make_clock("second", Clock::CLOCK_KIND_SESSION, 100.0));

@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/script_language.h"
 #include "core/object/undo_redo.h"
 #include "core/string/localization_catalog.h"
 #include "editor/data/editor_data_document.h"
@@ -56,6 +57,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/settings/editor_command_palette.h"
 #include "scene/gui/button.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -980,8 +982,204 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Add Locale, Remove Locale and
 	CHECK_FALSE(scope.dock->remove_catalog_column(table->find_column("notes")));
 }
 
+// Presses Close in the menu of the Files list.
+static void press_close(const DockScope &p_scope) {
+	for (const Variant &node : p_scope.dock->find_children("*", "PopupMenu", true, false)) {
+		PopupMenu *menu = Object::cast_to<PopupMenu>(node);
+		if (menu->get_item_count() > 0 && menu->get_item_text(0) == "Show in FileSystem") {
+			menu->emit_signal(SceneStringName(id_pressed), menu->get_item_id(menu->get_item_count() - 1)); // Close.
+			DockScope::flush();
+			return;
+		}
+	}
+	FAIL("The Files menu is missing.");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Close keeps a file with unsaved edits open and says why (#879)") {
+	const String path = TestUtils::get_temp_path("close_catalog.tres");
+	REQUIRE(ResourceSaver::save(make_catalog(), path) == OK);
+	const Ref<TextLocalizationCatalog> catalog = ResourceLoader::load(path);
+	REQUIRE(catalog.is_valid());
+	{
+		DockScope scope(catalog);
+		scope.document()->mark_saved();
+		scope.edit_mode();
+		const Ref<FileDataTable> table = scope.dock->get_shown_table();
+		REQUIRE(table.is_valid());
+		type_cell(scope, 1, table->find_column("de"), U"Zurück");
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table() == table);
+		CHECK_MESSAGE(scope.dock->get_status_text().contains("Save or undo"), scope.dock->get_status_text());
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table().is_null());
+
+		// Deleted on disk, without an edit: it can be closed.
+		scope.dock->edit(catalog);
+		DockScope::flush();
+		scope.document()->mark_saved();
+		DirAccess::remove_absolute(path);
+		CHECK(scope.document()->check_missing());
+		CHECK(scope.document()->is_unsaved());
+		press_close(scope);
+		CHECK(scope.dock->get_shown_table().is_null());
+	}
+
+	// Built into a scene: the scene keeps the edits, and it is the one to mark as unsaved.
+	const Ref<TextLocalizationCatalog> built_in = make_catalog();
+	CHECK(EditorDataDocument::get_scene_path_of(built_in).is_empty());
+	built_in->set_path("res://close_catalog.tscn::1");
+	CHECK(EditorDataDocument::get_scene_path_of(built_in) == "res://close_catalog.tscn");
+	DockScope scope(built_in);
+	scope.document()->mark_saved();
+	scope.edit_mode();
+	type_cell(scope, 1, scope.dock->get_shown_table()->find_column("de"), U"Zurück");
+	CHECK(scope.document()->is_unsaved());
+	CHECK_FALSE(scope.document()->loses_edits_on_close());
+	press_close(scope);
+	CHECK(scope.dock->get_shown_table().is_null());
+	CHECK(built_in->get_text("back", "de", "menu") == U"Zurück");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Undo never meets another row after the catalog changed elsewhere (#879)") {
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	DockScope scope(catalog);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	const int de = table->find_column("de");
+	FileDataTablesDock::edit_insert_row(scope.document()->get_history_id(), table, 1, Dictionary());
+	DockScope::flush();
+	REQUIRE(table->get_row_count() == 5);
+
+	SUBCASE("A text changed: the empty row keeps its place and is undone") {
+		catalog->set_text("hello", "en", "Hi");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 5);
+		CHECK_FALSE(table->has_cell(1, 0));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(table->get_row_count() == 4);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(catalog->get_text("hello", "en") == "Hi");
+	}
+	SUBCASE("One key replaced by another, the same count: the step is dropped") {
+		catalog->remove_key("hello");
+		catalog->set_text("bye", "en", "Bye");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 5);
+		scope.document()->mark_saved();
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(catalog->has_key("back", "menu"));
+		CHECK(catalog->has_key("apple"));
+		CHECK(catalog->has_key("bye"));
+		CHECK(scope.document()->is_unsaved());
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(catalog->get_key_count() == 3);
+		CHECK(table->get_row_count() == 5);
+	}
+	SUBCASE("A cell step does not write into the text of another key") {
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		type_cell(scope, 0, de, "Servus");
+		catalog->remove_key("hello");
+		catalog->set_text("bye", "de", "Ade");
+		DockScope::flush();
+		REQUIRE(table->get_row_count() == 4);
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->get_text("back", "de", "menu").is_empty());
+		CHECK(catalog->get_text("bye", "de") == "Ade");
+	}
+	SUBCASE("A key typed twice is undone step by step") {
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		type_cell(scope, 0, 0, "one");
+		type_cell(scope, 0, 0, "two");
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->has_key("one"));
+		scope.press(FileDataTablesDock::TOOL_UNDO);
+		CHECK(catalog->has_key("hello"));
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		scope.press(FileDataTablesDock::TOOL_REDO);
+		CHECK(catalog->has_key("two"));
+	}
+}
+
+// A table resource like one with a script of the user: its table has no columns.
+class ColumnlessTableResource : public Resource {
+	GDCLASS(ColumnlessTableResource, Resource);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("to_data_table"), &ColumnlessTableResource::to_data_table);
+		ClassDB::bind_method(D_METHOD("set_from_data_table", "table"), &ColumnlessTableResource::set_from_data_table);
+	}
+
+public:
+	int rows = 0;
+
+	Ref<DataTable> to_data_table() const { return memnew(DataTable); }
+	Error set_from_data_table(const Ref<DataTable> &p_table) {
+		rows = p_table->get_row_count();
+		return OK;
+	}
+};
+
+// The instance of a script without @tool in the editor: it names the methods of the script, and none can be called.
+class SleepingScriptInstance : public PlaceHolderScriptInstance {
+public:
+	bool has_method(const StringName &p_method) const override { return true; }
+
+	explicit SleepingScriptInstance(Object *p_owner) :
+			PlaceHolderScriptInstance(nullptr, Ref<Script>(), p_owner) {}
+};
+
+TEST_CASE("[FileDataTablesDock] A resource whose script does not run in the editor is no table (#879)") {
+	Ref<Resource> sleeping;
+	sleeping.instantiate();
+	sleeping->set_script_instance(memnew(SleepingScriptInstance(sleeping.ptr())));
+	REQUIRE(sleeping->has_method("to_data_table"));
+	CHECK_FALSE(EditorDataDocument::is_table_resource(sleeping.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_show(sleeping.ptr()));
+	CHECK_FALSE(FileDataTablesDock::can_open_automatically(sleeping.ptr()));
+
+	// The methods of the class itself still run.
+	const Ref<TextLocalizationCatalog> catalog = make_catalog();
+	catalog->set_script_instance(memnew(SleepingScriptInstance(catalog.ptr())));
+	CHECK(EditorDataDocument::is_table_resource(catalog.ptr()));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A resource table without columns takes a row (#879)") {
+	GDREGISTER_CLASS(ColumnlessTableResource);
+	Ref<ColumnlessTableResource> resource;
+	resource.instantiate();
+	DockScope scope(resource);
+	scope.edit_mode();
+	const Ref<FileDataTable> table = scope.dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_column_count() == 0);
+	FileDataTablesDock::edit_insert_row(scope.document()->get_history_id(), table, 0, Dictionary());
+	DockScope::flush();
+	CHECK(table->get_row_count() == 1);
+	CHECK(resource->rows == 1);
+	scope.press(FileDataTablesDock::TOOL_UNDO);
+	CHECK(table->get_row_count() == 0);
+	CHECK(resource->rows == 0);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A catalog is saved in its own format and reloaded from disk, Save POT writes the template") {
-	for (const String &ending : { String("tres"), String("lcat"), String("csv"), String("json"), String("ini"), String("xml") }) {
+	for (const String &ending : {
+				 String("tres"),
+				 String("lcat"),
+				 String("csv"),
+				 String("json"),
+				 String("ini"),
+				 String("xml"),
+#ifdef MODULE_TOML_ENABLED
+				 String("toml"),
+#endif
+#ifdef MODULE_YAML_ENABLED
+				 String("yaml"),
+#endif
+		 }) {
 		const String path = TestUtils::get_temp_path("tables_dock_catalog." + ending);
 		Ref<TextLocalizationCatalog> catalog = make_catalog();
 		REQUIRE(ResourceSaver::save(catalog, path) == OK);
@@ -1003,6 +1201,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A catalog is saved in its own
 			};
 			type_cell(scope, find_row(table, "back"), table->find_column("de"), U"Zurück");
 			CHECK(EditorDataDocument::get_unsaved_paths().has(path)); // Asked for before quitting.
+			CHECK(EditorDataDocument::must_ask_before_reload(catalog)); // A change on disk never drops the edit silently.
 			CHECK(EditorDataDocument::save_all() == 1);
 			DockScope::flush();
 			CHECK_FALSE(scope.document()->is_unsaved());

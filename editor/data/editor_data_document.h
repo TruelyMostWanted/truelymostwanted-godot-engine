@@ -235,6 +235,15 @@ public:
 	// Script tab and the docks; `unsaved_changed` is emitted when it changes. Whoever wrote the file calls mark_saved(), which
 	// emits `saved`.
 	bool is_unsaved() const;
+	// is_unsaved() without a file that was deleted on disk: steps of the history that are not saved.
+	bool has_unsaved_edits() const;
+	// Whether a dock must not close the file now: its unsaved edits are nowhere else.
+	bool loses_edits_on_close() const;
+	// The file differs from the disk whatever step the history is at: an undo step was dropped.
+	void mark_unsaved();
+	// The scene a built-in resource lies in, else an empty String; an edit of the resource marks that scene as unsaved.
+	static String get_scene_path_of(const Ref<Resource> &p_resource);
+	static void mark_scene_unsaved(const Ref<Resource> &p_resource);
 	void mark_saved();
 	// True while the file is deleted on disk (not through the FileSystem dock, which closes the file): the text stays open as
 	// unsaved, a toast says so once, and saving writes the file again.

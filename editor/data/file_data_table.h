@@ -136,6 +136,7 @@ private:
 	void _load_resource();
 	void _commit_resource();
 	bool _is_waiting_row(const Ref<DataTable> &p_table, int p_row) const;
+	Variant _get_row_identity(const Ref<DataTable> &p_table, int p_row) const;
 	String _check_binary_records(const Array &p_records) const;
 	Error _commit_rows(const Variant &p_data);
 	Error _drop_empty_columns();
@@ -212,6 +213,9 @@ public:
 	bool is_csv() const { return csv; }
 	// The table of a resource, not of a text: see EditorDataDocument::is_table_resource().
 	bool is_resource_table() const;
+	// The columns and rows of a resource table as one number (0 for other files). An undo step runs only on the shape it was made
+	// on: the resource can change elsewhere, and the step would then meet another row.
+	uint32_t get_shape_hash() const;
 	bool is_column_read_only(int p_column) const { return false; }
 	// A nested container in a cell is no value of the row: it is a table of its own, opened from the tree.
 	bool is_cell_read_only(int p_row, int p_column) const;

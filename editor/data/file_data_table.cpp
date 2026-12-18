@@ -592,6 +592,38 @@ bool FileDataTable::_is_waiting_row(const Ref<DataTable> &p_table, int p_row) co
 	return true;
 }
 
+// What tells a row from the others: of a catalog the key, the context and the plural form, else the key column, else all cells.
+Variant FileDataTable::_get_row_identity(const Ref<DataTable> &p_table, int p_row) const {
+	PackedStringArray names;
+	if (Object::cast_to<LocalizationCatalog>(resource.ptr())) {
+		names = { "key", "context", "plural", "type" };
+	} else if (!p_table->get_key_column().is_empty()) {
+		names.push_back(p_table->get_key_column());
+	} else {
+		return p_table->get_row(p_row);
+	}
+	Array identity;
+	for (const String &name : names) {
+		const int column = p_table->find_column(name);
+		identity.push_back(column != -1 && p_table->has_cell(p_row, column) ? p_table->get_cell(p_row, column) : Variant());
+	}
+	return identity;
+}
+
+uint32_t FileDataTable::get_shape_hash() const {
+	if (!is_resource_table()) {
+		return 0;
+	}
+	Array shape;
+	for (int column = 0; column < table->get_column_count(); column++) {
+		shape.push_back(String(table->get_column_name(column)));
+	}
+	for (int row = 0; row < table->get_row_count(); row++) {
+		shape.push_back(_get_row_identity(table, row));
+	}
+	return shape.hash();
+}
+
 void FileDataTable::_load_resource() {
 	TypedArray<Dictionary> rows;
 	Ref<DataLayout> columns;
@@ -610,17 +642,34 @@ void FileDataTable::_load_resource() {
 		rows = source->get_rows();
 		columns = source->get_layout();
 		int waiting = 0;
+		Array source_ids;
 		for (int row = 0; row < source->get_row_count(); row++) {
 			waiting += _is_waiting_row(source, row) ? 1 : 0;
+			source_ids.push_back(_get_row_identity(source, row));
 		}
+		Array table_ids;
+		LocalVector<int> own_rows; // The waiting rows the resource does not know.
 		for (int row = 0; row < row_count; row++) {
 			if (_is_waiting_row(table, row) && --waiting < 0) {
-				rows.push_back(table->get_row(row));
+				own_rows.push_back(row);
+			} else {
+				table_ids.push_back(_get_row_identity(table, row));
 			}
+		}
+		// Between the same rows they keep their place, else they go to the end.
+		const bool same_rows = source_ids == table_ids;
+		for (const int row : own_rows) {
+			rows.insert(same_rows ? row : rows.size(), table->get_row(row));
 		}
 	}
 	table->clear_rows();
-	table->set_layout(columns.is_valid() ? Ref<DataLayout>(columns->duplicate(true)) : columns);
+	Ref<DataLayout> own_columns; // A table without columns may have no layout.
+	if (columns.is_valid()) {
+		own_columns = columns->duplicate(true);
+	} else {
+		own_columns.instantiate();
+	}
+	table->set_layout(own_columns);
 	table->set_rows(rows);
 	taken_rows = table->get_rows();
 	taken_layout = columns;
@@ -659,7 +708,8 @@ void FileDataTable::_commit_resource() {
 		}
 	}
 	taken_rows = table->get_rows();
-	taken_layout = table->get_layout()->duplicate(true);
+	taken_layout = table->get_layout().is_valid() ? Ref<DataLayout>(table->get_layout()->duplicate(true)) : Ref<DataLayout>();
+	EditorDataDocument::mark_scene_unsaved(resource);
 }
 
 void FileDataTable::_load() {
@@ -1025,8 +1075,9 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 	const Array keys = keyed ? Dictionary(p_data).keys() : Array();
 	for (int row = 0; row < table->get_row_count(); row++) {
 		Dictionary record = keyed ? Dictionary(Dictionary(p_data)[keys[row]]) : Dictionary(Array(p_data)[row]);
-		if (csv) {
-			// An empty cell keeps its place in the line, so the columns of the file keep their order.
+		if (csv && (row == 0 || record.is_empty())) {
+			// The first record gives the columns and their order: it holds its empty cells too. The others need none, an edit
+			// for each empty cell of the file would take seconds (#879).
 			Dictionary line;
 			for (int column = 0; column < table->get_column_count(); column++) {
 				const String name = table->get_column_name(column);
