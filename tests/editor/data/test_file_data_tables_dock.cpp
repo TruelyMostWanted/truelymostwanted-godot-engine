@@ -982,11 +982,11 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Add Locale, Remove Locale and
 	CHECK_FALSE(scope.dock->remove_catalog_column(table->find_column("notes")));
 }
 
-// Presses Close in the menu of the Files list.
+// Presses Close in the menu of the Files list. Its text is translated when an earlier test set the editor language.
 static void press_close(const DockScope &p_scope) {
 	for (const Variant &node : p_scope.dock->find_children("*", "PopupMenu", true, false)) {
 		PopupMenu *menu = Object::cast_to<PopupMenu>(node);
-		if (menu->get_item_count() > 0 && menu->get_item_text(0) == "Show in FileSystem") {
+		if (menu->get_item_count() > 0 && menu->get_item_text(0) == TTR("Show in FileSystem")) {
 			menu->emit_signal(SceneStringName(id_pressed), menu->get_item_id(menu->get_item_count() - 1)); // Close.
 			DockScope::flush();
 			return;
