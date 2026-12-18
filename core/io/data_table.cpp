@@ -933,13 +933,19 @@ void DataTable::append_batch(const DataTableRowBatch &p_batch, const LocalVector
 	const int at = get_row_count();
 	const int count = p_batch.rows;
 	_insert_rows(at, count);
+	// Two columns of a file can be one column of the table (a name twice, an empty name): the cells of the later one go over
+	// those of the first, cell by cell.
+	LocalVector<uint8_t> filled;
+	filled.resize_initialized(get_column_count());
 	Variant typed;
 	for (uint32_t i = 0; i < p_columns.size(); i++) {
 		ERR_CONTINUE(p_columns[i] < 0 || p_columns[i] >= get_column_count());
+		const bool first = !filled[p_columns[i]];
+		filled[p_columns[i]] = 1;
 		Column &column = columns[p_columns[i]];
 		const DataTableRowBatch::Cells &cells = p_batch.columns[i];
 		const uint8_t *present = cells.present.ptr();
-		if (!cells.is_typed() || cells.type != column.type) {
+		if (!first || !cells.is_typed() || cells.type != column.type) {
 			for (int row = 0; row < count; row++) {
 				if (present[row] && _data_table_convert(column.type, cells.get(row), typed)) {
 					_set_cell(at + row, p_columns[i], typed);

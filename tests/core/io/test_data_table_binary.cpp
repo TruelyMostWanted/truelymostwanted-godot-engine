@@ -993,4 +993,30 @@ TEST_CASE("[DataTableReader] Typed cells of a .gdtable file give the same table 
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[DataTableReader] A column name twice in a .gdtable file: both columns go into one, the last cell wins") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "ab", Variant::INT }, { "cd", Variant::INT } });
+	table->add_rows({ Dictionary{ { "ab", 1 }, { "cd", 2 } }, Dictionary{ { "ab", 5 } } });
+	PackedByteArray bytes = to_bytes(table);
+	int renamed = 0;
+	for (int i = 4; i + 1 < bytes.size(); i++) {
+		if (bytes[i] == 'c' && bytes[i + 1] == 'd' && bytes[i - 4] == 2) {
+			bytes.set(i, 'a');
+			bytes.set(i + 1, 'b');
+			renamed++;
+		}
+	}
+	REQUIRE(renamed == 1);
+	const TempFile file("name_twice.gdtable");
+	REQUIRE(write_file("name_twice.gdtable", bytes) == file.path);
+	const Ref<DataTable> back = TestDataTableFiles::read_table_both_ways(file.path, 10);
+	REQUIRE(back->get_row_count() == 2);
+	CHECK(back->get_column_count() == 1);
+	CHECK(back->get_cell(0, 0) == Variant(2));
+	CHECK(back->get_cell(1, 0) == Variant(5));
+	back->add_row();
+	CHECK_FALSE(back->has_cell(2, 0));
+}
+
 } // namespace TestDataTableBinary
