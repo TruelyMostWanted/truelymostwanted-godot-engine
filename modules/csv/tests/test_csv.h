@@ -540,8 +540,7 @@ TEST_CASE("[CSV] Records across the 64 KiB chunk border read as written") {
 		Array expected;
 		for (int i = 0; i < 1500; i++) {
 			// A plain cell, a quoted one, one with a doubled quote, one with a line break, an empty one and a non-ASCII one.
-			text += vformat("%d,%s,\"say \"\"hi\"\" %d\",,\"a\\nb\"\r\n", i, String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i), i);
-			text = text.replace("a\\nb", "a\nb");
+			text += vformat("%d,%s,\"say \"\"hi\"\" %d\",,\"a\nb\"\r\n", i, String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i), i);
 			Dictionary record;
 			record["id"] = itos(i);
 			record["name"] = String("n").repeat(offset % 7) + String::chr(0xE4) + itos(i);

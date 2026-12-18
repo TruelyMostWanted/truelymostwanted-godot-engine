@@ -593,9 +593,6 @@ bool XMLReader::_read_content(const String &p_name, const NameEntry *p_entry, co
 		if (names.is_empty() && !direct) {
 			// The first child decides: a name other than the list entry name can never end as a list.
 			direct = no_attributes && child_name != record_name;
-			if (direct) {
-				direct_result = Dictionary();
-			}
 		}
 		if (direct) {
 			const int before = direct_result.size();

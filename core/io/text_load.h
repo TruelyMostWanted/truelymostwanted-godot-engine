@@ -37,7 +37,7 @@
 // Reading a whole text file for the readers that parse a String (YAML, TOML). Internal, not bound.
 namespace TextLoad {
 
-// The text of a file from its start, as FileAccess::get_as_text() gives it. A file of ASCII without NUL (nearly every data
+// The text of a file just opened, as FileAccess::get_as_text() gives it. A file of ASCII without NUL (nearly every data
 // file) is widened byte by byte; any other file goes through the UTF-8 decoder as before.
 inline String file_as_text(const Ref<FileAccess> &p_file) {
 	const uint64_t length = p_file->get_length();
