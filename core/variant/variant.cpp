@@ -192,6 +192,9 @@ String Variant::get_type_name(Variant::Type p_type) {
 		case PACKED_VECTOR4_ARRAY: {
 			return "PackedVector4Array";
 		}
+		case TIME_SPAN: {
+			return "TimeSpan";
+		}
 		default: {
 		}
 	}
@@ -1030,6 +1033,9 @@ bool Variant::is_zero() const {
 		case PACKED_VECTOR4_ARRAY: {
 			return PackedArrayRef<Vector4>::get_array(_data.packed_array).is_empty();
 		}
+		case TIME_SPAN: {
+			return *reinterpret_cast<const TimeSpan *>(_data._mem) == TimeSpan();
+		}
 		default: {
 		}
 	}
@@ -1326,6 +1332,9 @@ void Variant::reference(const Variant &p_variant) {
 				_data.packed_array = PackedArrayRef<Vector4>::create();
 			}
 		} break;
+		case TIME_SPAN: {
+			memnew_placement(_data._mem, TimeSpan(*reinterpret_cast<const TimeSpan *>(p_variant._data._mem)));
+		} break;
 		default: {
 		}
 	}
@@ -1368,6 +1377,9 @@ void Variant::zero() {
 			break;
 		case VECTOR4I:
 			*reinterpret_cast<Vector4i *>(_data._mem) = Vector4i();
+			break;
+		case TIME_SPAN:
+			*reinterpret_cast<TimeSpan *>(_data._mem) = TimeSpan();
 			break;
 		case PLANE:
 			*reinterpret_cast<Plane *>(_data._mem) = Plane();
@@ -1497,7 +1509,7 @@ void Variant::_clear_internal() {
 		} break;
 		default: {
 			// Not needed, there is no point. The following do not allocate memory:
-			// VECTOR2, VECTOR3, VECTOR4, RECT2, PLANE, QUATERNION, COLOR.
+			// VECTOR2, VECTOR3, VECTOR4, RECT2, PLANE, QUATERNION, COLOR, TIME_SPAN.
 		}
 	}
 }
@@ -1712,6 +1724,9 @@ String Variant::stringify(int p_recursion_count) const {
 		}
 		case PACKED_VECTOR4_ARRAY: {
 			return stringify_vector(operator PackedVector4Array(), p_recursion_count);
+		}
+		case TIME_SPAN: {
+			return String(operator TimeSpan());
 		}
 		case PACKED_STRING_ARRAY: {
 			return stringify_vector(operator PackedStringArray(), p_recursion_count);
@@ -2242,6 +2257,14 @@ Variant::operator PackedVector4Array() const {
 	}
 }
 
+Variant::operator TimeSpan() const {
+	if (type == TIME_SPAN) {
+		return *reinterpret_cast<const TimeSpan *>(_data._mem);
+	} else {
+		return TimeSpan();
+	}
+}
+
 /* helpers */
 
 Variant::operator Vector<::RID>() const {
@@ -2622,6 +2645,12 @@ Variant::Variant(const PackedVector4Array &p_vector4_array) :
 	_data.packed_array = PackedArrayRef<Vector4>::create(p_vector4_array);
 }
 
+Variant::Variant(const TimeSpan &p_time_span) :
+		type(TIME_SPAN) {
+	memnew_placement(_data._mem, TimeSpan(p_time_span));
+	static_assert(sizeof(TimeSpan) <= sizeof(_data._mem));
+}
+
 /* helpers */
 Variant::Variant(const Vector<::RID> &p_array) :
 		type(ARRAY) {
@@ -2820,6 +2849,9 @@ void Variant::operator=(const Variant &p_variant) {
 		} break;
 		case PACKED_VECTOR4_ARRAY: {
 			_data.packed_array = PackedArrayRef<Vector4>::reference_from(_data.packed_array, p_variant._data.packed_array);
+		} break;
+		case TIME_SPAN: {
+			*reinterpret_cast<TimeSpan *>(_data._mem) = *reinterpret_cast<const TimeSpan *>(p_variant._data._mem);
 		} break;
 		default: {
 		}
@@ -3161,6 +3193,9 @@ uint32_t Variant::recursive_hash(int p_recursion_count) const {
 
 			return hash;
 		} break;
+		case TIME_SPAN: {
+			return HashMapHasherDefault::hash(reinterpret_cast<const TimeSpan *>(_data._mem)->total_microseconds);
+		} break;
 		default: {
 		}
 	}
@@ -3379,6 +3414,10 @@ bool Variant::hash_compare(const Variant &p_variant, int p_recursion_count, bool
 
 		case PACKED_VECTOR4_ARRAY: {
 			hash_compare_packed_array(_data.packed_array, p_variant._data.packed_array, Vector4, hash_compare_vector4);
+		} break;
+
+		case TIME_SPAN: {
+			return *reinterpret_cast<const TimeSpan *>(_data._mem) == *reinterpret_cast<const TimeSpan *>(p_variant._data._mem);
 		} break;
 
 		default:

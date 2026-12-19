@@ -356,3 +356,82 @@ SETGET_NUMBER_STRUCT_FUNC(Color, double, v, set_v, get_v)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_h, set_ok_hsl_h, get_ok_hsl_h)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_s, set_ok_hsl_s, get_ok_hsl_s)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_l, set_ok_hsl_l, get_ok_hsl_l)
+
+// The fraction of a float is cut off, as with the integer vectors.
+#define SETGET_TIME_SPAN_PART(m_member, m_unit) \
+	struct VariantSetGet_TimeSpan_##m_member { \
+		static void get(const Variant *p_base, Variant *r_member) { \
+			VariantTypeAdjust<int64_t>::adjust(r_member); \
+			VariantInternalAccessor<int64_t>::get(r_member) = VariantInternalAccessor<TimeSpan>::get(p_base).get_##m_member(); \
+		} \
+		static inline void validated_get(const Variant *p_base, Variant *r_member) { \
+			VariantInternalAccessor<int64_t>::get(r_member) = VariantInternalAccessor<TimeSpan>::get(p_base).get_##m_member(); \
+		} \
+		static void ptr_get(const void *p_base, void *r_member) { \
+			PtrToArg<int64_t>::encode(PtrToArg<TimeSpan>::convert(p_base).get_##m_member(), r_member); \
+		} \
+		static void set(Variant *r_base, const Variant *p_value, bool &r_valid) { \
+			TimeSpan &span = VariantInternalAccessor<TimeSpan>::get(r_base); \
+			r_valid = true; \
+			if (p_value->get_type() == Variant::FLOAT) { \
+				span.set_part_float(span.get_##m_member(), m_unit, VariantInternalAccessor<double>::get(p_value)); \
+			} else if (p_value->get_type() == Variant::INT) { \
+				span.set_##m_member(VariantInternalAccessor<int64_t>::get(p_value)); \
+			} else { \
+				r_valid = false; \
+			} \
+		} \
+		static inline void validated_set(Variant *r_base, const Variant *p_value) { \
+			VariantInternalAccessor<TimeSpan>::get(r_base).set_##m_member(VariantInternalAccessor<int64_t>::get(p_value)); \
+		} \
+		static void ptr_set(void *r_base, const void *p_member) { \
+			TimeSpan span = PtrToArg<TimeSpan>::convert(r_base); \
+			span.set_##m_member(PtrToArg<int64_t>::convert(p_member)); \
+			PtrToArg<TimeSpan>::encode(span, r_base); \
+		} \
+		static Variant::Type get_type() { \
+			return GetTypeInfo<int64_t>::VARIANT_TYPE; \
+		} \
+	};
+
+// Read-only: setting it prints an error and changes nothing, so the script goes on.
+#define SETGET_TIME_SPAN_TOTAL(m_member_type, m_member) \
+	struct VariantSetGet_TimeSpan_##m_member { \
+		static void get(const Variant *p_base, Variant *r_member) { \
+			VariantTypeAdjust<m_member_type>::adjust(r_member); \
+			VariantInternalAccessor<m_member_type>::get(r_member) = VariantInternalAccessor<TimeSpan>::get(p_base).get_##m_member(); \
+		} \
+		static inline void validated_get(const Variant *p_base, Variant *r_member) { \
+			VariantInternalAccessor<m_member_type>::get(r_member) = VariantInternalAccessor<TimeSpan>::get(p_base).get_##m_member(); \
+		} \
+		static void ptr_get(const void *p_base, void *r_member) { \
+			PtrToArg<m_member_type>::encode(PtrToArg<TimeSpan>::convert(p_base).get_##m_member(), r_member); \
+		} \
+		static void set(Variant *r_base, const Variant *p_value, bool &r_valid) { \
+			r_valid = true; \
+			validated_set(r_base, p_value); \
+		} \
+		static inline void validated_set(Variant *r_base, const Variant *p_value) { \
+			ERR_PRINT("\"" #m_member "\" of a TimeSpan is read-only. Set a part, such as \"hours\", or create a new duration."); \
+		} \
+		static void ptr_set(void *r_base, const void *p_member) { \
+			validated_set(nullptr, nullptr); \
+		} \
+		static Variant::Type get_type() { \
+			return GetTypeInfo<m_member_type>::VARIANT_TYPE; \
+		} \
+	};
+
+SETGET_TIME_SPAN_PART(days, TimeSpan::USEC_PER_DAY)
+SETGET_TIME_SPAN_PART(hours, TimeSpan::USEC_PER_HOUR)
+SETGET_TIME_SPAN_PART(minutes, TimeSpan::USEC_PER_MINUTE)
+SETGET_TIME_SPAN_PART(seconds, TimeSpan::USEC_PER_SECOND)
+SETGET_TIME_SPAN_PART(milliseconds, TimeSpan::USEC_PER_MSEC)
+SETGET_TIME_SPAN_PART(microseconds, 1)
+
+SETGET_TIME_SPAN_TOTAL(double, total_days)
+SETGET_TIME_SPAN_TOTAL(double, total_hours)
+SETGET_TIME_SPAN_TOTAL(double, total_minutes)
+SETGET_TIME_SPAN_TOTAL(double, total_seconds)
+SETGET_TIME_SPAN_TOTAL(double, total_milliseconds)
+SETGET_TIME_SPAN_TOTAL(int64_t, total_microseconds)

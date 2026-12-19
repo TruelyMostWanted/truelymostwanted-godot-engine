@@ -218,6 +218,9 @@ public:
 	_FORCE_INLINE_ static PackedVector4Array *get_vector4_array(Variant *p_variant) { return &static_cast<Variant::PackedArrayRef<Vector4> *>(p_variant->_data.packed_array)->array; }
 	_FORCE_INLINE_ static const PackedVector4Array *get_vector4_array(const Variant *p_variant) { return &static_cast<const Variant::PackedArrayRef<Vector4> *>(p_variant->_data.packed_array)->array; }
 
+	_FORCE_INLINE_ static TimeSpan *get_time_span(Variant *p_variant) { return reinterpret_cast<TimeSpan *>(p_variant->_data._mem); }
+	_FORCE_INLINE_ static const TimeSpan *get_time_span(const Variant *p_variant) { return reinterpret_cast<const TimeSpan *>(p_variant->_data._mem); }
+
 	_FORCE_INLINE_ static Object **get_object(Variant *p_variant) { return (Object **)&p_variant->_get_obj().obj; }
 	_FORCE_INLINE_ static const Object **get_object(const Variant *p_variant) { return (const Object **)&p_variant->_get_obj().obj; }
 
@@ -458,6 +461,8 @@ public:
 				return get_color_array(p_variant);
 			case Variant::PACKED_VECTOR4_ARRAY:
 				return get_vector4_array(p_variant);
+			case Variant::TIME_SPAN:
+				return get_time_span(p_variant);
 			case Variant::OBJECT:
 				return get_object(p_variant);
 			case Variant::VARIANT_MAX:
@@ -544,6 +549,8 @@ public:
 				return get_color_array(p_variant);
 			case Variant::PACKED_VECTOR4_ARRAY:
 				return get_vector4_array(p_variant);
+			case Variant::TIME_SPAN:
+				return get_time_span(p_variant);
 			case Variant::OBJECT:
 				return get_object(p_variant);
 			case Variant::VARIANT_MAX:
@@ -811,6 +818,9 @@ struct VariantInternalAccessor<PackedColorArray> : _VariantInternalAccessorPacke
 template <>
 struct VariantInternalAccessor<PackedVector4Array> : _VariantInternalAccessorPackedArrayRef<Vector4> {};
 
+template <>
+struct VariantInternalAccessor<TimeSpan> : _VariantInternalAccessorLocal<TimeSpan> {};
+
 template <typename T, typename = std::void_t<>>
 struct IsVariantType : std::false_type {};
 
@@ -952,13 +962,13 @@ struct VariantDefaultInitializer<T, std::enable_if_t<IsVariantTypeT<T>>> {
 template <typename T>
 struct VariantTypeChanger {
 	static _FORCE_INLINE_ void change(Variant *r_variant) {
-		if (r_variant->get_type() != GetTypeInfo<T>::VARIANT_TYPE || GetTypeInfo<T>::VARIANT_TYPE >= Variant::PACKED_BYTE_ARRAY) { //second condition removed by optimizer
+		if (r_variant->get_type() != GetTypeInfo<T>::VARIANT_TYPE || (GetTypeInfo<T>::VARIANT_TYPE >= Variant::PACKED_BYTE_ARRAY && GetTypeInfo<T>::VARIANT_TYPE <= Variant::PACKED_VECTOR4_ARRAY)) { //second condition removed by optimizer
 			VariantInternal::clear(r_variant);
 			VariantInitializer<T>::init(r_variant);
 		}
 	}
 	static _FORCE_INLINE_ void change_and_reset(Variant *r_variant) {
-		if (r_variant->get_type() != GetTypeInfo<T>::VARIANT_TYPE || GetTypeInfo<T>::VARIANT_TYPE >= Variant::PACKED_BYTE_ARRAY) { //second condition removed by optimizer
+		if (r_variant->get_type() != GetTypeInfo<T>::VARIANT_TYPE || (GetTypeInfo<T>::VARIANT_TYPE >= Variant::PACKED_BYTE_ARRAY && GetTypeInfo<T>::VARIANT_TYPE <= Variant::PACKED_VECTOR4_ARRAY)) { //second condition removed by optimizer
 			VariantInternal::clear(r_variant);
 			VariantInitializer<T>::init(r_variant);
 		} else {

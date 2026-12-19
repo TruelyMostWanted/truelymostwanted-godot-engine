@@ -253,6 +253,10 @@ void Variant::_register_variant_constructors() {
 	add_constructor<VariantConstructNoArgs<PackedVector4Array>>(sarray());
 	add_constructor<VariantConstructor<PackedVector4Array, PackedVector4Array>>(sarray("from"));
 	add_constructor<VariantConstructorFromArray<PackedVector4Array>>(sarray("from"));
+
+	add_constructor<VariantConstructNoArgs<TimeSpan>>(sarray());
+	add_constructor<VariantConstructor<TimeSpan, TimeSpan>>(sarray("from"));
+	add_constructor<VariantConstructor<TimeSpan, int64_t, int64_t, int64_t, int64_t, double>>(sarray("days", "hours", "minutes", "seconds", "milliseconds"));
 }
 
 void Variant::_unregister_variant_constructors() {

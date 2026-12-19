@@ -321,7 +321,7 @@ TEST_CASE("[SQLiteSerializer] Every variable type gets its declared column type"
 
 TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is declared TEXT array") {
 	DataMapper::Settings settings;
-	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type < Variant::VARIANT_MAX; type++) {
+	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type <= Variant::PACKED_VECTOR4_ARRAY; type++) {
 		const String declared = SQLiteSerializer::get_declared_type(Variant::Type(type), DataLayoutColumn::KIND_NONE, false, settings);
 		CHECK_MESSAGE(SQLiteColumn::get_affinity_for_type(declared) == SQLiteColumn::AFFINITY_TEXT, declared);
 	}

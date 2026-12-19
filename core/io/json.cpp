@@ -985,6 +985,7 @@ Variant JSON::_from_native(const Variant &p_variant, bool p_full_objects, int p_
 			RETURN_ARGS;
 		} break;
 
+		case Variant::TIME_SPAN: // Not yet.
 		case Variant::VARIANT_MAX: {
 			// Nothing to do.
 		} break;
@@ -1436,6 +1437,7 @@ Variant JSON::_to_native(const Variant &p_json, bool p_allow_objects, int p_dept
 					return arr;
 				} break;
 
+				case Variant::TIME_SPAN: // Not yet.
 				case Variant::VARIANT_MAX: {
 					// Nothing to do.
 				} break;

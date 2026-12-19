@@ -42,6 +42,7 @@
 #include "core/math/quaternion.h"
 #include "core/math/rect2.h"
 #include "core/math/rect2i.h"
+#include "core/math/time_span.h"
 #include "core/math/transform_2d.h"
 #include "core/math/transform_3d.h"
 #include "core/math/vector2.h"
@@ -142,6 +143,9 @@ public:
 		PACKED_VECTOR3_ARRAY,
 		PACKED_COLOR_ARRAY,
 		PACKED_VECTOR4_ARRAY,
+
+		// misc types, added by this fork
+		TIME_SPAN,
 
 		VARIANT_MAX
 	};
@@ -314,6 +318,8 @@ private:
 		true, //PACKED_VECTOR3_ARRAY,
 		true, //PACKED_COLOR_ARRAY,
 		true, //PACKED_VECTOR4_ARRAY,
+
+		false, //TIME_SPAN,
 	};
 
 	_FORCE_INLINE_ void clear() {
@@ -400,7 +406,7 @@ public:
 		return type == STRING || type == STRING_NAME;
 	}
 	_FORCE_INLINE_ bool is_array() const {
-		return type >= ARRAY;
+		return type >= ARRAY && type <= PACKED_VECTOR4_ARRAY;
 	}
 	bool is_shared() const;
 	bool is_zero() const;
@@ -475,6 +481,8 @@ public:
 	operator PackedColorArray() const;
 	operator PackedVector4Array() const;
 
+	operator TimeSpan() const;
+
 	operator Vector<::RID>() const;
 	operator Vector<Plane>() const;
 	operator Vector<Face3>() const;
@@ -546,6 +554,7 @@ public:
 	Variant(const PackedVector3Array &p_vector3_array);
 	Variant(const PackedColorArray &p_color_array);
 	Variant(const PackedVector4Array &p_vector4_array);
+	Variant(const TimeSpan &p_time_span);
 
 	Variant(const Vector<::RID> &p_array); // helper
 	Variant(const Vector<Plane> &p_array); // helper

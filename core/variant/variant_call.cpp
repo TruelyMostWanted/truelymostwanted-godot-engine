@@ -3074,6 +3074,30 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(PackedVector4Array, rfind, sarray("value", "from"), varray(-1));
 	bind_method(PackedVector4Array, count, sarray("value"), varray());
 	bind_method(PackedVector4Array, erase, sarray("value"), varray());
+
+	/* TimeSpan */
+
+	bind_static_method(TimeSpan, from_days, sarray("days"), varray());
+	bind_static_method(TimeSpan, from_hours, sarray("hours"), varray());
+	bind_static_method(TimeSpan, from_minutes, sarray("minutes"), varray());
+	bind_static_method(TimeSpan, from_seconds, sarray("seconds"), varray());
+	bind_static_method(TimeSpan, from_milliseconds, sarray("milliseconds"), varray());
+	bind_static_method(TimeSpan, from_microseconds, sarray("microseconds"), varray());
+	bind_static_method(TimeSpan, from_text, sarray("text"), varray());
+	bind_method(TimeSpan, add_days, sarray("days"), varray());
+	bind_method(TimeSpan, add_hours, sarray("hours"), varray());
+	bind_method(TimeSpan, add_minutes, sarray("minutes"), varray());
+	bind_method(TimeSpan, add_seconds, sarray("seconds"), varray());
+	bind_method(TimeSpan, add_milliseconds, sarray("milliseconds"), varray());
+	bind_method(TimeSpan, add_microseconds, sarray("microseconds"), varray());
+	bind_method(TimeSpan, subtract_days, sarray("days"), varray());
+	bind_method(TimeSpan, subtract_hours, sarray("hours"), varray());
+	bind_method(TimeSpan, subtract_minutes, sarray("minutes"), varray());
+	bind_method(TimeSpan, subtract_seconds, sarray("seconds"), varray());
+	bind_method(TimeSpan, subtract_milliseconds, sarray("milliseconds"), varray());
+	bind_method(TimeSpan, subtract_microseconds, sarray("microseconds"), varray());
+	bind_method(TimeSpan, format, sarray("format"), varray());
+	bind_method(TimeSpan, to_text, sarray(), varray());
 }
 
 #undef BIND_PACKED_CAPACITY

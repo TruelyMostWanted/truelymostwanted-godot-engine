@@ -1,0 +1,21 @@
+GDTEST_RUNTIME_ERROR
+>> ERROR: "total_minutes" of a TimeSpan is read-only. Set a part, such as "hours", or create a new duration.
+>> ERROR: "total_microseconds" of a TimeSpan is read-only. Set a part, such as "hours", or create a new duration.
+>> ERROR: "total_hours" of a TimeSpan is read-only. Set a part, such as "hours", or create a new duration.
+01:30:00 01:30:00
+>> ERROR: Condition "p_value < 0.0" is true.
+>>   Only a positive number can be added to or subtracted from a duration.
+>> ERROR: Condition "Math::is_nan(p_value)" is true.
+>>   A part of a duration cannot be NAN.
+01:30:00 01:30:00
+>> ERROR: Condition "Math::is_nan(p_value)" is true. Returning: TimeSpan()
+>>   A duration cannot be created from NAN.
+00:00:00
+>> ERROR: Condition "!_format_length(_get_length(*this), p_format, text)" is true. Returning: to_text()
+>>   "hh:xx" is not a format for a duration. Use the letters d, h, m, s, f and F, and put other text in quotes.
+01:30:00
+>> ERROR: Condition "!_parse_text(p_text.strip_edges(), negative, days, rest)" is true. Returning: TimeSpan()
+>>   "4 hours" is not a duration. The form is [-][days.]hours:minutes:seconds[.fraction], such as "04:00:00".
+00:00:00
+>> ERROR: The duration is out of range, it stays at the largest value.
+106751991.04:00:54.775807

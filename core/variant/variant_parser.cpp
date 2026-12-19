@@ -2349,6 +2349,12 @@ Error VariantWriter::write(const Variant &p_variant, StoreStringFunc p_store_str
 
 			p_store_string_func(p_store_string_ud, ")");
 		} break;
+		case Variant::TIME_SPAN: {
+			const TimeSpan v = p_variant;
+			const int64_t rest = v.total_microseconds % TimeSpan::USEC_PER_SECOND;
+			const String milliseconds = v.get_microseconds() == 0 ? itos(v.get_milliseconds()) : String::num(double(rest) / double(TimeSpan::USEC_PER_MSEC), 3);
+			p_store_string_func(p_store_string_ud, "TimeSpan(" + itos(v.get_days()) + ", " + itos(v.get_hours()) + ", " + itos(v.get_minutes()) + ", " + itos(v.get_seconds()) + ", " + milliseconds + ")");
+		} break;
 
 		default: {
 			ERR_PRINT("Unknown variant type");
