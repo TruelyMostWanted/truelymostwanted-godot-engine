@@ -1,5 +1,5 @@
 name: Research
-description: "Facts first: what exists, gaps, comparisons. No design."
+description: "What exists already for the idea of the brainstorm? No design."
 title: "RESEARCH ✒️ Research "
 labels: ["type: research"]
 body:
@@ -14,7 +14,7 @@ body:
     id: question
     attributes:
       label: "Which question must the research answer?"
-      description: "One or two lines. What will be decided with the answer."
+      description: "Does the feature exist already? Link the brainstorm. Exists: the feature closes. Parts exist: they go into the concept."
     validations:
       required: true
 

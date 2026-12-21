@@ -1,6 +1,6 @@
 name: Code review
-description: "Review of the code against chapter 1: concept, data model, contract, test plan."
-title: "REVIEW 📝 Review "
+description: "Review of the code against phase 1: requirements, concept, data model, contract."
+title: "REVIEW CODE 📝 Review "
 labels: ["type: review"]
 body:
   - type: markdown
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:
@@ -35,7 +35,7 @@ body:
       description: "The steps, each checkable, in order."
       value: |
         - [ ] Every name and signature as in the contract
-        - [ ] Every case of the test plan covered
+        - [ ] Every REQ number proven as its table says
         - [ ] Findings fixed in one pass
         - [ ] Seen by me
     validations:
@@ -45,6 +45,6 @@ body:
     id: findings
     attributes:
       label: "Findings"
-      description: "One line per finding: file:line, what differs from chapter 1, fix."
+      description: "One line per finding: file:line, what differs from phase 1, fix."
       value: |
         -

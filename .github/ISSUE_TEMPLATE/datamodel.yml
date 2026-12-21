@@ -1,5 +1,5 @@
 name: Data model
-description: "Classes, resources, enums and formats: fields, types, ownership. No code."
+description: "Which variables, which C++ types, how many bytes. JSON or INI plus a byte layout, hardly any text."
 title: "DATAMODEL 🔢 Define "
 labels: ["type: data-model"]
 body:
@@ -11,31 +11,47 @@ body:
         A reader who knows Godot should understand the issue without reading the code.
 
   - type: textarea
-    id: problem
+    id: goal
     attributes:
-      label: "Describe the problem the data solves"
-      description: "Which data the feature needs and why existing types do not fit. Link the concept."
+      label: "Goal"
+      description: "What is stored, one line. Link the concept."
     validations:
       required: true
 
   - type: textarea
-    id: models
+    id: data
     attributes:
-      label: "Models and data"
-      description: "Per model: kind (Resource, RefCounted, Node, ...), then a table. One filled example. Who owns it, what is saved."
+      label: "Data"
+      description: "JSON or INI: model, variable, C++ type."
       value: |
-        | Field | Type | Default | Meaning |
-        |---|---|---|---|
+        ```json
+        {
+          "Name": {
+            "field": "int64_t"
+          }
+        }
+        ```
     validations:
       required: true
 
   - type: textarea
-    id: questions
+    id: layout
     attributes:
-      label: "Open Questions"
-      description: "One question per bullet, each with a recommendation. Empty when all is decided."
+      label: "Byte layout"
+      description: "Offsets, padding and total, top to bottom."
       value: |
-        -
+        ```
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: example
+    attributes:
+      label: "Example"
+      description: "One record with real values as it is saved. Not saved: say so."
+    validations:
+      required: true
 
   - type: textarea
     id: acceptance
@@ -43,8 +59,8 @@ body:
       label: "Acceptance criteria"
       description: "When is the data model done?"
       value: |
-        - [ ] Every field has type, default and meaning
-        - [ ] All questions answered in this issue
+        - [ ] Every variable has its type, every model its size in bytes
+        - [ ] Saved size and what grows on the heap are visible
         - [ ] Frozen by me
     validations:
       required: true

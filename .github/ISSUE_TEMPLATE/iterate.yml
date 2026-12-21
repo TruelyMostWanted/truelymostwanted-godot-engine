@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:
@@ -35,7 +35,7 @@ body:
       description: "The steps, each checkable, in order."
       value: |
         - [ ] Changed as wanted
-        - [ ] Chapter 1 issue updated by a comment when the change touches it
+        - [ ] Phase 1 issue updated by a comment when the change touches it
         - [ ] Seen by me
     validations:
       required: true

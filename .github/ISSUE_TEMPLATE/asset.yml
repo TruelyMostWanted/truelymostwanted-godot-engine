@@ -1,6 +1,6 @@
-name: Asset task
+name: "Task: ART"
 description: "Create or source one asset set: images, music, sfx, 3D models."
-title: "ASSET 🧱 Create "
+title: "TASK 📌 Add "
 labels: ["type: asset"]
 body:
   - type: markdown
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:
@@ -34,8 +34,13 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] List: name, kind, format, size or length
-        - [ ] Files in the asset folders, import settings set
-        - [ ] License and source of each asset in the credits file
-    validations:
-      required: true
+        - [ ] ART (images, 3D models, audio, video, VFX): made as the mockup and docs show
+        - [ ] License noted
+        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
+        - [ ] BUILD
+        - [ ] RUN TESTS: all green, no console errors
+        - [ ] PLAYTEST
+        - [ ] REVIEW CODE
+        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
+        - [ ] FEEDBACK of the person
+        - [ ] MERGE

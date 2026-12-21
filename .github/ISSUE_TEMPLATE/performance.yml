@@ -14,7 +14,7 @@ body:
     id: goal
     attributes:
       label: "Goal"
-      description: "What is measured and which limit of the test plan it proves."
+      description: "What is measured and which REQ number it proves."
     validations:
       required: true
 
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:

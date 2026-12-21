@@ -1,7 +1,7 @@
-name: Test plan
-description: "What must work, as cases. No test code: the tests are written later as CODE tasks."
-title: "TESTS ✅ Define "
-labels: ["type: tests"]
+name: Requirements
+description: "What must be true for the user, numbered, each with its proof. No solution."
+title: "REQUIREMENTS ✅ Define "
+labels: ["type: requirements"]
 body:
   - type: markdown
     attributes:
@@ -14,27 +14,28 @@ body:
     id: goal
     attributes:
       label: "Goal: what must work"
-      description: "The expectations in plain words, for a person and for the builders. Link concept and contract."
+      description: "The expectations in plain words, for a person and for the builders. Link brainstorm and research."
       value: |
         -
     validations:
       required: true
 
   - type: textarea
-    id: cases
+    id: requirements
     attributes:
-      label: "Cases"
-      description: "One check per row. Kind: unit, project (test project, GDScript and C#), playtest, measure."
+      label: "Requirements"
+      description: "One check per row, in user words, no class names. Proof: unit, project (test project, GDScript and C#), playtest, measure."
       value: |
-        | Given | When | Then | Kind |
+        | REQ | What must be true | Proof | Decided in |
         |---|---|---|---|
+        | REQ-1 | | | |
     validations:
       required: true
 
   - type: textarea
-    id: not-tested
+    id: not-required
     attributes:
-      label: "Not tested"
+      label: "Not required"
       description: "What is left out and why."
       value: |
         -

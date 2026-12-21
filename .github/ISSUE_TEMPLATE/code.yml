@@ -1,6 +1,6 @@
-name: Code task
+name: "Task: CODING"
 description: "One module of code: a class, an API, logic, a data container, or the tests of the plan."
-title: "CODE 💻 Add "
+title: "TASK 📌 Add "
 labels: ["type: code"]
 body:
   - type: markdown
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the wiki class pages this task builds (from the contract), the data model and the REQ numbers. No decisions restated here."
       value: |
         - #
     validations:
@@ -34,9 +34,15 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] Code as in the contract
-        - [ ] Unit tests of the plan for this module
+        - [ ] UNIT TESTS, written first: the REQ numbers and the invalid input of the class pages
+        - [ ] CODE: every member of the linked class pages, names and signatures as written there
         - [ ] Class reference
         - [ ] Glossary
-    validations:
-      required: true
+        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
+        - [ ] BUILD
+        - [ ] RUN TESTS: all green, no console errors
+        - [ ] PLAYTEST
+        - [ ] REVIEW CODE
+        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
+        - [ ] FEEDBACK of the person
+        - [ ] MERGE

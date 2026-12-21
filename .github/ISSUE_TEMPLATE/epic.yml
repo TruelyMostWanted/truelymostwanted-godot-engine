@@ -30,7 +30,7 @@ body:
     id: plan
     attributes:
       label: "Plan: the tasks in order"
-      description: "Chapter 1 (research .. tests), chapter 2 (code, ui, asset), chapter 3 (playtest .. docs). Only the types this goal needs."
+      description: "Phase 1 (research .. tests), the TASKs, then playtest, performance, uxreview, finalize. Only the types this goal needs."
       value: |
         - [ ]
     validations:

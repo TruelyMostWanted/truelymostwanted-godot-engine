@@ -1,5 +1,5 @@
 name: Docs
-description: "The wiki: guide page of the feature and one page per class."
+description: "The guide page of the feature, written before the code. Links the class pages of the contract."
 title: "DOCS 📚 Document "
 labels: ["type: docs"]
 body:
@@ -14,7 +14,7 @@ body:
     id: goal
     attributes:
       label: "Goal"
-      description: "Which wiki pages exist when this task is done."
+      description: "The task checks the data model and the contract by using them. At the end both pages exist (wiki, or .md without a wiki): the ClassRef page of every class and the guide page. Link them."
     validations:
       required: true
 
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:
@@ -34,9 +34,11 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] Guide page with examples in GDScript, C# and C++ (GDExtension)
-        - [ ] Class page per class
-        - [ ] Home and sidebar updated
-        - [ ] Read by me
+        - [ ] ClassRef page of every class exists and fits the data model: type, unit, range, saved form
+        - [ ] Guide page exists, version box 🟡 Planned: the user's way step by step, examples in GDScript and C#
+        - [ ] Only names that stand on the class pages
+        - [ ] Every requirement that a user sees has a step in the guide
+        - [ ] Awkward steps and missing calls went back to the contract
+        - [ ] Both pages read and frozen by me
     validations:
       required: true

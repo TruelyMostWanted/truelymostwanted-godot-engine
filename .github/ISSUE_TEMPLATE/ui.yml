@@ -1,6 +1,6 @@
-name: UI task
+name: "Task: UI/UX"
 description: "One UI/UX module: a Control scene as PackedScene, theme, flow."
-title: "UI 🎨 Build "
+title: "TASK 📌 Add "
 labels: ["type: ui"]
 body:
   - type: markdown
@@ -22,7 +22,7 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen chapter 1 issues this task follows (concept, mockup, data model, contract, test plan). No decisions restated here."
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
       value: |
         - #
     validations:
@@ -34,9 +34,12 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] Scenes as in the mockup
-        - [ ] Every state reachable (empty, loading, filled, error)
-        - [ ] Light and dark theme, tooltips
-        - [ ] Playtest scenario with one screenshot per state
-    validations:
-      required: true
+        - [ ] UI: every screen and state exactly as in the mockup and docs
+        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
+        - [ ] BUILD
+        - [ ] RUN TESTS: all green, no console errors
+        - [ ] PLAYTEST
+        - [ ] REVIEW CODE
+        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
+        - [ ] FEEDBACK of the person
+        - [ ] MERGE
