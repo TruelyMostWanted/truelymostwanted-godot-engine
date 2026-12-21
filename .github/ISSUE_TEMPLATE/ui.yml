@@ -38,6 +38,6 @@ body:
         - [ ] COMPILE (art: import)
         - [ ] RUN TESTS of this task: green, no exceptions, no console errors
         - [ ] REVIEW CODE
-        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
+        - [ ] COMPARE WITH PLAN: REQ numbers, every screen against the mockup by screenshot
         - [ ] FEEDBACK of the person
         - [ ] MERGE

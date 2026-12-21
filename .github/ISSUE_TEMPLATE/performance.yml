@@ -34,9 +34,10 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] Baseline measured on the base branch
-        - [ ] Expected values derived from the baseline
-        - [ ] Measured, table filled
+        - [ ] Expected values taken from the requirements (none: baseline of the base branch, only measure)
+        - [ ] MEASURE: table filled
+        - [ ] OPTIMIZE while a goal is missed: only the inside, own pull request, all tests green
+        - [ ] MEASURE again: goal reached
     validations:
       required: true
 
