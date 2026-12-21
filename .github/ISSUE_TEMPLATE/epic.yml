@@ -1,5 +1,5 @@
 name: Epic
-description: "A goal too large for one feature text; tracks its tasks like a feature."
+description: "One big thing, always split into at least two features. No tasks of its own."
 title: "EPIC 🧩 Support "
 labels: ["type: epic"]
 body:
@@ -29,10 +29,12 @@ body:
   - type: textarea
     id: plan
     attributes:
-      label: "Plan: the tasks in order"
-      description: "Phase 1 (research .. tests), the TASKs, then playtest, performance, uxreview, finalize. Only the types this goal needs."
+      label: "Plan: the features in order"
+      description: "The brainstorm, then at least two features. Each one is useful alone, the first is the smallest useful version. No tasks here."
       value: |
-        - [ ]
+        - [ ] BRAINSTORM 🧠
+        - [ ] FEATURE 📦
+        - [ ] FEATURE 📦
     validations:
       required: true
 
