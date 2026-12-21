@@ -37,7 +37,6 @@ body:
         - [ ] UI: every screen and state exactly as in the mockup and docs
         - [ ] COMPILE (art: import)
         - [ ] RUN TESTS of this task: green, no exceptions, no console errors
-        - [ ] REVIEW CODE
         - [ ] COMPARE WITH PLAN: REQ numbers, every screen against the mockup by screenshot
         - [ ] FEEDBACK of the person
         - [ ] MERGE
