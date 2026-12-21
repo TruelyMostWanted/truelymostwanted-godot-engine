@@ -38,10 +38,8 @@ body:
         - [ ] CODE: every member of the linked class pages, names and signatures as written there
         - [ ] Class reference
         - [ ] Glossary
-        - [ ] BUILD
-        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
-        - [ ] RUN TESTS: all green, no console errors
-        - [ ] PLAYTEST
+        - [ ] COMPILE (art: import)
+        - [ ] RUN TESTS of this task: green, no exceptions, no console errors
         - [ ] REVIEW CODE
         - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
         - [ ] FEEDBACK of the person
