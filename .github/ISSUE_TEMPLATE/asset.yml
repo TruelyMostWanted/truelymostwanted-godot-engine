@@ -36,8 +36,8 @@ body:
       value: |
         - [ ] ART (images, 3D models, audio, video, VFX): made as the mockup and docs show
         - [ ] License noted
-        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
         - [ ] BUILD
+        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
         - [ ] RUN TESTS: all green, no console errors
         - [ ] PLAYTEST
         - [ ] REVIEW CODE

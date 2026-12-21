@@ -35,8 +35,8 @@ body:
       description: "The steps, each checkable, in order."
       value: |
         - [ ] UI: every screen and state exactly as in the mockup and docs
-        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
         - [ ] BUILD
+        - [ ] TEST PROJECT: used as the docs say, GDScript and C#
         - [ ] RUN TESTS: all green, no console errors
         - [ ] PLAYTEST
         - [ ] REVIEW CODE
