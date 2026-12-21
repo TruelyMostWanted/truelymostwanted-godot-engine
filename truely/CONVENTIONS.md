@@ -125,9 +125,9 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
   - Issue #1 -> `01-feature-resource-paths-retrieval`
   - Issue #3 -> `03-feature-path-prefix-server`
   - Issue #123 -> `123-feature-...`
-  - `<kind>` follows the issue type: `feature`, `refactoring`, `bug`, `concept`.
+  - `<kind>` follows the issue type: `feature`, `refactoring`, `bug`, `concept`; for tasks `code`, `art`, `ui`, `files`.
 - The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
-- Feature branches start from `truely-godot-engine` and are **never deleted**.
+- Feature branches start from `truely-godot-engine`, task branches from their feature branch. None is ever deleted (`FEATURE-WORKFLOW.md` 2.5).
 - PR branches for contributions to Godot start from `master` (see `README.md`).
 
 ---

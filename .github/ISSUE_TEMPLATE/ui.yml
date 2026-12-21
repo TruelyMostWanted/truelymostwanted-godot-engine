@@ -1,6 +1,6 @@
 name: "Task: UI/UX"
 description: "One UI/UX module: a Control scene as PackedScene, theme, flow."
-title: "TASK 📌 Add "
+title: "UI/UX 🎨 Implement "
 labels: ["type: ui"]
 body:
   - type: markdown

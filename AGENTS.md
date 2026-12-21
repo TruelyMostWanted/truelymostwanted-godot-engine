@@ -8,7 +8,7 @@
 
 | File | Content |
 |---|---|
-| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | Steps per issue: branch, commits, Mono build, test project, wiki, CI, squash merge |
+| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | Steps per issue: branch, commits, Mono build, test project, wiki, CI, merge |
 | [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md) | Rules for code (class kinds, names, bindings, docs) and issues (templates, labels, five acceptance checks) |
 | [`truely/ARCHITECTURE.md`](truely/ARCHITECTURE.md) | How a feature sits on Godot's architecture; checklist for new features |
 | [`truely/PIPELINE-CONVENTIONS.md`](truely/PIPELINE-CONVENTIONS.md) | CI rules MSVC does not check locally; lint `truely/pipeline_lint.py` |
@@ -23,7 +23,7 @@
 ## Repository
 
 - `master`: pure copy of `upstream/master`, **no own commits**.
-- `truely-godot-engine`: default branch, our engine. Feature branches start here, named `<issue number, two digits or more>-<type>-<name>`.
+- `truely-godot-engine`: default branch, our engine. Feature branches start here, named `<issue number, two digits or more>-<type>-<name>`. A feature with tasks: every task (`CODE`, `ART`, `UI/UX`, `FILES`) has a branch from the feature branch and is squashed into it, the finished feature goes in with a merge commit.
 - Remotes: `origin` = this fork (push), `upstream` = godotengine/godot (fetch only).
 - Godot 4.8 stable, C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0` from the local NuGet folder.
 - Build: `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3).
@@ -34,7 +34,7 @@
 - **Language:** German in the chat. English in the repository, issues, commits, code comments and the wiki.
 - **Check first, then build:** record feasibility in the issue's "Implementation plan" before implementing.
 - **Cross-platform and web:** design for Windows, Linux, macOS, Android, iOS and the web export (single-threaded, files only in `user://` and the PCK, little memory). What cannot work goes into the issue under "Platforms".
-- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch (`gh pr merge --squash` without `--delete-branch`). PRs to Godot only on explicit request.
-- **CI:** the full CI runs only on pushes to `truely-godot-engine-releases`. Feature branches: build and test locally (Windows, Mono, GDScript and C#), green, then squash merge.
+- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch or a task branch (`gh pr merge` without `--delete-branch`). PRs to Godot only on explicit request.
+- **CI:** the full CI runs only on pushes to `truely-godot-engine-releases`. Feature branches: build and test locally (Windows, Mono, GDScript and C#), green, then merge.
 - **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass.
 - **Comments** in issues and PRs: first person, no prefixes like "(Owner, date)".

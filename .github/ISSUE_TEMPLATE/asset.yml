@@ -1,6 +1,6 @@
 name: "Task: ART"
 description: "Create or source one asset set: images, music, sfx, 3D models."
-title: "TASK 📌 Add "
+title: "ART 🧱 Create "
 labels: ["type: asset"]
 body:
   - type: markdown

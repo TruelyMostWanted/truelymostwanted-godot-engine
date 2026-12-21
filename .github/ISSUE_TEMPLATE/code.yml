@@ -1,6 +1,6 @@
-name: "Task: CODING"
+name: "Task: CODE"
 description: "One module of code: a class, an API, logic, a data container, or the tests of the plan."
-title: "TASK 📌 Add "
+title: "CODE 💻 Implement "
 labels: ["type: code"]
 body:
   - type: markdown

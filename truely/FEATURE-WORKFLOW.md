@@ -27,8 +27,19 @@ Issue (English, template)
         ├─► Mono build (editor + glue + assemblies)
         ├─► Test project: folder res://<feature>/ with GDScript and C# test
         ├─► Push (WIP or done)  ──►  wait for GitHub Actions
-        └─► green? ──► squash merge into truely-godot-engine  (the feature branch stays!)
+        └─► green? ──► merge into truely-godot-engine  (the feature branch stays!)
 ```
+
+A feature with tasks has one more level:
+
+```
+truely-godot-engine
+  └─► 1616-feature-create-table-window          merge commit into truely-godot-engine, after REVIEW FEATURE
+        ├─► 1627-code-table-spec                squash into the feature branch = 1 commit
+        └─► 1630-ui-table-editor                squash into the feature branch = 1 commit
+```
+
+Graph and reasons: [How the branches work](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Agentic-AI-Workflow#how-the-branches-work).
 
 ### 2.1 Feature branch
 
@@ -38,7 +49,7 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **One branch per issue,** branched off `truely-godot-engine`.
+- **One branch per issue,** branched off `truely-godot-engine`. The branch of a task starts from its feature branch: `<issue-number>-code-…`, `-art-…`, `-ui-…`, `-files-…`.
 - **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For refactorings and bugs use `…-refactoring-…` and `…-bug-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
@@ -65,20 +76,29 @@ git switch -c 03-feature-path-prefix-server
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
   - one fix commit (`... (#N)`) on `<nn>-feature-…`,
   - check locally,
-  - squash-merge the same branch into `truely-godot-engine` again (Git takes only the new commit),
+  - merge the same branch into `truely-godot-engine` again (Git takes only the new commit),
   - comment in the issue of the feature.
 - **Fewer fixes:** to make this rare, the orchestrator also checks **before** the merge of a feature, on its branch, what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, unit tests.
 - **Own bug issue with own branch** only for bugs that belong to no feature (e.g. CI, tools). `truely-godot-engine` is never reset.
 
 ### 2.5 Merging
 
-When everything is green locally: **squash merge** into `truely-godot-engine`, so one commit per feature. The CI runs only at release on `truely-godot-engine-releases` (2.4).
+When everything is green locally:
 
-**Direction:** feature branches contain only their own changes, like a PR. They go into `truely-godot-engine`, never the other way round: `truely-godot-engine` is not merged into a feature branch.
+| What | Merged into | How | Result |
+|---|---|---|---|
+| Task of a feature | its feature branch | squash | one commit per task |
+| Feature with tasks | `truely-godot-engine` | merge commit, after REVIEW FEATURE | the task commits stay |
+| Issue without tasks, for example a bug | `truely-godot-engine` | squash | one commit |
+
+`Closes #N` works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
+ The CI runs only at release on `truely-godot-engine-releases` (2.4).
+
+**Direction:** feature branches contain only their own changes, like a PR. A feature with tasks merges `truely-godot-engine` in once, before the full build and the playtest, a long one more often.
 
 ```powershell
 gh pr create --base truely-godot-engine --head 03-feature-path-prefix-server --fill
-gh pr merge --squash              # WITHOUT --delete-branch
+gh pr merge --merge               # feature with tasks; --squash without tasks. WITHOUT --delete-branch
 ```
 
 The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) (layout from `CONVENTIONS.md` 3.3).
@@ -96,7 +116,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 - **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.
 - `release.ps1` and the release workflow stop if the tag of the version already exists.
 
-> **Continuing on a merged feature branch:** after the squash merge, `truely-godot-engine` does not know the single commits.
+> **Continuing on a merged feature branch:** after a squash merge, `truely-godot-engine` does not know the single commits.
 > First run `git merge truely-godot-engine` in the feature branch, then continue. Otherwise old changes come twice or conflict.
 
 ---
@@ -250,7 +270,7 @@ Every feature and refactoring issue ends with these five checks:
 - [ ] Test build on the current platform done (no errors or warnings)
 - [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
 
-After that: green locally → squash merge → CI on `truely-godot-engine` (in a batch) → feature branch stays.
+After that: green locally → merge (2.5) → CI on `truely-godot-engine` (in a batch) → feature branch stays.
 
 ---
 
@@ -264,4 +284,4 @@ Planned skill, for example `truely-engine-feature`, with these steps:
 4. Create the feature folder in the test project following section 4, write and run the GDScript and C# checks.
 5. Write the wiki page following section 5.
 6. Tick the acceptance checks from section 6.
-7. Push, wait for CI, squash merge, keep the branch.
+7. Push, merge (2.5), keep the branch.

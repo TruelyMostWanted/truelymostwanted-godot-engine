@@ -1,0 +1,43 @@
+name: "Task: FILES"
+description: "Create the scenes and resources that use the finished classes."
+title: "FILES 📁 Create "
+labels: ["type: files"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "Which scenes and resources exist when this task is done, in one line."
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      value: |
+        - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] FILES (scenes, resources): made as the docs and the data model describe
+        - [ ] License noted
+        - [ ] COMPILE (art: import)
+        - [ ] RUN TESTS of this task: green, no exceptions, no console errors
+        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
+        - [ ] FEEDBACK of the person
+        - [ ] MERGE
