@@ -866,6 +866,276 @@ TEST_CASE("[Array] Capacity with copy-on-write") {
 	CHECK_EQ(shared, arr);
 }
 
+TEST_CASE("[Array] Capacity stays as before when only the end changes") {
+	Array arr;
+	const int64_t capacities[] = { 2, 2, 3, 5, 5, 8, 8, 8, 12 };
+	for (int i = 0; i < 9; i++) {
+		arr.push_back(i);
+		CHECK_EQ(arr.capacity(), capacities[i]);
+	}
+	// Two of twelve are less than a quarter: shrinks to 1.5 times the size.
+	while (arr.size() > 3) {
+		arr.pop_back();
+		CHECK_EQ(arr.capacity(), 12);
+	}
+	arr.pop_back();
+	CHECK_EQ(arr.capacity(), 3);
+
+	// Taking the last element gives all memory back, from both ends.
+	arr = { 1 };
+	arr.pop_front();
+	CHECK_EQ(arr.capacity(), 0);
+}
+
+TEST_CASE("[Array] A line of 100 never has more than 400 places") {
+	Array line;
+	for (int i = 0; i < 100; i++) {
+		line.push_back(i);
+	}
+	int64_t max_capacity = 0;
+	int wrong = 0;
+	for (int i = 0; i < 1000000; i++) {
+		line.push_back(i + 100);
+		if (line.pop_front() != Variant(i)) {
+			wrong++;
+		}
+		max_capacity = MAX(max_capacity, line.capacity());
+	}
+	CHECK_EQ(wrong, 0);
+	CHECK_EQ(line.size(), 100);
+	CHECK(max_capacity <= 400);
+
+	// The other direction.
+	for (int i = 0; i < 1000000; i++) {
+		line.push_front(i);
+		line.pop_back();
+		max_capacity = MAX(max_capacity, line.capacity());
+	}
+	CHECK_EQ(line.front(), Variant(999999));
+	CHECK_EQ(line.back(), Variant(999900));
+	CHECK(max_capacity <= 400);
+}
+
+TEST_CASE("[Array] reserve() and trim_excess() with free places at the front") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	CHECK_EQ(arr.capacity(), 100);
+
+	// After reserve() the places are free at the end: no reallocation up to 100 elements.
+	CHECK_EQ(arr.reserve(100), OK);
+	for (int i = 0; i < 10; i++) {
+		arr.push_back(i);
+	}
+	CHECK_EQ(arr.capacity(), 100);
+
+	arr.pop_front();
+	CHECK_EQ(arr.trim_excess(), OK);
+	CHECK_EQ(arr.capacity(), 99);
+	CHECK_EQ(arr.front(), Variant(11));
+	CHECK_EQ(arr.back(), Variant(9));
+}
+
+TEST_CASE("[Array] reserve() on shared memory with free places at the front") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	Array duplicate = arr.duplicate();
+
+	// Nothing is free at the front: reserve() within the capacity keeps sharing the memory.
+	const Variant *data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(100), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+	duplicate = Array();
+
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	duplicate = arr.duplicate();
+
+	// The free places at the end reach: still shared.
+	data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(90), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+
+	CHECK_EQ(arr.reserve(100), OK);
+
+	SUBCASE("The duplicate is released") {
+		duplicate = Array();
+	}
+	SUBCASE("The duplicate stays") {
+	}
+
+	// Up to 100 elements, adding at the end never reallocates.
+	data = arr.span().ptr();
+	for (int i = 0; i < 10; i++) {
+		arr.push_back(i + 100);
+	}
+	CHECK_EQ(arr.span().ptr(), data);
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.size(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(arr.back(), Variant(109));
+	if (!duplicate.is_empty()) {
+		CHECK_EQ(duplicate.size(), 90);
+		CHECK_EQ(duplicate.front(), Variant(10));
+		CHECK_EQ(duplicate.back(), Variant(99));
+	}
+}
+
+TEST_CASE("[Array] Shared memory with free places at the front keeps its capacity") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	const Array duplicate = arr.duplicate();
+
+	// The end is full, but there are places for 10 more elements.
+	SUBCASE("push_back()") {
+		arr.push_back(100);
+		CHECK_EQ(arr.back(), Variant(100));
+	}
+	SUBCASE("insert()") {
+		arr.insert(45, 100);
+		CHECK_EQ(arr[44], Variant(54));
+		CHECK_EQ(arr[45], Variant(100));
+		CHECK_EQ(arr[46], Variant(55));
+	}
+	SUBCASE("append_array()") {
+		arr.append_array({ 100, 101, 102 });
+		CHECK_EQ(arr.back(), Variant(102));
+	}
+	SUBCASE("resize()") {
+		arr.resize(100);
+		CHECK_EQ(arr.back(), Variant());
+	}
+	SUBCASE("Writing an element") {
+		arr[0] = 10;
+	}
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(duplicate.size(), 90);
+	CHECK_EQ(duplicate.front(), Variant(10));
+	CHECK_EQ(duplicate.back(), Variant(99));
+}
+
+TEST_CASE("[Array] Front of shared and duplicated arrays") {
+	Array arr = { "a", "b", "c", "d" };
+	arr.pop_front();
+
+	// The same array: both variables see every change.
+	Array same = arr;
+	same.push_front("x");
+	same.pop_back();
+	CHECK_EQ(arr, Array({ "x", "b", "c" }));
+	arr.pop_front();
+	CHECK_EQ(same, Array({ "b", "c" }));
+
+	// Duplicates share the memory until the first change, here with a free place at the front.
+	Array front_added = arr.duplicate();
+	Array front_taken = arr.duplicate();
+	Array end_added = arr.duplicate();
+	Array end_taken = arr.duplicate();
+	Array written = arr.duplicate();
+	Array trimmed = arr.duplicate();
+	front_added.push_front("y");
+	front_taken.pop_front();
+	end_added.append_array({ "d", "e", "f", "g" });
+	end_taken.pop_back();
+	written[0] = "z";
+	trimmed.trim_excess();
+	CHECK_EQ(arr, Array({ "b", "c" }));
+	CHECK_EQ(front_added, Array({ "y", "b", "c" }));
+	CHECK_EQ(front_taken, Array({ "c" }));
+	CHECK_EQ(end_added, Array({ "b", "c", "d", "e", "f", "g" }));
+	CHECK_EQ(end_taken, Array({ "b" }));
+	CHECK_EQ(written, Array({ "z", "c" }));
+	CHECK_EQ(trimmed, arr);
+	CHECK_EQ(trimmed.capacity(), 2);
+	CHECK_EQ(trimmed.hash(), arr.hash());
+}
+
+TEST_CASE("[Array] Mixed changes at the front, the middle and the end") {
+	// Compares with a plain list that has no free places at the front.
+	Array arr;
+	Vector<String> expected;
+	Array snapshot;
+	Vector<String> expected_snapshot;
+	uint32_t random = 12345;
+	int wrong = 0;
+	for (int step = 0; step < 20000; step++) {
+		random = random * 1664525 + 1013904223;
+		const int action = (random >> 16) % 16;
+		const int pos = (random >> 8) % (expected.size() + 1);
+		const String value = "value " + itos(step);
+		// Grows for 1000 steps, then drains for 1000 steps.
+		const bool grow = (step / 1000) % 2 == 0;
+		if (action < 5) {
+			if (grow) {
+				arr.push_front(value);
+				expected.insert(0, value);
+			} else if (!expected.is_empty()) {
+				wrong += arr.pop_front() != Variant(expected[0]);
+				expected.remove_at(0);
+			}
+		} else if (action < 8) {
+			arr.push_back(value);
+			expected.push_back(value);
+		} else if (action < 10) {
+			if (!expected.is_empty()) {
+				wrong += arr.pop_front() != Variant(expected[0]);
+				expected.remove_at(0);
+			}
+		} else if (action == 10) {
+			if (!expected.is_empty()) {
+				arr.pop_back();
+				expected.remove_at(expected.size() - 1);
+			}
+		} else if (action == 11) {
+			arr.insert(pos, value);
+			expected.insert(pos, value);
+		} else if (action == 12) {
+			if (pos < expected.size()) {
+				arr.remove_at(pos);
+				expected.remove_at(pos);
+			}
+		} else if (action == 13) {
+			snapshot = arr.duplicate();
+			expected_snapshot = expected;
+		} else if (action == 14) {
+			arr.reserve(expected.size() + 5);
+			if (expected.size() < 50) {
+				arr.append_array(arr);
+				expected.append_array(Vector<String>(expected));
+			}
+		} else if (pos % 8 == 0) {
+			arr.trim_excess();
+			arr.resize(pos);
+			expected.resize(pos);
+		}
+
+		wrong += arr.size() != expected.size() || arr.capacity() < arr.size() || snapshot.size() != expected_snapshot.size();
+		for (int i = 0; i < MIN(arr.size(), (int)expected.size()); i++) {
+			wrong += arr[i] != Variant(expected[i]);
+		}
+	}
+	for (int i = 0; i < MIN(snapshot.size(), (int)expected_snapshot.size()); i++) {
+		wrong += snapshot[i] != Variant(expected_snapshot[i]);
+	}
+	CHECK_EQ(wrong, 0);
+}
+
 TEST_CASE("[Array] Capacity of typed arrays") {
 	Array arr;
 	arr.set_typed(Variant::INT, StringName(), Variant());
