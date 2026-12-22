@@ -326,6 +326,21 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-8: Jump to a frame") {
 	check_shows(texture, 2, BLUE);
 }
 
+TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-8: A jump after the end shows the frame and does not play") {
+	const Ref<AnimatedImageTexture> texture = make_texture(1);
+	texture->get_rid();
+	texture->set_current_frame(2);
+	pass_time(0.31);
+	check_shows(texture, 2, BLUE);
+	REQUIRE_FALSE(texture->is_playing()); // The end.
+
+	texture->set_current_frame(1);
+	check_shows(texture, 1, GREEN);
+	CHECK_FALSE(texture->is_playing());
+	pass_time(1.0);
+	check_shows(texture, 1, GREEN);
+}
+
 TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-8: Speed") {
 	const Ref<AnimatedImageTexture> texture = make_texture();
 	texture->set_speed_scale(2.0f);

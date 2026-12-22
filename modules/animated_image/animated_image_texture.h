@@ -77,7 +77,6 @@ private:
 
 protected:
 	static void _bind_methods();
-	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	static Ref<AnimatedImageTexture> create_from_animated_image(const Ref<AnimatedImage> &p_animated_image);

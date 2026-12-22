@@ -348,12 +348,6 @@ Ref<Image> AnimatedImageTexture::get_image() const {
 	return picture;
 }
 
-void AnimatedImageTexture::_validate_property(PropertyInfo &p_property) const {
-	if (p_property.name == "clock") {
-		p_property.hint_string = TimeServer::get_clock_suggestions();
-	}
-}
-
 void AnimatedImageTexture::_bind_methods() {
 	ClassDB::bind_static_method("AnimatedImageTexture", D_METHOD("create_from_animated_image", "animated_image"), &AnimatedImageTexture::create_from_animated_image);
 
@@ -373,12 +367,13 @@ void AnimatedImageTexture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_playing"), &AnimatedImageTexture::is_playing);
 	ClassDB::bind_method(D_METHOD("restart"), &AnimatedImageTexture::restart);
 
+	// The Inspector shows the rows in this order.
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "animated_image", PROPERTY_HINT_RESOURCE_TYPE, AnimatedImage::get_class_static()), "set_animated_image", "get_animated_image");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "clock", PROPERTY_HINT_ENUM_SUGGESTION, ""), "set_clock", "get_clock");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "current_frame", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR), "set_current_frame", "get_current_frame");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "current_frame", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_current_frame", "get_current_frame");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "loop_mode", PROPERTY_HINT_ENUM, "From File,Forever,Once"), "set_loop_mode", "get_loop_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater,hide_control"), "set_speed_scale", "get_speed_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "clock"), "set_clock", "get_clock");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_speed_scale", "get_speed_scale");
 
 	ADD_SIGNAL(MethodInfo("finished"));
 

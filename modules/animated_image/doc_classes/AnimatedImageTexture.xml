@@ -57,7 +57,7 @@
 			- [code]always_unscaled[/code]: runs on and ignores slow motion.
 			Any other clock of [TimeServer] works too, also your own. An unknown name prints a warning when it starts to play, and the clock [code]game[/code] is used.
 		</member>
-		<member name="current_frame" type="int" setter="set_current_frame" getter="get_current_frame" default="0">
+		<member name="current_frame" type="int" setter="set_current_frame" getter="get_current_frame">
 			The frame that is shown. Set it to jump. Going back, or far ahead, reads all frames before it and takes longer. It is not saved.
 			A number outside the animation prints an error, and nothing changes. Without an image it is always [code]0[/code].
 		</member>
