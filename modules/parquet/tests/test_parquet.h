@@ -2587,6 +2587,69 @@ TEST_CASE("[Parquet][Writer] The old file stays until the end (REQ-18)") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[Parquet][Writer] A target that cannot be replaced stays (REQ-18)") {
+	const String path = TestUtils::get_temp_path("parquet_writer_folder.parquet");
+	REQUIRE(DirAccess::make_dir_absolute(path) == OK);
+	const Ref<ParquetWriter> writer = ParquetWriter::open_silent(path);
+	CHECK(writer->write_record(Dictionary{ { "price", 1 } }) == OK);
+	ERR_PRINT_OFF;
+	const Error error = writer->close();
+	ERR_PRINT_ON;
+	CHECK(error == ERR_FILE_CANT_WRITE);
+	CHECK(writer->close() == ERR_FILE_CANT_WRITE);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	CHECK(DirAccess::exists(path));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Parquet][Writer] An enum column of a layout follows the mapping") {
+	Ref<DataLayoutColumn> flags;
+	flags.instantiate();
+	flags->set_name("flags");
+	flags->set_value_type(Variant::INT);
+	flags->set_kind(DataLayoutColumn::KIND_FLAGS);
+	flags->set_enum_names({ "fire", "ice" });
+	// The class has the enum `compression`: none, zstd, gzip.
+	const Ref<DataLayout> layout = DataLayout::create_from_class("ParquetOptions");
+	REQUIRE(layout.is_valid());
+	TypedArray<DataLayoutColumn> list = layout->get_columns().duplicate();
+	list.push_back(flags);
+	layout->set_columns(list);
+
+	for (const DataMapperOptions::EnumStyle form : { DataMapperOptions::ENUM_FORM_NAME, DataMapperOptions::ENUM_FORM_NUMBER }) {
+		const Ref<ParquetOptions> options = make_writer_options(2);
+		options->set_layout(layout);
+		options->get_mapping()->set_enum_form(form);
+		const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(options);
+		// Numbers, names, a missing value, a number the enum does not have, and a value for the second time.
+		for (const Variant &value : { Variant(2), Variant("zstd"), Variant(StringName("None")), Variant(), Variant(7), Variant(2) }) {
+			CHECK(writer->write_record(Dictionary{ { "compression", value }, { "flags", 3 } }) == OK);
+		}
+		ParquetFooter footer;
+		LocalVector<ParquetColumnValues> columns;
+		read_written(writer, footer, columns);
+		int found = 0;
+		for (uint32_t i = 0; i < columns.size(); i++) {
+			if (footer.columns[i].name == StringName("compression")) {
+				found++;
+				if (form == DataMapperOptions::ENUM_FORM_NAME) {
+					CHECK(find_difference(columns[i], make_values(Variant::STRING, { "gzip", "zstd", "none", Variant(), "7", "gzip" })) == -1);
+				} else {
+					CHECK(find_difference(columns[i], make_values(Variant::INT, { 2, 1, 0, Variant(), 7, 2 })) == -1);
+				}
+			} else if (footer.columns[i].name == StringName("flags")) {
+				found++;
+				CHECK(find_difference(columns[i], make_values(Variant::INT, { 3, 3, 3, 3, 3, 3 })) == -1);
+			}
+		}
+		CHECK(found == 2);
+
+		const Ref<ParquetWriter> wrong = ParquetWriter::open_bytes(options);
+		CHECK(wrong->write_record(Dictionary{ { "compression", "lz4" } }) == ERR_INVALID_DATA);
+		CHECK(wrong->get_result()->get_error_message().begins_with("Writing Parquet: \"compression\" in record 1: "));
+	}
+}
+
 TEST_CASE("[Parquet][Writer] A folder that does not exist") {
 	const String path = TestUtils::get_temp_path("parquet_no_such_folder").path_join("drops.parquet");
 	const Ref<ParquetWriter> writer = ParquetWriter::open_silent(path);

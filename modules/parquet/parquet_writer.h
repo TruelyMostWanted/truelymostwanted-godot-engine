@@ -53,6 +53,10 @@ class ParquetWriter : public RefCounted {
 		ParquetColumnValues values;
 		// The type came from the layout or was written already.
 		bool is_fixed = false;
+		// An enum of the layout; its hint is NONE for every other column.
+		PropertyInfo enum_info;
+		// What the values that came so far are stored as.
+		HashMap<Variant, Variant, HashMapHasherDefault, StringLikeVariantComparator> enum_values;
 	};
 
 	String path;
@@ -65,6 +69,7 @@ class ParquetWriter : public RefCounted {
 	bool silent = false;
 	bool opened = false;
 	bool has_layout = false;
+	DataMapperOptions::EnumStyle enum_form = DataMapperOptions::ENUM_FORM_NAME;
 	uint32_t records_per_group = 0;
 	ParquetOptions::CompressionKind compression = ParquetOptions::COMPRESSION_ZSTD;
 
@@ -91,6 +96,7 @@ class ParquetWriter : public RefCounted {
 	void _discard();
 	Error _add_layout(const Ref<DataLayout> &p_layout);
 	Error _add_column(const String &p_name, Variant::Type p_type, bool p_is_fixed);
+	Error _convert_enum(Column &r_column, Variant &r_value);
 	Error _append_value(Column &r_column, const Variant &p_value, const Dictionary &p_record);
 	Error _flush();
 	Error _write_group();

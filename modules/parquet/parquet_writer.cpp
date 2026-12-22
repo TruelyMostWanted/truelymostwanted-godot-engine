@@ -36,6 +36,7 @@
 
 static constexpr const char *PARQUET_LAYOUT_HINT = "Name all columns in ParquetOptions.layout.";
 static constexpr uint32_t MAX_MEMORY_FILE_SIZE = 0x7fffffff;
+static constexpr uint32_t MAX_KNOWN_ENUM_VALUES = 1024;
 
 // Keeps the first error. The temp file is gone at once, the old file stays.
 Error ParquetWriter::_fail(Error p_error, const String &p_message, const String &p_column) {
@@ -107,8 +108,15 @@ Error ParquetWriter::_add_layout(const Ref<DataLayout> &p_layout) {
 		if (column_indices.has(name)) {
 			return _fail(ERR_DUPLICATE_SYMBOL, vformat("the layout has two columns \"%s\".", name), name);
 		}
+		const bool is_enum = type == Variant::INT && layout_column->get_kind() == DataLayoutColumn::KIND_ENUM && !layout_column->get_enum_names().is_empty();
+		if (is_enum && enum_form == DataMapperOptions::ENUM_FORM_NAME) {
+			type = Variant::STRING;
+		}
 		if (_add_column(name, type, type != Variant::NIL) != OK) {
 			return error;
+		}
+		if (is_enum) {
+			columns[columns.size() - 1].enum_info = layout_column->to_property_info();
 		}
 	}
 	has_layout = !columns.is_empty() || !object_names.is_empty();
@@ -125,6 +133,7 @@ Ref<ParquetWriter> ParquetWriter::_open(const String &p_path, const Ref<ParquetO
 	const Ref<ParquetOptions> options = ParquetOptions::resolve(p_options);
 	writer->records_per_group = uint32_t(options->get_records_per_group());
 	writer->compression = options->get_compression();
+	writer->enum_form = options->get_mapping()->get_enum_form();
 	const Ref<DataLayout> layout = options->get_layout();
 	if (layout.is_valid() && writer->_add_layout(layout) != OK) {
 		return writer;
@@ -201,6 +210,36 @@ bool ParquetWriter::_to_plain(const Variant &p_value, Variant &r_plain, String &
 	return true;
 }
 
+// Replaces a number or a name by the form the column stores. A number without a name stays a number, as in `DataMapper`.
+Error ParquetWriter::_convert_enum(Column &r_column, Variant &r_value) {
+	const Variant::Type type = r_value.get_type();
+	if (type != Variant::INT && type != Variant::STRING) {
+		return OK;
+	}
+	const HashMap<Variant, Variant, HashMapHasherDefault, StringLikeVariantComparator>::ConstIterator known = r_column.enum_values.find(r_value);
+	if (known) {
+		r_value = known->value;
+		return OK;
+	}
+	const DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings;
+	settings.enum_form = enum_form;
+	Ref<DataResult> result;
+	result.instantiate();
+	Variant stored = mapper->plain_to_value(r_value, r_column.enum_info, settings, r_column.name, result.ptr());
+	if (result->is_ok() && enum_form == DataMapperOptions::ENUM_FORM_NAME) {
+		stored = String(mapper->value_to_plain(stored, r_column.enum_info, settings, r_column.name, result.ptr()));
+	}
+	if (!result->is_ok()) {
+		return _fail(result->get_error(), vformat("\"%s\" in record %d: %s", r_column.name, record_count + 1, result->get_error_message()), r_column.name);
+	}
+	if (r_column.enum_values.size() < MAX_KNOWN_ENUM_VALUES) {
+		r_column.enum_values.insert(r_value, stored);
+	}
+	r_value = stored;
+	return OK;
+}
+
 Error ParquetWriter::_append_value(Column &r_column, const Variant &p_value, const Dictionary &p_record) {
 	ParquetColumnValues &values = r_column.values;
 	const Variant::Type type = p_value.get_type();
@@ -267,6 +306,9 @@ Error ParquetWriter::write_record(const Dictionary &p_record) {
 			}
 			return _fail(ERR_INVALID_DATA, vformat("\"%s\" in record %d has the type %s, the layout has an object there.", name, number, Variant::get_type_name(entry.value.get_type())), name);
 		} else if (_add_column(name, Variant::NIL, false) != OK) {
+			return error;
+		}
+		if (columns[index].enum_info.hint != PROPERTY_HINT_NONE && _convert_enum(columns[index], plain) != OK) {
 			return error;
 		}
 		record_values[index] = plain;
@@ -379,10 +421,15 @@ Error ParquetWriter::close() {
 	}
 	file.unref();
 	opened = false;
-	const Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->rename(temp_path, path) != OK) {
+	// flush() does not tell when the disk is full: a cut file must not replace the old one.
+	if (FileAccess::get_size(temp_path) != flushed_size) {
 		DirAccess::remove_absolute(temp_path);
-		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot rename \"%s\" to \"%s\".", temp_path, path));
+		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot write \"%s\" completely.", temp_path));
+	}
+	const Ref<DirAccess> dir = DirAccess::create_for_path(path);
+	if (dir.is_null() || dir->replace_file(temp_path, path) != OK) {
+		DirAccess::remove_absolute(temp_path);
+		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot replace \"%s\" by \"%s\".", path, temp_path));
 	}
 	return OK;
 }
