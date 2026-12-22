@@ -1128,6 +1128,97 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: a statement the list cannot rebuild l
 	}
 }
 
+TEST_CASE("[SQLiteDatabaseDock] New Table: the columns of a class, with and without inherited ones (REQ-7, REQ-9, #1627)") {
+	const Ref<Script> root = Object::cast_to<Script>(ClassDB::instantiate("GDScript"));
+	if (root.is_null()) {
+		return; // Built without GDScript.
+	}
+	ScriptLanguage *language = root->get_language();
+	language->init();
+	root->set_source_code(R"(extends RefCounted
+class BaseItem extends Resource:
+	@export var id: int
+	@export var name: String
+class Weapon extends BaseItem:
+	@export var weight: float
+class Sword extends Weapon:
+	enum Kind { BLADE, AXE }
+	@export var shop_id: int
+	@export var kind: Kind
+	@export var sharp: bool
+	@export var pos: Vector2
+class Plain extends Sword:
+	pass
+)");
+	ERR_PRINT_OFF;
+	const Error reloaded = root->reload();
+	ERR_PRINT_ON;
+	REQUIRE(reloaded == OK);
+	HashMap<StringName, Variant> constants;
+	root->get_constants(&constants);
+	const Ref<Script> sword = constants["Sword"];
+	REQUIRE(sword.is_valid());
+
+	auto describe = [](const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+		PackedStringArray list;
+		for (const SQLiteDatabaseDockSchema::ColumnSpec &column : p_columns) {
+			list.push_back(column.name + " " + column.type + (column.is_primary() ? " key" : "") + (column.not_null ? " not null" : ""));
+		}
+		list.sort();
+		return String(", ").join(list);
+	};
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns;
+	PackedStringArray left_out;
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(sword, false, columns, left_out, message) == OK, message);
+	CHECK(describe(columns) == "kind TEXT enum, pos.x REAL vector2, pos.y REAL vector2, sharp INTEGER bool, shop_id INTEGER");
+	left_out.sort();
+	CHECK(String(", ").join(left_out) == "id, name, weight");
+
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(sword, true, columns, left_out, message) == OK, message);
+	CHECK(describe(columns) == "id INTEGER key not null, kind TEXT enum, name TEXT, pos.x REAL vector2, pos.y REAL vector2, sharp INTEGER bool, shop_id INTEGER, weight REAL");
+	CHECK(left_out.is_empty());
+
+	// An object saves into the unchanged table: no error, no added column, no warning.
+	SQLiteDatabaseDockSchema::TableSpec table;
+	table.name = "swords";
+	table.columns = columns;
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(":memory:") == OK);
+	REQUIRE(database->execute(SQLiteDatabaseDockSchema::build_create_sql(table)) == OK);
+	Ref<Resource> object;
+	object.instantiate();
+	object->set_script(sword);
+	object->set("id", 7);
+	object->set("kind", 1);
+	object->set("sharp", true);
+	object->set("pos", Vector2(1, 2));
+	Array objects;
+	objects.push_back(object);
+	const Ref<DataResult> saved = SQLiteSerializer::try_serialize_to_table(database, "swords", objects);
+	CHECK_MESSAGE(saved->is_ok(), saved->get_error_message());
+	CHECK(saved->get_warnings().is_empty());
+	CHECK(database->get_column_count("swords") == columns.size());
+	const TypedArray<Dictionary> rows = database->query("SELECT * FROM swords;");
+	REQUIRE(rows.size() == 1);
+	CHECK(Dictionary(rows[0])["kind"] == Variant("axe"));
+	CHECK(int64_t(Dictionary(rows[0])["id"]) == 7);
+	database->close();
+
+	// A class without own properties is not the same as all of them.
+	CHECK(SQLiteDatabaseDockSchema::get_class_columns(constants["Plain"], false, columns, left_out, message) != OK);
+	CHECK(message.contains("has no properties of its own."));
+
+	// A native class by its name.
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns("Gradient", true, columns, left_out, message) == OK, message);
+	CHECK_FALSE(columns.is_empty());
+	ERR_PRINT_OFF;
+	CHECK(SQLiteDatabaseDockSchema::get_class_columns("NoSuchClass", true, columns, left_out, message) != OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(message.is_empty());
+}
+
 } // namespace TestSQLiteDatabaseDock
 
 #endif // TOOLS_ENABLED

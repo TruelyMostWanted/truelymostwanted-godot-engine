@@ -115,6 +115,9 @@ public:
 	// Renames in a table that is not created yet: SQLite carries the new name into the rules. An error changes nothing.
 	static Error rename_table(TableSpec &r_table, const String &p_new_name, String &r_message);
 	static Error rename_column(TableSpec &r_table, int p_column, const String &p_new_name, String &r_message);
+	// The columns saving needs for objects of a class (a Script or a class name), with `id` as the primary key. Without
+	// `p_inherited` only the properties of the class itself, `r_left_out` names the others.
+	static Error get_class_columns(const Variant &p_class, bool p_inherited, Vector<ColumnSpec> &r_columns, PackedStringArray &r_left_out, String &r_message);
 	static Vector<ColumnSpec> get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table);
 	// A reason a table name or the columns cannot be created, empty when they can.
 	static String validate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns);

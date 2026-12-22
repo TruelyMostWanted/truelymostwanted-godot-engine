@@ -659,6 +659,93 @@ Error SQLiteDatabaseDockSchema::rename_column(TableSpec &r_table, int p_column, 
 	return _dock_schema_alter(r_table, "RENAME COLUMN " + quote(r_table.columns[p_column].name) + " TO " + _dock_schema_write_name(p_new_name.strip_edges()), r_message);
 }
 
+// The properties a class takes from its base classes, in snake_case. No object is made: a base class may be abstract.
+static HashSet<String> _dock_schema_inherited_names(const Ref<Script> &p_script, const StringName &p_class) {
+	List<PropertyInfo> properties;
+	if (p_script.is_valid()) {
+		const Ref<Script> base = p_script->get_base_script();
+		if (base.is_valid()) {
+			base->get_script_property_list(&properties);
+		}
+		ClassDB::get_property_list(p_script->get_instance_base_type(), &properties);
+	} else {
+		ClassDB::get_property_list(ClassDB::get_parent_class(p_class), &properties);
+	}
+	HashSet<String> names;
+	for (const PropertyInfo &property : properties) {
+		names.insert(String(property.name).to_snake_case());
+	}
+	return names;
+}
+
+Error SQLiteDatabaseDockSchema::get_class_columns(const Variant &p_class, bool p_inherited, Vector<ColumnSpec> &r_columns, PackedStringArray &r_left_out, String &r_message) {
+	r_message = String();
+	Ref<Script> script = p_class;
+	StringName class_name = script.is_valid() ? script->get_instance_base_type() : StringName(String(p_class));
+	String title = class_name;
+	if (script.is_null() && ScriptServer::is_global_class(class_name)) {
+		script = ResourceLoader::load(ScriptServer::get_global_class_path(class_name));
+		class_name = ScriptServer::get_global_class_native_base(class_name);
+	}
+	if (script.is_valid() && p_class.get_type() == Variant::OBJECT) {
+		title = script->get_global_name().is_empty() ? script->get_path().get_file().get_basename() : String(script->get_global_name());
+	}
+	if (script.is_null() && (ScriptServer::is_global_class(title) || !ClassDB::class_exists(class_name))) {
+		r_message = vformat(TTR("%s has no columns to take."), title);
+		return ERR_INVALID_PARAMETER;
+	}
+
+	const Ref<SQLiteOptions> options = SQLiteOptions::create_from_project_settings();
+	PackedStringArray left_out;
+	if (!p_inherited) {
+		const Ref<DataLayout> layout = DataLayout::create_from_class(script.is_valid() ? Variant(script) : Variant(String(class_name)));
+		if (layout.is_null()) {
+			r_message = vformat(TTR("%s has no columns to take."), title);
+			return ERR_INVALID_DATA;
+		}
+		const HashSet<String> inherited = _dock_schema_inherited_names(script, class_name);
+		PackedStringArray own;
+		const TypedArray<DataLayoutColumn> layout_columns = layout->get_columns();
+		for (int i = 0; i < layout_columns.size(); i++) {
+			const String name = Ref<DataLayoutColumn>(layout_columns[i])->get_name();
+			(inherited.has(name) ? left_out : own).push_back(name);
+		}
+		if (own.is_empty()) {
+			r_message = vformat(TTR("%s has no properties of its own."), title);
+			return ERR_INVALID_DATA; // An empty selection would take all of them.
+		}
+		Ref<PropertySelection> selection;
+		selection.instantiate();
+		selection->set_properties(own);
+		options->get_mapping()->set_selection(selection);
+	}
+
+	// Saving makes the table, so the columns are always the ones saving needs.
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	if (database->open(":memory:") != OK) {
+		r_message = database->get_last_error_message();
+		return ERR_CANT_OPEN;
+	}
+	Array objects;
+	objects.set_typed(Variant::OBJECT, class_name, script);
+	const Ref<DataResult> saved = SQLiteSerializer::try_serialize_to_table(database, "entries", objects, options);
+	if (!saved->is_ok()) {
+		r_message = saved->get_error_message();
+		return saved->get_error();
+	}
+	r_columns = get_columns(database, "entries");
+	for (ColumnSpec &column : r_columns) {
+		if (column.name.to_lower() == "id") {
+			column.key = Key::PRIMARY; // Preselected; the user can still pick another key.
+			column.key_order = 1;
+			column.not_null = true;
+		}
+	}
+	r_left_out = left_out;
+	return OK;
+}
+
 Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteDatabaseDockSchema::get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
 	Vector<ColumnSpec> specs;
 	ERR_FAIL_COND_V(p_database.is_null(), specs);
