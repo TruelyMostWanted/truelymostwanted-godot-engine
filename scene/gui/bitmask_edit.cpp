@@ -31,8 +31,13 @@
 #include "bitmask_edit.h"
 
 #include "core/config/project_settings.h"
+#include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/resources/font.h"
+#include "scene/resources/style_box.h"
+#include "scene/theme/theme_db.h"
+#include "servers/rendering/rendering_server.h"
 
 // The bit inside its 64-bit number: bits 1 and 65 are both the lowest one.
 static uint64_t _get_bit(int p_bit_number) {
@@ -89,8 +94,85 @@ LocalVector<int> BitmaskEdit::_get_shown_bits() const {
 	return shown_bits;
 }
 
+Size2 BitmaskEdit::_get_cell_size(const LocalVector<int> &p_shown_bits) const {
+	Size2 cell_size = Size2(theme_cache.cell_height, theme_cache.cell_height).maxf(0);
+	for (const int bit_number : p_shown_bits) {
+		cell_size = cell_size.max(theme_cache.font->get_string_size(itos(bit_number), HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size));
+	}
+	return cell_size.ceil();
+}
+
+Rect2 BitmaskEdit::_get_cell_rect(int p_cell, const Size2 &p_cell_size) const {
+	const Size2 step = p_cell_size + Size2(MAX(theme_cache.h_separation, 0), MAX(theme_cache.v_separation, 0));
+	Rect2 rect(Point2(p_cell % columns, p_cell / columns) * step, p_cell_size);
+	if (is_layout_rtl()) {
+		rect.position.x = get_size().width - rect.position.x - rect.size.width;
+	}
+	return rect;
+}
+
+int BitmaskEdit::_get_cell_at(const Point2 &p_position) const {
+	const LocalVector<int> shown_bits = _get_shown_bits();
+	const Size2 cell_size = _get_cell_size(shown_bits);
+	for (uint32_t i = 0; i < shown_bits.size(); i++) {
+		if (_get_cell_rect(i, cell_size).has_point(p_position)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+void BitmaskEdit::_set_hovered_cell(int p_cell) {
+	if (hovered_cell == p_cell) {
+		return;
+	}
+	hovered_cell = p_cell;
+	queue_redraw();
+}
+
+void BitmaskEdit::_draw_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const {
+	const bool on = get_bit_value(p_bit_number);
+	const bool mixed = is_bit_mixed(p_bit_number);
+
+	Ref<StyleBox> style = theme_cache.off_style;
+	Color color = theme_cache.font_color;
+	if (!editable) {
+		style = on ? theme_cache.on_disabled_style : theme_cache.disabled_style;
+		// Light digits would not be readable on the light cell.
+		color = on ? Color(theme_cache.font_on_color, theme_cache.font_on_color.a * 0.8f) : theme_cache.font_disabled_color;
+	} else if (on) {
+		style = theme_cache.on_style;
+		color = theme_cache.font_on_color;
+	} else if (mixed) {
+		style = theme_cache.mixed_style;
+		color = theme_cache.font_hover_color;
+	} else if (p_hovered) {
+		style = theme_cache.hover_style;
+		color = theme_cache.font_hover_color;
+	}
+
+	const RID ci = get_canvas_item();
+	style->draw(ci, p_rect);
+
+	const Point2 text_position = p_rect.position + Point2(0, get_text_baseline(p_rect.size.height));
+	theme_cache.font->draw_string(ci, text_position, itos(p_bit_number), HORIZONTAL_ALIGNMENT_CENTER, p_rect.size.width, theme_cache.font_size, color);
+
+	if (mixed) {
+		const float scale = get_theme_default_base_scale();
+		const Size2 dash_size = Size2(p_rect.size.width - 16 * scale, 2 * scale).maxf(1).round();
+		const Point2 dash_position((p_rect.size.width - dash_size.width) / 2, p_rect.size.height - Math::round(4 * scale) - dash_size.height);
+		RenderingServer::get_singleton()->canvas_item_add_rect(ci, Rect2(p_rect.position + dash_position, dash_size), color);
+	}
+}
+
+void BitmaskEdit::_cells_changed() {
+	update_minimum_size();
+	queue_redraw();
+}
+
 void BitmaskEdit::_project_settings_changed() {
 	if (!names_setting.is_empty()) {
+		_cells_changed();
 		update_configuration_warnings();
 	}
 }
@@ -104,7 +186,50 @@ void BitmaskEdit::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE: {
 			ProjectSettings::get_singleton()->disconnect(SNAME("settings_changed"), callable_mp(this, &BitmaskEdit::_project_settings_changed));
 		} break;
+
+		case NOTIFICATION_MOUSE_EXIT: {
+			_set_hovered_cell(-1);
+		} break;
+
+		case NOTIFICATION_DRAW: {
+			const LocalVector<int> shown_bits = _get_shown_bits();
+			const Size2 cell_size = _get_cell_size(shown_bits);
+			for (uint32_t i = 0; i < shown_bits.size(); i++) {
+				_draw_cell(shown_bits[i], _get_cell_rect(i, cell_size), int(i) == hovered_cell);
+			}
+		} break;
 	}
+}
+
+void BitmaskEdit::gui_input(const Ref<InputEvent> &p_event) {
+	ERR_FAIL_COND(p_event.is_null());
+
+	const Ref<InputEventMouseMotion> motion = p_event;
+	if (motion.is_valid()) {
+		_set_hovered_cell(_get_cell_at(motion->get_position()));
+	}
+}
+
+Size2 BitmaskEdit::get_minimum_size() const {
+	const LocalVector<int> shown_bits = _get_shown_bits();
+	if (shown_bits.is_empty()) {
+		return Size2();
+	}
+	const int count = shown_bits.size();
+	const Size2 cell_size = _get_cell_size(shown_bits);
+	const Size2 cells(MIN(count, columns), Math::division_round_up(count, columns));
+	return cells * cell_size + (cells - Size2(1, 1)) * Size2(MAX(theme_cache.h_separation, 0), MAX(theme_cache.v_separation, 0));
+}
+
+Rect2 BitmaskEdit::get_cell_rect(int p_bit_number) const {
+	const LocalVector<int> shown_bits = _get_shown_bits();
+	const int64_t cell = shown_bits.find(p_bit_number);
+	return cell < 0 ? Rect2() : _get_cell_rect(cell, _get_cell_size(shown_bits));
+}
+
+float BitmaskEdit::get_text_baseline(float p_cell_height) const {
+	const float text_top = (p_cell_height - theme_cache.font->get_height(theme_cache.font_size)) / 2;
+	return Math::floor(text_top + theme_cache.font->get_ascent(theme_cache.font_size));
 }
 
 void BitmaskEdit::set_bit_count(int p_bit_count) {
@@ -115,15 +240,30 @@ void BitmaskEdit::set_bit_count(int p_bit_count) {
 	bit_count = p_bit_count;
 	notify_property_list_changed(); // The inspector shows high_value only above 64 bits.
 	update_configuration_warnings();
+	_cells_changed();
 }
 
 int BitmaskEdit::get_bit_count() const {
 	return bit_count;
 }
 
+void BitmaskEdit::set_columns(int p_columns) {
+	ERR_FAIL_COND_MSG(p_columns < 1 || p_columns > MAX_BIT_COUNT, vformat("Columns must be between 1 and %d inclusive, but is %d.", MAX_BIT_COUNT, p_columns));
+	if (columns == p_columns) {
+		return;
+	}
+	columns = p_columns;
+	_cells_changed();
+}
+
+int BitmaskEdit::get_columns() const {
+	return columns;
+}
+
 void BitmaskEdit::set_bit_names(const PackedStringArray &p_bit_names) {
 	bit_names = p_bit_names;
 	update_configuration_warnings();
+	_cells_changed();
 }
 
 PackedStringArray BitmaskEdit::get_bit_names() const {
@@ -133,6 +273,7 @@ PackedStringArray BitmaskEdit::get_bit_names() const {
 void BitmaskEdit::set_names_setting(const String &p_names_setting) {
 	names_setting = p_names_setting;
 	update_configuration_warnings();
+	_cells_changed();
 }
 
 String BitmaskEdit::get_names_setting() const {
@@ -142,10 +283,23 @@ String BitmaskEdit::get_names_setting() const {
 void BitmaskEdit::set_unnamed_bits_visible(bool p_visible) {
 	unnamed_bits_visible = p_visible;
 	update_configuration_warnings();
+	_cells_changed();
 }
 
 bool BitmaskEdit::are_unnamed_bits_visible() const {
 	return unnamed_bits_visible;
+}
+
+void BitmaskEdit::set_editable(bool p_editable) {
+	if (editable == p_editable) {
+		return;
+	}
+	editable = p_editable;
+	queue_redraw();
+}
+
+bool BitmaskEdit::is_editable() const {
+	return editable;
 }
 
 String BitmaskEdit::get_bit_name(int p_bit_number) const {
@@ -158,6 +312,7 @@ String BitmaskEdit::get_bit_name(int p_bit_number) const {
 void BitmaskEdit::set_value(int64_t p_value) {
 	value = uint64_t(p_value);
 	mixed_bits = 0;
+	queue_redraw();
 }
 
 int64_t BitmaskEdit::get_value() const {
@@ -167,6 +322,7 @@ int64_t BitmaskEdit::get_value() const {
 void BitmaskEdit::set_high_value(int64_t p_high_value) {
 	high_value = uint64_t(p_high_value);
 	high_mixed_bits = 0;
+	queue_redraw();
 }
 
 int64_t BitmaskEdit::get_high_value() const {
@@ -186,6 +342,7 @@ void BitmaskEdit::set_bit_value(int p_bit_number, bool p_value) {
 		bits &= ~bit;
 	}
 	mixed &= ~bit;
+	queue_redraw();
 }
 
 bool BitmaskEdit::get_bit_value(int p_bit_number) const {
@@ -208,6 +365,7 @@ void BitmaskEdit::set_bit_mixed(int p_bit_number, bool p_mixed) {
 	} else {
 		mixed &= ~bit; // A mixed bit is already off in the value.
 	}
+	queue_redraw();
 }
 
 bool BitmaskEdit::is_bit_mixed(int p_bit_number) const {
@@ -226,6 +384,7 @@ void BitmaskEdit::show_values(const PackedInt64Array &p_values) {
 	}
 	value = on_in_all;
 	mixed_bits = on_in_any & ~on_in_all;
+	queue_redraw();
 }
 
 PackedStringArray BitmaskEdit::get_configuration_warnings() const {
@@ -255,12 +414,16 @@ void BitmaskEdit::_validate_property(PropertyInfo &p_property) const {
 void BitmaskEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bit_count", "value"), &BitmaskEdit::set_bit_count);
 	ClassDB::bind_method(D_METHOD("get_bit_count"), &BitmaskEdit::get_bit_count);
+	ClassDB::bind_method(D_METHOD("set_columns", "value"), &BitmaskEdit::set_columns);
+	ClassDB::bind_method(D_METHOD("get_columns"), &BitmaskEdit::get_columns);
 	ClassDB::bind_method(D_METHOD("set_bit_names", "value"), &BitmaskEdit::set_bit_names);
 	ClassDB::bind_method(D_METHOD("get_bit_names"), &BitmaskEdit::get_bit_names);
 	ClassDB::bind_method(D_METHOD("set_names_setting", "value"), &BitmaskEdit::set_names_setting);
 	ClassDB::bind_method(D_METHOD("get_names_setting"), &BitmaskEdit::get_names_setting);
 	ClassDB::bind_method(D_METHOD("set_unnamed_bits_visible", "value"), &BitmaskEdit::set_unnamed_bits_visible);
 	ClassDB::bind_method(D_METHOD("are_unnamed_bits_visible"), &BitmaskEdit::are_unnamed_bits_visible);
+	ClassDB::bind_method(D_METHOD("set_editable", "value"), &BitmaskEdit::set_editable);
+	ClassDB::bind_method(D_METHOD("is_editable"), &BitmaskEdit::is_editable);
 	ClassDB::bind_method(D_METHOD("set_value", "value"), &BitmaskEdit::set_value);
 	ClassDB::bind_method(D_METHOD("get_value"), &BitmaskEdit::get_value);
 	ClassDB::bind_method(D_METHOD("set_high_value", "value"), &BitmaskEdit::set_high_value);
@@ -276,10 +439,32 @@ void BitmaskEdit::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "bit_count", PROPERTY_HINT_RANGE, "1,128,1"), "set_bit_count", "get_bit_count");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "value"), "set_value", "get_value");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "high_value"), "set_high_value", "get_high_value");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "columns", PROPERTY_HINT_RANGE, "1,128,1"), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "bit_names"), "set_bit_names", "get_bit_names");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "names_setting", PROPERTY_HINT_ENUM_SUGGESTION, "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance"), "set_names_setting", "get_names_setting");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "unnamed_bits_visible"), "set_unnamed_bits_visible", "are_unnamed_bits_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
 
 	ADD_SIGNAL(MethodInfo("bit_toggled", PropertyInfo(Variant::INT, "bit_number"), PropertyInfo(Variant::BOOL, "toggled_on")));
 	ADD_SIGNAL(MethodInfo("value_changed", PropertyInfo(Variant::INT, "value")));
+
+	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, BitmaskEdit, cell_height);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, BitmaskEdit, h_separation);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, BitmaskEdit, v_separation);
+
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, BitmaskEdit, font_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, BitmaskEdit, font_hover_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, BitmaskEdit, font_on_color);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, BitmaskEdit, font_disabled_color);
+
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT, BitmaskEdit, font);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, BitmaskEdit, font_size);
+
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, off_style, "off");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, hover_style, "hover");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, on_style, "on");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, mixed_style, "mixed");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, disabled_style, "disabled");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, on_disabled_style, "on_disabled");
+	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, focus_style, "focus");
 }

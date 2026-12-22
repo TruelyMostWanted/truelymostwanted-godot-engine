@@ -50,7 +50,33 @@ class BitmaskEdit : public Control {
 	PackedStringArray bit_names;
 
 	int32_t bit_count = 32;
+	int32_t columns = 8;
 	bool unnamed_bits_visible = true;
+	bool editable = true;
+
+	int hovered_cell = -1; // Its place in _get_shown_bits().
+
+	struct ThemeCache {
+		int cell_height = 0;
+		int h_separation = 0;
+		int v_separation = 0;
+
+		Color font_color;
+		Color font_hover_color;
+		Color font_on_color;
+		Color font_disabled_color;
+
+		Ref<Font> font;
+		int font_size = 0;
+
+		Ref<StyleBox> off_style;
+		Ref<StyleBox> hover_style;
+		Ref<StyleBox> on_style;
+		Ref<StyleBox> mixed_style;
+		Ref<StyleBox> disabled_style;
+		Ref<StyleBox> on_disabled_style;
+		Ref<StyleBox> focus_style;
+	} theme_cache;
 
 	bool _is_bit_number_valid(int p_bit_number) const;
 
@@ -60,6 +86,14 @@ class BitmaskEdit : public Control {
 	// The numbers of the bits that have a cell, in the order of the cells.
 	LocalVector<int> _get_shown_bits() const;
 
+	// All cells have the same size. The place counts from 0, row by row.
+	Size2 _get_cell_size(const LocalVector<int> &p_shown_bits) const;
+	Rect2 _get_cell_rect(int p_cell, const Size2 &p_cell_size) const;
+	int _get_cell_at(const Point2 &p_position) const;
+	void _set_hovered_cell(int p_cell);
+	void _draw_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
+
+	void _cells_changed();
 	void _project_settings_changed();
 
 protected:
@@ -68,8 +102,19 @@ protected:
 	static void _bind_methods();
 
 public:
+	virtual void gui_input(const Ref<InputEvent> &p_event) override;
+	virtual Size2 get_minimum_size() const override;
+
+	// Not bound. Empty if the bit has no cell.
+	Rect2 get_cell_rect(int p_bit_number) const;
+	// Not bound. Where the text stands, from the top of a cell.
+	float get_text_baseline(float p_cell_height) const;
+
 	void set_bit_count(int p_bit_count);
 	int get_bit_count() const;
+
+	void set_columns(int p_columns);
+	int get_columns() const;
 
 	void set_bit_names(const PackedStringArray &p_bit_names);
 	PackedStringArray get_bit_names() const;
@@ -79,6 +124,9 @@ public:
 
 	void set_unnamed_bits_visible(bool p_visible);
 	bool are_unnamed_bits_visible() const;
+
+	void set_editable(bool p_editable);
+	bool is_editable() const;
 
 	String get_bit_name(int p_bit_number) const;
 

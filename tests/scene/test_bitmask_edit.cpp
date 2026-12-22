@@ -41,6 +41,7 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "scene/gui/bitmask_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/font.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
@@ -598,6 +599,118 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-21: a scene keeps all 128 bits, not the 
 	CHECK(copy->get_value() == 4);
 	CHECK_FALSE(copy->is_bit_mixed(1));
 	memdelete(copy);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-1, REQ-4: the grid of the number cells") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	CHECK(edit->get_columns() == 8);
+
+	// The sizes of the mockup: cells of 32 x 32 px with 4 px between them.
+	edit->set_bit_count(8);
+	CHECK(edit->get_minimum_size() == Size2(284, 32));
+	edit->set_bit_count(20);
+	CHECK(edit->get_minimum_size() == Size2(284, 104));
+	CHECK(edit->get_cell_rect(1) == Rect2(0, 0, 32, 32));
+	CHECK(edit->get_cell_rect(8) == Rect2(252, 0, 32, 32));
+	CHECK(edit->get_cell_rect(9) == Rect2(0, 36, 32, 32));
+	CHECK(edit->get_cell_rect(20) == Rect2(108, 72, 32, 32));
+	CHECK(edit->get_cell_rect(21) == Rect2());
+
+	edit->set_columns(5);
+	CHECK(edit->get_minimum_size() == Size2(176, 140));
+	edit->set_bit_count(128);
+	edit->set_columns(16);
+	CHECK(edit->get_minimum_size() == Size2(572, 284));
+
+	SUBCASE("Hidden bits leave no gap") {
+		edit->set_columns(8);
+		edit->set_bit_names({ "Walkers", "Flyers", "Swimmers", "Bosses", "", "", "", "", "Ghosts" });
+		edit->set_unnamed_bits_visible(false);
+		CHECK(edit->get_minimum_size() == Size2(176, 32));
+		CHECK(edit->get_cell_rect(4) == Rect2(108, 0, 32, 32));
+		CHECK(edit->get_cell_rect(5) == Rect2());
+		CHECK(edit->get_cell_rect(9) == Rect2(144, 0, 32, 32));
+
+		edit->set_bit_names(PackedStringArray());
+		CHECK(edit->get_minimum_size() == Size2());
+	}
+
+	SUBCASE("Wrong columns are an error and change nothing") {
+		const int wrong_columns[] = { -1, 0, 129 };
+		for (const int columns : wrong_columns) {
+			INFO("Columns ", columns);
+			ErrorDetector error_detector;
+			ERR_PRINT_OFF;
+			edit->set_columns(columns);
+			ERR_PRINT_ON;
+			CHECK(error_detector.has_error);
+			CHECK(edit->get_columns() == 16);
+		}
+		edit->set_columns(1);
+		CHECK(edit->get_columns() == 1);
+		edit->set_columns(128);
+		CHECK(edit->get_columns() == 128);
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: sizes come from the theme") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(28);
+	edit->set_columns(7);
+
+	// Touch, as in the mockup.
+	edit->add_theme_constant_override("cell_height", 44);
+	CHECK(edit->get_minimum_size() == Size2(332, 188));
+
+	// The digits stand as high as in the mockup, with the default font.
+	CHECK(edit->get_text_baseline(32) == 22);
+	CHECK(edit->get_text_baseline(44) == 28);
+
+	edit->add_theme_constant_override("h_separation", 10);
+	edit->add_theme_constant_override("v_separation", 0);
+	CHECK(edit->get_minimum_size() == Size2(368, 176));
+
+	// A negative number counts as 0.
+	edit->add_theme_constant_override("h_separation", -5);
+	edit->add_theme_constant_override("v_separation", -5);
+	CHECK(edit->get_minimum_size() == Size2(308, 176));
+
+	// The number still fits into its cell.
+	edit->add_theme_constant_override("cell_height", -5);
+	const Size2 cell_size = edit->get_cell_rect(28).size;
+	const Size2 number_size = edit->get_theme_font("font")->get_string_size("28", HORIZONTAL_ALIGNMENT_LEFT, -1, edit->get_theme_font_size("font_size"));
+	CHECK(cell_size.width >= number_size.width);
+	CHECK(cell_size.height >= number_size.height);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-20: the cells start on the right in right to left") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(20);
+	edit->set_size(Size2(300, 104));
+	CHECK(edit->get_cell_rect(1).position == Point2(0, 0));
+
+	edit->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+	CHECK(edit->get_minimum_size() == Size2(284, 104));
+	CHECK(edit->get_cell_rect(1).position == Point2(268, 0));
+	CHECK(edit->get_cell_rect(2).position == Point2(232, 0));
+	CHECK(edit->get_cell_rect(9).position == Point2(268, 36));
+	CHECK(edit->get_cell_rect(20).position == Point2(160, 72));
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-10: a script still changes a read-only control") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	CHECK(edit->is_editable());
+	edit->set_editable(false);
+	CHECK_FALSE(edit->is_editable());
+	edit->set_bit_value(3, true);
+	CHECK(edit->get_value() == 4);
+	memdelete(edit);
 }
 
 } // namespace TestBitmaskEdit
