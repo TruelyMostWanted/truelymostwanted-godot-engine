@@ -123,7 +123,7 @@ void SQLiteNewTableDialog::_rebuild_tree() {
 		item->set_text(TREE_COLUMN_TYPE, type_list);
 		item->set_range(TREE_COLUMN_TYPE, MAX(0, types.find(column.type.to_upper())));
 		item->set_editable(TREE_COLUMN_TYPE, true);
-		item->set_text(TREE_COLUMN_KEY, column.key ? U"●" : U"○");
+		item->set_text(TREE_COLUMN_KEY, column.is_primary() ? U"●" : U"○");
 		item->set_text(TREE_COLUMN_NOT_NULL, column.not_null ? U"✓" : String());
 		item->set_text(TREE_COLUMN_DEFAULT, SQLiteDatabaseDockSchema::default_sql_to_text(column.default_sql));
 		item->set_editable(TREE_COLUMN_DEFAULT, true);
@@ -178,10 +178,10 @@ void SQLiteNewTableDialog::_item_mouse_selected(const Vector2 &p_position, Mouse
 		return;
 	}
 	if (column == TREE_COLUMN_KEY) {
-		columns.write[index].key = !columns[index].key;
-		columns.write[index].not_null = columns[index].key || columns[index].not_null;
+		columns.write[index].key = columns[index].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY;
+		columns.write[index].not_null = columns[index].is_primary() || columns[index].not_null;
 		callable_mp(this, &SQLiteNewTableDialog::_rebuild_tree).call_deferred();
-	} else if (column == TREE_COLUMN_NOT_NULL && !columns[index].key) {
+	} else if (column == TREE_COLUMN_NOT_NULL && !columns[index].is_primary()) {
 		columns.write[index].not_null = !columns[index].not_null;
 		callable_mp(this, &SQLiteNewTableDialog::_rebuild_tree).call_deferred();
 	}
@@ -225,8 +225,8 @@ Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteNewTableDialog::columns_from_
 		SQLiteDatabaseDockSchema::ColumnSpec spec;
 		spec.name = layout_column->get_name();
 		spec.type = get_declared_type(layout_column->get_value_type());
-		spec.key = spec.name == "id"; // Preselected; the user can still pick another key.
-		spec.not_null = spec.key;
+		spec.key = spec.name == "id" ? SQLiteDatabaseDockSchema::Key::PRIMARY : SQLiteDatabaseDockSchema::Key::NONE; // Preselected; the user can still pick another key.
+		spec.not_null = spec.is_primary();
 		result.push_back(spec);
 	}
 	return result;
@@ -243,7 +243,7 @@ void SQLiteNewTableDialog::_from_selected(int p_index) {
 			columns.clear();
 			SQLiteDatabaseDockSchema::ColumnSpec spec;
 			spec.name = "id";
-			spec.key = true;
+			spec.key = SQLiteDatabaseDockSchema::Key::PRIMARY;
 			spec.not_null = true;
 			columns.push_back(spec);
 			_rebuild_tree();
