@@ -1462,7 +1462,7 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above 
 	test.root->set_size(Size2i(300, 600));
 	test.button->set_position(Point2(80, 100)); // In the middle below it, the popup would start at 40.
 	CHECK(test.play("button") == "");
-	const ScrollContainer *scroll = Object::cast_to<ScrollContainer>(test.button->get_picker()->get_parent());
+	ScrollContainer *scroll = Object::cast_to<ScrollContainer>(test.button->get_picker()->get_parent());
 	REQUIRE(scroll != nullptr);
 	CHECK(test.get_popup_rect().position == Point2i(0, 131));
 	CHECK(test.get_popup_rect().size.width == 300);
