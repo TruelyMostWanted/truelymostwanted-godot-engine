@@ -48,6 +48,18 @@ TEST_FORCE_LINK(test_audio_stream_player_server)
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/debugger/audio_players_debugger_plugin.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/check_box.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/gui/tree.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/theme.h"
+#endif // TOOLS_ENABLED
+
 #ifndef _2D_DISABLED
 #include "scene/2d/audio_stream_player_2d.h"
 #endif // _2D_DISABLED
@@ -1266,6 +1278,247 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-20: Above 500 players
 
 	memdelete(root);
 }
+
+#ifdef TOOLS_ENABLED
+// The tab "Audio Players" with the seven players of the mockup. The theme holds only what the tests compare.
+struct PlayersTab {
+	const Color gray = Color(0.1, 0.2, 0.3);
+	const Color yellow = Color(0.9, 0.8, 0.1);
+	Ref<ImageTexture> icons[3];
+	AudioPlayersDebuggerPanel *panel = nullptr;
+	LineEdit *filter = nullptr;
+	CheckBox *playing_only = nullptr;
+	Label *count = nullptr;
+	TextureRect *left_out = nullptr;
+	Tree *tree = nullptr;
+	Label *empty = nullptr;
+
+	// In the order of `AudioStreamPlayerServer::PlayerRow`.
+	static Array make_row(int p_id, const String &p_path, const String &p_stream, const StringName &p_bus, double p_position, double p_length, float p_volume_db, int p_state, int p_class) {
+		Array row;
+		row.push_back(p_id);
+		row.push_back(p_path);
+		row.push_back(p_stream);
+		row.push_back(p_bus);
+		row.push_back(p_position);
+		row.push_back(p_length);
+		row.push_back(p_volume_db);
+		row.push_back(p_state);
+		row.push_back(p_class);
+		return row;
+	}
+
+	static Array make_rows() {
+		Array rows;
+		rows.push_back(make_row(1, "/root/GlobalPlayers/Music", "res://music/forest.ogg", "Music", 42.9, 130.0, -6.0, 1, 0));
+		rows.push_back(make_row(2, "/root/Level/House/Radio", "res://sfx/radio.ogg", "SFX", 7.0, 30.0, 0.0, 2, 2));
+		rows.push_back(make_row(3, "/root/Level/House/Fridge", "res://sfx/hum.wav", "SFX", 1.0, 2.0, -18.0, 1, 2));
+		rows.push_back(make_row(4, "/root/Level/Goblin/Steps", "res://sfx/steps.wav", "SFX", 0.0, 1.0, -3.0, 1, 2));
+		rows.push_back(make_row(5, "/root/Level/Orc/Steps", "res://sfx/steps.wav", "SFX", 0.0, 1.0, -3.0, 1, 1));
+		rows.push_back(make_row(6, "/root/Level/Door/Creak", "res://sfx/creak.wav", "SFX", 0.0, 3.0, 0.0, 0, 2));
+		rows.push_back(make_row(7, "/root/Level/Hud/Coin", "", "Master", 0.0, 0.0, 0.0, 0, 0));
+		return rows;
+	}
+
+	void type(const String &p_text) {
+		filter->set_text(p_text);
+		filter->emit_signal(SNAME("text_changed"), p_text);
+	}
+
+	// The cells of all rows, "|" between the columns.
+	Vector<String> get_lines() const {
+		Vector<String> lines;
+		for (TreeItem *item = tree->get_root()->get_first_child(); item; item = item->get_next()) {
+			Vector<String> cells;
+			for (int column = 0; column < tree->get_columns(); column++) {
+				cells.push_back(item->get_text(column));
+			}
+			lines.push_back(String("|").join(cells));
+		}
+		return lines;
+	}
+
+	TreeItem *get_item(int p_index) const { return tree->get_root()->get_child(p_index); }
+
+	PlayersTab() {
+		Ref<Theme> theme;
+		theme.instantiate();
+		const char *names[3] = { "AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D" };
+		for (int i = 0; i < 3; i++) {
+			icons[i] = ImageTexture::create_from_image(Image::create_empty(16, 16, false, Image::FORMAT_RGBA8));
+			theme->set_icon(names[i], "EditorIcons", icons[i]);
+		}
+		theme->set_color("font_disabled_color", "Editor", gray);
+		theme->set_color("warning_color", "Editor", yellow);
+
+		panel = memnew(AudioPlayersDebuggerPanel(Ref<EditorDebuggerSession>()));
+		panel->set_theme(theme);
+		SceneTree::get_singleton()->get_root()->add_child(panel);
+		filter = Object::cast_to<LineEdit>(panel->find_child("Filter Players", true, false));
+		playing_only = Object::cast_to<CheckBox>(panel->find_child("Playing Only", true, false));
+		count = Object::cast_to<Label>(panel->find_child("Count", true, false));
+		left_out = Object::cast_to<TextureRect>(panel->find_child("Left Out", true, false));
+		tree = Object::cast_to<Tree>(panel->find_child("Tree", true, false));
+		empty = Object::cast_to<Label>(panel->find_child("Empty", true, false));
+	}
+	~PlayersTab() { memdelete(panel); }
+};
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: Six columns, playing and paused players at first") {
+	PlayersTab tab;
+	CHECK(tab.panel->get_name() == StringName("Audio Players"));
+	const Vector<String> titles = { "Player", "State", "Stream", "Bus", "Position", "Volume" };
+	REQUIRE(tab.tree->get_columns() == titles.size());
+	for (int column = 0; column < titles.size(); column++) {
+		CHECK(tab.tree->get_column_title(column) == titles[column]);
+		CHECK(tab.tree->get_column_title_alignment(column) == HORIZONTAL_ALIGNMENT_LEFT);
+	}
+
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	CHECK(tab.playing_only->is_pressed());
+	Vector<String> expected = {
+		"/root/GlobalPlayers/Music|Playing|res://music/forest.ogg|Music|0:42 / 2:10|-6.0 dB",
+		"/root/Level/House/Radio|Paused|res://sfx/radio.ogg|SFX|0:07 / 0:30|0.0 dB",
+		"/root/Level/House/Fridge|Playing|res://sfx/hum.wav|SFX|0:01 / 0:02|-18.0 dB",
+		"/root/Level/Goblin/Steps|Playing|res://sfx/steps.wav|SFX|0:00 / 0:01|-3.0 dB",
+		"/root/Level/Orc/Steps|Playing|res://sfx/steps.wav|SFX|0:00 / 0:01|-3.0 dB",
+	};
+	CHECK(tab.get_lines() == expected);
+	CHECK(tab.count->get_text() == "5 of 7 players");
+	CHECK_FALSE(tab.empty->is_visible());
+	CHECK(tab.get_item(0)->get_icon(0) == tab.icons[0]);
+	CHECK(tab.get_item(1)->get_icon(0) == tab.icons[2]);
+	CHECK(tab.get_item(4)->get_icon(0) == tab.icons[1]);
+
+	tab.playing_only->set_pressed(false);
+	expected.push_back("/root/Level/Door/Creak|Stopped|res://sfx/creak.wav|SFX|0:00 / 0:03|0.0 dB");
+	expected.push_back("/root/Level/Hud/Coin|Stopped|no stream|Master||0.0 dB");
+	CHECK(tab.get_lines() == expected);
+	CHECK(tab.count->get_text() == "7 players");
+	for (int column = 0; column < titles.size(); column++) {
+		CHECK(tab.get_item(5)->get_custom_color(column) == tab.gray);
+		CHECK(tab.get_item(4)->get_custom_color(column) != tab.gray);
+	}
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: A stream without an end shows only the position") {
+	PlayersTab tab;
+	Array rows;
+	rows.push_back(PlayersTab::make_row(1, "/root/Radio", "AudioStreamGenerator", "Master", 42.0, 0.0, 0.0, 1, 0));
+	tab.panel->set_state(rows, 1);
+	REQUIRE(tab.get_lines().size() == 1);
+	CHECK(tab.get_item(0)->get_text(4) == "0:42");
+	CHECK(tab.count->get_text() == "1 player");
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The filter finds a part of the path or stream") {
+	PlayersTab tab;
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	tab.type("HUM"); // Only in the stream.
+	REQUIRE(tab.get_lines().size() == 1);
+	CHECK(tab.get_item(0)->get_text(0) == "/root/Level/House/Fridge");
+	CHECK(tab.count->get_text() == "1 of 7 players");
+	tab.type("goblin"); // Only in the path.
+	REQUIRE(tab.get_lines().size() == 1);
+	CHECK(tab.get_item(0)->get_text(0) == "/root/Level/Goblin/Steps");
+	tab.type("creak"); // Stopped.
+	CHECK(tab.get_lines().is_empty());
+	tab.playing_only->set_pressed(false);
+	CHECK(tab.get_lines().size() == 1);
+	tab.type("no stream"); // The text of an empty cell is not a stream.
+	CHECK(tab.get_lines().is_empty());
+	tab.type("");
+	CHECK(tab.get_lines().size() == 7);
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: An empty list says why") {
+	PlayersTab tab;
+	CHECK(tab.empty->is_visible());
+	CHECK(tab.empty->get_text() == "Run the game to see its audio players.");
+	CHECK(tab.count->get_text().is_empty());
+
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	tab.type("Musik");
+	CHECK(tab.empty->is_visible());
+	CHECK(tab.empty->get_text() == String(U"No player or stream contains \u201CMusik\u201D."));
+	CHECK(tab.count->get_text() == "0 of 7 players");
+
+	tab.type("");
+	tab.panel->set_state(PlayersTab::make_rows().slice(5), 2);
+	CHECK(tab.empty->is_visible());
+	CHECK(tab.empty->get_text() == "No player is playing. Sounds of AudioMixerServer are not listed here.");
+	CHECK(tab.count->get_text() == "0 of 2 players");
+
+	tab.panel->clear();
+	CHECK(tab.empty->get_text() == "Run the game to see its audio players.");
+	CHECK(tab.count->get_text().is_empty());
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: Above 500 players the tab says how many are left out") {
+	PlayersTab tab;
+	Array rows;
+	for (int i = 0; i < 500; i++) {
+		rows.push_back(PlayersTab::make_row(i + 1, "/root/Crowd/Steps" + itos(i), "res://sfx/steps.wav", "SFX", 0.0, 1.0, 0.0, 1, 0));
+	}
+	tab.panel->set_state(rows, 1240);
+	CHECK(tab.count->get_text() == "500 of 1,240 players, 740 left out");
+	CHECK(tab.count->get_theme_color(SNAME("font_color")) == tab.yellow);
+	CHECK(tab.left_out->is_visible());
+
+	tab.panel->set_state(rows, 500);
+	CHECK(tab.count->get_text() == "500 players");
+	CHECK(tab.count->get_theme_color(SNAME("font_color")) == tab.gray);
+	CHECK_FALSE(tab.left_out->is_visible());
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The marked player stays marked in a new answer") {
+	PlayersTab tab;
+	tab.playing_only->set_pressed(false);
+	Array rows = PlayersTab::make_rows();
+	tab.panel->set_state(rows, 7);
+	TreeItem *first = tab.get_item(0);
+	tab.get_item(5)->select(0);
+
+	// The door creaks now, so it comes before the players that stand still, and a new player is the first.
+	rows.remove_at(5);
+	rows.insert(0, PlayersTab::make_row(6, "/root/Level/Door/Creak", "res://sfx/creak.wav", "SFX", 1.0, 3.0, 0.0, 1, 2));
+	rows.insert(0, PlayersTab::make_row(8, "/root/New", "res://sfx/new.wav", "SFX", 0.0, 3.0, 0.0, 1, 0));
+	tab.panel->set_state(rows, 8);
+	REQUIRE(tab.tree->get_selected());
+	CHECK(tab.tree->get_selected()->get_text(0) == "/root/Level/Door/Creak");
+	CHECK(tab.tree->get_selected() == tab.get_item(1));
+	CHECK_FALSE(tab.get_item(5)->is_selected(0));
+	CHECK(tab.get_item(0) == first); // Changed in place, so the list keeps its scroll position.
+
+	rows.remove_at(1);
+	tab.panel->set_state(rows, 7);
+	CHECK(tab.tree->get_selected() == nullptr);
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: A player that starts is no longer gray") {
+	PlayersTab tab;
+	tab.playing_only->set_pressed(false);
+	Array rows;
+	rows.push_back(PlayersTab::make_row(1, "/root/Door", "res://creak.wav", "SFX", 0.0, 3.0, 0.0, 0, 0));
+	tab.panel->set_state(rows, 1);
+	REQUIRE(tab.get_lines().size() == 1);
+	CHECK(tab.get_item(0)->get_custom_color(0) == tab.gray);
+	rows[0] = PlayersTab::make_row(1, "/root/Door", "res://creak.wav", "SFX", 1.0, 3.0, 0.0, 1, 0);
+	tab.panel->set_state(rows, 1);
+	CHECK(tab.get_item(0)->get_custom_color(0) != tab.gray);
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mockup") {
+	PlayersTab tab;
+	tab.panel->set_size(Size2(1036, 300) * EDSCALE);
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	CHECK(tab.filter->get_combined_minimum_size().width == doctest::Approx(280 * EDSCALE));
+	const int widths[6] = { 0, 96, 210, 80, 130, 90 };
+	for (int column = 1; column < 6; column++) {
+		CHECK(tab.tree->get_column_width(column) == int(widths[column] * EDSCALE));
+	}
+}
+#endif // TOOLS_ENABLED
 #endif // DEBUG_ENABLED
 
 } // namespace TestAudioStreamPlayerServer
