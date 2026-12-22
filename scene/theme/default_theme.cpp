@@ -1038,6 +1038,32 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
 	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
 
+	// BitmaskEdit (fork, #946).
+
+	Ref<StyleBoxFlat> bitmask_mixed = make_flat_stylebox(style_normal_color, default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 1);
+	// A border replaces the background, so its color contains the background.
+	bitmask_mixed->set_border_color(style_normal_color.blend(Color(1, 1, 1, 0.55)));
+
+	theme->set_stylebox("off", "BitmaskEdit", button_normal);
+	theme->set_stylebox(SceneStringName(hover), "BitmaskEdit", make_flat_stylebox(Color(style_hover_color, 0.9)));
+	theme->set_stylebox("on", "BitmaskEdit", make_flat_stylebox(Color(1, 1, 1, 0.72)));
+	theme->set_stylebox("mixed", "BitmaskEdit", bitmask_mixed);
+	theme->set_stylebox("disabled", "BitmaskEdit", button_disabled);
+	theme->set_stylebox("on_disabled", "BitmaskEdit", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("focus", "BitmaskEdit", focus);
+
+	theme->set_font(SceneStringName(font), "BitmaskEdit", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "BitmaskEdit", -1);
+
+	theme->set_color(SceneStringName(font_color), "BitmaskEdit", control_font_color);
+	theme->set_color("font_hover_color", "BitmaskEdit", Color(1, 1, 1));
+	theme->set_color("font_on_color", "BitmaskEdit", Color(0.1, 0.1, 0.1));
+	theme->set_color("font_disabled_color", "BitmaskEdit", control_font_disabled_color);
+
+	theme->set_constant("cell_height", "BitmaskEdit", Math::round(32 * scale));
+	theme->set_constant("h_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("v_separation", "BitmaskEdit", Math::round(4 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));
