@@ -183,8 +183,9 @@ void PickerNumberField::_arrow_up(int p_direction) {
 }
 
 void PickerNumberField::_arrow_pressed(int p_direction) {
-	if (!(p_direction > 0 ? up_held : down_held)) {
-		_step(p_direction); // A screen reader clicks without `button_down`.
+	// A screen reader clicks without `button_down`. An arrow that is hidden while held sends `pressed` too.
+	if (!(p_direction > 0 ? up_held : down_held) && is_visible_in_tree()) {
+		_step(p_direction);
 	}
 }
 
@@ -220,12 +221,12 @@ void PickerNumberField::_key_input(const Ref<InputEvent> &p_event) {
 		} // Else LineEdit starts the typing.
 	} else if (p_event->is_action("ui_cancel")) {
 		if (line_edit->is_editing()) {
-			_end_change();
-			_write_number(); // Then LineEdit ends the typing.
+			_end_change(); // Then LineEdit ends the typing.
 		} else if (changing) {
 			line_edit->accept_event();
 			_stop_changing();
 		}
+		_write_number(); // Also while not typing, the text may be cut.
 	} else if (p_event->is_action_pressed("ui_up", true, true)) {
 		line_edit->accept_event();
 		_step(1);
@@ -285,6 +286,14 @@ void PickerNumberField::_editing_toggled(bool p_editing) {
 		_write_number(); // Esc closed the popup or dialog around the field.
 	} else {
 		_submit_typed_number();
+	}
+}
+
+// LineEdit reports only the end of typing. Cut and a screen reader change the text without it.
+void PickerNumberField::_focus_exited() {
+	_end_change();
+	if (!line_edit->is_editing()) {
+		_editing_toggled(false);
 	}
 }
 
@@ -448,7 +457,7 @@ PickerNumberField::PickerNumberField() {
 	line_edit->set_virtual_keyboard_show_on_focus(false); // A tap on the number shows it, an arrow does not.
 	line_edit->connect(SceneStringName(gui_input), callable_mp(this, &PickerNumberField::_number_gui_input));
 	line_edit->connect("editing_toggled", callable_mp(this, &PickerNumberField::_editing_toggled)); // Not deferred, see _take_typed_number().
-	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &PickerNumberField::_end_change));
+	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &PickerNumberField::_focus_exited));
 	value->connect(SceneStringName(value_changed), callable_mp(this, &PickerNumberField::_range_value_changed));
 
 	down = memnew(Button);

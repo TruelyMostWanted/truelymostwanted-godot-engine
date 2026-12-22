@@ -134,7 +134,8 @@ struct TestFields {
 
 	// Does what the player does, word by word; play() returns the reports: `a=90` submitted, `a+` `a-` stepped, `a!` accepted.
 	// `a` focus, `a+` `a-` `a#` click an arrow or the number, `hold` the up arrow, `tick` of the timer, `wheel+`, `pad0` to
-	// `pad3` buttons as in `pad_actions`, `stick-0.7`, `Enter` and other names of keys. Everything else is typed.
+	// `pad3` buttons as in `pad_actions`, `stick-0.7`, `cut` the whole text, `Enter` and other names of keys. Everything
+	// else is typed.
 	void act(const String &p_words) {
 		for (const String &word : p_words.split(" ", false)) {
 			const TestField &target = word[0] == 'b' ? b : a;
@@ -158,6 +159,9 @@ struct TestFields {
 				_SEND_DISPLAYSERVER_EVENT(_pad_button(word[3] - '0', false));
 			} else if (word.begins_with("stick")) {
 				_SEND_DISPLAYSERVER_EVENT(_pad_stick(word.trim_prefix("stick").to_float()));
+			} else if (word == "cut") {
+				SEND_GUI_ACTION("ui_text_select_all");
+				SEND_GUI_ACTION("ui_cut");
 			} else if (is_ascii_upper_case(word[0])) {
 				_key(find_keycode(word));
 			} else {
@@ -279,6 +283,55 @@ TEST_CASE("[SceneTree][PickerNumberField] Typed numbers") {
 	CHECK(fields.a.line_edit->get_text() == "31");
 	CHECK(fields.play("") == "");
 	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][PickerNumberField] A text changed without typing is no number either") {
+	TestFields fields;
+	const TestField &a = fields.a;
+	ErrorDetector errors;
+	for (const char *start : { "b a- a+", "b a pad0" }) { // LineEdit cuts also while it is not typing.
+		CAPTURE(start);
+		fields.act(String(start) + " cut");
+		CHECK_FALSE(a.line_edit->is_editing());
+		CHECK(a.line_edit->get_text() == "");
+		TestFields::reports = String();
+		CHECK(fields.play("Tab") == "");
+		CHECK(a.line_edit->get_text() == "25");
+		CHECK(a.field->get_number() == 25);
+		CHECK_FALSE(a.line_edit->has_selection());
+	}
+	for (const char *start : { "b a- a+ cut Escape", "b a pad0 cut Escape", "b a pad0 cut pad1" }) {
+		CAPTURE(start);
+		fields.act(start);
+		CHECK(a.line_edit->has_focus());
+		CHECK(a.line_edit->get_text() == "25");
+		CHECK_FALSE(a.line_edit->has_selection());
+	}
+	fields.act("b a- a+");
+	TestFields::reports = String();
+	a.line_edit->set_text("40"); // As a screen reader does.
+	CHECK(fields.play("Tab") == "a=40");
+	fields.act("a- a+");
+	TestFields::reports = String();
+	a.line_edit->set_text("90");
+	CHECK(fields.play("Escape Tab") == "");
+	CHECK(a.line_edit->get_text() == "40");
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][PickerNumberField] Hidden while an arrow is held") {
+	TestFields fields;
+	for (Control *hidden : { (Control *)fields.a.field, (Control *)fields.box }) {
+		CHECK(fields.play("hold Escape") == "a+"); // No control takes the key, the game hides its menu.
+		CHECK_FALSE(SceneTree::get_singleton()->get_root()->is_input_handled());
+		hidden->hide();
+		CHECK(fields.play("") == "");
+		CHECK(fields.a.timer->is_stopped());
+		hidden->show();
+		CHECK(fields.play("release") == "");
+		fields.a.up->press(); // The click of a screen reader still counts.
+		CHECK(fields.play("a+") == "a+ a+");
+	}
 }
 
 TEST_CASE("[SceneTree][PickerNumberField] Steps with keys, arrows, wheel and screen reader") {

@@ -95,6 +95,7 @@ class PickerNumberField : public VBoxContainer {
 	void _key_input(const Ref<InputEvent> &p_event);
 	void _joypad_input(const Ref<InputEvent> &p_event);
 	void _editing_toggled(bool p_editing);
+	void _focus_exited();
 	void _range_value_changed(double p_value);
 
 	void _update_widths();
