@@ -41,6 +41,7 @@ private:
 	friend class DisplayServer;
 
 	Vector2i max_window_size; // Zero: no limit.
+	DisplayServerEnums::WindowMode window_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 	Point2i mouse_position = Point2i(-1, -1); // Outside of Window.
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CursorShape::CURSOR_ARROW;
 	bool window_over = false;
@@ -85,6 +86,14 @@ public:
 
 	// Simulates a display server that limits the size of its windows, like an OS clamping a window to the desktop.
 	void set_max_window_size(const Size2i &p_size) { max_window_size = p_size; }
+
+	virtual DisplayServerEnums::WindowID create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i &p_rect = Rect2i(), bool p_exclusive = false, DisplayServerEnums::WindowID p_transient_parent = DisplayServerEnums::INVALID_WINDOW_ID) override;
+
+	// There is one mode for all windows. The event is also sent when the mode stays the same, like an OS does it.
+	virtual void window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
+	virtual DisplayServerEnums::WindowMode window_get_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return window_mode; }
+
+	virtual bool can_any_window_draw() const override { return window_mode != DisplayServerEnums::WINDOW_MODE_MINIMIZED; }
 
 	virtual void cursor_set_shape(DisplayServerEnums::CursorShape p_shape) override {
 		cursor_shape = p_shape;
