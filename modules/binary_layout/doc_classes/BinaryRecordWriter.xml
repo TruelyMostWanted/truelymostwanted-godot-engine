@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		[BinaryRecordWriter] writes flat records as the fixed-size records of a [BinaryLayout]. It writes [code]&lt;path&gt;.tmp[/code] and renames it over the file in [method close]; a writer that is freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. One buffer of 64 KiB and one record are in memory. The layout is copied when the file is opened.
+		With [constant BinaryLayout.ORDER_FIELDS] the writer collects [member BinaryLayout.records_per_block] records before the block goes to the temp file, and [method close] writes the last, shorter block. One block is in memory: with the default of 4096 records of 117 bytes that is 479 KB.
 		A record is a [Dictionary] with the names of the fields as keys (any of the four cases). A field the record does not have is written as zero bytes; a key that is no field is skipped; both are counted in the warnings of [method get_result]. An integer that does not fit its field and a text that holds U+0000 or is too long (without [member BinaryLayout.truncate]) fail with [constant @GlobalScope.ERR_INVALID_DATA]; nothing is clamped. Rounding to 32 bits (a [float] in a [constant BinaryLayout.FIELD_FLOAT32], the parts of a vector or color) is accepted; a finite value that is too large for 32 bits fails. For a [constant BinaryLayout.FIELD_OBJECT] field the value is [code]true[/code] (the object is there) or [code]false[/code] and [code]null[/code]; the fields of an object that is not there are written as zero bytes.
 		[codeblocks]
 		[gdscript]
@@ -45,7 +46,7 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="layout" type="BinaryLayout" />
 			<description>
-				Opens the temp file of [param path] for writing. Always returns a writer; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error.
+				Opens the temp file of [param path] for writing. Always returns a writer; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error, such as [constant @GlobalScope.ERR_OUT_OF_MEMORY] for a record of more than 16 MiB or, with [constant BinaryLayout.ORDER_FIELDS], a block of more than 64 MiB.
 			</description>
 		</method>
 		<method name="write_record">

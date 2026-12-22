@@ -90,8 +90,29 @@ void BinaryRecordWriter::_flush() {
 	if (memory_mode || file.is_null() || pending.is_empty()) {
 		return;
 	}
-	file->store_buffer(pending.ptr(), pending.size());
+	if (!file->store_buffer(pending.ptr(), pending.size())) {
+		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+	}
 	pending.clear();
+}
+
+// Appends the collected records field by field. The block is not copied as a whole: `pending` goes to the file in between.
+void BinaryRecordWriter::_write_block() {
+	const uint32_t stride = record_bytes.size();
+	for (const BinaryLayout::Field &field : plan.fields) {
+		for (uint32_t at = field.offset; at < block.size(); at += stride) {
+			const uint32_t old_size = pending.size();
+			pending.resize(old_size + field.size);
+			memcpy(pending.ptr() + old_size, block.ptr() + at, field.size);
+			if (!memory_mode && pending.size() >= BUFFER_SIZE) {
+				_flush();
+				if (error != OK) {
+					return;
+				}
+			}
+		}
+	}
+	block.clear();
 }
 
 Error BinaryRecordWriter::write_record(const Variant &p_record) {
@@ -147,10 +168,25 @@ Error BinaryRecordWriter::write_record(const Variant &p_record) {
 			present[i] = record_bytes[field.offset];
 		}
 	}
+	record_count++;
+	if (plan.block_records > 1) {
+		const uint32_t block_size = uint32_t(plan.block_records * plan.record_size); // At most 64 MiB.
+		const uint32_t used = block.size();
+		const uint32_t needed = used + record_bytes.size();
+		if (needed > block.get_capacity()) {
+			// Grows with the records: a short file does not take the memory of a full block.
+			block.reserve(MIN(block_size, MAX(needed, 2 * block.get_capacity())));
+		}
+		block.resize(needed);
+		memcpy(block.ptr() + used, record_bytes.ptr(), record_bytes.size());
+		if (needed == block_size) {
+			_write_block();
+		}
+		return error;
+	}
 	const uint32_t old_size = pending.size();
 	pending.resize(old_size + record_bytes.size());
 	memcpy(pending.ptr() + old_size, record_bytes.ptr(), record_bytes.size());
-	record_count++;
 	if (!memory_mode && pending.size() >= BUFFER_SIZE) {
 		_flush();
 	}
@@ -178,6 +214,11 @@ Error BinaryRecordWriter::close() {
 		return error;
 	}
 	opened = false;
+	if (error == OK) {
+		_write_block(); // The last, shorter block; nothing in record order.
+		_flush();
+	}
+	block.reset();
 	if (memory_mode) {
 		return error;
 	}
@@ -185,7 +226,6 @@ Error BinaryRecordWriter::close() {
 		_discard();
 		return error;
 	}
-	_flush();
 	file->flush();
 	const Error file_error = file->get_error();
 	file.unref();

@@ -39,7 +39,7 @@
 
 // Writes flat records as fixed-size records (#859, model #858). Writes `<path>.tmp` and renames it on close(); a writer freed
 // without close() or after an error deletes the temp file and leaves the old file as it was. One 64 KiB buffer and one
-// record in memory. One thread at a time.
+// record in memory, in field order (#2216) also one block. One thread at a time.
 class BinaryRecordWriter : public RefCounted {
 	GDCLASS(BinaryRecordWriter, RefCounted);
 
@@ -52,6 +52,8 @@ class BinaryRecordWriter : public RefCounted {
 	// File mode: the bytes not written yet. Memory mode: the whole file.
 	LocalVector<uint8_t> pending;
 	LocalVector<uint8_t> record_bytes;
+	// Field order: the records of the block that is not full yet, one after the other.
+	TightLocalVector<uint8_t> block;
 	bool memory_mode = false;
 	bool opened = false;
 	int64_t record_count = 0;
@@ -65,6 +67,7 @@ class BinaryRecordWriter : public RefCounted {
 
 	void _fail(Error p_error, const String &p_message);
 	void _flush();
+	void _write_block();
 	void _discard();
 	Error _begin(const Ref<BinaryLayout> &p_layout);
 

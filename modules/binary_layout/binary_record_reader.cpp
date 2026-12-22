@@ -85,19 +85,20 @@ Ref<BinaryRecordReader> BinaryRecordReader::open_bytes(const PackedByteArray &p_
 	return reader;
 }
 
-// Reads the chunk that starts at the record `p_first`.
-bool BinaryRecordReader::_fill(int64_t p_first) {
-	const int64_t per_chunk = MAX(int64_t(1), CHUNK_SIZE / int64_t(plan.record_size));
-	const int64_t count = MIN(per_chunk, record_count - p_first);
+// Reads whole blocks, from the start of the block of `p_record`. In record order a block is one record.
+bool BinaryRecordReader::_fill(int64_t p_record) {
+	const int64_t first = plan.get_block(p_record, record_count).first;
+	const int64_t per_chunk = MAX(plan.block_records, CHUNK_SIZE / int64_t(plan.record_size) / plan.block_records * plan.block_records);
+	const int64_t count = MIN(per_chunk, record_count - first);
 	const uint64_t bytes = uint64_t(count) * plan.record_size;
 	chunk.resize(bytes);
-	file->seek(uint64_t(p_first) * plan.record_size);
+	file->seek(uint64_t(first) * plan.record_size);
 	if (file->get_buffer(chunk.ptr(), bytes) != bytes) {
 		chunk_count = 0;
-		_fail(ERR_FILE_CORRUPT, "The file ends inside a record (it changed while it was read).", p_first + 1, 0);
+		_fail(ERR_FILE_CORRUPT, "The file ends inside a record (it changed while it was read).", p_record + 1, 0);
 		return false;
 	}
-	chunk_first = p_first;
+	chunk_first = first;
 	chunk_count = count;
 	return true;
 }
@@ -120,7 +121,8 @@ Variant BinaryRecordReader::read_record() {
 			return Variant();
 		}
 	}
-	const uint8_t *source = chunk.ptr() + uint64_t(record_index - chunk_first) * plan.record_size;
+	const BinaryRecordPlan::Block block = plan.get_block(record_index, record_count);
+	const uint64_t chunk_start = uint64_t(chunk_first) * plan.record_size;
 	Dictionary record;
 	LocalVector<uint8_t> present; // Per OBJECT field: whether the object is there.
 	present.resize(plan.fields.size());
@@ -133,7 +135,7 @@ Variant BinaryRecordReader::read_record() {
 		}
 		Variant value;
 		String reason;
-		const Error err = BinaryRecordCodec::decode_field(field, source + field.offset, value, reason);
+		const Error err = BinaryRecordCodec::decode_field(field, chunk.ptr() + (plan.get_place(field, record_index, block) - chunk_start), value, reason);
 		if (err != OK) {
 			_fail(err, reason, record_index + 1, int(field.offset) + 1);
 			return Variant();
