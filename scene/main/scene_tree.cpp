@@ -48,6 +48,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
 #include "scene/main/achievements_server.h"
+#include "scene/main/application_server.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
 #include "scene/main/statistics_server.h"
@@ -707,6 +708,11 @@ bool SceneTree::process(double p_time) {
 		_quit = true;
 	}
 
+	// Truely (#944): on the desktop the game is in the background when no window of it can be seen.
+	if (!_quit && ApplicationServer::get_singleton()) {
+		ApplicationServer::get_singleton()->set_windows_visible(DisplayServer::get_singleton()->can_any_window_draw());
+	}
+
 	process_time = p_time;
 
 	if (multiplayer_poll) {
@@ -922,6 +928,97 @@ void SceneTree::_main_window_focus_in() {
 	}
 }
 
+void SceneTree::_canvas_focus_in() {
+	if (!_quit && ApplicationServer::get_singleton()) {
+		ApplicationServer::get_singleton()->set_focus_reported(true);
+	}
+}
+
+void SceneTree::_canvas_focus_out() {
+	if (!root->get_focused_subwindow()) {
+		// An embedded window that takes the focus also ends the focus of the root, but it is known only after this signal.
+		callable_mp(this, &SceneTree::_check_canvas_focus).call_deferred();
+	} else if (!_quit && ApplicationServer::get_singleton()) {
+		ApplicationServer::get_singleton()->set_focus_reported(false);
+	}
+}
+
+void SceneTree::_check_canvas_focus() {
+	// The focus may be back already.
+	const bool lost = root && !root->get_focused_subwindow() && Window::get_focused_window() != root;
+	if (lost && !_quit && ApplicationServer::get_singleton()) {
+		ApplicationServer::get_singleton()->set_focus_reported(false);
+	}
+}
+
+void SceneTree::save_on_suspend() {
+	if (Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
+		return; // Nothing is saved there, so do not run deferred calls early either.
+	}
+	if (MessageQueue::get_singleton()->is_flushing()) {
+		// Lands behind the deferred calls that are waiting already.
+		callable_mp(this, &SceneTree::_save_servers_on_suspend).call_deferred();
+		return;
+	}
+	MessageQueue::get_singleton()->flush();
+	_save_servers_on_suspend();
+}
+
+void SceneTree::_save_servers_on_suspend() {
+	if (StatisticsServer::get_singleton()) {
+		StatisticsServer::get_singleton()->save_on_suspend(); // Truely (#651).
+	}
+	if (AchievementsServer::get_singleton()) {
+		AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
+	}
+}
+
+void SceneTree::_report_to_application_server(int p_notification) {
+	ApplicationServer *server = ApplicationServer::get_singleton();
+	if (_quit) {
+		// Quitting is not leaving, so no signal. iOS runs on after `quit()` and never reaches `finish()`, so still save.
+		if (p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT) {
+			_save_servers_on_suspend();
+		}
+		return;
+	}
+	if (!server) {
+		return;
+	}
+
+	switch (p_notification) {
+		case NOTIFICATION_APPLICATION_PAUSED: {
+			server->set_application_paused(true);
+			save_on_suspend(); // Also without a signal, for example in picture-in-picture.
+		} break;
+
+		case NOTIFICATION_APPLICATION_RESUMED: {
+			// In this order: the other way round the game would be in the background for a moment.
+			server->set_application_paused(false);
+			server->set_picture_in_picture(false);
+		} break;
+
+		case NOTIFICATION_APPLICATION_PIP_MODE_ENTERED: {
+			server->set_picture_in_picture(true);
+		} break;
+
+		case NOTIFICATION_APPLICATION_PIP_MODE_EXITED: {
+			if (!server->is_application_paused()) { // While paused, `RESUMED` ends it.
+				server->set_picture_in_picture(false);
+			}
+		} break;
+
+		case NOTIFICATION_APPLICATION_FOCUS_IN: {
+			server->set_focus_reported(true);
+		} break;
+
+		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			server->set_focus_reported(false);
+			save_on_suspend(); // Also when the focus was lost before.
+		} break;
+	}
+}
+
 void SceneTree::_notification(int p_notification) {
 	if (!get_root()) {
 		return;
@@ -944,15 +1041,9 @@ void SceneTree::_notification(int p_notification) {
 			if ((p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_RESUMED) && TimeServer::get_singleton()) {
 				TimeServer::get_singleton()->set_application_paused(p_notification == NOTIFICATION_APPLICATION_PAUSED);
 			}
-			// Truely (#651): mobile systems may end a paused app without a quit.
-			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && StatisticsServer::get_singleton()) {
-				StatisticsServer::get_singleton()->save_on_suspend();
-			}
-			if (p_notification == NOTIFICATION_APPLICATION_PAUSED && AchievementsServer::get_singleton()) {
-				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
-			}
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
+			_report_to_application_server(p_notification);
 		} break;
 
 		case NOTIFICATION_APPLICATION_FOCUS_IN:
@@ -960,13 +1051,6 @@ void SceneTree::_notification(int p_notification) {
 			// Truely (#790): play clocks stop while the app has no focus.
 			if (TimeServer::get_singleton()) {
 				TimeServer::get_singleton()->set_application_unfocused(p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT);
-			}
-			// Truely (#651): the web has no visibilitychange hook; focus loss of the canvas is the closest event.
-			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && StatisticsServer::get_singleton()) {
-				StatisticsServer::get_singleton()->save_on_suspend();
-			}
-			if (p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT && AchievementsServer::get_singleton()) {
-				AchievementsServer::get_singleton()->save_on_suspend(); // Truely (#652, #659).
 			}
 			if (Input::get_singleton()) {
 				Input::get_singleton()->application_focused = p_notification == NOTIFICATION_APPLICATION_FOCUS_IN;
@@ -982,6 +1066,7 @@ void SceneTree::_notification(int p_notification) {
 
 			// Pass these to nodes, since they are mirrored.
 			get_root()->propagate_notification(p_notification);
+			_report_to_application_server(p_notification);
 		} break;
 	}
 }
@@ -2296,6 +2381,10 @@ SceneTree::SceneTree() {
 	root->connect("close_requested", callable_mp(this, &SceneTree::_main_window_close));
 	root->connect("go_back_requested", callable_mp(this, &SceneTree::_main_window_go_back));
 	root->connect(SceneStringName(focus_entered), callable_mp(this, &SceneTree::_main_window_focus_in));
+#ifdef WEB_ENABLED
+	root->connect(SceneStringName(focus_entered), callable_mp(this, &SceneTree::_canvas_focus_in));
+	root->connect(SceneStringName(focus_exited), callable_mp(this, &SceneTree::_canvas_focus_out));
+#endif // WEB_ENABLED
 
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &SceneTree::_project_settings_changed));
 

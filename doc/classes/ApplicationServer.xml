@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ApplicationServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Says what happens to the whole game: focus lost and back, gone to the background and back.
+	</brief_description>
+	<description>
+		Reports focus and background of the game, the same on every platform. It is an engine singleton, ready in every script. No node and no setting is needed. It does not pause the game, stop the sound or save your data: the script that listens does that. Only [StatisticsServer] and [AchievementsServer] save by themselves right after its signals.
+		[b]In the background[/b] means: the system has paused the game, or no window of it can be seen.
+		- Android: another app, home screen, locked screen, also behind a permission dialog.
+		- iOS: another app, home screen, locked screen.
+		- Web: another tab, minimized browser, closed tab.
+		- Windows, Linux (X11): all windows minimized.
+		- macOS: all windows minimized, hidden or fully covered.
+		- Linux (Wayland): the desktop reports that the window is not shown; not every desktop does.
+		Picture-in-picture is not the background, the game is still visible.
+		[b]In focus[/b] means: the game gets the keyboard. A click into another program ends it, a click into another window of the same game does not. On the web it is the focus of the canvas, so a click beside the game ends it too. [Window] has [signal Window.focus_entered] and [signal Window.focus_exited] as well, but they speak for one window only. To ask for the focus in a game with one window, use [method Window.has_focus].
+		A game in the background is never in focus. So the order is always the same: the player leaves with [signal focus_exited], then [signal background_entered], and is back with [signal background_exited], then [signal focus_entered]. A game starts in focus and not in the background, so the first signal is always [signal focus_exited]. Each pair alternates, nothing comes twice in a row.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			ApplicationServer.background_entered.connect(save_game)
+			ApplicationServer.background_exited.connect(show_pause_menu)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			ApplicationServer.BackgroundEntered += SaveGame;
+			ApplicationServer.BackgroundExited += ShowPauseMenu;
+		}
+
+		public override void _ExitTree()
+		{
+			ApplicationServer.BackgroundEntered -= SaveGame;
+			ApplicationServer.BackgroundExited -= ShowPauseMenu;
+		}
+		[/csharp]
+		[/codeblocks]
+		The server lives longer than a scene. In C#, disconnect in [code]_ExitTree()[/code] as above. In GDScript, connect a function of the node instead of a lambda.
+		To play leaving and returning without a phone, send the notification:
+		[codeblock]
+		get_tree().notification(NOTIFICATION_APPLICATION_PAUSED)
+		print(ApplicationServer.is_application_in_background()) # Prints "true".
+		get_tree().notification(NOTIFICATION_APPLICATION_RESUMED)
+		[/codeblock]
+		[b]Note:[/b] The editor, and a server without a window, report nothing.
+		[b]Note:[/b] All signals come on the main thread. Ask and connect there too.
+		[b]Note:[/b] A game with its own [MainLoop] instead of [SceneTree] gets no signals.
+		[b]Note:[/b] The web also sends [constant Node.NOTIFICATION_APPLICATION_PAUSED] and [constant Node.NOTIFICATION_APPLICATION_RESUMED]. The desktop does not, because a minimized game runs on.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_application_in_background" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from just before [signal background_entered] until just before [signal background_exited]. Returns [code]false[/code] at the start, in the editor and on a server without a window.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="background_entered">
+			<description>
+				Emitted once when the game goes to the background.
+				Save here, directly in the function. Deferred calls still run. Code after an [code]await[/code] runs when the player is back, or never. Be quick: iOS ends a game that needs more than about 5 seconds.
+				Statistics and achievements save right after the signal, unless their auto-save is [code]Never[/code].
+				An error in one connected function does not stop the others.
+				[b]Note:[/b] Not emitted when the game closes. Use [constant Node.NOTIFICATION_WM_CLOSE_REQUEST] for that.
+			</description>
+		</signal>
+		<signal name="background_exited">
+			<description>
+				Emitted once when the player is back. It never comes without [signal background_entered] before it. If the system ended the game, the game starts anew and the signal does not come.
+			</description>
+		</signal>
+		<signal name="focus_entered">
+			<description>
+				Emitted once when the game is in focus again. It never comes without [signal focus_exited] before it, so not at the start of the game.
+			</description>
+		</signal>
+		<signal name="focus_exited">
+			<description>
+				Emitted once when the game loses the focus. On the desktop the game is often still visible then. Every [signal background_entered] has a [signal focus_exited] before it, at once or earlier.
+			</description>
+		</signal>
+	</signals>
+</class>

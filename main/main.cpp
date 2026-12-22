@@ -75,6 +75,7 @@
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
 #include "scene/main/achievements_server.h"
+#include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/time_server.h"
@@ -4713,6 +4714,8 @@ int Main::start() {
 		if (!project_manager && !editor) { // game
 			// `filesystem/resources/preloads`: before the autoloads, which may use the stored resources.
 			ResourceDatabase::get_singleton()->preload_project_preloads();
+			// Truely (#944): focus and background of the game start from a known state, before the autoloads connect.
+			ApplicationServer::get_singleton()->start();
 			// Truely (#651, #659): the player's statistics and `analytics/statistics/definitions` (with `analytics/statistics/enabled`), before the autoloads.
 			StatisticsServer::get_singleton()->start();
 			// Truely (#652, #659): unlock state and `analytics/achievements/definitions` (with `analytics/achievements/enabled`).
