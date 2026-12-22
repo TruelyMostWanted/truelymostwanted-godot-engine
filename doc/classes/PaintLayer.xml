@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintLayer" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The pixels of one layer of a painted picture.
+	</brief_description>
+	<description>
+		Keeps the pixels of one layer, how much it covers those below, and whether it is shown. The name of the layer is [member Resource.resource_name].
+		New pixels emit [signal region_changed]. [member opacity], [member visible] and the name emit [signal Resource.changed]. Change a layer from one thread at a time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="image" type="Image" setter="set_image" getter="get_image">
+			The pixels as [constant Image.FORMAT_RGBA8]. Reading and writing copies them, so a change of the copy does not change the layer. Another format is converted. An empty image, or another size as soon as the layer has pixels, gives an error in the console and changes nothing.
+		</member>
+		<member name="opacity" type="float" setter="set_opacity" getter="get_opacity" default="1.0">
+			How much the layer covers those below, from 0 to 1. The pixels do not change. A number outside, or [constant @GDScript.NAN], gives an error in the console and changes nothing.
+		</member>
+		<member name="visible" type="bool" setter="set_visible" getter="is_visible" default="true">
+			If [code]false[/code], the layer is missing in the flat image of the picture. Its pixels can still be changed.
+		</member>
+	</members>
+	<signals>
+		<signal name="region_changed">
+			<param index="0" name="region" type="Rect2i" />
+			<description>
+				Emitted after pixels changed, also by a script. [param region] is the smallest rectangle with all changes.
+			</description>
+		</signal>
+	</signals>
+</class>
