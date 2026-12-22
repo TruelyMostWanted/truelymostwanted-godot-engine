@@ -197,7 +197,7 @@ bool EventServer::ListenerList<K>::has(const K &p_key, ObjectID p_sender_id, con
 	const LocalVector<EventListener> *list = entries.getptr(p_key);
 	if (list) {
 		for (const EventListener &entry : *list) {
-			if (entry.sender_id == p_sender_id && entry.listener == p_listener) {
+			if (entry.sender_id == p_sender_id && CallableServer::is_same(entry.listener, p_listener)) {
 				return true;
 			}
 		}
@@ -227,7 +227,7 @@ bool EventServer::ListenerList<K>::remove(const K &p_key, ObjectID p_sender_id, 
 		return false;
 	}
 	for (uint32_t i = 0; i < list->size(); i++) {
-		if ((*list)[i].sender_id == p_sender_id && (*list)[i].listener == p_listener) {
+		if ((*list)[i].sender_id == p_sender_id && CallableServer::is_same((*list)[i].listener, p_listener)) {
 			r_released.push_back((*list)[i].listener);
 			list->remove_at(i);
 			count--;
