@@ -1348,7 +1348,7 @@ struct PlayersTab {
 			icons[i] = ImageTexture::create_from_image(Image::create_empty(16, 16, false, Image::FORMAT_RGBA8));
 			theme->set_icon(names[i], "EditorIcons", icons[i]);
 		}
-		theme->set_color("font_disabled_color", "Editor", gray);
+		theme->set_color("font_unselected_color", "TabContainer", gray);
 		theme->set_color("warning_color", "Editor", yellow);
 
 		panel = memnew(AudioPlayersDebuggerPanel(Ref<EditorDebuggerSession>()));
@@ -1506,6 +1506,39 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: A player that starts i
 	rows[0] = PlayersTab::make_row(1, "/root/Door", "res://creak.wav", "SFX", 1.0, 3.0, 0.0, 1, 0);
 	tab.panel->set_state(rows, 1);
 	CHECK(tab.get_item(0)->get_custom_color(0) != tab.gray);
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] A bad message shows only what is right in it") {
+	PlayersTab tab;
+	Array rows;
+	Array short_row;
+	short_row.push_back(1);
+	rows.push_back(short_row);
+	rows.push_back("no row");
+	rows.push_back(PlayersTab::make_row(1, "/root/A", "res://a.wav", "SFX", Math::NaN, 3.0, 0.0, 1, 0));
+	rows.push_back(PlayersTab::make_row(2, "/root/B", "res://b.wav", "SFX", Math::INF, 3.0, 0.0, 1, 0));
+	rows.push_back(PlayersTab::make_row(3, "/root/C", "res://c.wav", "SFX", 1e300, 3.0, 0.0, 1, 0));
+	rows.push_back(PlayersTab::make_row(4, "/root/D", "res://d.wav", "SFX", -5.0, 3.0, 0.0, 1, 0));
+	rows.push_back(PlayersTab::make_row(5, "/root/E", "res://e.wav", "SFX", 2.0, Math::INF, 0.0, 1, 0));
+	ERR_PRINT_OFF;
+	tab.panel->set_state(rows, 5);
+	ERR_PRINT_ON;
+	const Vector<String> expected = {
+		"/root/A|Playing|res://a.wav|SFX||0.0 dB",
+		"/root/B|Playing|res://b.wav|SFX||0.0 dB",
+		"/root/C|Playing|res://c.wav|SFX||0.0 dB",
+		"/root/D|Playing|res://d.wav|SFX||0.0 dB",
+		"/root/E|Playing|res://e.wav|SFX|0:02|0.0 dB",
+	};
+	CHECK(tab.get_lines() == expected);
+
+	rows.clear();
+	for (int i = 0; i < 600; i++) {
+		rows.push_back(PlayersTab::make_row(i + 1, "/root/Steps" + itos(i), "res://sfx/steps.wav", "SFX", 0.0, 1.0, 0.0, 1, 0));
+	}
+	tab.panel->set_state(rows, 600);
+	CHECK(tab.get_lines().size() == 500);
+	CHECK(tab.count->get_text() == "500 of 600 players, 100 left out");
 }
 
 TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mockup") {

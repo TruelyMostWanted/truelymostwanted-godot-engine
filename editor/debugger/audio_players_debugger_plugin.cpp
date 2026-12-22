@@ -30,6 +30,7 @@
 
 #include "audio_players_debugger_plugin.h"
 
+#include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "editor/editor_string_names.h"
 #include "editor/themes/editor_scale.h"
@@ -51,13 +52,20 @@ static String _format_count(int p_count) {
 	return text;
 }
 
-// "2:10".
+// "2:10", or empty if it is no time.
 static String _format_seconds(double p_seconds) {
+	if (!Math::is_finite(p_seconds) || p_seconds < 0.0 || p_seconds >= double(INT32_MAX)) {
+		return String();
+	}
 	const int seconds = int(p_seconds);
 	return vformat("%d:%02d", seconds / 60, seconds % 60);
 }
 
 void AudioPlayersDebuggerPanel::_refresh() {
+	if (!is_visible_in_tree()) {
+		refresh_timer->stop(); // A closed dock leaves the tree without NOTIFICATION_VISIBILITY_CHANGED.
+		return;
+	}
 	if (session.is_valid() && session->is_active()) {
 		session->send_message("audio_players:request");
 	}
@@ -65,6 +73,11 @@ void AudioPlayersDebuggerPanel::_refresh() {
 
 // Asks only while the tab is visible and a game runs.
 void AudioPlayersDebuggerPanel::_update_running() {
+	if (is_inside_tree() && !refresh_timer->is_inside_tree()) {
+		// Told while entering the tree, before the timer is in it.
+		callable_mp(this, &AudioPlayersDebuggerPanel::_update_running).call_deferred();
+		return;
+	}
 	const bool run = is_visible_in_tree() && session.is_valid() && session->is_active();
 	if (run && refresh_timer->is_stopped()) {
 		refresh_timer->start();
@@ -103,7 +116,7 @@ void AudioPlayersDebuggerPanel::_update_theme() {
 	class_icons[AudioStreamPlayerServer::ROW_PLAYER] = get_editor_theme_icon(SNAME("AudioStreamPlayer"));
 	class_icons[AudioStreamPlayerServer::ROW_PLAYER_2D] = get_editor_theme_icon(SNAME("AudioStreamPlayer2D"));
 	class_icons[AudioStreamPlayerServer::ROW_PLAYER_3D] = get_editor_theme_icon(SNAME("AudioStreamPlayer3D"));
-	gray_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
+	gray_color = get_theme_color(SNAME("font_unselected_color"), SNAME("TabContainer")); // As the tabs that are not open.
 	warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
 
 	filter_icon->set_texture(get_editor_theme_icon(SNAME("Search")));
@@ -125,7 +138,8 @@ void AudioPlayersDebuggerPanel::clear() {
 
 void AudioPlayersDebuggerPanel::set_state(const Array &p_rows, int p_total) {
 	rows.clear();
-	for (int i = 0; i < p_rows.size(); i++) {
+	const int row_count = MIN(p_rows.size(), int(AudioStreamPlayerServer::MAX_DEBUGGER_ROWS));
+	for (int i = 0; i < row_count; i++) {
 		ERR_CONTINUE(p_rows[i].get_type() != Variant::ARRAY);
 		const Array values = p_rows[i];
 		ERR_CONTINUE(values.size() != 9);
@@ -157,8 +171,9 @@ void AudioPlayersDebuggerPanel::_update_item(TreeItem *p_item, const AudioStream
 	String position;
 	if (!p_row.stream.is_empty()) {
 		position = _format_seconds(p_row.position);
-		if (p_row.length > 0.0) {
-			position += " / " + _format_seconds(p_row.length);
+		const String length = _format_seconds(p_row.length);
+		if (p_row.length > 0.0 && !position.is_empty() && !length.is_empty()) {
+			position += " / " + length;
 		}
 	}
 
