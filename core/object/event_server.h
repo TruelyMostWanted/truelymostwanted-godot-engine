@@ -1,0 +1,97 @@
+/**************************************************************************/
+/*  event_server.h                                                        */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object.h"
+#include "core/os/mutex.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
+
+// Tells everyone who listens about an event, without sender and listener knowing each other.
+class EventServer : public Object {
+	GDCLASS(EventServer, Object);
+
+	static EventServer *singleton;
+
+	struct EventListener {
+		uint64_t id = 0; // Counts up from 1 over both lists: the order of the calls.
+		ObjectID sender_id; // 0 if every sender counts.
+		Callable listener;
+	};
+
+	// Removed callables go into r_released, which the caller destroys after unlocking:
+	// the last reference to a callable may free objects and run script code.
+	template <typename K>
+	struct ListenerList {
+		static constexpr uint32_t MIN_SWEEP_COUNT = 32;
+
+		HashMap<K, LocalVector<EventListener>> entries;
+		uint32_t count = 0; // Over all keys, with the freed ones that were not dropped yet.
+		uint32_t sweep_count = MIN_SWEEP_COUNT;
+
+		bool has(const K &p_key, ObjectID p_sender_id, const Callable &p_listener) const;
+		void add(const K &p_key, const EventListener &p_entry, LocalVector<Callable> &r_released);
+		bool remove(const K &p_key, ObjectID p_sender_id, const Callable &p_listener, LocalVector<Callable> &r_released);
+		template <typename F>
+		int remove_if(F p_condition, LocalVector<Callable> &r_released);
+	};
+
+	mutable Mutex mutex;
+	ListenerList<StringName> event_listeners;
+	ListenerList<ObjectID> sender_listeners;
+	uint64_t last_id = 0;
+
+	// False if the same listener is there already.
+	template <typename K>
+	bool _add(ListenerList<K> &r_list, const K &p_key, ObjectID p_sender_id, const Callable &p_listener);
+
+protected:
+	static void _bind_methods();
+
+public:
+	static EventServer *get_singleton() { return singleton; }
+	// Releases every listener before the script languages finish: script callables must not outlive them.
+	void finish();
+
+	Error add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr);
+	Error add_sender_listener(Object *p_sender, const Callable &p_listener);
+	bool has_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr) const;
+	bool has_sender_listener(Object *p_sender, const Callable &p_listener) const;
+	bool remove_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr);
+	bool remove_sender_listener(Object *p_sender, const Callable &p_listener);
+	int remove_all_listeners(Object *p_object);
+
+	// For tests: the entries of both lists, with the freed ones that were not dropped yet.
+	uint32_t get_stored_listener_count() const;
+
+	EventServer();
+	~EventServer();
+};
