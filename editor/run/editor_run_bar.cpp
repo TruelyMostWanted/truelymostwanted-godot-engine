@@ -141,7 +141,7 @@ void EditorRunBar::_update_play_buttons() {
 	}
 
 	_reset_play_buttons();
-	if (!is_playing()) {
+	if (!is_playing() || current_mode == RUN_TESTS) {
 		return;
 	}
 
@@ -461,6 +461,37 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 	_run_scene(p_custom, p_play_args);
 }
 
+void EditorRunBar::run_tests(const Vector<String> &p_filters) {
+	if (Engine::get_singleton()->is_recovery_mode_hint()) {
+		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	if (is_playing()) {
+		return;
+	}
+
+	EditorNode::get_singleton()->try_autosave();
+	if (!EditorNode::get_singleton()->call_build()) {
+		return;
+	}
+
+	// Use the existing URI, in case it is overridden by the CLI.
+	String uri = EditorDebuggerNode::get_singleton()->get_server_uri();
+	if (uri.is_empty()) {
+		uri = "tcp://";
+	}
+	EditorDebuggerNode::get_singleton()->start(uri);
+	if (editor_run.run_tests(p_filters) != OK) {
+		EditorDebuggerNode::get_singleton()->stop();
+		EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
+		return;
+	}
+
+	// No `play_pressed`: the game view would wait for a window, and the bottom panel could leave the tests.
+	current_mode = RunMode::RUN_TESTS;
+	stop_button->set_disabled(false);
+}
+
 void EditorRunBar::stop_playing() {
 	if (editor_run.get_status() == EditorRun::STATUS_STOP) {
 		return;
@@ -468,6 +499,7 @@ void EditorRunBar::stop_playing() {
 
 	is_native = false;
 
+	const bool was_running_tests = current_mode == RunMode::RUN_TESTS;
 	current_mode = RunMode::STOPPED;
 	editor_run.stop();
 	EditorDebuggerNode::get_singleton()->stop();
@@ -478,7 +510,9 @@ void EditorRunBar::stop_playing() {
 	stop_button->set_disabled(true);
 	_reset_play_buttons();
 
-	emit_signal(SNAME("stop_pressed"));
+	if (!was_running_tests) { // It could close the bottom panel with the results, and the window of the game view.
+		emit_signal(SNAME("stop_pressed"));
+	}
 }
 
 bool EditorRunBar::is_playing() const {
@@ -488,7 +522,7 @@ bool EditorRunBar::is_playing() const {
 
 String EditorRunBar::get_playing_scene() const {
 	String run_filename = editor_run.get_running_scene();
-	if (run_filename.is_empty() && is_playing()) {
+	if (run_filename.is_empty() && is_playing() && current_mode != RunMode::RUN_TESTS) {
 		run_filename = GLOBAL_GET("application/run/main_scene"); // Must be the main scene then.
 	}
 

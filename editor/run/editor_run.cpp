@@ -40,6 +40,50 @@
 #include "main/main.h"
 #include "servers/display/display_server.h"
 
+// The project, and the connection to this editor.
+static void _add_project_arguments(List<String> &r_args) {
+	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
+		r_args.push_back(a);
+	}
+
+	String resource_path = ProjectSettings::get_singleton()->get_resource_path();
+	if (!resource_path.is_empty()) {
+		r_args.push_back("--path");
+		r_args.push_back(resource_path.replace(" ", "%20"));
+	}
+
+	const String debug_uri = EditorDebuggerNode::get_singleton()->get_server_uri();
+	if (debug_uri.size()) {
+		r_args.push_back("--remote-debug");
+		r_args.push_back(debug_uri);
+	}
+
+	r_args.push_back("--editor-pid");
+	r_args.push_back(itos(OS::get_singleton()->get_process_id()));
+}
+
+static void _add_breakpoint_arguments(List<String> &r_args) {
+	List<String> breakpoints;
+	EditorNode::get_editor_data().get_editor_breakpoints(&breakpoints);
+
+	if (!breakpoints.is_empty()) {
+		r_args.push_back("--breakpoints");
+		String bpoints;
+		for (const List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
+			bpoints += E->get().replace(" ", "%20");
+			if (E->next()) {
+				bpoints += ",";
+			}
+		}
+
+		r_args.push_back(bpoints);
+	}
+
+	if (EditorDebuggerNode::get_singleton()->is_skip_breakpoints()) {
+		r_args.push_back("--skip-breakpoints");
+	}
+}
+
 EditorRun::Status EditorRun::get_status() const {
 	return status;
 }
@@ -50,25 +94,7 @@ String EditorRun::get_running_scene() const {
 
 Error EditorRun::run(const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
 	List<String> args;
-
-	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
-		args.push_back(a);
-	}
-
-	String resource_path = ProjectSettings::get_singleton()->get_resource_path();
-	if (!resource_path.is_empty()) {
-		args.push_back("--path");
-		args.push_back(resource_path.replace(" ", "%20"));
-	}
-
-	const String debug_uri = EditorDebuggerNode::get_singleton()->get_server_uri();
-	if (debug_uri.size()) {
-		args.push_back("--remote-debug");
-		args.push_back(debug_uri);
-	}
-
-	args.push_back("--editor-pid");
-	args.push_back(itos(OS::get_singleton()->get_process_id()));
+	_add_project_arguments(args);
 
 	bool debug_collisions = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_collisions", false);
 	bool debug_paths = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_paths", false);
@@ -125,25 +151,7 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 	}
 #endif
 
-	List<String> breakpoints;
-	EditorNode::get_editor_data().get_editor_breakpoints(&breakpoints);
-
-	if (!breakpoints.is_empty()) {
-		args.push_back("--breakpoints");
-		String bpoints;
-		for (const List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
-			bpoints += E->get().replace(" ", "%20");
-			if (E->next()) {
-				bpoints += ",";
-			}
-		}
-
-		args.push_back(bpoints);
-	}
-
-	if (EditorDebuggerNode::get_singleton()->is_skip_breakpoints()) {
-		args.push_back("--skip-breakpoints");
-	}
+	_add_breakpoint_arguments(args);
 
 	if (EditorDebuggerNode::get_singleton()->is_ignore_error_breaks()) {
 		args.push_back("--ignore-error-breaks");
@@ -201,6 +209,30 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 	}
 	// Clear debug features in environment
 	OS::get_singleton()->unset_environment("GODOT_EDITOR_CUSTOM_FEATURES");
+	return OK;
+}
+
+Error EditorRun::run_tests(const Vector<String> &p_filters) {
+	List<String> args;
+	_add_project_arguments(args);
+	_add_breakpoint_arguments(args);
+
+	args.push_back("--headless");
+	args.push_back("--user-dir");
+	args.push_back(".godot/test_user"); // The real `user://` folder stays as it is.
+	args.push_back("--run-tests");
+	for (const String &filter : p_filters) {
+		args.push_back("--test-filter");
+		args.push_back(filter);
+	}
+
+	ProcessID pid = 0;
+	const Error err = OS::get_singleton()->create_instance(args, &pid);
+	ERR_FAIL_COND_V(err != OK, err);
+	if (pid != 0) {
+		pids.push_back(pid);
+	}
+	status = STATUS_PLAY;
 	return OK;
 }
 
