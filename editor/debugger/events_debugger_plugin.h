@@ -68,7 +68,7 @@ class EventsDebuggerPanel : public VBoxContainer {
 	struct EventRecord {
 		uint64_t time_usec = 0; // Since the game started.
 		ObjectID sender_id; // 0 if there was no sender.
-		String event;
+		StringName event;
 		String sender_text;
 		String payload_text;
 		int32_t listener_count = 0;
@@ -92,7 +92,7 @@ class EventsDebuggerPanel : public VBoxContainer {
 	uint64_t left_out = 0; // By the game and by the buffer.
 	int row_count = 0;
 	PackedStringArray declared_names;
-	HashSet<String> declared_name_set;
+	HashSet<StringName> declared_name_set;
 
 	Ref<Texture2D> row_dot;
 	Color unheard_color;

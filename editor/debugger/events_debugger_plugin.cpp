@@ -77,7 +77,7 @@ String EventsDebuggerPanel::_get_sender_text(const EventRecord &p_record) {
 
 bool EventsDebuggerPanel::_is_shown(const EventRecord &p_record) const {
 	const String filter = filter_edit->get_text();
-	return filter.is_empty() || p_record.event.containsn(filter) || _get_sender_text(p_record).containsn(filter);
+	return filter.is_empty() || String(p_record.event).containsn(filter) || _get_sender_text(p_record).containsn(filter);
 }
 
 uint64_t EventsDebuggerPanel::_get_oldest() const {
@@ -285,7 +285,7 @@ void EventsDebuggerPanel::_update_list_theme() {
 	}
 	list->add_theme_constant_override("inner_item_margin_left", MAX(0, int(8 * EDSCALE) - list->get_theme_constant(SNAME("h_separation"))));
 	list->add_theme_constant_override("icon_h_separation", 5 * EDSCALE);
-	list->add_theme_color_override("title_button_color", Color(get_theme_color(SNAME("font_focus_color"), EditorStringName(Editor)), 0.83));
+	list->add_theme_color_override("title_button_color", Color(get_theme_color(SNAME("font_focus_color"), EditorStringName(Editor)), 0.85));
 	list->end_bulk_theme_override();
 
 	// The sentence is centered below the titles.
