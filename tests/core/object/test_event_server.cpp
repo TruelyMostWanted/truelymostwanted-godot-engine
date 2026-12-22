@@ -723,6 +723,30 @@ TEST_CASE("[EventServer] REQ-10: A listener of a GDExtension is not asked after 
 	memdelete(first);
 }
 
+TEST_CASE("[EventServer] REQ-15: A freed listener of a GDExtension is invalid input and is not asked") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Object *sender = memnew(Object);
+	Object *target = memnew(Object);
+	int calls = 0;
+	int asked_after_free = 0;
+	const Callable listener = Callable(memnew(ExtensionCallable(target, &calls, &asked_after_free)));
+	memdelete(target);
+	{
+		ErrorTexts errors;
+		ERR_PRINT_OFF;
+		CHECK(server->add_listener("enemy/defeated", listener) == ERR_INVALID_PARAMETER);
+		CHECK(server->add_sender_listener(sender, listener) == ERR_INVALID_PARAMETER);
+		ERR_PRINT_ON;
+		REQUIRE(errors.texts.size() == 2);
+		CHECK(errors.texts[0] == "The listener for \"enemy/defeated\" is not valid.");
+		CHECK(errors.texts[1] == "The listener for a sender is not valid.");
+	}
+	CHECK(server->get_stored_listener_count() == 0);
+	CHECK(asked_after_free == 0);
+	memdelete(sender);
+}
+
 TEST_CASE("[EventServer] REQ-10: Freed listeners and freed senders do no harm") {
 	EventServer *server = EventServer::get_singleton();
 	server->finish();
