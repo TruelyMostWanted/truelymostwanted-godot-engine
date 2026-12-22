@@ -64,8 +64,7 @@ static bool is_disk_full(FILE *p_file) {
 	return is_specific_errors_enabled() && ferror(p_file) && (c_error == ENOSPC || system_error == ERROR_DISK_FULL || system_error == ERROR_HANDLE_DISK_FULL || system_error == ERROR_DISK_QUOTA_EXCEEDED);
 }
 
-// Error of a failed open: the cause if the system names it, else `p_before`.
-static Error get_open_failure(unsigned long p_system_error, Error p_before) {
+Error FileAccessWindows::get_open_failure(unsigned long p_system_error, Error p_before) {
 	switch (p_system_error) {
 		case ERROR_ACCESS_DENIED:
 			return pick_specific_error(ERR_FILE_NO_PERMISSION, p_before);

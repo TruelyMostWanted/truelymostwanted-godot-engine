@@ -388,13 +388,17 @@ bool SaveRequest::_end_task_locked(Error p_error, const String &p_message, bool 
 	return true;
 }
 
-// Error of a failed replace: the cause if opening the target names it, as in ResourceSaver.save(), else `p_before`.
+// Error of a failed replace: `p_before` if it names a cause, else the cause that opening the target names, as in
+// ResourceSaver.save().
 static Error get_replace_failure(const String &p_target, Error p_before) {
-	if (!is_specific_errors_enabled()) {
+	if (!is_specific_errors_enabled() || (p_before != ERR_FILE_CANT_WRITE && p_before != FAILED)) {
 		return p_before;
 	}
+	if (!FileAccess::exists(p_target) && !DirAccess::dir_exists_absolute(p_target)) {
+		return p_before; // On Android, READ_WRITE can create a missing file.
+	}
 	Error open_error = OK;
-	FileAccess::open(p_target, FileAccess::READ_WRITE, &open_error); // Neither creates nor empties the file.
+	FileAccess::open(p_target, FileAccess::READ_WRITE, &open_error); // Does not empty the file.
 	if (open_error == ERR_FILE_IS_DIRECTORY || open_error == ERR_FILE_NO_PERMISSION || open_error == ERR_FILE_ALREADY_IN_USE) {
 		return open_error;
 	}

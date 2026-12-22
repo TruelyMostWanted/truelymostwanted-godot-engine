@@ -316,12 +316,12 @@ TEST_CASE("[SaveRequest] A protected target names the cause and stays as it was"
 	remove_root(root);
 }
 
-TEST_CASE("[SaveRequest] A target in use names the cause if it cannot be opened") {
+TEST_CASE("[SaveRequest] A target in use names the cause") {
 	bool alone = false;
 	SUBCASE("Opened for one handle alone") {
 		alone = true;
 	}
-	// Blocks only the replace: the file can still be opened, so there is no cause to name.
+	// The file can still be opened, only the replace fails.
 	SUBCASE("Opened for reading and writing by others too") {}
 	const String root = make_root("save_request_replace_in_use");
 	const String path = root.path_join("a.res");
@@ -334,7 +334,7 @@ TEST_CASE("[SaveRequest] A target in use names the cause if it cannot be opened"
 		REQUIRE(holder.is_valid());
 		for (const bool enabled : { true, false }) {
 			SpecificErrors specific_errors(enabled);
-			check_blocked_replace(path, enabled && alone ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
+			check_blocked_replace(path, enabled ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
 		}
 		if (!alone) {
 			SpecificErrors specific_errors(true);
@@ -343,6 +343,22 @@ TEST_CASE("[SaveRequest] A target in use names the cause if it cannot be opened"
 		}
 	}
 	CHECK(loaded_value(path) == (alone ? 1 : 3));
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] A failed replace does not create a missing target") {
+	const String root = make_root("save_request_replace_missing");
+	const String path = root.path_join("a.res");
+	{
+		// An open temp file can be written, but not moved.
+		Ref<FileAccess> holder = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+		REQUIRE(holder.is_valid());
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			check_blocked_replace(path, enabled ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
+			CHECK_FALSE(FileAccess::exists(path));
+		}
+	}
 	remove_root(root);
 }
 #endif // WINDOWS_ENABLED
