@@ -48,6 +48,15 @@ const static float FEATHER_SIZE = 1.25f;
 // The two triangles of a shape with 4 points. A shape with 3 points uses the first one.
 static const int quad_indices[6] = { 0, 1, 2, 0, 2, 3 };
 
+static bool _are_points_finite(const Transform2D &p_transform, const Vector2 *p_points, int p_point_count) {
+	for (int i = 0; i < p_point_count; i++) {
+		if (!p_transform.xform(p_points[i]).is_finite()) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static RendererCanvasCull *_canvas_cull_singleton = nullptr;
 
 void RendererCanvasCull::_dependency_changed(Dependency::DependencyChangedNotification p_notification, DependencyTracker *p_tracker) {
@@ -2047,15 +2056,6 @@ void RendererCanvasCull::_add_transform_command(Item *p_item, const Transform2D 
 
 	p_item->command_transform = p_transform;
 	p_item->command_transform_known = true;
-}
-
-static bool _are_points_finite(const Transform2D &p_transform, const Vector2 *p_points, int p_point_count) {
-	for (int i = 0; i < p_point_count; i++) {
-		if (!p_transform.xform(p_points[i]).is_finite()) {
-			return false;
-		}
-	}
-	return true;
 }
 
 // Returns false if the shape has to be drawn with its own command: no batch is open, or the shape does not fit into a row.
