@@ -320,6 +320,21 @@ TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: without a choice nothing chang
 	CHECK(OS::get_singleton()->get_user_data_dir() == before);
 }
 
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: the data and config folders do not move") {
+	OS *os = OS::get_singleton();
+	const String default_dir = os->get_user_data_dir();
+	const String data_path = os->get_data_path();
+	const String config_path = os->get_config_path();
+	CHECK(os->get_default_user_data_dir() == default_dir);
+
+	os->set_user_dir_override(temp);
+	CHECK(os->get_user_data_dir() == temp);
+	// Android builds its data and config folders from this one.
+	CHECK(os->get_default_user_data_dir() == default_dir);
+	CHECK(os->get_data_path() == data_path);
+	CHECK(os->get_config_path() == config_path);
+}
+
 TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: the choice wins over the project settings") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
 	const Variant old_name = settings->get_setting("application/config/name");

@@ -339,6 +339,8 @@ public:
 
 	virtual String get_user_data_dir(const String &p_user_dir) const;
 	virtual String get_user_data_dir() const;
+	// The `user://` folder of the project settings, also when another one was chosen with `--user-dir`.
+	String get_default_user_data_dir() const;
 
 	// Builds the full path of a chosen `user://` folder, creates the folder and tests write access.
 	static Error check_user_dir(const String &p_path, const String &p_base_dir, String &r_full_path, String &r_error);
