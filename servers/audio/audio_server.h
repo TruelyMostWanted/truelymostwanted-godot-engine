@@ -52,6 +52,35 @@ class AudioServer : public Object {
 public:
 	typedef void (*AudioCallback)(void *p_userdata);
 
+	struct SpeakerVolumes {
+		AudioFrame volume[AuSC::MAX_CHANNELS_PER_BUS];
+		float highshelf_gain = 0.0f;
+		float attenuation_filter_cutoff_hz = 0.0f; // This isn't used unless highshelf_gain is nonzero.
+	};
+
+	// Plays the finished mix of a bus into the next bus of that bus, in the same mix step.
+	struct BusSpeaker {
+		enum State {
+			PLAYING,
+			FADE_OUT_TO_DELETION, // Set by the main thread.
+			AWAITING_DELETION, // Set by the audio thread after the fade-out. The main thread frees the speaker.
+		};
+
+		// Never changes, another bus needs another speaker.
+		StringName bus;
+		// This data should only ever be modified by an atomic replacement of the pointer.
+		std::atomic<SpeakerVolumes *> volumes = nullptr;
+		// Only accessed on the audio thread. Silent at first, so a new speaker fades in.
+		SpeakerVolumes previous_volumes;
+		AudioFilterSW::Processor filter_process[AuSC::MAX_CHANNELS_PER_BUS * 2];
+		std::atomic<State> state = PLAYING;
+		std::atomic<AuSE::StereoSide> stereo_side = AuSE::STEREO_SIDE_BOTH;
+		// With a place, the bus is played as one signal. Without, its channels stay as they are.
+		bool positioned = false;
+		// Only accessed on the audio thread.
+		AuSE::StereoSide previous_stereo_side = AuSE::STEREO_SIDE_BOTH;
+	};
+
 private:
 	static constexpr uint64_t AUDIO_DRIVER_SLEEP_DELAY_MSEC = 3000;
 
@@ -181,13 +210,25 @@ private:
 	// TODO document if this is necessary.
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard_frame_old;
 
+	SafeList<BusSpeaker *> bus_speaker_list;
+	SafeList<SpeakerVolumes *> speaker_volumes_graveyard;
+	SafeList<SpeakerVolumes *> speaker_volumes_graveyard_frame_old;
+	// What the device gets instead of the master bus while speakers play that bus. Empty until the first of them.
+	Vector<Vector<AudioFrame>> master_output;
+	bool master_output_used = false;
+	void _resize_master_output();
+	bool _has_bus_speaker(const StringName &p_bus, bool p_include_fading_out);
+	void _mix_bus_speakers(Bus *p_bus, const Bus *p_send);
+	void _mix_down_bus(Bus *p_bus, AuSE::StereoSide p_side_start, AuSE::StereoSide p_side_final, AudioFrame *r_buffer) const;
+	void _silence_speakers_without_bus();
+
 	Vector<Vector<AudioFrame>> temp_buffer; //temp_buffer for each level
 	Vector<AudioFrame> mix_buffer;
 	Vector<Bus *> buses;
 	HashMap<StringName, Bus *> bus_map;
 
 	void _update_bus_effects(int p_bus);
-	static float _get_target_direct_gain(const Bus *p_bus);
+	float _get_target_direct_gain(const Bus *p_bus);
 
 	static AudioServer *singleton;
 
@@ -277,6 +318,13 @@ public:
 
 	void set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode);
 	AuSE::BusOutputMode get_bus_output_mode(int p_bus) const;
+
+	// Speakers of a bus. Not bound, and should only be called on the main thread.
+	// The speaker belongs to the server and must not be used after `remove_bus_speaker()`.
+	BusSpeaker *add_bus_speaker(const StringName &p_bus, bool p_positioned, const SpeakerVolumes &p_volumes, AuSE::StereoSide p_stereo_side = AuSE::STEREO_SIDE_BOTH);
+	void set_bus_speaker_volumes(BusSpeaker *p_speaker, const SpeakerVolumes &p_volumes);
+	void set_bus_speaker_stereo_side(BusSpeaker *p_speaker, AuSE::StereoSide p_stereo_side);
+	void remove_bus_speaker(BusSpeaker *p_speaker);
 
 	void add_bus_effect(int p_bus, const Ref<AudioEffect> &p_effect, int p_at_pos = -1);
 	void remove_bus_effect(int p_bus, int p_effect);
@@ -396,3 +444,4 @@ public:
 VARIANT_ENUM_CAST_EXT(AuSE::SpeakerMode, AudioServer::SpeakerMode);
 VARIANT_ENUM_CAST_EXT(AuSE::PlaybackType, AudioServer::PlaybackType);
 VARIANT_ENUM_CAST_EXT(AuSE::BusOutputMode, AudioServer::BusOutputMode);
+VARIANT_ENUM_CAST_EXT(AuSE::StereoSide, AudioServer::StereoSide);

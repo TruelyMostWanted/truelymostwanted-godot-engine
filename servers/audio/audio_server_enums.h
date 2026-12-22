@@ -53,6 +53,12 @@ enum BusOutputMode {
 	BUS_OUTPUT_MODE_SPEAKERS_ONLY,
 };
 
+enum StereoSide {
+	STEREO_SIDE_BOTH,
+	STEREO_SIDE_LEFT,
+	STEREO_SIDE_RIGHT,
+};
+
 #ifndef DISABLE_DEPRECATED
 // Graveyard.
 #endif

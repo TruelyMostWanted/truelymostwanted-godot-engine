@@ -458,5 +458,14 @@
 		<constant name="BUS_OUTPUT_MODE_SPEAKERS_ONLY" value="2" enum="BusOutputMode">
 			The bus is heard only through speakers. Without one it is silent.
 		</constant>
+		<constant name="STEREO_SIDE_BOTH" value="0" enum="StereoSide">
+			A speaker with a place plays both sides of its bus as one signal: half of left plus half of right. With surround, center, rear and side are added to left and right with a factor of [code]0.707[/code] before that. The bass channel is left out, because a speaker feeds it by itself.
+		</constant>
+		<constant name="STEREO_SIDE_LEFT" value="1" enum="StereoSide">
+			A speaker with a place plays only the left side of its bus.
+		</constant>
+		<constant name="STEREO_SIDE_RIGHT" value="2" enum="StereoSide">
+			A speaker with a place plays only the right side of its bus.
+		</constant>
 	</constants>
 </class>
