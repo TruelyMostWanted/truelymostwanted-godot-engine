@@ -33,15 +33,17 @@
 #include "tile_set.h"
 
 #include "core/templates/safe_refcount.h"
-#include "core/variant/typed_dictionary.h"
 
 class TileMapCells : public Resource {
 	GDCLASS(TileMapCells, Resource);
 
 	HashMap<Vector2i, TileMapCell> cells;
 	HashMap<Vector2i, uint8_t> path_graph_neighbors;
+	LocalVector<ObjectID> layers; // Layers that show these cells. IDs, so that the cells keep none alive.
 	SafeFlag change_queued; // Atomic: cells can be filled in a thread while the main thread emits.
 
+	void _cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell);
+	void _all_cells_changed();
 	void _queue_changed();
 	void _emit_queued_changed();
 
@@ -62,8 +64,14 @@ public:
 	void set_tile_map_data_from_array(const Vector<uint8_t> &p_data);
 	Vector<uint8_t> get_tile_map_data_as_array() const;
 
-	void set_path_graph_neighbors(const TypedDictionary<Vector2i, int> &p_value);
-	TypedDictionary<Vector2i, int> get_path_graph_neighbors() const;
+	void set_path_graph_neighbors(const Dictionary &p_value);
+	Dictionary get_path_graph_neighbors() const;
+
+	// Not exposed to users.
+	static bool is_tile_map_data_valid(const Vector<uint8_t> &p_data); // Prints an error if not.
+	const HashMap<Vector2i, TileMapCell> &get_cells() const { return cells; }
+	void add_layer(ObjectID p_layer_id);
+	void remove_layer(ObjectID p_layer_id);
 
 	TileMapCells();
 };

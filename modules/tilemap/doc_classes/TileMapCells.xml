@@ -4,16 +4,19 @@
 		Painted cells that several [TileMapLayer] nodes share.
 	</brief_description>
 	<description>
-		Holds one list of painted cells and painted path exits. It does not know a [TileSet]: a cell that a [TileSet] does not have stays in the list.
-		Each time a scene starts, it gets its own copy of the cells. So a hole from the last game is gone when the level starts again. This is [member Resource.resource_local_to_scene], which is on by default in this class. Switch it off when two running scenes, such as a level and its HUD, must change the same cells.
-		The cells can be filled in code, also in a background thread:
+		Put the same [TileMapCells] into [member TileMapLayer.shared_cells] of several layers, and all of them show the same cells. A change reaches every layer, whether it comes from the editor, from a layer or from this resource. Each layer keeps its own position, color, [TileSet], collision and navigation.
+		A cell that a [TileSet] does not have stays in the list. A layer with that [TileSet] shows nothing there.
+		Each time a scene starts, it gets its own copy of the cells, shared by its layers. So a hole from the last game is gone when the level starts again. This is [member Resource.resource_local_to_scene], which is on by default in this class. Switch it off when two running scenes, such as a level and its HUD, must change the same cells.
+		Without a layer, the cells can be filled in a background thread. Once a layer in the scene tree shows them, change them only on the main thread.
 		[codeblocks]
 		[gdscript]
 		var cells = TileMapCells.new()
 		for x in 10:
 			cells.set_cell(Vector2i(x, 0), 0, Vector2i(1, 0))
-		cells.erase_cell(Vector2i(7, 0))
-		print(cells.get_cell_source_id(Vector2i(7, 0))) # Prints -1
+		$Walls.shared_cells = cells
+		$WallShadow.shared_cells = cells
+		$Walls.erase_cell(Vector2i(7, 0))
+		print($WallShadow.get_cell_source_id(Vector2i(7, 0))) # Prints -1
 		[/gdscript]
 		[csharp]
 		var cells = new TileMapCells();
@@ -21,11 +24,13 @@
 		{
 			cells.SetCell(coords: new Vector2I(x: x, y: 0), sourceId: 0, atlasCoords: new Vector2I(x: 1, y: 0));
 		}
-		cells.EraseCell(coords: new Vector2I(x: 7, y: 0));
-		GD.Print(cells.GetCellSourceId(coords: new Vector2I(x: 7, y: 0))); // Prints -1
+		walls.SharedCells = cells;
+		shadow.SharedCells = cells;
+		walls.EraseCell(coords: new Vector2I(x: 7, y: 0));
+		GD.Print(shadow.GetCellSourceId(coords: new Vector2I(x: 7, y: 0))); // Prints -1
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] [signal Resource.changed] is emitted once at the end of a frame in which cells or exits changed, however many they were.
+		[b]Note:[/b] [signal Resource.changed] is emitted once at the end of a frame in which cells or exits changed, however many they were. Layers do not need it, they follow on their own.
 	</description>
 	<tutorials>
 		<link title="Shared Tile Cells">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Shared-Tile-Cells</link>
@@ -34,14 +39,14 @@
 		<method name="clear">
 			<return type="void" />
 			<description>
-				Removes all cells. Painted exits stay. Assign an empty dictionary to [member path_graph_neighbors] to remove them.
+				Removes all cells, in every layer that shows them. Painted exits stay. Assign an empty dictionary to [member path_graph_neighbors] to remove them.
 			</description>
 		</method>
 		<method name="erase_cell">
 			<return type="void" />
 			<param index="0" name="coords" type="Vector2i" />
 			<description>
-				Removes the cell at [param coords]. Its painted exits stay. An empty cell or one out of range changes nothing, without an error.
+				Removes the cell at [param coords], in every layer that shows it. Its painted exits stay. An empty cell or one out of range changes nothing, without an error.
 			</description>
 		</method>
 		<method name="get_cell_alternative_tile" qualifiers="const">
@@ -84,13 +89,13 @@
 			<param index="2" name="atlas_coords" type="Vector2i" default="Vector2i(-1, -1)" />
 			<param index="3" name="alternative_tile" type="int" default="0" />
 			<description>
-				Sets the cell at [param coords]. The parameters are those of [method TileMapLayer.set_cell]. With [code]-1[/code] as [param source_id] or [code]Vector2i(-1, -1)[/code] as [param atlas_coords] it removes the cell. A number outside [code]-32768[/code] to [code]32767[/code] changes nothing, with an error.
+				Sets the cell at [param coords], in every layer that shows these cells. The parameters are those of [method TileMapLayer.set_cell]. With [code]-1[/code] as [param source_id] or [code]Vector2i(-1, -1)[/code] as [param atlas_coords] it removes the cell. A number outside [code]-32768[/code] to [code]32767[/code] changes nothing, with an error.
 			</description>
 		</method>
 	</methods>
 	<members>
-		<member name="path_graph_neighbors" type="Dictionary[Vector2i, int]" setter="set_path_graph_neighbors" getter="get_path_graph_neighbors" default="{}">
-			The painted exits for pathfinding: cell to a mask of [enum TileMapPathGraph.Neighbors]. A cell that is not in it uses the exits of its tile. A mask outside [code]0[/code] to [code]255[/code] or a cell out of range changes nothing, with an error.
+		<member name="path_graph_neighbors" type="Dictionary" setter="set_path_graph_neighbors" getter="get_path_graph_neighbors" default="{}">
+			The painted exits for pathfinding: cell ([Vector2i]) to a mask ([int]) of [enum TileMapPathGraph.Neighbors]. A cell that is not in it uses the exits of its tile. A key that is not a [Vector2i], a value that is not an [int], a mask outside [code]0[/code] to [code]255[/code] or a cell out of range changes nothing, with an error.
 			[b]Note:[/b] The returned dictionary is a copy. Assign it again after a change.
 		</member>
 		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="true" />

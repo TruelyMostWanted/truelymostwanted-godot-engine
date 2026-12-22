@@ -50,6 +50,26 @@ static bool _is_empty_cell(const TileMapCell &p_cell) {
 	return p_cell.source_id == TileSet::INVALID_SOURCE || p_cell.get_atlas_coords() == TileSetSource::INVALID_ATLAS_COORDS || p_cell.alternative_tile == TileSetSource::INVALID_TILE_ALTERNATIVE;
 }
 
+void TileMapCells::_cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell) {
+	for (const ObjectID &layer_id : layers) {
+		TileMapLayer *layer = ObjectDB::get_instance<TileMapLayer>(layer_id);
+		if (layer) {
+			layer->notify_shared_cell_changed(p_coords, p_cell);
+		}
+	}
+	_queue_changed();
+}
+
+void TileMapCells::_all_cells_changed() {
+	for (const ObjectID &layer_id : layers) {
+		TileMapLayer *layer = ObjectDB::get_instance<TileMapLayer>(layer_id);
+		if (layer) {
+			layer->notify_shared_cells_changed();
+		}
+	}
+	_queue_changed();
+}
+
 void TileMapCells::_queue_changed() {
 	if (change_queued.set_if_clear()) {
 		callable_mp(this, &TileMapCells::_emit_queued_changed).call_deferred();
@@ -80,12 +100,12 @@ void TileMapCells::set_cell(const Vector2i &p_coords, int p_source_id, const Vec
 	} else {
 		cells.insert(p_coords, cell);
 	}
-	_queue_changed();
+	_cell_changed(p_coords, cell);
 }
 
 void TileMapCells::erase_cell(const Vector2i &p_coords) {
 	if (cells.erase(p_coords)) {
-		_queue_changed();
+		_cell_changed(p_coords, TileMapCell());
 	}
 }
 
@@ -94,7 +114,7 @@ void TileMapCells::clear() {
 		return;
 	}
 	cells.clear();
-	_queue_changed();
+	_all_cells_changed();
 }
 
 int TileMapCells::get_cell_source_id(const Vector2i &p_coords) const {
@@ -134,6 +154,19 @@ Rect2i TileMapCells::get_used_rect() const {
 	return used_rect;
 }
 
+bool TileMapCells::is_tile_map_data_valid(const Vector<uint8_t> &p_data) {
+	if (p_data.is_empty()) {
+		return true; // No cells.
+	}
+	const int header_size = 2;
+	const int cell_size = 12;
+	ERR_FAIL_COND_V_MSG(p_data.size() < header_size, false, "Corrupted tile map data: not enough bytes.");
+	const uint16_t format = decode_uint16(p_data.ptr());
+	ERR_FAIL_COND_V_MSG(format >= TileMapLayerDataFormat::TILE_MAP_LAYER_DATA_FORMAT_MAX, false, vformat("Unsupported tile map data format: %d. Expected format ID lower or equal to: %d.", format, TileMapLayerDataFormat::TILE_MAP_LAYER_DATA_FORMAT_MAX - 1));
+	ERR_FAIL_COND_V_MSG((p_data.size() - header_size) % cell_size != 0, false, "Corrupted tile map data: tiles might be missing.");
+	return true;
+}
+
 void TileMapCells::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
 	if (p_data.is_empty()) {
 		clear();
@@ -146,11 +179,9 @@ void TileMapCells::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
 	const uint8_t *ptr = p_data.ptr();
 
 	// Check everything first, so that broken data changes nothing.
-	ERR_FAIL_COND_MSG(size < header_size, "Corrupted tile map data: not enough bytes.");
-	const uint16_t format = decode_uint16(ptr);
-	ERR_FAIL_COND_MSG(format >= TileMapLayerDataFormat::TILE_MAP_LAYER_DATA_FORMAT_MAX, vformat("Unsupported tile map data format: %d. Expected format ID lower or equal to: %d.", format, TileMapLayerDataFormat::TILE_MAP_LAYER_DATA_FORMAT_MAX - 1));
-	ERR_FAIL_COND_MSG((size - header_size) % cell_size != 0, "Corrupted tile map data: tiles might be missing.");
-
+	if (!is_tile_map_data_valid(p_data)) {
+		return;
+	}
 	if (p_data == get_tile_map_data_as_array()) {
 		return; // Nothing changed.
 	}
@@ -168,7 +199,7 @@ void TileMapCells::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
 			cells.insert(coords, cell);
 		}
 	}
-	_queue_changed();
+	_all_cells_changed();
 }
 
 Vector<uint8_t> TileMapCells::get_tile_map_data_as_array() const {
@@ -197,10 +228,12 @@ Vector<uint8_t> TileMapCells::get_tile_map_data_as_array() const {
 	return data;
 }
 
-void TileMapCells::set_path_graph_neighbors(const TypedDictionary<Vector2i, int> &p_value) {
+void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 	// Check everything first, so that a broken dictionary changes nothing.
 	HashMap<Vector2i, uint8_t> neighbors;
 	for (const KeyValue<Variant, Variant> &E : p_value) {
+		ERR_FAIL_COND_MSG(E.key.get_type() != Variant::VECTOR2I, vformat("Cannot set the exits of the cells: the key %s must be a Vector2i, not %s.", E.key, Variant::get_type_name(E.key.get_type())));
+		ERR_FAIL_COND_MSG(E.value.get_type() != Variant::INT, vformat("Cannot set the exits of the cell at %s: the mask must be an int, not %s.", E.key, Variant::get_type_name(E.value.get_type())));
 		const Vector2i coords = E.key;
 		const int64_t mask = E.value;
 		ERR_FAIL_COND_MSG(!_is_in_range(coords), vformat("Cannot set the exits of the cell at %s: the coordinates must be between %d and %d.", coords, INT16_MIN, INT16_MAX));
@@ -215,12 +248,22 @@ void TileMapCells::set_path_graph_neighbors(const TypedDictionary<Vector2i, int>
 	_queue_changed();
 }
 
-TypedDictionary<Vector2i, int> TileMapCells::get_path_graph_neighbors() const {
-	TypedDictionary<Vector2i, int> value;
+Dictionary TileMapCells::get_path_graph_neighbors() const {
+	Dictionary value;
 	for (const KeyValue<Vector2i, uint8_t> &E : path_graph_neighbors) {
 		value[E.key] = E.value;
 	}
 	return value;
+}
+
+void TileMapCells::add_layer(ObjectID p_layer_id) {
+	if (!layers.has(p_layer_id)) {
+		layers.push_back(p_layer_id);
+	}
+}
+
+void TileMapCells::remove_layer(ObjectID p_layer_id) {
+	layers.erase(p_layer_id);
 }
 
 void TileMapCells::_bind_methods() {
@@ -240,7 +283,7 @@ void TileMapCells::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_path_graph_neighbors"), &TileMapCells::get_path_graph_neighbors);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "tile_map_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_tile_map_data_from_array", "get_tile_map_data_as_array");
-	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "path_graph_neighbors", PROPERTY_HINT_DICTIONARY_TYPE, "Vector2i;int", PROPERTY_USAGE_NO_EDITOR), "set_path_graph_neighbors", "get_path_graph_neighbors");
+	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "path_graph_neighbors", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_path_graph_neighbors", "get_path_graph_neighbors");
 }
 
 TileMapCells::TileMapCells() {
