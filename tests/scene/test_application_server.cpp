@@ -189,6 +189,24 @@ TEST_CASE("[SceneTree][ApplicationServer] Focus") {
 		CHECK(game.take() == "focus_entered false");
 	}
 
+	SUBCASE("Waiting deferred calls do not run inside the report") {
+		MessageQueue::get_singleton()->flush();
+		record_deferred();
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(game.take() == "focus_exited false");
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == "deferred call");
+	}
+
+	SUBCASE("Without a visible window it is still reported") {
+		game.root->set_mode(Window::MODE_MINIMIZED);
+		game.server->start();
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(game.take() == "focus_exited false");
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+		CHECK(game.take() == "focus_entered false");
+	}
+
 	SUBCASE("Lost before the game goes to the background") {
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
 		events.clear();
@@ -230,6 +248,18 @@ TEST_CASE("[SceneTree][ApplicationServer] Windows") {
 		game.frame(false);
 		game.frame(false);
 		CHECK(game.take() == BACK);
+	}
+
+	SUBCASE("The focus comes back for a moment while the window is minimized") {
+		game.root->set_mode(Window::MODE_MINIMIZED);
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(game.take() == LEFT);
+		game.frame(false);
+		CHECK(game.take() == "background_exited false");
+		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+		CHECK(game.take() == "focus_entered false");
 	}
 
 	SUBCASE("A second window is still visible") {
