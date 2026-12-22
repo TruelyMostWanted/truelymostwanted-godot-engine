@@ -592,6 +592,240 @@ const Variant &Array::get(int p_idx) const {
 	return operator[](p_idx);
 }
 
+// Compares elements for a heap or a sorted array, with `<` or with a function of the user.
+// Keeps the first error instead of printing it, so that nothing runs between comparing and moving.
+class ArrayOrder {
+	ArrayPrivate *array;
+	const char *method;
+	const Callable *func;
+	// The function runs any script code: the array is read-only and this second reference keeps the elements in place.
+	Vector<Variant> elements;
+
+public:
+	String error;
+
+	bool less(const Variant &p_l, const Variant &p_r) {
+		Variant res;
+		if (!func) {
+			bool valid = false;
+			Variant::evaluate(Variant::OP_LESS, p_l, p_r, res, valid);
+			if (valid) {
+				return res;
+			}
+			if (error.is_empty()) {
+				error = vformat("Cannot compare '%s' with '%s'. Put a number in front, such as [priority, value], or use %s_custom().", Variant::get_type_name(p_l.get_type()), Variant::get_type_name(p_r.get_type()), method);
+			}
+			return false;
+		}
+
+		const Variant *argptrs[2] = { &p_l, &p_r };
+		Callable::CallError ce;
+		func->callp(argptrs, 2, res, ce);
+		if (ce.error == Callable::CallError::CALL_OK && res.get_type() == Variant::BOOL) {
+			return res;
+		}
+		if (error.is_empty()) {
+			const String reason = ce.error == Callable::CallError::CALL_OK ? String("Return type of callable must be boolean") : Variant::get_callable_error_text(*func, argptrs, 2, ce);
+			error = vformat("Error calling method from '%s': %s.", method, reason);
+		}
+		return false;
+	}
+
+	ArrayOrder(ArrayPrivate *p_array, const char *p_method, const Callable *p_func) :
+			array(p_array), method(p_method), func(p_func) {
+		if (func) {
+			array->read_only = memnew(Variant);
+			elements = array->array;
+		}
+	}
+
+	~ArrayOrder() {
+		if (func) {
+			array->array = elements; // `assign()` ignores the read-only state.
+			memdelete(array->read_only);
+			array->read_only = nullptr;
+		}
+	}
+};
+
+void Array::_heap_push(const Variant &p_value, const char *p_method, const Callable *p_func) {
+	if (_p->read_only) {
+		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
+		return;
+	}
+	Variant tmp;
+	const Variant *validated = _p->typed.validate(p_value, tmp, p_method);
+	ERR_FAIL_NULL(validated);
+
+	// The function may change the variables that hold this array and the value.
+	const Array self = *this;
+	Variant value = *validated;
+	Vector<Variant> &array = self._p->array;
+
+	const int size = array.size();
+	int place = size;
+	String error;
+	{
+		ArrayOrder order(self._p, p_method, p_func);
+		const Variant *elements = array.ptr();
+		while (place > 0 && order.less(value, elements[(place - 1) / 2])) {
+			place = (place - 1) / 2;
+		}
+		error = order.error;
+	}
+	if (!error.is_empty()) {
+		_err_print_error(p_method, __FILE__, __LINE__, p_func ? error : error + " Leaving the array untouched.");
+		return;
+	}
+
+	array.push_back(Variant());
+	Variant *data = array.ptrw();
+	for (int i = size; i > place; i = (i - 1) / 2) {
+		SWAP(data[i], data[(i - 1) / 2]);
+	}
+	SWAP(data[place], value);
+}
+
+Variant Array::_heap_pop(const char *p_method, const Callable *p_func) {
+	if (_p->read_only) {
+		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
+		return Variant();
+	}
+	if (_p->array.is_empty()) {
+		return Variant();
+	}
+
+	// The function may change the variable that holds this array.
+	const Array self = *this;
+	Vector<Variant> &array = self._p->array;
+
+	// The last element takes the free place: the smaller child moves up until the last element fits.
+	const int last = array.size() - 1;
+	int place = 0;
+	String error;
+	{
+		ArrayOrder order(self._p, p_method, p_func);
+		const Variant *elements = array.ptr();
+#ifdef DEBUG_ENABLED
+		int first = last;
+#endif
+		while (place * 2 + 1 < last) {
+			int child = place * 2 + 1;
+			if (child + 1 < last && order.less(elements[child + 1], elements[child])) {
+				child++;
+			}
+			if (!order.less(elements[child], elements[last])) {
+				break;
+			}
+#ifdef DEBUG_ENABLED
+			if (place == 0) {
+				first = child;
+			}
+#endif
+			place = child;
+		}
+#ifdef DEBUG_ENABLED
+		const bool wrong_order = last > 0 && order.less(elements[first], elements[0]);
+#endif
+		error = order.error;
+		if (!error.is_empty() && !p_func) {
+			error += " Treating them as equal.";
+		}
+#ifdef DEBUG_ENABLED
+		if (error.is_empty() && wrong_order) {
+			error = "The array is not a heap in this order. Call sort() once before the first heap_pop(), or sort_custom() with the same function.";
+		}
+#endif
+	}
+
+	Variant ret;
+	Variant *data = array.ptrw();
+	SWAP(ret, data[last]);
+	array.resize(last);
+	if (last > 0) {
+		data = array.ptrw();
+		for (int i = place; i > 0; i = (i - 1) / 2) {
+			SWAP(ret, data[i]);
+		}
+		SWAP(ret, data[0]);
+	}
+
+	if (!error.is_empty()) {
+		_err_print_error(p_method, __FILE__, __LINE__, error);
+	}
+	return ret;
+}
+
+int Array::_insert_sorted(const Variant &p_value, const char *p_method, const Callable *p_func) {
+	if (_p->read_only) {
+		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
+		return -1;
+	}
+	Variant tmp;
+	const Variant *validated = _p->typed.validate(p_value, tmp, p_method);
+	ERR_FAIL_NULL_V(validated, -1);
+
+	// The function may change the variables that hold this array and the value.
+	const Array self = *this;
+	const Variant value = *validated;
+
+	// The same search as `bsearch()` behind equal values, but it stops at the first error.
+	int place = 0;
+	int end = self._p->array.size();
+	String error;
+	{
+		ArrayOrder order(self._p, p_method, p_func);
+		const Variant *elements = self._p->array.ptr();
+		while (place < end && order.error.is_empty()) {
+			const int middle = place + (end - place) / 2;
+			if (order.less(value, elements[middle])) {
+				end = middle;
+			} else {
+				place = middle + 1;
+			}
+		}
+		error = order.error;
+	}
+	if (!error.is_empty()) {
+		_err_print_error(p_method, __FILE__, __LINE__, p_func ? error : error + " Leaving the array untouched.");
+		return -1;
+	}
+
+	self._p->array.insert(place, value);
+	return place;
+}
+
+void Array::heap_push(const Variant &p_value) {
+	_heap_push(p_value, "heap_push");
+}
+
+void Array::heap_push_custom(const Variant &p_value, const Callable &p_func) {
+	const Callable func = p_func;
+	_heap_push(p_value, "heap_push_custom", &func);
+}
+
+Variant Array::heap_pop() {
+	return _heap_pop("heap_pop");
+}
+
+Variant Array::heap_pop_custom(const Callable &p_func) {
+	const Callable func = p_func;
+	return _heap_pop("heap_pop_custom", &func);
+}
+
+Variant Array::heap_peek() const {
+	return _p->array.is_empty() ? Variant() : _p->array[0];
+}
+
+int Array::insert_sorted(const Variant &p_value) {
+	return _insert_sorted(p_value, "insert_sorted");
+}
+
+int Array::insert_sorted_custom(const Variant &p_value, const Callable &p_func) {
+	const Callable func = p_func;
+	return _insert_sorted(p_value, "insert_sorted_custom", &func);
+}
+
 Array Array::duplicate(bool p_deep) const {
 	return recursive_duplicate(p_deep, RESOURCE_DEEP_DUPLICATE_NONE, 0);
 }

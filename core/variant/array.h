@@ -55,6 +55,10 @@ class _WARN_UNUSED_ Array {
 	void _ref(const Array &p_from) const;
 	void _unref() const;
 
+	void _heap_push(const Variant &p_value, const char *p_method, const Callable *p_func = nullptr);
+	Variant _heap_pop(const char *p_method, const Callable *p_func = nullptr);
+	int _insert_sorted(const Variant &p_value, const char *p_method, const Callable *p_func = nullptr);
+
 public:
 	struct ConstIterator {
 		_FORCE_INLINE_ const Variant &operator*() const { return *element_ptr; }
@@ -164,6 +168,18 @@ public:
 	Variant pop_back();
 	Variant pop_front();
 	Variant pop_at(int p_pos);
+
+	_FORCE_INLINE_ void enqueue(const Variant &p_value) { push_back(p_value); }
+	_FORCE_INLINE_ Variant dequeue() { return pop_front(); }
+
+	void heap_push(const Variant &p_value);
+	void heap_push_custom(const Variant &p_value, const Callable &p_func);
+	Variant heap_pop();
+	Variant heap_pop_custom(const Callable &p_func);
+	Variant heap_peek() const;
+
+	int insert_sorted(const Variant &p_value);
+	int insert_sorted_custom(const Variant &p_value, const Callable &p_func);
 
 	Array duplicate(bool p_deep = false) const;
 	Array duplicate_deep(ResourceDeepDuplicateMode p_deep_subresources_mode = RESOURCE_DEEP_DUPLICATE_INTERNAL) const;

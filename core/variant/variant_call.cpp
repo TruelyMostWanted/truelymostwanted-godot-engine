@@ -2688,6 +2688,15 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, pop_back, sarray(), varray());
 	bind_method(Array, pop_front, sarray(), varray());
 	bind_method(Array, pop_at, sarray("position"), varray());
+	bind_method(Array, enqueue, sarray("value"), varray());
+	bind_method(Array, dequeue, sarray(), varray());
+	bind_method(Array, heap_push, sarray("value"), varray());
+	bind_method(Array, heap_push_custom, sarray("value", "func"), varray());
+	bind_method(Array, heap_pop, sarray(), varray());
+	bind_method(Array, heap_pop_custom, sarray("func"), varray());
+	bind_method(Array, heap_peek, sarray(), varray());
+	bind_method(Array, insert_sorted, sarray("value"), varray());
+	bind_method(Array, insert_sorted_custom, sarray("value", "func"), varray());
 	bind_method(Array, sort, sarray(), varray());
 	bind_method(Array, sort_custom, sarray("func"), varray());
 	bind_method(Array, shuffle, sarray(), varray());
