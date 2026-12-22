@@ -94,6 +94,15 @@ struct ParquetFooter {
 	void clear();
 };
 
+// How the values of a page are stored, by the number in the file.
+enum ParquetEncoding {
+	ENCODING_PLAIN = 0,
+	ENCODING_PLAIN_DICTIONARY = 2,
+	ENCODING_RLE = 3,
+	ENCODING_BIT_PACKED = 4,
+	ENCODING_RLE_DICTIONARY = 8,
+};
+
 // The compact protocol of Apache Thrift, in which a Parquet file stores its footer and the headers of its pages.
 enum ParquetThriftType : uint8_t {
 	PARQUET_THRIFT_STOP = 0,
@@ -160,6 +169,11 @@ public:
 	bool read_bool(const ParquetThriftField &p_field);
 	// Text a `String` can hold, else a failure; never prints.
 	String read_text(const ParquetThriftField &p_field);
+	// The next bytes as they are; null after a failure.
+	const uint8_t *read_bytes(uint64_t p_count) {
+		const uint8_t *bytes = nullptr;
+		return _take(p_count, bytes) ? bytes : nullptr;
+	}
 	// The number of items, at most the bytes left. Never reserve it: an item in memory is larger than one in the file.
 	uint64_t read_list(const ParquetThriftField &p_field, ParquetThriftType p_item_type);
 	void skip(const ParquetThriftField &p_field);
@@ -200,6 +214,8 @@ inline constexpr int64_t MAX_BLOCK_SIZE = 64 * 1024 * 1024;
 
 // A column as this engine writes it. `value_type` stays 0 for a type that has no column type.
 ParquetColumn make_column(const StringName &p_name, Variant::Type p_type, bool p_can_be_missing = true);
+// The name in the format; the number if it has none.
+String get_encoding_name(int p_encoding);
 // True for UTF-8 that a `String` takes without printing or losing something; a zero byte would end the text.
 bool is_valid_text(const uint8_t *p_bytes, uint64_t p_size);
 
