@@ -12,7 +12,7 @@
 		- In [method Object._notification] you may add, remove and free nodes, and send again. A notification that you send there runs at once.
 		- In a paused game, notifications arrive as usual and spreading goes on. Use [method Node.can_process] if a node should wait.
 		- In the editor, the scene tree of a [code]@tool[/code] script is the whole editor. Send to the subtree of the edited scene there.
-		[method register_notification], [method has_notification] and [method get_notification_name] can be called from any thread. It works the same on all platforms and on the web.
+		Every method can be called from any thread. Nodes are always told on the main thread. It works the same on all platforms and on the web.
 		[codeblocks]
 		[gdscript]
 		# village_notifications.gd
@@ -93,7 +93,18 @@
 			<description>
 				Tells every node in the scene tree. Returns how many nodes were chosen.
 				With [param nodes_per_frame] at [code]0[/code], all are told before the call returns. With a larger value, the first ones are told at once and the next ones in each following frame. If another notification is still being spread, this one waits until that is done.
+				From another thread, the call returns [code]0[/code] at once. The nodes are chosen and told on the main thread at the end of the frame.
 				A number that does not come from [method register_notification], or a negative [param nodes_per_frame], gives an error and [code]0[/code]. Nothing is sent. The same happens if [constant MAX_SEND_DEPTH] is reached or the game runs without a [SceneTree]. No node to tell gives [code]0[/code], without an error.
+			</description>
+		</method>
+		<method name="send_to_group">
+			<return type="int" />
+			<param index="0" name="group" type="StringName" />
+			<param index="1" name="notification" type="int" />
+			<param index="2" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				As [method send_to_all], but only the nodes in [param group], in the order of the scene tree. Their children are only told if they are in the group too.
+				An empty [param group] gives an error and [code]0[/code]. A group without nodes gives [code]0[/code], without an error.
 			</description>
 		</method>
 		<method name="send_to_subtree">
@@ -103,7 +114,17 @@
 			<param index="2" name="nodes_per_frame" type="int" default="0" />
 			<description>
 				As [method send_to_all], but only [param root] and everything below it.
-				[code]null[/code] or a node outside the scene tree gives an error and [code]0[/code].
+				[code]null[/code] or a node outside the scene tree gives an error and [code]0[/code]. From another thread, nothing is sent if [param root] was freed before the end of the frame.
+			</description>
+		</method>
+		<method name="send_to_type">
+			<return type="int" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="notification" type="int" />
+			<param index="2" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				As [method send_to_all], but only nodes of [param type] and of everything that extends it. [param type] is an engine class, a [code]class_name[/code], a C# class with [code][GlobalClass][/code] or the path of a script, as in [method Node.find_children].
+				An empty or unknown [param type] gives an error and [code]0[/code].
 			</description>
 		</method>
 	</methods>
