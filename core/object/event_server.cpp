@@ -352,11 +352,13 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 	} depth_scope(emit_depth);
 
 	Object *sender = p_sender && ObjectDB::get_instance(sender_id) == p_sender ? p_sender : nullptr;
-	if (!sender) {
-		sender_id = ObjectID(); // Freed: only those who listen to every sender hear it.
-	}
 	// Copies: a listener may change the variables that the caller passed.
 	Variant sender_value = sender;
+	if (sender_value.is_null()) {
+		// Freed, or another thread just dropped the last reference: only those who listen to every sender hear it.
+		sender = nullptr;
+		sender_id = ObjectID();
+	}
 	const Variant event_value = p_event;
 	const Variant payload_value = p_payload;
 	const Variant *args[3] = { &sender_value, &event_value, &payload_value };
