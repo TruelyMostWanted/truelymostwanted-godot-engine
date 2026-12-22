@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimeSpan" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One duration, such as 4 hours or 2.4 ms.
+	</brief_description>
+	<description>
+		Use [TimeSpan] instead of a loose number, so the unit is always clear: a chest opens after 4 hours, a function took 2.4 ms. It is a value like [Vector2]: every variable has its own copy. It can be negative and is exact to one microsecond.
+		[codeblocks]
+		[gdscript]
+		var wait_time = TimeSpan.from_hours(4)
+		var longer = wait_time + TimeSpan(0, 1, 30, 0, 0)
+		print(longer) # Prints 05:30:00
+		print(longer.minutes) # Prints 30
+		print(longer.total_minutes) # Prints 330.0
+		[/gdscript]
+		[csharp]
+		Godot.TimeSpan waitTime = Godot.TimeSpan.FromHours(hours: 4);
+		Godot.TimeSpan longer = waitTime + new Godot.TimeSpan(days: 0, hours: 1, minutes: 30, seconds: 0, milliseconds: 0);
+		GD.Print(longer); // Prints 05:30:00
+		GD.Print(longer.Minutes); // Prints 30
+		GD.Print(longer.TotalMinutes); // Prints 330
+		[/csharp]
+		[/codeblocks]
+		Every part can be read and set, such as [member hours]. A negative number counts backwards. A fraction is cut off, as with [Vector2i]: [code]hours = 1.5[/code] gives 1. The [code]total_[/code] properties are read-only.
+		In the constructor and in the [code]from_[/code], [code]add_[/code] and [code]subtract_[/code] methods, a [float] is rounded to the nearest microsecond, a half away from zero. Infinity counts as out of range.
+		A duration that gets too large or too small stays at the largest or smallest value, about 292,000 years. This prints an error and the game goes on.
+		Two durations of the same length are the same key in a [Dictionary].
+		[b]Note:[/b] In a boolean context, a duration of zero evaluates to [code]false[/code]. Every other duration evaluates to [code]true[/code].
+		[b]Note:[/b] Use [constant @GlobalScope.TYPE_TIME_SPAN] by its name, not by its number. The number can change with a new Godot version.
+	</description>
+	<tutorials>
+	</tutorials>
+	<constructors>
+		<constructor name="TimeSpan">
+			<return type="TimeSpan" />
+			<description>
+				Constructs a duration of zero.
+			</description>
+		</constructor>
+		<constructor name="TimeSpan">
+			<return type="TimeSpan" />
+			<param index="0" name="from" type="TimeSpan" />
+			<description>
+				Constructs a [TimeSpan] as a copy of the given [TimeSpan].
+			</description>
+		</constructor>
+		<constructor name="TimeSpan">
+			<return type="TimeSpan" />
+			<param index="0" name="days" type="int" />
+			<param index="1" name="hours" type="int" />
+			<param index="2" name="minutes" type="int" />
+			<param index="3" name="seconds" type="int" />
+			<param index="4" name="milliseconds" type="float" />
+			<description>
+				Constructs the sum of all units. 1 hour and 30 minutes are [code]TimeSpan(0, 1, 30, 0, 0)[/code], the same as [code]TimeSpan(0, 0, 90, 0, 0)[/code].
+				On invalid input: a sum out of range stays at the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</constructor>
+	</constructors>
+	<methods>
+		<method name="add_days">
+			<return type="void" />
+			<param index="0" name="days" type="float" />
+			<description>
+				Adds [param days] to this duration itself, only positive numbers. 1 day plus [code]add_days(2)[/code] gives 3 days.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="add_hours">
+			<return type="void" />
+			<param index="0" name="hours" type="float" />
+			<description>
+				Adds [param hours] to this duration itself, only positive numbers. 30 minutes plus [code]add_hours(1)[/code] gives 1 hour and 30 minutes.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="add_microseconds">
+			<return type="void" />
+			<param index="0" name="microseconds" type="int" />
+			<description>
+				Adds [param microseconds] to this duration itself, only positive numbers. 2 ms plus [code]add_microseconds(400)[/code] gives 2.4 ms.
+				On invalid input: a negative number changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="add_milliseconds">
+			<return type="void" />
+			<param index="0" name="milliseconds" type="float" />
+			<description>
+				Adds [param milliseconds] to this duration itself, only positive numbers. 1 second plus [code]add_milliseconds(500)[/code] gives 1.5 seconds.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="add_minutes">
+			<return type="void" />
+			<param index="0" name="minutes" type="float" />
+			<description>
+				Adds [param minutes] to this duration itself, only positive numbers. 90 minutes plus [code]add_minutes(10)[/code] gives 1 hour and 40 minutes.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="add_seconds">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Adds [param seconds] to this duration itself, only positive numbers. 1 minute plus [code]add_seconds(30)[/code] gives 90 seconds.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the largest value, both with an error.
+			</description>
+		</method>
+		<method name="format" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="String" />
+			<description>
+				Returns the duration as text in your own format, with the letters of C#: 4 hours with [code]"hh:mm"[/code] give [code]04:00[/code], a lap time with [code]"mm:ss.fff"[/code] gives [code]01:23.456[/code]. A negative duration gets a minus in front: -2 hours with [code]"hh:mm"[/code] give [code]-02:00[/code].
+				- [code]d[/code] to [code]dddddddd[/code]: days, at least that many digits.
+				- [code]h[/code], [code]hh[/code]: hours, 0 to 23.
+				- [code]m[/code], [code]mm[/code]: minutes, 0 to 59.
+				- [code]s[/code], [code]ss[/code]: seconds, 0 to 59.
+				- [code]f[/code] to [code]fffffff[/code]: that many digits of the fraction of a second.
+				- [code]F[/code] to [code]FFFFFFF[/code]: the same, without zeros at the end.
+				Text in [code]'single'[/code] or [code]"double"[/code] quotes and a character after a backslash stay as they are: [code]"h' h 'mm' min'"[/code] gives [code]3 h 05 min[/code]. Every character that is not a letter needs no quotes. A [code]%[/code] in front of a single letter, as in C#, changes nothing. [code]"c"[/code] and an empty format give the fixed text of [method to_text].
+				A unit without its letter is left out: 2 days and 4 hours with [code]"hh:mm"[/code] give [code]04:00[/code]. Nothing is rounded: 1.999 seconds with [code]"ss"[/code] give [code]01[/code].
+				On invalid input, which is another letter ([code]"hh:xx"[/code]), too many of one letter ([code]"hhh"[/code]) or an open quote: prints an error and returns the fixed text of [method to_text].
+			</description>
+		</method>
+		<method name="from_days" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="days" type="float" />
+			<description>
+				Creates a duration from [param days]. [code]from_days(1.5)[/code] gives 36 hours.
+				On invalid input: a value out of range gives the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</method>
+		<method name="from_hours" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="hours" type="float" />
+			<description>
+				Creates a duration from [param hours]. [code]from_hours(4)[/code] gives 4 hours.
+				On invalid input: a value out of range gives the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</method>
+		<method name="from_microseconds" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="microseconds" type="int" />
+			<description>
+				Creates a duration from [param microseconds]. [code]from_microseconds(2400)[/code] gives 2.4 ms.
+				Every [int] is in range, so no input is invalid.
+			</description>
+		</method>
+		<method name="from_milliseconds" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="milliseconds" type="float" />
+			<description>
+				Creates a duration from [param milliseconds]. [code]from_milliseconds(2.4)[/code] gives 2400 microseconds.
+				On invalid input: a value out of range gives the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</method>
+		<method name="from_minutes" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="minutes" type="float" />
+			<description>
+				Creates a duration from [param minutes]. [code]from_minutes(90)[/code] gives 1 hour and 30 minutes.
+				On invalid input: a value out of range gives the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</method>
+		<method name="from_seconds" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Creates a duration from [param seconds]. [code]from_seconds(0.5)[/code] gives 500 ms.
+				On invalid input: a value out of range gives the largest or smallest value, [code]NAN[/code] gives zero, both with an error.
+			</description>
+		</method>
+		<method name="from_text" qualifiers="static">
+			<return type="TimeSpan" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Creates a duration from the fixed text that [method to_text] gives: [code]"04:00:00"[/code], [code]"2.03:30:00"[/code], [code]"-02:00:00"[/code] or [code]"00:00:00.002400"[/code]. Use it for JSON files, tables and input fields.
+				The form is [code]"[lb]-[rb][lb]days.[rb]hours:minutes:seconds[lb].fraction[rb]"[/code]. Hours go from 0 to 23, minutes and seconds from 0 to 59, with one or two digits. The fraction has one to seven digits: [code].5[/code] is half a second, the seventh digit (from .NET) is dropped. Spaces around the text are ignored.
+				On invalid input such as [code]"4 hours"[/code], [code]"04:00"[/code], [code]"24:00:00"[/code] or an empty text: prints an error and returns zero. A text out of range gives the largest or smallest value, with an error.
+			</description>
+		</method>
+		<method name="subtract_days">
+			<return type="void" />
+			<param index="0" name="days" type="float" />
+			<description>
+				Subtracts [param days] from this duration itself, only positive numbers. 3 days and [code]subtract_days(2)[/code] give 1 day.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="subtract_hours">
+			<return type="void" />
+			<param index="0" name="hours" type="float" />
+			<description>
+				Subtracts [param hours] from this duration itself, only positive numbers. 1 hour and [code]subtract_hours(3)[/code] give -2 hours.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="subtract_microseconds">
+			<return type="void" />
+			<param index="0" name="microseconds" type="int" />
+			<description>
+				Subtracts [param microseconds] from this duration itself, only positive numbers. 2.4 ms and [code]subtract_microseconds(400)[/code] give 2 ms.
+				On invalid input: a negative number changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="subtract_milliseconds">
+			<return type="void" />
+			<param index="0" name="milliseconds" type="float" />
+			<description>
+				Subtracts [param milliseconds] from this duration itself, only positive numbers. 1.5 seconds and [code]subtract_milliseconds(500)[/code] give 1 second.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="subtract_minutes">
+			<return type="void" />
+			<param index="0" name="minutes" type="float" />
+			<description>
+				Subtracts [param minutes] from this duration itself, only positive numbers. 90 minutes and [code]subtract_minutes(10)[/code] give 1 hour and 20 minutes.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="subtract_seconds">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Subtracts [param seconds] from this duration itself, only positive numbers. 90 seconds and [code]subtract_seconds(30)[/code] give 1 minute.
+				On invalid input: a negative number or [code]NAN[/code] changes nothing, a result out of range stays at the smallest value, both with an error.
+			</description>
+		</method>
+		<method name="to_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the duration in the fixed format: [code]01:30:00[/code], with days [code]2.03:30:00[/code], with fractions of a second [code]00:00:00.002400[/code], negative [code]-02:00:00[/code]. [method from_text] reads it back. For your own format, use [method format].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="days" type="int" setter="" getter="" default="0">
+			The days part of the duration. 2 days, 3 hours and 30 minutes give [code]2[/code]. Negative for a negative duration. For the whole duration, use [member total_days].
+			Setting it replaces only this part: [code]days = 4[/code] makes 4 days, 3 hours and 30 minutes of it. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="hours" type="int" setter="" getter="" default="0">
+			The hours part of the duration, from -23 to 23. 2 days, 3 hours and 30 minutes give [code]3[/code]. Negative for a negative duration. For the whole duration, use [member total_hours].
+			Setting it replaces only this part, and too large a number carries over: [code]hours = 30[/code] makes 3 days, 6 hours and 30 minutes of it. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="microseconds" type="int" setter="" getter="" default="0">
+			The microseconds part of the duration, from -999 to 999. 2.4 ms give [code]400[/code]. Negative for a negative duration. For the whole duration, use [member total_microseconds].
+			Setting it replaces only this part, and too large a number carries over: [code]microseconds = 1500[/code] makes 3.5 ms of it. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="milliseconds" type="int" setter="" getter="" default="0">
+			The milliseconds part of the duration, from -999 to 999. 2.4 ms give [code]2[/code]. Negative for a negative duration. For the whole duration, use [member total_milliseconds].
+			Setting it replaces only this part, and too large a number carries over: [code]milliseconds = 1500[/code] makes 1.5004 seconds of it. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="minutes" type="int" setter="" getter="" default="0">
+			The minutes part of the duration, from -59 to 59. 90 minutes give [code]30[/code]. Negative for a negative duration. For the whole duration, use [member total_minutes].
+			Setting it replaces only this part, and too large a number carries over: 1 hour and 10 minutes with [code]minutes = 90[/code] give 2 hours and 30 minutes. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="seconds" type="int" setter="" getter="" default="0">
+			The seconds part of the duration, from -59 to 59. 90 seconds give [code]30[/code]. Negative for a negative duration. For the whole duration, use [member total_seconds].
+			Setting it replaces only this part, and too large a number carries over: 1 minute and 10 seconds with [code]seconds = 90[/code] give 2 minutes and 30 seconds. On invalid input: a result out of range stays at the largest or smallest value, [code]NAN[/code] changes nothing, both with an error.
+		</member>
+		<member name="total_days" type="float" setter="" getter="" default="0.0">
+			The whole duration in days, with fractions. 36 hours give [code]1.5[/code]. For one part, use [member days].
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+		<member name="total_hours" type="float" setter="" getter="" default="0.0">
+			The whole duration in hours, with fractions. 90 minutes give [code]1.5[/code]. For one part, use [member hours].
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+		<member name="total_microseconds" type="int" setter="" getter="" default="0">
+			The whole duration in microseconds. 2.4 ms give [code]2400[/code]. This is the stored value, so it is exact.
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+		<member name="total_milliseconds" type="float" setter="" getter="" default="0.0">
+			The whole duration in milliseconds, with fractions. 2.4 ms give [code]2.4[/code]. For one part, use [member milliseconds].
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+		<member name="total_minutes" type="float" setter="" getter="" default="0.0">
+			The whole duration in minutes, with fractions. 90 minutes give [code]90.0[/code]. For one part, use [member minutes].
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+		<member name="total_seconds" type="float" setter="" getter="" default="0.0">
+			The whole duration in seconds, with fractions. 90 minutes give [code]5400.0[/code]. For one part, use [member seconds].
+			Read-only: setting it prints an error and changes nothing.
+		</member>
+	</members>
+	<operators>
+		<operator name="operator !=">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if the lengths differ.
+			</description>
+		</operator>
+		<operator name="operator +">
+			<return type="TimeSpan" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Adds two durations: 1 hour and 30 minutes give 90 minutes. Out of range: stays at the largest or smallest value, with an error.
+			</description>
+		</operator>
+		<operator name="operator -">
+			<return type="TimeSpan" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Subtracts a duration: 1 hour minus 3 hours gives -2 hours. Out of range: stays at the largest or smallest value, with an error.
+			</description>
+		</operator>
+		<operator name="operator &lt;">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if this duration is shorter. -2 hours are less than zero.
+			</description>
+		</operator>
+		<operator name="operator &lt;=">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if this duration is shorter or equal.
+			</description>
+		</operator>
+		<operator name="operator ==">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if both have the same length. 60 minutes equal 1 hour.
+			</description>
+		</operator>
+		<operator name="operator &gt;">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if this duration is longer.
+			</description>
+		</operator>
+		<operator name="operator &gt;=">
+			<return type="bool" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				Returns [code]true[/code] if this duration is longer or equal.
+			</description>
+		</operator>
+		<operator name="operator unary-">
+			<return type="TimeSpan" />
+			<description>
+				Returns the same length with the other sign: 2 hours become -2 hours. The smallest value gives the largest one, with an error.
+			</description>
+		</operator>
+	</operators>
+</class>
