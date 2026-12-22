@@ -706,6 +706,10 @@ static void send_from_branch() {
 	branch_chosen_count = SceneNotificationServer::get_singleton()->send_to_all(number_of("req10/branch/night"), branch_nodes_per_frame);
 }
 
+static void send_from_child(Node *p_child) {
+	send_from_branch();
+}
+
 // `tree_entered` and `tree_exiting` come directly after `_enter_tree()` and `_exit_tree()`: the children are outside then.
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-10, REQ-13: children that are not in the scene tree at the call are not chosen") {
 	Village village;
@@ -737,6 +741,27 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-10, REQ-13: children that ar
 
 	SUBCASE("Leaving") {
 		market->connect("tree_exiting", callable_mp_static(send_from_branch), Object::CONNECT_ONE_SHOT);
+
+		SUBCASE("At once") {
+			branch_nodes_per_frame = 0;
+			leave_and_come_back(market);
+			CHECK(branch_chosen_count == 2);
+			CHECK(village.take_log() == "Village night, Market night, sent night 2");
+		}
+
+		SUBCASE("Spread") {
+			branch_nodes_per_frame = 1;
+			leave_and_come_back(market);
+			CHECK(branch_chosen_count == 2);
+			for (int i = 0; i < 4; i++) {
+				next_frame();
+			}
+			CHECK(village.take_log() == "Village night, sent night 1");
+		}
+	}
+
+	SUBCASE("Leaving, the parent sends in child_exiting_tree") {
+		root->connect("child_exiting_tree", callable_mp_static(send_from_child), Object::CONNECT_ONE_SHOT);
 
 		SUBCASE("At once") {
 			branch_nodes_per_frame = 0;
@@ -788,6 +813,18 @@ static void answer(Node *p_node, const String &p_notification) {
 	SceneNotificationServer::get_singleton()->send_to_subtree(other, number_of("req15/bell"));
 }
 
+static void answer_both_others(Node *p_node, const String &p_notification) {
+	if (p_notification != "bell") {
+		return;
+	}
+	for (const char *name : { "Lamp1", "Lamp2", "Lamp3" }) {
+		Node *other = p_node->get_parent()->get_node(NodePath(name));
+		if (other != p_node) {
+			CHECK(SceneNotificationServer::get_singleton()->send_to_subtree(other, number_of("req15/bell")) <= 1);
+		}
+	}
+}
+
 static void answer_all(Node *p_node, const String &p_notification) {
 	if (p_notification == "bell") {
 		SceneNotificationServer::get_singleton()->send_to_all(number_of("req15/bell"));
@@ -817,12 +854,31 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-15: notifications without en
 		CHECK(village.log.count("sent bell 1") == 64);
 	}
 
+	// Without the stop of the whole chain this would tell about 2^64 nodes.
+	SUBCASE("Three nodes answer both others") {
+		Node *lamp1 = village.add_receiver("Lamp1", village.get_root(), answer_both_others);
+		village.add_receiver("Lamp2", village.get_root(), answer_both_others);
+		village.add_receiver("Lamp3", village.get_root(), answer_both_others);
+		ErrorRecorder recorder;
+		CHECK(server->send_to_subtree(lamp1, bell) == 1);
+		CHECK(recorder.errors.count == 1);
+		CHECK(recorder.errors.last == text);
+		CHECK(village.log.count("sent bell 1") == 64);
+		CHECK(village.log.size() == 128);
+
+		// The outermost one has returned: the next chain runs, and is stopped again.
+		village.log.clear();
+		CHECK(server->send_to_subtree(lamp1, bell) == 1);
+		CHECK(recorder.errors.count == 2);
+		CHECK(village.log.size() == 128);
+	}
+
 	SUBCASE("Two nodes answer all") {
 		village.add_receiver("Lamp1", village.get_root(), answer_all);
 		village.add_receiver("Lamp2", village.get_root(), answer_all);
 		ErrorRecorder recorder;
 		CHECK(server->send_to_all(bell) == 3);
-		CHECK(recorder.errors.count > 0);
+		CHECK(recorder.errors.count == 1);
 		CHECK(recorder.errors.last == text);
 		CHECK(village.log.count("Lamp1 bell") == 64);
 		CHECK(village.log.count("Lamp2 bell") == 64);
