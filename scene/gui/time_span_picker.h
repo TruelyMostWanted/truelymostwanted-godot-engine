@@ -32,6 +32,8 @@
 
 #include "scene/gui/box_container.h"
 
+class Button;
+class Label;
 class PickerNumberField;
 
 // Lets the player set a duration with one number field per unit, within limits (#2103).
@@ -49,6 +51,12 @@ class TimeSpanPicker : public VBoxContainer {
 		UNIT_MAX,
 	};
 
+	enum Limit {
+		LIMIT_NONE,
+		LIMIT_LONGEST,
+		LIMIT_SHORTEST,
+	};
+
 	static constexpr int64_t UNIT_MICROSECONDS[UNIT_MAX] = { 86400000000, 3600000000, 60000000, 1000000, 1000 };
 
 	struct ThemeCache {
@@ -56,16 +64,24 @@ class TimeSpanPicker : public VBoxContainer {
 	} theme_cache;
 
 	HBoxContainer *fields_box = nullptr;
+	VBoxContainer *sign_box = nullptr; // Shown and hidden as a whole, an empty column would keep its gap.
+	Control *sign_space = nullptr; // Brings `sign` down to the numbers.
+	Button *sign = nullptr;
 	PickerNumberField *fields[UNIT_MAX] = {};
+	Label *limit_label = nullptr;
 
 	TimeSpan value;
 	TimeSpan min_value;
 	TimeSpan max_value = TimeSpan(999, 23, 59, 59, 999);
+	bool minus = false; // The sign of the numbers in the fields. At zero it waits for the next number.
 	bool editable = true;
 	bool changing_visibility = false; // A field that is hidden while the player types reports its number.
+	Limit shown_limit = LIMIT_NONE;
+	bool limit_unread = false; // The next Enter only confirms the line, it does not close a popup.
+	Callable accept_callback;
 
 	static uint64_t _get_magnitude(const TimeSpan &p_value);
-	bool _is_negative() const;
+	PickerNumberField *_get_first_visible_field() const;
 	// Too large a magnitude gives the longest duration of this sign.
 	TimeSpan _compose(uint64_t p_magnitude) const;
 	// Returns the part that the visible fields show.
@@ -73,11 +89,19 @@ class TimeSpanPicker : public VBoxContainer {
 	// Returns false if the step would go below 0 or leave the limits.
 	bool _get_stepped_value(Unit p_unit, int p_direction, TimeSpan &r_value) const;
 
+	void _update_minus();
+	void _update_sign();
+	void _update_sign_place();
 	void _update_fields();
 	void _update_max_numbers();
-	void _change_value(const TimeSpan &p_value);
+	void _update_limit_label();
+	void _set_shown_limit(Limit p_limit);
+	void _limits_changed();
+	void _change_value(uint64_t p_magnitude);
 	void _number_submitted(int64_t p_number, int p_unit);
 	void _stepped(int p_direction, int p_unit);
+	void _sign_pressed();
+	void _accepted();
 
 	void _set_unit_visible(Unit p_unit, bool p_visible);
 	bool _is_unit_visible(Unit p_unit) const;
@@ -107,6 +131,12 @@ public:
 	bool are_milliseconds_visible() const;
 
 	void focus_first_field();
+
+	// For TimeSpanPickerButton and TimeSpanDialog, not bound.
+	bool is_limit_shown() const;
+	void set_instant_keys(bool p_enabled);
+	// Called on Enter and `ui_accept` in a field, but not on the first one after a jump to a limit.
+	void set_accept_callback(const Callable &p_callback);
 
 	PackedStringArray get_configuration_warnings() const override;
 

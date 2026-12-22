@@ -32,6 +32,8 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/gui/button.h"
+#include "scene/gui/label.h"
 #include "scene/gui/picker_number_field.h"
 #include "scene/theme/theme_db.h"
 
@@ -40,12 +42,17 @@ uint64_t TimeSpanPicker::_get_magnitude(const TimeSpan &p_value) {
 	return p_value.total_microseconds < 0 ? 0 - bits : bits;
 }
 
-bool TimeSpanPicker::_is_negative() const {
-	return value.total_microseconds < 0;
+PickerNumberField *TimeSpanPicker::_get_first_visible_field() const {
+	for (PickerNumberField *field : fields) {
+		if (field->is_visible()) {
+			return field;
+		}
+	}
+	return nullptr;
 }
 
 TimeSpan TimeSpanPicker::_compose(uint64_t p_magnitude) const {
-	if (_is_negative()) {
+	if (minus) {
 		return TimeSpan::from_microseconds(p_magnitude > uint64_t(INT64_MAX) ? INT64_MIN : -int64_t(p_magnitude));
 	}
 	return TimeSpan::from_microseconds(int64_t(MIN(p_magnitude, uint64_t(INT64_MAX))));
@@ -75,6 +82,30 @@ bool TimeSpanPicker::_get_stepped_value(Unit p_unit, int p_direction, TimeSpan &
 	return _get_magnitude(r_value) == stepped && r_value >= min_value && r_value <= max_value;
 }
 
+// At zero, a minus that both limits allow stays as it is.
+void TimeSpanPicker::_update_minus() {
+	const TimeSpan zero;
+	if (min_value >= zero) {
+		minus = false;
+	} else if (max_value <= zero) {
+		minus = true;
+	} else if (value != zero) {
+		minus = value < zero;
+	}
+}
+
+void TimeSpanPicker::_update_sign() {
+	const bool can_switch = editable && max_value > TimeSpan();
+	sign_box->set_visible(min_value < TimeSpan() && _get_first_visible_field());
+	sign->set_disabled(!can_switch);
+	sign->set_focus_mode(can_switch ? FOCUS_ALL : FOCUS_NONE);
+	sign->set_pressed_no_signal(minus); // A click has already switched the button itself.
+}
+
+void TimeSpanPicker::_update_sign_place() {
+	sign_space->set_custom_minimum_size(Size2(0, fields[0]->get_buttons_height()));
+}
+
 void TimeSpanPicker::_update_fields() {
 	int64_t numbers[UNIT_MAX];
 	_split(_get_magnitude(value), numbers);
@@ -84,6 +115,7 @@ void TimeSpanPicker::_update_fields() {
 		const bool can_step_up = _get_stepped_value(Unit(i), 1, stepped_value);
 		fields[i]->set_can_step(can_step_up, _get_stepped_value(Unit(i), -1, stepped_value));
 	}
+	_update_sign();
 }
 
 // The largest visible field takes the rest, every other one only what does not fit into the next larger one.
@@ -103,11 +135,45 @@ void TimeSpanPicker::_update_max_numbers() {
 	}
 }
 
-// Only for changes by the player. The signal comes last, a script may change everything in it.
-void TimeSpanPicker::_change_value(const TimeSpan &p_value) {
-	const TimeSpan old_value = value;
-	value = CLAMP(p_value, min_value, max_value);
+void TimeSpanPicker::_update_limit_label() {
+	if (shown_limit == LIMIT_LONGEST) {
+		limit_label->set_text(vformat(atr(ETR("Longest: %s")), max_value.to_text()));
+	} else if (shown_limit == LIMIT_SHORTEST) {
+		limit_label->set_text(vformat(atr(ETR("Shortest: %s")), min_value.to_text()));
+	}
+	limit_label->set_visible(shown_limit != LIMIT_NONE);
+}
+
+void TimeSpanPicker::_set_shown_limit(Limit p_limit) {
+	shown_limit = p_limit;
+	limit_unread = p_limit != LIMIT_NONE;
+	_update_limit_label();
+}
+
+void TimeSpanPicker::_limits_changed() {
+	value = CLAMP(value, min_value, max_value);
+	_update_minus();
+	_update_max_numbers();
 	_update_fields();
+	_set_shown_limit(LIMIT_NONE);
+}
+
+// Only for changes by the player, with the sign of `minus`. The signal comes last, a script may change everything in it.
+void TimeSpanPicker::_change_value(uint64_t p_magnitude) {
+	const TimeSpan old_value = value;
+	const TimeSpan wanted = _compose(p_magnitude);
+	const bool too_long = _get_magnitude(wanted) != p_magnitude; // For any duration.
+	Limit limit = LIMIT_NONE;
+	if (wanted > max_value || (too_long && !minus)) {
+		limit = LIMIT_LONGEST;
+	} else if (wanted < min_value || too_long) {
+		limit = LIMIT_SHORTEST;
+	}
+	value = CLAMP(wanted, min_value, max_value);
+	_update_minus();
+	_update_fields();
+	// A field that is hidden with the picker still reports its number. The line must not wait for the next opening.
+	_set_shown_limit(is_visible_in_tree() ? limit : LIMIT_NONE);
 	if (value != old_value) {
 		emit_signal(SceneStringName(value_changed), value);
 	}
@@ -119,18 +185,32 @@ void TimeSpanPicker::_number_submitted(int64_t p_number, int p_unit) {
 	}
 	const int64_t unit = UNIT_MICROSECONDS[p_unit];
 	if (p_number > INT64_MAX / unit) {
-		_change_value(_compose(UINT64_MAX));
+		_change_value(UINT64_MAX);
 		return;
 	}
 	int64_t numbers[UNIT_MAX];
 	const uint64_t shown = _split(_get_magnitude(value), numbers);
-	_change_value(_compose(shown - uint64_t(numbers[p_unit]) * unit + uint64_t(p_number) * unit));
+	_change_value(shown - uint64_t(numbers[p_unit]) * unit + uint64_t(p_number) * unit);
 }
 
 void TimeSpanPicker::_stepped(int p_direction, int p_unit) {
 	TimeSpan stepped_value;
 	if (_get_stepped_value(Unit(p_unit), p_direction, stepped_value)) {
-		_change_value(stepped_value);
+		_change_value(_get_magnitude(stepped_value));
+	}
+}
+
+void TimeSpanPicker::_sign_pressed() {
+	minus = !minus;
+	_change_value(_get_magnitude(value));
+}
+
+// The callback may close a popup around the picker, so it comes last.
+void TimeSpanPicker::_accepted() {
+	if (limit_unread) {
+		limit_unread = false;
+	} else if (accept_callback.is_valid()) {
+		accept_callback.call();
 	}
 }
 
@@ -156,6 +236,21 @@ void TimeSpanPicker::_notification(int p_what) {
 			for (PickerNumberField *field : fields) {
 				field->set_buttons_height(theme_cache.buttons_height);
 			}
+			callable_mp(this, &TimeSpanPicker::_update_sign_place).call_deferred(); // The arrows get their theme after this node.
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_update_limit_label();
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (is_visible_in_tree()) {
+				break;
+			}
+			[[fallthrough]];
+		}
+		case NOTIFICATION_EXIT_TREE: {
+			_set_shown_limit(LIMIT_NONE);
 		} break;
 	}
 }
@@ -199,8 +294,15 @@ void TimeSpanPicker::_bind_methods() {
 }
 
 void TimeSpanPicker::set_value(const TimeSpan &p_value) {
-	value = CLAMP(p_value, min_value, max_value);
+	const TimeSpan new_value = CLAMP(p_value, min_value, max_value);
+	if (value == new_value) {
+		return; // A script may write the value back in `value_changed`: the minus at zero and the line stay.
+	}
+	value = new_value;
+	minus = false;
+	_update_minus();
 	_update_fields();
+	_set_shown_limit(LIMIT_NONE);
 }
 
 TimeSpan TimeSpanPicker::get_value() const {
@@ -208,10 +310,12 @@ TimeSpan TimeSpanPicker::get_value() const {
 }
 
 void TimeSpanPicker::set_min_value(const TimeSpan &p_min_value) {
+	if (min_value == p_min_value) {
+		return;
+	}
 	min_value = p_min_value;
 	max_value = MAX(max_value, min_value);
-	_update_max_numbers();
-	set_value(value);
+	_limits_changed();
 }
 
 TimeSpan TimeSpanPicker::get_min_value() const {
@@ -219,9 +323,12 @@ TimeSpan TimeSpanPicker::get_min_value() const {
 }
 
 void TimeSpanPicker::set_max_value(const TimeSpan &p_max_value) {
-	max_value = MAX(p_max_value, min_value);
-	_update_max_numbers();
-	set_value(value);
+	const TimeSpan new_max_value = MAX(p_max_value, min_value);
+	if (max_value == new_max_value) {
+		return;
+	}
+	max_value = new_max_value;
+	_limits_changed();
 }
 
 TimeSpan TimeSpanPicker::get_max_value() const {
@@ -233,6 +340,7 @@ void TimeSpanPicker::set_editable(bool p_editable) {
 	for (PickerNumberField *field : fields) {
 		field->set_editable(editable);
 	}
+	_update_sign();
 }
 
 bool TimeSpanPicker::is_editable() const {
@@ -280,22 +388,31 @@ bool TimeSpanPicker::are_milliseconds_visible() const {
 }
 
 void TimeSpanPicker::focus_first_field() {
-	for (PickerNumberField *field : fields) {
-		if (field->is_visible()) {
-			field->focus_number();
-			return;
-		}
+	PickerNumberField *field = _get_first_visible_field();
+	if (field) {
+		field->focus_number();
 	}
+}
+
+bool TimeSpanPicker::is_limit_shown() const {
+	return shown_limit != LIMIT_NONE;
+}
+
+void TimeSpanPicker::set_instant_keys(bool p_enabled) {
+	for (PickerNumberField *field : fields) {
+		field->set_instant_keys(p_enabled);
+	}
+}
+
+void TimeSpanPicker::set_accept_callback(const Callable &p_callback) {
+	accept_callback = p_callback;
 }
 
 PackedStringArray TimeSpanPicker::get_configuration_warnings() const {
 	PackedStringArray warnings = VBoxContainer::get_configuration_warnings();
-	for (const PickerNumberField *field : fields) {
-		if (field->is_visible()) {
-			return warnings;
-		}
+	if (!_get_first_visible_field()) {
+		warnings.push_back(RTR("All fields are hidden, so the player cannot set a duration. Show at least one of them."));
 	}
-	warnings.push_back(RTR("All fields are hidden, so the player cannot set a duration. Show at least one of them."));
 	return warnings;
 }
 
@@ -305,12 +422,30 @@ TimeSpanPicker::TimeSpanPicker() {
 	fields_box->set_layout_direction(LAYOUT_DIRECTION_LTR); // The days stay on the left in every language.
 	add_child(fields_box, false, INTERNAL_MODE_FRONT); // Not copied by duplicate().
 
+	sign_box = memnew(VBoxContainer);
+	sign_box->set_name("SignBox");
+	fields_box->add_child(sign_box);
+	sign_space = memnew(Control);
+	sign_space->set_name("Space");
+	sign_space->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	sign_box->add_child(sign_space);
+	sign = memnew(Button);
+	sign->set_name("Sign");
+	sign->set_text(String::utf8("\xE2\x88\x92")); // The minus sign, wider than a hyphen.
+	sign->set_toggle_mode(true);
+	sign->set_custom_minimum_size(Size2(32, 0));
+	sign->set_tooltip_text(ETR("Make the duration negative"));
+	sign->set_accessibility_name(ETR("Make the duration negative"));
+	sign->connect(SceneStringName(pressed), callable_mp(this, &TimeSpanPicker::_sign_pressed));
+	sign_box->add_child(sign);
+
 	static constexpr const char *names[UNIT_MAX] = { "Days", "Hours", "Minutes", "Seconds", "Milliseconds" };
 	for (int i = 0; i < UNIT_MAX; i++) {
 		fields[i] = memnew(PickerNumberField);
 		fields[i]->set_name(names[i]);
 		fields[i]->connect("number_submitted", callable_mp(this, &TimeSpanPicker::_number_submitted).bind(i));
 		fields[i]->connect("stepped", callable_mp(this, &TimeSpanPicker::_stepped).bind(i));
+		fields[i]->connect("accepted", callable_mp(this, &TimeSpanPicker::_accepted));
 		fields_box->add_child(fields[i]);
 	}
 	// The nodes translate these.
@@ -319,6 +454,13 @@ TimeSpanPicker::TimeSpanPicker() {
 	fields[UNIT_MINUTES]->set_unit(ETR("Minutes"), ETR("Minutes"), ETR("One minute more"), ETR("One minute less"));
 	fields[UNIT_SECONDS]->set_unit(ETR("Seconds"), ETR("Seconds"), ETR("One second more"), ETR("One second less"));
 	fields[UNIT_MILLISECONDS]->set_unit(ETR("Millisec."), ETR("Milliseconds"), ETR("One millisecond more"), ETR("One millisecond less"));
+
+	limit_label = memnew(Label);
+	limit_label->set_name("Limit");
+	limit_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // Its text is translated already.
+	limit_label->set_accessibility_live(AccessibilityServerEnums::LIVE_POLITE);
+	limit_label->hide();
+	add_child(limit_label, false, INTERNAL_MODE_FRONT);
 
 	_update_max_numbers();
 	_update_fields();

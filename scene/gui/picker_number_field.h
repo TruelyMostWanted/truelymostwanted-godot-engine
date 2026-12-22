@@ -116,6 +116,8 @@ public:
 	void set_editable(bool p_editable);
 	// Below 0 counts as 0: the arrows are as high as their icon needs.
 	void set_buttons_height(int p_height);
+	// The height they really have.
+	float get_buttons_height() const;
 	// For a popup: up and down of a gamepad work without `ui_accept`, and Enter does not end the typing.
 	void set_instant_keys(bool p_enabled);
 	void focus_number();
