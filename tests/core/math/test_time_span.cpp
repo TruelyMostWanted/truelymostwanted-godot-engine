@@ -32,10 +32,26 @@
 
 TEST_FORCE_LINK(test_time_span)
 
+#include "core/io/data_layout_column.h"
+#include "core/io/data_mapper.h"
+#include "core/io/data_table.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/io/marshalls.h"
+#include "core/io/packed_data_container.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/io/resource_tree_mapper_internal.h"
 #include "core/math/time_span.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/typed_array.h"
+#include "core/variant/typed_dictionary.h"
 #include "core/variant/variant_internal.h"
+#include "core/variant/variant_utility.h"
+#include "scene/main/multiplayer_api.h"
+#include "scene/resources/animation.h"
 #include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
 namespace TestTimeSpan {
 
@@ -559,6 +575,252 @@ TEST_CASE("[TimeSpan] Variant: Dictionary and Array") {
 	CHECK(evaluate(Variant::OP_IN, TimeSpan::from_hours(3), spans) == Variant(false));
 	spans.sort();
 	CHECK(spans == Array({ TimeSpan::from_hours(-1), TimeSpan::from_minutes(5), TimeSpan::from_hours(2) }));
+}
+
+// The number of the type in saved data, it never changes (#972).
+static constexpr int STORED_TYPE = 128;
+
+struct SavedSpan {
+	int64_t microseconds;
+	const char *text; // In `.tscn`, `.tres` and `var_to_str()`.
+	const char *json; // `args` of `JSON.from_native()`.
+};
+
+static const SavedSpan saved_spans[] = {
+	{ 0, "TimeSpan(0, 0, 0, 0, 0)", "[0,0,0,0,0.0]" },
+	{ 4 * HOUR, "TimeSpan(0, 4, 0, 0, 0)", "[0,4,0,0,0.0]" },
+	{ -2 * HOUR, "TimeSpan(0, -2, 0, 0, 0)", "[0,-2,0,0,0.0]" },
+	{ 2400, "TimeSpan(0, 0, 0, 0, 2.4)", "[0,0,0,0,2.4]" },
+	{ INT64_MAX, "TimeSpan(106751991, 4, 0, 54, 775.807)", "[106751991,4,0,54,775.807]" },
+	{ INT64_MIN, "TimeSpan(-106751991, -4, 0, -54, -775.808)", "[-106751991,-4,0,-54,-775.808]" },
+};
+
+static Array saved_array() {
+	Array spans;
+	for (const SavedSpan &saved : saved_spans) {
+		spans.push_back(span_of(saved.microseconds));
+	}
+	return spans;
+}
+
+static Dictionary saved_dictionary() {
+	Dictionary spans;
+	spans["wait_time"] = span_of(2400);
+	spans[span_of(4 * HOUR)] = saved_array();
+	return spans;
+}
+
+static void check_typed(const Variant &p_array, const Variant &p_dictionary) {
+	REQUIRE(p_array.get_type() == Variant::ARRAY);
+	CHECK(Array(p_array).get_typed_builtin() == uint32_t(Variant::TIME_SPAN));
+	CHECK(Array(p_array) == saved_array());
+	REQUIRE(p_dictionary.get_type() == Variant::DICTIONARY);
+	const Dictionary dictionary = p_dictionary;
+	CHECK(dictionary.get_typed_key_builtin() == uint32_t(Variant::TIME_SPAN));
+	CHECK(dictionary.get_typed_value_builtin() == uint32_t(Variant::TIME_SPAN));
+	CHECK(dictionary[span_of(HOUR)] == Variant(span_of(2400)));
+}
+
+static TypedArray<TimeSpan> typed_array() {
+	return TypedArray<TimeSpan>(saved_array());
+}
+
+static TypedDictionary<TimeSpan, TimeSpan> typed_dictionary() {
+	TypedDictionary<TimeSpan, TimeSpan> spans;
+	spans[span_of(HOUR)] = span_of(2400);
+	return spans;
+}
+
+TEST_CASE("[TimeSpan] REQ-9: text of .tscn, .tres and var_to_str()") {
+	for (const SavedSpan &saved : saved_spans) {
+		INFO(saved.text);
+		CHECK(VariantUtilityFunctions::var_to_str(span_of(saved.microseconds)) == saved.text);
+		CHECK(VariantUtilityFunctions::str_to_var(saved.text) == Variant(span_of(saved.microseconds)));
+	}
+	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(0, 0, 90, 0, 0)") == Variant(span_of(90 * MINUTE)));
+
+	CHECK(VariantUtilityFunctions::str_to_var(VariantUtilityFunctions::var_to_str(saved_array())) == Variant(saved_array()));
+	CHECK(VariantUtilityFunctions::str_to_var(VariantUtilityFunctions::var_to_str(saved_dictionary())) == Variant(saved_dictionary()));
+	const String array_text = VariantUtilityFunctions::var_to_str(typed_array());
+	CHECK(array_text.begins_with("Array[TimeSpan]([TimeSpan(0, 0, 0, 0, 0), "));
+	check_typed(VariantUtilityFunctions::str_to_var(array_text), VariantUtilityFunctions::str_to_var(VariantUtilityFunctions::var_to_str(typed_dictionary())));
+
+	ERR_PRINT_OFF;
+	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(0, 4, 0, 0)") == Variant());
+	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(\"04:00:00\")") == Variant());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[TimeSpan] REQ-9: var_to_bytes() stores the number 128 and 8 bytes") {
+	for (const SavedSpan &saved : saved_spans) {
+		INFO(saved.text);
+		const PackedByteArray bytes = VariantUtilityFunctions::var_to_bytes(span_of(saved.microseconds));
+		REQUIRE(bytes.size() == 12);
+		CHECK(decode_uint32(bytes.ptr()) == uint32_t(STORED_TYPE));
+		CHECK(int64_t(decode_uint64(bytes.ptr() + 4)) == saved.microseconds);
+		CHECK(VariantUtilityFunctions::bytes_to_var(bytes) == Variant(span_of(saved.microseconds)));
+	}
+	CHECK(VariantUtilityFunctions::bytes_to_var(VariantUtilityFunctions::var_to_bytes(saved_array())) == Variant(saved_array()));
+	CHECK(VariantUtilityFunctions::bytes_to_var(VariantUtilityFunctions::var_to_bytes(saved_dictionary())) == Variant(saved_dictionary()));
+
+	PackedByteArray array_bytes = VariantUtilityFunctions::var_to_bytes(typed_array());
+	const PackedByteArray dictionary_bytes = VariantUtilityFunctions::var_to_bytes(typed_dictionary());
+	CHECK(decode_uint32(array_bytes.ptr() + 4) == uint32_t(STORED_TYPE));
+	CHECK(decode_uint32(dictionary_bytes.ptr() + 4) == uint32_t(STORED_TYPE));
+	CHECK(decode_uint32(dictionary_bytes.ptr() + 8) == uint32_t(STORED_TYPE));
+	check_typed(VariantUtilityFunctions::bytes_to_var(array_bytes), VariantUtilityFunctions::bytes_to_var(dictionary_bytes));
+
+	// The number inside the engine can change, so it is refused in saved data, as every unknown number.
+	PackedByteArray bytes = VariantUtilityFunctions::var_to_bytes(span_of(4 * HOUR));
+	Variant result;
+	ERR_PRINT_OFF;
+	CHECK(decode_variant(result, bytes.ptr(), bytes.size() - 1) == ERR_INVALID_DATA);
+	for (int number : { int(Variant::TIME_SPAN), int(Variant::VARIANT_MAX), STORED_TYPE - 1, STORED_TYPE + 1 }) {
+		INFO(number);
+		encode_uint32(number, bytes.ptrw());
+		CHECK(decode_variant(result, bytes.ptr(), bytes.size()) == ERR_INVALID_DATA);
+		encode_uint32(number, array_bytes.ptrw() + 4);
+		CHECK(decode_variant(result, array_bytes.ptr(), array_bytes.size()) == ERR_INVALID_DATA);
+	}
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[TimeSpan] REQ-9: saved resources have the same duration after loading") {
+	Ref<Resource> chest;
+	chest.instantiate();
+	for (int i = 0; i < int(std_size(saved_spans)); i++) {
+		chest->set_meta("span_" + itos(i), span_of(saved_spans[i].microseconds));
+	}
+	chest->set_meta("list", saved_array());
+	chest->set_meta("dictionary", saved_dictionary());
+
+	const String text_path = TestUtils::get_temp_path("time_span_2081.tres");
+	const String binary_path = TestUtils::get_temp_path("time_span_2081.res");
+	for (const String &path : { text_path, binary_path }) {
+		INFO(path);
+		REQUIRE(ResourceSaver::save(chest, path) == OK);
+		const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		for (int i = 0; i < int(std_size(saved_spans)); i++) {
+			CHECK(loaded->get_meta("span_" + itos(i)) == Variant(span_of(saved_spans[i].microseconds)));
+		}
+		CHECK(loaded->get_meta("list") == Variant(saved_array()));
+		CHECK(loaded->get_meta("dictionary") == Variant(saved_dictionary()));
+	}
+	CHECK(FileAccess::get_file_as_string(text_path).contains("metadata/span_1 = TimeSpan(0, 4, 0, 0, 0)\n"));
+
+	// The number 128, then 4 hours.
+	const PackedByteArray expected = VariantUtilityFunctions::var_to_bytes(span_of(4 * HOUR));
+	const PackedByteArray file = FileAccess::get_file_as_bytes(binary_path);
+	bool found = false;
+	for (int64_t i = 0; i + expected.size() <= file.size() && !found; i++) {
+		found = memcmp(file.ptr() + i, expected.ptr(), expected.size()) == 0;
+	}
+	CHECK(found);
+}
+
+TEST_CASE("[TimeSpan] JSON.from_native() and JSON.to_native()") {
+	for (const SavedSpan &saved : saved_spans) {
+		INFO(saved.text);
+		const String text = JSON::stringify(JSON::from_native(span_of(saved.microseconds)), "", false);
+		CHECK(text == vformat(R"({"type":"TimeSpan","args":%s})", saved.json));
+		CHECK(JSON::to_native(JSON::parse_string(text)) == Variant(span_of(saved.microseconds)));
+	}
+	CHECK(JSON::to_native(JSON::from_native(saved_array())) == Variant(saved_array()));
+	CHECK(JSON::to_native(JSON::from_native(saved_dictionary())) == Variant(saved_dictionary()));
+	check_typed(JSON::to_native(JSON::from_native(typed_array())), JSON::to_native(JSON::from_native(typed_dictionary())));
+
+	ERR_PRINT_OFF;
+	CHECK(JSON::to_native(JSON::parse_string(R"({"type":"TimeSpan","args":[0,4,0,0]})")) == Variant());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[TimeSpan] A remote call sends one byte for the type and 8 bytes") {
+	for (const SavedSpan &saved : saved_spans) {
+		INFO(saved.text);
+		int length = 0;
+		REQUIRE(MultiplayerAPI::encode_and_compress_variant(span_of(saved.microseconds), nullptr, length, false) == OK);
+		REQUIRE(length == 9);
+		uint8_t bytes[9] = {};
+		REQUIRE(MultiplayerAPI::encode_and_compress_variant(span_of(saved.microseconds), bytes, length, false) == OK);
+		Variant result;
+		int read = 0;
+		CHECK(MultiplayerAPI::decode_and_decompress_variant(result, bytes, length, &read, false) == OK);
+		CHECK(read == 9);
+		CHECK(result == Variant(span_of(saved.microseconds)));
+		ERR_PRINT_OFF;
+		CHECK(MultiplayerAPI::decode_and_decompress_variant(result, bytes, 8, &read, false) == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+	}
+
+	// Several arguments in a row, also a duration inside of a list.
+	const Variant arguments[] = { 1, span_of(-2 * HOUR), "chest", saved_array(), span_of(2400), true };
+	const int count = int(std_size(arguments));
+	LocalVector<const Variant *> pointers;
+	for (const Variant &argument : arguments) {
+		pointers.push_back(&argument);
+	}
+	int length = 0;
+	REQUIRE(MultiplayerAPI::encode_and_compress_variants(pointers.ptr(), count, nullptr, length) == OK);
+	PackedByteArray bytes;
+	bytes.resize(length);
+	REQUIRE(MultiplayerAPI::encode_and_compress_variants(pointers.ptr(), count, bytes.ptrw(), length) == OK);
+	Vector<Variant> results;
+	results.resize(count);
+	int read = 0;
+	REQUIRE(MultiplayerAPI::decode_and_decompress_variants(results, bytes.ptr(), bytes.size(), read) == OK);
+	CHECK(read == length);
+	for (int i = 0; i < count; i++) {
+		INFO(i);
+		CHECK(results[i] == arguments[i]);
+	}
+}
+
+TEST_CASE("[TimeSpan] PackedDataContainer keeps a duration") {
+	Dictionary values;
+	values["first"] = 1;
+	values["wait_time"] = span_of(-2 * HOUR);
+	values[span_of(4 * HOUR)] = "chest";
+	Ref<PackedDataContainer> container;
+	container.instantiate();
+	REQUIRE(container->pack(values) == OK);
+	CHECK(container->getvar("wait_time") == Variant(span_of(-2 * HOUR)));
+	CHECK(container->getvar(span_of(4 * HOUR)) == Variant("chest"));
+}
+
+TEST_CASE("[TimeSpan] A duration is one value, not a list") {
+	const Variant span = span_of(4 * HOUR);
+
+	Variant result;
+	CHECK(DataTable::value_to_text(span) == "TimeSpan(0, 4, 0, 0, 0)");
+	CHECK(DataTable::text_to_type(Variant::TIME_SPAN, "TimeSpan(0, 4, 0, 0, 0)", result));
+	CHECK(result == span);
+	CHECK_FALSE(DataTable::coerce(Variant::ARRAY, span, result));
+	CHECK_FALSE(DataTable::coerce(Variant::TIME_SPAN, Array({ 1, 2 }), result));
+	CHECK(DataTable::coerce(Variant::ARRAY, PackedVector4Array({ Vector4(1, 2, 3, 4) }), result));
+
+	CHECK_FALSE(ResourceTreeMapperInternal::is_packed_type(Variant::TIME_SPAN));
+	CHECK(ResourceTreeMapperInternal::is_packed_type(Variant::PACKED_BYTE_ARRAY));
+	CHECK(ResourceTreeMapperInternal::is_packed_type(Variant::PACKED_VECTOR4_ARRAY));
+
+	CHECK(DataMapper::get_singleton()->try_to_values(span)->get_value().get_type() != Variant::ARRAY);
+	CHECK(DataMapper::get_singleton()->try_to_values(PackedVector4Array({ Vector4(1, 2, 3, 4) }))->get_value().get_type() == Variant::ARRAY);
+
+	CHECK_FALSE(Animation::is_variant_interpolatable(span));
+	CHECK(Animation::is_variant_interpolatable(PackedVector4Array()));
+	CHECK(Animation::is_variant_interpolatable(PackedInt32Array()));
+}
+
+TEST_CASE("[TimeSpan] The type of a column is written as a name and read back") {
+	Ref<DataLayoutColumn> column;
+	column.instantiate();
+	column->set_name("wait_time");
+	column->set_value_type(Variant::TIME_SPAN);
+	const Dictionary values = DataMapper::get_singleton()->try_to_values(column)->get_value();
+	CHECK(values["value_type"] == "time_span");
+	const Ref<DataLayoutColumn> back = DataMapper::get_singleton()->try_from_values(values, "DataLayoutColumn")->get_value();
+	REQUIRE(back.is_valid());
+	CHECK(back->get_value_type() == Variant::TIME_SPAN);
 }
 
 } // namespace TestTimeSpan
