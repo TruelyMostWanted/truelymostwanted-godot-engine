@@ -102,6 +102,7 @@ class EventsDebuggerPanel : public VBoxContainer {
 	bool _is_shown(const EventRecord &p_record) const;
 	uint64_t _get_oldest() const;
 	TreeItem *_get_outdated_row() const;
+	double _get_outdated_height() const;
 	void _add_row(uint64_t p_number);
 	void _update_row_look(TreeItem *p_row);
 	void _update_look_of_rows();

@@ -90,6 +90,16 @@ TreeItem *EventsDebuggerPanel::_get_outdated_row() const {
 	return row && uint64_t(row->get_metadata(COLUMN_TIME)) < _get_oldest() ? row : nullptr;
 }
 
+// The height of all rows whose events are no longer kept, or 0 if no other row is left.
+double EventsDebuggerPanel::_get_outdated_height() const {
+	TreeItem *first = list->get_root()->get_first_child();
+	TreeItem *kept = first;
+	while (kept && uint64_t(kept->get_metadata(COLUMN_TIME)) < _get_oldest()) {
+		kept = kept->get_next();
+	}
+	return kept ? list->get_item_rect(kept).position.y - list->get_item_rect(first).position.y : 0.0;
+}
+
 void EventsDebuggerPanel::_add_row(uint64_t p_number) {
 	const EventRecord &record = records[p_number % MAX_RECORDS];
 	const String texts[COLUMN_MAX] = {
@@ -143,7 +153,7 @@ void EventsDebuggerPanel::_update_look_of_rows() {
 
 void EventsDebuggerPanel::_update_list() {
 	const uint64_t start_usec = OS::get_singleton()->get_ticks_usec();
-	const VScrollBar *scroll = list->get_vscroll_bar();
+	VScrollBar *scroll = list->get_vscroll_bar();
 	const bool at_bottom = !scroll->is_visible() || scroll->get_value() >= scroll->get_max() - scroll->get_page() - 1.0;
 
 	TreeItem *root = list->get_root();
@@ -159,6 +169,7 @@ void EventsDebuggerPanel::_update_list() {
 		}
 		_update_look_of_rows();
 	}
+	const double outdated_height = at_bottom ? 0.0 : _get_outdated_height();
 	for (uint64_t number = MAX(listed_count, _get_oldest()); number < record_count; number++) {
 		if (_is_shown(records[number % MAX_RECORDS])) {
 			_add_row(number);
@@ -177,6 +188,7 @@ void EventsDebuggerPanel::_update_list() {
 			list->scroll_to_item(last);
 		} else {
 			(void)list->get_item_rect(last);
+			scroll->set_value(scroll->get_value() - outdated_height); // The rows in view stay in their place.
 		}
 	}
 	_update_texts();
