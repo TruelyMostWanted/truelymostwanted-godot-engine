@@ -3100,6 +3100,7 @@
 		</constant>
 		<constant name="ERR_DIRECTORY_NOT_EMPTY" value="257" enum="Error">
 			The folder cannot be deleted because it has content.
+			Its general error is not [constant ERR_EMPTY].
 			The general error is [constant FAILED], see [method error_base].
 			Engine functions return it only if [member ProjectSettings.application/run/specific_errors] is on. Your own functions can always return it.
 		</constant>
