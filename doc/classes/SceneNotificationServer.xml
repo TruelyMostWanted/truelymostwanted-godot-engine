@@ -8,7 +8,7 @@
 		Send a notification if many nodes should react to the same moment, such as nightfall. The nodes do not sign up:
 		- Only nodes whose script has [method Object._notification] and nodes whose class comes from a C++ extension are told. Other nodes cannot react and do not count.
 		- Parents are told before their children. Every node gets the notifications in the order in which you sent them, also while one is still being spread over several frames.
-		- The nodes are chosen at the call. A node that is freed or leaves the scene tree before its turn is skipped. A node that comes later does not get the notification, so let it ask for the state in [method Node._ready].
+		- The nodes are chosen at the call. A node that is freed or leaves the scene tree before its turn is skipped, also if it comes back, for example with [method Node.reparent]. A node that comes later does not get the notification, so let it ask for the state in [method Node._ready].
 		- In [method Object._notification] you may add, remove and free nodes, and send again. A notification that you send there runs at once.
 		- In a paused game, notifications arrive as usual and spreading goes on. Use [method Node.can_process] if a node should wait.
 		- In the editor, the scene tree of a [code]@tool[/code] script is the whole editor. Send to the subtree of the edited scene there.
@@ -112,7 +112,7 @@
 			<param index="0" name="notification" type="int" />
 			<param index="1" name="node_count" type="int" />
 			<description>
-				Emitted after the last node was told, for each call that chose nodes or found none. [param node_count] is the number of nodes that got the notification. It is smaller than the number that the call returned if nodes were freed meanwhile. A call that gave an error does not emit it.
+				Emitted after the last node was told, for each call that chose nodes or found none. [param node_count] is the number of nodes that got the notification. It is smaller than the number that the call returned if nodes were freed or left the scene tree meanwhile. A call that gave an error does not emit it.
 			</description>
 		</signal>
 	</signals>

@@ -79,6 +79,9 @@ Node *SceneNotificationServer::_get_waiting_node(ObjectID p_node) {
 }
 
 void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes) {
+	if (!p_node->is_inside_tree()) {
+		return; // Its parent is entering or leaving the tree right now: children enter after it and leave before it.
+	}
 	// Asked on the instance: Script::has_method() does not know the methods of base scripts.
 	const ScriptInstance *script = p_node->get_script_instance();
 	bool reacts = script && !script->is_placeholder() && script->has_method(SNAME("_notification"));
@@ -97,18 +100,28 @@ void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID>
 	}
 }
 
-bool SceneNotificationServer::_can_send(int p_notification, int p_nodes_per_frame) const {
+// Prints the error itself instead of ERR_FAIL_*, so that the debugger shows the public function `p_function`.
+bool SceneNotificationServer::_can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const {
 	const StringName sent_name = get_notification_name(p_notification);
-	ERR_FAIL_COND_V_MSG(sent_name.is_empty(), false, vformat("The number %d was not given out by register_notification(), so nothing was sent.", p_notification));
-	ERR_FAIL_COND_V_MSG(p_nodes_per_frame < 0, false, vformat("nodes_per_frame is %d, but it must be 0 or more, so nothing was sent.", p_nodes_per_frame));
 	const SceneTree *tree = SceneTree::get_singleton();
-	ERR_FAIL_COND_V_MSG(!tree || !tree->get_root() || !tree->get_root()->is_inside_tree(), false, "The game runs without a SceneTree, so nothing was sent.");
-	ERR_FAIL_COND_V_MSG(send_depth >= MAX_SEND_DEPTH, false, vformat("\"%s\" was not sent: %d notifications are already running inside each other. Do two nodes answer each other?", sent_name, MAX_SEND_DEPTH));
-	return true;
+	String error;
+	if (sent_name.is_empty()) {
+		error = vformat("The number %d was not given out by register_notification(), so nothing was sent.", p_notification);
+	} else if (p_nodes_per_frame < 0) {
+		error = vformat("nodes_per_frame is %d, but it must be 0 or more, so nothing was sent.", p_nodes_per_frame);
+	} else if (!tree || !tree->get_root() || !tree->get_root()->is_inside_tree()) {
+		error = "The game runs without a SceneTree, so nothing was sent.";
+	} else if (send_depth >= MAX_SEND_DEPTH) {
+		error = vformat("\"%s\" was not sent: %d notifications are already running inside each other. Do two nodes answer each other?", sent_name, MAX_SEND_DEPTH);
+	} else {
+		return true;
+	}
+	_err_print_error(p_function, __FILE__, __LINE__, "Method/function failed. Returning: 0", error);
+	return false;
 }
 
 int SceneNotificationServer::send_to_all(int p_notification, int p_nodes_per_frame) {
-	if (!_can_send(p_notification, p_nodes_per_frame)) {
+	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
 		return 0;
 	}
 	LocalVector<ObjectID> nodes;
@@ -117,7 +130,7 @@ int SceneNotificationServer::send_to_all(int p_notification, int p_nodes_per_fra
 }
 
 int SceneNotificationServer::send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame) {
-	if (!_can_send(p_notification, p_nodes_per_frame)) {
+	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
 		return 0;
 	}
 	ERR_FAIL_NULL_V_MSG(p_root, 0, "The root is null, so nothing was sent.");
@@ -155,6 +168,24 @@ int SceneNotificationServer::_send(LocalVector<ObjectID> &&p_nodes, int p_notifi
 	return chosen_count;
 }
 
+// Returns the entry of a node that is still to be told, or null.
+ObjectID *SceneNotificationServer::SceneNotificationSending::find_waiting(ObjectID p_node) {
+	if (next_node >= nodes.size()) {
+		return nullptr;
+	}
+	if (nodes[next_node] == p_node) { // Mostly right for a newer sending, as both lists have the order of the scene tree.
+		return &nodes[next_node];
+	}
+	if (node_index.is_empty()) {
+		node_index.reserve(nodes.size() - next_node);
+		for (uint32_t i = next_node; i < nodes.size(); i++) {
+			node_index.insert(nodes[i], i);
+		}
+	}
+	const uint32_t *place = node_index.getptr(p_node);
+	return place && *place >= next_node && nodes[*place] == p_node ? &nodes[*place] : nullptr;
+}
+
 // Skips nodes that are told or gone. After the last one it removes the sending, emits the signal and returns null.
 SceneNotificationServer::SceneNotificationSending *SceneNotificationServer::_get_unfinished(uint64_t p_id) {
 	for (uint32_t i = sendings.size(); i > 0; i--) {
@@ -183,24 +214,11 @@ bool SceneNotificationServer::_tell_older(uint64_t p_id, ObjectID p_node) {
 		if (older.id >= p_id) {
 			break;
 		}
-		if (older.next_node >= older.nodes.size()) {
+		ObjectID *entry = older.find_waiting(p_node);
+		if (!entry) {
 			continue;
 		}
-		uint32_t place = older.next_node; // Mostly right, as both lists have the order of the scene tree.
-		if (older.nodes[place] != p_node) {
-			if (older.node_index.is_empty()) {
-				older.node_index.reserve(older.nodes.size() - older.next_node);
-				for (uint32_t i = older.next_node; i < older.nodes.size(); i++) {
-					older.node_index.insert(older.nodes[i], i);
-				}
-			}
-			const uint32_t *known_place = older.node_index.getptr(p_node);
-			if (!known_place || *known_place < older.next_node || older.nodes[*known_place].is_null()) {
-				continue;
-			}
-			place = *known_place;
-		}
-		older.nodes[place] = ObjectID();
+		*entry = ObjectID();
 		older.reached_count++;
 		const uint64_t older_id = older.id;
 		_get_waiting_node(p_node)->notification(older.notification);
@@ -240,6 +258,16 @@ void SceneNotificationServer::process() {
 		if (sending.nodes_per_frame > 0) {
 			_tell_nodes(sending.id);
 			return;
+		}
+	}
+}
+
+// May run inside a notification, so it only empties entries. The sending itself ends at its next turn.
+void SceneNotificationServer::node_removed(const Node *p_node) {
+	for (SceneNotificationSending &sending : sendings) {
+		ObjectID *entry = sending.find_waiting(p_node->get_instance_id());
+		if (entry) {
+			*entry = ObjectID();
 		}
 	}
 }

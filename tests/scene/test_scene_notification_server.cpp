@@ -61,12 +61,14 @@ TEST_CASE("[SceneNotificationServer] REQ-1: every name gets its own number") {
 struct ErrorTexts {
 	int count = 0;
 	String last;
+	String last_function;
 };
 
-static void record_error_text(void *p_userdata, const char *, const char *, int, const char *, const char *p_message, bool, ErrorHandlerType) {
+static void record_error_text(void *p_userdata, const char *p_function, const char *, int, const char *, const char *p_message, bool, ErrorHandlerType) {
 	ErrorTexts *texts = static_cast<ErrorTexts *>(p_userdata);
 	texts->count++;
 	texts->last = String::utf8(p_message);
+	texts->last_function = String::utf8(p_function);
 }
 
 // Records errors without printing them.
@@ -465,6 +467,151 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: a waiting sending ends i
 	CHECK(village.take_log() == "sent night 2, sent rain 0, Village day, sent day 1");
 }
 
+static void leave_and_come_back(Node *p_node) {
+	Node *parent = p_node->get_parent();
+	parent->remove_child(p_node);
+	parent->add_child(p_node);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: a node that left before its turn is skipped, also if it came back") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	village.add_receiver("Stall", market);
+	village.add_receiver("Lamp", village.get_root());
+	Node *bird = village.add_receiver("Bird", village.get_root());
+	const int night = number_of("req13/back/night");
+	const int day = number_of("req13/back/day");
+
+	SUBCASE("At the front of the list") {
+		CHECK(server->send_to_all(night, 1) == 5);
+		leave_and_come_back(market);
+		for (int i = 0; i < 5; i++) {
+			next_frame();
+		}
+		CHECK(village.take_log() == "Village night, Lamp night, Bird night, sent night 3");
+	}
+
+	SUBCASE("At the back of the list") {
+		CHECK(server->send_to_all(night, 1) == 5);
+		leave_and_come_back(bird);
+		for (int i = 0; i < 5; i++) {
+			next_frame();
+		}
+		CHECK(village.take_log() == "Village night, Market night, Stall night, Lamp night, sent night 4");
+	}
+
+	SUBCASE("A sending at once that starts later tells it") {
+		server->send_to_all(night, 1);
+		leave_and_come_back(market);
+		CHECK(server->send_to_all(day) == 5);
+		CHECK(village.take_log() == "Village night, Village day, Lamp night, Lamp day, Bird night, sent night 3, Bird day, Market day, Stall day, sent day 5");
+	}
+
+	SUBCASE("A waiting sending that starts later tells it") {
+		server->send_to_all(night, 1);
+		server->send_to_all(number_of("req13/back/rain"), 5);
+		CHECK(village.take_log() == "Village night");
+		leave_and_come_back(bird);
+		CHECK(server->send_to_all(day, 5) == 5);
+		for (int i = 0; i < 4; i++) {
+			next_frame();
+		}
+		CHECK(village.take_log() == "Market night, Stall night, Lamp night, sent night 4");
+		next_frame();
+		CHECK(village.take_log() == "Village rain, Market rain, Stall rain, Lamp rain, sent rain 4");
+		next_frame();
+		CHECK(village.take_log() == "Village day, Market day, Stall day, Lamp day, Bird day, sent day 5");
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: nodes that leave and come back inside a notification are skipped") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	ErrorDetector errors;
+
+	SUBCASE("Other nodes, at the front and at the back") {
+		village.add_receiver("Lamp1", village.get_root(), [](Node *p_node, const String &p_notification) {
+			leave_and_come_back(p_node->get_parent()->get_node(NodePath("Lamp2")));
+			leave_and_come_back(p_node->get_parent()->get_node(NodePath("Lamp4")));
+		});
+		for (int i = 2; i <= 4; i++) {
+			village.add_receiver("Lamp" + itos(i), village.get_root());
+		}
+		CHECK(server->send_to_all(number_of("req13/inside/night")) == 5);
+		CHECK(village.take_log() == "Village night, Lamp1 night, Lamp3 night, sent night 3");
+	}
+
+	SUBCASE("The node itself, while an older sending tells it") {
+		village.add_receiver("Lamp", village.get_root(), [](Node *p_node, const String &p_notification) {
+			leave_and_come_back(p_node);
+		});
+		village.add_receiver("Bird", village.get_root());
+		server->send_to_all(number_of("req13/inside/night"), 1);
+		CHECK(server->send_to_all(number_of("req13/inside/day")) == 3);
+		CHECK(village.take_log() == "Village night, Village day, Lamp night, Bird night, sent night 3, Bird day, sent day 2");
+	}
+	CHECK_FALSE(errors.has_error);
+}
+
+static int branch_nodes_per_frame = 0;
+static int branch_chosen_count = 0;
+
+static void send_from_branch() {
+	branch_chosen_count = SceneNotificationServer::get_singleton()->send_to_all(number_of("req10/branch/night"), branch_nodes_per_frame);
+}
+
+// `tree_entered` and `tree_exiting` come directly after `_enter_tree()` and `_exit_tree()`: the children are outside then.
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-10, REQ-13: children that are not in the scene tree at the call are not chosen") {
+	Village village;
+	Node *root = village.get_root();
+	Node *market = village.add_receiver("Market", root);
+	village.add_receiver("Stall", village.add_receiver("Lamp", market));
+
+	SUBCASE("Entering") {
+		root->remove_child(market);
+		market->connect("tree_entered", callable_mp_static(send_from_branch), Object::CONNECT_ONE_SHOT);
+
+		SUBCASE("At once") {
+			branch_nodes_per_frame = 0;
+			root->add_child(market);
+			CHECK(branch_chosen_count == 2);
+			CHECK(village.take_log() == "Village night, Market night, sent night 2");
+		}
+
+		SUBCASE("Spread") {
+			branch_nodes_per_frame = 1;
+			root->add_child(market);
+			CHECK(branch_chosen_count == 2);
+			for (int i = 0; i < 4; i++) {
+				next_frame();
+			}
+			CHECK(village.take_log() == "Village night, Market night, sent night 2");
+		}
+	}
+
+	SUBCASE("Leaving") {
+		market->connect("tree_exiting", callable_mp_static(send_from_branch), Object::CONNECT_ONE_SHOT);
+
+		SUBCASE("At once") {
+			branch_nodes_per_frame = 0;
+			leave_and_come_back(market);
+			CHECK(branch_chosen_count == 2);
+			CHECK(village.take_log() == "Village night, Market night, sent night 2");
+		}
+
+		SUBCASE("Spread") {
+			branch_nodes_per_frame = 1;
+			leave_and_come_back(market);
+			CHECK(branch_chosen_count == 2);
+			for (int i = 0; i < 4; i++) {
+				next_frame();
+			}
+			CHECK(village.take_log() == "Village night, sent night 1");
+		}
+	}
+}
+
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-14: a receiver adds, removes and frees nodes and sends itself") {
 	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
 	Village village([](Node *p_node, const String &p_notification) {
@@ -613,6 +760,7 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: wrong use is an error an
 	ErrorRecorder recorder;
 	CHECK(server->send_to_all(42) == 0);
 	CHECK(recorder.errors.last == "The number 42 was not given out by register_notification(), so nothing was sent.");
+	CHECK(recorder.errors.last_function.ends_with("send_to_all")); // MSVC puts the class in front.
 	CHECK(server->send_to_all(night, -5) == 0);
 	CHECK(recorder.errors.last == "nodes_per_frame is -5, but it must be 0 or more, so nothing was sent.");
 	CHECK(server->send_to_subtree(nullptr, night) == 0);
@@ -620,6 +768,7 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: wrong use is an error an
 	CHECK(server->send_to_subtree(market, night) == 0);
 	CHECK(recorder.errors.last == "The node \"Market\" is not in the scene tree, so nothing was sent.");
 	CHECK(server->send_to_subtree(village.get_root(), 42) == 0);
+	CHECK(recorder.errors.last_function.ends_with("send_to_subtree"));
 	CHECK(server->send_to_subtree(village.get_root(), night, -5) == 0);
 	CHECK(recorder.errors.count == 6);
 	CHECK(village.take_log().is_empty());

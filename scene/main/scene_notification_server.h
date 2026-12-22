@@ -54,12 +54,14 @@ class SceneNotificationServer : public Object {
 	// One running send_to_ call.
 	struct SceneNotificationSending {
 		uint64_t id = 0;
-		LocalVector<ObjectID> nodes; // In the order of telling. 0 = told early because of a newer sending.
-		AHashMap<ObjectID, uint32_t> node_index; // Node to place in `nodes`, filled when a newer sending needs it.
+		LocalVector<ObjectID> nodes; // In the order of telling. 0 = told early because of a newer sending, or left the tree.
+		AHashMap<ObjectID, uint32_t> node_index; // Node to place in `nodes`, filled when a newer sending or a leaving node needs it.
 		int32_t notification = 0;
 		int32_t nodes_per_frame = 0; // 0 tells all at once.
 		uint32_t next_node = 0;
 		int32_t reached_count = 0;
+
+		ObjectID *find_waiting(ObjectID p_node);
 	};
 
 	static constexpr uint64_t NO_FRAME = UINT64_MAX;
@@ -76,7 +78,7 @@ class SceneNotificationServer : public Object {
 	static Node *_get_waiting_node(ObjectID p_node);
 	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes);
 
-	bool _can_send(int p_notification, int p_nodes_per_frame) const;
+	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const;
 	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame);
 	SceneNotificationSending *_get_unfinished(uint64_t p_id);
 	bool _tell_older(uint64_t p_id, ObjectID p_node);
@@ -98,8 +100,9 @@ public:
 	int send_to_all(int p_notification, int p_nodes_per_frame = 0);
 	int send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame = 0);
 
-	// Called by SceneTree: once per frame, and when the tree ends.
+	// Called by SceneTree: once per frame, when a node leaves the tree, and when the tree ends.
 	void process();
+	void node_removed(const Node *p_node);
 	void drop_sendings();
 
 	SceneNotificationServer();
