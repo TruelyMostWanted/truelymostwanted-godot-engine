@@ -36,6 +36,8 @@
 #include "core/variant/typed_array.h"
 #include "scene/animation/tween.h"
 
+class AudioCommand;
+class AudioCommands;
 class AudioStreamPlayer;
 class Node;
 
@@ -54,6 +56,7 @@ class AudioStreamPlayerServer : public Object {
 
 	LocalVector<PlayerEntry> players; // In the order of entering the tree.
 	HashSet<ObjectID> ignored_players; // Theme sounds, until they leave the tree.
+	HashSet<String> warned_patterns; // Patterns of commands that found no player, one warning each.
 
 	int64_t _find_entry(ObjectID p_player_id) const;
 	static bool _is_playing(Node *p_player);
@@ -61,6 +64,11 @@ class AudioStreamPlayerServer : public Object {
 	// Empty if the pattern can fit a player.
 	static String _get_pattern_error(const String &p_pattern);
 	static bool _fits_pattern(const Node *p_player, const String &p_pattern);
+
+	void _set_player_volume(Node *p_player, float p_volume_db, float p_fade_time);
+	void _on_volume_tween_finished(ObjectID p_player_id);
+	// ERR_DOES_NOT_EXIST if no player fits; r_message explains every other failure.
+	Error _run_command(const AudioCommand &p_command, String &r_message);
 
 protected:
 	static void _bind_methods();
@@ -80,6 +88,10 @@ public:
 	int resume(const String &p_pattern);
 
 	AudioStreamPlayer *get_or_add_global_player(const StringName &p_name);
+
+	// `AudioCommand.channel` is the pattern.
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
 
 	// Called by the players, not bound.
 	void add_player(Node *p_player);

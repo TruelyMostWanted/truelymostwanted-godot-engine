@@ -31,8 +31,10 @@
 #include "audio_stream_player_server.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
@@ -82,6 +84,28 @@ static int _change_players(const TypedArray<Node> &p_players, F p_function) {
 		}
 	}
 	return changed;
+}
+
+template <typename T>
+static bool _play_player(T *p_player, float p_from_position) {
+	if (p_player->get_stream().is_null()) {
+		return false;
+	}
+	p_player->play(p_from_position);
+	return p_player->has_stream_playback();
+}
+
+template <typename T>
+static bool _stop_player(T *p_player, float p_fade_time) {
+	if (!p_player->has_stream_playback()) {
+		return false;
+	}
+	if (p_fade_time > 0.0f && !p_player->get_stream_paused()) {
+		p_player->fade_out(p_fade_time);
+	} else {
+		p_player->stop(); // A fade does not run on a paused player.
+	}
+	return true;
 }
 
 int64_t AudioStreamPlayerServer::_find_entry(ObjectID p_player_id) const {
@@ -173,30 +197,14 @@ int AudioStreamPlayerServer::play(const String &p_pattern, float p_from_position
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
 	ERR_FAIL_COND_V_MSG(p_from_position < 0.0f, 0, "The position to play from cannot be negative.");
-	return _change_players(find_players(p_pattern), [p_from_position](auto *p_player) {
-		if (p_player->get_stream().is_null()) {
-			return false;
-		}
-		p_player->play(p_from_position);
-		return p_player->has_stream_playback();
-	});
+	return _change_players(find_players(p_pattern), [p_from_position](auto *p_player) { return _play_player(p_player, p_from_position); });
 }
 
 int AudioStreamPlayerServer::stop(const String &p_pattern, float p_fade_time) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(0);
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
-	return _change_players(find_players(p_pattern), [p_fade_time](auto *p_player) {
-		if (!p_player->has_stream_playback()) {
-			return false;
-		}
-		if (p_fade_time > 0.0f && !p_player->get_stream_paused()) {
-			p_player->fade_out(p_fade_time);
-		} else {
-			p_player->stop(); // A fade does not run on a paused player.
-		}
-		return true;
-	});
+	return _change_players(find_players(p_pattern), [p_fade_time](auto *p_player) { return _stop_player(p_player, p_fade_time); });
 }
 
 int AudioStreamPlayerServer::pause(const String &p_pattern) {
@@ -258,6 +266,242 @@ AudioStreamPlayer *AudioStreamPlayerServer::get_or_add_global_player(const Strin
 	return player;
 }
 
+void AudioStreamPlayerServer::_set_player_volume(Node *p_player, float p_volume_db, float p_fade_time) {
+	const int64_t index = _find_entry(p_player->get_instance_id());
+	ERR_FAIL_COND(index < 0);
+	Ref<Tween> &volume_tween = players[index].volume_tween;
+	if (volume_tween.is_valid()) {
+		volume_tween->kill();
+		volume_tween.unref();
+	}
+	if (p_fade_time <= 0.0f) {
+		p_player->set(SNAME("volume_db"), p_volume_db);
+		return;
+	}
+	volume_tween = p_player->create_tween(); // Bound to the player, so it waits while the player is paused by the tree.
+	ERR_FAIL_COND(volume_tween.is_null());
+	volume_tween->tween_property(p_player, NodePath("volume_db"), p_volume_db, p_fade_time);
+	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id()));
+}
+
+void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id) {
+	const int64_t index = _find_entry(p_player_id);
+	if (index >= 0) {
+		players[index].volume_tween.unref();
+	}
+}
+
+Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, String &r_message) {
+	const AudioCommand::Command type = p_command.get_command();
+	const float fade = MAX(0.0f, p_command.get_fade_time());
+	const String path = p_command.get_stream_path();
+
+	switch (type) {
+		case AudioCommand::COMMAND_STOP_ALL: {
+			stop("*", fade);
+			return OK;
+		}
+		case AudioCommand::COMMAND_ENQUEUE:
+		case AudioCommand::COMMAND_DEQUEUE:
+		case AudioCommand::COMMAND_CLEAR:
+		case AudioCommand::COMMAND_SET_QUEUE_INDEX:
+		case AudioCommand::COMMAND_PLAY_NEXT:
+		case AudioCommand::COMMAND_PLAY_PREVIOUS: {
+			r_message = "players have no queue. Run it with AudioMixerServer.";
+			return ERR_UNAVAILABLE;
+		}
+		case AudioCommand::COMMAND_PLAY_ONE_SHOT: {
+			r_message = "players have no one-shots. Run it with AudioMixerServer.";
+			return ERR_UNAVAILABLE;
+		}
+		case AudioCommand::COMMAND_CROSS_FADE: {
+			if (path.is_empty()) {
+				r_message = "the command needs a stream_path.";
+				return ERR_INVALID_PARAMETER;
+			}
+		} break;
+		case AudioCommand::COMMAND_SET_PITCH: {
+			if (p_command.get_pitch_scale() <= 0.0f) {
+				r_message = "pitch_scale must be greater than 0.";
+				return ERR_INVALID_PARAMETER;
+			}
+		} break;
+		case AudioCommand::COMMAND_SWITCH_TO_CLIP: {
+			if (p_command.get_clip_name() == StringName()) {
+				r_message = "the command needs a clip_name.";
+				return ERR_INVALID_PARAMETER;
+			}
+		} break;
+		default: {
+			if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_STOP_ALL) {
+				r_message = vformat("%d is not a valid command.", (int)type);
+				return ERR_INVALID_PARAMETER;
+			}
+		} break;
+	}
+
+	const String pattern = p_command.get_channel();
+	if (pattern.is_empty()) {
+		r_message = "the command has no channel. Write the name or path of the players into it.";
+		return ERR_INVALID_PARAMETER;
+	}
+	r_message = _get_pattern_error(pattern);
+	if (!r_message.is_empty()) {
+		return ERR_INVALID_PARAMETER;
+	}
+	const TypedArray<Node> found = find_players(pattern);
+	if (found.is_empty()) {
+		return ERR_DOES_NOT_EXIST;
+	}
+
+	bool takes_stream = type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE;
+	if (type == AudioCommand::COMMAND_TOGGLE) {
+		// Only if a player starts.
+		takes_stream = _change_players(found, [](auto *p_player) { return !p_player->has_stream_playback(); }) > 0;
+	}
+	Ref<AudioStream> stream;
+	if (takes_stream && !path.is_empty()) {
+		const Error err = AudioCommandRegistry::load_stream(path, stream, r_message);
+		if (err != OK) {
+			return err;
+		}
+	}
+
+	const AudioMixerServer::FadeCurve curve = p_command.get_fade_curve();
+	const float position = p_command.get_position();
+	int changed = 0;
+	String reason = "is playing"; // Completes "no player that fits ...".
+	switch (type) {
+		case AudioCommand::COMMAND_PLAY:
+		case AudioCommand::COMMAND_TOGGLE: {
+			reason = "has a stream";
+			changed = _change_players(found, [&](auto *p_player) {
+				if (type == AudioCommand::COMMAND_TOGGLE && p_player->has_stream_playback()) {
+					return _stop_player(p_player, fade);
+				}
+				if (stream.is_valid()) {
+					p_player->set_stream(stream);
+				}
+				return _play_player(p_player, position);
+			});
+		} break;
+		case AudioCommand::COMMAND_STOP: {
+			changed = stop(pattern, fade);
+		} break;
+		case AudioCommand::COMMAND_PAUSE: {
+			changed = pause(pattern);
+		} break;
+		case AudioCommand::COMMAND_RESUME: {
+			reason = "is paused";
+			changed = resume(pattern);
+		} break;
+		case AudioCommand::COMMAND_FADE_IN:
+		case AudioCommand::COMMAND_CROSS_FADE: {
+			reason = "has a stream";
+			changed = _change_players(found, [&](auto *p_player) {
+				if (stream.is_valid()) {
+					p_player->crossfade_to(stream, fade, curve);
+				} else {
+					p_player->fade_in(fade, curve);
+				}
+				return p_player->has_stream_playback();
+			});
+		} break;
+		case AudioCommand::COMMAND_FADE_OUT: {
+			changed = _change_players(found, [&](auto *p_player) {
+				if (!p_player->has_stream_playback()) {
+					return false;
+				}
+				p_player->fade_out(fade, curve);
+				return true;
+			});
+		} break;
+		case AudioCommand::COMMAND_SET_VOLUME: {
+			changed = _change_players(found, [&](auto *p_player) {
+				_set_player_volume(p_player, p_command.get_volume_db(), fade);
+				return true;
+			});
+		} break;
+		case AudioCommand::COMMAND_SET_PITCH: {
+			changed = _change_players(found, [&](auto *p_player) {
+				p_player->set_pitch_scale(p_command.get_pitch_scale());
+				return true;
+			});
+		} break;
+		case AudioCommand::COMMAND_SEEK: {
+			changed = _change_players(found, [&](auto *p_player) {
+				if (!p_player->has_stream_playback()) {
+					return false;
+				}
+				// A seek starts a new playback. It does nothing on a paused player.
+				const Ref<AudioStreamPlayback> before = p_player->get_stream_playback();
+				p_player->seek(position);
+				return p_player->has_stream_playback() && p_player->get_stream_playback() != before;
+			});
+		} break;
+		case AudioCommand::COMMAND_SWITCH_TO_CLIP: {
+			reason = "plays an AudioStreamInteractive";
+			changed = _change_players(found, [&](auto *p_player) {
+				if (!p_player->has_stream_playback()) {
+					return false;
+				}
+				// AudioStreamPlaybackInteractive lives in the optional interactive_music module, so it is called by name.
+				const Ref<AudioStreamPlayback> playback = p_player->get_stream_playback();
+				if (!playback->has_method(SNAME("switch_to_clip_by_name"))) {
+					return false;
+				}
+				playback->call(SNAME("switch_to_clip_by_name"), p_command.get_clip_name());
+				return true;
+			});
+		} break;
+		default: {
+			// Handled above.
+		} break;
+	}
+	if (changed == 0) {
+		r_message = vformat("no player that fits \"%s\" %s.", pattern, reason);
+		return ERR_UNAVAILABLE;
+	}
+	return OK;
+}
+
+Error AudioStreamPlayerServer::execute(const Ref<AudioCommand> &p_command) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The audio command is null.");
+	const Ref<AudioCommand> held = p_command; // A signal handler may drop the last reference while it runs.
+	const String label = AudioCommand::get_command_label(held->get_command());
+	const String title = held->get_command_name() == StringName() ? vformat("Audio command %s", label) : vformat("Audio command \"%s\" (%s)", held->get_command_name(), label);
+	const String pattern = held->get_channel();
+
+	String message;
+	const Error err = _run_command(*held.ptr(), message);
+	if (err == ERR_DOES_NOT_EXIST) {
+		if (!warned_patterns.has(pattern)) {
+			warned_patterns.insert(pattern);
+			WARN_PRINT(vformat("%s found no player for \"%s\".", title, pattern));
+		}
+	} else if (err != OK) {
+		ERR_PRINT(vformat("%s failed: %s", title, message));
+	} else if (held->get_loop_mode() != AudioCommand::LOOP_MODE_CHANNEL) {
+		WARN_PRINT(vformat("%s: loop_mode is not used, the stream of the player decides.", title));
+	}
+	return err;
+}
+
+Error AudioStreamPlayerServer::execute_commands(const Ref<AudioCommands> &p_commands) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
+	const TypedArray<AudioCommand> commands = p_commands->get_commands();
+	Error first_error = OK;
+	for (int i = 0; i < commands.size(); i++) {
+		const Error err = execute(commands[i]);
+		if (err != OK && first_error == OK) {
+			first_error = err;
+		}
+	}
+	return first_error;
+}
+
 void AudioStreamPlayerServer::add_player(Node *p_player) {
 	const ObjectID player_id = p_player->get_instance_id();
 	if (Engine::get_singleton()->is_editor_hint() || ignored_players.has(player_id)) {
@@ -273,7 +517,11 @@ void AudioStreamPlayerServer::remove_player(Node *p_player) {
 	ignored_players.erase(player_id);
 	const int64_t index = _find_entry(player_id);
 	if (index >= 0) {
+		const Ref<Tween> volume_tween = players[index].volume_tween;
 		players.remove_at(index); // Keeps the order.
+		if (volume_tween.is_valid()) {
+			volume_tween->custom_step(Math::INF); // Nobody could replace it later, so the volume arrives now.
+		}
 	}
 }
 
@@ -297,6 +545,8 @@ void AudioStreamPlayerServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("pause", "pattern"), &AudioStreamPlayerServer::pause);
 	ClassDB::bind_method(D_METHOD("resume", "pattern"), &AudioStreamPlayerServer::resume);
 	ClassDB::bind_method(D_METHOD("get_or_add_global_player", "name"), &AudioStreamPlayerServer::get_or_add_global_player);
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioStreamPlayerServer::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioStreamPlayerServer::execute_commands);
 
 	ADD_SIGNAL(MethodInfo("playing_changed", PropertyInfo(Variant::OBJECT, "player", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static()), PropertyInfo(Variant::BOOL, "playing")));
 }
