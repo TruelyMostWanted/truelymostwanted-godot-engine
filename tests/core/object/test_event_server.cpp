@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_event_server)
 namespace TestEventServer {
 
 static void _on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
+static void _on_other_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
 
 class Listener : public Object {
 	GDSOFTCLASS(Listener, Object);
@@ -248,6 +249,35 @@ TEST_CASE("[EventServer] REQ-15: Invalid input gives an error and changes nothin
 	CHECK_FALSE(server->remove_sender_listener(object, Callable()));
 	CHECK_FALSE(detector.has_error);
 	memdelete(object);
+}
+
+TEST_CASE("[EventServer] REQ-15: A freed sender is invalid input, not every sender") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	// Its id is 0, like the id of a freed object. A freed one cannot be passed here: that reads freed memory.
+	Object *detached = memnew(Object);
+	detached->detach_from_objectdb();
+	const Callable listener = callable_mp_static(&_on_event);
+	const Callable other = callable_mp_static(&_on_other_event);
+	REQUIRE(server->add_listener("enemy/defeated", listener) == OK);
+
+	ERR_PRINT_OFF;
+	CHECK(server->add_listener("enemy/defeated", other, detached) == ERR_INVALID_PARAMETER);
+	CHECK(server->add_sender_listener(detached, other) == ERR_INVALID_PARAMETER);
+	CHECK(server->remove_all_listeners(detached) == 0);
+	ERR_PRINT_ON;
+	CHECK(server->get_stored_listener_count() == 1);
+
+	ErrorDetector detector;
+	CHECK_FALSE(server->has_listener("enemy/defeated", listener, detached));
+	CHECK_FALSE(server->has_sender_listener(detached, other));
+	CHECK_FALSE(server->remove_listener("enemy/defeated", listener, detached));
+	CHECK_FALSE(server->remove_sender_listener(detached, other));
+	CHECK_FALSE(detector.has_error);
+	CHECK(server->has_listener("enemy/defeated", listener));
+
+	server->finish();
+	memdelete(detached);
 }
 
 struct ThreadData {

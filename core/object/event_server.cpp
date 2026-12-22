@@ -129,9 +129,16 @@ bool EventServer::_add(ListenerList<K> &r_list, const K &p_key, ObjectID p_sende
 	return true;
 }
 
+// A live object never has the ID 0, so 0 must not be taken for "every sender" or for a static listener.
+// A new object in the same memory cannot be told apart.
+static bool _is_freed(const Object *p_object) {
+	return p_object && p_object->get_instance_id().is_null();
+}
+
 Error EventServer::add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) {
 	ERR_FAIL_COND_V_MSG(p_event.is_empty(), ERR_INVALID_PARAMETER, "The event name must not be empty.");
 	ERR_FAIL_COND_V_MSG(!p_listener.is_valid(), ERR_INVALID_PARAMETER, vformat("The listener for \"%s\" is not valid.", p_event));
+	ERR_FAIL_COND_V_MSG(_is_freed(p_sender), ERR_INVALID_PARAMETER, vformat("The sender for \"%s\" was freed.", p_event));
 	const ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
 	const bool added = _add(event_listeners, p_event, sender_id, p_listener);
 	ERR_FAIL_COND_V_MSG(!added, ERR_ALREADY_EXISTS, vformat("This listener was already added for \"%s\".", p_event));
@@ -140,6 +147,7 @@ Error EventServer::add_listener(const StringName &p_event, const Callable &p_lis
 
 Error EventServer::add_sender_listener(Object *p_sender, const Callable &p_listener) {
 	ERR_FAIL_NULL_V_MSG(p_sender, ERR_INVALID_PARAMETER, "The sender must not be null. To hear all senders, use the signal \"event_emitted\".");
+	ERR_FAIL_COND_V_MSG(_is_freed(p_sender), ERR_INVALID_PARAMETER, "The sender was freed.");
 	ERR_FAIL_COND_V_MSG(!p_listener.is_valid(), ERR_INVALID_PARAMETER, "The listener for a sender is not valid.");
 	const ObjectID sender_id = p_sender->get_instance_id();
 	const bool added = _add(sender_listeners, sender_id, sender_id, p_listener);
@@ -148,7 +156,7 @@ Error EventServer::add_sender_listener(Object *p_sender, const Callable &p_liste
 }
 
 bool EventServer::has_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) const {
-	if (CallableServer::is_dead(p_listener)) {
+	if (_is_freed(p_sender) || CallableServer::is_dead(p_listener)) {
 		return false; // Its entry may still be stored.
 	}
 	const ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
@@ -157,7 +165,7 @@ bool EventServer::has_listener(const StringName &p_event, const Callable &p_list
 }
 
 bool EventServer::has_sender_listener(Object *p_sender, const Callable &p_listener) const {
-	if (!p_sender || CallableServer::is_dead(p_listener)) {
+	if (!p_sender || _is_freed(p_sender) || CallableServer::is_dead(p_listener)) {
 		return false;
 	}
 	const ObjectID sender_id = p_sender->get_instance_id();
@@ -166,7 +174,7 @@ bool EventServer::has_sender_listener(Object *p_sender, const Callable &p_listen
 }
 
 bool EventServer::remove_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) {
-	if (CallableServer::is_dead(p_listener)) {
+	if (_is_freed(p_sender) || CallableServer::is_dead(p_listener)) {
 		return false; // Its entry is dropped later, with all freed ones.
 	}
 	const ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
@@ -176,7 +184,7 @@ bool EventServer::remove_listener(const StringName &p_event, const Callable &p_l
 }
 
 bool EventServer::remove_sender_listener(Object *p_sender, const Callable &p_listener) {
-	if (!p_sender || CallableServer::is_dead(p_listener)) {
+	if (!p_sender || _is_freed(p_sender) || CallableServer::is_dead(p_listener)) {
 		return false;
 	}
 	const ObjectID sender_id = p_sender->get_instance_id();
@@ -187,6 +195,7 @@ bool EventServer::remove_sender_listener(Object *p_sender, const Callable &p_lis
 
 int EventServer::remove_all_listeners(Object *p_object) {
 	ERR_FAIL_NULL_V_MSG(p_object, 0, "The object must not be null.");
+	ERR_FAIL_COND_V_MSG(_is_freed(p_object), 0, "The object was freed.");
 	const ObjectID object_id = p_object->get_instance_id();
 	const auto is_of_object = [object_id](const EventListener &p_stored) {
 		return p_stored.listener.get_object_id() == object_id;
