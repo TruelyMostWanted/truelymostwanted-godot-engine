@@ -298,6 +298,7 @@ static bool debug_avoidance = false;
 static bool debug_canvas_item_redraw = false;
 static bool debug_mute_audio = false;
 static Vector<String> test_filters; // `--test-filter`
+static String test_list_path; // `--test-list`
 #endif
 static int max_fps = -1;
 static double cmdline_time_scale = 1.0; // `--time-scale`, for EngineSettingsServer.
@@ -1967,6 +1968,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Error: Missing text after --test-filter.\n");
+				goto error;
+			}
+		} else if (arg == "--test-list") { // not exposed to user
+			if (N) {
+				test_list_path = N->get();
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Error: Missing file after --test-list.\n");
 				goto error;
 			}
 #endif // defined(DEBUG_ENABLED)
@@ -5080,7 +5089,7 @@ int Main::start() {
 
 #ifdef DEBUG_ENABLED
 			if (run_tests) {
-				sml->get_root()->add_child(memnew(TestRunner(test_filters)));
+				sml->get_root()->add_child(memnew(TestRunner(test_filters, "res://", test_list_path)));
 			}
 #endif
 

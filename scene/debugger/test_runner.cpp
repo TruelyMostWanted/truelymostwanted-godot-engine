@@ -149,10 +149,26 @@ bool TestRunner::matches_filters(const TestInfo &p_test, const Vector<String> &p
 	return false;
 }
 
+bool TestRunner::matches_places(const TestInfo &p_test, const Vector<String> &p_places) {
+	const String script = p_test.path + "::";
+	if (p_places.has(script + String(p_test.function)) || p_places.has(script)) {
+		return true;
+	}
+	if (p_test.function == StringName()) {
+		// The script has errors, so its chosen tests are unknown.
+		for (const String &place : p_places) {
+			if (place.begins_with(script)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Run
 
-static String _get_time_text(uint64_t p_usec) {
+String TestRunner::get_time_text(uint64_t p_usec) {
 	if (p_usec < 999500) {
 		return vformat("%d ms", (p_usec + 500) / 1000);
 	}
@@ -202,15 +218,30 @@ void TestRunner::_start_run() {
 	// Zero means no limit, and a negative number counts as zero.
 	time_limit = MAX(0.0, (double)GLOBAL_GET("debug/tests/timeout"));
 
+	Vector<String> places;
+	if (!list_path.is_empty()) {
+		Error error;
+		places = FileAccess::get_file_as_string(list_path, &error).split("\n", false);
+		if (error != OK || places.is_empty()) {
+			// Not all tests instead: nobody asked for these.
+			is_done = true;
+			_err_print_error_asap(vformat("Cannot read the list of tests \"%s\".", list_path));
+			get_tree()->quit(exit_code);
+			return;
+		}
+	}
+
 	for (const FoundTest &test : find_tests(folder)) {
-		if (matches_filters(test.info, filters)) {
+		if (matches_filters(test.info, filters) && (places.is_empty() || matches_places(test.info, places))) {
 			tests.push_back(test);
 		}
 	}
 
 	if (tests.is_empty()) {
 		is_done = true;
-		if (filters.is_empty()) {
+		if (!places.is_empty()) {
+			_err_print_error_asap("None of the chosen tests is in this project.");
+		} else if (filters.is_empty()) {
 			_err_print_error_asap("No tests in this project.");
 		} else {
 			_err_print_error_asap(vformat("No test matches \"%s\".", String("\", \"").join(filters)));
@@ -286,7 +317,7 @@ void TestRunner::_finish_run() {
 		parts.push_back(vformat("%d not run", not_run_count));
 	}
 	print_line("");
-	print_line(vformat("%s in %s", String(", ").join(parts), _get_time_text(total_usec)));
+	print_line(vformat("%s in %s", String(", ").join(parts), get_time_text(total_usec)));
 
 	exit_code = passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE;
 	get_tree()->quit(exit_code);
@@ -452,7 +483,7 @@ void TestRunner::_print_result(const TestResult &p_result) const {
 		// Its only message is the name already.
 		print_line_rich(vformat("  %s  %s", mark, info.name));
 	} else {
-		print_line_rich(vformat("  %s  %s (%s)", mark, info.name, _get_time_text(p_result.duration_usec)));
+		print_line_rich(vformat("  %s  %s (%s)", mark, info.name, get_time_text(p_result.duration_usec)));
 	}
 
 	for (const TestMessage &message : p_result.messages) {
@@ -514,9 +545,10 @@ void TestRunner::_notification(int p_what) {
 	}
 }
 
-TestRunner::TestRunner(const Vector<String> &p_filters, const String &p_folder) {
+TestRunner::TestRunner(const Vector<String> &p_filters, const String &p_folder, const String &p_list_path) {
 	filters = p_filters;
 	folder = p_folder;
+	list_path = p_list_path;
 	set_name("TestRunner");
 	set_process_mode(PROCESS_MODE_ALWAYS); // A test may pause the tree.
 	set_process_internal(true);

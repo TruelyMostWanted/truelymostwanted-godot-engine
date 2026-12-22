@@ -53,6 +53,7 @@ public:
 private:
 	Vector<String> filters;
 	String folder;
+	String list_path;
 	double time_limit = 0.0;
 
 	Vector<FoundTest> tests;
@@ -107,10 +108,15 @@ public:
 	static Vector<FoundTest> find_tests(const String &p_folder);
 	// One match is enough. Without a filter every test matches.
 	static bool matches_filters(const TestInfo &p_test, const Vector<String> &p_filters);
+	// Exact, unlike the filters: a place is one test ("res://player.gd::_test_armor") or a whole script ("res://player.gd::").
+	static bool matches_places(const TestInfo &p_test, const Vector<String> &p_places);
+	// "14 ms", from one second on "10.01 s".
+	static String get_time_text(uint64_t p_usec);
 	static Dictionary result_to_dictionary(const TestResult &p_result);
 
 	const Vector<TestResult> &get_results() const { return results; }
 	bool has_finished_run() const { return is_done; }
 
-	explicit TestRunner(const Vector<String> &p_filters = Vector<String>(), const String &p_folder = "res://");
+	// The list is a file of the editor with one place per line. Then only these tests run.
+	explicit TestRunner(const Vector<String> &p_filters = Vector<String>(), const String &p_folder = "res://", const String &p_list_path = String());
 };

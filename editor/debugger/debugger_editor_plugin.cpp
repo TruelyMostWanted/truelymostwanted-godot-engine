@@ -35,6 +35,7 @@
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_server.h"
 #include "editor/debugger/editor_file_server.h"
+#include "editor/debugger/tests_debugger_plugin.h"
 #include "editor/debugger/time_debugger_plugin.h"
 #include "editor/debugger/user_values_debugger_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -67,6 +68,10 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 	Ref<TimeDebuggerPlugin> time_debugger;
 	time_debugger.instantiate();
 	debugger->add_debugger_plugin(time_debugger);
+	// Truely (#924): "Tests" tab that lists, runs and opens the tests of the project.
+	Ref<TestsDebuggerPlugin> tests_debugger;
+	tests_debugger.instantiate();
+	debugger->add_debugger_plugin(tests_debugger);
 
 	// Main editor debug menu.
 	debug_menu = p_debug_menu;
