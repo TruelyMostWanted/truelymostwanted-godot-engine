@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParquetReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a Parquet file record by record, or one column alone.
+	</brief_description>
+	<description>
+		[method open] reads only the end of the file: names, types and places of the columns. After that you jump to any record, or take one column. A record is a [Dictionary]; a missing value is not in it.
+		With [member ParquetOptions.columns] the records hold only these columns, and the others are never unpacked.
+		In memory is one page per column, often 1 MiB, and the list of its different values. A page or list of more than 64 MiB fails with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
+		One reader belongs to one thread at a time. On the web it works the same.
+		[codeblocks]
+		[gdscript]
+		var reader := ParquetReader.open("user://drops.parquet")
+		if reader.is_open():
+		    var levels: PackedInt64Array = reader.read_column_values("level")
+		    reader.seek_record(5000)
+		    var record = reader.read_record()
+		else:
+		    print(reader.get_result().get_error_message())
+		[/gdscript]
+		[csharp]
+		var reader = ParquetReader.Open(path: "user://drops.parquet");
+		if (reader.IsOpen())
+		{
+		    long[] levels = reader.ReadColumnValues(column: "level").AsInt64Array();
+		    reader.SeekRecord(index: 5000);
+		    var record = reader.ReadRecord();
+		}
+		else
+		{
+		    GD.Print(reader.GetResult().GetErrorMessage());
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. What you have read stays valid. There is no invalid input: a second call does nothing.
+			</description>
+		</method>
+		<method name="get_columns" qualifiers="const">
+			<return type="DataLayoutColumn[]" />
+			<description>
+				Returns all columns of the file with name and type, also the ones [member ParquetOptions.columns] leaves out. [member DataLayoutColumn.value_type] is [constant @GlobalScope.TYPE_NIL] for a column the engine cannot read. There is no invalid input: a closed reader gives an empty list.
+			</description>
+		</method>
+		<method name="get_missing_records">
+			<return type="PackedInt64Array" />
+			<param index="0" name="column" type="String" />
+			<param index="1" name="first" type="int" default="0" />
+			<param index="2" name="count" type="int" default="-1" />
+			<description>
+				Returns the numbers of the records that have no value in [param column], counted from 0. Use it with [method read_column_values], where a missing value looks like 0. On invalid input: as in [method read_column_values], and the array is empty. A broken page also prints an error, gives an empty array and stops the reader: ask [method get_result] before you take an empty array as "nothing is missing".
+			</description>
+		</method>
+		<method name="get_record_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of records in the file. There is no invalid input: a closed reader gives 0.
+			</description>
+		</method>
+		<method name="get_record_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of the record that [method read_record] gives next, counted from 0. There is no invalid input.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state as a [DataResult]: [constant @GlobalScope.OK], or the error with record and column, both counted from 1. The record is 0 if the whole column cannot be read. There is no invalid input. The errors are:
+				- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: the file does not exist,
+				- [constant @GlobalScope.ERR_FILE_UNRECOGNIZED]: it is no Parquet file,
+				- [constant @GlobalScope.ERR_FILE_CORRUPT]: it is cut or broken,
+				- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: the list of columns, a page or its list of different values takes more than 64 MiB, or the values do not fit into memory,
+				- [constant @GlobalScope.ERR_UNAVAILABLE]: a column is nested, or uses a type, compression or encoding that is not read. The message names it. Read the others with [member ParquetOptions.columns],
+				- [constant @GlobalScope.ERR_DOES_NOT_EXIST]: [member ParquetOptions.columns] names a column the file does not have.
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the last record, after an error and when the file is closed. There is no invalid input.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the file is open. There is no invalid input.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="ParquetReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Opens a file. Always returns a reader. On invalid input: [method is_open] is [code]false[/code], and [method get_result] has the reason. A column that cannot be read is no reason yet: only reading it is.
+			</description>
+		</method>
+		<method name="read_column_values">
+			<return type="Variant" />
+			<param index="0" name="column" type="String" />
+			<param index="1" name="first" type="int" default="0" />
+			<param index="2" name="count" type="int" default="-1" />
+			<description>
+				Returns the values of one column. [param first] is the first record, [param count] the number of records, below 0 means all the rest. It does not move the place of [method read_record], and it works for every column, also one that [member ParquetOptions.columns] leaves out.
+				An [int] column gives a [PackedInt64Array], [float] a [PackedFloat64Array], [bool] a [PackedByteArray] with 0 and 1, [String] a [PackedStringArray], and [PackedByteArray] an [Array].
+				A missing value is 0, [code]false[/code] or empty, see [method get_missing_records]. On invalid input: a column the file does not have, one that cannot be read, or a [param first] below 0 or past the end prints an error and returns [code]null[/code]. The reader stays usable. A broken page prints an error, returns [code]null[/code] and stops the reader; [method get_result] has the record.
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record as a [Dictionary]. Returns [code]null[/code] at the end. On invalid input, a broken file or a column that cannot be read: [code]null[/code], and [method get_result] has the reason.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns the next records, at most [param count]. On invalid input: a [param count] below 1 gives an empty array.
+			</description>
+		</method>
+		<method name="seek_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Makes record [param index] the next one. The number of records is the end of the file. On invalid input: below 0 or past the end returns [constant @GlobalScope.ERR_PARAMETER_RANGE_ERROR], and the place stays.
+			</description>
+		</method>
+	</methods>
+</class>
