@@ -1,0 +1,73 @@
+/**************************************************************************/
+/*  paint_picture.h                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/io/image.h"
+#include "core/io/resource.h"
+#include "core/variant/typed_array.h"
+#include "scene/resources/paint_layer.h"
+
+// The order of the layers of one picture. It does not change their pixels.
+class PaintPicture : public Resource {
+	GDCLASS(PaintPicture, Resource);
+
+public:
+	static constexpr int MAX_SIZE = 4096;
+	static constexpr int MAX_LAYERS = 16;
+
+private:
+	Vector<Ref<PaintLayer>> layers; // The first one is at the bottom.
+	Vector2i size; // Not saved, it comes from the lowest layer.
+
+	void _connect_layer(const Ref<PaintLayer> &p_layer);
+	void _disconnect_layer(const Ref<PaintLayer> &p_layer);
+	void _layer_changed();
+
+	void _set_layers(const TypedArray<PaintLayer> &p_layers);
+	TypedArray<PaintLayer> _get_layers() const;
+
+protected:
+	static void _bind_methods();
+
+	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
+
+public:
+	static Ref<PaintPicture> create(const Vector2i &p_size, const Color &p_background_color = Color(0, 0, 0, 0));
+	static Ref<PaintPicture> create_from_image(const Ref<Image> &p_image);
+
+	Vector2i get_size() const { return size; }
+	int get_layer_count() const { return layers.size(); }
+	Ref<PaintLayer> get_layer(int p_index) const;
+
+	Ref<PaintLayer> add_layer(const Ref<PaintLayer> &p_layer = Ref<PaintLayer>(), int p_index = -1);
+	void move_layer(int p_from_index, int p_to_index);
+	void remove_layer(int p_index);
+};

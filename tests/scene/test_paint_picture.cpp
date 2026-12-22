@@ -1,0 +1,390 @@
+/**************************************************************************/
+/*  test_paint_picture.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_paint_picture)
+
+#include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
+#include "core/math/math_defs.h"
+#include "scene/resources/paint_layer.h"
+#include "scene/resources/paint_picture.h"
+#include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
+
+namespace TestPaintPicture {
+
+static Ref<PaintLayer> _make_layer(int p_width, int p_height, const Color &p_color) {
+	Ref<Image> image = Image::create_empty(p_width, p_height, false, Image::FORMAT_RGBA8);
+	image->fill(p_color);
+	Ref<PaintLayer> layer;
+	layer.instantiate();
+	layer->set_image(image);
+	return layer;
+}
+
+// The picture of the guide: Shield at the bottom, then Star, then Scratches.
+static Ref<PaintPicture> _make_shield() {
+	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(4, 4), Color(0, 0, 1));
+	picture->get_layer(0)->set_name("Shield");
+	picture->add_layer()->set_name("Star");
+	Ref<PaintLayer> scratches = picture->add_layer(_make_layer(4, 4, Color(1, 0, 0)));
+	scratches->set_name("Scratches");
+	scratches->set_opacity(0.75);
+	return picture;
+}
+
+static String _get_names(const Ref<PaintPicture> &p_picture) {
+	PackedStringArray names;
+	for (int i = 0; i < p_picture->get_layer_count(); i++) {
+		names.push_back(p_picture->get_layer(i)->get_name());
+	}
+	return String(",").join(names);
+}
+
+// What SIGNAL_CHECK expects for one emission.
+static Array _one_emission() {
+	Array result;
+	result.push_back(Array());
+	return result;
+}
+
+TEST_CASE("[PaintPicture] REQ-17: create gives one layer filled with the color") {
+	const Color steel_blue = Color::from_rgba8(70, 130, 180);
+	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(512, 512), steel_blue);
+	REQUIRE(picture.is_valid());
+	CHECK(picture->get_size() == Vector2i(512, 512));
+	REQUIRE(picture->get_layer_count() == 1);
+	const Ref<Image> image = picture->get_layer(0)->get_image();
+	CHECK(image->get_format() == Image::FORMAT_RGBA8);
+	CHECK(image->get_size() == Vector2i(512, 512));
+	CHECK(image->get_pixel(0, 0).is_equal_approx(steel_blue));
+	CHECK(image->get_pixel(511, 511).is_equal_approx(steel_blue));
+
+	picture = PaintPicture::create(Vector2i(3, 2));
+	REQUIRE(picture.is_valid());
+	CHECK(picture->get_size() == Vector2i(3, 2));
+	CHECK_MESSAGE(picture->get_layer(0)->get_image()->get_pixel(2, 1) == Color(0, 0, 0, 0), "Without a color, it is transparent.");
+}
+
+TEST_CASE("[PaintPicture] REQ-24: a picture made with new() has no size and takes no layer") {
+	Ref<PaintPicture> picture;
+	picture.instantiate();
+	CHECK(picture->get_size() == Vector2i(0, 0));
+	CHECK(picture->get_layer_count() == 0);
+	ERR_PRINT_OFF;
+	CHECK(picture->add_layer().is_null());
+	CHECK(picture->add_layer(_make_layer(4, 4, Color(1, 0, 0))).is_null());
+	ERR_PRINT_ON;
+	CHECK(picture->get_layer_count() == 0);
+}
+
+TEST_CASE("[PaintPicture] REQ-25: sides from 1 to 4096 are allowed, all others give null") {
+	CHECK(PaintPicture::create(Vector2i(1, 1)).is_valid());
+	CHECK(PaintPicture::create(Vector2i(4096, 1)).is_valid());
+	CHECK(PaintPicture::create(Vector2i(1, 4096)).is_valid());
+
+	ERR_PRINT_OFF;
+	CHECK(PaintPicture::create(Vector2i(0, 4)).is_null());
+	CHECK(PaintPicture::create(Vector2i(4, -1)).is_null());
+	CHECK(PaintPicture::create(Vector2i(4097, 1)).is_null());
+	CHECK(PaintPicture::create(Vector2i(1, 4097)).is_null());
+	CHECK(PaintPicture::create(Vector2i(4, 4), Color(Math::NaN, 0, 0)).is_null());
+	CHECK(PaintPicture::create(Vector2i(4, 4), Color(0, 0, 0, Math::INF)).is_null());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[PaintPicture] REQ-24: create_from_image copies the pixels and cuts float colors to 8 bits") {
+	Ref<Image> image = Image::create_empty(3, 2, false, Image::FORMAT_RGBAF);
+	image->fill(Color(2, -1, 1, 1));
+	Ref<PaintPicture> picture = PaintPicture::create_from_image(image);
+	REQUIRE(picture.is_valid());
+	CHECK(picture->get_size() == Vector2i(3, 2));
+	REQUIRE(picture->get_layer_count() == 1);
+	CHECK(picture->get_layer(0)->get_image()->get_format() == Image::FORMAT_RGBA8);
+	CHECK(picture->get_layer(0)->get_image()->get_pixel(2, 1) == Color(1, 0, 1, 1));
+	CHECK_MESSAGE(image->get_format() == Image::FORMAT_RGBAF, "The given image does not change.");
+
+	Ref<Image> empty;
+	empty.instantiate();
+	ERR_PRINT_OFF;
+	CHECK(PaintPicture::create_from_image(Ref<Image>()).is_null());
+	CHECK(PaintPicture::create_from_image(empty).is_null());
+	CHECK(PaintPicture::create_from_image(Image::create_empty(4097, 1, false, Image::FORMAT_RGBA8)).is_null());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-13: add_layer puts a layer on top or at an index") {
+	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(4, 4), Color(0, 0, 1));
+	picture->get_layer(0)->set_name("Shield");
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+
+	Ref<PaintLayer> top = picture->add_layer();
+	REQUIRE(top.is_valid());
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	CHECK(picture->get_layer(1) == top);
+	CHECK(top->get_image()->get_size() == Vector2i(4, 4));
+	CHECK(top->get_image()->get_pixel(3, 3) == Color(0, 0, 0, 0));
+	top->set_name("Scratches");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+
+	Ref<PaintLayer> star = _make_layer(4, 4, Color(1, 1, 0));
+	star->set_name("Star");
+	CHECK(picture->add_layer(star, 1) == star);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	CHECK(_get_names(picture) == "Shield,Star,Scratches");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-24: a wrong layer or index changes nothing") {
+	Ref<PaintPicture> picture = _make_shield();
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+	Ref<PaintLayer> without_pixels;
+	without_pixels.instantiate();
+
+	ERR_PRINT_OFF;
+	CHECK(picture->add_layer(_make_layer(4, 5, Color(1, 0, 0))).is_null());
+	CHECK(picture->add_layer(without_pixels).is_null());
+	CHECK(picture->add_layer(picture->get_layer(1)).is_null());
+	CHECK(picture->add_layer(Ref<PaintLayer>(), 4).is_null());
+	CHECK(picture->add_layer(Ref<PaintLayer>(), -2).is_null());
+	CHECK(picture->get_layer(-1).is_null());
+	CHECK(picture->get_layer(3).is_null());
+	picture->move_layer(-1, 0);
+	picture->move_layer(0, 3);
+	picture->remove_layer(-1);
+	picture->remove_layer(3);
+	ERR_PRINT_ON;
+
+	CHECK(_get_names(picture) == "Shield,Star,Scratches");
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-25: the 17th layer is refused") {
+	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(2, 2));
+	for (int i = 1; i < 16; i++) {
+		REQUIRE(picture->add_layer().is_valid());
+	}
+	CHECK(picture->get_layer_count() == 16);
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+	ERR_PRINT_OFF;
+	CHECK(picture->add_layer().is_null());
+	ERR_PRINT_ON;
+	CHECK(picture->get_layer_count() == 16);
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-13: move_layer and remove_layer change the order") {
+	Ref<PaintPicture> picture = _make_shield();
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+
+	picture->move_layer(0, 2);
+	CHECK(_get_names(picture) == "Star,Scratches,Shield");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	picture->move_layer(2, 0);
+	CHECK(_get_names(picture) == "Shield,Star,Scratches");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+
+	const Ref<PaintLayer> star = picture->get_layer(1);
+	picture->remove_layer(1);
+	CHECK(_get_names(picture) == "Shield,Scratches");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	star->set_name("Moon");
+	SIGNAL_CHECK_FALSE("layers_changed");
+
+	picture->remove_layer(0);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	ERR_PRINT_OFF;
+	picture->remove_layer(0);
+	ERR_PRINT_ON;
+	CHECK_MESSAGE(_get_names(picture) == "Scratches", "The last layer stays.");
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-13: name, visibility and opacity of a layer emit layers_changed") {
+	Ref<PaintPicture> picture = _make_shield();
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+	picture->get_layer(1)->set_name("Moon");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	picture->get_layer(1)->set_visible(false);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	picture->get_layer(0)->set_opacity(0.5);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 2, 2), Color(1, 0, 0));
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-2, REQ-22: saved and loaded with all layers") {
+	const Ref<PaintPicture> picture = _make_shield();
+	const String paths[] = { TestUtils::get_temp_path("paint_picture.tres"), TestUtils::get_temp_path("paint_picture.res") };
+	for (const String &path : paths) {
+		REQUIRE(ResourceSaver::save(picture, path) == OK);
+		Ref<PaintPicture> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded->get_size() == Vector2i(4, 4));
+		REQUIRE(_get_names(loaded) == "Shield,Star,Scratches");
+		CHECK(loaded->get_layer(2)->get_opacity() == doctest::Approx(0.75));
+		for (int i = 0; i < 3; i++) {
+			CHECK(loaded->get_layer(i) != picture->get_layer(i));
+			CHECK(loaded->get_layer(i)->get_image()->get_data() == picture->get_layer(i)->get_image()->get_data());
+		}
+
+		SIGNAL_WATCH(loaded.ptr(), "layers_changed");
+		loaded->get_layer(1)->set_visible(false);
+		SIGNAL_CHECK("layers_changed", _one_emission());
+		SIGNAL_UNWATCH(loaded.ptr(), "layers_changed");
+	}
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-24: damaged layers of a file are left out") {
+	const String path = TestUtils::get_temp_path("paint_picture_damaged.tres");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(R"([gd_resource type="PaintPicture" format=3]
+
+[sub_resource type="PaintLayer" id="PaintLayer_empty"]
+resource_name = "Empty"
+
+[sub_resource type="Image" id="Image_shield"]
+data = {
+"data": PackedByteArray(255, 0, 0, 255, 0, 255, 0, 255),
+"format": "RGBA8",
+"height": 1,
+"mipmaps": false,
+"width": 2
+}
+
+[sub_resource type="PaintLayer" id="PaintLayer_shield"]
+resource_name = "Shield"
+image = SubResource("Image_shield")
+
+[sub_resource type="Image" id="Image_small"]
+data = {
+"data": PackedByteArray(255, 0, 0, 255),
+"format": "RGBA8",
+"height": 1,
+"mipmaps": false,
+"width": 1
+}
+
+[sub_resource type="PaintLayer" id="PaintLayer_small"]
+resource_name = "Small"
+image = SubResource("Image_small")
+
+[resource]
+_layers = Array[PaintLayer]([SubResource("PaintLayer_empty"), SubResource("PaintLayer_shield"), SubResource("PaintLayer_small")])
+)");
+	}
+	ERR_PRINT_OFF;
+	Ref<PaintPicture> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	ERR_PRINT_ON;
+	REQUIRE(loaded.is_valid());
+	CHECK(_get_names(loaded) == "Shield");
+	CHECK(loaded->get_size() == Vector2i(2, 1));
+	REQUIRE(loaded->get_layer_count() == 1);
+	CHECK(loaded->get_layer(0)->get_image()->get_pixel(1, 0) == Color(0, 1, 0));
+}
+
+TEST_CASE("[PaintPicture] REQ-25: layers of a file beyond the 16th are left out") {
+	TypedArray<PaintLayer> layers;
+	for (int i = 0; i < 17; i++) {
+		layers.push_back(_make_layer(2, 2, Color(1, 0, 0)));
+	}
+	Ref<PaintPicture> picture;
+	picture.instantiate();
+	ERR_PRINT_OFF;
+	picture->set("_layers", layers);
+	ERR_PRINT_ON;
+	REQUIRE(picture->get_layer_count() == 16);
+	CHECK(picture->get_layer(15) == Ref<PaintLayer>(layers[15]));
+}
+
+TEST_CASE("[PaintPicture] REQ-24, REQ-25: missing, repeated and too large layers of _layers are left out") {
+	const Ref<PaintLayer> too_wide = _make_layer(4097, 1, Color(1, 0, 0));
+	const Ref<PaintLayer> shield = _make_layer(2, 1, Color(0, 1, 0));
+	const Ref<PaintLayer> star = _make_layer(2, 1, Color(1, 1, 0));
+	TypedArray<PaintLayer> layers;
+	layers.push_back(too_wide); // The lowest one, so the next valid layer gives the size.
+	layers.push_back(Ref<PaintLayer>());
+	layers.push_back(shield);
+	layers.push_back(shield);
+	layers.push_back(star);
+
+	Ref<PaintPicture> picture;
+	picture.instantiate();
+	ERR_PRINT_OFF;
+	picture->set("_layers", layers);
+	ERR_PRINT_ON;
+	CHECK(picture->get_size() == Vector2i(2, 1));
+	REQUIRE(picture->get_layer_count() == 2);
+	CHECK(picture->get_layer(0) == shield);
+	CHECK(picture->get_layer(1) == star);
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-22: duplicate(true) copies the pixels, also of layers in own files") {
+	const String path = TestUtils::get_temp_path("paint_picture_layer.res");
+	REQUIRE(ResourceSaver::save(_make_layer(4, 4, Color(1, 1, 0)), path) == OK);
+	Ref<PaintLayer> from_file = ResourceLoader::load(path);
+	REQUIRE(from_file.is_valid());
+	REQUIRE_FALSE(from_file->is_built_in());
+	from_file->set_name("From file");
+
+	Ref<PaintPicture> picture = _make_shield();
+	REQUIRE(picture->add_layer(from_file) == from_file);
+	Ref<PaintPicture> copy = picture->duplicate(true);
+	REQUIRE(copy.is_valid());
+	CHECK(copy->get_size() == Vector2i(4, 4));
+	REQUIRE(_get_names(copy) == "Shield,Star,Scratches,From file");
+	CHECK(copy->get_layer(2)->get_opacity() == doctest::Approx(0.75));
+	for (int i = 0; i < 4; i++) {
+		const PackedByteArray before = picture->get_layer(i)->get_image()->get_data();
+		CHECK(copy->get_layer(i) != picture->get_layer(i));
+		CHECK(copy->get_layer(i)->get_image()->get_data() == before);
+		copy->get_layer(i)->fill_rectangle(Rect2i(0, 0, 4, 4), Color(0, 1, 0));
+		CHECK_MESSAGE(picture->get_layer(i)->get_image()->get_data() == before, "Painting on the copy does not change the original.");
+	}
+
+	SIGNAL_WATCH(copy.ptr(), "layers_changed");
+	from_file->set_visible(false);
+	SIGNAL_CHECK_FALSE("layers_changed");
+	copy->get_layer(3)->set_visible(false);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	SIGNAL_UNWATCH(copy.ptr(), "layers_changed");
+}
+
+} // namespace TestPaintPicture

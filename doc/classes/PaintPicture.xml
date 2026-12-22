@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintPicture" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A picture made of layers.
+	</brief_description>
+	<description>
+		Keeps the [PaintLayer]s of a picture in their order. Layer 0 is at the bottom, the last one covers the others. Every layer is as large as the picture, and the size is set once by [method create] or [method create_from_image].
+		Every layer needs width x height x 4 bytes of memory. 1024 x 1024 pixels with 4 layers need 16 MiB. Stay below that on the web and on phones.
+		[method Resource.duplicate] with [code]deep[/code] set to [code]true[/code] copies the pixels of all layers, also of layers saved in their own files. Use it so that the player can cancel.
+		[ResourceSaver] saves the picture with its layers. A [code].res[/code] file is much smaller than a [code].tres[/code] file. When a damaged file is loaded, a layer without pixels, of another size than the lowest one, or beyond the 16th is left out, with an error in the console.
+		It works without graphics. Change a picture from one thread at a time.
+		[codeblocks]
+		[gdscript]
+		var picture := PaintPicture.create(Vector2i(512, 512), Color.STEEL_BLUE)
+		var scratches := picture.add_layer()
+		scratches.resource_name = "Scratches"
+		ResourceSaver.save(picture, "user://shield.res")
+		[/gdscript]
+		[csharp]
+		var picture = PaintPicture.Create(size: new Vector2I(x: 512, y: 512), backgroundColor: Colors.SteelBlue);
+		PaintLayer scratches = picture.AddLayer();
+		scratches.ResourceName = "Scratches";
+		ResourceSaver.Save(resource: picture, path: "user://shield.res");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_layer">
+			<return type="PaintLayer" />
+			<param index="0" name="layer" type="PaintLayer" default="null" />
+			<param index="1" name="index" type="int" default="-1" />
+			<description>
+				Adds a layer and returns it. Without a [param layer], it creates an empty one. An [param index] of [code]-1[/code] puts it on top.
+				A full picture, a layer of another size, a layer that is already in the picture, or a wrong index gives an error in the console, changes nothing and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="create" qualifiers="static">
+			<return type="PaintPicture" />
+			<param index="0" name="size" type="Vector2i" />
+			<param index="1" name="background_color" type="Color" default="Color(0, 0, 0, 0)" />
+			<description>
+				Creates a picture with one layer, filled with [param background_color]. Without a color, it is transparent. A side below 1 or above [constant MAX_SIZE], or a color with [constant @GDScript.NAN] or [constant @GDScript.INF], gives an error in the console and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="create_from_image" qualifiers="static">
+			<return type="PaintPicture" />
+			<param index="0" name="image" type="Image" />
+			<description>
+				Creates a picture as large as [param image], with a copy of it as the only layer. Compressed images are unpacked, float colors are cut to 8 bits. An empty image, or one larger than [constant MAX_SIZE], gives an error in the console and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="get_layer" qualifiers="const">
+			<return type="PaintLayer" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns a layer. A wrong [param index] gives an error in the console and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="get_layer_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of layers.
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns the width and height in pixels. It is [code](0, 0)[/code] for a picture made with [code]new()[/code], which has no layer.
+			</description>
+		</method>
+		<method name="move_layer">
+			<return type="void" />
+			<param index="0" name="from_index" type="int" />
+			<param index="1" name="to_index" type="int" />
+			<description>
+				Moves a layer to another place. A wrong index gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="remove_layer">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes a layer. A wrong [param index], or the last layer that is left, gives an error in the console and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="layers_changed">
+			<description>
+				Emitted when a layer was added, removed or moved, or when its name, visibility or opacity changed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="MAX_SIZE" value="4096">
+			Largest width and height in pixels.
+		</constant>
+		<constant name="MAX_LAYERS" value="16">
+			Most layers of one picture.
+		</constant>
+	</constants>
+</class>
