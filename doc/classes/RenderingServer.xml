@@ -465,7 +465,7 @@
 			<param index="0" name="item" type="RID" />
 			<description>
 				Opens a batch for the canvas item [param item]. Shapes that are added to it are collected until [method canvas_item_batch_end] and then drawn together, with fewer draw calls. The picture stays the same, and what is added later lies on top.
-				Filled rectangles, circles, ellipses, polygons, triangle arrays, and primitives with 3 or 4 points join if they have no texture, no bones and no antialiasing. Everything else is drawn on its own, in order, and the shapes after it start a new draw call. [method canvas_item_add_set_transform] works for each shape, without a new draw call.
+				Rectangles, circles, ellipses, polygons, triangle arrays, primitives with 3 or 4 points, and lines, multilines and polylines with a width join if they have no texture and no bones, also with antialiasing. Thin lines (a negative width, or primitives with 2 points) join each other, but not the other shapes. Everything else is drawn on its own, in order, and the shapes after it start a new draw call. [method canvas_item_add_set_transform] works for each shape, without a new draw call.
 				Each canvas item has its own batch. A batch can be opened inside an open one, each start needs its own end.
 				[codeblock]
 				var item = RenderingServer.canvas_item_create()
