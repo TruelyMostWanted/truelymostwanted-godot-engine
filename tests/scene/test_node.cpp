@@ -47,6 +47,12 @@ TEST_FORCE_LINK(test_node)
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "core/input/input_event.h"
+#include "editor/inspector/editor_properties.h"
+#include "scene/gui/popup_menu.h"
+#endif // TOOLS_ENABLED
+
 namespace TestNode {
 
 class TestNode : public Node {
@@ -1365,5 +1371,209 @@ TEST_CASE("[SceneTree][Node][NodeTags] Scenes and copies") {
 	CHECK(scope.messages.is_empty());
 	memdelete(root);
 }
+
+#ifdef TOOLS_ENABLED
+// The layer grid of the inspector for one number, every change goes to the edited object.
+// The object is not a Node: for nodes, `EditorProperty` asks the EditorNode, which does not exist here.
+struct LayerGridScope {
+	Object *object = memnew(Object);
+	const StringName property = "metadata/value";
+	EditorProperty *editor = nullptr;
+	EditorPropertyLayersGrid *grid = nullptr;
+
+	static void on_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing, Object *p_object, EditorProperty *p_editor) {
+		p_object->set(p_property, p_value);
+		p_editor->update_property();
+	}
+
+	int64_t get_value() const {
+		return object->get(property);
+	}
+
+	void set_value(int64_t p_value) {
+		object->set(property, p_value);
+		editor->update_property();
+	}
+
+	// Finds a square by its tooltip, as the mouse does. Negative if it is not drawn.
+	Point2 find_square(int p_square) const {
+		const String tooltip = p_square <= grid->tooltips.size() ? grid->tooltips[p_square - 1] : String();
+		for (int y = 0; y < grid->get_size().y && !tooltip.is_empty(); y += 4) {
+			for (int x = 0; x < grid->get_size().x; x += 4) {
+				if (grid->get_tooltip(Point2(x, y)) == tooltip) {
+					return Point2(x, y);
+				}
+			}
+		}
+		return Point2(-1, -1);
+	}
+
+	void send_button(int p_square, bool p_pressed, bool p_solo = false) {
+		const Point2 position = find_square(p_square);
+		REQUIRE(position.x >= 0);
+		Ref<InputEventMouseButton> event;
+		event.instantiate();
+		event->set_button_index(MouseButton::LEFT);
+		event->set_pressed(p_pressed);
+		event->set_position(position);
+		if (p_solo) {
+			event->set_command_or_control_autoremap(true);
+		}
+		grid->gui_input(event);
+	}
+
+	void click(int p_square, bool p_solo = false) {
+		send_button(p_square, true, p_solo);
+		send_button(p_square, false, p_solo);
+	}
+
+	void drag(int p_from, int p_to) {
+		send_button(p_from, true);
+		Ref<InputEventMouseMotion> event;
+		event.instantiate();
+		event->set_position(find_square(p_to));
+		grid->gui_input(event);
+		send_button(p_to, false);
+	}
+
+	PopupMenu *get_menu() const {
+		for (int i = 0; i < editor->get_child_count(); i++) {
+			PopupMenu *menu = Object::cast_to<PopupMenu>(editor->get_child(i));
+			if (menu) {
+				return menu;
+			}
+		}
+		return nullptr;
+	}
+
+	LayerGridScope(PropertyHint p_hint, int64_t p_value = 0) {
+		object->set(property, p_value);
+		editor = EditorInspectorDefaultPlugin::get_editor_for_property(object, Variant::INT, property, p_hint, "", PROPERTY_USAGE_DEFAULT);
+		REQUIRE(Object::cast_to<EditorPropertyLayers>(editor));
+		editor->set_object_and_property(object, property);
+		editor->connect("property_changed", callable_mp_static(&LayerGridScope::on_changed).bind(object, editor));
+		SceneTree::get_singleton()->get_root()->add_child(editor);
+		editor->set_size(Size2(3000, 200)); // Wide enough for all squares in one row.
+		editor->update_property();
+		const TypedArray<Node> grids = editor->find_children("*", "EditorPropertyLayersGrid", true, false);
+		REQUIRE(grids.size() == 1);
+		grid = Object::cast_to<EditorPropertyLayersGrid>(grids[0]);
+		MessageQueue::get_singleton()->flush();
+		grid->queue_redraw();
+		MessageQueue::get_singleton()->flush();
+	}
+
+	~LayerGridScope() {
+		memdelete(editor);
+		memdelete(object);
+	}
+};
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 squares") {
+	NodeTagsScope scope;
+	scope.set_name(40, "ally");
+	LayerGridScope tags(PROPERTY_HINT_LAYERS_NODE_TAGS);
+
+	SUBCASE("Squares and tooltips") {
+		CHECK(tags.grid->layer_count == 64);
+		CHECK(tags.grid->layer_group_size == 4);
+		for (int i = 1; i <= 64; i++) {
+			CHECK(tags.find_square(i).x >= 0);
+		}
+		CHECK(tags.grid->tooltips[3] == "boss\n" + vformat(TTR("Bit %d, value %d"), 3, 8));
+		CHECK(tags.grid->tooltips[8] == vformat(TTR("Layer %d"), 9) + "\n" + vformat(TTR("Bit %d, value %d"), 8, 256));
+		CHECK(tags.grid->tooltips[39] == "ally\n" + vformat(TTR("Bit %d, value %d"), 39, int64_t(549755813888)));
+		CHECK(tags.grid->tooltips[63].contains("-9223372036854775808"));
+	}
+
+	SUBCASE("REQ-3: A click sets one tag and removes it again") {
+		tags.click(4);
+		CHECK(tags.get_value() == 8);
+		tags.click(40);
+		CHECK(tags.get_value() == 549755813896);
+		tags.click(64);
+		CHECK(uint64_t(tags.get_value()) == (NODE_TAG_64 | (uint64_t(1) << 39) | 8));
+		tags.click(40);
+		tags.click(4);
+		CHECK(tags.get_value() == INT64_MIN);
+	}
+
+	SUBCASE("REQ-3: A drag sets and removes several tags") {
+		tags.drag(32, 33);
+		CHECK(tags.get_value() == 6442450944);
+		tags.drag(33, 32);
+		CHECK(tags.get_value() == 0);
+	}
+
+	SUBCASE("Solo mode") {
+		tags.set_value(15);
+		tags.click(40, true);
+		CHECK(tags.get_value() == 549755813888);
+		tags.click(40, true);
+		CHECK(uint64_t(tags.get_value()) == ~(uint64_t(1) << 39));
+	}
+
+	SUBCASE("The menu lists the tags with a name and changes them") {
+		tags.set_value(549755813896);
+		PopupMenu *menu = tags.get_menu();
+		REQUIRE(menu);
+		const TypedArray<Node> buttons = tags.editor->find_children("*", "TextureButton", true, false);
+		REQUIRE(buttons.size() == 1);
+		Object::cast_to<Node>(buttons[0])->emit_signal("pressed");
+
+		REQUIRE(menu->get_item_count() == 7);
+		PackedStringArray names;
+		PackedInt32Array checked;
+		for (int i = 0; i < 5; i++) {
+			names.push_back(menu->get_item_text(i));
+			checked.push_back(menu->is_item_checked(i));
+		}
+		CHECK(names == PackedStringArray({ "enemy", "flying", "burning", "boss", "ally" }));
+		CHECK(checked == PackedInt32Array({ 0, 0, 0, 1, 1 }));
+		CHECK(menu->is_item_separator(5));
+		CHECK(menu->get_item_text(6) == TTR("Edit Layer Names"));
+
+		menu->emit_signal("id_pressed", 39);
+		CHECK(tags.get_value() == 8);
+		CHECK_FALSE(menu->is_item_checked(4));
+		menu->hide();
+	}
+
+	SUBCASE("REQ-2, REQ-16: A new name shows at once, the tag stays") {
+		tags.click(40);
+		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(40), "friend");
+		MessageQueue::get_singleton()->flush();
+		CHECK(tags.grid->tooltips[39].begins_with("friend\n"));
+		CHECK(tags.get_value() == 549755813888);
+	}
+
+	SUBCASE("Read-only") {
+		tags.editor->set_read_only(true);
+		tags.click(40);
+		CHECK(tags.get_value() == 0);
+	}
+
+	CHECK(scope.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] Collision layers keep their 32 squares and 32 bits") {
+	NodeTagsScope scope;
+	LayerGridScope layers(PROPERTY_HINT_LAYERS_2D_PHYSICS, -1);
+	CHECK(layers.grid->layer_count == 32);
+	CHECK(layers.grid->tooltips.size() == 32);
+	CHECK(layers.find_square(32).x >= 0);
+
+	// A field with -1 has all 32 layers, a click writes 32 bits.
+	layers.click(1);
+	CHECK(layers.get_value() == 4294967294);
+
+	// Solo mode, then all others.
+	layers.click(32, true);
+	CHECK(layers.get_value() == 2147483648);
+	layers.click(32, true);
+	CHECK(layers.get_value() == 2147483647);
+	CHECK(scope.messages.is_empty());
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestNode
