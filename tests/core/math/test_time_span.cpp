@@ -33,6 +33,8 @@
 TEST_FORCE_LINK(test_time_span)
 
 #include "core/math/time_span.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/variant_internal.h"
 #include "tests/test_tools.h"
 
 namespace TestTimeSpan {
@@ -294,6 +296,251 @@ TEST_CASE("[TimeSpan] REQ-12, REQ-13, REQ-17: own format") {
 		INFO(format);
 		CHECK_ERROR(TimeSpan::from_hours(4).format(format), String("04:00:00"));
 	}
+}
+
+// Everything below goes through `Variant`, the way scripts and extensions use a TimeSpan.
+
+static Variant construct_span(const Array &p_arguments) {
+	LocalVector<const Variant *> pointers;
+	for (int i = 0; i < p_arguments.size(); i++) {
+		pointers.push_back(&p_arguments[i]);
+	}
+	Variant result;
+	Callable::CallError error;
+	Variant::construct(Variant::TIME_SPAN, result, pointers.ptr(), pointers.size(), error);
+	CHECK(error.error == Callable::CallError::CALL_OK);
+	return result;
+}
+
+static Variant call_static(const StringName &p_method, const Variant &p_argument) {
+	const Variant *arguments[] = { &p_argument };
+	Variant result;
+	Callable::CallError error;
+	Variant::call_static(Variant::TIME_SPAN, p_method, arguments, 1, result, error);
+	CHECK(error.error == Callable::CallError::CALL_OK);
+	return result;
+}
+
+static Variant get_part(const Variant &p_span, const StringName &p_member) {
+	bool valid = false;
+	const Variant result = p_span.get_named(p_member, valid);
+	CHECK(valid);
+	return result;
+}
+
+static bool set_part(Variant &r_span, const StringName &p_member, const Variant &p_value) {
+	bool valid = false;
+	r_span.set_named(p_member, p_value, valid);
+	return valid;
+}
+
+static Variant evaluate(Variant::Operator p_operator, const Variant &p_left, const Variant &p_right) {
+	Variant result;
+	bool valid = false;
+	Variant::evaluate(p_operator, p_left, p_right, result, valid);
+	CHECK(valid);
+	return result;
+}
+
+TEST_CASE("[TimeSpan] Variant: type, copy, text, zero and hash") {
+	const Variant hour = TimeSpan::from_hours(1);
+	CHECK(hour.get_type() == Variant::TIME_SPAN);
+	CHECK(Variant::get_type_name(Variant::TIME_SPAN) == "TimeSpan");
+	CHECK(Variant::get_type_by_name("TimeSpan") == Variant::TIME_SPAN);
+	CHECK(hour.operator TimeSpan() == TimeSpan::from_hours(1));
+	CHECK(Variant(5).operator TimeSpan() == TimeSpan());
+	CHECK(VariantInternal::get_opaque_pointer(&hour) == VariantInternal::get_time_span(&hour));
+
+	Variant copy;
+	copy = hour; // From another type.
+	CHECK(copy.operator TimeSpan() == TimeSpan::from_hours(1));
+	copy = Variant(TimeSpan::from_hours(2)); // Over another TimeSpan.
+	CHECK(copy.operator TimeSpan() == TimeSpan::from_hours(2));
+	CHECK(hour.operator TimeSpan() == TimeSpan::from_hours(1));
+	CHECK(Variant(hour).operator TimeSpan() == TimeSpan::from_hours(1));
+
+	CHECK(hour.stringify() == "01:00:00");
+	CHECK(String(Variant(span_of(2400))) == "00:00:00.002400");
+	CHECK(evaluate(Variant::OP_MODULE, "%s left", hour) == Variant("01:00:00 left"));
+
+	CHECK(Variant(TimeSpan()).is_zero());
+	CHECK_FALSE(Variant(TimeSpan()).booleanize());
+	CHECK_FALSE(hour.is_zero());
+	CHECK(hour.booleanize());
+	CHECK(Variant(span_of(-1)).booleanize());
+	copy.zero();
+	CHECK(copy.get_type() == Variant::TIME_SPAN);
+	CHECK(copy.is_zero());
+
+	CHECK(hour.hash() == Variant(TimeSpan::from_minutes(60)).hash());
+	CHECK(hour.hash() != Variant(TimeSpan::from_hours(2)).hash());
+	CHECK(hour.hash() != 0);
+	CHECK(hour.hash_compare(TimeSpan::from_minutes(60)));
+	CHECK_FALSE(hour.hash_compare(TimeSpan::from_hours(2)));
+}
+
+TEST_CASE("[TimeSpan] Variant: typeof(), type_string() and type_convert()") {
+	const Variant hour = TimeSpan::from_hours(1);
+	const Variant type = Variant::TIME_SPAN;
+	const Variant *arguments[] = { &hour, &type };
+	Variant result;
+	Callable::CallError error;
+	Variant::call_utility_function("typeof", &result, arguments, 1, error);
+	CHECK(result == Variant(Variant::TIME_SPAN));
+	Variant::call_utility_function("type_string", &result, arguments + 1, 1, error);
+	CHECK(result == Variant("TimeSpan"));
+	Variant::call_utility_function("type_convert", &result, arguments, 2, error);
+	CHECK(result == hour);
+}
+
+TEST_CASE("[TimeSpan] Variant: REQ-1: constructors and from_ methods") {
+	ErrorDetector errors;
+	CHECK(Variant::get_constructor_count(Variant::TIME_SPAN) == 3);
+	CHECK(construct_span(Array()) == Variant(TimeSpan()));
+	CHECK(construct_span({ TimeSpan::from_hours(4) }) == Variant(TimeSpan::from_hours(4)));
+	CHECK(construct_span({ 0, 1, 30, 0, 0 }) == Variant(TimeSpan::from_minutes(90)));
+	CHECK(construct_span({ 2, 3, 5, 7, 42.5 }) == Variant(TimeSpan(2, 3, 5, 7, 42.5)));
+
+	CHECK(call_static("from_days", 1.5) == Variant(TimeSpan::from_hours(36)));
+	CHECK(call_static("from_hours", 4) == Variant(TimeSpan::from_hours(4)));
+	CHECK(call_static("from_minutes", 90) == Variant(TimeSpan::from_minutes(90)));
+	CHECK(call_static("from_seconds", 0.5) == Variant(span_of(500000)));
+	CHECK(call_static("from_milliseconds", 2.4) == Variant(span_of(2400)));
+	CHECK(call_static("from_microseconds", 2400) == Variant(span_of(2400)));
+	CHECK(call_static("from_text", "2.03:30:00") == Variant(TimeSpan(2, 3, 30, 0, 0)));
+	CHECK_FALSE(errors.has_error);
+	CHECK_ERROR(call_static("from_minutes", Math::NaN), Variant(TimeSpan()));
+}
+
+TEST_CASE("[TimeSpan] Variant: REQ-2, REQ-3, REQ-4: operators") {
+	const Variant hour = TimeSpan::from_hours(1);
+	const Variant minutes = TimeSpan::from_minutes(30);
+	const Variant late = TimeSpan::from_hours(-2);
+	CHECK(evaluate(Variant::OP_ADD, hour, minutes) == Variant(TimeSpan::from_minutes(90)));
+	CHECK(evaluate(Variant::OP_SUBTRACT, hour, TimeSpan::from_hours(3)) == late);
+	CHECK(evaluate(Variant::OP_NEGATE, TimeSpan::from_hours(2), Variant()) == late);
+	CHECK(evaluate(Variant::OP_EQUAL, hour, TimeSpan::from_minutes(60)) == Variant(true));
+	CHECK(evaluate(Variant::OP_NOT_EQUAL, hour, minutes) == Variant(true));
+	CHECK(evaluate(Variant::OP_LESS, late, TimeSpan()) == Variant(true));
+	CHECK(evaluate(Variant::OP_LESS_EQUAL, hour, minutes) == Variant(false));
+	CHECK(evaluate(Variant::OP_GREATER, hour, minutes) == Variant(true));
+	CHECK(evaluate(Variant::OP_GREATER_EQUAL, late, hour) == Variant(false));
+	CHECK(evaluate(Variant::OP_NOT, TimeSpan(), Variant()) == Variant(true));
+	CHECK(evaluate(Variant::OP_NOT, hour, Variant()) == Variant(false));
+
+	// Without an error, as the class page says.
+	CHECK(evaluate(Variant::OP_EQUAL, hour, Variant()) == Variant(false));
+	CHECK(evaluate(Variant::OP_EQUAL, Variant(), hour) == Variant(false));
+	CHECK(evaluate(Variant::OP_NOT_EQUAL, hour, Variant()) == Variant(true));
+	CHECK(evaluate(Variant::OP_NOT_EQUAL, Variant(), hour) == Variant(true));
+
+	// The result may be written over an operand: `span += minutes`.
+	Variant span = hour;
+	bool valid = false;
+	Variant::evaluate(Variant::OP_ADD, span, minutes, span, valid);
+	CHECK(valid);
+	CHECK(span == Variant(TimeSpan::from_minutes(90)));
+
+	// A loose number has no unit.
+	Variant result;
+	Variant::evaluate(Variant::OP_ADD, hour, 5, result, valid);
+	CHECK_FALSE(valid);
+}
+
+TEST_CASE("[TimeSpan] Variant: REQ-5, REQ-6: members") {
+	const Variant span = TimeSpan(2, 3, 30, 15, 2.4);
+	CHECK(get_part(span, "days") == Variant(2));
+	CHECK(get_part(span, "hours") == Variant(3));
+	CHECK(get_part(span, "minutes") == Variant(30));
+	CHECK(get_part(span, "seconds") == Variant(15));
+	CHECK(get_part(span, "milliseconds") == Variant(2));
+	CHECK(get_part(span, "microseconds") == Variant(400));
+	const Variant minutes = TimeSpan::from_minutes(90);
+	CHECK(get_part(TimeSpan::from_hours(36), "total_days") == Variant(1.5));
+	CHECK(get_part(minutes, "total_hours") == Variant(1.5));
+	CHECK(get_part(minutes, "total_minutes") == Variant(90.0));
+	CHECK(get_part(minutes, "total_seconds") == Variant(5400.0));
+	CHECK(get_part(span_of(2400), "total_milliseconds") == Variant(2.4));
+	CHECK(get_part(span_of(2400), "total_microseconds") == Variant(2400));
+	CHECK(Variant::get_member_count(Variant::TIME_SPAN) == 12);
+}
+
+TEST_CASE("[TimeSpan] Variant: REQ-32: set a part, a total_ member is read-only") {
+	Variant span = TimeSpan::from_minutes(70);
+	CHECK(set_part(span, "minutes", 90));
+	CHECK(span == Variant(TimeSpan::from_minutes(150)));
+	CHECK(set_part(span, "hours", 1.5)); // The fraction is cut off.
+	CHECK(span == Variant(TimeSpan::from_minutes(90)));
+	CHECK_FALSE(set_part(span, "hours", "4"));
+	CHECK(span == Variant(TimeSpan::from_minutes(90)));
+	CHECK_ERROR(set_part(span, "hours", Math::NaN), true);
+	CHECK(span == Variant(TimeSpan::from_minutes(90)));
+
+	for (const char *member : { "total_days", "total_hours", "total_minutes", "total_seconds", "total_milliseconds", "total_microseconds" }) {
+		INFO(member);
+		const bool whole = Variant::get_member_type(Variant::TIME_SPAN, member) == Variant::INT;
+		const Variant value = whole ? Variant(5) : Variant(5.0);
+		CHECK_ERROR(set_part(span, member, value), true);
+
+		ErrorDetector validated;
+		ERR_PRINT_OFF;
+		Variant::get_member_validated_setter(Variant::TIME_SPAN, member)(&span, &value);
+		ERR_PRINT_ON;
+		CHECK(validated.has_error);
+
+		ErrorDetector pointer;
+		ERR_PRINT_OFF;
+		Variant::get_member_ptr_setter(Variant::TIME_SPAN, member)(VariantInternal::get_opaque_pointer(&span), VariantInternal::get_opaque_pointer(&value));
+		ERR_PRINT_ON;
+		CHECK(pointer.has_error);
+		CHECK(span == Variant(TimeSpan::from_minutes(90)));
+	}
+}
+
+TEST_CASE("[TimeSpan] Variant: REQ-7: methods") {
+	Variant span = TimeSpan::from_minutes(90);
+	CHECK(span.call("to_text") == Variant("01:30:00"));
+	CHECK(span.call("format", "h' h 'mm' min'") == Variant("1 h 30 min"));
+
+	const struct {
+		const char *unit;
+		int64_t microseconds;
+	} units[] = { { "days", DAY }, { "hours", HOUR }, { "minutes", MINUTE }, { "seconds", SECOND }, { "milliseconds", 1000 }, { "microseconds", 1 } };
+	for (const auto &unit : units) {
+		INFO(unit.unit);
+		for (const char *verb : { "add_", "subtract_" }) {
+			const String method = String(verb) + unit.unit;
+			const bool add = method.begins_with("add_");
+			span = TimeSpan::from_minutes(90);
+			CHECK(span.call(method, 2) == Variant());
+			CHECK(span == Variant(span_of(90 * MINUTE + (add ? 2 : -2) * unit.microseconds)));
+			CHECK_FALSE(Variant::is_builtin_method_const(Variant::TIME_SPAN, method));
+			CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, method, 0) == unit.unit);
+		}
+		const String create = String("from_") + unit.unit;
+		CHECK(Variant::is_builtin_method_static(Variant::TIME_SPAN, create));
+		CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, create, 0) == unit.unit);
+	}
+	CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, "from_text", 0) == "text");
+	CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, "format", 0) == "format");
+	CHECK(Variant::get_builtin_method_count(Variant::TIME_SPAN) == 21);
+}
+
+TEST_CASE("[TimeSpan] Variant: Dictionary and Array") {
+	Dictionary prices;
+	prices[TimeSpan::from_hours(1)] = 10;
+	prices[TimeSpan::from_minutes(60)] = 20;
+	prices[TimeSpan::from_hours(2)] = 30;
+	CHECK(prices.size() == 2);
+	CHECK(prices[TimeSpan::from_hours(1)] == Variant(20));
+	CHECK(evaluate(Variant::OP_IN, TimeSpan::from_minutes(120), prices) == Variant(true));
+	CHECK(evaluate(Variant::OP_IN, TimeSpan::from_hours(3), prices) == Variant(false));
+
+	Array spans = { TimeSpan::from_hours(2), TimeSpan::from_hours(-1), TimeSpan::from_minutes(5) };
+	CHECK(evaluate(Variant::OP_IN, TimeSpan::from_minutes(120), spans) == Variant(true));
+	CHECK(evaluate(Variant::OP_IN, TimeSpan::from_hours(3), spans) == Variant(false));
+	spans.sort();
+	CHECK(spans == Array({ TimeSpan::from_hours(-1), TimeSpan::from_minutes(5), TimeSpan::from_hours(2) }));
 }
 
 } // namespace TestTimeSpan
