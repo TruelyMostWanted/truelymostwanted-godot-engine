@@ -451,6 +451,33 @@
 				Attaches a skeleton to the [CanvasItem]. Removes the previous skeleton.
 			</description>
 		</method>
+		<method name="canvas_item_batch_end">
+			<return type="void" />
+			<param index="0" name="item" type="RID" />
+			<description>
+				Closes the batch that was opened with [method canvas_item_batch_start] and sends the collected shapes. If batches are open inside each other, only the last end sends them.
+				If the batch is never closed, the collected shapes stay invisible. [method canvas_item_clear] and [method free_rid] throw an open batch away.
+				Prints an error if [param item] has no open batch.
+			</description>
+		</method>
+		<method name="canvas_item_batch_start">
+			<return type="void" />
+			<param index="0" name="item" type="RID" />
+			<description>
+				Opens a batch for the canvas item [param item]. Shapes that are added to it are collected until [method canvas_item_batch_end] and then drawn together, with fewer draw calls. The picture stays the same, and what is added later lies on top.
+				Filled rectangles, circles, ellipses, polygons, triangle arrays, and primitives with 3 or 4 points join if they have no texture, no bones and no antialiasing. Everything else is drawn on its own, in order, and the shapes after it start a new draw call. [method canvas_item_add_set_transform] works for each shape, without a new draw call.
+				Each canvas item has its own batch. A batch can be opened inside an open one, each start needs its own end.
+				[codeblock]
+				var item = RenderingServer.canvas_item_create()
+				RenderingServer.canvas_item_set_parent(item, get_canvas_item())
+				RenderingServer.canvas_item_batch_start(item)
+				for x in 500:
+					RenderingServer.canvas_item_add_circle(item, Vector2(x * 24.0, 0.0), 6.0, Color.GOLD)
+				RenderingServer.canvas_item_batch_end(item)
+				[/codeblock]
+				[b]Note:[/b] In a shader, [code]VERTEX_ID[/code] counts through the whole batch, and [code]VERTEX[/code] already contains the transform of [method canvas_item_add_set_transform].
+			</description>
+		</method>
 		<method name="canvas_item_clear">
 			<return type="void" />
 			<param index="0" name="item" type="RID" />
