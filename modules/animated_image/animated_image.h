@@ -80,6 +80,7 @@ private:
 	enum Format : uint8_t {
 		FORMAT_NONE,
 		FORMAT_GIF,
+		FORMAT_PNG,
 	};
 
 	PackedByteArray data;

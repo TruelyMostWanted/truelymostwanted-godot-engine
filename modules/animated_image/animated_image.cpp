@@ -31,6 +31,7 @@
 #include "animated_image.h"
 
 #include "animated_image_gif_reader.h"
+#include "animated_image_png_reader.h"
 
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
@@ -47,6 +48,9 @@ Error AnimatedImage::_read_data(const PackedByteArray &p_data, const String &p_n
 	if (AnimatedImageGIFReader::is_gif(p_data.ptr(), p_data.size())) {
 		new_format = FORMAT_GIF;
 		error = AnimatedImageGIFReader::read_frames(p_data, new_frames, new_size, new_loop_count);
+	} else if (AnimatedImagePNGReader::is_png(p_data.ptr(), p_data.size())) {
+		new_format = FORMAT_PNG;
+		error = AnimatedImagePNGReader::read_frames(p_data, new_frames, new_size, new_loop_count);
 	}
 
 	ERR_FAIL_COND_V_MSG(error == ERR_OUT_OF_MEMORY, error, vformat("AnimatedImage: the picture has %d x %d px. At most %d x %d px are possible.", new_size.x, new_size.y, AnimatedImageFrame::MAX_SIDE, AnimatedImageFrame::MAX_SIDE));
@@ -176,6 +180,8 @@ Error AnimatedImage::read_next_frame(Cursor &r_cursor) const {
 	Error error = ERR_FILE_UNRECOGNIZED;
 	if (file_format == FORMAT_GIF) {
 		error = AnimatedImageGIFReader::read_frame_pixels(file_data, frame, rgba);
+	} else if (file_format == FORMAT_PNG) {
+		error = AnimatedImagePNGReader::read_frame_pixels(file_data, frame, rgba);
 	}
 	if (error != OK) {
 		return error;
