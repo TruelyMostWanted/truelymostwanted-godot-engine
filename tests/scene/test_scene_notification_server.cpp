@@ -313,6 +313,16 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-5, REQ-9, REQ-10: all nodes 
 	memdelete(shelved);
 }
 
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-5: internal children are nodes of the scene tree too") {
+	Village village;
+	Node *lamp = village.add_receiver("Lamp", village.get_root());
+	village.get_root()->remove_child(lamp);
+	village.get_root()->add_child(lamp, false, Node::INTERNAL_MODE_FRONT);
+
+	CHECK(SceneNotificationServer::get_singleton()->send_to_all(number_of("req5/internal/night")) == 2);
+	CHECK(village.take_log() == "Village night, Lamp night, sent night 2");
+}
+
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-6: one node and everything below it") {
 	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
 	Village village;
@@ -420,6 +430,39 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: gone nodes are skipped, 
 	CHECK(village.take_log() == "Village night, Lamp night, sent night 2");
 	CHECK_FALSE(errors.has_error);
 	memdelete(removed);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: a lamp that leaves at night does not hear day") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *lamp = village.add_receiver("Lamp", village.get_root(), [](Node *p_node, const String &p_notification) {
+		p_node->get_parent()->remove_child(p_node);
+	});
+	village.add_receiver("Bird", village.get_root());
+
+	ErrorDetector errors;
+	server->send_to_all(number_of("req13/leave/night"), 1);
+	CHECK(server->send_to_all(number_of("req13/leave/day")) == 3);
+	CHECK(village.take_log() == "Village night, Village day, Lamp night, Bird night, sent night 3, Bird day, sent day 2");
+	CHECK_FALSE(errors.has_error);
+	memdelete(lamp);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-13: a waiting sending ends if all its nodes are gone") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	village.add_receiver("Lamp", market);
+
+	server->send_to_all(number_of("req13/wait/night"), 2);
+	CHECK(server->send_to_subtree(market, number_of("req13/wait/rain"), 1) == 2);
+	CHECK(server->send_to_all(number_of("req13/wait/day"), 5) == 3);
+	memdelete(market);
+	CHECK(village.take_log() == "Village night, Market night");
+	for (int i = 0; i < 4; i++) {
+		next_frame();
+	}
+	CHECK(village.take_log() == "sent night 2, sent rain 0, Village day, sent day 1");
 }
 
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-14: a receiver adds, removes and frees nodes and sends itself") {
@@ -534,6 +577,30 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-17: notification_sent also c
 	CHECK(server->send_to_subtree(tree, number_of("req17/night"), 100) == 0);
 	CHECK(village.take_log() == "sent night 0");
 	CHECK_FALSE(errors.has_error);
+}
+
+static void send_day_after_night(int p_notification, int p_node_count) {
+	if (short_name(p_notification) == "night") {
+		SceneNotificationServer::get_singleton()->send_to_all(number_of("req17/next/day"), 1);
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-17: the next spread sending starts in notification_sent") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	village.add_receiver("Lamp", village.get_root());
+	server->connect("notification_sent", callable_mp_static(send_day_after_night));
+
+	server->send_to_all(number_of("req17/next/night"), 1);
+	next_frame();
+	CHECK(village.take_log() == "Village night");
+	next_frame();
+	CHECK(village.take_log() == "Lamp night, sent night 2, Village day");
+	next_frame(); // Still the frame of that call, as only the main loop counts frames.
+	CHECK(village.take_log().is_empty());
+	next_frame();
+	CHECK(village.take_log() == "Lamp day, sent day 2");
+	server->disconnect("notification_sent", callable_mp_static(send_day_after_night));
 }
 
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: wrong use is an error and nothing is sent") {
