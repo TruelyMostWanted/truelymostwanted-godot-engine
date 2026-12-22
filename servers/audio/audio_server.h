@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/object/object_id.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_list.h"
 #include "core/variant/variant.h"
 #include "servers/audio/audio_bus_layout.h"
@@ -45,6 +47,7 @@ class AudioStream;
 class AudioStreamPlayback;
 class AudioSamplePlayback;
 class AudioBusLayout;
+struct AudioTap;
 
 class AudioServer : public Object {
 	GDCLASS(AudioServer, Object);
@@ -205,6 +208,19 @@ private:
 
 	LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
 
+	// A buffer for live samples and what is copied into it: one bus or some playbacks.
+	struct TapSource {
+		AudioTap *tap = nullptr;
+		bool from_bus = false;
+		StringName bus;
+		LocalVector<ObjectID> playbacks;
+	};
+
+	// Changed on the main thread under `lock()`, which the audio thread holds while it mixes.
+	LocalVector<TapSource> tap_sources;
+
+	TapSource *_find_tap_source(const AudioTap *p_tap);
+
 protected:
 	static void _bind_methods();
 
@@ -341,6 +357,15 @@ public:
 	void add_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void remove_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void set_mix_callback_state(AudioCallback p_callback, void *p_userdata, bool p_is_playing);
+
+	// Buffers for live samples, C++ only. Call these on the main thread. The caller owns the buffer.
+	void add_tap(AudioTap *p_tap);
+	// After this call the buffer is never written again.
+	void remove_tap(AudioTap *p_tap);
+	// Copies the bus after its effects and before its volume, mute and solo.
+	void set_tap_bus(AudioTap *p_tap, const StringName &p_bus);
+	// Copies the sum of the playbacks before their volume.
+	void set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks);
 
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;
