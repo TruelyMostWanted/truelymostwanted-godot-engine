@@ -1314,8 +1314,6 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17: Empty and broken files have no frame") {
 		gif_join({ png_header(1, 1, 3), image, png_end() }), // No palette.
 		gif_join({ png_header(1, 1), wrong_checksum, png_end() }),
 		gif_join({ png_header(1, 1), png_animation(2), png_control(1, pixel), image, png_end() }), // Starts with number 1.
-		gif_join({ png_header(1, 1), png_animation(2), png_control(0, Rect2i(1, 0, 1, 1)), image, png_end() }), // Outside.
-		gif_join({ png_header(1, 1), png_animation(2), png_control(0, Rect2i(0, 0, 0, 1)), image, png_end() }),
 		gif_join({ png_header(2, 1), png_animation(2), png_control(0, pixel), png_data(2, { RED, RED }), png_end() }), // Not the whole picture.
 		gif_join({ png_header(1, 1), png_animation(2), png_control(0, pixel, 1, 10, 3), image, png_end() }),
 		gif_join({ png_header(1, 1), png_animation(2), png_control(0, pixel, 1, 10, 0, 2), image, png_end() }),
@@ -1341,12 +1339,11 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17, REQ-18: Broken files keep the good frame
 	REQUIRE(whole.frames.size() == 3);
 
 	SUBCASE("Cut off at every byte") {
-		// The start of the next chunk, 8 bytes, shows that a frame is complete.
 		for (int64_t length = 0; length < data.size(); length++) {
 			const PNGResult result(data.slice(0, length));
 			uint32_t good_frames = 0;
 			for (const AnimatedImageFrame &frame : whole.frames) {
-				if (int64_t(frame.position) + frame.byte_size + 8 <= length) {
+				if (int64_t(frame.position) + frame.byte_size <= length) {
 					good_frames++;
 				}
 			}
@@ -1370,6 +1367,40 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17, REQ-18: Broken files keep the good frame
 		CHECK(messages.warnings[0] == "AnimatedImage: the data is cut off after frame 2. The first 2 frames are used.");
 	}
 
+	SUBCASE("A still PNG that ends behind its pixels") {
+		png_check_picture(gif_join({ png_header(2, 1), png_data(2, { RED, GREEN }) }), 0, { RED, GREEN });
+	}
+
+	SUBCASE("The part of frame 2 is not inside the picture") {
+		struct Sample {
+			Rect2i rect;
+			PackedByteArray packed;
+		};
+		const Sample samples[] = {
+			{ Rect2i(1, 0, 1, 1), png_pack_colors(1, { RED }) },
+			{ Rect2i(0, 1, 1, 1), png_pack_colors(1, { RED }) },
+			{ Rect2i(0, 0, 2, 1), png_pack_colors(2, { RED, RED }) }, // Larger than the picture.
+			{ Rect2i(0, 0, 1, 2), png_pack_colors(1, { RED, RED }) },
+			{ Rect2i(0, 0, 0, 1), png_pack({}) },
+			{ Rect2i(0, 0, 1, 0), png_pack({}) },
+			{ Rect2i(-1, 0, 2, 1), png_pack_colors(2, { RED, RED }) }, // 0xFFFFFFFF + 2 is 1 in 32 bits.
+			{ Rect2i(0, -1, 1, 2), png_pack_colors(1, { RED, RED }) },
+		};
+		for (const Sample &sample : samples) {
+			const PNGResult result(gif_join({
+					png_header(1, 1),
+					png_animation(2),
+					png_control(0, Rect2i(0, 0, 1, 1)),
+					png_data(1, { RED }),
+					png_control(1, sample.rect),
+					png_frame_bytes(2, sample.packed),
+					png_end(),
+			}));
+			CHECK(result.error == ERR_FILE_EOF);
+			CHECK(result.frames.size() == 1);
+		}
+	}
+
 	SUBCASE("Fewer frames than announced") {
 		const PNGResult result(gif_join({ png_header(1, 1), png_animation(5), png_control(0, Rect2i(0, 0, 1, 1)), png_data(1, { RED }), png_end() }));
 		CHECK(result.error == ERR_FILE_EOF);
@@ -1391,7 +1422,13 @@ TEST_CASE("[AnimatedImage][PNG] REQ-19: Giant pictures are refused") {
 	CHECK(giant.frames.is_empty());
 	CHECK(giant.size == Vector2i(30000, 30000)); // For the message.
 
-	CHECK(PNGResult(gif_join({ png_header(4096, 4096), image, png_end() })).error == OK);
+	// The limit, black pixels with 1 bit.
+	PackedByteArray one_row;
+	one_row.resize_initialized(1 + 4096 / 8);
+	CHECK(PNGResult(gif_join({ png_header(4096, 1, 0, 1), png_chunk("IDAT", png_pack(one_row)), png_end() })).error == OK);
+	PackedByteArray one_column;
+	one_column.resize_initialized(4096 * 2);
+	CHECK(PNGResult(gif_join({ png_header(1, 4096, 0, 1), png_chunk("IDAT", png_pack(one_column)), png_end() })).error == OK);
 	CHECK(PNGResult(gif_join({ png_header(4097, 1), image, png_end() })).error == ERR_OUT_OF_MEMORY);
 	CHECK(PNGResult(gif_join({ png_header(1, 4097), image, png_end() })).error == ERR_OUT_OF_MEMORY);
 	CHECK(PNGResult(gif_join({ png_header(0x80000000, 1), image, png_end() })).error == ERR_FILE_CORRUPT); // Not allowed in a PNG.
@@ -1423,26 +1460,128 @@ TEST_CASE("[AnimatedImage][PNG] A frame that does not fit the file gives no pixe
 	CHECK(rgba.is_empty());
 }
 
-TEST_CASE("[AnimatedImage][PNG] REQ-17: Pixels that cannot be unpacked") {
-	// The checksums are right, so only reading the frame shows it.
+TEST_CASE("[AnimatedImage][PNG] REQ-17, REQ-18: Pixels that cannot be unpacked") {
+	// The checksums of the chunks are right, the pixels in them are not. The picture has one RGBA pixel.
+	const PackedByteArray good = png_pack_colors(1, { GREEN });
+	PackedByteArray wrong_pixel = good;
+	wrong_pixel.set(8, uint8_t(~wrong_pixel[8])); // Only the checksum of the packed pixels shows it.
+	PackedByteArray one_byte_more = good;
+	one_byte_more.push_back(0);
+
+	const PackedByteArray broken_pixels[] = {
+		PackedByteArray(),
+		{ 1, 2, 3, 4 },
+		good.slice(0, good.size() - 1), // Cut off.
+		wrong_pixel,
+		one_byte_more,
+		png_pack({ 0, 0, 255, 0 }), // One byte is missing.
+		png_pack({ 0, 0, 255, 0, 255, 0 }), // One byte too much.
+		png_pack({ 5, 0, 255, 0, 255 }), // A filter that does not exist.
+	};
 	const Rect2i pixel(0, 0, 1, 1);
-	MessageRecorder messages;
-	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
-			png_header(1, 1),
-			png_animation(2),
-			png_control(0, pixel),
-			png_data(1, { RED }),
-			png_control(1, pixel),
-			png_frame_bytes(2, { 1, 2, 3, 4 }),
-			png_end(),
-	}));
-	REQUIRE(animated_image.is_valid());
-	CHECK(messages.errors.is_empty());
-	check_frame_image(animated_image, 0, { RED });
-	CHECK(animated_image->get_frame_image(1).is_null());
-	REQUIRE(messages.errors.size() >= 1); // libpng prints its reason first.
-	CHECK(messages.errors[messages.errors.size() - 1] == "AnimatedImage: frame 1 cannot be read.");
-	check_frame_image(animated_image, 0, { RED }); // The good frame still works.
+	for (const PackedByteArray &packed : broken_pixels) {
+		{
+			// The first frame: loading fails.
+			MessageRecorder messages;
+			CHECK(AnimatedImage::load_from_buffer(gif_join({ png_header(1, 1), png_chunk("IDAT", packed), png_end() })).is_null());
+			CHECK(messages.warnings.is_empty());
+			REQUIRE(messages.errors.size() == 1);
+			CHECK(messages.errors[0] == NOT_A_PICTURE);
+		}
+		{
+			// A later frame: the good ones stay.
+			MessageRecorder messages;
+			const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+					png_header(1, 1),
+					png_animation(2),
+					png_control(0, pixel),
+					png_data(1, { RED }),
+					png_control(1, pixel),
+					png_frame_bytes(2, packed),
+					png_end(),
+			}));
+			REQUIRE(animated_image.is_valid());
+			CHECK(animated_image->get_frame_count() == 1);
+			CHECK(animated_image->get_length() == doctest::Approx(0.1f));
+			check_frame_image(animated_image, 0, { RED });
+			CHECK(messages.errors.is_empty());
+			REQUIRE(messages.warnings.size() == 1);
+			CHECK(messages.warnings[0] == "AnimatedImage: the data is cut off after frame 1. The first 1 frames are used.");
+		}
+	}
+
+	// An interlaced picture without its last row.
+	const PackedByteArray rows = { 0, 10, 0, 30, 0, 70, 90, 0, 20, 0, 80 };
+	CHECK(PNGResult(gif_join({ png_header(3, 3, 0, 8, true), png_chunk("IDAT", png_pack(rows)), png_end() })).error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[AnimatedImage][PNG] REQ-17: Broken palettes") {
+	const PackedByteArray palette = png_chunk("PLTE", { 255, 0, 0 });
+	const PackedByteArray image = png_chunk("IDAT", png_pack({ 0, 0 }));
+	CHECK(PNGResult(gif_join({ png_header(1, 1, 3), palette, image, png_end() })).error == OK);
+	CHECK(PNGResult(gif_join({ png_header(1, 1, 3), png_chunk("PLTE", {}), image, png_end() })).error == ERR_FILE_CORRUPT);
+	CHECK(PNGResult(gif_join({ png_header(1, 1, 3), png_chunk("PLTE", { 255, 0, 0, 0 }), image, png_end() })).error == ERR_FILE_CORRUPT);
+	CHECK(PNGResult(gif_join({ png_header(1, 1, 3), palette, palette, image, png_end() })).error == ERR_FILE_CORRUPT);
+	PackedByteArray too_long;
+	too_long.resize_initialized(257 * 3);
+	CHECK(PNGResult(gif_join({ png_header(1, 1, 3), png_chunk("PLTE", too_long), image, png_end() })).error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[AnimatedImage][PNG] REQ-17: Wrong color chunks do not warn at every frame") {
+	struct Sample {
+		PackedByteArray data;
+		uint32_t color = 0;
+	};
+	const PackedByteArray palette = png_chunk("PLTE", { 255, 0, 0 });
+	const PackedByteArray palette_image = png_chunk("IDAT", png_pack({ 0, 0 }));
+	const PackedByteArray gray_image = png_chunk("IDAT", png_pack({ 0, 5 }));
+	const PackedByteArray image = png_data(1, { RED });
+	const Sample samples[] = {
+		{ gif_join({ png_header(1, 1, 3), palette, png_chunk("tRNS", { 0, 0 }), palette_image }), RED }, // More than the palette has.
+		{ gif_join({ png_header(1, 1, 3), png_chunk("tRNS", { 0 }), palette, palette_image }), RED }, // In front of the palette.
+		{ gif_join({ png_header(1, 1, 0), png_chunk("tRNS", { 5 }), gray_image }), 0x050505FF }, // Too short.
+		{ gif_join({ png_header(1, 1, 0), png_chunk("tRNS", { 1, 5 }), gray_image }), 0x05050500 }, // Only the lower 8 bits count.
+		{ gif_join({ png_header(1, 1), png_chunk("tRNS", { 0, 0 }), image }), RED }, // Not for RGBA.
+		{ gif_join({ png_header(1, 1), png_chunk("PLTE", { 1, 2 }), image }), RED }, // Not used for RGBA.
+		{ gif_join({ png_header(1, 1), png_chunk("gAMA", { 0, 0 }), png_chunk("sRGB", { 9 }), image }), RED },
+	};
+	for (const Sample &sample : samples) {
+		MessageRecorder messages;
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(sample.data);
+		REQUIRE(animated_image.is_valid());
+		AnimatedImage::Cursor cursor;
+		for (int i = 0; i < 3; i++) {
+			REQUIRE(animated_image->read_next_frame(cursor) == OK);
+			CHECK(gif_get_pixel(cursor.canvas->get_data(), 0) == sample.color);
+		}
+		CHECK(messages.errors.is_empty());
+		CHECK(messages.warnings.is_empty());
+	}
+}
+
+TEST_CASE("[AnimatedImage][PNG] REQ-17: Chunks that claim a giant length") {
+	const String path = TestUtils::get_temp_path("animated_image_2061_length.png");
+	const PackedByteArray whole = png_three_frames();
+	const uint32_t lengths[] = { 0xFFFFFFFF, 0x7FFFFFFF };
+	for (const uint32_t length : lengths) {
+		PackedByteArray data = whole.slice(0, 33);
+		png_push_u32(data, length);
+		// With 32 bits 0xFFFFFFFF + 12 is 11: then the good chunks would follow right behind these bytes.
+		data.append_array({ 't', 'E', 'X', 't', 0, 0, 0 });
+		data.append_array(whole.slice(33));
+
+		const PNGResult result(data);
+		CHECK(result.error == ERR_FILE_CORRUPT);
+		CHECK(result.frames.is_empty());
+
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_buffer(data);
+		}
+		CHECK_FALSE(AnimatedImagePNGReader::has_animation(path));
+	}
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestAnimatedImage

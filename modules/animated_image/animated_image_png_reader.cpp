@@ -96,9 +96,12 @@ static bool _png_read_chunk_start(const uint8_t *p_data, int64_t p_end, int64_t 
 	return true;
 }
 
-static void _png_append_chunk(Vector<uint8_t> &r_png, uint32_t p_type, const uint8_t *p_bytes, uint32_t p_length) {
+static Error _png_append_chunk(Vector<uint8_t> &r_png, uint32_t p_type, const uint8_t *p_bytes, uint32_t p_length) {
 	const int64_t position = r_png.size();
-	r_png.resize(position + PNG_CHUNK_EXTRA_SIZE + p_length);
+	const Error error = r_png.resize(position + PNG_CHUNK_EXTRA_SIZE + p_length);
+	if (error != OK) {
+		return error;
+	}
 	uint8_t *chunk = r_png.ptrw() + position;
 	_png_write_u32(chunk, p_length);
 	_png_write_u32(chunk + 4, p_type);
@@ -106,6 +109,7 @@ static void _png_append_chunk(Vector<uint8_t> &r_png, uint32_t p_type, const uin
 		memcpy(chunk + PNG_CHUNK_START_SIZE, p_bytes, p_length);
 	}
 	_png_write_u32(chunk + PNG_CHUNK_START_SIZE + p_length, uint32_t(crc32(0, chunk + 4, p_length + 4)));
+	return OK;
 }
 
 // Checks the kind of pixels in the header chunk: bits, colors, compression, filter and interlacing.
@@ -129,6 +133,163 @@ static bool _png_is_pixel_format_valid(const uint8_t *p_header) {
 		} break;
 	}
 	return valid && p_header[10] == 0 && p_header[11] == 0 && p_header[12] <= 1;
+}
+
+// Unpacks the pixels of a frame without keeping them, to see whether they are complete.
+class AnimatedImagePNGPixelCheck {
+	static constexpr int PASS_COUNT = 7; // An interlaced picture is stored as up to 7 small ones.
+	static constexpr uint32_t BUFFER_SIZE = 8192;
+
+	z_stream stream = {};
+	bool stream_open = false;
+	int64_t row_sizes[PASS_COUNT] = {}; // In bytes, with the filter in front.
+	int64_t row_counts[PASS_COUNT] = {};
+	int pass = 0;
+	int64_t bytes_to_filter = 0; // To the start of the next row, or to the end of the last one.
+	uint8_t buffer[BUFFER_SIZE];
+
+	void _add_pass(int p_pass, int64_t p_width, int64_t p_height, int p_pixel_bits) {
+		const bool has_pixels = p_width > 0 && p_height > 0;
+		row_sizes[p_pass] = has_pixels ? (p_width * p_pixel_bits + 7) / 8 + 1 : 0;
+		row_counts[p_pass] = has_pixels ? p_height : 0;
+	}
+
+	void _skip_finished_passes() {
+		while (pass < PASS_COUNT && row_counts[pass] == 0) {
+			pass++;
+		}
+	}
+
+	// False: more bytes than the frame has, or a filter that does not exist.
+	bool _check_rows(int64_t p_size) {
+		while (bytes_to_filter < p_size) {
+			if (pass == PASS_COUNT || buffer[bytes_to_filter] > 4) {
+				return false;
+			}
+			bytes_to_filter += row_sizes[pass];
+			row_counts[pass]--;
+			_skip_finished_passes();
+		}
+		bytes_to_filter -= p_size;
+		return true;
+	}
+
+public:
+	enum Result {
+		RESULT_MORE, // Good so far, the pixels go on in the next chunk.
+		RESULT_COMPLETE,
+		RESULT_BROKEN,
+	};
+
+	// `p_header` is the header chunk of the file.
+	bool start(const uint8_t *p_header, const Vector2i &p_size) {
+		static constexpr int CHANNELS[7] = { 1, 0, 3, 1, 2, 0, 4 }; // By color type.
+		const int pixel_bits = CHANNELS[p_header[9]] * p_header[8];
+		for (int i = 0; i < PASS_COUNT; i++) {
+			if (p_header[12] == 1) {
+				static constexpr int START_X[PASS_COUNT] = { 0, 4, 0, 2, 0, 1, 0 };
+				static constexpr int START_Y[PASS_COUNT] = { 0, 0, 4, 0, 2, 0, 1 };
+				static constexpr int STEP_X[PASS_COUNT] = { 8, 8, 4, 4, 2, 2, 1 };
+				static constexpr int STEP_Y[PASS_COUNT] = { 8, 8, 8, 4, 4, 2, 2 };
+				_add_pass(i, (p_size.x - START_X[i] + STEP_X[i] - 1) / STEP_X[i], (p_size.y - START_Y[i] + STEP_Y[i] - 1) / STEP_Y[i], pixel_bits);
+			} else {
+				_add_pass(i, i == 0 ? p_size.x : 0, p_size.y, pixel_bits);
+			}
+		}
+		pass = 0;
+		_skip_finished_passes();
+		bytes_to_filter = 0;
+
+		if (stream_open) {
+			return inflateReset(&stream) == Z_OK;
+		}
+		stream_open = inflateInit(&stream) == Z_OK;
+		return stream_open;
+	}
+
+	// Takes the packed bytes of the next chunk. It stops as soon as there is more than the frame needs.
+	Result add(const uint8_t *p_bytes, uint32_t p_length) {
+		stream.next_in = const_cast<Bytef *>(p_bytes);
+		stream.avail_in = p_length;
+		do {
+			stream.next_out = buffer;
+			stream.avail_out = BUFFER_SIZE;
+			const int result = inflate(&stream, Z_NO_FLUSH);
+			if (result == Z_BUF_ERROR) {
+				return RESULT_MORE; // Nothing left to unpack in this chunk.
+			}
+			if ((result != Z_OK && result != Z_STREAM_END) || !_check_rows(int64_t(BUFFER_SIZE) - stream.avail_out)) {
+				return RESULT_BROKEN;
+			}
+			if (result == Z_STREAM_END) {
+				return pass == PASS_COUNT && bytes_to_filter == 0 && stream.avail_in == 0 ? RESULT_COMPLETE : RESULT_BROKEN;
+			}
+		} while (stream.avail_in > 0 || stream.avail_out == 0);
+		return RESULT_MORE;
+	}
+
+	AnimatedImagePNGPixelCheck() {}
+	AnimatedImagePNGPixelCheck(const AnimatedImagePNGPixelCheck &) = delete;
+	AnimatedImagePNGPixelCheck &operator=(const AnimatedImagePNGPixelCheck &) = delete;
+
+	~AnimatedImagePNGPixelCheck() {
+		if (stream_open) {
+			inflateEnd(&stream);
+		}
+	}
+};
+
+// Copies the chunks in front of the pixels that change the colors. libpng prints a warning for every wrong one,
+// each time a frame is read, and goes on without it. So wrong ones are left out here.
+static Error _png_append_color_chunks(const uint8_t *p_data, int64_t p_end, const uint8_t *p_header, int64_t p_position, Vector<uint8_t> &r_png) {
+	const int bit_depth = p_header[8];
+	const int color_type = p_header[9];
+	uint32_t palette_colors = 0;
+	bool has_transparency = false;
+	bool has_gamma = false;
+	bool has_srgb = false;
+
+	AnimatedImagePNGChunk chunk;
+	int64_t position = p_position;
+	while (_png_read_chunk_start(p_data, p_end, position, chunk) && chunk.type != PNG_CHUNK_DATA && chunk.end <= p_end) {
+		position = chunk.end;
+		uint8_t transparent_color[6] = {};
+		const uint8_t *bytes = chunk.bytes;
+		bool valid = false;
+		if (chunk.type == PNG_CHUNK_PALETTE) {
+			valid = color_type == 3 && palette_colors == 0 && chunk.is_good();
+			if (valid) {
+				palette_colors = MIN(chunk.length / 3, 1u << bit_depth);
+			}
+		} else if (chunk.type == PNG_CHUNK_TRANSPARENCY && !has_transparency) {
+			if (color_type == 3) {
+				valid = chunk.length > 0 && chunk.length <= palette_colors && chunk.is_good();
+			} else if (chunk.length == (color_type == 0 ? 2u : 6u) && (color_type == 0 || color_type == 2) && chunk.is_good()) {
+				// Only the bits that a pixel has count.
+				const uint32_t mask = (1u << bit_depth) - 1;
+				for (uint32_t i = 0; i < chunk.length; i += 2) {
+					transparent_color[i] = uint8_t(chunk.bytes[i] & (mask >> 8));
+					transparent_color[i + 1] = uint8_t(chunk.bytes[i + 1] & mask);
+				}
+				bytes = transparent_color;
+				valid = true;
+			}
+			has_transparency = valid;
+		} else if (chunk.type == PNG_CHUNK_GAMMA && !has_gamma && palette_colors == 0) {
+			valid = chunk.length == 4 && _png_read_u32(chunk.bytes) <= uint32_t(INT32_MAX) && chunk.is_good();
+			has_gamma = valid;
+		} else if (chunk.type == PNG_CHUNK_SRGB && !has_srgb && palette_colors == 0) {
+			valid = chunk.length == 1 && chunk.bytes[0] <= 3 && chunk.is_good();
+			has_srgb = valid;
+		}
+		if (valid) {
+			const Error error = _png_append_chunk(r_png, chunk.type, bytes, chunk.length);
+			if (error != OK) {
+				return error;
+			}
+		}
+	}
+	return OK;
 }
 
 // Reads the bytes of a frame control chunk. False: a value is not allowed.
@@ -228,7 +389,9 @@ Error AnimatedImagePNGReader::read_frames(const PackedByteArray &p_data, LocalVe
 		return ERR_OUT_OF_MEMORY;
 	}
 	const Rect2i picture_rect(Point2i(), r_size);
-	bool needs_palette = chunk.bytes[9] == 3;
+	const uint8_t *header = chunk.bytes;
+	const bool uses_palette = header[9] == 3;
+	bool has_palette = false;
 
 	bool has_control = false;
 	bool animated = false;
@@ -238,28 +401,26 @@ Error AnimatedImagePNGReader::read_frames(const PackedByteArray &p_data, LocalVe
 
 	AnimatedImageFrame frame;
 	bool frame_open = false;
+	AnimatedImagePNGPixelCheck pixels;
 	uint32_t frame_data_type = 0; // 0 as long as the open frame has no pixels.
 	uint32_t previous_type = PNG_CHUNK_HEADER;
 
 	int64_t position = chunk.end;
 	while (_png_read_chunk_start(data, size, position, chunk)) {
-		// Only the next chunk shows that the pixels of a frame are complete.
-		if (frame_open && frame_data_type != 0 && chunk.type != frame_data_type) {
-			r_frames.push_back(frame);
-			frame_open = false;
-			if (r_frames.size() == frame_count) {
-				return OK;
-			}
-		}
 		if (chunk.type == PNG_CHUNK_END || chunk.end > size) {
 			break;
 		}
+		if (frame_open && frame_data_type != 0 && chunk.type != frame_data_type) {
+			break; // The pixels of the frame are not complete.
+		}
 
-		if (chunk.type == PNG_CHUNK_PALETTE) {
-			if (!chunk.is_good()) {
+		const uint8_t *packed = nullptr; // Pixels of the open frame.
+		uint32_t packed_size = 0;
+		if (chunk.type == PNG_CHUNK_PALETTE && uses_palette && !data_found) {
+			if (has_palette || chunk.length == 0 || chunk.length > 256 * 3 || chunk.length % 3 != 0 || !chunk.is_good()) {
 				break;
 			}
-			needs_palette = false;
+			has_palette = true;
 		} else if (chunk.type == PNG_CHUNK_ANIMATION_CONTROL && !has_control && !data_found) {
 			if (chunk.length != PNG_ANIMATION_CONTROL_LENGTH || !chunk.is_good()) {
 				break;
@@ -283,7 +444,7 @@ Error AnimatedImagePNGReader::read_frames(const PackedByteArray &p_data, LocalVe
 			frame_open = true;
 			frame_data_type = 0;
 		} else if (chunk.type == PNG_CHUNK_DATA) {
-			if (needs_palette || (data_found && previous_type != PNG_CHUNK_DATA) || !chunk.is_good()) {
+			if ((uses_palette && !has_palette) || (data_found && previous_type != PNG_CHUNK_DATA) || !chunk.is_good()) {
 				break;
 			}
 			if (!data_found && !animated) {
@@ -297,16 +458,37 @@ Error AnimatedImagePNGReader::read_frames(const PackedByteArray &p_data, LocalVe
 				if (frame.rect != picture_rect) {
 					break;
 				}
-				frame_data_type = PNG_CHUNK_DATA;
-				frame.byte_size = uint32_t(chunk.end - frame.position);
+				packed = chunk.bytes;
+				packed_size = chunk.length;
 			}
 		} else if (chunk.type == PNG_CHUNK_FRAME_DATA && animated) {
-			if (!frame_open || !data_found || chunk.length < PNG_SEQUENCE_LENGTH || !chunk.is_good() || _png_read_u32(chunk.bytes) != next_sequence) {
+			if ((!frame_open && previous_type != PNG_CHUNK_FRAME_DATA) || !data_found || chunk.length < PNG_SEQUENCE_LENGTH || !chunk.is_good() || _png_read_u32(chunk.bytes) != next_sequence) {
 				break;
 			}
 			next_sequence++;
-			frame_data_type = PNG_CHUNK_FRAME_DATA;
-			frame.byte_size = uint32_t(chunk.end - frame.position);
+			if (frame_open) {
+				packed = chunk.bytes + PNG_SEQUENCE_LENGTH;
+				packed_size = chunk.length - PNG_SEQUENCE_LENGTH;
+			}
+		}
+
+		if (packed != nullptr) {
+			if (frame_data_type == 0 && !pixels.start(header, frame.rect.size)) {
+				break;
+			}
+			frame_data_type = chunk.type;
+			const AnimatedImagePNGPixelCheck::Result result = pixels.add(packed, packed_size);
+			if (result == AnimatedImagePNGPixelCheck::RESULT_BROKEN) {
+				break;
+			}
+			if (result == AnimatedImagePNGPixelCheck::RESULT_COMPLETE) {
+				frame.byte_size = uint32_t(chunk.end - frame.position);
+				r_frames.push_back(frame);
+				if (r_frames.size() == frame_count) {
+					return OK;
+				}
+				frame_open = false; // More chunks of this frame are passed over.
+			}
 		}
 		previous_type = chunk.type;
 		position = chunk.end;
@@ -341,21 +523,19 @@ Error AnimatedImagePNGReader::read_frame_pixels(const PackedByteArray &p_data, c
 	_png_write_u32(header + 4, uint32_t(size.y));
 
 	Vector<uint8_t> png;
-	png.resize(PNG_FILE_SIGNATURE_SIZE);
+	Error error = png.resize(PNG_FILE_SIGNATURE_SIZE);
+	if (error != OK) {
+		return error;
+	}
 	memcpy(png.ptrw(), PNG_FILE_SIGNATURE, PNG_FILE_SIGNATURE_SIZE);
-	_png_append_chunk(png, PNG_CHUNK_HEADER, header, PNG_HEADER_LENGTH);
-
-	int64_t position = chunk.end;
-	while (_png_read_chunk_start(data, p_data.size(), position, chunk) && chunk.type != PNG_CHUNK_DATA && chunk.end <= p_data.size()) {
-		if ((chunk.type == PNG_CHUNK_PALETTE || chunk.type == PNG_CHUNK_TRANSPARENCY || chunk.type == PNG_CHUNK_GAMMA || chunk.type == PNG_CHUNK_SRGB) && chunk.is_good()) {
-			_png_append_chunk(png, chunk.type, chunk.bytes, chunk.length);
-		}
-		position = chunk.end;
+	error = _png_append_chunk(png, PNG_CHUNK_HEADER, header, PNG_HEADER_LENGTH);
+	if (error == OK) {
+		error = _png_append_color_chunks(data, p_data.size(), header, chunk.end, png);
 	}
 
 	bool has_pixels = false;
-	position = p_frame.position;
-	while (position < end) {
+	int64_t position = p_frame.position;
+	while (error == OK && position < end) {
 		if (!_png_read_chunk_start(data, end, position, chunk) || chunk.end > end) {
 			return ERR_FILE_CORRUPT;
 		}
@@ -366,22 +546,28 @@ Error AnimatedImagePNGReader::read_frame_pixels(const PackedByteArray &p_data, c
 			}
 			stored_rect = stored_frame.rect;
 		} else if (chunk.type == PNG_CHUNK_DATA) {
-			_png_append_chunk(png, PNG_CHUNK_DATA, chunk.bytes, chunk.length);
+			error = _png_append_chunk(png, PNG_CHUNK_DATA, chunk.bytes, chunk.length);
 			has_pixels = true;
 		} else if (chunk.type == PNG_CHUNK_FRAME_DATA && chunk.length >= PNG_SEQUENCE_LENGTH) {
-			_png_append_chunk(png, PNG_CHUNK_DATA, chunk.bytes + PNG_SEQUENCE_LENGTH, chunk.length - PNG_SEQUENCE_LENGTH);
+			error = _png_append_chunk(png, PNG_CHUNK_DATA, chunk.bytes + PNG_SEQUENCE_LENGTH, chunk.length - PNG_SEQUENCE_LENGTH);
 			has_pixels = true;
 		}
 		position = chunk.end;
 	}
+	if (error != OK) {
+		return error;
+	}
 	if (!has_pixels || stored_rect != p_frame.rect) {
 		return ERR_FILE_CORRUPT;
 	}
-	_png_append_chunk(png, PNG_CHUNK_END, nullptr, 0);
+	error = _png_append_chunk(png, PNG_CHUNK_END, nullptr, 0);
+	if (error != OK) {
+		return error;
+	}
 
 	Ref<Image> image;
 	image.instantiate();
-	const Error error = PNGDriverCommon::png_to_image(png.ptr(), size_t(png.size()), false, image);
+	error = PNGDriverCommon::png_to_image(png.ptr(), size_t(png.size()), false, image);
 	if (error != OK) {
 		return error;
 	}

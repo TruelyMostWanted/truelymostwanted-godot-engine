@@ -111,8 +111,7 @@ public:
 	int get_loop_count() const;
 	Ref<Image> get_frame_image(int p_frame) const;
 
-	// Draws the next frame into the canvas of the cursor. After the last frame it starts again.
-	// It prints nothing itself, but libpng does when the pixels of a PNG frame are broken.
+	// Draws the next frame into the canvas of the cursor. After the last frame it starts again. It prints nothing.
 	// If it fails, the cursor stays as it is.
 	Error read_next_frame(Cursor &r_cursor) const;
 
