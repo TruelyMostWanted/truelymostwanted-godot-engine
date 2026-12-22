@@ -607,8 +607,9 @@ TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as 
 	CHECK(String(view->get_row_values(id_before)["name"]) == "edited");
 }
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[DataTableView] A cancel ends in the same state with exact causes on and off") {
-	const String path = write_gdtable("view_cancel_causes.gdtable", 3000);
+	const String path = write_table("view_cancel_causes.csv", 3000); // A .gdtable knows its row count: it is not indexed.
 	for (const bool enabled : { true, false }) {
 		for (const bool threaded : { true, false }) {
 			SpecificErrors specific_errors(enabled);
@@ -642,6 +643,7 @@ TEST_CASE("[DataTableView] A cancel ends in the same state with exact causes on 
 		}
 	}
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[DataTableView] NaN sorts last and values without a number order by their type") {
 	const String path = TestUtils::get_temp_path("view_nan.gdtable");

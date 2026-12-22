@@ -740,16 +740,17 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 }
 #endif // MODULE_CSV_ENABLED
 
+#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] Cancel while a paged file is indexed names the cause") {
-	const String path = TestUtils::get_temp_path("container_paged_cancel.gdtable");
+	// A CSV file: a .gdtable knows its row count and is not indexed.
+	const String path = TestUtils::get_temp_path("container_paged_cancel.csv");
 	{
-		Ref<DataTable> table;
-		table.instantiate();
-		table->add_column("name", Variant::STRING);
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("name,hp") + String::chr('\n'));
 		for (int row = 0; row < 30000; row++) {
-			table->add_row(Dictionary{ { "name", vformat("Unit %d", row) } });
+			file->store_string(vformat("Unit %d,%d", row, row) + String::chr('\n'));
 		}
-		REQUIRE(table->save(path) == OK);
 	}
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
 	for (const bool enabled : { true, false }) {
@@ -775,6 +776,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Cancel while a paged file is indexed 
 	}
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
 	const String path = TestUtils::get_temp_path("container_paged.gdtable");
