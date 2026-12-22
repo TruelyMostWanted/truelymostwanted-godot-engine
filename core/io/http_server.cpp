@@ -366,7 +366,8 @@ void HTTPServer::_poll_connection(const Ref<HTTPServerConnection> &p_connection)
 	if (socket && reading) {
 		socket->poll();
 		if (socket->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
-			// The client left. A kept response gets `ERR_UNAVAILABLE` from `send()`.
+			// The client left. A kept response gets `ERR_UNAVAILABLE` from `send()`; with `application/run/specific_errors`
+			// `ERR_CLOSED`, or `ERR_ALREADY_DONE` if it was already sent.
 			connection->close();
 			return;
 		}

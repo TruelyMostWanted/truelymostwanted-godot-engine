@@ -263,7 +263,19 @@ TEST_CASE("[SaveRequest] A full disk names the cause") {
 	}
 }
 
+#ifdef WINDOWS_ENABLED
+static constexpr Error REPLACE_ERROR = ERR_FILE_CANT_WRITE;
+#else
+static constexpr Error REPLACE_ERROR = FAILED;
+#endif
+
 TEST_CASE("[SaveRequest] Failed replace keeps the temp file and names it") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_replace_fail");
 	const String path = root.path_join("a.res");
 	REQUIRE(DirAccess::make_dir_recursive_absolute(path) == OK);
@@ -271,13 +283,69 @@ TEST_CASE("[SaveRequest] Failed replace keeps the temp file and names it") {
 	SIGNAL_WATCH(*request, "failed");
 	wait_not_running(request);
 	CHECK(request->get_state() == SaveRequest::STATE_FAILED);
-	CHECK(request->get_result()->get_error() != OK);
+	CHECK(request->get_result()->get_error() == (enabled ? ERR_FILE_IS_DIRECTORY : REPLACE_ERROR));
 	CHECK(request->get_result()->get_error_message().contains(path + ".tmp"));
 	CHECK(FileAccess::exists(path + ".tmp"));
 	CHECK(DirAccess::dir_exists_absolute(path));
 	SIGNAL_UNWATCH(*request, "failed");
 	remove_root(root);
 }
+
+#ifdef WINDOWS_ENABLED
+// Elsewhere rename() replaces a protected or open file.
+static void check_blocked_replace(const String &p_path, Error p_expected) {
+	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(2), p_path);
+	wait_not_running(request);
+	CHECK(request->get_state() == SaveRequest::STATE_FAILED);
+	CHECK(request->get_result()->get_error() == p_expected);
+	CHECK(request->get_result()->get_error_message().contains(p_path + ".tmp"));
+	CHECK(FileAccess::exists(p_path + ".tmp"));
+}
+
+TEST_CASE("[SaveRequest] A protected target names the cause and stays as it was") {
+	const String root = make_root("save_request_replace_protected");
+	const String path = root.path_join("a.res");
+	REQUIRE(ResourceSaver::save(make_resource(1), path) == OK);
+	REQUIRE(FileAccess::set_read_only_attribute(path, true) == OK);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		check_blocked_replace(path, enabled ? ERR_FILE_NO_PERMISSION : REPLACE_ERROR);
+	}
+	FileAccess::set_read_only_attribute(path, false);
+	CHECK(loaded_value(path) == 1);
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] A target in use names the cause if it cannot be opened") {
+	bool alone = false;
+	SUBCASE("Opened for one handle alone") {
+		alone = true;
+	}
+	// Blocks only the replace: the file can still be opened, so there is no cause to name.
+	SUBCASE("Opened for reading and writing by others too") {}
+	const String root = make_root("save_request_replace_in_use");
+	const String path = root.path_join("a.res");
+	REQUIRE(ResourceSaver::save(make_resource(1), path) == OK);
+	{
+		const bool backup_save = FileAccess::is_backup_save_enabled();
+		FileAccess::set_backup_save(alone);
+		Ref<FileAccess> holder = FileAccess::open(path, FileAccess::READ_WRITE);
+		FileAccess::set_backup_save(backup_save);
+		REQUIRE(holder.is_valid());
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			check_blocked_replace(path, enabled && alone ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
+		}
+		if (!alone) {
+			SpecificErrors specific_errors(true);
+			CHECK(loaded_value(path) == 1);
+			CHECK(ResourceSaver::save(make_resource(3), path) == OK); // Writes into the file, without a replace.
+		}
+	}
+	CHECK(loaded_value(path) == (alone ? 1 : 3));
+	remove_root(root);
+}
+#endif // WINDOWS_ENABLED
 
 TEST_CASE("[SaveRequest] Cancel before the write: a pending request ends CANCELED at once") {
 	bool enabled = false;

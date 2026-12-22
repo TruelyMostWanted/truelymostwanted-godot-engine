@@ -388,6 +388,19 @@ bool SaveRequest::_end_task_locked(Error p_error, const String &p_message, bool 
 	return true;
 }
 
+// Error of a failed replace: the cause if opening the target names it, as in ResourceSaver.save(), else `p_before`.
+static Error get_replace_failure(const String &p_target, Error p_before) {
+	if (!is_specific_errors_enabled()) {
+		return p_before;
+	}
+	Error open_error = OK;
+	FileAccess::open(p_target, FileAccess::READ_WRITE, &open_error); // Neither creates nor empties the file.
+	if (open_error == ERR_FILE_IS_DIRECTORY || open_error == ERR_FILE_NO_PERMISSION || open_error == ERR_FILE_ALREADY_IN_USE) {
+		return open_error;
+	}
+	return p_before;
+}
+
 void SaveRequest::_run_task(void *p_userdata) {
 	SaveRequest *request = static_cast<SaveRequest *>(p_userdata);
 	Error err = OK;
@@ -434,6 +447,7 @@ void SaveRequest::_run_task(void *p_userdata) {
 		Ref<DirAccess> da = DirAccess::create_for_path(request->path);
 		err = da.is_valid() ? da->replace_file(request->temp_path, request->path) : ERR_CANT_CREATE;
 		if (err != OK) {
+			err = get_replace_failure(request->path, err);
 			temp_kept = true;
 			message = vformat("Cannot replace '%s'. The saved data is kept in '%s'.", request->path, request->temp_path);
 		}
