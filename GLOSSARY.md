@@ -196,6 +196,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **EngineSettings** / **EngineSettingsServer** (#26): settings domain for engine-wide options. Files: `servers/settings/engine_settings*.*`. Wiki: [Engine-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Engine-Settings).
 
+**EventServer** (#921, #2192): Engine singleton that tells everyone who listens about an event, without sender and listener knowing each other. Files: `core/object/event_server.*`. Wiki: [Broadcast-Events](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Broadcast-Events), [Class-EventServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-EventServer).
+  Details: `add_listener(event, listener, sender)` listens by name (with a sender: only to this one), `add_sender_listener(sender, listener)` to everything of one sender; the same listener twice is an error. `remove_all_listeners(object)` is for objects that go back into a pool. The server keeps nobody alive: entries of freed objects are dropped when a list has doubled. Not to confuse with `CallableServer`, which gives orders and returns answers.
+
 **`exec://`** (#3): path prefix for the folder of the running executable (in the editor and in games started from it: the project folder). Files: `core/io/path_prefix_server.*`.
   Details: See **Path prefix**. Not to confuse with `res://` (project resources, read-only in exports) and `user://` (writable user data).
 
@@ -664,6 +667,7 @@ One table per feature area; the first column is the term to search for.
 | World-space bars | `ProgressBarServer`, `ProgressBarStyle` | `scene/main/progress_bar_server.*`, `scene/resources/progress_bar_style.*` | `tests/scene/test_progress_bar_server.cpp` |
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
 | Named calls | `CallableServer`, `NamedCall`, `NamedCalls`, `CallableButton` | `core/object/callable_server.*`, `core/object/named_call.*`, `scene/gui/callable_button.*` | `tests/core/object/test_callable_server.cpp`, `tests/scene/test_callable_button.cpp` |
+| Events | `EventServer` | `core/object/event_server.*` | `tests/core/object/test_event_server.cpp` |
 | Trail 2D | `Trail2D` | `scene/2d/trail_2d.*` | `tests/scene/test_trail_2d.cpp` |
 
 ### Flow graphs
