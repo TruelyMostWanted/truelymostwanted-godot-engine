@@ -47,7 +47,7 @@ struct SpecificErrors {
 	~SpecificErrors() { set_specific_errors_enabled(before); }
 };
 
-static constexpr int LAST_NUMBER = 4096; // Above every number of an error.
+static constexpr int LAST_NUMBER = 4095; // The highest number an `Error` can hold.
 
 enum Kind {
 	KIND_TEXT_RESOURCE,
