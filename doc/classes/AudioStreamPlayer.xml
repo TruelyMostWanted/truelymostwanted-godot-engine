@@ -139,7 +139,9 @@
 			<param index="0" name="stream" type="AudioStream" />
 			<param index="1" name="transition" type="AudioStreamTransition" default="null" />
 			<description>
-				Changes from the stream that plays to [param stream], as [param transition] describes it. If [param transition] is [code]null[/code], it is a crossfade of one second. The values of [param transition] are copied, so changing it later counts for the next change.
+				Changes from the stream that plays to [param stream], as [param transition] describes it. The values of the transition are copied, so changing it later counts for the next change.
+				If [param transition] is [code]null[/code], the first of these is used: the rule for both streams in [member transitions], the rule for both streams in the list of [member ProjectSettings.audio/transitions/default_list], [member AudioStreamTransitions.default_transition] of [member transitions], [member AudioStreamTransitions.default_transition] of the list of the project, a crossfade of one second.
+				The old stream in a rule is the stream that plays. If a fade out still waits for the next stream, it is the one that fades out. A playlist counts with its own file and with the track that plays: the closer rule is used, or the one for the track if both are equally close. If nothing plays, only rules without an old stream fit.
 				If nothing plays, [param stream] starts at once. If it plays or waits already, it goes on and does not start again. If it was fading out, it gets loud again. To start it again, use [method play].
 				During another change, everything that sounds starts from the volume it has and follows the new [param transition]. A stream that still fades out comes back where it is. With [constant AudioStreamTransition.MODE_FADE_OUT_IN], all others get silent first.
 				[member stream] changes when the new stream starts. With [constant AudioStreamTransition.MODE_FADE_OUT_IN], that is after the fade out, or as soon as the old stream ends. [member playing] stays [code]true[/code] during the whole change, and [signal finished] is not emitted for the old stream.
@@ -150,12 +152,12 @@
 				[codeblocks]
 				[gdscript]
 				func _on_fight_started(fight, to_fight):
-					$Music.transition_to(fight, to_fight)
+					$Music.transition_to(fight, to_fight) # Without to_fight, it asks the lists.
 				[/gdscript]
 				[csharp]
 				private void OnFightStarted(AudioStream fight, AudioStreamTransition toFight)
 				{
-					GetNode&lt;AudioStreamPlayer&gt;("Music").TransitionTo(stream: fight, transition: toFight);
+					GetNode&lt;AudioStreamPlayer&gt;("Music").TransitionTo(stream: fight, transition: toFight); // Without toFight, it asks the lists.
 				}
 				[/csharp]
 				[/codeblocks]
@@ -197,6 +199,9 @@
 		</member>
 		<member name="subtitle_path" type="String" setter="set_subtitle_path" getter="get_subtitle_path" default="&quot;&quot;">
 			Overrides [member AudioStream.subtitle_path] of the [member stream] for a [SubtitlePlayer] that syncs with this player. If empty, the [SubtitlePlayer] uses the subtitle of the stream. This is only a path: nothing is loaded until a [SubtitlePlayer] uses it.
+		</member>
+		<member name="transitions" type="AudioStreamTransitions" setter="set_transitions" getter="get_transitions">
+			The own list of this player for [method transition_to]. It is asked before the list of [member ProjectSettings.audio/transitions/default_list]. A new list counts for the next change. If [code]null[/code], only the list of the project is asked. [method play] uses no list.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
 			Volume of sound, in decibels. This is an offset of the [member stream]'s volume.
