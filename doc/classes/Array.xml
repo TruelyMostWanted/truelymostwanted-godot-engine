@@ -348,6 +348,19 @@
 				To count how many elements in an array satisfy a condition, see [method reduce].
 			</description>
 		</method>
+		<method name="dequeue">
+			<return type="Variant" />
+			<description>
+				Removes the first element and returns it. The same as [method pop_front], with the name that fits [method enqueue]. The other elements are not moved, so a long line is as fast as a short one. Returns [code]null[/code] if the array is empty, without generating an error.
+				[codeblock]
+				var line: Array[String] = []
+				line.enqueue("Goblin")
+				line.enqueue("Orc")
+				print(line.dequeue()) # Prints "Goblin"
+				[/codeblock]
+				If the array is read-only, an error is generated and [code]null[/code] is returned.
+			</description>
+		</method>
 		<method name="duplicate" qualifiers="const">
 			<return type="Array" />
 			<param index="0" name="deep" type="bool" default="false" />
@@ -363,6 +376,14 @@
 			<description>
 				Duplicates this array, deeply, like [method duplicate] when passing [code]true[/code], with extra control over how subresources are handled.
 				[param deep_subresources_mode] must be one of the values from [enum Resource.DeepDuplicateMode]. By default, only internal resources will be duplicated (recursively).
+			</description>
+		</method>
+		<method name="enqueue">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] at the end of the line. The same as [method push_back], with the name that fits [method dequeue].
+				If the array is read-only or [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
 			</description>
 		</method>
 		<method name="erase">
@@ -528,6 +549,64 @@
 				[b]Note:[/b] Arrays with equal hash values are [i]not[/i] guaranteed to be the same, as a result of hash collisions. On the contrary, arrays with different hash values are guaranteed to be different.
 			</description>
 		</method>
+		<method name="heap_peek" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the first element of the heap, which is the smallest, and leaves it there. Returns [code]null[/code] if the array is empty, without generating an error. Also works on a read-only array. See also [method heap_pop].
+				[b]Note:[/b] If the array is not a heap, this method returns its first element, whatever that is.
+			</description>
+		</method>
+		<method name="heap_pop">
+			<return type="Variant" />
+			<description>
+				Removes the smallest element of the heap and returns it. Returns [code]null[/code] if the array is empty, without generating an error. Needs at most about [code]2 * log2(size)[/code] comparisons, which is 34 with 100,000 elements. Equal elements come out in no fixed order. See also [method heap_push], [method heap_peek] and [method heap_pop_custom].
+				An empty array is a heap, and so is a sorted one. Call [method sort] once before you use any other array as a heap.
+				If elements cannot be compared, such as two objects, an error is generated and they count as equal. The first element is still removed and returned, so a loop over the heap ends. If the array is read-only, an error is generated and [code]null[/code] is returned.
+				[b]Note:[/b] If the array is not a heap, an error is generated as soon as an element comes out in the wrong order, only in the editor and in debug builds. Call [method sort] once before the first [method heap_pop].
+			</description>
+		</method>
+		<method name="heap_pop_custom">
+			<return type="Variant" />
+			<param index="0" name="func" type="Callable" />
+			<description>
+				Removes the first element of the heap in the order of [param func] and returns it, like [method heap_pop]. [param func] receives two elements and returns [code]true[/code] if the first one comes out earlier, the same as with [method sort_custom]. Use the same function as in [method heap_push_custom].
+				If [param func] cannot be called or does not return a [bool], an error is generated. The first element is still removed and returned. If the array is read-only, an error is generated and [code]null[/code] is returned.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
+			</description>
+		</method>
+		<method name="heap_push">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] to the heap, so that the smallest element stays in front. Only the first element is sure to be the smallest, the rest looks mixed up. To show all elements in order, call [method sort]: the array stays a heap. Needs at most [code]log2(size)[/code] comparisons, which is 17 with 100,000 elements. Elements are compared with [code]&lt;[/code], like in [method sort]. For things without an order, put a number in front:
+				[codeblock]
+				var turns: Array[Array] = []
+				turns.heap_push([15, "Orc"])
+				turns.heap_push([12, "Goblin"])
+				print(turns.heap_pop()) # Prints [12, "Goblin"]
+				[/codeblock]
+				An empty array is a heap, and so is a sorted one. Call [method sort] once before you use any other array as a heap.
+				If [param value] cannot be compared, for example an object without a number in front, an error is generated and the array stays as it is. The first value of an empty array is always added. The array also stays as it is, with an error, if it is read-only or if [param value] has the wrong type for a typed array.
+				[b]Note:[/b] If whole and decimal numbers are mixed in front, such as [code][15, unit][/code] and [code][12.5, unit][/code], every whole number comes first, as with [method sort]. Use one kind of number.
+			</description>
+		</method>
+		<method name="heap_push_custom">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="func" type="Callable" />
+			<description>
+				Adds [param value] to the heap, like [method heap_push], but [param func] decides the order. It receives two elements and returns [code]true[/code] if the first one comes out earlier. Equal elements must give [code]false[/code], so use [code]&gt;[/code] or [code]&lt;[/code], not [code]&gt;=[/code].
+				[codeblock]
+				var larger = func(a, b): return a &gt; b
+				var numbers = []
+				numbers.heap_push_custom(3, larger)
+				numbers.heap_push_custom(7, larger)
+				print(numbers.heap_pop_custom(larger)) # Prints 7
+				[/codeblock]
+				If [param func] cannot be called or does not return a [bool], if the array is read-only, or if [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
+			</description>
+		</method>
 		<method name="insert">
 			<return type="int" />
 			<param index="0" name="position" type="int" />
@@ -536,6 +615,33 @@
 				Inserts a new element ([param value]) at a given index ([param position]) in the array. [param position] should be between [code]0[/code] and the array's [method size]. If negative, [param position] is considered relative to the end of the array.
 				Returns [constant OK] on success, or one of the other [enum Error] constants if this method fails.
 				[b]Note:[/b] Every element's index after [param position] needs to be shifted forward, which may have a noticeable performance cost, especially on larger arrays. Inserting at index [code]0[/code] is fast, like [method push_front].
+			</description>
+		</method>
+		<method name="insert_sorted">
+			<return type="int" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Puts [param value] at its place in a sorted array and returns that place. It goes behind equal values. The place is found like in [method bsearch], so the array has to be sorted: on any other array the place is of no use, without an error.
+				[codeblock]
+				var scores: Array[int] = [100, 250, 400]
+				print(scores.insert_sorted(300)) # Prints 2
+				[/codeblock]
+				If the array is read-only, if [param value] has the wrong type for a typed array, or if it cannot be compared, an error is generated, the array stays as it is and [code]-1[/code] is returned.
+			</description>
+		</method>
+		<method name="insert_sorted_custom">
+			<return type="int" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="func" type="Callable" />
+			<description>
+				Puts [param value] at its place in a sorted array and returns that place, like [method insert_sorted], but [param func] decides the order, the same one as in [method sort_custom].
+				[codeblock]
+				var better = func(a, b): return a &gt; b
+				var scores: Array[int] = [400, 250]
+				print(scores.insert_sorted_custom(300, better)) # Prints 1
+				[/codeblock]
+				In the error cases of [method insert_sorted], and if [param func] cannot be called or does not return a [bool], an error is generated, the array stays as it is and [code]-1[/code] is returned.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
 			</description>
 		</method>
 		<method name="is_empty" qualifiers="const">
