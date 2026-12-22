@@ -169,10 +169,10 @@ void Pad::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_press_velocity"), &Pad::get_press_velocity);
 
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "pad_config", PROPERTY_HINT_RESOURCE_TYPE, PadConfig::get_class_static()), "set_pad_config", "get_pad_config");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_note", PROPERTY_HINT_RANGE, "-1,127,1"), "set_midi_note", "get_midi_note");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_channel", PROPERTY_HINT_RANGE, "-1,15,1"), "set_midi_channel", "get_midi_channel");
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "pad_config", PROPERTY_HINT_RESOURCE_TYPE, PadConfig::get_class_static()), "set_pad_config", "get_pad_config");
 
 	BIND_CONSTANT(MIDI_CHANNEL_ANY);
 	BIND_CONSTANT(MIDI_NOTE_NONE);
