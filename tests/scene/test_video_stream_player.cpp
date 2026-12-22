@@ -32,19 +32,27 @@
 
 TEST_FORCE_LINK(test_video_stream_player)
 
-#include "modules/modules_enabled.gen.h" // For webm.
-
-#ifdef MODULE_WEBM_ENABLED
-
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For webm.
+
+#ifdef MODULE_WEBM_ENABLED
 #include "modules/webm/video_stream_webm.h"
+#endif
 
 namespace TestVideoStreamPlayer {
+
+#ifdef MODULE_WEBM_ENABLED
 
 // Counts the pictures of the video texture and the ends of the film.
 class SignalCounter : public Object {
@@ -173,6 +181,574 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A WebM film with loop starts ag
 	memdelete(counter);
 }
 
-} // namespace TestVideoStreamPlayer
-
 #endif // MODULE_WEBM_ENABLED
+
+// The pixels of a target texture need a graphics card. Without one, its size shows which picture was written.
+
+// The texture of a plugin: it never reports a new picture.
+class SilentTexture : public Texture2D {
+public:
+	Size2i size;
+
+	virtual int get_width() const override { return size.width; }
+	virtual int get_height() const override { return size.height; }
+};
+
+class FakePlayback : public VideoStreamPlayback {
+	bool playing = false;
+
+public:
+	Ref<ImageTexture> image_texture;
+	Ref<SilentTexture> silent_texture;
+	int updates_left = 1000; // The film ends with the last one.
+
+	void show_picture(const Size2i &p_size) {
+		if (silent_texture.is_valid()) {
+			silent_texture->size = p_size;
+		} else {
+			image_texture->set_image(Image::create_empty(p_size.width, p_size.height, false, Image::FORMAT_RGBA8));
+		}
+	}
+
+	virtual void play() override { playing = true; }
+	virtual void stop() override {
+		if (playing && image_texture.is_valid()) {
+			image_texture->update(Image::create_empty(image_texture->get_width(), image_texture->get_height(), false, Image::FORMAT_RGBA8));
+		}
+		playing = false;
+	}
+	virtual bool is_playing() const override { return playing; }
+	virtual Ref<Texture2D> get_texture() const override {
+		if (silent_texture.is_valid()) {
+			return silent_texture;
+		}
+		return image_texture;
+	}
+	virtual void update(double p_delta) override {
+		updates_left--;
+		if (updates_left <= 0) {
+			playing = false;
+		}
+	}
+};
+
+class FakeStream : public VideoStream {
+public:
+	Size2i size;
+	bool silent = false;
+	Ref<FakePlayback> playback; // The last one.
+
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override {
+		playback.instantiate();
+		if (silent) {
+			playback->silent_texture.instantiate();
+		} else {
+			playback->image_texture.instantiate();
+		}
+		playback->show_picture(size);
+		return playback;
+	}
+};
+
+// Stands in for a texture of the paint tool. Once DrawableTexture2D has its own `picture` (#940), use that one.
+class PaintedTexture : public DrawableTexture2D {
+	GDCLASS(PaintedTexture, DrawableTexture2D);
+
+	Ref<Resource> picture;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_picture", "picture"), &PaintedTexture::set_picture);
+		ClassDB::bind_method(D_METHOD("get_picture"), &PaintedTexture::get_picture);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "picture", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_picture", "get_picture");
+	}
+
+public:
+	void set_picture(const Ref<Resource> &p_picture) {
+		picture = p_picture;
+		emit_changed();
+	}
+	Ref<Resource> get_picture() const { return picture; }
+};
+
+struct ErrorCollector {
+	ErrorHandlerList handler;
+	Vector<String> messages;
+
+	static void collect(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<ErrorCollector *>(p_self)->messages.push_back(String::utf8(p_error) + String::utf8(p_message));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorCollector() { remove_error_handler(&handler); }
+};
+
+class ChangeCounter : public Object {
+public:
+	int changes = 0;
+
+	void on_changed() { changes++; }
+};
+
+static Ref<FakeStream> create_film(const Size2i &p_size, bool p_silent = false) {
+	Ref<FakeStream> film;
+	film.instantiate();
+	film->size = p_size;
+	film->silent = p_silent;
+	return film;
+}
+
+static VideoStreamPlayer *add_player(const Ref<VideoStream> &p_film, const Ref<DrawableTexture2D> &p_target = Ref<DrawableTexture2D>()) {
+	VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+	player->set_stream(p_film);
+	player->set_target_texture(p_target);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	return player;
+}
+
+static Ref<DrawableTexture2D> create_target() {
+	Ref<DrawableTexture2D> target;
+	target.instantiate();
+	return target;
+}
+
+static void next_frame() {
+	SceneTree::get_singleton()->process(0.05);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Without a target texture, the player behaves as before") {
+	VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)));
+
+	CHECK(player->get_target_texture().is_null());
+	CHECK(player->get_output_mode() == VideoStreamPlayer::OUTPUT_MODE_AUTO);
+	CHECK(player->get_minimum_size() == Size2(320, 180));
+	CHECK(player->get_configuration_warnings().is_empty());
+
+	player->set_expand(true);
+	CHECK(player->get_minimum_size() == Size2());
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The output mode decides whether the player takes space") {
+	const Ref<DrawableTexture2D> target = create_target();
+	VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)));
+
+	player->set_target_texture(target);
+	CHECK(player->get_target_texture() == target);
+	CHECK(player->get_minimum_size() == Size2());
+
+	player->play();
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_DIRECT_AND_TEXTURE); // Also while a film plays.
+	CHECK(player->get_minimum_size() == Size2(320, 180));
+	CHECK(player->is_playing());
+
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_TEXTURE_ONLY);
+	CHECK(player->get_minimum_size() == Size2());
+
+	player->set_target_texture(Ref<DrawableTexture2D>());
+	CHECK(player->get_minimum_size() == Size2());
+
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_AUTO);
+	CHECK(player->get_minimum_size() == Size2(320, 180));
+
+	ERR_PRINT_OFF;
+	player->set_output_mode((VideoStreamPlayer::OutputMode)3);
+	ERR_PRINT_ON;
+	CHECK(player->get_output_mode() == VideoStreamPlayer::OUTPUT_MODE_AUTO);
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A target texture without an own size gets the size of the film") {
+	const Ref<DrawableTexture2D> target = create_target();
+	VideoStreamPlayer *player = add_player(Ref<VideoStream>(), target);
+	CHECK(target->get_size() == Size2(64, 64)); // No film yet.
+	const RID rid = target->get_rid();
+
+	player->set_stream(create_film(Size2i(320, 180)));
+	CHECK(target->get_size() == Size2(320, 180)); // Before the start.
+	player->play();
+	next_frame();
+	CHECK(target->get_size() == Size2(320, 180));
+
+	player->set_stream(create_film(Size2i(100, 200)));
+	CHECK(target->get_size() == Size2(100, 200));
+
+	player->set_stream(Ref<VideoStream>());
+	CHECK(target->get_size() == Size2(100, 200)); // The last picture stays.
+
+	player->set_stream(create_film(Size2i(50, 40)));
+	CHECK(target->get_size() == Size2(50, 40));
+	CHECK(target->get_rid() == rid); // The surfaces keep their texture.
+
+	player->set_target_texture(Ref<DrawableTexture2D>());
+	CHECK(target->get_size() == Size2(50, 40));
+	player->set_stream(create_film(Size2i(320, 180)));
+	CHECK(target->get_size() == Size2(50, 40)); // The link is over.
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A target texture with an own size keeps it") {
+	const Ref<DrawableTexture2D> target = create_target();
+	target->setup(1024, 512, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8, Color(0, 0, 0, 0));
+	VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)), target);
+	CHECK(target->get_size() == Size2(1024, 512));
+	player->play();
+	next_frame();
+	player->set_stream(create_film(Size2i(100, 200)));
+	CHECK(target->get_size() == Size2(1024, 512));
+
+	// The size can also be set after the link.
+	const Ref<DrawableTexture2D> late_target = create_target();
+	player->set_target_texture(late_target);
+	CHECK(late_target->get_size() == Size2(100, 200));
+	late_target->setup(256, 256, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8, Color(0, 0, 0, 0));
+	player->play();
+	next_frame();
+	CHECK(late_target->get_size() == Size2(256, 256));
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The target texture follows the picture of the player") {
+	const Ref<DrawableTexture2D> target = create_target();
+
+	SUBCASE("The film reports its pictures") {
+		const Ref<FakeStream> film = create_film(Size2i(10, 10));
+		VideoStreamPlayer *player = add_player(film, target);
+		player->play();
+		film->playback->show_picture(Size2i(20, 10));
+		CHECK(target->get_size() == Size2(20, 10));
+
+		player->set_paused(true);
+		film->playback->show_picture(Size2i(30, 10)); // A jump while paused.
+		CHECK(target->get_size() == Size2(30, 10));
+		player->set_paused(false);
+
+		film->playback->updates_left = 1;
+		next_frame();
+		CHECK_FALSE(player->is_playing());
+		CHECK(target->get_size() == Size2(30, 10)); // The end.
+		memdelete(player);
+	}
+
+	SUBCASE("The film of a plugin does not report them") {
+		const Ref<FakeStream> film = create_film(Size2i(10, 10), true);
+		VideoStreamPlayer *player = add_player(film, target);
+		CHECK(target->get_size() == Size2(10, 10));
+
+		player->play();
+		film->playback->show_picture(Size2i(20, 10));
+		CHECK(target->get_size() == Size2(10, 10));
+		next_frame();
+		CHECK(target->get_size() == Size2(20, 10));
+
+		player->set_paused(true);
+		film->playback->show_picture(Size2i(30, 10));
+		next_frame();
+		CHECK(target->get_size() == Size2(20, 10)); // No work while paused.
+		player->set_stream_position(0.5);
+		CHECK(target->get_size() == Size2(30, 10)); // A jump.
+		player->set_paused(false);
+
+		film->playback->show_picture(Size2i(40, 10));
+		film->playback->updates_left = 1;
+		next_frame();
+		CHECK_FALSE(player->is_playing());
+		CHECK(target->get_size() == Size2(40, 10)); // The end.
+
+		film->playback->show_picture(Size2i(50, 10));
+		player->stop();
+		CHECK(target->get_size() == Size2(50, 10));
+		memdelete(player);
+	}
+
+	SUBCASE("A texture set in the middle of a film") {
+		const Ref<FakeStream> film = create_film(Size2i(10, 10));
+		VideoStreamPlayer *player = add_player(film);
+		player->play();
+		film->playback->show_picture(Size2i(20, 10));
+		player->set_target_texture(target);
+		CHECK(target->get_size() == Size2(20, 10));
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A new picture of the same size does not set the target texture up again") {
+	ChangeCounter *counter = memnew(ChangeCounter);
+	const Ref<DrawableTexture2D> target = create_target();
+	const Ref<FakeStream> film = create_film(Size2i(320, 180));
+	VideoStreamPlayer *player = add_player(film, target);
+	target->connect_changed(callable_mp(counter, &ChangeCounter::on_changed));
+
+	player->play();
+	for (int i = 0; i < 5; i++) {
+		film->playback->show_picture(Size2i(320, 180));
+		next_frame();
+	}
+	player->stop();
+	CHECK(counter->changes == 0);
+
+	memdelete(player);
+	memdelete(counter);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A hidden player goes on, a removed one stops") {
+	const Ref<DrawableTexture2D> target = create_target();
+	const Ref<FakeStream> film = create_film(Size2i(10, 10));
+	VideoStreamPlayer *player = add_player(film, target);
+
+	player->play();
+	player->hide();
+	const int updates_left = film->playback->updates_left;
+	next_frame();
+	CHECK(player->is_playing());
+	CHECK(film->playback->updates_left == updates_left - 1);
+	film->playback->show_picture(Size2i(20, 10));
+	CHECK(target->get_size() == Size2(20, 10));
+
+	SceneTree::get_singleton()->get_root()->remove_child(player);
+	CHECK_FALSE(player->is_playing());
+	CHECK(target->get_size() == Size2(20, 10));
+
+	memdelete(player);
+	CHECK(target->get_size() == Size2(20, 10));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Of several players with one target texture, the last started one is visible") {
+	const Ref<DrawableTexture2D> target = create_target();
+	const Ref<FakeStream> film_a = create_film(Size2i(10, 10));
+	const Ref<FakeStream> film_b = create_film(Size2i(20, 20));
+	VideoStreamPlayer *a = add_player(film_a, target);
+	VideoStreamPlayer *b = add_player(film_b, target);
+
+	a->play();
+	CHECK(target->get_size() == Size2(10, 10));
+	b->play();
+	CHECK(target->get_size() == Size2(20, 20));
+
+	// The other one plays on without a picture.
+	film_a->playback->show_picture(Size2i(11, 10));
+	next_frame();
+	CHECK(a->is_playing());
+	CHECK(target->get_size() == Size2(20, 20));
+
+	SUBCASE("A loop is no new start") {
+		a->set_loop(true);
+		film_a->playback->updates_left = 1;
+		next_frame();
+		CHECK(a->is_playing());
+		CHECK(target->get_size() == Size2(20, 20));
+	}
+
+	SUBCASE("play() takes the texture back") {
+		a->play();
+		CHECK(target->get_size() == Size2(11, 10));
+		film_b->playback->show_picture(Size2i(21, 20));
+		CHECK(target->get_size() == Size2(11, 10));
+	}
+
+	SUBCASE("A paused player keeps the texture") {
+		b->set_paused(true);
+		film_a->playback->show_picture(Size2i(12, 10));
+		CHECK(target->get_size() == Size2(20, 20));
+	}
+
+	SUBCASE("After stop(), the next new picture takes over") {
+		b->stop();
+		CHECK(target->get_size() == Size2(20, 20));
+		film_a->playback->show_picture(Size2i(12, 10));
+		CHECK(target->get_size() == Size2(12, 10));
+	}
+
+	SUBCASE("After the end, the next new picture takes over") {
+		film_b->playback->updates_left = 1;
+		next_frame();
+		CHECK_FALSE(b->is_playing());
+		CHECK(target->get_size() == Size2(20, 20));
+		film_a->playback->show_picture(Size2i(12, 10));
+		CHECK(target->get_size() == Size2(12, 10));
+	}
+
+	SUBCASE("After the player is removed, the next new picture takes over") {
+		memdelete(b);
+		b = nullptr;
+		CHECK(target->get_size() == Size2(20, 20));
+		film_a->playback->show_picture(Size2i(12, 10));
+		CHECK(target->get_size() == Size2(12, 10));
+	}
+
+	memdelete(a);
+	if (b) {
+		memdelete(b);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Mipmaps of the target texture can be turned on at any time") {
+	ChangeCounter *counter = memnew(ChangeCounter);
+	const Ref<DrawableTexture2D> target = create_target();
+	VideoStreamPlayer *a = add_player(create_film(Size2i(10, 10)), target);
+	VideoStreamPlayer *b = add_player(create_film(Size2i(20, 20)), target);
+	b->play();
+	target->connect_changed(callable_mp(counter, &ChangeCounter::on_changed));
+
+	target->set_use_mipmaps(true);
+	CHECK(target->get_use_mipmaps());
+	CHECK(counter->changes == 2); // The flag, and one setup by the player that writes.
+	CHECK(target->get_size() == Size2(20, 20));
+
+	b->set_stream(create_film(Size2i(30, 30)));
+	CHECK(target->get_use_mipmaps());
+	CHECK(target->get_size() == Size2(30, 30));
+
+	memdelete(a);
+	memdelete(b);
+	memdelete(counter);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A painted texture is never overwritten") {
+	const String message = "\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D.";
+	Ref<PaintedTexture> target;
+	target.instantiate();
+	Ref<Resource> picture;
+	picture.instantiate();
+	target->set_picture(picture);
+	const Ref<FakeStream> film = create_film(Size2i(320, 180));
+	VideoStreamPlayer *player = add_player(film);
+
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	player->set_target_texture(target);
+	player->play();
+	for (int i = 0; i < 3; i++) {
+		film->playback->show_picture(Size2i(320 + i, 180));
+		next_frame();
+	}
+	ERR_PRINT_ON;
+	REQUIRE(errors.messages.size() == 1); // Not for every picture.
+	CHECK(errors.messages[0] == message);
+	CHECK(player->is_playing());
+	CHECK(target->get_size() == Size2(64, 64)); // Not touched.
+	CHECK(player->get_minimum_size() == Size2(322, 180)); // In Auto mode, the player draws itself.
+	REQUIRE(player->get_configuration_warnings().size() == 1);
+	CHECK(player->get_configuration_warnings()[0] == message);
+
+	target->set_picture(Ref<Resource>());
+	CHECK(target->get_size() == Size2(322, 180));
+	CHECK(player->get_minimum_size() == Size2());
+	CHECK(player->get_configuration_warnings().is_empty());
+	CHECK(errors.messages.size() == 1);
+
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A picture of the film is never saved") {
+	const Ref<DrawableTexture2D> target = create_target();
+	const Ref<FakeStream> film = create_film(Size2i(320, 180));
+	VideoStreamPlayer *player = add_player(film, target);
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_DIRECT_AND_TEXTURE);
+	player->play();
+	film->playback->show_picture(Size2i(320, 180));
+	next_frame();
+	player->set_stream(Ref<VideoStream>()); // The fake film cannot be saved. Its picture stays in the texture.
+	REQUIRE(target->get_size() == Size2(320, 180));
+
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	REQUIRE(scene->pack(player) == OK);
+	const String path = TestUtils::get_temp_path("video_target.tscn");
+	REQUIRE(ResourceSaver::save(scene, path) == OK);
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text.contains("[sub_resource type=\"DrawableTexture2D\""));
+	CHECK(text.contains("target_texture = SubResource("));
+	CHECK(text.contains("output_mode = 1"));
+	CHECK_FALSE(text.contains("Image"));
+	CHECK_FALSE(text.contains("PackedByteArray"));
+
+	// Without the two properties, the file is as before.
+	player->set_target_texture(Ref<DrawableTexture2D>());
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_AUTO);
+	REQUIRE(scene->pack(player) == OK);
+	REQUIRE(ResourceSaver::save(scene, path) == OK);
+	const String old_text = FileAccess::get_file_as_string(path);
+	CHECK_FALSE(old_text.contains("target_texture"));
+	CHECK_FALSE(old_text.contains("output_mode"));
+
+	DirAccess::remove_absolute(path);
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A target texture that does not fit gives one error, and the film goes on") {
+	ErrorCollector errors;
+
+	SUBCASE("Another format") {
+		const Ref<DrawableTexture2D> target = create_target();
+		target->setup(128, 128, DrawableTexture2D::DRAWABLE_FORMAT_RGBAH);
+		const Ref<FakeStream> film = create_film(Size2i(320, 180));
+		VideoStreamPlayer *player = add_player(film);
+
+		ERR_PRINT_OFF;
+		player->set_target_texture(target);
+		player->play();
+		for (int i = 0; i < 3; i++) {
+			film->playback->show_picture(Size2i(320, 180));
+			next_frame();
+		}
+		ERR_PRINT_ON;
+		REQUIRE(errors.messages.size() == 1);
+		CHECK(errors.messages[0] == "The video needs a DrawableTexture2D with the format RGBA8.");
+		CHECK(player->is_playing());
+		CHECK(target->get_size() == Size2(128, 128));
+		CHECK(player->get_minimum_size() == Size2(320, 180)); // In Auto mode, the player draws itself.
+
+		target->setup(128, 128, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+		CHECK(player->get_minimum_size() == Size2());
+		CHECK(errors.messages.size() == 1);
+		memdelete(player);
+	}
+
+	SUBCASE("A film that is too large") {
+		const Ref<DrawableTexture2D> target = create_target();
+		VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)), target);
+
+		ERR_PRINT_OFF;
+		player->set_stream(create_film(Size2i(16384, 8192), true));
+		player->play();
+		next_frame();
+		next_frame();
+		ERR_PRINT_ON;
+		REQUIRE(errors.messages.size() == 1);
+		CHECK(errors.messages[0] == "The video has 16384 x 8192 pixels. A DrawableTexture2D has at most 16383 per side.");
+		CHECK(player->is_playing());
+		CHECK(target->get_size() == Size2(320, 180));
+		CHECK(player->get_minimum_size() == Size2(16384, 8192));
+
+		player->set_stream(create_film(Size2i(16383, 1), true)); // The largest side that fits.
+		CHECK(target->get_size() == Size2(16383, 1));
+		CHECK(player->get_minimum_size() == Size2());
+		CHECK(errors.messages.size() == 1);
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A warning tells that nobody sees the film") {
+	VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)));
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_DIRECT_AND_TEXTURE);
+	CHECK(player->get_configuration_warnings().is_empty());
+
+	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_TEXTURE_ONLY);
+	REQUIRE(player->get_configuration_warnings().size() == 1);
+	CHECK(player->get_configuration_warnings()[0] == "Nobody sees the video: \"Output Mode\" is \"Texture Only\", but \"Target Texture\" is empty.");
+
+	player->set_target_texture(create_target());
+	CHECK(player->get_configuration_warnings().is_empty());
+
+	memdelete(player);
+}
+
+} // namespace TestVideoStreamPlayer
