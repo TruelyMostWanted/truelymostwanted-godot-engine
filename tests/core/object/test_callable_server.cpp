@@ -234,6 +234,53 @@ TEST_CASE("[CallableServer] A callable of a GDExtension is not asked after its o
 	CHECK_FALSE(CallableServer::is_dead(callable_mp_static(&_first)));
 }
 
+// Two callable_mp() of a GDExtension are equal if the new object got the address of the freed one: they do not compare the ID.
+class SameAddressCallable : public ExtensionCallable {
+	static bool _same_address(const CallableCustom *p_a, const CallableCustom *p_b) { return true; }
+
+public:
+	CompareEqualFunc get_compare_equal_func() const override { return _same_address; }
+
+	using ExtensionCallable::ExtensionCallable;
+};
+
+TEST_CASE("[CallableServer] A new callable at the address of a freed one is another callable") {
+	CallableServer *server = CallableServer::get_singleton();
+	Object *freed = memnew(Object);
+	Object *target = memnew(Object);
+	int freed_calls = 0;
+	int calls = 0;
+	int asked_after_free = 0;
+	const Callable freed_callable = Callable(memnew(SameAddressCallable(freed, &freed_calls, &asked_after_free)));
+	const Callable callable = Callable(memnew(SameAddressCallable(target, &calls, &asked_after_free)));
+	const Callable same_callable = Callable(memnew(SameAddressCallable(target, &calls, &asked_after_free)));
+	REQUIRE(freed_callable == callable);
+	REQUIRE(freed_callable.get_object_id() != callable.get_object_id());
+	const int freed_id = server->register_callable("test/address", freed_callable);
+	memdelete(freed);
+
+	// No call before the end: it would drop the entry of the freed one.
+	CHECK_FALSE(server->unregister_callable("test/address", callable));
+	CHECK(server->register_callable("test/address", callable) != 0);
+	ERR_PRINT_OFF;
+	CHECK(server->register_callable("test/address", same_callable) == 0);
+	ERR_PRINT_ON;
+	CHECK(server->get_callables("test/address").size() == 1);
+
+	// Removes the new one, not the entry of the freed one before it.
+	CHECK(server->unregister_callable("test/address", same_callable));
+	CHECK_FALSE(server->has("test/address"));
+	CHECK(server->unregister_callable("test/address", freed_id));
+
+	CHECK(server->register_callable("test/address", callable) != 0);
+	CHECK(server->call_all_named("test/address").size() == 1);
+	CHECK(calls == 1);
+	CHECK(freed_calls == 0);
+	CHECK(asked_after_free == 0);
+	CHECK(server->unregister_all(target) == 1);
+	memdelete(target);
+}
+
 TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid input") {
 	CallableServer *server = CallableServer::get_singleton();
 	Array results;

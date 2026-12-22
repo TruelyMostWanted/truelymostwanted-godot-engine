@@ -723,6 +723,70 @@ TEST_CASE("[EventServer] REQ-10: A listener of a GDExtension is not asked after 
 	memdelete(first);
 }
 
+// Two callable_mp() of a GDExtension are equal if the new object got the address of the freed one: they do not compare the ID.
+class SameAddressCallable : public ExtensionCallable {
+	static bool _same_address(const CallableCustom *p_a, const CallableCustom *p_b) { return true; }
+
+public:
+	CompareEqualFunc get_compare_equal_func() const override { return _same_address; }
+
+	using ExtensionCallable::ExtensionCallable;
+};
+
+TEST_CASE("[EventServer] REQ-8, REQ-9, REQ-10: A new listener at the address of a freed one is another listener") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Object *sender = memnew(Object);
+	Object *freed = memnew(Object);
+	Object *enemy = memnew(Object);
+	int freed_calls = 0;
+	int calls = 0;
+	int asked_after_free = 0;
+	const Callable freed_listener = Callable(memnew(SameAddressCallable(freed, &freed_calls, &asked_after_free)));
+	const Callable listener = Callable(memnew(SameAddressCallable(enemy, &calls, &asked_after_free)));
+	const Callable same_listener = Callable(memnew(SameAddressCallable(enemy, &calls, &asked_after_free)));
+	REQUIRE(freed_listener == listener);
+	REQUIRE(freed_listener.get_object_id() != listener.get_object_id());
+	server->add_listener("enemy/defeated", freed_listener);
+	server->add_sender_listener(sender, freed_listener);
+	memdelete(freed);
+
+	// The entries of the freed one are still stored.
+	CHECK(server->get_stored_listener_count() == 2);
+	CHECK_FALSE(server->has_listener("enemy/defeated", listener));
+	CHECK_FALSE(server->has_sender_listener(sender, listener));
+	CHECK_FALSE(server->remove_listener("enemy/defeated", listener));
+	CHECK_FALSE(server->remove_sender_listener(sender, listener));
+	CHECK(server->get_stored_listener_count() == 2);
+
+	CHECK(server->add_listener("enemy/defeated", listener) == OK);
+	CHECK(server->add_sender_listener(sender, listener) == OK);
+	CHECK(server->has_listener("enemy/defeated", listener));
+	CHECK(server->has_sender_listener(sender, listener));
+	server->emit(sender, "enemy/defeated");
+	CHECK(calls == 2);
+
+	// The same object is still the same listener.
+	ERR_PRINT_OFF;
+	CHECK(server->add_listener("enemy/defeated", same_listener) == ERR_ALREADY_EXISTS);
+	CHECK(server->add_sender_listener(sender, same_listener) == ERR_ALREADY_EXISTS);
+	ERR_PRINT_ON;
+
+	// Removes the new one, not the entry of the freed one before it.
+	CHECK(server->remove_listener("enemy/defeated", same_listener));
+	CHECK(server->remove_sender_listener(sender, same_listener));
+	CHECK_FALSE(server->has_listener("enemy/defeated", listener));
+	CHECK_FALSE(server->has_sender_listener(sender, listener));
+	server->emit(sender, "enemy/defeated");
+	CHECK(calls == 2);
+	CHECK(freed_calls == 0);
+	CHECK(asked_after_free == 0);
+
+	server->finish();
+	memdelete(enemy);
+	memdelete(sender);
+}
+
 TEST_CASE("[EventServer] REQ-15: A freed listener of a GDExtension is invalid input and is not asked") {
 	EventServer *server = EventServer::get_singleton();
 	server->finish();
@@ -795,6 +859,52 @@ TEST_CASE("[EventServer] REQ-10: Freed listeners and freed senders do no harm") 
 	memdelete(first);
 	memdelete(third);
 	memdelete(all);
+}
+
+// Counts how often its text is built.
+class TextRefCounted : public RefCounted {
+	GDSOFTCLASS(TextRefCounted, RefCounted);
+
+public:
+	int asked = 0;
+
+	virtual String _to_string() override {
+		asked++;
+		return "Goblin 7";
+	}
+
+	// Drops the last reference without deleting the object. So it looks while another thread is about to delete it.
+	static TextRefCounted *create_unreferenced() {
+		Ref<TextRefCounted> ref = memnew(TextRefCounted);
+		TextRefCounted *object = ref.ptr();
+		object->reference();
+		ref.unref();
+		REQUIRE(object->unreference());
+		REQUIRE(ObjectDB::get_instance(object->get_instance_id()) == object);
+		return object;
+	}
+};
+
+TEST_CASE("[EventServer] REQ-10: A sender without its last reference counts as freed") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	TextRefCounted *sender = TextRefCounted::create_unreferenced();
+	Recorder *by_name = memnew(Recorder(&log, "N"));
+	Recorder *by_sender = memnew(Recorder(&log, "S"));
+	server->add_listener("test/freed", by_name->get_listener());
+	server->add_sender_listener(sender, by_sender->get_listener());
+	ErrorDetector detector;
+
+	server->emit(sender, "test/freed");
+	CHECK(log == "N");
+	CHECK(by_name->last_sender == nullptr);
+	CHECK_FALSE(detector.has_error);
+
+	server->finish();
+	memdelete(by_name);
+	memdelete(by_sender);
+	memdelete(sender);
 }
 
 TEST_CASE("[EventServer] REQ-12: A listener sends, adds and removes during an event") {
@@ -1643,6 +1753,32 @@ TEST_CASE("[EventServer] REQ-20: The text of a sender or a payload may run any c
 	CHECK_FALSE(detector.has_error);
 	memdelete(goblin);
 	memdelete(recorder);
+}
+
+TEST_CASE("[EventServer] REQ-20: The text of a sender without its last reference is not read") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	TextRefCounted *sender = TextRefCounted::create_unreferenced();
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(sender, "enemy/defeated");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 1);
+		CHECK(uint64_t(_get_field(rows, 0, FIELD_SENDER_ID)) == 0);
+		CHECK(String(_get_field(rows, 0, FIELD_SENDER_TEXT)).is_empty());
+		CHECK(sender->asked == 0);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(sender);
+}
+
+TEST_CASE("[EventServer] The debugger messages named \"events\" are free for the game") {
+	CHECK(EngineDebugger::has_capture("event_server"));
+	CHECK_FALSE(EngineDebugger::has_capture("events"));
 }
 
 TEST_CASE("[EventServer] REQ-20: Record is switched on and off by the debugger") {
