@@ -53,15 +53,32 @@ TEST_CASE("[SceneNotificationServer] REQ-1: every name gets its own number") {
 	CHECK(night != rain);
 }
 
+struct ErrorTexts {
+	int count = 0;
+	String last;
+};
+
+static void record_error_text(void *p_userdata, const char *, const char *, int, const char *, const char *p_message, bool, ErrorHandlerType) {
+	ErrorTexts *texts = static_cast<ErrorTexts *>(p_userdata);
+	texts->count++;
+	texts->last = String::utf8(p_message);
+}
+
 TEST_CASE("[SceneNotificationServer] REQ-1: an empty name is an error") {
 	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
 
-	ErrorDetector errors;
+	ErrorTexts errors;
+	ErrorHandlerList handler;
+	handler.errfunc = record_error_text;
+	handler.userdata = &errors;
+	add_error_handler(&handler);
 	ERR_PRINT_OFF;
 	const int number = server->register_notification(StringName());
 	ERR_PRINT_ON;
+	remove_error_handler(&handler);
 	CHECK(number == -1);
-	CHECK(errors.has_error);
+	CHECK(errors.count == 1);
+	CHECK(errors.last == "A notification needs a name, for example \"village/night\".");
 	CHECK_FALSE(server->has_notification(StringName()));
 }
 
@@ -75,17 +92,19 @@ TEST_CASE("[SceneNotificationServer] REQ-2: the same name gives the same number"
 }
 
 #ifdef THREADS_ENABLED
+static constexpr int SHARED_NAME_COUNT = 100;
+
 struct Registration {
 	StringName own_name;
-	int shared_number = 0;
+	int shared_numbers[SHARED_NAME_COUNT] = {};
 	int own_number = 0;
 };
 
 static void register_from_thread(void *p_userdata) {
 	Registration *registration = static_cast<Registration *>(p_userdata);
 	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
-	for (int i = 0; i < 100; i++) {
-		registration->shared_number = server->register_notification("req2/shared" + itos(i));
+	for (int i = 0; i < SHARED_NAME_COUNT; i++) {
+		registration->shared_numbers[i] = server->register_notification("req2/shared" + itos(i));
 	}
 	registration->own_number = server->register_notification(registration->own_name);
 }
@@ -105,11 +124,20 @@ TEST_CASE("[SceneNotificationServer] REQ-2: threads get one number per name") {
 
 	HashSet<int> own_numbers;
 	for (const Registration &registration : registrations) {
-		CHECK(registration.shared_number == server->register_notification("req2/shared99"));
 		CHECK(server->get_notification_name(registration.own_number) == registration.own_name);
 		own_numbers.insert(registration.own_number);
 	}
 	CHECK(own_numbers.size() == 4);
+
+	for (int i = 0; i < SHARED_NAME_COUNT; i++) {
+		const StringName name = "req2/shared" + itos(i);
+		const int number = server->register_notification(name);
+		CHECK(server->get_notification_name(number) == name);
+		for (const Registration &registration : registrations) {
+			INFO(vformat("%s, %s", name, registration.own_name));
+			CHECK(registration.shared_numbers[i] == number);
+		}
+	}
 }
 #endif // THREADS_ENABLED
 
