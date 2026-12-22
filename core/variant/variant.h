@@ -406,7 +406,7 @@ public:
 		return type == STRING || type == STRING_NAME;
 	}
 	_FORCE_INLINE_ bool is_array() const {
-		return type >= ARRAY;
+		return type >= ARRAY && type <= PACKED_VECTOR4_ARRAY;
 	}
 	bool is_shared() const;
 	bool is_zero() const;

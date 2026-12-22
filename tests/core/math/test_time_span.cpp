@@ -379,6 +379,24 @@ TEST_CASE("[TimeSpan] Variant: type, copy, text, zero and hash") {
 	CHECK_FALSE(hour.hash_compare(TimeSpan::from_hours(2)));
 }
 
+TEST_CASE("[TimeSpan] Variant: is_array() is true for the list types only") {
+	CHECK_FALSE(Variant(TimeSpan()).is_array());
+	CHECK_FALSE(Variant(TimeSpan::from_hours(1)).is_array());
+
+	for (int i = 0; i < Variant::VARIANT_MAX; i++) {
+		const Variant::Type type = Variant::Type(i);
+		const String type_name = Variant::get_type_name(type);
+		CAPTURE(type_name);
+		Variant value;
+		Callable::CallError error;
+		Variant::construct(type, value, nullptr, 0, error);
+		REQUIRE(error.error == Callable::CallError::CALL_OK);
+		REQUIRE(value.get_type() == type);
+		// "Array", "PackedByteArray" to "PackedVector4Array".
+		CHECK(value.is_array() == type_name.ends_with("Array"));
+	}
+}
+
 TEST_CASE("[TimeSpan] Variant: typeof(), type_string() and type_convert()") {
 	const Variant hour = TimeSpan::from_hours(1);
 	const Variant type = Variant::TIME_SPAN;
