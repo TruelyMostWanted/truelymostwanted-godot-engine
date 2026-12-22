@@ -448,6 +448,7 @@ private:
 	void _clear_runtime_update_tile_data_for_cell(CellData &r_cell_data);
 	void _update_cells_callback(bool p_force_cleanup);
 	LocalVector<ObjectID> path_graphs; // TileMapPathGraph instances built from this layer.
+	TypedArray<Vector2i> changed_exit_cells; // truely-godot-engine: exits changed since the last update pass (#786).
 
 	// Coords to quadrant coords
 	Vector2i _coords_to_quadrant_coords(const Vector2i &p_coords, const int p_quadrant_size) const;
@@ -557,6 +558,7 @@ public:
 	// Called by the shared cells (#786).
 	void notify_shared_cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell);
 	void notify_shared_cells_changed();
+	void notify_shared_exits_changed(const TypedArray<Vector2i> &p_cells);
 
 	// Rect caching.
 	Rect2 get_rect(bool &r_changed) const;

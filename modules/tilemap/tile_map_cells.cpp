@@ -241,10 +241,30 @@ void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 		neighbors.insert(coords, uint8_t(mask));
 	}
 
-	if (p_value == get_path_graph_neighbors()) {
+	// The cells whose exits are new, different or gone, for the path graphs of the layers.
+	TypedArray<Vector2i> changed_cells;
+	for (const KeyValue<Vector2i, uint8_t> &E : neighbors) {
+		const uint8_t *mask = path_graph_neighbors.getptr(E.key);
+		if (!mask || *mask != E.value) {
+			changed_cells.push_back(E.key);
+		}
+	}
+	for (const KeyValue<Vector2i, uint8_t> &E : path_graph_neighbors) {
+		if (!neighbors.has(E.key)) {
+			changed_cells.push_back(E.key);
+		}
+	}
+	if (changed_cells.is_empty()) {
 		return; // Nothing changed.
 	}
+
 	path_graph_neighbors = std::move(neighbors);
+	for (const ObjectID &layer_id : layers) {
+		TileMapLayer *layer = ObjectDB::get_instance<TileMapLayer>(layer_id);
+		if (layer) {
+			layer->notify_shared_exits_changed(changed_cells);
+		}
+	}
 	_queue_changed();
 }
 

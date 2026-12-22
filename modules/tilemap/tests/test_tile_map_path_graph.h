@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
 #include "../tile_map_path_graph.h"
 #include "../tile_set.h"
@@ -858,6 +859,124 @@ TEST_CASE("[SceneTree][TileMapPathGraph] auto_update applies tile exits painted 
 	layer->set_cell(Vector2i(1, 0), 0, MUD);
 	layer->update_internals();
 	CHECK(int64_t(graph->get_cell_neighbors(Vector2i(1, 0))) == TileMapPathGraph::NEIGHBOR_1);
+	memdelete(layer);
+}
+
+// Cells of 3 x 3 floor tiles without painted exits.
+static Ref<TileMapCells> make_floor_cells() {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	for (int y = 0; y < 3; y++) {
+		for (int x = 0; x < 3; x++) {
+			cells->set_cell(Vector2i(x, y), 0, FLOOR);
+		}
+	}
+	return cells;
+}
+
+// The exit of (1, 0) towards (1, 1) has the value 4: the mask 11 closes it.
+static Dictionary make_closed_bottom_exit() {
+	Dictionary exits;
+	exits[Vector2i(1, 0)] = 11;
+	return exits;
+}
+
+static TileMapLayer *make_sharing_layer(const Ref<TileSet> &p_tile_set, const Ref<TileMapCells> &p_cells) {
+	TileMapLayer *layer = make_layer_in_tree(p_tile_set, Rect2i());
+	layer->set_shared_cells(p_cells);
+	layer->update_internals(); // Flush the dirty cells, so that later passes hold only what a test changes.
+	return layer;
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] Shared exits close the same way in the graphs of every layer") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	const Ref<TileMapCells> cells = make_floor_cells();
+	TileMapLayer *first = make_sharing_layer(tile_set, cells);
+	TileMapLayer *second = make_sharing_layer(tile_set, cells);
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	const Ref<TileMapPathGraph> first_graph = TileMapPathGraph::create(first, options);
+	const Ref<TileMapPathGraph> second_graph = TileMapPathGraph::create(second, options);
+	const Vector2i top(1, 0);
+	const Vector2i below(1, 1);
+	CHECK(first_graph->get_cell_path(top, below).size() == 2);
+	CHECK(second_graph->get_cell_path(top, below).size() == 2);
+
+	cells->set_path_graph_neighbors(make_closed_bottom_exit());
+	CHECK(int64_t(first_graph->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL); // Not before the pass.
+	first->update_internals();
+	second->update_internals();
+	for (const Ref<TileMapPathGraph> &graph : { first_graph, second_graph }) {
+		CHECK(int64_t(graph->get_cell_neighbors(top)) == 11);
+		CHECK(graph->get_cell_path(top, below).size() == 4); // Around over (2, 0) and (2, 1).
+		CHECK(graph->get_cell_path(below, top).size() == 2); // The way back stays open.
+	}
+
+	// A removed exit opens again.
+	cells->set_path_graph_neighbors(Dictionary());
+	first->update_internals();
+	second->update_internals();
+	CHECK(first_graph->get_cell_path(top, below).size() == 2);
+	CHECK(second_graph->get_cell_path(top, below).size() == 2);
+
+	// The metadata of a layer with shared cells is not used.
+	Dictionary own_exits;
+	own_exits[top] = 0;
+	first->set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, own_exits);
+	first_graph->update_all();
+	CHECK(int64_t(first_graph->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL);
+
+	memdelete(first);
+	memdelete(second);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] Shared exits without auto_update, and run-time exits of one graph") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	const Ref<TileMapCells> cells = make_floor_cells();
+	TileMapLayer *layer = make_sharing_layer(tile_set, cells);
+	const Ref<TileMapPathGraph> by_cells = TileMapPathGraph::create(layer, make_options());
+	const Ref<TileMapPathGraph> by_all = TileMapPathGraph::create(layer, make_options());
+	const Vector2i top(1, 0);
+
+	// A run-time value changes one graph only.
+	by_cells->set_cell_neighbors(top, 0);
+	CHECK(int64_t(by_all->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL);
+	CHECK(cells->get_path_graph_neighbors().is_empty());
+
+	// Without auto_update a graph waits for update_cells() or update_all().
+	cells->set_path_graph_neighbors(make_closed_bottom_exit());
+	layer->update_internals();
+	CHECK(int64_t(by_cells->get_cell_neighbors(top)) == 0);
+	CHECK(int64_t(by_all->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL);
+	TypedArray<Vector2i> changed;
+	changed.push_back(top);
+	by_cells->update_cells(changed);
+	CHECK(int64_t(by_cells->get_cell_neighbors(top)) == 11);
+	by_all->update_all();
+	CHECK(int64_t(by_all->get_cell_neighbors(top)) == 11);
+
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update follows the exits of other shared cells") {
+	const Ref<TileSet> tile_set = make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED);
+	const Ref<TileMapCells> open_cells = make_floor_cells();
+	const Ref<TileMapCells> closed_cells = make_floor_cells();
+	closed_cells->set_path_graph_neighbors(make_closed_bottom_exit());
+	TileMapLayer *layer = make_sharing_layer(tile_set, open_cells);
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	const Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+	const Vector2i top(1, 0);
+
+	// The same tiles with other exits.
+	layer->set_shared_cells(closed_cells);
+	layer->update_internals();
+	CHECK(int64_t(graph->get_cell_neighbors(top)) == 11);
+	layer->set_shared_cells(open_cells);
+	layer->update_internals();
+	CHECK(int64_t(graph->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL);
+
 	memdelete(layer);
 }
 
