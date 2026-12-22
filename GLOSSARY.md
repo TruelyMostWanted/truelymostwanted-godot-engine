@@ -71,6 +71,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Bindings**: registration of a C++ class for scripts in `_bind_methods()` (`ClassDB::bind_method`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`). Files: `truely/CONVENTIONS.md`.
   Details: In this fork the C++ object is the API: GDScript sees it directly, C# through the generated glue. See `truely/CONVENTIONS.md` (1.1).
 
+**Bus output mode** (`AudioServer.BusOutputMode`, #926, #1895): how an audio bus is heard: automatic, directly and through speakers, or only through speakers. Files: `servers/audio/audio_server.*`, `servers/audio/audio_bus_layout.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
+  Details: `get_bus_output_mode()`, `set_bus_output_mode()`; saved in the layout as `bus/<n>/output_mode`, only if not automatic. The mixer moves the direct gain (0 or 1) of the bus within one mix step, behind the meter; in the editor every bus is heard directly.
+
 ### C
 
 **C# typed rows** (`DataTableRows<T>`, `[DataTableRow]`, `[DataTableRowColumn]`, `IDataTableRow<T>`, `DataTableRowGenerator`, #591, concept #587): C# only. Files: `modules/mono/glue/GodotSharp/GodotSharp/Core/Extensions/DataTableRows.cs`, `modules/mono/glue/GodotSharp/GodotSharp/Core/Attributes/DataTableRowAttribute.cs`, `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/DataTableRowGenerator.cs`. Wiki: [Data-Tables](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Data-Tables).

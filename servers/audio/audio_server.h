@@ -115,6 +115,14 @@ private:
 		float volume_db = 0.0f;
 		StringName send;
 		int index_cache = 0;
+
+		struct BusOutput {
+			AuSE::BusOutputMode output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
+			// 1 if the bus is heard directly, else 0. A change is spread over one mix step.
+			float direct_gain = 1.0f;
+		};
+
+		BusOutput output;
 	};
 
 	struct AudioStreamPlaybackBusDetails {
@@ -179,6 +187,7 @@ private:
 	HashMap<StringName, Bus *> bus_map;
 
 	void _update_bus_effects(int p_bus);
+	static float _get_target_direct_gain(const Bus *p_bus);
 
 	static AudioServer *singleton;
 
@@ -265,6 +274,9 @@ public:
 
 	void set_bus_bypass_effects(int p_bus, bool p_enable);
 	bool is_bus_bypassing_effects(int p_bus) const;
+
+	void set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode);
+	AuSE::BusOutputMode get_bus_output_mode(int p_bus) const;
 
 	void add_bus_effect(int p_bus, const Ref<AudioEffect> &p_effect, int p_at_pos = -1);
 	void remove_bus_effect(int p_bus, int p_effect);
@@ -383,3 +395,4 @@ public:
 
 VARIANT_ENUM_CAST_EXT(AuSE::SpeakerMode, AudioServer::SpeakerMode);
 VARIANT_ENUM_CAST_EXT(AuSE::PlaybackType, AudioServer::PlaybackType);
+VARIANT_ENUM_CAST_EXT(AuSE::BusOutputMode, AudioServer::BusOutputMode);

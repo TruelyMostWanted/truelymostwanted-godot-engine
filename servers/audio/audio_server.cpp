@@ -30,6 +30,7 @@
 
 #include "audio_server.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/resource_loader.h"
@@ -390,6 +391,11 @@ void AudioServer::_mix_step() {
 			}
 		}
 
+		const float direct_gain_start = bus->output.direct_gain;
+		const float direct_gain_final = _get_target_direct_gain(bus);
+		const bool full_direct_gain = direct_gain_start == 1.0f && direct_gain_final == 1.0f;
+		bus->output.direct_gain = direct_gain_final;
+
 		for (int k = 0; k < bus->channels.size(); k++) {
 			if (!bus->channels[k].active) {
 				bus->channels.write[k].peak_volume = AudioFrame(AuSC::AUDIO_MIN_PEAK_DB, AuSC::AUDIO_MIN_PEAK_DB);
@@ -441,10 +447,24 @@ void AudioServer::_mix_step() {
 
 			if (send) {
 				// If not master bus, send.
+				if (direct_gain_start == 0.0f && direct_gain_final == 0.0f) {
+					continue; // Not heard directly.
+				}
 				AudioFrame *target_buf = thread_get_channel_mix_buffer(send->index_cache, k);
 
+				if (full_direct_gain) {
+					for (uint32_t j = 0; j < buffer_size; j++) {
+						target_buf[j] += buf[j];
+					}
+				} else {
+					for (uint32_t j = 0; j < buffer_size; j++) {
+						target_buf[j] += buf[j] * Math::lerp(direct_gain_start, direct_gain_final, (float)j / buffer_size);
+					}
+				}
+			} else if (!full_direct_gain) {
+				// The buffer of the master bus is what the device gets.
 				for (uint32_t j = 0; j < buffer_size; j++) {
-					target_buf[j] += buf[j];
+					buf[j] *= Math::lerp(direct_gain_start, direct_gain_final, (float)j / buffer_size);
 				}
 			}
 		}
@@ -906,6 +926,30 @@ bool AudioServer::is_bus_bypassing_effects(int p_bus) const {
 	ERR_FAIL_INDEX_V(p_bus, buses.size(), false);
 
 	return buses[p_bus]->bypass;
+}
+
+void AudioServer::set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode) {
+	ERR_FAIL_INDEX(p_bus, buses.size());
+	ERR_FAIL_INDEX(int(p_mode), AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY + 1);
+
+	MARK_EDITED
+
+	// No `bus_layout_changed`: it would reset the values of AudioBusSettings and rebuild the audio panel.
+	buses[p_bus]->output.output_mode = p_mode;
+}
+
+AuSE::BusOutputMode AudioServer::get_bus_output_mode(int p_bus) const {
+	ERR_FAIL_INDEX_V(p_bus, buses.size(), AuSE::BUS_OUTPUT_MODE_AUTO);
+
+	return buses[p_bus]->output.output_mode;
+}
+
+float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
+	// In the editor every bus is heard directly, so previews always sound.
+	if (p_bus->output.output_mode == AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY && !Engine::get_singleton()->is_editor_hint()) {
+		return 0.0f;
+	}
+	return 1.0f;
 }
 
 void AudioServer::_update_bus_effects(int p_bus) {
@@ -1621,6 +1665,8 @@ void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
 		bus->mute = p_bus_layout->buses[i].mute;
 		bus->bypass = p_bus_layout->buses[i].bypass;
 		bus->volume_db = p_bus_layout->buses[i].volume_db;
+		bus->output.output_mode = p_bus_layout->buses[i].output_mode;
+		bus->output.direct_gain = _get_target_direct_gain(bus); // A loaded bus does not fade.
 
 		AudioDriver::get_singleton()->set_sample_bus_solo(i, bus->solo);
 		AudioDriver::get_singleton()->set_sample_bus_mute(i, bus->mute);
@@ -1672,6 +1718,7 @@ Ref<AudioBusLayout> AudioServer::generate_bus_layout() const {
 		state->buses.write[i].solo = buses[i]->solo;
 		state->buses.write[i].bypass = buses[i]->bypass;
 		state->buses.write[i].volume_db = buses[i]->volume_db;
+		state->buses.write[i].output_mode = buses[i]->output.output_mode;
 		for (int j = 0; j < buses[i]->effects.size(); j++) {
 			AudioBusLayout::Bus::Effect fx;
 			fx.effect = buses[i]->effects[j].effect;
@@ -1910,6 +1957,9 @@ void AudioServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bus_bypass_effects", "bus_idx", "enable"), &AudioServer::set_bus_bypass_effects);
 	ClassDB::bind_method(D_METHOD("is_bus_bypassing_effects", "bus_idx"), &AudioServer::is_bus_bypassing_effects);
 
+	ClassDB::bind_method(D_METHOD("set_bus_output_mode", "bus_idx", "mode"), &AudioServer::set_bus_output_mode);
+	ClassDB::bind_method(D_METHOD("get_bus_output_mode", "bus_idx"), &AudioServer::get_bus_output_mode);
+
 	ClassDB::bind_method(D_METHOD("add_bus_effect", "bus_idx", "effect", "at_position"), &AudioServer::add_bus_effect, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("remove_bus_effect", "bus_idx", "effect_idx"), &AudioServer::remove_bus_effect);
 
@@ -1980,6 +2030,10 @@ void AudioServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_STREAM);
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_SAMPLE);
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_MAX);
+
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_AUTO);
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
 }
 
 AudioServer::AudioServer() {

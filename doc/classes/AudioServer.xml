@@ -80,6 +80,13 @@
 				Returns the name of the bus with the index [param bus_idx].
 			</description>
 		</method>
+		<method name="get_bus_output_mode" qualifiers="const">
+			<return type="int" enum="AudioServer.BusOutputMode" />
+			<param index="0" name="bus_idx" type="int" />
+			<description>
+				Returns how the bus at index [param bus_idx] is heard. If there is no bus with this index, an error is printed and [constant BUS_OUTPUT_MODE_AUTO] is returned.
+			</description>
+		</method>
 		<method name="get_bus_peak_volume_left_db" qualifiers="const">
 			<return type="float" />
 			<param index="0" name="bus_idx" type="int" />
@@ -310,6 +317,16 @@
 				Sets the name of the bus at index [param bus_idx] to [param name].
 			</description>
 		</method>
+		<method name="set_bus_output_mode">
+			<return type="void" />
+			<param index="0" name="bus_idx" type="int" />
+			<param index="1" name="mode" type="int" enum="AudioServer.BusOutputMode" />
+			<description>
+				Sets how the bus at index [param bus_idx] is heard: directly, through speakers, or both. The change is spread over one mix step, so it makes no click. The [code]Master[/code] bus is allowed too. If there is no bus with this index, or [param mode] is unknown, an error is printed and nothing changes.
+				The mode is saved in the [AudioBusLayout], but only if it is not [constant BUS_OUTPUT_MODE_AUTO]. [signal bus_layout_changed] is not emitted.
+				[b]Note:[/b] In the editor, the mode is saved, but every bus is heard directly.
+			</description>
+		</method>
 		<method name="set_bus_send">
 			<return type="void" />
 			<param index="0" name="bus_idx" type="int" />
@@ -431,6 +448,15 @@
 		</constant>
 		<constant name="PLAYBACK_TYPE_MAX" value="3" enum="PlaybackType" experimental="">
 			Represents the size of the [enum PlaybackType] enum.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_AUTO" value="0" enum="BusOutputMode">
+			The bus is heard directly, until a speaker of this bus is switched on. Then it is heard only through the speakers.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS" value="1" enum="BusOutputMode">
+			The bus is heard directly and through the speakers.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_SPEAKERS_ONLY" value="2" enum="BusOutputMode">
+			The bus is heard only through speakers. Without one it is silent.
 		</constant>
 	</constants>
 </class>

@@ -47,6 +47,12 @@ enum PlaybackType {
 	PLAYBACK_TYPE_MAX
 };
 
+enum BusOutputMode {
+	BUS_OUTPUT_MODE_AUTO,
+	BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS,
+	BUS_OUTPUT_MODE_SPEAKERS_ONLY,
+};
+
 #ifndef DISABLE_DEPRECATED
 // Graveyard.
 #endif
