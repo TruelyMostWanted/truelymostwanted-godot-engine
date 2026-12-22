@@ -32,10 +32,14 @@
 
 TEST_FORCE_LINK(test_application_server)
 
+#include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/pair.h"
+#include "scene/debugger/scene_debugger.h"
 #include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -346,6 +350,89 @@ TEST_CASE("[SceneTree][ApplicationServer] Quitting is not leaving") {
 	CHECK_FALSE(game.server->is_application_in_background());
 	memdelete(node);
 }
+
+#ifdef DEBUG_ENABLED
+// Stands for the connection to the editor. The game answers nothing here.
+class EditorConnection : public EngineDebugger {
+public:
+	virtual void send_message(const String &p_msg, const Array &p_data) override {}
+	virtual void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
+	virtual void debug(bool p_can_continue = true, bool p_is_error_breakpoint = false) override {}
+
+	Error receive(const Array &p_args) {
+		bool captured = false;
+		const Error err = capture_parse("scene", "application_pause_changed", p_args, captured);
+		CHECK(captured);
+		return err;
+	}
+
+	EditorConnection() {
+		singleton = this;
+		script_debugger = memnew(ScriptDebugger);
+		SceneDebugger::initialize();
+	}
+
+	~EditorConnection() {
+		SceneDebugger::deinitialize();
+	}
+};
+
+TEST_CASE("[SceneTree][ApplicationServer] Simulate Background in the editor") {
+	REQUIRE_FALSE(EngineDebugger::is_active());
+	MessageQueue::get_singleton()->flush();
+	Game game;
+	EditorConnection editor;
+
+	SUBCASE("Pressed and released, handled after the running script") {
+		CHECK(editor.receive({ true }) == OK);
+		CHECK(game.take() == "");
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == LEFT);
+		CHECK(editor.receive({ false }) == OK);
+		CHECK(game.take() == "");
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == BACK);
+	}
+
+	SUBCASE("Two equal messages give one pair of signals") {
+		editor.receive({ true });
+		editor.receive({ true });
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == LEFT);
+	}
+
+	SUBCASE("A message without a value") {
+		ERR_PRINT_OFF;
+		CHECK(editor.receive({}) == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == "");
+	}
+
+	SUBCASE("With Suspend in any order, only the button brings the game back") {
+		SceneTree *tree = SceneTree::get_singleton();
+		for (const bool suspend_first : { true, false }) {
+			CAPTURE(suspend_first);
+			if (suspend_first) {
+				tree->set_suspend(true);
+			}
+			editor.receive({ true });
+			MessageQueue::get_singleton()->flush();
+			tree->set_suspend(true);
+			CHECK(game.take() == LEFT);
+			tree->set_suspend(false);
+			CHECK(game.take() == "");
+			CHECK(game.server->is_application_in_background());
+			tree->set_suspend(!suspend_first);
+			editor.receive({ false });
+			MessageQueue::get_singleton()->flush();
+			CHECK(game.take() == BACK);
+			tree->set_suspend(false);
+			CHECK(game.take() == "");
+		}
+	}
+}
+#endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
 TEST_CASE("[SceneTree][Editor][ApplicationServer] The editor reports nothing") {
