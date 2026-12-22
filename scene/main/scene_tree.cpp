@@ -215,7 +215,9 @@ void SceneTree::remove_tagged_node(Node *p_node) {
 	_THREAD_SAFE_METHOD_
 
 	const uint32_t index = p_node->data.tagged_index;
-	ERR_FAIL_COND(index >= tagged_nodes.size() || tagged_nodes[index] != p_node);
+	if (index >= tagged_nodes.size() || tagged_nodes[index] != p_node) {
+		return; // A node that leaves the tree is out of the list before the last signal.
+	}
 
 	tagged_nodes.remove_at_unordered(index); // The last node takes the place.
 	if (index < tagged_nodes.size()) {

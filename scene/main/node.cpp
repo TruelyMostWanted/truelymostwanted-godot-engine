@@ -448,12 +448,15 @@ void Node::_propagate_exit_tree() {
 		data.tree->remove_from_group(E.key, this);
 		E.value.group = nullptr;
 	}
+	if (data.tree && data.node_tags) {
+		data.tree->remove_tagged_node(this);
+	}
 
 	data.viewport = nullptr;
 
 	if (data.tree) {
 		data.tree->tree_changed();
-		// After the last signal: its receivers may still change the tags.
+		// A receiver of the last signal may have set a tag, which puts the node back into the list.
 		if (data.node_tags) {
 			data.tree->remove_tagged_node(this);
 		}

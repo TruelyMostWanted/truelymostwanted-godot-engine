@@ -989,6 +989,20 @@ static String join_node_names(const TypedArray<Node> &p_nodes) {
 	return String(",").join(names);
 }
 
+// Adds the nodes of the group and of both lists of tag 1, as a receiver of `tree_changed` sees them.
+static void record_node_lists(Array p_lists) {
+	SceneTree *tree = SceneTree::get_singleton();
+	p_lists.push_back(join_node_names(tree->call("get_nodes_in_group", "enemies")));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_any_tag(1)));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_all_tags(1)));
+}
+
+static void set_node_tags_in_turn(Node *p_node, const PackedInt64Array &p_tags) {
+	for (int64_t tags : p_tags) {
+		p_node->set_node_tags(tags);
+	}
+}
+
 TEST_CASE("[Node][NodeTags] Checks by number and by name") {
 	NodeTagsScope scope;
 	Node *node = memnew(Node);
@@ -1247,6 +1261,51 @@ TEST_CASE("[SceneTree][Node][NodeTags] Lists of the scene tree") {
 		CHECK(tree->get_nodes_with_any_tag(4).is_empty());
 		memdelete(knight);
 		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+	}
+
+	SUBCASE("A leaving node is out of the lists when the tree tells about it, as with groups") {
+		for (Node *node : { bat, knight, dragon }) {
+			node->add_to_group("enemies");
+		}
+		Array lists;
+		const Callable record = callable_mp_static(&record_node_lists).bind(lists);
+		tree->connect("tree_changed", record);
+		root->remove_child(left);
+		tree->disconnect("tree_changed", record);
+
+		// Knight leaves first, then Bat, then Left, which has no tag.
+		Array expected;
+		for (const char *names : { "Bat,Dragon", "Dragon", "Dragon" }) {
+			for (int i = 0; i < 3; i++) {
+				expected.push_back(String(names));
+			}
+		}
+		CHECK(lists == expected);
+		CHECK(scope.messages.is_empty());
+		memdelete(left);
+	}
+
+	SUBCASE("Tags of a tagged node change while the tree tells that it leaves") {
+		PackedInt64Array tags;
+		SUBCASE("Cleared") {
+			tags = { 0 };
+		}
+		SUBCASE("Changed") {
+			tags = { 4 };
+		}
+		SUBCASE("Cleared and set again") {
+			tags = { 0, 4 };
+		}
+		SUBCASE("Cleared, set and cleared again") {
+			tags = { 0, 4, 0 };
+		}
+		tree->connect("tree_changed", callable_mp_static(&set_node_tags_in_turn).bind(knight, tags), Object::CONNECT_ONE_SHOT);
+		left->remove_child(knight);
+		CHECK(int64_t(knight->get_node_tags()) == tags[tags.size() - 1]);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		memdelete(knight);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		CHECK(scope.messages.is_empty());
 	}
 
 	SUBCASE("REQ-11: Groups work as before") {
