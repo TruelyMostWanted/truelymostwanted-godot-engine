@@ -38,9 +38,14 @@ TEST_FORCE_LINK(test_pad)
 #include "core/input/shortcut.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/string/translation.h"
+#include "core/string/translation_domain.h"
+#include "core/string/translation_server.h"
+#include "scene/gui/label.h"
 #include "scene/gui/pad.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/placeholder_textures.h"
 #include "scene/scene_string_names.h"
 #include "tests/display_server_mock.h"
 
@@ -72,8 +77,9 @@ static void _press_again(Object *p_pad) {
 	}
 }
 
-static Pad *make_pad(const Point2 &p_position = Point2()) {
-	Pad *pad = memnew(Pad);
+template <typename T = Pad>
+static T *make_pad(const Point2 &p_position = Point2()) {
+	T *pad = memnew(T);
 	pad->set_position(p_position);
 	pad->set_size(Size2(100, 100));
 	SceneTree::get_singleton()->get_root()->add_child(pad);
@@ -473,6 +479,339 @@ TEST_CASE("[SceneTree][Pad] REQ-33: A wrong MIDI note or channel gives an error 
 	CHECK(pad->get_midi_note() == -1);
 	CHECK(pad->get_midi_channel() == -1);
 	memdelete(pad);
+}
+
+// An own kind of pad that opens the protected values: what the pad shows and draws, not what it stores.
+class ProbePad : public Pad {
+public:
+	using Pad::_get_accessibility_name; // Without an own accessibility name: the text that is shown.
+	using Pad::_get_used_color;
+	using Pad::_get_used_icon;
+};
+
+static Ref<Texture2D> make_icon(int p_size) {
+	Ref<PlaceholderTexture2D> icon;
+	icon.instantiate();
+	icon->set_size(Size2(p_size, p_size));
+	return icon;
+}
+
+static Ref<Shortcut> make_key_shortcut(Key p_key, const String &p_name = String()) {
+	Ref<InputEventKey> key;
+	key.instantiate();
+	key->set_physical_keycode(p_key);
+	Array events;
+	events.push_back(key);
+	Ref<Shortcut> shortcut;
+	shortcut.instantiate();
+	shortcut->set_name(p_name);
+	shortcut->set_events(events);
+	return shortcut;
+}
+
+// The number of presses that one key or MIDI hit causes.
+static int count_key_hits(Key p_key) {
+	hits.clear();
+	send_key(p_key, true);
+	send_key(p_key, false);
+	return hits.size();
+}
+static int count_midi_hits(int p_pitch, int p_channel) {
+	hits.clear();
+	send_midi(p_pitch, 100, p_channel);
+	return hits.size();
+}
+
+// A file with all six values: "Rain", a 64 px icon, blue, key K or gamepad X, note 39 on channel 9.
+static Ref<PadConfig> make_full_config() {
+	Ref<PadConfig> config;
+	config.instantiate();
+	config->set_text("Rain");
+	config->set_icon(make_icon(64));
+	config->set_color(Color(0.27, 0.51, 0.71, 1));
+	config->set_shortcut(make_shortcut());
+	config->set_midi_note(39);
+	config->set_midi_channel(9);
+	return config;
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-27: A pad without a file works with its own values") {
+	ProbePad *pad = make_pad<ProbePad>();
+	const Ref<Texture2D> icon = make_icon(32);
+	pad->set_text("Own");
+	pad->set_button_icon(icon);
+	pad->set_color(Color(1, 0, 0, 1));
+	pad->set_shortcut(make_key_shortcut(Key::J));
+	pad->set_midi_note(36);
+	pad->set_midi_channel(2);
+
+	CHECK(pad->get("pad_config") == Variant(Ref<PadConfig>()));
+	CHECK(pad->_get_accessibility_name() == "Own");
+	CHECK(pad->_get_used_icon() == icon);
+	CHECK(pad->_get_used_color() == Color(1, 0, 0, 1));
+	CHECK(count_key_hits(Key::J) == 1);
+	CHECK(count_midi_hits(36, 2) == 1);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-27: All settings of a pad can stand in a file") {
+	ProbePad *pad = make_pad<ProbePad>();
+	const Ref<PadConfig> rain = make_full_config();
+	pad->set("pad_config", rain);
+
+	CHECK(pad->get_pad_config() == rain);
+	CHECK(pad->_get_accessibility_name() == "Rain");
+	CHECK(pad->_get_used_icon() == rain->get_icon());
+	CHECK(pad->_get_used_color() == Color(0.27, 0.51, 0.71, 1));
+	CHECK(count_key_hits(Key::K) == 1);
+	CHECK(count_midi_hits(39, 9) == 1);
+	CHECK(count_midi_hits(39, 0) == 0);
+
+	// The icon and the text of the file count for the minimum size.
+	Pad *own = make_pad<Pad>(Point2(200, 0));
+	own->set_text("Rain");
+	own->set_button_icon(rain->get_icon());
+	CHECK(pad->get_minimum_size() == own->get_minimum_size());
+	CHECK(pad->get_minimum_size().height >= 64);
+
+	memdelete(pad);
+	memdelete(own);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-27: The tooltip shows the key of the file") {
+	Pad *pad = make_pad();
+	const Ref<Shortcut> shortcut = make_key_shortcut(Key::K, "Rain key");
+	Ref<PadConfig> rain;
+	rain.instantiate();
+	rain->set_shortcut(shortcut);
+	pad->set_pad_config(rain);
+
+	Control *tooltip = pad->make_custom_tooltip("");
+	REQUIRE(Object::cast_to<Label>(tooltip) != nullptr);
+	CHECK(Object::cast_to<Label>(tooltip)->get_text() == "Rain key (" + shortcut->get_as_text() + ")");
+	memdelete(tooltip);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-28: A change in a shared file shows on all its pads") {
+	ProbePad *forest = make_pad<ProbePad>();
+	ProbePad *harbor = make_pad<ProbePad>(Point2(200, 0));
+	Ref<PadConfig> rain;
+	rain.instantiate();
+	forest->set_pad_config(rain);
+	harbor->set_pad_config(rain);
+	CHECK_FALSE(forest->is_processing_input());
+
+	rain->set_text("Rain");
+	rain->set_icon(make_icon(64));
+	rain->set_color(Color(0.1, 0.1, 0.44, 1));
+	rain->set_midi_note(39);
+	for (ProbePad *pad : { forest, harbor }) {
+		CHECK(pad->_get_accessibility_name() == "Rain");
+		CHECK(pad->_get_used_icon() == rain->get_icon());
+		CHECK(pad->_get_used_color() == Color(0.1, 0.1, 0.44, 1));
+		CHECK(pad->get_minimum_size().height >= 64);
+	}
+	CHECK(count_midi_hits(39, 0) == 2);
+
+	rain->set_midi_channel(9);
+	CHECK(count_midi_hits(39, 0) == 0);
+	CHECK(count_midi_hits(39, 9) == 2);
+
+	rain->set_midi_note(-1);
+	CHECK_FALSE(forest->is_processing_input());
+
+	memdelete(forest);
+	memdelete(harbor);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-28: A key that the file gets later presses the pad") {
+	Pad *pad = make_pad();
+	Ref<PadConfig> rain;
+	rain.instantiate();
+	pad->set_pad_config(rain);
+	CHECK(count_key_hits(Key::K) == 0);
+
+	const Ref<Shortcut> shortcut = make_key_shortcut(Key::K);
+	rain->set_shortcut(shortcut);
+	CHECK(count_key_hits(Key::K) == 1);
+
+	// New events inside the shortcut of the file count too.
+	shortcut->set_events(make_key_shortcut(Key::L)->get_events());
+	CHECK(count_key_hits(Key::K) == 0);
+	CHECK(count_key_hits(Key::L) == 1);
+
+	rain->set_shortcut(Ref<Shortcut>());
+	CHECK(count_key_hits(Key::L) == 0);
+	CHECK_FALSE(pad->is_processing_shortcut_input());
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-28: The pad lets go of the old file, a new one does not press or release it") {
+	ProbePad *pad = make_pad<ProbePad>();
+	pad->set_toggle_mode(true);
+	const Ref<PadConfig> rain = make_full_config();
+	Ref<PadConfig> wind;
+	wind.instantiate();
+	wind->set_text("Wind");
+
+	const bool was_on = GENERATE(false, true);
+	pad->set_pressed(was_on);
+	hits.clear();
+
+	pad->set_pad_config(rain);
+	CHECK(pad->is_pressed() == was_on);
+	pad->set_pad_config(wind);
+	CHECK(pad->is_pressed() == was_on);
+	CHECK_FALSE(rain->has_connections("changed"));
+	CHECK(pad->_get_accessibility_name() == "Wind");
+	CHECK_FALSE(pad->is_processing_input());
+	rain->set_text("Storm");
+	CHECK(pad->_get_accessibility_name() == "Wind");
+
+	pad->set_pad_config(Ref<PadConfig>());
+	CHECK(pad->is_pressed() == was_on);
+	CHECK_FALSE(wind->has_connections("changed"));
+	CHECK(hits.is_empty());
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-29: The file wins, what is empty in it comes from the pad") {
+	ProbePad *pad = make_pad<ProbePad>();
+	const Ref<Texture2D> icon = make_icon(32);
+	const Ref<Shortcut> shortcut = make_key_shortcut(Key::J);
+	pad->set_text("Own");
+	pad->set_button_icon(icon);
+	pad->set_color(Color(1, 0, 0, 1));
+	pad->set_shortcut(shortcut);
+	pad->set_midi_note(36);
+	pad->set_midi_channel(2);
+
+	Ref<PadConfig> look;
+	look.instantiate();
+	pad->set_pad_config(look);
+	// A file without any value changes nothing, and a color with alpha 0 is not set.
+	look->set_color(Color(0, 1, 0, 0));
+	CHECK(pad->_get_accessibility_name() == "Own");
+	CHECK(pad->_get_used_icon() == icon);
+	CHECK(pad->_get_used_color() == Color(1, 0, 0, 1));
+	CHECK(count_key_hits(Key::J) == 1);
+	CHECK(count_midi_hits(36, 2) == 1);
+
+	look->set_color(Color(0, 0, 1, 1));
+	look->set_midi_note(0); // The lowest note and channel are values too.
+	CHECK(pad->_get_used_color() == Color(0, 0, 1, 1));
+	CHECK(pad->_get_accessibility_name() == "Own");
+	CHECK(count_midi_hits(0, 2) == 1); // The channel of the pad.
+	CHECK(count_midi_hits(36, 2) == 0);
+	look->set_midi_channel(0);
+	CHECK(count_midi_hits(0, 0) == 1);
+	CHECK(count_midi_hits(0, 2) == 0);
+
+	// The getters keep the own values.
+	CHECK(pad->get_text() == "Own");
+	CHECK(pad->get_button_icon() == icon);
+	CHECK(pad->get_color() == Color(1, 0, 0, 1));
+	CHECK(pad->get_shortcut() == shortcut);
+	CHECK(pad->get_midi_note() == 36);
+	CHECK(pad->get_midi_channel() == 2);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-29: A file works on a pad that has no values of its own") {
+	ProbePad *pad = make_pad<ProbePad>();
+	pad->set_pad_config(make_full_config());
+
+	// Setting nothing on the pad leaves the key and the note of the file.
+	pad->set_midi_note(36);
+	pad->set_midi_note(Pad::MIDI_NOTE_NONE);
+	pad->set_shortcut(make_key_shortcut(Key::J));
+	pad->set_shortcut(Ref<Shortcut>());
+	CHECK(count_midi_hits(39, 9) == 1);
+	CHECK(count_key_hits(Key::K) == 1);
+	CHECK(count_key_hits(Key::J) == 0);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-31: Without the file the pad has its own values, also those set meanwhile") {
+	ProbePad *pad = make_pad<ProbePad>();
+	const Ref<PadConfig> rain = make_full_config();
+	pad->set_pad_config(rain);
+
+	const Ref<Texture2D> icon = make_icon(32);
+	pad->set_text("New");
+	pad->set_button_icon(icon);
+	pad->set_color(Color(1, 0, 0, 1));
+	pad->set_shortcut(make_key_shortcut(Key::J));
+	pad->set_midi_note(50);
+	pad->set_midi_channel(3);
+	// While the file is set, its values count.
+	CHECK(pad->_get_accessibility_name() == "Rain");
+	CHECK(pad->_get_used_icon() == rain->get_icon());
+	CHECK(count_key_hits(Key::J) == 0);
+	CHECK(count_midi_hits(50, 3) == 0);
+
+	pad->set_pad_config(Ref<PadConfig>());
+	CHECK(pad->_get_accessibility_name() == "New");
+	CHECK(pad->_get_used_icon() == icon);
+	CHECK(pad->_get_used_color() == Color(1, 0, 0, 1));
+	CHECK(count_key_hits(Key::J) == 1);
+	CHECK(count_key_hits(Key::K) == 0);
+	CHECK(count_midi_hits(50, 3) == 1);
+	CHECK(count_midi_hits(39, 9) == 0);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-32: The file does not say what a pad does, every kind of pad can use it") {
+	Pad *loop = make_pad();
+	ProbePad *hit = make_pad<ProbePad>(Point2(200, 0));
+	loop->set_toggle_mode(true);
+	const Ref<PadConfig> rain = make_full_config();
+	loop->set_pad_config(rain);
+	hit->set_pad_config(rain);
+
+	CHECK(loop->is_toggle_mode());
+	CHECK_FALSE(hit->is_toggle_mode());
+	CHECK(loop->get_action_mode() == BaseButton::ACTION_MODE_BUTTON_PRESS);
+	CHECK(hit->_get_accessibility_name() == "Rain");
+
+	send_midi(39, 100, 9);
+	CHECK(loop->is_pressed());
+	CHECK_FALSE(hit->is_pressed());
+	memdelete(loop);
+	memdelete(hit);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-34: A text of the file is translated as the pad translates its own") {
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	Ref<Translation> german;
+	german.instantiate();
+	german->set_locale("de");
+	german->add_message("Rain", "Regen");
+	translation_server->get_main_domain()->add_translation(german);
+	const String locale = translation_server->get_locale();
+	translation_server->set_locale("de");
+
+	ProbePad *pad = make_pad<ProbePad>();
+	Ref<PadConfig> rain;
+	rain.instantiate();
+	rain->set_text("Rain");
+	pad->set_pad_config(rain);
+	CHECK(pad->_get_accessibility_name() == "Regen");
+
+	pad->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+	CHECK(pad->_get_accessibility_name() == "Rain");
+	pad->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_ALWAYS);
+	CHECK(pad->_get_accessibility_name() == "Regen");
+
+	translation_server->set_locale("en");
+	pad->propagate_notification(Node::NOTIFICATION_TRANSLATION_CHANGED);
+	CHECK(pad->_get_accessibility_name() == "Rain");
+	CHECK(rain->get_text() == "Rain");
+
+	memdelete(pad);
+	translation_server->get_main_domain()->remove_translation(german);
+	translation_server->set_locale(locale);
 }
 
 } // namespace TestPad
