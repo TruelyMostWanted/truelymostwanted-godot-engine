@@ -347,6 +347,14 @@ TEST_CASE("[SceneTree][Pad] REQ-6: The strength is the one of the last press") {
 		send_key(Key::K, true);
 		CHECK(pad->get_press_velocity() == doctest::Approx(1.0));
 	}
+	SUBCASE("Mouse") {
+		send_midi(36, 64);
+		SEND_GUI_MOUSE_MOTION_EVENT(Point2(50, 50), MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_EVENT(Point2(50, 50), MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		CHECK(pad->get_press_velocity() == doctest::Approx(1.0));
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(Point2(50, 50), MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_MOUSE_MOTION_EVENT(Point2(500, 500), MouseButtonMask::NONE, Key::NONE);
+	}
 	SUBCASE("Finger") {
 		send_midi(36, 64);
 		send_touch(Point2(50, 50), 0, true);
