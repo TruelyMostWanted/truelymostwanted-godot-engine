@@ -207,6 +207,8 @@ void EventServer::finish() {
 	MutexLock lock(mutex);
 	event_listeners.remove_if(all, released);
 	sender_listeners.remove_if(all, released);
+	event_listeners.sweep_count = event_listeners.MIN_SWEEP_COUNT;
+	sender_listeners.sweep_count = sender_listeners.MIN_SWEEP_COUNT;
 }
 
 void EventServer::_bind_methods() {
