@@ -41,6 +41,14 @@ TEST_FORCE_LINK(test_event_server)
 #include "core/templates/safe_refcount.h"
 #include "tests/test_tools.h"
 
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#endif
+
 namespace TestEventServer {
 
 static void _on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
@@ -1118,6 +1126,464 @@ TEST_CASE("[EventServer] No lock is held while a warning about a name is printed
 	ERR_PRINT_ON;
 	CHECK(check.warnings == 2);
 	CHECK(check.unlocked == 2);
+}
+
+// Stands for the editor: collects the packets of the game. The game has a debugger as long as it lives.
+class FakeDebugger : public EngineDebugger {
+	Vector<String> messages;
+	Vector<Array> packets;
+
+public:
+	virtual void send_message(const String &p_msg, const Array &p_data) override {
+		messages.push_back(p_msg);
+		packets.push_back(p_data);
+	}
+	virtual void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
+	virtual void debug(bool p_can_continue = true, bool p_is_error_breakpoint = false) override {}
+
+	// True if the game took the message.
+	bool send_to_game(const String &p_message, const Array &p_args) {
+		bool captured = true;
+		CHECK(capture_parse("events", p_message, p_args, captured) == OK);
+		return captured;
+	}
+
+	void set_recording(bool p_enabled) {
+		const Array args = { p_enabled };
+		CHECK(send_to_game("record", args));
+	}
+
+	// Ends the frame: the records it sent and the number left out. -1 if there was no packet.
+	Array end_frame(int &r_left_out) {
+		EventServer::get_singleton()->flush_records();
+		r_left_out = -1;
+		Array rows;
+		CHECK(packets.size() <= 1);
+		if (packets.size() == 1) {
+			CHECK(messages[0] == "events:batch");
+			CHECK(packets[0].size() == 2);
+			rows = packets[0][0];
+			r_left_out = packets[0][1];
+		}
+		messages.clear();
+		packets.clear();
+		return rows;
+	}
+
+	FakeDebugger() {
+		singleton = this;
+		script_debugger = memnew(ScriptDebugger);
+	}
+};
+
+enum RecordField {
+	FIELD_TIME,
+	FIELD_SENDER_ID,
+	FIELD_EVENT,
+	FIELD_SENDER_TEXT,
+	FIELD_PAYLOAD_TEXT,
+	FIELD_LISTENER_COUNT,
+	FIELD_MAX,
+};
+
+static Variant _get_field(const Array &p_rows, int p_row, RecordField p_field) {
+	const Array row = p_rows[p_row];
+	return row[p_field];
+}
+
+// Like a script with _to_string(), which may do anything while its text is built.
+class TextObject : public Object {
+	GDSOFTCLASS(TextObject, Object);
+
+public:
+	int asked = 0;
+	StringName to_send;
+	Object *to_free = nullptr;
+	Variant *to_change = nullptr;
+	FakeDebugger *to_stop = nullptr;
+
+	virtual String _to_string() override {
+		asked++;
+		if (!to_send.is_empty()) {
+			EventServer::get_singleton()->emit(this, to_send);
+		}
+		if (to_free) {
+			memdelete(to_free);
+			to_free = nullptr;
+		}
+		if (to_change) {
+			*to_change = "changed";
+		}
+		if (to_stop) {
+			to_stop->set_recording(false);
+		}
+		return "Goblin 7";
+	}
+};
+
+TEST_CASE("[EventServer] REQ-20: Without Record nothing is built or sent") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	TextObject *sender = memnew(TextObject);
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		server->emit(sender, "enemy/defeated", sender);
+		CHECK(debugger.end_frame(left_out).is_empty());
+		CHECK(left_out == -1);
+		CHECK(sender->asked == 0);
+
+		// With Record on, a frame without events sends nothing either.
+		debugger.set_recording(true);
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(sender);
+}
+
+TEST_CASE("[EventServer] REQ-20: A record has every field of the data model") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	TextObject *goblin = memnew(TextObject);
+	Object *plain = memnew(Object);
+	server->add_listener("enemy/defeated", callable_mp_static(&_on_event));
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		const uint64_t before = OS::get_singleton()->get_ticks_usec();
+		server->emit(goblin, "enemy/defeated", 10);
+		const uint64_t after = OS::get_singleton()->get_ticks_usec();
+		server->emit(nullptr, "wave/started");
+		server->emit(plain, "wave/started", "third");
+		const Array rows = debugger.end_frame(left_out);
+		CHECK(left_out == 0);
+		REQUIRE(rows.size() == 3);
+
+		const Array first = rows[0];
+		REQUIRE(first.size() == FIELD_MAX);
+		CHECK(first[FIELD_TIME].get_type() == Variant::INT);
+		CHECK(first[FIELD_SENDER_ID].get_type() == Variant::INT);
+		CHECK(first[FIELD_EVENT].get_type() == Variant::STRING_NAME);
+		CHECK(first[FIELD_SENDER_TEXT].get_type() == Variant::STRING);
+		CHECK(first[FIELD_PAYLOAD_TEXT].get_type() == Variant::STRING);
+		CHECK(first[FIELD_LISTENER_COUNT].get_type() == Variant::INT);
+		CHECK(uint64_t(first[FIELD_TIME]) >= before);
+		CHECK(uint64_t(first[FIELD_TIME]) <= after);
+		CHECK(uint64_t(first[FIELD_SENDER_ID]) == uint64_t(goblin->get_instance_id()));
+		CHECK(StringName(first[FIELD_EVENT]) == StringName("enemy/defeated"));
+		CHECK(String(first[FIELD_SENDER_TEXT]) == "Goblin 7");
+		CHECK(String(first[FIELD_PAYLOAD_TEXT]) == "10");
+		CHECK(int(first[FIELD_LISTENER_COUNT]) == 1);
+
+		// No sender, no payload, no listener.
+		CHECK(uint64_t(_get_field(rows, 1, FIELD_SENDER_ID)) == 0);
+		CHECK(String(_get_field(rows, 1, FIELD_SENDER_TEXT)).is_empty());
+		CHECK(String(_get_field(rows, 1, FIELD_PAYLOAD_TEXT)) == "<null>");
+		CHECK(int(_get_field(rows, 1, FIELD_LISTENER_COUNT)) == 0);
+
+		CHECK(String(_get_field(rows, 2, FIELD_SENDER_TEXT)) == vformat("<Object#%d>", plain->get_instance_id()));
+		CHECK(String(_get_field(rows, 2, FIELD_PAYLOAD_TEXT)) == "third");
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(goblin);
+	memdelete(plain);
+}
+
+TEST_CASE("[SceneTree][EventServer] REQ-20: A node in the tree is recorded with its path") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Node *arena = memnew(Node);
+	arena->set_name("Arena");
+	Node *inside = memnew(Node);
+	inside->set_name("Goblin");
+	arena->add_child(inside);
+	SceneTree::get_singleton()->get_root()->add_child(arena);
+	Node *outside = memnew(Node);
+	outside->set_name("Ghost");
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(inside, "enemy/defeated");
+		server->emit(outside, "enemy/defeated");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(String(_get_field(rows, 0, FIELD_SENDER_TEXT)) == "Goblin (/root/Arena/Goblin)");
+		CHECK(String(_get_field(rows, 1, FIELD_SENDER_TEXT)) == vformat("Ghost:<Node#%d>", outside->get_instance_id()));
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(arena);
+	memdelete(outside);
+}
+
+TEST_CASE("[EventServer] REQ-20: A record keeps 200 characters of the payload") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	const String fits = String("a").repeat(199) + "b";
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(nullptr, "test/text", fits);
+		server->emit(nullptr, "test/text", fits + "c");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(String(_get_field(rows, 0, FIELD_PAYLOAD_TEXT)) == fits);
+		CHECK(String(_get_field(rows, 1, FIELD_PAYLOAD_TEXT)) == fits);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[EventServer] REQ-20: A frame has at most 200 records and the number left out") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	TextObject *sender = memnew(TextObject);
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		for (int i = 0; i < 200; i++) {
+			server->emit(sender, "test/many", i);
+		}
+		CHECK(debugger.end_frame(left_out).size() == 200);
+		CHECK(left_out == 0);
+
+		sender->asked = 0;
+		for (int i = 0; i < 205; i++) {
+			server->emit(sender, "test/many", i);
+		}
+		const Array rows = debugger.end_frame(left_out);
+		CHECK(left_out == 5);
+		CHECK(sender->asked == 200); // No text for the others.
+		REQUIRE(rows.size() == 200);
+		CHECK(String(_get_field(rows, 0, FIELD_PAYLOAD_TEXT)) == "0");
+		CHECK(String(_get_field(rows, 199, FIELD_PAYLOAD_TEXT)) == "199");
+
+		// The next frame starts from zero.
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+		server->emit(sender, "test/many");
+		CHECK(debugger.end_frame(left_out).size() == 1);
+		CHECK(left_out == 0);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(sender);
+}
+
+TEST_CASE("[EventServer] REQ-20: A record counts the listeners that are called, without the signal") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Object *sender = memnew(Object);
+	Listener *freed = memnew(Listener);
+	const Callable signal_listener = callable_mp_static(&_on_other_event);
+	server->connect("event_emitted", signal_listener);
+	server->add_listener("enemy/defeated", callable_mp_static(&_on_event));
+	server->add_sender_listener(sender, callable_mp_static(&_on_event));
+	server->add_listener("enemy/defeated", callable_mp(freed, &Listener::on_event));
+	server->add_listener("wave/started", callable_mp(freed, &Listener::on_event));
+	memdelete(freed);
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(sender, "enemy/defeated");
+		server->emit(nullptr, "wave/started");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(int(_get_field(rows, 0, FIELD_LISTENER_COUNT)) == 2);
+		CHECK(int(_get_field(rows, 1, FIELD_LISTENER_COUNT)) == 0);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	server->disconnect("event_emitted", signal_listener);
+	memdelete(sender);
+}
+
+static void _add_to_array(Object *p_sender, const StringName &p_event, const Variant &p_payload) {
+	Array(p_payload).push_back(30);
+}
+
+static void _send_one_from_thread(void *p_sender) {
+	EventServer::get_singleton()->emit(static_cast<Object *>(p_sender), "test/thread", 1);
+}
+
+TEST_CASE("[EventServer] REQ-20: An event is recorded once, before its listeners run") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	Recorder *recorder = memnew(Recorder(&log, ""));
+	recorder->to_send = "wave/started";
+	server->add_listener("enemy/defeated", recorder->get_listener());
+	server->add_listener("item/sold", callable_mp_static(&_add_to_array));
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(nullptr, "enemy/defeated");
+		Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(StringName(_get_field(rows, 0, FIELD_EVENT)) == StringName("enemy/defeated"));
+		CHECK(StringName(_get_field(rows, 1, FIELD_EVENT)) == StringName("wave/started"));
+
+		Array gold = { 10 };
+		server->emit(nullptr, "item/sold", gold);
+		CHECK(gold.size() == 2);
+		rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 1);
+		CHECK(String(_get_field(rows, 0, FIELD_PAYLOAD_TEXT)) == "[10]");
+
+		Thread thread;
+		thread.start(&_send_one_from_thread, recorder);
+		thread.wait_to_finish();
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+		const uint64_t arrival = OS::get_singleton()->get_ticks_usec();
+		MessageQueue::get_main_singleton()->flush();
+		rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 1);
+		CHECK(StringName(_get_field(rows, 0, FIELD_EVENT)) == StringName("test/thread"));
+		CHECK(uint64_t(_get_field(rows, 0, FIELD_SENDER_ID)) == uint64_t(recorder->get_instance_id()));
+		CHECK(uint64_t(_get_field(rows, 0, FIELD_TIME)) >= arrival);
+		CHECK(left_out == 0);
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(recorder);
+}
+
+TEST_CASE("[EventServer] REQ-20: The text of a sender or a payload may run any code") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	TextObject *goblin = memnew(TextObject);
+	Recorder *recorder = memnew(Recorder(&log, ""));
+	server->add_listener("enemy/defeated", recorder->get_listener());
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+
+		SUBCASE("It sends an event of the same object") {
+			goblin->to_send = "enemy/defeated";
+			server->emit(goblin, "enemy/defeated");
+			CHECK(goblin->asked == 1);
+			CHECK(recorder->calls == 2); // Both arrive, only one has a record.
+			CHECK(debugger.end_frame(left_out).size() == 1);
+			CHECK(left_out == 1);
+		}
+		SUBCASE("It frees the sender") {
+			Object *sender = memnew(Object);
+			const ObjectID sender_id = sender->get_instance_id();
+			goblin->to_free = sender;
+			server->emit(sender, "enemy/defeated", goblin);
+			CHECK(recorder->calls == 1);
+			CHECK(recorder->last_sender == nullptr);
+			const Array rows = debugger.end_frame(left_out);
+			REQUIRE(rows.size() == 1);
+			CHECK(uint64_t(_get_field(rows, 0, FIELD_SENDER_ID)) == uint64_t(sender_id));
+			CHECK(String(_get_field(rows, 0, FIELD_SENDER_TEXT)) == vformat("<Object#%d>", sender_id));
+			CHECK(String(_get_field(rows, 0, FIELD_PAYLOAD_TEXT)) == "Goblin 7");
+			CHECK(left_out == 0);
+		}
+		SUBCASE("It changes the variable that was sent") {
+			Variant points = 10;
+			goblin->to_change = &points;
+			server->emit(goblin, "enemy/defeated", points);
+			CHECK(points == Variant("changed"));
+			CHECK(recorder->last_payload == Variant(10));
+			const Array rows = debugger.end_frame(left_out);
+			REQUIRE(rows.size() == 1);
+			CHECK(String(_get_field(rows, 0, FIELD_PAYLOAD_TEXT)) == "10");
+			CHECK(left_out == 0);
+		}
+		SUBCASE("It stops the recording") {
+			server->emit(nullptr, "enemy/defeated");
+			goblin->to_stop = &debugger;
+			server->emit(goblin, "enemy/defeated");
+			CHECK(recorder->calls == 2);
+			const Array rows = debugger.end_frame(left_out);
+			REQUIRE(rows.size() == 1); // Only the event before it.
+			CHECK(uint64_t(_get_field(rows, 0, FIELD_SENDER_ID)) == 0);
+			CHECK(left_out == 0);
+		}
+		server->finish();
+	}
+	CHECK_FALSE(detector.has_error);
+	memdelete(goblin);
+	memdelete(recorder);
+}
+
+TEST_CASE("[EventServer] REQ-20: Record is switched on and off by the debugger") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		// Anything but one bool is not taken and changes nothing.
+		const Array on = { true };
+		const Array number = { 1 };
+		const Array text = { "true" };
+		const Array two = { true, true };
+		CHECK_FALSE(debugger.send_to_game("record", Array()));
+		CHECK_FALSE(debugger.send_to_game("record", number));
+		CHECK_FALSE(debugger.send_to_game("record", text));
+		CHECK_FALSE(debugger.send_to_game("record", two));
+		CHECK_FALSE(debugger.send_to_game("events:record", on));
+		CHECK_FALSE(debugger.send_to_game("batch", on));
+		server->emit(nullptr, "test/a");
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+
+		// Twice changes nothing. A stop still sends what was recorded in this frame.
+		debugger.set_recording(true);
+		server->emit(nullptr, "test/a");
+		debugger.set_recording(true);
+		server->emit(nullptr, "test/b");
+		debugger.set_recording(false);
+		server->emit(nullptr, "test/c");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(StringName(_get_field(rows, 0, FIELD_EVENT)) == StringName("test/a"));
+		CHECK(StringName(_get_field(rows, 1, FIELD_EVENT)) == StringName("test/b"));
+		CHECK(left_out == 0);
+
+		// The end of the game drops the records, the number left out and Record itself.
+		debugger.set_recording(true);
+		for (int i = 0; i < 201; i++) {
+			server->emit(nullptr, "test/a");
+		}
+		server->finish();
+		server->emit(nullptr, "test/a");
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+		debugger.set_recording(true);
+		server->emit(nullptr, "test/a");
+	}
+	// Without a debugger the list is only emptied.
+	server->flush_records();
+	{
+		FakeDebugger debugger;
+		debugger.end_frame(left_out);
+		CHECK(left_out == -1);
+	}
+	server->finish();
+	CHECK_FALSE(detector.has_error);
 }
 #endif // DEBUG_ENABLED
 
