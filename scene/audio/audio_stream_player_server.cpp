@@ -39,6 +39,11 @@
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/audio/audio_stream.h"
+
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#endif // DEBUG_ENABLED
 
 #ifndef _2D_DISABLED
 #include "scene/2d/audio_stream_player_2d.h"
@@ -502,6 +507,83 @@ Error AudioStreamPlayerServer::execute_commands(const Ref<AudioCommands> &p_comm
 	return first_error;
 }
 
+#ifdef DEBUG_ENABLED
+static AudioStreamPlayerServer::PlayerRow _make_row(Node *p_player) {
+	AudioStreamPlayerServer::PlayerRow row;
+	row.player_id = p_player->get_instance_id();
+	row.path = String(p_player->get_path());
+	_with_player(p_player, [&row](auto *p_typed) {
+		row.bus = p_typed->get_bus();
+		row.volume_db = p_typed->get_volume_db();
+		row.position = p_typed->get_playback_position();
+		if (p_typed->has_stream_playback()) {
+			row.state = p_typed->get_stream_paused() ? AudioStreamPlayerServer::ROW_PAUSED : AudioStreamPlayerServer::ROW_PLAYING;
+		}
+		const Ref<AudioStream> stream = p_typed->get_stream();
+		if (stream.is_valid()) {
+			if (!stream->is_built_in()) {
+				row.stream = stream->get_path();
+			} else {
+				row.stream = stream->get_name().is_empty() ? String(stream->get_class()) : String(stream->get_name());
+			}
+			row.length = stream->get_length();
+		}
+		return true;
+	});
+#ifndef _2D_DISABLED
+	if (Object::cast_to<AudioStreamPlayer2D>(p_player)) {
+		row.player_class = AudioStreamPlayerServer::ROW_PLAYER_2D;
+	}
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+	if (Object::cast_to<AudioStreamPlayer3D>(p_player)) {
+		row.player_class = AudioStreamPlayerServer::ROW_PLAYER_3D;
+	}
+#endif // _3D_DISABLED
+	return row;
+}
+
+int AudioStreamPlayerServer::get_player_rows(LocalVector<PlayerRow> &r_rows) const {
+	r_rows.clear();
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	LocalVector<Node *> stopped;
+	int total = 0;
+	for (const PlayerEntry &entry : players) {
+		Node *player = ObjectDB::get_instance<Node>(entry.player_id);
+		if (!player) {
+			continue;
+		}
+		total++;
+		if (!_with_player(player, [](auto *p_typed) { return p_typed->has_stream_playback(); })) {
+			stopped.push_back(player);
+		} else if (r_rows.size() < MAX_DEBUGGER_ROWS) {
+			r_rows.push_back(_make_row(player));
+		}
+	}
+	for (uint32_t i = 0; i < stopped.size() && r_rows.size() < MAX_DEBUGGER_ROWS; i++) {
+		r_rows.push_back(_make_row(stopped[i]));
+	}
+	return total;
+}
+
+Error AudioStreamPlayerServer::_capture(void *p_server, const String &p_message, const Array &p_args, bool &r_captured) {
+	r_captured = p_message == "request";
+	if (r_captured) {
+		LocalVector<PlayerRow> rows;
+		const int total = static_cast<const AudioStreamPlayerServer *>(p_server)->get_player_rows(rows);
+		Array sent_rows;
+		for (const PlayerRow &row : rows) {
+			sent_rows.push_back(Array({ row.player_id, row.path, row.stream, row.bus, row.position, row.length, row.volume_db, row.state, row.player_class }));
+		}
+		Array data;
+		data.push_back(sent_rows);
+		data.push_back(total);
+		EngineDebugger::get_singleton()->send_message(DEBUGGER_MESSAGE_STATE, data);
+	}
+	return OK;
+}
+#endif // DEBUG_ENABLED
+
 void AudioStreamPlayerServer::add_player(Node *p_player) {
 	const ObjectID player_id = p_player->get_instance_id();
 	if (Engine::get_singleton()->is_editor_hint() || ignored_players.has(player_id)) {
@@ -553,8 +635,16 @@ void AudioStreamPlayerServer::_bind_methods() {
 
 AudioStreamPlayerServer::AudioStreamPlayerServer() {
 	singleton = this;
+#ifdef DEBUG_ENABLED
+	EngineDebugger::register_message_capture(DEBUGGER_CAPTURE, EngineDebugger::Capture(this, _capture));
+#endif // DEBUG_ENABLED
 }
 
 AudioStreamPlayerServer::~AudioStreamPlayerServer() {
+#ifdef DEBUG_ENABLED
+	if (EngineDebugger::has_capture(DEBUGGER_CAPTURE)) {
+		EngineDebugger::unregister_message_capture(DEBUGGER_CAPTURE);
+	}
+#endif // DEBUG_ENABLED
 	singleton = nullptr;
 }
