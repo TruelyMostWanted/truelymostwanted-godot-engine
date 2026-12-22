@@ -40,6 +40,7 @@
 // Writes flat records as fixed-size records (#859, model #858). Writes `<path>.tmp` and renames it on close(); a writer freed
 // without close() or after an error deletes the temp file and leaves the old file as it was. One 64 KiB buffer and one
 // record in memory, in field order (#2216) also one block. One thread at a time.
+// A writer from `open_existing()` (#2217) has no temp file: `overwrite_value()` writes the bytes of one value at their place.
 class BinaryRecordWriter : public RefCounted {
 	GDCLASS(BinaryRecordWriter, RefCounted);
 
@@ -55,10 +56,14 @@ class BinaryRecordWriter : public RefCounted {
 	// Field order: the records of the block that is not full yet, one after the other.
 	TightLocalVector<uint8_t> block;
 	bool memory_mode = false;
+	bool overwrite_mode = false; // From open_existing(), also after it failed.
 	bool opened = false;
-	int64_t record_count = 0;
+	int64_t record_count = 0; // Written so far; with open_existing() the records of the file.
 	Error error = OK;
 	String message;
+	// Only open_existing(): `error` is the last error there, close() returns one of these.
+	Error existing_error = OK;
+	Error disk_error = OK;
 	LocalVector<int64_t> missing_count;
 	LocalVector<int64_t> missing_first;
 	int64_t unknown_count = 0;
@@ -70,6 +75,8 @@ class BinaryRecordWriter : public RefCounted {
 	void _write_block();
 	void _discard();
 	Error _begin(const Ref<BinaryLayout> &p_layout);
+	Error _open_existing(const Ref<BinaryLayout> &p_layout);
+	Error _refuse_value(Error p_error, const String &p_message);
 
 protected:
 	static void _bind_methods();
@@ -79,6 +86,12 @@ public:
 	// C++ only: writes into memory; get_bytes() holds the file.
 	static Ref<BinaryRecordWriter> open_bytes(const Ref<BinaryLayout> &p_layout);
 
+	static Ref<BinaryRecordWriter> open_existing(const String &p_path, const Ref<BinaryLayout> &p_layout);
+	// C++ only: a background save marks each file it writes, from any thread; open_existing() refuses it with ERR_BUSY.
+	static void begin_background_save(const String &p_path);
+	static void end_background_save(const String &p_path);
+
+	Error overwrite_value(int64_t p_index, const String &p_field, const Variant &p_value);
 	Error write_record(const Variant &p_record);
 	Error write_records(const Array &p_records);
 	Error close();

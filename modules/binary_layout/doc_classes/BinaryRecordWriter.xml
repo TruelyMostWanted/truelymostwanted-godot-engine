@@ -6,6 +6,7 @@
 	<description>
 		[BinaryRecordWriter] writes flat records as the fixed-size records of a [BinaryLayout]. It writes [code]&lt;path&gt;.tmp[/code] and renames it over the file in [method close]; a writer that is freed without [method close], or after an error, deletes the temp file and leaves the old file as it was. One buffer of 64 KiB and one record are in memory. The layout is copied when the file is opened.
 		With [constant BinaryLayout.ORDER_FIELDS] the writer collects [member BinaryLayout.records_per_block] records before the block goes to the temp file, and [method close] writes the last, shorter block. One block is in memory: with the default of 4096 records of 117 bytes that is 479 KB.
+		To change single values of a file that exists, use [method open_existing] and [method overwrite_value]: only the bytes of the value are written.
 		A record is a [Dictionary] with the names of the fields as keys (any of the four cases). A field the record does not have is written as zero bytes; a key that is no field is skipped; both are counted in the warnings of [method get_result]. An integer that does not fit its field and a text that holds U+0000 or is too long (without [member BinaryLayout.truncate]) fail with [constant @GlobalScope.ERR_INVALID_DATA]; nothing is clamped. Rounding to 32 bits (a [float] in a [constant BinaryLayout.FIELD_FLOAT32], the parts of a vector or color) is accepted; a finite value that is too large for 32 bits fails. For a [constant BinaryLayout.FIELD_OBJECT] field the value is [code]true[/code] (the object is there) or [code]false[/code] and [code]null[/code]; the fields of an object that is not there are written as zero bytes.
 		[codeblocks]
 		[gdscript]
@@ -27,12 +28,13 @@
 			<return type="int" enum="Error" />
 			<description>
 				Writes what is left and renames the temp file over the file. Returns the first error of the writer, or [constant @GlobalScope.OK].
+				After [method open_existing] it only closes the file and returns the first error of the disk, or [constant @GlobalScope.OK]; a value that [method overwrite_value] refused does not count. If [method open_existing] failed, it returns that error. On the Web, [code]user://[/code] is stored for the next visit when the file is closed.
 			</description>
 		</method>
 		<method name="get_result" qualifiers="const">
 			<return type="DataResult" />
 			<description>
-				Returns the state of the writer: the first error, or [constant @GlobalScope.OK], and the warnings.
+				Returns the state of the writer: the first error, or [constant @GlobalScope.OK], and the warnings. After [method open_existing] it is the last error; a later value that is written does not clear it.
 			</description>
 		</method>
 		<method name="is_open" qualifiers="const">
@@ -47,6 +49,26 @@
 			<param index="1" name="layout" type="BinaryLayout" />
 			<description>
 				Opens the temp file of [param path] for writing. Always returns a writer; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error, such as [constant @GlobalScope.ERR_OUT_OF_MEMORY] for a record of more than 16 MiB or, with [constant BinaryLayout.ORDER_FIELDS], a block of more than 64 MiB.
+			</description>
+		</method>
+		<method name="open_existing" qualifiers="static">
+			<return type="BinaryRecordWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="layout" type="BinaryLayout" />
+			<description>
+				Opens the file at [param path] to overwrite values in it with [method overwrite_value]. It makes no temp file, and [method write_record] returns [constant @GlobalScope.ERR_UNAVAILABLE]. Always returns a writer; after a failed open [method is_open] is [code]false[/code], the file is not changed and [method get_result] holds the error: [constant @GlobalScope.ERR_FILE_NOT_FOUND] if the file does not exist, [constant @GlobalScope.ERR_FILE_CORRUPT] if it is no whole number of records of this layout, [constant @GlobalScope.ERR_FILE_CANT_WRITE] if it is read-only, such as [code]res://[/code] in an exported game, [constant @GlobalScope.ERR_UNCONFIGURED] for a layout without fields, [constant @GlobalScope.ERR_OUT_OF_MEMORY] as in [method open], and [constant @GlobalScope.ERR_BUSY] while [method BinaryRecordSerializer.request_serialize_to_file] still writes this file.
+				[b]Note:[/b] A layout of the same record size but with another [member BinaryLayout.order] or [member BinaryLayout.records_per_block] cannot be noticed. Then the value lands in the wrong place.
+			</description>
+		</method>
+		<method name="overwrite_value">
+			<return type="int" enum="Error" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="field" type="String" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Writes one value into a file opened with [method open_existing], in both orders. [param index] is the record, counted from 0 as in [method BinaryRecordReader.seek_record]; the errors of this method count the same way, those of [method write_record] count from 1. [param field] matches in any of the four cases, a field of an object is [code]"reward.gold"[/code]. The values follow the rules of [method write_record]; the rest of a shorter text is filled with zero bytes.
+				If the value is refused, the error is printed and returned, no byte changes, and you can go on with the next value: [constant @GlobalScope.ERR_PARAMETER_RANGE_ERROR] for a record outside the file, [constant @GlobalScope.ERR_DOES_NOT_EXIST] for a field the layout does not have, [constant @GlobalScope.ERR_INVALID_DATA] for a value of the wrong type (also [code]null[/code]), a number that does not fit, a text with more bytes than the field (without [member BinaryLayout.truncate]) and a field of an object that is not there in this record, [constant @GlobalScope.ERR_INVALID_PARAMETER] for a [constant BinaryLayout.FIELD_OBJECT] itself, and [constant @GlobalScope.ERR_UNAVAILABLE] for a writer from [method open].
+				Every value is written at once, also without [method close]. If the game crashes meanwhile, at most this one value is wrong; overwrite it again to repair it. A [BinaryRecordReader] that is open may still give the old value.
 			</description>
 		</method>
 		<method name="write_record">
