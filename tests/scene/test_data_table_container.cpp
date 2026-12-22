@@ -646,6 +646,11 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 		Array canceled;
 		canceled.push_back(Array({ ERR_CANCELED }));
 		SIGNAL_CHECK("load_finished", canceled);
+		// The canceled chunk task ends on its own; it reads the setting.
+		for (int i = 0; i < 1000; i++) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(100);
+		}
 	}
 
 	SUBCASE("A missing file is an error and keeps the running load") {
