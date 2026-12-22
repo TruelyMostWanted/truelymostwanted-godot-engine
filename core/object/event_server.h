@@ -70,6 +70,7 @@ class EventServer : public Object {
 	ListenerList<ObjectID> sender_listeners;
 	uint64_t last_id = 0;
 	int emit_depth = 0; // Only used on the main thread.
+	bool chain_stopped = false; // MAX_EMIT_DEPTH was reached: nothing is sent until the outermost event has returned. Main thread only.
 #ifdef DEBUG_ENABLED
 	HashSet<StringName> declared_names; // The project setting, read again only when a setting changed.
 	uint32_t declared_names_version = 0; // Of the project settings. They start at 1.

@@ -441,6 +441,8 @@ class Recorder : public Object {
 	String label;
 
 public:
+	static constexpr int MAX_SENDING_CALLS = 1000; // An endless chain fails its test instead of hanging.
+
 	int calls = 0;
 	int calls_on_main_thread = 0;
 	Object *last_sender = nullptr;
@@ -481,7 +483,7 @@ public:
 		if (to_ask) {
 			answered = to_ask->can_other_thread_ask();
 		}
-		if (!to_send.is_empty()) {
+		if (!to_send.is_empty() && calls <= MAX_SENDING_CALLS) {
 			server->emit(this, to_send);
 		}
 	}
@@ -988,6 +990,56 @@ TEST_CASE("[EventServer] REQ-13: Events that cause each other are stopped with a
 	memdelete(looping);
 }
 
+TEST_CASE("[EventServer] REQ-13: Two listeners that both send again are stopped with one error") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	Recorder *first = memnew(Recorder(&log, ""));
+	Recorder *second = memnew(Recorder(&log, ""));
+	server->add_listener("test/loop", first->get_listener());
+
+	SUBCASE("Two listeners of the event") {
+		server->add_listener("test/loop", second->get_listener());
+	}
+	SUBCASE("A listener and the signal") {
+		server->connect("event_emitted", second->get_listener());
+	}
+	// Twice: a new chain is stopped with its own error.
+	for (int i = 0; i < 2; i++) {
+		first->calls = 0;
+		second->calls = 0;
+		first->to_send = "test/loop";
+		second->to_send = "test/loop";
+		{
+			ErrorTexts errors;
+			ERR_PRINT_OFF;
+			server->emit(nullptr, "test/loop");
+			ERR_PRINT_ON;
+			// Each of the 64 events reaches both.
+			CHECK(first->calls == 64);
+			CHECK(second->calls == 64);
+			REQUIRE(errors.texts.size() == 1);
+			CHECK(errors.texts[0] == TOO_DEEP);
+		}
+
+		// The next event is sent as usual.
+		first->to_send = StringName();
+		second->to_send = StringName();
+		ErrorDetector detector;
+		server->emit(nullptr, "test/loop");
+		CHECK(first->calls == 65);
+		CHECK(second->calls == 65);
+		CHECK_FALSE(detector.has_error);
+	}
+
+	if (server->is_connected("event_emitted", second->get_listener())) {
+		server->disconnect("event_emitted", second->get_listener());
+	}
+	server->finish();
+	memdelete(first);
+	memdelete(second);
+}
+
 static void _on_text(Object *p_sender, const StringName &p_event, const String &p_payload) {}
 static void _on_two_values(Object *p_sender, const StringName &p_event) {}
 
@@ -1100,6 +1152,57 @@ TEST_CASE("[EventServer] REQ-16: An event from another thread arrives on the mai
 	memdelete(payloads);
 	memdelete(every);
 	memdelete(only_sender);
+}
+
+// Its release sends one event from the main thread and nine from another thread.
+class SendingReleaseCallable : public ReleaseCallable {
+public:
+	using ReleaseCallable::ReleaseCallable;
+	~SendingReleaseCallable() {
+		EventServer::get_singleton()->emit(nullptr, "test/release");
+		Thread thread;
+		thread.start(&_send_from_thread, nullptr);
+		thread.wait_to_finish();
+	}
+};
+
+TEST_CASE("[EventServer] REQ-13, REQ-16: A stopped chain ends after its listeners are released and keeps events of other threads") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	ReleaseData data;
+	Recorder *looping = memnew(Recorder(&log, ""));
+	Recorder *late = memnew(Recorder(&log, ""));
+	Callable removed(memnew(SendingReleaseCallable(&data, looping->get_instance_id())));
+	server->add_listener("test/loop", looping->get_listener());
+	server->add_listener("test/loop", removed);
+	server->add_listener("test/release", late->get_listener());
+	server->add_listener("test/thread", late->get_listener());
+	looping->to_send = "test/loop";
+	looping->to_remove = removed;
+	removed = Callable();
+
+	// The copy of the outermost event holds the last reference.
+	ErrorTexts errors;
+	ERR_PRINT_OFF;
+	server->emit(nullptr, "test/loop");
+	ERR_PRINT_ON;
+	CHECK(looping->calls == 64);
+	CHECK(data.released == 1);
+	CHECK(late->calls == 0);
+	REQUIRE(errors.texts.size() == 1);
+	CHECK(errors.texts[0] == TOO_DEEP);
+
+	MessageQueue::get_main_singleton()->flush();
+	CHECK(late->calls == 9);
+	server->emit(nullptr, "test/release");
+	CHECK(late->calls == 10);
+	CHECK(errors.texts.size() == 1);
+
+	data.thread.wait_to_finish();
+	server->finish();
+	memdelete(looping);
+	memdelete(late);
 }
 
 TEST_CASE("[EventServer] No lock is held while a listener runs or is released by an event") {
@@ -1693,6 +1796,31 @@ TEST_CASE("[EventServer] REQ-20: An event is recorded once, before its listeners
 	}
 	CHECK_FALSE(detector.has_error);
 	memdelete(recorder);
+}
+
+TEST_CASE("[EventServer] REQ-13, REQ-20: Events refused in a stopped chain are not recorded") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	Recorder *first = memnew(Recorder(&log, ""));
+	Recorder *second = memnew(Recorder(&log, ""));
+	first->to_send = "test/loop";
+	second->to_send = "test/loop";
+	server->add_listener("test/loop", first->get_listener());
+	server->add_listener("test/loop", second->get_listener());
+	int left_out = 0;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		ERR_PRINT_OFF;
+		server->emit(nullptr, "test/loop");
+		ERR_PRINT_ON;
+		CHECK(debugger.end_frame(left_out).size() == 64);
+		CHECK(left_out == 0);
+		server->finish();
+	}
+	memdelete(first);
+	memdelete(second);
 }
 
 TEST_CASE("[EventServer] REQ-20: The text of a sender or a payload may run any code") {

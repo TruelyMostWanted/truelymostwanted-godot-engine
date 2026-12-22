@@ -337,15 +337,27 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 		queue->push_callable(callable_mp(this, &EventServer::_emit_queued), sender_id, p_event, p_payload);
 		return;
 	}
-	ERR_FAIL_COND_MSG(emit_depth >= MAX_EMIT_DEPTH, vformat("The event \"%s\" was not sent: %d events are already running inside each other. Do two listeners send each other's event?", p_event, MAX_EMIT_DEPTH));
+	if (chain_stopped) {
+		return; // One error for the whole chain. The depth alone does not end it: with two listeners that send, each level doubles the calls.
+	}
+	if (emit_depth >= MAX_EMIT_DEPTH) {
+		chain_stopped = true; // Before the error: printing may run script code that sends events.
+		ERR_FAIL_MSG(vformat("The event \"%s\" was not sent: %d events are already running inside each other. Do two listeners send each other's event?", p_event, MAX_EMIT_DEPTH));
+	}
 
 	// First, so it is lowered last: releasing the copied listeners may run script code that sends events too.
 	struct DepthScope {
 		int &depth;
-		DepthScope(int &r_depth) :
-				depth(r_depth) { depth++; }
-		~DepthScope() { depth--; }
-	} depth_scope(emit_depth);
+		bool &stopped;
+		DepthScope(int &r_depth, bool &r_stopped) :
+				depth(r_depth), stopped(r_stopped) { depth++; }
+		~DepthScope() {
+			depth--;
+			if (depth == 0) {
+				stopped = false;
+			}
+		}
+	} depth_scope(emit_depth, chain_stopped);
 
 	Object *sender = p_sender && ObjectDB::get_instance(sender_id) == p_sender ? p_sender : nullptr;
 	// Copies: a listener may change the variables that the caller passed.

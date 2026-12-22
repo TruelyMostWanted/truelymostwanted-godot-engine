@@ -76,7 +76,7 @@
 			<description>
 				Sends an event and returns after all listeners ran. Nobody listens: nothing happens, without an error. [param sender] can be [code]null[/code] if no object stands behind the event, for example in a static function.
 				From another thread it returns at once. The listeners run on the main thread at the end of the frame, in the order in which the thread sent the events. If the sender was freed in between, listeners get [code]null[/code].
-				An empty [param event] gives an error and nothing is sent. A listener whose parameters do not fit gives an error with the event name, and the others are still called. In C# and C++, a value of another type is converted instead, as with every signal in Godot (a debug build of a GDExtension also prints the error). A listener that takes a [Variant] gets the value as it was sent. More than [constant MAX_EMIT_DEPTH] events inside each other give an error, and the last one is not sent. A name outside the declared names gives a warning, and the event is sent.
+				An empty [param event] gives an error and nothing is sent. A listener whose parameters do not fit gives an error with the event name, and the others are still called. In C# and C++, a value of another type is converted instead, as with every signal in Godot (a debug build of a GDExtension also prints the error). A listener that takes a [Variant] gets the value as it was sent. More than [constant MAX_EMIT_DEPTH] events inside each other give one error, and from then on nothing is sent until the outermost event has returned. A name outside the declared names gives a warning, and the event is sent.
 				[codeblocks]
 				[gdscript]
 				# enemy.gd
@@ -150,7 +150,7 @@
 	</signals>
 	<constants>
 		<constant name="MAX_EMIT_DEPTH" value="64">
-			So many events can run inside each other, when listeners send events themselves. The next one is an error.
+			So many events can run inside each other, when listeners send events themselves. The next one is an error. From then on nothing more is sent until the outermost one has returned, so listeners that send each other's event without end cannot stop the game.
 		</constant>
 	</constants>
 </class>
