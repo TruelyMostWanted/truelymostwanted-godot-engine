@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_event_server)
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/event_server.h"
 #include "core/object/message_queue.h"
@@ -483,13 +484,16 @@ public:
 			log(r_log), label(p_label) {}
 };
 
-// Keeps the texts of all errors and warnings.
+// Keeps the texts and kinds of all errors and warnings.
 struct ErrorTexts {
 	ErrorHandlerList handler;
 	Vector<String> texts;
+	Vector<ErrorHandlerType> types;
 
 	static void _collect(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
-		static_cast<ErrorTexts *>(p_self)->texts.push_back(p_errorexp && *p_errorexp ? p_errorexp : p_error);
+		ErrorTexts *self = static_cast<ErrorTexts *>(p_self);
+		self->texts.push_back(p_errorexp && *p_errorexp ? p_errorexp : p_error);
+		self->types.push_back(p_type);
 	}
 
 	ErrorTexts() {
@@ -912,5 +916,244 @@ TEST_CASE("[EventServer] No lock is held while a listener runs or is released by
 	server->finish();
 	memdelete(first);
 }
+
+// Declares event names in the project. Afterwards the old list is back and the server is empty.
+struct DeclaredNames {
+	const Variant old_names = ProjectSettings::get_singleton()->get_setting(EventServer::SETTING_NAMES);
+
+	static void set(const PackedStringArray &p_names) { ProjectSettings::get_singleton()->set_setting(EventServer::SETTING_NAMES, p_names); }
+
+	DeclaredNames(const PackedStringArray &p_names) {
+		EventServer::get_singleton()->finish();
+		set(p_names);
+	}
+	~DeclaredNames() {
+		EventServer::get_singleton()->finish();
+		ProjectSettings::get_singleton()->set_setting(EventServer::SETTING_NAMES, old_names);
+	}
+};
+
+TEST_CASE("[EventServer] REQ-17: The project setting for event names is empty by default") {
+	const ProjectSettings *project = ProjectSettings::get_singleton();
+	CHECK(String(EventServer::SETTING_NAMES) == "application/events/declared_names");
+	REQUIRE(project->has_setting(EventServer::SETTING_NAMES));
+	CHECK(project->property_get_revert(EventServer::SETTING_NAMES) == Variant(PackedStringArray()));
+
+	DeclaredNames declared({ "", "enemy/defeated", "", "wave/started" });
+	CHECK(EventServer::get_declared_names() == PackedStringArray({ "enemy/defeated", "wave/started" }));
+}
+
+#ifdef DEBUG_ENABLED
+TEST_CASE("[EventServer] REQ-17: A name outside the declared names gives one warning, the event still arrives") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared({ "boss/health_changed", "enemy/defeated", "player/healed", "quest/advanced", "wave/started" });
+	String log;
+	Recorder *first = memnew(Recorder(&log, "1"));
+	Recorder *second = memnew(Recorder(&log, "2"));
+	ErrorTexts errors;
+
+	CHECK(server->add_listener("enemy/defeated", first->get_listener()) == OK);
+	server->emit(nullptr, "enemy/defeated", 10);
+	CHECK(first->calls == 1);
+	CHECK(errors.texts.is_empty());
+
+	// Nobody can send or hear anything by asking or removing, so these stay silent.
+	CHECK_FALSE(server->has_listener("enemy/defated", first->get_listener()));
+	CHECK_FALSE(server->remove_listener("enemy/defated", first->get_listener()));
+	CHECK(errors.texts.is_empty());
+
+	ERR_PRINT_OFF;
+	server->emit(nullptr, "enemy/defated", 10);
+	ERR_PRINT_ON;
+	REQUIRE(errors.texts.size() == 1);
+	CHECK(errors.texts[0] == "The event \"enemy/defated\" is not in application/events/declared_names. Did you mean \"enemy/defeated\"?");
+	CHECK(errors.types[0] == ERR_HANDLER_WARNING);
+
+	// Both methods share the one warning.
+	CHECK(server->add_listener("enemy/defated", first->get_listener()) == OK);
+	CHECK(server->add_listener("enemy/defated", second->get_listener()) == OK);
+	server->emit(nullptr, "enemy/defated", 20);
+	CHECK(errors.texts.size() == 1);
+	CHECK(first->calls == 2);
+	CHECK(second->calls == 1);
+	CHECK(second->last_event == StringName("enemy/defated"));
+	CHECK(second->last_payload == Variant(20));
+
+	// The other way round: the listener comes first.
+	ERR_PRINT_OFF;
+	CHECK(server->add_listener("wave/starts", first->get_listener()) == OK);
+	ERR_PRINT_ON;
+	REQUIRE(errors.texts.size() == 2);
+	CHECK(errors.texts[1] == "The event \"wave/starts\" is not in application/events/declared_names. Did you mean \"wave/started\"?");
+	CHECK(errors.types[1] == ERR_HANDLER_WARNING);
+	server->emit(nullptr, "wave/starts");
+	CHECK(first->calls == 3);
+	CHECK(errors.texts.size() == 2);
+
+	server->finish();
+	memdelete(first);
+	memdelete(second);
+}
+
+TEST_CASE("[EventServer] REQ-17: Only a similar name is suggested") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared({ "abc" });
+	ErrorTexts errors;
+	ERR_PRINT_OFF;
+	server->emit(nullptr, "abxy"); // Similarity 0.4: one common pair of letters, 2 * 1 / (2 + 3).
+	server->emit(nullptr, "abxyz"); // 0.33.
+	server->emit(nullptr, "quest"); // 0.
+	ERR_PRINT_ON;
+	REQUIRE(errors.texts.size() == 3);
+	CHECK(errors.texts[0] == "The event \"abxy\" is not in application/events/declared_names. Did you mean \"abc\"?");
+	CHECK(errors.texts[1] == "The event \"abxyz\" is not in application/events/declared_names.");
+	CHECK(errors.texts[2] == "The event \"quest\" is not in application/events/declared_names.");
+}
+
+TEST_CASE("[EventServer] REQ-17: Without declared names nothing is checked, a changed list counts at once") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared(PackedStringArray{});
+	const Callable listener = callable_mp_static(&_on_event);
+	ErrorTexts errors;
+	server->emit(nullptr, "enemy/defated");
+	CHECK(server->add_listener("enemy/defated", listener) == OK);
+	DeclaredNames::set({ "", "" });
+	server->emit(nullptr, "enemy/defated");
+	DeclaredNames::set({ "", "enemy/defated" });
+	server->emit(nullptr, "enemy/defated");
+	CHECK(errors.texts.is_empty());
+
+	ERR_PRINT_OFF;
+	DeclaredNames::set({ "", "enemy/defeated" });
+	server->emit(nullptr, "enemy/defated");
+	CHECK(errors.texts.size() == 1);
+
+	// A name that is declared now gives no warning.
+	DeclaredNames::set({ "wave/started" });
+	server->emit(nullptr, "wave/started");
+	CHECK(errors.texts.size() == 1);
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[EventServer] REQ-17: Invalid input gives only its error, no warning about the name") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared({ "enemy/defeated" });
+	ErrorTexts errors;
+	ERR_PRINT_OFF;
+	server->emit(nullptr, StringName());
+	CHECK(server->add_listener(StringName(), callable_mp_static(&_on_event)) == ERR_INVALID_PARAMETER);
+	CHECK(server->add_listener("enemy/defated", Callable()) == ERR_INVALID_PARAMETER);
+	REQUIRE(errors.types.size() == 3);
+	for (const ErrorHandlerType type : errors.types) {
+		CHECK(type == ERR_HANDLER_ERROR);
+	}
+
+	// So the name still has its warning.
+	CHECK(server->add_listener("enemy/defated", callable_mp_static(&_on_event)) == OK);
+	ERR_PRINT_ON;
+	REQUIRE(errors.types.size() == 4);
+	CHECK(errors.types[3] == ERR_HANDLER_WARNING);
+}
+
+TEST_CASE("[EventServer] REQ-17: An event from another thread gives its warning there, and only one") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared({ "enemy/defeated" });
+	String log;
+	Object *sender = memnew(Object);
+	Recorder *recorder = memnew(Recorder(&log, ""));
+	server->add_sender_listener(sender, recorder->get_listener());
+
+	ErrorTexts errors;
+	ERR_PRINT_OFF;
+	Thread thread;
+	thread.start(&_send_from_thread, sender);
+	thread.wait_to_finish();
+	CHECK(errors.texts.size() == 1); // Before the main thread sends it on.
+	MessageQueue::get_main_singleton()->flush();
+	ERR_PRINT_ON;
+	CHECK(recorder->calls == 9);
+	REQUIRE(errors.texts.size() == 1);
+	CHECK(errors.texts[0] == "The event \"test/thread\" is not in application/events/declared_names.");
+
+	server->finish();
+	memdelete(recorder);
+	memdelete(sender);
+}
+
+// Stands for a logger in a script that runs with the warning: another thread must get the lock.
+struct WarningLockCheck {
+	ErrorHandlerList handler;
+	ReleaseData data;
+	int warnings = 0;
+	int unlocked = 0;
+
+	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		WarningLockCheck *self = static_cast<WarningLockCheck *>(p_self);
+		self->warnings++;
+		self->unlocked += self->data.can_other_thread_ask() ? 1 : 0;
+	}
+
+	WarningLockCheck() {
+		handler.errfunc = _on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningLockCheck() {
+		remove_error_handler(&handler);
+		if (data.thread.is_started()) {
+			data.thread.wait_to_finish();
+		}
+	}
+};
+
+TEST_CASE("[EventServer] No lock is held while a warning about a name is printed") {
+	EventServer *server = EventServer::get_singleton();
+	DeclaredNames declared({ "enemy/defeated" });
+	WarningLockCheck check;
+	ERR_PRINT_OFF;
+	server->emit(nullptr, "enemy/defated");
+	CHECK(check.warnings == 1);
+	CHECK(check.unlocked == 1);
+	server->add_listener("enemy/defeatet", callable_mp_static(&_on_event));
+	ERR_PRINT_ON;
+	CHECK(check.warnings == 2);
+	CHECK(check.unlocked == 2);
+}
+#endif // DEBUG_ENABLED
+
+#ifdef TOOLS_ENABLED
+static PackedStringArray _get_options(const StringName &p_function, int p_index) {
+	List<String> options;
+	EventServer::get_singleton()->get_argument_options(p_function, p_index, &options);
+	PackedStringArray result;
+	for (const String &option : options) {
+		result.push_back(option);
+	}
+	return result;
+}
+
+TEST_CASE("[EventServer] REQ-18: The declared names are suggested for every event parameter") {
+	DeclaredNames declared({ "enemy/defeated", "", "wave/started" });
+	// With quotes: the script editor drops the others.
+	const PackedStringArray names = { "\"enemy/defeated\"", "\"wave/started\"" };
+	CHECK(_get_options("emit", 1) == names);
+	CHECK(_get_options("add_listener", 0) == names);
+	CHECK(_get_options("has_listener", 0) == names);
+	CHECK(_get_options("remove_listener", 0) == names);
+
+	// The other parameters are no event names.
+	CHECK(_get_options("emit", 0).is_empty());
+	CHECK(_get_options("emit", 2).is_empty());
+	CHECK(_get_options("add_listener", 1).is_empty());
+	CHECK(_get_options("add_sender_listener", 0).is_empty());
+	CHECK(_get_options("connect", 0).has("\"event_emitted\""));
+
+	DeclaredNames::set({ "" });
+	CHECK(_get_options("emit", 1).is_empty());
+	DeclaredNames::set({});
+	CHECK(_get_options("emit", 1).is_empty());
+	CHECK(_get_options("add_listener", 0).is_empty());
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestEventServer
