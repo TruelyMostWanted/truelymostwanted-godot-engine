@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PathGraph2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Roads and other free paths in a 2D scene, drawn by hand.
+	</brief_description>
+	<description>
+		[PathGraph2D] places a [WaypointGraph2D] in the scene. Use it for roads, patrols and world maps, where paths fork and meet again. For one single line, use [Path2D].
+		A script can close a point with [method set_point_disabled], for example a broken bridge. This counts for this node only, and the graph stays as drawn.
+		[codeblocks]
+		[gdscript]
+		@onready var roads: PathGraph2D = $Roads
+
+		func _on_bridge_broken() -&gt; void:
+			roads.set_point_disabled(4)
+			print(roads.get_astar().get_id_path(1, 5))
+		[/gdscript]
+		[csharp]
+		private void OnBridgeBroken()
+		{
+			var roads = GetNode&lt;PathGraph2D&gt;(path: "Roads");
+			roads.SetPointDisabled(id: 4);
+			GD.Print(what: roads.GetAstar().GetIdPath(fromId: 1, toId: 5).Length);
+		}
+		[/csharp]
+		[/codeblocks]
+		The Scene dock shows a warning if the node has no [member graph], or a graph without points.
+		[b]Note:[/b] Call the methods from the main thread only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_astar" qualifiers="const">
+			<return type="AStar2D" />
+			<description>
+				Returns the search behind this node, for calls such as [method AStar2D.get_closest_point] or [method AStar2D.get_id_path]. It has the same point numbers as [member graph], and the points closed by [method set_point_disabled] are closed there too. Its positions are relative to the node.
+				Only read from it. A change of the graph builds it again, so ask for it each time. Without a graph, an error is printed and [code]null[/code] is returned.
+			</description>
+		</method>
+		<method name="is_point_disabled" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if the point is closed now, either as drawn or by [method set_point_disabled]. Without a graph, or with an unknown number, an error is printed and [code]false[/code] is returned.
+			</description>
+		</method>
+		<method name="set_point_disabled">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="disabled" type="bool" default="true" />
+			<description>
+				Closes or opens a point for this node, until the node is freed. This wins over the drawn state. It is not saved, and other nodes with the same graph do not notice. Without a graph, or with an unknown number, an error is printed and nothing changes.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="graph" type="WaypointGraph2D" setter="set_graph" getter="get_graph">
+			The points and connections, relative to this node. Several nodes can use the same graph. If the graph changes, the next call uses the new state.
+			Another graph forgets everything that [method set_point_disabled] did. With [code]null[/code], every method prints an error.
+		</member>
+	</members>
+</class>
