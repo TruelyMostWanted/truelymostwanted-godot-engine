@@ -32,15 +32,29 @@
 
 TEST_FORCE_LINK(test_audio_stream_player_transitions)
 
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
+#include "core/io/resource_uid.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_server.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_utils.h"
+
+#include "modules/modules_enabled.gen.h" // For interactive_music.
+
+#ifdef MODULE_INTERACTIVE_MUSIC_ENABLED
+#include "modules/interactive_music/audio_stream_playlist.h"
+#endif // MODULE_INTERACTIVE_MUSIC_ENABLED
 
 #ifndef _3D_DISABLED
 #include "scene/3d/audio_stream_player_3d.h"
@@ -48,13 +62,15 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 
 namespace TestAudioStreamPlayerTransitions {
 
-// Keeps the text of the last error while it lives. The console stays quiet.
+// Counts the errors and keeps the text of the last one while it lives. The console stays quiet.
 struct ErrorText {
 	ErrorHandlerList handler;
 	String text;
+	int count = 0;
 
 	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
 		static_cast<ErrorText *>(p_self)->text = String::utf8(p_message);
+		static_cast<ErrorText *>(p_self)->count++;
 	}
 
 	ErrorText() {
@@ -937,5 +953,380 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] transition_to: works at a pla
 	check_player_at_a_place<AudioStreamPlayer3D>();
 }
 #endif // _3D_DISABLED
+
+// Paths of streams that only exist in these tests.
+static const char *CALM = "res://audio_stream_player_transitions/calm.wav";
+static const char *FIGHT = "res://audio_stream_player_transitions/fight.wav";
+static const char *BOSS = "res://audio_stream_player_transitions/boss.wav";
+
+static Ref<AudioStreamWAV> make_song(const String &p_path) {
+	Ref<AudioStreamWAV> song = make_wav(60.0);
+	song->set_path(p_path);
+	return song;
+}
+
+static Ref<AudioStreamTransition> crossfade(float p_seconds) {
+	return make_transition(AudioStreamTransition::MODE_CROSSFADE, p_seconds, p_seconds);
+}
+
+static void add_rule(const Ref<AudioStreamTransitions> &p_list, const String &p_from, const String &p_to, float p_seconds) {
+	Ref<AudioStreamTransitionRule> rule;
+	rule.instantiate();
+	rule->set_from_path(p_from);
+	rule->set_to_path(p_to);
+	rule->set_transition(crossfade(p_seconds));
+	p_list->add_rule(rule);
+}
+
+static Ref<AudioStreamTransitions> make_list(float p_default_seconds = 0.0f) {
+	Ref<AudioStreamTransitions> list;
+	list.instantiate();
+	if (p_default_seconds > 0.0f) {
+		list->set_default_transition(crossfade(p_default_seconds));
+	}
+	return list;
+}
+
+static String save_list(const Ref<Resource> &p_list, const String &p_name) {
+	const String path = TestUtils::get_temp_path("audio_stream_player_transitions_" + p_name + ".tres");
+	REQUIRE(ResourceSaver::save(p_list, path) == OK);
+	return path;
+}
+
+// Sets the project setting while it lives.
+struct ProjectListSetting {
+	const String before = GLOBAL_GET("audio/transitions/default_list");
+
+	void set(const String &p_path) {
+		ProjectSettings::get_singleton()->set_setting("audio/transitions/default_list", p_path);
+	}
+
+	ProjectListSetting(const String &p_path) {
+		AudioStreamTransitions::clear_project_list();
+		set(p_path);
+	}
+
+	~ProjectListSetting() {
+		set(before);
+		AudioStreamTransitions::clear_project_list();
+	}
+};
+
+// The transitions of the lists are linear crossfades of different length, so the gain after half a
+// second says which one runs. Without one it is the crossfade of one second with equal loudness.
+static const double NOTHING_FOUND = 0.5 / Math::sin(Math::PI * 0.25);
+
+template <typename T>
+static double seconds_to(T *p_player, const Ref<AudioStream> &p_to, const Ref<AudioStreamTransition> &p_transition = Ref<AudioStreamTransition>()) {
+	p_player->transition_to(p_to, p_transition);
+	physics_frame(0.5); // The players in 2D and 3D.
+	frame(0.5); // The plain player.
+	return p_player->get_fade_gain() > 0.0f ? 0.5 / p_player->get_fade_gain() : 0.0;
+}
+
+template <typename T>
+static double seconds_from(T *p_player, const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_to, const Ref<AudioStreamTransition> &p_transition = Ref<AudioStreamTransition>()) {
+	p_player->set_stream(p_from);
+	p_player->play();
+	return seconds_to(p_player, p_to, p_transition);
+}
+
+#define CHECK_SECONDS(m_seconds, m_expected) CHECK((m_seconds) == doctest::Approx(m_expected).epsilon(0.001))
+
+// Each step takes away the transition that counted before.
+template <typename T>
+static void check_order_of_the_lists() {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamTransitions> own = make_list(5.0f);
+	add_rule(own, "", FIGHT, 3.0f); // Less close than the rule of the project.
+	const Ref<AudioStreamTransitions> saved = make_list(6.0f);
+	add_rule(saved, CALM, FIGHT, 4.0f);
+	const String path = save_list(saved, "order");
+	{
+		ProjectListSetting setting(path);
+		T *player = make_player<T>(calm);
+		player->set_transitions(own);
+
+		CHECK_SECONDS(seconds_from(player, calm, fight, crossfade(2.0f)), 2.0); // In the call.
+		CHECK_SECONDS(seconds_from(player, calm, fight), 3.0); // Rule of the player.
+		own->remove_rule(0);
+		CHECK_SECONDS(seconds_from(player, calm, fight), 4.0); // Rule of the project.
+		const Ref<AudioStreamTransitions> project = AudioStreamTransitions::get_project_list();
+		REQUIRE(project.is_valid());
+		project->remove_rule(0); // An edited list counts for the next change.
+		CHECK_SECONDS(seconds_from(player, calm, fight), 5.0); // General one of the player.
+		own->set_default_transition(Ref<AudioStreamTransition>());
+		CHECK_SECONDS(seconds_from(player, calm, fight), 6.0); // General one of the project.
+		player->set_transitions(Ref<AudioStreamTransitions>());
+		CHECK_SECONDS(seconds_from(player, calm, fight), 6.0); // Without a list of its own.
+		project->set_default_transition(Ref<AudioStreamTransition>());
+		CHECK_SECONDS(seconds_from(player, calm, fight), NOTHING_FOUND);
+
+		memdelete(player);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the first one found counts (REQ-26, REQ-27, REQ-28)") {
+	check_order_of_the_lists<AudioStreamPlayer>();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer2D] Lists: the first one found counts (REQ-26, REQ-27, REQ-28)") {
+	check_order_of_the_lists<AudioStreamPlayer2D>();
+}
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] Lists: the first one found counts (REQ-26, REQ-27, REQ-28)") {
+	check_order_of_the_lists<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the old stream of a rule is the one that plays or fades out (REQ-28)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamWAV> boss = make_song(BOSS);
+	const Ref<AudioStreamTransition> out_in = make_transition(AudioStreamTransition::MODE_FADE_OUT_IN);
+	const Ref<AudioStreamTransitions> own = make_list();
+	add_rule(own, CALM, BOSS, 4.0f);
+	add_rule(own, FIGHT, BOSS, 2.0f);
+	add_rule(own, "", BOSS, 8.0f);
+	ProjectListSetting setting("");
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+	player->set_transitions(own);
+
+	SUBCASE("Nothing plays: only rules without an old stream fit") {
+		CHECK_SECONDS(seconds_to(player, boss), 8.0);
+	}
+
+	SUBCASE("A crossfade runs: the new stream plays already") {
+		seconds_from(player, calm, fight, crossfade(1.0f));
+		CHECK_SECONDS(seconds_to(player, boss), 2.0);
+	}
+
+	SUBCASE("A fade out waits for the next stream: the one that fades out") {
+		player->play();
+		player->transition_to(fight, out_in);
+		frame(0.5);
+		CHECK(player->get_stream() == calm);
+		CHECK_SECONDS(seconds_to(player, boss), 4.0);
+	}
+
+	SUBCASE("A stream waits, and only the stream before the last one can still be heard") {
+		player->play();
+		player->transition_to(fight, crossfade(10.0f));
+		player->transition_to(make_wav(10.0), make_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 10.0f, 1.0f));
+		frame(0.01); // The fight music was silent, so it stops.
+		CHECK_FALSE(player->has_stream_playback());
+		CHECK(player->is_fading());
+		CHECK_SECONDS(seconds_to(player, boss), 4.0);
+	}
+
+	memdelete(player);
+}
+
+#ifdef MODULE_INTERACTIVE_MUSIC_ENABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a playlist counts with its file and its track (REQ-28)") {
+	const String playlist_path = "res://audio_stream_player_transitions/playlist.tres";
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamWAV> boss = make_song(BOSS);
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	playlist->set_path(playlist_path);
+	playlist->add_stream(calm);
+	playlist->add_stream(boss);
+	const Ref<AudioStreamTransitions> own = make_list();
+	ProjectListSetting setting("");
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(playlist);
+	player->set_transitions(own);
+	player->play();
+	REQUIRE(player->get_current_track_stream() == calm);
+
+	SUBCASE("The rule of the file is closer") {
+		add_rule(own, CALM, "", 3.0f);
+		add_rule(own, playlist_path, FIGHT, 2.0f);
+		CHECK_SECONDS(seconds_from(player, playlist, fight), 2.0);
+	}
+
+	SUBCASE("The rule of the track is closer") {
+		add_rule(own, playlist_path, "", 2.0f);
+		add_rule(own, CALM, FIGHT, 3.0f);
+		CHECK_SECONDS(seconds_from(player, playlist, fight), 3.0);
+	}
+
+	SUBCASE("Equally close: the track, also if its rule is the lower one") {
+		add_rule(own, playlist_path, FIGHT, 2.0f);
+		add_rule(own, CALM, FIGHT, 3.0f);
+		CHECK_SECONDS(seconds_from(player, playlist, fight), 3.0);
+	}
+
+	SUBCASE("A track that does not play does not count") {
+		add_rule(own, BOSS, FIGHT, 3.0f);
+		CHECK_SECONDS(seconds_from(player, playlist, fight), NOTHING_FOUND);
+	}
+
+	memdelete(player);
+}
+#endif // MODULE_INTERACTIVE_MUSIC_ENABLED
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the list of the project is loaded when a change needs it, and again for another file (REQ-26, REQ-32)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const String first = save_list(make_list(3.0f), "first");
+	const String second = save_list(make_list(4.0f), "second");
+	const Ref<AudioStreamTransitions> own = make_list();
+	add_rule(own, CALM, FIGHT, 2.0f);
+	{
+		ProjectListSetting setting(first);
+		AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+
+		// play() never uses a list.
+		player->play();
+		CHECK_FALSE(player->is_fading());
+		CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+		player->transition_to(calm); // Nothing has to change.
+		CHECK_SECONDS(seconds_to(player, fight, crossfade(5.0f)), 5.0);
+		player->set_transitions(own);
+		CHECK_SECONDS(seconds_from(player, calm, fight), 2.0);
+		CHECK_FALSE(ResourceCache::has(first)); // Nobody needed it until now.
+
+		player->set_transitions(Ref<AudioStreamTransitions>());
+		CHECK_SECONDS(seconds_from(player, calm, fight), 3.0);
+		CHECK(ResourceCache::has(first));
+		CHECK(AudioStreamTransitions::get_project_list() == AudioStreamTransitions::get_project_list());
+
+		setting.set(second);
+		CHECK_SECONDS(seconds_from(player, calm, fight), 4.0);
+		setting.set("");
+		CHECK_SECONDS(seconds_from(player, calm, fight), NOTHING_FOUND);
+
+		// The project settings save the file as uid://.
+		ResourceUID *uids = ResourceUID::get_singleton();
+		const ResourceUID::ID id = uids->create_id();
+		uids->add_id(id, first);
+		setting.set(uids->id_to_text(id));
+		CHECK_SECONDS(seconds_from(player, calm, fight), 3.0);
+		uids->remove_id(id);
+
+		memdelete(player);
+	}
+	DirAccess::remove_absolute(first);
+	DirAccess::remove_absolute(second);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list of the project gives one error, and all works as without a list (REQ-40)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	String path;
+	bool loader_has_errors = false; // The loader names the broken line first.
+
+	SUBCASE("Missing") {
+		path = "res://audio_stream_player_transitions/missing.tres";
+	}
+	SUBCASE("Unknown uid") {
+		path = ResourceUID::get_singleton()->id_to_text(ResourceUID::get_singleton()->create_id());
+	}
+	SUBCASE("Another resource") {
+		path = save_list(crossfade(3.0f), "wrong");
+	}
+	SUBCASE("Broken") {
+		path = TestUtils::get_temp_path("audio_stream_player_transitions_broken.tres");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[gd_resource type=\"AudioStreamTransitions\" format=3]\n\n[resource\n");
+		loader_has_errors = true;
+	}
+
+	{
+		ProjectListSetting setting(path);
+		AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+		AudioStreamPlayer *other = make_player<AudioStreamPlayer>(calm);
+		double first = 0.0;
+		double again = 0.0;
+		double at_other = 0.0;
+		String text;
+		int first_count = 0;
+		int count = 0;
+		{
+			ErrorText error;
+			first = seconds_from(player, calm, fight);
+			text = error.text;
+			first_count = error.count;
+			again = seconds_from(player, calm, fight);
+			at_other = seconds_from(other, calm, fight);
+			count = error.count;
+		}
+		CHECK(text == vformat("Cannot load the audio stream transitions \"%s\" (project setting \"audio/transitions/default_list\").", path));
+		if (!loader_has_errors) {
+			CHECK(first_count == 1);
+		}
+		CHECK(count == first_count);
+		CHECK_SECONDS(first, NOTHING_FOUND);
+		CHECK_SECONDS(again, NOTHING_FOUND);
+		CHECK_SECONDS(at_other, NOTHING_FOUND);
+
+		// The list of the player still counts.
+		player->set_transitions(make_list(2.0f));
+		CHECK_SECONDS(seconds_from(player, calm, fight), 2.0);
+
+		memdelete(player);
+		memdelete(other);
+	}
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+}
+
+template <typename T>
+static void check_transitions_property() {
+	List<PropertyInfo> properties;
+	ClassDB::get_property_list(T::get_class_static(), &properties, true);
+	String before;
+	bool found = false;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "transitions") {
+			found = true;
+			CHECK(before == "stream"); // Below it in the inspector.
+			CHECK(property.hint == PROPERTY_HINT_RESOURCE_TYPE);
+			CHECK(property.hint_string == "AudioStreamTransitions");
+		}
+		before = property.name;
+	}
+	CHECK(found);
+
+	T *player = memnew(T);
+	const Ref<AudioStreamTransitions> list = make_list();
+	CHECK(player->get_transitions().is_null());
+	player->set("transitions", list);
+	CHECK(player->get_transitions() == list);
+	CHECK(Ref<AudioStreamTransitions>(player->call("get_transitions")) == list);
+	player->call("set_transitions", Variant());
+	CHECK(player->get_transitions().is_null());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the property of the players and the project setting (REQ-26, REQ-27)") {
+	check_transitions_property<AudioStreamPlayer>();
+	check_transitions_property<AudioStreamPlayer2D>();
+#ifndef _3D_DISABLED
+	check_transitions_property<AudioStreamPlayer3D>();
+#endif // _3D_DISABLED
+
+	List<PropertyInfo> settings;
+	ProjectSettings::get_singleton()->get_property_list(&settings);
+	bool found = false;
+	for (const PropertyInfo &setting : settings) {
+		if (setting.name == "audio/transitions/default_list") {
+			found = true;
+			CHECK(setting.type == Variant::STRING);
+			CHECK(setting.hint == PROPERTY_HINT_FILE);
+			CHECK(setting.hint_string == "*.tres,*.res");
+			CHECK((setting.usage & PROPERTY_USAGE_EDITOR_BASIC_SETTING) != 0); // Without "Advanced Settings".
+		}
+	}
+	CHECK(found);
+	CHECK(ProjectSettings::get_singleton()->property_get_revert("audio/transitions/default_list") == Variant(""));
+}
 
 } // namespace TestAudioStreamPlayerTransitions
