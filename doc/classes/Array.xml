@@ -570,8 +570,8 @@
 			<param index="0" name="func" type="Callable" />
 			<description>
 				Removes the first element of the heap in the order of [param func] and returns it, like [method heap_pop]. [param func] receives two elements and returns [code]true[/code] if the first one comes out earlier, the same as with [method sort_custom]. Use the same function as in [method heap_push_custom].
-				If [param func] cannot be called or does not return a [bool], an error is generated. The first element is still removed and returned. If the array is read-only, an error is generated and [code]null[/code] is returned.
-				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
+				If [param func] cannot be called or does not return a [bool], an error is generated. The first element is still removed and returned. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison. If the array is read-only, an error is generated and [code]null[/code] is returned.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
 			</description>
 		</method>
 		<method name="heap_push">
@@ -588,6 +588,7 @@
 				An empty array is a heap, and so is a sorted one. Call [method sort] once before you use any other array as a heap.
 				If [param value] cannot be compared, for example an object without a number in front, an error is generated and the array stays as it is. The first value of an empty array is always added. The array also stays as it is, with an error, if it is read-only or if [param value] has the wrong type for a typed array.
 				[b]Note:[/b] If whole and decimal numbers are mixed in front, such as [code][15, unit][/code] and [code][12.5, unit][/code], every whole number comes first, as with [method sort]. Use one kind of number.
+				For an own order, such as the largest element first, see also [method heap_push_custom].
 			</description>
 		</method>
 		<method name="heap_push_custom">
@@ -603,8 +604,8 @@
 				numbers.heap_push_custom(7, larger)
 				print(numbers.heap_pop_custom(larger)) # Prints 7
 				[/codeblock]
-				If [param func] cannot be called or does not return a [bool], if the array is read-only, or if [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
-				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
+				If [param func] cannot be called or does not return a [bool], if the array is read-only, or if [param value] has the wrong type for a typed array, an error is generated and the array stays as it is. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
 			</description>
 		</method>
 		<method name="insert">
@@ -627,6 +628,7 @@
 				print(scores.insert_sorted(300)) # Prints 2
 				[/codeblock]
 				If the array is read-only, if [param value] has the wrong type for a typed array, or if it cannot be compared, an error is generated, the array stays as it is and [code]-1[/code] is returned.
+				For an own order, such as the best score first, see also [method insert_sorted_custom].
 			</description>
 		</method>
 		<method name="insert_sorted_custom">
@@ -640,8 +642,8 @@
 				var scores: Array[int] = [400, 250]
 				print(scores.insert_sorted_custom(300, better)) # Prints 1
 				[/codeblock]
-				In the error cases of [method insert_sorted], and if [param func] cannot be called or does not return a [bool], an error is generated, the array stays as it is and [code]-1[/code] is returned.
-				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it.
+				In the error cases of [method insert_sorted], and if [param func] cannot be called or does not return a [bool], an error is generated, the array stays as it is and [code]-1[/code] is returned. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
 			</description>
 		</method>
 		<method name="is_empty" qualifiers="const">
@@ -826,6 +828,7 @@
 				Makes sure the array can hold at least [param capacity] elements without reallocating. Never shrinks the array and never changes its size. The array may reserve more than requested, as it grows by 1.5 times.
 				Returns [constant OK] on success, or one of the following [enum Error] constants: [constant ERR_LOCKED] if the array is read-only, [constant ERR_INVALID_PARAMETER] if [param capacity] is negative or larger than [code]2147483647[/code], or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
 				[b]Note:[/b] Call this before appending many elements to avoid repeated reallocations.
+				[b]Note:[/b] This counts for adding at the end. Adding at the front with [method push_front] may still need more places. A waiting line with [method enqueue] and [method dequeue] leaves free places at the front and may grow too: reserve 1.5 times its longest length to avoid that.
 			</description>
 		</method>
 		<method name="resize">
@@ -965,7 +968,7 @@
 			<return type="Array" />
 			<param index="0" name="capacity" type="int" />
 			<description>
-				Returns an empty array that can hold [param capacity] elements without reallocating. See [method get_capacity].
+				Returns an empty array that can hold [param capacity] elements without reallocating, as with [method reserve]. See [method get_capacity].
 				Prints an error and returns an empty array without reserved memory if [param capacity] is negative or greater than [code]2147483647[/code].
 				[codeblock]
 				var enemies = Array.with_capacity(1000)
@@ -981,7 +984,7 @@
 			<param index="2" name="class_name" type="StringName" />
 			<param index="3" name="script" type="Variant" />
 			<description>
-				Returns an empty typed array that can hold [param capacity] elements without reallocating. [param type], [param class_name] and [param script] work like in the typed [Array] constructor. See [method get_capacity].
+				Returns an empty typed array that can hold [param capacity] elements without reallocating, as with [method reserve]. [param type], [param class_name] and [param script] work like in the typed [Array] constructor. See [method get_capacity].
 				Prints an error and returns the typed array without reserved memory if [param capacity] is negative or greater than [code]2147483647[/code].
 				[codeblock]
 				var scores: Array[int] = Array.with_capacity_typed(1000, TYPE_INT, &amp;"", null)

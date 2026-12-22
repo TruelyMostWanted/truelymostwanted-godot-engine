@@ -600,6 +600,24 @@ const Variant &Array::get(int p_idx) const {
 	return operator[](p_idx);
 }
 
+// `Callable::is_valid()` asks `Object::has_method()`, but the objects of these classes run more functions in their
+// own `callp()`, such as native and inherited static methods. Only the call itself shows whether those exist.
+static bool _may_be_callable(const Callable &p_func) {
+	if (p_func.is_valid()) {
+		return true;
+	}
+	const Object *object = p_func.is_custom() ? nullptr : p_func.get_object();
+	if (!object) {
+		return false;
+	}
+	for (const char *name : { "Script", "GDScriptNativeClass", "JavaClass", "JavaObject", "JNISingleton", "JavaScriptObject" }) {
+		if (object->is_class(name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // Compares elements for a heap or a sorted array, with `<` or with a function of the user.
 // Keeps the first error instead of printing it, so that nothing runs between comparing and moving.
 class ArrayOrder {
@@ -611,6 +629,11 @@ class ArrayOrder {
 	const ArrayOrder *previous = nullptr; // The function may use these methods on another array.
 
 	friend bool _is_comparing(const ArrayPrivate *p_array);
+
+	void set_call_error(const Variant **p_argptrs, const Callable::CallError &p_ce) {
+		const String reason = p_ce.error == Callable::CallError::CALL_OK ? String("Return type of callable must be boolean") : Variant::get_callable_error_text(*func, p_argptrs, 2, p_ce);
+		error = vformat("Error calling method from '%s': %s.", method, reason);
+	}
 
 public:
 	String error;
@@ -636,8 +659,7 @@ public:
 			return res;
 		}
 		if (error.is_empty()) {
-			const String reason = ce.error == Callable::CallError::CALL_OK ? String("Return type of callable must be boolean") : Variant::get_callable_error_text(*func, argptrs, 2, ce);
-			error = vformat("Error calling method from '%s': %s.", method, reason);
+			set_call_error(argptrs, ce);
 		}
 		return false;
 	}
@@ -649,6 +671,15 @@ public:
 			elements = array->array;
 			previous = current_array_order;
 			current_array_order = this;
+
+			// Here, and not only in `less()`: with nothing to compare, a wrong function would stay unnoticed.
+			if (unlikely(!_may_be_callable(*func))) {
+				const Variant none;
+				const Variant *argptrs[2] = { &none, &none };
+				Callable::CallError ce;
+				ce.error = func->get_object() ? Callable::CallError::CALL_ERROR_INVALID_METHOD : Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
+				set_call_error(argptrs, ce);
+			}
 		}
 	}
 
@@ -714,13 +745,20 @@ Variant Array::_heap_pop(const char *p_method, const Callable *p_func) {
 		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
 		return Variant();
 	}
-	if (_p->array.is_empty()) {
-		return Variant();
-	}
 
 	// The function may change the variable that holds this array.
 	const Array self = *this;
 	Vector<Variant> &array = self._p->array;
+
+	if (array.is_empty()) {
+		if (p_func) {
+			const String error = ArrayOrder(self._p, p_method, p_func).error;
+			if (!error.is_empty()) {
+				_err_print_error(p_method, __FILE__, __LINE__, error);
+			}
+		}
+		return Variant();
+	}
 
 	// The last element takes the free place: the smaller child moves up until the last element fits.
 	const int last = array.size() - 1;
@@ -1268,6 +1306,9 @@ Array Array::create_read_only() {
 }
 
 void Array::make_read_only() {
+	// The array is only locked until the comparison ends, so this lock would be lost.
+	ERR_FAIL_COND_MSG(current_array_order && _is_comparing(_p), "Array is in read-only state.");
+
 	if (_p->read_only == nullptr) {
 		_p->read_only = memnew(Variant);
 	}
