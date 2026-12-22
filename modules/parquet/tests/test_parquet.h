@@ -33,6 +33,7 @@
 #include "../parquet_encoding.h"
 #include "../parquet_format.h"
 #include "../parquet_options.h"
+#include "../parquet_reader.h"
 #include "../parquet_writer.h"
 
 #include "core/config/project_settings.h"
@@ -2687,6 +2688,627 @@ TEST_CASE("[Parquet][Writer] Only open() prints the error") {
 	remove_error_handler(&handler);
 	CHECK(silent_count == 0);
 	CHECK(counter.count == 1);
+}
+
+// Collects the errors that are printed, without showing them.
+struct ErrorTexts {
+	PackedStringArray texts;
+	ErrorHandlerList handler;
+
+	static void add(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_explanation, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<ErrorTexts *>(p_self)->texts.push_back(String::utf8(p_error));
+	}
+	// The one new error; a text that matches nothing if there are none or many.
+	String take() {
+		const String text = texts.size() == 1 ? texts[0] : vformat("%d ERRORS", texts.size());
+		texts.clear();
+		return text;
+	}
+
+	ErrorTexts() {
+		handler.errfunc = add;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorTexts() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+static PackedByteArray to_byte_array(const LocalVector<uint8_t> &p_bytes) {
+	PackedByteArray bytes;
+	bytes.resize_uninitialized(p_bytes.size());
+	memcpy(bytes.ptrw(), p_bytes.ptr(), p_bytes.size());
+	return bytes;
+}
+
+static PackedByteArray write_table(const Array &p_records, const Ref<ParquetOptions> &p_options) {
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(p_options);
+	REQUIRE(writer->write_records(p_records) == OK);
+	REQUIRE(writer->close() == OK);
+	return writer->get_bytes();
+}
+
+static Ref<ParquetOptions> make_reader_options(const PackedStringArray &p_columns) {
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_columns(p_columns);
+	return options;
+}
+
+// The records of the data model.
+static Array make_drops() {
+	return Array{ Dictionary{ { "item_name", "Sword" }, { "level", 3 }, { "price", 10 } },
+		Dictionary{ { "item_name", "Bow" }, { "price", 15 } },
+		Dictionary{ { "item_name", "Axe" }, { "level", 7 }, { "price", 12 } } };
+}
+
+// A file with the column `level`: these pages, and what the footer says about them.
+static PackedByteArray make_page_file(std::initializer_list<PageRecipe> p_pages, int64_t p_record_count) {
+	LocalVector<uint8_t> bytes = LocalVector<uint8_t>({ 'P', 'A', 'R', '1' });
+	for (const PageRecipe &page : p_pages) {
+		append_page(page, bytes);
+	}
+	ParquetFooter footer;
+	footer.columns.push_back(ParquetFormat::make_column("level", Variant::INT));
+	add_group(footer, p_record_count);
+	add_part(footer, make_part(4, 0, int64_t(bytes.size()) - 4, p_record_count, ParquetOptions::COMPRESSION_NONE), 16);
+	REQUIRE(ParquetFormat::encode_file_end(footer, bytes) == OK);
+	return to_byte_array(bytes);
+}
+
+// `level` with 3 and 7, and a second column that cannot be read.
+struct UnreadableRecipe {
+	const char *name;
+	bool nested;
+	int physical_type;
+	int compression;
+	int encoding;
+	const char *reason;
+};
+
+static PackedByteArray make_unreadable_file(const UnreadableRecipe &p_recipe) {
+	LocalVector<uint8_t> bytes = LocalVector<uint8_t>({ 'P', 'A', 'R', '1' });
+	append_page(PageRecipe(0, 0, make_body(make_ints({ 3, 7 }))), bytes);
+	const int64_t page_size = int64_t(bytes.size()) - 4;
+	const uint32_t footer_place = bytes.size();
+	{
+		ParquetThriftWriter writer(bytes);
+		writer.write_i32(1, 1);
+		writer.begin_list(2, PARQUET_THRIFT_STRUCT, p_recipe.nested ? 4 : 3);
+		writer.begin_item();
+		writer.write_text(4, "schema");
+		writer.write_i32(5, 2);
+		writer.end_struct();
+		writer.begin_item();
+		writer.write_i32(1, 2);
+		writer.write_i32(3, 1);
+		writer.write_text(4, "level");
+		writer.end_struct();
+		writer.begin_item();
+		if (p_recipe.nested) {
+			writer.write_i32(3, 1);
+			writer.write_text(4, p_recipe.name);
+			writer.write_i32(5, 1);
+			writer.end_struct();
+			writer.begin_item();
+			writer.write_i32(1, p_recipe.physical_type);
+			writer.write_i32(3, 2);
+			writer.write_text(4, "element");
+		} else {
+			writer.write_i32(1, p_recipe.physical_type);
+			writer.write_i32(3, 1);
+			writer.write_text(4, p_recipe.name);
+		}
+		writer.end_struct();
+		writer.write_i64(3, 2);
+		writer.begin_list(4, PARQUET_THRIFT_STRUCT, 1);
+		writer.begin_item();
+		writer.begin_list(1, PARQUET_THRIFT_STRUCT, 2);
+		for (int i = 0; i < 2; i++) {
+			writer.begin_item();
+			writer.write_i64(2, 0);
+			writer.begin_struct(3);
+			writer.write_i32(1, i == 0 ? 2 : p_recipe.physical_type);
+			writer.begin_list(2, PARQUET_THRIFT_I32, 1);
+			writer.write_i64(i == 0 ? 0 : p_recipe.encoding);
+			writer.begin_list(3, PARQUET_THRIFT_BINARY, 1);
+			writer.write_text(i == 0 ? "level" : p_recipe.name);
+			writer.write_i32(4, i == 0 ? 0 : p_recipe.compression);
+			writer.write_i64(5, 2);
+			writer.write_i64(6, page_size);
+			writer.write_i64(7, page_size);
+			writer.write_i64(9, 4);
+			writer.end_struct();
+			writer.end_struct();
+		}
+		writer.write_i64(2, page_size);
+		writer.write_i64(3, 2);
+		writer.end_struct();
+		writer.end_struct();
+	}
+	uint8_t size_bytes[4];
+	encode_uint32(bytes.size() - footer_place, size_bytes);
+	for (const uint8_t byte : size_bytes) {
+		bytes.push_back(byte);
+	}
+	for (const char letter : { 'P', 'A', 'R', '1' }) {
+		bytes.push_back(uint8_t(letter));
+	}
+	return to_byte_array(bytes);
+}
+
+TEST_CASE("[Parquet][Reader] The example of the class page (REQ-5, REQ-12)") {
+	ErrorDetector detector;
+	const String path = TestUtils::get_temp_path("parquet_reader_example.parquet");
+	const Array drops = make_drops();
+	{
+		const Ref<ParquetWriter> writer = ParquetWriter::open(path);
+		REQUIRE(writer->write_records(drops) == OK);
+		REQUIRE(writer->close() == OK);
+	}
+	const Ref<ParquetReader> reader = ParquetReader::open(path);
+	REQUIRE(reader->is_open());
+	CHECK(reader->get_result()->is_ok());
+	CHECK(reader->get_record_count() == 3);
+	CHECK(reader->get_record_index() == 0);
+	CHECK_FALSE(reader->is_eof());
+	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
+	REQUIRE(columns.size() == 3);
+	const StringName names[] = { "item_name", "level", "price" };
+	const Variant::Type types[] = { Variant::STRING, Variant::INT, Variant::INT };
+	for (int i = 0; i < 3; i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		CHECK(column->get_name() == names[i]);
+		CHECK(column->get_value_type() == types[i]);
+	}
+
+	CHECK(reader->read_record() == drops[0]);
+	// One column does not move the place.
+	CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 3, 0, 7 })));
+	CHECK(reader->get_missing_records("level") == PackedInt64Array({ 1 }));
+	CHECK(reader->get_missing_records("price").is_empty());
+	CHECK(reader->get_record_index() == 1);
+	// A missing value is not in the record.
+	const Dictionary bow = reader->read_record();
+	CHECK_FALSE(bow.has("level"));
+	CHECK(bow == Dictionary(drops[1]));
+	CHECK(reader->seek_record(2) == OK);
+	CHECK(reader->read_record() == drops[2]);
+	CHECK(reader->is_eof());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->is_ok());
+	CHECK(reader->seek_record(0) == OK);
+	CHECK(reader->read_records(100) == drops);
+
+	reader->close();
+	reader->close();
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->is_eof());
+	CHECK(reader->get_record_count() == 0);
+	CHECK(reader->get_columns().is_empty());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(bow["item_name"] == Variant("Bow"));
+	CHECK_FALSE(detector.has_error);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Parquet][Reader] Every type of a column (REQ-12)") {
+	const PackedByteArray raw = { 0, 255 };
+	const Dictionary filled = Dictionary{ { "on", true }, { "number", -5 }, { "weight", 1.5 }, { "text", "Bow" }, { "raw", raw } };
+	// Not missing, although it looks like it in the list of one column.
+	const Dictionary zeros = Dictionary{ { "on", false }, { "number", 0 }, { "weight", 0.0 }, { "text", "" }, { "raw", PackedByteArray() } };
+	const Array records = { filled, Dictionary(), zeros };
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(write_table(records, make_writer_options(65536)));
+	REQUIRE(reader->is_open());
+	CHECK(reader->read_records(3) == records);
+	CHECK(reader->read_column_values("on") == Variant(PackedByteArray({ 1, 0, 0 })));
+	CHECK(reader->read_column_values("number") == Variant(PackedInt64Array({ -5, 0, 0 })));
+	CHECK(reader->read_column_values("weight") == Variant(PackedFloat64Array({ 1.5, 0.0, 0.0 })));
+	CHECK(reader->read_column_values("text") == Variant(PackedStringArray({ "Bow", "", "" })));
+	Array raws;
+	raws.push_back(raw);
+	raws.push_back(PackedByteArray());
+	raws.push_back(PackedByteArray());
+	CHECK(reader->read_column_values("raw") == Variant(raws));
+	for (const char *name : { "on", "number", "weight", "text", "raw" }) {
+		CHECK(reader->get_missing_records(name) == PackedInt64Array({ 1 }));
+	}
+}
+
+TEST_CASE("[Parquet][Reader] Over the borders of groups, in every compression (REQ-5, REQ-9, REQ-13)") {
+	Array records;
+	PackedInt64Array levels;
+	PackedInt64Array missing;
+	for (int i = 0; i < 40; i++) {
+		Dictionary record = Dictionary{ { "item_name", "item " + itos(i) } };
+		if (i % 5 == 2) {
+			missing.push_back(i);
+		} else {
+			record["level"] = i * 10;
+		}
+		levels.push_back(i % 5 == 2 ? 0 : i * 10);
+		records.push_back(record);
+	}
+	for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+		INFO(int(compression));
+		const Ref<ParquetReader> reader = ParquetReader::open_bytes(write_table(records, make_writer_options(7, compression)));
+		REQUIRE(reader->is_open());
+		CHECK(reader->read_records(9) == records.slice(0, 9));
+		CHECK(reader->get_record_index() == 9);
+		CHECK(reader->read_records(100) == records.slice(9));
+		for (const int index : { 39, 0, 7, 6, 5, 20, 21, 13, 14, 38 }) {
+			INFO(index);
+			CHECK(reader->seek_record(index) == OK);
+			CHECK(reader->get_record_index() == index);
+			CHECK(reader->read_record() == records[index]);
+			CHECK(reader->get_record_index() == index + 1);
+		}
+		CHECK(reader->read_column_values("level") == Variant(levels));
+		CHECK(reader->get_missing_records("level") == missing);
+		for (int first = 0; first <= 40; first++) {
+			for (const int count : { 0, 1, 7, 8, 100 }) {
+				INFO(first, " ", count);
+				const int end = MIN(40, first + count);
+				CHECK(reader->read_column_values("level", first, count) == Variant(levels.slice(first, end)));
+				PackedInt64Array expected;
+				for (const int64_t record : missing) {
+					if (record >= first && record < end) {
+						expected.push_back(record);
+					}
+				}
+				CHECK(reader->get_missing_records("level", first, count) == expected);
+			}
+		}
+	}
+}
+
+TEST_CASE("[Parquet][Reader] Over the borders of pages, and groups without records (REQ-5)") {
+	// Two groups with the same 6 pages of 8 records.
+	LocalVector<uint8_t> bytes = LocalVector<uint8_t>(Span<uint8_t>(foreign_fallback, sizeof(foreign_fallback)));
+	ParquetFooter footer;
+	footer.columns.push_back(ParquetFormat::make_column("n", Variant::INT));
+	for (const int count : { 0, 48, 0, 0, 48, 0 }) {
+		add_group(footer, count);
+		add_part(footer, count == 0 ? ParquetColumnPart() : get_fallback_part(), 0);
+	}
+	REQUIRE(ParquetFormat::encode_file_end(footer, bytes) == OK);
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(to_byte_array(bytes));
+	REQUIRE(reader->is_open());
+	REQUIRE(reader->get_record_count() == 96);
+	PackedInt64Array numbers;
+	for (int i = 0; i < 96; i++) {
+		INFO(i);
+		numbers.push_back(i % 48 * 3);
+		CHECK(reader->read_record() == Variant(Dictionary{ { "n", i % 48 * 3 } }));
+	}
+	CHECK(reader->is_eof());
+	for (int i = 95; i >= 0; i--) {
+		INFO(i);
+		CHECK(reader->seek_record(i) == OK);
+		CHECK(reader->read_record() == Variant(Dictionary{ { "n", i % 48 * 3 } }));
+	}
+	CHECK(reader->read_column_values("n") == Variant(numbers));
+	CHECK(reader->read_column_values("n", 7, 2) == Variant(PackedInt64Array({ 21, 24 })));
+	CHECK(reader->read_column_values("n", 45, 7) == Variant(PackedInt64Array({ 135, 138, 141, 0, 3, 6, 9 })));
+	CHECK(reader->get_result()->is_ok());
+}
+
+TEST_CASE("[Parquet][Reader] Only the pages that are needed are unpacked (REQ-11, REQ-15)") {
+	Array records;
+	for (int i = 0; i < 6; i++) {
+		records.push_back(Dictionary{ { "level", i }, { "price", i * 100 } });
+	}
+	PackedByteArray bytes = write_table(records, make_writer_options(2));
+	ParquetFooter footer;
+	String message;
+	REQUIRE(read_bytes(bytes.ptr(), bytes.size(), footer, message) == OK);
+	// The last byte of `price` in the second group.
+	const ParquetColumnPart &part = footer.groups[1].parts[1];
+	bytes.ptrw()[get_part_start(part) + part.packed_size - 1] ^= 0xFF;
+
+	Ref<ParquetReader> reader = ParquetReader::open_bytes(bytes, make_reader_options({ "level" }));
+	const Array levels = reader->read_records(10);
+	REQUIRE(levels.size() == 6);
+	CHECK(levels[2] == Variant(Dictionary{ { "level", 2 } }));
+	CHECK(reader->get_result()->is_ok());
+
+	ErrorTexts errors;
+	reader = ParquetReader::open_bytes(bytes);
+	CHECK(reader->seek_record(4) == OK);
+	CHECK(reader->read_record() == records[4]);
+	CHECK(reader->seek_record(0) == OK);
+	CHECK(reader->read_records(10) == records.slice(0, 2));
+	CHECK(reader->is_eof());
+	const Ref<DataResult> result = reader->get_result();
+	CHECK(result->get_error() == ERR_FILE_CORRUPT);
+	CHECK(result->get_error_message().begins_with("Reading Parquet: column \"price\": the page at "));
+	CHECK(result->get_error_message().ends_with(" has changed bytes, its checksum is wrong."));
+	CHECK(result->get_error_line() == 3);
+	CHECK(result->get_error_column() == 2);
+	CHECK(result->get_error_variable() == "price");
+	// The first error stays.
+	CHECK(reader->seek_record(0) == OK);
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(errors.texts.is_empty());
+
+	// One column alone: printed, and the reader stays usable.
+	reader = ParquetReader::open_bytes(bytes);
+	CHECK(reader->read_column_values("price", 0, 2) == Variant(PackedInt64Array({ 0, 100 })));
+	CHECK(reader->read_column_values("price", 4) == Variant(PackedInt64Array({ 400, 500 })));
+	CHECK(errors.texts.is_empty());
+	CHECK(reader->read_column_values("price").get_type() == Variant::NIL);
+	CHECK(errors.take().contains("column \"price\": the page at "));
+	CHECK(reader->get_missing_records("price", 3, 1).is_empty());
+	CHECK(errors.take().contains("column \"price\": the page at "));
+	CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 0, 1, 2, 3, 4, 5 })));
+	CHECK(reader->read_record() == records[0]);
+	CHECK(errors.texts.is_empty());
+}
+
+TEST_CASE("[Parquet][Reader] The columns of the options (REQ-11)") {
+	const PackedByteArray bytes = write_table(make_drops(), make_writer_options(65536));
+	ErrorDetector detector;
+	const Ref<ParquetOptions> options = make_reader_options({ "price", "item_name", "price" });
+	Ref<ParquetReader> reader = ParquetReader::open_bytes(bytes, options);
+	REQUIRE(reader->is_open());
+	// A change while the file is open has no effect.
+	options->set_columns({ "level" });
+	CHECK(reader->read_record() == Variant(Dictionary{ { "item_name", "Sword" }, { "price", 10 } }));
+	CHECK(reader->get_columns().size() == 3);
+	CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 3, 0, 7 })));
+
+	reader = ParquetReader::open_bytes(bytes, make_reader_options({ "price", "weight" }));
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->is_eof());
+	CHECK(reader->get_record_count() == 0);
+	CHECK(reader->get_result()->get_error() == ERR_DOES_NOT_EXIST);
+	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: the file has no column \"weight\", which ParquetOptions.columns names.");
+	CHECK(reader->get_result()->get_error_variable() == "weight");
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[Parquet][Reader] A column that cannot be read is named (REQ-16)") {
+	const UnreadableRecipe recipes[] = {
+		{ "tags", true, 6, 0, 0, "holds nested values" },
+		{ "tags", false, 2, 5, 0, "uses the compression LZ4" },
+		{ "tags", false, 4, 0, 0, "holds values of the type FLOAT" },
+		{ "tags", false, 2, 0, 5, "uses the encoding DELTA_BINARY_PACKED" },
+		{ "level", false, 2, 0, 0, "has the name of another column" },
+	};
+	for (const UnreadableRecipe &recipe : recipes) {
+		INFO(recipe.reason);
+		const PackedByteArray bytes = make_unreadable_file(recipe);
+		const String reason = vformat("Reading Parquet: column \"%s\" %s.", recipe.name, recipe.reason);
+		ErrorTexts errors;
+		// Only reading the column is an error.
+		Ref<ParquetReader> reader = ParquetReader::open_bytes(bytes);
+		REQUIRE(reader->is_open());
+		CHECK(reader->get_result()->is_ok());
+		const TypedArray<DataLayoutColumn> columns = reader->get_columns();
+		REQUIRE(columns.size() == 2);
+		CHECK(Ref<DataLayoutColumn>(columns[0])->get_value_type() == Variant::INT);
+		CHECK(Ref<DataLayoutColumn>(columns[1])->get_name() == StringName(recipe.name));
+		CHECK(Ref<DataLayoutColumn>(columns[1])->get_value_type() == Variant::NIL);
+
+		CHECK(reader->read_record().get_type() == Variant::NIL);
+		CHECK(reader->get_result()->get_error() == ERR_UNAVAILABLE);
+		CHECK(reader->get_result()->get_error_message() == reason + " Name the other columns in ParquetOptions.columns to read them.");
+		CHECK(reader->get_result()->get_error_line() == 0);
+		CHECK(reader->get_result()->get_error_column() == 2);
+		CHECK(errors.texts.is_empty());
+
+		reader = ParquetReader::open_bytes(bytes, make_reader_options({ "level" }));
+		if (String(recipe.name) == "tags") {
+			CHECK(reader->read_column_values("tags").get_type() == Variant::NIL);
+			CHECK(errors.take() == reason);
+			CHECK(reader->get_missing_records("tags").is_empty());
+			CHECK(errors.take() == reason);
+		}
+		CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 3, 7 })));
+		const Array records = { Dictionary{ { "level", 3 } }, Dictionary{ { "level", 7 } } };
+		CHECK(reader->read_records(10) == records);
+		CHECK(reader->get_result()->is_ok());
+		CHECK(errors.texts.is_empty());
+	}
+
+	// An encoding that only the page names.
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(make_page_file({ PageRecipe(0, 5, make_body(make_ints({ 3, 7 }))) }, 2));
+	REQUIRE(reader->is_open());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->get_error() == ERR_UNAVAILABLE);
+	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: column \"level\" uses the encoding DELTA_BINARY_PACKED. Name the other columns in ParquetOptions.columns to read them.");
+}
+
+TEST_CASE("[Parquet][Reader] Wrong arguments change nothing") {
+	const Array drops = make_drops();
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(write_table(drops, make_writer_options(2)));
+	REQUIRE(reader->seek_record(1) == OK);
+	CHECK(reader->seek_record(-1) == ERR_PARAMETER_RANGE_ERROR);
+	CHECK(reader->seek_record(4) == ERR_PARAMETER_RANGE_ERROR);
+	CHECK(reader->get_record_index() == 1);
+	CHECK(reader->read_records(0).is_empty());
+	CHECK(reader->read_records(-1).is_empty());
+	CHECK(reader->get_record_index() == 1);
+
+	ErrorTexts errors;
+	CHECK(reader->read_column_values("weight").get_type() == Variant::NIL);
+	CHECK(errors.take() == "Reading Parquet: the file has no column \"weight\". Its columns are item_name, level, price.");
+	CHECK(reader->read_column_values("level", -1).get_type() == Variant::NIL);
+	CHECK(errors.take() == "Reading Parquet: the first record -1 is outside the file, it has 3 records.");
+	CHECK(reader->read_column_values("level", 4).get_type() == Variant::NIL);
+	CHECK(errors.take() == "Reading Parquet: the first record 4 is outside the file, it has 3 records.");
+	CHECK(reader->get_missing_records("weight").is_empty());
+	CHECK(errors.texts.size() == 1);
+	CHECK(reader->get_missing_records("level", 4).is_empty());
+	CHECK(errors.texts.size() == 2);
+	errors.texts.clear();
+	CHECK(reader->read_column_values("level", 3) == Variant(PackedInt64Array()));
+	CHECK(reader->read_column_values("level", 1, INT64_MAX) == Variant(PackedInt64Array({ 0, 7 })));
+	CHECK(reader->read_column_values("level", 1, INT64_MIN) == Variant(PackedInt64Array({ 0, 7 })));
+	CHECK(errors.texts.is_empty());
+	CHECK(reader->read_record() == drops[1]);
+
+	reader->close();
+	CHECK(reader->read_column_values("level").get_type() == Variant::NIL);
+	CHECK(errors.texts.size() == 1);
+	CHECK(reader->get_missing_records("level").is_empty());
+	CHECK(errors.texts.size() == 2);
+	CHECK(reader->seek_record(0) == ERR_UNCONFIGURED);
+	CHECK(errors.texts.size() == 3);
+}
+
+TEST_CASE("[Parquet][Reader] A table without records") {
+	PackedByteArray bytes;
+	for (const uint8_t byte : own_empty_file) {
+		bytes.push_back(byte);
+	}
+	ErrorDetector detector;
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(bytes);
+	REQUIRE(reader->is_open());
+	CHECK(reader->is_eof());
+	CHECK(reader->get_columns().size() == 3);
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->is_ok());
+	CHECK(reader->read_column_values("level") == Variant(PackedInt64Array()));
+	CHECK(reader->read_column_values("item_name") == Variant(PackedStringArray()));
+	CHECK(reader->get_missing_records("level").is_empty());
+	CHECK(reader->seek_record(0) == OK);
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[Parquet][Reader] A file that cannot be opened (REQ-15)") {
+	ErrorDetector detector;
+	const String path = TestUtils::get_temp_path("parquet_reader_text.parquet");
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
+	}
+	Ref<ParquetReader> reader = ParquetReader::open(path);
+	REQUIRE(reader.is_valid());
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->get_result()->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(reader->get_result()->get_error_message() == vformat("Reading \"%s\": the file does not exist.", path));
+
+	write_text_file(path, "item_name,level\nSword,3\n");
+	reader = ParquetReader::open(path);
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->get_result()->get_error() == ERR_FILE_UNRECOGNIZED);
+	CHECK(reader->get_result()->get_error_message() == vformat("Reading \"%s\": it is no Parquet file.", path));
+	reader.unref();
+	DirAccess::remove_absolute(path);
+
+	reader = ParquetReader::open_bytes(PackedByteArray());
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->get_result()->get_error() == ERR_FILE_UNRECOGNIZED);
+
+	const PackedByteArray bytes = write_table(make_drops(), make_writer_options(2));
+	for (int64_t length = 4; length < bytes.size(); length++) {
+		INFO(length);
+		reader = ParquetReader::open_bytes(bytes.slice(0, length));
+		CHECK_FALSE(reader->is_open());
+		CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+		CHECK(reader->get_result()->get_error_message() == "Reading Parquet: the end of the file is missing.");
+		CHECK(reader->read_record().get_type() == Variant::NIL);
+	}
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[Parquet][Reader] Every byte of a file changed: an error or all records (REQ-15)") {
+	LocalVector<uint8_t> file = LocalVector<uint8_t>(Span<uint8_t>(own_pages, sizeof(own_pages)));
+	ParquetFooter footer;
+	for (int i = 0; i < 3; i++) {
+		footer.columns.push_back(ParquetFormat::make_column("column " + itos(i), get_own_page_values(i).type));
+	}
+	add_group(footer, 3);
+	for (const ParquetColumnPart &part : own_page_parts) {
+		add_part(footer, part, part.packed_size);
+	}
+	REQUIRE(ParquetFormat::encode_file_end(footer, file) == OK);
+	PackedByteArray bytes = to_byte_array(file);
+	REQUIRE(ParquetReader::open_bytes(bytes)->read_records(10).size() == 3);
+
+	int error_count = 0;
+	for (int64_t i = 0; i < bytes.size(); i++) {
+		bool is_body = false;
+		for (int k = 0; k < 3; k++) {
+			const int64_t end = own_page_parts[k].values_offset + own_page_parts[k].packed_size;
+			is_body = is_body || (i < end && i >= end - int64_t(own_page_body_sizes[k]));
+		}
+		const uint8_t old_byte = bytes[i];
+		for (const uint8_t new_byte : { uint8_t(0x00), uint8_t(0xFF), uint8_t(old_byte ^ 0x80) }) {
+			if (new_byte == old_byte) {
+				continue;
+			}
+			INFO(i, " ", int(new_byte));
+			bytes.set(i, new_byte);
+			ErrorTexts errors;
+			const Ref<ParquetReader> reader = ParquetReader::open_bytes(bytes);
+			const bool was_open = reader->is_open();
+			const int64_t size = reader->read_records(10).size();
+			const Ref<DataResult> result = reader->get_result();
+			CHECK(errors.texts.is_empty());
+			if (result->is_ok()) {
+				CHECK(was_open);
+				CHECK(size == 3);
+			} else {
+				error_count++;
+				CHECK(result->get_error_message().begins_with("Reading Parquet: "));
+				CHECK(size == 0);
+			}
+			if (is_body) {
+				CHECK(result->get_error() == ERR_FILE_CORRUPT);
+				CHECK(result->get_error_message().contains("checksum"));
+			}
+			if (was_open) {
+				const Variant values = reader->read_column_values("column 1");
+				if (values.get_type() == Variant::NIL) {
+					CHECK(errors.texts.size() == 1);
+				} else {
+					CHECK(PackedInt64Array(values).size() == 3);
+					CHECK(errors.texts.is_empty());
+				}
+			}
+		}
+		bytes.set(i, old_byte);
+	}
+	CHECK(error_count > 0);
+}
+
+TEST_CASE("[Parquet][Reader] Huge numbers in a small file reserve nothing (REQ-13, REQ-15)") {
+	const PageRecipe good(0, 0, make_body(make_ints({ 3, 7 })));
+	const int64_t huge = int64_t(1) << 62;
+	ErrorTexts errors;
+	Ref<ParquetReader> reader = ParquetReader::open_bytes(make_page_file({ good }, huge));
+	REQUIRE(reader->is_open());
+	CHECK(reader->get_record_count() == huge);
+	CHECK(reader->read_column_values("level", 0, 2) == Variant(PackedInt64Array({ 3, 7 })));
+	CHECK(errors.texts.is_empty());
+	const String reason = vformat("Reading Parquet: column \"level\": the pages have 2 records, the group has %d.", huge);
+	CHECK(reader->read_column_values("level").get_type() == Variant::NIL);
+	CHECK(errors.take() == reason);
+	CHECK(reader->get_missing_records("level").is_empty());
+	CHECK(errors.take() == reason);
+	CHECK(reader->read_records(INT64_MAX).size() == 2);
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	CHECK(reader->get_result()->get_error_message() == reason);
+	CHECK(reader->get_result()->get_error_line() == 3);
+	// The last record of the claim.
+	reader = ParquetReader::open_bytes(make_page_file({ good }, huge));
+	CHECK(reader->seek_record(huge - 1) == OK);
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->get_error_message() == reason);
+	CHECK(reader->get_result()->get_error_line() == INT32_MAX);
+
+	PageRecipe page = good;
+	page.value_count = 2000000000;
+	reader = ParquetReader::open_bytes(make_page_file({ page }, 2000000000));
+	REQUIRE(reader->is_open());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->get_error() == ERR_OUT_OF_MEMORY);
+	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: column \"level\": the page at 4 takes more than 64 MiB.");
+	CHECK(errors.texts.is_empty());
 }
 
 } // namespace TestParquet
