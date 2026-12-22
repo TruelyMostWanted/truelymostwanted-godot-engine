@@ -667,7 +667,7 @@ One table per feature area; the first column is the term to search for.
 | World-space bars | `ProgressBarServer`, `ProgressBarStyle` | `scene/main/progress_bar_server.*`, `scene/resources/progress_bar_style.*` | `tests/scene/test_progress_bar_server.cpp` |
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
 | Named calls | `CallableServer`, `NamedCall`, `NamedCalls`, `CallableButton` | `core/object/callable_server.*`, `core/object/named_call.*`, `scene/gui/callable_button.*` | `tests/core/object/test_callable_server.cpp`, `tests/scene/test_callable_button.cpp` |
-| Events | `EventServer`, `EventsDebuggerPlugin` | `core/object/event_server.*`, `editor/debugger/events_debugger_plugin.*` | `tests/core/object/test_event_server.cpp` |
+| Events | `EventServer`, `EventsDebuggerPlugin` | `core/object/event_server.*`, `editor/debugger/events_debugger_plugin.*` | `tests/core/object/test_event_server.cpp`, `tests/editor/debugger/test_events_debugger_panel.cpp` |
 | Trail 2D | `Trail2D` | `scene/2d/trail_2d.*` | `tests/scene/test_trail_2d.cpp` |
 
 ### Flow graphs

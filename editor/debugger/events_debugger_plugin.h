@@ -123,6 +123,10 @@ protected:
 
 public:
 	void add_batch(const Array &p_rows, uint64_t p_left_out);
+	// For tests.
+	Tree *get_list() const { return list; }
+	LineEdit *get_filter_edit() const { return filter_edit; }
+	Label *get_count_label() const { return count_label; }
 
 	EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_session);
 };
