@@ -32,11 +32,17 @@
 
 TEST_FORCE_LINK(test_node)
 
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
@@ -925,6 +931,439 @@ TEST_CASE("[SceneTree][Node] Test the process priority") {
 	memdelete(node2);
 	memdelete(node3);
 	memdelete(node4);
+}
+
+// Sets the names of node tags for one test and collects the texts of errors and warnings.
+struct NodeTagsScope {
+	ErrorHandlerList handler;
+	PackedStringArray messages;
+
+	static String setting(int p_layer) {
+		return vformat("layer_names/node_tags/layer_%d", p_layer);
+	}
+
+	static void on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<NodeTagsScope *>(p_self)->messages.push_back(String::utf8(p_errorexp && p_errorexp[0] ? p_errorexp : p_error));
+	}
+
+	void set_name(int p_layer, const String &p_name) {
+		ProjectSettings::get_singleton()->set_setting(setting(p_layer), p_name);
+		Node::update_node_tag_names();
+	}
+
+	NodeTagsScope() {
+		handler.errfunc = on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		set_name(1, "enemy");
+		set_name(2, "flying");
+		set_name(3, "burning");
+		set_name(4, "boss");
+	}
+
+	~NodeTagsScope() {
+		remove_error_handler(&handler);
+		for (int i = 1; i <= Node::MAX_NODE_TAGS; i++) {
+			ProjectSettings::get_singleton()->set_setting(setting(i), "");
+		}
+		Node::update_node_tag_names();
+	}
+};
+
+static const char *UNKNOWN_NODE_TAG = "Node tag \"%s\" does not exist. Add it in Project Settings > Layer Names > Node Tags.";
+static constexpr uint64_t NODE_TAG_64 = uint64_t(1) << 63;
+
+static Node *add_tagged_child(Node *p_parent, const String &p_name, uint64_t p_tags) {
+	Node *node = memnew(Node);
+	node->set_name(p_name);
+	node->set_node_tags(p_tags);
+	p_parent->add_child(node);
+	return node;
+}
+
+static String join_node_names(const TypedArray<Node> &p_nodes) {
+	PackedStringArray names;
+	for (int i = 0; i < p_nodes.size(); i++) {
+		names.push_back(Object::cast_to<Node>(p_nodes[i])->get_name());
+	}
+	return String(",").join(names);
+}
+
+// Adds the nodes of the group and of both lists of tag 1, as a receiver of `tree_changed` sees them.
+static void record_node_lists(Array p_lists) {
+	SceneTree *tree = SceneTree::get_singleton();
+	p_lists.push_back(join_node_names(tree->call("get_nodes_in_group", "enemies")));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_any_tag(1)));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_all_tags(1)));
+}
+
+static void set_node_tags_in_turn(Node *p_node, const PackedInt64Array &p_tags) {
+	for (int64_t tags : p_tags) {
+		p_node->set_node_tags(tags);
+	}
+}
+
+TEST_CASE("[Node][NodeTags] Checks by number and by name") {
+	NodeTagsScope scope;
+	Node *node = memnew(Node);
+	CHECK(node->get_node_tags() == 0);
+
+	SUBCASE("REQ-1: 64 tags at once, on every type") {
+		Node *timer = memnew(Timer);
+		for (Node *n : { node, timer }) {
+			n->set_node_tags(UINT64_MAX);
+			CHECK(n->get_node_tags() == UINT64_MAX);
+			CHECK(n->has_all_node_tags(UINT64_MAX));
+			CHECK(n->has_any_node_tag(NODE_TAG_64));
+		}
+		memdelete(timer);
+	}
+
+	SUBCASE("REQ-4: One tag by its name") {
+		node->set_node_tag("enemy", true);
+		node->set_node_tag("flying", true);
+		CHECK(node->get_node_tags() == 3);
+		CHECK(node->has_node_tag("flying"));
+		CHECK_FALSE(node->has_node_tag("boss"));
+		node->set_node_tag("flying", true);
+		node->set_node_tag("boss", false);
+		CHECK(node->get_node_tags() == 3);
+		node->set_node_tag("enemy", false);
+		CHECK(node->get_node_tags() == 2);
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-5, REQ-15: Any, all, and no tag at all") {
+		node->set_node_tags(3);
+		CHECK(node->has_any_node_tag(6));
+		CHECK_FALSE(node->has_all_node_tags(6));
+		CHECK(node->has_all_node_tags(3));
+		CHECK_FALSE(node->has_any_node_tag(4));
+		CHECK_FALSE(node->has_any_node_tag(0));
+		CHECK_FALSE(node->has_all_node_tags(0));
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-14: A wrong name gives an error and changes nothing") {
+		node->set_node_tags(2);
+		ERR_PRINT_OFF;
+		CHECK_FALSE(node->has_node_tag("bos"));
+		node->set_node_tag("fire", true);
+		CHECK_FALSE(node->has_node_tag("Boss"));
+		CHECK_FALSE(node->has_node_tag(""));
+		node->set_node_tag("", true);
+		CHECK(Node::get_node_tag_mask({ "flyng", "burning" }) == 0);
+		ERR_PRINT_ON;
+		CHECK(node->get_node_tags() == 2);
+		PackedStringArray expected;
+		for (const char *name : { "bos", "fire", "Boss", "", "", "flyng" }) {
+			expected.push_back(vformat(UNKNOWN_NODE_TAG, name));
+		}
+		CHECK(scope.messages == expected);
+	}
+
+	SUBCASE("REQ-16: A renamed tag stays on the node") {
+		node->set_node_tags(8);
+		scope.set_name(4, "chief");
+		CHECK(node->get_node_tags() == 8);
+		CHECK(node->has_node_tag("chief"));
+		ERR_PRINT_OFF;
+		CHECK_FALSE(node->has_node_tag("boss"));
+		ERR_PRINT_ON;
+	}
+
+	SUBCASE("The property is an int with the hint for node tags") {
+		node->set("node_tags", 3);
+		CHECK(int64_t(node->get("node_tags")) == 3);
+		node->set("node_tags", INT64_MIN);
+		CHECK(node->get_node_tags() == NODE_TAG_64);
+		CHECK(int64_t(node->get("node_tags")) == INT64_MIN);
+
+		List<PropertyInfo> properties;
+		node->get_property_list(&properties);
+		String group;
+		bool first = false;
+		bool found = false;
+		for (const PropertyInfo &property : properties) {
+			if (property.usage & PROPERTY_USAGE_GROUP) {
+				group = property.name;
+				first = true;
+				continue;
+			}
+			if (property.name == "node_tags") {
+				found = true;
+				CHECK(group == "Tags");
+				CHECK(first);
+				CHECK(property.type == Variant::INT);
+				CHECK(property.hint == PROPERTY_HINT_LAYERS_NODE_TAGS);
+			}
+			first = false;
+		}
+		CHECK(found);
+	}
+
+#ifdef TOOLS_ENABLED
+	SUBCASE("REQ-4: The script editor offers the names") {
+		for (const char *method : { "has_node_tag", "set_node_tag" }) {
+			List<String> options;
+			node->get_argument_options(method, 0, &options);
+			CHECK(options.size() == 4);
+			CHECK(options.front()->get() == "\"enemy\"");
+			CHECK(options.back()->get() == "\"boss\"");
+		}
+	}
+#endif
+
+	memdelete(node);
+}
+
+TEST_CASE("[Node][NodeTags] Names and numbers") {
+	NodeTagsScope scope;
+
+	SUBCASE("REQ-18: Names to a number and back") {
+		CHECK(Node::get_node_tag_mask({ "flying", "burning" }) == 6);
+		CHECK(Node::get_node_tag_mask({}) == 0);
+		CHECK(Node::get_node_tag_names(5) == PackedStringArray({ "enemy", "burning" }));
+		CHECK(Node::get_node_tag_names(0).is_empty());
+		scope.set_name(64, "last");
+		CHECK(Node::get_node_tag_mask({ "last", "enemy" }) == (NODE_TAG_64 | 1));
+		CHECK(Node::get_node_tag_names(NODE_TAG_64 | 1) == PackedStringArray({ "enemy", "last" }));
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("A tag without a name is left out, with a warning") {
+		ERR_PRINT_OFF;
+		CHECK(Node::get_node_tag_names(NODE_TAG_64 | 256 | 1) == PackedStringArray({ "enemy" }));
+		ERR_PRINT_ON;
+		CHECK(scope.messages == PackedStringArray({ "Node tag 9 has no name.", "Node tag 64 has no name." }));
+	}
+
+	SUBCASE("Of two equal names the lower one counts, with a warning") {
+		ERR_PRINT_OFF;
+		scope.set_name(7, "boss");
+		ERR_PRINT_ON;
+		CHECK(scope.messages == PackedStringArray({ "Node tag \"boss\" exists twice. Layer 4 counts." }));
+		CHECK(Node::get_node_tag_mask({ "boss" }) == 8);
+	}
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] A new name counts at once only in the editor") {
+	NodeTagsScope scope;
+	MessageQueue::get_singleton()->flush();
+
+	const bool editor_hint = Engine::get_singleton()->is_editor_hint();
+	for (bool editor : { false, true }) {
+		Engine::get_singleton()->set_editor_hint(editor);
+		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(5), editor ? "icy" : "wet");
+		MessageQueue::get_singleton()->flush();
+		Engine::get_singleton()->set_editor_hint(editor_hint);
+		ERR_PRINT_OFF;
+		CHECK(Node::get_node_tag_mask({ editor ? "icy" : "wet" }) == (editor ? 16 : 0));
+		ERR_PRINT_ON;
+	}
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] Lists of the scene tree") {
+	NodeTagsScope scope;
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *root = memnew(Node);
+	tree->get_root()->add_child(root);
+	Node *left = add_tagged_child(root, "Left", 0);
+	Node *right = add_tagged_child(root, "Right", 0);
+	Node *dragon = add_tagged_child(right, "Dragon", 11);
+	Node *bat = add_tagged_child(left, "Bat", 3);
+	Node *knight = add_tagged_child(left, "Knight", 1);
+
+	SUBCASE("REQ-6: Any and all, from top to bottom") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Bat,Knight,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(3)) == "Bat,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(9)) == "Dragon");
+		CHECK(tree->get_nodes_with_all_tags(6).is_empty());
+		CHECK(tree->get_nodes_with_any_tag(1).get_typed_class_name() == StringName("Node"));
+	}
+
+	SUBCASE("REQ-15: No tag finds no node") {
+		CHECK(tree->get_nodes_with_any_tag(0).is_empty());
+		CHECK(tree->get_nodes_with_all_tags(0).is_empty());
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("Tag 64") {
+		knight->set_node_tags(NODE_TAG_64);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(NODE_TAG_64)) == "Knight");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(NODE_TAG_64)) == "Knight");
+	}
+
+	SUBCASE("REQ-8: The next list knows a changed tag") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Dragon");
+		knight->set_node_tag("burning", true);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Knight,Dragon");
+		bat->set_node_tags(0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(7)) == "Knight,Dragon");
+		knight->set_node_tags(0);
+		dragon->set_node_tags(0);
+		CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+		left->set_node_tags(1);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Left");
+	}
+
+	SUBCASE("Nodes leave and enter the list with the tree") {
+		root->remove_child(left);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon");
+		knight->set_node_tags(0);
+		bat->set_node_tags(4);
+		CHECK(tree->get_nodes_with_any_tag(4).is_empty());
+		root->add_child(left);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(5)) == "Dragon,Bat");
+	}
+
+	SUBCASE("The order follows a moved node and a moved parent without tags") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Bat,Knight,Dragon");
+		left->move_child(knight, 0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Knight,Bat,Dragon");
+		root->move_child(right, 0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon,Knight,Bat");
+		bat->reparent(right);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon,Bat,Knight");
+	}
+
+	SUBCASE("Tags change and nodes are freed while walking through the list") {
+		int visited = 0;
+		const TypedArray<Node> nodes = tree->get_nodes_with_any_tag(1);
+		for (int i = 0; i < nodes.size(); i++) {
+			Node *node = Object::cast_to<Node>(nodes[i]);
+			REQUIRE(node);
+			visited++;
+			if (node == knight) {
+				node->set_node_tags(0);
+			} else {
+				memdelete(node);
+			}
+		}
+		CHECK(visited == 3);
+		CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+		knight->set_node_tags(2);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(2)) == "Knight");
+	}
+
+	SUBCASE("A tag set by the last signals of a leaving node leaves nothing behind") {
+		const Callable tag_it = callable_mp(knight, &Node::set_node_tags).bind(uint64_t(4));
+		knight->set_node_tags(0);
+		SUBCASE("tree_exiting") {
+			knight->connect("tree_exiting", tag_it);
+		}
+		SUBCASE("tree_changed") {
+			tree->connect("tree_changed", tag_it, Object::CONNECT_ONE_SHOT);
+		}
+		left->remove_child(knight);
+		CHECK(knight->get_node_tags() == 4);
+		CHECK(tree->get_nodes_with_any_tag(4).is_empty());
+		memdelete(knight);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+	}
+
+	SUBCASE("A leaving node is out of the lists when the tree tells about it, as with groups") {
+		for (Node *node : { bat, knight, dragon }) {
+			node->add_to_group("enemies");
+		}
+		Array lists;
+		const Callable record = callable_mp_static(&record_node_lists).bind(lists);
+		tree->connect("tree_changed", record);
+		root->remove_child(left);
+		tree->disconnect("tree_changed", record);
+
+		// Knight leaves first, then Bat, then Left, which has no tag.
+		Array expected;
+		for (const char *names : { "Bat,Dragon", "Dragon", "Dragon" }) {
+			for (int i = 0; i < 3; i++) {
+				expected.push_back(String(names));
+			}
+		}
+		CHECK(lists == expected);
+		CHECK(scope.messages.is_empty());
+		memdelete(left);
+	}
+
+	SUBCASE("Tags of a tagged node change while the tree tells that it leaves") {
+		PackedInt64Array tags;
+		SUBCASE("Cleared") {
+			tags = { 0 };
+		}
+		SUBCASE("Changed") {
+			tags = { 4 };
+		}
+		SUBCASE("Cleared and set again") {
+			tags = { 0, 4 };
+		}
+		SUBCASE("Cleared, set and cleared again") {
+			tags = { 0, 4, 0 };
+		}
+		tree->connect("tree_changed", callable_mp_static(&set_node_tags_in_turn).bind(knight, tags), Object::CONNECT_ONE_SHOT);
+		left->remove_child(knight);
+		CHECK(int64_t(knight->get_node_tags()) == tags[tags.size() - 1]);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		memdelete(knight);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-11: Groups work as before") {
+		knight->add_to_group("enemies");
+		dragon->add_to_group("enemies");
+		knight->set_node_tags(0);
+		CHECK(knight->is_in_group("enemies"));
+		CHECK(join_node_names(tree->call("get_nodes_in_group", "enemies")) == "Knight,Dragon");
+		CHECK_FALSE(tree->has_group("enemy"));
+	}
+
+	memdelete(root);
+	CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] Scenes and copies") {
+	NodeTagsScope scope;
+	Node *root = memnew(Node);
+	root->set_name("Root");
+	Node *bat = add_tagged_child(root, "Bat", 3);
+	Node *last = add_tagged_child(root, "Last", NODE_TAG_64 | 1);
+	Node *plain = add_tagged_child(root, "Plain", 0);
+	for (Node *node : { bat, last, plain }) {
+		node->set_owner(root);
+	}
+
+	SUBCASE("REQ-13: A copy keeps the tags") {
+		Node *copy = root->duplicate();
+		CHECK(copy->get_node(NodePath("Bat"))->get_node_tags() == 3);
+		CHECK(copy->get_node(NodePath("Last"))->get_node_tags() == (NODE_TAG_64 | 1));
+		CHECK(copy->get_node(NodePath("Plain"))->get_node_tags() == 0);
+		memdelete(copy);
+	}
+
+	SUBCASE("REQ-9, REQ-10: Saved with the scene, no line without tags") {
+		Ref<PackedScene> scene;
+		scene.instantiate();
+		REQUIRE(scene->pack(root) == OK);
+		const String path = TestUtils::get_temp_path("node_tags.tscn");
+		REQUIRE(ResourceSaver::save(scene, path) == OK);
+
+		const String text = FileAccess::get_file_as_string(path);
+		CHECK(text.count("node_tags") == 2);
+		CHECK(text.contains("\nnode_tags = 3\n"));
+		CHECK(text.contains("\nnode_tags = -9223372036854775807\n"));
+
+		Ref<PackedScene> loaded = ResourceLoader::load(path, "PackedScene", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		Node *copy = loaded->instantiate();
+		REQUIRE(copy);
+		CHECK(copy->get_node(NodePath("Bat"))->get_node_tags() == 3);
+		CHECK(copy->get_node(NodePath("Last"))->get_node_tags() == (NODE_TAG_64 | 1));
+		CHECK(copy->get_node(NodePath("Plain"))->get_node_tags() == 0);
+		memdelete(copy);
+	}
+
+	CHECK(scope.messages.is_empty());
+	memdelete(root);
 }
 
 } // namespace TestNode

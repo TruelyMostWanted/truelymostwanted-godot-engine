@@ -573,6 +573,17 @@
 				[/codeblock]
 			</description>
 		</annotation>
+		<annotation name="@export_flags_node_tags">
+			<return type="void" />
+			<description>
+				Export an integer property as a bit flag field for node tags. The widget in the Inspector dock will use the names defined in [member ProjectSettings.layer_names/node_tags/layer_1]. Pass the value to [method Node.has_any_node_tag] or [method SceneTree.get_nodes_with_any_tag].
+				See also [constant PROPERTY_HINT_LAYERS_NODE_TAGS].
+				[codeblock]
+				@export_flags_node_tags var targets: int
+				@export_flags_node_tags var targets_array: Array[int]
+				[/codeblock]
+			</description>
+		</annotation>
 		<annotation name="@export_global_dir">
 			<return type="void" />
 			<description>
