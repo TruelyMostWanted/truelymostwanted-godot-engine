@@ -57,11 +57,13 @@
 #include "core/config/project_settings.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
+#include "core/debugger/test_info.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/string/char_utils.h"
 #include "servers/text/text_server.h"
 
 #ifdef TOOLS_ENABLED
@@ -2995,6 +2997,204 @@ void CSharpScript::get_script_property_list(List<PropertyInfo> *r_list) const {
 int CSharpScript::get_member_line(const StringName &p_member) const {
 	// TODO omnisharp
 	return -1;
+}
+
+// Finds the line of every function without parameters in a `.cs` file.
+// The build does not store the lines, so this reads the text: `Name()` followed by `{` or `=>`.
+static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
+	HashMap<StringName, int32_t> lines;
+	if (!FileAccess::exists(p_path)) {
+		return lines;
+	}
+
+	enum {
+		NOTHING,
+		NAME,
+		NAME_OPEN,
+		NAME_CLOSED,
+	} found = NOTHING;
+
+	const String source = FileAccess::get_file_as_string(p_path);
+	const char32_t *code = source.get_data(); // Ends with a null character, so reading one ahead is safe.
+	const int length = source.length();
+	int32_t line = 1;
+	int32_t name_line = 0;
+	String name;
+
+	for (int i = 0; i < length;) {
+		const char32_t c = code[i];
+		int end = i + 1;
+
+		if (is_whitespace(c)) {
+			// Can stand between any two parts, like a comment.
+		} else if (c == '#' || (c == '/' && code[i + 1] == '/')) {
+			while (end < length && code[end] != '\n') {
+				end++;
+			}
+		} else if (c == '/' && code[i + 1] == '*') {
+			end = source.find("*/", i + 2);
+			end = end == -1 ? length : end + 2;
+		} else if (c == '"') {
+			found = NOTHING;
+			int quotes = 1;
+			while (code[i + quotes] == '"') {
+				quotes++;
+			}
+			const bool verbatim = i > 0 && (code[i - 1] == '@' || (code[i - 1] == '$' && i > 1 && code[i - 2] == '@'));
+			if (verbatim) {
+				// A quote inside is written twice.
+				while (end < length && (code[end] != '"' || code[end + 1] == '"')) {
+					end += code[end] == '"' ? 2 : 1;
+				}
+				end++;
+			} else if (quotes >= 3) {
+				end = source.find(String("\"").repeat(quotes), i + quotes);
+				end = end == -1 ? length : end + quotes;
+			} else {
+				while (end < length && code[end] != '"' && code[end] != '\n') {
+					end += code[end] == '\\' ? 2 : 1;
+				}
+				end++;
+			}
+		} else if (c == '\'') {
+			found = NOTHING;
+			while (end < length && code[end] != '\'' && code[end] != '\n') {
+				end += code[end] == '\\' ? 2 : 1;
+			}
+			end++;
+		} else if (c == '_' || is_unicode_identifier_start(c)) {
+			while (end < length && is_unicode_identifier_continue(code[end])) {
+				end++;
+			}
+			name = source.substr(i, end - i);
+			name_line = line;
+			found = NAME;
+		} else if (c == '(' && found == NAME) {
+			found = NAME_OPEN;
+		} else if (c == ')' && found == NAME_OPEN) {
+			found = NAME_CLOSED;
+		} else {
+			if (found == NAME_CLOSED && (c == '{' || (c == '=' && code[i + 1] == '>')) && !lines.has(name)) {
+				lines.insert(name, name_line);
+			}
+			found = NOTHING;
+		}
+
+		end = MIN(end, length);
+		for (; i < end; i++) {
+			if (code[i] == '\n') {
+				line++;
+			}
+		}
+	}
+
+	return lines;
+}
+
+void CSharpScript::get_test_list(Vector<TestInfo> *r_tests) const {
+	if (!valid || !GDMonoCache::godot_api_cache_updated) {
+		return;
+	}
+
+	// TODO: Use GDExtension godot_array
+	Array tests;
+	tests.~Array();
+	GDMonoCache::managed_callbacks.ScriptManagerBridge_GetTestList(this, &tests);
+	if (tests.is_empty()) {
+		return;
+	}
+
+	const String script_path = get_path();
+	const HashMap<StringName, int32_t> lines = _get_function_lines(script_path);
+
+	for (int i = 0; i < tests.size(); i++) {
+		const Dictionary test = tests[i];
+		TestInfo info;
+		info.path = script_path;
+		info.function = test["function"];
+		info.name = test["name"];
+		info.is_static = test["is_static"];
+		const int32_t *line = lines.getptr(info.function);
+		info.line = line ? *line : 0;
+		r_tests->push_back(info);
+	}
+}
+
+// A called test. Whoever waits for its end holds this object.
+class CSharpTestState : public RefCounted {
+	GDSOFTCLASS(CSharpTestState, RefCounted);
+
+public:
+	Ref<CSharpScript> script;
+	StringName function;
+	Callable finished;
+	bool is_finished = false;
+};
+
+Ref<RefCounted> CSharpScript::call_test(Object *p_object, const StringName &p_function, const Callable &p_finished) {
+	Callable::CallError call_error;
+	Ref<CSharpTestState> state;
+
+	if (!valid || !GDMonoCache::godot_api_cache_updated) {
+		call_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+	} else {
+		GCHandleIntPtr gchandle = { nullptr };
+		CSharpInstance *instance = p_object ? CAST_CSHARP_INSTANCE(p_object->get_script_instance()) : nullptr;
+		if (instance != nullptr && instance->get_script() == this) {
+			gchandle = instance->get_gchandle_intptr();
+		}
+
+		state.instantiate();
+		state->script = Ref<CSharpScript>(this);
+		state->function = p_function;
+		state->finished = p_finished;
+
+		const String function = p_function;
+		GDMonoCache::managed_callbacks.ScriptManagerBridge_CallTest(
+				this, gchandle, &function, state->get_instance_id(), &_finish_test_callback, &call_error);
+	}
+
+	if (call_error.error != Callable::CallError::CALL_OK) {
+		if (call_error.error == Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL) {
+			ERR_PRINT(vformat(R"(Cannot call the test "%s": it needs an object of the script "%s".)", p_function, get_path()));
+		} else {
+			ERR_PRINT(vformat(R"(Cannot call the test "%s": the script "%s" has no such function.)", p_function, get_path()));
+		}
+		p_finished.call(Variant());
+		return Ref<RefCounted>();
+	}
+
+	if (state->is_finished) {
+		return Ref<RefCounted>();
+	}
+	return state;
+}
+
+void GD_CLR_STDCALL CSharpScript::_finish_test_callback(uint64_t p_state_id, const Variant *p_value, const String *p_exception_type, const String *p_exception_message, const String *p_function, const String *p_file, int32_t p_line) {
+	Ref<CSharpTestState> state = ObjectDB::get_ref<CSharpTestState>(ObjectID(p_state_id));
+	if (state.is_null()) {
+		// Nobody waits for this test any more, for example after the time limit.
+		return;
+	}
+	state->is_finished = true;
+
+	if (p_exception_type != nullptr) {
+		String file;
+		int32_t line = p_line;
+		if (p_file->is_empty()) {
+			// Built without debug symbols, or no line of the project is involved.
+			file = state->script->get_path();
+			const HashMap<StringName, int32_t> lines = _get_function_lines(file);
+			const int32_t *function_line = lines.getptr(state->function);
+			line = function_line ? *function_line : 0;
+		} else {
+			file = ProjectSettings::get_singleton()->localize_path(p_file->simplify_path());
+		}
+		// A script error, because only that fails a test. ExceptionUtils.LogException() prints a normal error.
+		_err_print_error(p_function->utf8().get_data(), file.utf8().get_data(), line, *p_exception_type, *p_exception_message, false, ERR_HANDLER_SCRIPT);
+	}
+
+	state->finished.call(*p_value);
 }
 
 const Variant CSharpScript::get_rpc_config() const {
