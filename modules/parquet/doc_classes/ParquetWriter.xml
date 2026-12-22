@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParquetWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes a Parquet file record by record.
+	</brief_description>
+	<description>
+		Take [ParquetWriter] when the records do not fit into memory, or come one by one. A record is a [Dictionary] with the column names as keys. The writer collects [member ParquetOptions.records_per_group] records, packs them and writes them to [code]&lt;path&gt;.tmp[/code]. [method close] puts the file in place.
+		The columns come from [member ParquetOptions.layout]. Without a layout they come from the first group: all names and types in it. After that a new column is an error, because the first group is already written. A column that has only [code]null[/code] in the first group becomes a text column: if you want another type, name the columns in [member ParquetOptions.layout].
+		[bool], [int], [float], [String] and [PackedByteArray] keep their type. A column with whole numbers and floats becomes [float]. A [Color], a [Vector2] or a list of simple values becomes text. An enum column of a layout follows [member DataMapperOptions.enum_form] of [member ParquetOptions.mapping]: names give a text column and numbers a column of whole numbers, and a value in the other form is converted.
+		Without [method close] nothing is there: a writer that is freed or that had an error deletes the temp file, and the old file stays. The first error is also printed.
+		One writer belongs to one thread at a time. You cannot add records to a file that exists.
+		[codeblocks]
+		[gdscript]
+		var writer := ParquetWriter.open("user://drops.parquet")
+		writer.write_record({ "item_name": "Sword", "level": 3, "price": 10 })
+		writer.write_record({ "item_name": "Axe", "price": 12 }) # level is missing
+		writer.close()
+		[/gdscript]
+		[csharp]
+		var writer = ParquetWriter.Open(path: "user://drops.parquet");
+		writer.WriteRecord(record: new Godot.Collections.Dictionary { { "item_name", "Sword" }, { "level", 3 }, { "price", 10 } });
+		writer.WriteRecord(record: new Godot.Collections.Dictionary { { "item_name", "Axe" }, { "price", 12 } }); // level is missing
+		writer.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes the last group and puts the file in place. Returns [constant @GlobalScope.OK], or the first error of the writer. On invalid input: after an error the old file stays. A second call does nothing and returns the same.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the state as a [DataResult]: the first error with the number of its record, and the warnings. Records count from 1. There is no invalid input.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] until [method close] or the first error. There is no invalid input.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="ParquetWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Starts a file. Always returns a writer. On invalid input, such as a folder that does not exist: [method is_open] is [code]false[/code] and [method get_result] has the reason.
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Dictionary" />
+			<description>
+				Adds one record. Returns [constant @GlobalScope.OK], or the first error of the writer. A name that is not there, or has [code]null[/code], is stored as missing. After an error every call returns it. On invalid input [constant @GlobalScope.ERR_INVALID_DATA], the message names the column:
+				- a text in a column of numbers, or a float in a column of whole numbers after the first group,
+				- a new column after the first group,
+				- a nested [Dictionary], or a list that holds one.
+				With a [member ParquetOptions.layout] a name that is no column is left out, with a warning.
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Adds the records one after the other. Returns [constant @GlobalScope.OK], or the first error of the writer. On invalid input: stops at the first wrong record.
+			</description>
+		</method>
+	</methods>
+</class>
