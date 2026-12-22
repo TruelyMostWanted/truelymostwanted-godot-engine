@@ -74,6 +74,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Bus output mode** (`AudioServer.BusOutputMode`, #926, #1895): how an audio bus is heard: automatic, directly and through speakers, or only through speakers. Files: `servers/audio/audio_server.*`, `servers/audio/audio_bus_layout.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
   Details: `get_bus_output_mode()`, `set_bus_output_mode()`; saved in the layout as `bus/<n>/output_mode`, only if not automatic. The mixer moves the direct gain (0 or 1) of the bus within one mix step, behind the meter; in the editor every bus is heard directly.
 
+**Bus speaker** (`AudioServer::BusSpeaker`, #926, #1898): C++ only, one speaker of an audio bus inside the mixer. Files: `servers/audio/audio_server.*`.
+  Details: `add_bus_speaker()`, `set_bus_speaker_volumes()`, `set_bus_speaker_stereo_side()`, `remove_bus_speaker()`, main thread only. Adds the finished bus into the next bus in the same mix step; for `Master` into a buffer of its own for the device. With a place it plays one signal (`AudioServer.StereoSide`), without one the channels stay. A missing bus is silent.
+
 ### C
 
 **C# typed rows** (`DataTableRows<T>`, `[DataTableRow]`, `[DataTableRowColumn]`, `IDataTableRow<T>`, `DataTableRowGenerator`, #591, concept #587): C# only. Files: `modules/mono/glue/GodotSharp/GodotSharp/Core/Extensions/DataTableRows.cs`, `modules/mono/glue/GodotSharp/GodotSharp/Core/Attributes/DataTableRowAttribute.cs`, `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/DataTableRowGenerator.cs`. Wiki: [Data-Tables](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Data-Tables).
