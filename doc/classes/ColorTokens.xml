@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ColorTokens" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The colors of a project by name, each for light, dark and high contrast.
+	</brief_description>
+	<description>
+		A token is a name for a role, such as [code]ink[/code] or [code]problem[/code]. It has up to four colors, one per [enum Appearance]. A name has only letters, digits and [code]_[/code], and does not start with a digit. [code]Ink[/code] and [code]ink[/code] are two names.
+		[codeblocks]
+		[gdscript]
+		var colors := ColorTokens.create_default()
+		colors.set_color(&amp;"ink", ColorTokens.APPEARANCE_LIGHT, Color("3b2f20"))
+		colors.set_color(&amp;"ink", ColorTokens.APPEARANCE_DARK, Color("d9cfb8"))
+		ResourceSaver.save(colors, "res://theme/color_tokens.tres")
+		[/gdscript]
+		[csharp]
+		ColorTokens colors = ColorTokens.CreateDefault();
+		colors.SetColor(token: "ink", appearance: ColorTokens.Appearance.Light, color: new Color(code: "3b2f20"));
+		colors.SetColor(token: "ink", appearance: ColorTokens.Appearance.Dark, color: new Color(code: "d9cfb8"));
+		ResourceSaver.Save(resource: colors, path: "res://theme/color_tokens.tres");
+		[/csharp]
+		[/codeblocks]
+		[b]Common names:[/b] 24 names always have a color, also if the resource does not contain them. In high contrast they take a color of the built-in scheme of [AccessibilityColorScheme]:
+		- [code]text[/code], [code]text_muted[/code] (hints, disabled text), [code]accent_text[/code] (text on [code]accent[/code]) and [code]info[/code] (neutral message): scheme color [code]text[/code].
+		- [code]background[/code] (behind everything) and [code]surface[/code] (panels, buttons, menus): scheme color [code]surface[/code].
+		- [code]accent[/code] (pressed, selected and filled parts) and [code]surface_hover[/code] (a button or row under the mouse): scheme color [code]accent[/code].
+		- [code]field_text[/code], [code]border[/code], [code]accent_border[/code], [code]selection[/code], [code]focus[/code], [code]ok[/code], [code]caution[/code] and [code]problem[/code]: the scheme color of the same name.
+		- [code]series_1[/code] to [code]series_8[/code] (lines of a chart): no scheme color.
+		[b]Missing colors:[/b] if a look has no color for a name, [method get_color] returns the first that exists:
+		- Light: own color for light, common color for light, own color for dark.
+		- Dark: own color for dark, common color for dark, own color for light.
+		- High contrast light: own color for it, scheme color of a common name, then as light, then as dark.
+		- High contrast dark: own color for it, scheme color of a common name, then as dark, then as light.
+		The default colors give text a contrast of at least 4.5 : 1, borders and chart lines 3 : 1. Eight chart colors are hard to tell apart for some color-blind players, so a chart should not rely on color alone.
+		[b]Note:[/b] The four dictionaries hold only own colors. Read from a script they are read-only: use [method set_color], or assign a whole dictionary. A name that is not allowed is left out, with an error. Each change emits [signal Resource.changed].
+		[b]Note:[/b] Use this class on the main thread.
+	</description>
+	<tutorials>
+		<link title="Color Tokens">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Color-Tokens</link>
+	</tutorials>
+	<methods>
+		<method name="clear_color">
+			<return type="void" />
+			<param index="0" name="token" type="StringName" />
+			<param index="1" name="appearance" type="int" enum="ColorTokens.Appearance" />
+			<description>
+				Removes the own color of [param token] for one look. The look takes the next color that exists, see [method get_color]. If it was the last color of an own name, the name is gone. Without such a color nothing happens.
+			</description>
+		</method>
+		<method name="create_default" qualifiers="static">
+			<return type="ColorTokens" />
+			<description>
+				Returns a new resource with the 24 common names and their colors for light and dark. High contrast is empty, so it follows the scheme.
+			</description>
+		</method>
+		<method name="get_color" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="token" type="StringName" />
+			<param index="1" name="appearance" type="int" enum="ColorTokens.Appearance" />
+			<description>
+				Returns the color of [param token] in this look, or the next one that exists (see the class description). A name that is neither in the resource nor a common one gives an error and [code]Color(1, 0, 1)[/code].
+			</description>
+		</method>
+		<method name="get_token_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names in the resource, in the order in which they were added. Common names that are not in the resource are not in the list.
+			</description>
+		</method>
+		<method name="has_color" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="token" type="StringName" />
+			<param index="1" name="appearance" type="int" enum="ColorTokens.Appearance" />
+			<description>
+				Returns [code]true[/code] if the resource has an own color for this name and look.
+			</description>
+		</method>
+		<method name="has_token" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="token" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the resource has an own color for this name in at least one look.
+			</description>
+		</method>
+		<method name="remove_token">
+			<return type="void" />
+			<param index="0" name="token" type="StringName" />
+			<description>
+				Removes the colors of [param token] in all looks. A common name gets its default colors back. An unknown name changes nothing.
+			</description>
+		</method>
+		<method name="rename_token">
+			<return type="void" />
+			<param index="0" name="old_name" type="StringName" />
+			<param index="1" name="new_name" type="StringName" />
+			<description>
+				Gives a token a new name, with all its colors and at the same place in the list. Scripts, shaders and themes that use the old name are not changed. An unknown [param old_name], or a [param new_name] that exists in the resource or is not allowed, gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_color">
+			<return type="void" />
+			<param index="0" name="token" type="StringName" />
+			<param index="1" name="appearance" type="int" enum="ColorTokens.Appearance" />
+			<param index="2" name="color" type="Color" />
+			<description>
+				Sets the color of [param token] for one look, and adds the name if it is new. A name that is not allowed gives an error and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="dark" type="Dictionary[StringName, Color]" setter="set_dark" getter="get_dark" default="{}">
+			Own colors for [constant APPEARANCE_DARK].
+		</member>
+		<member name="high_contrast_dark" type="Dictionary[StringName, Color]" setter="set_high_contrast_dark" getter="get_high_contrast_dark" default="{}">
+			Own colors for [constant APPEARANCE_HIGH_CONTRAST_DARK].
+		</member>
+		<member name="high_contrast_light" type="Dictionary[StringName, Color]" setter="set_high_contrast_light" getter="get_high_contrast_light" default="{}">
+			Own colors for [constant APPEARANCE_HIGH_CONTRAST_LIGHT].
+		</member>
+		<member name="light" type="Dictionary[StringName, Color]" setter="set_light" getter="get_light" default="{}">
+			Own colors for [constant APPEARANCE_LIGHT].
+		</member>
+	</members>
+	<constants>
+		<constant name="APPEARANCE_LIGHT" value="0" enum="Appearance">
+			Light background, dark text.
+		</constant>
+		<constant name="APPEARANCE_DARK" value="1" enum="Appearance">
+			Dark background, light text.
+		</constant>
+		<constant name="APPEARANCE_HIGH_CONTRAST_LIGHT" value="2" enum="Appearance">
+			High contrast on a light background.
+		</constant>
+		<constant name="APPEARANCE_HIGH_CONTRAST_DARK" value="3" enum="Appearance">
+			High contrast on a dark background.
+		</constant>
+		<constant name="APPEARANCE_MAX" value="4" enum="Appearance">
+			Represents the size of the [enum Appearance] enum.
+		</constant>
+	</constants>
+</class>
