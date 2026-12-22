@@ -3044,7 +3044,7 @@
 			The general error is [constant FAILED], see [method error_base].
 		</constant>
 		<constant name="ERR_LIMIT_REACHED" value="3073" enum="Error">
-			A rule allows no more, for example three towers per player, although there is room.
+			A rule allows no more, for example three towers per player.
 			Use [constant ERR_FULL] if there is no room.
 			The general error is [constant FAILED], see [method error_base].
 		</constant>
@@ -3084,7 +3084,7 @@
 			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
 		</constant>
 		<constant name="ERR_INCOMPATIBLE" value="3585" enum="Error">
-			Two things do not fit to each other, for example a mod and the game, whatever their age.
+			Two things do not fit to each other, for example a mod and the game.
 			If it is too old, use [constant ERR_OUTDATED]. If it is newer than this game knows, use [constant ERR_TOO_NEW].
 			The general error is [constant FAILED], see [method error_base].
 		</constant>
