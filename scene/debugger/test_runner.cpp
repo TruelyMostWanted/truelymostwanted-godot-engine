@@ -152,7 +152,7 @@ bool TestRunner::matches_filters(const TestInfo &p_test, const Vector<String> &p
 ////////////////////////////////////////////////////////////////////////////////
 // Run
 
-static String _get_time_text(uint64_t p_usec) {
+String TestRunner::get_time_text(uint64_t p_usec) {
 	if (p_usec < 999500) {
 		return vformat("%d ms", (p_usec + 500) / 1000);
 	}
@@ -286,7 +286,7 @@ void TestRunner::_finish_run() {
 		parts.push_back(vformat("%d not run", not_run_count));
 	}
 	print_line("");
-	print_line(vformat("%s in %s", String(", ").join(parts), _get_time_text(total_usec)));
+	print_line(vformat("%s in %s", String(", ").join(parts), get_time_text(total_usec)));
 
 	exit_code = passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE;
 	get_tree()->quit(exit_code);
@@ -452,7 +452,7 @@ void TestRunner::_print_result(const TestResult &p_result) const {
 		// Its only message is the name already.
 		print_line_rich(vformat("  %s  %s", mark, info.name));
 	} else {
-		print_line_rich(vformat("  %s  %s (%s)", mark, info.name, _get_time_text(p_result.duration_usec)));
+		print_line_rich(vformat("  %s  %s (%s)", mark, info.name, get_time_text(p_result.duration_usec)));
 	}
 
 	for (const TestMessage &message : p_result.messages) {

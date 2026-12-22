@@ -107,6 +107,8 @@ public:
 	static Vector<FoundTest> find_tests(const String &p_folder);
 	// One match is enough. Without a filter every test matches.
 	static bool matches_filters(const TestInfo &p_test, const Vector<String> &p_filters);
+	// "14 ms", from one second on "10.01 s".
+	static String get_time_text(uint64_t p_usec);
 	static Dictionary result_to_dictionary(const TestResult &p_result);
 
 	const Vector<TestResult> &get_results() const { return results; }
