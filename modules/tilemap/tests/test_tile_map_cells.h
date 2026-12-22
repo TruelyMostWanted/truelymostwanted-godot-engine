@@ -32,6 +32,7 @@
 
 #include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
+#include "../tile_map_path_graph.h"
 
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -39,6 +40,10 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/thread.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/packed_scene.h"
+#include "scene/resources/placeholder_textures.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 #include "tests/test_tools.h"
@@ -353,6 +358,469 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-17: broken data changes nothing") {
 	MessageQueue::get_singleton()->flush();
 	SIGNAL_CHECK_FALSE("changed");
 	SIGNAL_UNWATCH(*cells, "changed");
+}
+
+static const char *EXITS_META = TileMapPathGraph::PAINTED_NEIGHBORS_META;
+
+// Source 0 with the tile WALL. It fills the terrain 0 of the terrain set 0.
+static Ref<TileSet> make_tile_set() {
+	Ref<TileSet> tile_set;
+	tile_set.instantiate();
+	tile_set->set_tile_size(Size2i(16, 16));
+	tile_set->add_terrain_set();
+	tile_set->add_terrain(0);
+
+	Ref<PlaceholderTexture2D> texture;
+	texture.instantiate();
+	texture->set_size(Size2(32, 16));
+	Ref<TileSetAtlasSource> atlas;
+	atlas.instantiate();
+	atlas->set_texture(texture);
+	tile_set->add_source(atlas, 0);
+	atlas->create_tile(WALL);
+	atlas->get_tile_data(WALL, 0)->set_terrain_set(0);
+	atlas->get_tile_data(WALL, 0)->set_terrain(0);
+	return tile_set;
+}
+
+// Two layers, `Walls` and `WallShadow`, that share the walls and the exit of make_walls().
+static Node2D *make_level() {
+	Node2D *level = memnew(Node2D);
+	level->set_name("Level");
+	const Ref<TileMapCells> cells = make_walls();
+	for (const String &name : { String("WallShadow"), String("Walls") }) {
+		TileMapLayer *layer = memnew(TileMapLayer);
+		layer->set_name(name);
+		level->add_child(layer);
+		layer->set_owner(level);
+		layer->set_shared_cells(cells);
+	}
+	return level;
+}
+
+static TileMapLayer *get_layer(const Node *p_level, const String &p_name) {
+	return Object::cast_to<TileMapLayer>(p_level->get_node(NodePath(p_name)));
+}
+
+static String save_scene(Node *p_root, const String &p_path) {
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	REQUIRE(scene->pack(p_root) == OK);
+	REQUIRE(ResourceSaver::save(scene, p_path) == OK);
+	return FileAccess::get_file_as_string(p_path);
+}
+
+static Node *load_scene(const String &p_path) {
+	const Ref<PackedScene> scene = ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(scene.is_valid());
+	Node *root = scene->instantiate();
+	REQUIRE(root);
+	return root;
+}
+
+static bool is_drawn(const TileMapLayer *p_layer, const Vector2i &p_coords) {
+	return p_layer->get_rendering_public_coords_of_cell(p_coords) != Vector2i(INT32_MIN, INT32_MIN);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-1, REQ-3: layers show the same cells and follow every change") {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	for (int x = 0; x < 10; x++) {
+		cells->set_cell(Vector2i(x, 0), 0, WALL);
+	}
+	TileMapLayer *walls = memnew(TileMapLayer);
+	TileMapLayer *shadow = memnew(TileMapLayer);
+	CHECK(walls->get_shared_cells().is_null());
+	walls->set_cell(Vector2i(20, 20), 0, WALL); // Own cells are replaced.
+	walls->set_shared_cells(cells);
+	shadow->set_shared_cells(cells);
+	CHECK(walls->get_shared_cells() == cells);
+	CHECK(walls->get_used_cells().size() == 10);
+	CHECK(shadow->get_used_rect() == Rect2i(0, 0, 10, 1));
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(7, 0)) == WALL);
+
+	// From a layer.
+	walls->erase_cell(Vector2i(7, 0));
+	CHECK(shadow->get_cell_source_id(Vector2i(7, 0)) == -1);
+	CHECK(cells->get_cell_source_id(Vector2i(7, 0)) == -1);
+	CHECK(walls->get_used_cells().size() == 9);
+	shadow->set_cell(Vector2i(0, 5), 2, Vector2i(3, 4), 1);
+	CHECK(walls->get_cell_source_id(Vector2i(0, 5)) == 2);
+	CHECK(walls->get_cell_atlas_coords(Vector2i(0, 5)) == Vector2i(3, 4));
+	CHECK(walls->get_cell_alternative_tile(Vector2i(0, 5)) == 1);
+	CHECK(walls->get_used_rect() == Rect2i(0, 0, 10, 6));
+
+	// From the cells.
+	cells->set_cell(Vector2i(0, 0), 1, Vector2i(2, 2));
+	CHECK(walls->get_cell_source_id(Vector2i(0, 0)) == 1);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(0, 0)) == Vector2i(2, 2));
+	cells->set_tile_map_data_from_array(make_wall_data());
+	CHECK(walls->get_used_cells().size() == 2);
+	CHECK(shadow->get_used_cells().size() == 2);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(0, 0)) == WALL);
+	CHECK(walls->get_tile_map_data_as_array() == make_wall_data());
+
+	walls->clear();
+	CHECK(cells->get_used_cells().is_empty());
+	CHECK(shadow->get_used_cells().is_empty());
+	CHECK(shadow->get_used_rect() == Rect2i());
+
+	memdelete(walls);
+	memdelete(shadow);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-2: a change in one layer is drawn in the others") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	TileMapLayer *shadow = get_layer(level, "WallShadow");
+	walls->set_tile_set(make_tile_set());
+	shadow->set_tile_set(make_tile_set());
+	SceneTree::get_singleton()->get_root()->add_child(level);
+	MessageQueue::get_singleton()->flush();
+	CHECK(is_drawn(shadow, Vector2i(1, 0)));
+	CHECK_FALSE(is_drawn(shadow, Vector2i(3, 0)));
+
+	walls->set_cell(Vector2i(3, 0), 0, WALL);
+	walls->erase_cell(Vector2i(1, 0));
+	MessageQueue::get_singleton()->flush();
+	for (const TileMapLayer *layer : { walls, shadow }) {
+		CHECK(is_drawn(layer, Vector2i(0, 0)));
+		CHECK_FALSE(is_drawn(layer, Vector2i(1, 0)));
+		CHECK(is_drawn(layer, Vector2i(3, 0)));
+	}
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-3: a removed layer leaves the cells and the other layers alone") {
+	const Ref<TileMapCells> cells = make_walls();
+	TileMapLayer *walls = memnew(TileMapLayer);
+	TileMapLayer *shadow = memnew(TileMapLayer);
+	walls->set_shared_cells(cells);
+	shadow->set_shared_cells(cells);
+	CHECK(cells->get_reference_count() == 3);
+
+	memdelete(shadow);
+	CHECK(cells->get_reference_count() == 2);
+	check_walls(cells);
+	CHECK(walls->get_used_cells().size() == 2);
+	cells->erase_cell(Vector2i(0, 0));
+	CHECK(walls->get_used_cells().size() == 1);
+	memdelete(walls);
+	CHECK(cells->get_used_cells().size() == 1);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-4: each layer keeps its own TileSet and properties") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	TileMapLayer *shadow = get_layer(level, "WallShadow");
+	TileMapLayer *minimap = memnew(TileMapLayer); // Without a TileSet.
+	level->add_child(minimap);
+	minimap->set_shared_cells(walls->get_shared_cells());
+	shadow->set_position(Point2(5, 5));
+	shadow->set_self_modulate(Color(0, 0, 0, 0.42));
+	shadow->set_collision_enabled(false);
+	shadow->set_navigation_enabled(false);
+	CHECK(walls->get_position() == Point2());
+	CHECK(walls->get_self_modulate() == Color(1, 1, 1, 1));
+	CHECK(walls->is_collision_enabled());
+	CHECK(walls->is_navigation_enabled());
+
+	const Ref<TileSet> winter = make_tile_set();
+	winter->remove_source(0);
+	walls->set_tile_set(make_tile_set());
+	shadow->set_tile_set(winter);
+	CHECK(walls->get_tile_set() != shadow->get_tile_set());
+
+	// A cell without a tile shows nothing, stays in the list and is no error.
+	ErrorDetector errors;
+	SceneTree::get_singleton()->get_root()->add_child(level);
+	MessageQueue::get_singleton()->flush();
+	CHECK(is_drawn(walls, Vector2i(0, 0)));
+	CHECK_FALSE(is_drawn(shadow, Vector2i(0, 0)));
+	CHECK_FALSE(is_drawn(minimap, Vector2i(0, 0)));
+	CHECK(walls->get_cell_tile_data(Vector2i(0, 0)) != nullptr);
+	CHECK(shadow->get_cell_tile_data(Vector2i(0, 0)) == nullptr);
+	CHECK(minimap->get_cell_tile_data(Vector2i(0, 0)) == nullptr);
+	CHECK(shadow->get_used_cells().size() == 2);
+	check_walls(walls->get_shared_cells());
+	CHECK_FALSE(errors.has_error);
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-13: patterns, terrains and fix_invalid_tiles() change all layers") {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	TileMapLayer *walls = memnew(TileMapLayer);
+	TileMapLayer *shadow = memnew(TileMapLayer);
+	walls->set_tile_set(make_tile_set());
+	walls->set_shared_cells(cells);
+	shadow->set_shared_cells(cells);
+
+	Ref<TileMapPattern> pattern;
+	pattern.instantiate();
+	pattern->set_cell(Vector2i(0, 0), 0, WALL);
+	pattern->set_cell(Vector2i(1, 0), 0, WALL);
+	walls->set_pattern(Vector2i(4, 4), pattern);
+	CHECK(shadow->get_used_cells().size() == 2);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(4, 4)) == WALL);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(5, 4)) == WALL);
+
+	TypedArray<Vector2i> connect;
+	connect.push_back(Vector2i(20, 20));
+	walls->set_cells_terrain_connect(connect, 0, 0);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(20, 20)) == WALL);
+	TypedArray<Vector2i> path;
+	path.push_back(Vector2i(-20, -20));
+	walls->set_cells_terrain_path(path, 0, 0);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(-20, -20)) == WALL);
+	CHECK(cells->get_used_cells().size() == 4);
+
+	// Also a cell that only the TileSet of the calling layer does not have.
+	cells->set_cell(Vector2i(0, 0), 7, WALL);
+	cells->set_cell(Vector2i(1, 0), 0, Vector2i(0, 0));
+	walls->fix_invalid_tiles();
+	CHECK(shadow->get_cell_source_id(Vector2i(0, 0)) == -1);
+	CHECK(shadow->get_cell_source_id(Vector2i(1, 0)) == -1);
+	CHECK(cells->get_used_cells().size() == 4);
+
+	memdelete(walls);
+	memdelete(shadow);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-8: copy_cells() makes a layer unique") {
+	TileMapLayer *walls = memnew(TileMapLayer);
+	TileMapLayer *shadow = memnew(TileMapLayer);
+	CHECK(walls->copy_cells().is_valid()); // Empty, never null.
+	CHECK(walls->copy_cells()->get_used_cells().is_empty());
+
+	// The painted cells and exits move along.
+	walls->set_tile_map_data_from_array(make_wall_data());
+	walls->set_meta(EXITS_META, make_exits(Vector2i(1, 0), 11));
+	const Ref<TileMapCells> cells = walls->copy_cells();
+	check_walls(cells);
+	CHECK(walls->get_shared_cells().is_null());
+	cells->erase_cell(Vector2i(0, 0)); // Not connected yet.
+	CHECK(walls->get_cell_source_id(Vector2i(0, 0)) == 0);
+
+	walls->set_shared_cells(walls->copy_cells());
+	shadow->set_shared_cells(walls->get_shared_cells());
+	check_walls(shadow->get_shared_cells());
+	CHECK_FALSE(walls->has_meta(EXITS_META)); // The exits are in the cells now.
+
+	// Make unique: later changes stay apart.
+	walls->set_shared_cells(walls->copy_cells());
+	CHECK(walls->get_shared_cells() != shadow->get_shared_cells());
+	check_walls(walls->get_shared_cells());
+	walls->erase_cell(Vector2i(0, 0));
+	shadow->set_cell(Vector2i(9, 9), 0, WALL);
+	CHECK(shadow->get_cell_source_id(Vector2i(0, 0)) == 0);
+	CHECK(walls->get_cell_source_id(Vector2i(9, 9)) == -1);
+
+	memdelete(walls);
+	memdelete(shadow);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-9: a layer that stops sharing keeps its cells and exits") {
+	const Ref<TileMapCells> cells = make_walls();
+	TileMapLayer *walls = memnew(TileMapLayer);
+	TileMapLayer *shadow = memnew(TileMapLayer);
+	walls->set_shared_cells(cells);
+	shadow->set_shared_cells(cells);
+
+	shadow->set_shared_cells(Ref<TileMapCells>());
+	CHECK(shadow->get_shared_cells().is_null());
+	CHECK(shadow->get_tile_map_data_as_array() == make_wall_data());
+	CHECK(Dictionary(shadow->get_meta(EXITS_META)) == make_exits(Vector2i(1, 0), 11));
+
+	walls->erase_cell(Vector2i(0, 0));
+	CHECK(shadow->get_cell_source_id(Vector2i(0, 0)) == 0);
+	shadow->set_cell(Vector2i(9, 9), 0, WALL);
+	CHECK(cells->get_cell_source_id(Vector2i(9, 9)) == -1);
+
+	// Without exits there is no metadata.
+	cells->set_path_graph_neighbors(Dictionary());
+	walls->set_shared_cells(Ref<TileMapCells>());
+	CHECK_FALSE(walls->has_meta(EXITS_META));
+
+	memdelete(walls);
+	memdelete(shadow);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-17: wrong values on a sharing layer change nothing") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	const Ref<TileMapCells> cells = walls->get_shared_cells();
+	Vector<uint8_t> cut_off = make_wall_data();
+	cut_off.resize(cut_off.size() - 1);
+	ErrorDetector errors;
+
+	ERR_PRINT_OFF;
+	walls->set_cell(Vector2i(40000, 0), 0, WALL);
+	CHECK(errors.has_error);
+	CHECK(walls->get_cell_source_id(Vector2i(40000, 0)) == -1);
+
+	// Outside and inside the scene tree.
+	errors.clear();
+	walls->set_tile_map_data_from_array(cut_off);
+	CHECK(errors.has_error);
+	CHECK(walls->get_shared_cells() == cells);
+	SceneTree::get_singleton()->get_root()->add_child(level);
+	errors.clear();
+	walls->set_tile_map_data_from_array(cut_off);
+	CHECK(errors.has_error);
+	CHECK(walls->get_shared_cells() == cells);
+	ERR_PRINT_ON;
+
+	check_walls(cells);
+	CHECK(walls->get_used_cells().size() == 2);
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-5: a layer without shared cells is saved as before") {
+	Node2D *level = memnew(Node2D);
+	level->set_name("Level");
+	TileMapLayer *walls = memnew(TileMapLayer);
+	walls->set_name("Walls");
+	level->add_child(walls);
+	walls->set_owner(level);
+	walls->set_tile_map_data_from_array(make_wall_data());
+	walls->set_meta(EXITS_META, make_exits(Vector2i(1, 0), 11));
+
+	const String text = save_scene(level, TestUtils::get_temp_path("tile_map_cells_own.tscn"));
+	CHECK(text.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAA=\")\n"));
+	CHECK(text.contains("\nmetadata/path_graph_neighbors = {\nVector2i(1, 0): 11\n}\n"));
+	CHECK_FALSE(text.contains("shared_cells"));
+	CHECK_FALSE(text.contains("TileMapCells"));
+
+	// Loaded and saved again, the nodes look the same.
+	Node *loaded = load_scene(TestUtils::get_temp_path("tile_map_cells_own.tscn"));
+	const String again = save_scene(loaded, TestUtils::get_temp_path("tile_map_cells_own_again.tscn"));
+	REQUIRE(text.contains("[node"));
+	CHECK(again.substr(again.find("[node")) == text.substr(text.find("[node")));
+
+	// Also after sharing and stopping again.
+	walls->set_shared_cells(walls->copy_cells());
+	walls->set_shared_cells(Ref<TileMapCells>());
+	const String stopped = save_scene(level, TestUtils::get_temp_path("tile_map_cells_stopped.tscn"));
+	CHECK(stopped.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAA=\")\n"));
+	CHECK(stopped.contains("\nmetadata/path_graph_neighbors = {\nVector2i(1, 0): 11\n}\n"));
+	CHECK_FALSE(stopped.contains("shared_cells"));
+
+	memdelete(level);
+	memdelete(loaded);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-7, REQ-14: shared cells are saved once and copied for each start") {
+	const String path = TestUtils::get_temp_path("tile_map_cells_shared.tscn");
+	Node2D *level = make_level();
+	const String text = save_scene(level, path);
+	CHECK(text.count("[sub_resource type=\"TileMapCells\"") == 1);
+	CHECK(text.count("tile_map_data = ") == 1); // Only in the resource.
+	CHECK(text.count("shared_cells = SubResource(") == 2);
+	CHECK_FALSE(text.contains("metadata/path_graph_neighbors"));
+
+	// A duplicate shares the cells too.
+	TileMapLayer *walls = get_layer(level, "Walls");
+	TileMapLayer *copy = Object::cast_to<TileMapLayer>(walls->duplicate());
+	REQUIRE(copy);
+	CHECK(copy->get_shared_cells() == walls->get_shared_cells());
+	walls->erase_cell(Vector2i(0, 0));
+	CHECK(copy->get_cell_source_id(Vector2i(0, 0)) == -1);
+	memdelete(copy);
+	memdelete(level);
+
+	const Ref<PackedScene> scene = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(scene.is_valid());
+	Node *first = scene->instantiate();
+	const Ref<TileMapCells> first_cells = get_layer(first, "Walls")->get_shared_cells();
+	REQUIRE(first_cells.is_valid());
+	CHECK(get_layer(first, "WallShadow")->get_shared_cells() == first_cells);
+	check_walls(first_cells);
+	get_layer(first, "Walls")->erase_cell(Vector2i(0, 0));
+	CHECK(get_layer(first, "WallShadow")->get_cell_source_id(Vector2i(0, 0)) == -1);
+
+	// The level starts again: the wall is back.
+	Node *second = scene->instantiate();
+	const Ref<TileMapCells> second_cells = get_layer(second, "Walls")->get_shared_cells();
+	REQUIRE(second_cells.is_valid());
+	CHECK(second_cells != first_cells);
+	CHECK(get_layer(second, "WallShadow")->get_shared_cells() == second_cells);
+	check_walls(second_cells);
+	CHECK(first_cells->get_used_cells().size() == 1);
+
+	memdelete(first);
+	memdelete(second);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-5: tile_map_data ends the sharing only outside the scene tree") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	TileMapLayer *shadow = get_layer(level, "WallShadow");
+	const Ref<TileMapCells> cells = walls->get_shared_cells();
+	Ref<TileMapCells> other;
+	other.instantiate();
+	other->set_cell(Vector2i(5, 5), 0, WALL);
+	ErrorDetector errors;
+
+	ERR_PRINT_OFF;
+	walls->set_tile_map_data_from_array(other->get_tile_map_data_as_array());
+	ERR_PRINT_ON;
+	CHECK(errors.has_error); // The warning.
+	CHECK(walls->get_shared_cells().is_null());
+	CHECK(walls->get_used_cells().size() == 1);
+	CHECK(walls->get_cell_atlas_coords(Vector2i(5, 5)) == WALL);
+	CHECK(shadow->get_shared_cells() == cells);
+	check_walls(cells);
+
+	// In the scene tree it changes the shared cells.
+	walls->set_shared_cells(cells);
+	SceneTree::get_singleton()->get_root()->add_child(level);
+	errors.clear();
+	walls->set_tile_map_data_from_array(other->get_tile_map_data_as_array());
+	CHECK_FALSE(errors.has_error);
+	CHECK(walls->get_shared_cells() == cells);
+	CHECK(shadow->get_used_cells().size() == 1);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(5, 5)) == WALL);
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-5: own cells and exits of an inherited scene win") {
+	const String base_path = TestUtils::get_temp_path("tile_map_cells_base.tscn");
+	const String level_path = TestUtils::get_temp_path("tile_map_cells_level.tscn");
+	Node2D *base = make_level();
+	CHECK_FALSE(save_scene(base, base_path).is_empty());
+	memdelete(base);
+	const String header = "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"" + base_path + "\" id=\"1\"]\n\n[node name=\"Level\" instance=ExtResource(\"1\")]\n\n[node name=\"Walls\" parent=\".\" index=\"1\"]\n";
+	const String own_cells = "tile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAA=\")\n"; // A wall at (0, 0).
+	const String own_exits = "metadata/path_graph_neighbors = {\nVector2i(0, 0): 3\n}\n";
+	ErrorDetector errors;
+
+	for (const String &own : { own_cells, own_cells + own_exits, own_exits }) {
+		const Ref<FileAccess> file = FileAccess::open(level_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(header + own);
+		file->close();
+
+		errors.clear();
+		ERR_PRINT_OFF;
+		Node *level = load_scene(level_path);
+		SceneTree::get_singleton()->get_root()->add_child(level);
+		ERR_PRINT_ON;
+		CHECK(errors.has_error); // The warning.
+
+		const TileMapLayer *walls = get_layer(level, "Walls");
+		CHECK(walls->get_shared_cells().is_null());
+		CHECK(walls->get_used_cells().size() == (own.contains("tile_map_data") ? 1 : 2));
+		CHECK(walls->get_cell_atlas_coords(Vector2i(0, 0)) == WALL);
+		const Dictionary exits = own.contains("metadata") ? make_exits(Vector2i(0, 0), 3) : make_exits(Vector2i(1, 0), 11);
+		CHECK(Dictionary(walls->get_meta(EXITS_META)) == exits);
+
+		// The other layer still shows the shared cells.
+		const TileMapLayer *shadow = get_layer(level, "WallShadow");
+		REQUIRE(shadow->get_shared_cells().is_valid());
+		check_walls(shadow->get_shared_cells());
+		memdelete(level);
+	}
 }
 
 } // namespace TestTileMapCells

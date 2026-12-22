@@ -89,6 +89,12 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="copy_cells" qualifiers="const">
+			<return type="TileMapCells" />
+			<description>
+				Returns a new [TileMapCells] with the cells and painted exits that this layer shows. It is not connected to any layer yet. Use it to start sharing and to make one layer unique, see [member shared_cells]. An empty layer gives empty cells, never [code]null[/code].
+			</description>
+		</method>
 		<method name="erase_cell">
 			<return type="void" />
 			<param index="0" name="coords" type="Vector2i" />
@@ -442,6 +448,27 @@
 			The [TileMapLayer]'s rendering quadrant size. A quadrant is a group of tiles to be drawn together on a single canvas item, for optimization purposes. [member rendering_quadrant_size] defines the length of a square's side, in the map's coordinate system, that forms the quadrant. Thus, the default quadrant size groups together [code]16 * 16 = 256[/code] tiles.
 			On a Y-sorted [TileMapLayer], tiles are grouped by Y position. While at least one rendering quadrant is disabled, each row is also split by X into pieces [member rendering_quadrant_size] cells wide.
 			[b]Note:[/b] As quadrants are created according to the map's coordinate system, the quadrant's "square shape" might not look like square in the [TileMapLayer]'s local coordinate system.
+		</member>
+		<member name="shared_cells" type="TileMapCells" setter="set_shared_cells" getter="get_shared_cells">
+			The cells this layer shows together with other layers, see [TileMapCells]. [code]null[/code] means that the layer has its own cells.
+			While cells are shared, every change on this layer changes all layers with the same cells: [method set_cell], [method erase_cell], [method clear], [method set_pattern], the terrain methods, [method fix_invalid_tiles] and [member tile_map_data]. A cell out of range or broken data changes nothing, with an error. A cell whose tile is not in [member tile_set] stays in the list and shows nothing.
+			Assigning cells replaces the own cells of the layer. To take them along, assign [method copy_cells]. Assigning [code]null[/code] ends the sharing, and the layer keeps the cells and exits it shows as its own.
+			[codeblocks]
+			[gdscript]
+			$Walls.shared_cells = $Walls.copy_cells() # The painted cells move along.
+			$WallShadow.shared_cells = $Walls.shared_cells # Same cells from now on.
+			$Walls.erase_cell(Vector2i(7, 2)) # Gone in both layers.
+			$WallShadow.shared_cells = null # Own cells again, nothing disappears.
+			[/gdscript]
+			[csharp]
+			walls.SharedCells = walls.CopyCells(); // The painted cells move along.
+			shadow.SharedCells = walls.SharedCells; // Same cells from now on.
+			walls.EraseCell(coords: new Vector2I(x: 7, y: 2)); // Gone in both layers.
+			shadow.SharedCells = null; // Own cells again, nothing disappears.
+			[/csharp]
+			[/codeblocks]
+			[b]Note:[/b] The scene file holds [member shared_cells] instead of [member tile_map_data]. An inherited scene that has its own [member tile_map_data] or painted exits from before keeps them, and this layer does not share. So before the layer is in the scene tree, assigning [member tile_map_data] ends the sharing, with a warning.
+			[b]Note:[/b] [method fix_invalid_tiles] removes the cells that the [TileSet] of this layer does not have, also for layers with another [TileSet].
 		</member>
 		<member name="tile_map_data" type="PackedByteArray" setter="set_tile_map_data_from_array" getter="get_tile_map_data_as_array" default="PackedByteArray()">
 			The raw tile map data as a byte array.
