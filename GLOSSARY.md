@@ -548,6 +548,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### V
 
+**Video target texture** (`target_texture`, `output_mode`, #951): a `VideoStreamPlayer` writes its picture into a `DrawableTexture2D`, so any number of controls, sprites and materials show one film. Files: `scene/gui/video_stream_player.*`, `scene/resources/drawable_texture_2d.*`. Wiki: [Video-On-Many-Surfaces](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-On-Many-Surfaces), [Class-VideoStreamPlayer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-VideoStreamPlayer).
+  Details: `VideoTargetWriter` is the internal row that says which player wrote last into a texture; while that one plays, no other player writes. `has_own_size` of the texture is set by `setup()`: without it, the texture takes the size of the film.
+
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
 ### W

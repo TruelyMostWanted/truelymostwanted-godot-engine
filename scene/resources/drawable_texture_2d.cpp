@@ -65,6 +65,18 @@ void DrawableTexture2D::setup(int p_width, int p_height, DrawableFormat p_format
 	format = p_format;
 	mipmaps = p_use_mipmaps;
 	base_color = p_color;
+	has_own_size = true;
+	_initialize();
+	notify_property_list_changed();
+	emit_changed();
+}
+
+void DrawableTexture2D::setup_for_video(const Size2i &p_size) {
+	if (!has_own_size) {
+		width = p_size.width;
+		height = p_size.height;
+	}
+	base_color = Color(0, 0, 0, 0);
 	_initialize();
 	notify_property_list_changed();
 	emit_changed();
