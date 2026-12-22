@@ -5,7 +5,9 @@
 	</brief_description>
 	<description>
 		Holds rules for two streams and a general transition for streams without a rule, and finds the rule that fits two streams.
-		The closest rule counts: one for both streams, then one for only the old stream, then one for only the new stream. If two fit equally, the upper one is used. The list names streams by their files and loads none of them.
+		Make one list for your game and name it in [member ProjectSettings.audio/transitions/default_list]. Every player then uses it for [method AudioStreamPlayer.transition_to], without a script. A player that needs something else gets its own list in [member AudioStreamPlayer.transitions].
+		The first one found is used: the rule of the player, the rule of the project, the general transition of the player, the general transition of the project. A list that is edited while the game runs counts for the next change.
+		The closest rule counts: one for both streams, then one for only the old stream, then one for only the new stream. If two fit equally, the upper one is used. A rule from a stream to itself is never used. The list names streams by their files and loads none of them.
 		[codeblocks]
 		[gdscript]
 		var rule := AudioStreamTransitionRule.new()
@@ -15,6 +17,7 @@
 		var radio_transitions := AudioStreamTransitions.new()
 		radio_transitions.default_transition = preload("res://music/gentle.tres")
 		radio_transitions.add_rule(rule)
+		$Radio.transitions = radio_transitions
 		[/gdscript]
 		[csharp]
 		var rule = new AudioStreamTransitionRule
@@ -28,6 +31,7 @@
 			DefaultTransition = GD.Load&lt;AudioStreamTransition&gt;(path: "res://music/gentle.tres"),
 		};
 		radioTransitions.AddRule(rule: rule);
+		GetNode&lt;AudioStreamPlayer&gt;("Radio").Transitions = radioTransitions;
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -46,7 +50,7 @@
 			<param index="0" name="from" type="AudioStream" />
 			<param index="1" name="to" type="AudioStream" />
 			<description>
-				Returns the closest rule of this list, or [code]null[/code] if none fits. It does not look at [member default_transition]. [code]null[/code] as a stream fits only an empty side.
+				Returns the closest rule of this list, or [code]null[/code] if none fits. It does not look at [member default_transition], the list of the project or the stream that plays. [code]null[/code] as a stream fits only an empty side.
 			</description>
 		</method>
 		<method name="remove_rule">

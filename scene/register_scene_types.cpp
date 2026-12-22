@@ -1256,6 +1256,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStreamTransition);
 	GDREGISTER_CLASS(AudioStreamTransitionRule);
 	GDREGISTER_CLASS(AudioStreamTransitions);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "audio/transitions/default_list", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
@@ -1586,6 +1587,8 @@ void unregister_scene_types() {
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
+
+	AudioStreamTransitions::clear_project_list();
 
 	if (screenshot_server) {
 		memdelete(screenshot_server);

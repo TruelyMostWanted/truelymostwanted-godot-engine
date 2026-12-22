@@ -33,6 +33,7 @@
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/main/node.h"
 #include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server_enums.h"
 
 struct AudioFrame;
@@ -76,6 +77,9 @@ protected:
 public:
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
+
+	void set_transitions(const Ref<AudioStreamTransitions> &p_transitions);
+	Ref<AudioStreamTransitions> get_transitions() const;
 	void set_subtitle_path(const String &p_subtitle_path);
 	String get_subtitle_path() const;
 

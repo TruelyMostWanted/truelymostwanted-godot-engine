@@ -30,8 +30,13 @@
 
 #include "audio_stream_transitions.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
+
+Ref<AudioStreamTransitions> AudioStreamTransitions::project_list;
+String AudioStreamTransitions::project_list_path;
 
 // An empty side fits any stream. A file that nobody knows resolves to an empty path. It must
 // not fit a stream without a file, whose path is empty too.
@@ -101,6 +106,9 @@ Ref<AudioStreamTransitionRule> AudioStreamTransitions::find_closest_rule(const R
 		const String from_path = rule->get_from_path();
 		const String to_path = rule->get_to_path();
 		const int closeness = (from_path.is_empty() ? 0 : 2) + (to_path.is_empty() ? 0 : 1);
+		if (closeness == 3 && from == to) {
+			continue; // From a stream to itself: never used, so that the next closest rule counts.
+		}
 		// Two empty sides have closeness 0 and are skipped. If two fit equally, the upper one stays.
 		if (closeness > r_closeness && _fits(from_path, from) && _fits(to_path, to)) {
 			closest = rule;
@@ -108,6 +116,30 @@ Ref<AudioStreamTransitionRule> AudioStreamTransitions::find_closest_rule(const R
 		}
 	}
 	return closest;
+}
+
+Ref<AudioStreamTransitions> AudioStreamTransitions::get_project_list() {
+	const String path = GLOBAL_GET("audio/transitions/default_list");
+	if (path == project_list_path) {
+		return project_list;
+	}
+	project_list_path = path;
+	project_list.unref();
+	if (path.is_empty()) {
+		return project_list;
+	}
+	// Checked first: the loader has an error of its own for a missing file.
+	const String file = ResourceUID::ensure_path_nocheck(path);
+	if (!file.is_empty() && ResourceLoader::exists(file)) {
+		project_list = ResourceLoader::load(file);
+	}
+	ERR_FAIL_COND_V_MSG(project_list.is_null(), project_list, vformat("Cannot load the audio stream transitions \"%s\" (project setting \"audio/transitions/default_list\").", path));
+	return project_list;
+}
+
+void AudioStreamTransitions::clear_project_list() {
+	project_list.unref();
+	project_list_path = String();
 }
 
 void AudioStreamTransitions::_bind_methods() {
