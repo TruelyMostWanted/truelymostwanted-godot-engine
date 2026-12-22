@@ -460,15 +460,21 @@ void EditorPropertyTileMapCells::setup_layer(TileMapLayer *p_layer) {
 }
 
 bool EditorInspectorPluginTileMapCells::can_handle(Object *p_object) {
-	return Object::cast_to<TileMapLayer>(p_object) != nullptr;
+	return Object::cast_to<TileMapLayer>(p_object) || Object::cast_to<MultiNodeEdit>(p_object);
 }
 
 bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
-	if (p_path != "shared_cells") {
+	if (p_path != "shared_cells" || p_hint_text != TileMapCells::get_class_static()) {
 		return false;
 	}
+	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_object);
+	if (!layer) {
+		// Several nodes are selected: no field. One value for all of them would replace the own cells of each layer, and
+		// MultiNodeEdit does not call the undo hook below.
+		return true;
+	}
 	EditorPropertyTileMapCells *editor = memnew(EditorPropertyTileMapCells);
-	editor->setup_layer(Object::cast_to<TileMapLayer>(p_object));
+	editor->setup_layer(layer);
 	add_property_editor(p_path, editor);
 	return true;
 }
@@ -493,7 +499,9 @@ void EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback(Object *p_
 }
 
 EditorInspectorPluginTileMapCells::EditorInspectorPluginTileMapCells() {
-	EditorNode::get_editor_data().add_undo_redo_inspector_hook_callback(callable_mp(this, &EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback));
+	if (EditorNode::get_singleton()) { // Not in unit tests.
+		EditorNode::get_editor_data().add_undo_redo_inspector_hook_callback(callable_mp(this, &EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback));
+	}
 }
 
 void TileMapEditorPlugin::_tile_map_layer_changed() {

@@ -34,6 +34,10 @@
 #include "../tile_map_layer.h"
 #include "../tile_map_path_graph.h"
 
+#ifdef TOOLS_ENABLED
+#include "../editor/tiles_editor_plugin.h"
+#endif
+
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -48,6 +52,10 @@
 #include "tests/test_macros.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/multi_node_edit.h"
+#endif
 
 namespace TestTileMapCells {
 
@@ -909,5 +917,23 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-18: a conversion that leaves the range 
 	CHECK(cells->get_path_graph_neighbors() == make_exits(Vector2i(-1, 0), 11));
 	memdelete(level);
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[TileMapCells][Editor] Several selected layers have no Shared Cells field, their other properties stay") {
+	Ref<EditorInspectorPluginTileMapCells> plugin;
+	plugin.instantiate();
+	Ref<MultiNodeEdit> selection;
+	selection.instantiate();
+	REQUIRE(plugin->can_handle(selection.ptr()));
+
+	// "true" keeps the inspector from asking the next plugin, which would add Godot's own field.
+	CHECK(plugin->parse_property(selection.ptr(), Variant::OBJECT, "shared_cells", PROPERTY_HINT_RESOURCE_TYPE, "TileMapCells", PROPERTY_USAGE_DEFAULT));
+	CHECK(plugin->added_editors.is_empty());
+
+	CHECK_FALSE(plugin->parse_property(selection.ptr(), Variant::OBJECT, "tile_set", PROPERTY_HINT_RESOURCE_TYPE, "TileSet", PROPERTY_USAGE_DEFAULT));
+	CHECK_FALSE(plugin->parse_property(selection.ptr(), Variant::BOOL, "enabled", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
+	CHECK(plugin->added_editors.is_empty());
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestTileMapCells
