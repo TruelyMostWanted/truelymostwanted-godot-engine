@@ -1625,6 +1625,8 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-21: 200 sendings per frame h
 		CHECK(debugger.take_records() == "bell: Bird (1 of 1, 1)");
 		next_frame();
 		CHECK(debugger.take_records() == "night: Market Lamp1 (2 of 3, 2)");
+		next_frame(); // Also ends it: all subcases share one scene tree.
+		CHECK(debugger.take_records() == "night: Market Lamp1 Lamp2 (3 of 3, 3)");
 	}
 
 	SUBCASE("The newest one is spread") {
