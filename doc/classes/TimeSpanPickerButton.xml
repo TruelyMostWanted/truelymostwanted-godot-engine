@@ -9,7 +9,7 @@
 		[b]Popup:[/b] it opens below the button, or above it if there is no room. The first visible field gets the focus. If the window is narrower than the fields, they scroll sideways.
 		[b]Keep the duration:[/b] [kbd]Enter[/kbd], [code]ui_accept[/code] of a gamepad or a click outside closes the popup. After a jump to a limit, the first two leave it open once, so the player sees the line with the limit.
 		[b]Take it back:[/b] [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad closes the popup and brings back the duration from before it opened.
-		[b]Gamepad:[/b] in the popup, up and down change the number at once, left and right go to the next field.
+		[b]Gamepad:[/b] in the popup, up and down change the number at once, left and right go to the next field. On the minus button, [code]ui_accept[/code] switches the sign and the popup stays open.
 		[codeblocks]
 		[gdscript]
 		@onready var button = $TimeSpanPickerButton

@@ -525,6 +525,7 @@ void TimeSpanPickerButton::_update_scroll() {
 	const bool narrow = available > 0 && picker->get_combined_minimum_size().width > available;
 	scroll->set_horizontal_scroll_mode(narrow ? ScrollContainer::SCROLL_MODE_SHOW_ALWAYS : ScrollContainer::SCROLL_MODE_DISABLED);
 	scroll->set_custom_minimum_size(Size2(narrow ? available : 0, 0));
+	scroll->set_clip_contents(narrow); // The focus ring of the outer fields reaches into the margin of the popup.
 }
 
 Rect2i TimeSpanPickerButton::_get_popup_rect() const {
@@ -631,11 +632,17 @@ void TimeSpanPickerButton::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseButton> mouse_button = p_event;
 	const Ref<InputEventScreenTouch> touch = p_event;
 	const bool ui_accept = p_event->is_action("ui_accept", true) && !p_event->is_echo();
-	if (p_event->is_pressed() && (mouse_button.is_valid() || touch.is_valid() || ui_accept)) {
+	const bool can_press = mouse_button.is_valid() || touch.is_valid() || ui_accept;
+	if (can_press && p_event->is_pressed()) {
 		popup_was_open = popup && popup->is_visible();
 	}
 
 	Button::gui_input(p_event);
+
+	// Also if the player let go beside the button. The mouse event of a touch may come before the touch itself.
+	if (can_press && !p_event->is_pressed() && p_event->get_device() != InputEvent::DEVICE_ID_EMULATION) {
+		popup_was_open = false;
+	}
 }
 
 void TimeSpanPickerButton::_notification(int p_what) {

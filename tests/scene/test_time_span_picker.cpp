@@ -1429,6 +1429,8 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: look and places as in the m
 	CHECK(test.button->is_pressed());
 	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 138)); // In the middle below the button, without a gap.
 	CHECK(test.get_field(0).line_edit->has_focus());
+	// The focus ring reaches 2 px beyond the field, into the margin of the popup.
+	CHECK_FALSE(Object::cast_to<Control>(test.button->get_picker()->get_parent())->is_clipping_contents());
 
 	test.button->set_max_value(HOURS_2);
 	test.update();
@@ -1458,16 +1460,23 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above 
 	CHECK(test.play("Enter") == "closed");
 
 	test.root->set_size(Size2i(300, 600));
-	test.button->set_position(Point2(40, 100));
+	test.button->set_position(Point2(80, 100)); // In the middle below it, the popup would start at 40.
 	CHECK(test.play("button") == "");
 	const ScrollContainer *scroll = Object::cast_to<ScrollContainer>(test.button->get_picker()->get_parent());
 	REQUIRE(scroll != nullptr);
 	CHECK(test.get_popup_rect().position == Point2i(0, 131));
 	CHECK(test.get_popup_rect().size.width == 300);
 	CHECK(test.get_popup_rect().size.height > 138); // Room for the scroll bar.
+	CHECK(scroll->is_clipping_contents());
 	CHECK(scroll->get_h_scroll() == 0);
 	CHECK(test.play("x") == "");
 	CHECK(scroll->get_h_scroll() > 0);
+	CHECK(test.play("Enter") == "closed");
+
+	test.root->set_size(Size2i(800, 600)); // Wide again.
+	CHECK(test.play("button") == "");
+	CHECK(test.get_popup_rect().size == Size2i(364, 138));
+	CHECK_FALSE(scroll->is_clipping_contents());
 }
 
 TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Enter, A and a click outside keep the duration") {
@@ -1493,6 +1502,25 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Enter, A and a click outsid
 		CHECK(test.play(accept) == "closed");
 		CHECK_FALSE(test.is_open()); // Letting the key go does not open it again.
 	}
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] A press by a shortcut opens the popup after a click that ended beside the button") {
+	TestButton test;
+	CHECK(test.play("button") == "");
+	REQUIRE(test.is_open());
+	const Point2 on_button = test.button->get_screen_position() + test.button->get_size() / 2;
+	SEND_GUI_MOUSE_MOTION_EVENT(on_button, MouseButtonMask::NONE, Key::NONE);
+	SEND_GUI_MOUSE_BUTTON_EVENT(on_button, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2(5, 5), MouseButtonMask::LEFT, Key::NONE);
+	SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(Point2(5, 5), MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+	CHECK(test.play("") == "closed");
+	CHECK_FALSE(test.is_open());
+
+	test.button->press(); // As a shortcut and a screen reader do.
+	test.update();
+	CHECK(test.is_open());
+	CHECK(test.button->is_pressed());
+	CHECK(test.play("Enter") == "closed");
 }
 
 TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: after a jump, Enter and A leave the popup open once") {
