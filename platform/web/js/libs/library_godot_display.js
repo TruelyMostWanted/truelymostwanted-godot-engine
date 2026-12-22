@@ -739,7 +739,11 @@ const GodotDisplay = {
 			report(document.visibilityState === 'hidden');
 		}
 		GodotEventListeners.add(document, 'visibilitychange', check_cb, false);
-		GodotEventListeners.add(window, 'pageshow', check_cb, false);
+		GodotEventListeners.add(window, 'pageshow', function (evt) {
+			if (evt.persisted) { // Also comes at a normal load, that is no return.
+				check_cb();
+			}
+		}, false);
 		GodotEventListeners.add(window, 'pagehide', function () {
 			report(true); // The page may still count as visible here.
 		}, false);
