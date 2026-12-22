@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SceneNotificationServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Gives each notification of your own its own number.
+	</brief_description>
+	<description>
+		A notification is only a number that a node gets in [method Object._notification]. [SceneNotificationServer] gives every name, such as [code]village/night[/code], its own number, so your project and its addons never use the same number for two things. The number is the same in every script and also works with [method Node.propagate_notification] and [method SceneTree.notify_group].
+		Every method can be called from any thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		# village_notifications.gd
+		class_name VillageNotifications
+
+		static var NIGHT := SceneNotificationServer.register_notification(&amp;"village/night")
+		[/gdscript]
+		[csharp]
+		// VillageNotifications.cs
+		using Godot;
+
+		public static class VillageNotifications
+		{
+		    public static readonly int Night = SceneNotificationServer.RegisterNotification(name: "village/night");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_notification_name" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="notification" type="int" />
+			<description>
+				Returns the name of a number, for a log, a save file or a network message. Returns an empty name, without an error, for a number that [method register_notification] did not give out, also for Godot's own numbers.
+			</description>
+		</method>
+		<method name="has_notification" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if [method register_notification] was called with [param name].
+			</description>
+		</method>
+		<method name="register_notification">
+			<return type="int" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the number of [param name]. A new name gets the next free number, a known one the same number as before, so every script may call this method. In an addon, put its name in front, such as [code]weather/rain[/code]. A name cannot be taken back.
+				The number is valid until the game ends and can be another one in the next run. Save and send the name instead.
+				An empty name gives an error and [code]-1[/code].
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="FIRST_NOTIFICATION" value="1000000000">
+			The first number that is given out. Godot's own numbers end at 10000. Do not write numbers from here on by hand.
+		</constant>
+	</constants>
+</class>
