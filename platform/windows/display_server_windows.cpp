@@ -6901,6 +6901,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				}
 #endif
 #endif
+				_send_window_event(window, DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
 			}
 
 			if (!window.minimized && (!(window_pos_params->flags & SWP_NOMOVE) || window_pos_params->flags & SWP_FRAMECHANGED)) {
