@@ -1,0 +1,251 @@
+/**************************************************************************/
+/*  color_token_server.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "color_token_server.h"
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "servers/display/display_server.h"
+
+ColorTokenServer *ColorTokenServer::singleton = nullptr;
+
+ColorTokens::Appearance ColorTokenServer::_find_appearance() const {
+	Mode wanted = mode;
+	if (wanted == MODE_SYSTEM) {
+		const DisplayServer *display_server = DisplayServer::get_singleton();
+		if (display_server && display_server->is_dark_mode_supported()) {
+			wanted = display_server->is_dark_mode() ? MODE_DARK : MODE_LIGHT;
+		} else {
+			wanted = Mode(int(GLOBAL_GET(SETTING_DEFAULT_MODE)));
+		}
+	}
+	return wanted == MODE_LIGHT ? ColorTokens::APPEARANCE_LIGHT : ColorTokens::APPEARANCE_DARK;
+}
+
+bool ColorTokenServer::_has_same_colors(const HashMap<StringName, Color> &p_a, const HashMap<StringName, Color> &p_b) {
+	if (p_a.size() != p_b.size()) {
+		return false;
+	}
+	for (const KeyValue<StringName, Color> &kv : p_a) {
+		const Color *other = p_b.getptr(kv.key);
+		if (!other || *other != kv.value) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void ColorTokenServer::_update_colors() {
+	appearance = _find_appearance();
+
+	const Ref<ColorTokens> common = ColorTokens::create_default();
+	const Ref<ColorTokens> source = tokens.is_valid() ? tokens : common;
+	HashMap<StringName, Color> colors;
+	for (const String &token : source->get_token_names()) {
+		const StringName token_name = token;
+		// An own name with colors for high contrast only has no color in the other looks.
+		if (common->has_token(token_name) || source->has_color(token_name, appearance) || source->has_color(token_name, ColorTokens::APPEARANCE_LIGHT) || source->has_color(token_name, ColorTokens::APPEARANCE_DARK)) {
+			colors.insert(token_name, source->get_color(token_name, appearance));
+		}
+	}
+	for (const String &token : common->get_token_names()) {
+		const StringName token_name = token;
+		if (!colors.has(token_name)) {
+			colors.insert(token_name, source->get_color(token_name, appearance));
+		}
+	}
+
+	if (!change_queued && !_has_same_colors(colors, current_colors)) {
+		previous_colors = current_colors;
+		change_queued = true;
+	}
+	current_colors = colors;
+}
+
+void ColorTokenServer::_load_project_tokens() {
+	const String path = GLOBAL_GET(SETTING_TOKENS);
+	if (path.is_empty()) {
+		return;
+	}
+	Ref<ColorTokens> project_tokens;
+	if (ResourceLoader::exists(path)) { // Loading a missing file would print more errors.
+		project_tokens = ResourceLoader::load(path);
+	}
+	ERR_FAIL_COND_MSG(project_tokens.is_null(), vformat("ColorTokenServer: cannot load \"%s\". The default colors are used.", path));
+	set_tokens(project_tokens);
+}
+
+void ColorTokenServer::set_mode(Mode p_value) {
+	ERR_FAIL_INDEX(p_value, MODE_MAX);
+	if (mode == p_value) {
+		return;
+	}
+	mode = p_value;
+	_update_colors();
+}
+
+void ColorTokenServer::set_tokens(const Ref<ColorTokens> &p_value) {
+	if (tokens == p_value) {
+		return;
+	}
+	const Callable update = callable_mp(this, &ColorTokenServer::_update_colors);
+	if (tokens.is_valid()) {
+		tokens->disconnect_changed(update);
+	}
+	tokens = p_value;
+	if (tokens.is_valid()) {
+		tokens->connect_changed(update);
+	}
+	_update_colors();
+}
+
+Color ColorTokenServer::get_color(const StringName &p_token, const Color &p_default) const {
+	const Color *color = current_colors.getptr(p_token);
+	if (color) {
+		return *color;
+	}
+	// Who passes an own default expects that the name can be missing.
+	if (p_default == Color(1, 0, 1, 1) && !unknown_names.has(p_token)) {
+		unknown_names.insert(p_token);
+		WARN_PRINT(vformat("ColorTokenServer: no token \"%s\". The default color is used.", p_token));
+	}
+	return p_default;
+}
+
+PackedStringArray ColorTokenServer::get_token_names() const {
+	PackedStringArray result;
+	result.reserve(current_colors.size());
+	for (const KeyValue<StringName, Color> &kv : current_colors) {
+		result.push_back(kv.key);
+	}
+	return result;
+}
+
+bool ColorTokenServer::is_dark() const {
+	return appearance == ColorTokens::APPEARANCE_DARK || appearance == ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK;
+}
+
+void ColorTokenServer::add_listener(const Callable &p_callback) {
+	ERR_FAIL_COND(!p_callback.is_valid());
+	ERR_FAIL_COND_MSG(listeners.has(p_callback), "The listener was added already.");
+	listeners.push_back(p_callback);
+}
+
+void ColorTokenServer::remove_listener(const Callable &p_callback) {
+	const int64_t index = listeners.find(p_callback);
+	ERR_FAIL_COND_MSG(index < 0, "There is no such listener.");
+	listeners.remove_at(uint32_t(index)); // Keeps the order.
+}
+
+void ColorTokenServer::start() {
+	set_mode(Mode(int(GLOBAL_GET(SETTING_DEFAULT_MODE))));
+	_load_project_tokens();
+
+	DisplayServer *display_server = DisplayServer::get_singleton();
+	if (display_server) {
+		window_focused = display_server->window_is_focused();
+		// There is only one callback and the editor needs it: there the focus has to do.
+		if (!Engine::get_singleton()->is_editor_hint()) {
+			display_server->set_system_theme_change_callback(callable_mp(this, &ColorTokenServer::_update_colors));
+		}
+	}
+	_update_colors();
+}
+
+bool ColorTokenServer::flush() {
+	const DisplayServer *display_server = DisplayServer::get_singleton();
+	if (display_server) {
+		const bool focused = display_server->window_is_focused();
+		if (focused && !window_focused) {
+			_update_colors();
+		}
+		window_focused = focused;
+	}
+
+	if (!change_queued) {
+		return false;
+	}
+	change_queued = false;
+	const bool is_same = _has_same_colors(current_colors, previous_colors);
+	previous_colors.clear();
+	if (is_same) {
+		return false; // Changed and changed back.
+	}
+
+	const LocalVector<Callable> callbacks(listeners); // A listener may remove itself.
+	for (const Callable &callback : callbacks) {
+		if (callback.is_valid()) {
+			callback.call();
+		}
+	}
+	emit_signal(SNAME("tokens_changed"));
+	return true;
+}
+
+void ColorTokenServer::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_mode", "value"), &ColorTokenServer::set_mode);
+	ClassDB::bind_method(D_METHOD("get_mode"), &ColorTokenServer::get_mode);
+	ClassDB::bind_method(D_METHOD("set_tokens", "value"), &ColorTokenServer::set_tokens);
+	ClassDB::bind_method(D_METHOD("get_tokens"), &ColorTokenServer::get_tokens);
+	ClassDB::bind_method(D_METHOD("get_appearance"), &ColorTokenServer::get_appearance);
+	ClassDB::bind_method(D_METHOD("get_color", "token", "default"), &ColorTokenServer::get_color, DEFVAL(Color(1, 0, 1, 1)));
+	ClassDB::bind_method(D_METHOD("get_token_names"), &ColorTokenServer::get_token_names);
+	ClassDB::bind_method(D_METHOD("is_dark"), &ColorTokenServer::is_dark);
+
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "System,Light,Dark"), "set_mode", "get_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "tokens", PROPERTY_HINT_RESOURCE_TYPE, "ColorTokens"), "set_tokens", "get_tokens");
+
+	ADD_SIGNAL(MethodInfo("tokens_changed"));
+
+	BIND_ENUM_CONSTANT(MODE_SYSTEM);
+	BIND_ENUM_CONSTANT(MODE_LIGHT);
+	BIND_ENUM_CONSTANT(MODE_DARK);
+	BIND_ENUM_CONSTANT(MODE_MAX);
+}
+
+ColorTokenServer::ColorTokenServer() {
+	if (!singleton) {
+		singleton = this;
+	}
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_TOKENS, PROPERTY_HINT_FILE, "*.tres,*.res"), "");
+	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_DEFAULT_MODE, PROPERTY_HINT_ENUM, "System,Light,Dark"), MODE_SYSTEM);
+	_update_colors();
+	change_queued = false; // Nobody knows older colors.
+	previous_colors.clear();
+}
+
+ColorTokenServer::~ColorTokenServer() {
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}

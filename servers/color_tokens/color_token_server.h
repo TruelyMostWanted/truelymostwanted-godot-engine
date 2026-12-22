@@ -1,0 +1,104 @@
+/**************************************************************************/
+/*  color_token_server.h                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/binder_common.h"
+#include "servers/color_tokens/color_tokens.h"
+
+// Knows which look counts now and gives the color of a name (#938). A color is new at once, listeners and the signal
+// follow in flush(), once per frame. Main thread only.
+class ColorTokenServer : public Object {
+	GDCLASS(ColorTokenServer, Object);
+
+public:
+	enum Mode {
+		MODE_SYSTEM,
+		MODE_LIGHT,
+		MODE_DARK,
+		MODE_MAX,
+	};
+
+	static constexpr const char *SETTING_TOKENS = "gui/colors/tokens";
+	static constexpr const char *SETTING_DEFAULT_MODE = "gui/colors/default_mode";
+
+private:
+	static ColorTokenServer *singleton;
+
+	Ref<ColorTokens> tokens;
+	HashMap<StringName, Color> current_colors; // In the order of get_token_names().
+	HashMap<StringName, Color> previous_colors; // Before the first change of this frame.
+	mutable HashSet<StringName> unknown_names; // Already warned about.
+	LocalVector<Callable> listeners;
+	Mode mode = MODE_SYSTEM;
+	ColorTokens::Appearance appearance = ColorTokens::APPEARANCE_DARK;
+	bool change_queued = false;
+	bool window_focused = true;
+
+	ColorTokens::Appearance _find_appearance() const;
+	// Asks for the look again and collects its colors. Queues a change if one is different.
+	void _update_colors();
+	void _load_project_tokens();
+	static bool _has_same_colors(const HashMap<StringName, Color> &p_a, const HashMap<StringName, Color> &p_b);
+
+protected:
+	static void _bind_methods();
+
+public:
+	static ColorTokenServer *get_singleton() { return singleton; }
+
+	void set_mode(Mode p_value);
+	Mode get_mode() const { return mode; }
+	void set_tokens(const Ref<ColorTokens> &p_value);
+	Ref<ColorTokens> get_tokens() const { return tokens; }
+
+	ColorTokens::Appearance get_appearance() const { return appearance; }
+	Color get_color(const StringName &p_token, const Color &p_default = Color(1, 0, 1, 1)) const;
+	PackedStringArray get_token_names() const;
+	bool is_dark() const;
+
+	// C++ only. Called without arguments before `tokens_changed`, in the order in which they were added.
+	void add_listener(const Callable &p_callback);
+	void remove_listener(const Callable &p_callback);
+
+	// Engine hooks, not bound. start(): Main::setup2() reads the project settings and follows the system.
+	void start();
+	// Main::iteration(), before drawing: tells the game about a change. Returns true if a color is different.
+	bool flush();
+
+	ColorTokenServer();
+	~ColorTokenServer();
+};
+
+VARIANT_ENUM_CAST(ColorTokenServer::Mode);
