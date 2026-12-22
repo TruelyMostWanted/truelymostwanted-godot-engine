@@ -44,6 +44,7 @@
 #include "core/variant/variant_parser.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
@@ -3177,7 +3178,7 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 		if (err == OK && res.is_valid()) {
 			err = ResourceSaver::save(res, p_to, ResourceSaver::FLAG_COMPRESS);
 			if (err != OK) {
-				return err;
+				return get_shown_resource_error(err, p_to); // Only shown, by the FileSystem dock.
 			}
 		} else if (err != OK) {
 			// When loading files like text files the error is OK but the resource is still null.

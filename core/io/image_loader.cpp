@@ -92,6 +92,7 @@ Error ImageLoader::load_image(const String &p_file, Ref<Image> p_image, Ref<File
 	}
 
 	String extension = file.get_extension();
+	const uint64_t start = f->get_position();
 
 	for (int i = 0; i < loader.size(); i++) {
 		if (!loader[i]->recognize(extension)) {
@@ -102,8 +103,11 @@ Error ImageLoader::load_image(const String &p_file, Ref<Image> p_image, Ref<File
 			ERR_PRINT(vformat("Error loading image: '%s'.", file));
 		}
 
-		if (err != ERR_FILE_UNRECOGNIZED) {
+		if (err != ERR_FILE_UNRECOGNIZED && err != ERR_TOO_NEW) {
 			return err;
+		}
+		if (err == ERR_TOO_NEW) {
+			f->seek(start); // The loader has read a header, the next one reads it again.
 		}
 	}
 

@@ -80,6 +80,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_log.h"
 #include "editor/editor_main_screen.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/export/dedicated_server_export_plugin.h"
@@ -1858,7 +1859,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 		if (ResourceLoader::is_imported(p_resource->get_path())) {
 			show_warning(vformat(TTR("Cannot save resource at path \"%s\", as it is imported.\nImported resources can't be saved. Instead, modify the source file or change options in the Import dock."), path));
 		} else {
-			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[err])));
+			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[get_shown_resource_error(err, path)])));
 		}
 
 		saving_resources_in_path.erase(p_resource);
@@ -2241,7 +2242,8 @@ void EditorNode::_dialog_display_load_error(String p_file, Error p_error) {
 			case ERR_FILE_NOT_FOUND: {
 				show_warning(vformat(TTR("Missing file '%s' or one of its dependencies."), p_file.get_file()));
 			} break;
-			case ERR_FILE_UNRECOGNIZED: {
+			case ERR_FILE_UNRECOGNIZED:
+			case ERR_TOO_NEW: {
 				show_warning(vformat(TTR("File '%s' is saved in a format that is newer than the formats supported by this version of Godot, so it can't be opened."), p_file.get_file()));
 			} break;
 			default: {
@@ -2972,7 +2974,7 @@ void EditorNode::_dialog_action(String p_file) {
 			config.instantiate();
 			Error err = config->load(EditorSettings::get_singleton()->get_editor_layouts_config());
 
-			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND) {
+			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND || err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE) {
 				config.instantiate();
 			} else if (err != OK) {
 				show_warning(TTR("An error occurred while trying to save the editor layout.\nMake sure the editor's user data path is writable."));

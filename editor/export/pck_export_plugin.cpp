@@ -35,6 +35,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/pck_package_exporter.h"
@@ -185,7 +186,7 @@ void PCKPackageExportDialog::ok_pressed() {
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("Built pack \"%s\" with preset \"%s\"."), target, preset_name), EditorToaster::SEVERITY_INFO);
 		hide();
 	} else {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't build pack \"%s\" (%s). See the Output panel."), target, error_names[err]), EditorToaster::SEVERITY_ERROR);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't build pack \"%s\" (%s). See the Output panel."), target, error_names[get_shown_file_error(err)]), EditorToaster::SEVERITY_ERROR);
 	}
 }
 

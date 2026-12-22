@@ -37,6 +37,7 @@
 #include "core/os/os.h"
 #include "core/version.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/settings/editor_settings.h"
@@ -770,7 +771,7 @@ void ProjectDialog::ok_pressed() {
 			err = dir->copy_dir(".", path, -1, true);
 		}
 		if (err != OK) {
-			dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), err));
+			dialog_error->set_text(vformat(TTR("Couldn't duplicate project (error %d)."), get_shown_file_error(err)));
 			dialog_error->popup_centered();
 			return;
 		}
@@ -782,14 +783,14 @@ void ProjectDialog::ok_pressed() {
 		String project_godot = path.path_join("project.godot");
 		Error err = cfg.load(project_godot);
 		if (err != OK) {
-			dialog_error->set_text(vformat(TTR("Couldn't load project at '%s' (error %d). It may be missing or corrupted."), project_godot, err));
+			dialog_error->set_text(vformat(TTR("Couldn't load project at '%s' (error %d). It may be missing or corrupted."), project_godot, get_shown_file_error(err)));
 			dialog_error->popup_centered();
 			return;
 		}
 		cfg.set_value("application", "config/name", project_name->get_text().strip_edges());
 		err = cfg.save(project_godot);
 		if (err != OK) {
-			dialog_error->set_text(vformat(TTR("Couldn't save project at '%s' (error %d)."), project_godot, err));
+			dialog_error->set_text(vformat(TTR("Couldn't save project at '%s' (error %d)."), project_godot, get_shown_file_error(err)));
 			dialog_error->popup_centered();
 			return;
 		}
