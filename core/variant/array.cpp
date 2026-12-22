@@ -795,6 +795,10 @@ int Array::_insert_sorted(const Variant &p_value, const char *p_method, const Ca
 	return place;
 }
 
+Variant Array::dequeue() {
+	return pop_front();
+}
+
 void Array::heap_push(const Variant &p_value) {
 	_heap_push(p_value, "heap_push");
 }

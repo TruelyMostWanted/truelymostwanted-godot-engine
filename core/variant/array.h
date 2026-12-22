@@ -170,7 +170,7 @@ public:
 	Variant pop_at(int p_pos);
 
 	_FORCE_INLINE_ void enqueue(const Variant &p_value) { push_back(p_value); }
-	_FORCE_INLINE_ Variant dequeue() { return pop_front(); }
+	Variant dequeue();
 
 	void heap_push(const Variant &p_value);
 	void heap_push_custom(const Variant &p_value, const Callable &p_func);
