@@ -48,17 +48,9 @@ String PickerNumberField::_number_to_text(int64_t p_number) {
 // Only digits are a number, also those of the player's language. SpinBox alone would calculate `2*30`.
 bool PickerNumberField::_text_to_number(const String &p_text, int64_t &r_number) const {
 	const String text = TranslationServer::get_singleton()->parse_number(p_text.strip_edges(), _get_locale());
-	if (text.is_empty()) {
-		return false;
-	}
-	for (int i = 0; i < text.length(); i++) {
-		if (!is_digit(text[i])) {
-			return false;
-		}
-	}
 	const String digits = text.lstrip("0");
-	r_number = digits.length() > MAX_DIGITS ? MAX_TYPED_NUMBER : digits.to_int();
-	return true;
+	r_number = digits.length() > 18 ? MAX_TYPED_NUMBER : digits.to_int();
+	return !text.is_empty() && text.lstrip("0123456789").is_empty();
 }
 
 void PickerNumberField::_write_number() {
@@ -120,38 +112,27 @@ bool PickerNumberField::_can_step(int p_direction) const {
 	return editable && (p_direction > 0 ? can_step_up : can_step_down);
 }
 
-void PickerNumberField::_step(int p_direction) {
+void PickerNumberField::_step(int p_direction, bool p_repeat, const StringName &p_action) {
 	_submit_typed_number();
-	if (_can_step(p_direction)) { // The picker may have changed it just now.
-		emit_signal(SNAME("stepped"), p_direction);
-	}
-}
-
-void PickerNumberField::_step_and_repeat(int p_direction, const StringName &p_action) {
-	_submit_typed_number();
-	if (!_can_step(p_direction) || !is_inside_tree()) {
+	if (!_can_step(p_direction)) { // The picker may have changed it just now.
 		return;
 	}
-	// Before the step: the picker may forbid the next one in the middle of the signal, and that stops the timer.
-	repeat_direction = p_direction;
-	repeat_action = p_action;
-	repeat_timer->start(REPEAT_DELAY);
+	if (p_repeat && is_inside_tree()) {
+		// Before the step: the picker may forbid the next one in the middle of the signal, and that stops the timer.
+		repeat_direction = p_direction;
+		repeat_action = p_action;
+		repeat_timer->start(REPEAT_DELAY);
+	}
 	emit_signal(SNAME("stepped"), p_direction);
 }
 
 void PickerNumberField::_stop_repeat() {
-	if (repeat_direction == 0) {
-		return;
-	}
 	repeat_direction = 0;
 	repeat_action = StringName();
 	repeat_timer->stop();
 }
 
 void PickerNumberField::_repeat_timeout() {
-	if (repeat_direction == 0) {
-		return;
-	}
 	if (repeat_timer->get_wait_time() != REPEAT_INTERVAL) {
 		repeat_timer->start(REPEAT_INTERVAL);
 	}
@@ -184,7 +165,7 @@ void PickerNumberField::_arrow_down(int p_direction) {
 		line_edit->clear_pending_select_all_on_focus();
 		callable_mp(this, &PickerNumberField::_deselect_if_idle).call_deferred(); // SpinBox selects all one call later.
 	}
-	_step_and_repeat(p_direction, StringName());
+	_step(p_direction, true);
 }
 
 void PickerNumberField::_arrow_up(int p_direction) {
@@ -283,7 +264,7 @@ void PickerNumberField::_joypad_input(const Ref<InputEvent> &p_event) {
 			line_edit->accept_event();
 			const StringName action = is_up ? SNAME("ui_up") : SNAME("ui_down");
 			if (_is_first_press(p_event, action)) {
-				_step_and_repeat(is_up ? 1 : -1, action);
+				_step(is_up ? 1 : -1, true, action);
 			}
 		}
 	}
@@ -322,7 +303,7 @@ void PickerNumberField::_update_widths() {
 	value->set_custom_minimum_size(Size2(Math::ceil(number_width), 0)); // Its own minimum still counts.
 
 	// A name of up to 5 x the font size widens the field, a longer one is cut at 4.5 x the font size.
-	const String shown_name = unit->atr(unit_name);
+	const String shown_name = unit->atr(unit->get_text());
 	const int unit_font_size = unit->get_theme_font_size(SceneStringName(font_size));
 	const float unit_width = unit->get_theme_font(SceneStringName(font))->get_string_size(shown_name, HORIZONTAL_ALIGNMENT_LEFT, -1, unit_font_size).width;
 	const bool cut = unit_width > unit_font_size * 5;
@@ -373,7 +354,6 @@ void PickerNumberField::_bind_methods() {
 }
 
 void PickerNumberField::set_unit(const String &p_name, const String &p_full_name, const String &p_more_text, const String &p_less_text) {
-	unit_name = p_name;
 	unit_full_name = p_full_name;
 	unit->set_text(p_name);
 	value->set_accessibility_name(p_full_name);

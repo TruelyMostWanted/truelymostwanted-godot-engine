@@ -47,8 +47,7 @@ class PickerNumberField : public VBoxContainer {
 
 	static constexpr double REPEAT_DELAY = 0.6; // As in SpinBox.
 	static constexpr double REPEAT_INTERVAL = 0.075;
-	static constexpr int MAX_DIGITS = 18; // A typed number with more digits becomes MAX_TYPED_NUMBER, so it never overflows.
-	static constexpr int64_t MAX_TYPED_NUMBER = 999999999999999999;
+	static constexpr int64_t MAX_TYPED_NUMBER = 999999999999999999; // 18 digits, so a longer text never overflows.
 
 	Button *up = nullptr;
 	SpinBox *value = nullptr;
@@ -57,9 +56,7 @@ class PickerNumberField : public VBoxContainer {
 	Label *unit = nullptr;
 	Timer *repeat_timer = nullptr;
 
-	String unit_name;
 	String unit_full_name;
-
 	int64_t number = 0;
 	int64_t max_number = 0;
 	bool can_step_up = true;
@@ -84,8 +81,7 @@ class PickerNumberField : public VBoxContainer {
 	void _deselect_if_idle();
 
 	bool _can_step(int p_direction) const;
-	void _step(int p_direction);
-	void _step_and_repeat(int p_direction, const StringName &p_action);
+	void _step(int p_direction, bool p_repeat = false, const StringName &p_action = StringName());
 	void _stop_repeat();
 	void _repeat_timeout();
 	void _update_buttons();
