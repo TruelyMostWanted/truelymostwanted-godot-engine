@@ -3147,6 +3147,50 @@ TEST_CASE("[Parquet][Reader] A column that cannot be read is named (REQ-16)") {
 	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: column \"level\" uses the encoding DELTA_BINARY_PACKED. Name the other columns in ParquetOptions.columns to read them.");
 }
 
+TEST_CASE("[Parquet][Reader] A broken page after a column that cannot be read (REQ-15, REQ-16)") {
+	// `level` has a good page and one with too few values, the encoding of `tags` is not read.
+	LocalVector<uint8_t> bytes = LocalVector<uint8_t>({ 'P', 'A', 'R', '1' });
+	append_page(PageRecipe(0, 0, make_body(make_ints({ 3, 7 }))), bytes);
+	append_page(PageRecipe(0, 0, make_body(make_ints({ 9 }))), bytes);
+	const int64_t tags_place = bytes.size();
+	PageRecipe tags(0, 5, make_body(make_ints({ 1, 2, 3, 4 })));
+	tags.value_count = 4;
+	append_page(tags, bytes);
+	ParquetFooter footer;
+	footer.columns.push_back(ParquetFormat::make_column("level", Variant::INT));
+	footer.columns.push_back(ParquetFormat::make_column("tags", Variant::INT));
+	add_group(footer, 4);
+	add_part(footer, make_part(4, 0, tags_place - 4, 4, ParquetOptions::COMPRESSION_NONE), 16);
+	add_part(footer, make_part(tags_place, 0, int64_t(bytes.size()) - tags_place, 4, ParquetOptions::COMPRESSION_NONE), 16);
+	REQUIRE(ParquetFormat::encode_file_end(footer, bytes) == OK);
+
+	ErrorTexts errors;
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(to_byte_array(bytes));
+	REQUIRE(reader->is_open());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
+	CHECK(reader->get_result()->get_error() == ERR_UNAVAILABLE);
+	CHECK(reader->get_result()->get_error_variable() == "tags");
+
+	// A good page can still be read, and the error stays.
+	CHECK(reader->read_column_values("level", 0, 2) == Variant(PackedInt64Array({ 3, 7 })));
+	CHECK(errors.texts.is_empty());
+	CHECK(reader->get_result()->get_error() == ERR_UNAVAILABLE);
+
+	CHECK(reader->read_column_values("level", 1).get_type() == Variant::NIL);
+	const String printed = errors.take();
+	CHECK(printed.begins_with("Reading Parquet: column \"level\": the page at "));
+	CHECK(printed.ends_with(" has too few bytes for its values."));
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	CHECK(reader->get_result()->get_error_message() == printed);
+	CHECK(reader->get_result()->get_error_line() == 3);
+	CHECK(reader->get_result()->get_error_column() == 1);
+	CHECK(reader->get_result()->get_error_variable() == "level");
+	// Stopped, also for the good page.
+	CHECK(reader->is_eof());
+	CHECK(reader->read_column_values("level", 0, 2).get_type() == Variant::NIL);
+	CHECK(errors.take() == printed);
+}
+
 TEST_CASE("[Parquet][Reader] Wrong arguments change nothing") {
 	const Array drops = make_drops();
 	const Ref<ParquetReader> reader = ParquetReader::open_bytes(write_table(drops, make_writer_options(2)));

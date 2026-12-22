@@ -338,6 +338,10 @@ bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_co
 	}
 	if (read_error != OK) {
 		if (read_error != ERR_UNAVAILABLE) {
+			if (error == ERR_UNAVAILABLE) {
+				// It stopped only `read_record()`; the broken page is the reason why the reader stops now.
+				error = OK;
+			}
 			_fail_column(read_error, p_column, reason, next);
 		}
 		ERR_PRINT(_get_message(_get_column_reason(read_error, p_column, reason)));
