@@ -145,7 +145,7 @@ class AnimatedImagePNGPixelCheck {
 	int64_t row_sizes[PASS_COUNT] = {}; // In bytes, with the filter in front.
 	int64_t row_counts[PASS_COUNT] = {};
 	int pass = 0;
-	int64_t bytes_to_filter = 0; // To the start of the next row, or to the end of the last one.
+	int64_t bytes_to_filter = 0; // To the start of the next row, or to the end of the last one. Negative: more bytes than rows.
 	uint8_t buffer[BUFFER_SIZE];
 
 	void _add_pass(int p_pass, int64_t p_width, int64_t p_height, int p_pixel_bits) {
@@ -160,10 +160,10 @@ class AnimatedImagePNGPixelCheck {
 		}
 	}
 
-	// False: more bytes than the frame has, or a filter that does not exist.
+	// False: a filter that does not exist.
 	bool _check_rows(int64_t p_size) {
-		while (bytes_to_filter < p_size) {
-			if (pass == PASS_COUNT || buffer[bytes_to_filter] > 4) {
+		while (bytes_to_filter < p_size && pass < PASS_COUNT) {
+			if (buffer[bytes_to_filter] > 4) {
 				return false;
 			}
 			bytes_to_filter += row_sizes[pass];
@@ -178,6 +178,7 @@ public:
 	enum Result {
 		RESULT_MORE, // Good so far, the pixels go on in the next chunk.
 		RESULT_COMPLETE,
+		RESULT_COMPLETE_WITH_REST, // All pixels are there, and more behind them.
 		RESULT_BROKEN,
 	};
 
@@ -207,6 +208,20 @@ public:
 		return stream_open;
 	}
 
+	// The unpacked size of the frame. Only right after start().
+	int64_t get_byte_count() const {
+		int64_t byte_count = 0;
+		for (int i = 0; i < PASS_COUNT; i++) {
+			byte_count += row_sizes[i] * row_counts[i];
+		}
+		return byte_count;
+	}
+
+	// How many bytes at the end of the last chunk were not needed.
+	uint32_t get_unused_size() const {
+		return stream.avail_in;
+	}
+
 	// Takes the packed bytes of the next chunk. It stops as soon as there is more than the frame needs.
 	Result add(const uint8_t *p_bytes, uint32_t p_length) {
 		stream.next_in = const_cast<Bytef *>(p_bytes);
@@ -215,14 +230,23 @@ public:
 			stream.next_out = buffer;
 			stream.avail_out = BUFFER_SIZE;
 			const int result = inflate(&stream, Z_NO_FLUSH);
+			if (!_check_rows(int64_t(BUFFER_SIZE) - stream.avail_out)) {
+				return RESULT_BROKEN;
+			}
+			if (bytes_to_filter < 0) {
+				return RESULT_COMPLETE_WITH_REST;
+			}
 			if (result == Z_BUF_ERROR) {
 				return RESULT_MORE; // Nothing left to unpack in this chunk.
 			}
-			if ((result != Z_OK && result != Z_STREAM_END) || !_check_rows(int64_t(BUFFER_SIZE) - stream.avail_out)) {
-				return RESULT_BROKEN;
-			}
 			if (result == Z_STREAM_END) {
-				return pass == PASS_COUNT && bytes_to_filter == 0 && stream.avail_in == 0 ? RESULT_COMPLETE : RESULT_BROKEN;
+				if (pass < PASS_COUNT || bytes_to_filter > 0) {
+					return RESULT_BROKEN;
+				}
+				return stream.avail_in == 0 ? RESULT_COMPLETE : RESULT_COMPLETE_WITH_REST;
+			}
+			if (result != Z_OK) {
+				return RESULT_BROKEN;
 			}
 		} while (stream.avail_in > 0 || stream.avail_out == 0);
 		return RESULT_MORE;
@@ -238,6 +262,45 @@ public:
 		}
 	}
 };
+
+// Replaces the pixel chunks from `p_position` to the end by one that holds exactly `p_byte_count` unpacked bytes.
+// libpng prints a warning for everything behind the pixels, each time a frame is read.
+static Error _png_repack_pixels(Vector<uint8_t> &r_png, int64_t p_position, int64_t p_byte_count) {
+	Vector<uint8_t> packed;
+	AnimatedImagePNGChunk chunk;
+	int64_t position = p_position;
+	while (_png_read_chunk_start(r_png.ptr(), r_png.size(), position, chunk)) {
+		const int64_t packed_size = packed.size();
+		if (packed.resize(packed_size + chunk.length) != OK) {
+			return ERR_OUT_OF_MEMORY;
+		}
+		if (chunk.length > 0) {
+			memcpy(packed.ptrw() + packed_size, chunk.bytes, chunk.length);
+		}
+		position = chunk.end;
+	}
+
+	Vector<uint8_t> rows;
+	if (rows.resize(p_byte_count) != OK) {
+		return ERR_OUT_OF_MEMORY;
+	}
+	// It reports an error when there is more than fits. Only the number of bytes counts here.
+	uLongf row_bytes = uLongf(p_byte_count);
+	uncompress(rows.ptrw(), &row_bytes, packed.ptr(), uLong(packed.size()));
+	if (int64_t(row_bytes) != p_byte_count) {
+		return ERR_FILE_CORRUPT;
+	}
+
+	uLongf packed_size = compressBound(uLong(p_byte_count));
+	if (packed.resize(int64_t(packed_size)) != OK || compress2(packed.ptrw(), &packed_size, rows.ptr(), uLong(p_byte_count), Z_NO_COMPRESSION) != Z_OK) {
+		return ERR_OUT_OF_MEMORY;
+	}
+	const Error error = r_png.resize(p_position);
+	if (error != OK) {
+		return error;
+	}
+	return _png_append_chunk(r_png, PNG_CHUNK_DATA, packed.ptr(), uint32_t(packed_size));
+}
 
 // Copies the chunks in front of the pixels that change the colors. libpng prints a warning for every wrong one,
 // each time a frame is read, and goes on without it. So wrong ones are left out here.
@@ -481,8 +544,13 @@ Error AnimatedImagePNGReader::read_frames(const PackedByteArray &p_data, LocalVe
 			if (result == AnimatedImagePNGPixelCheck::RESULT_BROKEN) {
 				break;
 			}
-			if (result == AnimatedImagePNGPixelCheck::RESULT_COMPLETE) {
-				frame.byte_size = uint32_t(chunk.end - frame.position);
+			if (result != AnimatedImagePNGPixelCheck::RESULT_MORE) {
+				int64_t frame_end = chunk.end;
+				if (result == AnimatedImagePNGPixelCheck::RESULT_COMPLETE_WITH_REST) {
+					// An end inside the chunk tells read_frame_pixels() to leave out the rest. 4 is the checksum.
+					frame_end -= 4 + int64_t(pixels.get_unused_size());
+				}
+				frame.byte_size = uint32_t(frame_end - frame.position);
 				r_frames.push_back(frame);
 				if (r_frames.size() == frame_count) {
 					return OK;
@@ -533,11 +601,18 @@ Error AnimatedImagePNGReader::read_frame_pixels(const PackedByteArray &p_data, c
 		error = _png_append_color_chunks(data, p_data.size(), header, chunk.end, png);
 	}
 
+	const int64_t pixels_position = png.size();
 	bool has_pixels = false;
+	bool has_rest = false; // The frame ends inside its last chunk: there is more behind the pixels.
 	int64_t position = p_frame.position;
 	while (error == OK && position < end) {
-		if (!_png_read_chunk_start(data, end, position, chunk) || chunk.end > end) {
+		if (!_png_read_chunk_start(data, end, position, chunk) || chunk.end > p_data.size()) {
 			return ERR_FILE_CORRUPT;
+		}
+		position = chunk.end;
+		if (chunk.end > end) {
+			has_rest = true;
+			chunk.length = uint32_t(MIN(int64_t(chunk.length), end - (chunk.bytes - data)));
 		}
 		if (chunk.type == PNG_CHUNK_FRAME_CONTROL && chunk.length == PNG_FRAME_CONTROL_LENGTH) {
 			AnimatedImageFrame stored_frame;
@@ -552,13 +627,22 @@ Error AnimatedImagePNGReader::read_frame_pixels(const PackedByteArray &p_data, c
 			error = _png_append_chunk(png, PNG_CHUNK_DATA, chunk.bytes + PNG_SEQUENCE_LENGTH, chunk.length - PNG_SEQUENCE_LENGTH);
 			has_pixels = true;
 		}
-		position = chunk.end;
 	}
 	if (error != OK) {
 		return error;
 	}
 	if (!has_pixels || stored_rect != p_frame.rect) {
 		return ERR_FILE_CORRUPT;
+	}
+	if (has_rest) {
+		AnimatedImagePNGPixelCheck pixels;
+		if (!pixels.start(header, size)) {
+			return ERR_OUT_OF_MEMORY;
+		}
+		error = _png_repack_pixels(png, pixels_position, pixels.get_byte_count());
+		if (error != OK) {
+			return error;
+		}
 	}
 	error = _png_append_chunk(png, PNG_CHUNK_END, nullptr, 0);
 	if (error != OK) {

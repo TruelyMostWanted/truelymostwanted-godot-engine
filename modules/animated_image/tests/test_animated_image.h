@@ -1465,17 +1465,13 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17, REQ-18: Pixels that cannot be unpacked")
 	const PackedByteArray good = png_pack_colors(1, { GREEN });
 	PackedByteArray wrong_pixel = good;
 	wrong_pixel.set(8, uint8_t(~wrong_pixel[8])); // Only the checksum of the packed pixels shows it.
-	PackedByteArray one_byte_more = good;
-	one_byte_more.push_back(0);
 
 	const PackedByteArray broken_pixels[] = {
 		PackedByteArray(),
 		{ 1, 2, 3, 4 },
 		good.slice(0, good.size() - 1), // Cut off.
 		wrong_pixel,
-		one_byte_more,
 		png_pack({ 0, 0, 255, 0 }), // One byte is missing.
-		png_pack({ 0, 0, 255, 0, 255, 0 }), // One byte too much.
 		png_pack({ 5, 0, 255, 0, 255 }), // A filter that does not exist.
 	};
 	const Rect2i pixel(0, 0, 1, 1);
@@ -1513,6 +1509,66 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17, REQ-18: Pixels that cannot be unpacked")
 	// An interlaced picture without its last row.
 	const PackedByteArray rows = { 0, 10, 0, 30, 0, 70, 90, 0, 20, 0, 80 };
 	CHECK(PNGResult(gif_join({ png_header(3, 3, 0, 8, true), png_chunk("IDAT", png_pack(rows)), png_end() })).error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[AnimatedImage][PNG] REQ-5, REQ-18: More than the pixels of a frame") {
+	// The picture has one green RGBA pixel, and something behind it that is left out without a message.
+	PackedByteArray bytes_behind = png_pack_colors(1, { GREEN });
+	bytes_behind.append_array({ 1, 2, 3 });
+	const PackedByteArray too_much = png_pack({ 0, 0, 255, 0, 255, 0, 7, 7, 7, 7 }); // A second row.
+
+	struct Sample {
+		PackedByteArray first; // The packed pixels in one or two chunks.
+		PackedByteArray second;
+	};
+	const Sample samples[] = {
+		{ bytes_behind, PackedByteArray() },
+		{ png_pack({ 0, 0, 255, 0, 255, 0 }), PackedByteArray() }, // One byte too much.
+		{ too_much, PackedByteArray() },
+		{ too_much.slice(0, 9), too_much.slice(9) }, // The pixel goes on in the second chunk.
+		{ too_much.slice(0, 12), too_much.slice(12) }, // Only the rest is in the second chunk.
+		{ too_much.slice(0, 14), too_much.slice(14) }, // The rest begins in the first chunk.
+	};
+	const Rect2i pixel(0, 0, 1, 1);
+	for (const Sample &sample : samples) {
+		Vector<PackedByteArray> still = { png_header(1, 1), png_chunk("IDAT", sample.first) };
+		Vector<PackedByteArray> first = { png_header(1, 1), png_animation(2), png_control(0, pixel), png_chunk("IDAT", sample.first) };
+		Vector<PackedByteArray> later = { png_header(1, 1), png_animation(3), png_control(0, pixel), png_data(1, { RED }), png_control(1, pixel), png_frame_bytes(2, sample.first) };
+		uint32_t sequence = 3;
+		if (!sample.second.is_empty()) {
+			still.push_back(png_chunk("IDAT", sample.second));
+			first.push_back(png_chunk("IDAT", sample.second));
+			later.push_back(png_frame_bytes(sequence++, sample.second));
+		}
+		first.append_array({ png_control(1, pixel), png_frame_data(2, 1, { BLUE }), png_end() });
+		later.append_array({ png_control(sequence, pixel), png_frame_data(sequence + 1, 1, { BLUE }), png_end() });
+		still.push_back(png_end());
+
+		struct Expected {
+			PackedByteArray data;
+			Vector<uint32_t> colors;
+		};
+		const Expected pictures[] = {
+			{ gif_join(still), { GREEN } },
+			{ gif_join(first), { GREEN, BLUE } },
+			{ gif_join(later), { RED, GREEN, BLUE } },
+		};
+		for (const Expected &picture : pictures) {
+			MessageRecorder messages;
+			const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(picture.data);
+			REQUIRE(animated_image.is_valid());
+			REQUIRE(animated_image->get_frame_count() == picture.colors.size());
+			AnimatedImage::Cursor cursor;
+			for (int play = 0; play < 3; play++) {
+				for (const uint32_t color : picture.colors) {
+					REQUIRE(animated_image->read_next_frame(cursor) == OK);
+					CHECK(gif_get_pixel(cursor.canvas->get_data(), 0) == color);
+				}
+			}
+			CHECK(messages.errors.is_empty());
+			CHECK(messages.warnings.is_empty());
+		}
+	}
 }
 
 TEST_CASE("[AnimatedImage][PNG] REQ-17: Broken palettes") {
