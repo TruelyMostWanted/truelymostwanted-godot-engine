@@ -68,6 +68,7 @@ private:
 	Ref<RefCounted> waiting_state; // Without it, a waiting test never ends.
 	uint64_t started_usec = 0;
 	uint64_t last_frame_usec = 0;
+	uint64_t last_break_usec = 0;
 	uint64_t waited_usec = 0;
 
 	// Errors and the end of a test may come from any thread.
