@@ -43,6 +43,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -1090,6 +1091,14 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: rules the list cannot show survive a 
 	CHECK(message.contains("duplicate column name"));
 	CHECK(table.columns[1].name == "price");
 
+	// The table has no name yet while its columns are edited.
+	table.name = String();
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::rename_column(table, 1, "worth", message) == OK, message);
+	CHECK(table.name.is_empty());
+	CHECK(table.columns[1].extra_sql == "CHECK (worth >= 0)");
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::rename_table(table, "swords", message) == OK, message);
+	CHECK(table.name == "swords");
+
 	// A foreign key without a target yet stays one.
 	table.columns.write[1].key = SQLiteDatabaseDockSchema::Key::FOREIGN;
 	CHECK(SQLiteDatabaseDockSchema::rename_column(table, 1, "cost", message) == OK);
@@ -1188,35 +1197,32 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: no target is an error, a missing one 
 }
 
 TEST_CASE("[SQLiteDatabaseDock] New Table: the columns of a class, with and without inherited ones (REQ-7, REQ-9, #1627)") {
-	const Ref<Script> root = Object::cast_to<Script>(ClassDB::instantiate("GDScript"));
-	if (root.is_null()) {
+	const Ref<Script> any = Object::cast_to<Script>(ClassDB::instantiate("GDScript"));
+	if (any.is_null()) {
 		return; // Built without GDScript.
 	}
-	ScriptLanguage *language = root->get_language();
-	language->init();
-	root->set_source_code(R"(extends RefCounted
-class BaseItem extends Resource:
-	@export var id: int
-	@export var name: String
-class Weapon extends BaseItem:
-	@export var weight: float
-class Sword extends Weapon:
-	enum Kind { BLADE, AXE }
-	@export var shop_id: int
-	@export var kind: Kind
-	@export var sharp: bool
-	@export var pos: Vector2
-class Plain extends Sword:
-	pass
-)");
-	ERR_PRINT_OFF;
-	const Error reloaded = root->reload();
-	ERR_PRINT_ON;
-	REQUIRE(reloaded == OK);
-	HashMap<StringName, Variant> constants;
-	root->get_constants(&constants);
-	const Ref<Script> sword = constants["Sword"];
-	REQUIRE(sword.is_valid());
+	any->get_language()->init();
+	// Files, as in the editor: the placeholder of an inner class has no properties.
+	const String folder = "user://dock_class_columns";
+	DirAccess::make_dir_recursive_absolute(folder);
+	const char *sources[][2] = {
+		{ "base_item", "extends Resource\n@export_group(\"Stats\")\n@export var id: int\n@export var name: String\n" },
+		{ "weapon", "extends \"base_item.gd\"\n@export var weight: float\n" },
+		{ "sword", "extends \"weapon.gd\"\nenum Kind { BLADE, AXE }\n@export var shop_id: int\n@export var kind: Kind\n@export var sharp: bool\n@export var pos: Vector2\n" },
+		{ "plain", "extends \"sword.gd\"\n" },
+		{ "grouped", "extends \"base_item.gd\"\n@export var stats: int\n@export var resource: String\n" },
+	};
+	HashMap<String, Ref<Script>> scripts;
+	for (const char *const(&source)[2] : sources) {
+		const Ref<FileAccess> file = FileAccess::open(folder.path_join(source[0]) + ".gd", FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(source[1]);
+	}
+	for (const char *const(&source)[2] : sources) {
+		scripts[source[0]] = ResourceLoader::load(folder.path_join(source[0]) + ".gd");
+		REQUIRE_MESSAGE(scripts[source[0]].is_valid(), source[0]);
+	}
+	const Ref<Script> sword = scripts["sword"];
 
 	auto describe = [](const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
 		PackedStringArray list;
@@ -1237,6 +1243,23 @@ class Plain extends Sword:
 	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(sword, true, columns, left_out, message) == OK, message);
 	CHECK(describe(columns) == "id INTEGER key not null, kind TEXT enum, name TEXT, pos.x REAL vector2, pos.y REAL vector2, sharp INTEGER bool, shop_id INTEGER, weight REAL");
 	CHECK(left_out.is_empty());
+
+	// The editor has no real instances of a script that is no @tool.
+	const bool editor_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	ScriptServer::set_scripting_enabled(false);
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> editor_columns;
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(sword, true, editor_columns, left_out, message) == OK, message);
+	CHECK(describe(editor_columns) == describe(columns));
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(sword, false, editor_columns, left_out, message) == OK, message);
+	ScriptServer::set_scripting_enabled(true);
+	Engine::get_singleton()->set_editor_hint(editor_hint);
+	CHECK(describe(editor_columns) == "kind TEXT enum, pos.x REAL vector2, pos.y REAL vector2, sharp INTEGER bool, shop_id INTEGER");
+	CHECK(left_out.size() == 3);
+
+	// A group of a base class with the name of an own property hides nothing.
+	CHECK_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns(scripts["grouped"], false, editor_columns, left_out, message) == OK, message);
+	CHECK(describe(editor_columns) == "resource TEXT, stats INTEGER");
 
 	// An object saves into the unchanged table: no error, no added column, no warning.
 	SQLiteDatabaseDockSchema::TableSpec table;
@@ -1266,8 +1289,8 @@ class Plain extends Sword:
 	database->close();
 
 	// A class without own properties is not the same as all of them.
-	CHECK(SQLiteDatabaseDockSchema::get_class_columns(constants["Plain"], false, columns, left_out, message) != OK);
-	CHECK(message.contains("has no properties of its own."));
+	CHECK(SQLiteDatabaseDockSchema::get_class_columns(scripts["plain"], false, columns, left_out, message) != OK);
+	CHECK(message == "plain has no properties of its own.");
 
 	// A native class by its name.
 	CHECK_MESSAGE(SQLiteDatabaseDockSchema::get_class_columns("Gradient", true, columns, left_out, message) == OK, message);
@@ -1276,6 +1299,10 @@ class Plain extends Sword:
 	CHECK(SQLiteDatabaseDockSchema::get_class_columns("NoSuchClass", true, columns, left_out, message) != OK);
 	ERR_PRINT_ON;
 	CHECK_FALSE(message.is_empty());
+	for (const char *const(&source)[2] : sources) {
+		DirAccess::remove_absolute(folder.path_join(source[0]) + ".gd");
+	}
+	DirAccess::remove_absolute(folder);
 }
 
 } // namespace TestSQLiteDatabaseDock

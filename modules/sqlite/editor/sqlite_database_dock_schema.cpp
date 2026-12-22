@@ -673,7 +673,9 @@ static HashSet<String> _dock_schema_inherited_names(const Ref<Script> &p_script,
 	}
 	HashSet<String> names;
 	for (const PropertyInfo &property : properties) {
-		names.insert(String(property.name).to_snake_case());
+		if (property.usage & PROPERTY_USAGE_STORAGE) { // No group or category.
+			names.insert(String(property.name).to_snake_case());
+		}
 	}
 	return names;
 }
