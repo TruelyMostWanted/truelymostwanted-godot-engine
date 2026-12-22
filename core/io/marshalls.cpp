@@ -89,6 +89,21 @@ enum ContainerTypeKind {
 #define GET_CONTAINER_TYPE_KIND(m_header, m_field) \
 	((ContainerTypeKind)(((m_header) & HEADER_DATA_FIELD_##m_field##_MASK) >> HEADER_DATA_FIELD_##m_field##_SHIFT))
 
+// `TimeSpan` has a fixed number in saved data. `Variant::TIME_SPAN` itself moves up when Godot adds a type.
+static constexpr uint32_t STORED_TYPE_TIME_SPAN = 128;
+
+static uint32_t _type_to_stored(Variant::Type p_type) {
+	return p_type == Variant::TIME_SPAN ? STORED_TYPE_TIME_SPAN : uint32_t(p_type);
+}
+
+// Returns `VARIANT_MAX` for an unknown number.
+static Variant::Type _stored_to_type(uint32_t p_stored) {
+	if (p_stored == STORED_TYPE_TIME_SPAN) {
+		return Variant::TIME_SPAN;
+	}
+	return p_stored < uint32_t(Variant::TIME_SPAN) ? Variant::Type(p_stored) : Variant::VARIANT_MAX;
+}
+
 static Error _decode_string(const uint8_t *&p_buffer, int &r_left, int *r_len, String &r_string) {
 	ERR_FAIL_COND_V(r_left < 4, ERR_INVALID_DATA);
 
@@ -132,15 +147,15 @@ static Error _decode_container_type(const uint8_t *&p_buffer, int &r_left, int *
 		case CONTAINER_TYPE_KIND_BUILTIN: {
 			ERR_FAIL_COND_V(r_left < 4, ERR_INVALID_DATA);
 
-			int32_t bt = decode_uint32(p_buffer);
+			const Variant::Type type = _stored_to_type(decode_uint32(p_buffer));
 			p_buffer += 4;
 			r_left -= 4;
 			if (r_len) {
 				(*r_len) += 4;
 			}
 
-			ERR_FAIL_INDEX_V(bt, Variant::VARIANT_MAX, ERR_INVALID_DATA);
-			r_type.variant_type = (Variant::Type)bt;
+			ERR_FAIL_COND_V(type == Variant::VARIANT_MAX, ERR_INVALID_DATA);
+			r_type.variant_type = type;
 			if (!p_allow_objects && r_type.variant_type == Variant::OBJECT) {
 				r_type.class_name = EncodedObjectAsID::get_class_static();
 			}
@@ -186,7 +201,8 @@ Error decode_variant(Variant &r_variant, const uint8_t *p_buffer, int p_len, int
 
 	uint32_t header = decode_uint32(buf);
 
-	ERR_FAIL_COND_V((header & HEADER_TYPE_MASK) >= Variant::VARIANT_MAX, ERR_INVALID_DATA);
+	const Variant::Type variant_type = _stored_to_type(header & HEADER_TYPE_MASK);
+	ERR_FAIL_COND_V(variant_type == Variant::VARIANT_MAX, ERR_INVALID_DATA);
 
 	buf += 4;
 	len -= 4;
@@ -197,7 +213,7 @@ Error decode_variant(Variant &r_variant, const uint8_t *p_buffer, int p_len, int
 	// NOTE: We cannot use `sizeof(real_t)` for decoding, in case a different size is encoded.
 	// Decoding math types always checks for the encoded size, while encoding always uses compilation setting.
 	// This does lead to some code duplication for decoding, but compatibility is the priority.
-	switch (header & HEADER_TYPE_MASK) {
+	switch (variant_type) {
 		case Variant::NIL: {
 			r_variant = Variant();
 		} break;
@@ -1256,6 +1272,13 @@ Error decode_variant(Variant &r_variant, const uint8_t *p_buffer, int p_len, int
 			r_variant = varray;
 
 		} break;
+		case Variant::TIME_SPAN: {
+			ERR_FAIL_COND_V(len < 8, ERR_INVALID_DATA);
+			r_variant = TimeSpan::from_microseconds(int64_t(decode_uint64(buf)));
+			if (r_len) {
+				(*r_len) += 8;
+			}
+		} break;
 		default: {
 			ERR_FAIL_V(ERR_BUG);
 		}
@@ -1311,7 +1334,7 @@ static Error _encode_container_type(const ContainerType &p_type, uint8_t *&p_buf
 		} else {
 			// No need to check `p_full_objects` since `class_name` should be non-empty for `builtin_type == Variant::OBJECT`.
 			if (p_buffer) {
-				encode_uint32(p_type.variant_type, p_buffer);
+				encode_uint32(_type_to_stored(p_type.variant_type), p_buffer);
 				p_buffer += 4;
 			}
 			r_len += 4;
@@ -1326,7 +1349,7 @@ Error encode_variant(const Variant &p_variant, uint8_t *p_buffer, int &r_len, bo
 
 	r_len = 0;
 
-	uint32_t header = p_variant.get_type();
+	uint32_t header = _type_to_stored(p_variant.get_type());
 
 	switch (p_variant.get_type()) {
 		case Variant::INT: {
@@ -2077,6 +2100,14 @@ Error encode_variant(const Variant &p_variant, uint8_t *p_buffer, int &r_len, bo
 			}
 
 			r_len += sizeof(real_t) * 4 * len;
+
+		} break;
+		case Variant::TIME_SPAN: {
+			if (buf) {
+				encode_uint64(uint64_t(p_variant.operator TimeSpan().total_microseconds), buf);
+			}
+
+			r_len += 8;
 
 		} break;
 		default: {

@@ -335,6 +335,19 @@ TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is dec
 	CHECK(SQLiteSerializer::get_declared_type(Variant::INT, DataLayoutColumn::KIND_ENUM, false, settings) == "INTEGER enum");
 }
 
+TEST_CASE("[SQLiteDatabase][TimeSpan] The declared type of a column reads back as TimeSpan") {
+	const String declared = SQLiteSerializer::get_declared_type(Variant::TIME_SPAN, DataLayoutColumn::KIND_NONE, false, DataMapper::Settings());
+	CHECK(declared == "TEXT time_span");
+	for (const String &text : { declared, String("TimeSpan") }) {
+		INFO(text);
+		Variant::Type type = Variant::NIL;
+		DataLayoutColumn::ColumnKind kind = DataLayoutColumn::KIND_ENUM;
+		SQLiteDatabase::declared_type_to_value_type(text, type, kind);
+		CHECK(type == Variant::TIME_SPAN);
+		CHECK(kind == DataLayoutColumn::KIND_NONE);
+	}
+}
+
 TEST_CASE("[SQLiteSerializer] A typed array round-trips without a type marker") {
 	Ref<SQLiteDatabase> db = _open("sqlite_module_round_trip.db");
 	REQUIRE(SQLiteSerializer::serialize_to_table(db, "items", _items(), _keyed("id")) == OK);
