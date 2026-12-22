@@ -365,7 +365,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 	int label_width = font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
 	// What the box behind the label is wider than its text needs.
 	const int label_extra = MAX(0, label_box_min_width - int(sb->get_offset().x * 2 + label_width));
-	int number_width = size.width - sb->get_minimum_size().width - label_width - label_extra - sep;
+	// The label stays centered in its box, and the number keeps its distance.
+	const int label_shift = label_box_inset / 2;
+	int number_width = size.width - sb->get_minimum_size().width - label_width - label_extra - label_shift - sep;
 
 	String numstr = get_text_value();
 
@@ -380,10 +382,11 @@ void EditorSpinSlider::_draw_spin_slider() {
 	Color lc = read_only ? theme_cache.read_only_label_color : theme_cache.label_color;
 
 	if (flat && !label.is_empty()) {
+		const Vector2 label_box_size(sb->get_offset().x * 2 + label_width + label_extra - label_box_inset, size.height - label_box_inset * 2);
 		if (rtl) {
-			draw_style_box(theme_cache.label_bg, Rect2(Vector2(size.width - (sb->get_offset().x * 2 + label_width + label_extra), 0), Vector2(sb->get_offset().x * 2 + label_width + label_extra, size.height)));
+			draw_style_box(theme_cache.label_bg, Rect2(Vector2(size.width - label_box_inset - label_box_size.width, label_box_inset), label_box_size));
 		} else {
-			draw_style_box(theme_cache.label_bg, Rect2(Vector2(), Vector2(sb->get_offset().x * 2 + label_width + label_extra, size.height)));
+			draw_style_box(theme_cache.label_bg, Rect2(Vector2(label_box_inset, label_box_inset), label_box_size));
 		}
 	}
 
@@ -394,9 +397,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 	}
 
 	if (rtl) {
-		draw_string(font, Vector2(Math::round(size.width - sb->get_offset().x - label_width - label_extra / 2), vofs), label, HORIZONTAL_ALIGNMENT_RIGHT, -1, font_size, lc * Color(1, 1, 1, 0.5));
+		draw_string(font, Vector2(Math::round(size.width - sb->get_offset().x - label_width - label_extra / 2 - label_shift), vofs), label, HORIZONTAL_ALIGNMENT_RIGHT, -1, font_size, lc * Color(1, 1, 1, 0.5));
 	} else {
-		draw_string(font, Vector2(Math::round(sb->get_offset().x + label_extra / 2), vofs), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, lc * Color(1, 1, 1, 0.5));
+		draw_string(font, Vector2(Math::round(sb->get_offset().x + label_extra / 2 + label_shift), vofs), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, lc * Color(1, 1, 1, 0.5));
 	}
 
 	if (typing) {
@@ -407,7 +410,7 @@ void EditorSpinSlider::_draw_spin_slider() {
 	RID num_rid = TS->create_shaped_text();
 	TS->shaped_text_add_string(num_rid, numstr + U"\u2009" + suffix, font->get_rids(), font_size, font->get_opentype_features());
 
-	float text_start = rtl ? Math::round(sb->get_offset().x) : Math::round(sb->get_offset().x + label_width + label_extra + sep);
+	float text_start = rtl ? Math::round(sb->get_offset().x) : Math::round(sb->get_offset().x + label_width + label_extra + label_shift + sep);
 	Vector2 text_ofs = rtl ? Vector2(text_start + (number_width - TS->shaped_text_get_width(num_rid)), vofs) : Vector2(text_start, vofs);
 	int v_size = TS->shaped_text_get_glyph_count(num_rid);
 	const Glyph *glyphs = TS->shaped_text_get_glyphs(num_rid);
@@ -621,6 +624,15 @@ void EditorSpinSlider::set_label_box_min_width(int p_width) {
 
 int EditorSpinSlider::get_label_box_min_width() const {
 	return label_box_min_width;
+}
+
+void EditorSpinSlider::set_label_box_inset(int p_inset) {
+	label_box_inset = p_inset;
+	queue_redraw();
+}
+
+int EditorSpinSlider::get_label_box_inset() const {
+	return label_box_inset;
 }
 
 void EditorSpinSlider::set_label_visible_while_typing(bool p_visible) {

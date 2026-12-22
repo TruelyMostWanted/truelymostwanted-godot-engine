@@ -2301,6 +2301,8 @@ void EditorPropertyTimeSpan::_update_colors() {
 	Ref<StyleBoxFlat> label_box = get_theme_stylebox(SNAME("label_bg"), SNAME("EditorSpinSlider"));
 	if (!EditorThemeManager::is_dark_theme() || field.is_null() || label_box.is_null()) {
 		for (EditorSpinSlider *part : spin) {
+			part->set_label_box_inset(0);
+			part->set_label_box_min_width(below_each_other ? 36 * EDSCALE : 0);
 			part->remove_theme_style_override("label_bg");
 			part->remove_theme_color_override("label_color");
 			part->remove_theme_color_override("read_only_label_color");
@@ -2317,6 +2319,14 @@ void EditorPropertyTimeSpan::_update_colors() {
 	theme_cache.child_background = field;
 	label_box = label_box->duplicate();
 	label_box->set_bg_color(Color::hex(0x161616ff));
+	// Smaller than the field and only rounded at its outer side.
+	const int inset = 2 * EDSCALE;
+	const int corner_radius = MAX(0, label_box->get_corner_radius(CORNER_TOP_LEFT) - int(EDSCALE));
+	const bool rtl = is_layout_rtl();
+	label_box->set_corner_radius(CORNER_TOP_LEFT, rtl ? 0 : corner_radius);
+	label_box->set_corner_radius(CORNER_BOTTOM_LEFT, rtl ? 0 : corner_radius);
+	label_box->set_corner_radius(CORNER_TOP_RIGHT, rtl ? corner_radius : 0);
+	label_box->set_corner_radius(CORNER_BOTTOM_RIGHT, rtl ? corner_radius : 0);
 
 	// The spin slider draws its label with half the alpha.
 	Color label_color = Color::hex(0x8d8d8dff);
@@ -2324,6 +2334,8 @@ void EditorPropertyTimeSpan::_update_colors() {
 	Color read_only_label_color = Color::hex(0x575757ff);
 	read_only_label_color.a = 2.0;
 	for (EditorSpinSlider *part : spin) {
+		part->set_label_box_inset(inset);
+		part->set_label_box_min_width(below_each_other ? 36 * EDSCALE + inset : 0);
 		part->add_theme_style_override("label_bg", label_box);
 		part->add_theme_color_override("label_color", label_color);
 		part->add_theme_color_override("read_only_label_color", read_only_label_color);
@@ -2349,8 +2361,12 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 			for (EditorSpinSlider *part : spin) {
 				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
 				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
-				part->add_theme_constant_override("line_edit_margin", box_width + 4 * EDSCALE);
+				part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
 			}
+		} break;
+
+		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
+			_update_colors();
 		} break;
 
 		case NOTIFICATION_SORT_CHILDREN: {
@@ -2401,8 +2417,6 @@ EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
 		spin[i]->set_deferred_drag_mode_enabled(true);
 		if (horizontal) {
 			spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
-		} else {
-			spin[i]->set_label_box_min_width(36 * EDSCALE);
 		}
 		bc->add_child(spin[i]);
 		add_focusable(spin[i]);
