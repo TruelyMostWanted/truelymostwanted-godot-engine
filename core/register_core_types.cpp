@@ -554,6 +554,7 @@ void register_core_settings() {
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();
 	CallableServer::register_settings();
+	EventServer::register_settings();
 	CommandServer::register_settings();
 	LocalizationServer::register_settings();
 }
