@@ -32,7 +32,12 @@
 
 TEST_FORCE_LINK(test_os)
 
+#include "core/config/project_settings.h"
+#include "core/core_bind.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "tests/test_utils.h"
 
 namespace TestOS {
 
@@ -221,6 +226,133 @@ TEST_CASE("[OS] Execute") {
 			exit_code == 0,
 			"Running the command `sh -c \"ls > /dev/null\"` returns a zero (successful) exit code.");
 #endif
+}
+
+// Empty folder for one test, removed again at the end.
+struct UserDirFixture {
+	String temp = TestUtils::get_temp_path("user_dir");
+	String full_path;
+	String error;
+
+	void clear() {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		if (da->change_dir(temp) == OK) {
+			da->erase_contents_recursive();
+			da->remove(temp);
+		}
+	}
+
+	String create_file() {
+		const String path = temp.path_join("file.txt");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("save");
+		return path;
+	}
+
+	UserDirFixture() {
+		clear();
+		DirAccess::make_dir_recursive_absolute(temp);
+	}
+
+	~UserDirFixture() {
+		OS::get_singleton()->set_user_dir_override(String());
+		clear();
+	}
+};
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a missing folder is created with the folders above it") {
+	const String folder = temp.path_join("a/b");
+	CHECK(OS::check_user_dir(folder, String(), full_path, error) == OK);
+	CHECK(full_path == folder);
+	CHECK(error.is_empty());
+	CHECK(DirAccess::dir_exists_absolute(folder));
+	CHECK_MESSAGE(DirAccess::get_files_at(folder).is_empty(), "The small test file is removed again.");
+
+	OS::get_singleton()->set_user_dir_override(full_path);
+	CHECK(OS::get_singleton()->get_user_dir_override() == folder);
+	CHECK(OS::get_singleton()->get_user_data_dir() == folder);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a relative path starts in the base folder") {
+	CHECK(OS::check_user_dir("run 1/", temp, full_path, error) == OK);
+	CHECK(full_path == temp.path_join("run 1"));
+	CHECK(DirAccess::dir_exists_absolute(temp.path_join("run 1")));
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a file is refused") {
+	const String file = create_file();
+	CHECK(OS::check_user_dir(file, String(), full_path, error) != OK);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + file + " as the user:// folder: it is a file.");
+	CHECK(FileAccess::get_file_as_string(file) == "save");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder below a file cannot be created") {
+	const String folder = create_file().path_join("sub");
+	ERR_PRINT_OFF;
+	CHECK(OS::check_user_dir(folder, String(), full_path, error) != OK);
+	ERR_PRINT_ON;
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + folder + " as the user:// folder: it cannot be created.");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a path with a prefix is refused") {
+	CHECK(OS::check_user_dir("user://test", temp, full_path, error) != OK);
+	CHECK(error == "Can't use user://test as the user:// folder: not a path of the system.");
+	CHECK(OS::check_user_dir("res://test", temp, full_path, error) != OK);
+	CHECK(error == "Can't use res://test as the user:// folder: not a path of the system.");
+	CHECK(full_path.is_empty());
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: an empty path is refused") {
+	CHECK(OS::check_user_dir(String(), temp, full_path, error) != OK);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Missing folder after --user-dir.");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: without a choice nothing changes") {
+	const String before = OS::get_singleton()->get_user_data_dir();
+	CHECK(OS::get_singleton()->get_user_dir_override().is_empty());
+	OS::get_singleton()->set_user_dir_override(temp);
+	CHECK(OS::get_singleton()->get_user_data_dir() == temp);
+	OS::get_singleton()->set_user_dir_override(String());
+	CHECK(OS::get_singleton()->get_user_data_dir() == before);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: the choice wins over the project settings") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant old_name = settings->get_setting("application/config/name");
+	const Variant old_use = settings->get_setting("application/config/use_custom_user_dir");
+	const Variant old_custom = settings->get_setting("application/config/custom_user_dir_name");
+	settings->set_setting("application/config/name", "user_dir_test");
+	settings->set_setting("application/config/use_custom_user_dir", true);
+	settings->set_setting("application/config/custom_user_dir_name", "user_dir_custom");
+
+	CHECK(OS::get_singleton()->get_user_data_dir().get_file() == "user_dir_custom");
+	OS::get_singleton()->set_user_dir_override(temp);
+	CHECK(OS::get_singleton()->get_user_data_dir() == temp);
+
+	settings->set_setting("application/config/name", old_name);
+	settings->set_setting("application/config/use_custom_user_dir", old_use);
+	settings->set_setting("application/config/custom_user_dir_name", old_custom);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a restart keeps the folder") {
+	CoreBind::OS *os = CoreBind::OS::get_singleton();
+	os->set_restart_on_exit(true, { "--quiet" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--quiet" }));
+
+	OS::get_singleton()->set_user_dir_override(temp);
+	os->set_restart_on_exit(true, { "--quiet" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", temp, "--quiet" }));
+	os->set_restart_on_exit(true, { "--user-dir", "other" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", "other" }));
+	os->set_restart_on_exit(true, { "--", "--user-dir", "other" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", temp, "--", "--user-dir", "other" }));
+
+	// The test run itself must not restart.
+	OS::get_singleton()->set_restart_on_exit(false, List<String>());
 }
 
 } // namespace TestOS
