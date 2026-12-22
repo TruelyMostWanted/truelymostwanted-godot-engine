@@ -54,7 +54,7 @@
 			<param index="1" name="first" type="int" default="0" />
 			<param index="2" name="count" type="int" default="-1" />
 			<description>
-				Returns the numbers of the records that have no value in [param column], counted from 0. Use it with [method read_column_values], where a missing value looks like 0. On invalid input: as in [method read_column_values], and the array is empty.
+				Returns the numbers of the records that have no value in [param column], counted from 0. Use it with [method read_column_values], where a missing value looks like 0. On invalid input: as in [method read_column_values], and the array is empty. A broken page also prints an error, gives an empty array and stops the reader: ask [method get_result] before you take an empty array as "nothing is missing".
 			</description>
 		</method>
 		<method name="get_record_count" qualifiers="const">
@@ -76,6 +76,7 @@
 				- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: the file does not exist,
 				- [constant @GlobalScope.ERR_FILE_UNRECOGNIZED]: it is no Parquet file,
 				- [constant @GlobalScope.ERR_FILE_CORRUPT]: it is cut or broken,
+				- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: the list of columns, a page or its list of different values takes more than 64 MiB, or the values do not fit into memory,
 				- [constant @GlobalScope.ERR_UNAVAILABLE]: a column is nested, or uses a type, compression or encoding that is not read. The message names it. Read the others with [member ParquetOptions.columns],
 				- [constant @GlobalScope.ERR_DOES_NOT_EXIST]: [member ParquetOptions.columns] names a column the file does not have.
 			</description>
@@ -108,7 +109,7 @@
 			<description>
 				Returns the values of one column. [param first] is the first record, [param count] the number of records, below 0 means all the rest. It does not move the place of [method read_record], and it works for every column, also one that [member ParquetOptions.columns] leaves out.
 				An [int] column gives a [PackedInt64Array], [float] a [PackedFloat64Array], [bool] a [PackedByteArray] with 0 and 1, [String] a [PackedStringArray], and [PackedByteArray] an [Array].
-				A missing value is 0, [code]false[/code] or empty, see [method get_missing_records]. On invalid input: a column the file does not have, one that cannot be read, or a [param first] below 0 or past the end prints an error and returns [code]null[/code]. The reader stays usable.
+				A missing value is 0, [code]false[/code] or empty, see [method get_missing_records]. On invalid input: a column the file does not have, one that cannot be read, or a [param first] below 0 or past the end prints an error and returns [code]null[/code]. The reader stays usable. A broken page prints an error, returns [code]null[/code] and stops the reader; [method get_result] has the record.
 			</description>
 		</method>
 		<method name="read_record">

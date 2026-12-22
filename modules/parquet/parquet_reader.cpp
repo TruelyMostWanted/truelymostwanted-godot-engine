@@ -267,6 +267,11 @@ Array ParquetReader::read_records(int64_t p_count) {
 
 bool ParquetReader::_check_range(const String &p_column, int64_t p_first, int64_t &r_count, uint32_t &r_column) const {
 	ERR_FAIL_COND_V_MSG(!opened, false, "The ParquetReader is not open.");
+	// A column that cannot be read stops only `read_record()`; a broken file stops everything.
+	if (error != OK && error != ERR_UNAVAILABLE) {
+		ERR_PRINT(message);
+		return false;
+	}
 	const int64_t column = _find_column(p_column);
 	if (column < 0) {
 		String names;
@@ -295,7 +300,7 @@ bool ParquetReader::_check_range(const String &p_column, int64_t p_first, int64_
 
 // `p_take` returns false when there is no memory for the values.
 template <typename F>
-bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_count, F p_take) const {
+bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_count, F p_take) {
 	const int64_t end = p_first + p_count;
 	int64_t next = p_first;
 	Error read_error = OK;
@@ -326,10 +331,15 @@ bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_co
 				read_error = ERR_OUT_OF_MEMORY;
 				reason = "there is not enough memory for the values";
 			}
-			next = page_end;
+			if (read_error == OK) {
+				next = page_end;
+			}
 		}
 	}
 	if (read_error != OK) {
+		if (read_error != ERR_UNAVAILABLE) {
+			_fail_column(read_error, p_column, reason, next);
+		}
 		ERR_PRINT(_get_message(_get_column_reason(read_error, p_column, reason)));
 		return false;
 	}
@@ -337,7 +347,7 @@ bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_co
 }
 
 template <typename T>
-Variant ParquetReader::_read_values(uint32_t p_column, LocalVector<T> ParquetColumnValues::*p_list, int64_t p_first, int64_t p_count) const {
+Variant ParquetReader::_read_values(uint32_t p_column, LocalVector<T> ParquetColumnValues::*p_list, int64_t p_first, int64_t p_count) {
 	Vector<T> result;
 	const bool is_read = _read_range(p_column, p_first, p_count, [&result, p_list](const ParquetColumnValues &p_values, uint32_t p_from, uint32_t p_page_count, int64_t p_record) {
 		const int64_t old_size = result.size();

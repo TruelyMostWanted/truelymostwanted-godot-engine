@@ -3034,18 +3034,35 @@ TEST_CASE("[Parquet][Reader] Only the pages that are needed are unpacked (REQ-11
 	CHECK(reader->read_record().get_type() == Variant::NIL);
 	CHECK(errors.texts.is_empty());
 
-	// One column alone: printed, and the reader stays usable.
+	// One column alone: printed, and the reader stops.
 	reader = ParquetReader::open_bytes(bytes);
 	CHECK(reader->read_column_values("price", 0, 2) == Variant(PackedInt64Array({ 0, 100 })));
 	CHECK(reader->read_column_values("price", 4) == Variant(PackedInt64Array({ 400, 500 })));
 	CHECK(errors.texts.is_empty());
 	CHECK(reader->read_column_values("price").get_type() == Variant::NIL);
-	CHECK(errors.take().contains("column \"price\": the page at "));
-	CHECK(reader->get_missing_records("price", 3, 1).is_empty());
-	CHECK(errors.take().contains("column \"price\": the page at "));
-	CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 0, 1, 2, 3, 4, 5 })));
-	CHECK(reader->read_record() == records[0]);
+	const String printed = errors.take();
+	CHECK(printed == result->get_error_message());
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	CHECK(reader->get_result()->get_error_message() == printed);
+	CHECK(reader->get_result()->get_error_line() == 3);
+	CHECK(reader->get_result()->get_error_column() == 2);
+	CHECK(reader->get_result()->get_error_variable() == "price");
+	CHECK(reader->is_eof());
+	CHECK(reader->read_record().get_type() == Variant::NIL);
 	CHECK(errors.texts.is_empty());
+	// Every later call says it again: an empty list must not look like an answer.
+	CHECK(reader->read_column_values("level").get_type() == Variant::NIL);
+	CHECK(errors.take() == printed);
+	CHECK(reader->get_missing_records("level").is_empty());
+	CHECK(errors.take() == printed);
+
+	// The record is the first one that is asked for and cannot be read.
+	reader = ParquetReader::open_bytes(bytes);
+	CHECK(reader->get_missing_records("price", 3, 1).is_empty());
+	CHECK(errors.take() == printed);
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	CHECK(reader->get_result()->get_error_line() == 4);
+	CHECK(reader->is_eof());
 }
 
 TEST_CASE("[Parquet][Reader] The columns of the options (REQ-11)") {
@@ -3106,6 +3123,7 @@ TEST_CASE("[Parquet][Reader] A column that cannot be read is named (REQ-16)") {
 			CHECK(errors.take() == reason);
 			CHECK(reader->get_missing_records("tags").is_empty());
 			CHECK(errors.take() == reason);
+			CHECK(reader->get_result()->is_ok());
 		}
 		CHECK(reader->read_column_values("level") == Variant(PackedInt64Array({ 3, 7 })));
 		const Array records = { Dictionary{ { "level", 3 } }, Dictionary{ { "level", 7 } } };
@@ -3114,9 +3132,16 @@ TEST_CASE("[Parquet][Reader] A column that cannot be read is named (REQ-16)") {
 		CHECK(errors.texts.is_empty());
 	}
 
-	// An encoding that only the page names.
-	const Ref<ParquetReader> reader = ParquetReader::open_bytes(make_page_file({ PageRecipe(0, 5, make_body(make_ints({ 3, 7 }))) }, 2));
+	// An encoding that only the page names. One column alone: the reader stays usable.
+	Ref<ParquetReader> reader = ParquetReader::open_bytes(make_page_file({ PageRecipe(0, 5, make_body(make_ints({ 3, 7 }))) }, 2));
 	REQUIRE(reader->is_open());
+	{
+		ErrorTexts errors;
+		CHECK(reader->read_column_values("level").get_type() == Variant::NIL);
+		CHECK(errors.take() == "Reading Parquet: column \"level\" uses the encoding DELTA_BINARY_PACKED.");
+		CHECK(reader->get_result()->is_ok());
+		CHECK_FALSE(reader->is_eof());
+	}
 	CHECK(reader->read_record().get_type() == Variant::NIL);
 	CHECK(reader->get_result()->get_error() == ERR_UNAVAILABLE);
 	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: column \"level\" uses the encoding DELTA_BINARY_PACKED. Name the other columns in ParquetOptions.columns to read them.");
@@ -3262,10 +3287,16 @@ TEST_CASE("[Parquet][Reader] Every byte of a file changed: an error or all recor
 				CHECK(result->get_error_message().contains("checksum"));
 			}
 			if (was_open) {
-				const Variant values = reader->read_column_values("column 1");
+				const Ref<ParquetReader> column_reader = ParquetReader::open_bytes(bytes);
+				const Variant values = column_reader->read_column_values("column 1");
+				const Error column_error = column_reader->get_result()->get_error();
 				if (values.get_type() == Variant::NIL) {
 					CHECK(errors.texts.size() == 1);
+					// Not stopped: the name or the kind of the column changed.
+					CHECK((column_error == OK || column_error == ERR_FILE_CORRUPT || column_error == ERR_OUT_OF_MEMORY));
+					CHECK((!is_body || column_error == ERR_FILE_CORRUPT));
 				} else {
+					CHECK(column_error == OK);
 					CHECK(PackedInt64Array(values).size() == 3);
 					CHECK(errors.texts.is_empty());
 				}
@@ -3288,8 +3319,13 @@ TEST_CASE("[Parquet][Reader] Huge numbers in a small file reserve nothing (REQ-1
 	const String reason = vformat("Reading Parquet: column \"level\": the pages have 2 records, the group has %d.", huge);
 	CHECK(reader->read_column_values("level").get_type() == Variant::NIL);
 	CHECK(errors.take() == reason);
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	CHECK(reader->get_result()->get_error_line() == 3);
+	reader = ParquetReader::open_bytes(make_page_file({ good }, huge));
 	CHECK(reader->get_missing_records("level").is_empty());
 	CHECK(errors.take() == reason);
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	reader = ParquetReader::open_bytes(make_page_file({ good }, huge));
 	CHECK(reader->read_records(INT64_MAX).size() == 2);
 	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
 	CHECK(reader->get_result()->get_error_message() == reason);

@@ -85,13 +85,14 @@ class ParquetReader : public RefCounted {
 	Error _open_part(ParquetPageReader &r_pages, uint32_t p_column, uint32_t p_group, String &r_message) const;
 	Error _fill(Cursor &r_cursor, int64_t p_record, String &r_message);
 
-	// Prints why these records of a column cannot be read. `r_count` becomes the number of records that are there.
+	// Prints why these records of a column cannot be read, also the error that stopped the reader. `r_count` becomes the number of records that are there.
 	bool _check_range(const String &p_column, int64_t p_first, int64_t &r_count, uint32_t &r_column) const;
-	// Calls `p_take(values, from, count, first_record)` for each page, `from` counts inside the page. Prints an error.
+	// Calls `p_take(values, from, count, first_record)` for each page, `from` counts inside the page. Prints an error; a broken page
+	// stops the reader, an encoding that is not read does not.
 	template <typename F>
-	bool _read_range(uint32_t p_column, int64_t p_first, int64_t p_count, F p_take) const;
+	bool _read_range(uint32_t p_column, int64_t p_first, int64_t p_count, F p_take);
 	template <typename T>
-	Variant _read_values(uint32_t p_column, LocalVector<T> ParquetColumnValues::*p_list, int64_t p_first, int64_t p_count) const;
+	Variant _read_values(uint32_t p_column, LocalVector<T> ParquetColumnValues::*p_list, int64_t p_first, int64_t p_count);
 
 protected:
 	static void _bind_methods();
