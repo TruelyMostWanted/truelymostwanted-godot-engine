@@ -1153,6 +1153,7 @@
 		</member>
 		<member name="node_tags" type="int" setter="set_node_tags" getter="get_node_tags" default="0">
 			All tags of this node as one number. Tag 1 is the value 1, tag 2 is 2, tag 3 is 4 and so on up to tag 64. The names are defined in [member ProjectSettings.layer_names/node_tags/layer_1]. Children do not get the tags of their parent.
+			[b]Note:[/b] The names are read when the game starts. In the editor, a new name counts at once. If two tags have the same name, the lower one counts, with a warning.
 			[b]Note:[/b] With tag 64 the number is negative. All checks still work.
 			[b]Note:[/b] A scene that inherits and changes one tag saves the whole number.
 		</member>

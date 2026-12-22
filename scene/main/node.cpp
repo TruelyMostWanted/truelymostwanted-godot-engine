@@ -3735,13 +3735,6 @@ void Node::get_argument_options(const StringName &p_function, int p_idx, List<St
 		for (const KeyValue<StringName, String> &E : global_groups) {
 			r_options->push_back(E.key.string().quote());
 		}
-	} else if (p_idx == 0 && (pf == "has_node_tag" || pf == "set_node_tag")) {
-		RWLockRead lock(node_tag_names_lock);
-		for (const StringName &name : node_tag_names) {
-			if (!name.is_empty()) {
-				r_options->push_back(name.string().quote());
-			}
-		}
 	}
 	Object::get_argument_options(p_function, p_idx, r_options);
 }
