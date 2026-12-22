@@ -32,8 +32,12 @@
 
 TEST_FORCE_LINK(test_waypoint_graph_2d)
 
+#include "core/io/dir_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "scene/resources/2d/waypoint_graph_2d.h"
+#include "tests/test_utils.h"
 
 namespace TestWaypointGraph2D {
 
@@ -102,6 +106,32 @@ static Ref<WaypointGraph2D> make_roads() {
 	roads->connect_points(gate, bridge);
 	roads->connect_points(gate, ford);
 	return roads;
+}
+
+// `village_roads.tres` of the data model.
+static Dictionary village_data() {
+	Dictionary data;
+	data["connections"] = PackedInt32Array({ 1, 2, 2, 3, 2, 4, 4, 5, 2, 6, 6, 5 });
+	data["disabled"] = PackedInt32Array();
+	data["ids"] = PackedInt32Array({ 1, 2, 3, 4, 5, 6 });
+	data["next_id"] = 7;
+	data["one_way_connections"] = PackedInt32Array({ 3, 5 });
+	data["positions"] = PackedVector2Array({ Vector2(96, 320), Vector2(288, 320), Vector2(288, 160), Vector2(480, 320), Vector2(672, 320), Vector2(480, 480) });
+	data["weight_scales"] = PackedFloat32Array({ 1, 1, 1, 1, 1, 3 });
+	return data;
+}
+
+// Three points without connections.
+static Dictionary three_points() {
+	Dictionary data;
+	data["connections"] = PackedInt32Array();
+	data["disabled"] = PackedInt32Array();
+	data["ids"] = PackedInt32Array({ 1, 2, 3 });
+	data["next_id"] = 4;
+	data["one_way_connections"] = PackedInt32Array();
+	data["positions"] = PackedVector2Array({ Vector2(0, 0), Vector2(100, 0), Vector2(200, 0) });
+	data["weight_scales"] = PackedFloat32Array({ 1, 1, 1 });
+	return data;
 }
 
 TEST_CASE("[WaypointGraph2D] A new graph is empty") {
@@ -425,6 +455,252 @@ TEST_CASE("[WaypointGraph2D] Every change emits changed once, no change emits no
 	CHECK(take_changes() == 1);
 	graph->clear();
 	CHECK(take_changes() == 1);
+}
+
+TEST_CASE("[WaypointGraph2D] REQ-8: a saved graph comes back the same") {
+	Ref<WaypointGraph2D> roads;
+	roads.instantiate();
+	const PackedVector2Array positions = village_data()["positions"];
+	for (const Vector2 &position : positions) {
+		roads->add_point(position);
+	}
+	roads->set_point_weight_scale(6, 3.0);
+	roads->connect_points(1, 2);
+	roads->connect_points(2, 3);
+	roads->connect_points(2, 4);
+	roads->connect_points(4, 5);
+	roads->connect_points(2, 6);
+	roads->connect_points(6, 5);
+	roads->connect_points(3, 5, false);
+	CHECK(Dictionary(roads->get("_data")) == village_data());
+
+	SUBCASE("In a file of its own") {
+		const String path = TestUtils::get_temp_path("village_roads.tres");
+		REQUIRE(ResourceSaver::save(roads, path) == OK);
+		const Ref<WaypointGraph2D> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		CHECK(Dictionary(loaded->get("_data")) == village_data());
+		DirAccess::remove_absolute(path);
+	}
+
+	SUBCASE("An empty graph loads without an error") {
+		const String path = TestUtils::get_temp_path("empty_roads.tres");
+		Ref<WaypointGraph2D> graph;
+		graph.instantiate();
+		ErrorCounter errors;
+
+		// A new graph, then a cleared one, which keeps its next number.
+		for (int cleared = 0; cleared < 2; cleared++) {
+			if (cleared) {
+				graph->add_point(Vector2());
+				graph->clear();
+			}
+			REQUIRE(ResourceSaver::save(graph, path) == OK);
+			const Ref<WaypointGraph2D> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+			REQUIRE(loaded.is_valid());
+			CHECK(errors.count == 0);
+			CHECK(loaded->get_point_count() == 0);
+			CHECK(loaded->add_point(Vector2()) == cleared + 1);
+		}
+		DirAccess::remove_absolute(path);
+	}
+
+	SUBCASE("A copy keeps closed points and used numbers") {
+		roads->set_point_disabled(2);
+		roads->remove_point(6);
+		const Ref<WaypointGraph2D> copy = roads->duplicate();
+		REQUIRE(copy.is_valid());
+		CHECK(Dictionary(copy->get("_data")) == Dictionary(roads->get("_data")));
+		CHECK(copy->is_point_disabled(2));
+		CHECK_FALSE(copy->is_point_disabled(1));
+		CHECK_FALSE(copy->are_points_connected(5, 3, false));
+		CHECK(copy->are_points_connected(3, 5, false));
+		CHECK(copy->add_point(Vector2()) == 7);
+	}
+
+	SUBCASE("Loading replaces the graph and emits changed once") {
+		Ref<WaypointGraph2D> graph = make_roads();
+		watch_changes(graph);
+		graph->set("_data", village_data());
+		CHECK(take_changes() == 1);
+		CHECK(Dictionary(graph->get("_data")) == village_data());
+	}
+
+	SUBCASE("Numbers in any order are no damage") {
+		Dictionary data = three_points();
+		data["ids"] = PackedInt32Array({ 3, 1, 2 });
+		Ref<WaypointGraph2D> graph;
+		graph.instantiate();
+		ErrorCounter errors;
+		graph->set("_data", data);
+		CHECK(errors.count == 0);
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 2, 3 }));
+		CHECK(graph->get_point_position(3) == Vector2(0, 0));
+		CHECK(graph->get_point_position(1) == Vector2(100, 0));
+	}
+}
+
+TEST_CASE("[WaypointGraph2D] REQ-10: a damaged file gives errors, what is still valid loads") {
+	Ref<WaypointGraph2D> graph;
+	graph.instantiate();
+	Dictionary data = three_points();
+
+	ERR_PRINT_OFF;
+	ErrorCounter errors;
+
+	SUBCASE("A connection from 2 to 12") {
+		data = village_data();
+		data["connections"] = PackedInt32Array({ 1, 2, 2, 12, 2, 3, 2, 4, 4, 5, 2, 6, 6, 5 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph connects point 2 with point 12, which does not exist. The connection is left out."));
+		CHECK(Dictionary(graph->get("_data")) == village_data());
+	}
+
+	SUBCASE("A connection from a missing point") {
+		data["one_way_connections"] = PackedInt32Array({ 12, 2 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph connects point 2 with point 12, which does not exist. The connection is left out."));
+		CHECK(Dictionary(graph->get("_data")) == three_points());
+	}
+
+	SUBCASE("Lists of different length") {
+		data = village_data();
+		data["positions"] = PackedVector2Array({ Vector2() });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has lists of different length (numbers: 6, positions: 1, weights: 6). The graph stays empty."));
+		CHECK(graph->get_point_count() == 0);
+		CHECK(graph->add_point(Vector2()) == 7);
+	}
+
+	SUBCASE("A number below 1") {
+		data["ids"] = PackedInt32Array({ 1, 0, 3 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has a point with the number 0, which is below 1. The point is left out."));
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 3 }));
+	}
+
+	SUBCASE("A number twice") {
+		data["ids"] = PackedInt32Array({ 1, 1, 3 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has the number 1 twice. The second point is left out."));
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 3 }));
+		CHECK(graph->get_point_position(1) == Vector2(0, 0));
+	}
+
+	SUBCASE("A position that is not finite") {
+		data["positions"] = PackedVector2Array({ Vector2(0, 0), Vector2(Math::NaN, 0), Vector2(200, 0) });
+		graph->set("_data", data);
+		CHECK(errors.count == 1);
+		errors.count = 0;
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 3 }));
+	}
+
+	SUBCASE("A weight that is not finite or below 0") {
+		data["weight_scales"] = PackedFloat32Array({ float(Math::INF), 1, -1 });
+		graph->set("_data", data);
+		CHECK(errors.count == 2);
+		errors.count = 0;
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 2 }));
+	}
+
+	SUBCASE("A closed number without a point") {
+		data["disabled"] = PackedInt32Array({ 9, 2 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph closes point 9, which does not exist. The entry is left out."));
+		CHECK(graph->is_point_disabled(2));
+	}
+
+	SUBCASE("A point connected to itself") {
+		data["connections"] = PackedInt32Array({ 2, 2, 1, 2 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph connects point 2 with itself. The connection is left out."));
+		CHECK(graph->get_point_connections(2) == PackedInt64Array({ 1 }));
+	}
+
+	SUBCASE("A pair of points twice") {
+		data["connections"] = PackedInt32Array({ 1, 2 });
+		data["one_way_connections"] = PackedInt32Array({ 2, 1 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph connects point 2 with point 1 twice. The second connection is left out."));
+		CHECK(graph->are_points_connected(1, 2, false));
+		CHECK(graph->are_points_connected(2, 1, false));
+		CHECK(graph->get_point_connections(1) == PackedInt64Array({ 2 }));
+	}
+
+	SUBCASE("A list of connections with a single number at the end") {
+		data["connections"] = PackedInt32Array({ 1, 2, 3 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph ends a list of connections with the single number 3. It is left out."));
+		CHECK(graph->are_points_connected(1, 2));
+		CHECK(graph->get_point_connections(3) == PackedInt64Array());
+	}
+
+	SUBCASE("A missing key") {
+		const PackedStringArray keys = { "connections", "disabled", "ids", "next_id", "one_way_connections", "positions", "weight_scales" };
+		for (const String &key : keys) {
+			data = village_data();
+			data.erase(key);
+			graph->set("_data", data);
+			CHECK(errors.take(vformat("The saved graph has no valid \"%s\". It is not loaded.", key)));
+
+			// Without one of the three lists of the points, none of them loads.
+			const bool no_points = key == "ids" || key == "positions" || key == "weight_scales";
+			CHECK(graph->get_point_count() == (no_points ? 0 : 6));
+			CHECK(graph->add_point(Vector2()) == 7);
+			if (!no_points) {
+				CHECK(graph->get_point_connections(3).has(5) == (key != "one_way_connections"));
+				CHECK(graph->get_point_connections(1).has(2) == (key != "connections"));
+			}
+		}
+	}
+
+	SUBCASE("A key of another type") {
+		data = village_data();
+		// An Array could be converted, but the saver never writes one.
+		data["connections"] = Array({ 1, 2 });
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has no valid \"connections\". It is not loaded."));
+		CHECK(graph->get_point_count() == 6);
+		CHECK(graph->get_point_connections(1) == PackedInt64Array());
+		CHECK(graph->get_point_connections(3) == PackedInt64Array({ 5 }));
+
+		data = village_data();
+		data["next_id"] = "9";
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has no valid \"next_id\". It is not loaded."));
+		CHECK(graph->add_point(Vector2()) == 7);
+	}
+
+	SUBCASE("The number of a left out point stays used") {
+		data["positions"] = PackedVector2Array({ Vector2(0, 0), Vector2(100, 0), Vector2(Math::NaN, 0) });
+		data["next_id"] = 3;
+		graph->set("_data", data);
+		// One error for the point, one for the next number.
+		CHECK(errors.count == 2);
+		CHECK(errors.last == "The saved graph has the next number 3, which is too small. It is set to 4.");
+		errors.count = 0;
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 2 }));
+		CHECK(graph->add_point(Vector2()) == 4);
+	}
+
+	SUBCASE("Lists of different length with a small next number") {
+		data = village_data();
+		data["positions"] = PackedVector2Array({ Vector2() });
+		data["next_id"] = 2;
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has lists of different length (numbers: 6, positions: 1, weights: 6). The graph stays empty."));
+		CHECK(graph->add_point(Vector2()) == 7);
+	}
+
+	SUBCASE("A next number that is too small") {
+		data["next_id"] = 2;
+		graph->set("_data", data);
+		CHECK(errors.take("The saved graph has the next number 2, which is too small. It is set to 4."));
+		CHECK(graph->add_point(Vector2()) == 4);
+	}
+
+	CHECK(errors.count == 0);
+	ERR_PRINT_ON;
 }
 
 } // namespace TestWaypointGraph2D

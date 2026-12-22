@@ -24,7 +24,8 @@
 		roads.ConnectPoints(id: gate, toId: ford);
 		[/csharp]
 		[/codeblocks]
-		Every change emits [signal Resource.changed]. A change is seen by every node that uses the graph.
+		Every change emits [signal Resource.changed]. A change is seen by every node that uses the graph. For changes in one level only, work with [method Resource.duplicate].
+		The graph is saved in a scene or in a file of its own. A damaged file gives errors, and what is still valid loads.
 		[b]Note:[/b] Change the graph from the main thread only.
 	</description>
 	<tutorials>

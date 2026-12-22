@@ -31,6 +31,7 @@
 #include "waypoint_graph_2d.h"
 
 #include "core/object/class_db.h"
+#include "core/templates/hash_set.h"
 
 int64_t WaypointGraph2D::_find_point(int64_t p_id) const {
 	int64_t low = 0;
@@ -239,6 +240,141 @@ PackedInt64Array WaypointGraph2D::get_point_connections(int64_t p_id) const {
 	return ids;
 }
 
+Dictionary WaypointGraph2D::_get_data() const {
+	PackedInt32Array ids;
+	PackedVector2Array positions;
+	PackedFloat32Array weight_scales;
+	PackedInt32Array disabled;
+	for (const Waypoint &point : points) {
+		ids.push_back(point.id);
+		positions.push_back(point.position);
+		weight_scales.push_back(point.weight_scale);
+		if (point.disabled) {
+			disabled.push_back(point.id);
+		}
+	}
+
+	PackedInt32Array two_way;
+	PackedInt32Array one_way;
+	for (const WaypointConnection &connection : connections) {
+		PackedInt32Array &ends = connection.bidirectional ? two_way : one_way;
+		ends.push_back(connection.from_id);
+		ends.push_back(connection.to_id);
+	}
+
+	Dictionary data;
+	data["connections"] = two_way;
+	data["disabled"] = disabled;
+	data["ids"] = ids;
+	data["next_id"] = next_id;
+	data["one_way_connections"] = one_way;
+	data["positions"] = positions;
+	data["weight_scales"] = weight_scales;
+	return data;
+}
+
+void WaypointGraph2D::_set_data(const Dictionary &p_data) {
+	// The saver writes every key, so a missing one, or one of another type, is damage.
+	struct Entry {
+		const char *key;
+		Variant::Type type;
+	};
+	const Entry entries[] = {
+		{ "connections", Variant::PACKED_INT32_ARRAY },
+		{ "disabled", Variant::PACKED_INT32_ARRAY },
+		{ "ids", Variant::PACKED_INT32_ARRAY },
+		{ "next_id", Variant::INT },
+		{ "one_way_connections", Variant::PACKED_INT32_ARRAY },
+		{ "positions", Variant::PACKED_VECTOR2_ARRAY },
+		{ "weight_scales", Variant::PACKED_FLOAT32_ARRAY },
+	};
+	Dictionary data = p_data.duplicate();
+	for (const Entry &entry : entries) {
+		if (data.get(entry.key, Variant()).get_type() != entry.type) {
+			ERR_PRINT(vformat("The saved graph has no valid \"%s\". It is not loaded.", entry.key));
+			data.erase(entry.key);
+		}
+	}
+
+	const PackedInt32Array ids = data.get("ids", PackedInt32Array());
+	const PackedVector2Array positions = data.get("positions", PackedVector2Array());
+	const PackedFloat32Array weight_scales = data.get("weight_scales", PackedFloat32Array());
+
+	// Above every number of the file, so that the number of a left out point stays used.
+	int64_t highest_id = 0;
+	for (const int32_t id : ids) {
+		highest_id = MAX(highest_id, (int64_t)id);
+	}
+	const int64_t saved_next_id = data.get("next_id", highest_id + 1);
+	next_id = (int32_t)CLAMP(MAX(saved_next_id, highest_id + 1), 1, INT32_MAX);
+
+	points.clear();
+	connections.clear();
+
+	// Without all three lists there are no points to load.
+	const bool complete = data.has("ids") && data.has("positions") && data.has("weight_scales");
+	if (!complete || ids.size() != positions.size() || ids.size() != weight_scales.size()) {
+		emit_changed();
+		// A missing list is reported above.
+		ERR_FAIL_COND_MSG(complete, vformat("The saved graph has lists of different length (numbers: %d, positions: %d, weights: %d). The graph stays empty.", ids.size(), positions.size(), weight_scales.size()));
+		return;
+	}
+
+	for (int64_t i = 0; i < ids.size(); i++) {
+		Waypoint point;
+		point.id = ids[i];
+		point.position = positions[i];
+		point.weight_scale = weight_scales[i];
+		ERR_CONTINUE_MSG(point.id < 1, vformat("The saved graph has a point with the number %d, which is below 1. The point is left out.", point.id));
+		ERR_CONTINUE_MSG(has_point(point.id), vformat("The saved graph has the number %d twice. The second point is left out.", point.id));
+		ERR_CONTINUE_MSG(!point.position.is_finite() || !Math::is_finite(point.weight_scale) || point.weight_scale < 0.0f, vformat("The saved graph gives point %d position %s and weight %s. Both must be finite numbers, the weight 0 or more. The point is left out.", point.id, point.position, point.weight_scale));
+
+		// The lookup is a binary search, so the points stay sorted by id.
+		uint32_t index = points.size();
+		while (index > 0 && points[index - 1].id > point.id) {
+			index--;
+		}
+		points.insert(index, point);
+	}
+
+	const PackedInt32Array disabled = data.get("disabled", PackedInt32Array());
+	for (int64_t i = 0; i < disabled.size(); i++) {
+		const int64_t index = _find_point(disabled[i]);
+		ERR_CONTINUE_MSG(index < 0, vformat("The saved graph closes point %d, which does not exist. The entry is left out.", disabled[i]));
+		points[index].disabled = true;
+	}
+
+	// One entry per pair of points, across both lists.
+	HashSet<Vector2i> pairs;
+	for (int pass = 0; pass < 2; pass++) {
+		const bool bidirectional = pass == 0;
+		const PackedInt32Array ends = data.get(bidirectional ? "connections" : "one_way_connections", PackedInt32Array());
+		if (ends.size() % 2 != 0) {
+			ERR_PRINT(vformat("The saved graph ends a list of connections with the single number %d. It is left out.", ends[ends.size() - 1]));
+		}
+		for (int64_t i = 0; i + 1 < ends.size(); i += 2) {
+			WaypointConnection connection;
+			connection.from_id = ends[i];
+			connection.to_id = ends[i + 1];
+			connection.bidirectional = bidirectional;
+
+			// The message names the missing point last.
+			const bool from_exists = has_point(connection.from_id);
+			ERR_CONTINUE_MSG(!from_exists || !has_point(connection.to_id), vformat("The saved graph connects point %d with point %d, which does not exist. The connection is left out.", from_exists ? connection.from_id : connection.to_id, from_exists ? connection.to_id : connection.from_id));
+			ERR_CONTINUE_MSG(connection.from_id == connection.to_id, vformat("The saved graph connects point %d with itself. The connection is left out.", connection.from_id));
+			const Vector2i pair(MIN(connection.from_id, connection.to_id), MAX(connection.from_id, connection.to_id));
+			ERR_CONTINUE_MSG(pairs.has(pair), vformat("The saved graph connects point %d with point %d twice. The second connection is left out.", connection.from_id, connection.to_id));
+			pairs.insert(pair);
+			connections.push_back(connection);
+		}
+	}
+
+	if (saved_next_id <= highest_id) {
+		ERR_PRINT(vformat("The saved graph has the next number %d, which is too small. It is set to %d.", saved_next_id, next_id));
+	}
+	emit_changed();
+}
+
 void WaypointGraph2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_point", "position", "weight_scale"), &WaypointGraph2D::add_point, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("remove_point", "id"), &WaypointGraph2D::remove_point);
@@ -258,4 +394,9 @@ void WaypointGraph2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("disconnect_points", "id", "to_id", "bidirectional"), &WaypointGraph2D::disconnect_points, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("are_points_connected", "id", "to_id", "bidirectional"), &WaypointGraph2D::are_points_connected, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("get_point_connections", "id"), &WaypointGraph2D::get_point_connections);
+
+	ClassDB::bind_method(D_METHOD("_get_data"), &WaypointGraph2D::_get_data);
+	ClassDB::bind_method(D_METHOD("_set_data", "data"), &WaypointGraph2D::_set_data);
+
+	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_data", "_get_data");
 }
