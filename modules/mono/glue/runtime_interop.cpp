@@ -1190,6 +1190,42 @@ void godotsharp_array_to_string(const Array *p_self, String *r_str) {
 	*r_str = Variant(*p_self).operator String();
 }
 
+void godotsharp_array_enqueue(Array *p_self, const Variant *p_value) {
+	p_self->enqueue(*p_value);
+}
+
+void godotsharp_array_dequeue(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue()));
+}
+
+void godotsharp_array_heap_push(Array *p_self, const Variant *p_value) {
+	p_self->heap_push(*p_value);
+}
+
+void godotsharp_array_heap_push_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
+	p_self->heap_push_custom(*p_value, *p_func);
+}
+
+void godotsharp_array_heap_pop(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->heap_pop()));
+}
+
+void godotsharp_array_heap_pop_custom(Array *p_self, const Callable *p_func, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->heap_pop_custom(*p_func)));
+}
+
+void godotsharp_array_heap_peek(const Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->heap_peek()));
+}
+
+int32_t godotsharp_array_insert_sorted(Array *p_self, const Variant *p_value) {
+	return p_self->insert_sorted(*p_value);
+}
+
+int32_t godotsharp_array_insert_sorted_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
+	return p_self->insert_sorted_custom(*p_value, *p_func);
+}
+
 void godotsharp_packed_byte_array_compress(const PackedByteArray *p_src, int p_mode, PackedByteArray *r_dst) {
 	if (p_src->size() > 0) {
 		Compression::Mode mode = (Compression::Mode)(p_mode);
@@ -1763,6 +1799,15 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_array_slice,
 	(void *)godotsharp_array_sort,
 	(void *)godotsharp_array_to_string,
+	(void *)godotsharp_array_enqueue,
+	(void *)godotsharp_array_dequeue,
+	(void *)godotsharp_array_heap_push,
+	(void *)godotsharp_array_heap_push_custom,
+	(void *)godotsharp_array_heap_pop,
+	(void *)godotsharp_array_heap_pop_custom,
+	(void *)godotsharp_array_heap_peek,
+	(void *)godotsharp_array_insert_sorted,
+	(void *)godotsharp_array_insert_sorted_custom,
 	(void *)godotsharp_packed_byte_array_compress,
 	(void *)godotsharp_packed_byte_array_decompress,
 	(void *)godotsharp_packed_byte_array_decompress_dynamic,
