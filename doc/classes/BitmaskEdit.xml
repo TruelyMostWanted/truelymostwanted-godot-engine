@@ -7,9 +7,11 @@
 		Use [BitmaskEdit] in a menu where the player switches several things on and off that the game keeps as one number, such as the enemies a tower attacks.
 		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
 		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
-		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash and a thin frame, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
+		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash, in a number cell also a thin frame, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
 		[b]Names:[/b] A cell takes its name from [member bit_names], then from [member names_setting]. Without a name it shows the bit number.
-		[b]Languages:[/b] In languages written from right to left, the cells run from right to left.
+		[b]Two looks:[/b] Small cells with numbers, or cells with a check icon and the name, see [member names_visible]. In a number cell, the name is the tooltip.
+		[b]Long names:[/b] A name wider than [theme_item name_max_width] is cut with "…". The tooltip shows it in full. Touch has no tooltips: use fewer columns and a larger [theme_item name_max_width] there.
+		[b]Languages:[/b] Names go through the translations of the game, see [member Node.auto_translate_mode]. In languages written from right to left, the cells run from right to left.
 		Bits that are not shown keep their state: those above [member bit_count] and those hidden by [member unnamed_bits_visible].
 		[codeblocks]
 		[gdscript]
@@ -106,6 +108,9 @@
 			- One setting with a list of texts ([PackedStringArray] or [Array]), such as [code]game/targets[/code].
 			If the setting changes, the names change at once. If the path does not exist or holds something else, the bits have no names from there. There is no error, but the scene dock shows a warning.
 		</member>
+		<member name="names_visible" type="bool" setter="set_names_visible" getter="are_names_visible" default="false">
+			If [code]true[/code], each cell shows a check icon and its name. If [code]false[/code], it shows only the bit number, and the name is the tooltip.
+		</member>
 		<member name="unnamed_bits_visible" type="bool" setter="set_unnamed_bits_visible" getter="are_unnamed_bits_visible" default="true">
 			If [code]false[/code], bits without a name have no cell, and the others close the gap. They keep their state. If no bit has a name, the control is empty and the scene dock shows a warning.
 		</member>
@@ -133,13 +138,13 @@
 			Text [Color] of a cell that is off.
 		</theme_item>
 		<theme_item name="font_disabled_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 0.5)">
-			Text [Color] of a cell that is off or mixed, if [member editable] is [code]false[/code].
+			Text [Color] of a number cell that is off or mixed, and of every name, if [member editable] is [code]false[/code].
 		</theme_item>
 		<theme_item name="font_hover_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
-			Text [Color] of a cell that is off and under the mouse, and of a mixed cell.
+			Text [Color] of a cell that is off and under the mouse, of a mixed cell, and of a name that is on.
 		</theme_item>
 		<theme_item name="font_on_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
-			Text [Color] of a cell that is on. If [member editable] is [code]false[/code], it is drawn at 80% of its alpha.
+			Text [Color] of a number cell that is on. If [member editable] is [code]false[/code], it is drawn at 80% of its alpha.
 		</theme_item>
 		<theme_item name="cell_height" data_type="constant" type="int" default="32">
 			Minimum height of a cell in pixels, and minimum width of a number cell. Use 44 for touch. A negative number counts as 0.
@@ -147,35 +152,56 @@
 		<theme_item name="h_separation" data_type="constant" type="int" default="4">
 			Space between two cells in a row. A negative number counts as 0.
 		</theme_item>
+		<theme_item name="name_max_width" data_type="constant" type="int" default="200">
+			Widest name in pixels before it is cut. If the control is wider than it has to be, the cells share the room and show more. A negative number counts as 0.
+		</theme_item>
 		<theme_item name="v_separation" data_type="constant" type="int" default="4">
 			Space between two rows. A negative number counts as 0.
 		</theme_item>
 		<theme_item name="font" data_type="font" type="Font">
-			[Font] of the numbers.
+			[Font] of the numbers and names.
 		</theme_item>
 		<theme_item name="font_size" data_type="font_size" type="int">
-			Font size of the numbers.
+			Font size of the numbers and names.
+		</theme_item>
+		<theme_item name="checked" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is on.
+		</theme_item>
+		<theme_item name="checked_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is on, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="indeterminate" data_type="icon" type="Texture2D">
+			Icon in front of the name of a mixed bit.
+		</theme_item>
+		<theme_item name="indeterminate_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a mixed bit, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="unchecked" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is off.
+		</theme_item>
+		<theme_item name="unchecked_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is off, if [member editable] is [code]false[/code].
 		</theme_item>
 		<theme_item name="disabled" data_type="style" type="StyleBox">
-			Background of a cell that is off or mixed, if [member editable] is [code]false[/code].
+			Background of a number cell that is off or mixed, if [member editable] is [code]false[/code].
 		</theme_item>
 		<theme_item name="focus" data_type="style" type="StyleBox">
-			Frame of the current cell.
+			Frame of the current cell, in both looks.
 		</theme_item>
 		<theme_item name="hover" data_type="style" type="StyleBox">
-			Background of a cell that is off and under the mouse.
+			Background of a number cell that is off and under the mouse.
 		</theme_item>
 		<theme_item name="mixed" data_type="style" type="StyleBox">
-			Background of a mixed cell, with a thin frame. The dash is drawn on top.
+			Background of a mixed number cell, with a thin frame. The dash is drawn on top.
 		</theme_item>
 		<theme_item name="off" data_type="style" type="StyleBox">
-			Background of a cell that is off.
+			Background of a number cell that is off.
 		</theme_item>
 		<theme_item name="on" data_type="style" type="StyleBox">
-			Background of a cell that is on.
+			Background of a number cell that is on.
 		</theme_item>
 		<theme_item name="on_disabled" data_type="style" type="StyleBox">
-			Background of a cell that is on, if [member editable] is [code]false[/code].
+			Background of a number cell that is on, if [member editable] is [code]false[/code].
 		</theme_item>
 	</theme_items>
 </class>
