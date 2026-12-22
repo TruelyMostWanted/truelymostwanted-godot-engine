@@ -59,7 +59,7 @@ TEST_CASE("[Parquet] ParquetOptions: defaults of the object and of ClassDB") {
 	CHECK(ClassDB::class_get_default_property_value(class_name, "columns") == Variant(PackedStringArray()));
 	CHECK(ClassDB::class_get_default_property_value(class_name, "compression") == Variant(1));
 	CHECK(ClassDB::class_get_default_property_value(class_name, "records_per_group") == Variant(65536));
-	CHECK(ClassDB::class_get_default_property_value(class_name, "layout").get_type() == Variant::NIL);
+	CHECK(ClassDB::class_get_default_property_value(class_name, "layout").is_null());
 	CHECK(ClassDB::class_get_default_property_value(class_name, "mapping").get_type() == Variant::NIL);
 	CHECK(ClassDB::class_get_default_property_value(class_name, "build_on_worker") == Variant(false));
 
