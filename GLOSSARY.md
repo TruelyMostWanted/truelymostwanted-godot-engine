@@ -552,6 +552,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### W
 
+**WaypointGraph2D** (#933, #2133): resource with points (position, weight, closed state) and the one-way or two-way connections between them; the numbers of its points are never used twice, and it has no search of its own. Files: `scene/resources/2d/waypoint_graph_2d.*`. Wiki: [Free-Paths-In-2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Paths-In-2D), [Class-WaypointGraph2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-WaypointGraph2D).
+
 **Wiki**: public documentation of all features: a guide per feature and `Class-<Class>` per class, with a numbered table of contents (`python truely/wiki-toc.py <wiki-folder>`) and examples in GDScript, C# and C++ (GDExtension).
   Details: Mandatory for every issue.
 
@@ -665,6 +667,7 @@ One table per feature area; the first column is the term to search for.
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
 | Named calls | `CallableServer`, `NamedCall`, `NamedCalls`, `CallableButton` | `core/object/callable_server.*`, `core/object/named_call.*`, `scene/gui/callable_button.*` | `tests/core/object/test_callable_server.cpp`, `tests/scene/test_callable_button.cpp` |
 | Trail 2D | `Trail2D` | `scene/2d/trail_2d.*` | `tests/scene/test_trail_2d.cpp` |
+| Free paths in 2D | `WaypointGraph2D` | `scene/resources/2d/waypoint_graph_2d.*` | `tests/scene/test_waypoint_graph_2d.cpp` |
 
 ### Flow graphs
 
