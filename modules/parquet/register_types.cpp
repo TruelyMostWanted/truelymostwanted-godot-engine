@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "parquet_options.h"
+#include "parquet_writer.h"
 
 #include "core/object/class_db.h"
 
@@ -40,6 +41,7 @@ void initialize_parquet_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(ParquetOptions);
+	GDREGISTER_CLASS(ParquetWriter);
 	ParquetOptions::register_default_watch();
 }
 
