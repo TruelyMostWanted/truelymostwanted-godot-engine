@@ -1234,7 +1234,7 @@ void ScriptEditorDebugger::_notification(int p_what) {
 				}
 			}
 
-			// Asked before reading: when the connection has ended, all its messages are in the queue.
+			// Asked before reading: once the connection has ended, the queue gets no more messages.
 			const bool is_active = is_session_active();
 			const uint64_t until = OS::get_singleton()->get_ticks_msec() + 20;
 
