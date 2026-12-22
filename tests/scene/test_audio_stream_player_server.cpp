@@ -1195,4 +1195,77 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A call from another threa
 }
 #endif // THREADS_ENABLED
 
+#ifdef DEBUG_ENABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-20: Debugger rows of playing, paused and stopped players") {
+	Level level;
+	level.radio2->get_stream()->set_path_cache("res://radio.wav");
+	level.radio2->play();
+	level.radio2->set_stream_paused(true);
+	level.steps_a->get_stream()->set_name("Creak");
+	level.steps_a->set_volume_db(-6.0);
+	level.steps_a->play();
+	level.steps_b->set_stream(Ref<AudioStream>());
+
+	LocalVector<AudioStreamPlayerServer::PlayerRow> rows;
+	CHECK(AudioStreamPlayerServer::get_singleton()->get_player_rows(rows) == 4);
+	REQUIRE(rows.size() == 4);
+	// Stopped players come last, else the order of entering.
+	CHECK(rows[0].player_id == level.radio2->get_instance_id());
+	CHECK(rows[1].player_id == level.steps_a->get_instance_id());
+	CHECK(rows[2].player_id == level.radio->get_instance_id());
+	CHECK(rows[3].player_id == level.steps_b->get_instance_id());
+
+	CHECK(rows[0].path == "/root/Level/House/Radio2");
+	CHECK(rows[0].state == AudioStreamPlayerServer::ROW_PAUSED);
+	CHECK(rows[0].stream == "res://radio.wav");
+	CHECK(rows[0].length == doctest::Approx(10.0));
+	CHECK(rows[1].state == AudioStreamPlayerServer::ROW_PLAYING);
+	CHECK(rows[1].stream == "Creak");
+	CHECK(rows[1].bus == StringName("Master"));
+	CHECK(rows[1].volume_db == doctest::Approx(-6.0));
+	CHECK(rows[2].state == AudioStreamPlayerServer::ROW_STOPPED);
+	CHECK(rows[2].stream == "AudioStreamWAV");
+	CHECK(rows[2].position == 0.0);
+	CHECK(rows[2].player_class == AudioStreamPlayerServer::ROW_PLAYER);
+	CHECK(rows[3].stream.is_empty());
+	CHECK(rows[3].length == 0.0);
+}
+
+#if !defined(_2D_DISABLED) && !defined(_3D_DISABLED)
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-20: A debugger row tells the class of the player") {
+	Node *root = add_node(SceneTree::get_singleton()->get_root(), "Level");
+	root->add_child(memnew(AudioStreamPlayer2D));
+	root->add_child(memnew(AudioStreamPlayer3D));
+
+	LocalVector<AudioStreamPlayerServer::PlayerRow> rows;
+	AudioStreamPlayerServer::get_singleton()->get_player_rows(rows);
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].player_class == AudioStreamPlayerServer::ROW_PLAYER_2D);
+	CHECK(rows[1].player_class == AudioStreamPlayerServer::ROW_PLAYER_3D);
+
+	memdelete(root);
+}
+#endif // !_2D_DISABLED && !_3D_DISABLED
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-20: Above 500 players the stopped ones are left out first") {
+	Node *root = add_node(SceneTree::get_singleton()->get_root(), "Crowd");
+	LocalVector<AudioStreamPlayer *> stopped;
+	for (int i = 0; i < 500; i++) {
+		stopped.push_back(memnew(AudioStreamPlayer));
+		root->add_child(stopped[i]);
+	}
+	AudioStreamPlayer *playing = add_player(root, "Last");
+	playing->play();
+
+	LocalVector<AudioStreamPlayerServer::PlayerRow> rows;
+	CHECK(AudioStreamPlayerServer::get_singleton()->get_player_rows(rows) == 501);
+	REQUIRE(rows.size() == 500);
+	CHECK(rows[0].player_id == playing->get_instance_id());
+	CHECK(rows[1].player_id == stopped[0]->get_instance_id());
+	CHECK(rows[499].player_id == stopped[498]->get_instance_id());
+
+	memdelete(root);
+}
+#endif // DEBUG_ENABLED
+
 } // namespace TestAudioStreamPlayerServer

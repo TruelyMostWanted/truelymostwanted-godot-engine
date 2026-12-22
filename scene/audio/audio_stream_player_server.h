@@ -70,11 +70,49 @@ class AudioStreamPlayerServer : public Object {
 	// ERR_DOES_NOT_EXIST if no player fits; r_message explains every other failure.
 	Error _run_command(const AudioCommand &p_command, String &r_message);
 
+#ifdef DEBUG_ENABLED
+	// The editor asks while its "Audio Players" tab is visible, nothing is sent unasked.
+	static Error _capture(void *p_server, const String &p_message, const Array &p_args, bool &r_captured);
+#endif // DEBUG_ENABLED
+
 protected:
 	static void _bind_methods();
 
 public:
 	static AudioStreamPlayerServer *get_singleton() { return singleton; }
+
+#ifdef DEBUG_ENABLED
+	static constexpr const char *DEBUGGER_CAPTURE = "audio_players";
+	static constexpr const char *DEBUGGER_MESSAGE_STATE = "audio_players:state";
+	static constexpr uint32_t MAX_DEBUGGER_ROWS = 500;
+
+	enum RowState : uint8_t {
+		ROW_STOPPED,
+		ROW_PLAYING,
+		ROW_PAUSED,
+	};
+	enum RowClass : uint8_t {
+		ROW_PLAYER,
+		ROW_PLAYER_2D,
+		ROW_PLAYER_3D,
+	};
+
+	// One player as the debugger shows it. It is sent as an array in the order of these fields.
+	struct PlayerRow {
+		ObjectID player_id;
+		String path;
+		String stream; // File path, else resource name or class. Empty without a stream.
+		StringName bus;
+		double position = 0.0;
+		double length = 0.0; // 0 if the stream has no end.
+		float volume_db = 0.0f;
+		uint8_t state = ROW_STOPPED;
+		uint8_t player_class = ROW_PLAYER;
+	};
+
+	// Fills at most MAX_DEBUGGER_ROWS rows, stopped players last. Returns the number of all players. Not bound.
+	int get_player_rows(LocalVector<PlayerRow> &r_rows) const;
+#endif // DEBUG_ENABLED
 
 	TypedArray<Node> get_players() const;
 	TypedArray<Node> get_playing_players() const;
