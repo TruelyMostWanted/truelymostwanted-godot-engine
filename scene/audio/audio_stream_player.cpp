@@ -73,6 +73,14 @@ Ref<AudioStream> AudioStreamPlayer::get_stream() const {
 	return internal->stream;
 }
 
+void AudioStreamPlayer::set_transitions(const Ref<AudioStreamTransitions> &p_transitions) {
+	internal->transitions = p_transitions;
+}
+
+Ref<AudioStreamTransitions> AudioStreamPlayer::get_transitions() const {
+	return internal->transitions;
+}
+
 void AudioStreamPlayer::set_subtitle_path(const String &p_subtitle_path) {
 	internal->subtitle_path = p_subtitle_path;
 }
@@ -297,6 +305,8 @@ float AudioStreamPlayer::get_position_signal_interval() const {
 void AudioStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stream", "stream"), &AudioStreamPlayer::set_stream);
 	ClassDB::bind_method(D_METHOD("get_stream"), &AudioStreamPlayer::get_stream);
+	ClassDB::bind_method(D_METHOD("set_transitions", "value"), &AudioStreamPlayer::set_transitions);
+	ClassDB::bind_method(D_METHOD("get_transitions"), &AudioStreamPlayer::get_transitions);
 	ClassDB::bind_method(D_METHOD("set_subtitle_path", "subtitle_path"), &AudioStreamPlayer::set_subtitle_path);
 	ClassDB::bind_method(D_METHOD("get_subtitle_path"), &AudioStreamPlayer::get_subtitle_path);
 
@@ -353,6 +363,7 @@ void AudioStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer::get_position_signal_interval);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, AudioStream::get_class_static()), "set_stream", "get_stream");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "transitions", PROPERTY_HINT_RESOURCE_TYPE, AudioStreamTransitions::get_class_static()), "set_transitions", "get_transitions");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), "set_subtitle_path", "get_subtitle_path");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,or_greater,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_linear", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_volume_linear", "get_volume_linear");

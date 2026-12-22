@@ -1351,6 +1351,12 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 
 			_export_find_dependencies(ResourceUID::ensure_path(autoload_path), paths);
 		}
+
+		// Add the audio stream transitions of the project and their dependencies. No scene refers to them.
+		const String transitions_path = ResourceUID::ensure_path_nocheck(get_project_setting(p_preset, "audio/transitions/default_list"));
+		if (!transitions_path.is_empty() && FileAccess::exists(transitions_path)) {
+			_export_find_dependencies(transitions_path, paths);
+		}
 	}
 
 	//add native icons to non-resource include list

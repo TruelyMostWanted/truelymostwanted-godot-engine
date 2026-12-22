@@ -36,6 +36,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server.h"
 
 void AudioStreamPlayerInternal::_set_process(bool p_enabled) {
@@ -536,18 +537,6 @@ void AudioStreamPlayerInternal::transition_to(const Ref<AudioStream> &p_stream, 
 	ERR_FAIL_COND_MSG(p_stream.is_null(), "Cannot change to a null stream; use fade_out() to fade to silence.");
 	ERR_FAIL_COND_MSG(!node->is_inside_tree(), "Cannot change the stream outside the scene tree.");
 
-	// Without a transition: a crossfade of one second.
-	AudioStreamTransition::Mode mode = AudioStreamTransition::MODE_CROSSFADE;
-	float fade_out_duration = 1.0f;
-	float fade_in_duration = 1.0f;
-	int curve = AudioFade::CURVE_EQUAL_POWER;
-	if (p_transition.is_valid()) {
-		mode = p_transition->get_mode();
-		curve = p_transition->get_curve();
-		fade_out_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : p_transition->get_fade_out_duration();
-		fade_in_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : p_transition->get_fade_in_duration();
-	}
-
 	// The same stream again goes on, unless it is getting quiet.
 	const bool is_current = !stream_playbacks.is_empty() && stream == p_stream;
 	if (waiting.stream.is_valid()) {
@@ -556,6 +545,19 @@ void AudioStreamPlayerInternal::transition_to(const Ref<AudioStream> &p_stream, 
 		}
 	} else if (is_current && (fade.active ? fade.to : fade_gain) >= 1.0f) {
 		return;
+	}
+
+	// Without a transition in the call and in the lists: a crossfade of one second.
+	AudioStreamTransition::Mode mode = AudioStreamTransition::MODE_CROSSFADE;
+	float fade_out_duration = 1.0f;
+	float fade_in_duration = 1.0f;
+	int curve = AudioFade::CURVE_EQUAL_POWER;
+	const Ref<AudioStreamTransition> transition = p_transition.is_valid() ? p_transition : _find_transition_to(p_stream);
+	if (transition.is_valid()) {
+		mode = transition->get_mode();
+		curve = transition->get_curve();
+		fade_out_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : transition->get_fade_out_duration();
+		fade_in_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : transition->get_fade_in_duration();
 	}
 
 	fades_paused = get_stream_paused();
@@ -596,6 +598,60 @@ void AudioStreamPlayerInternal::transition_to(const Ref<AudioStream> &p_stream, 
 	if (mode != AudioStreamTransition::MODE_FADE_OUT_IN || _can_start_waiting()) {
 		_start_waiting();
 	}
+}
+
+Ref<AudioStreamTransition> AudioStreamPlayerInternal::_find_transition_to(const Ref<AudioStream> &p_to) const {
+	Ref<AudioStream> from;
+	Ref<AudioStreamPlayback> playback;
+	if (!stream_playbacks.is_empty()) {
+		from = stream;
+		playback = stream_playbacks[stream_playbacks.size() - 1];
+	} else if (waiting.stream.is_valid()) {
+		// The stream before ended early: the loudest one that still fades out.
+		float loudest = 0.0f;
+		for (const FadingPlayback &fading : fading_out) {
+			if (fading.gain > loudest) {
+				loudest = fading.gain;
+				from = fading.stream;
+				playback = fading.playback;
+			}
+		}
+	}
+	AudioStreamPlayback::TrackInfo info;
+	return find_transition(from, playback.is_valid() && playback->get_track_info(info) ? info.stream : from, p_to);
+}
+
+// The closest rule of one list. A playlist counts with its file and with its track.
+static Ref<AudioStreamTransition> _find_rule_transition(const Ref<AudioStreamTransitions> &p_list, const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) {
+	if (p_list.is_null()) {
+		return Ref<AudioStreamTransition>();
+	}
+	int closeness = 0;
+	Ref<AudioStreamTransitionRule> rule = p_list->find_closest_rule(p_from_track, p_to, closeness);
+	if (p_from != p_from_track) {
+		int file_closeness = 0;
+		const Ref<AudioStreamTransitionRule> file_rule = p_list->find_closest_rule(p_from, p_to, file_closeness);
+		if (file_closeness > closeness) { // If both are equally close, the track counts.
+			rule = file_rule;
+		}
+	}
+	return rule.is_valid() ? rule->get_transition() : Ref<AudioStreamTransition>();
+}
+
+Ref<AudioStreamTransition> AudioStreamPlayerInternal::find_transition(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) const {
+	Ref<AudioStreamTransition> found = _find_rule_transition(transitions, p_from, p_from_track, p_to);
+	if (found.is_valid()) {
+		return found; // The list of the project is not loaded for it.
+	}
+	const Ref<AudioStreamTransitions> project_list = AudioStreamTransitions::get_project_list();
+	found = _find_rule_transition(project_list, p_from, p_from_track, p_to);
+	if (found.is_null() && transitions.is_valid()) {
+		found = transitions->get_default_transition();
+	}
+	if (found.is_null() && project_list.is_valid()) {
+		found = project_list->get_default_transition();
+	}
+	return found;
 }
 
 bool AudioStreamPlayerInternal::_can_start_waiting() const {

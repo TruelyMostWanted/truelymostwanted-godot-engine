@@ -39,6 +39,7 @@
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamTransition;
+class AudioStreamTransitions;
 class AudioSamplePlayback;
 class Node;
 struct AudioFrame;
@@ -100,10 +101,12 @@ private:
 	bool _has_ended(const Ref<AudioStreamPlayback> &p_playback) const;
 	bool _can_start_waiting() const;
 	void _start_waiting();
+	Ref<AudioStreamTransition> _find_transition_to(const Ref<AudioStream> &p_to) const;
 
 public:
 	Vector<Ref<AudioStreamPlayback>> stream_playbacks;
 	Ref<AudioStream> stream;
+	Ref<AudioStreamTransitions> transitions; // Asked before the list of the project.
 
 	SafeFlag active;
 
@@ -158,6 +161,9 @@ public:
 	void fade_out(float p_duration, int p_curve, bool p_stop_at_end);
 	void crossfade_to(const Ref<AudioStream> &p_stream, float p_duration, int p_curve);
 	void transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition);
+	// The transition of the lists, or null: rule of the player, rule of the project, general one of the player, general
+	// one of the project. `p_from` is the file that plays and `p_from_track` its track, the same if it has no tracks.
+	Ref<AudioStreamTransition> find_transition(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) const;
 	bool is_fading() const;
 	void apply_bus_volumes(const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes);
 	Vector<AudioFrame> get_faded_volumes(const Vector<AudioFrame> &p_volumes) const;
