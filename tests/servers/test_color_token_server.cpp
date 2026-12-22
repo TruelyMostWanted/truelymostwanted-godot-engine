@@ -172,6 +172,7 @@ class RecordingMaterialStorage : public RendererMaterialStorage {
 public:
 	HashMap<StringName, RSE::GlobalShaderParameterType> types;
 	HashMap<StringName, Variant> values;
+	HashMap<StringName, Variant> removed_values; // The last value of each removed parameter.
 
 	virtual void global_shader_parameter_add(const StringName &p_name, RSE::GlobalShaderParameterType p_type, const Variant &p_value) override {
 		CHECK_FALSE(types.has(p_name));
@@ -180,6 +181,7 @@ public:
 	}
 	virtual void global_shader_parameter_remove(const StringName &p_name) override {
 		CHECK(types.erase(p_name));
+		removed_values[p_name] = global_shader_parameter_get(p_name);
 		values.erase(p_name);
 	}
 	virtual Vector<StringName> global_shader_parameter_get_list() const override {
@@ -683,6 +685,12 @@ TEST_CASE("[ColorTokenServer] Without a resource there are no shader parameters 
 	server->set_tokens(Ref<ColorTokens>());
 	CHECK_FALSE(server->flush());
 	CHECK(rendering_server->global_shader_parameter_get_list().is_empty());
+	// Black, because the buffer of the renderer keeps the last value.
+	CHECK(storage.removed_values.size() == uint32_t(tokens->get_token_names().size()));
+	for (const KeyValue<StringName, Variant> &kv : storage.removed_values) {
+		CAPTURE(kv.key);
+		CHECK(kv.value == Variant(Color(0, 0, 0, 1)));
+	}
 }
 
 TEST_CASE("[ColorTokenServer] A shader parameter of the project stays, with one error that names it (REQ-18)") {
@@ -718,7 +726,7 @@ TEST_CASE("[ColorTokenServer] A shader parameter of the project stays, with one 
 	ProjectSettings::get_singleton()->set_setting(setting, Variant());
 }
 
-TEST_CASE("[ColorTokenServer] A headless run has colors, but no shader parameters (REQ-12)") {
+TEST_CASE("[ColorTokenServer] A headless game has colors, but no shader parameters (REQ-12)") {
 	SystemScope system;
 	system->name = "headless";
 	RecordingMaterialStorage storage;
@@ -730,5 +738,21 @@ TEST_CASE("[ColorTokenServer] A headless run has colors, but no shader parameter
 	CHECK(server->get_color("ink") == ink_dark);
 	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get_list().is_empty());
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[ColorTokenServer] A headless editor has the shader parameters, for import and export (REQ-12)") {
+	SystemScope system;
+	system->name = "headless";
+	EditorHintScope editor_hint;
+	RecordingMaterialStorage storage;
+	ServerScope server;
+	server->start();
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	server->set_tokens(create_ink_tokens());
+	CHECK(server->flush());
+	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get_type("token_ink") == RSE::GLOBAL_VAR_TYPE_COLOR);
+	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get("token_ink") == Variant(ink_dark));
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestColorTokenServer

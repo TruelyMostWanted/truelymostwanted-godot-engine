@@ -111,7 +111,11 @@ void ColorTokenServer::_update_shader_parameters() {
 	shader_parameters_queued = false;
 	RenderingServer *rendering_server = RenderingServer::get_singleton();
 	const DisplayServer *display_server = DisplayServer::get_singleton();
-	if (!rendering_server || !display_server || display_server->get_name() == "headless") {
+	if (!rendering_server || !display_server) {
+		return;
+	}
+	// A headless editor needs them: it compiles the shaders, and an export would lose the values of their materials.
+	if (display_server->get_name() == "headless" && !Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
 
@@ -131,6 +135,8 @@ void ColorTokenServer::_update_shader_parameters() {
 
 	for (const KeyValue<StringName, Color> &kv : shader_parameters) {
 		if (!parameters.has(kv.key)) {
+			// Its place in the buffer keeps the value, and a shader without its parameter reads the first place.
+			rendering_server->global_shader_parameter_set(kv.key, Color(0, 0, 0, 1));
 			rendering_server->global_shader_parameter_remove(kv.key);
 		}
 	}
