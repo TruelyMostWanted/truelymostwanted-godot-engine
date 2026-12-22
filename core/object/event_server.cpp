@@ -45,6 +45,15 @@
 
 EventServer *EventServer::singleton = nullptr;
 
+// First the ID: a listener of a GDExtension keeps it, and its is_valid() may read the freed object.
+static bool _can_call(const Callable &p_listener) {
+	const ObjectID id = p_listener.get_object_id();
+	if (id.is_valid() && ObjectDB::get_instance(id) == nullptr) {
+		return false;
+	}
+	return p_listener.is_valid();
+}
+
 void EventServer::register_settings() {
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
 }
@@ -142,7 +151,7 @@ void EventServer::_record_event(Object *p_sender, ObjectID p_sender_id, const St
 	record.sender_id = p_sender_id;
 	record.event = p_event;
 	for (const Callable &listener : p_listeners) {
-		record.listener_count += listener.is_valid() ? 1 : 0;
+		record.listener_count += _can_call(listener) ? 1 : 0;
 	}
 
 	// Both texts may run script code: it may send events, free the sender or stop the recording.
@@ -286,7 +295,7 @@ static bool _is_freed(const Object *p_object) {
 
 Error EventServer::add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) {
 	ERR_FAIL_COND_V_MSG(p_event.is_empty(), ERR_INVALID_PARAMETER, "The event name must not be empty.");
-	ERR_FAIL_COND_V_MSG(!p_listener.is_valid(), ERR_INVALID_PARAMETER, vformat("The listener for \"%s\" is not valid.", p_event));
+	ERR_FAIL_COND_V_MSG(!_can_call(p_listener), ERR_INVALID_PARAMETER, vformat("The listener for \"%s\" is not valid.", p_event));
 	ERR_FAIL_COND_V_MSG(_is_freed(p_sender), ERR_INVALID_PARAMETER, vformat("The sender for \"%s\" was freed.", p_event));
 	const ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
 	const bool added = _add(event_listeners, p_event, sender_id, p_listener);
@@ -303,7 +312,7 @@ Error EventServer::add_listener(const StringName &p_event, const Callable &p_lis
 Error EventServer::add_sender_listener(Object *p_sender, const Callable &p_listener) {
 	ERR_FAIL_NULL_V_MSG(p_sender, ERR_INVALID_PARAMETER, "The sender must not be null. To hear all senders, use the signal \"event_emitted\".");
 	ERR_FAIL_COND_V_MSG(_is_freed(p_sender), ERR_INVALID_PARAMETER, "The sender was freed.");
-	ERR_FAIL_COND_V_MSG(!p_listener.is_valid(), ERR_INVALID_PARAMETER, "The listener for a sender is not valid.");
+	ERR_FAIL_COND_V_MSG(!_can_call(p_listener), ERR_INVALID_PARAMETER, "The listener for a sender is not valid.");
 	const ObjectID sender_id = p_sender->get_instance_id();
 	const bool added = _add(sender_listeners, sender_id, sender_id, p_listener);
 	ERR_FAIL_COND_V_MSG(!added, ERR_ALREADY_EXISTS, "This listener was already added for this sender.");
@@ -388,7 +397,7 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 		}
 	};
 	for (const Callable &listener : listeners) {
-		if (!listener.is_valid()) {
+		if (!_can_call(listener)) {
 			continue; // Freed, maybe by a listener before it.
 		}
 		drop_freed_sender();

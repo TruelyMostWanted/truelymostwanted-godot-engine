@@ -49,12 +49,13 @@ PackedStringArray CallableServer::get_declared_names() {
 }
 
 bool CallableServer::is_dead(const Callable &p_callable) {
-	if (p_callable.is_custom()) {
-		// A custom callable reports no object once its object is freed, so only its own check can tell.
-		return !p_callable.is_valid();
-	}
+	// First the ID: a callable of a GDExtension keeps it, and its is_valid() may read the freed object.
 	const ObjectID id = p_callable.get_object_id();
-	return id.is_valid() && ObjectDB::get_instance(id) == nullptr;
+	if (id.is_valid() && ObjectDB::get_instance(id) == nullptr) {
+		return true;
+	}
+	// A custom callable of the engine reports no object once its object is freed, so only its own check can tell.
+	return p_callable.is_custom() && !p_callable.is_valid();
 }
 
 bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn) {

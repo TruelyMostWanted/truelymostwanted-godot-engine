@@ -657,6 +657,96 @@ TEST_CASE("[EventServer] REQ-6, REQ-7: Listeners are called in the order they we
 	memdelete(sender);
 }
 
+// Like callable_mp() of a GDExtension: it keeps the ID of its object, and is_valid() reads the object.
+class ExtensionCallable : public CallableCustom {
+	ObjectID object_id;
+	int *calls = nullptr;
+	int *asked_after_free = nullptr;
+
+	static bool _equal(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a == p_b; }
+	static bool _less(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a < p_b; }
+
+public:
+	uint32_t hash() const override { return 0; }
+	String get_as_text() const override { return "ExtensionCallable"; }
+	CompareEqualFunc get_compare_equal_func() const override { return _equal; }
+	CompareLessFunc get_compare_less_func() const override { return _less; }
+	ObjectID get_object() const override { return object_id; }
+	bool is_valid() const override {
+		// A real one crashes here when its object is freed.
+		*asked_after_free += ObjectDB::get_instance(object_id) ? 0 : 1;
+		return true;
+	}
+	void call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, Callable::CallError &r_call_error) const override {
+		(*calls)++;
+		r_call_error.error = Callable::CallError::CALL_OK;
+	}
+
+	ExtensionCallable(const Object *p_object, int *r_calls, int *r_asked_after_free) :
+			object_id(p_object->get_instance_id()), calls(r_calls), asked_after_free(r_asked_after_free) {}
+};
+
+TEST_CASE("[EventServer] REQ-10: A listener of a GDExtension is not asked after its object is freed") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	String log;
+	Recorder *first = memnew(Recorder(&log, "1"));
+	Object *target = memnew(Object);
+	int calls = 0;
+	int asked_after_free = 0;
+	const Callable listener = Callable(memnew(ExtensionCallable(target, &calls, &asked_after_free)));
+	server->add_listener("enemy/defeated", first->get_listener());
+	server->add_listener("enemy/defeated", listener);
+	ErrorDetector detector;
+
+	server->emit(nullptr, "enemy/defeated");
+	CHECK(calls == 1);
+
+	// Freed by the listener before it, then freed before the event.
+	first->to_free = target;
+	server->emit(nullptr, "enemy/defeated");
+	server->emit(nullptr, "enemy/defeated");
+	CHECK(log == "111");
+	CHECK(calls == 1);
+	CHECK_FALSE(server->has_listener("enemy/defeated", listener));
+	CHECK_FALSE(server->remove_listener("enemy/defeated", listener));
+
+	// The freed one goes when the list is cleaned.
+	for (int i = 0; i < 40; i++) {
+		server->add_listener(vformat("test/%d", i), callable_mp_static(&_on_event));
+	}
+	CHECK(server->get_stored_listener_count() == 41);
+	CHECK(asked_after_free == 0);
+	CHECK_FALSE(detector.has_error);
+
+	server->finish();
+	memdelete(first);
+}
+
+TEST_CASE("[EventServer] REQ-15: A freed listener of a GDExtension is invalid input and is not asked") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Object *sender = memnew(Object);
+	Object *target = memnew(Object);
+	int calls = 0;
+	int asked_after_free = 0;
+	const Callable listener = Callable(memnew(ExtensionCallable(target, &calls, &asked_after_free)));
+	memdelete(target);
+	{
+		ErrorTexts errors;
+		ERR_PRINT_OFF;
+		CHECK(server->add_listener("enemy/defeated", listener) == ERR_INVALID_PARAMETER);
+		CHECK(server->add_sender_listener(sender, listener) == ERR_INVALID_PARAMETER);
+		ERR_PRINT_ON;
+		REQUIRE(errors.texts.size() == 2);
+		CHECK(errors.texts[0] == "The listener for \"enemy/defeated\" is not valid.");
+		CHECK(errors.texts[1] == "The listener for a sender is not valid.");
+	}
+	CHECK(server->get_stored_listener_count() == 0);
+	CHECK(asked_after_free == 0);
+	memdelete(sender);
+}
+
 TEST_CASE("[EventServer] REQ-10: Freed listeners and freed senders do no harm") {
 	EventServer *server = EventServer::get_singleton();
 	server->finish();
@@ -1410,6 +1500,33 @@ TEST_CASE("[EventServer] REQ-20: A record counts the listeners that are called, 
 	CHECK_FALSE(detector.has_error);
 	server->disconnect("event_emitted", signal_listener);
 	memdelete(sender);
+}
+
+TEST_CASE("[EventServer] REQ-20: A record does not ask or count a freed listener of a GDExtension") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	Object *target = memnew(Object);
+	int calls = 0;
+	int asked_after_free = 0;
+	server->add_listener("enemy/defeated", callable_mp_static(&_on_event));
+	server->add_listener("enemy/defeated", Callable(memnew(ExtensionCallable(target, &calls, &asked_after_free))));
+	int left_out = 0;
+	ErrorDetector detector;
+	{
+		FakeDebugger debugger;
+		debugger.set_recording(true);
+		server->emit(nullptr, "enemy/defeated");
+		memdelete(target);
+		server->emit(nullptr, "enemy/defeated");
+		const Array rows = debugger.end_frame(left_out);
+		REQUIRE(rows.size() == 2);
+		CHECK(int(_get_field(rows, 0, FIELD_LISTENER_COUNT)) == 2);
+		CHECK(int(_get_field(rows, 1, FIELD_LISTENER_COUNT)) == 1);
+		server->finish();
+	}
+	CHECK(calls == 1);
+	CHECK(asked_after_free == 0);
+	CHECK_FALSE(detector.has_error);
 }
 
 static void _add_to_array(Object *p_sender, const StringName &p_event, const Variant &p_payload) {
