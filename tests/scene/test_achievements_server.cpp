@@ -549,6 +549,38 @@ TEST_CASE("[SceneTree][AchievementsServer] Saves after the signals of Applicatio
 	clear_servers();
 }
 
+TEST_CASE("[SceneTree][AchievementsServer] Paused and focus lost after quit() still save") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	SceneTree *tree = SceneTree::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_after_quit.cfg");
+	DirAccess::remove_absolute(path);
+	server->set_save_path(path);
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, true);
+	// Not On Unlock: that mode would save before the notification.
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_INTERVAL);
+	server->start();
+	tree->quit();
+
+	add_kills(1); // Unlocks "first_blood".
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+	CHECK(get_saved_unlocks(path) == "first_blood");
+	add_kills(100); // Unlocks "killer".
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+	CHECK(get_saved_unlocks(path) == "first_blood, killer");
+
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	server->finish();
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_ON_UNLOCK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
 TEST_CASE("[AchievementsServer] Loads resources from .tres and achievements.json") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	clear_servers();

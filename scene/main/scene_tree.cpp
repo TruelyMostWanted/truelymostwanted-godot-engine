@@ -975,8 +975,15 @@ void SceneTree::_save_servers_on_suspend() {
 
 void SceneTree::_report_to_application_server(int p_notification) {
 	ApplicationServer *server = ApplicationServer::get_singleton();
-	if (_quit || !server) {
-		return; // Quitting is not leaving, and the servers save on quit.
+	if (_quit) {
+		// Quitting is not leaving, so no signal. iOS runs on after `quit()` and never reaches `finish()`, so still save.
+		if (p_notification == NOTIFICATION_APPLICATION_PAUSED || p_notification == NOTIFICATION_APPLICATION_FOCUS_OUT) {
+			_save_servers_on_suspend();
+		}
+		return;
+	}
+	if (!server) {
+		return;
 	}
 
 	switch (p_notification) {

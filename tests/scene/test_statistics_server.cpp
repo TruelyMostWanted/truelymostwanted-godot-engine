@@ -790,6 +790,49 @@ TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationS
 	clear_server();
 }
 
+// iOS runs on after quit() and never reaches finish(), so these two notifications have to save.
+TEST_CASE("[SceneTree][StatisticsServer] Paused and focus lost after quit() still save") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	ApplicationServer *application = ApplicationServer::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_after_quit.cfg");
+	DirAccess::remove_absolute(path);
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, true);
+	server->start();
+	SceneTree::get_singleton()->get_root()->set_mode(Window::MODE_WINDOWED);
+	application->start();
+	SIGNAL_WATCH(application, "focus_exited");
+	SIGNAL_WATCH(application, "background_entered");
+	SceneTree::get_singleton()->quit();
+
+	server->add_value("kills", 1);
+	callable_mp_static(&add_kills).call_deferred(10);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+	CHECK(get_saved_kills(path) == 1); // The deferred call did not run early.
+	server->add_value("kills", 1);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+	CHECK(get_saved_kills(path) == 2);
+
+	SIGNAL_CHECK_FALSE("focus_exited");
+	SIGNAL_CHECK_FALSE("background_entered");
+	CHECK_FALSE(application->is_application_in_background());
+
+	SIGNAL_UNWATCH(application, "focus_exited");
+	SIGNAL_UNWATCH(application, "background_entered");
+	MessageQueue::get_singleton()->flush();
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	application->start();
+	server->finish();
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
 #ifndef ADVANCED_GUI_DISABLED
 // StatisticLabel and StatisticsView are registered only with the advanced GUI.
 TEST_CASE("[SceneTree][StatisticLabel] Shows the value and follows statistic_changed") {
