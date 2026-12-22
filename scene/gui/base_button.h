@@ -98,6 +98,8 @@ protected:
 	// Fork: runs before `_toggled()` and `_pressed()` of every press, not for `set_pressed()` (#929).
 	virtual void _press_begins() {}
 	void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	// Fork: the shortcut that presses the button, also shown in the tooltip and told to the screen reader (#929).
+	virtual Ref<Shortcut> _get_used_shortcut() const { return shortcut; }
 
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);
