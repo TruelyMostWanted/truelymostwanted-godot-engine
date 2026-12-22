@@ -54,14 +54,6 @@ enum ParquetRepetition {
 static constexpr int LOGICAL_TEXT = 1;
 static constexpr int CONVERTED_TEXT = 0;
 
-enum ParquetEncoding {
-	ENCODING_PLAIN = 0,
-	ENCODING_PLAIN_DICTIONARY = 2,
-	ENCODING_RLE = 3,
-	ENCODING_BIT_PACKED = 4,
-	ENCODING_RLE_DICTIONARY = 8,
-};
-
 // The names of the format, by their number in the file.
 static constexpr const char *PHYSICAL_NAMES[] = { "BOOLEAN", "INT32", "INT64", "INT96", "FLOAT", "DOUBLE", "BYTE_ARRAY", "FIXED_LEN_BYTE_ARRAY" };
 static constexpr const char *LOGICAL_NAMES[] = { nullptr, "STRING", "MAP", "LIST", "ENUM", "DECIMAL", "DATE", "TIME", "TIMESTAMP", nullptr, "INTEGER", "UNKNOWN", "JSON", "BSON", "UUID", "FLOAT16", "VARIANT", "GEOMETRY", "GEOGRAPHY" };
@@ -698,10 +690,10 @@ static String _get_chunk_reason(const ParquetChunkInfo &p_chunk) {
 		return "uses the compression " + _name_of(COMPRESSION_NAMES, p_chunk.compression);
 	}
 	if (p_chunk.unknown_encoding >= 0) {
-		return "uses the encoding " + _name_of(ENCODING_NAMES, p_chunk.unknown_encoding);
+		return "uses the encoding " + ParquetFormat::get_encoding_name(p_chunk.unknown_encoding);
 	}
 	if (!p_chunk.has_value_encoding) {
-		return p_chunk.first_encoding >= 0 ? "uses the encoding " + _name_of(ENCODING_NAMES, p_chunk.first_encoding) : String("names no encoding");
+		return p_chunk.first_encoding >= 0 ? "uses the encoding " + ParquetFormat::get_encoding_name(p_chunk.first_encoding) : String("names no encoding");
 	}
 	return String();
 }
@@ -871,6 +863,10 @@ ParquetColumn ParquetFormat::make_column(const StringName &p_name, Variant::Type
 		column.logical_type = uint8_t(row->logical_type);
 	}
 	return column;
+}
+
+String ParquetFormat::get_encoding_name(int p_encoding) {
+	return _name_of(ENCODING_NAMES, p_encoding);
 }
 
 bool ParquetFormat::is_valid_text(const uint8_t *p_bytes, uint64_t p_size) {
