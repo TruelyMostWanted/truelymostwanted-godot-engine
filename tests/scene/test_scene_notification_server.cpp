@@ -32,6 +32,9 @@
 
 TEST_FORCE_LINK(test_scene_notification_server)
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -46,6 +49,8 @@ TEST_FORCE_LINK(test_scene_notification_server)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
+
+#include "modules/modules_enabled.gen.h" // For gdscript.
 
 namespace TestSceneNotificationServer {
 
@@ -1074,6 +1079,48 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: an empty group and an un
 	}
 	CHECK(village.take_log().is_empty());
 }
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: the path of a resource that is not a script is an error, loaded or not") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("req19/path/night");
+	const Ref<Resource> loaded = memnew(Resource);
+	loaded->set_path("res://req19_level.tscn");
+	const String unloaded_path = "user://test_req19_village.tres";
+	REQUIRE(ResourceSaver::save(memnew(Resource), unloaded_path) == OK);
+	REQUIRE_FALSE(ResourceCache::has(unloaded_path));
+
+	ErrorRecorder recorder;
+	int error_count = 0;
+	for (const String &path : { loaded->get_path(), unloaded_path }) {
+		INFO(path);
+		CHECK(server->send_to_type(path, night) == 0);
+		CHECK(recorder.errors.count == ++error_count);
+		CHECK(recorder.errors.last == vformat("There is no class \"%s\". Use an engine class, a class_name or the path of a script.", path));
+	}
+	CHECK(village.take_log().is_empty());
+	DirAccess::remove_absolute(unloaded_path);
+}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a script that is not loaded is known") {
+	Village village;
+	const int night = number_of("req8/path/night");
+	const String path = "user://test_req8_lamp.gd";
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("extends Node\n");
+	}
+	REQUIRE_FALSE(ResourceCache::has(path));
+
+	ErrorRecorder recorder;
+	CHECK(SceneNotificationServer::get_singleton()->send_to_type(path, night) == 0);
+	CHECK(recorder.errors.count == 0);
+	CHECK(village.take_log() == "sent night 0");
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_GDSCRIPT_ENABLED
 
 TEST_CASE("[SceneNotificationServer] REQ-19: without a SceneTree nothing is sent") {
 	REQUIRE(SceneTree::get_singleton() == nullptr);

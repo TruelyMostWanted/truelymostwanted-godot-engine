@@ -92,7 +92,15 @@ bool SceneNotificationServer::SceneNotificationType::is_known() const {
 		return true;
 	}
 	// Only full paths: the loader also finds "lamp.gd", but the path of a script never looks like that.
-	return (script_path.begins_with("res://") || script_path.begins_with("user://")) && ResourceLoader::exists(script_path, "Script");
+	if (!script_path.begins_with("res://") && !script_path.begins_with("user://")) {
+		return false;
+	}
+	// ResourceLoader::exists() alone is not enough: it ignores the type of cached resources and of ".tres" and ".res" files.
+	const Ref<Resource> cached = ResourceCache::get_ref(script_path);
+	if (cached.is_valid()) {
+		return Object::cast_to<Script>(*cached) != nullptr;
+	}
+	return ResourceLoader::exists(script_path, "Script") && ClassDB::is_parent_class(ResourceLoader::get_resource_type(script_path), "Script");
 }
 
 bool SceneNotificationServer::SceneNotificationType::matches(const Node *p_node) const {
