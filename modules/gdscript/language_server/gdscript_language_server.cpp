@@ -35,6 +35,7 @@
 #include "core/os/os.h"
 #include "editor/editor_log.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/settings/editor_settings.h"
 
 int GDScriptLanguageServer::port_override = -1;
@@ -94,7 +95,7 @@ void GDScriptLanguageServer::start() {
 	poll_limit_usec = (int)_EDITOR_GET("network/language_server/poll_limit_usec");
 	const Error status = GDScriptLanguageProtocol::get_singleton()->start(port, IPAddress(host));
 	if (status != OK) {
-		EditorNode::get_log()->add_message("--- Failed to start GDScript language server on port " + itos(port) + ": " + error_names[status] + " ---", EditorLog::MSG_TYPE_EDITOR);
+		EditorNode::get_log()->add_message("--- Failed to start GDScript language server on port " + itos(port) + ": " + error_names[get_shown_port_error(status)] + " ---", EditorLog::MSG_TYPE_EDITOR);
 		return;
 	}
 	EditorNode::get_log()->add_message("--- GDScript language server started on port " + itos(port) + " ---", EditorLog::MSG_TYPE_EDITOR);
