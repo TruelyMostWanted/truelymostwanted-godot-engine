@@ -40,6 +40,11 @@
 		}
 		[/csharp]
 		[/codeblocks]
+		[b]Event names:[/b] a name is any text. Groups with [code]/[/code] keep a long list readable, such as [code]enemy/defeated[/code]. List your names in the project setting [member ProjectSettings.application/events/declared_names]. It is empty by default.
+		- The script editor then suggests them.
+		- A name that is not in the list gives one warning per name, with the closest name from the list. The event still arrives.
+		- Export templates for release do not check names.
+		- With an empty list, nothing is checked.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -51,7 +56,7 @@
 			<param index="2" name="sender" type="Object" default="null" />
 			<description>
 				Calls [param listener] each time [param event] is sent. With a [param sender], only if this object sends it. Returns [constant OK].
-				An empty [param event] or an invalid [param listener] gives an error and [constant ERR_INVALID_PARAMETER]. The same [param listener] for the same [param event] and [param sender] a second time gives an error and [constant ERR_ALREADY_EXISTS]. Nothing changes in both cases.
+				An empty [param event] or an invalid [param listener] gives an error and [constant ERR_INVALID_PARAMETER]. The same [param listener] for the same [param event] and [param sender] a second time gives an error and [constant ERR_ALREADY_EXISTS]. Nothing changes in both cases. A name outside the declared names gives a warning, and the listener is added.
 			</description>
 		</method>
 		<method name="add_sender_listener">
@@ -71,7 +76,7 @@
 			<description>
 				Sends an event and returns after all listeners ran. Nobody listens: nothing happens, without an error. [param sender] can be [code]null[/code] if no object stands behind the event, for example in a static function.
 				From another thread it returns at once. The listeners run on the main thread at the end of the frame, in the order in which the thread sent the events. If the sender was freed in between, listeners get [code]null[/code].
-				An empty [param event] gives an error and nothing is sent. A listener whose parameters do not fit gives an error with the event name, and the others are still called. More than [constant MAX_EMIT_DEPTH] events inside each other give an error, and the last one is not sent.
+				An empty [param event] gives an error and nothing is sent. A listener whose parameters do not fit gives an error with the event name, and the others are still called. More than [constant MAX_EMIT_DEPTH] events inside each other give an error, and the last one is not sent. A name outside the declared names gives a warning, and the event is sent.
 				[codeblocks]
 				[gdscript]
 				# enemy.gd

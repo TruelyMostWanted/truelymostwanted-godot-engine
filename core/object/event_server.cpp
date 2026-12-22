@@ -30,6 +30,7 @@
 
 #include "event_server.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
@@ -37,6 +38,74 @@
 #include "core/os/thread.h"
 
 EventServer *EventServer::singleton = nullptr;
+
+void EventServer::register_settings() {
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
+}
+
+PackedStringArray EventServer::get_declared_names() {
+	const ProjectSettings *project = ProjectSettings::get_singleton();
+	if (!project) {
+		return PackedStringArray();
+	}
+	const PackedStringArray setting = project->get_setting(SETTING_NAMES, PackedStringArray());
+	PackedStringArray names;
+	for (const String &name : setting) {
+		if (!name.is_empty()) { // A new row in the project settings starts empty.
+			names.push_back(name);
+		}
+	}
+	return names;
+}
+
+#ifdef DEBUG_ENABLED
+String EventServer::_take_name_warning(const StringName &p_event) {
+	const ProjectSettings *project = ProjectSettings::get_singleton();
+	if (!project) {
+		return String();
+	}
+	// The version first: a list that changes in between is read again next time.
+	const uint32_t version = project->get_version();
+	bool outdated = false;
+	{
+		MutexLock lock(mutex);
+		outdated = declared_names_version != version;
+		if (!outdated && (declared_names.is_empty() || declared_names.has(p_event) || warned_names.has(p_event))) {
+			return String();
+		}
+	}
+	// The project settings have a lock of their own, so they are not read under this one.
+	const PackedStringArray names = outdated ? get_declared_names() : PackedStringArray();
+
+	MutexLock lock(mutex);
+	if (outdated) {
+		declared_names.clear();
+		for (const String &name : names) {
+			declared_names.insert(name);
+		}
+		declared_names_version = version;
+	}
+	if (declared_names.is_empty() || declared_names.has(p_event) || warned_names.has(p_event)) {
+		return String();
+	}
+	warned_names.insert(p_event);
+
+	StringName closest_name;
+	float closest_similarity = 0.0;
+	for (const StringName &name : declared_names) {
+		const float similarity = String(name).similarity(p_event);
+		if (similarity > closest_similarity) {
+			closest_name = name;
+			closest_similarity = similarity;
+		}
+	}
+	String warning = vformat("The event \"%s\" is not in %s.", p_event, SETTING_NAMES);
+	if (closest_similarity >= 0.4) { // The limit of InputMap::suggest_actions().
+		warning += vformat(" Did you mean \"%s\"?", closest_name);
+	}
+	return warning;
+}
+#endif
 
 template <typename K>
 bool EventServer::ListenerList<K>::has(const K &p_key, ObjectID p_sender_id, const Callable &p_listener) const {
@@ -146,6 +215,12 @@ Error EventServer::add_listener(const StringName &p_event, const Callable &p_lis
 	const ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
 	const bool added = _add(event_listeners, p_event, sender_id, p_listener);
 	ERR_FAIL_COND_V_MSG(!added, ERR_ALREADY_EXISTS, vformat("This listener was already added for \"%s\".", p_event));
+#ifdef DEBUG_ENABLED
+	const String warning = _take_name_warning(p_event);
+	if (!warning.is_empty()) {
+		WARN_PRINT(warning);
+	}
+#endif
 	return OK;
 }
 
@@ -167,6 +242,13 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 	ERR_FAIL_COND_MSG(p_event.is_empty(), "The event name must not be empty.");
 	// Read only once: a sender that is freed in between must not turn into "every sender".
 	ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
+#ifdef DEBUG_ENABLED
+	// Before the event goes to the main thread, so the stack shows who sent it.
+	const String warning = _take_name_warning(p_event);
+	if (!warning.is_empty()) {
+		WARN_PRINT(warning);
+	}
+#endif
 	if (!Thread::is_main_thread()) {
 		// Not get_singleton(): a thread may have a queue of its own.
 		CallQueue *queue = MessageQueue::get_main_singleton();
@@ -301,7 +383,22 @@ void EventServer::finish() {
 	sender_listeners.remove_if(all, released);
 	event_listeners.sweep_count = event_listeners.MIN_SWEEP_COUNT;
 	sender_listeners.sweep_count = sender_listeners.MIN_SWEEP_COUNT;
+#ifdef DEBUG_ENABLED
+	warned_names.clear();
+#endif
 }
+
+#ifdef TOOLS_ENABLED
+void EventServer::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
+	const String pf = p_function;
+	if ((p_idx == 0 && (pf == "add_listener" || pf == "has_listener" || pf == "remove_listener")) || (p_idx == 1 && pf == "emit")) {
+		for (const String &name : get_declared_names()) {
+			r_options->push_back(name.quote());
+		}
+	}
+	Object::get_argument_options(p_function, p_idx, r_options);
+}
+#endif
 
 void EventServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_listener", "event", "listener", "sender"), &EventServer::add_listener, DEFVAL(Variant()));

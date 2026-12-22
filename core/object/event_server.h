@@ -33,6 +33,7 @@
 #include "core/object/object.h"
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 // Tells everyone who listens about an event, without sender and listener knowing each other.
@@ -69,20 +70,34 @@ class EventServer : public Object {
 	ListenerList<ObjectID> sender_listeners;
 	uint64_t last_id = 0;
 	int emit_depth = 0; // Only used on the main thread.
+#ifdef DEBUG_ENABLED
+	HashSet<StringName> declared_names; // The project setting, read again only when a setting changed.
+	uint32_t declared_names_version = 0; // Of the project settings. They start at 1.
+	HashSet<StringName> warned_names;
+#endif
 
 	// False if the same listener is there already.
 	template <typename K>
 	bool _add(ListenerList<K> &r_list, const K &p_key, ObjectID p_sender_id, const Callable &p_listener);
 	// Sends an event of another thread. Its sender may be freed by now.
 	void _emit_queued(ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload);
+#ifdef DEBUG_ENABLED
+	// The warning for a name outside the declared names, only the first time. Otherwise empty.
+	// The caller prints it: printing may run script code, which must not happen under the lock.
+	String _take_name_warning(const StringName &p_event);
+#endif
 
 protected:
 	static void _bind_methods();
 
 public:
 	static constexpr int MAX_EMIT_DEPTH = 64;
+	static constexpr const char *SETTING_NAMES = "application/events/declared_names";
 
 	static EventServer *get_singleton() { return singleton; }
+	static void register_settings();
+	// The names declared in the project setting, without empty entries.
+	static PackedStringArray get_declared_names();
 	// Releases every listener before the script languages finish: script callables must not outlive them.
 	void finish();
 
@@ -97,6 +112,10 @@ public:
 
 	// For tests: the entries of both lists, with the freed ones that were not dropped yet.
 	uint32_t get_stored_listener_count() const;
+
+#ifdef TOOLS_ENABLED
+	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
+#endif
 
 	EventServer();
 	~EventServer();
