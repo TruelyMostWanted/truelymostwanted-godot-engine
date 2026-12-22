@@ -39,7 +39,7 @@
 class Node;
 
 // Gives each notification name its own number and sends it to nodes of the scene tree (#1116).
-// A number is valid until the game ends. The methods for names and numbers can be called from any thread.
+// A number is valid until the game ends. Every method can be called from any thread, nodes are told on the main thread.
 class SceneNotificationServer : public Object {
 	GDCLASS(SceneNotificationServer, Object);
 
@@ -64,6 +64,17 @@ class SceneNotificationServer : public Object {
 		ObjectID *find_waiting(ObjectID p_node);
 	};
 
+	// The class or script that send_to_type() looks for, with the rules of Node::find_children().
+	struct SceneNotificationType {
+		StringName name;
+		String script_path;
+
+		bool is_known() const;
+		bool matches(const Node *p_node) const;
+
+		SceneNotificationType(const String &p_type);
+	};
+
 	static constexpr uint64_t NO_FRAME = UINT64_MAX;
 
 	SceneNotificationNames notification_names;
@@ -76,13 +87,15 @@ class SceneNotificationServer : public Object {
 	uint64_t first_portion_frame = NO_FRAME; // The frame in which a call told the first nodes of a spread sending.
 
 	static Node *_get_waiting_node(ObjectID p_node);
-	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes);
+	static void _add_if_reacts(const Node *p_node, LocalVector<ObjectID> &r_nodes);
+	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes, const SceneNotificationType *p_type = nullptr);
 
 	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const;
 	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame);
 	SceneNotificationSending *_get_unfinished(uint64_t p_id);
 	bool _tell_older(uint64_t p_id, ObjectID p_node);
 	void _tell_nodes(uint64_t p_id);
+	void _send_to_subtree_from_thread(uint64_t p_root_id, int p_notification, int p_nodes_per_frame);
 
 protected:
 	static void _bind_methods();
@@ -99,6 +112,8 @@ public:
 
 	int send_to_all(int p_notification, int p_nodes_per_frame = 0);
 	int send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame = 0);
+	int send_to_group(const StringName &p_group, int p_notification, int p_nodes_per_frame = 0);
+	int send_to_type(const String &p_type, int p_notification, int p_nodes_per_frame = 0);
 
 	// Called by SceneTree: once per frame, when a node leaves the tree, and when the tree ends.
 	void process();

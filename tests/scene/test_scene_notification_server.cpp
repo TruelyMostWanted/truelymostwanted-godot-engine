@@ -32,16 +32,28 @@
 
 TEST_FORCE_LINK(test_scene_notification_server)
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/script_instance.h"
+#include "core/object/script_language.h"
 #include "core/os/thread.h"
 #include "core/templates/hash_set.h"
+#include "scene/2d/marker_2d.h"
+#include "scene/2d/node_2d.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
+
+#include "modules/modules_enabled.gen.h" // For gdscript.
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif // MODULE_GDSCRIPT_ENABLED
 
 namespace TestSceneNotificationServer {
 
@@ -218,14 +230,15 @@ struct Village {
 		current->log.push_back(vformat("sent %s %d", short_name(p_notification), p_node_count));
 	}
 
-	Node *add_node(const String &p_name, Node *p_parent) {
-		Node *node = memnew(Node);
+	Node *add_node(const String &p_name, Node *p_parent, Node *p_node = nullptr) {
+		Node *node = p_node ? p_node : memnew(Node);
 		node->set_name(p_name);
 		p_parent->add_child(node);
 		return node;
 	}
 
 	Node *add_receiver(const String &p_name, Node *p_parent, Reaction p_reaction = nullptr);
+	Node *add_typed_receiver(const String &p_name, Node *p_parent, Node *p_node, const Ref<Script> &p_script = Ref<Script>());
 
 	Node *get_root() const { return ObjectDB::get_instance<Node>(root_id); }
 
@@ -255,6 +268,7 @@ class ReceiverScriptInstance : public ScriptInstance {
 	Node *node = nullptr;
 	Reaction reaction = nullptr;
 	bool placeholder = false;
+	Ref<Script> script;
 
 public:
 	bool set(const StringName &p_name, const Variant &p_value) override { return false; }
@@ -280,18 +294,69 @@ public:
 		}
 	}
 	bool is_placeholder() const override { return placeholder; }
-	Script *get_script() const override { return nullptr; }
+	Script *get_script() const override { return script.ptr(); }
 	const Variant get_rpc_config() const override { return Variant(); }
 	ScriptLanguage *get_language() override { return nullptr; }
 
-	ReceiverScriptInstance(Node *p_node, Reaction p_reaction, bool p_placeholder = false) :
-			node(p_node), reaction(p_reaction), placeholder(p_placeholder) {}
+	ReceiverScriptInstance(Node *p_node, Reaction p_reaction, bool p_placeholder = false, const Ref<Script> &p_script = Ref<Script>()) :
+			node(p_node), reaction(p_reaction), placeholder(p_placeholder), script(p_script) {}
 };
 
 Node *Village::add_receiver(const String &p_name, Node *p_parent, Reaction p_reaction) {
 	Node *node = add_node(p_name, p_parent);
 	node->set_script_instance(memnew(ReceiverScriptInstance(node, p_reaction)));
 	return node;
+}
+
+Node *Village::add_typed_receiver(const String &p_name, Node *p_parent, Node *p_node, const Ref<Script> &p_script) {
+	add_node(p_name, p_parent, p_node);
+	p_node->set_script_instance(memnew(ReceiverScriptInstance(p_node, nullptr, false, p_script)));
+	return p_node;
+}
+
+// Only has a path and a base script.
+class PathScript final : public Script {
+	Ref<Script> base;
+
+public:
+	bool can_instantiate() const override { return false; }
+	Ref<Script> get_base_script() const override { return base; }
+	StringName get_global_name() const override { return StringName(); }
+	bool inherits_script(const Ref<Script> &p_script) const override { return false; }
+	StringName get_instance_base_type() const override { return SNAME("Node"); }
+	ScriptInstance *instance_create(Object *p_this) override { return nullptr; }
+	bool has_source_code() const override { return false; }
+	String get_source_code() const override { return String(); }
+	void set_source_code(const String &p_code) override {}
+	Error reload(bool p_keep_state = false) override { return OK; }
+#ifdef TOOLS_ENABLED
+	StringName get_doc_class_name() const override { return StringName(); }
+	Vector<DocData::ClassDoc> get_documentation() const override { return Vector<DocData::ClassDoc>(); }
+	String get_class_icon_path() const override { return String(); }
+#endif // TOOLS_ENABLED
+	bool has_method(const StringName &p_method) const override { return false; }
+	MethodInfo get_method_info(const StringName &p_method) const override { return MethodInfo(); }
+	bool is_tool() const override { return false; }
+	bool is_script_valid() const override { return true; }
+	bool is_abstract() const override { return false; }
+	ScriptLanguage *get_language() const override { return nullptr; }
+	bool has_script_signal(const StringName &p_signal) const override { return false; }
+	void get_script_signal_list(List<MethodInfo> *r_signals) const override {}
+	bool get_property_default_value(const StringName &p_property, Variant &r_value) const override { return false; }
+	void get_script_method_list(List<MethodInfo> *r_list) const override {}
+	void get_script_property_list(List<PropertyInfo> *r_list) const override {}
+	const Variant get_rpc_config() const override { return Variant(); }
+
+	PathScript(const String &p_path, const Ref<Script> &p_base = Ref<Script>()) :
+			base(p_base) {
+		set_path(p_path);
+	}
+};
+
+static void write_file(const String &p_path, const String &p_text) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(p_text);
 }
 
 static void next_frame() {
@@ -334,6 +399,79 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-6: one node and everything b
 
 	CHECK(server->send_to_subtree(market, number_of("req6/night")) == 2);
 	CHECK(village.take_log() == "Market night, Lamp night, sent night 2");
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-7: a group, in the order of the scene tree") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_node("Market", village.get_root());
+	Node *baker = village.add_receiver("Baker", market);
+	village.add_receiver("Oven", baker);
+	Node *sign = village.add_node("Sign", market);
+	Node *harbor = village.add_node("Harbor", village.get_root());
+	Node *fisher = village.add_receiver("Fisher", harbor);
+	for (Node *node : { fisher, sign, baker }) {
+		node->add_to_group("req7/shops");
+	}
+	const int night = number_of("req7/night");
+
+	CHECK(server->send_to_group("req7/shops", night) == 2);
+	CHECK(village.take_log() == "Baker night, Fisher night, sent night 2");
+
+	village.get_root()->move_child(harbor, 0);
+	CHECK(server->send_to_group("req7/shops", night) == 2);
+	CHECK(village.take_log() == "Fisher night, Baker night, sent night 2");
+
+	CHECK(server->send_to_group("req7/shops", night, 1) == 2);
+	CHECK(village.take_log() == "Fisher night");
+	next_frame();
+	next_frame();
+	CHECK(village.take_log() == "Baker night, sent night 2");
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: an engine class and what extends it") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	village.add_typed_receiver("Lamp", market, memnew(Node2D));
+	village.add_typed_receiver("Sign", market, memnew(Marker2D));
+	village.add_node("Tree", market, memnew(Node2D)); // Matches, but cannot react.
+	const int night = number_of("req8/engine/night");
+
+	CHECK(server->send_to_type("Node2D", night) == 2);
+	CHECK(village.take_log() == "Lamp night, Sign night, sent night 2");
+	CHECK(server->send_to_type("Marker2D", night) == 1);
+	CHECK(village.take_log() == "Sign night, sent night 1");
+	CHECK(server->send_to_type("Node", night) == 4);
+	CHECK(village.take_log() == "Village night, Market night, Lamp night, Sign night, sent night 4");
+
+	CHECK(server->send_to_type("Node2D", night, 1) == 2);
+	CHECK(village.take_log() == "Lamp night");
+	next_frame();
+	next_frame();
+	CHECK(village.take_log() == "Sign night, sent night 2");
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: a class_name or the path of a script and what extends it") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const Ref<Script> animal = memnew(PathScript("res://req8_animal.gd"));
+	const Ref<Script> bird = memnew(PathScript("res://req8_bird.gd", animal));
+	const Ref<Script> lamp = memnew(PathScript("res://req8_lamp.gd"));
+	Node *lamp_node = village.add_typed_receiver("Lamp", village.get_root(), memnew(Node), lamp);
+	Node *cow = village.add_typed_receiver("Cow", lamp_node, memnew(Node), animal);
+	village.add_typed_receiver("Bird", cow, memnew(Node), bird);
+	const int night = number_of("req8/script/night");
+
+	ScriptServer::add_global_class("Req8Animal", "Node", "Req8Language", "res://req8_animal.gd", false, false);
+	CHECK(server->send_to_type("Req8Animal", night) == 2);
+	ScriptServer::remove_global_class("Req8Animal");
+	CHECK(village.take_log() == "Cow night, Bird night, sent night 2");
+
+	CHECK(server->send_to_type("res://req8_animal.gd", night) == 2);
+	CHECK(village.take_log() == "Cow night, Bird night, sent night 2");
+	CHECK(server->send_to_type("res://req8_bird.gd", night) == 1);
+	CHECK(village.take_log() == "Bird night, sent night 1");
 }
 
 TEST_CASE("[SceneTree][SceneNotificationServer] REQ-11: spread over frames, one after the other") {
@@ -723,8 +861,158 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-17: notification_sent also c
 	CHECK(village.take_log() == "sent night 0");
 	CHECK(server->send_to_subtree(tree, number_of("req17/night"), 100) == 0);
 	CHECK(village.take_log() == "sent night 0");
+	CHECK(server->send_to_group("req17/nobody", number_of("req17/night")) == 0);
+	CHECK(village.take_log() == "sent night 0");
+	CHECK(server->send_to_type("Resource", number_of("req17/night")) == 0);
+	CHECK(village.take_log() == "sent night 0");
 	CHECK_FALSE(errors.has_error);
 }
+
+#ifdef THREADS_ENABLED
+template <typename F>
+static void run_in_thread(F p_function) {
+	Thread thread;
+	thread.start([](void *p_userdata) { (*static_cast<F *>(p_userdata))(); }, &p_function);
+	thread.wait_to_finish();
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-18: from a thread, the nodes hear it on the main thread") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village([](Node *p_node, const String &p_notification) {
+		CHECK(Thread::is_main_thread());
+	});
+	Node *lamp = village.add_typed_receiver("Lamp", village.get_root(), memnew(Node2D));
+	lamp->add_to_group("req18/lamps");
+	const int night = number_of("req18/night");
+	const int day = number_of("req18/day");
+	const int rain = number_of("req18/rain");
+	const int bell = number_of("req18/bell");
+	int results[4] = { -1, -1, -1, -1 };
+	ErrorDetector errors;
+
+	SUBCASE("At once, in the order of the calls") {
+		run_in_thread([&]() {
+			results[0] = server->send_to_all(night);
+			results[1] = server->send_to_group("req18/lamps", day);
+			results[2] = server->send_to_subtree(lamp, rain);
+			results[3] = server->send_to_type("Node2D", bell);
+		});
+		CHECK(village.take_log().is_empty());
+		next_frame();
+		CHECK(village.take_log() == "Village night, Lamp night, sent night 2, Lamp day, sent day 1, Lamp rain, sent rain 1, Lamp bell, sent bell 1");
+	}
+
+	SUBCASE("Spread") {
+		run_in_thread([&]() {
+			results[0] = server->send_to_subtree(lamp->get_parent(), night, 1);
+			results[1] = server->send_to_group("req18/lamps", day, 1);
+			results[2] = server->send_to_type("Node2D", rain, 1);
+			results[3] = server->send_to_all(bell, 1);
+		});
+		CHECK(village.take_log().is_empty());
+		next_frame();
+		CHECK(village.take_log() == "Village night");
+		next_frame();
+		CHECK(village.take_log() == "Lamp night, sent night 2");
+		next_frame();
+		CHECK(village.take_log() == "Lamp day, sent day 1");
+		next_frame();
+		CHECK(village.take_log() == "Lamp rain, sent rain 1");
+		next_frame();
+		CHECK(village.take_log() == "Village bell");
+		next_frame();
+		CHECK(village.take_log() == "Lamp bell, sent bell 2");
+	}
+
+	SUBCASE("A thread with a queue of its own, as while loading a resource") {
+		run_in_thread([&]() {
+			CallQueue queue;
+			MessageQueue::set_thread_singleton_override(&queue);
+			results[0] = server->send_to_all(night);
+			results[1] = server->send_to_group("req18/lamps", day);
+			results[2] = server->send_to_subtree(lamp, rain);
+			results[3] = server->send_to_type("Node2D", bell);
+			queue.flush();
+			MessageQueue::set_thread_singleton_override(nullptr);
+		});
+		CHECK(village.take_log().is_empty());
+		next_frame();
+		CHECK(village.take_log() == "Village night, Lamp night, sent night 2, Lamp day, sent day 1, Lamp rain, sent rain 1, Lamp bell, sent bell 1");
+	}
+
+	for (int result : results) {
+		CHECK(result == 0);
+	}
+	next_frame();
+	CHECK(village.take_log().is_empty());
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-18: the root is gone at the end of the frame") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	const int night = number_of("req18/root/night");
+	int result = -1;
+	ErrorRecorder recorder;
+	run_in_thread([&]() { result = server->send_to_subtree(market, night); });
+	CHECK(result == 0);
+
+	SUBCASE("Freed") {
+		memdelete(market);
+		next_frame();
+		CHECK(recorder.errors.count == 0);
+	}
+
+	SUBCASE("Outside the scene tree") {
+		village.get_root()->remove_child(market);
+		next_frame();
+		CHECK(recorder.errors.count == 1);
+		CHECK(recorder.errors.last == "The node \"Market\" is not in the scene tree, so nothing was sent.");
+		memdelete(market);
+	}
+	CHECK(village.take_log().is_empty());
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-18, REQ-19: wrong use in a thread gives one error") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("req18/wrong/night");
+	int result = -1;
+	int errors_in_thread = 1;
+	String text;
+	ErrorRecorder recorder;
+
+	SUBCASE("Number") {
+		run_in_thread([&]() { result = server->send_to_all(42); });
+		text = "The number 42 was not given out by register_notification(), so nothing was sent.";
+	}
+	SUBCASE("Nodes per frame") {
+		run_in_thread([&]() { result = server->send_to_type("Node", night, -5); });
+		text = "nodes_per_frame is -5, but it must be 0 or more, so nothing was sent.";
+	}
+	SUBCASE("Root") {
+		run_in_thread([&]() { result = server->send_to_subtree(nullptr, night); });
+		text = "The root is null, so nothing was sent.";
+	}
+	SUBCASE("Group") {
+		run_in_thread([&]() { result = server->send_to_group(StringName(), night); });
+		text = "The name of the group is empty, so nothing was sent.";
+	}
+	SUBCASE("Type, which only the main thread can look up") {
+		run_in_thread([&]() { result = server->send_to_type("Anmial", night); });
+		text = "There is no class \"Anmial\". Use an engine class, a class_name or the path of a script.";
+		errors_in_thread = 0;
+	}
+
+	CHECK(result == 0);
+	CHECK(recorder.errors.count == errors_in_thread);
+	next_frame();
+	CHECK(recorder.errors.count == 1);
+	CHECK(recorder.errors.last == text);
+	CHECK(village.take_log().is_empty());
+}
+#endif // THREADS_ENABLED
 
 static void send_day_after_night(int p_notification, int p_node_count) {
 	if (short_name(p_notification) == "night") {
@@ -774,6 +1062,99 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: wrong use is an error an
 	CHECK(village.take_log().is_empty());
 	memdelete(market);
 }
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: an empty group and an unknown class are an error") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("req19/target/night");
+	const Ref<Script> lamp = memnew(PathScript("res://req19_lamp.gd"));
+	village.add_typed_receiver("Lamp", village.get_root(), memnew(Node), lamp);
+
+	ErrorRecorder recorder;
+	CHECK(server->send_to_group(StringName(), night) == 0);
+	CHECK(recorder.errors.last == "The name of the group is empty, so nothing was sent.");
+	CHECK(recorder.errors.last_function.ends_with("send_to_group"));
+	CHECK(server->send_to_group("req19/lamps", 42) == 0);
+	CHECK(recorder.errors.last_function.ends_with("send_to_group"));
+	CHECK(recorder.errors.count == 2);
+
+	int error_count = 2;
+	for (const String type : { "", "Anmial", "req19_lamp.gd", "uid://req19", "res://req19_missing.gd" }) {
+		INFO(type);
+		CHECK(server->send_to_type(type, night) == 0);
+		CHECK(recorder.errors.count == ++error_count);
+		CHECK(recorder.errors.last == vformat("There is no class \"%s\". Use an engine class, a class_name or the path of a script.", type));
+		CHECK(recorder.errors.last_function.ends_with("send_to_type"));
+	}
+	CHECK(village.take_log().is_empty());
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: the path of a resource that is not a script is an error, loaded or not") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("req19/path/night");
+	const Ref<Resource> loaded = memnew(Resource);
+	loaded->set_path("res://req19_level.tscn");
+	const String unloaded_path = "user://test_req19_village.tres";
+	REQUIRE(ResourceSaver::save(memnew(Resource), unloaded_path) == OK);
+	REQUIRE_FALSE(ResourceCache::has(unloaded_path));
+	// As in an exported game: the file is only there under another name, and a ".remap" file points to it.
+	const String remapped_path = "user://test_req19_shop.tres";
+	const String remap_target = "user://test_req19_shop.res";
+	REQUIRE(ResourceSaver::save(memnew(Resource), remap_target) == OK);
+	write_file(remapped_path + ".remap", vformat("[remap]\n\npath=\"%s\"\n", remap_target));
+
+	ErrorRecorder recorder;
+	int error_count = 0;
+	for (const String &path : { loaded->get_path(), unloaded_path, remapped_path }) {
+		INFO(path);
+		CHECK(server->send_to_type(path, night) == 0);
+		CHECK(recorder.errors.count == ++error_count);
+		CHECK(recorder.errors.last == vformat("There is no class \"%s\". Use an engine class, a class_name or the path of a script.", path));
+	}
+	CHECK(village.take_log().is_empty());
+	DirAccess::remove_absolute(unloaded_path);
+	DirAccess::remove_absolute(remapped_path + ".remap");
+	DirAccess::remove_absolute(remap_target);
+}
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a script that is not loaded is known") {
+	Village village;
+	const int night = number_of("req8/path/night");
+	const String path = "user://test_req8_lamp.gd";
+	write_file(path, "extends Node\n");
+	REQUIRE_FALSE(ResourceCache::has(path));
+
+	ErrorRecorder recorder;
+	CHECK(SceneNotificationServer::get_singleton()->send_to_type(path, night) == 0);
+	CHECK(recorder.errors.count == 0);
+	CHECK(village.take_log() == "sent night 0");
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a remapped script that is not loaded is known") {
+	Village village;
+	const int night = number_of("req8/remap/night");
+	const String path = "user://test_req8_shop.tres";
+	const String remap_target = "user://test_req8_shop.res";
+	{
+		const Ref<GDScript> script = memnew(GDScript);
+		script->set_source_code("extends Node\n");
+		REQUIRE(ResourceSaver::save(script, remap_target) == OK);
+	}
+	write_file(path + ".remap", vformat("[remap]\n\npath=\"%s\"\n", remap_target));
+	REQUIRE_FALSE(ResourceCache::has(path));
+	REQUIRE_FALSE(ResourceCache::has(remap_target));
+
+	ErrorRecorder recorder;
+	CHECK(SceneNotificationServer::get_singleton()->send_to_type(path, night) == 0);
+	CHECK(recorder.errors.count == 0);
+	CHECK(village.take_log() == "sent night 0");
+	DirAccess::remove_absolute(path + ".remap");
+	DirAccess::remove_absolute(remap_target);
+}
+#endif // MODULE_GDSCRIPT_ENABLED
 
 TEST_CASE("[SceneNotificationServer] REQ-19: without a SceneTree nothing is sent") {
 	REQUIRE(SceneTree::get_singleton() == nullptr);

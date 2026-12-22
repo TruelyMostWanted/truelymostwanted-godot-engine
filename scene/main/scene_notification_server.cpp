@@ -31,8 +31,13 @@
 #include "scene_notification_server.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/script_instance.h"
+#include "core/object/script_language.h"
+#include "core/os/thread.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -78,10 +83,42 @@ Node *SceneNotificationServer::_get_waiting_node(ObjectID p_node) {
 	return node && node->is_inside_tree() ? node : nullptr;
 }
 
-void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes) {
-	if (!p_node->is_inside_tree()) {
-		return; // Its parent is entering or leaving the tree right now: children enter after it and leave before it.
+SceneNotificationServer::SceneNotificationType::SceneNotificationType(const String &p_type) :
+		name(p_type), script_path(ScriptServer::is_global_class(name) ? ScriptServer::get_global_class_path(p_type) : p_type) {
+}
+
+bool SceneNotificationServer::SceneNotificationType::is_known() const {
+	if (ClassDB::class_exists(name) || ScriptServer::is_global_class(name)) {
+		return true;
 	}
+	// Only full paths: the loader also finds "lamp.gd", but the path of a script never looks like that.
+	if (!script_path.begins_with("res://") && !script_path.begins_with("user://")) {
+		return false;
+	}
+	// ResourceLoader::exists() alone is not enough: it ignores the type of cached resources and of ".tres" and ".res" files.
+	const Ref<Resource> cached = ResourceCache::get_ref(script_path);
+	if (cached.is_valid()) {
+		return Object::cast_to<Script>(*cached) != nullptr;
+	}
+	return ResourceLoader::exists(script_path, "Script") && ClassDB::is_parent_class(ResourceLoader::get_resource_type(ResourceLoader::path_remap(script_path)), "Script");
+}
+
+bool SceneNotificationServer::SceneNotificationType::matches(const Node *p_node) const {
+	if (p_node->is_class(name)) {
+		return true;
+	}
+	const ScriptInstance *instance = p_node->get_script_instance();
+	Ref<Script> script = instance ? instance->get_script() : nullptr;
+	while (script.is_valid()) {
+		if (script->get_path() == script_path) {
+			return true;
+		}
+		script = script->get_base_script();
+	}
+	return false;
+}
+
+void SceneNotificationServer::_add_if_reacts(const Node *p_node, LocalVector<ObjectID> &r_nodes) {
 	// Asked on the instance: Script::has_method() does not know the methods of base scripts.
 	const ScriptInstance *script = p_node->get_script_instance();
 	bool reacts = script && !script->is_placeholder() && script->has_method(SNAME("_notification"));
@@ -94,21 +131,33 @@ void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID>
 	if (reacts) {
 		r_nodes.push_back(p_node->get_instance_id());
 	}
+}
+
+void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes, const SceneNotificationType *p_type) {
+	if (!p_node->is_inside_tree()) {
+		return; // Its parent is entering or leaving the tree right now: children enter after it and leave before it.
+	}
+	if (!p_type || p_type->matches(p_node)) {
+		_add_if_reacts(p_node, r_nodes);
+	}
 	const int child_count = p_node->get_child_count();
 	for (int i = 0; i < child_count; i++) {
-		_add_receivers(p_node->get_child(i), r_nodes);
+		_add_receivers(p_node->get_child(i), r_nodes, p_type);
 	}
 }
 
 // Prints the error itself instead of ERR_FAIL_*, so that the debugger shows the public function `p_function`.
 bool SceneNotificationServer::_can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const {
 	const StringName sent_name = get_notification_name(p_notification);
-	const SceneTree *tree = SceneTree::get_singleton();
+	const bool on_main_thread = Thread::is_main_thread();
+	const SceneTree *tree = on_main_thread ? SceneTree::get_singleton() : nullptr;
 	String error;
 	if (sent_name.is_empty()) {
 		error = vformat("The number %d was not given out by register_notification(), so nothing was sent.", p_notification);
 	} else if (p_nodes_per_frame < 0) {
 		error = vformat("nodes_per_frame is %d, but it must be 0 or more, so nothing was sent.", p_nodes_per_frame);
+	} else if (!on_main_thread) {
+		return true; // The call that is queued for the main thread checks the rest.
 	} else if (!tree || !tree->get_root() || !tree->get_root()->is_inside_tree()) {
 		error = "The game runs without a SceneTree, so nothing was sent.";
 	} else if (send_depth >= MAX_SEND_DEPTH) {
@@ -124,6 +173,10 @@ int SceneNotificationServer::send_to_all(int p_notification, int p_nodes_per_fra
 	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
 		return 0;
 	}
+	if (!Thread::is_main_thread()) {
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::send_to_all), p_notification, p_nodes_per_frame);
+		return 0;
+	}
 	LocalVector<ObjectID> nodes;
 	_add_receivers(SceneTree::get_singleton()->get_root(), nodes);
 	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
@@ -134,9 +187,52 @@ int SceneNotificationServer::send_to_subtree(Node *p_root, int p_notification, i
 		return 0;
 	}
 	ERR_FAIL_NULL_V_MSG(p_root, 0, "The root is null, so nothing was sent.");
+	if (!Thread::is_main_thread()) {
+		// Only the ID: the root may be freed before the end of the frame.
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::_send_to_subtree_from_thread), uint64_t(p_root->get_instance_id()), p_notification, p_nodes_per_frame);
+		return 0;
+	}
 	ERR_FAIL_COND_V_MSG(!p_root->is_inside_tree(), 0, vformat("The node \"%s\" is not in the scene tree, so nothing was sent.", p_root->get_name()));
 	LocalVector<ObjectID> nodes;
 	_add_receivers(p_root, nodes);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+}
+
+void SceneNotificationServer::_send_to_subtree_from_thread(uint64_t p_root_id, int p_notification, int p_nodes_per_frame) {
+	Node *root = ObjectDB::get_instance<Node>(ObjectID(p_root_id));
+	if (root) {
+		send_to_subtree(root, p_notification, p_nodes_per_frame);
+	}
+}
+
+int SceneNotificationServer::send_to_group(const StringName &p_group, int p_notification, int p_nodes_per_frame) {
+	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
+		return 0;
+	}
+	ERR_FAIL_COND_V_MSG(p_group.is_empty(), 0, "The name of the group is empty, so nothing was sent.");
+	if (!Thread::is_main_thread()) {
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::send_to_group), p_group, p_notification, p_nodes_per_frame);
+		return 0;
+	}
+	LocalVector<ObjectID> nodes;
+	for (const Node *node : SceneTree::get_singleton()->get_nodes_in_group(p_group)) { // In the order of the scene tree.
+		_add_if_reacts(node, nodes);
+	}
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+}
+
+int SceneNotificationServer::send_to_type(const String &p_type, int p_notification, int p_nodes_per_frame) {
+	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
+		return 0;
+	}
+	if (!Thread::is_main_thread()) {
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::send_to_type), p_type, p_notification, p_nodes_per_frame);
+		return 0;
+	}
+	const SceneNotificationType type(p_type);
+	ERR_FAIL_COND_V_MSG(!type.is_known(), 0, vformat("There is no class \"%s\". Use an engine class, a class_name or the path of a script.", p_type));
+	LocalVector<ObjectID> nodes;
+	_add_receivers(SceneTree::get_singleton()->get_root(), nodes, &type);
 	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
 }
 
@@ -283,6 +379,8 @@ void SceneNotificationServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_notification_name", "notification"), &SceneNotificationServer::get_notification_name);
 	ClassDB::bind_method(D_METHOD("send_to_all", "notification", "nodes_per_frame"), &SceneNotificationServer::send_to_all, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("send_to_subtree", "root", "notification", "nodes_per_frame"), &SceneNotificationServer::send_to_subtree, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("send_to_group", "group", "notification", "nodes_per_frame"), &SceneNotificationServer::send_to_group, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("send_to_type", "type", "notification", "nodes_per_frame"), &SceneNotificationServer::send_to_type, DEFVAL(0));
 
 	ADD_SIGNAL(MethodInfo("notification_sent", PropertyInfo(Variant::INT, "notification"), PropertyInfo(Variant::INT, "node_count")));
 
