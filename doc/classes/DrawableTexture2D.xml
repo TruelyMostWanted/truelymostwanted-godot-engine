@@ -77,6 +77,7 @@
 		<member name="picture" type="PaintPicture" setter="set_picture" getter="get_picture">
 			The picture that the texture shows and saves. Setting it gives the texture the size of the picture and [constant DRAWABLE_FORMAT_RGBA8]. Mipmaps stay on if they were on. They are saved with the picture and calculated again after each change.
 			Every change of the picture arrives in the texture before the next frame is drawn. Only the changed part is sent.
+			In another thread, [method Texture2D.get_image] may not have the changes of the current frame yet; [method PaintPicture.get_image] has them. While a texture shows a picture, paint on it only in the main thread, because the texture reads it before each frame.
 			[code]null[/code] ends the link. The pixels stay visible, but they are not saved any more.
 			If the texture has a float format, or the picture has no layer, it gives an error in the console and changes nothing.
 			[codeblocks]
