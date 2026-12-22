@@ -38,6 +38,7 @@
 #include "core/variant/typed_array.h"
 
 class ScriptLanguage;
+struct TestInfo;
 template <typename T>
 class TypedArray;
 
@@ -199,6 +200,15 @@ public:
 	virtual bool is_placeholder_fallback_enabled() const { return false; }
 
 	virtual const Variant get_rpc_config() const = 0;
+
+	// Appends the tests of this script in file order, without those of its base script.
+	virtual void get_test_list(Vector<TestInfo> *r_tests) const {}
+	// Calls a test and hands its value to `p_finished`, after the last `await`. An empty value means that it could not be called.
+	// Returns the state of a waiting test, which the caller must hold until `p_finished` is called. Null if the test is done.
+	virtual Ref<RefCounted> call_test(Object *p_object, const StringName &p_function, const Callable &p_finished) {
+		p_finished.call(Variant());
+		return Ref<RefCounted>();
+	}
 
 	Script() {
 		_define_ancestry(AncestralClass::SCRIPT);

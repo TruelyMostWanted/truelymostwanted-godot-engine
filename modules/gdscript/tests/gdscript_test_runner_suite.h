@@ -34,8 +34,11 @@
 #include "../gdscript_parser.h"
 #include "gdscript_test_runner.h"
 
+#include "core/debugger/test_info.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -111,6 +114,238 @@ TEST_CASE("[Modules][GDScript] Loading keeps ResourceCache and GDScriptCache in 
 	CHECK(ResourceCache::has(path));
 	CHECK(!TestGDScriptCacheAccessor::has_shallow(path));
 	CHECK(TestGDScriptCacheAccessor::has_full(path));
+}
+
+static Error reload_quietly(const Ref<GDScript> &p_script, const String &p_source) {
+	p_script->set_source_code(p_source);
+	ERR_PRINT_OFF;
+	const Error error = p_script->reload();
+	ERR_PRINT_ON;
+	return error;
+}
+
+static void write_script(const String &p_path, const String &p_source) {
+	Ref<FileAccess> fa = FileAccess::open(p_path, FileAccess::ModeFlags::WRITE);
+	REQUIRE(fa.is_valid());
+	fa->store_string(p_source);
+}
+
+static Vector<Variant> finished_values;
+
+static void record_finished(const Variant &p_value) {
+	finished_values.push_back(p_value);
+}
+
+TEST_CASE("[Modules][GDScript] List the functions with `@test`") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	Vector<TestInfo> tests;
+
+	SUBCASE("File order, names, lines and static") {
+		// Not inside the macro, MSVC cannot turn raw strings into text there.
+		const Error error = reload_quietly(gdscript, R"(extends RefCounted
+
+@test("Zebra first")
+func _zebra() -> bool:
+	return true
+
+func _not_a_test() -> bool:
+	return true
+
+@test
+static func _monkey() -> Error:
+	return OK
+
+@test("")
+func _ant() -> bool:
+	return true
+)");
+		REQUIRE(error == OK);
+		gdscript->get_test_list(&tests);
+		REQUIRE(tests.size() == 3);
+
+		CHECK(tests[0].function == StringName("_zebra"));
+		CHECK(tests[0].name == "Zebra first");
+		CHECK(tests[0].line == 4);
+		CHECK_FALSE(tests[0].is_static);
+
+		CHECK(tests[1].function == StringName("_monkey"));
+		CHECK(tests[1].name == "_monkey");
+		CHECK(tests[1].line == 11);
+		CHECK(tests[1].is_static);
+
+		CHECK(tests[2].function == StringName("_ant"));
+		CHECK(tests[2].name == "_ant");
+		CHECK(tests[2].line == 15);
+		CHECK_FALSE(tests[2].is_static);
+	}
+
+	SUBCASE("A script without marks has no tests") {
+		REQUIRE(reload_quietly(gdscript, "func _not_a_test() -> bool:\n\treturn true\n") == OK);
+		gdscript->get_test_list(&tests);
+		CHECK(tests.is_empty());
+	}
+
+	SUBCASE("A reload replaces the list") {
+		REQUIRE(reload_quietly(gdscript, "@test\nfunc _a() -> bool:\n\treturn true\n\n@test\nfunc _b() -> bool:\n\treturn true\n") == OK);
+		gdscript->get_test_list(&tests);
+		CHECK(tests.size() == 2);
+
+		tests.clear();
+		REQUIRE(reload_quietly(gdscript, "@test\nfunc _b() -> bool:\n\treturn true\n") == OK);
+		gdscript->get_test_list(&tests);
+		REQUIRE(tests.size() == 1);
+		CHECK(tests[0].function == StringName("_b"));
+
+		tests.clear();
+		REQUIRE(reload_quietly(gdscript, "@test\nfunc _b() -> int:\n\treturn 1\n") != OK);
+		gdscript->get_test_list(&tests);
+		CHECK_MESSAGE(tests.is_empty(), "A script with errors has no tests.");
+	}
+
+	SUBCASE("A child script lists only its own tests") {
+		const String base_path = TestUtils::get_temp_path("gdscript_test_mark_base.gd");
+		const String child_path = TestUtils::get_temp_path("gdscript_test_mark_child.gd");
+		write_script(base_path, "extends RefCounted\n\n@test\nfunc _of_base() -> bool:\n\treturn true\n");
+		write_script(child_path, vformat("extends \"%s\"\n\n@test\nfunc _of_child() -> bool:\n\treturn true\n", base_path));
+
+		Ref<GDScript> child = ResourceLoader::load(child_path);
+		REQUIRE(child.is_valid());
+		child->get_test_list(&tests);
+		REQUIRE(tests.size() == 1);
+		CHECK(tests[0].function == StringName("_of_child"));
+		CHECK(tests[0].path == child_path);
+
+		tests.clear();
+		Ref<GDScript> base = child->get_base();
+		REQUIRE(base.is_valid());
+		base->get_test_list(&tests);
+		REQUIRE(tests.size() == 1);
+		CHECK(tests[0].function == StringName("_of_base"));
+		CHECK(tests[0].path == base_path);
+
+		DirAccess::remove_absolute(child_path);
+		DirAccess::remove_absolute(base_path);
+	}
+}
+
+TEST_CASE("[Modules][GDScript] Call the functions with `@test`") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	const Error error = reload_quietly(gdscript, R"(extends RefCounted
+
+signal first
+signal second
+
+@test
+func _true() -> bool:
+	return true
+
+@test
+func _false() -> bool:
+	return false
+
+@test
+func _ok() -> Error:
+	return OK
+
+@test
+func _not_found() -> Error:
+	return ERR_FILE_NOT_FOUND
+
+@test
+static func _static() -> bool:
+	return true
+
+@test
+func _one_await() -> bool:
+	await first
+	return true
+
+@test
+func _two_awaits() -> Error:
+	await first
+	await second
+	return ERR_FILE_NOT_FOUND
+
+func _wait_for_both() -> bool:
+	await first
+	await second
+	return true
+
+@test
+func _await_in_called_function() -> bool:
+	return await _wait_for_both()
+)");
+	REQUIRE(error == OK);
+
+	Ref<RefCounted> object = memnew(RefCounted);
+	object->set_script(gdscript);
+	const Callable finished = callable_mp_static(&record_finished);
+	finished_values.clear();
+
+	SUBCASE("The value arrives at once") {
+		CHECK(gdscript->call_test(object.ptr(), "_true", finished).is_null());
+		CHECK(gdscript->call_test(object.ptr(), "_false", finished).is_null());
+		CHECK(gdscript->call_test(object.ptr(), "_ok", finished).is_null());
+		CHECK(gdscript->call_test(object.ptr(), "_not_found", finished).is_null());
+		CHECK(gdscript->call_test(nullptr, "_static", finished).is_null());
+
+		REQUIRE(finished_values.size() == 5);
+		CHECK(finished_values[0] == Variant(true));
+		CHECK(finished_values[1] == Variant(false));
+		CHECK(finished_values[2] == Variant(OK));
+		CHECK(finished_values[3] == Variant(ERR_FILE_NOT_FOUND));
+		CHECK(finished_values[4] == Variant(true));
+	}
+
+	SUBCASE("A test that cannot be called hands over an empty value") {
+		Ref<RefCounted> foreign_object = memnew(RefCounted);
+		ERR_PRINT_OFF;
+		CHECK(gdscript->call_test(object.ptr(), "_unknown", finished).is_null());
+		CHECK(gdscript->call_test(nullptr, "_true", finished).is_null());
+		CHECK(gdscript->call_test(foreign_object.ptr(), "_true", finished).is_null());
+		ERR_PRINT_ON;
+
+		REQUIRE(finished_values.size() == 3);
+		for (const Variant &value : finished_values) {
+			CHECK(value.get_type() == Variant::NIL);
+		}
+	}
+
+	SUBCASE("One `await`") {
+		Ref<RefCounted> state = gdscript->call_test(object.ptr(), "_one_await", finished);
+		CHECK(state.is_valid());
+		CHECK(finished_values.is_empty());
+
+		object->emit_signal("first");
+		REQUIRE(finished_values.size() == 1);
+		CHECK(finished_values[0] == Variant(true));
+	}
+
+	SUBCASE("Two `await`s in a row") {
+		Ref<RefCounted> state = gdscript->call_test(object.ptr(), "_two_awaits", finished);
+		CHECK(state.is_valid());
+		object->emit_signal("first");
+		CHECK(finished_values.is_empty());
+
+		object->emit_signal("second");
+		REQUIRE(finished_values.size() == 1);
+		CHECK(finished_values[0] == Variant(ERR_FILE_NOT_FOUND));
+	}
+
+	SUBCASE("`await` in a called function") {
+		Ref<RefCounted> state = gdscript->call_test(object.ptr(), "_await_in_called_function", finished);
+		CHECK(state.is_valid());
+		object->emit_signal("first");
+		CHECK(finished_values.is_empty());
+
+		object->emit_signal("second");
+		REQUIRE(finished_values.size() == 1);
+		CHECK(finished_values[0] == Variant(true));
+	}
+
+	finished_values.clear();
 }
 
 TEST_CASE("[Modules][GDScript] Validate built-in API") {

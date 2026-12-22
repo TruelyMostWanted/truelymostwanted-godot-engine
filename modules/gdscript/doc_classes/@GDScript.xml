@@ -818,6 +818,22 @@
 				[b]Warning:[/b] Currently, due to a bug, scripts are never freed, even if [annotation @static_unload] annotation is used.
 			</description>
 		</annotation>
+		<annotation name="@test">
+			<return type="void" />
+			<param index="0" name="name" type="String" default="&quot;&quot;" />
+			<description>
+				Marks the next function as a unit test. The function must return [bool] or [enum Error], and cannot have parameters. The test passes if it returns [code]true[/code] or [constant OK]. An empty [param name] shows the function name.
+				[codeblock]
+				@test("Armor halves the damage")
+				func _test_armor() -&gt; bool:
+					armor = 50
+					take_damage(40)
+					return health == 80
+				[/codeblock]
+				The annotation works only in the main class of a script, once per function. It cannot be used on [code]_init()[/code] or on an abstract function.
+				[b]Note:[/b] In the normal game, [annotation @test] does nothing: the function is there, but nobody calls it.
+			</description>
+		</annotation>
 		<annotation name="@tool">
 			<return type="void" />
 			<description>
