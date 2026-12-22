@@ -57,6 +57,18 @@ class BitmaskEdit : public Control {
 	bool editable = true;
 
 	int hovered_cell = -1; // Its place in Grid::bits.
+	int current_bit = 0; // The bit with the frame. Without a cell, it is the first cell.
+
+	// Holding the left mouse button gives every bit on the way the same state.
+	bool dragging = false;
+	bool drag_state = false;
+	Point2 drag_position;
+
+	int touch_index = -1; // The finger on the control.
+	int touch_bit = 0; // 0 if lifting the finger switches nothing.
+	Point2 touch_position;
+
+	LocalVector<RID> accessibility_cell_elements;
 
 	// The places of the cells. A place counts from 0, row by row.
 	struct Grid {
@@ -114,7 +126,27 @@ class BitmaskEdit : public Control {
 	int _get_cell_at(const Point2 &p_position, const Grid &p_grid) const;
 	// Empty if the cell already shows everything.
 	String _get_cell_tooltip(const Point2 &p_position) const;
+	// In the order of the way.
+	LocalVector<int> _get_bits_between(const Point2 &p_from, const Point2 &p_to, const Grid &p_grid) const;
 	void _set_hovered_cell(int p_cell);
+
+	int _get_current_cell(const Grid &p_grid) const;
+	void _set_current_bit(int p_bit_number);
+	// For the player: with signals.
+	void _switch_bit(int p_bit_number, bool p_on);
+	void _toggle_bit(int p_bit_number);
+
+	void _handle_mouse_button(const Ref<InputEventMouseButton> &p_button);
+	void _handle_mouse_motion(const Ref<InputEventMouseMotion> &p_motion);
+	void _handle_touch(const Ref<InputEventScreenTouch> &p_touch);
+	void _handle_touch_drag(const Ref<InputEventScreenDrag> &p_drag);
+	void _handle_keys(const Ref<InputEvent> &p_event);
+	void _cancel_input();
+
+	void _accessibility_action_click(const Variant &p_data, int p_bit_number);
+	void _accessibility_action_focus(const Variant &p_data, int p_bit_number);
+	void _update_accessibility();
+
 	void _draw_number_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
 	void _draw_name_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
 
@@ -131,9 +163,12 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	virtual AutoTranslateMode get_tooltip_auto_translate_mode_at(const Point2 &p_at) const override;
+	virtual RID get_focused_accessibility_element() const override;
 
 	// Not bound. Empty if the bit has no cell.
 	Rect2 get_cell_rect(int p_bit_number) const;
+	// Not bound. The bit with the frame, 0 if there is no cell.
+	int get_current_bit() const;
 	// Not bound. Where the text stands, from the top of a cell.
 	float get_text_baseline(float p_cell_height) const;
 	// Not bound. The parts of a name cell, from its rectangle.
@@ -178,4 +213,6 @@ public:
 	void show_values(const PackedInt64Array &p_values);
 
 	PackedStringArray get_configuration_warnings() const override;
+
+	BitmaskEdit();
 };

@@ -31,6 +31,7 @@
 #include "bitmask_edit.h"
 
 #include "core/config/project_settings.h"
+#include "core/input/input.h"
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -38,6 +39,7 @@
 #include "scene/resources/style_box.h"
 #include "scene/resources/text_line.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/accessibility_server.h"
 #include "servers/rendering/rendering_server.h"
 
 // The bit inside its 64-bit number: bits 1 and 65 are both the lowest one.
@@ -96,6 +98,15 @@ static void _share_room(LocalVector<float> &r_widths, const LocalVector<float> &
 	for (float &width : r_widths) {
 		width = MAX(width, Math::floor(common_width));
 	}
+}
+
+static bool _is_key_pressed(const Ref<InputEvent> &p_event, const StringName &p_action, bool p_allow_echo) {
+	if (!p_event->is_action_pressed(p_action, p_allow_echo, true)) {
+		return false;
+	}
+	// A stick sends many events while it is held.
+	const Ref<InputEventJoypadMotion> stick = p_event;
+	return stick.is_null() || Input::get_singleton()->is_action_just_pressed_by_event(p_action, p_event);
 }
 
 bool BitmaskEdit::_is_bit_number_valid(int p_bit_number) const {
@@ -242,6 +253,25 @@ int BitmaskEdit::_get_cell_at(const Point2 &p_position, const Grid &p_grid) cons
 	return -1;
 }
 
+LocalVector<int> BitmaskEdit::_get_bits_between(const Point2 &p_from, const Point2 &p_to, const Grid &p_grid) const {
+	LocalVector<Pair<real_t, int>> hits; // The distance from the start, and the bit.
+	for (uint32_t i = 0; i < p_grid.bits.size(); i++) {
+		Rect2 rect = _get_cell_rect(i, p_grid);
+		rect.size -= Size2(0.01, 0.01); // The right and bottom edges are outside, as in has_point().
+		Point2 entry;
+		if (rect.intersects_segment(p_from, p_to, &entry)) {
+			hits.push_back(Pair<real_t, int>(p_from.distance_squared_to(entry), p_grid.bits[i]));
+		}
+	}
+	hits.sort_custom<PairSort<real_t, int>>();
+
+	LocalVector<int> bits;
+	for (const Pair<real_t, int> &hit : hits) {
+		bits.push_back(hit.second);
+	}
+	return bits;
+}
+
 String BitmaskEdit::_get_cell_tooltip(const Point2 &p_position) const {
 	const Grid grid = _get_grid(true);
 	const int cell = _get_cell_at(p_position, grid);
@@ -261,6 +291,37 @@ void BitmaskEdit::_set_hovered_cell(int p_cell) {
 	}
 	hovered_cell = p_cell;
 	queue_redraw();
+}
+
+int BitmaskEdit::_get_current_cell(const Grid &p_grid) const {
+	if (p_grid.bits.is_empty()) {
+		return -1;
+	}
+	return MAX(int(p_grid.bits.find(current_bit)), 0);
+}
+
+void BitmaskEdit::_set_current_bit(int p_bit_number) {
+	current_bit = p_bit_number;
+	queue_redraw();
+}
+
+void BitmaskEdit::_switch_bit(int p_bit_number, bool p_on) {
+	// During a drag, the game may have changed the control in a signal.
+	if (!editable || p_bit_number > bit_count) {
+		return;
+	}
+	if (get_bit_value(p_bit_number) == p_on && !is_bit_mixed(p_bit_number)) {
+		return;
+	}
+	set_bit_value(p_bit_number, p_on);
+	emit_signal(SNAME("bit_toggled"), p_bit_number, p_on);
+	emit_signal(SceneStringName(value_changed), get_value());
+}
+
+void BitmaskEdit::_toggle_bit(int p_bit_number) {
+	_set_current_bit(p_bit_number);
+	// A mixed bit is off in the value, so it turns on.
+	_switch_bit(p_bit_number, !get_bit_value(p_bit_number));
 }
 
 void BitmaskEdit::_draw_number_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const {
@@ -333,6 +394,59 @@ void BitmaskEdit::_draw_name_cell(int p_bit_number, const Rect2 &p_rect, bool p_
 	line->draw(ci, Point2(name_rect.position.x, baseline - line->get_line_ascent()), color);
 }
 
+void BitmaskEdit::_accessibility_action_click(const Variant &p_data, int p_bit_number) {
+	if (editable && p_bit_number <= bit_count) {
+		_toggle_bit(p_bit_number);
+	}
+}
+
+void BitmaskEdit::_accessibility_action_focus(const Variant &p_data, int p_bit_number) {
+	if (editable) {
+		_set_current_bit(p_bit_number);
+		grab_focus();
+	}
+}
+
+void BitmaskEdit::_update_accessibility() {
+	AccessibilityServer *server = AccessibilityServer::get_singleton();
+	const RID element = get_accessibility_element();
+	ERR_FAIL_COND(element.is_null());
+	server->update_set_role(element, AccessibilityServerEnums::AccessibilityRole::ROLE_PANEL);
+
+	const Grid grid = _get_grid(true);
+	while (accessibility_cell_elements.size() < grid.bits.size()) {
+		// A check box has no mixed state here, so the state is read as text.
+		accessibility_cell_elements.push_back(server->create_sub_element(element, AccessibilityServerEnums::AccessibilityRole::ROLE_BUTTON));
+	}
+	for (uint32_t i = 0; i < accessibility_cell_elements.size(); i++) {
+		const RID cell_element = accessibility_cell_elements[i];
+		// Elements cannot be freed during an update.
+		const bool shown = i < grid.bits.size();
+		server->update_set_flag(cell_element, AccessibilityServerEnums::AccessibilityFlags::FLAG_HIDDEN, !shown);
+		if (!shown) {
+			continue;
+		}
+		const int bit_number = grid.bits[i];
+		String state = get_bit_value(bit_number) ? RTR("on") : RTR("off");
+		if (is_bit_mixed(bit_number)) {
+			state = RTR("mixed");
+		}
+		server->update_set_name(cell_element, _get_cell_text(bit_number));
+		server->update_set_extra_info(cell_element, state);
+		server->update_set_bounds(cell_element, _get_cell_rect(i, grid));
+		server->update_set_flag(cell_element, AccessibilityServerEnums::AccessibilityFlags::FLAG_DISABLED, !editable);
+		if (editable) {
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_CLICK, callable_mp(this, &BitmaskEdit::_accessibility_action_click).bind(bit_number));
+			server->update_add_action(cell_element, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &BitmaskEdit::_accessibility_action_focus).bind(bit_number));
+		}
+	}
+}
+
+RID BitmaskEdit::get_focused_accessibility_element() const {
+	const int cell = _get_current_cell(_get_grid(true));
+	return cell >= 0 && cell < int(accessibility_cell_elements.size()) ? accessibility_cell_elements[cell] : get_accessibility_element();
+}
+
 void BitmaskEdit::_cells_changed() {
 	update_minimum_size();
 	queue_redraw();
@@ -352,7 +466,27 @@ void BitmaskEdit::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
+			_cancel_input();
+			accessibility_cell_elements.clear();
 			ProjectSettings::get_singleton()->disconnect(SNAME("settings_changed"), callable_mp(this, &BitmaskEdit::_project_settings_changed));
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
+			accessibility_cell_elements.clear();
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
+			_update_accessibility();
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (!is_visible_in_tree()) {
+				_cancel_input();
+			}
+		} break;
+
+		case NOTIFICATION_SCROLL_BEGIN: {
+			touch_bit = 0; // The finger scrolls the page.
 		} break;
 
 		case NOTIFICATION_MOUSE_EXIT: {
@@ -370,16 +504,167 @@ void BitmaskEdit::_notification(int p_what) {
 					_draw_number_cell(grid.bits[i], rect, hovered);
 				}
 			}
+			// The frame reaches over the neighbors, so it comes last.
+			const int current_cell = _get_current_cell(grid);
+			if (current_cell >= 0 && has_focus(true)) {
+				theme_cache.focus_style->draw(get_canvas_item(), _get_cell_rect(current_cell, grid));
+			}
+			queue_accessibility_update(); // The screen reader reads what is drawn.
 		} break;
 	}
+}
+
+void BitmaskEdit::_handle_mouse_button(const Ref<InputEventMouseButton> &p_button) {
+	if (!p_button->is_pressed()) {
+		dragging = false;
+		return;
+	}
+	const Grid grid = _get_grid(true);
+	const int cell = _get_cell_at(p_button->get_position(), grid);
+	if (cell < 0) {
+		return;
+	}
+	const int bit_number = grid.bits[cell];
+	dragging = true;
+	drag_state = !get_bit_value(bit_number);
+	drag_position = p_button->get_position();
+	_toggle_bit(bit_number);
+}
+
+void BitmaskEdit::_handle_mouse_motion(const Ref<InputEventMouseMotion> &p_motion) {
+	const Grid grid = _get_grid(true);
+	_set_hovered_cell(_get_cell_at(p_motion->get_position(), grid));
+
+	if (!p_motion->get_button_mask().has_flag(MouseButtonMask::LEFT)) {
+		dragging = false; // The button was released somewhere else.
+	}
+	if (!dragging) {
+		return;
+	}
+	// A fast mouse jumps over cells.
+	const LocalVector<int> bits = _get_bits_between(drag_position, p_motion->get_position(), grid);
+	drag_position = p_motion->get_position();
+	for (const int bit_number : bits) {
+		_set_current_bit(bit_number);
+		_switch_bit(bit_number, drag_state);
+	}
+}
+
+void BitmaskEdit::_handle_touch(const Ref<InputEventScreenTouch> &p_touch) {
+	if (touch_index != -1 && p_touch->get_index() != touch_index) {
+		return; // Only the first finger counts.
+	}
+	if (p_touch->is_pressed() && p_touch->is_long_press()) {
+		return; // The finger is already down, maybe in the middle of a swipe.
+	}
+	const Grid grid = _get_grid(true);
+	const int cell = _get_cell_at(p_touch->get_position(), grid);
+	const int bit_number = cell < 0 ? 0 : grid.bits[cell];
+	if (p_touch->is_pressed()) {
+		touch_index = p_touch->get_index();
+		touch_bit = bit_number;
+		touch_position = p_touch->get_position();
+		return;
+	}
+
+	const bool tapped = touch_bit > 0 && touch_bit == bit_number && !p_touch->is_canceled();
+	touch_index = -1;
+	touch_bit = 0;
+	if (tapped) {
+		_toggle_bit(bit_number);
+	}
+}
+
+void BitmaskEdit::_handle_touch_drag(const Ref<InputEventScreenDrag> &p_drag) {
+	if (p_drag->get_index() != touch_index || touch_bit == 0) {
+		return;
+	}
+	// A finger always moves a little. Farther than half a cell is a swipe, also without a page that scrolls.
+	const Grid grid = _get_grid(true);
+	const int cell = _get_cell_at(p_drag->get_position(), grid);
+	if (cell < 0 || grid.bits[cell] != touch_bit || p_drag->get_position().distance_to(touch_position) > grid.cell_height / 2) {
+		touch_bit = 0;
+	}
+}
+
+void BitmaskEdit::_handle_keys(const Ref<InputEvent> &p_event) {
+	const Grid grid = _get_grid(true);
+	const int cell = _get_current_cell(grid);
+	if (cell < 0) {
+		return;
+	}
+	// By default, ui_accept has no gamepad button.
+	const Ref<InputEventJoypadButton> gamepad_button = p_event;
+	const bool is_gamepad_a = gamepad_button.is_valid() && gamepad_button->is_pressed() && gamepad_button->get_button_index() == JoyButton::A;
+	if (is_gamepad_a || _is_key_pressed(p_event, SNAME("ui_accept"), false)) {
+		accept_event();
+		grab_focus(); // Shows the frame, also after a click.
+		_toggle_bit(grid.bits[cell]);
+		return;
+	}
+
+	const int cell_count = grid.bits.size();
+	const int column = cell % columns;
+	const bool left = _is_key_pressed(p_event, SNAME("ui_left"), true);
+	const bool right = _is_key_pressed(p_event, SNAME("ui_right"), true);
+	int next_cell = cell;
+	if (left || right) {
+		const bool forward = right != is_layout_rtl();
+		if (forward && column + 1 < columns) {
+			next_cell = cell + 1;
+		} else if (!forward && column > 0) {
+			next_cell = cell - 1;
+		}
+	} else if (_is_key_pressed(p_event, SNAME("ui_up"), true)) {
+		next_cell = cell - columns;
+	} else if (_is_key_pressed(p_event, SNAME("ui_down"), true)) {
+		next_cell = cell + columns;
+	}
+	if (next_cell == cell || next_cell < 0 || next_cell >= cell_count) {
+		return; // At the edge, the viewport moves the focus to the next control.
+	}
+	accept_event();
+	grab_focus();
+	_set_current_bit(grid.bits[next_cell]);
+}
+
+void BitmaskEdit::_cancel_input() {
+	dragging = false;
+	touch_index = -1;
+	touch_bit = 0;
 }
 
 void BitmaskEdit::gui_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
+	// The mouse filter lets a swipe through to the page, but a click stays here.
+	const Ref<InputEventMouseButton> button = p_event;
+	const bool is_left_button = button.is_valid() && button->get_button_index() == MouseButton::LEFT;
+	if (is_left_button) {
+		accept_event();
+	}
+	if (p_event->get_device() == InputEvent::DEVICE_ID_EMULATION) {
+		return; // The real event comes too.
+	}
+
 	const Ref<InputEventMouseMotion> motion = p_event;
 	if (motion.is_valid()) {
-		_set_hovered_cell(_get_cell_at(motion->get_position(), _get_grid(true)));
+		_handle_mouse_motion(motion);
+		return;
+	}
+	if (!editable) {
+		return;
+	}
+	const Ref<InputEventScreenTouch> touch = p_event;
+	const Ref<InputEventScreenDrag> drag = p_event;
+	if (is_left_button) {
+		_handle_mouse_button(button);
+	} else if (touch.is_valid()) {
+		_handle_touch(touch);
+	} else if (drag.is_valid()) {
+		_handle_touch_drag(drag);
+	} else {
+		_handle_keys(p_event);
 	}
 }
 
@@ -404,6 +689,12 @@ String BitmaskEdit::get_tooltip(const Point2 &p_pos) const {
 Node::AutoTranslateMode BitmaskEdit::get_tooltip_auto_translate_mode_at(const Point2 &p_at) const {
 	// The name of a cell is already translated.
 	return _get_cell_tooltip(p_at).is_empty() ? Control::get_tooltip_auto_translate_mode_at(p_at) : AUTO_TRANSLATE_MODE_DISABLED;
+}
+
+int BitmaskEdit::get_current_bit() const {
+	const Grid grid = _get_grid(true);
+	const int cell = _get_current_cell(grid);
+	return cell < 0 ? 0 : grid.bits[cell];
 }
 
 Rect2 BitmaskEdit::get_cell_rect(int p_bit_number) const {
@@ -513,6 +804,8 @@ void BitmaskEdit::set_editable(bool p_editable) {
 		return;
 	}
 	editable = p_editable;
+	_cancel_input();
+	set_focus_mode(editable ? FOCUS_ALL : FOCUS_NONE);
 	queue_redraw();
 }
 
@@ -696,4 +989,9 @@ void BitmaskEdit::_bind_methods() {
 	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, disabled_style, "disabled");
 	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, on_disabled_style, "on_disabled");
 	BIND_THEME_ITEM_CUSTOM(Theme::DATA_TYPE_STYLEBOX, BitmaskEdit, focus_style, "focus");
+}
+
+BitmaskEdit::BitmaskEdit() {
+	set_focus_mode(FOCUS_ALL);
+	set_mouse_filter(MOUSE_FILTER_PASS); // A page gets the swipes that start on a cell.
 }
