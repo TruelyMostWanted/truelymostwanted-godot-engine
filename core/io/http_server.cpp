@@ -957,7 +957,7 @@ Error HTTPServer::listen(int p_port, const String &p_bind_address, const Ref<TLS
 	// Browsers cannot listen on sockets; documented, not printed.
 	return ERR_UNAVAILABLE;
 #else
-	ERR_FAIL_COND_V_MSG(_is_listening(), ERR_ALREADY_IN_USE, "The HTTPServer is already listening. Call stop() first.");
+	ERR_FAIL_COND_V_MSG(_is_listening(), pick_specific_error(ERR_ALREADY_RUNNING, ERR_ALREADY_IN_USE), "The HTTPServer is already listening. Call stop() first.");
 	ERR_FAIL_COND_V_MSG(p_port < 0 || p_port > 65535, ERR_INVALID_PARAMETER, vformat("The port %d is not between 0 and 65535.", p_port));
 	const IPAddress bind_address(p_bind_address);
 	ERR_FAIL_COND_V_MSG(!bind_address.is_valid() && !bind_address.is_wildcard(), ERR_INVALID_PARAMETER, vformat("\"%s\" is not an IP address or \"*\".", p_bind_address));

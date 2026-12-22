@@ -158,7 +158,7 @@ Error HTTPServerResponse::_check_header(const String &p_name, const String &p_va
 }
 
 Error HTTPServerResponse::set_header(const String &p_name, const String &p_value) {
-	ERR_FAIL_COND_V_MSG(sent, ERR_ALREADY_IN_USE, "The response was already sent.");
+	ERR_FAIL_COND_V_MSG(sent, pick_specific_error(ERR_ALREADY_DONE, ERR_ALREADY_IN_USE), "The response was already sent.");
 	const Error err = _check_header(p_name, p_value);
 	if (err != OK) {
 		return err;
@@ -173,7 +173,7 @@ Error HTTPServerResponse::set_header(const String &p_name, const String &p_value
 }
 
 Error HTTPServerResponse::add_header(const String &p_name, const String &p_value) {
-	ERR_FAIL_COND_V_MSG(sent, ERR_ALREADY_IN_USE, "The response was already sent.");
+	ERR_FAIL_COND_V_MSG(sent, pick_specific_error(ERR_ALREADY_DONE, ERR_ALREADY_IN_USE), "The response was already sent.");
 	const Error err = _check_header(p_name, p_value);
 	if (err != OK) {
 		return err;
@@ -183,9 +183,15 @@ Error HTTPServerResponse::add_header(const String &p_name, const String &p_value
 }
 
 Error HTTPServerResponse::_check_sendable(int p_status_code) const {
-	// After `stop()`, a server answer (408, 500), a closed peer, an earlier `send()`, or once the
-	// connection moved on to a later request (keep-alive).
-	if (connection.is_null() || connection->state != HTTPServerConnection::HANDLING || connection->request_count != request_number) {
+	if (sent) {
+		return pick_specific_error(ERR_ALREADY_DONE, ERR_UNAVAILABLE);
+	}
+	// After `stop()`, a closed peer, or a server answer (408, 500) that closed the connection.
+	if (connection.is_null() || connection->state == HTTPServerConnection::CLOSED) {
+		return pick_specific_error(ERR_CLOSED, ERR_UNAVAILABLE);
+	}
+	// The server answers itself (408, 500), or did and the connection moved on to a later request (keep-alive).
+	if (connection->state != HTTPServerConnection::HANDLING || connection->request_count != request_number) {
 		return ERR_UNAVAILABLE;
 	}
 	ERR_FAIL_COND_V_MSG(p_status_code < 200 || p_status_code > 599, ERR_INVALID_PARAMETER, vformat("The status code %d is not between 200 and 599.", p_status_code));
