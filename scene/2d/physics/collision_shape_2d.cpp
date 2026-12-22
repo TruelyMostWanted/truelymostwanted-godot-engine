@@ -42,6 +42,9 @@
 
 void CollisionShape2D::_shape_changed() {
 	queue_redraw();
+	if (collision_object) {
+		collision_object->notify_chunk();
+	}
 }
 
 void CollisionShape2D::_update_in_shape_owner(bool p_xform_only) {

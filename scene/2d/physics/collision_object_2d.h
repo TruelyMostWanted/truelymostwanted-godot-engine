@@ -83,6 +83,9 @@ private:
 	RBMap<uint32_t, ShapeData> shapes;
 	bool only_update_transform_changes = false; // This is used for sync to physics.
 
+	Callable chunk_hook; // Set while a chunk replaces the shapes of this object.
+	Transform2D chunk_transform; // The last global transform the hook knows about.
+
 	void _apply_disabled();
 	void _apply_enabled();
 
@@ -168,6 +171,12 @@ public:
 	void shape_owner_clear_shapes(uint32_t p_owner);
 
 	uint32_t shape_find_owner(int p_shape_index) const;
+
+	// Internal, not exposed to scripts. A valid callable lets all shapes rest in the physics server and is called
+	// with this object after every change. An empty one gives the shapes back. No property changes.
+	void set_chunk_hook(const Callable &p_on_changed);
+	bool is_chunk_resting() const;
+	void notify_chunk();
 
 	void set_pickable(bool p_enabled);
 	bool is_pickable() const;
