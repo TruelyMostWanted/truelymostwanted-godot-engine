@@ -4,8 +4,8 @@
 		A GIF or an animated PNG with all its frames.
 	</brief_description>
 	<description>
-		[AnimatedImage] is to [code]AnimatedImageTexture[/code] what [Image] is to [ImageTexture]: the data, without a place on the screen. Use it to load a file while the game runs, or to look into one.
-		Files in your project are imported for you. There you get an [code]AnimatedImageTexture[/code], and this class is in its property [code]animated_image[/code].
+		[AnimatedImage] is to [AnimatedImageTexture] what [Image] is to [ImageTexture]: the data, without a place on the screen. Use it to load a file while the game runs, or to look into one.
+		Files in your project are imported for you. There you get an [AnimatedImageTexture], and this class is in its property [member AnimatedImageTexture.animated_image].
 		The file stays packed in memory, and a frame is read when you ask for it. The format is found by the first bytes, not by the ending of the name. A file with a single picture works too and has one frame.
 		A frame time of 10 ms or less becomes 100 ms, as in web browsers. The picture may have at most 4096 x 4096 px.
 		If the file is broken after the first frame, the good frames stay and a warning is printed. If not even the first frame can be read, loading fails.

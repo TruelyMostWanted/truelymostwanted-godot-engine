@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AnimatedImageTexture" inherits="Texture2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A texture that plays a GIF or an animated PNG.
+	</brief_description>
+	<description>
+		Use it like any other texture: on a [TextureRect], a [Sprite2D], a [Sprite3D], a button, in a theme or in a material.
+		It starts by itself when it is used for the first time. All nodes with the same texture show the same frame. For an own time, make a copy with [method Resource.duplicate]. The copy starts at frame 0, and the file is in memory only once.
+		It stops while the game is paused and follows [member Engine.time_scale]. Choose another [member clock] to change that.
+		Frames are unpacked while it plays, so a long animation needs as much memory as a short one. Reading a frame costs time instead. If a device is too slow, the animation gets slower. It also plays while nobody sees it, so set [member paused] for many hidden ones. Above about 480 x 270 px on the web, use a WebM video.
+		[method Texture2D.get_image] gives the current frame. Lights, decals and the mouse cursor keep the frame of the moment you set them.
+		Use it on the main thread.
+		[codeblocks]
+		[gdscript]
+		var fire: AnimatedImageTexture = load("res://fire.gif")
+		$Sprite2D.texture = fire
+		fire.speed_scale = 0.5 # Half as fast.
+		[/gdscript]
+		[csharp]
+		AnimatedImageTexture fire = GD.Load&lt;AnimatedImageTexture&gt;(path: "res://fire.gif");
+		GetNode&lt;Sprite2D&gt;(path: "Sprite2D").Texture = fire;
+		fire.SpeedScale = 0.5f; // Half as fast.
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_animated_image" qualifiers="static">
+			<return type="AnimatedImageTexture" />
+			<param index="0" name="animated_image" type="AnimatedImage" />
+			<description>
+				Creates a texture that plays this animation, with all other properties at their default. [code]null[/code] or an empty object prints an error and gives [code]null[/code].
+			</description>
+		</method>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the frames go on. [code]false[/code] before the first use, while [member paused], after the end, and for a single picture. A paused game does not change it.
+			</description>
+		</method>
+		<method name="restart">
+			<return type="void" />
+			<description>
+				Goes back to frame 0 and counts the plays anew. If [member paused] is set, it shows frame 0 and waits. Without an image nothing happens.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="animated_image" type="AnimatedImage" setter="set_animated_image" getter="get_animated_image">
+			The animation to play. Setting it begins at frame 0. [code]null[/code] or an empty [AnimatedImage] shows nothing, has the size 0 and gives no error.
+		</member>
+		<member name="clock" type="StringName" setter="set_clock" getter="get_clock" default="&amp;&quot;game&quot;">
+			The name of the [TimeServer] clock that gives the time.
+			- [code]game[/code]: stops with the game and follows slow motion.
+			- [code]always[/code]: runs on while the game is paused, for example in a menu.
+			- [code]always_unscaled[/code]: runs on and ignores slow motion.
+			Any other clock of [TimeServer] works too, also your own. An unknown name prints a warning when it starts to play, and the clock [code]game[/code] is used.
+		</member>
+		<member name="current_frame" type="int" setter="set_current_frame" getter="get_current_frame">
+			The frame that is shown. Set it to jump. Going back, or far ahead, reads all frames before it and takes longer. It is not saved.
+			A number outside the animation prints an error, and nothing changes. Without an image it is always [code]0[/code].
+		</member>
+		<member name="loop_mode" type="int" setter="set_loop_mode" getter="get_loop_mode" enum="AnimatedImageTexture.LoopMode" default="0">
+			How often it plays. Change it at any time, it counts from the next end. Any other number prints an error, and nothing changes.
+		</member>
+		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
+			Holds the current frame. [code]false[/code] goes on from there.
+		</member>
+		<member name="speed_scale" type="float" setter="set_speed_scale" getter="get_speed_scale" default="1.0">
+			How fast it plays: [code]2.0[/code] is twice as fast, [code]0.0[/code] stands still. The screen shows at most one new frame per game frame. A negative number or [constant @GDScript.NAN] prints an error, and nothing changes.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted once when the last frame of the last play was shown for its full time. That frame stays visible. It never comes when the animation plays forever, or for a single picture.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="LOOP_FROM_FILE" value="0" enum="LoopMode">
+			As often as the file says, see [method AnimatedImage.get_loop_count].
+		</constant>
+		<constant name="LOOP_FOREVER" value="1" enum="LoopMode">
+			Again and again.
+		</constant>
+		<constant name="LOOP_ONCE" value="2" enum="LoopMode">
+			One time, then the last frame stays.
+		</constant>
+	</constants>
+</class>
