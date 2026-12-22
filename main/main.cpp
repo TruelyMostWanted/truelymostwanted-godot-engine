@@ -74,6 +74,7 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/debugger/test_runner.h"
 #include "scene/main/achievements_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
@@ -235,6 +236,7 @@ static String locale;
 static String log_file;
 static bool show_help = false;
 static uint64_t quit_after = 0;
+static bool run_tests = false; // `--run-tests`; always false in release exports.
 static String record_performance_path;
 static String record_performance_profile;
 static String record_performance_budget;
@@ -295,6 +297,7 @@ static bool debug_navigation = false;
 static bool debug_avoidance = false;
 static bool debug_canvas_item_redraw = false;
 static bool debug_mute_audio = false;
+static Vector<String> test_filters; // `--test-filter`
 #endif
 static int max_fps = -1;
 static double cmdline_time_scale = 1.0; // `--time-scale`, for EngineSettingsServer.
@@ -653,6 +656,10 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--debug-stringnames", "Print all StringName allocations to stdout when the engine quits.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-canvas-item-redraw", "Display a rectangle each time a canvas item requests a redraw (useful to troubleshoot low processor mode).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-mute-audio", "Mute all audio output when running the scene.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("--run-tests", "Run all tests of the project and quit. Autoloads are loaded, the main scene is not.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("", "The exit code is 0 if at least one test ran and all passed, else 1.\n");
+	print_help_option("--test-filter <text>", "Run only tests whose name or place (res://player.gd::_test_armor) contains the text (use with --run-tests).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("", "May be given several times: one match is enough.\n");
 #endif
 	print_help_option("--max-fps <fps>", "Set a maximum number of frames per second rendered (can be used to limit power usage). A value of 0 results in unlimited framerate.\n");
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
@@ -1952,6 +1959,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			StringName::set_debug_stringnames(true);
 		} else if (arg == "--debug-mute-audio") {
 			debug_mute_audio = true;
+		} else if (arg == "--run-tests") {
+			run_tests = true;
+		} else if (arg == "--test-filter") {
+			if (N && !N->get().is_empty() && !N->get().begins_with("--") && N->get() != "++") {
+				test_filters.push_back(N->get());
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Error: Missing text after --test-filter.\n");
+				goto error;
+			}
 #endif // defined(DEBUG_ENABLED)
 #if defined(TOOLS_ENABLED) && (defined(WINDOWS_ENABLED) || defined(LINUXBSD_ENABLED))
 		} else if (arg == "--test-rd-support") {
@@ -2142,6 +2159,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif
 
 #ifdef DEBUG_ENABLED
+	if (!test_filters.is_empty() && !run_tests) {
+		OS::get_singleton()->print("Error: --test-filter needs --run-tests.\n");
+		goto error;
+	}
+	if (run_tests) {
+		ignore_error_breaks = true; // A failed test does not stop the run, a breakpoint does.
+	}
+
 	// Network file system needs to be configured before globals, since globals are based on the
 	// 'project.godot' file which will only be available through the network if this is enabled
 	if (!remotefs.is_empty()) {
@@ -2221,6 +2246,12 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (!project_manager && !editor) {
 		// If we didn't find a project, we fall back to the project manager.
 		project_manager = !found_project && !cmdline_tool;
+	}
+
+	if (run_tests && project_manager) {
+		// The project list would stay open, and a build server would wait forever.
+		OS::get_singleton()->print("Error: --run-tests needs a project. Add --path <folder>.\n");
+		goto error;
 	}
 
 	{
@@ -2416,7 +2447,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+	if (!run_tests && main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {
 #endif
@@ -4522,6 +4553,10 @@ int Main::start() {
 
 #endif // TOOLS_ENABLED
 
+	if (run_tests && (!script.is_empty() || !main_loop_type.is_empty() || !game_path.is_empty())) {
+		ERR_FAIL_V_MSG(EXIT_FAILURE, "--run-tests cannot be used together with --script, --main-loop or a scene.");
+	}
+
 #if defined(OVERRIDE_PATH_ENABLED)
 #ifndef TOOLS_ENABLED
 	bool disable_override = GLOBAL_GET("application/config/disable_project_settings_override");
@@ -4537,7 +4572,7 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
-	if (script.is_empty() && game_path.is_empty()) {
+	if (!run_tests && script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {
 			ResourceUID::ID id = ResourceUID::get_singleton()->text_to_id(main_scene);
@@ -4562,7 +4597,7 @@ int Main::start() {
 	}
 
 #ifdef TOOLS_ENABLED
-	if (!editor && !project_manager && !cmdline_tool && script.is_empty() && game_path.is_empty()) {
+	if (!run_tests && !editor && !project_manager && !cmdline_tool && script.is_empty() && game_path.is_empty()) {
 		// If we end up here, it means we didn't manage to detect what we want to run.
 		// Let's throw an error gently. The code leading to this is pretty brittle so
 		// this might end up triggered by valid usage, in which case we'll have to
@@ -4647,6 +4682,7 @@ int Main::start() {
 	OS::get_singleton()->set_main_loop(main_loop);
 
 	SceneTree *sml = Object::cast_to<SceneTree>(main_loop);
+	ERR_FAIL_COND_V_MSG(run_tests && sml == nullptr, EXIT_FAILURE, "--run-tests needs a SceneTree, but \"application/run/main_loop_type\" is another main loop.");
 	if (sml) {
 #ifdef DEBUG_ENABLED
 		if (debug_collisions) {
@@ -4721,7 +4757,7 @@ int Main::start() {
 			UserValuesServer::get_singleton()->start();
 			// Truely (#790): the clocks of `time/clocks`, before the autoloads.
 			TimeServer::get_singleton()->start();
-			if (!game_path.is_empty() || !script.is_empty()) {
+			if (run_tests || !game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
 				HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads(ProjectSettings::get_singleton()->get_autoload_list());
@@ -5031,6 +5067,12 @@ int Main::start() {
 					}
 				}
 			}
+
+#ifdef DEBUG_ENABLED
+			if (run_tests) {
+				sml->get_root()->add_child(memnew(TestRunner(test_filters)));
+			}
+#endif
 
 			OS::get_singleton()->benchmark_end_measure("Startup", "Load Game");
 		}
