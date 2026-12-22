@@ -76,10 +76,11 @@ private:
 	} status;
 
 	Ref<ButtonGroup> button_group;
+	bool press_repeated = false;
 
 	void _unpress_group();
 	void _pressed();
-	void _toggled(bool p_pressed);
+	void _toggled(bool p_pressed, bool p_repeated = false);
 
 	void on_action_event(Ref<InputEvent> p_event);
 
@@ -100,6 +101,12 @@ protected:
 	void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
 	// Fork: the shortcut that presses the button, also shown in the tooltip and told to the screen reader (#929).
 	virtual Ref<Shortcut> _get_used_shortcut() const { return shortcut; }
+	// Fork: true inside of `toggled()` if a lit button of a group was pressed again and stays lit (#929).
+	bool _is_press_repeated() const { return press_repeated; }
+	// Fork: a lit button goes out, also if it is disabled or no signal is sent. Runs before `_toggled()` (#929).
+	virtual void _pressed_cleared() {}
+	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
+	virtual bool _has_press_sound() const { return true; }
 
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);

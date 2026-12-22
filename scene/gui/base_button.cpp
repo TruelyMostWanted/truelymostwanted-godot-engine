@@ -216,25 +216,32 @@ void BaseButton::_notification(int p_what) {
 
 void BaseButton::_pressed() {
 	if (status.disabled) {
-		play_theme_sound(theme_cache.pressed_disabled_sound);
+		if (_has_press_sound()) {
+			play_theme_sound(theme_cache.pressed_disabled_sound);
+		}
 		return;
 	}
 
-	play_theme_sound(theme_cache.pressed_sound);
+	if (_has_press_sound()) {
+		play_theme_sound(theme_cache.pressed_sound);
+	}
 
 	GDVIRTUAL_CALL(_pressed);
 	pressed();
 	emit_signal(SceneStringName(pressed));
 }
 
-void BaseButton::_toggled(bool p_pressed) {
+void BaseButton::_toggled(bool p_pressed, bool p_repeated) {
 	if (status.disabled) {
 		return;
 	}
 
+	const bool prev_repeated = press_repeated; // A handler may press the button again.
+	press_repeated = p_repeated;
 	GDVIRTUAL_CALL(_toggled, p_pressed);
 	toggled(p_pressed);
 	emit_signal(SceneStringName(toggled), p_pressed);
+	press_repeated = prev_repeated;
 }
 
 void BaseButton::on_action_event(Ref<InputEvent> p_event) {
@@ -264,17 +271,21 @@ void BaseButton::on_action_event(Ref<InputEvent> p_event) {
 					status.touch_index = -1; // Action completed, release matching touch so later taps aren't dropped if a modal consumes the release.
 				}
 
+				const bool was_pressed = status.pressed;
 				if (!status.disabled) {
 					_press_begins();
 					status.pressed = !status.pressed;
 
 					_unpress_group();
+					if (!status.pressed) {
+						_pressed_cleared();
+					}
 					if (button_group.is_valid()) {
 						button_group->emit_signal(SceneStringName(pressed), this);
 					}
 				}
 
-				_toggled(status.pressed);
+				_toggled(status.pressed, was_pressed && status.pressed);
 				_pressed();
 			}
 		} else {
@@ -341,14 +352,18 @@ void BaseButton::press() {
 
 	_press_begins();
 	if (toggle_mode) {
+		const bool was_pressed = status.pressed;
 		status.pressed = !status.pressed;
 
 		_unpress_group();
+		if (!status.pressed) {
+			_pressed_cleared();
+		}
 		if (button_group.is_valid()) {
 			button_group->emit_signal(SceneStringName(pressed), this);
 		}
 
-		_toggled(status.pressed);
+		_toggled(status.pressed, was_pressed && status.pressed);
 		_pressed();
 	} else {
 		_pressed();
@@ -383,6 +398,9 @@ void BaseButton::set_pressed_no_signal(bool p_pressed) {
 		return;
 	}
 	status.pressed = p_pressed;
+	if (!p_pressed) {
+		_pressed_cleared();
+	}
 	queue_accessibility_update();
 	queue_redraw();
 }
@@ -540,7 +558,7 @@ void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 
 	const Ref<Shortcut> used_shortcut = _get_used_shortcut();
 	if (p_event->is_pressed() && is_visible_in_tree() && !p_event->is_echo() && used_shortcut.is_valid() && used_shortcut->matches_event(p_event)) {
-		if (is_disabled()) {
+		if (is_disabled() && _has_press_sound()) {
 			// Play the disabled sound here, as `press()` early returns if the button is disabled
 			// (which causes the `play_theme_sound()` call in `_pressed()` to not be called).
 			// This is not needed for the non-disabled press sound.
