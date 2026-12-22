@@ -2101,19 +2101,23 @@ Dictionary GLTFDocument::_serialize_image(Ref<GLTFState> p_state, Ref<Image> p_i
 			da->make_dir(full_texture_dir);
 		}
 		String image_file_name = image_name;
+		Error err = OK;
 		if (p_image_save_extension.is_valid()) {
 			image_file_name = image_file_name + p_image_save_extension->get_image_file_extension();
-			Error err = p_image_save_extension->save_image_at_path(p_state, p_image, full_texture_dir.path_join(image_file_name), p_image_format, p_lossy_quality);
-			ERR_FAIL_COND_V_MSG(err != OK, image_dict, "glTF: Failed to save image in '" + p_image_format + "' format as a separate file, error " + itos(err) + ".");
+			err = p_image_save_extension->save_image_at_path(p_state, p_image, full_texture_dir.path_join(image_file_name), p_image_format, p_lossy_quality);
 		} else if (p_image_format == "PNG") {
 			image_file_name = image_file_name + ".png";
-			p_image->save_png(full_texture_dir.path_join(image_file_name));
+			err = p_image->save_png(full_texture_dir.path_join(image_file_name));
 		} else if (p_image_format == "JPEG") {
 			image_file_name = image_file_name + ".jpg";
-			p_image->save_jpg(full_texture_dir.path_join(image_file_name), p_lossy_quality);
+			err = p_image->save_jpg(full_texture_dir.path_join(image_file_name), p_lossy_quality);
 		} else {
 			ERR_FAIL_V_MSG(image_dict, "glTF: Unknown image format '" + p_image_format + "'.");
 		}
+		if (_image_save_error == OK) {
+			_image_save_error = err; // The export goes on, write_to_filesystem() returns it.
+		}
+		ERR_FAIL_COND_V_MSG(p_image_save_extension.is_valid() && err != OK, image_dict, "glTF: Failed to save image in '" + p_image_format + "' format as a separate file, error " + itos(err) + ".");
 		image_dict["uri"] = relative_texture_dir.path_join(image_file_name).uri_encode();
 	} else {
 		// Else, such as if this is a `.glb`, a byte array in memory, or an
@@ -7245,8 +7249,12 @@ Error GLTFDocument::write_to_filesystem(Ref<GLTFState> p_state, const String &p_
 	ERR_FAIL_COND_V(p_state.is_null(), ERR_INVALID_PARAMETER);
 	p_state->set_base_path(p_path.get_base_dir());
 	p_state->filename = p_path.get_file();
+	_image_save_error = OK;
 	RETURN_IF_ERROR(_serialize(p_state));
 	Error err = _serialize_file(p_state);
+	if (err == OK) {
+		err = pick_specific_error(_image_save_error, OK);
+	}
 	if (err != OK) {
 		return pick_file_error(err, Error::FAILED);
 	}

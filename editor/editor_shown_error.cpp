@@ -31,6 +31,7 @@
 #include "editor_shown_error.h"
 
 #include "core/io/file_access.h"
+#include "core/io/path_prefix_server.h"
 #include "core/object/class_db.h"
 
 // Error of an open for writing that the function passed on.
@@ -43,8 +44,16 @@ static Error get_write_open_error(Error p_error) {
 	return ERR_FILE_CANT_OPEN;
 }
 
+// Writes through a read-only prefix gave ERR_FILE_NO_PERMISSION before specific errors, too.
+static bool has_read_only_prefix(const String &p_path) {
+	const PathPrefixServer *server = PathPrefixServer::get_singleton();
+	String prefix;
+	String rest;
+	return server && !PathPrefixServer::is_engine_fast_path(p_path) && PathPrefixServer::split_prefix(p_path, prefix, rest) && server->is_prefix_read_only(prefix);
+}
+
 // Error of a failed open in the saver of the extension. Many savers gave the same one for every cause.
-static Error get_saver_open_error(Error p_error, const String &p_extension) {
+static Error get_saver_open_error(Error p_error, const String &p_path, const String &p_extension) {
 	if (p_extension == "tres" || p_extension == "tscn") {
 		return ERR_CANT_OPEN;
 	}
@@ -62,6 +71,9 @@ static Error get_saver_open_error(Error p_error, const String &p_extension) {
 	}
 	if (p_extension == "gdtable" && p_error != ERR_FILE_NO_PERMISSION) {
 		return ERR_FILE_CANT_WRITE; // Writes a temporary file, then the rename fails.
+	}
+	if (p_error == ERR_FILE_NO_PERMISSION && has_read_only_prefix(p_path)) {
+		return p_error;
 	}
 	return get_write_open_error(p_error);
 }
@@ -94,7 +106,7 @@ Error get_shown_resource_error(Error p_error, const String &p_path) {
 		case ERR_FILE_IS_DIRECTORY:
 		case ERR_FILE_NO_PERMISSION:
 		case ERR_FILE_ALREADY_IN_USE: {
-			return get_saver_open_error(p_error, extension);
+			return get_saver_open_error(p_error, p_path, extension);
 		}
 		case ERR_FILE_DISK_FULL: {
 			return get_saver_write_error(extension);

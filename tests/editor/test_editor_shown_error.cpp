@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_editor_shown_error)
 #ifdef TOOLS_ENABLED
 
 #include "core/io/file_access.h"
+#include "core/io/path_prefix_server.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "editor/editor_shown_error.h"
@@ -138,6 +139,34 @@ TEST_CASE("[Editor][ShownError] The safe save of Windows names a protected folde
 	CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "res://a.tres") == ERR_CANT_OPEN);
 	CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "res://a.wav") == ERR_FILE_CANT_WRITE);
 	CHECK(get_shown_load_error(ERR_FILE_NO_PERMISSION, "res://a.res") == ERR_FILE_CANT_OPEN);
+}
+
+class TestReadOnlyShownPrefix : public PathPrefix {
+	GDSOFTCLASS(TestReadOnlyShownPrefix, PathPrefix);
+
+public:
+	virtual bool is_read_only() const override { return true; }
+};
+
+TEST_CASE("[Editor][ShownError] A read-only path prefix still shows that the permission is missing") {
+	const SpecificErrors enabled(true);
+	PathPrefixServer *server = PathPrefixServer::get_singleton();
+	REQUIRE(server->register_prefix("unittestshown://", Ref<PathPrefix>(memnew(TestReadOnlyShownPrefix))) == OK);
+
+	for (const bool safe_save : { false, true }) {
+		const BackupSave backup_save(safe_save);
+		for (const char *path : { "unittestshown://a.res", "unittestshown://a.json", "unittestshown://a.gdtable", "unittestshown://a.db" }) {
+			INFO(path);
+			CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, path) == ERR_FILE_NO_PERMISSION);
+		}
+		// Savers that always gave the same error, and another cause.
+		CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "unittestshown://a.tres") == ERR_CANT_OPEN);
+		CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "unittestshown://a.wav") == ERR_FILE_CANT_WRITE);
+		CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "unittestshown://a.pck") == ERR_CANT_CREATE);
+		CHECK(get_shown_resource_error(ERR_FILE_IS_DIRECTORY, "unittestshown://a.res") == ERR_FILE_CANT_OPEN);
+	}
+
+	CHECK(server->unregister_prefix("unittestshown://") == OK);
 }
 
 TEST_CASE("[Editor][ShownError] Every saver has its own errors from before") {

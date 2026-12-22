@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_resource_saver_errors)
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/pck_package.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/string/localization_catalog.h"
@@ -50,7 +51,7 @@ TEST_FORCE_LINK(test_resource_saver_errors)
 #include "servers/subtitle/subtitle.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For dds, gltf, jpg, tinyexr, webp.
+#include "modules/modules_enabled.gen.h" // For dds, gltf, jpg, sqlite, tinyexr, webp.
 
 namespace TestResourceSaverErrors {
 
@@ -135,6 +136,23 @@ TEST_CASE("[ResourceSaver] Data formats name the cause of a failed save") {
 	package.instantiate();
 	check_saver(package, "pck", ERR_CANT_CREATE);
 }
+
+#ifdef MODULE_SQLITE_ENABLED
+TEST_CASE("[ResourceSaver] A copied database names the cause of a failed save") {
+	// Saving a database to another path copies its file. The copy does not read the content.
+	const String source = TestUtils::get_temp_path("saver_errors_source.db");
+	{
+		Ref<FileAccess> file = FileAccess::open(source, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("Content");
+	}
+	Ref<Resource> database = ResourceLoader::load(source);
+	REQUIRE(database.is_valid());
+	REQUIRE(database->get_path() == source);
+	check_saver(database, "db", ERR_FILE_CANT_OPEN);
+	DirAccess::remove_absolute(source);
+}
+#endif
 
 TEST_CASE("[ResourceSaver] Keys and certificates name the cause of a failed save") {
 	const Ref<CryptoKey> key(CryptoKey::create());

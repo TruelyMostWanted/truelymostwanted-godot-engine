@@ -215,4 +215,29 @@ TEST_CASE("[DirAccess] remove() names the cause") {
 	CHECK(DirAccess::remove_absolute(folder) == OK);
 }
 
+TEST_CASE("[DirAccess] copy() of a good file is no error") {
+	const String source = TestUtils::get_temp_path("dir_access_copy_source.bin");
+	const String target = TestUtils::get_temp_path("dir_access_copy_target.bin");
+	// Empty, small, and more than the 64 KB of one step.
+	for (const int size : { 0, 1, 70000 }) {
+		INFO(size);
+		Vector<uint8_t> data;
+		data.resize_initialized(size);
+		data.fill(7);
+		{
+			Ref<FileAccess> file = FileAccess::open(source, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_buffer(data);
+		}
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			CHECK(DirAccess::copy_absolute(source, target) == OK);
+			CHECK(FileAccess::exists(target));
+			CHECK(FileAccess::get_file_as_bytes(target) == data);
+			DirAccess::remove_absolute(target);
+		}
+	}
+	DirAccess::remove_absolute(source);
+}
+
 } // namespace TestDirAccess
