@@ -82,6 +82,7 @@ struct TestDialog {
 	TestDialog() {
 		reports = String();
 		root->set_size(Size2i(800, 600));
+		((DisplayServerMock *)DisplayServer::get_singleton())->set_screen_usable_rect(Rect2i(0, 0, 1920, 1080));
 		dialog->set_value(MINUTES_25);
 		dialog->connect("value_selected", callable_mp_static(&_value_selected).bind(dialog));
 		root->add_child(dialog);
@@ -94,6 +95,7 @@ struct TestDialog {
 	~TestDialog() {
 		memdelete(dialog);
 		root->set_size(old_window_size);
+		((DisplayServerMock *)DisplayServer::get_singleton())->set_screen_usable_rect(Rect2i());
 	}
 
 	void update() const {

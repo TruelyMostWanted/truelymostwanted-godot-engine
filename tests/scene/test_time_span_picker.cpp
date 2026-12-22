@@ -604,6 +604,12 @@ TEST_CASE("[SceneTree][TimeSpanPicker] Sizes as in the mockup") {
 	CHECK(test.picker->get_combined_minimum_size() == Size2(140, 130));
 	CHECK(test.get_places() == "0:68 72:68");
 	test.show_fields("m");
+	// The default limit of 999 days is 1439999 minutes, too wide for 68 px.
+	const LineEdit *minutes = test.get_field(2).line_edit;
+	const float margins = minutes->get_theme_stylebox("normal")->get_minimum_size().width;
+	CHECK(test.picker->get_combined_minimum_size() == Size2(Math::ceil(_get_text_width(minutes, "8888888") + margins + 1), 130)); // 1: the caret.
+	test.picker->set_max_value(TimeSpan(1, 0, 0, 0, 0)); // 1440 minutes.
+	test.update();
 	CHECK(test.picker->get_combined_minimum_size() == Size2(68, 130));
 	test.picker->set_size(Size2(500, 200)); // The fields stay on the left and keep their width.
 	test.update();
@@ -990,7 +996,7 @@ TEST_CASE("[SceneTree][TimeSpanPicker] REQ-30: German and Arabic") {
 	test.picker->set_size(Size2(480, 130)); // Wider than the fields: they stay on the left.
 	test.update();
 	CHECK(test.picker->is_layout_rtl());
-	float right = -4;
+	float right = test.picker->get_global_position().x - 4; // The window mirrors the place of the picker, not its fields.
 	for (int i = 0; i < 5; i++) {
 		const PickerNumberField *field = test.get_field(i).field;
 		CHECK(field->atr(keys[i]) == String::utf8(arabic_names[i]));
@@ -1311,6 +1317,7 @@ TEST_CASE("[SceneTree][TimeSpanPicker] REQ-22: the line in another language") {
 	TestPicker test;
 	TranslationServer *translation_server = TranslationServer::get_singleton();
 	const String old_locale = translation_server->get_locale();
+	translation_server->set_locale("en"); // Else the language of the system.
 	Ref<Translation> german;
 	german.instantiate();
 	german->set_locale("de");

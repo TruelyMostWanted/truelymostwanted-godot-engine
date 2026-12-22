@@ -52,7 +52,7 @@
 		<member name="milliseconds_visible" type="bool" setter="set_milliseconds_visible" getter="are_milliseconds_visible" default="true">
 			If [code]true[/code], the milliseconds field is shown, see [member TimeSpanPicker.milliseconds_visible].
 		</member>
-		<member name="min_size" type="Vector2i" setter="set_min_size" getter="get_min_size" overrides="ConfirmationDialog" default="Vector2i(174, 70)" />
+		<member name="min_size" type="Vector2i" setter="set_min_size" getter="get_min_size" overrides="Window" default="Vector2i(174, 70)" />
 		<member name="min_value" type="TimeSpan" setter="set_min_value" getter="get_min_value" default="TimeSpan(0, 0, 0, 0, 0)">
 			The shortest duration the player can set, see [member TimeSpanPicker.min_value]. Below zero, the player can also set negative durations. If [member value] is below it, [member value] becomes [member min_value]. A duration above [member max_value] also raises [member max_value] to it, without an error.
 		</member>
