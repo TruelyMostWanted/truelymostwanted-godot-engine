@@ -1316,6 +1316,10 @@ static bool _smaller_and_assign(const Variant &p_a, const Variant &p_b) {
 	changed_array->assign(Array({ 100 }));
 	return int(p_a) < int(p_b);
 }
+static bool _smaller_and_lock(const Variant &p_a, const Variant &p_b) {
+	changed_array->make_read_only();
+	return int(p_a) < int(p_b);
+}
 // A compare function that uses a heap with an own order itself. Keeps the error of each `assign()`.
 static Array *outer_array = nullptr;
 static Array *inner_array = nullptr;
@@ -1620,6 +1624,52 @@ TEST_CASE("[Array] A compare function that gives no bool or cannot be called") {
 	CHECK_FALSE(array.is_read_only());
 }
 
+TEST_CASE("[Array] A compare function that cannot be called is an error with nothing to compare") {
+	ErrorTexts errors;
+	Object *object = memnew(Object);
+	const Callable missing_method(object, "missing_method");
+	Object *freed = memnew(Object);
+	const Callable freed_object(freed, "get_class");
+	memdelete(freed);
+
+	const String start = "Error calling method from '";
+	for (const Callable &func : { Callable(), missing_method, freed_object, missing_method.unbind(1) }) {
+		const String reason = func.get_object() ? "Method not found" : "null";
+		Array array;
+		array.heap_push_custom(7, func);
+		String error = errors.take();
+		CHECK_MESSAGE(error.begins_with(start + "heap_push_custom': "), error);
+		CHECK_MESSAGE(error.contains(reason), error);
+		CHECK_FALSE(error.contains(" | ")); // One error per call.
+		CHECK_EQ(array.insert_sorted_custom(7, func), -1);
+		CHECK(errors.take().begins_with(start + "insert_sorted_custom': "));
+		CHECK(array.is_empty());
+		CHECK_EQ(array.heap_pop_custom(func), Variant());
+		CHECK(errors.take().begins_with(start + "heap_pop_custom': "));
+
+		// The first element is still removed and returned.
+		array = { 7 };
+		CHECK_EQ(array.heap_pop_custom(func), Variant(7));
+		error = errors.take();
+		CHECK_MESSAGE(error.begins_with(start + "heap_pop_custom': "), error);
+		CHECK_FALSE(error.contains(" | "));
+		CHECK(array.is_empty());
+		CHECK_FALSE(array.is_read_only());
+	}
+	memdelete(object);
+
+	// A wrong return type is found at the first comparison, not before.
+	const Callable no_bool = callable_mp_static(&_no_bool);
+	Array array;
+	CHECK_EQ(array.heap_pop_custom(no_bool), Variant());
+	array.heap_push_custom(7, no_bool);
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 7 }));
+	array.heap_push_custom(8, no_bool);
+	CHECK_EQ(errors.take(), "Error calling method from 'heap_push_custom': Return type of callable must be boolean.");
+	CHECK_EQ(array, Array({ 7 }));
+}
+
 TEST_CASE("[Array] A compare function cannot change the array") {
 	ErrorTexts errors;
 	Array array = { 1, 3 };
@@ -1664,6 +1714,40 @@ TEST_CASE("[Array] A compare function cannot change the array") {
 	array.assign(Array({ 5, 6 }));
 	CHECK_EQ(errors.take(), "");
 	CHECK_EQ(array, Array({ 5, 6 }));
+}
+
+TEST_CASE("[Array] A compare function cannot lock the array with make_read_only()") {
+	ErrorTexts errors;
+	const Callable lock = callable_mp_static(&_smaller_and_lock);
+	Array array = { 1, 3 };
+	changed_array = &array;
+
+	array.heap_push_custom(2, lock);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array, Array({ 1, 3, 2 }));
+	CHECK_EQ(array.heap_pop_custom(lock), Variant(1));
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array.insert_sorted_custom(4, lock), 2);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array, Array({ 2, 3, 4 }));
+
+	// Another array is free to be locked, and stays so.
+	Array other = { 1 };
+	changed_array = &other;
+	array.heap_push_custom(5, lock);
+	CHECK_EQ(errors.take(), "");
+	CHECK(other.is_read_only());
+	CHECK_FALSE(array.is_read_only());
+	changed_array = nullptr;
+
+	// Outside of a comparison it works, also twice.
+	array.make_read_only();
+	array.make_read_only();
+	CHECK_EQ(errors.take(), "");
+	CHECK(array.is_read_only());
 }
 
 TEST_CASE("[Array] A compare function calls heap_push_custom() on another array") {

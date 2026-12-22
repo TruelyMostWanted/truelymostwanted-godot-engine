@@ -43,7 +43,7 @@ namespace Godot.Collections
 
         /// <summary>
         /// Creates a new empty <see cref="Array"/> that can hold
-        /// <paramref name="capacity"/> elements without reallocating.
+        /// <paramref name="capacity"/> elements without reallocating, as with <see cref="Reserve"/>.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">
         /// The <paramref name="capacity"/> is negative.
@@ -62,7 +62,7 @@ namespace Godot.Collections
 
         /// <summary>
         /// Creates a new empty <see cref="Array{T}"/> that can hold
-        /// <paramref name="capacity"/> elements without reallocating.
+        /// <paramref name="capacity"/> elements without reallocating, as with <see cref="Reserve"/>.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">
         /// The <paramref name="capacity"/> is negative.
@@ -392,7 +392,9 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Gets or sets the number of elements the array can hold without reallocating.
+        /// Gets or sets the number of places in the memory of the array, including the free
+        /// places at the front that <see cref="Dequeue"/> leaves there.
+        /// The array can grow although places at the front are free.
         /// Setting a value reserves exactly that capacity; it never shrinks the array,
         /// use <see cref="TrimExcess"/> for that.
         /// Removing elements can give a reserved capacity back.
@@ -423,6 +425,9 @@ namespace Godot.Collections
         /// <summary>
         /// Ensures that the array can hold at least <paramref name="capacity"/>
         /// elements without reallocating. Never shrinks the array.
+        /// This counts for adding at the end. Adding at the front may still need more places.
+        /// A waiting line with <see cref="Enqueue"/> and <see cref="Dequeue"/> leaves free places
+        /// at the front and may grow too: reserve 1.5 times its longest length to avoid that.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -624,6 +629,7 @@ namespace Godot.Collections
         /// Adds <paramref name="value"/> to the heap, so that the smallest element stays in front.
         /// Call <see cref="Sort()"/> once before you use an array as a heap that is neither
         /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="HeapPushCustom"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -642,6 +648,8 @@ namespace Godot.Collections
         /// As <see cref="HeapPush"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -684,6 +692,8 @@ namespace Godot.Collections
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error, the first element
         /// is still removed.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -725,6 +735,7 @@ namespace Godot.Collections
         /// Puts <paramref name="value"/> at its place in a sorted array, behind equal values.
         /// The array has to be sorted, on any other array the place is of no use.
         /// A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="InsertSortedCustom"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -746,6 +757,8 @@ namespace Godot.Collections
         /// As <see cref="InsertSorted"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1214,12 +1227,8 @@ namespace Godot.Collections
         /// </summary>
         public void MakeReadOnly()
         {
-            if (IsReadOnly)
-            {
-                // Avoid interop call when the array is already read-only.
-                return;
-            }
-
+            // No early return for a read-only array: while a compare function runs,
+            // this call is an error, and only the native side can tell.
             var self = (godot_array)NativeValue;
             NativeFuncs.godotsharp_array_make_read_only(ref self);
         }
@@ -1620,7 +1629,9 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Gets or sets the number of elements the array can hold without reallocating.
+        /// Gets or sets the number of places in the memory of the array, including the free
+        /// places at the front that <see cref="Dequeue"/> leaves there.
+        /// The array can grow although places at the front are free.
         /// Setting a value reserves exactly that capacity; it never shrinks the array,
         /// use <see cref="TrimExcess"/> for that.
         /// Removing elements can give a reserved capacity back.
@@ -1640,6 +1651,9 @@ namespace Godot.Collections
         /// <summary>
         /// Ensures that the array can hold at least <paramref name="capacity"/>
         /// elements without reallocating. Never shrinks the array.
+        /// This counts for adding at the end. Adding at the front may still need more places.
+        /// A waiting line with <see cref="Enqueue"/> and <see cref="Dequeue"/> leaves free places
+        /// at the front and may grow too: reserve 1.5 times its longest length to avoid that.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1822,6 +1836,7 @@ namespace Godot.Collections
         /// Adds <paramref name="value"/> to the heap, so that the smallest element stays in front.
         /// Call <see cref="Sort()"/> once before you use an array as a heap that is neither
         /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="HeapPushCustom"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1840,6 +1855,8 @@ namespace Godot.Collections
         /// As <see cref="HeapPush"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1891,6 +1908,8 @@ namespace Godot.Collections
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error, the first element
         /// is still removed.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1950,6 +1969,7 @@ namespace Godot.Collections
         /// Puts <paramref name="value"/> at its place in a sorted array, behind equal values.
         /// The array has to be sorted, on any other array the place is of no use.
         /// A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="InsertSortedCustom"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
@@ -1971,6 +1991,8 @@ namespace Godot.Collections
         /// As <see cref="InsertSorted"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
