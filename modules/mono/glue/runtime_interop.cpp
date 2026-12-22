@@ -815,6 +815,13 @@ godot_color godotsharp_variant_as_color(const Variant *p_self) {
 	return raw_dest;
 }
 
+godot_time_span godotsharp_variant_as_time_span(const Variant *p_self) {
+	godot_time_span raw_dest;
+	TimeSpan *dest = (TimeSpan *)&raw_dest;
+	memnew_placement(dest, TimeSpan(p_self->operator TimeSpan()));
+	return raw_dest;
+}
+
 godot_string_name godotsharp_variant_as_string_name(const Variant *p_self) {
 	godot_string_name raw_dest;
 	StringName *dest = (StringName *)&raw_dest;
@@ -1693,6 +1700,7 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_variant_as_transform3d,
 	(void *)godotsharp_variant_as_projection,
 	(void *)godotsharp_variant_as_color,
+	(void *)godotsharp_variant_as_time_span,
 	(void *)godotsharp_variant_as_string_name,
 	(void *)godotsharp_variant_as_node_path,
 	(void *)godotsharp_variant_as_rid,
