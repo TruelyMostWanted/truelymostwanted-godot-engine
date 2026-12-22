@@ -99,6 +99,7 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/pad.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
@@ -631,6 +632,7 @@ void register_scene_types() {
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
 	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
+	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);

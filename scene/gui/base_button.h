@@ -95,6 +95,10 @@ protected:
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 	void _notification(int p_what);
 
+	// Fork: runs before `_toggled()` and `_pressed()` of every press, not for `set_pressed()` (#929).
+	virtual void _press_begins() {}
+	void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);
 
@@ -118,7 +122,7 @@ public:
 	bool is_pressing() const; ///< return whether button is pressed (toggled in)
 	bool is_hovered() const;
 
-	void press();
+	virtual void press();
 	void set_pressed(bool p_pressed); // Only works in toggle mode.
 	void set_pressed_no_signal(bool p_pressed);
 
