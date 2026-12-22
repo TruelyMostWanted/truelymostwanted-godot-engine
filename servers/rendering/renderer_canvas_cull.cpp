@@ -45,6 +45,9 @@
 // while not making lines appear too soft.
 const static float FEATHER_SIZE = 1.25f;
 
+// The two triangles of a shape with 4 points. A shape with 3 points uses the first one.
+static const int quad_indices[6] = { 0, 1, 2, 0, 2, 3 };
+
 static RendererCanvasCull *_canvas_cull_singleton = nullptr;
 
 void RendererCanvasCull::_dependency_changed(Dependency::DependencyChangedNotification p_notification, DependencyTracker *p_tracker) {
@@ -819,6 +822,8 @@ void RendererCanvasCull::canvas_item_add_line(RID p_item, const Point2 &p_from, 
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandPrimitive *line = canvas_item->alloc_command<Item::CommandPrimitive>();
 	ERR_FAIL_NULL(line);
 
@@ -1057,6 +1062,8 @@ void RendererCanvasCull::canvas_item_add_polyline(RID p_item, const Vector<Point
 
 	Vector<int> indices;
 	int point_count = p_points.size();
+
+	_batch_interrupt(canvas_item);
 
 	Item::CommandPolygon *pline = canvas_item->alloc_command<Item::CommandPolygon>();
 	ERR_FAIL_NULL(pline);
@@ -1343,6 +1350,8 @@ void RendererCanvasCull::canvas_item_add_multiline(RID p_item, const Vector<Poin
 			}
 		}
 
+		_batch_interrupt(canvas_item);
+
 		Item::CommandPolygon *pline = canvas_item->alloc_command<Item::CommandPolygon>();
 		ERR_FAIL_NULL(pline);
 		pline->primitive = RSE::PRIMITIVE_LINES;
@@ -1371,6 +1380,16 @@ void RendererCanvasCull::canvas_item_add_multiline(RID p_item, const Vector<Poin
 void RendererCanvasCull::canvas_item_add_rect(RID p_item, const Rect2 &p_rect, const Color &p_color, bool p_antialiased) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+	if (canvas_item->batch && !p_antialiased) {
+		const Rect2 rect = p_rect.abs();
+		const Vector2 points[4] = { rect.position, rect.position + Vector2(rect.size.x, 0), rect.position + rect.size, rect.position + Vector2(0, rect.size.y) };
+		const Vector2 uvs[4] = { Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1) };
+		if (_batch_add_shape(canvas_item, points, 4, &p_color, 1, uvs, quad_indices, 6)) {
+			return;
+		}
+	}
+	_batch_interrupt(canvas_item);
 
 	// Adjust the rectangle size to account for the antialiasing width.
 	const Rect2 &rect_adjusted = p_antialiased ? p_rect.grow(-FEATHER_SIZE * 0.25f) : p_rect;
@@ -1550,11 +1569,6 @@ void RendererCanvasCull::canvas_item_add_ellipse(RID p_item, const Point2 &p_pos
 	}
 
 	{
-		Item::CommandPolygon *ellipse = canvas_item->alloc_command<Item::CommandPolygon>();
-		ERR_FAIL_NULL(ellipse);
-
-		ellipse->primitive = RSE::PRIMITIVE_TRIANGLES;
-
 		Vector<int> indices;
 		Vector<Vector2> points;
 
@@ -1584,6 +1598,16 @@ void RendererCanvasCull::canvas_item_add_ellipse(RID p_item, const Point2 &p_pos
 
 		Vector<Color> color;
 		color.push_back(p_color);
+
+		if (!p_antialiased && _batch_add_shape(canvas_item, points.ptr(), points.size(), color.ptr(), color.size(), nullptr, indices.ptr(), indices.size())) {
+			return;
+		}
+		_batch_interrupt(canvas_item);
+
+		Item::CommandPolygon *ellipse = canvas_item->alloc_command<Item::CommandPolygon>();
+		ERR_FAIL_NULL(ellipse);
+
+		ellipse->primitive = RSE::PRIMITIVE_TRIANGLES;
 		ellipse->polygon.create(indices, points, color);
 	}
 
@@ -1642,6 +1666,8 @@ void RendererCanvasCull::canvas_item_add_texture_rect(RID p_item, const Rect2 &p
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandRect *rect = canvas_item->alloc_command<Item::CommandRect>();
 	ERR_FAIL_NULL(rect);
 	rect->modulate = p_modulate;
@@ -1672,6 +1698,8 @@ void RendererCanvasCull::canvas_item_add_texture_rect(RID p_item, const Rect2 &p
 void RendererCanvasCull::canvas_item_add_msdf_texture_rect_region(RID p_item, const Rect2 &p_rect, RID p_texture, const Rect2 &p_src_rect, const Color &p_modulate, int p_outline_size, float p_px_range, float p_scale) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+	_batch_interrupt(canvas_item);
 
 	Item::CommandRect *rect = canvas_item->alloc_command<Item::CommandRect>();
 	ERR_FAIL_NULL(rect);
@@ -1707,6 +1735,8 @@ void RendererCanvasCull::canvas_item_add_lcd_texture_rect_region(RID p_item, con
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandRect *rect = canvas_item->alloc_command<Item::CommandRect>();
 	ERR_FAIL_NULL(rect);
 	rect->modulate = p_modulate;
@@ -1738,6 +1768,8 @@ void RendererCanvasCull::canvas_item_add_lcd_texture_rect_region(RID p_item, con
 void RendererCanvasCull::canvas_item_add_texture_rect_region(RID p_item, const Rect2 &p_rect, RID p_texture, const Rect2 &p_src_rect, const Color &p_modulate, bool p_transpose, bool p_clip_uv) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+	_batch_interrupt(canvas_item);
 
 	Item::CommandRect *rect = canvas_item->alloc_command<Item::CommandRect>();
 	ERR_FAIL_NULL(rect);
@@ -1780,6 +1812,8 @@ void RendererCanvasCull::canvas_item_add_nine_patch(RID p_item, const Rect2 &p_r
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandNinePatch *style = canvas_item->alloc_command<Item::CommandNinePatch>();
 	ERR_FAIL_NULL(style);
 
@@ -1803,6 +1837,25 @@ void RendererCanvasCull::canvas_item_add_primitive(RID p_item, const Vector<Poin
 
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+	if (canvas_item->batch && pc >= 3 && p_texture.is_null()) {
+		Color colors[4];
+		Vector2 uvs[4];
+		for (uint32_t i = 0; i < pc; i++) {
+			if (i < (uint32_t)p_colors.size()) {
+				colors[i] = p_colors[i];
+			} else {
+				colors[i] = p_colors.is_empty() ? Color(1, 1, 1, 1) : p_colors[0];
+			}
+			if (i < (uint32_t)p_uvs.size()) {
+				uvs[i] = p_uvs[i];
+			}
+		}
+		if (_batch_add_shape(canvas_item, p_points.ptr(), pc, colors, pc, p_uvs.is_empty() ? nullptr : uvs, quad_indices, pc == 4 ? 6 : 3)) {
+			return;
+		}
+	}
+	_batch_interrupt(canvas_item);
 
 	Item::CommandPrimitive *prim = canvas_item->alloc_command<Item::CommandPrimitive>();
 	ERR_FAIL_NULL(prim);
@@ -1837,8 +1890,18 @@ void RendererCanvasCull::canvas_item_add_polygon(RID p_item, const Vector<Point2
 	ERR_FAIL_COND(color_size != 0 && color_size != 1 && color_size != pointcount);
 	ERR_FAIL_COND(uv_size != 0 && (uv_size != pointcount));
 #endif
+	const bool can_join = canvas_item->batch && p_texture.is_null();
+	if (can_join && !_are_points_finite(canvas_item->batch->transform, p_points.ptr(), p_points.size())) {
+		return; // Left out of the batch, without an error of the triangulation.
+	}
+
 	Vector<int> indices = Geometry2D::triangulate_polygon(p_points);
 	ERR_FAIL_COND_MSG(indices.is_empty(), "Invalid polygon data, triangulation failed.");
+
+	if (can_join && _batch_add_shape(canvas_item, p_points.ptr(), p_points.size(), p_colors.ptr(), p_colors.size(), p_uvs.size() == p_points.size() ? p_uvs.ptr() : nullptr, indices.ptr(), indices.size())) {
+		return;
+	}
+	_batch_interrupt(canvas_item);
 
 	Item::CommandPolygon *polygon = canvas_item->alloc_command<Item::CommandPolygon>();
 	ERR_FAIL_NULL(polygon);
@@ -1858,6 +1921,26 @@ void RendererCanvasCull::canvas_item_add_triangle_array(RID p_item, const Vector
 	ERR_FAIL_COND(!p_bones.is_empty() && p_bones.size() != vertex_count * 4);
 	ERR_FAIL_COND(!p_weights.is_empty() && p_weights.size() != vertex_count * 4);
 
+	if (canvas_item->batch && p_texture.is_null() && p_bones.is_empty() && p_weights.is_empty()) {
+		int count = p_count < 0 ? p_indices.size() : p_count * 3;
+		ERR_FAIL_COND(count > p_indices.size());
+
+		Vector<int> indices = p_indices;
+		if (indices.is_empty()) {
+			// Without indices, every 3 points are a triangle.
+			count = vertex_count;
+			indices.resize(count);
+			int *indices_ptr = indices.ptrw();
+			for (int i = 0; i < count; i++) {
+				indices_ptr[i] = i;
+			}
+		}
+		if (_batch_add_shape(canvas_item, p_points.ptr(), vertex_count, p_colors.ptr(), p_colors.size(), p_uvs.is_empty() ? nullptr : p_uvs.ptr(), indices.ptr(), count)) {
+			return;
+		}
+	}
+	_batch_interrupt(canvas_item);
+
 	Item::CommandPolygon *polygon = canvas_item->alloc_command<Item::CommandPolygon>();
 	ERR_FAIL_NULL(polygon);
 
@@ -1872,15 +1955,20 @@ void RendererCanvasCull::canvas_item_add_set_transform(RID p_item, const Transfo
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
-	Item::CommandTransform *tr = canvas_item->alloc_command<Item::CommandTransform>();
-	ERR_FAIL_NULL(tr);
-	tr->xform = p_transform;
+	if (canvas_item->batch) {
+		canvas_item->batch->transform = p_transform;
+		return;
+	}
+
+	_add_transform_command(canvas_item, p_transform);
 }
 
 void RendererCanvasCull::canvas_item_add_mesh(RID p_item, const RID &p_mesh, const Transform2D &p_transform, const Color &p_modulate, RID p_texture) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 	ERR_FAIL_COND(!p_mesh.is_valid());
+
+	_batch_interrupt(canvas_item);
 
 	Item::CommandMesh *m = canvas_item->alloc_command<Item::CommandMesh>();
 	ERR_FAIL_NULL(m);
@@ -1900,6 +1988,8 @@ void RendererCanvasCull::canvas_item_add_particles(RID p_item, RID p_particles, 
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandParticles *part = canvas_item->alloc_command<Item::CommandParticles>();
 	ERR_FAIL_NULL(part);
 	part->particles = p_particles;
@@ -1914,6 +2004,8 @@ void RendererCanvasCull::canvas_item_add_multimesh(RID p_item, RID p_mesh, RID p
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandMultiMesh *mm = canvas_item->alloc_command<Item::CommandMultiMesh>();
 	ERR_FAIL_NULL(mm);
 	mm->multimesh = p_mesh;
@@ -1925,6 +2017,8 @@ void RendererCanvasCull::canvas_item_add_clip_ignore(RID p_item, bool p_ignore) 
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandClipIgnore *ci = canvas_item->alloc_command<Item::CommandClipIgnore>();
 	ERR_FAIL_NULL(ci);
 	ci->ignore = p_ignore;
@@ -1934,12 +2028,158 @@ void RendererCanvasCull::canvas_item_add_animation_slice(RID p_item, double p_an
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
+	_batch_interrupt(canvas_item);
+
 	Item::CommandAnimationSlice *as = canvas_item->alloc_command<Item::CommandAnimationSlice>();
 	ERR_FAIL_NULL(as);
 	as->animation_length = p_animation_length;
 	as->slice_begin = p_slice_begin;
 	as->slice_end = p_slice_end;
 	as->offset = p_offset;
+
+	canvas_item->command_transform_known = false;
+}
+
+void RendererCanvasCull::_add_transform_command(Item *p_item, const Transform2D &p_transform) {
+	Item::CommandTransform *tr = p_item->alloc_command<Item::CommandTransform>();
+	ERR_FAIL_NULL(tr);
+	tr->xform = p_transform;
+
+	p_item->command_transform = p_transform;
+	p_item->command_transform_known = true;
+}
+
+static bool _are_points_finite(const Transform2D &p_transform, const Vector2 *p_points, int p_point_count) {
+	for (int i = 0; i < p_point_count; i++) {
+		if (!p_transform.xform(p_points[i]).is_finite()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Returns false if the shape has to be drawn with its own command: no batch is open, or the shape does not fit into a row.
+bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count) {
+	CanvasItemBatch *batch = p_item->batch;
+	if (!batch) {
+		return false;
+	}
+
+	if (!_are_points_finite(batch->transform, p_points, p_point_count)) {
+		return true; // Left out, it would hide the whole row.
+	}
+
+	if (p_point_count > BATCH_MAX_POINTS || p_index_count == 0 || p_index_count % 3 != 0) {
+		return false;
+	}
+	for (int i = 0; i < p_index_count; i++) {
+		if (p_indices[i] < 0 || p_indices[i] >= p_point_count) {
+			return false; // Would use the points of another shape.
+		}
+	}
+
+	if (batch->points.size() + p_point_count > BATCH_MAX_POINTS) {
+		_batch_send_row(p_item);
+	}
+
+	const int first_point = batch->points.size();
+	const int first_index = batch->indices.size();
+	const int point_count = first_point + p_point_count;
+
+	batch->points.resize(point_count);
+	Vector2 *points_ptr = batch->points.ptrw() + first_point;
+	for (int i = 0; i < p_point_count; i++) {
+		points_ptr[i] = batch->transform.xform(p_points[i]);
+	}
+
+	batch->colors.resize(point_count);
+	Color *colors_ptr = batch->colors.ptrw() + first_point;
+	for (int i = 0; i < p_point_count; i++) {
+		if (p_color_count == p_point_count) {
+			colors_ptr[i] = p_colors[i];
+		} else {
+			colors_ptr[i] = p_color_count == 1 ? p_colors[0] : Color(1, 1, 1, 1);
+		}
+	}
+
+	if (p_uvs || !batch->uvs.is_empty()) {
+		batch->uvs.resize_initialized(point_count); // Shapes without UVs have (0, 0).
+		if (p_uvs) {
+			Vector2 *uvs_ptr = batch->uvs.ptrw() + first_point;
+			for (int i = 0; i < p_point_count; i++) {
+				uvs_ptr[i] = p_uvs[i];
+			}
+		}
+	}
+
+	batch->indices.resize(first_index + p_index_count);
+	int *indices_ptr = batch->indices.ptrw() + first_index;
+	for (int i = 0; i < p_index_count; i++) {
+		indices_ptr[i] = first_point + p_indices[i];
+	}
+
+	return true;
+}
+
+void RendererCanvasCull::_batch_send_row(Item *p_item) {
+	CanvasItemBatch *batch = p_item->batch;
+	if (batch->points.is_empty()) {
+		return;
+	}
+
+	if (!p_item->command_transform_known || p_item->command_transform != Transform2D()) {
+		_add_transform_command(p_item, Transform2D());
+	}
+
+	Item::CommandPolygon *polygon = p_item->alloc_command<Item::CommandPolygon>();
+	ERR_FAIL_NULL(polygon);
+	polygon->primitive = batch->primitive;
+	polygon->polygon.create(batch->indices, batch->points, batch->colors, batch->uvs);
+
+	batch->points.clear();
+	batch->colors.clear();
+	batch->uvs.clear();
+	batch->indices.clear();
+}
+
+// Call this before a command is added that cannot join. Does nothing if no batch is open.
+void RendererCanvasCull::_batch_interrupt(Item *p_item) {
+	if (!p_item->batch) {
+		return;
+	}
+
+	_batch_send_row(p_item);
+	if (!p_item->command_transform_known || p_item->command_transform != p_item->batch->transform) {
+		_add_transform_command(p_item, p_item->batch->transform);
+	}
+}
+
+void RendererCanvasCull::canvas_item_batch_start(RID p_item) {
+	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
+	ERR_FAIL_NULL(canvas_item);
+
+	if (canvas_item->batch) {
+		canvas_item->batch->depth++;
+		return;
+	}
+
+	canvas_item->batch = memnew(CanvasItemBatch);
+	canvas_item->batch->transform = canvas_item->command_transform;
+}
+
+void RendererCanvasCull::canvas_item_batch_end(RID p_item) {
+	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
+	ERR_FAIL_NULL(canvas_item);
+	ERR_FAIL_NULL_MSG(canvas_item->batch, "There is no open batch. Call canvas_item_batch_start() first.");
+
+	canvas_item->batch->depth--;
+	if (canvas_item->batch->depth > 0) {
+		return;
+	}
+
+	_batch_interrupt(canvas_item);
+	memdelete(canvas_item->batch);
+	canvas_item->batch = nullptr;
 }
 
 void RendererCanvasCull::canvas_item_set_sort_children_by_y(RID p_item, bool p_enable) {
@@ -2018,6 +2258,12 @@ void RendererCanvasCull::canvas_item_clear(RID p_item) {
 	ERR_FAIL_NULL(canvas_item);
 
 	canvas_item->clear();
+	canvas_item->command_transform = Transform2D();
+	canvas_item->command_transform_known = true;
+	if (canvas_item->batch) {
+		memdelete(canvas_item->batch);
+		canvas_item->batch = nullptr;
+	}
 
 #ifdef DEBUG_ENABLED
 	if (debug_redraw) {

@@ -42,6 +42,21 @@ class RendererCanvasCull {
 	static void _dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 public:
+	// Collects the filled shapes of one canvas item between canvas_item_batch_start() and canvas_item_batch_end().
+	// They are sent as one polygon command, called a row. A new row begins after everything that cannot join.
+	struct CanvasItemBatch {
+		Vector<Vector2> points; // `transform` is already calculated in.
+		Vector<Color> colors; // One per point.
+		Vector<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
+		Vector<int> indices;
+		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
+		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES;
+		uint32_t depth = 1; // How many batches are open inside each other.
+	};
+
+	// A row is sent before it would hold more points. A larger single shape is drawn on its own.
+	static constexpr int BATCH_MAX_POINTS = 1048576;
+
 	struct Item : public RendererCanvasRender::Item {
 		RID parent; // canvas it belongs to
 		RID self;
@@ -91,6 +106,12 @@ public:
 
 		bool update_dependencies = false;
 
+		CanvasItemBatch *batch = nullptr; // Only while a batch is open.
+		// Transform that the renderer has after the last command. Not known after an animation slice, because the
+		// renderer also skips the transform commands of a slice.
+		Transform2D command_transform;
+		bool command_transform_known = true;
+
 		Item() :
 				update_item(this) {
 			children_order_dirty = true;
@@ -110,6 +131,12 @@ public:
 			dependency_tracker.userdata = this;
 			dependency_tracker.changed_callback = &RendererCanvasCull::_dependency_changed;
 			dependency_tracker.deleted_callback = &RendererCanvasCull::_dependency_deleted;
+		}
+
+		~Item() {
+			if (batch) {
+				memdelete(batch);
+			}
 		}
 	};
 
@@ -225,6 +252,11 @@ private:
 	bool _is_leaf_off_screen(Item *p_item, const Rect2 &p_view_in_parent) const;
 	void _mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner);
 
+	void _add_transform_command(Item *p_item, const Transform2D &p_transform);
+	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count);
+	void _batch_send_row(Item *p_item);
+	void _batch_interrupt(Item *p_item);
+
 	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
 
 	RendererCanvasRender::Item **z_list;
@@ -291,6 +323,9 @@ public:
 	void canvas_item_add_set_transform(RID p_item, const Transform2D &p_transform);
 	void canvas_item_add_clip_ignore(RID p_item, bool p_ignore);
 	void canvas_item_add_animation_slice(RID p_item, double p_animation_length, double p_slice_begin, double p_slice_end, double p_offset);
+
+	void canvas_item_batch_start(RID p_item);
+	void canvas_item_batch_end(RID p_item);
 
 	void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable);
 	void canvas_item_set_z_index(RID p_item, int p_z);
