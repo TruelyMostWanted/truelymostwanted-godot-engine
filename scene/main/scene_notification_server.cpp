@@ -152,7 +152,7 @@ void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID>
 }
 
 // Prints the error itself instead of ERR_FAIL_*, so that the debugger shows the public function `p_function`.
-bool SceneNotificationServer::_can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const {
+bool SceneNotificationServer::_can_send(const char *p_function, int p_notification, int p_nodes_per_frame) {
 	const StringName sent_name = get_notification_name(p_notification);
 	const bool on_main_thread = Thread::is_main_thread();
 	const SceneTree *tree = on_main_thread ? SceneTree::get_singleton() : nullptr;
@@ -165,7 +165,10 @@ bool SceneNotificationServer::_can_send(const char *p_function, int p_notificati
 		return true; // The call that is queued for the main thread checks the rest.
 	} else if (!tree || !tree->get_root() || !tree->get_root()->is_inside_tree()) {
 		error = "The game runs without a SceneTree, so nothing was sent.";
+	} else if (chain_stopped) {
+		return false; // One error for the whole chain. The depth alone does not end it: with two answers per node, each level doubles the calls.
 	} else if (send_depth >= MAX_SEND_DEPTH) {
+		chain_stopped = true;
 		error = vformat("\"%s\" was not sent: %d notifications are already running inside each other. Do two nodes answer each other?", sent_name, MAX_SEND_DEPTH);
 	} else {
 		return true;
@@ -187,20 +190,20 @@ int SceneNotificationServer::send_to_all(int p_notification, int p_nodes_per_fra
 	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? String("all") : String());
 }
 
-int SceneNotificationServer::send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame) {
+int SceneNotificationServer::send_to_subtree(RequiredParam<Node> p_root, int p_notification, int p_nodes_per_frame) {
 	if (!_can_send(FUNCTION_STR, p_notification, p_nodes_per_frame)) {
 		return 0;
 	}
-	ERR_FAIL_NULL_V_MSG(p_root, 0, "The root is null, so nothing was sent.");
+	EXTRACT_PARAM_OR_FAIL_V_MSG(root, p_root, 0, "The root is null, so nothing was sent.");
 	if (!Thread::is_main_thread()) {
 		// Only the ID: the root may be freed before the end of the frame.
-		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::_send_to_subtree_from_thread), uint64_t(p_root->get_instance_id()), p_notification, p_nodes_per_frame);
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(this, &SceneNotificationServer::_send_to_subtree_from_thread), uint64_t(root->get_instance_id()), p_notification, p_nodes_per_frame);
 		return 0;
 	}
-	ERR_FAIL_COND_V_MSG(!p_root->is_inside_tree(), 0, vformat("The node \"%s\" is not in the scene tree, so nothing was sent.", p_root->get_name()));
+	ERR_FAIL_COND_V_MSG(!root->is_inside_tree(), 0, vformat("The node \"%s\" is not in the scene tree, so nothing was sent.", root->get_name()));
 	LocalVector<ObjectID> nodes;
-	_add_receivers(p_root, nodes);
-	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? "subtree " + String(p_root->get_path()) : String());
+	_add_receivers(root, nodes);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? "subtree " + String(root->get_path()) : String());
 }
 
 void SceneNotificationServer::_send_to_subtree_from_thread(uint64_t p_root_id, int p_notification, int p_nodes_per_frame) {
@@ -379,6 +382,9 @@ void SceneNotificationServer::_tell_nodes(uint64_t p_id) {
 		receiver->notification(sending->notification);
 	}
 	send_depth--;
+	if (send_depth == 0) {
+		chain_stopped = false;
+	}
 }
 
 void SceneNotificationServer::process() {

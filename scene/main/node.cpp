@@ -49,6 +49,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Engine);
 #include "scene/animation/tween.h"
 #include "scene/main/instance_placeholder.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
@@ -454,6 +455,10 @@ void Node::_propagate_exit_tree() {
 	data.ready_notified = false;
 	data.tree = nullptr;
 	data.depth = -1;
+
+	if (SceneNotificationServer::get_singleton()) {
+		SceneNotificationServer::get_singleton()->node_removed(this); // Truely (#1116). From here on it cannot be chosen anymore.
+	}
 }
 
 void Node::_propagate_physics_interpolated(bool p_interpolated) {

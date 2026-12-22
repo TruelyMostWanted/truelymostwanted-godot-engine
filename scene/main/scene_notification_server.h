@@ -101,6 +101,7 @@ class SceneNotificationServer : public Object {
 	LocalVector<SceneNotificationSending> sendings;
 	uint64_t last_sending_id = 0;
 	int send_depth = 0;
+	bool chain_stopped = false; // MAX_SEND_DEPTH was reached: nothing is sent until the outermost sending has returned.
 	uint64_t first_portion_frame = NO_FRAME; // The frame in which a call told the first nodes of a spread sending.
 
 #ifdef DEBUG_ENABLED
@@ -136,7 +137,7 @@ class SceneNotificationServer : public Object {
 	static void _add_if_reacts(const Node *p_node, LocalVector<ObjectID> &r_nodes);
 	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes, const SceneNotificationType *p_type = nullptr);
 
-	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const;
+	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame);
 	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame, const String &p_target_text);
 	SceneNotificationSending *_get_unfinished(uint64_t p_id);
 	bool _tell_older(uint64_t p_id, ObjectID p_node);
@@ -157,14 +158,15 @@ public:
 	StringName get_notification_name(int p_notification) const;
 
 	int send_to_all(int p_notification, int p_nodes_per_frame = 0);
-	int send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame = 0);
+	int send_to_subtree(RequiredParam<Node> p_root, int p_notification, int p_nodes_per_frame = 0);
 	int send_to_group(const StringName &p_group, int p_notification, int p_nodes_per_frame = 0);
 	int send_to_type(const String &p_type, int p_notification, int p_nodes_per_frame = 0);
 
-	// Called by SceneTree: once per frame, when a node leaves the tree, and when the tree ends.
+	// Called by SceneTree: once per frame, and when the tree ends.
 	void process();
-	void node_removed(const Node *p_node);
 	void drop_sendings();
+	// Called by a node after it left the tree.
+	void node_removed(const Node *p_node);
 
 	SceneNotificationServer();
 	~SceneNotificationServer();
