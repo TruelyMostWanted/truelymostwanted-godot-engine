@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimeSpanPickerButton" inherits="Button" api_type="core" keywords="duration, time, timer, countdown, picker" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A button that shows a duration and opens a [TimeSpanPicker] in a popup.
+	</brief_description>
+	<description>
+		Use [TimeSpanPickerButton] where five number fields take too much room, such as a row in a settings menu. It relates to [TimeSpanPicker] as [ColorPickerButton] to [ColorPicker].
+		[b]Text:[/b] the button writes [member Button.text] itself, for example [code]00:25:00[/code] (see [method TimeSpan.to_text]). It does so each time [member value] changes, before [signal value_changed]. For your own words, set [member Button.text] after [member value], and again in [signal value_changed].
+		[b]Popup:[/b] it opens below the button, or above it if there is no room. The first visible field gets the focus. If the window is narrower than the fields, they scroll sideways.
+		[b]Keep the duration:[/b] [kbd]Enter[/kbd], [code]ui_accept[/code] of a gamepad or a click outside closes the popup. After a jump to a limit, the first two leave it open once, so the player sees the line with the limit.
+		[b]Take it back:[/b] [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad closes the popup and brings back the duration from before it opened.
+		[b]Gamepad:[/b] in the popup, up and down change the number at once, left and right go to the next field.
+		[codeblocks]
+		[gdscript]
+		@onready var button = $TimeSpanPickerButton
+
+		func _ready():
+			button.max_value = TimeSpan.from_hours(2)
+			button.value = TimeSpan.from_minutes(25)
+			button.days_visible = false
+			button.milliseconds_visible = false
+			button.value_changed.connect(_on_button_value_changed)
+
+		func _on_button_value_changed(value):
+			print(value) # Prints 00:26:00 after one click on the up arrow of the minutes.
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var button = GetNode&lt;TimeSpanPickerButton&gt;(path: "TimeSpanPickerButton");
+			button.MaxValue = Godot.TimeSpan.FromHours(hours: 2);
+			button.Value = Godot.TimeSpan.FromMinutes(minutes: 25);
+			button.DaysVisible = false;
+			button.MillisecondsVisible = false;
+			button.ValueChanged += OnButtonValueChanged;
+		}
+
+		private void OnButtonValueChanged(Godot.TimeSpan value)
+		{
+			GD.Print(value); // Prints 00:26:00 after one click on the up arrow of the minutes.
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_picker">
+			<return type="TimeSpanPicker" />
+			<description>
+				Returns the [TimeSpanPicker] in the popup, for example to set its theme. The button creates it on the first call or the first click. It belongs to the button: do not free it. Set the duration, the limits and the fields on the button, not on the picker: the button overwrites them.
+			</description>
+		</method>
+		<method name="get_popup">
+			<return type="PopupPanel" />
+			<description>
+				Returns the popup, for example to close it with [method Window.hide], which keeps the duration. It belongs to the button: do not free it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="alignment" type="int" setter="set_text_alignment" getter="get_text_alignment" overrides="Button" enum="HorizontalAlignment" default="0" />
+		<member name="days_visible" type="bool" setter="set_days_visible" getter="are_days_visible" default="true">
+			If [code]true[/code], the days field is shown in the popup, see [member TimeSpanPicker.days_visible].
+		</member>
+		<member name="hours_visible" type="bool" setter="set_hours_visible" getter="are_hours_visible" default="true">
+			If [code]true[/code], the hours field is shown in the popup, see [member TimeSpanPicker.hours_visible].
+		</member>
+		<member name="icon_alignment" type="int" setter="set_icon_alignment" getter="get_icon_alignment" overrides="Button" enum="HorizontalAlignment" default="2" />
+		<member name="max_value" type="TimeSpan" setter="set_max_value" getter="get_max_value" default="TimeSpan(999, 23, 59, 59, 999)">
+			The longest duration the player can set, see [member TimeSpanPicker.max_value]. If [member value] is above it, [member value] becomes [member max_value]. A duration below [member min_value] gives [member min_value], without an error.
+		</member>
+		<member name="milliseconds_visible" type="bool" setter="set_milliseconds_visible" getter="are_milliseconds_visible" default="true">
+			If [code]true[/code], the milliseconds field is shown in the popup, see [member TimeSpanPicker.milliseconds_visible].
+		</member>
+		<member name="min_value" type="TimeSpan" setter="set_min_value" getter="get_min_value" default="TimeSpan(0, 0, 0, 0, 0)">
+			The shortest duration the player can set, see [member TimeSpanPicker.min_value]. Below zero, the player can also set negative durations. If [member value] is below it, [member value] becomes [member min_value]. A duration above [member max_value] also raises [member max_value] to it, without an error.
+		</member>
+		<member name="minutes_visible" type="bool" setter="set_minutes_visible" getter="are_minutes_visible" default="true">
+			If [code]true[/code], the minutes field is shown in the popup, see [member TimeSpanPicker.minutes_visible].
+		</member>
+		<member name="seconds_visible" type="bool" setter="set_seconds_visible" getter="are_seconds_visible" default="true">
+			If [code]true[/code], the seconds field is shown in the popup, see [member TimeSpanPicker.seconds_visible].
+		</member>
+		<member name="toggle_mode" type="bool" setter="set_toggle_mode" getter="is_toggle_mode" overrides="BaseButton" default="true" />
+		<member name="value" type="TimeSpan" setter="set_value" getter="get_value" default="TimeSpan(0, 0, 0, 0, 0)">
+			The duration on the button. Setting it changes the text and does not emit [signal value_changed]. Set the limits first, then the value. If the popup is open, its fields follow. [kbd]Esc[/kbd] still brings back the duration from before the popup opened.
+			A duration outside [member min_value] and [member max_value] jumps to the nearer limit, without an error.
+		</member>
+	</members>
+	<signals>
+		<signal name="popup_closed">
+			<description>
+				Emitted when the popup closes, whether the player kept the duration or took it back. Use it to save once instead of on every step.
+			</description>
+		</signal>
+		<signal name="value_changed">
+			<param index="0" name="value" type="TimeSpan" />
+			<description>
+				Emitted each time the player changes the duration in the popup, see [signal TimeSpanPicker.value_changed]. Also emitted when [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad brings back another duration, before [signal popup_closed]. Not emitted when a script sets a property.
+			</description>
+		</signal>
+	</signals>
+</class>
