@@ -32,6 +32,7 @@
 
 #include "gdscript_language_protocol.h"
 
+#include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/editor_log.h"
 #include "editor/editor_node.h"
