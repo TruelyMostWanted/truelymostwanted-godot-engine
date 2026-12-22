@@ -1373,24 +1373,25 @@ TEST_CASE("[SceneTree][Node][NodeTags] Scenes and copies") {
 }
 
 #ifdef TOOLS_ENABLED
-// The layer grid of the inspector for one property of a node, every change goes to the node.
+// The layer grid of the inspector for one number, every change goes to the edited object.
+// The object is not a Node: for nodes, `EditorProperty` asks the EditorNode, which does not exist here.
 struct LayerGridScope {
-	Node *node = memnew(Node);
-	StringName property;
+	Object *object = memnew(Object);
+	const StringName property = "metadata/value";
 	EditorProperty *editor = nullptr;
 	EditorPropertyLayersGrid *grid = nullptr;
 
-	static void on_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing, Node *p_node, EditorProperty *p_editor) {
-		p_node->set(p_property, p_value);
+	static void on_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing, Object *p_object, EditorProperty *p_editor) {
+		p_object->set(p_property, p_value);
 		p_editor->update_property();
 	}
 
 	int64_t get_value() const {
-		return node->get(property);
+		return object->get(property);
 	}
 
 	void set_value(int64_t p_value) {
-		node->set(property, p_value);
+		object->set(property, p_value);
 		editor->update_property();
 	}
 
@@ -1445,13 +1446,12 @@ struct LayerGridScope {
 		return nullptr;
 	}
 
-	LayerGridScope(const StringName &p_property, PropertyHint p_hint, int64_t p_value = 0) {
-		property = p_property;
-		node->set(property, p_value);
-		editor = EditorInspectorDefaultPlugin::get_editor_for_property(node, Variant::INT, property, p_hint, "", PROPERTY_USAGE_DEFAULT);
+	LayerGridScope(PropertyHint p_hint, int64_t p_value = 0) {
+		object->set(property, p_value);
+		editor = EditorInspectorDefaultPlugin::get_editor_for_property(object, Variant::INT, property, p_hint, "", PROPERTY_USAGE_DEFAULT);
 		REQUIRE(Object::cast_to<EditorPropertyLayers>(editor));
-		editor->set_object_and_property(node, property);
-		editor->connect("property_changed", callable_mp_static(&LayerGridScope::on_changed).bind(node, editor));
+		editor->set_object_and_property(object, property);
+		editor->connect("property_changed", callable_mp_static(&LayerGridScope::on_changed).bind(object, editor));
 		SceneTree::get_singleton()->get_root()->add_child(editor);
 		editor->set_size(Size2(3000, 200)); // Wide enough for all squares in one row.
 		editor->update_property();
@@ -1465,14 +1465,14 @@ struct LayerGridScope {
 
 	~LayerGridScope() {
 		memdelete(editor);
-		memdelete(node);
+		memdelete(object);
 	}
 };
 
 TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 squares") {
 	NodeTagsScope scope;
 	scope.set_name(40, "ally");
-	LayerGridScope tags("node_tags", PROPERTY_HINT_LAYERS_NODE_TAGS);
+	LayerGridScope tags(PROPERTY_HINT_LAYERS_NODE_TAGS);
 
 	SUBCASE("Squares and tooltips") {
 		CHECK(tags.grid->layer_count == 64);
@@ -1492,7 +1492,7 @@ TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 
 		tags.click(40);
 		CHECK(tags.get_value() == 549755813896);
 		tags.click(64);
-		CHECK(tags.node->get_node_tags() == (NODE_TAG_64 | (uint64_t(1) << 39) | 8));
+		CHECK(uint64_t(tags.get_value()) == (NODE_TAG_64 | (uint64_t(1) << 39) | 8));
 		tags.click(40);
 		tags.click(4);
 		CHECK(tags.get_value() == INT64_MIN);
@@ -1510,7 +1510,7 @@ TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 
 		tags.click(40, true);
 		CHECK(tags.get_value() == 549755813888);
 		tags.click(40, true);
-		CHECK(tags.node->get_node_tags() == ~(uint64_t(1) << 39));
+		CHECK(uint64_t(tags.get_value()) == ~(uint64_t(1) << 39));
 	}
 
 	SUBCASE("The menu lists the tags with a name and changes them") {
@@ -1539,7 +1539,7 @@ TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 
 		menu->hide();
 	}
 
-	SUBCASE("REQ-2, REQ-16: A new name shows at once, the node keeps the tag") {
+	SUBCASE("REQ-2, REQ-16: A new name shows at once, the tag stays") {
 		tags.click(40);
 		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(40), "friend");
 		MessageQueue::get_singleton()->flush();
@@ -1558,7 +1558,7 @@ TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 
 
 TEST_CASE("[SceneTree][Editor][Node][NodeTags] Collision layers keep their 32 squares and 32 bits") {
 	NodeTagsScope scope;
-	LayerGridScope layers("metadata/mask", PROPERTY_HINT_LAYERS_2D_PHYSICS, -1);
+	LayerGridScope layers(PROPERTY_HINT_LAYERS_2D_PHYSICS, -1);
 	CHECK(layers.grid->layer_count == 32);
 	CHECK(layers.grid->tooltips.size() == 32);
 	CHECK(layers.find_square(32).x >= 0);
