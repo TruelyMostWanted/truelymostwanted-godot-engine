@@ -42,6 +42,11 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#include "core/os/os.h"
+#endif // DEBUG_ENABLED
+
 SceneNotificationServer *SceneNotificationServer::singleton = nullptr;
 
 SceneNotificationServer *SceneNotificationServer::get_singleton() {
@@ -179,7 +184,7 @@ int SceneNotificationServer::send_to_all(int p_notification, int p_nodes_per_fra
 	}
 	LocalVector<ObjectID> nodes;
 	_add_receivers(SceneTree::get_singleton()->get_root(), nodes);
-	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? String("all") : String());
 }
 
 int SceneNotificationServer::send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame) {
@@ -195,7 +200,7 @@ int SceneNotificationServer::send_to_subtree(Node *p_root, int p_notification, i
 	ERR_FAIL_COND_V_MSG(!p_root->is_inside_tree(), 0, vformat("The node \"%s\" is not in the scene tree, so nothing was sent.", p_root->get_name()));
 	LocalVector<ObjectID> nodes;
 	_add_receivers(p_root, nodes);
-	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? "subtree " + String(p_root->get_path()) : String());
 }
 
 void SceneNotificationServer::_send_to_subtree_from_thread(uint64_t p_root_id, int p_notification, int p_nodes_per_frame) {
@@ -218,7 +223,7 @@ int SceneNotificationServer::send_to_group(const StringName &p_group, int p_noti
 	for (const Node *node : SceneTree::get_singleton()->get_nodes_in_group(p_group)) { // In the order of the scene tree.
 		_add_if_reacts(node, nodes);
 	}
-	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? "group " + String(p_group) : String());
 }
 
 int SceneNotificationServer::send_to_type(const String &p_type, int p_notification, int p_nodes_per_frame) {
@@ -233,10 +238,10 @@ int SceneNotificationServer::send_to_type(const String &p_type, int p_notificati
 	ERR_FAIL_COND_V_MSG(!type.is_known(), 0, vformat("There is no class \"%s\". Use an engine class, a class_name or the path of a script.", p_type));
 	LocalVector<ObjectID> nodes;
 	_add_receivers(SceneTree::get_singleton()->get_root(), nodes, &type);
-	return _send(std::move(nodes), p_notification, p_nodes_per_frame);
+	return _send(std::move(nodes), p_notification, p_nodes_per_frame, _is_recording() ? "type " + p_type : String());
 }
 
-int SceneNotificationServer::_send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame) {
+int SceneNotificationServer::_send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame, const String &p_target_text) {
 	const int chosen_count = p_nodes.size();
 
 	// Spread sendings run one after another. One without nodes has nothing to wait for.
@@ -257,6 +262,11 @@ int SceneNotificationServer::_send(LocalVector<ObjectID> &&p_nodes, int p_notifi
 	new_sending.notification = p_notification;
 	new_sending.nodes_per_frame = p_nodes_per_frame;
 	sendings.push_back(std::move(new_sending));
+#ifdef DEBUG_ENABLED
+	if (unlikely(recording)) {
+		_add_record(sendings[sendings.size() - 1], p_target_text, waits);
+	}
+#endif // DEBUG_ENABLED
 
 	if (!waits) {
 		_tell_nodes(id);
@@ -297,6 +307,11 @@ SceneNotificationServer::SceneNotificationSending *SceneNotificationServer::_get
 		}
 		const int sent_notification = sending.notification;
 		const int reached_count = sending.reached_count;
+#ifdef DEBUG_ENABLED
+		if (unlikely(recording)) {
+			_record_end(sending);
+		}
+#endif // DEBUG_ENABLED
 		sendings.remove_at(i - 1); // Before the signal: a listener may send again.
 		emit_signal(SNAME("notification_sent"), sent_notification, reached_count);
 		return nullptr;
@@ -317,7 +332,13 @@ bool SceneNotificationServer::_tell_older(uint64_t p_id, ObjectID p_node) {
 		*entry = ObjectID();
 		older.reached_count++;
 		const uint64_t older_id = older.id;
-		_get_waiting_node(p_node)->notification(older.notification);
+		Node *receiver = _get_waiting_node(p_node);
+#ifdef DEBUG_ENABLED
+		if (unlikely(recording)) {
+			_record_node(older_id, receiver); // Before the notification: the node may free itself.
+		}
+#endif // DEBUG_ENABLED
+		receiver->notification(older.notification);
 		_get_unfinished(older_id);
 		return true;
 	}
@@ -327,9 +348,19 @@ bool SceneNotificationServer::_tell_older(uint64_t p_id, ObjectID p_node) {
 // Tells all nodes or, if the sending is spread, the ones of one frame.
 void SceneNotificationServer::_tell_nodes(uint64_t p_id) {
 	send_depth++; // Also counts for the listeners of the signal.
+#ifdef DEBUG_ENABLED
+	if (unlikely(recording)) {
+		_record_turn(p_id);
+	}
+#endif // DEBUG_ENABLED
 	int told_count = 0;
 	while (SceneNotificationSending *sending = _get_unfinished(p_id)) {
 		if (sending->nodes_per_frame > 0 && told_count == sending->nodes_per_frame) {
+#ifdef DEBUG_ENABLED
+			if (unlikely(recording)) {
+				_record_portion(*sending);
+			}
+#endif // DEBUG_ENABLED
 			break;
 		}
 		const ObjectID node = sending->nodes[sending->next_node];
@@ -339,12 +370,23 @@ void SceneNotificationServer::_tell_nodes(uint64_t p_id) {
 		sending->next_node++;
 		sending->reached_count++;
 		told_count++;
-		_get_waiting_node(node)->notification(sending->notification);
+		Node *receiver = _get_waiting_node(node);
+#ifdef DEBUG_ENABLED
+		if (unlikely(recording)) {
+			_record_node(p_id, receiver);
+		}
+#endif // DEBUG_ENABLED
+		receiver->notification(sending->notification);
 	}
 	send_depth--;
 }
 
 void SceneNotificationServer::process() {
+#ifdef DEBUG_ENABLED
+	if (unlikely(recording)) {
+		_record_new_frame();
+	}
+#endif // DEBUG_ENABLED
 	const bool told_by_call = first_portion_frame == Engine::get_singleton()->get_process_frames();
 	first_portion_frame = NO_FRAME;
 	if (told_by_call) {
@@ -371,7 +413,117 @@ void SceneNotificationServer::node_removed(const Node *p_node) {
 void SceneNotificationServer::drop_sendings() {
 	sendings.clear();
 	first_portion_frame = NO_FRAME;
+#ifdef DEBUG_ENABLED
+	_set_recording(false);
+#endif // DEBUG_ENABLED
 }
+
+#ifdef DEBUG_ENABLED
+// Nine values in the order of the fields.
+void SceneNotificationServer::SceneNotificationRecord::send_to_debugger() const {
+	if (EngineDebugger::is_active()) {
+		const Array values = { time_usec, id, name, target_text, node_texts, node_classes, chosen_count, reached_count, frame_count };
+		EngineDebugger::get_singleton()->send_message("scene_notifications:sent", values);
+	}
+}
+
+// The editor sends "scene_notifications:record" with one bool.
+Error SceneNotificationServer::_capture_message(void *p_user, const String &p_message, const Array &p_arguments, bool &r_captured) {
+	r_captured = p_message == "record" && p_arguments.size() == 1 && p_arguments[0].get_type() == Variant::BOOL;
+	if (r_captured) {
+		static_cast<SceneNotificationServer *>(p_user)->_set_recording(p_arguments[0]);
+	}
+	return OK;
+}
+
+void SceneNotificationServer::_set_recording(bool p_recording) {
+	if (recording == p_recording) {
+		return;
+	}
+	recording = p_recording;
+	records.clear();
+	left_out_record = SceneNotificationRecord();
+	recorded_count = 0;
+}
+
+// Returns null for a sending from before Record was switched on.
+SceneNotificationServer::SceneNotificationRecord *SceneNotificationServer::_find_record(uint64_t p_id) {
+	for (uint32_t i = records.size(); i > 0; i--) {
+		if (records[i - 1].id == p_id) {
+			return &records[i - 1];
+		}
+	}
+	return left_out_record.id == p_id ? &left_out_record : nullptr;
+}
+
+void SceneNotificationServer::_add_record(const SceneNotificationSending &p_sending, const String &p_target_text, bool p_waits) {
+	SceneNotificationRecord record;
+	record.time_usec = OS::get_singleton()->get_ticks_usec();
+	record.id = p_sending.id;
+	record.name = get_notification_name(p_sending.notification);
+	record.target_text = p_target_text;
+	record.chosen_count = p_sending.nodes.size();
+	if (recorded_count == MAX_RECORDED_SENDINGS) {
+		left_out_record = record;
+		return;
+	}
+	recorded_count++;
+	if (p_waits) {
+		record.send_to_debugger();
+	}
+	records.push_back(std::move(record));
+}
+
+void SceneNotificationServer::_record_turn(uint64_t p_id) {
+	SceneNotificationRecord *record = _find_record(p_id);
+	if (record) {
+		record->frame_count++;
+	}
+}
+
+void SceneNotificationServer::_record_node(uint64_t p_id, const Node *p_node) {
+	SceneNotificationRecord *record = _find_record(p_id);
+	if (record && record != &left_out_record && record->node_texts.size() < MAX_RECORDED_NODES) {
+		record->node_texts.push_back(String(p_node->get_path()));
+		record->node_classes.push_back(p_node->get_class_name());
+	}
+}
+
+void SceneNotificationServer::_record_portion(const SceneNotificationSending &p_sending) {
+	SceneNotificationRecord *record = _find_record(p_sending.id);
+	if (record && record != &left_out_record) {
+		record->reached_count = p_sending.reached_count;
+		record->send_to_debugger();
+	}
+}
+
+void SceneNotificationServer::_record_end(const SceneNotificationSending &p_sending) {
+	SceneNotificationRecord *record = _find_record(p_sending.id);
+	if (!record) {
+		return;
+	}
+	record->reached_count = p_sending.reached_count;
+	record->frame_count = MAX(record->frame_count, 1); // A newer sending may end it before its first turn.
+	if (record != &left_out_record) { // That one is sent by _record_new_frame().
+		record->send_to_debugger();
+		records.remove_at(record - records.ptr());
+	}
+}
+
+void SceneNotificationServer::_record_new_frame() {
+	recorded_count = 0;
+	if (left_out_record.id == 0) {
+		return;
+	}
+	for (const SceneNotificationSending &sending : sendings) {
+		if (sending.id == left_out_record.id) {
+			return; // Its numbers are not final yet.
+		}
+	}
+	left_out_record.send_to_debugger();
+	left_out_record = SceneNotificationRecord();
+}
+#endif // DEBUG_ENABLED
 
 void SceneNotificationServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("register_notification", "name"), &SceneNotificationServer::register_notification);
@@ -390,8 +542,16 @@ void SceneNotificationServer::_bind_methods() {
 
 SceneNotificationServer::SceneNotificationServer() {
 	singleton = this;
+#ifdef DEBUG_ENABLED
+	EngineDebugger::register_message_capture("scene_notifications", EngineDebugger::Capture(this, _capture_message));
+#endif // DEBUG_ENABLED
 }
 
 SceneNotificationServer::~SceneNotificationServer() {
+#ifdef DEBUG_ENABLED
+	if (EngineDebugger::has_capture("scene_notifications")) { // EngineDebugger::deinitialize() removes all captures.
+		EngineDebugger::unregister_message_capture("scene_notifications");
+	}
+#endif // DEBUG_ENABLED
 	singleton = nullptr;
 }
