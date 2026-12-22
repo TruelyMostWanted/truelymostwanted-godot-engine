@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/thread.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/material.h"
 #include "servers/rendering/rendering_server.h"
@@ -55,6 +56,14 @@ void DrawableTexture2D::_initialize() {
 		RS::get_singleton()->texture_replace(texture, new_texture);
 	} else {
 		texture = RS::get_singleton()->texture_drawable_create(width, height, (RSE::TextureDrawableFormat)format, base_color, mipmaps);
+	}
+	if (copy_material.is_null() && (picture.is_valid() || Engine::get_singleton()->is_editor_hint())) {
+		// Made ready here, because get_image() may run in the preview thread of the editor and must not write to members.
+		Ref<BlitMaterial> material;
+		material.instantiate();
+		material->set_blend_mode(BlitMaterial::BLEND_MODE_DISABLED);
+		material->get_rid(); // Sets the shader.
+		copy_material = material;
 	}
 	has_pixels = true;
 }
@@ -107,10 +116,7 @@ void DrawableTexture2D::_send_pending_region() const {
 
 // Replaces the pixels in the rectangle of the target with the whole source.
 void DrawableTexture2D::_copy_pixels(RID p_source, RID p_target, const Rect2i &p_rect) const {
-	if (copy_material.is_null()) {
-		copy_material.instantiate();
-		copy_material->set_blend_mode(BlitMaterial::BLEND_MODE_DISABLED);
-	}
+	ERR_FAIL_COND(copy_material.is_null());
 	TypedArray<RID> targets;
 	targets.push_back(p_target);
 	TypedArray<RID> sources;
@@ -250,6 +256,10 @@ void DrawableTexture2D::draw_rect_region(RID p_canvas_item, const Rect2 &p_rect,
 
 // Perform a blit operation from the given source to the given rect on self.
 void DrawableTexture2D::blit_rect(const Rect2i p_rect, const Ref<Texture2D> &p_source, const Color &p_modulate, int p_mipmap, const Ref<Material> &p_material) {
+	const Ref<DrawableTexture2D> drawable_source = p_source;
+	if (drawable_source.is_valid()) {
+		drawable_source->_send_pending_region(); // The blit takes its current pixels.
+	}
 	_send_pending_region(); // Otherwise it would cover this blit later.
 
 	// Use user Shader if exists.
@@ -282,6 +292,12 @@ void DrawableTexture2D::blit_rect(const Rect2i p_rect, const Ref<Texture2D> &p_s
 
 // Perform a blit operation from the given sources to the given rect on self and extra targets
 void DrawableTexture2D::blit_rect_multi(const Rect2i p_rect, const TypedArray<Texture2D> &p_sources, const TypedArray<DrawableTexture2D> &p_extra_targets, const Color &p_modulate, int p_mipmap, const Ref<Material> &p_material) {
+	for (int source = 0; source < p_sources.size(); source++) {
+		const Ref<DrawableTexture2D> drawable_source = p_sources[source];
+		if (drawable_source.is_valid()) {
+			drawable_source->_send_pending_region(); // The blit takes its current pixels.
+		}
+	}
 	_send_pending_region(); // Otherwise it would cover this blit later.
 	for (int target = 0; target < p_extra_targets.size(); target++) {
 		const Ref<DrawableTexture2D> extra_target = p_extra_targets[target];
@@ -327,7 +343,10 @@ Ref<Image> DrawableTexture2D::get_image() const {
 	if (texture.is_null()) {
 		return Ref<Image>();
 	}
-	_send_pending_region();
+	if (Thread::is_main_thread()) {
+		// The picture may be painted on right now, so another thread leaves the pending part to the next frame.
+		_send_pending_region();
+	}
 	if (!has_pixels || !Engine::get_singleton()->is_editor_hint()) {
 		return RS::get_singleton()->texture_2d_get(texture);
 	}

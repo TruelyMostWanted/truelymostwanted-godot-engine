@@ -62,7 +62,7 @@ private:
 	Ref<PaintPicture> picture;
 	bool has_pixels = false; // False while the texture is only the placeholder of get_rid().
 	mutable Rect2i pending_region; // Changed in the picture, not yet sent to the texture.
-	mutable Ref<BlitMaterial> copy_material; // Replaces pixels, the default material would mix them.
+	Ref<BlitMaterial> copy_material; // Replaces pixels, the default material would mix them.
 
 	void _initialize();
 

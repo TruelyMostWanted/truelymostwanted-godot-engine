@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_drawable_texture_2d)
 #include "scene/resources/paint_picture.h"
 #include "servers/rendering/rendering_server.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 // The tests run without graphics, so the pixels of the texture itself are checked in the test project.
@@ -167,6 +168,63 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-4: null and setup end the link to 
 	CHECK(texture->get_drawable_format() == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH);
 	picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 1, 1), Color(0, 1, 0));
 	CHECK(_count_waiting(texture) == 0);
+}
+
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-4: null and setup end the link while a change waits for the frame") {
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(5, 3));
+	Ref<DrawableTexture2D> texture = _make_texture(picture);
+	ErrorDetector errors;
+
+	picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 1, 1), Color(1, 0, 0));
+	REQUIRE(_count_waiting(texture) == 1);
+	texture->set_picture(Ref<PaintPicture>());
+	CHECK(texture->get_picture().is_null());
+	CHECK(texture->get_width() == 5);
+	RenderingServer::get_singleton()->emit_signal("frame_pre_draw");
+	CHECK(_count_waiting(texture) == 0);
+
+	texture->set_picture(picture);
+	picture->get_layer(0)->fill_rectangle(Rect2i(4, 2, 1, 1), Color(0, 1, 0));
+	REQUIRE(_count_waiting(texture) == 1);
+	texture->setup(2, 2, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+	CHECK(texture->get_picture().is_null());
+	CHECK(texture->get_width() == 2);
+	RenderingServer::get_singleton()->emit_signal("frame_pre_draw");
+	CHECK(_count_waiting(texture) == 0);
+	CHECK(texture->get_width() == 2);
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-23: a blit accepts painted, missing and own sources") {
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(4, 4));
+	Ref<DrawableTexture2D> source = _make_texture(picture);
+	Ref<DrawableTexture2D> target;
+	target.instantiate();
+	target->setup(4, 4, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+	const Rect2i whole = Rect2i(0, 0, 4, 4);
+	TypedArray<Texture2D> sources;
+	sources.push_back(source);
+	sources.push_back(Ref<Texture2D>());
+
+	picture->get_layer(0)->fill_rectangle(whole, Color(1, 0, 0));
+	{
+		ErrorDetector errors;
+		target->blit_rect(whole, source);
+		target->blit_rect(whole, Ref<Texture2D>());
+		target->blit_rect_multi(whole, sources, TypedArray<DrawableTexture2D>());
+		CHECK_FALSE(errors.has_error);
+	}
+
+	picture->get_layer(0)->fill_rectangle(whole, Color(0, 1, 0));
+	ErrorDetector errors;
+	ERR_PRINT_OFF;
+	source->blit_rect(whole, source);
+	CHECK(errors.has_error);
+	errors.clear();
+	source->blit_rect_multi(whole, sources, TypedArray<DrawableTexture2D>());
+	ERR_PRINT_ON;
+	CHECK(errors.has_error);
+	CHECK(source->get_picture() == picture);
 }
 
 TEST_CASE("[SceneTree][DrawableTexture2D] REQ-2: the picture and the mipmap setting are saved") {
