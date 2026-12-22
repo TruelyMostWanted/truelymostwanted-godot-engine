@@ -33,7 +33,17 @@
 TEST_FORCE_LINK(test_audio_server_speakers)
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/marshalls.h"
+#include "core/os/os.h"
+#include "scene/audio/audio_mixer_server.h"
+#include "scene/audio/audio_stream_player.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_polyphonic.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
@@ -681,7 +691,310 @@ TEST_CASE("[Audio][AudioServer] REQ-19: A wrong bus or output mode gives an erro
 	CHECK(int(layout->get("bus/1/output_mode")) == 1);
 }
 
+// Stands in for the web: "Default" means sample, and every sample is at 1 second. The sound still comes from the dummy driver.
+class SampleDriver : public AudioDriver {
+	AudioDriver *dummy = AudioDriver::get_singleton();
+
+	static bool _has_web_feature(const String &p_feature) { return p_feature == "web"; }
+
+public:
+	int started = 0;
+	int stopped = 0;
+
+	virtual const char *get_name() const override { return "Sample"; }
+	virtual Error init() override { return OK; }
+	virtual void start() override {}
+	virtual int get_mix_rate() const override { return dummy->get_mix_rate(); }
+	virtual SpeakerMode get_speaker_mode() const override { return dummy->get_speaker_mode(); }
+	virtual void lock() override { dummy->lock(); }
+	virtual void unlock() override { dummy->unlock(); }
+	virtual void finish() override {}
+
+	virtual bool is_stream_registered_as_sample(const Ref<AudioStream> &p_stream) const override { return true; }
+	virtual void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) override { started++; }
+	virtual void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) override { stopped++; }
+	virtual double get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback) override { return 1.0; }
+
+	void set_web(bool p_enabled) { OS::get_singleton()->set_has_server_feature_callback(p_enabled ? _has_web_feature : nullptr); }
+
+	SampleDriver() {
+		set_singleton();
+		ProjectSettings::get_singleton()->set_setting("audio/general/default_playback_type", 1);
+	}
+	~SampleDriver() {
+		set_web(false);
+		ProjectSettings::get_singleton()->set_setting("audio/general/default_playback_type", 0);
+		dummy->set_singleton();
+	}
+};
+
+// 2 seconds that rise from 0 to 1, so the loudness tells the position.
+Ref<AudioStreamWAV> get_rising_wav() {
+	constexpr int frames = 88200;
+	Vector<uint8_t> data;
+	data.resize(frames * 2);
+	for (int i = 0; i < frames; i++) {
+		encode_uint16(uint16_t(int64_t(i) * 32767 / frames), data.ptrw() + i * 2);
+	}
+	Ref<AudioStreamWAV> wav;
+	wav.instantiate();
+	wav->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	wav->set_mix_rate(44100);
+	wav->set_data(data);
+	return wav;
+}
+
+AudioStreamPlayer *add_player(const Ref<AudioStream> &p_stream, AuSE::PlaybackType p_type = AuSE::PLAYBACK_TYPE_DEFAULT) {
+	AudioStreamPlayer *player = memnew(AudioStreamPlayer);
+	player->set_stream(p_stream);
+	player->set_bus("DJ");
+	player->set_playback_type(p_type);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	return player;
+}
+
+// The third block: the first starts with the silent lookahead, and the speaker fades in.
+float get_heard_value(SpeakerMixer &r_mixer) {
+	r_mixer.mix_block();
+	r_mixer.mix_block();
+	return r_mixer.mix_block()[0];
+}
+
+TEST_CASE("[Audio][AudioServer] REQ-24: A bus is streamed if its way to Master meets a speaker or a mode") {
+	SpeakerMixer mixer;
+	AudioServer *audio = AudioServer::get_singleton();
+	audio->set_bus_count(3);
+	audio->set_bus_name(2, "Radio");
+	audio->set_bus_send(2, "DJ");
+	audio->add_bus_speaker("Club", true, get_speaker_volumes(1, 1)); // There is no such bus.
+	CHECK_FALSE(audio->is_bus_streamed("Radio"));
+	CHECK_FALSE(audio->is_bus_streamed("DJ"));
+	CHECK_FALSE(audio->is_bus_streamed("Master"));
+
+	AudioServer::BusSpeaker *speaker = audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	CHECK(audio->is_bus_streamed("Radio"));
+	CHECK(audio->is_bus_streamed("DJ"));
+	CHECK_FALSE(audio->is_bus_streamed("Master"));
+	audio->remove_bus_speaker(speaker);
+	CHECK_FALSE(audio->is_bus_streamed("Radio"));
+
+	audio->set_bus_output_mode(mixer.dj, AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	CHECK(audio->is_bus_streamed("Radio"));
+	audio->set_bus_output_mode(mixer.dj, AuSE::BUS_OUTPUT_MODE_AUTO);
+
+	// A send to a later bus is invalid and goes to `Master`, as in the mixer.
+	audio->set_bus_send(mixer.dj, "Radio");
+	audio->set_bus_output_mode(2, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
+	CHECK(audio->is_bus_streamed("Radio"));
+	CHECK_FALSE(audio->is_bus_streamed("DJ"));
+
+	// A player on a missing bus plays on `Master`.
+	CHECK_FALSE(audio->is_bus_streamed("Missing"));
+	audio->add_bus_speaker("Master", true, get_speaker_volumes(1, 1));
+	CHECK(audio->is_bus_streamed("Missing"));
+	CHECK(audio->is_bus_streamed("DJ"));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-24, REQ-25, REQ-26: Default sounds of a player reach the speaker, samples do not") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	AudioStreamPlayer *early = add_player(get_rising_wav());
+	AudioStreamPlayer *sample = add_player(get_rising_wav(), AuSE::PLAYBACK_TYPE_SAMPLE);
+	early->play();
+	sample->play();
+	early->set_volume_linear(0.5);
+	audio->update();
+	REQUIRE(driver.started == 2);
+	CHECK(driver.stopped == 0);
+	CHECK(early->get_stream_playback()->get_is_sample());
+
+	// REQ-25: the running sound goes on at 1 second, with its new volume. From the start it would be near 0.
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	CHECK(driver.stopped == 1);
+	CHECK_FALSE(early->get_stream_playback()->get_is_sample());
+	CHECK(early->is_playing());
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.255).epsilon(0.03));
+
+	// REQ-26.
+	CHECK(sample->get_stream_playback()->get_is_sample());
+	CHECK(sample->is_playing());
+
+	// REQ-24: a sound that starts after the speaker.
+	early->stop();
+	mixer.mix_block();
+	AudioStreamPlayer *late = add_player(get_rising_wav());
+	late->play(1.0);
+	CHECK(driver.started == 2);
+	CHECK_FALSE(late->get_stream_playback()->get_is_sample());
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.51).epsilon(0.03));
+
+	memdelete(early);
+	memdelete(late);
+	memdelete(sample);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-25: A paused sample stays paused, also when an output mode arrives") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	AudioStreamPlayer *player = add_player(get_rising_wav());
+	player->play();
+	player->set_stream_paused(true);
+	audio->set_bus_output_mode(mixer.dj, AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	audio->update();
+	CHECK_FALSE(player->get_stream_playback()->get_is_sample());
+	CHECK(player->get_stream_paused());
+	CHECK(get_heard_value(mixer) == 0);
+	player->set_stream_paused(false);
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.515).epsilon(0.03));
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-25: A sample in IMA ADPCM does not start again") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	Ref<AudioStreamWAV> wav;
+	wav.instantiate();
+	Vector<uint8_t> data;
+	data.resize_initialized(44100); // 2 seconds, 2 frames per byte.
+	wav->set_format(AudioStreamWAV::FORMAT_IMA_ADPCM);
+	wav->set_mix_rate(44100);
+	wav->set_data(data);
+	AudioStreamPlayer *player = add_player(wav);
+	player->play();
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	CHECK_FALSE(player->get_stream_playback()->get_is_sample());
+	CHECK(player->get_playback_position() == doctest::Approx(1.0).epsilon(0.02));
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-24, REQ-25: Channels of the audio mixer reach the speaker") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	AudioMixerServer *channels = AudioMixerServer::get_singleton();
+	Ref<AudioMixerChannel> channel;
+	channel.instantiate();
+	channel->set_channel_name("music");
+	channel->set_bus("DJ");
+	channels->add_channel(channel);
+	channels->play("music", get_rising_wav());
+	CHECK(driver.started == 1);
+
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	CHECK(driver.stopped == 1);
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.51).epsilon(0.03));
+
+	channels->play("music", get_rising_wav(), 1.0);
+	CHECK(driver.started == 1);
+	mixer.mix_block();
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.515).epsilon(0.03));
+	channels->reset();
+}
+
+TEST_CASE("[Audio][AudioServer] REQ-24, REQ-25: Polyphonic sounds follow their own bus and the bus of their player") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	audio->set_bus_count(3);
+	audio->set_bus_name(2, "Radio");
+	Ref<AudioStreamPolyphonic> stream;
+	stream.instantiate();
+	Ref<AudioStreamPlaybackPolyphonic> playback = stream->instantiate_playback();
+	mixer.play(playback, "DJ", get_player_volumes(AudioFrame(1, 1)));
+
+	// Without a bus the sound names `Master`, but its player is on "DJ".
+	const AudioStreamPlaybackPolyphonic::ID sound = playback->play_stream(get_rising_wav());
+	REQUIRE(driver.started == 1);
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	CHECK(driver.stopped == 1);
+	CHECK(playback->is_stream_playing(sound));
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.51).epsilon(0.03));
+	playback->stop_stream(sound);
+	mixer.mix_block();
+	mixer.mix_block();
+
+	playback->play_stream(get_rising_wav(), 1.0);
+	CHECK(driver.started == 1);
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.51).epsilon(0.03));
+
+	// The bus of the sound counts too, here for a player on `Master`.
+	Ref<AudioStreamPlaybackPolyphonic> other = stream->instantiate_playback();
+	mixer.play(other, "Master", get_player_volumes(AudioFrame(1, 1)));
+	other->play_stream(get_rising_wav(), 0, 0, 1, AuSE::PLAYBACK_TYPE_DEFAULT, "DJ");
+	CHECK(driver.started == 1);
+	other->play_stream(get_rising_wav(), 0, 0, 1, AuSE::PLAYBACK_TYPE_DEFAULT, "Radio");
+	CHECK(driver.started == 2);
+	audio->set_bus_output_mode(2, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
+	audio->update();
+	CHECK(driver.stopped == 2);
+}
+
+struct WarningRecorder {
+	ErrorHandlerList handler;
+	Vector<String> warnings;
+
+	static void _record(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		if (p_type == ERR_HANDLER_WARNING) {
+			static_cast<WarningRecorder *>(p_self)->warnings.push_back(String::utf8(p_error));
+		}
+	}
+
+	WarningRecorder() {
+		handler.errfunc = _record;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningRecorder() { remove_error_handler(&handler); }
+};
+
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-26: On the web a sample on a bus with speakers gives one message per player") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioStreamPlayer *player = add_player(get_rising_wav(), AuSE::PLAYBACK_TYPE_SAMPLE);
+	player->set_name("Song");
+	driver.set_web(true);
+	WarningRecorder recorder;
+	ERR_PRINT_OFF;
+	player->play();
+	SceneTree::get_singleton()->process(0.1);
+	CHECK(recorder.warnings.is_empty()); // No speaker yet.
+
+	AudioServer::get_singleton()->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	driver.set_web(false);
+	SceneTree::get_singleton()->process(0.1);
+	CHECK(recorder.warnings.is_empty()); // Not on the web.
+
+	driver.set_web(true);
+	SceneTree::get_singleton()->process(0.1);
+	SceneTree::get_singleton()->process(0.1);
+	player->play();
+	SceneTree::get_singleton()->process(0.1);
+	ERR_PRINT_ON;
+	REQUIRE(recorder.warnings.size() == 1);
+	const String expected = R"(Speakers play the bus "DJ", but the sound of "/root/Song" is a sample and is heard directly. Set its "Playback Type" to "Default" or "Stream".)";
+	CHECK(recorder.warnings[0] == expected);
+	CHECK(player->get_stream_playback()->get_is_sample());
+	memdelete(player);
+}
+
 #ifdef TOOLS_ENABLED
+TEST_CASE("[Audio][AudioServer] REQ-21: In the editor no bus is streamed") {
+	SpeakerMixer mixer;
+	AudioServer *audio = AudioServer::get_singleton();
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->set_bus_output_mode(0, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
+	REQUIRE(audio->is_bus_streamed("DJ"));
+	Engine::get_singleton()->set_editor_hint(true); // The test runner switches it off again.
+	CHECK_FALSE(audio->is_bus_streamed("DJ"));
+}
+
 TEST_CASE("[Audio][AudioServer] REQ-21: In the editor every bus is heard directly") {
 	SpeakerMixer mixer;
 	AudioServer *audio = AudioServer::get_singleton();

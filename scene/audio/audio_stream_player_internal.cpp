@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -114,7 +115,7 @@ void AudioStreamPlayerInternal::process() {
 		}
 	}
 
-	if (!sample_warned && playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && AudioServer::get_singleton()->is_bus_streamed(bus)) {
+	if (!sample_warned && playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && AudioServer::get_singleton()->is_bus_streamed(bus) && OS::get_singleton()->has_feature("web")) {
 		for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
 			if (playback.is_valid() && playback->get_sample_playback().is_valid()) {
 				sample_warned = true;

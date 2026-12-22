@@ -1185,6 +1185,20 @@ bool AudioServer::is_bus_streamed(const StringName &p_bus) {
 	}
 }
 
+bool AudioServer::is_playback_streamed(const Ref<AudioStreamPlayback> &p_playback) {
+	const AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
+	if (!playback_node) {
+		return false;
+	}
+	const AudioStreamPlaybackBusDetails *bus_details = playback_node->bus_details.load();
+	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
+		if (bus_details->bus_active[i] && is_bus_streamed(bus_details->bus[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void AudioServer::_update_bus_effects(int p_bus) {
 	for (int i = 0; i < buses[p_bus]->channels.size(); i++) {
 		buses.write[p_bus]->channels.write[i].effect_instances.resize(buses[p_bus]->effects.size());
@@ -2159,31 +2173,31 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 		return;
 	}
 	sample_playback_list.erase(p_playback);
-	default_sample_list.erase(p_playback);
+	for (uint32_t i = 0; i < default_sample_list.size(); i++) {
+		if (default_sample_list[i].sample == p_playback) {
+			default_sample_list.remove_at_unordered(i);
+			break;
+		}
+	}
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
 	stop_playback_stream(p_playback->stream_playback);
 }
 
-void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback) {
+void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback, ObjectID p_polyphonic_playback) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	lock(); // Polyphonic streams stop their samples on the audio thread.
-	default_sample_list.push_back(p_playback);
+	default_sample_list.push_back({ p_playback, p_polyphonic_playback });
 	unlock();
 }
 
-bool AudioServer::_is_sample_streamed(const Ref<AudioSamplePlayback> &p_playback) {
-	const AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback->stream_playback);
-	if (!playback_node) {
-		return is_bus_streamed(p_playback->bus); // A sound of a polyphonic stream.
+bool AudioServer::_is_sample_streamed(const DefaultSample &p_sample) {
+	if (_find_playback_list_node(p_sample.sample->stream_playback)) {
+		return is_playback_streamed(p_sample.sample->stream_playback);
 	}
-	const AudioStreamPlaybackBusDetails *bus_details = playback_node->bus_details.load();
-	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
-		if (bus_details->bus_active[i] && is_bus_streamed(bus_details->bus[i])) {
-			return true;
-		}
-	}
-	return false;
+	// A sound of a polyphonic stream: its own bus, or the bus of the player.
+	const Ref<AudioStreamPlayback> polyphonic_playback = ObjectDB::get_ref<AudioStreamPlayback>(p_sample.polyphonic_playback);
+	return is_bus_streamed(p_sample.sample->bus) || (polyphonic_playback.is_valid() && is_playback_streamed(polyphonic_playback));
 }
 
 void AudioServer::_continue_samples_as_streams() {
@@ -2202,7 +2216,7 @@ void AudioServer::_continue_samples_as_streams() {
 	lock();
 	for (uint32_t i = 0; i < default_sample_list.size();) {
 		if (_is_sample_streamed(default_sample_list[i])) {
-			samples.push_back(default_sample_list[i]);
+			samples.push_back(default_sample_list[i].sample);
 			default_sample_list.remove_at_unordered(i);
 		} else {
 			i++;

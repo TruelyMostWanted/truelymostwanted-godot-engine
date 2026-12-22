@@ -211,8 +211,8 @@ AudioStreamPlaybackPolyphonic::ID AudioStreamPlaybackPolyphonic::play_stream(con
 	AuSE::PlaybackType playback_type = p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT
 			? AudioServer::get_singleton()->get_default_playback_type()
 			: p_playback_type;
-	if (p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT && AudioServer::get_singleton()->is_bus_streamed(p_bus)) {
-		playback_type = AuSE::PlaybackType::PLAYBACK_TYPE_STREAM; // A sample would not reach the speakers of the bus.
+	if (p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT && (AudioServer::get_singleton()->is_bus_streamed(p_bus) || AudioServer::get_singleton()->is_playback_streamed(Ref<AudioStreamPlayback>(this)))) {
+		playback_type = AuSE::PlaybackType::PLAYBACK_TYPE_STREAM; // A sample would not reach the speakers of its bus or of the bus of the player.
 	}
 
 	for (uint32_t i = 0; i < streams.size(); i++) {
@@ -261,7 +261,7 @@ AudioStreamPlaybackPolyphonic::ID AudioStreamPlaybackPolyphonic::play_stream(con
 
 				streams[i].stream_playback->set_sample_playback(sp);
 				if (p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT) {
-					AudioServer::get_singleton()->set_sample_playback_default(sp);
+					AudioServer::get_singleton()->set_sample_playback_default(sp, get_instance_id());
 				}
 				AudioServer::get_singleton()->start_sample_playback(sp);
 			}
