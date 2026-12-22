@@ -32,16 +32,38 @@
 
 TEST_FORCE_LINK(test_bitmask_edit)
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/message_queue.h"
 #include "scene/gui/bitmask_edit.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestBitmaskEdit {
+
+// Changes a project setting and brings the old value back at the end of the test.
+class TemporarySetting {
+	String name;
+	Variant old_value;
+
+public:
+	void set_value(const Variant &p_value) { ProjectSettings::get_singleton()->set_setting(name, p_value); }
+
+	TemporarySetting(const String &p_name, const Variant &p_value) :
+			name(p_name), old_value(ProjectSettings::get_singleton()->get_setting(p_name)) {
+		set_value(p_value);
+	}
+	~TemporarySetting() { set_value(old_value); }
+};
+
+static const char *NO_NAMES_WARNING = "The project setting \"game/target\" has no names. The cells show numbers.";
+static const char *NOTHING_SHOWN_WARNING = "No bit has a name, so nothing is shown.";
 
 static uint32_t get_property_usage(const BitmaskEdit *p_edit, const String &p_name) {
 	List<PropertyInfo> properties;
@@ -95,6 +117,213 @@ TEST_CASE("[SceneTree][BitmaskEdit] The inspector shows high_value only above 64
 	SIGNAL_UNWATCH(edit, "property_list_changed");
 	memdelete(edit);
 }
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-2: names from the project settings") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	CHECK(edit->get_names_setting() == "");
+	CHECK(edit->get_bit_name(1) == "");
+
+	SUBCASE("A list of texts") {
+		TemporarySetting targets("game/targets", PackedStringArray({ "Walkers", "Flyers", "Swimmers", "Bosses" }));
+		edit->set_names_setting("game/targets");
+		CHECK(edit->get_names_setting() == "game/targets");
+		CHECK(edit->get_bit_name(1) == "Walkers");
+		CHECK(edit->get_bit_name(2) == "Flyers");
+		CHECK(edit->get_bit_name(4) == "Bosses");
+		CHECK(edit->get_bit_name(5) == "");
+
+		// A changed setting changes the names at once.
+		targets.set_value(PackedStringArray({ "Ground", "Air" }));
+		CHECK(edit->get_bit_name(1) == "Ground");
+		CHECK(edit->get_bit_name(3) == "");
+		targets.set_value(Variant());
+		CHECK(edit->get_bit_name(1) == "");
+	}
+
+	SUBCASE("An Array, only its texts are names") {
+		Array names;
+		names.push_back("Walkers");
+		names.push_back(2);
+		names.push_back(StringName("Swimmers"));
+		TemporarySetting targets("game/targets", names);
+		edit->set_names_setting("game/targets");
+		CHECK(edit->get_bit_name(1) == "Walkers");
+		CHECK(edit->get_bit_name(2) == "");
+		CHECK(edit->get_bit_name(3) == "Swimmers");
+		CHECK(edit->get_bit_name(4) == "");
+	}
+
+	SUBCASE("A group with one setting per bit") {
+		TemporarySetting layer_1("layer_names/2d_physics/layer_1", "Player");
+		TemporarySetting layer_2("layer_names/2d_physics/layer_2", "");
+		TemporarySetting layer_32("layer_names/2d_physics/layer_32", "Walls");
+		edit->set_bit_count(128);
+		edit->set_names_setting("layer_names/2d_physics");
+		CHECK(edit->get_bit_name(1) == "Player");
+		CHECK(edit->get_bit_name(2) == "");
+		CHECK(edit->get_bit_name(32) == "Walls");
+		CHECK(edit->get_bit_name(33) == "");
+
+		layer_1.set_value("Enemy");
+		CHECK(edit->get_bit_name(1) == "Enemy");
+	}
+
+	SUBCASE("A wrong path or another type gives no names and no error") {
+		TemporarySetting targets("game/targets", 5);
+		ErrorDetector error_detector;
+		edit->set_names_setting("game/targets");
+		CHECK(edit->get_bit_name(1) == "");
+		edit->set_names_setting("game/target");
+		CHECK(edit->get_bit_name(1) == "");
+		CHECK_FALSE(error_detector.has_error);
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] The inspector suggests the layer groups") {
+	List<PropertyInfo> properties;
+	ClassDB::get_property_list("BitmaskEdit", &properties, true);
+	bool found = false;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "names_setting") {
+			found = true;
+			CHECK(property.hint == PROPERTY_HINT_ENUM_SUGGESTION);
+			CHECK(property.hint_string == "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance");
+		}
+	}
+	CHECK(found);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-3: names of a script win bit by bit") {
+	TemporarySetting targets("game/targets", PackedStringArray({ "Walkers", "Flyers", "Swimmers", "Bosses" }));
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	CHECK(edit->get_bit_names().is_empty());
+	edit->set_names_setting("game/targets");
+
+	edit->set_bit_names({ "Ground" });
+	CHECK(edit->get_bit_name(1) == "Ground");
+	CHECK(edit->get_bit_name(2) == "Flyers");
+
+	// An empty text counts as no name.
+	edit->set_bit_names({ "", "Air", "", "", "Boats" });
+	CHECK(edit->get_bit_name(1) == "Walkers");
+	CHECK(edit->get_bit_name(2) == "Air");
+	CHECK(edit->get_bit_name(3) == "Swimmers");
+	CHECK(edit->get_bit_name(5) == "Boats");
+	CHECK(edit->get_bit_name(6) == "");
+
+	// Names above bit_count are kept.
+	edit->set_bit_count(2);
+	CHECK(edit->get_bit_names().size() == 5);
+	edit->set_bit_count(8);
+	CHECK(edit->get_bit_name(5) == "Boats");
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-4, REQ-14: hidden bits keep their state") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	CHECK(edit->are_unnamed_bits_visible());
+	edit->set_bit_names({ "Walkers", "", "Swimmers" });
+	edit->set_bit_count(128);
+	edit->set_value(7);
+	edit->set_high_value(3);
+	edit->set_bit_mixed(4, true);
+
+	edit->set_unnamed_bits_visible(false);
+	CHECK_FALSE(edit->are_unnamed_bits_visible());
+	CHECK(edit->get_value() == 7);
+	CHECK(edit->get_high_value() == 3);
+	CHECK(edit->get_bit_value(2));
+	CHECK(edit->is_bit_mixed(4));
+
+	edit->set_bit_value(1, false);
+	CHECK(edit->get_value() == 6);
+	CHECK(edit->get_high_value() == 3);
+	CHECK(edit->is_bit_mixed(4));
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-16: warnings in the scene dock") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	CHECK(edit->get_configuration_warnings().is_empty());
+
+	SUBCASE("The names are not found") {
+		TemporarySetting target("game/target", Variant());
+		edit->set_names_setting("game/target");
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NO_NAMES_WARNING }));
+
+		target.set_value(5);
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NO_NAMES_WARNING }));
+		target.set_value(PackedStringArray({ "", "" }));
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NO_NAMES_WARNING }));
+		target.set_value(PackedStringArray({ "", "Flyers" }));
+		CHECK(edit->get_configuration_warnings().is_empty());
+	}
+
+	SUBCASE("A layer group whose names are all empty") {
+		TemporarySetting layer_1("game/target/layer_1", "");
+		TemporarySetting layer_2("game/target/layer_2", "");
+		edit->set_names_setting("game/target");
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NO_NAMES_WARNING }));
+		layer_2.set_value("Flyers");
+		CHECK(edit->get_configuration_warnings().is_empty());
+	}
+
+	SUBCASE("No bit is left to show") {
+		edit->set_unnamed_bits_visible(false);
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NOTHING_SHOWN_WARNING }));
+
+		// Bit 2 has a name, but only bit 1 is there.
+		edit->set_bit_names({ "", "Flyers" });
+		CHECK(edit->get_configuration_warnings().is_empty());
+		edit->set_bit_count(1);
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NOTHING_SHOWN_WARNING }));
+		edit->set_unnamed_bits_visible(true);
+		CHECK(edit->get_configuration_warnings().is_empty());
+	}
+
+	SUBCASE("Both at once") {
+		TemporarySetting target("game/target", Variant());
+		edit->set_names_setting("game/target");
+		edit->set_unnamed_bits_visible(false);
+		CHECK(edit->get_configuration_warnings() == PackedStringArray({ NO_NAMES_WARNING, NOTHING_SHOWN_WARNING }));
+	}
+	memdelete(edit);
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-2, REQ-16: a changed setting refreshes the warnings") {
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *old_root = tree->get_edited_scene_root();
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	edit->set_names_setting("game/target");
+	tree->get_root()->add_child(edit);
+	tree->set_edited_scene_root(edit);
+	MessageQueue::get_singleton()->flush();
+
+	Array arguments;
+	arguments.push_back(edit);
+	Array one_emission;
+	one_emission.push_back(arguments);
+	SIGNAL_WATCH(tree, "node_configuration_warning_changed");
+	{
+		TemporarySetting target("game/target", PackedStringArray({ "Walkers" }));
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("node_configuration_warning_changed", one_emission);
+
+		// Outside the tree it no longer listens.
+		tree->get_root()->remove_child(edit);
+		target.set_value(PackedStringArray({ "Flyers" }));
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK_FALSE("node_configuration_warning_changed");
+	}
+	SIGNAL_UNWATCH(tree, "node_configuration_warning_changed");
+
+	tree->set_edited_scene_root(old_root);
+	memdelete(edit);
+	MessageQueue::get_singleton()->flush();
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-11: several units and the mixed state") {
 	BitmaskEdit *edit = memnew(BitmaskEdit);
@@ -259,6 +488,10 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-15: a wrong number is an error and chang
 	edit->set_value(5);
 	edit->set_high_value(3);
 	edit->set_bit_mixed(2, true);
+	PackedStringArray names;
+	names.resize(128);
+	names.fill("Name");
+	edit->set_bit_names(names);
 
 	const int wrong_counts[] = { -1, 0, 129 };
 	for (const int count : wrong_counts) {
@@ -280,6 +513,9 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-15: a wrong number is an error and chang
 		CHECK(error_detector.has_error);
 		error_detector.clear();
 		CHECK_FALSE(edit->is_bit_mixed(bit_number));
+		CHECK(error_detector.has_error);
+		error_detector.clear();
+		CHECK(edit->get_bit_name(bit_number) == "");
 		CHECK(error_detector.has_error);
 		error_detector.clear();
 		edit->set_bit_value(bit_number, true);
