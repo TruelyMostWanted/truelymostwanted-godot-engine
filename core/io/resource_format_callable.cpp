@@ -84,14 +84,6 @@ static bool _type_inherits(const StringName &p_type, const StringName &p_base) {
 	return false;
 }
 
-static String _get_error_name(Error p_error) {
-	const int code = int(p_error);
-	if (code >= 0 && code < int(ERR_MAX)) {
-		return error_names[code];
-	}
-	return itos(code);
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // Loader.
 
@@ -186,7 +178,7 @@ Ref<Resource> ResourceFormatLoaderCallable::load(const String &p_path, const Str
 			err = ERR_INVALID_DATA;
 			reason = "the load callable returned OK instead of a resource";
 		} else {
-			reason = _get_error_name(err);
+			reason = error_names[err];
 		}
 	} else if (result.get_type() == Variant::OBJECT) {
 		resource = result;
@@ -327,7 +319,7 @@ Error ResourceFormatSaverCallable::save(const Ref<Resource> &p_resource, const S
 	}
 	ERR_FAIL_COND_V_MSG(result.get_type() != Variant::INT, ERR_INVALID_DATA, vformat("Can't save '%s' with the resource extension '%s': the save callable returned a %s instead of an Error.", p_path, extension, Variant::get_type_name(result.get_type())));
 	const Error err = Error(int(result));
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't save '%s' with the resource extension '%s': %s.", p_path, extension, _get_error_name(err)));
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't save '%s' with the resource extension '%s': %s.", p_path, extension, error_names[err]));
 	return OK;
 }
 

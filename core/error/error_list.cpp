@@ -33,7 +33,7 @@
 #include "core/string/ustring.h"
 #include "core/typedefs.h"
 
-const char *error_names[] = {
+static const char *general_error_names[] = {
 	TTRC("OK"), // OK
 	TTRC("Failed"), // FAILED
 	TTRC("Unavailable"), // ERR_UNAVAILABLE
@@ -85,4 +85,87 @@ const char *error_names[] = {
 	TTRC("Printer on fire"), // ERR_PRINTER_ON_FIRE
 };
 
-static_assert(std_size(error_names) == ERR_MAX);
+static_assert(std_size(general_error_names) == ERR_MAX);
+
+struct SpecificError {
+	int32_t value;
+	const char *text;
+};
+
+static const SpecificError specific_errors[] = {
+	{ ERR_NOT_READY, TTRC("Not ready") },
+	{ ERR_NOT_STARTED, TTRC("Not started") },
+	{ ERR_ALREADY_RUNNING, TTRC("Already running") },
+	{ ERR_ALREADY_DONE, TTRC("Already done") },
+	{ ERR_INVALID_STATE, TTRC("Invalid state") },
+	{ ERR_DISABLED, TTRC("Disabled") },
+	{ ERR_CLOSED, TTRC("Closed") },
+	{ ERR_CANCELED, TTRC("Canceled") },
+	{ ERR_INTERRUPTED, TTRC("Interrupted") },
+	{ ERR_REJECTED, TTRC("Rejected") },
+	{ ERR_CONFLICT, TTRC("Conflict") },
+	{ ERR_INCOMPLETE, TTRC("Incomplete") },
+	{ ERR_BROKEN, TTRC("Broken") },
+	{ ERR_EMPTY, TTRC("Empty") },
+	{ ERR_MISSING, TTRC("Missing") },
+	{ ERR_EXPIRED, TTRC("Expired") },
+	{ ERR_OUTDATED, TTRC("Outdated") },
+	{ ERR_TOO_NEW, TTRC("Too new") },
+	{ ERR_DUPLICATE, TTRC("Duplicate") },
+	{ ERR_FULL, TTRC("Full") },
+	{ ERR_LIMIT_REACHED, TTRC("Limit reached") },
+	{ ERR_NOT_ENOUGH, TTRC("Not enough") },
+	{ ERR_TOO_SMALL, TTRC("Too small") },
+	{ ERR_TOO_LARGE, TTRC("Too large") },
+	{ ERR_FORBIDDEN, TTRC("Forbidden") },
+	{ ERR_READ_ONLY, TTRC("Read-only") },
+	{ ERR_NOT_SUPPORTED, TTRC("Not supported") },
+	{ ERR_NOT_IMPLEMENTED, TTRC("Not implemented") },
+	{ ERR_INCOMPATIBLE, TTRC("Incompatible") },
+	{ ERR_WRONG_TYPE, TTRC("Wrong type") },
+	{ ERR_WRONG_FORMAT, TTRC("Wrong format") },
+	{ ERR_DIRECTORY_NOT_EMPTY, TTRC("Directory not empty") },
+	{ ERR_FILE_IS_DIRECTORY, TTRC("File: Is a directory") },
+	{ ERR_FILE_DISK_FULL, TTRC("File: Disk full") },
+	{ ERR_PORT_IN_USE, TTRC("Port already in use") },
+};
+
+static_assert(std_size(specific_errors) == 35);
+
+static bool specific_errors_enabled = false;
+
+const char *ErrorNames::operator[](int p_error) const {
+	if (p_error >= 0 && p_error < ERR_MAX) {
+		return general_error_names[p_error];
+	}
+	for (const SpecificError &specific : specific_errors) {
+		if (specific.value == p_error) {
+			return specific.text;
+		}
+	}
+	return "(invalid error code)";
+}
+
+Error error_base(int64_t p_error) {
+	if (p_error >= 0 && p_error < ERR_MAX) {
+		return Error(p_error);
+	}
+	// Also for specific errors this engine does not know yet.
+	const int64_t general = p_error & 255;
+	if (p_error > 255 && p_error <= INT32_MAX && general > OK && general < ERR_MAX) {
+		return Error(general);
+	}
+	return FAILED;
+}
+
+void set_specific_errors_enabled(bool p_enabled) {
+	specific_errors_enabled = p_enabled;
+}
+
+bool is_specific_errors_enabled() {
+	return specific_errors_enabled;
+}
+
+Error pick_specific_error(Error p_specific, Error p_before) {
+	return specific_errors_enabled ? p_specific : p_before;
+}
