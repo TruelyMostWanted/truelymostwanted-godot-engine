@@ -42,15 +42,16 @@ class RendererCanvasCull {
 	static void _dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 public:
-	// Collects the filled shapes of one canvas item between canvas_item_batch_start() and canvas_item_batch_end().
-	// They are sent as one polygon command, called a row. A new row begins after everything that cannot join.
+	// Collects the shapes of one canvas item between canvas_item_batch_start() and canvas_item_batch_end().
+	// They are sent as one polygon command, called a row. A new row begins after everything that cannot join,
+	// and between thin lines and all other shapes.
 	struct CanvasItemBatch {
 		Vector<Vector2> points; // `transform` is already calculated in.
 		Vector<Color> colors; // One per point.
 		Vector<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
 		Vector<int> indices;
 		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
-		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES;
+		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES; // PRIMITIVE_LINES for a row of thin lines.
 		uint32_t depth = 1; // How many batches are open inside each other.
 	};
 
@@ -253,9 +254,13 @@ private:
 	void _mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner);
 
 	void _add_transform_command(Item *p_item, const Transform2D &p_transform);
-	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count);
+	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive = RSE::PRIMITIVE_TRIANGLES);
 	void _batch_send_row(Item *p_item);
 	void _batch_interrupt(Item *p_item);
+
+	void _add_primitive(Item *p_item, const Vector2 *p_points, const Color *p_colors, int p_point_count);
+	void _add_feather(Item *p_item, const Vector2 &p_begin_left, const Vector2 &p_begin_right, const Vector2 &p_end_left, const Vector2 &p_end_right, const Vector2 &p_border, const Vector2 &p_border2, const Color &p_color);
+	void _add_triangle_strip(Item *p_item, const Vector<Vector2> &p_points, const Vector<Color> &p_colors);
 
 	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
 

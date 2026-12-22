@@ -67,12 +67,40 @@ public:
 	}
 };
 
-// One corner of a triangle as it lands on the canvas item.
+// One corner of a triangle or one end of a thin line, as it lands on the canvas item.
 struct Corner {
 	Vector2 point;
 	Color color;
 	Vector2 uv;
+	bool is_line = false;
 };
+
+// The order in which the GPU uses `p_count` points: 3 per triangle or 2 per line.
+static Vector<int> get_corner_order(RSE::PrimitiveType p_primitive, int p_count) {
+	Vector<int> order;
+	switch (p_primitive) {
+		case RSE::PRIMITIVE_LINE_STRIP: {
+			for (int i = 0; i + 1 < p_count; i++) {
+				order.append_array({ i, i + 1 });
+			}
+		} break;
+		case RSE::PRIMITIVE_TRIANGLE_STRIP: {
+			for (int i = 0; i + 2 < p_count; i++) {
+				if (i % 2 == 0) {
+					order.append_array({ i, i + 1, i + 2 });
+				} else {
+					order.append_array({ i + 1, i, i + 2 });
+				}
+			}
+		} break;
+		default: {
+			for (int i = 0; i < p_count; i++) {
+				order.push_back(i);
+			}
+		} break;
+	}
+	return order;
+}
 
 // Only one may exist at a time, because the canvas renderer is a singleton.
 struct BatchCanvas {
@@ -121,7 +149,18 @@ struct BatchCanvas {
 		return xform;
 	}
 
-	// All filled triangles in draw order. `p_visible_slice` is the animation slice that is shown, all commands of the
+	// The primitive types of all polygon commands.
+	Vector<int> get_primitives() {
+		Vector<int> primitives;
+		for (const Command *c = get_commands(item); c; c = c->next) {
+			if (c->type == Command::TYPE_POLYGON) {
+				primitives.push_back(static_cast<const Item::CommandPolygon *>(c)->primitive);
+			}
+		}
+		return primitives;
+	}
+
+	// All triangles and thin lines in draw order. `p_visible_slice` is the animation slice that is shown, all commands of the
 	// others are skipped like in the renderers.
 	Vector<Corner> get_picture(int p_visible_slice = -1) {
 		static const int quad[6] = { 0, 1, 2, 0, 2, 3 };
@@ -150,9 +189,9 @@ struct BatchCanvas {
 				} break;
 				case Command::TYPE_PRIMITIVE: {
 					const Item::CommandPrimitive *primitive = static_cast<const Item::CommandPrimitive *>(c);
-					const int count = primitive->point_count == 4 ? 6 : (primitive->point_count == 3 ? 3 : 0);
+					const int count = primitive->point_count == 4 ? 6 : primitive->point_count;
 					for (int i = 0; i < count; i++) {
-						picture.push_back({ xform.xform(primitive->points[quad[i]]), primitive->colors[quad[i]], primitive->uvs[quad[i]] });
+						picture.push_back({ xform.xform(primitive->points[quad[i]]), primitive->colors[quad[i]], primitive->uvs[quad[i]], count == 2 });
 					}
 				} break;
 				case Command::TYPE_POLYGON: {
@@ -160,9 +199,10 @@ struct BatchCanvas {
 					REQUIRE(polygon->polygon.polygon_id != 0);
 					const RecordingCanvas::RecordedPolygon &recorded = renderer.polygons[polygon->polygon.polygon_id - 1];
 					const int count = recorded.indices.is_empty() ? recorded.points.size() : recorded.indices.size();
-					for (int i = 0; i < count; i++) {
+					for (int i : get_corner_order(polygon->primitive, count)) {
 						const int index = recorded.indices.is_empty() ? i : recorded.indices[i];
 						Corner corner;
+						corner.is_line = polygon->primitive == RSE::PRIMITIVE_LINES || polygon->primitive == RSE::PRIMITIVE_LINE_STRIP;
 						corner.point = xform.xform(recorded.points[index]);
 						corner.color = Color(1, 1, 1, 1);
 						if (recorded.colors.size() == 1) {
@@ -224,14 +264,17 @@ static void check_same_picture(const Vector<Corner> &p_measured, const Vector<Co
 	bool same_points = true;
 	bool same_colors = true;
 	bool same_uvs = true;
+	bool same_kinds = true;
 	for (int i = 0; i < p_measured.size(); i++) {
 		same_points = same_points && p_measured[i].point.is_equal_approx(p_expected[i].point);
 		same_colors = same_colors && p_measured[i].color.is_equal_approx(p_expected[i].color);
 		same_uvs = same_uvs && p_measured[i].uv.is_equal_approx(p_expected[i].uv);
+		same_kinds = same_kinds && p_measured[i].is_line == p_expected[i].is_line;
 	}
 	CHECK(same_points);
 	CHECK(same_colors);
 	CHECK(same_uvs);
+	CHECK(same_kinds);
 }
 
 static const RID fake_texture = RID::from_uint64(1);
@@ -355,7 +398,7 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Everything that cannot j
 	const Transform2D moved = Transform2D(0, Vector2(50, 60));
 
 	// Particles need a particles storage, they are checked in the test project.
-	for (int kind = 0; kind < 19; kind++) {
+	for (int kind = 0; kind < 14; kind++) {
 		CAPTURE(kind);
 		BatchCanvas canvas;
 		RendererCanvasCull &cull = canvas.cull;
@@ -422,27 +465,6 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Everything that cannot j
 				cull.canvas_item_add_primitive(item, { Vector2(1, 1) }, white, Vector<Vector2>(), RID());
 				expected = Command::TYPE_PRIMITIVE;
 			} break;
-			case 14: {
-				cull.canvas_item_add_primitive(item, { Vector2(1, 1), Vector2(5, 5) }, white, Vector<Vector2>(), RID());
-				expected = Command::TYPE_PRIMITIVE;
-			} break;
-			// Lines do not join yet.
-			case 15: {
-				cull.canvas_item_add_line(item, Vector2(), Vector2(5, 5), Color(1, 1, 1), 2);
-				expected = Command::TYPE_PRIMITIVE;
-			} break;
-			case 16: {
-				cull.canvas_item_add_multiline(item, { Vector2(), Vector2(5, 5) }, white, 2);
-				expected = Command::TYPE_PRIMITIVE;
-			} break;
-			case 17: {
-				cull.canvas_item_add_multiline(item, { Vector2(), Vector2(5, 5) }, white);
-				expected = Command::TYPE_POLYGON;
-			} break;
-			case 18: {
-				cull.canvas_item_add_polyline(item, { Vector2(), Vector2(5, 5), Vector2(9, 0) }, white, 2);
-				expected = Command::TYPE_POLYGON;
-			} break;
 		}
 		cull.canvas_item_add_rect(item, unit_rect, Color(0, 0, 1), false);
 		cull.canvas_item_batch_end(item);
@@ -458,37 +480,200 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Everything that cannot j
 	}
 }
 
-TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Smooth edges stay single and in order") {
-	SUBCASE("Rectangle") {
-		Vector<Corner> expected;
-		for (const bool batched : { false, true }) {
-			BatchCanvas canvas;
-			RendererCanvasCull &cull = canvas.cull;
-			const RID item = canvas.item;
-			if (batched) {
-				cull.canvas_item_batch_start(item);
-			}
-			cull.canvas_item_add_rect(item, unit_rect, Color(1, 0, 0), false);
-			cull.canvas_item_add_rect(item, Rect2(5, 5, 10, 10), Color(0, 1, 0), true);
-			cull.canvas_item_add_rect(item, Rect2(8, 8, 10, 10), Color(0, 0, 1), false);
-			if (batched) {
-				cull.canvas_item_batch_end(item);
-				check_same_picture(canvas.get_picture(), expected);
-			} else {
-				expected = canvas.get_picture();
-			}
-		}
+// Draws the same shapes without and with a batch. Both must give the same picture, the batch as `p_rows`.
+static void check_rows(void (*p_add_shapes)(RendererCanvasCull &, RID), int p_single_draws, const Vector<int> &p_rows) {
+	Vector<Corner> expected;
+	{
+		BatchCanvas canvas;
+		p_add_shapes(canvas.cull, canvas.item);
+		CHECK(canvas.count_draws() == p_single_draws);
+		expected = canvas.get_picture();
+		CHECK_FALSE(expected.is_empty());
 	}
 
-	SUBCASE("Circle") {
-		BatchCanvas canvas;
-		canvas.cull.canvas_item_batch_start(canvas.item);
-		canvas.cull.canvas_item_add_rect(canvas.item, unit_rect, Color(1, 0, 0), false);
-		canvas.cull.canvas_item_add_circle(canvas.item, Vector2(5, 5), 6, Color(1, 1, 0), true);
-		canvas.cull.canvas_item_batch_end(canvas.item);
-		// The rectangle, the circle and its smooth edge.
-		CHECK((canvas.get_types() == Vector<int>({ Command::TYPE_POLYGON, Command::TYPE_POLYGON, Command::TYPE_POLYGON })));
+	BatchCanvas canvas;
+	canvas.cull.canvas_item_batch_start(canvas.item);
+	p_add_shapes(canvas.cull, canvas.item);
+	canvas.cull.canvas_item_batch_end(canvas.item);
+	CHECK(canvas.count_draws() == p_rows.size());
+	CHECK((canvas.get_primitives() == p_rows));
+	check_same_picture(canvas.get_picture(), expected);
+}
+
+static const Vector<Vector2> &get_open_path() {
+	static const Vector<Vector2> path = { Vector2(0, 0), Vector2(20, 0), Vector2(20, 15) };
+	return path;
+}
+
+static const Vector<Vector2> &get_closed_path() {
+	static const Vector<Vector2> path = { Vector2(0, 0), Vector2(20, 0), Vector2(20, 15), Vector2(0, 0) };
+	return path;
+}
+
+static void add_wide_lines(RendererCanvasCull &p_cull, RID p_item) {
+	const Vector<Color> three_colors = { Color(1, 0, 0), Color(0, 1, 0, 0.5), Color(0, 0, 1) };
+	p_cull.canvas_item_add_circle(p_item, Vector2(5, 5), 6, Color(1, 1, 0, 0.5), false);
+	p_cull.canvas_item_add_line(p_item, Vector2(1, 2), Vector2(9, 7), Color(1, 0, 0, 0.5), 2);
+	p_cull.canvas_item_add_line(p_item, Vector2(1, 2), Vector2(9, 7), Color(0, 0, 1), 0);
+	p_cull.canvas_item_add_multiline(p_item, { Vector2(0, 0), Vector2(5, 5), Vector2(9, 0), Vector2(9, 9) }, { Color(0, 1, 1) }, 3);
+	p_cull.canvas_item_add_multiline(p_item, { Vector2(0, 0), Vector2(5, 5), Vector2(9, 0), Vector2(9, 9) }, { Color(0, 1, 1), Color(1, 0, 1) }, 3);
+	p_cull.canvas_item_add_set_transform(p_item, Transform2D(0.5, Size2(2, 1), 0, Vector2(30, 40)));
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), three_colors, 2);
+	p_cull.canvas_item_add_polyline(p_item, get_closed_path(), { Color(1, 1, 1) }, 2);
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), Vector<Color>(), 2);
+	p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0.2, 0.8, 0.2), false);
+}
+
+static void add_smooth_shapes(RendererCanvasCull &p_cull, RID p_item) {
+	p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 0, 0), false);
+	p_cull.canvas_item_add_rect(p_item, Rect2(5, 5, 10, 10), Color(0, 1, 0, 0.5), true);
+	p_cull.canvas_item_add_rect(p_item, Rect2(5, 5, 0.5, 8), Color(0, 1, 0), true);
+	p_cull.canvas_item_add_circle(p_item, Vector2(5, 5), 6, Color(1, 1, 0), true);
+	p_cull.canvas_item_add_set_transform(p_item, Transform2D(0.5, Size2(2, 1), 0, Vector2(30, 40)));
+	p_cull.canvas_item_add_ellipse(p_item, Vector2(5, 5), 6, 3, Color(1, 0, 1), true);
+	p_cull.canvas_item_add_line(p_item, Vector2(1, 2), Vector2(9, 7), Color(1, 0, 0), 4, true);
+	p_cull.canvas_item_add_line(p_item, Vector2(1, 2), Vector2(9, 7), Color(1, 0, 0), 0.5, true);
+	p_cull.canvas_item_add_multiline(p_item, { Vector2(0, 0), Vector2(5, 5), Vector2(9, 0), Vector2(9, 9) }, { Color(0, 1, 1) }, 3, true);
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), { Color(1, 0, 0), Color(0, 1, 0), Color(0, 0, 1) }, 2, true);
+	p_cull.canvas_item_add_polyline(p_item, get_closed_path(), { Color(1, 1, 1) }, 2, true);
+	p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0, 0, 1), false);
+}
+
+static void add_thin_lines(RendererCanvasCull &p_cull, RID p_item) {
+	const Vector<Color> two_colors = { Color(1, 0, 0), Color(0, 1, 0, 0.5) };
+	p_cull.canvas_item_add_line(p_item, Vector2(1, 2), Vector2(9, 7), Color(1, 0, 0));
+	p_cull.canvas_item_add_multiline(p_item, { Vector2(0, 0), Vector2(5, 5), Vector2(9, 0), Vector2(9, 9) }, { Color(0, 1, 1) });
+	p_cull.canvas_item_add_multiline(p_item, { Vector2(0, 0), Vector2(5, 5), Vector2(9, 0), Vector2(9, 9) }, two_colors);
+	p_cull.canvas_item_add_set_transform(p_item, Transform2D(0.5, Size2(2, 1), 0, Vector2(30, 40)));
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), { Color(1, 1, 0) });
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), { Color(1, 0, 0), Color(0, 1, 0), Color(0, 0, 1) });
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), two_colors); // The last color is used again.
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), Vector<Color>());
+	p_cull.canvas_item_add_primitive(p_item, { Vector2(1, 1), Vector2(5, 5) }, two_colors, { Vector2(0, 0), Vector2(1, 1) }, RID());
+	p_cull.canvas_item_add_primitive(p_item, { Vector2(1, 1), Vector2(5, 5) }, Vector<Color>(), Vector<Vector2>(), RID());
+}
+
+static void add_thin_and_filled(RendererCanvasCull &p_cull, RID p_item) {
+	p_cull.canvas_item_add_line(p_item, Vector2(0, 0), Vector2(9, 9), Color(1, 0, 0));
+	p_cull.canvas_item_add_line(p_item, Vector2(9, 0), Vector2(0, 9), Color(1, 0, 0));
+	p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0, 1, 0), false);
+	p_cull.canvas_item_add_line(p_item, Vector2(0, 0), Vector2(9, 9), Color(0, 1, 0), 2);
+	p_cull.canvas_item_add_polyline(p_item, get_open_path(), { Color(0, 0, 1) });
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-2: Lines and outlines with a width join the filled shapes") {
+	// Each line of a multiline is a command without a batch.
+	check_rows(add_wide_lines, 11, { RSE::PRIMITIVE_TRIANGLES });
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-2: A line and an outline are sent as triangles") {
+	BatchCanvas canvas;
+	const Color red = Color(1, 0, 0);
+	canvas.cull.canvas_item_batch_start(canvas.item);
+	canvas.cull.canvas_item_add_line(canvas.item, Vector2(0, 0), Vector2(10, 0), red, 2);
+	canvas.cull.canvas_item_add_polyline(canvas.item, { Vector2(0, 0), Vector2(10, 0) }, { red }, 2);
+	canvas.cull.canvas_item_batch_end(canvas.item);
+
+	REQUIRE(canvas.renderer.polygons.size() == 1);
+	const RecordingCanvas::RecordedPolygon &polygon = canvas.renderer.polygons[0];
+	CHECK((polygon.points == Vector<Vector2>({ Vector2(0, 1), Vector2(0, -1), Vector2(10, -1), Vector2(10, 1), Vector2(0, -1), Vector2(0, 1), Vector2(10, -1), Vector2(10, 1) })));
+	CHECK((polygon.indices == Vector<int>({ 0, 1, 2, 0, 2, 3, 4, 5, 6, 6, 5, 7 })));
+	CHECK((polygon.colors == Vector<Color>({ red, red, red, red, red, red, red, red })));
+	CHECK(polygon.uvs.is_empty());
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-3, REQ-5: Shapes with smooth edges join and give the same picture") {
+	// 2 filled rectangles, 2 smooth ones and 4 smooth lines with 9 parts, 2 ellipses with 2 parts, 2 polylines with 3 parts.
+	check_rows(add_smooth_shapes, 2 + 6 * 9 + 2 * 2 + 2 * 3, { RSE::PRIMITIVE_TRIANGLES });
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-5: The smooth edge of a rectangle lies around it") {
+	BatchCanvas canvas;
+	const Color green = Color(0, 1, 0, 0.5);
+	const Color clear = Color(0, 1, 0, 0);
+	canvas.cull.canvas_item_batch_start(canvas.item);
+	canvas.cull.canvas_item_add_rect(canvas.item, unit_rect, green, true);
+	canvas.cull.canvas_item_batch_end(canvas.item);
+
+	// The edge is 1.25 px wide. The rectangle itself is smaller by a quarter of it on each side.
+	const real_t f = 1.25;
+	const real_t a = 0.3125;
+	const real_t b = 10 - a;
+	const Vector2 points[9][4] = {
+		{ Vector2(a, a), Vector2(b, a), Vector2(b, b), Vector2(a, b) },
+		{ Vector2(a, a), Vector2(a, a - f), Vector2(b, a - f), Vector2(b, a) },
+		{ Vector2(a, b), Vector2(a, b + f), Vector2(b, b + f), Vector2(b, b) },
+		{ Vector2(a, a), Vector2(a - f, a), Vector2(a - f, b), Vector2(a, b) },
+		{ Vector2(b, a), Vector2(b + f, a), Vector2(b + f, b), Vector2(b, b) },
+		{ Vector2(a, a), Vector2(a - f, a), Vector2(a - f, a - f), Vector2(a, a - f) },
+		{ Vector2(a, b), Vector2(a - f, b), Vector2(a - f, b + f), Vector2(a, b + f) },
+		{ Vector2(b, a), Vector2(b + f, a), Vector2(b + f, a - f), Vector2(b, a - f) },
+		{ Vector2(b, b), Vector2(b + f, b), Vector2(b + f, b + f), Vector2(b, b + f) },
+	};
+	REQUIRE(canvas.renderer.polygons.size() == 1);
+	const RecordingCanvas::RecordedPolygon &polygon = canvas.renderer.polygons[0];
+	REQUIRE(polygon.points.size() == 36);
+	REQUIRE(polygon.colors.size() == 36);
+	for (int i = 0; i < 36; i++) {
+		CAPTURE(i);
+		const int part = i / 4;
+		const int corner = i % 4;
+		const bool visible = part == 0 || corner == 0 || (part < 5 && corner == 3);
+		CHECK(polygon.points[i].is_equal_approx(points[part][corner]));
+		CHECK(polygon.colors[i] == (visible ? green : clear));
 	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-6: Thin lines form one row of lines") {
+	check_rows(add_thin_lines, 9, { RSE::PRIMITIVE_LINES });
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-6: A thin outline is sent as single lines") {
+	BatchCanvas canvas;
+	const Color red = Color(1, 0, 0);
+	canvas.cull.canvas_item_batch_start(canvas.item);
+	canvas.cull.canvas_item_add_line(canvas.item, Vector2(1, 2), Vector2(9, 7), red);
+	canvas.cull.canvas_item_add_polyline(canvas.item, get_open_path(), { red });
+	canvas.cull.canvas_item_batch_end(canvas.item);
+
+	REQUIRE(canvas.renderer.polygons.size() == 1);
+	const RecordingCanvas::RecordedPolygon &polygon = canvas.renderer.polygons[0];
+	CHECK((polygon.points == Vector<Vector2>({ Vector2(1, 2), Vector2(9, 7), Vector2(0, 0), Vector2(20, 0), Vector2(20, 15) })));
+	CHECK((polygon.indices == Vector<int>({ 0, 1, 2, 3, 3, 4 })));
+	CHECK((polygon.colors == Vector<Color>({ red, red, red, red, red })));
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-6: A change between thin lines and other shapes ends the row") {
+	check_rows(add_thin_and_filled, 5, { RSE::PRIMITIVE_LINES, RSE::PRIMITIVE_TRIANGLES, RSE::PRIMITIVE_LINES });
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-15: Lines and smooth edges without a batch keep their commands") {
+	BatchCanvas canvas;
+	Vector<int> expected;
+
+	canvas.cull.canvas_item_add_line(canvas.item, Vector2(0, 0), Vector2(9, 9), Color(1, 0, 0), 2, true);
+	for (int i = 0; i < 9; i++) {
+		expected.push_back(Command::TYPE_PRIMITIVE);
+	}
+	canvas.cull.canvas_item_add_rect(canvas.item, unit_rect, Color(1, 0, 0), true);
+	expected.push_back(Command::TYPE_RECT);
+	for (int i = 0; i < 8; i++) {
+		expected.push_back(Command::TYPE_PRIMITIVE);
+	}
+	canvas.cull.canvas_item_add_circle(canvas.item, Vector2(5, 5), 6, Color(1, 0, 0), true);
+	canvas.cull.canvas_item_add_polyline(canvas.item, get_open_path(), { Color(1, 0, 0) }, 2, true);
+	canvas.cull.canvas_item_add_polyline(canvas.item, get_open_path(), { Color(1, 0, 0) });
+	for (int i = 0; i < 6; i++) {
+		expected.push_back(Command::TYPE_POLYGON);
+	}
+	CHECK((canvas.get_types() == expected));
+	CHECK((canvas.get_primitives() == Vector<int>({ RSE::PRIMITIVE_TRIANGLES, RSE::PRIMITIVE_TRIANGLE_STRIP, RSE::PRIMITIVE_TRIANGLE_STRIP, RSE::PRIMITIVE_TRIANGLE_STRIP, RSE::PRIMITIVE_TRIANGLE_STRIP, RSE::PRIMITIVE_LINE_STRIP })));
+
+	// The middle of the polyline lies below its two smooth edges, which have one more point.
+	REQUIRE(canvas.renderer.polygons.size() == 6);
+	CHECK(canvas.renderer.polygons[2].points.size() == 10);
+	CHECK(canvas.renderer.polygons[3].points.size() == 11);
+	CHECK(canvas.renderer.polygons[4].points.size() == 11);
 }
 
 TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Every animation slice has the right transform, also if the others are skipped") {
@@ -586,7 +771,7 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-13: A shape with wrong valu
 	const Vector<Color> white = { Color(1, 1, 1) };
 	const Vector<Color> two_colors = { Color(1, 1, 1), Color(1, 1, 1) };
 
-	for (int kind = 0; kind < 6; kind++) {
+	for (int kind = 0; kind < 9; kind++) {
 		CAPTURE(kind);
 		String expected_error;
 		String expected_message;
@@ -619,6 +804,15 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-13: A shape with wrong valu
 					case 5: {
 						cull.canvas_item_add_primitive(item, { Vector2(), Vector2(), Vector2(), Vector2(), Vector2() }, white, Vector<Vector2>(), RID());
 					} break;
+					case 6: {
+						cull.canvas_item_add_polyline(item, { Vector2() }, white, 2);
+					} break;
+					case 7: {
+						cull.canvas_item_add_multiline(item, triangle, white, 2);
+					} break;
+					case 8: {
+						cull.canvas_item_add_multiline(item, two_points, two_colors);
+					} break;
 				}
 				CHECK(errors.count == 1);
 				if (batched) {
@@ -636,6 +830,29 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-13: A shape with wrong valu
 				CHECK_MESSAGE(canvas.get_picture().size() == 12, "Both rectangles are drawn.");
 			}
 		}
+	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-13: Thin outlines with smooth edges give the warning of today and are drawn") {
+	String expected_error;
+	String expected_message;
+	for (const bool batched : { false, true }) {
+		BatchCanvas canvas;
+		ErrorRecorder errors;
+		if (batched) {
+			canvas.cull.canvas_item_batch_start(canvas.item);
+		}
+		canvas.cull.canvas_item_add_polyline(canvas.item, get_open_path(), { Color(1, 0, 0) }, -1, true);
+		if (batched) {
+			canvas.cull.canvas_item_batch_end(canvas.item);
+			CHECK(errors.error == expected_error);
+			CHECK(errors.message == expected_message);
+		} else {
+			expected_error = errors.error;
+			expected_message = errors.message;
+		}
+		CHECK(errors.count == 1);
+		CHECK_MESSAGE(canvas.get_picture().size() == 4, "Two lines with two ends.");
 	}
 }
 
@@ -731,6 +948,19 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Shapes with NAN or infi
 		cull.canvas_item_add_polygon(item, wrong, { Color(1, 1, 1) });
 		cull.canvas_item_add_triangle_array(item, { 0, 1, 2 }, wrong, { Color(1, 1, 1) });
 		cull.canvas_item_add_primitive(item, wrong, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
+		for (const bool antialiased : { false, true }) {
+			cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1), 2, antialiased);
+			cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) }, 2, antialiased);
+			cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) }, 2, antialiased);
+		}
+		cull.canvas_item_add_rect(item, Rect2(value, 0, 10, 10), Color(1, 1, 1), true);
+		cull.canvas_item_add_rect(item, Rect2(0, 0, 10, value), Color(1, 1, 1), true);
+		cull.canvas_item_add_circle(item, Vector2(0, value), 6, Color(1, 1, 1), true);
+		// Thin lines that are left out do not end the row.
+		cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1));
+		cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) });
+		cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) });
+		cull.canvas_item_add_primitive(item, { Vector2(), Vector2(value, 0) }, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
 		cull.canvas_item_add_set_transform(item, Transform2D(0, Vector2(value, 0)));
 		cull.canvas_item_add_rect(item, unit_rect, Color(1, 1, 1), false);
 		cull.canvas_item_add_set_transform(item, Transform2D());
@@ -790,6 +1020,33 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-24: A full row is sent and 
 		CHECK(canvas.renderer.polygons[0].points.size() == 3);
 		CHECK(canvas.renderer.polygons[1].points.size() == max_points + 1);
 		CHECK(canvas.renderer.polygons[2].points.size() == 4);
+	}
+
+	SUBCASE("Thin lines above the limit: two rows") {
+		Vector<Vector2> points;
+		points.resize_initialized(max_points - 4);
+		BatchCanvas canvas;
+		canvas.cull.canvas_item_batch_start(canvas.item);
+		canvas.cull.canvas_item_add_polyline(canvas.item, points, { Color(1, 1, 1) });
+		points.resize(5);
+		canvas.cull.canvas_item_add_polyline(canvas.item, points, { Color(1, 1, 1) });
+		canvas.cull.canvas_item_batch_end(canvas.item);
+		CHECK((canvas.get_primitives() == Vector<int>({ RSE::PRIMITIVE_LINES, RSE::PRIMITIVE_LINES })));
+		REQUIRE(canvas.renderer.polygons.size() == 2);
+		CHECK(canvas.renderer.polygons[0].points.size() == max_points - 4);
+		CHECK((canvas.renderer.polygons[1].indices == Vector<int>({ 0, 1, 1, 2, 2, 3, 3, 4 })));
+	}
+
+	SUBCASE("A larger single outline goes alone, as without a batch") {
+		Vector<Vector2> points;
+		points.resize_initialized(max_points + 1);
+		BatchCanvas canvas;
+		canvas.cull.canvas_item_batch_start(canvas.item);
+		canvas.cull.canvas_item_add_polyline(canvas.item, points, { Color(1, 1, 1) });
+		points.resize(max_points / 2 + 1);
+		canvas.cull.canvas_item_add_polyline(canvas.item, points, { Color(1, 1, 1) }, 2);
+		canvas.cull.canvas_item_batch_end(canvas.item);
+		CHECK((canvas.get_primitives() == Vector<int>({ RSE::PRIMITIVE_LINE_STRIP, RSE::PRIMITIVE_TRIANGLE_STRIP })));
 	}
 }
 
