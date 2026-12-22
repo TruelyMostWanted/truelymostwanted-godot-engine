@@ -57,6 +57,7 @@
 #include "servers/audio/effects/audio_effect_stereo_enhance.h"
 #include "servers/camera/camera_feed.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_tokens.h"
 #include "servers/debugger/servers_debugger.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
@@ -269,6 +270,9 @@ void register_server_types() {
 	GDREGISTER_ABSTRACT_CLASS(UserValuesServer);
 	user_values_server = memnew(UserValuesServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("UserValuesServer", UserValuesServer::get_singleton(), "UserValuesServer"));
+
+	// Truely (#938): colors by name for light, dark and high contrast.
+	GDREGISTER_CLASS(ColorTokens);
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
 	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
