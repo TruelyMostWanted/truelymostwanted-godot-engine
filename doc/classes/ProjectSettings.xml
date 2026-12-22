@@ -420,6 +420,9 @@
 		<member name="application/config/windows_native_icon" type="String" setter="" getter="" default="&quot;&quot;">
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
+		<member name="application/events/declared_names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			Optional list of the event names of this project, for example [code]enemy/defeated[/code]. The script editor suggests them for [method EventServer.emit] and [method EventServer.add_listener]. A name that is not in the list gives one warning per name, with the closest name from the list. The event still arrives. Export templates for release do not check names. When the list is empty, nothing is suggested and nothing is checked.
+		</member>
 		<member name="application/packs/replaced_resources" type="int" setter="" getter="" default="1">
 			What [PCKPackageServer] does with resources that are already in the cache when a mounted pack replaces their file (or an unmounted pack gives the old file back). [code]Keep[/code] (0) leaves them unchanged, [code]Reload[/code] (1) reloads them in place with [code]Resource.reload_from_file()[/code], [code]Evict[/code] (2) removes them from the cache so the next [method ResourceLoader.load] reads the new file. Reloaded and evicted paths are reported by [signal PCKPackageServer.resources_reloaded].
 		</member>
