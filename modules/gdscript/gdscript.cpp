@@ -957,7 +957,7 @@ Ref<RefCounted> GDScript::call_test(Object *p_object, const StringName &p_functi
 			result = E->value->call(nullptr, nullptr, 0, call_error);
 		} else {
 			ScriptInstance *instance = p_object ? p_object->get_script_instance() : nullptr;
-			if (instance == nullptr || instance->is_placeholder() || instance->get_script().ptr() != this) {
+			if (instance == nullptr || instance->is_placeholder() || instance->get_script() != this) {
 				error = vformat(R"(Cannot call the test "%s": it needs an object of the script "%s".)", p_function, get_script_path());
 			} else {
 				result = instance->callp(p_function, nullptr, 0, call_error);

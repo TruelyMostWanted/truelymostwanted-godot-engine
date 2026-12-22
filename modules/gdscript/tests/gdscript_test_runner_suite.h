@@ -142,7 +142,8 @@ TEST_CASE("[Modules][GDScript] List the functions with `@test`") {
 	Vector<TestInfo> tests;
 
 	SUBCASE("File order, names, lines and static") {
-		REQUIRE(reload_quietly(gdscript, R"(extends RefCounted
+		// Not inside the macro, MSVC cannot turn raw strings into text there.
+		const Error error = reload_quietly(gdscript, R"(extends RefCounted
 
 @test("Zebra first")
 func _zebra() -> bool:
@@ -158,7 +159,8 @@ static func _monkey() -> Error:
 @test("")
 func _ant() -> bool:
 	return true
-)") == OK);
+)");
+		REQUIRE(error == OK);
 		gdscript->get_test_list(&tests);
 		REQUIRE(tests.size() == 3);
 
@@ -230,7 +232,7 @@ func _ant() -> bool:
 TEST_CASE("[Modules][GDScript] Call the functions with `@test`") {
 	GDScriptLanguage::get_singleton()->init();
 	Ref<GDScript> gdscript = memnew(GDScript);
-	REQUIRE(reload_quietly(gdscript, R"(extends RefCounted
+	const Error error = reload_quietly(gdscript, R"(extends RefCounted
 
 signal first
 signal second
@@ -274,7 +276,8 @@ func _wait_for_both() -> bool:
 @test
 func _await_in_called_function() -> bool:
 	return await _wait_for_both()
-)") == OK);
+)");
+	REQUIRE(error == OK);
 
 	Ref<RefCounted> object = memnew(RefCounted);
 	object->set_script(gdscript);

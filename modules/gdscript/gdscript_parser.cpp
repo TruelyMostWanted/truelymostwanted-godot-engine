@@ -4567,10 +4567,10 @@ bool GDScriptParser::test_annotation(AnnotationNode *p_annotation, Node *p_targe
 	function->test_annotation = p_annotation;
 	// The arguments are empty if resolving them failed.
 	if (!p_annotation->resolved_arguments.is_empty()) {
-		function->test_name = p_annotation->resolved_arguments[0];
+		function->test_name = p_annotation->resolved_arguments[0].operator String();
 	}
 	if (function->test_name.is_empty()) {
-		function->test_name = function_name;
+		function->test_name = String(function_name);
 	}
 	return true;
 }
