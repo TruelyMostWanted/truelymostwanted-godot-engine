@@ -489,6 +489,7 @@
 		</member>
 		<member name="application/run/specific_errors" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], functions of the engine return exact causes of an error, such as [constant @GlobalScope.ERR_FILE_DISK_FULL] in place of [constant @GlobalScope.ERR_FILE_CANT_WRITE]. It is off in a project that does not have it yet, and on in a project made with this engine. It does not touch what your own functions return. Use [method @GlobalScope.error_base] to get the general error.
+			Switch it on in an older project only after you checked the places that compare errors. They need a branch for the new ones.
 			A change counts from the next start. In the editor, [code]@tool[/code] scripts follow the same setting.
 		</member>
 		<member name="application/run/timer_nodes_use_time_server" type="bool" setter="" getter="" default="false">
