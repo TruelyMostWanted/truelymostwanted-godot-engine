@@ -39,6 +39,8 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "tests/test_macros.h"
@@ -718,6 +720,389 @@ TEST_CASE("[BinaryRecord] The options keep their defaults, never a null mapping"
 	CHECK(options->get_mapping().is_valid());
 	CHECK(BinaryRecordOptions::create_from_project_settings().is_valid());
 	CHECK(options->duplicate_for_request().is_valid());
+}
+
+// ---- Field order (#2216) ----
+
+// The example of the data model (#1105): 16 bytes per record, three records.
+static Ref<BinaryLayout> _drops_layout(BinaryLayout::StorageOrder p_order, int p_records_per_block) {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("id", BinaryLayout::FIELD_INT32);
+	layout->add_field("item_name", BinaryLayout::FIELD_TEXT, 8);
+	layout->add_field("price", BinaryLayout::FIELD_INT32);
+	layout->set_order(p_order);
+	layout->set_records_per_block(p_records_per_block);
+	return layout;
+}
+
+static Dictionary _drop(int64_t p_id, const String &p_name, int64_t p_price) {
+	Dictionary record;
+	record["id"] = p_id;
+	record["item_name"] = p_name;
+	record["price"] = p_price;
+	return record;
+}
+
+static Array _drops() {
+	Array records;
+	records.push_back(_drop(1, "Sword", 10));
+	records.push_back(_drop(2, "Bow", 15));
+	records.push_back(_drop(3, "Axe", 12));
+	return records;
+}
+
+static PackedByteArray _drops_by_fields() {
+	return PackedByteArray({ 1, 0, 0, 0, 2, 0, 0, 0,
+			'S', 'w', 'o', 'r', 'd', 0, 0, 0, 'B', 'o', 'w', 0, 0, 0, 0, 0,
+			10, 0, 0, 0, 15, 0, 0, 0,
+			3, 0, 0, 0,
+			'A', 'x', 'e', 0, 0, 0, 0, 0,
+			12, 0, 0, 0 });
+}
+
+static PackedByteArray _drops_by_records() {
+	return PackedByteArray({ 1, 0, 0, 0, 'S', 'w', 'o', 'r', 'd', 0, 0, 0, 10, 0, 0, 0,
+			2, 0, 0, 0, 'B', 'o', 'w', 0, 0, 0, 0, 0, 15, 0, 0, 0,
+			3, 0, 0, 0, 'A', 'x', 'e', 0, 0, 0, 0, 0, 12, 0, 0, 0 });
+}
+
+static PackedByteArray _write_bytes(const Array &p_records, const Ref<BinaryLayout> &p_layout) {
+	Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_bytes(p_layout);
+	CHECK(writer->write_records(p_records) == OK);
+	CHECK(writer->close() == OK);
+	return writer->get_bytes();
+}
+
+static Array _read_bytes(const PackedByteArray &p_bytes, const Ref<BinaryLayout> &p_layout) {
+	Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(p_bytes, p_layout);
+	const Array records = reader->read_records(int(reader->get_record_count()));
+	CHECK(reader->get_result()->is_ok());
+	CHECK(reader->is_eof());
+	return records;
+}
+
+TEST_CASE("[BinaryRecord] REQ-1: field order writes and reads the bytes of the data model, the last block is shorter") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	CHECK(_write_bytes(_drops(), layout) == _drops_by_fields());
+	CHECK(_read_bytes(_drops_by_fields(), layout) == _drops());
+
+	const String path = TestUtils::get_temp_path("test_binary_layout_fields.bin");
+	Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+	CHECK(writer->write_records(_drops()) == OK);
+	CHECK(writer->close() == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_fields());
+	Ref<BinaryRecordReader> reader = BinaryRecordReader::open(path, layout);
+	CHECK(reader->get_record_count() == 3);
+	CHECK(reader->read_records(3) == _drops());
+	reader.unref();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-5: the plan places every value in both orders") {
+	BinaryRecordPlan plan;
+	String reason;
+	REQUIRE(plan.make(_drops_layout(BinaryLayout::ORDER_FIELDS, 2), reason) == OK);
+	CHECK(plan.get_place(plan.fields[2], 0, plan.get_block(0, 3)) == 24);
+	CHECK(plan.get_place(plan.fields[2], 1, plan.get_block(1, 3)) == 28);
+	CHECK(plan.get_block(2, 3).first == 2);
+	CHECK(plan.get_block(2, 3).count == 1);
+	CHECK(plan.get_place(plan.fields[0], 2, plan.get_block(2, 3)) == 32);
+	CHECK(plan.get_place(plan.fields[1], 2, plan.get_block(2, 3)) == 36);
+	CHECK(plan.get_place(plan.fields[2], 2, plan.get_block(2, 3)) == 44);
+	REQUIRE(plan.make(_drops_layout(BinaryLayout::ORDER_RECORDS, 2), reason) == OK);
+	CHECK(plan.get_place(plan.fields[2], 0, plan.get_block(0, 3)) == 12);
+	CHECK(plan.get_place(plan.fields[2], 2, plan.get_block(2, 3)) == 44);
+}
+
+TEST_CASE("[BinaryRecord] REQ-1: both orders give the same records for every number of records around a block") {
+	for (int kinds = 0; kinds < 2; kinds++) {
+		const Ref<BinaryLayout> by_records = kinds ? _kinds_layout() : _flat_layout();
+		const Ref<BinaryLayout> by_fields = kinds ? _kinds_layout() : _flat_layout();
+		by_fields->set_order(BinaryLayout::ORDER_FIELDS);
+		for (const int count : { 0, 1, 3, 4, 5, 8 }) {
+			CAPTURE(kinds);
+			CAPTURE(count);
+			Array records;
+			for (int i = 0; i < count; i++) {
+				Dictionary record;
+				if (kinds) {
+					record["a"] = -i;
+					record["b"] = 65535 - i;
+					record["c"] = -2000000000 + i;
+					record["d"] = (int64_t(1) << 62) + i;
+					record["e"] = 0.5 * i;
+					record["f"] = 0.1 * i;
+					record["g"] = i % 2 == 0;
+					record["h"] = "h" + itos(i);
+					record["i"] = Vector2(i, 2);
+					record["j"] = Vector3(1, i, 3);
+					record["k"] = Color(0.25, 0.5, 0.75, i);
+				} else {
+					record["id"] = "id" + itos(i);
+					record["score"] = i;
+					record["position"] = Vector2(i, -i);
+					record["tint"] = Color(0.25, 0.5, i, 1);
+					record["reward"] = i % 2 == 0 ? Variant(true) : Variant(); // Every second object is absent.
+					if (i % 2 == 0) {
+						record["reward.gold"] = 50 + i;
+					}
+					record["tags"] = "t" + itos(i);
+				}
+				records.push_back(record);
+			}
+			by_fields->set_records_per_block(4);
+			const PackedByteArray bytes = _write_bytes(records, by_fields);
+			CHECK(bytes.size() == count * by_fields->get_record_size());
+			CHECK(_read_bytes(bytes, by_fields) == records);
+			const PackedByteArray record_bytes = _write_bytes(records, by_records);
+			CHECK(record_bytes.size() == bytes.size());
+			CHECK(_read_bytes(record_bytes, by_records) == records);
+			// Blocks of one record are the bytes of record order.
+			by_fields->set_records_per_block(1);
+			CHECK(_write_bytes(records, by_fields) == record_bytes);
+		}
+	}
+}
+
+TEST_CASE("[BinaryRecord] REQ-5, REQ-13: jumps in field order, with blocks smaller and larger than the chunk of 64 KiB") {
+	const int total = 12000;
+	Array records;
+	for (int i = 0; i < total; i++) {
+		records.push_back(_drop(i, "n" + itos(i), i * 2));
+	}
+	const String path = TestUtils::get_temp_path("test_binary_layout_jumps.bin");
+	for (const int per_block : { 3, 5000 }) { // 5000 records are 80000 bytes.
+		CAPTURE(per_block);
+		const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, per_block);
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		CHECK(writer->write_records(records) == OK);
+		CHECK(writer->close() == OK);
+		// The file is written in parts, the bytes in one piece.
+		CHECK(FileAccess::get_file_as_bytes(path) == _write_bytes(records, layout));
+		Ref<BinaryRecordReader> reader = BinaryRecordReader::open(path, layout);
+		REQUIRE(reader->get_record_count() == total);
+		for (const int index : { 11999, 0, 4999, 5000, 7501, 7500, 2, 4096, 10001, 1 }) {
+			CAPTURE(index);
+			CHECK(reader->seek_record(index) == OK);
+			CHECK(reader->get_record_index() == index);
+			CHECK(reader->read_record() == records[index]);
+		}
+		CHECK(reader->seek_record(total) == OK);
+		CHECK(reader->is_eof());
+		CHECK(reader->seek_record(total + 1) == ERR_PARAMETER_RANGE_ERROR);
+		CHECK(reader->seek_record(0) == OK);
+		CHECK(reader->read_records(total) == records);
+		reader.unref();
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-15: a cut file and a broken value in field order give an error with the place") {
+	const Ref<BinaryLayout> drops = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	PackedByteArray cut = _drops_by_fields();
+	cut.resize(47);
+	const Ref<BinaryRecordReader> broken = BinaryRecordReader::open_bytes(cut, drops);
+	CHECK_FALSE(broken->is_open());
+	CHECK(broken->get_result()->get_error() == ERR_FILE_CORRUPT);
+
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("n", BinaryLayout::FIELD_INT8);
+	layout->add_field("flag", BinaryLayout::FIELD_BOOL);
+	layout->set_order(BinaryLayout::ORDER_FIELDS);
+	layout->set_records_per_block(2);
+	// The fourth record holds the bad bool, the second of its block.
+	Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(PackedByteArray({ 1, 2, 1, 0, 3, 4, 1, 7 }), layout);
+	CHECK(reader->read_records(4).size() == 3);
+	CHECK(reader->get_result()->get_error() == ERR_INVALID_DATA);
+	CHECK(reader->get_result()->get_error_line() == 4);
+	CHECK(reader->get_result()->get_error_column() == 2);
+}
+
+TEST_CASE("[BinaryLayout] REQ-2: files and saved layouts of 0.3.3 read as before, default values are not saved") {
+	const String path = TestUtils::get_temp_path("test_binary_layout_order.tres");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[gd_resource type=\"BinaryLayout\" format=3]\n\n[resource]\nfield_count = 3\nfield_0/name = &\"id\"\nfield_0/kind = 2\nfield_0/size = 4\nfield_1/name = &\"item_name\"\nfield_1/kind = 11\nfield_1/size = 8\nfield_2/name = &\"price\"\nfield_2/kind = 2\nfield_2/size = 4\n");
+	}
+	const Ref<BinaryLayout> old = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(old.is_valid());
+	CHECK(old->get_order() == BinaryLayout::ORDER_RECORDS);
+	CHECK(old->get_records_per_block() == 4096);
+	CHECK(_read_bytes(_drops_by_records(), old) == _drops());
+	CHECK(_write_bytes(_drops(), old) == _drops_by_records());
+	REQUIRE(ResourceSaver::save(old, path) == OK);
+	String text = FileAccess::get_file_as_string(path);
+	CHECK(text.contains("\nfield_count = 3"));
+	CHECK_FALSE(text.contains("\norder ="));
+	CHECK_FALSE(text.contains("\nrecords_per_block ="));
+
+	// The block size stays saved while it is gray.
+	old->set_records_per_block(1024);
+	REQUIRE(ResourceSaver::save(old, path) == OK);
+	text = FileAccess::get_file_as_string(path);
+	CHECK_FALSE(text.contains("\norder ="));
+	CHECK(text.contains("\nrecords_per_block = 1024"));
+	const Ref<BinaryLayout> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_records_per_block() == 1024);
+	CHECK(Ref<BinaryLayout>(loaded->duplicate())->get_records_per_block() == 1024);
+
+	REQUIRE(ResourceSaver::save(_drops_layout(BinaryLayout::ORDER_FIELDS, 2), path) == OK);
+	const Ref<BinaryLayout> fields = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(fields.is_valid());
+	CHECK(fields->get_order() == BinaryLayout::ORDER_FIELDS);
+	CHECK(_read_bytes(_drops_by_fields(), fields) == _drops());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryLayout] REQ-1: a wrong order and a wrong block size change nothing") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	ERR_PRINT_OFF;
+	layout->set("order", 2);
+	layout->set("order", -1);
+	layout->set("records_per_block", 0);
+	layout->set("records_per_block", 1048577);
+	ERR_PRINT_ON;
+	CHECK(layout->get_order() == BinaryLayout::ORDER_FIELDS);
+	CHECK(layout->get_records_per_block() == 2);
+	layout->set("records_per_block", 1);
+	CHECK(layout->get_records_per_block() == 1);
+	layout->set("records_per_block", 1048576);
+	CHECK(layout->get_records_per_block() == 1048576);
+	layout->set("order", 0);
+	CHECK(layout->get_order() == BinaryLayout::ORDER_RECORDS);
+}
+
+TEST_CASE("[BinaryRecord] REQ-13: a block of more than 64 MiB is refused, only in field order") {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("text", BinaryLayout::FIELD_TEXT, 128);
+	layout->set_order(BinaryLayout::ORDER_FIELDS);
+	layout->set_records_per_block(524288); // Exactly 64 MiB.
+	CHECK(BinaryRecordReader::open_bytes(PackedByteArray(), layout)->is_open());
+	CHECK(BinaryRecordWriter::open_bytes(layout)->is_open());
+	layout->set_records_per_block(524289);
+	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(PackedByteArray(), layout);
+	CHECK_FALSE(reader->is_open());
+	CHECK(reader->get_result()->get_error() == ERR_OUT_OF_MEMORY);
+	CHECK(reader->get_result()->get_error_message().contains("takes 65 MiB, at most 64 MiB"));
+	const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_bytes(layout);
+	CHECK_FALSE(writer->is_open());
+	CHECK(writer->get_result()->get_error() == ERR_OUT_OF_MEMORY);
+	layout->set_order(BinaryLayout::ORDER_RECORDS);
+	CHECK(BinaryRecordReader::open_bytes(PackedByteArray(), layout)->is_open());
+	CHECK(BinaryRecordWriter::open_bytes(layout)->is_open());
+	// The text of the mockup (#1107).
+	layout->set_order(BinaryLayout::ORDER_FIELDS);
+	layout->set_text_size("text", 117);
+	layout->set_records_per_block(1048576);
+	CHECK(BinaryRecordReader::open_bytes(PackedByteArray(), layout)->get_result()->get_error_message() == "a block of 1048576 records takes 117 MiB, at most 64 MiB are allowed. Lower records_per_block of the BinaryLayout.");
+}
+
+TEST_CASE("[BinaryRecord] REQ-18: a stopped or failed write in field order leaves the old file") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	const String path = TestUtils::get_temp_path("test_binary_layout_fields_old.bin");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(_drops_by_fields());
+	}
+	{
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		CHECK(writer->write_records(_drops()) == OK);
+		CHECK(writer->write_record(_drop(4, "much too long", 1)) == ERR_INVALID_DATA); // In the second block.
+		CHECK(writer->get_result()->get_error_message().begins_with("Record 4:"));
+		CHECK(writer->close() == ERR_INVALID_DATA);
+	}
+	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_fields());
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	{
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(path, layout);
+		CHECK(writer->write_record(_drop(9, "Bow", 9)) == OK);
+		CHECK(FileAccess::exists(path + ".tmp"));
+	} // Freed without close().
+	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_fields());
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-1: the serializer follows the order of every layout, also of an inner one") {
+	BinaryTestItem::ensure_registered();
+	const Ref<BinaryLayout> layout = BinaryLayout::create_from_class(String("BinaryTestItem"));
+	REQUIRE(layout.is_valid());
+	layout->set_order(BinaryLayout::ORDER_FIELDS);
+	const Ref<BinaryLayout> inner = layout->get_inner_layouts()[StringName("effects")];
+	REQUIRE(inner.is_valid());
+	CHECK(inner->get_order() == BinaryLayout::ORDER_RECORDS);
+	Ref<BinaryTestItem> first = _item("first_blood", 3, true);
+	TypedArray<BinaryTestEffect> effects;
+	for (const char *label : { "burn", "freeze" }) {
+		Ref<BinaryTestEffect> effect;
+		effect.instantiate();
+		effect->set_label(label);
+		effects.push_back(effect);
+	}
+	first->set_effects(effects);
+	TypedArray<BinaryTestItem> items;
+	items.push_back(first);
+	items.push_back(_item("survivor", 1, false));
+	const Dictionary tables = BinaryRecordSerializer::serialize_tables(items, layout);
+	const PackedByteArray outer_bytes = tables["data"];
+	const PackedByteArray inner_bytes = tables["data.effects"];
+	REQUIRE(outer_bytes.size() == 2 * layout->get_record_size());
+	REQUIRE(inner_bytes.size() == 2 * inner->get_record_size());
+	const int id = layout->find_field("id");
+	CHECK(outer_bytes[layout->get_field_offset(id) * 2] == 'f');
+	CHECK(outer_bytes[layout->get_field_offset(id) * 2 + layout->get_field_size(id)] == 's');
+	CHECK(inner_bytes[inner->get_field_offset(inner->find_field("label"))] == 'b');
+	TypedArray<BinaryTestItem> back;
+	CHECK(BinaryRecordDeserializer::deserialize_tables_into(tables, back, layout) == OK);
+	REQUIRE(back.size() == 2);
+	_check_item(back[0], "first_blood", 3, true);
+	_check_item(back[1], "survivor", 1, false);
+	REQUIRE(Ref<BinaryTestItem>(back[0])->get_effects().size() == 2);
+	CHECK(Ref<BinaryTestEffect>(Ref<BinaryTestItem>(back[0])->get_effects()[1])->get_label() == "freeze");
+}
+
+TEST_CASE("[BinaryLayout] REQ-1: the copy for a request keeps the order, also of an inner layout") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	TypedDictionary<StringName, BinaryLayout> layouts;
+	layouts[StringName("effects")] = _drops_layout(BinaryLayout::ORDER_FIELDS, 7);
+	layout->set_inner_layouts(layouts);
+	const Ref<BinaryLayout> copy = layout->duplicate_for_request();
+	CHECK(copy->get_order() == BinaryLayout::ORDER_FIELDS);
+	CHECK(copy->get_records_per_block() == 2);
+	CHECK(_read_bytes(_drops_by_fields(), copy) == _drops());
+	const Ref<BinaryLayout> inner = copy->get_inner_layouts()[StringName("effects")];
+	REQUIRE(inner.is_valid());
+	CHECK(inner->get_order() == BinaryLayout::ORDER_FIELDS);
+	CHECK(inner->get_records_per_block() == 7);
+}
+
+TEST_CASE("[BinaryLayout] REQ-21: the inspector shows the order first, the block size is gray for records and stays saved") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_RECORDS, 2);
+	for (const BinaryLayout::StorageOrder storage_order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		layout->set_order(storage_order);
+		List<PropertyInfo> properties;
+		layout->get_property_list(&properties);
+		PackedStringArray names;
+		uint32_t usage = 0;
+		for (const PropertyInfo &property : properties) {
+			names.push_back(property.name);
+			if (property.name == "records_per_block") {
+				usage = property.usage;
+			}
+		}
+		REQUIRE(names.has("order"));
+		CHECK(names.find("records_per_block") == names.find("order") + 1);
+		CHECK(names.find("truncate") == names.find("order") + 2);
+		CHECK(names.find("field_count") > names.find("truncate"));
+		CHECK((usage & PROPERTY_USAGE_DEFAULT) == PROPERTY_USAGE_DEFAULT);
+		CHECK(bool(usage & PROPERTY_USAGE_READ_ONLY) == (storage_order == BinaryLayout::ORDER_RECORDS));
+	}
 }
 
 } //namespace TestBinaryLayout
