@@ -45,6 +45,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, String);
 
 struct ArrayPrivate {
 	SafeRefCount refcount;
+	bool comparing = false; // A function of the user compares the elements, see `ArrayOrder`.
 	Vector<Variant> array;
 	Variant *read_only = nullptr; // If enabled, a pointer is used to a temporary value that is used to return read-only values.
 	ContainerTypeValidate typed;
@@ -214,6 +215,9 @@ void Array::operator=(const Array &p_array) {
 }
 
 void Array::assign(const Array &p_array) {
+	// Not `read_only`: `assign()` has always worked on a read-only array.
+	ERR_FAIL_COND_MSG(_p->comparing, "Array is in read-only state.");
+
 	const ContainerTypeValidate &typed = _p->typed;
 	const ContainerTypeValidate &source_typed = p_array._p->typed;
 
@@ -635,13 +639,15 @@ public:
 			array(p_array), method(p_method), func(p_func) {
 		if (func) {
 			array->read_only = memnew(Variant);
+			array->comparing = true;
 			elements = array->array;
 		}
 	}
 
 	~ArrayOrder() {
 		if (func) {
-			array->array = elements; // `assign()` ignores the read-only state.
+			array->array = elements; // A non-const `begin()` in the function may have forked them.
+			array->comparing = false;
 			memdelete(array->read_only);
 			array->read_only = nullptr;
 		}

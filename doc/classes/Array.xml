@@ -559,7 +559,8 @@
 		<method name="heap_pop">
 			<return type="Variant" />
 			<description>
-				Removes the smallest element of the heap and returns it. Returns [code]null[/code] if the array is empty, without generating an error. Needs at most about [code]2 * log2(size)[/code] comparisons, which is 34 with 100,000 elements. Equal elements come out in no fixed order. See also [method heap_push] and [method heap_peek].
+				Removes the smallest element of the heap and returns it. Returns [code]null[/code] if the array is empty, without generating an error. Needs at most about [code]2 * log2(size)[/code] comparisons, which is 34 with 100,000 elements. Equal elements come out in no fixed order. See also [method heap_push], [method heap_peek] and [method heap_pop_custom].
+				An empty array is a heap, and so is a sorted one. Call [method sort] once before you use any other array as a heap.
 				If elements cannot be compared, such as two objects, an error is generated and they count as equal. The first element is still removed and returned, so a loop over the heap ends. If the array is read-only, an error is generated and [code]null[/code] is returned.
 				[b]Note:[/b] If the array is not a heap, an error is generated as soon as an element comes out in the wrong order, only in the editor and in debug builds. Call [method sort] once before the first [method heap_pop].
 			</description>

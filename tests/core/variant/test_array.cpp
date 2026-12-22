@@ -1618,12 +1618,31 @@ TEST_CASE("[Array] A compare function cannot change the array") {
 
 	const Callable assign = callable_mp_static(&_smaller_and_assign);
 	array.heap_push_custom(1, assign);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
 	CHECK_EQ(array, Array({ 1, 2, 4, 3 }));
 	CHECK_EQ(array.heap_pop_custom(assign), Variant(1));
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
 	CHECK_EQ(array, Array({ 2, 3, 4 }));
 	CHECK_EQ(array.insert_sorted_custom(5, assign), 3);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
 	CHECK_EQ(array, Array({ 2, 3, 4, 5 }));
 	changed_array = nullptr;
+
+	// Only while the function runs: afterwards `assign()` works again, also after an error.
+	array.assign(Array({ 1, 2 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 1, 2 }));
+	array.heap_push_custom(0, Callable());
+	CHECK_NE(errors.take(), "");
+	array.assign(Array({ 3, 4 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 3, 4 }));
+
+	// On any other read-only array `assign()` stays as it always was.
+	array.make_read_only();
+	array.assign(Array({ 5, 6 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 5, 6 }));
 }
 
 TEST_CASE("[Array] A compare function replaces the variables of the call") {
