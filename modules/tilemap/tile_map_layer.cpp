@@ -3168,9 +3168,28 @@ void TileMapLayer::convert_cell_coordinates(TileSet::TileLayout p_from_layout, b
 		const Vector2i coords = cell;
 		cells.push_back({ tile_set->convert_map_coords_from_system(coords, p_from_layout, from_system), get_cell_source_id(coords), get_cell_atlas_coords(coords), get_cell_alternative_tile(coords) });
 	}
+
+	Dictionary exits;
+	if (shared_cells.is_valid()) {
+		// Check everything first: shared cells only take coordinates of 16 bits, and a part of the map must not get lost.
+		const Rect2i range(INT16_MIN, INT16_MIN, UINT16_MAX + 1, UINT16_MAX + 1);
+		for (const Cell &cell : cells) {
+			ERR_FAIL_COND_MSG(!range.has_point(cell.coords), vformat("Cannot convert the shared cells: a cell would move to %s, but the coordinates must be between %d and %d.", cell.coords, INT16_MIN, INT16_MAX));
+		}
+		// An exit moves with its cell and keeps its mask.
+		for (const KeyValue<Variant, Variant> &E : shared_cells->get_path_graph_neighbors()) {
+			const Vector2i coords = tile_set->convert_map_coords_from_system(E.key, p_from_layout, from_system);
+			ERR_FAIL_COND_MSG(!range.has_point(coords), vformat("Cannot convert the shared cells: an exit would move to %s, but the coordinates must be between %d and %d.", coords, INT16_MIN, INT16_MAX));
+			exits[coords] = E.value;
+		}
+	}
+
 	clear();
 	for (const Cell &cell : cells) {
 		set_cell(cell.coords, cell.source_id, cell.atlas_coords, cell.alternative_tile);
+	}
+	if (shared_cells.is_valid()) {
+		shared_cells->set_path_graph_neighbors(exits);
 	}
 }
 

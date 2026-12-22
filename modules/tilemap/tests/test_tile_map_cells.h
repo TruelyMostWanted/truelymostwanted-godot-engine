@@ -823,4 +823,91 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-5: own cells and exits of an inherited 
 	}
 }
 
+TEST_CASE("[SceneTree][TileMapCells] REQ-18: one conversion moves shared cells and exits once") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	const TileMapLayer *shadow = get_layer(level, "WallShadow");
+	const Ref<TileMapCells> cells = walls->get_shared_cells();
+	const Ref<TileSet> tile_set = make_tile_set();
+	for (const String &name : { String("WallShadow"), String("Walls") }) {
+		get_layer(level, name)->set_tile_set(tile_set);
+	}
+	cells->set_cell(Vector2i(2, 5), 3, Vector2i(4, 6), 7);
+	Dictionary exits = make_exits(Vector2i(1, 0), 11);
+	exits[Vector2i(2, 5)] = 6;
+	cells->set_path_graph_neighbors(exits);
+	const Vector2 wall_position = tile_set->map_to_local(Vector2i(1, 0));
+	const Vector2 other_position = tile_set->map_to_local(Vector2i(2, 5));
+
+	// X and Y change places, then X counts the other way: (x, y) becomes (-y, x).
+	tile_set->set_swap_x_and_y_axis(true);
+	tile_set->set_flip_x(true);
+	walls->convert_cell_coordinates(tile_set->get_tile_layout());
+
+	Dictionary converted_exits = make_exits(Vector2i(0, 1), 11);
+	converted_exits[Vector2i(-5, 2)] = 6;
+	CHECK(cells->get_path_graph_neighbors() == converted_exits);
+	CHECK(walls->get_shared_cells() == cells);
+	CHECK(shadow->get_shared_cells() == cells);
+	for (const TileMapLayer *layer : { (const TileMapLayer *)walls, shadow }) {
+		CHECK(layer->get_used_cells().size() == 3);
+		CHECK(layer->get_cell_atlas_coords(Vector2i(0, 0)) == WALL);
+		CHECK(layer->get_cell_atlas_coords(Vector2i(0, 1)) == WALL);
+		CHECK(layer->get_cell_source_id(Vector2i(-5, 2)) == 3);
+		CHECK(layer->get_cell_atlas_coords(Vector2i(-5, 2)) == Vector2i(4, 6));
+		CHECK(layer->get_cell_alternative_tile(Vector2i(-5, 2)) == 7);
+	}
+
+	// The map keeps its look.
+	CHECK(tile_set->map_to_local(Vector2i(0, 1)).is_equal_approx(wall_position));
+	CHECK(tile_set->map_to_local(Vector2i(-5, 2)).is_equal_approx(other_position));
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] REQ-18: a conversion that leaves the range changes nothing") {
+	Node2D *level = make_level();
+	TileMapLayer *walls = get_layer(level, "Walls");
+	const TileMapLayer *shadow = get_layer(level, "WallShadow");
+	const Ref<TileMapCells> cells = walls->get_shared_cells();
+	const Ref<TileSet> tile_set = make_tile_set();
+	walls->set_tile_set(tile_set);
+	tile_set->set_flip_x(true); // -32768 would become 32768.
+	ErrorDetector errors;
+
+	// A cell.
+	cells->set_cell(Vector2i(-32768, 0), 0, WALL);
+	const Vector<uint8_t> data = cells->get_tile_map_data_as_array();
+	ERR_PRINT_OFF;
+	walls->convert_cell_coordinates(tile_set->get_tile_layout());
+	ERR_PRINT_ON;
+	CHECK(errors.has_error);
+	CHECK(cells->get_tile_map_data_as_array() == data);
+	CHECK(cells->get_path_graph_neighbors() == make_exits(Vector2i(1, 0), 11));
+	CHECK(shadow->get_used_cells().size() == 3);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(1, 0)) == WALL);
+
+	// An exit whose cell was removed.
+	cells->erase_cell(Vector2i(-32768, 0));
+	Dictionary exits = make_exits(Vector2i(1, 0), 11);
+	exits[Vector2i(-32768, 0)] = 3;
+	cells->set_path_graph_neighbors(exits);
+	errors.clear();
+	ERR_PRINT_OFF;
+	walls->convert_cell_coordinates(tile_set->get_tile_layout());
+	ERR_PRINT_ON;
+	CHECK(errors.has_error);
+	CHECK(cells->get_tile_map_data_as_array() == make_wall_data());
+	CHECK(cells->get_path_graph_neighbors() == exits);
+
+	// Without them the same conversion works.
+	cells->set_path_graph_neighbors(make_exits(Vector2i(1, 0), 11));
+	errors.clear();
+	walls->convert_cell_coordinates(tile_set->get_tile_layout());
+	CHECK_FALSE(errors.has_error);
+	CHECK(shadow->get_cell_atlas_coords(Vector2i(-1, 0)) == WALL);
+	CHECK(shadow->get_cell_source_id(Vector2i(1, 0)) == -1);
+	CHECK(cells->get_path_graph_neighbors() == make_exits(Vector2i(-1, 0), 11));
+	memdelete(level);
+}
+
 } // namespace TestTileMapCells
