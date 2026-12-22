@@ -53,8 +53,8 @@ static Vector<uint8_t> make_wall_data() {
 	return Vector<uint8_t>{ 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
 }
 
-static TypedDictionary<Vector2i, int> make_exits(const Vector2i &p_coords, int p_mask) {
-	TypedDictionary<Vector2i, int> exits;
+static Dictionary make_exits(const Vector2i &p_coords, int p_mask) {
+	Dictionary exits;
 	exits[p_coords] = p_mask;
 	return exits;
 }
@@ -122,7 +122,7 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-21: cells are created in code without a
 
 TEST_CASE("[SceneTree][TileMapCells] REQ-21: painted exits stay when cells are removed") {
 	const Ref<TileMapCells> cells = make_walls();
-	const TypedDictionary<Vector2i, int> exits = make_exits(Vector2i(1, 0), 11);
+	const Dictionary exits = make_exits(Vector2i(1, 0), 11);
 
 	cells->erase_cell(Vector2i(1, 0));
 	CHECK(cells->get_path_graph_neighbors() == exits);
@@ -136,12 +136,12 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-21: painted exits stay when cells are r
 	CHECK(cells->get_path_graph_neighbors() == exits);
 
 	// The getter returns a copy.
-	TypedDictionary<Vector2i, int> copy = cells->get_path_graph_neighbors();
+	Dictionary copy = cells->get_path_graph_neighbors();
 	copy[Vector2i(0, 0)] = 255;
 	CHECK(cells->get_path_graph_neighbors() == exits);
 	cells->set_path_graph_neighbors(copy);
 	CHECK(cells->get_path_graph_neighbors() == copy);
-	cells->set_path_graph_neighbors(TypedDictionary<Vector2i, int>());
+	cells->set_path_graph_neighbors(Dictionary());
 	CHECK(cells->get_path_graph_neighbors().is_empty());
 }
 
@@ -321,7 +321,7 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-17: broken data changes nothing") {
 	}
 
 	// One wrong entry refuses the whole dictionary.
-	TypedDictionary<Vector2i, int> exits = make_exits(Vector2i(0, 0), 3);
+	Dictionary exits = make_exits(Vector2i(0, 0), 3);
 	exits[Vector2i(1, 0)] = 256;
 	errors.clear();
 	cells->set_path_graph_neighbors(exits);
@@ -333,6 +333,20 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-17: broken data changes nothing") {
 	errors.clear();
 	cells->set_path_graph_neighbors(make_exits(Vector2i(40000, 0), 3));
 	CHECK(errors.has_error);
+
+	// So does a key that is no Vector2i or a value that is no int, also next to a good entry.
+	Dictionary wrong_key;
+	wrong_key["a"] = 1;
+	Dictionary wrong_value;
+	wrong_value[Vector2i(0, 0)] = "x";
+	Dictionary second_wrong = make_exits(Vector2i(0, 0), 3);
+	second_wrong[Vector2(1, 0)] = 3;
+	for (const Dictionary &value : { wrong_key, wrong_value, second_wrong }) {
+		errors.clear();
+		cells->set_path_graph_neighbors(value);
+		CHECK(errors.has_error);
+		CHECK(cells->get_path_graph_neighbors() == make_exits(Vector2i(1, 0), 11));
+	}
 	ERR_PRINT_ON;
 
 	check_walls(cells);

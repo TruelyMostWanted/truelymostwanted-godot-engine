@@ -33,7 +33,6 @@
 #include "tile_set.h"
 
 #include "core/templates/safe_refcount.h"
-#include "core/variant/typed_dictionary.h"
 
 class TileMapCells : public Resource {
 	GDCLASS(TileMapCells, Resource);
@@ -62,8 +61,8 @@ public:
 	void set_tile_map_data_from_array(const Vector<uint8_t> &p_data);
 	Vector<uint8_t> get_tile_map_data_as_array() const;
 
-	void set_path_graph_neighbors(const TypedDictionary<Vector2i, int> &p_value);
-	TypedDictionary<Vector2i, int> get_path_graph_neighbors() const;
+	void set_path_graph_neighbors(const Dictionary &p_value);
+	Dictionary get_path_graph_neighbors() const;
 
 	TileMapCells();
 };

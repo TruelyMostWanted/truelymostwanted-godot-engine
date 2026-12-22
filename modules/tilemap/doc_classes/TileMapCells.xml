@@ -89,8 +89,8 @@
 		</method>
 	</methods>
 	<members>
-		<member name="path_graph_neighbors" type="Dictionary[Vector2i, int]" setter="set_path_graph_neighbors" getter="get_path_graph_neighbors" default="{}">
-			The painted exits for pathfinding: cell to a mask of [enum TileMapPathGraph.Neighbors]. A cell that is not in it uses the exits of its tile. A mask outside [code]0[/code] to [code]255[/code] or a cell out of range changes nothing, with an error.
+		<member name="path_graph_neighbors" type="Dictionary" setter="set_path_graph_neighbors" getter="get_path_graph_neighbors" default="{}">
+			The painted exits for pathfinding: cell ([Vector2i]) to a mask ([int]) of [enum TileMapPathGraph.Neighbors]. A cell that is not in it uses the exits of its tile. A key that is not a [Vector2i], a value that is not an [int], a mask outside [code]0[/code] to [code]255[/code] or a cell out of range changes nothing, with an error.
 			[b]Note:[/b] The returned dictionary is a copy. Assign it again after a change.
 		</member>
 		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="true" />

@@ -197,10 +197,12 @@ Vector<uint8_t> TileMapCells::get_tile_map_data_as_array() const {
 	return data;
 }
 
-void TileMapCells::set_path_graph_neighbors(const TypedDictionary<Vector2i, int> &p_value) {
+void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 	// Check everything first, so that a broken dictionary changes nothing.
 	HashMap<Vector2i, uint8_t> neighbors;
 	for (const KeyValue<Variant, Variant> &E : p_value) {
+		ERR_FAIL_COND_MSG(E.key.get_type() != Variant::VECTOR2I, vformat("Cannot set the exits of the cells: the key %s must be a Vector2i, not %s.", E.key, Variant::get_type_name(E.key.get_type())));
+		ERR_FAIL_COND_MSG(E.value.get_type() != Variant::INT, vformat("Cannot set the exits of the cell at %s: the mask must be an int, not %s.", E.key, Variant::get_type_name(E.value.get_type())));
 		const Vector2i coords = E.key;
 		const int64_t mask = E.value;
 		ERR_FAIL_COND_MSG(!_is_in_range(coords), vformat("Cannot set the exits of the cell at %s: the coordinates must be between %d and %d.", coords, INT16_MIN, INT16_MAX));
@@ -215,8 +217,8 @@ void TileMapCells::set_path_graph_neighbors(const TypedDictionary<Vector2i, int>
 	_queue_changed();
 }
 
-TypedDictionary<Vector2i, int> TileMapCells::get_path_graph_neighbors() const {
-	TypedDictionary<Vector2i, int> value;
+Dictionary TileMapCells::get_path_graph_neighbors() const {
+	Dictionary value;
 	for (const KeyValue<Vector2i, uint8_t> &E : path_graph_neighbors) {
 		value[E.key] = E.value;
 	}
@@ -240,7 +242,7 @@ void TileMapCells::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_path_graph_neighbors"), &TileMapCells::get_path_graph_neighbors);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "tile_map_data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_tile_map_data_from_array", "get_tile_map_data_as_array");
-	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "path_graph_neighbors", PROPERTY_HINT_DICTIONARY_TYPE, "Vector2i;int", PROPERTY_USAGE_NO_EDITOR), "set_path_graph_neighbors", "get_path_graph_neighbors");
+	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "path_graph_neighbors", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_path_graph_neighbors", "get_path_graph_neighbors");
 }
 
 TileMapCells::TileMapCells() {
