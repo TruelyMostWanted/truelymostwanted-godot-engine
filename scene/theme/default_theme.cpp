@@ -1042,6 +1042,14 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(32 * scale));
 
+	// TimeSpanPickerButton (fork, #2109). Looks like an OptionButton.
+
+	theme->set_stylebox(CoreStringName(normal), "TimeSpanPickerButton", sb_optbutton_normal);
+	theme->set_stylebox(SceneStringName(hover), "TimeSpanPickerButton", sb_optbutton_hover);
+	theme->set_stylebox(SceneStringName(pressed), "TimeSpanPickerButton", sb_optbutton_pressed);
+	theme->set_stylebox("disabled", "TimeSpanPickerButton", sb_optbutton_disabled);
+	theme->set_icon("icon", "TimeSpanPickerButton", icons["option_button_arrow"]);
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));

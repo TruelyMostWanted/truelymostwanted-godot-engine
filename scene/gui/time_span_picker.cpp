@@ -32,10 +32,14 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/scroll_container.h"
+#include "scene/main/scene_tree.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/accessibility_server.h"
+#include "servers/display/display_server.h"
 
 uint64_t TimeSpanPicker::_get_magnitude(const TimeSpan &p_value) {
 	const uint64_t bits = uint64_t(p_value.total_microseconds);
@@ -464,4 +468,349 @@ TimeSpanPicker::TimeSpanPicker() {
 
 	_update_max_numbers();
 	_update_fields();
+}
+
+/////////////////
+
+void TimeSpanPickerButton::_write_value(const TimeSpan &p_value) {
+	value = p_value;
+	set_text(value.to_text());
+}
+
+void TimeSpanPickerButton::_create_popup() {
+	if (popup) {
+		return;
+	}
+	popup = memnew(PopupPanel);
+	popup->set_name("Popup");
+	scroll = memnew(ScrollContainer);
+	scroll->set_name("Scroll");
+	scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED); // See _update_scroll().
+	scroll->set_follow_focus(true);
+	popup->add_child(scroll);
+	picker = memnew(TimeSpanPicker);
+	picker->set_name("Picker");
+	picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	picker->set_instant_keys(true);
+	picker->set_accept_callback(callable_mp((Window *)popup, &Window::hide));
+	_update_picker();
+	scroll->add_child(picker);
+	add_child(popup, false, INTERNAL_MODE_FRONT); // Not copied by duplicate().
+
+	picker->connect(SceneStringName(value_changed), callable_mp(this, &TimeSpanPickerButton::_picker_value_changed));
+	picker->connect(SceneStringName(minimum_size_changed), callable_mp(this, &TimeSpanPickerButton::_picker_resized));
+	popup->connect("about_to_popup", callable_mp(this, &TimeSpanPickerButton::_about_to_popup));
+	popup->connect(SceneStringName(window_input), callable_mp(this, &TimeSpanPickerButton::_popup_input));
+	popup->connect("popup_hide", callable_mp(this, &TimeSpanPickerButton::_popup_hidden));
+	popup->connect("tree_exiting", callable_mp(this, &TimeSpanPickerButton::_popup_hidden));
+}
+
+// The limits first, so a long duration is not cut.
+void TimeSpanPickerButton::_update_picker() {
+	picker->set_min_value(min_value);
+	picker->set_max_value(max_value);
+	picker->set_value(value);
+	picker->set_days_visible(days_visible);
+	picker->set_hours_visible(hours_visible);
+	picker->set_minutes_visible(minutes_visible);
+	picker->set_seconds_visible(seconds_visible);
+	picker->set_milliseconds_visible(milliseconds_visible);
+}
+
+// The popup is as wide as the picker. Only if the window is narrower, the fields scroll.
+void TimeSpanPickerButton::_update_scroll() {
+	const float window_width = popup->get_usable_parent_rect().size.width / popup->get_content_scale_factor();
+	const float available = Math::floor(window_width - popup->get_theme_stylebox(SceneStringName(panel))->get_minimum_size().width);
+	const bool narrow = available > 0 && picker->get_combined_minimum_size().width > available;
+	scroll->set_horizontal_scroll_mode(narrow ? ScrollContainer::SCROLL_MODE_SHOW_ALWAYS : ScrollContainer::SCROLL_MODE_DISABLED);
+	scroll->set_custom_minimum_size(Size2(narrow ? available : 0, 0));
+}
+
+Rect2i TimeSpanPickerButton::_get_popup_rect() const {
+	const float scale = popup->get_content_scale_factor();
+	const Size2 contents = popup->get_contents_minimum_size() * scale;
+	const Size2 size = (scroll->get_combined_minimum_size() + popup->get_theme_stylebox(SceneStringName(panel))->get_minimum_size()) * scale;
+	Point2 position = get_screen_position() + Point2((get_size().width - size.width) / 2, popup_above ? -size.height : get_size().height);
+	const Rect2 usable_rect = popup->get_usable_parent_rect();
+	if (usable_rect.has_area() && (popup->is_embedded() || !DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_SELF_FITTING_WINDOWS))) {
+		position = position.min(usable_rect.get_end() - size).max(usable_rect.position);
+	}
+	return Rect2i(position - (contents - size) / 2, contents); // An open popup is larger by its shadow.
+}
+
+void TimeSpanPickerButton::_about_to_popup() {
+	if (popup_open) {
+		return;
+	}
+	popup_open = true;
+	canceled = false;
+	old_value = value;
+	_update_picker();
+	if (!get_tree()->get_root()->is_embedding_subwindows()) {
+		get_viewport()->set_disable_input(true);
+	}
+	set_pressed(true);
+}
+
+// Comes before the fields get the event. The popup closes itself, one call later.
+void TimeSpanPickerButton::_popup_input(const Ref<InputEvent> &p_event) {
+	if (popup_open && popup->get_flag(Window::FLAG_POPUP) && p_event->is_action_pressed("ui_cancel", false, true)) {
+		canceled = true;
+	}
+}
+
+// The signals come last and in this order, a script may change everything in them.
+void TimeSpanPickerButton::_popup_hidden() {
+	if (!popup_open) {
+		return;
+	}
+	Control *focused = popup->gui_get_focus_owner();
+	if (focused) {
+		focused->release_focus(); // A half typed number counts too, and has to come before `popup_closed`.
+	}
+	popup_open = false;
+	if (!get_tree()->get_root()->is_embedding_subwindows()) {
+		get_viewport()->set_disable_input(false);
+	}
+	set_pressed(false);
+	if (canceled) {
+		canceled = false;
+		const TimeSpan new_value = value;
+		set_value(old_value);
+		picker->set_value(value); // The picker may have a number that this button has ignored.
+		if (value != new_value) {
+			emit_signal(SceneStringName(value_changed), value);
+		}
+	}
+	emit_signal(SNAME("popup_closed"));
+}
+
+// For example, the line with the limit has appeared.
+void TimeSpanPickerButton::_picker_resized() {
+	if (!popup_open || !popup->is_visible()) {
+		return;
+	}
+	_update_scroll();
+	const Rect2i rect = _get_popup_rect();
+	popup->set_size(rect.size);
+	popup->set_position(rect.position);
+}
+
+void TimeSpanPickerButton::_picker_value_changed(const TimeSpan &p_value) {
+	if (canceled) {
+		return;
+	}
+	_write_value(p_value);
+	emit_signal(SceneStringName(value_changed), value);
+}
+
+void TimeSpanPickerButton::pressed() {
+	_create_popup();
+	if (popup_was_open) {
+		popup_was_open = false;
+		set_pressed(popup->is_visible());
+		return;
+	}
+
+	_update_picker();
+	_update_scroll();
+	// Below the button. Above it only if there is no room below and more room above.
+	const float viewport_height = get_viewport_rect().size.height;
+	const float top = get_global_position().y;
+	const float bottom = top + get_size().height;
+	popup_above = false;
+	popup_above = bottom + _get_popup_rect().size.height > viewport_height && top + bottom > viewport_height;
+	popup->popup(_get_popup_rect());
+	picker->focus_first_field();
+}
+
+void TimeSpanPickerButton::gui_input(const Ref<InputEvent> &p_event) {
+	ERR_FAIL_COND(p_event.is_null());
+
+	const Ref<InputEventMouseButton> mouse_button = p_event;
+	const Ref<InputEventScreenTouch> touch = p_event;
+	const bool ui_accept = p_event->is_action("ui_accept", true) && !p_event->is_echo();
+	if (p_event->is_pressed() && (mouse_button.is_valid() || touch.is_valid() || ui_accept)) {
+		popup_was_open = popup && popup->is_visible();
+	}
+
+	Button::gui_input(p_event);
+}
+
+void TimeSpanPickerButton::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
+			RID ae = get_accessibility_element();
+			ERR_FAIL_COND(ae.is_null());
+
+			AccessibilityServer::get_singleton()->update_set_popup_type(ae, AccessibilityServerEnums::AccessibilityPopupType::POPUP_DIALOG);
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (is_visible_in_tree()) {
+				break;
+			}
+			[[fallthrough]];
+		}
+		case NOTIFICATION_EXIT_TREE: // Else the popup would come back with the button.
+		case NOTIFICATION_WM_CLOSE_REQUEST: {
+			if (popup) {
+				popup->hide();
+			}
+		} break;
+	}
+}
+
+void TimeSpanPickerButton::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "text") {
+		p_property.usage = PROPERTY_USAGE_NONE; // Written by the button itself.
+	}
+}
+
+void TimeSpanPickerButton::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_value", "value"), &TimeSpanPickerButton::set_value);
+	ClassDB::bind_method(D_METHOD("get_value"), &TimeSpanPickerButton::get_value);
+	ClassDB::bind_method(D_METHOD("set_min_value", "min_value"), &TimeSpanPickerButton::set_min_value);
+	ClassDB::bind_method(D_METHOD("get_min_value"), &TimeSpanPickerButton::get_min_value);
+	ClassDB::bind_method(D_METHOD("set_max_value", "max_value"), &TimeSpanPickerButton::set_max_value);
+	ClassDB::bind_method(D_METHOD("get_max_value"), &TimeSpanPickerButton::get_max_value);
+	ClassDB::bind_method(D_METHOD("set_days_visible", "visible"), &TimeSpanPickerButton::set_days_visible);
+	ClassDB::bind_method(D_METHOD("are_days_visible"), &TimeSpanPickerButton::are_days_visible);
+	ClassDB::bind_method(D_METHOD("set_hours_visible", "visible"), &TimeSpanPickerButton::set_hours_visible);
+	ClassDB::bind_method(D_METHOD("are_hours_visible"), &TimeSpanPickerButton::are_hours_visible);
+	ClassDB::bind_method(D_METHOD("set_minutes_visible", "visible"), &TimeSpanPickerButton::set_minutes_visible);
+	ClassDB::bind_method(D_METHOD("are_minutes_visible"), &TimeSpanPickerButton::are_minutes_visible);
+	ClassDB::bind_method(D_METHOD("set_seconds_visible", "visible"), &TimeSpanPickerButton::set_seconds_visible);
+	ClassDB::bind_method(D_METHOD("are_seconds_visible"), &TimeSpanPickerButton::are_seconds_visible);
+	ClassDB::bind_method(D_METHOD("set_milliseconds_visible", "visible"), &TimeSpanPickerButton::set_milliseconds_visible);
+	ClassDB::bind_method(D_METHOD("are_milliseconds_visible"), &TimeSpanPickerButton::are_milliseconds_visible);
+
+	ClassDB::bind_method(D_METHOD("get_picker"), &TimeSpanPickerButton::get_picker);
+	ClassDB::bind_method(D_METHOD("get_popup"), &TimeSpanPickerButton::get_popup);
+
+	// Scenes load in this order: the limits first, so a long duration is not cut.
+	ADD_PROPERTY(PropertyInfo(Variant::TIME_SPAN, "min_value"), "set_min_value", "get_min_value");
+	ADD_PROPERTY(PropertyInfo(Variant::TIME_SPAN, "max_value"), "set_max_value", "get_max_value");
+	ADD_PROPERTY(PropertyInfo(Variant::TIME_SPAN, "value"), "set_value", "get_value");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "days_visible"), "set_days_visible", "are_days_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "hours_visible"), "set_hours_visible", "are_hours_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "minutes_visible"), "set_minutes_visible", "are_minutes_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "seconds_visible"), "set_seconds_visible", "are_seconds_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "milliseconds_visible"), "set_milliseconds_visible", "are_milliseconds_visible");
+
+	ADD_SIGNAL(MethodInfo("value_changed", PropertyInfo(Variant::TIME_SPAN, "value")));
+	ADD_SIGNAL(MethodInfo("popup_closed"));
+}
+
+void TimeSpanPickerButton::set_value(const TimeSpan &p_value) {
+	const TimeSpan new_value = CLAMP(p_value, min_value, max_value);
+	if (value == new_value) {
+		return; // A text of the user stays.
+	}
+	_write_value(new_value);
+	if (picker) {
+		picker->set_value(value);
+	}
+}
+
+TimeSpan TimeSpanPickerButton::get_value() const {
+	return value;
+}
+
+void TimeSpanPickerButton::set_min_value(const TimeSpan &p_min_value) {
+	min_value = p_min_value;
+	max_value = MAX(max_value, min_value);
+	if (picker) {
+		picker->set_min_value(min_value);
+	}
+	set_value(value);
+}
+
+TimeSpan TimeSpanPickerButton::get_min_value() const {
+	return min_value;
+}
+
+void TimeSpanPickerButton::set_max_value(const TimeSpan &p_max_value) {
+	max_value = MAX(p_max_value, min_value);
+	if (picker) {
+		picker->set_max_value(max_value);
+	}
+	set_value(value);
+}
+
+TimeSpan TimeSpanPickerButton::get_max_value() const {
+	return max_value;
+}
+
+void TimeSpanPickerButton::set_days_visible(bool p_visible) {
+	days_visible = p_visible;
+	if (picker) {
+		picker->set_days_visible(days_visible);
+	}
+}
+
+bool TimeSpanPickerButton::are_days_visible() const {
+	return days_visible;
+}
+
+void TimeSpanPickerButton::set_hours_visible(bool p_visible) {
+	hours_visible = p_visible;
+	if (picker) {
+		picker->set_hours_visible(hours_visible);
+	}
+}
+
+bool TimeSpanPickerButton::are_hours_visible() const {
+	return hours_visible;
+}
+
+void TimeSpanPickerButton::set_minutes_visible(bool p_visible) {
+	minutes_visible = p_visible;
+	if (picker) {
+		picker->set_minutes_visible(minutes_visible);
+	}
+}
+
+bool TimeSpanPickerButton::are_minutes_visible() const {
+	return minutes_visible;
+}
+
+void TimeSpanPickerButton::set_seconds_visible(bool p_visible) {
+	seconds_visible = p_visible;
+	if (picker) {
+		picker->set_seconds_visible(seconds_visible);
+	}
+}
+
+bool TimeSpanPickerButton::are_seconds_visible() const {
+	return seconds_visible;
+}
+
+void TimeSpanPickerButton::set_milliseconds_visible(bool p_visible) {
+	milliseconds_visible = p_visible;
+	if (picker) {
+		picker->set_milliseconds_visible(milliseconds_visible);
+	}
+}
+
+bool TimeSpanPickerButton::are_milliseconds_visible() const {
+	return milliseconds_visible;
+}
+
+TimeSpanPicker *TimeSpanPickerButton::get_picker() {
+	_create_popup();
+	return picker;
+}
+
+PopupPanel *TimeSpanPickerButton::get_popup() {
+	_create_popup();
+	return popup;
+}
+
+TimeSpanPickerButton::TimeSpanPickerButton() {
+	set_toggle_mode(true);
+	set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	set_icon_alignment(HORIZONTAL_ALIGNMENT_RIGHT); // The arrow, `icon` of the default theme.
+	_write_value(value);
 }

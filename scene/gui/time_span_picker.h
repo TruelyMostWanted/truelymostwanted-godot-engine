@@ -31,10 +31,12 @@
 #pragma once
 
 #include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
 
-class Button;
 class Label;
 class PickerNumberField;
+class PopupPanel;
+class ScrollContainer;
 
 // Lets the player set a duration with one number field per unit, within limits (#2103).
 // The fields show the size of the duration, its sign is kept apart. One function splits it into the numbers of the
@@ -141,4 +143,72 @@ public:
 	PackedStringArray get_configuration_warnings() const override;
 
 	TimeSpanPicker();
+};
+
+// Shows a duration as text and opens a TimeSpanPicker in a popup (#2109). It holds the duration, the limits and the
+// visible fields itself: the popup and its picker are created when they are needed for the first time.
+class TimeSpanPickerButton : public Button {
+	GDCLASS(TimeSpanPickerButton, Button);
+
+	PopupPanel *popup = nullptr;
+	ScrollContainer *scroll = nullptr;
+	TimeSpanPicker *picker = nullptr;
+
+	TimeSpan value;
+	TimeSpan min_value;
+	TimeSpan max_value = TimeSpan(999, 23, 59, 59, 999);
+	bool days_visible = true;
+	bool hours_visible = true;
+	bool minutes_visible = true;
+	bool seconds_visible = true;
+	bool milliseconds_visible = true;
+
+	TimeSpan old_value; // From before the popup opened.
+	bool popup_open = false;
+	bool popup_above = false;
+	bool popup_was_open = false; // A click on the button closes the popup first, and must not open it again.
+	bool canceled = false;
+
+	void _write_value(const TimeSpan &p_value);
+	void _create_popup();
+	void _update_picker();
+	void _update_scroll();
+	Rect2i _get_popup_rect() const;
+
+	void _about_to_popup();
+	void _popup_input(const Ref<InputEvent> &p_event);
+	void _popup_hidden();
+	void _picker_resized();
+	void _picker_value_changed(const TimeSpan &p_value);
+
+	virtual void pressed() override;
+
+protected:
+	virtual void gui_input(const Ref<InputEvent> &p_event) override;
+	void _notification(int p_what);
+	void _validate_property(PropertyInfo &p_property) const;
+	static void _bind_methods();
+
+public:
+	void set_value(const TimeSpan &p_value);
+	TimeSpan get_value() const;
+	void set_min_value(const TimeSpan &p_min_value);
+	TimeSpan get_min_value() const;
+	void set_max_value(const TimeSpan &p_max_value);
+	TimeSpan get_max_value() const;
+	void set_days_visible(bool p_visible);
+	bool are_days_visible() const;
+	void set_hours_visible(bool p_visible);
+	bool are_hours_visible() const;
+	void set_minutes_visible(bool p_visible);
+	bool are_minutes_visible() const;
+	void set_seconds_visible(bool p_visible);
+	bool are_seconds_visible() const;
+	void set_milliseconds_visible(bool p_visible);
+	bool are_milliseconds_visible() const;
+
+	TimeSpanPicker *get_picker();
+	PopupPanel *get_popup();
+
+	TimeSpanPickerButton();
 };
