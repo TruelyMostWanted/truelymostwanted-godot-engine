@@ -31,6 +31,7 @@
 #pragma once
 
 #include "scene/gui/button.h"
+#include "scene/resources/pad_config.h"
 
 // A colored button that reacts on press, also to a MIDI note, and knows how hard it was hit (#929).
 class Pad : public Button {
@@ -48,11 +49,22 @@ private:
 	int32_t midi_channel = MIDI_CHANNEL_ANY;
 	float press_velocity = 1.0f;
 	float next_velocity = 1.0f; // Strength of the MIDI hit that is about to press the pad, else 1.0.
+	Ref<PadConfig> pad_config;
+
+	void _pad_config_changed();
 
 protected:
 	static void _bind_methods();
 	virtual void input(const Ref<InputEvent> &p_event) override;
 	virtual void _press_begins() override;
+	virtual String _get_translated_text(const String &p_text) const override;
+	virtual Ref<Texture2D> _get_used_icon() const override;
+	virtual Ref<Shortcut> _get_used_shortcut() const override;
+
+	// The value of `pad_config` if it is set there, else the own one.
+	Color _get_used_color() const;
+	int _get_used_midi_note() const;
+	int _get_used_midi_channel() const;
 
 public:
 	virtual void press() override;
@@ -63,6 +75,8 @@ public:
 	int get_midi_note() const { return midi_note; }
 	void set_midi_channel(int p_midi_channel);
 	int get_midi_channel() const { return midi_channel; }
+	void set_pad_config(const Ref<PadConfig> &p_pad_config);
+	Ref<PadConfig> get_pad_config() const { return pad_config; }
 
 	float get_press_velocity() const { return press_velocity; }
 

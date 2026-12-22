@@ -37,7 +37,7 @@
 #include "servers/display/accessibility_server.h"
 
 Size2 Button::get_minimum_size() const {
-	Ref<Texture2D> _icon = icon;
+	Ref<Texture2D> _icon = _get_used_icon();
 	if (_icon.is_null() && has_theme_icon(SNAME("icon"))) {
 		_icon = theme_cache.icon;
 	}
@@ -229,7 +229,7 @@ void Button::_notification(int p_what) {
 				theme_cache.focus->draw(ci, Rect2(Point2(), size));
 			}
 
-			Ref<Texture2D> _icon = icon;
+			Ref<Texture2D> _icon = _get_used_icon();
 			if (_icon.is_null() && has_theme_icon(SNAME("icon"))) {
 				_icon = theme_cache.icon;
 			}

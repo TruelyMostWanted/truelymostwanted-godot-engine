@@ -144,10 +144,11 @@ void BaseButton::_notification(int p_what) {
 					AccessibilityServer::get_singleton()->update_add_related_radio_group(ae, btn->get_accessibility_element());
 				}
 			}
-			if (shortcut_in_tooltip && shortcut.is_valid() && shortcut->has_valid_event()) {
-				String text = atr(shortcut->get_name()) + " (" + shortcut->get_as_text() + ")";
+			const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+			if (shortcut_in_tooltip && used_shortcut.is_valid() && used_shortcut->has_valid_event()) {
+				String text = atr(used_shortcut->get_name()) + " (" + used_shortcut->get_as_text() + ")";
 				String tooltip = get_tooltip_text();
-				if (!tooltip.is_empty() && shortcut->get_name().nocasecmp_to(tooltip) != 0) {
+				if (!tooltip.is_empty() && used_shortcut->get_name().nocasecmp_to(tooltip) != 0) {
 					text += "\n" + atr(tooltip);
 				}
 				AccessibilityServer::get_singleton()->update_set_tooltip(ae, text);
@@ -504,7 +505,7 @@ bool BaseButton::is_shortcut_feedback() const {
 void BaseButton::set_shortcut(const Ref<Shortcut> &p_shortcut) {
 	if (shortcut != p_shortcut) {
 		shortcut = p_shortcut;
-		set_process_shortcut_input(shortcut.is_valid());
+		set_process_shortcut_input(_get_used_shortcut().is_valid());
 		queue_accessibility_update();
 	}
 }
@@ -537,7 +538,8 @@ void BaseButton::_start_press_feedback() {
 void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
-	if (p_event->is_pressed() && is_visible_in_tree() && !p_event->is_echo() && shortcut.is_valid() && shortcut->matches_event(p_event)) {
+	const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+	if (p_event->is_pressed() && is_visible_in_tree() && !p_event->is_echo() && used_shortcut.is_valid() && used_shortcut->matches_event(p_event)) {
 		if (is_disabled()) {
 			// Play the disabled sound here, as `press()` early returns if the button is disabled
 			// (which causes the `play_theme_sound()` call in `_pressed()` to not be called).
@@ -558,21 +560,22 @@ Control *BaseButton::make_custom_tooltip(const String &p_text) const {
 		return control;
 	}
 
-	if (!shortcut_in_tooltip || shortcut.is_null()) {
+	const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+	if (!shortcut_in_tooltip || used_shortcut.is_null()) {
 		return nullptr; // Use the default tooltip label.
 	}
 
-	bool shortcut_has_events = shortcut->has_valid_event();
-	if (!shortcut_has_events && shortcut->get_name().is_empty()) {
+	bool shortcut_has_events = used_shortcut->has_valid_event();
+	if (!shortcut_has_events && used_shortcut->get_name().is_empty()) {
 		return nullptr;
 	}
 
-	String text = atr(shortcut->get_name());
+	String text = atr(used_shortcut->get_name());
 	if (shortcut_has_events) {
-		text += " (" + shortcut->get_as_text() + ")";
+		text += " (" + used_shortcut->get_as_text() + ")";
 	}
 
-	if (!p_text.is_empty() && shortcut->get_name().nocasecmp_to(p_text) != 0) {
+	if (!p_text.is_empty() && used_shortcut->get_name().nocasecmp_to(p_text) != 0) {
 		text += "\n" + atr(p_text);
 	}
 

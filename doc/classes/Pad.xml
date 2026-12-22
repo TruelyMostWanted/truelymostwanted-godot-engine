@@ -10,6 +10,7 @@
 		- For MIDI, set [member midi_note] and call [method OS.open_midi_inputs] once when the game starts. A pad never opens MIDI itself. All pads with the note are pressed. A note that ends does nothing.
 		- A key, a gamepad button, a MIDI note or [method BaseButton.press] lights the pad for a moment, if [member BaseButton.shortcut_feedback] is on. The time is [member ProjectSettings.gui/timers/button_shortcut_feedback_highlight_time].
 		- A hidden or disabled pad does not react to keys and notes. Pages of pads can share them.
+		- If several pads share a look, or the same pad is on several boards, set [member pad_config]. Without it, a pad uses its own values.
 		[codeblocks]
 		[gdscript]
 		class_name LightPad
@@ -60,13 +61,18 @@
 	<members>
 		<member name="action_mode" type="int" setter="set_action_mode" getter="get_action_mode" overrides="BaseButton" enum="BaseButton.ActionMode" default="0" />
 		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0.45, 0.45, 0.5, 1)">
-			The color of the pad.
+			The color of the pad. A color in [member pad_config] counts instead of this one.
 		</member>
 		<member name="midi_channel" type="int" setter="set_midi_channel" getter="get_midi_channel" default="-1">
-			The channel of the note, from [code]0[/code] to [code]15[/code], or [constant MIDI_CHANNEL_ANY]. Most devices count from 1, so their channel 10 is [code]9[/code] here. Any other number gives an error and the old value stays.
+			The channel of the note, from [code]0[/code] to [code]15[/code], or [constant MIDI_CHANNEL_ANY]. Most devices count from 1, so their channel 10 is [code]9[/code] here. A channel in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
 		</member>
 		<member name="midi_note" type="int" setter="set_midi_note" getter="get_midi_note" default="-1">
-			The MIDI note that presses the pad, from [code]0[/code] to [code]127[/code], or [constant MIDI_NOTE_NONE]. [code]60[/code] is C4, some devices call the same note C3. Any other number gives an error and the old value stays.
+			The MIDI note that presses the pad, from [code]0[/code] to [code]127[/code], or [constant MIDI_NOTE_NONE]. [code]60[/code] is C4, some devices call the same note C3. A note in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
+		</member>
+		<member name="pad_config" type="PadConfig" setter="set_pad_config" getter="get_pad_config">
+			An optional file with text, icon, color, shortcut, MIDI note and MIDI channel. Several pads can share it. A change in the file shows at once on all of them, also in the editor.
+			A value that is set in the file counts instead of the value of the pad. What is empty in the file comes from the pad. The file never changes the own values: [member Button.text], [member Button.icon], [member BaseButton.shortcut], [member color], [member midi_note] and [member midi_channel] always return them, and only they are saved in the scene. A value that a script sets while the file has one is stored and counts as soon as the file has none. To read what the file says, ask the file, such as [code]pad.pad_config.text[/code].
+			A new file does not press or release the pad. A file without any value changes nothing.
 		</member>
 	</members>
 	<constants>
