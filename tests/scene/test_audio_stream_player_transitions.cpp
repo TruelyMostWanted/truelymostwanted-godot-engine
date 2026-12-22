@@ -961,7 +961,7 @@ static const char *BOSS = "res://audio_stream_player_transitions/boss.wav";
 
 static Ref<AudioStreamWAV> make_song(const String &p_path) {
 	Ref<AudioStreamWAV> song = make_wav(60.0);
-	song->set_path(p_path);
+	song->set_path(p_path, true); // The audio server can still hold the song of the subcase before.
 	return song;
 }
 
@@ -1125,6 +1125,48 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the old stream of a rule
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: turned around, a rule from a stream to itself is not used (REQ-11, REQ-28)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamTransitions> own = make_list(8.0f);
+	add_rule(own, CALM, CALM, 2.0f);
+	double expected = 0.0;
+	SUBCASE("The next closest rule counts") {
+		add_rule(own, "", CALM, 4.0f);
+		expected = 0.5 + 0.5 * 0.5 / 4.0;
+	}
+	SUBCASE("Without another rule the general transition counts") {
+		expected = 0.5 + 0.5 * 0.5 / 8.0;
+	}
+	ProjectListSetting setting("");
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+	player->set_transitions(own);
+	player->play();
+	const Ref<AudioStreamPlayback> calm_playback = player->get_stream_playback();
+
+	// The calm music fades out while the fight music waits.
+	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_FADE_OUT_IN));
+	frame(0.5);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+	player->transition_to(calm);
+	frame(0.5);
+	CHECK(player->get_stream_playback() == calm_playback);
+	CHECK(player->get_fade_gain() == doctest::Approx(expected));
+
+	// It fades out to silence.
+	player->play();
+	const Ref<AudioStreamPlayback> again = player->get_stream_playback();
+	player->fade_out(1.0f);
+	frame(0.5);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+	player->transition_to(calm);
+	frame(0.5);
+	CHECK(player->get_stream_playback() == again);
+	CHECK(player->get_fade_gain() == doctest::Approx(expected));
+
+	memdelete(player);
+}
+
 #ifdef MODULE_INTERACTIVE_MUSIC_ENABLED
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a playlist counts with its file and its track (REQ-28)") {
 	const String playlist_path = "res://audio_stream_player_transitions/playlist.tres";
@@ -1133,7 +1175,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a playlist counts with i
 	const Ref<AudioStreamWAV> boss = make_song(BOSS);
 	Ref<AudioStreamPlaylist> playlist;
 	playlist.instantiate();
-	playlist->set_path(playlist_path);
+	playlist->set_path(playlist_path, true);
 	playlist->add_stream(calm);
 	playlist->add_stream(boss);
 	const Ref<AudioStreamTransitions> own = make_list();
@@ -1219,7 +1261,8 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 	const Ref<AudioStreamWAV> calm = make_song(CALM);
 	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
 	String path;
-	bool loader_has_errors = false; // The loader names the broken line first.
+	// Decided: for a broken file the errors of the loader stay, because they name the broken place. Ours comes once.
+	bool loader_has_errors = false;
 
 	SUBCASE("Missing") {
 		path = "res://audio_stream_player_transitions/missing.tres";

@@ -106,6 +106,9 @@ Ref<AudioStreamTransitionRule> AudioStreamTransitions::find_closest_rule(const R
 		const String from_path = rule->get_from_path();
 		const String to_path = rule->get_to_path();
 		const int closeness = (from_path.is_empty() ? 0 : 2) + (to_path.is_empty() ? 0 : 1);
+		if (closeness == 3 && from == to) {
+			continue; // From a stream to itself: never used, so that the next closest rule counts.
+		}
 		// Two empty sides have closeness 0 and are skipped. If two fit equally, the upper one stays.
 		if (closeness > r_closeness && _fits(from_path, from) && _fits(to_path, to)) {
 			closest = rule;

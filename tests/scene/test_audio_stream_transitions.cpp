@@ -344,6 +344,17 @@ TEST_CASE("[AudioStreamTransitions] Rules that say nothing are skipped (REQ-30)"
 	CHECK(errors == 0);
 }
 
+TEST_CASE("[AudioStreamTransitions] A rule from a stream to itself is never used, the next closest one counts") {
+	const Ref<AudioStream> calm = make_stream(CALM);
+	Ref<AudioStreamTransitions> list;
+	list.instantiate();
+	list->add_rule(make_rule(CALM, CALM));
+	CHECK(list->find_rule(calm, calm).is_null());
+	const Ref<AudioStreamTransitionRule> any_to_calm = make_rule("", CALM);
+	list->add_rule(any_to_calm);
+	CHECK(list->find_rule(calm, calm) == any_to_calm);
+}
+
 TEST_CASE("[AudioStreamTransitions] A stream that was moved is still found by its uid (REQ-31)") {
 	ResourceUID *uids = ResourceUID::get_singleton();
 	const ResourceUID::ID id = uids->create_id();
