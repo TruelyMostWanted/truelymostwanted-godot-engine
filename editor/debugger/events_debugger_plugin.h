@@ -100,13 +100,16 @@ class EventsDebuggerPanel : public VBoxContainer {
 
 	static String _get_sender_text(const EventRecord &p_record);
 	bool _is_shown(const EventRecord &p_record) const;
-	void _add_row(TreeItem *p_root, uint64_t p_number);
+	uint64_t _get_oldest() const;
+	TreeItem *_get_outdated_row() const;
+	void _add_row(uint64_t p_number);
 	void _update_row_look(TreeItem *p_row);
 	void _update_look_of_rows();
 	void _update_list();
 	void _update_texts();
+	Ref<StyleBox> _make_toolbar_style(const StringName &p_name, const StringName &p_type) const;
 	void _update_theme();
-	void _update_hint_area();
+	void _update_list_theme();
 
 	void _record_toggled(bool p_pressed);
 	void _filter_changed(const String &p_filter);

@@ -46,6 +46,7 @@
 #include "scene/gui/tree.h"
 #include "scene/main/timer.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/style_box.h"
 #include "scene/scene_string_names.h"
 
 // A white dot in the middle of a square, to be colored with modulate. No icon of the editor has these sizes, and the
@@ -79,7 +80,17 @@ bool EventsDebuggerPanel::_is_shown(const EventRecord &p_record) const {
 	return filter.is_empty() || p_record.event.containsn(filter) || _get_sender_text(p_record).containsn(filter);
 }
 
-void EventsDebuggerPanel::_add_row(TreeItem *p_root, uint64_t p_number) {
+uint64_t EventsDebuggerPanel::_get_oldest() const {
+	return record_count - records.size();
+}
+
+// The first row, if its event is no longer kept.
+TreeItem *EventsDebuggerPanel::_get_outdated_row() const {
+	TreeItem *row = list->get_root()->get_first_child();
+	return row && uint64_t(row->get_metadata(COLUMN_TIME)) < _get_oldest() ? row : nullptr;
+}
+
+void EventsDebuggerPanel::_add_row(uint64_t p_number) {
 	const EventRecord &record = records[p_number % MAX_RECORDS];
 	const String texts[COLUMN_MAX] = {
 		_format_time(record.time_usec),
@@ -88,35 +99,40 @@ void EventsDebuggerPanel::_add_row(TreeItem *p_root, uint64_t p_number) {
 		record.payload_text,
 		itos(record.listener_count),
 	};
-	TreeItem *row = list->create_item(p_root);
+	// An outdated row is used again: a flood of events replaces all rows, and most of their texts stay the same.
+	TreeItem *row = _get_outdated_row();
+	if (row && row != list->get_selected()) {
+		row->move_after(list->get_last_item());
+	} else {
+		row = list->create_item();
+		row_count++;
+	}
 	row->set_metadata(COLUMN_TIME, p_number);
 	for (int column = 0; column < COLUMN_MAX; column++) {
 		const String line = _to_one_line(texts[column]);
 		row->set_text(column, line);
-		if (line != texts[column]) {
-			row->set_tooltip_text(column, texts[column]);
-		}
+		row->set_tooltip_text(column, line != texts[column] ? texts[column] : String());
 	}
 	_update_row_look(row);
-	row_count++;
 }
 
 // Gray: nobody listened. Yellow: the name is not in the list of the project.
 void EventsDebuggerPanel::_update_row_look(TreeItem *p_row) {
 	const EventRecord &record = records[uint64_t(p_row->get_metadata(COLUMN_TIME)) % MAX_RECORDS];
+	const bool unknown = !declared_name_set.is_empty() && !declared_name_set.has(record.event);
 	for (int column = 0; column < COLUMN_MAX; column++) {
-		if (record.listener_count == 0) {
-			p_row->set_custom_color(column, unheard_color);
-		} else {
+		const Color color = unknown && column == COLUMN_EVENT ? unknown_color : (record.listener_count == 0 ? unheard_color : Color());
+		if (p_row->get_custom_color(column) == color) {
+			continue; // The tree would lay out the text again, which is the expensive part of a new row.
+		}
+		if (color == Color()) {
 			p_row->clear_custom_color(column);
+		} else {
+			p_row->set_custom_color(column, color);
 		}
 	}
-	const bool unknown = !declared_name_set.is_empty() && !declared_name_set.has(record.event);
 	p_row->set_icon(COLUMN_EVENT, unknown ? row_dot : Ref<Texture2D>());
-	if (unknown) {
-		p_row->set_icon_modulate(COLUMN_EVENT, unknown_color);
-		p_row->set_custom_color(COLUMN_EVENT, unknown_color);
-	}
+	p_row->set_icon_modulate(COLUMN_EVENT, unknown_color);
 }
 
 void EventsDebuggerPanel::_update_look_of_rows() {
@@ -134,15 +150,6 @@ void EventsDebuggerPanel::_update_list() {
 	if (!root) {
 		root = list->create_item();
 	}
-	const uint64_t oldest = record_count - records.size();
-	TreeItem *row = root->get_first_child();
-	while (row && uint64_t(row->get_metadata(COLUMN_TIME)) < oldest) {
-		TreeItem *next = row->get_next();
-		memdelete(row);
-		row_count--;
-		row = next;
-	}
-
 	const PackedStringArray names = EventServer::get_declared_names();
 	if (names != declared_names) {
 		declared_names = names;
@@ -152,12 +159,16 @@ void EventsDebuggerPanel::_update_list() {
 		}
 		_update_look_of_rows();
 	}
-	for (uint64_t number = MAX(listed_count, oldest); number < record_count; number++) {
+	for (uint64_t number = MAX(listed_count, _get_oldest()); number < record_count; number++) {
 		if (_is_shown(records[number % MAX_RECORDS])) {
-			_add_row(root, number);
+			_add_row(number);
 		}
 	}
 	listed_count = record_count;
+	while (TreeItem *row = _get_outdated_row()) {
+		memdelete(row);
+		row_count--;
+	}
 
 	// Both calls lay out the new rows now, so the measured time holds the expensive part too.
 	TreeItem *last = list->get_last_item();
@@ -204,6 +215,15 @@ void EventsDebuggerPanel::_update_texts() {
 	hint_label->set_text(hint);
 }
 
+Ref<StyleBox> EventsDebuggerPanel::_make_toolbar_style(const StringName &p_name, const StringName &p_type) const {
+	const int text_height = Math::ceil(get_theme_font(SceneStringName(font), p_type)->get_height(get_theme_font_size(SceneStringName(font_size), p_type)));
+	const int free_height = MAX(0, int(28 * EDSCALE) - text_height);
+	const Ref<StyleBox> style = get_theme_stylebox(p_name, p_type)->duplicate();
+	style->set_content_margin(SIDE_TOP, free_height / 2);
+	style->set_content_margin(SIDE_BOTTOM, free_height - free_height / 2);
+	return style;
+}
+
 void EventsDebuggerPanel::_update_theme() {
 	// The colors that the theme does not have come from the mockup (#1072).
 	const Color text_color = get_theme_color(SNAME("font_focus_color"), EditorStringName(Editor));
@@ -223,10 +243,21 @@ void EventsDebuggerPanel::_update_theme() {
 	record_button->add_theme_color_override("icon_pressed_color", error_color);
 	record_button->add_theme_color_override("icon_hover_pressed_color", error_color);
 
-	// The style comes from this panel: the one of the field is already the changed copy.
-	const Ref<StyleBox> filter_style = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->duplicate();
+	record_button->add_theme_constant_override("h_separation", 7 * EDSCALE);
+
+	// The styles keep the look of the theme and get the margins of the mockup, for a height of 28 pixels. They come from
+	// this panel: the ones of the controls are already the changed copies.
+	for (const StringName &style_name : { CoreStringName(normal), SceneStringName(hover), SceneStringName(pressed), StringName("hover_pressed"), StringName("disabled") }) {
+		const Ref<StyleBox> style = _make_toolbar_style(style_name, SNAME("Button"));
+		style->set_content_margin(SIDE_LEFT, 12 * EDSCALE);
+		style->set_content_margin(SIDE_RIGHT, 11 * EDSCALE); // The width of the text is rounded up.
+		record_button->add_theme_style_override(style_name, style);
+		clear_button->add_theme_style_override(style_name, style);
+	}
+	const Ref<StyleBox> filter_style = _make_toolbar_style(CoreStringName(normal), SNAME("LineEdit"));
 	filter_style->set_content_margin(is_layout_rtl() ? SIDE_RIGHT : SIDE_LEFT, 30 * EDSCALE);
 	filter_edit->add_theme_style_override(CoreStringName(normal), filter_style);
+	filter_edit->add_theme_style_override("read_only", filter_style); // Never seen, but the height is the one of the taller style.
 	filter_icon->set_texture(get_editor_theme_icon(SNAME("Search")));
 
 	left_out_dot->set_texture(row_dot);
@@ -236,16 +267,31 @@ void EventsDebuggerPanel::_update_theme() {
 	hint_label->add_theme_color_override(SceneStringName(font_color), unheard_color);
 
 	_update_look_of_rows();
-	callable_mp(this, &EventsDebuggerPanel::_update_hint_area).call_deferred(); // The list gets the new theme after its parent.
+	callable_mp(this, &EventsDebuggerPanel::_update_list_theme).call_deferred(); // The list gets the new theme after its parent.
 }
 
-// The sentence is centered below the column titles.
-void EventsDebuggerPanel::_update_hint_area() {
-	const Ref<StyleBox> panel_style = list->get_theme_stylebox(SceneStringName(panel));
-	const Ref<StyleBox> title_style = list->get_theme_stylebox(SNAME("title_button_normal"));
-	const int title_height = list->get_theme_font(SNAME("title_button_font"))->get_height(list->get_theme_font_size(SNAME("title_button_font_size")));
-	hint_label->set_offset(SIDE_TOP, panel_style->get_margin(SIDE_TOP) + title_height + title_style->get_minimum_size().height);
-	hint_label->set_offset(SIDE_BOTTOM, -panel_style->get_margin(SIDE_BOTTOM));
+// The margins of the mockup: the titles and the texts below them start 8 pixels after the edge of their column.
+void EventsDebuggerPanel::_update_list_theme() {
+	list->begin_bulk_theme_override();
+	for (const StringName &style_name : { SceneStringName(panel), StringName("title_button_normal"), StringName("title_button_hover"), StringName("title_button_pressed") }) {
+		list->remove_theme_style_override(style_name);
+		const Ref<StyleBox> style = list->get_theme_stylebox(style_name)->duplicate();
+		if (style_name == SceneStringName(panel)) {
+			style->set_content_margin_all(4 * EDSCALE);
+		} else {
+			style->set_content_margin(SIDE_LEFT, 8 * EDSCALE);
+		}
+		list->add_theme_style_override(style_name, style);
+	}
+	list->add_theme_constant_override("inner_item_margin_left", MAX(0, int(8 * EDSCALE) - list->get_theme_constant(SNAME("h_separation"))));
+	list->add_theme_constant_override("icon_h_separation", 5 * EDSCALE);
+	list->add_theme_color_override("title_button_color", Color(get_theme_color(SNAME("font_focus_color"), EditorStringName(Editor)), 0.83));
+	list->end_bulk_theme_override();
+
+	// The sentence is centered below the titles.
+	const int font_height = list->get_theme_font(SNAME("title_button_font"))->get_height(list->get_theme_font_size(SNAME("title_button_font_size")));
+	hint_label->set_offset(SIDE_TOP, 4 * EDSCALE + font_height + list->get_theme_stylebox(SNAME("title_button_normal"))->get_minimum_size().height);
+	hint_label->set_offset(SIDE_BOTTOM, -4 * EDSCALE);
 }
 
 void EventsDebuggerPanel::_record_toggled(bool p_pressed) {
@@ -354,14 +400,13 @@ EventsDebuggerPanel::EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_ses
 	record_button->set_toggle_mode(true);
 	record_button->set_text(TTRC("Record"));
 	record_button->set_tooltip_text(TTRC("Records the events of the running game. Pressed again, it stops and keeps the list."));
-	record_button->set_custom_minimum_size(Size2(88, 28) * EDSCALE);
+	record_button->set_custom_minimum_size(Size2(88, 0) * EDSCALE);
 	record_button->connect(SceneStringName(toggled), callable_mp(this, &EventsDebuggerPanel::_record_toggled));
 	toolbar->add_child(record_button);
 
 	clear_button = memnew(Button);
 	clear_button->set_text(TTRC("Clear"));
 	clear_button->set_tooltip_text(TTRC("Empties the list."));
-	clear_button->set_custom_minimum_size(Size2(59, 28) * EDSCALE);
 	clear_button->connect(SceneStringName(pressed), callable_mp(this, &EventsDebuggerPanel::_clear));
 	toolbar->add_child(clear_button);
 
@@ -369,7 +414,7 @@ EventsDebuggerPanel::EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_ses
 	filter_edit->set_placeholder(TTRC("Filter Events"));
 	filter_edit->set_accessibility_name(TTRC("Filter Events"));
 	filter_edit->set_tooltip_text(TTRC("Finds a part of the event name or of the sender."));
-	filter_edit->set_custom_minimum_size(Size2(280, 28) * EDSCALE);
+	filter_edit->set_custom_minimum_size(Size2(280, 0) * EDSCALE);
 	filter_edit->connect(SceneStringName(text_changed), callable_mp(this, &EventsDebuggerPanel::_filter_changed));
 	toolbar->add_child(filter_edit);
 
@@ -384,7 +429,7 @@ EventsDebuggerPanel::EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_ses
 	toolbar->add_spacer();
 
 	HBoxContainer *count_box = memnew(HBoxContainer);
-	count_box->add_theme_constant_override("separation", 4 * EDSCALE);
+	count_box->add_theme_constant_override("separation", 2 * EDSCALE);
 	toolbar->add_child(count_box);
 	left_out_dot = memnew(TextureRect);
 	left_out_dot->set_mouse_filter(MOUSE_FILTER_IGNORE);
@@ -392,6 +437,7 @@ EventsDebuggerPanel::EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_ses
 	count_box->add_child(left_out_dot);
 	count_label = memnew(Label);
 	count_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	count_label->add_theme_style_override(CoreStringName(normal), memnew(StyleBoxEmpty)); // Up to the edge, without a margin.
 	count_box->add_child(count_label);
 
 	list = memnew(Tree);
