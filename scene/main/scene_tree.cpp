@@ -2155,6 +2155,14 @@ SceneTree::SceneTree() {
 		root->set_auto_translate_mode(GLOBAL_GET("internationalization/rendering/root_node_auto_translate") ? Node::AUTO_TRANSLATE_MODE_ALWAYS : Node::AUTO_TRANSLATE_MODE_DISABLED);
 	}
 
+	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_project_manager_hint()) {
+		// Fork: parent of the global players of AudioStreamPlayerServer. Internal at the back, so `get_child(0)` of root stays the same.
+		Node *global_players = memnew(Node);
+		global_players->set_name("GlobalPlayers");
+		global_players->set_process_mode(Node::PROCESS_MODE_ALWAYS); // The music goes on in the pause menu.
+		root->add_child(global_players, false, Node::INTERNAL_MODE_BACK);
+	}
+
 	// Set after auto translate mode to avoid changing the displayed title back and forth.
 	root->set_title(GLOBAL_GET("application/config/name"));
 

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="AudioStreamPlayerServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Finds all audio players of the running game.
+		Finds and controls all audio players of the running game.
 	</brief_description>
 	<description>
-		Use [AudioStreamPlayerServer] if one place has to reach many players, such as a label that shows captions for every sound. It knows every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] in the scene tree. A player is in the list as long as it is in the scene tree, you do not have to add it. If you know the one player you want, call it directly.
+		Use [AudioStreamPlayerServer] if one place has to reach many players, such as a cutscene that silences all steps. It knows every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] in the scene tree. A player is in the list as long as it is in the scene tree, you do not have to add it. If you know the one player you want, call it directly.
 		Players are returned in the order in which they entered the tree. Sounds of [AudioMixerServer], the sound of videos and the click sounds of a GUI theme are not in the list. In the editor the list is empty, also for [code]@tool[/code] scripts.
 		[b]Patterns:[/b] a pattern says which players you mean. Upper and lower case matter, and the whole name or path has to fit. [code]*[/code] stands for any text, also for none, and [code]?[/code] for one character.
 		- [code]Steps[/code] finds every player with the node name "Steps".
@@ -29,7 +29,31 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns an empty array or [code]null[/code].
+		[method play], [method stop], [method pause] and [method resume] reach many players with one call, without a cast:
+		[codeblocks]
+		[gdscript]
+		func start_cutscene():
+			AudioStreamPlayerServer.stop("Steps", 0.5)
+			AudioStreamPlayerServer.pause("/root/Level/House/Radio")
+
+		func end_cutscene():
+			AudioStreamPlayerServer.resume("/root/Level/House/Radio")
+		[/gdscript]
+		[csharp]
+		public void StartCutscene()
+		{
+			AudioStreamPlayerServer.Stop(pattern: "Steps", fadeTime: 0.5f);
+			AudioStreamPlayerServer.Pause(pattern: "/root/Level/House/Radio");
+		}
+
+		public void EndCutscene()
+		{
+			AudioStreamPlayerServer.Resume(pattern: "/root/Level/House/Radio");
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] When the scene tree goes on after a pause, every player is resumed, also one that you paused yourself.
+		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns 0, an empty array or [code]null[/code].
 	</description>
 	<tutorials>
 		<link title="Controlling all audio players">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Controlling-All-Audio-Players</link>
@@ -49,6 +73,37 @@
 				Returns every player that fits [param pattern], or an empty array without an error if there is none. The array is a copy. An empty pattern or one that can never fit gives an error and an empty array.
 			</description>
 		</method>
+		<method name="get_or_add_global_player">
+			<return type="AudioStreamPlayer" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the global player with this [param name]. If there is none yet, it is created, without a stream. A global player does not belong to a scene, so it goes on when the scene changes. It also goes on while the game is paused, set its [member Node.process_mode] to change that.
+				It is a normal player with the path [code]/root/GlobalPlayers/&lt;name&gt;[/code]. You can call this method in the first [method Node._ready] of the game. To remove the player, call [method Node.queue_free] on it. A player of a scene with the same name is not touched, but the pattern [code]Music[/code] then finds both.
+				An empty name or one with [code].[/code], [code]:[/code], [code]@[/code], [code]/[/code], [code]"[/code] or [code]%[/code] gives an error and [code]null[/code]. The same happens in the editor and before the scene tree exists.
+				[codeblocks]
+				[gdscript]
+				@export var music: AudioStream
+
+				func _ready():
+					var player = AudioStreamPlayerServer.get_or_add_global_player("Music")
+					if player.stream != music:
+						player.crossfade_to(music, 2.0)
+				[/gdscript]
+				[csharp]
+				[Export] public AudioStream Music { get; set; }
+
+				public override void _Ready()
+				{
+					AudioStreamPlayer player = AudioStreamPlayerServer.GetOrAddGlobalPlayer(name: "Music");
+					if (player.Stream != Music)
+					{
+						player.CrossfadeTo(stream: Music, duration: 2.0f);
+					}
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="get_players" qualifiers="const">
 			<return type="Node[]" />
 			<description>
@@ -59,6 +114,38 @@
 			<return type="Node[]" />
 			<description>
 				Returns the players that sound right now. Paused ones are left out, one that fades out is still in.
+			</description>
+		</method>
+		<method name="pause">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Pauses every playing player that fits [param pattern], and returns how many. An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
+		<method name="play">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="from_position" type="float" default="0.0" />
+			<description>
+				Plays every player that fits [param pattern] from [param from_position] in seconds, and returns how many started. A player without a stream is skipped. One that plays already does the same as with its own [method AudioStreamPlayer.play].
+				An empty pattern, one that can never fit or a negative [param from_position] gives an error and 0.
+			</description>
+		</method>
+		<method name="resume">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Goes on with every paused player that fits [param pattern], and returns how many. An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="fade_time" type="float" default="0.0" />
+			<description>
+				Stops every playing or paused player that fits [param pattern], and returns how many. With a [param fade_time] in seconds, it fades out first. A paused player stops at once. [code]0[/code] or less stops at once.
+				An empty pattern or one that can never fit gives an error and 0.
 			</description>
 		</method>
 	</methods>

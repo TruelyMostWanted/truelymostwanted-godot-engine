@@ -322,6 +322,97 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-7: All players or onl
 #endif // _3D_DISABLED
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-8: One call plays, stops, pauses or resumes all it finds and counts them") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	AudioStreamPlayer *silent = memnew(AudioStreamPlayer); // Without a stream it is skipped.
+	silent->set_name("Steps3");
+	level.root->add_child(silent);
+
+	CHECK(server->play("Steps*") == 2);
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+	CHECK(server->play("Steps") == 2); // Plays already: the same as its own `play()`.
+	CHECK(server->play("/root/Level/House/Radio", 2.0f) == 1);
+	CHECK(level.radio->get_playback_position() >= 1.9f);
+	CHECK(holds(server->get_playing_players(), { level.radio, level.steps_a, level.steps_b }));
+
+	CHECK(server->pause("/root/Level/House/*") == 1); // Radio2 does not play.
+	CHECK(level.radio->get_stream_paused());
+	CHECK(server->pause("*") == 2); // The radio is paused already.
+	CHECK(server->get_playing_players().is_empty());
+	CHECK(server->resume("/root/Level/House/Radio") == 1);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+	CHECK(server->resume("*") == 2);
+	CHECK(server->resume("*") == 0);
+
+	CHECK(server->pause("/root/Level/EnemyA/Steps") == 1);
+	CHECK(server->stop("*") == 3); // Playing and paused ones.
+	CHECK(server->stop("*") == 0);
+	CHECK(server->get_playing_players().is_empty());
+	CHECK_FALSE(level.steps_a->has_stream_playback());
+
+#ifndef _2D_DISABLED
+	AudioStreamPlayer2D *player_2d = memnew(AudioStreamPlayer2D);
+	player_2d->set_name("Door2D");
+	player_2d->set_stream(make_wav(10.0));
+	level.root->add_child(player_2d);
+	CHECK(server->play("Door2D") == 1);
+	CHECK(player_2d->is_playing());
+	CHECK(server->stop("Door2D") == 1);
+	CHECK_FALSE(player_2d->is_playing());
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+	AudioStreamPlayer3D *player_3d = memnew(AudioStreamPlayer3D);
+	player_3d->set_name("Door3D");
+	player_3d->set_stream(make_wav(10.0));
+	level.root->add_child(player_3d);
+	CHECK(server->play("Door3D") == 1);
+	CHECK(player_3d->is_playing());
+	CHECK(server->stop("Door3D") == 1);
+	CHECK_FALSE(player_3d->is_playing());
+#endif // _3D_DISABLED
+}
+
+static void free_player(Node *p_player, bool p_playing, ObjectID p_victim) {
+	Node *victim = ObjectDB::get_instance<Node>(p_victim);
+	if (victim && victim != p_player) {
+		memdelete(victim);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-8: A player that is freed during the call is skipped") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Callable handler = callable_mp_static(&free_player).bind(level.steps_b->get_instance_id());
+	server->connect("playing_changed", handler);
+	CHECK(server->play("Steps") == 1);
+	server->disconnect("playing_changed", handler);
+	CHECK(holds(server->find_players("Steps"), { level.steps_a }));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-9: Stopping can fade out, a paused player stops at once") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	CHECK(server->play("Steps") == 2);
+	level.steps_b->set_stream_paused(true);
+
+	CHECK(server->stop("Steps", 0.5f) == 2);
+	CHECK(level.steps_a->is_fading());
+	CHECK_FALSE(level.steps_b->has_stream_playback());
+	SceneTree::get_singleton()->process(0.3);
+	CHECK(holds(server->get_playing_players(), { level.steps_a })); // Still fades.
+	SceneTree::get_singleton()->process(0.3);
+	CHECK_FALSE(level.steps_a->has_stream_playback());
+
+	// 0 or less stops at once.
+	level.radio->play();
+	CHECK(server->stop("Radio", 0.0f) == 1);
+	CHECK_FALSE(level.radio->has_stream_playback());
+	level.radio->play();
+	CHECK(server->stop("Radio", -1.0f) == 1);
+	CHECK_FALSE(level.radio->has_stream_playback());
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-10: Nothing found is no error") {
 	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
 	ErrorCollector errors;
@@ -334,6 +425,10 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-10: Nothing found is 
 	CHECK(server->find_players("Dragon").is_empty());
 	CHECK(server->find_players("/root/Level/Dragon").is_empty());
 	CHECK(server->find_players("*/Dragon/*").is_empty());
+	CHECK(server->play("Dragon") == 0);
+	CHECK(server->stop("Dragon", 0.5f) == 0);
+	CHECK(server->pause("/root/Level/Dragon") == 0);
+	CHECK(server->resume("*/Dragon/*") == 0);
 	CHECK(errors.messages.is_empty());
 }
 
@@ -360,6 +455,136 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-11: An empty pattern 
 	// Nothing changed.
 	CHECK(server->get_players().size() == 4);
 	CHECK(level.radio->is_playing());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-11: A wrong pattern, position or name changes nothing") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->play();
+	level.radio2->play();
+	level.radio2->set_stream_paused(true);
+
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	for (const String pattern : { "", "House/Radio" }) {
+		CHECK(server->play(pattern) == 0);
+		CHECK(server->stop(pattern) == 0);
+		CHECK(server->pause(pattern) == 0);
+		CHECK(server->resume(pattern) == 0);
+	}
+	CHECK(errors.messages.size() == 8);
+	CHECK(errors.messages[errors.messages.size() - 1] == "The pattern \"House/Radio\" can never fit: a path starts with \"/root\". Did you mean \"*/House/Radio\"?");
+	errors.messages.clear();
+	CHECK(server->play("Steps", -1.0f) == 0);
+	CHECK(errors.messages.size() == 1);
+	errors.messages.clear();
+
+	CHECK(server->get_or_add_global_player("") == nullptr);
+	CHECK(errors.messages.size() == 1);
+	errors.messages.clear();
+	CHECK(server->get_or_add_global_player("Music/Forest") == nullptr);
+	REQUIRE(errors.messages.size() == 1);
+	CHECK(errors.messages[0] == "A global player cannot be called \"Music/Forest\": a node name must not contain \"/\".");
+	for (const String name : { "Music.Forest", "Music:Forest", "@Music", "\"Music\"", "%Music" }) {
+		CHECK(server->get_or_add_global_player(name) == nullptr);
+	}
+	CHECK(errors.messages.size() == 6);
+	ERR_PRINT_ON;
+
+	CHECK(server->get_players().size() == 4);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+	CHECK(level.radio2->get_stream_paused());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-16: A global player goes on when the scene changes") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	SceneTree *tree = SceneTree::get_singleton();
+	SignalRecorder recorder;
+	Node *forest = memnew(Node);
+	AudioStreamPlayer *birds = add_player(forest, "Birds");
+	birds->set_autoplay(true);
+	CHECK(tree->change_scene_to_node(forest) == OK);
+	tree->process(0.01);
+	CHECK(SignalRecorder::take({ "server Birds true" }));
+
+	AudioStreamPlayer *music = server->get_or_add_global_player("Music");
+	REQUIRE(music != nullptr);
+	CHECK(music->get_stream().is_null());
+	CHECK(String(music->get_path()) == "/root/GlobalPlayers/Music");
+	CHECK(holds(server->find_players("Music"), { music }));
+	music->set_stream(make_wav(10.0));
+	CHECK(server->play("Music") == 1);
+	CHECK(SignalRecorder::take({ "server Music true" }));
+	const Ref<AudioStreamPlayback> playback = music->get_stream_playback();
+
+	CHECK(tree->change_scene_to_node(memnew(Node)) == OK);
+	tree->process(0.01);
+	CHECK(SignalRecorder::take({ "server Birds false" })); // The music has no gap.
+	CHECK(music->is_playing());
+	CHECK(music->get_stream_playback() == playback);
+	CHECK(holds(server->get_players(), { music }));
+
+	// It also goes on while the game is paused, a player of the scene does not.
+	AudioStreamPlayer *steps = add_player(tree->get_current_scene(), "Steps");
+	steps->play();
+	tree->set_pause(true);
+	CHECK(steps->get_stream_paused());
+	CHECK(holds(server->get_playing_players(), { music }));
+	music->set_process_mode(Node::PROCESS_MODE_PAUSABLE);
+	CHECK_FALSE(music->can_process());
+	tree->set_pause(false);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-17: The same name gives the same global player") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	AudioStreamPlayer *music = server->get_or_add_global_player("Music");
+	REQUIRE(music != nullptr);
+	CHECK(server->get_or_add_global_player("Music") == music);
+	CHECK(server->get_players().size() == 1);
+	AudioStreamPlayer *wind = server->get_or_add_global_player("Wind");
+	CHECK(wind != music);
+
+	// A player of a scene with the same name is not touched, but the pattern finds both.
+	AudioStreamPlayer *scene_music = add_player(SceneTree::get_singleton()->get_root(), "Music");
+	CHECK(server->get_or_add_global_player("Music") == music);
+	CHECK(holds(server->find_players("Music"), { music, scene_music }));
+	memdelete(scene_music);
+
+	// One that is queued for deletion gives its name to a new one.
+	const ObjectID old_id = music->get_instance_id();
+	music->queue_free();
+	AudioStreamPlayer *new_music = server->get_or_add_global_player("Music");
+	REQUIRE(new_music != nullptr);
+	CHECK(new_music != music);
+	CHECK(String(new_music->get_path()) == "/root/GlobalPlayers/Music");
+	CHECK(holds(server->find_players("Music"), { new_music }));
+	SceneTree::get_singleton()->process(0.01);
+	CHECK(ObjectDB::get_instance(old_id) == nullptr);
+	CHECK(server->get_or_add_global_player("Music") == new_music);
+}
+
+static void start_music() {
+	AudioStreamPlayer *music = AudioStreamPlayerServer::get_singleton()->get_or_add_global_player("Music");
+	REQUIRE(music != nullptr);
+	music->set_stream(make_wav(10.0));
+	music->play();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-18: Music can start in _ready() of the very first scene") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Node *global_players = root->get_node_or_null(NodePath("GlobalPlayers"));
+	REQUIRE(global_players != nullptr);
+	CHECK(root->get_child_count(false) == 0); // Internal, so old projects find their first child.
+
+	Node *level = memnew(Node);
+	level->connect("ready", callable_mp_static(&start_music));
+	root->add_child(level);
+	CHECK(root->get_child(0) == level);
+	const AudioStreamPlayer *music = Object::cast_to<AudioStreamPlayer>(global_players->get_node_or_null(NodePath("Music")));
+	REQUIRE(music != nullptr);
+	CHECK(music->is_playing());
+	memdelete(level);
+	CHECK(music->is_playing());
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-12: One signal tells when any player starts or stops to sound") {
@@ -436,6 +661,16 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] The list stays empty in t
 	CHECK(server->get_players().is_empty());
 	CHECK(server->find_player("Radio") == nullptr);
 	memdelete(player);
+
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	CHECK(server->get_or_add_global_player("Music") == nullptr);
+	ERR_PRINT_ON;
+	CHECK(errors.messages.size() == 1);
+	SceneTree *editor_tree = memnew(SceneTree);
+	const Window *editor_root = editor_tree->get_root();
+	CHECK(editor_root->get_child_count() == 0); // No `GlobalPlayers`.
+	memdelete(editor_tree);
 	Engine::get_singleton()->set_editor_hint(false);
 	CHECK(SignalRecorder::take({}));
 }
@@ -447,8 +682,9 @@ struct ThreadResult {
 };
 
 static void call_from_thread(void *p_result) {
-	const AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
-	static_cast<ThreadResult *>(p_result)->empty = server->get_players().is_empty() && server->get_playing_players().is_empty() && server->find_players("*").is_empty() && server->find_player("*") == nullptr;
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	const bool unchanged = server->play("*") == 0 && server->stop("*") == 0 && server->pause("*") == 0 && server->resume("*") == 0 && server->get_or_add_global_player("Music") == nullptr;
+	static_cast<ThreadResult *>(p_result)->empty = unchanged && server->get_players().is_empty() && server->get_playing_players().is_empty() && server->find_players("*").is_empty() && server->find_player("*") == nullptr;
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A call from another thread gives an error and nothing") {
@@ -462,7 +698,8 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A call from another threa
 	thread.wait_to_finish();
 	ERR_PRINT_ON;
 	CHECK(result.empty);
-	REQUIRE(errors.messages.size() == 4);
+	CHECK(level.radio->is_playing());
+	REQUIRE(errors.messages.size() == 9);
 	for (const String &message : errors.messages) {
 		CHECK(message == "AudioStreamPlayerServer: call it on the main thread only.");
 	}
