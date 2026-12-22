@@ -60,16 +60,21 @@ private:
 	HashMap<StringName, Color> current_colors; // In the order of get_token_names().
 	HashMap<StringName, Color> previous_colors; // Before the first change of this frame.
 	mutable HashSet<StringName> unknown_names; // Already warned about.
+	HashMap<StringName, Color> shader_parameters; // The global shader parameters of this server, with the prefix.
+	HashSet<StringName> shader_conflicts; // Parameters of the project with such a name, already reported.
 	LocalVector<Callable> listeners;
 	Mode mode = MODE_SYSTEM;
 	ColorTokens::Appearance appearance = ColorTokens::APPEARANCE_DARK;
 	bool change_queued = false;
+	bool shader_parameters_queued = false;
 	bool window_focused = true;
 
 	ColorTokens::Appearance _find_appearance() const;
 	// Asks for the look again and collects its colors. Queues a change if one is different.
 	void _update_colors();
 	void _load_project_tokens();
+	// Adds, sets and removes the global shader parameters, so that they are the names of now.
+	void _update_shader_parameters();
 	static bool _has_same_colors(const HashMap<StringName, Color> &p_a, const HashMap<StringName, Color> &p_b);
 
 protected:
@@ -91,6 +96,9 @@ public:
 	// C++ only. Called without arguments before `tokens_changed`, in the order in which they were added.
 	void add_listener(const Callable &p_callback);
 	void remove_listener(const Callable &p_callback);
+
+	// C++ only. True for "token_ink" if this server made that global shader parameter, false for one of the project.
+	bool has_shader_parameter(const StringName &p_parameter) const { return shader_parameters.has(p_parameter); }
 
 	// Engine hooks, not bound. start(): Main::setup2() reads the project settings and follows the system.
 	void start();

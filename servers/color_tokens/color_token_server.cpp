@@ -36,6 +36,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/rendering_server.h"
 
 ColorTokenServer *ColorTokenServer::singleton = nullptr;
 
@@ -90,6 +91,7 @@ void ColorTokenServer::_update_colors() {
 		change_queued = true;
 	}
 	current_colors = colors;
+	shader_parameters_queued = true; // Also without a new color: `tokens` can come or go.
 }
 
 void ColorTokenServer::_load_project_tokens() {
@@ -103,6 +105,44 @@ void ColorTokenServer::_load_project_tokens() {
 	}
 	ERR_FAIL_COND_MSG(project_tokens.is_null(), vformat("ColorTokenServer: cannot load \"%s\". The default colors are used.", path));
 	set_tokens(project_tokens);
+}
+
+void ColorTokenServer::_update_shader_parameters() {
+	shader_parameters_queued = false;
+	RenderingServer *rendering_server = RenderingServer::get_singleton();
+	const DisplayServer *display_server = DisplayServer::get_singleton();
+	if (!rendering_server || !display_server || display_server->get_name() == "headless") {
+		return;
+	}
+
+	HashMap<StringName, Color> parameters;
+	if (tokens.is_valid()) {
+		for (const KeyValue<StringName, Color> &kv : current_colors) {
+			const String parameter = "token_" + String(kv.key);
+			// Only the editor may ask the rendering server for its parameters.
+			if (!ProjectSettings::get_singleton()->has_setting("shader_globals/" + parameter)) {
+				parameters.insert(parameter, kv.value);
+			} else if (!shader_conflicts.has(parameter)) {
+				shader_conflicts.insert(parameter);
+				ERR_PRINT(vformat("ColorTokenServer: the project has its own global shader parameter \"%s\". The color of the token is not used for it.", parameter));
+			}
+		}
+	}
+
+	for (const KeyValue<StringName, Color> &kv : shader_parameters) {
+		if (!parameters.has(kv.key)) {
+			rendering_server->global_shader_parameter_remove(kv.key);
+		}
+	}
+	for (const KeyValue<StringName, Color> &kv : parameters) {
+		const Color *before = shader_parameters.getptr(kv.key);
+		if (!before) {
+			rendering_server->global_shader_parameter_add(kv.key, RSE::GLOBAL_VAR_TYPE_COLOR, kv.value);
+		} else if (*before != kv.value) {
+			rendering_server->global_shader_parameter_set(kv.key, kv.value);
+		}
+	}
+	shader_parameters = parameters;
 }
 
 void ColorTokenServer::set_mode(Mode p_value) {
@@ -181,6 +221,7 @@ void ColorTokenServer::start() {
 		}
 	}
 	_update_colors();
+	_update_shader_parameters(); // The shaders of the first scene compile before the first flush().
 }
 
 bool ColorTokenServer::flush() {
@@ -193,6 +234,9 @@ bool ColorTokenServer::flush() {
 		window_focused = focused;
 	}
 
+	if (shader_parameters_queued) {
+		_update_shader_parameters();
+	}
 	if (!change_queued) {
 		return false;
 	}
