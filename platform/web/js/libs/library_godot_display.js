@@ -545,7 +545,8 @@ const GodotDisplay = {
 	godot_js_display_canvas_is_focused__proxy: 'sync',
 	godot_js_display_canvas_is_focused__sig: 'i',
 	godot_js_display_canvas_is_focused: function () {
-		return document.activeElement === GodotConfig.canvas;
+		// The canvas stays the active element when the whole page loses the focus.
+		return document.activeElement === GodotConfig.canvas && document.hasFocus();
 	},
 
 	/*
@@ -720,6 +721,27 @@ const GodotDisplay = {
 		const func = GodotRuntime.get_func(callback);
 		GodotEventListeners.add(window, 'blur', function () {
 			func();
+		}, false);
+	},
+
+	godot_js_display_visibility_cb__proxy: 'sync',
+	godot_js_display_visibility_cb__sig: 'vi',
+	godot_js_display_visibility_cb: function (callback) {
+		const func = GodotRuntime.get_func(callback);
+		let hidden = false; // A game never starts in the background.
+		function report(p_hidden) {
+			if (p_hidden !== hidden) {
+				hidden = p_hidden;
+				func(hidden ? 1 : 0);
+			}
+		}
+		function check_cb() {
+			report(document.visibilityState === 'hidden');
+		}
+		GodotEventListeners.add(document, 'visibilitychange', check_cb, false);
+		GodotEventListeners.add(window, 'pageshow', check_cb, false);
+		GodotEventListeners.add(window, 'pagehide', function () {
+			report(true); // The page may still count as visible here.
 		}, false);
 	},
 

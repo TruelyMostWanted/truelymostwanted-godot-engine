@@ -49,6 +49,9 @@
 #include <dlfcn.h>
 #include <emscripten.h>
 
+// Set when the main loop has ended. From then on no sync starts here, the final one of the shutdown saves everything.
+static bool main_loop_ended = false;
+
 void OS_Web::alert(const String &p_alert, const String &p_title) {
 	godot_js_display_alert(p_alert.utf8().get_data());
 }
@@ -76,6 +79,12 @@ MainLoop *OS_Web::get_main_loop() const {
 
 void OS_Web::fs_sync_callback() {
 	get_singleton()->idb_is_syncing = false;
+#ifndef PROXY_TO_PTHREAD_ENABLED
+	// Files changed during the sync. Do not wait for the next frame, a hidden tab gets none.
+	if (get_singleton()->idb_needs_sync) {
+		get_singleton()->force_fs_sync();
+	}
+#endif
 }
 
 bool OS_Web::main_loop_iterate() {
@@ -89,7 +98,8 @@ bool OS_Web::main_loop_iterate() {
 
 	DisplayServer::get_singleton()->process_events();
 
-	return Main::iteration();
+	main_loop_ended = Main::iteration();
+	return main_loop_ended;
 }
 
 void OS_Web::delete_main_loop() {
@@ -267,9 +277,16 @@ void OS_Web::update_pwa_state_callback() {
 }
 
 void OS_Web::force_fs_sync() {
-	if (is_userfs_persistent()) {
-		idb_needs_sync = true;
+	if (!is_userfs_persistent()) {
+		return;
 	}
+	idb_needs_sync = true;
+	if (main_loop_ended || idb_is_syncing) {
+		return; // The final sync or `fs_sync_callback()` takes care of it.
+	}
+	idb_is_syncing = true;
+	idb_needs_sync = false;
+	godot_js_os_fs_sync(&fs_sync_callback);
 }
 
 Error OS_Web::pwa_update() {
