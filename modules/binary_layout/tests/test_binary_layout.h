@@ -1461,6 +1461,7 @@ TEST_CASE("[BinaryRecord] REQ-28: a value that does not fit prints its error, no
 		{ 0, "n", -1, ERR_INVALID_DATA },
 		{ 0, "h", "123456789", ERR_INVALID_DATA },
 		{ 1, "reward.gold", 1, ERR_INVALID_DATA },
+		{ 4, "reward.gold", 1, ERR_INVALID_DATA }, // In the last, shorter block.
 		{ 0, "reward", true, ERR_INVALID_PARAMETER },
 		{ 0, "reward", Variant(), ERR_INVALID_PARAMETER },
 	};
@@ -1538,6 +1539,9 @@ TEST_CASE("[BinaryRecord] REQ-28: a value that does not fit prints its error, no
 	CHECK(writer->close() == OK);
 	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_records());
 	DirAccess::remove_absolute(path);
+	writer = BinaryRecordWriter::open_bytes(_drops_layout(BinaryLayout::ORDER_RECORDS, 2));
+	CHECK(writer->overwrite_value(0, "price", 1) == ERR_UNAVAILABLE);
+	CHECK(writer->get_result()->is_ok());
 }
 
 TEST_CASE("[BinaryRecord] REQ-28: a file that cannot be overwritten gives the reason and stays as it is") {
@@ -1623,8 +1627,20 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that a background save still writes is 
 	BinaryRecordWriter::end_background_save(path);
 	CHECK(BinaryRecordWriter::open_existing(path, layout)->is_open());
 
-	// A real save: when it has finished, the file is free.
-	const Ref<LoadRequest> request = BinaryRecordSerializer::request_serialize_to_file(path, _drops(), layout);
+	// A real save with an inner list: when it has finished, both files are free.
+	const String inner_path = "user://test_binary_layout_busy.effects.bin";
+	BinaryTestItem::ensure_registered();
+	const Ref<BinaryLayout> item_layout = BinaryLayout::create_from_class(String("BinaryTestItem"));
+	REQUIRE(item_layout.is_valid());
+	const Ref<BinaryLayout> inner_layout = item_layout->get_inner_layouts()[StringName("effects")];
+	Ref<BinaryTestEffect> effect;
+	effect.instantiate();
+	effect->set_label("burn");
+	const Ref<BinaryTestItem> item = _item("first_blood", 3);
+	item->set_effects(TypedArray<BinaryTestEffect>({ effect }));
+	TypedArray<BinaryTestItem> items;
+	items.push_back(item);
+	const Ref<LoadRequest> request = BinaryRecordSerializer::request_serialize_to_file(path, items, item_layout);
 	REQUIRE(request.is_valid());
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
 	while (request->get_result().is_null() && OS::get_singleton()->get_ticks_msec() - start < 5000) {
@@ -1633,8 +1649,10 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that a background save still writes is 
 	}
 	REQUIRE(request->get_result().is_valid());
 	CHECK(request->get_result()->is_ok());
-	CHECK(BinaryRecordWriter::open_existing(path, layout)->is_open());
+	CHECK(BinaryRecordWriter::open_existing(path, item_layout)->is_open());
+	CHECK(BinaryRecordWriter::open_existing(inner_path, inner_layout)->is_open());
 	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(inner_path);
 }
 
 } //namespace TestBinaryLayout

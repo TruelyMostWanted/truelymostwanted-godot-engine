@@ -62,7 +62,7 @@ class BinaryRecordWriter : public RefCounted {
 	Error error = OK;
 	String message;
 	// Only open_existing(): `error` is the last error there, close() returns one of these.
-	Error open_error = OK;
+	Error existing_error = OK;
 	Error disk_error = OK;
 	LocalVector<int64_t> missing_count;
 	LocalVector<int64_t> missing_first;

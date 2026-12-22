@@ -123,7 +123,7 @@ Ref<BinaryRecordWriter> BinaryRecordWriter::open_existing(const String &p_path, 
 	writer.instantiate();
 	writer->overwrite_mode = true;
 	writer->path = p_path;
-	writer->open_error = writer->_open_existing(p_layout);
+	writer->existing_error = writer->_open_existing(p_layout);
 	return writer;
 }
 
@@ -167,8 +167,8 @@ Error BinaryRecordWriter::_refuse_value(Error p_error, const String &p_message) 
 Error BinaryRecordWriter::overwrite_value(int64_t p_index, const String &p_field, const Variant &p_value) {
 	// The state of a writer from open() stays: its close() still puts the file in place.
 	ERR_FAIL_COND_V_MSG(!overwrite_mode, ERR_UNAVAILABLE, "BinaryRecordWriter.overwrite_value() needs a writer from open_existing().");
-	if (open_error != OK) {
-		return open_error;
+	if (existing_error != OK) {
+		return existing_error;
 	}
 	ERR_FAIL_COND_V_MSG(!opened, ERR_UNCONFIGURED, "The BinaryRecordWriter is not open.");
 	if (p_index < 0 || p_index >= record_count) {
@@ -346,7 +346,7 @@ Error BinaryRecordWriter::close() {
 	if (overwrite_mode) {
 		opened = false;
 		file.unref(); // Every value is on the disk already.
-		return open_error != OK ? open_error : disk_error;
+		return existing_error != OK ? existing_error : disk_error;
 	}
 	if (!opened) {
 		return error;
