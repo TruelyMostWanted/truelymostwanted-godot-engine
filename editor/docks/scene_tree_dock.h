@@ -301,6 +301,7 @@ class SceneTreeDock : public EditorDock {
 	void _update_tree_menu();
 
 	void _filter_changed(const String &p_filter);
+	void _project_settings_changed();
 	void _filter_gui_input(const Ref<InputEvent> &p_event);
 	void _filter_option_selected(int option);
 	void _append_filter_options_to(PopupMenu *p_menu);

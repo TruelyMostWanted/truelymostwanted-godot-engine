@@ -4476,6 +4476,20 @@ void SceneTreeDock::_filter_changed(const String &p_filter) {
 	}
 }
 
+void SceneTreeDock::_project_settings_changed() {
+	if (!ProjectSettings::get_singleton()->check_changed_settings_in_group("layer_names/node_tags/")) {
+		return;
+	}
+
+	// Only a filter by tag name depends on the names, `tag:` without a name does not.
+	for (const String &term : scene_tree->get_filter().to_lower().split_spaces()) {
+		if (term.begins_with("tag:") && !term.get_slicec(':', 1).is_empty()) {
+			scene_tree->update_tree();
+			return;
+		}
+	}
+}
+
 void SceneTreeDock::_filter_gui_input(const Ref<InputEvent> &p_event) {
 	Ref<InputEventMouseButton> mb = p_event;
 	if (mb.is_null()) {
@@ -5331,6 +5345,7 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	filter->connect(SceneStringName(gui_input), callable_mp(this, &SceneTreeDock::_filter_gui_input));
 	filter->get_menu()->connect(SceneStringName(id_pressed), callable_mp(this, &SceneTreeDock::_filter_option_selected));
 	_append_filter_options_to(filter->get_menu());
+	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &SceneTreeDock::_project_settings_changed));
 
 	button_create_script = memnew(Button);
 	button_create_script->set_theme_type_variation("FlatMenuButton");
