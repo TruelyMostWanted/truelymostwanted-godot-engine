@@ -1165,6 +1165,26 @@ void AudioServer::remove_bus_speaker(BusSpeaker *p_speaker) {
 	p_speaker->state.store(BusSpeaker::FADE_OUT_TO_DELETION);
 }
 
+bool AudioServer::is_bus_streamed(const StringName &p_bus) {
+	// In the editor every bus is heard directly.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return false;
+	}
+	int index = MAX(get_bus_index(p_bus), 0); // Players on a missing bus play on `Master`.
+	while (true) {
+		const Bus *bus = buses[index];
+		if (bus->output.output_mode != AuSE::BUS_OUTPUT_MODE_AUTO || _has_bus_speaker(bus->name, false)) {
+			return true;
+		}
+		if (index == 0) {
+			return false;
+		}
+		// The same way as in the mixer: a missing or invalid send goes to `Master`.
+		const int send = get_bus_index(bus->send);
+		index = send < index ? MAX(send, 0) : 0;
+	}
+}
+
 void AudioServer::_update_bus_effects(int p_bus) {
 	for (int i = 0; i < buses[p_bus]->channels.size(); i++) {
 		buses.write[p_bus]->channels.write[i].effect_instances.resize(buses[p_bus]->effects.size());
@@ -1400,7 +1420,7 @@ void AudioServer::set_playback_bus_volumes_linear(Ref<AudioStreamPlayback> p_pla
 	if (p_playback->get_is_sample() && p_playback->get_sample_playback().is_valid()) {
 		Ref<AudioSamplePlayback> sample_playback = p_playback->get_sample_playback();
 		AudioDriver::get_singleton()->set_sample_playback_bus_volumes_linear(sample_playback, p_bus_volumes);
-		return;
+		// The list node gets them too, the sample may go on as a stream.
 	}
 
 	AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
@@ -1460,7 +1480,7 @@ void AudioServer::set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, 
 	if (p_playback->get_is_sample() && p_playback->get_sample_playback().is_valid()) {
 		Ref<AudioSamplePlayback> sample_playback = p_playback->get_sample_playback();
 		AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, p_pitch_scale);
-		return;
+		// The list node gets it too, the sample may go on as a stream.
 	}
 
 	AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
@@ -1688,6 +1708,8 @@ void AudioServer::update() {
 	for (CallbackItem *ci : update_callback_list) {
 		ci->callback(ci->userdata);
 	}
+
+	_continue_samples_as_streams();
 
 	int playing_mix_callbacks = 0;
 	for (CallbackItem *ci : mix_callback_list) {
@@ -2137,9 +2159,79 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 		return;
 	}
 	sample_playback_list.erase(p_playback);
+	default_sample_list.erase(p_playback);
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
 	stop_playback_stream(p_playback->stream_playback);
+}
+
+void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback) {
+	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+	lock(); // Polyphonic streams stop their samples on the audio thread.
+	default_sample_list.push_back(p_playback);
+	unlock();
+}
+
+bool AudioServer::_is_sample_streamed(const Ref<AudioSamplePlayback> &p_playback) {
+	const AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback->stream_playback);
+	if (!playback_node) {
+		return is_bus_streamed(p_playback->bus); // A sound of a polyphonic stream.
+	}
+	const AudioStreamPlaybackBusDetails *bus_details = playback_node->bus_details.load();
+	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
+		if (bus_details->bus_active[i] && is_bus_streamed(bus_details->bus[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void AudioServer::_continue_samples_as_streams() {
+	if (default_sample_list.is_empty()) {
+		return;
+	}
+	bool any_bus_streamed = false;
+	for (const Bus *bus : buses) {
+		any_bus_streamed = any_bus_streamed || is_bus_streamed(bus->name);
+	}
+	if (!any_bus_streamed) {
+		return;
+	}
+
+	LocalVector<Ref<AudioSamplePlayback>> samples;
+	lock();
+	for (uint32_t i = 0; i < default_sample_list.size();) {
+		if (_is_sample_streamed(default_sample_list[i])) {
+			samples.push_back(default_sample_list[i]);
+			default_sample_list.remove_at_unordered(i);
+		} else {
+			i++;
+		}
+	}
+	unlock();
+
+	for (const Ref<AudioSamplePlayback> &sample : samples) {
+		if (!sample_playback_list.has(sample)) {
+			continue; // Already stopped.
+		}
+		Ref<AudioStreamPlayback> playback = sample->stream_playback;
+		const double position = get_sample_playback_position(sample); // The driver forgets it with the stop.
+		sample_playback_list.erase(sample);
+		AudioDriver::get_singleton()->stop_sample_playback(sample);
+
+		// Not mixed yet, because it is still marked as a sample.
+		playback->start(position);
+		// IMA ADPCM cannot seek and starts at 0, so the part before is mixed and thrown away.
+		AudioFrame skipped[512];
+		for (int todo = (position - playback->get_playback_position()) * get_mix_rate(); todo > 0; todo -= 512) {
+			playback->mix(skipped, 1.0f / playback_speed_scale, MIN(todo, 512));
+		}
+
+		lock();
+		playback->set_sample_playback(nullptr);
+		playback->set_is_sample(false);
+		unlock();
+	}
 }
 
 void AudioServer::set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
