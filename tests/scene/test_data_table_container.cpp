@@ -63,6 +63,13 @@ TEST_FORCE_LINK(test_data_table_container)
 
 namespace TestDataTableContainer {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 // name (String), hp (int); hp 40, 55, 30.
 static Ref<DataTable> make_table() {
 	Ref<DataTable> table;
@@ -631,6 +638,16 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() fills a read-only table 
 		CHECK(box->get_table()->get_row_count() == rows);
 	}
 
+	SUBCASE("Cancel ends the load with ERR_CANCELED when exact causes are on") {
+		SpecificErrors specific_errors(true);
+		REQUIRE(box->load_table(path) == OK);
+		box->cancel_load();
+		CHECK_FALSE(box->is_loading());
+		Array canceled;
+		canceled.push_back(Array({ ERR_CANCELED }));
+		SIGNAL_CHECK("load_finished", canceled);
+	}
+
 	SUBCASE("A missing file is an error and keeps the running load") {
 		REQUIRE(box->load_table(path) == OK);
 		CHECK(box->load_table(path + ".missing") == ERR_FILE_NOT_FOUND);
@@ -722,6 +739,42 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 	memdelete(box);
 }
 #endif // MODULE_CSV_ENABLED
+
+TEST_CASE("[SceneTree][DataTableContainer] Cancel while a paged file is indexed names the cause") {
+	const String path = TestUtils::get_temp_path("container_paged_cancel.gdtable");
+	{
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("name", Variant::STRING);
+		for (int row = 0; row < 30000; row++) {
+			table->add_row(Dictionary{ { "name", vformat("Unit %d", row) } });
+		}
+		REQUIRE(table->save(path) == OK);
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		DataTableContainer *box = make_container(Ref<DataTable>());
+		SIGNAL_WATCH(box, "load_finished");
+		CHECK(box->load_table(path) == OK);
+		CHECK(box->is_paged());
+		CHECK(box->is_loading());
+		box->cancel_load();
+		CHECK_FALSE(box->is_loading());
+		Array canceled;
+		canceled.push_back(Array({ enabled ? ERR_CANCELED : ERR_SKIP }));
+		SIGNAL_CHECK("load_finished", canceled);
+		// The canceled worker ends on its own; it reads the setting.
+		for (int i = 0; i < 100; i++) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(1000);
+		}
+		SIGNAL_CHECK_FALSE("load_finished");
+		SIGNAL_UNWATCH(box, "load_finished");
+		memdelete(box);
+	}
+	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
+}
 
 TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
 	const String path = TestUtils::get_temp_path("container_paged.gdtable");
