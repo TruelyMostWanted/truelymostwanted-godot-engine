@@ -1,5 +1,5 @@
 name: Docs
-description: "The guide page of the feature, written before the code. Links the class pages of the contract."
+description: "The guide page of the feature, written before the code. Links only: mockup, class pages, guide pages, the PATHS issue."
 title: "DOCS 📚 Document "
 labels: ["type: docs"]
 body:
@@ -22,9 +22,39 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      description: "The frozen phase 1 issues the guide is built on, one `- #<number>` per line, in working order: REQUIREMENTS, CONCEPT, MOCKUP, DATAMODEL, CONTRACT (those the feature has). Never the PATHS issue: it comes after DOCS."
       value: |
         - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: mockup
+    attributes:
+      label: "Mockup"
+      description: "Link to the frozen MOCKUP issue the guide shows."
+      value: |
+        - MOCKUP #
+    validations:
+      required: true
+
+  - type: textarea
+    id: wiki-classref
+    attributes:
+      label: "Wiki: ClassRef"
+      description: "Every class page of the contract, one link per bullet."
+      value: |
+        - [Class-<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
+    validations:
+      required: true
+
+  - type: textarea
+    id: wiki-guides
+    attributes:
+      label: "Wiki: Guides"
+      description: "Every guide page of the feature, one link per bullet."
+      value: |
+        - [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
     validations:
       required: true
 

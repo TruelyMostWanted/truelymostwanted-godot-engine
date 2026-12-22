@@ -1,6 +1,6 @@
 name: "Task: CODE"
 description: "One module of code: a class, an API, logic, a data container, or the tests of the plan."
-title: "CODE 💻 Implement "
+title: "CODE 💻 Add "
 labels: ["type: code"]
 body:
   - type: markdown
@@ -14,32 +14,83 @@ body:
     id: goal
     attributes:
       label: "Goal"
-      description: "What exists when this task is done, in one line."
+      description: "What exists when this task is done, in one line. Then Size and what it needs. A step this task does not need falls away, the rest is numbered on."
     validations:
       required: true
 
   - type: textarea
-    id: built-on
+    id: read
     attributes:
-      label: "Built on"
-      description: "Links to the wiki class pages this task builds (from the contract), the data model and the REQ numbers. No decisions restated here."
+      label: "Step 1: Read and understand"
+      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
       value: |
-        - #
+        - [ ] Guide:
+        - [ ] ClassRef:
+        - [ ] CONTRACT #:
+        - [ ] DATAMODEL #:
+        - [ ] PATHS #:
+        - [ ] REQUIREMENTS #: REQ-
     validations:
       required: true
 
   - type: textarea
-    id: checklist
+    id: create
     attributes:
-      label: "Checklist"
-      description: "The steps, each checkable, in order."
+      label: "Step 2: Create the class"
+      description: "With its REQ numbers and paths."
       value: |
-        - [ ] UNIT TESTS, written first: the REQ numbers and the invalid input of the class pages
-        - [ ] CODE: every member of the linked class pages, names and signatures as written there
-        - [ ] Class reference
-        - [ ] Glossary
-        - [ ] COMPILE (art: import)
-        - [ ] RUN TESTS of this task: green, no exceptions, no console errors
-        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
-        - [ ] FEEDBACK of the person
-        - [ ] MERGE
+        - [ ] Header: variables (DATAMODEL), functions (CONTRACT) (REQ-1)
+        - [ ] Empty functions, bound
+        - [ ] Register it, compile
+
+  - type: textarea
+    id: implement
+    attributes:
+      label: "Step 3: Implement"
+      description: "One box per function, in the order of use, with its REQ numbers. A gap goes back to phase 1."
+      value: |
+        - [ ] `function()`: what it does (REQ-1)
+
+  - type: textarea
+    id: tests
+    attributes:
+      label: "Step 4: Write the unit tests"
+      description: "Expected values from the CONTRACT, never from the code."
+      value: |
+        - [ ] One test per REQ with proof "unit", in the order of Step 3
+
+  - type: textarea
+    id: document
+    attributes:
+      label: "Step 5: Document it"
+      description: "With its REQ numbers and paths."
+      value: |
+        - [ ] Class reference, glossary
+        - [ ] Icon
+
+  - type: textarea
+    id: try
+    attributes:
+      label: "Step 6: Try it in the test project repository"
+      description: "C# and measurements run in phase 5."
+      value: |
+        - [ ] GDScript checks
+        - [ ] C# checks
+
+  - type: textarea
+    id: check
+    attributes:
+      label: "Step 7: Check and hand over"
+      value: |
+        - [ ] Compiles, all tests green, no console errors
+        - [ ] Same names and signatures as the CONTRACT
+        - [ ] Class reference and glossary
+        - [ ] REVIEW TASK of the person
+        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] MERGE into the feature branch
+
+  - type: textarea
+    id: rounds
+    attributes:
+      label: "Rounds"
+      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."

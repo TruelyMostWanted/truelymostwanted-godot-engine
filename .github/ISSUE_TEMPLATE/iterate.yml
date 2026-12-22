@@ -35,7 +35,7 @@ body:
       description: "The steps, each checkable, in order."
       value: |
         - [ ] Changed as wanted
-        - [ ] Phase 1 issue updated by a comment when the change touches it
+        - [ ] Phase 1 issue updated in its body when the change touches it
         - [ ] Seen by me
     validations:
       required: true

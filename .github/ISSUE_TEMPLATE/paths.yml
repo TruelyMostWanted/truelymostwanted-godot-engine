@@ -1,0 +1,98 @@
+name: Paths
+description: "Where the files of the feature land in the repository: folders and file names, after the docs, the last step before the plan is approved. No code."
+title: "PATHS 📂 Place the files of "
+labels: ["type: paths"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Every path from the repository root, one per line. No local paths.
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "One line. The default fits most features."
+      value: |
+        - Defines the file names and paths in the repository
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "The frozen phase 1 issues the paths are built on, one `- #<number>` per line, in working order: DATAMODEL, CONTRACT, DOCS (those the feature has; MOCKUP in front when it adds files). Never newest first."
+      value: |
+        - #
+    validations:
+      required: true
+
+  - type: textarea
+    id: file-paths
+    attributes:
+      label: "File Paths"
+      description: "First the legend block. Then `This repository` and per folder, sorted by path (root `./` first): one bullet with the folder, linked to it in the repository (a folder that does not exist yet: its name, a link to the nearest level that does, and one line why it is new), and below it ONE code block with the language `diff` with the files of exactly that folder, name only, sorted by name. The first character says what happens, one blank behind it: `+ ` added by the feature (code, tests, class XML, scenes, assets, examples; green), `! ` exists and changes (orange), `- ` goes (red). One sign per file; a rename is `- ` old name and `+ ` new name. Files of another repository stand apart, per repository under `Other repository: [<owner>/<repo>](link)`, built the same way (no such part without one). Written by `issues/paths-render.py` or `issues/file-paths.py --section`, read by `issues/file-paths.py`."
+      # GitHub renders a field label as `###`, so the sub-headings here are `####`; the writers lift both one level (`## File Paths`, `### This repository`).
+      value: |
+        ```diff
+        + added
+        ! edited
+        - removed
+        ```
+
+        #### This repository
+
+        - [`modules/<module>/`](https://github.com/<owner>/<repo>/tree/<base branch>/modules/<module>)
+
+        ```diff
+        - old_class.h
+        ! register_types.cpp
+        + some_class.cpp
+        + some_class.h
+        ```
+
+        #### Other repository: [<owner>/<repo>](https://github.com/<owner>/<repo>)
+
+        - `unit-test-projects/<feature>/` (new, in [`unit-test-projects/`](https://github.com/<owner>/<repo>/tree/HEAD/unit-test-projects)): one folder per feature
+
+        ```diff
+        + Test.gd
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] Every class of the contract has its files
+        - [ ] Folders follow the layout of the project
+        - [ ] Edited and removed files exist today
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      description: "Which parts of the project are affected?"
+      multiple: true
+      options:
+        - Core · core/ (Variant, Object, I/O, math)
+        - Scene · scene/ (nodes, resources, GUI)
+        - Servers · servers/ (rendering, physics, audio, navigation, text)
+        - Editor · editor/
+        - Modules · modules/ (GDScript, glTF, ...)
+        - .NET · modules/mono (C# bindings)
+        - Platform & drivers · platform/, drivers/
+        - Third-party · thirdparty/
+        - Build & CI · SCons, workflows, misc/
+        - Tests · tests/
+        - Docs · doc/ (class reference)
+    validations:
+      required: true

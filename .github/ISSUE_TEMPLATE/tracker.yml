@@ -32,4 +32,4 @@ body:
     id: log
     attributes:
       label: "Log"
-      description: "One line per merge: kind, text, PR."
+      description: "One line per merge: date and time, kind, text, issue and PR. Written by the AI into this body (the last section), never as a comment."

@@ -1,6 +1,6 @@
 name: "Task: FILES"
 description: "Create the scenes and resources that use the finished classes."
-title: "FILES 📁 Create "
+title: "FILES 📁 Add "
 labels: ["type: files"]
 body:
   - type: markdown
@@ -19,25 +19,72 @@ body:
       required: true
 
   - type: textarea
-    id: built-on
+    id: read
     attributes:
-      label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      label: "Step 1: Read and understand"
+      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
       value: |
-        - #
+        - [ ] Guide:
+        - [ ] DATAMODEL #:
+        - [ ] PATHS #:
+        - [ ] REQUIREMENTS #: REQ-
     validations:
       required: true
 
   - type: textarea
-    id: checklist
+    id: folders
     attributes:
-      label: "Checklist"
-      description: "The steps, each checkable, in order."
+      label: "Step 2: Create the folders"
+      description: "From PATHS."
       value: |
-        - [ ] FILES (scenes, resources): made as the docs and the data model describe
+        - [ ] Folder and name of every file
+
+  - type: textarea
+    id: resources
+    attributes:
+      label: "Step 3: Resources"
+      description: "With its REQ numbers and paths."
+      value: |
+        - [ ] `file name`: what it is for (REQ-1)
+
+  - type: textarea
+    id: scenes
+    attributes:
+      label: "Step 4: Scenes"
+      description: "With its REQ numbers and paths."
+      value: |
+        - [ ] `file name`: what it is for (REQ-1)
+
+  - type: textarea
+    id: scripts
+    attributes:
+      label: "Step 5: Scripts"
+      description: "With its REQ numbers and paths."
+      value: |
+        - [ ] `file name`: what it is for (REQ-1)
+
+  - type: textarea
+    id: play
+    attributes:
+      label: "Step 6: Play through"
+      description: "As a user would."
+      value: |
+        - [ ] Every scene from start to end
+
+  - type: textarea
+    id: check
+    attributes:
+      label: "Step 7: Check and hand over"
+      value: |
+        - [ ] Every file loads and runs, no console errors
+        - [ ] Values as in the DATAMODEL
         - [ ] License noted
-        - [ ] COMPILE (art: import)
-        - [ ] RUN TESTS of this task: green, no exceptions, no console errors
-        - [ ] COMPARE WITH PLAN: REQ numbers, class pages, mockup
-        - [ ] FEEDBACK of the person
-        - [ ] MERGE
+        - [ ] REVIEW TASK of the person
+        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] MERGE into the feature branch
+
+  - type: textarea
+    id: rounds
+    attributes:
+      label: "Rounds"
+      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."

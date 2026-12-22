@@ -1,6 +1,6 @@
 name: "Task: UI/UX"
 description: "One UI/UX module: a Control scene as PackedScene, theme, flow."
-title: "UI/UX 🎨 Implement "
+title: "UI/UX 🎨 Add "
 labels: ["type: ui"]
 body:
   - type: markdown
@@ -19,24 +19,64 @@ body:
       required: true
 
   - type: textarea
-    id: built-on
+    id: read
     attributes:
-      label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      label: "Step 1: Read and understand"
+      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
       value: |
-        - #
+        - [ ] MOCKUP #:
+        - [ ] Guide:
+        - [ ] CONTRACT #:
+        - [ ] PATHS #:
+        - [ ] REQUIREMENTS #: REQ-
     validations:
       required: true
 
   - type: textarea
-    id: checklist
+    id: scene
     attributes:
-      label: "Checklist"
-      description: "The steps, each checkable, in order."
+      label: "Step 2: Build the scene"
+      description: "With its REQ numbers and paths."
       value: |
-        - [ ] UI: every screen and state exactly as in the mockup and docs
-        - [ ] COMPILE (art: import)
-        - [ ] RUN TESTS of this task: green, no exceptions, no console errors
-        - [ ] COMPARE WITH PLAN: REQ numbers, every screen against the mockup by screenshot
-        - [ ] FEEDBACK of the person
-        - [ ] MERGE
+        - [ ] Scene tree as in the MOCKUP
+
+  - type: textarea
+    id: look
+    attributes:
+      label: "Step 3: Look"
+      description: "With its REQ numbers and paths."
+      value: |
+        - [ ] Icons, styles and colors of the editor, nothing new
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: "Step 4: Behavior"
+      description: "One box per part, with its REQ numbers."
+      value: |
+        - [ ] **Part of the screen:** what it does (REQ-1)
+
+  - type: textarea
+    id: try
+    attributes:
+      label: "Step 5: Try it"
+      description: "Every state once."
+      value: |
+        - [ ] Empty, filled, error
+
+  - type: textarea
+    id: check
+    attributes:
+      label: "Step 6: Check and hand over"
+      value: |
+        - [ ] Compiles, all tests green, no console errors
+        - [ ] Screenshot next to the MOCKUP for every screen: no difference
+        - [ ] REVIEW TASK of the person
+        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] MERGE into the feature branch
+
+  - type: textarea
+    id: rounds
+    attributes:
+      label: "Rounds"
+      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."

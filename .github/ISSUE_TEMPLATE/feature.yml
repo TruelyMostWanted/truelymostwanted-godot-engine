@@ -45,7 +45,7 @@ body:
     id: plan
     attributes:
       label: "Describe the implementation plan"
-      description: "New files and classes; existing files and methods to change, each linked to its lines. Steps in order. What is hard or unclear, and what was checked already (feasibility)."
+      description: "New files and classes; existing files and methods to change, each linked to its lines. Steps in order. What is hard or unclear, and what was checked already (feasibility). The phase 1 issues in order: BRAINSTORM 🧠, RESEARCH ✒️, REQUIREMENTS ✅, CONCEPT 💡, MOCKUP 📐, DATAMODEL 🔢, CONTRACT 🤝, DOCS 📚, PATHS 📂 (where every file lands)."
       value: |
         **New**
         -
