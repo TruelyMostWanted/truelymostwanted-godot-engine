@@ -1344,7 +1344,7 @@ public:
 	// True if the game took the message.
 	bool send_to_game(const String &p_message, const Array &p_args) {
 		bool captured = true;
-		CHECK(capture_parse("events", p_message, p_args, captured) == OK);
+		CHECK(capture_parse("event_server", p_message, p_args, captured) == OK);
 		return captured;
 	}
 
@@ -1360,7 +1360,7 @@ public:
 		Array rows;
 		CHECK(packets.size() <= 1);
 		if (packets.size() == 1) {
-			CHECK(messages[0] == "events:batch");
+			CHECK(messages[0] == "event_server:batch");
 			CHECK(packets[0].size() == 2);
 			rows = packets[0][0];
 			r_left_out = packets[0][1];
@@ -1797,7 +1797,7 @@ TEST_CASE("[EventServer] REQ-20: Record is switched on and off by the debugger")
 		CHECK_FALSE(debugger.send_to_game("record", number));
 		CHECK_FALSE(debugger.send_to_game("record", text));
 		CHECK_FALSE(debugger.send_to_game("record", two));
-		CHECK_FALSE(debugger.send_to_game("events:record", on));
+		CHECK_FALSE(debugger.send_to_game("event_server:record", on));
 		CHECK_FALSE(debugger.send_to_game("batch", on));
 		server->emit(nullptr, "test/a");
 		debugger.end_frame(left_out);

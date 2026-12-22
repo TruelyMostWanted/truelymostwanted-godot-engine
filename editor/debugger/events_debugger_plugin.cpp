@@ -326,7 +326,7 @@ void EventsDebuggerPanel::_update_list_theme() {
 
 void EventsDebuggerPanel::_record_toggled(bool p_pressed) {
 	if (session->is_active()) {
-		session->send_message("events:record", Array({ p_pressed }));
+		session->send_message("event_server:record", Array({ p_pressed }));
 	}
 	_update_texts();
 }
@@ -527,7 +527,7 @@ void EventsDebuggerPlugin::setup_session(int p_session) {
 }
 
 bool EventsDebuggerPlugin::capture(const String &p_message, const Array &p_data, int p_session) {
-	if (p_message != "events:batch") {
+	if (p_message != "event_server:batch") {
 		return false;
 	}
 	ERR_FAIL_COND_V(p_data.size() != 2 || p_data[0].get_type() != Variant::ARRAY || p_data[1].get_type() != Variant::INT || int64_t(p_data[1]) < 0, true);
@@ -541,5 +541,5 @@ bool EventsDebuggerPlugin::capture(const String &p_message, const Array &p_data,
 }
 
 bool EventsDebuggerPlugin::has_capture(const String &p_capture) const {
-	return p_capture == "events";
+	return p_capture == "event_server";
 }

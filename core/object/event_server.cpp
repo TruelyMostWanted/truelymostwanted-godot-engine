@@ -188,7 +188,7 @@ void EventServer::flush_records() {
 	Array batch;
 	batch.push_back(rows);
 	batch.push_back(frame_left_out);
-	EngineDebugger::get_singleton()->send_message("events:batch", batch);
+	EngineDebugger::get_singleton()->send_message("event_server:batch", batch);
 }
 #endif
 
@@ -515,14 +515,14 @@ void EventServer::_bind_methods() {
 EventServer::EventServer() {
 	singleton = this;
 #ifdef DEBUG_ENABLED
-	EngineDebugger::register_message_capture("events", EngineDebugger::Capture(this, &EventServer::_capture));
+	EngineDebugger::register_message_capture("event_server", EngineDebugger::Capture(this, &EventServer::_capture));
 #endif
 }
 
 EventServer::~EventServer() {
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::has_capture("events")) { // The debugger drops all of them when it ends.
-		EngineDebugger::unregister_message_capture("events");
+	if (EngineDebugger::has_capture("event_server")) { // The debugger drops all of them when it ends.
+		EngineDebugger::unregister_message_capture("event_server");
 	}
 #endif
 	finish();
