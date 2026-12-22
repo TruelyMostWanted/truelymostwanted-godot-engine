@@ -32,10 +32,17 @@
 
 TEST_FORCE_LINK(test_canvas_item_batch)
 
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "scene/2d/node_2d.h"
+#include "scene/gui/control.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "servers/rendering/dummy/rasterizer_canvas_dummy.h"
 #include "servers/rendering/renderer_canvas_cull.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/rendering/rendering_server_globals.h"
 
 namespace TestCanvasItemBatch {
 
@@ -1080,6 +1087,115 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] Clear and free throw an open ba
 	canvas.item = RID();
 	CHECK(errors.count == 0);
 	CHECK(canvas.renderer.polygons.size() == 1);
+}
+
+// Puts a node into the tree that draws with `p_draw`.
+template <typename T>
+static T *add_drawing_node(void (*p_draw)()) {
+	T *node = memnew(T);
+	node->connect("draw", callable_mp_static(p_draw));
+	SceneTree::get_singleton()->get_root()->add_child(node);
+	MessageQueue::get_singleton()->flush();
+	return node;
+}
+
+static Vector<int> get_node_types(const CanvasItem *p_node) {
+	Vector<int> types;
+	for (const Command *c = RSG::canvas->canvas_item_owner.get_or_null(p_node->get_canvas_item())->commands; c; c = c->next) {
+		types.push_back(c->type);
+	}
+	return types;
+}
+
+static void draw_two_shapes() {
+	CanvasItem *node = CanvasItem::get_current_item_drawn();
+	node->draw_circle(Vector2(5, 5), 6, Color(1, 1, 0));
+	node->draw_rect(unit_rect, Color(1, 0, 0));
+}
+
+static void draw_batch() {
+	CanvasItem *node = CanvasItem::get_current_item_drawn();
+	node->draw_batch_start();
+	draw_two_shapes();
+	node->draw_batch_end();
+}
+
+static void draw_forgotten_batches() {
+	CanvasItem *node = CanvasItem::get_current_item_drawn();
+	node->draw_batch_start();
+	draw_two_shapes();
+	node->draw_batch_start();
+	draw_two_shapes();
+}
+
+static void draw_batch_in_batch() {
+	CanvasItem *node = CanvasItem::get_current_item_drawn();
+	node->draw_batch_start();
+	draw_batch();
+	draw_batch();
+	node->draw_batch_end();
+}
+
+static void draw_one_end_too_many() {
+	draw_batch();
+	CanvasItem::get_current_item_drawn()->draw_batch_end();
+}
+
+TEST_CASE_TEMPLATE("[SceneTree][CanvasItem][CanvasItemBatch] Draw batches of a node (REQ-9, REQ-10, REQ-11, REQ-14)", T, Node2D, Control) {
+	const Vector<int> one_polygon = { Command::TYPE_POLYGON };
+	ErrorRecorder errors;
+	T *node = nullptr;
+
+	SUBCASE("REQ-14: Shapes join in a 2D node and in a Control") {
+		node = add_drawing_node<T>(&draw_two_shapes);
+		CHECK(get_node_types(node).size() == 2);
+		memdelete(node);
+		node = add_drawing_node<T>(&draw_batch);
+		CHECK((get_node_types(node) == one_polygon));
+		CHECK(errors.count == 0);
+	}
+
+	SUBCASE("REQ-9: Forgotten ends are made up for, without a message") {
+		node = add_drawing_node<T>(&draw_forgotten_batches);
+		CHECK((get_node_types(node) == one_polygon));
+		CHECK(RSG::canvas->canvas_item_owner.get_or_null(node->get_canvas_item())->batch == nullptr);
+
+		node->queue_redraw();
+		MessageQueue::get_singleton()->flush();
+		CHECK_MESSAGE((get_node_types(node) == one_polygon), "The next drawing starts without an open batch.");
+		CHECK(errors.count == 0);
+	}
+
+	SUBCASE("REQ-10: A helper function may open its own batch") {
+		node = add_drawing_node<T>(&draw_batch_in_batch);
+		CHECK((get_node_types(node) == one_polygon));
+		CHECK(errors.count == 0);
+	}
+
+	SUBCASE("REQ-11: An end without a batch prints an error and the picture stays") {
+		node = add_drawing_node<T>(&draw_one_end_too_many);
+		CHECK(errors.count == 1);
+		CHECK(errors.message == "There is no open batch. Call draw_batch_start() first.");
+		CHECK((get_node_types(node) == one_polygon));
+	}
+
+	SUBCASE("REQ-11: Calls outside of the drawing code print the error of every draw call") {
+		node = add_drawing_node<T>(&draw_batch);
+		node->draw_rect(unit_rect, Color(1, 0, 0));
+		const String draw_error = errors.message;
+		CHECK(draw_error.begins_with("Drawing is only allowed inside this node's `_draw()`"));
+		errors.message = String();
+		node->draw_batch_start();
+		CHECK(errors.message == draw_error);
+		errors.message = String();
+		node->draw_batch_end();
+		CHECK(errors.message == draw_error);
+		CHECK(errors.count == 3);
+		CHECK((get_node_types(node) == one_polygon));
+		CHECK(RSG::canvas->canvas_item_owner.get_or_null(node->get_canvas_item())->batch == nullptr);
+	}
+
+	memdelete(node);
 }
 
 } // namespace TestCanvasItemBatch
