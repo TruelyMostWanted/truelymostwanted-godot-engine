@@ -57,6 +57,8 @@ class WaypointGraph2D : public Resource {
 
 	int64_t _find_point(int64_t p_id) const;
 	int64_t _find_connection(int64_t p_id, int64_t p_to_id) const;
+	Dictionary _get_data() const;
+	void _set_data(const Dictionary &p_data);
 
 protected:
 	static void _bind_methods();
