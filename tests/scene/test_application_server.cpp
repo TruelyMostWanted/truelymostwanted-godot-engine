@@ -187,7 +187,7 @@ TEST_CASE("[SceneTree][ApplicationServer] Focus") {
 
 	SUBCASE("Lost before the game goes to the background") {
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
-		game.take();
+		events.clear();
 		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
 		CHECK(game.take() == "background_entered true");
 	}
@@ -195,7 +195,7 @@ TEST_CASE("[SceneTree][ApplicationServer] Focus") {
 	SUBCASE("Reported before the game is back") {
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
 		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
-		game.take();
+		events.clear();
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
 		CHECK(game.take() == "");
 		send(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
@@ -205,7 +205,7 @@ TEST_CASE("[SceneTree][ApplicationServer] Focus") {
 	SUBCASE("Reported after the game is back") {
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
 		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
-		game.take();
+		events.clear();
 		send(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
 		CHECK(game.take() == "background_exited false");
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
@@ -309,7 +309,7 @@ TEST_CASE("[SceneTree][ApplicationServer] A handler reports something itself") {
 	SUBCASE("Paused inside background_exited") {
 		game.connect("background_exited", callable_mp_static(&send).bind(int(MainLoop::NOTIFICATION_APPLICATION_PAUSED)));
 		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
-		game.take();
+		events.clear();
 		send(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
 		CHECK(game.take() == "background_exited false, background_entered true");
 		CHECK(game.server->is_application_in_background());
