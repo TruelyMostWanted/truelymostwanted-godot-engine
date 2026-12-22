@@ -540,6 +540,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Unit tests of a project** (`TestRunner` (C++ only), `--run-tests`, `--test-filter <text>`, `EditorRun::run_tests()`, `EditorRunBar::run_tests()`, #1843, #1848, feature #924): functions marked with `@test` or `[Test]`, run in a process of their own with the autoloads and without the main scene. Files: `scene/debugger/test_runner.*`, `main/main.cpp` (start parameters), `editor/run/editor_run.*`, `editor/run/editor_run_bar.*`. Wiki: [Unit-Tests](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Unit-Tests), [Class-ProjectSettings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-ProjectSettings).
   Details: Only in the editor and in debug exports. A run from the editor uses `--headless` and `--user-dir .godot/test_user` (#949). `ScriptDebugger::get_break_usec()` keeps the time at a breakpoint out of `debug/tests/timeout`. The run sends no `play_pressed` and `stop_pressed`.
+  **Tests tab** (`TestsDebuggerPlugin`, `TestsDebuggerPanel`, `TestsDebuggerTree`, #1853): the debugger tab "Tests" lists all tests by script, runs all, the failed or the chosen ones and opens their lines. Results are not saved and go when their script changes. The run sends it `tests:started` and `tests:finished`. Files: `editor/debugger/tests_debugger_plugin.*`.
 
 **Upstream PRs** (carried Godot PRs): Godot pull requests kept as branches (for example `195-feature-opus-audio`) and merged into `truely-godot-engine` by `truely/merge-chain.ps1` in the order of `truely/upstream-prs.tsv`. Files: `truely/merge-chain.ps1`, `truely/upstream-prs.tsv`.
 
@@ -694,7 +695,7 @@ One table per feature area; the first column is the term to search for.
 | Area | Classes | Source | Tests |
 |---|---|---|---|
 | Performance | `PerformanceRecorder`, `PerformanceBudget`, `PerformanceRecordingProfile`, `PerformanceSummary` | `main/performance_*.*` | `tests/main/` |
-| Unit tests of a project | `TestRunner`, `EditorRun`, `EditorRunBar` | `scene/debugger/test_runner.*`, `editor/run/editor_run*.*`, `main/main.cpp` | `tests/scene/test_test_runner.cpp` |
+| Unit tests of a project | `TestRunner`, `TestsDebuggerPlugin`, `EditorRun`, `EditorRunBar` | `scene/debugger/test_runner.*`, `editor/debugger/tests_debugger_plugin.*`, `editor/run/editor_run*.*`, `main/main.cpp` | `tests/scene/test_test_runner.cpp`, `tests/editor/debugger/test_tests_debugger_plugin.cpp` |
 | Packed array views (C#) | `Godot.Collections.PackedArray<T>` | `modules/mono/glue/GodotSharp/GodotSharp/Core/PackedArray.cs`, `Core/Variant.cs`, `Core/NativeInterop/InteropStructs.cs`, `modules/mono/editor/bindings_generator.cpp` (`packed_view_getters`) | test project `packed-array-views` |
 | C# integration | glue, `GetChildren<T>`, `TryLoad<T>`, .NET metrics | `modules/mono/`, `modules/mono/dotnet_metric_source.*` | `modules/mono/tests/` |
 
