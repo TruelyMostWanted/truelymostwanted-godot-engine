@@ -313,13 +313,19 @@ class DirectoryAccessHandler(context: Context) {
 			return Error.FAILED.toNativeValue()
 		}
 
-		val storageScope = storageScopeIdentifier.identifyStorageScope(filename)
-		val accessType = AccessType.fromNative(nativeAccessType, storageScope) ?: return Error.FAILED.toNativeValue()
-		val error = when (accessType) {
-			ACCESS_RESOURCES -> if (assetsDirAccess.remove(filename)) Error.OK else Error.FAILED
-			else -> fileSystemDirAccess.removeWithError(filename)
+		// An exception must not leave this method: the engine would read it as 0, which is [Error.OK].
+		return try {
+			val storageScope = storageScopeIdentifier.identifyStorageScope(filename)
+			val accessType = AccessType.fromNative(nativeAccessType, storageScope) ?: return Error.FAILED.toNativeValue()
+			val error = when (accessType) {
+				ACCESS_RESOURCES -> if (assetsDirAccess.remove(filename)) Error.OK else Error.FAILED
+				else -> fileSystemDirAccess.removeWithError(filename)
+			}
+			error.toNativeValue()
+		} catch (e: Exception) {
+			Log.w(TAG, "Error while removing $filename", e)
+			Error.FAILED.toNativeValue()
 		}
-		return error.toNativeValue()
 	}
 
 }
