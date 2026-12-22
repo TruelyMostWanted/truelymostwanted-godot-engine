@@ -382,7 +382,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 		}
 	}
 
-	if (has_focus(true)) {
+	const bool typing = label_visible_while_typing && value_input && value_input->is_visible();
+	// After a mouse click, the text field has the focus, but does not draw it.
+	if (has_focus(true) || (typing && !value_input->has_focus(true))) {
 		draw_style_box(theme_cache.focus, Rect2(Vector2(), size));
 	}
 
@@ -392,7 +394,7 @@ void EditorSpinSlider::_draw_spin_slider() {
 		draw_string(font, Vector2(Math::round(sb->get_offset().x + label_extra / 2), vofs), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, lc * Color(1, 1, 1, 0.5));
 	}
 
-	if (label_visible_while_typing && value_input && value_input->is_visible()) {
+	if (typing) {
 		return; // The text field shows the number.
 	}
 

@@ -141,7 +141,7 @@ public:
 	// Smallest width of the box behind the label, so that the numbers of several fields below each other line up.
 	void set_label_box_min_width(int p_width);
 	int get_label_box_min_width() const;
-	// Shows the label next to the number while it is typed.
+	// Shows the label next to the number while it is typed, both in the focus frame, also after a mouse click.
 	void set_label_visible_while_typing(bool p_visible);
 
 	void set_suffix(const String &p_suffix);

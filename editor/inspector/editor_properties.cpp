@@ -2307,6 +2307,7 @@ EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
 		bc = memnew(HBoxContainer);
 	} else {
 		bc = memnew(VBoxContainer);
+		bc->add_theme_constant_override("separation", 0);
 	}
 	add_child(bc);
 	if (horizontal) {
