@@ -1038,6 +1038,10 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
 	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
 
+	// TimeSpanPicker (fork, #2103).
+
+	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(32 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));

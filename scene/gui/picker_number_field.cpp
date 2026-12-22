@@ -309,7 +309,8 @@ void PickerNumberField::_update_widths() {
 	const String widest = String("8").repeat(_number_to_text(max_number).length());
 	const float margins = MAX(line_edit->get_theme_stylebox(CoreStringName(normal))->get_minimum_size().width, line_edit->get_theme_stylebox(SNAME("read_only"))->get_minimum_size().width);
 	const float number_width = number_font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, number_font_size).width + margins + line_edit->get_theme_constant(SNAME("caret_width"));
-	value->set_custom_minimum_size(Size2(Math::ceil(number_width), 0)); // Its own minimum still counts.
+	// At least 4.25 x the font size: five fields and their gaps fit a screen of 360 px.
+	value->set_custom_minimum_size(Size2(MAX(Math::ceil(number_width), Math::round(number_font_size * 4.25f)), 0));
 
 	// A name of up to 5 x the font size widens the field, a longer one is cut at 4.5 x the font size.
 	const String shown_name = unit->atr(unit->get_text());
@@ -453,6 +454,7 @@ PickerNumberField::PickerNumberField() {
 	add_child(value);
 
 	line_edit = value->get_line_edit();
+	line_edit->add_theme_constant_override("minimum_character_width", 0); // The width comes from _update_widths().
 	line_edit->set_virtual_keyboard_type(LineEdit::KEYBOARD_TYPE_NUMBER);
 	line_edit->set_virtual_keyboard_show_on_focus(false); // A tap on the number shows it, an arrow does not.
 	line_edit->connect(SceneStringName(gui_input), callable_mp(this, &PickerNumberField::_number_gui_input));
