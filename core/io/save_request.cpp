@@ -351,7 +351,13 @@ Error SaveRequest::_write_temp(String &r_message, bool &r_opened) {
 			}
 		}
 	}
-	if (err == OK && f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
+	if (err == OK) {
+		f->flush(); // The last bytes are still in memory; close() does not tell whether they were written.
+	}
+	const Error file_error = f->get_error();
+	if (err != ERR_SKIP && file_error == ERR_FILE_DISK_FULL) {
+		err = ERR_FILE_DISK_FULL; // Only with `application/run/specific_errors`.
+	} else if (err == OK && file_error != OK && file_error != ERR_FILE_EOF) {
 		err = ERR_FILE_CANT_WRITE;
 	}
 	f->close();
@@ -459,7 +465,7 @@ void SaveRequest::_end_locked(MutexLock<BinaryMutex> &p_lock, const Ref<SaveRequ
 	if (p_request->outcome_error == OK) {
 		p_request->_set_result(STATE_FINISHED, OK, String());
 	} else if (p_request->outcome_error == ERR_SKIP) {
-		p_request->_set_result(STATE_CANCELED, ERR_SKIP, "The save was canceled.");
+		p_request->_set_result(STATE_CANCELED, pick_specific_error(ERR_CANCELED, ERR_SKIP), "The save was canceled.");
 	} else {
 		p_request->_set_result(STATE_FAILED, p_request->outcome_error, p_request->outcome_message);
 	}
@@ -536,7 +542,7 @@ void SaveRequest::_flush(const Ref<SaveRequest> &p_request) {
 		p_request->flush_queued = false;
 		if (p_request->state == STATE_RUNNING) {
 			if (p_request->superseded) {
-				p_request->_set_result(STATE_CANCELED, ERR_SKIP, "A newer save to the same path replaced this one.");
+				p_request->_set_result(STATE_CANCELED, pick_specific_error(ERR_CANCELED, ERR_SKIP), "A newer save to the same path replaced this one.");
 				p_request->payload.clear();
 				// No edited mark: the newer save that superseded it already wrote or writes the resource.
 			} else if (p_request->phase == PHASE_DONE) {
@@ -599,7 +605,7 @@ void SaveRequest::cancel() {
 			return;
 		}
 	}
-	_set_result(STATE_CANCELED, ERR_SKIP, "The save was canceled.");
+	_set_result(STATE_CANCELED, pick_specific_error(ERR_CANCELED, ERR_SKIP), "The save was canceled.");
 	payload.clear();
 	if (!removed_temp.is_empty()) {
 		DirAccess::remove_absolute(removed_temp);
