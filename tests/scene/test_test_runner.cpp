@@ -726,6 +726,12 @@ TEST_CASE("[SceneTree][TestRunner] The exit code is 0 only if a test ran and all
 		REQUIRE(project.errors.size() == 1);
 		CHECK(project.errors[0] == "No tests in this project.");
 	}
+	SUBCASE("A quit() that comes later does not hide a failure") {
+		project.run({ "_bad" });
+		SceneTree::get_singleton()->quit(EXIT_SUCCESS);
+		project.end_early();
+		CHECK(project.get_exit_code() == EXIT_FAILURE);
+	}
 	SUBCASE("The run ends before the first test") {
 		project.start();
 		project.end_early();

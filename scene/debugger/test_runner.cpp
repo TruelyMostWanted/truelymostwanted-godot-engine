@@ -42,8 +42,6 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
-#include <cstdlib>
-
 // Short tests share a frame until this time is used up.
 static constexpr uint64_t FRAME_BUDGET_USEC = 50000;
 // The debugger of a C# IDE stops the whole process unseen. With a debugger, a longer frame counts only this much as waiting.
@@ -217,7 +215,7 @@ void TestRunner::_start_run() {
 		} else {
 			_err_print_error_asap(vformat("No test matches \"%s\".", String("\", \"").join(filters)));
 		}
-		get_tree()->quit(EXIT_FAILURE);
+		get_tree()->quit(exit_code);
 		return;
 	}
 
@@ -290,7 +288,8 @@ void TestRunner::_finish_run() {
 	print_line("");
 	print_line(vformat("%s in %s", String(", ").join(parts), _get_time_text(total_usec)));
 
-	get_tree()->quit(passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE);
+	exit_code = passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE;
+	get_tree()->quit(exit_code);
 }
 
 void TestRunner::_start_test(int p_index) {
@@ -495,12 +494,13 @@ void TestRunner::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			if (is_done) {
+				get_tree()->quit(exit_code); // A deferred `quit()` of the game may have changed it.
 				break;
 			}
 			// Somebody called `quit()`.
 			is_done = true;
 			if (!is_started) {
-				get_tree()->quit(EXIT_FAILURE);
+				get_tree()->quit(exit_code);
 				break;
 			}
 			if (is_test_running) {

@@ -213,6 +213,12 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 }
 
 Error EditorRun::run_tests(const Vector<String> &p_filters) {
+	for (const String &filter : p_filters) {
+		// The process would refuse it and end before it connects, and the editor would wait for it.
+		const String text = filter.strip_edges();
+		ERR_FAIL_COND_V_MSG(text.is_empty() || text.begins_with("--") || text == "++", ERR_INVALID_PARAMETER, vformat("Invalid test filter: \"%s\".", filter));
+	}
+
 	List<String> args;
 	_add_project_arguments(args);
 	_add_breakpoint_arguments(args);

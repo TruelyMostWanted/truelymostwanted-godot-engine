@@ -2248,6 +2248,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		project_manager = !found_project && !cmdline_tool;
 	}
 
+	if (run_tests && (editor || cmdline_tool)) {
+		// These never start the game, so no test would run.
+		OS::get_singleton()->print("Error: --run-tests cannot be used together with the editor or a command line tool such as --import.\n");
+		goto error;
+	}
 	if (run_tests && project_manager) {
 		// The project list would stay open, and a build server would wait forever.
 		OS::get_singleton()->print("Error: --run-tests needs a project. Add --path <folder>.\n");
@@ -4643,7 +4648,9 @@ int Main::start() {
 			String script_path = ScriptServer::get_global_class_path(main_loop_type);
 			Ref<Script> script_res = ResourceLoader::load(script_path);
 			if (script_res.is_null()) {
-				OS::get_singleton()->alert("Error: Could not load MainLoop script type: " + main_loop_type);
+				if (!run_tests) { // The dialog would wait for a click.
+					OS::get_singleton()->alert("Error: Could not load MainLoop script type: " + main_loop_type);
+				}
 				ERR_FAIL_V_MSG(EXIT_FAILURE, vformat("Could not load global class %s.", main_loop_type));
 			}
 			StringName script_base = script_res->get_instance_base_type();
@@ -4651,7 +4658,9 @@ int Main::start() {
 			MainLoop *script_loop = Object::cast_to<MainLoop>(obj);
 			if (!script_loop) {
 				memdelete(obj);
-				OS::get_singleton()->alert("Error: Invalid MainLoop script base type: " + script_base);
+				if (!run_tests) { // The dialog would wait for a click.
+					OS::get_singleton()->alert("Error: Invalid MainLoop script base type: " + script_base);
+				}
 				ERR_FAIL_V_MSG(EXIT_FAILURE, vformat("The global class %s does not inherit from SceneTree or MainLoop.", main_loop_type));
 			}
 			script_loop->set_script(script_res);
@@ -4665,6 +4674,7 @@ int Main::start() {
 
 	if (!main_loop) {
 		if (!ClassDB::class_exists(main_loop_type)) {
+			ERR_FAIL_COND_V_MSG(run_tests, EXIT_FAILURE, "MainLoop type doesn't exist: " + main_loop_type); // The dialog would wait for a click.
 			OS::get_singleton()->alert("Error: MainLoop type doesn't exist: " + main_loop_type);
 			return EXIT_FAILURE;
 		} else {
