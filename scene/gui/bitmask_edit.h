@@ -46,17 +46,41 @@ class BitmaskEdit : public Control {
 	uint64_t mixed_bits = 0;
 	uint64_t high_mixed_bits = 0;
 
+	String names_setting;
+	PackedStringArray bit_names;
+
 	int32_t bit_count = 32;
+	bool unnamed_bits_visible = true;
 
 	bool _is_bit_number_valid(int p_bit_number) const;
 
+	String _get_name_from_setting(int p_bit_number) const;
+	// Without the check of the number.
+	String _get_name(int p_bit_number) const;
+	// The numbers of the bits that have a cell, in the order of the cells.
+	LocalVector<int> _get_shown_bits() const;
+
+	void _project_settings_changed();
+
 protected:
+	void _notification(int p_what);
 	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 
 public:
 	void set_bit_count(int p_bit_count);
 	int get_bit_count() const;
+
+	void set_bit_names(const PackedStringArray &p_bit_names);
+	PackedStringArray get_bit_names() const;
+
+	void set_names_setting(const String &p_names_setting);
+	String get_names_setting() const;
+
+	void set_unnamed_bits_visible(bool p_visible);
+	bool are_unnamed_bits_visible() const;
+
+	String get_bit_name(int p_bit_number) const;
 
 	void set_value(int64_t p_value);
 	int64_t get_value() const;
@@ -71,4 +95,6 @@ public:
 	bool is_bit_mixed(int p_bit_number) const;
 
 	void show_values(const PackedInt64Array &p_values);
+
+	PackedStringArray get_configuration_warnings() const override;
 };

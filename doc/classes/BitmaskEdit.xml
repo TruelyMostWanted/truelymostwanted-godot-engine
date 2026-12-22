@@ -8,7 +8,8 @@
 		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
 		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
 		[b]Mixed:[/b] A bit that is on in some units and off in others is mixed, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
-		Bits above [member bit_count] are not shown and keep their state.
+		[b]Names:[/b] A cell takes its name from [member bit_names], then from [member names_setting]. Without a name it shows the bit number.
+		Bits that are not shown keep their state: those above [member bit_count] and those hidden by [member unnamed_bits_visible].
 		[codeblocks]
 		[gdscript]
 		var targets = BitmaskEdit.new()
@@ -35,6 +36,13 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_bit_name" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns the name of the bit, not translated, or an empty text if it has none. A number below 1 or above [member bit_count] gives an error and an empty text.
+			</description>
+		</method>
 		<method name="get_bit_value" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="bit_number" type="int" />
@@ -79,8 +87,20 @@
 		<member name="bit_count" type="int" setter="set_bit_count" getter="get_bit_count" default="32">
 			How many bits the control has, from 1 to 128. Bits above it are not shown and keep their state. A number below 1 or above 128 gives an error and changes nothing.
 		</member>
+		<member name="bit_names" type="PackedStringArray" setter="set_bit_names" getter="get_bit_names" default="PackedStringArray()">
+			Own names, the first one for bit 1. They win over [member names_setting]. An empty text counts as no name, so [member names_setting] or the number is used. Names above [member bit_count] are kept, but not shown. The list may be shorter than [member bit_count].
+		</member>
 		<member name="high_value" type="int" setter="set_high_value" getter="get_high_value" default="0">
 			Bits 65 to 128: bit 65 has the value 1, bit 66 the value 2. Setting it emits no signal and ends the mixed state of these bits. The inspector shows it only if [member bit_count] is above 64.
+		</member>
+		<member name="names_setting" type="String" setter="set_names_setting" getter="get_names_setting" default="&quot;&quot;">
+			Path in the [ProjectSettings] that holds the names. Two forms work:
+			- A group with one setting per bit: [code]layer_names/2d_physics[/code] reads [code]layer_names/2d_physics/layer_1[/code], [code]layer_2[/code] and so on. The inspector suggests these groups.
+			- One setting with a list of texts ([PackedStringArray] or [Array]), such as [code]game/targets[/code].
+			If the setting changes, the names change at once. If the path does not exist or holds something else, the bits have no names from there. There is no error, but the scene dock shows a warning.
+		</member>
+		<member name="unnamed_bits_visible" type="bool" setter="set_unnamed_bits_visible" getter="are_unnamed_bits_visible" default="true">
+			If [code]false[/code], bits without a name have no cell, and the others close the gap. They keep their state. If no bit has a name, the control is empty and the scene dock shows a warning.
 		</member>
 		<member name="value" type="int" setter="set_value" getter="get_value" default="0">
 			Bits 1 to 64 as one number. Setting it emits no signal and ends the mixed state of these bits. All bits are kept, also those above [member bit_count]. A negative number has bit 64 on.
