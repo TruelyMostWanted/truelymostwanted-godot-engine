@@ -81,8 +81,14 @@ Node *SceneNotificationServer::_get_waiting_node(ObjectID p_node) {
 void SceneNotificationServer::_add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes) {
 	// Asked on the instance: Script::has_method() does not know the methods of base scripts.
 	const ScriptInstance *script = p_node->get_script_instance();
-	const bool script_reacts = script && !script->is_placeholder() && script->has_method(SNAME("_notification"));
-	if (script_reacts || (p_node->_get_extension() && !p_node->is_extension_placeholder())) {
+	bool reacts = script && !script->is_placeholder() && script->has_method(SNAME("_notification"));
+	if (!reacts) {
+		reacts = ClassDB::is_gdextension(p_node->get_class_name());
+#ifdef TOOLS_ENABLED
+		reacts = reacts && !p_node->is_extension_placeholder();
+#endif // TOOLS_ENABLED
+	}
+	if (reacts) {
 		r_nodes.push_back(p_node->get_instance_id());
 	}
 	const int child_count = p_node->get_child_count();

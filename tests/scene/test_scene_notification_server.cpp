@@ -505,7 +505,7 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-15: notifications without en
 	}
 
 	// The game goes on: the next one arrives.
-	village.take_log();
+	village.log.clear();
 	CHECK(server->send_to_subtree(village.get_root(), number_of("req15/night"), 100) > 0);
 	CHECK(village.log[0] == "Village night");
 }
