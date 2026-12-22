@@ -32,13 +32,20 @@
 
 TEST_FORCE_LINK(test_audio_spectrum_texture)
 
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/audio/audio_tap.h"
 #include "servers/audio/effects/audio_effect_amplify.h"
+#include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
+#include "tests/test_utils.h"
 
 namespace TestAudioSpectrumTexture {
 
@@ -551,6 +558,289 @@ TEST_CASE("[Audio][AudioTap] Time of the mixer for one minute of sound (REQ-23)"
 
 	MESSAGE("Mixer, one minute of sound: ", without_tap, " usec without a buffer, ", with_tap, " usec with one.");
 	CHECK(added.tap.written.get() == uint64_t(steps) * STEP);
+}
+
+// The names of the settings in the inspector, in their order.
+Vector<String> get_listed_settings(const Ref<AudioSpectrumTexture> &p_texture) {
+	List<PropertyInfo> properties;
+	p_texture->get_property_list(&properties);
+	Vector<String> names;
+	bool own = false;
+	for (const PropertyInfo &property : properties) {
+		if (property.usage & PROPERTY_USAGE_CATEGORY) {
+			own = property.name == "AudioSpectrumTexture";
+		} else if (own && (property.usage & PROPERTY_USAGE_EDITOR)) {
+			names.push_back(property.name);
+		}
+	}
+	return names;
+}
+
+String get_bus_options(const Ref<AudioSpectrumTexture> &p_texture) {
+	List<PropertyInfo> properties;
+	p_texture->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "bus") {
+			return property.hint_string;
+		}
+	}
+	return String();
+}
+
+bool is_picture(const Ref<AudioSpectrumTexture> &p_texture, int p_width, const Color &p_color) {
+	const Ref<Image> image = p_texture->get_image();
+	if (image.is_null() || image->get_width() != p_width || image->get_height() != 1 || image->get_format() != Image::FORMAT_RGBAH) {
+		return false;
+	}
+	for (int x = 0; x < p_width; x++) {
+		if (image->get_pixel(x, 0) != p_color) {
+			return false;
+		}
+	}
+	return true;
+}
+
+const Color SPECTRUM_SILENCE = Color(0, 0, 0, 1);
+const Color WAVEFORM_SILENCE = Color(0.5, 0.5, 0.5, 1);
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Defaults of the class page") {
+	CHECK(ClassDB::can_instantiate("AudioSpectrumTexture"));
+	CHECK(ClassDB::is_parent_class("AudioSpectrumTexture", "Texture2D"));
+	CHECK(ClassDB::get_integer_constant("AudioSpectrumTexture", "MODE_SPECTRUM") == 0);
+	CHECK(ClassDB::get_integer_constant("AudioSpectrumTexture", "MODE_WAVEFORM") == 1);
+
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	CHECK(texture->get_bus() == StringName("Master"));
+	CHECK(texture->get_mode() == AudioSpectrumTexture::MODE_SPECTRUM);
+	CHECK(texture->get_width() == 64);
+	CHECK(texture->get_height() == 1);
+	CHECK(texture->get_fft_size() == AudioEffectSpectrumAnalyzer::FFT_SIZE_1024);
+	CHECK(texture->get_min_frequency() == 20.0f);
+	CHECK(texture->get_max_frequency() == 16000.0f);
+	CHECK(texture->get_min_db() == -60.0f);
+	CHECK(texture->get_max_db() == -6.0f);
+	CHECK(texture->get_rise_time() == 0.05f);
+	CHECK(texture->get_fall_time() == 0.3f);
+	CHECK(texture->get_waveform_length() == 0.02f);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A new setting is kept and emits changed once (REQ-5)") {
+	struct Setting {
+		const char *name;
+		Variant value;
+	};
+	const Setting settings[] = {
+		{ "bus", StringName("Music") },
+		{ "mode", AudioSpectrumTexture::MODE_WAVEFORM },
+		{ "width", 32 },
+		{ "fft_size", AudioEffectSpectrumAnalyzer::FFT_SIZE_4096 },
+		{ "min_frequency", 40.0 },
+		{ "max_frequency", 120.0 },
+		{ "min_db", -80.0 },
+		{ "max_db", -20.0 },
+		{ "rise_time", 0.0 },
+		{ "fall_time", 0.75 },
+		{ "waveform_length", 0.125 },
+	};
+
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	for (const Setting &setting : settings) {
+		CAPTURE(setting.name);
+		texture->set(setting.name, setting.value);
+		CHECK(texture->get(setting.name) == setting.value);
+		SIGNAL_CHECK("changed", { {} });
+
+		// The same value again is no change.
+		texture->set(setting.name, setting.value);
+		SIGNAL_CHECK_FALSE("changed");
+	}
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The limits themselves are allowed (REQ-5)") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	ErrorDetector detector;
+
+	texture->set_width(1);
+	CHECK(texture->get_width() == 1);
+	texture->set_width(4096);
+	CHECK(texture->get_width() == 4096);
+	texture->set_fft_size(AudioEffectSpectrumAnalyzer::FFT_SIZE_256);
+	CHECK(texture->get_fft_size() == AudioEffectSpectrumAnalyzer::FFT_SIZE_256);
+	texture->set_min_frequency(1.0f);
+	CHECK(texture->get_min_frequency() == 1.0f);
+	texture->set_max_frequency(1.0f);
+	CHECK(texture->get_max_frequency() == 1.0f);
+	texture->set_fall_time(0.0f);
+	CHECK(texture->get_fall_time() == 0.0f);
+	texture->set("waveform_length", 0.001);
+	CHECK(texture->get_waveform_length() == 0.001f);
+	texture->set("waveform_length", 0.2);
+	CHECK(texture->get_waveform_length() == 0.2f);
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Swapped values are kept without an error (REQ-5, REQ-16)") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	ErrorDetector detector;
+
+	texture->set_min_frequency(1000.0f);
+	texture->set_max_frequency(100.0f);
+	texture->set_min_db(-10.0f);
+	texture->set_max_db(-50.0f);
+	CHECK_FALSE(detector.has_error);
+	CHECK(texture->get_min_frequency() == 1000.0f);
+	CHECK(texture->get_max_frequency() == 100.0f);
+	CHECK(texture->get_min_db() == -10.0f);
+	CHECK(texture->get_max_db() == -50.0f);
+
+	// Equal ends are allowed too.
+	texture->set_max_db(-10.0f);
+	CHECK_FALSE(detector.has_error);
+	CHECK(texture->get_max_db() == -10.0f);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A wrong number is an error and the old value stays (REQ-16)") {
+	struct WrongValue {
+		const char *name;
+		Variant value;
+	};
+	const WrongValue wrong_values[] = {
+		{ "mode", -1 },
+		{ "mode", 2 },
+		{ "width", 0 },
+		{ "width", -5 },
+		{ "width", 4097 },
+		{ "fft_size", -1 },
+		{ "fft_size", AudioEffectSpectrumAnalyzer::FFT_SIZE_MAX },
+		{ "min_frequency", 0.5 },
+		{ "min_frequency", Math::NaN },
+		{ "max_frequency", 0.0 },
+		{ "max_frequency", Math::NaN },
+		{ "min_db", Math::NaN },
+		{ "max_db", Math::NaN },
+		{ "rise_time", -0.1 },
+		{ "rise_time", Math::NaN },
+		{ "fall_time", -0.1 },
+		{ "fall_time", Math::NaN },
+		{ "waveform_length", 0.0 },
+		{ "waveform_length", 0.25 },
+		{ "waveform_length", Math::NaN },
+	};
+
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	for (const WrongValue &wrong : wrong_values) {
+		CAPTURE(wrong.name);
+		CAPTURE(wrong.value);
+		const Variant before = texture->get(wrong.name);
+		ErrorDetector detector;
+		ERR_PRINT_OFF;
+		texture->set(wrong.name, wrong.value);
+		ERR_PRINT_ON;
+		CHECK(detector.has_error);
+		CHECK(texture->get(wrong.name) == before);
+		SIGNAL_CHECK_FALSE("changed");
+	}
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+	CHECK(is_picture(texture, 64, SPECTRUM_SILENCE));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The inspector lists the settings of the chosen mode") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	const Vector<String> spectrum = { "mode", "bus", "width", "fft_size", "min_frequency", "max_frequency", "min_db", "max_db", "rise_time", "fall_time" };
+	const Vector<String> waveform = { "mode", "bus", "width", "waveform_length" };
+	CHECK(get_listed_settings(texture) == spectrum);
+
+	SIGNAL_WATCH(texture.ptr(), "property_list_changed");
+	texture->set_mode(AudioSpectrumTexture::MODE_WAVEFORM);
+	SIGNAL_CHECK("property_list_changed", { {} });
+	SIGNAL_UNWATCH(texture.ptr(), "property_list_changed");
+	CHECK(get_listed_settings(texture) == waveform);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The inspector lists the buses of the project") {
+	Mixer mixer;
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	CHECK(get_bus_options(texture) == "Master,Music,Effects");
+	AudioServer::get_singleton()->set_bus_name(2, "Voice");
+	CHECK(get_bus_options(texture) == "Master,Music,Voice");
+
+	// A name without a bus is kept, it is not replaced by Master.
+	texture->set_bus("Musik");
+	CHECK(texture->get_bus() == StringName("Musik"));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Before the first frame the picture is silence") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	CHECK(is_picture(texture, 64, SPECTRUM_SILENCE));
+	texture->set_width(3);
+	CHECK(is_picture(texture, 3, SPECTRUM_SILENCE));
+	texture->set_mode(AudioSpectrumTexture::MODE_WAVEFORM);
+	CHECK(is_picture(texture, 3, WAVEFORM_SILENCE));
+
+	// Shaders keep the RID, so it stays the same.
+	const RID rid = texture->get_rid();
+	CHECK(rid.is_valid());
+	texture->set_width(256);
+	texture->set_mode(AudioSpectrumTexture::MODE_SPECTRUM);
+	CHECK(texture->get_rid() == rid);
+	CHECK(is_picture(texture, 256, SPECTRUM_SILENCE));
+
+	// `get_image()` is a copy.
+	texture->get_image()->fill(Color(1, 1, 1, 1));
+	CHECK(is_picture(texture, 256, SPECTRUM_SILENCE));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Only the settings are saved, and loading brings them back (REQ-21)") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	texture->set_bus("Music");
+	texture->set_width(32);
+	const String path = TestUtils::get_temp_path("audio_spectrum_texture.tres");
+	REQUIRE(ResourceSaver::save(texture, path) == OK);
+
+	// Only what differs from the default is in the file.
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text.contains("type=\"AudioSpectrumTexture\""));
+	const String settings = text.get_slice("[resource]", 1).strip_edges();
+	CHECK(settings == "bus = &\"Music\"\nwidth = 32");
+
+	// The settings of both modes are saved, also those that the inspector hides.
+	texture->set_mode(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_fft_size(AudioEffectSpectrumAnalyzer::FFT_SIZE_2048);
+	texture->set_min_frequency(12000.0f);
+	texture->set_max_frequency(40.0f);
+	texture->set_min_db(-80.0f);
+	texture->set_max_db(-20.0f);
+	texture->set_rise_time(0.25f);
+	texture->set_fall_time(0.75f);
+	texture->set_waveform_length(0.125f);
+	REQUIRE(ResourceSaver::save(texture, path) == OK);
+
+	Ref<AudioSpectrumTexture> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_bus() == StringName("Music"));
+	CHECK(loaded->get_mode() == AudioSpectrumTexture::MODE_WAVEFORM);
+	CHECK(loaded->get_width() == 32);
+	CHECK(loaded->get_fft_size() == AudioEffectSpectrumAnalyzer::FFT_SIZE_2048);
+	CHECK(loaded->get_min_frequency() == 12000.0f);
+	CHECK(loaded->get_max_frequency() == 40.0f);
+	CHECK(loaded->get_min_db() == -80.0f);
+	CHECK(loaded->get_max_db() == -20.0f);
+	CHECK(loaded->get_rise_time() == 0.25f);
+	CHECK(loaded->get_fall_time() == 0.75f);
+	CHECK(loaded->get_waveform_length() == 0.125f);
+	CHECK(is_picture(loaded, 32, WAVEFORM_SILENCE));
 }
 
 } // namespace TestAudioSpectrumTexture
