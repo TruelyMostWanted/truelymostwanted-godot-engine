@@ -51,6 +51,9 @@ TEST_FORCE_LINK(test_scene_notification_server)
 #include "tests/test_tools.h"
 
 #include "modules/modules_enabled.gen.h" // For gdscript.
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif // MODULE_GDSCRIPT_ENABLED
 
 namespace TestSceneNotificationServer {
 
@@ -349,6 +352,12 @@ public:
 		set_path(p_path);
 	}
 };
+
+static void write_file(const String &p_path, const String &p_text) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(p_text);
+}
 
 static void next_frame() {
 	SceneTree::get_singleton()->process(0);
@@ -1089,10 +1098,15 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: the path of a resource t
 	const String unloaded_path = "user://test_req19_village.tres";
 	REQUIRE(ResourceSaver::save(memnew(Resource), unloaded_path) == OK);
 	REQUIRE_FALSE(ResourceCache::has(unloaded_path));
+	// As in an exported game: the file is only there under another name, and a ".remap" file points to it.
+	const String remapped_path = "user://test_req19_shop.tres";
+	const String remap_target = "user://test_req19_shop.res";
+	REQUIRE(ResourceSaver::save(memnew(Resource), remap_target) == OK);
+	write_file(remapped_path + ".remap", vformat("[remap]\n\npath=\"%s\"\n", remap_target));
 
 	ErrorRecorder recorder;
 	int error_count = 0;
-	for (const String &path : { loaded->get_path(), unloaded_path }) {
+	for (const String &path : { loaded->get_path(), unloaded_path, remapped_path }) {
 		INFO(path);
 		CHECK(server->send_to_type(path, night) == 0);
 		CHECK(recorder.errors.count == ++error_count);
@@ -1100,6 +1114,8 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-19: the path of a resource t
 	}
 	CHECK(village.take_log().is_empty());
 	DirAccess::remove_absolute(unloaded_path);
+	DirAccess::remove_absolute(remapped_path + ".remap");
+	DirAccess::remove_absolute(remap_target);
 }
 
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -1107,11 +1123,7 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a script that
 	Village village;
 	const int night = number_of("req8/path/night");
 	const String path = "user://test_req8_lamp.gd";
-	{
-		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-		REQUIRE(file.is_valid());
-		file->store_string("extends Node\n");
-	}
+	write_file(path, "extends Node\n");
 	REQUIRE_FALSE(ResourceCache::has(path));
 
 	ErrorRecorder recorder;
@@ -1119,6 +1131,28 @@ TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a script that
 	CHECK(recorder.errors.count == 0);
 	CHECK(village.take_log() == "sent night 0");
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-8: the path of a remapped script that is not loaded is known") {
+	Village village;
+	const int night = number_of("req8/remap/night");
+	const String path = "user://test_req8_shop.tres";
+	const String remap_target = "user://test_req8_shop.res";
+	{
+		const Ref<GDScript> script = memnew(GDScript);
+		script->set_source_code("extends Node\n");
+		REQUIRE(ResourceSaver::save(script, remap_target) == OK);
+	}
+	write_file(path + ".remap", vformat("[remap]\n\npath=\"%s\"\n", remap_target));
+	REQUIRE_FALSE(ResourceCache::has(path));
+	REQUIRE_FALSE(ResourceCache::has(remap_target));
+
+	ErrorRecorder recorder;
+	CHECK(SceneNotificationServer::get_singleton()->send_to_type(path, night) == 0);
+	CHECK(recorder.errors.count == 0);
+	CHECK(village.take_log() == "sent night 0");
+	DirAccess::remove_absolute(path + ".remap");
+	DirAccess::remove_absolute(remap_target);
 }
 #endif // MODULE_GDSCRIPT_ENABLED
 

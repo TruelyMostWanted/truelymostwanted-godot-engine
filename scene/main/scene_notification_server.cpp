@@ -100,7 +100,7 @@ bool SceneNotificationServer::SceneNotificationType::is_known() const {
 	if (cached.is_valid()) {
 		return Object::cast_to<Script>(*cached) != nullptr;
 	}
-	return ResourceLoader::exists(script_path, "Script") && ClassDB::is_parent_class(ResourceLoader::get_resource_type(script_path), "Script");
+	return ResourceLoader::exists(script_path, "Script") && ClassDB::is_parent_class(ResourceLoader::get_resource_type(ResourceLoader::path_remap(script_path)), "Script");
 }
 
 bool SceneNotificationServer::SceneNotificationType::matches(const Node *p_node) const {
