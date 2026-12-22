@@ -93,6 +93,7 @@ Error ImageLoader::load_image(const String &p_file, Ref<Image> p_image, Ref<File
 
 	String extension = file.get_extension();
 	const uint64_t start = f->get_position();
+	Error result = ERR_FILE_UNRECOGNIZED;
 
 	for (int i = 0; i < loader.size(); i++) {
 		if (!loader[i]->recognize(extension)) {
@@ -107,11 +108,12 @@ Error ImageLoader::load_image(const String &p_file, Ref<Image> p_image, Ref<File
 			return err;
 		}
 		if (err == ERR_TOO_NEW) {
+			result = ERR_TOO_NEW; // Unless another loader can read it.
 			f->seek(start); // The loader has read a header, the next one reads it again.
 		}
 	}
 
-	return ERR_FILE_UNRECOGNIZED;
+	return result;
 }
 
 void ImageLoader::get_recognized_extensions(List<String> *p_extensions) {

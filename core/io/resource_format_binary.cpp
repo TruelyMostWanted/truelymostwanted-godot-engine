@@ -2170,7 +2170,7 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 	f->store_32(FORMAT_VERSION);
 
 	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return f->get_error() == ERR_FILE_DISK_FULL ? pick_specific_error(ERR_FILE_DISK_FULL, ERR_CANT_CREATE) : ERR_CANT_CREATE;
+		return pick_file_error(f->get_error(), ERR_CANT_CREATE);
 	}
 
 	save_unicode_string(f, _resource_get_class(p_resource));
@@ -2357,12 +2357,7 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 
 	f->store_buffer((const uint8_t *)"RSRC", 4); //magic at end
 
-	f->flush(); // A full disk shows only now.
-	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return f->get_error() == ERR_FILE_DISK_FULL ? pick_specific_error(ERR_FILE_DISK_FULL, ERR_CANT_CREATE) : ERR_CANT_CREATE;
-	}
-
-	return OK;
+	return f->get_write_error(ERR_CANT_CREATE);
 }
 
 Error ResourceFormatSaverBinaryInstance::set_uid(const String &p_path, ResourceUID::ID p_uid) {

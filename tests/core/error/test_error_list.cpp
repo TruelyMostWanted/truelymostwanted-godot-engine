@@ -150,6 +150,20 @@ TEST_CASE("[ErrorList] pick_specific_error follows the switch") {
 	set_specific_errors_enabled(enabled_before);
 }
 
+TEST_CASE("[ErrorList] pick_file_error only passes the causes of files") {
+	const bool enabled_before = is_specific_errors_enabled();
+	for (const bool enabled : { true, false }) {
+		set_specific_errors_enabled(enabled);
+		for (const Error cause : { ERR_FILE_IS_DIRECTORY, ERR_FILE_NO_PERMISSION, ERR_FILE_ALREADY_IN_USE, ERR_FILE_DISK_FULL }) {
+			CHECK(pick_file_error(cause, ERR_CANT_CREATE) == (enabled ? cause : ERR_CANT_CREATE));
+		}
+		for (const Error other : { OK, FAILED, ERR_FILE_NOT_FOUND, ERR_FILE_CANT_WRITE, ERR_TOO_NEW }) {
+			CHECK(pick_file_error(other, ERR_CANT_CREATE) == ERR_CANT_CREATE);
+		}
+	}
+	set_specific_errors_enabled(enabled_before);
+}
+
 TEST_CASE("[ErrorList] The project setting is off when a project does not have it") {
 	CHECK_FALSE(bool(GLOBAL_GET("application/run/specific_errors")));
 }

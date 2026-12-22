@@ -186,7 +186,7 @@ void PCKPackageExportDialog::ok_pressed() {
 		EditorToaster::get_singleton()->popup_str(vformat(TTR("Built pack \"%s\" with preset \"%s\"."), target, preset_name), EditorToaster::SEVERITY_INFO);
 		hide();
 	} else {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't build pack \"%s\" (%s). See the Output panel."), target, error_names[get_shown_file_error(err)]), EditorToaster::SEVERITY_ERROR);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't build pack \"%s\" (%s). See the Output panel."), target, error_names[get_shown_pack_error(err)]), EditorToaster::SEVERITY_ERROR);
 	}
 }
 

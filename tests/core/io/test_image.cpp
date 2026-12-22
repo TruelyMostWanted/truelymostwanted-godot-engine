@@ -123,7 +123,7 @@ TEST_CASE("[Image] The next loader gets the file after ERR_TOO_NEW") {
 	ImageLoader::remove_image_format_loader(older);
 	ImageLoader::remove_image_format_loader(next);
 
-	CHECK_MESSAGE(only_older == ERR_FILE_UNRECOGNIZED, "Without a loader left, the result is the one from before.");
+	CHECK_MESSAGE(only_older == ERR_TOO_NEW, "Without a loader left, the error of the loader is passed on.");
 	CHECK(older->calls == 2);
 	CHECK(with_next == OK);
 	CHECK(next->calls == 1);

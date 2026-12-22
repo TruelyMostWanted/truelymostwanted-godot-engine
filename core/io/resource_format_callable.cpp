@@ -84,6 +84,18 @@ static bool _type_inherits(const StringName &p_type, const StringName &p_base) {
 	return false;
 }
 
+// Error of the number a callable returned. A number that does not fit never counts as OK.
+static Error _get_returned_error(int64_t p_code) {
+	return p_code == int32_t(p_code) ? Error(p_code) : FAILED;
+}
+
+// Name of the error, or the number if it is no error.
+static String _get_returned_error_name(int64_t p_code) {
+	const char *unknown = error_names[-1];
+	const char *name = p_code == int32_t(p_code) ? error_names[int(p_code)] : unknown;
+	return name == unknown ? itos(p_code) : String(name);
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // Loader.
 
@@ -173,12 +185,12 @@ Ref<Resource> ResourceFormatLoaderCallable::load(const String &p_path, const Str
 	Ref<Resource> resource;
 	String reason;
 	if (result.get_type() == Variant::INT) {
-		err = Error(int(result));
+		err = _get_returned_error(result);
 		if (err == OK) {
 			err = ERR_INVALID_DATA;
 			reason = "the load callable returned OK instead of a resource";
 		} else {
-			reason = error_names[err];
+			reason = _get_returned_error_name(result);
 		}
 	} else if (result.get_type() == Variant::OBJECT) {
 		resource = result;
@@ -318,8 +330,8 @@ Error ResourceFormatSaverCallable::save(const Ref<Resource> &p_resource, const S
 		return OK; // A function without a return value.
 	}
 	ERR_FAIL_COND_V_MSG(result.get_type() != Variant::INT, ERR_INVALID_DATA, vformat("Can't save '%s' with the resource extension '%s': the save callable returned a %s instead of an Error.", p_path, extension, Variant::get_type_name(result.get_type())));
-	const Error err = Error(int(result));
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't save '%s' with the resource extension '%s': %s.", p_path, extension, error_names[err]));
+	const Error err = _get_returned_error(result);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't save '%s' with the resource extension '%s': %s.", p_path, extension, _get_returned_error_name(result)));
 	return OK;
 }
 

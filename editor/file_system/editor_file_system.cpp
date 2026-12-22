@@ -3183,7 +3183,7 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 		} else if (err != OK) {
 			// When loading files like text files the error is OK but the resource is still null.
 			// We can ignore such files.
-			return err;
+			return get_shown_load_error(err, p_from); // Only shown, too.
 		}
 	}
 	return OK;

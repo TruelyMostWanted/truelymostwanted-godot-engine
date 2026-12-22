@@ -401,7 +401,7 @@ void PCKPackageBuildDialog::_build() {
 	memdelete(progress);
 	progress = nullptr;
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[get_shown_file_error(err)]));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[get_shown_pack_error(err)]));
 		return;
 	}
 	const String local_path = ProjectSettings::get_singleton()->localize_path(target);

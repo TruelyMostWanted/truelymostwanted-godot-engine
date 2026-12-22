@@ -206,6 +206,8 @@ public:
 	inline bool is_big_endian() const { return big_endian; }
 
 	virtual Error get_error() const = 0; ///< get last error
+	// Call it after the last write. OK, or the cause of the failed write, or `p_before` if there is none or specific errors are off.
+	Error get_write_error(Error p_before);
 
 	virtual Error resize(int64_t p_length) = 0;
 	virtual void flush() = 0;
@@ -246,6 +248,8 @@ public:
 	static Ref<FileAccess> open_encrypted_pass(const String &p_path, ModeFlags p_mode_flags, const String &p_pass);
 	static Ref<FileAccess> open_compressed(const String &p_path, ModeFlags p_mode_flags, CompressionMode p_compress_mode = COMPRESSION_FASTLZ);
 	static Error get_open_error();
+	// Error of a failed replace or rename onto `p_target`: `p_before`, or the cause that opening the target names.
+	static Error get_replace_error(const String &p_target, Error p_before);
 
 	static CreateFunc get_create_func(AccessType p_access);
 	static bool exists(const String &p_name); ///< return true if a file exists

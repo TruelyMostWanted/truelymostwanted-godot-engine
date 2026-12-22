@@ -2229,7 +2229,7 @@ void EditorNode::_dialog_display_save_error(String p_file, Error p_error) {
 
 void EditorNode::_dialog_display_load_error(String p_file, Error p_error) {
 	if (p_error) {
-		switch (p_error) {
+		switch (get_shown_load_error(p_error, p_file)) {
 			case ERR_CANT_OPEN: {
 				show_warning(vformat(TTR("Can't open file '%s'. The file could have been moved or deleted."), p_file.get_file()));
 			} break;
@@ -2242,8 +2242,7 @@ void EditorNode::_dialog_display_load_error(String p_file, Error p_error) {
 			case ERR_FILE_NOT_FOUND: {
 				show_warning(vformat(TTR("Missing file '%s' or one of its dependencies."), p_file.get_file()));
 			} break;
-			case ERR_FILE_UNRECOGNIZED:
-			case ERR_TOO_NEW: {
+			case ERR_FILE_UNRECOGNIZED: {
 				show_warning(vformat(TTR("File '%s' is saved in a format that is newer than the formats supported by this version of Godot, so it can't be opened."), p_file.get_file()));
 			} break;
 			default: {

@@ -945,8 +945,9 @@ String VariantUtilityFunctions::str(const Variant **p_args, int p_arg_count, Cal
 	return join_string(p_args, p_arg_count);
 }
 
-String VariantUtilityFunctions::error_string(Error p_error) {
-	return String(error_names[p_error]);
+String VariantUtilityFunctions::error_string(int64_t p_error) {
+	// A larger number must not be cut to one that is an error.
+	return String(error_names[p_error == int32_t(p_error) ? int(p_error) : -1]);
 }
 
 int64_t VariantUtilityFunctions::error_base(int64_t p_error) {

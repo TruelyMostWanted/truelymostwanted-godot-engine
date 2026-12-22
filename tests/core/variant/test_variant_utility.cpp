@@ -157,8 +157,16 @@ TEST_CASE("[VariantUtility] error_base") {
 TEST_CASE("[VariantUtility] error_string of specific errors and wrong numbers") {
 	CHECK(VariantUtilityFunctions::error_string(ERR_FULL) == "Full");
 	CHECK(VariantUtilityFunctions::error_string(ERR_FILE_DISK_FULL) == "File: Disk full");
-	CHECK(VariantUtilityFunctions::error_string(Error(-5)) == "(invalid error code)");
-	CHECK(VariantUtilityFunctions::error_string(Error(100)) == "(invalid error code)");
+	for (const int64_t number : { int64_t(-5), int64_t(100), int64_t(1) << 32, (int64_t(1) << 32) + 13, -(int64_t(1) << 32) }) {
+		CHECK(VariantUtilityFunctions::error_string(number) == "(invalid error code)");
+	}
+
+	Variant result;
+	Variant argument = int64_t(1) << 32;
+	const Variant *arguments[] = { &argument };
+	Callable::CallError call_error;
+	Variant::call_utility_function("error_string", &result, arguments, 1, call_error);
+	CHECK(result == Variant("(invalid error code)"));
 }
 
 } // namespace TestVariantUtility
