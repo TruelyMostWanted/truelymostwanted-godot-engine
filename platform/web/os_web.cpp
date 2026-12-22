@@ -41,6 +41,7 @@
 #include "core/io/file_access.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/profiling/profiling.h"
 #include "drivers/unix/dir_access_unix.h"
 #include "drivers/unix/file_access_unix.h"
@@ -281,8 +282,9 @@ void OS_Web::force_fs_sync() {
 		return;
 	}
 	idb_needs_sync = true;
-	if (main_loop_ended || idb_is_syncing) {
-		return; // The final sync or `fs_sync_callback()` takes care of it.
+	// A sync from another thread starts only when the browser thread is free, maybe in the middle of the final one.
+	if (!Thread::is_main_thread() || main_loop_ended || idb_is_syncing) {
+		return; // The next frame, `fs_sync_callback()` or the final sync takes care of it.
 	}
 	idb_is_syncing = true;
 	idb_needs_sync = false;
