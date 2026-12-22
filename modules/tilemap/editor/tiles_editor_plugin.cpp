@@ -31,22 +31,28 @@
 #include "tiles_editor_plugin.h"
 
 #include "../tile_map.h"
+#include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
+#include "../tile_map_path_graph.h"
 #include "../tile_set.h"
 #include "tile_set_editor.h"
 
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/multi_node_edit.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/button.h"
 #include "scene/gui/control.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/image_texture.h"
 #include "servers/rendering/rendering_server.h"
@@ -353,6 +359,151 @@ TileSetSourceItemList::TileSetSourceItemList() {
 	add_user_signal(MethodInfo("sort_request"));
 }
 
+void EditorTileMapCellsPicker::_resource_menu_about_to_popup() {
+	// A line between the ways to get cells (New, Quick Load, Load) and the actions on the current ones.
+	if (is_editable() && get_edited_resource().is_valid()) {
+		resource_menu->add_separator();
+		resource_menu->set_item_index(-1, 3);
+	}
+}
+
+void EditorTileMapCellsPicker::_update_resource() {
+	EditorResourcePicker::_update_resource();
+	if (get_edited_resource().is_valid()) {
+		get_assign_button()->set_button_icon(get_editor_theme_icon(SNAME("TileMapLayer")));
+	}
+}
+
+void EditorTileMapCellsPicker::set_create_options(Object *p_menu_node) {
+	PopupMenu *menu_node = Object::cast_to<PopupMenu>(p_menu_node);
+	if (!menu_node) {
+		return;
+	}
+	if (!resource_menu) {
+		resource_menu = menu_node;
+		resource_menu->connect("about_to_popup", callable_mp(this, &EditorTileMapCellsPicker::_resource_menu_about_to_popup));
+	}
+
+	menu_node->add_icon_item(get_editor_theme_icon(SNAME("TileMapLayer")), TTR("New TileMapCells"), OBJ_MENU_NEW_TILE_MAP_CELLS);
+}
+
+bool EditorTileMapCellsPicker::handle_menu_selected(int p_which) {
+	if (p_which != OBJ_MENU_NEW_TILE_MAP_CELLS) {
+		return false;
+	}
+	ERR_FAIL_NULL_V(edited_layer, true);
+	const Ref<Resource> cells = edited_layer->copy_cells();
+	set_edited_resource_no_check(cells);
+	emit_signal(SNAME("resource_changed"), cells);
+	return true;
+}
+
+void EditorPropertyTileMapCells::_cells_selected(const Ref<Resource> &p_resource, bool p_inspect) {
+	get_resource_picker()->set_toggle_pressed(cells_picker->is_toggle_pressed());
+	get_resource_picker()->emit_signal(SNAME("resource_selected"), p_resource, p_inspect);
+}
+
+void EditorPropertyTileMapCells::_cells_changed(const Ref<Resource> &p_resource) {
+	get_resource_picker()->emit_signal(SNAME("resource_changed"), p_resource);
+}
+
+void EditorPropertyTileMapCells::_set_read_only(bool p_read_only) {
+	EditorPropertyResource::_set_read_only(p_read_only);
+	cells_picker->set_editable(!p_read_only);
+}
+
+void EditorPropertyTileMapCells::make_passthrough(bool p_passthrough) {
+	cells_picker->make_passthrough(p_passthrough);
+}
+
+void EditorPropertyTileMapCells::update_property() {
+	EditorPropertyResource::update_property();
+
+	const EditorResourcePicker *base_picker = get_resource_picker();
+	const Ref<Resource> cells = get_edited_property_display_value();
+	cells_picker->set_toggle_mode(base_picker->is_toggle_mode());
+	cells_picker->set_toggle_pressed(base_picker->is_toggle_pressed());
+	cells_picker->set_edited_resource_no_check(cells);
+	// The instant preview of Quick Load assigns each file and then the old value. Without an old value the painted
+	// cells would be lost, also on Cancel, so there is no preview then.
+	cells_picker->set_resource_owner(cells.is_valid() ? get_edited_object() : nullptr);
+}
+
+void EditorPropertyTileMapCells::setup_layer(TileMapLayer *p_layer) {
+	const String base_type = TileMapCells::get_class_static();
+	setup(p_layer, "shared_cells", base_type);
+	get_resource_picker()->hide();
+
+	cells_picker = memnew(EditorTileMapCellsPicker);
+	cells_picker->set_edited_layer(p_layer);
+	cells_picker->set_base_type(base_type);
+	cells_picker->set_property_path("shared_cells");
+	cells_picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	add_child(cells_picker);
+	cells_picker->connect("resource_selected", callable_mp(this, &EditorPropertyTileMapCells::_cells_selected));
+	cells_picker->connect("resource_changed", callable_mp(this, &EditorPropertyTileMapCells::_cells_changed));
+
+	for (int i = 0; i < cells_picker->get_child_count(); i++) {
+		Button *button = Object::cast_to<Button>(cells_picker->get_child(i));
+		if (button) {
+			add_focusable(button);
+		}
+	}
+
+	// The same setting as for every other resource field.
+	const PackedStringArray open_in_new_inspector = EDITOR_GET("interface/inspector/resources_to_open_in_new_inspector");
+	for (const String &type : open_in_new_inspector) {
+		if (ClassDB::is_parent_class(base_type, type)) {
+			set_use_sub_inspector(false);
+		}
+	}
+}
+
+bool EditorInspectorPluginTileMapCells::can_handle(Object *p_object) {
+	return Object::cast_to<TileMapLayer>(p_object) || Object::cast_to<MultiNodeEdit>(p_object);
+}
+
+bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (p_path != "shared_cells" || p_hint_text != TileMapCells::get_class_static()) {
+		return false;
+	}
+	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_object);
+	if (!layer) {
+		// Several nodes are selected: no field. One value for all of them would replace the own cells of each layer, and
+		// MultiNodeEdit does not call the undo hook below.
+		return true;
+	}
+	EditorPropertyTileMapCells *editor = memnew(EditorPropertyTileMapCells);
+	editor->setup_layer(layer);
+	add_property_editor(p_path, editor);
+	return true;
+}
+
+void EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback(Object *p_undo_redo, Object *p_edited, const String &p_property, const Variant &p_new_value) {
+	EditorUndoRedoManager *undo_redo = Object::cast_to<EditorUndoRedoManager>(p_undo_redo);
+	ERR_FAIL_NULL(undo_redo);
+
+	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_edited);
+	if (!layer || p_property != "shared_cells" || layer->get_shared_cells().is_valid()) {
+		return;
+	}
+
+	// Undo first ends the sharing, and the layer keeps what it shows. Then its own cells and exits from before come back.
+	const StringName exits_key = TileMapPathGraph::PAINTED_NEIGHBORS_META;
+	undo_redo->add_undo_property(layer, "tile_map_data", layer->get_tile_map_data_as_array());
+	if (layer->has_meta(exits_key)) {
+		undo_redo->add_undo_method(layer, "set_meta", exits_key, layer->get_meta(exits_key).duplicate());
+	} else {
+		undo_redo->add_undo_method(layer, "remove_meta", exits_key);
+	}
+}
+
+EditorInspectorPluginTileMapCells::EditorInspectorPluginTileMapCells() {
+	if (EditorNode::get_singleton()) { // Not in unit tests.
+		EditorNode::get_editor_data().add_undo_redo_inspector_hook_callback(callable_mp(this, &EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback));
+	}
+}
+
 void TileMapEditorPlugin::_tile_map_layer_changed() {
 	if (tile_map_changed_needs_update) {
 		return;
@@ -524,6 +675,10 @@ TileMapEditorPlugin::TileMapEditorPlugin() {
 
 	EditorDockManager::get_singleton()->add_dock(editor);
 	editor->close();
+
+	Ref<EditorInspectorPluginTileMapCells> cells_plugin;
+	cells_plugin.instantiate();
+	add_inspector_plugin(cells_plugin);
 }
 
 TileMapEditorPlugin::~TileMapEditorPlugin() {
