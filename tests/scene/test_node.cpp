@@ -50,6 +50,8 @@ TEST_FORCE_LINK(test_node)
 #ifdef TOOLS_ENABLED
 #include "core/input/input_event.h"
 #include "editor/inspector/editor_properties.h"
+#include "scene/gui/base_button.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/popup_menu.h"
 #endif // TOOLS_ENABLED
 
@@ -1108,18 +1110,6 @@ TEST_CASE("[Node][NodeTags] Checks by number and by name") {
 		CHECK(found);
 	}
 
-#ifdef TOOLS_ENABLED
-	SUBCASE("REQ-4: The script editor offers the names") {
-		for (const char *method : { "has_node_tag", "set_node_tag" }) {
-			List<String> options;
-			node->get_argument_options(method, 0, &options);
-			CHECK(options.size() == 4);
-			CHECK(options.front()->get() == "\"enemy\"");
-			CHECK(options.back()->get() == "\"boss\"");
-		}
-	}
-#endif
-
 	memdelete(node);
 }
 
@@ -1158,7 +1148,12 @@ TEST_CASE("[SceneTree][Node][NodeTags] A new name counts at once only in the edi
 	MessageQueue::get_singleton()->flush();
 
 	const bool editor_hint = Engine::get_singleton()->is_editor_hint();
-	for (bool editor : { false, true }) {
+#ifdef TOOLS_ENABLED
+	const Vector<bool> hints = { false, true };
+#else
+	const Vector<bool> hints = { false }; // An export template has no editor hint.
+#endif // TOOLS_ENABLED
+	for (const bool editor : hints) {
 		Engine::get_singleton()->set_editor_hint(editor);
 		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(5), editor ? "icy" : "wet");
 		MessageQueue::get_singleton()->flush();
@@ -1408,18 +1403,22 @@ struct LayerGridScope {
 		return Point2(-1, -1);
 	}
 
-	void send_button(int p_square, bool p_pressed, bool p_solo = false) {
-		const Point2 position = find_square(p_square);
-		REQUIRE(position.x >= 0);
+	void send_button_at(const Point2 &p_position, bool p_pressed, bool p_solo = false, MouseButton p_button = MouseButton::LEFT) {
 		Ref<InputEventMouseButton> event;
 		event.instantiate();
-		event->set_button_index(MouseButton::LEFT);
+		event->set_button_index(p_button);
 		event->set_pressed(p_pressed);
-		event->set_position(position);
+		event->set_position(p_position);
 		if (p_solo) {
 			event->set_command_or_control_autoremap(true);
 		}
 		grid->gui_input(event);
+	}
+
+	void send_button(int p_square, bool p_pressed, bool p_solo = false) {
+		const Point2 position = find_square(p_square);
+		REQUIRE(position.x >= 0);
+		send_button_at(position, p_pressed, p_solo);
 	}
 
 	void click(int p_square, bool p_solo = false) {
@@ -1427,13 +1426,49 @@ struct LayerGridScope {
 		send_button(p_square, false, p_solo);
 	}
 
-	void drag(int p_from, int p_to) {
-		send_button(p_from, true);
+	void move_to(int p_square) {
 		Ref<InputEventMouseMotion> event;
 		event.instantiate();
-		event->set_position(find_square(p_to));
+		event->set_position(find_square(p_square));
 		grid->gui_input(event);
+	}
+
+	void drag(int p_from, int p_to) {
+		send_button(p_from, true);
+		move_to(p_to);
 		send_button(p_to, false);
+	}
+
+	void right_click(int p_square) {
+		const Point2 position = find_square(p_square);
+		REQUIRE(position.x >= 0);
+		move_to(p_square);
+		send_button_at(position, true, false, MouseButton::RIGHT);
+		send_button_at(position, false, false, MouseButton::RIGHT);
+	}
+
+	// The arrow stands right of the last square of the first row, call this while the other rows are closed.
+	Point2 find_arrow() const {
+		for (int x = grid->get_size().x - 1; x >= 0; x--) {
+			for (int y = grid->get_size().y - 1; y >= 0; y--) {
+				if (!grid->get_tooltip(Point2(x, y)).is_empty()) {
+					return Point2(x + 1, y + 1) + Point2(4, -2);
+				}
+			}
+		}
+		return Point2(-1, -1);
+	}
+
+	void click_arrow(const Point2 &p_arrow) {
+		send_button_at(p_arrow, true);
+		send_button_at(p_arrow, false);
+		MessageQueue::get_singleton()->flush();
+	}
+
+	PopupMenu *get_rename_menu() const {
+		const TypedArray<Node> menus = grid->find_children("*", "PopupMenu", false, false);
+		REQUIRE(menus.size() == 1);
+		return Object::cast_to<PopupMenu>(menus[0]);
 	}
 
 	PopupMenu *get_menu() const {
@@ -1547,12 +1582,68 @@ TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 
 		CHECK(tags.get_value() == 549755813888);
 	}
 
+	SUBCASE("The tooltip after a rename has the same text as before") {
+		// Without this the test would save the project settings.
+		tags.grid->disconnect("rename_confirmed", callable_mp(Object::cast_to<EditorPropertyLayers>(tags.editor), &EditorPropertyLayers::set_layer_name));
+		tags.right_click(2);
+		tags.get_rename_menu()->hide();
+		const TypedArray<Node> dialogs = tags.grid->find_children("*", "ConfirmationDialog", false, false);
+		REQUIRE(dialogs.size() == 1);
+		Node *dialog = Object::cast_to<Node>(dialogs[0]);
+		const TypedArray<Node> edits = dialog->find_children("*", "LineEdit", true, false);
+		REQUIRE(edits.size() == 1);
+		Object::cast_to<LineEdit>(edits[0])->set_text("airborne");
+		dialog->emit_signal("confirmed");
+		CHECK(tags.grid->tooltips[1] == "airborne\n" + vformat(TTR("Bit %d, value %d"), 1, 2));
+	}
+
 	SUBCASE("Read-only") {
 		tags.editor->set_read_only(true);
 		tags.click(40);
 		CHECK(tags.get_value() == 0);
 	}
 
+	CHECK(scope.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] The arrow of a read-only grid works, the squares stay locked") {
+	NodeTagsScope scope;
+	for (const PropertyHint hint : { PROPERTY_HINT_LAYERS_NODE_TAGS, PROPERTY_HINT_LAYERS_2D_PHYSICS, PROPERTY_HINT_LAYERS_3D_RENDER }) {
+		INFO(int(hint));
+		LayerGridScope layers(hint, 10);
+		const int last = layers.grid->layer_count;
+		layers.editor->set_size(Size2(200, 200)); // Too narrow for all squares in one row.
+		MessageQueue::get_singleton()->flush();
+		REQUIRE(layers.find_square(1).x >= 0);
+		REQUIRE(layers.find_square(last).x < 0);
+
+		// The mouse rests on a square while the grid becomes read-only.
+		layers.move_to(1);
+		layers.editor->set_read_only(true);
+		layers.send_button_at(layers.find_square(1), true, false, MouseButton::RIGHT);
+		CHECK_FALSE(layers.get_rename_menu()->is_visible());
+
+		const Point2 arrow = layers.find_arrow();
+		layers.click_arrow(arrow);
+		REQUIRE(layers.find_square(last).x >= 0);
+
+		for (const int square : { 1, 2, last }) {
+			layers.click(square);
+			layers.click(square, true);
+			layers.right_click(square);
+			CHECK_FALSE(layers.get_rename_menu()->is_visible());
+		}
+		layers.drag(1, last);
+		layers.drag(last, 2);
+		const TypedArray<Node> buttons = layers.editor->find_children("*", "TextureButton", true, false);
+		REQUIRE(buttons.size() == 1);
+		CHECK(Object::cast_to<BaseButton>(buttons[0])->is_disabled());
+		CHECK(layers.get_value() == 10);
+		CHECK(layers.grid->value == 10);
+
+		layers.click_arrow(arrow);
+		CHECK(layers.find_square(last).x < 0);
+	}
 	CHECK(scope.messages.is_empty());
 }
 

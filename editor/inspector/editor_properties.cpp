@@ -1114,7 +1114,7 @@ void EditorPropertyLayersGrid::_rename_operation_confirm() {
 	}
 
 	names.set(renamed_layer_index, new_name);
-	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, Value %d"), renamed_layer_index, uint64_t(1) << renamed_layer_index));
+	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, value %d"), renamed_layer_index, uint64_t(1) << renamed_layer_index));
 	emit_signal(SNAME("rename_confirmed"), renamed_layer_index, new_name);
 }
 
@@ -1142,6 +1142,9 @@ Size2 EditorPropertyLayersGrid::get_grid_size() const {
 
 void EditorPropertyLayersGrid::set_read_only(bool p_read_only) {
 	read_only = p_read_only;
+	if (read_only) {
+		_on_hover_exit();
+	}
 }
 
 Size2 EditorPropertyLayersGrid::get_minimum_size() const {
@@ -1174,7 +1177,8 @@ void EditorPropertyLayersGrid::_update_hovered(const Vector2 &p_position) {
 		queue_redraw();
 	}
 
-	if (!expand_hovered) {
+	// A read-only grid has no hovered square, so no input can change or rename one. Its arrow still works.
+	if (!expand_hovered && !read_only) {
 		for (int i = 0; i < flag_rects.size(); i++) {
 			if (flag_rects[i].has_point(p_position)) {
 				// Used to highlight the hovered flag in the layers grid.
@@ -1234,9 +1238,6 @@ void EditorPropertyLayersGrid::_update_flag(bool p_replace) {
 }
 
 void EditorPropertyLayersGrid::gui_input(const Ref<InputEvent> &p_ev) {
-	if (read_only) {
-		return;
-	}
 	const Ref<InputEventMouseMotion> mm = p_ev;
 	if (mm.is_valid()) {
 		_update_hovered(mm->get_position());

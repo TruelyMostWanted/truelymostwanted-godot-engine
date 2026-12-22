@@ -582,6 +582,7 @@
 				@export_flags_node_tags var targets: int
 				@export_flags_node_tags var targets_array: Array[int]
 				[/codeblock]
+				[b]Note:[/b] Use [int] for one field and [Array][lb][int][rb] for a list. An element of a [PackedInt32Array] has only 32 bits, so tags 33 to 64 are lost there.
 			</description>
 		</annotation>
 		<annotation name="@export_global_dir">
