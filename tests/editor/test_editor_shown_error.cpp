@@ -155,6 +155,7 @@ TEST_CASE("[Editor][ShownError] Every saver has its own errors from before") {
 		{ "res://a.json", ERR_FILE_CANT_OPEN, ERR_CANT_CREATE },
 		{ "res://a.gdtable", ERR_FILE_CANT_WRITE, ERR_FILE_CANT_WRITE },
 		{ "res://a.srt", ERR_FILE_CANT_OPEN, ERR_FILE_CANT_WRITE },
+		{ "res://a.db", ERR_FILE_CANT_OPEN, ERR_FILE_CANT_WRITE },
 		{ "res://a.jpg", ERR_FILE_CANT_OPEN, FAILED },
 		{ "res://a.wav", ERR_FILE_CANT_WRITE, ERR_CANT_CREATE },
 		{ "res://a.exr", ERR_FILE_CANT_WRITE, ERR_CANT_CREATE },

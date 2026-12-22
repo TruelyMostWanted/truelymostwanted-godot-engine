@@ -67,7 +67,7 @@ static Error get_saver_open_error(Error p_error, const String &p_extension) {
 }
 
 static Error get_saver_write_error(const String &p_extension) {
-	static const char *cant_write[] = { "gdtable", "srt", "vtt", "ttml", "dfxp", "ass", "ssa", "sbv" };
+	static const char *cant_write[] = { "db", "db3", "sqlite", "sqlite3", "gdtable", "srt", "vtt", "ttml", "dfxp", "ass", "ssa", "sbv" };
 	for (const char *extension : cant_write) {
 		if (p_extension == extension) {
 			return ERR_FILE_CANT_WRITE;
