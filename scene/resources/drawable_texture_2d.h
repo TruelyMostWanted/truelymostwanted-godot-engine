@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "scene/resources/blit_material.h"
+#include "scene/resources/paint_picture.h"
 #include "scene/resources/texture.h"
 
 class Material;
@@ -57,10 +59,21 @@ private:
 
 	RID default_material;
 
+	Ref<PaintPicture> picture;
+	bool has_pixels = false; // False while the texture is only the placeholder of get_rid().
+	mutable Rect2i pending_region; // Changed in the picture, not yet sent to the texture.
+	mutable Ref<BlitMaterial> copy_material; // Replaces pixels, the default material would mix them.
+
 	void _initialize();
+
+	void _show_picture();
+	void _picture_region_changed(const Rect2i &p_region);
+	void _send_pending_region() const;
+	void _copy_pixels(RID p_source, RID p_target, const Rect2i &p_rect) const;
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	int get_width() const override;
@@ -70,6 +83,8 @@ public:
 	DrawableFormat get_drawable_format() const;
 	void set_use_mipmaps(bool p_mipmaps);
 	bool get_use_mipmaps() const;
+	void set_picture(const Ref<PaintPicture> &p_picture);
+	Ref<PaintPicture> get_picture() const;
 
 	virtual Image::Format get_format() const override;
 	virtual RID get_rid() const override;
