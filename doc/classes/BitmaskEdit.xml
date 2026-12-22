@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BitmaskEdit" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control with one cell per bit, for the player to switch bit flags.
+	</brief_description>
+	<description>
+		Use [BitmaskEdit] in a menu where the player switches several things on and off that the game keeps as one number, such as the enemies a tower attacks.
+		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
+		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
+		[b]Mixed:[/b] A bit that is on in some units and off in others is mixed, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
+		Bits above [member bit_count] are not shown and keep their state.
+		[codeblocks]
+		[gdscript]
+		var targets = BitmaskEdit.new()
+		targets.value = 5 # Bits 1 and 3.
+		targets.set_bit_value(2, true)
+		print(targets.value) # Prints 7
+
+		targets.show_values([5, 4])
+		print(targets.is_bit_mixed(1)) # Prints true
+		print(targets.get_bit_value(3)) # Prints true
+		[/gdscript]
+		[csharp]
+		var targets = new BitmaskEdit();
+		targets.Value = 5; // Bits 1 and 3.
+		targets.SetBitValue(bitNumber: 2, value: true);
+		GD.Print(targets.Value); // Prints 7
+
+		targets.ShowValues(values: [5, 4]);
+		GD.Print(targets.IsBitMixed(bitNumber: 1)); // Prints True
+		GD.Print(targets.GetBitValue(bitNumber: 3)); // Prints True
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_bit_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns [code]true[/code] if the bit is on. A mixed bit gives [code]false[/code]. A number below 1 or above [member bit_count] gives an error and [code]false[/code].
+			</description>
+		</method>
+		<method name="is_bit_mixed" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns [code]true[/code] if the bit is mixed. A number below 1 or above [member bit_count] gives an error and [code]false[/code].
+			</description>
+		</method>
+		<method name="set_bit_mixed">
+			<return type="void" />
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="mixed" type="bool" />
+			<description>
+				Shows the bit as mixed and turns it off in the value. If [param mixed] is [code]false[/code], it ends the mixed state and the bit is off. A bit that is not mixed stays as it is then. Emits no signal.
+				Use it for bits above 64, [method show_values] does the rest. A number below 1 or above [member bit_count] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_bit_value">
+			<return type="void" />
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="value" type="bool" />
+			<description>
+				Turns one bit on or off and ends its mixed state. Emits no signal. A number below 1 or above [member bit_count] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="show_values">
+			<return type="void" />
+			<param index="0" name="values" type="PackedInt64Array" />
+			<description>
+				Shows bits 1 to 64 of several numbers at once, one number per unit. A bit that is on in all of them is on, off in all of them is off, anything else is mixed. Bits above 64 do not change. Emits no signal.
+				An empty list turns bits 1 to 64 off, without an error.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bit_count" type="int" setter="set_bit_count" getter="get_bit_count" default="32">
+			How many bits the control has, from 1 to 128. Bits above it are not shown and keep their state. A number below 1 or above 128 gives an error and changes nothing.
+		</member>
+		<member name="high_value" type="int" setter="set_high_value" getter="get_high_value" default="0">
+			Bits 65 to 128: bit 65 has the value 1, bit 66 the value 2. Setting it emits no signal and ends the mixed state of these bits. The inspector shows it only if [member bit_count] is above 64.
+		</member>
+		<member name="value" type="int" setter="set_value" getter="get_value" default="0">
+			Bits 1 to 64 as one number. Setting it emits no signal and ends the mixed state of these bits. All bits are kept, also those above [member bit_count]. A negative number has bit 64 on.
+		</member>
+	</members>
+	<signals>
+		<signal name="bit_toggled">
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="toggled_on" type="bool" />
+			<description>
+				Emitted when the player switches a bit, before [signal value_changed]. [member value] and [member high_value] are already new. Not emitted when a script changes a bit.
+			</description>
+		</signal>
+		<signal name="value_changed">
+			<param index="0" name="value" type="int" />
+			<description>
+				Emitted each time the player switches a bit, also one above 64. [param value] holds bits 1 to 64, read [member high_value] for the others. Not emitted when a script changes a bit.
+			</description>
+		</signal>
+	</signals>
+</class>

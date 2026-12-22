@@ -71,6 +71,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Bindings**: registration of a C++ class for scripts in `_bind_methods()` (`ClassDB::bind_method`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`). Files: `truely/CONVENTIONS.md`.
   Details: In this fork the C++ object is the API: GDScript sees it directly, C# through the generated glue. See `truely/CONVENTIONS.md` (1.1).
 
+**BitmaskEdit** (feature #946, #1825): `Control` for up to 128 bit flags, numbered from 1: `value` holds bits 1 to 64, `high_value` bits 65 to 128. Files: `scene/gui/bitmask_edit.*`. Wiki: [Bit-Flags](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Bit-Flags), [Class-BitmaskEdit](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-BitmaskEdit).
+  Details: A bit is on, off or mixed (`show_values()`, `set_bit_mixed()`); a mixed bit is off in the value and not saved. Bits above `bit_count` keep their state. Changes by a script emit no signal.
+
 ### C
 
 **C# typed rows** (`DataTableRows<T>`, `[DataTableRow]`, `[DataTableRowColumn]`, `IDataTableRow<T>`, `DataTableRowGenerator`, #591, concept #587): C# only. Files: `modules/mono/glue/GodotSharp/GodotSharp/Core/Extensions/DataTableRows.cs`, `modules/mono/glue/GodotSharp/GodotSharp/Core/Attributes/DataTableRowAttribute.cs`, `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/DataTableRowGenerator.cs`. Wiki: [Data-Tables](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Data-Tables).
@@ -665,6 +668,7 @@ One table per feature area; the first column is the term to search for.
 | Physics intersect rays | `PhysicsIntersectRaysResult2D`, `PhysicsIntersectRaysResult3D`, `intersect_rays_into()` | `servers/physics_3d/queries/physics_intersect_rays_result_3d.*`, `servers/physics_2d/queries/physics_intersect_rays_result_2d.*`, `servers/physics_3d/direct_states/physics_direct_space_state_3d.*`, `servers/physics_2d/direct_states/physics_direct_space_state_2d.*` | test project `physics-intersect-rays`, `tests/servers/test_physics_intersect_rays.cpp` |
 | Named calls | `CallableServer`, `NamedCall`, `NamedCalls`, `CallableButton` | `core/object/callable_server.*`, `core/object/named_call.*`, `scene/gui/callable_button.*` | `tests/core/object/test_callable_server.cpp`, `tests/scene/test_callable_button.cpp` |
 | Trail 2D | `Trail2D` | `scene/2d/trail_2d.*` | `tests/scene/test_trail_2d.cpp` |
+| Bit flags | `BitmaskEdit` | `scene/gui/bitmask_edit.*` | `tests/scene/test_bitmask_edit.cpp` |
 
 ### Flow graphs
 
