@@ -33,6 +33,7 @@
 #include "core/object/script_language.h"
 #include "core/string/string_name.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/vector.h"
 
 class ScriptDebugger {
@@ -40,6 +41,7 @@ class ScriptDebugger {
 
 	bool skip_breakpoints = false;
 	bool ignore_error_breaks = false;
+	SafeNumeric<uint64_t> break_usec;
 
 	HashMap<int, HashSet<StringName>> breakpoints;
 
@@ -77,6 +79,8 @@ public:
 	void clear_breakpoints();
 	const HashMap<int, HashSet<StringName>> &get_breakpoints() const { return breakpoints; }
 
+	// Time that all breaks took so far. A break counts when it ends.
+	uint64_t get_break_usec() const { return break_usec.get(); }
 	void debug(ScriptLanguage *p_lang, bool p_can_continue = true, bool p_is_error_breakpoint = false);
 
 	void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type, const Vector<StackInfo> &p_stack_info);

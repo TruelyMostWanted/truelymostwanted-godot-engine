@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
@@ -41,12 +42,15 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
-#include <cstdlib>
-
 // Short tests share a frame until this time is used up.
 static constexpr uint64_t FRAME_BUDGET_USEC = 50000;
-// A breakpoint stops the whole frame. With a debugger, a longer frame counts only this much as waiting.
+// The debugger of a C# IDE stops the whole process unseen. With a debugger, a longer frame counts only this much as waiting.
 static constexpr uint64_t MAX_DEBUG_FRAME_USEC = 100000;
+
+// Time at breakpoints so far. Known limit: a break on another thread lasts several frames, but only the last one is left out.
+static uint64_t _get_break_usec() {
+	return EngineDebugger::is_active() ? EngineDebugger::get_script_debugger()->get_break_usec() : 0;
+}
 
 static const char *TEXT_SCRIPT_HAS_ERRORS = "The script has errors, its tests cannot run.";
 
@@ -211,7 +215,7 @@ void TestRunner::_start_run() {
 		} else {
 			_err_print_error_asap(vformat("No test matches \"%s\".", String("\", \"").join(filters)));
 		}
-		get_tree()->quit(EXIT_FAILURE);
+		get_tree()->quit(exit_code);
 		return;
 	}
 
@@ -233,6 +237,9 @@ void TestRunner::_process_frame() {
 		}
 	} else if (is_test_running) {
 		uint64_t passed_usec = frame_usec - last_frame_usec;
+		const uint64_t break_usec = _get_break_usec();
+		passed_usec -= MIN(passed_usec, break_usec - last_break_usec);
+		last_break_usec = break_usec;
 		if (EngineDebugger::is_active()) {
 			passed_usec = MIN(passed_usec, MAX_DEBUG_FRAME_USEC);
 		}
@@ -281,7 +288,8 @@ void TestRunner::_finish_run() {
 	print_line("");
 	print_line(vformat("%s in %s", String(", ").join(parts), _get_time_text(total_usec)));
 
-	get_tree()->quit(passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE);
+	exit_code = passed_count == tests.size() ? EXIT_SUCCESS : EXIT_FAILURE;
+	get_tree()->quit(exit_code);
 }
 
 void TestRunner::_start_test(int p_index) {
@@ -313,6 +321,7 @@ void TestRunner::_start_test(int p_index) {
 	// The callable may be called before this returns.
 	waiting_state = test.script->call_test(ObjectDB::get_instance(object_id), test.info.function, callable_mp(this, &TestRunner::_on_test_finished).bind(p_index));
 	last_frame_usec = OS::get_singleton()->get_ticks_usec();
+	last_break_usec = _get_break_usec();
 }
 
 // Null if the test fails, because there is no object.
@@ -485,12 +494,13 @@ void TestRunner::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			if (is_done) {
+				get_tree()->quit(exit_code); // A deferred `quit()` of the game may have changed it.
 				break;
 			}
 			// Somebody called `quit()`.
 			is_done = true;
 			if (!is_started) {
-				get_tree()->quit(EXIT_FAILURE);
+				get_tree()->quit(exit_code);
 				break;
 			}
 			if (is_test_running) {

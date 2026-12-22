@@ -36,6 +36,8 @@
 #include "core/os/mutex.h"
 #include "scene/main/node.h"
 
+#include <cstdlib> // EXIT_FAILURE
+
 // Finds the tests that the scripts of a project mark, runs them one after the other and quits.
 // Exit code 0 means that at least one test ran and all passed. Add it to the root of the tree to start.
 class TestRunner : public Node {
@@ -57,6 +59,7 @@ private:
 	Vector<TestResult> results;
 	bool is_started = false;
 	bool is_done = false;
+	int exit_code = EXIT_FAILURE;
 	int passed_count = 0;
 	int failed_count = 0;
 	uint64_t total_usec = 0;
@@ -68,6 +71,7 @@ private:
 	Ref<RefCounted> waiting_state; // Without it, a waiting test never ends.
 	uint64_t started_usec = 0;
 	uint64_t last_frame_usec = 0;
+	uint64_t last_break_usec = 0;
 	uint64_t waited_usec = 0;
 
 	// Errors and the end of a test may come from any thread.

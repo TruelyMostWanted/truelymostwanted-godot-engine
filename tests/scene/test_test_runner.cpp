@@ -163,13 +163,16 @@ class TestDebugger : public EngineDebugger {
 public:
 	Vector<String> names;
 	Vector<Array> data;
+	uint32_t break_usec = 0;
 
 	virtual void send_message(const String &p_message, const Array &p_data) override {
 		names.push_back(p_message);
 		data.push_back(p_data);
 	}
 	virtual void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
-	virtual void debug(bool p_can_continue, bool p_is_error_breakpoint) override {}
+	virtual void debug(bool p_can_continue, bool p_is_error_breakpoint) override {
+		OS::get_singleton()->delay_usec(break_usec);
+	}
 
 	TestDebugger() {
 		singleton = this;
@@ -389,6 +392,27 @@ static func _next() -> bool:
 		CHECK(project.get_message(0) == "Waited longer than 0.05 seconds.");
 		CHECK_FALSE(project.has_passed(1));
 		CHECK(project.get_message(1) == "Returned false.");
+	}
+
+	SUBCASE("Time at a breakpoint does not count") {
+		TestDebugger debugger;
+		debugger.break_usec = 150000;
+		project.set_time_limit(0.1);
+		project.write("stopped.gd", R"(extends Node
+
+@test
+func _stopped() -> bool:
+	for i in 2:
+		await get_tree().process_frame
+		breakpoint
+	await get_tree().process_frame
+	return true
+)");
+		project.run();
+
+		REQUIRE(project.get_results().size() == 1);
+		CHECK(EngineDebugger::get_script_debugger()->get_break_usec() >= 300000);
+		CHECK(project.has_passed(0));
 	}
 
 	SUBCASE("A negative number means no limit") {
@@ -701,6 +725,12 @@ TEST_CASE("[SceneTree][TestRunner] The exit code is 0 only if a test ran and all
 		CHECK(project.get_exit_code() == EXIT_FAILURE);
 		REQUIRE(project.errors.size() == 1);
 		CHECK(project.errors[0] == "No tests in this project.");
+	}
+	SUBCASE("A quit() that comes later does not hide a failure") {
+		project.run({ "_bad" });
+		SceneTree::get_singleton()->quit(EXIT_SUCCESS);
+		project.end_early();
+		CHECK(project.get_exit_code() == EXIT_FAILURE);
 	}
 	SUBCASE("The run ends before the first test") {
 		project.start();
