@@ -37,10 +37,8 @@
 class BitmaskEdit : public Control {
 	GDCLASS(BitmaskEdit, Control);
 
-public:
 	static constexpr int MAX_BIT_COUNT = 128;
 
-private:
 	// Bits 1 to 64, the lowest first. The high ones are bits 65 to 128.
 	uint64_t value = 0;
 	uint64_t high_value = 0;
