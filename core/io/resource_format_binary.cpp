@@ -961,6 +961,7 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	ver_format = f->get_32();
 
 	if (ver_format > FORMAT_VERSION || ver_major > GODOT_VERSION_MAJOR) {
+		error = pick_specific_error(ERR_TOO_NEW, error);
 		f.unref();
 		ERR_FAIL_MSG(vformat("File '%s' can't be loaded, as it uses a format version (%d) or engine version (%d.%d) which are not supported by your engine version (%s).",
 				local_path, ver_format, ver_major, ver_minor, GODOT_VERSION_BRANCH));
@@ -2169,7 +2170,7 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 	f->store_32(FORMAT_VERSION);
 
 	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
+		return f->get_error() == ERR_FILE_DISK_FULL ? pick_specific_error(ERR_FILE_DISK_FULL, ERR_CANT_CREATE) : ERR_CANT_CREATE;
 	}
 
 	save_unicode_string(f, _resource_get_class(p_resource));
@@ -2356,8 +2357,9 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 
 	f->store_buffer((const uint8_t *)"RSRC", 4); //magic at end
 
+	f->flush(); // A full disk shows only now.
 	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
+		return f->get_error() == ERR_FILE_DISK_FULL ? pick_specific_error(ERR_FILE_DISK_FULL, ERR_CANT_CREATE) : ERR_CANT_CREATE;
 	}
 
 	return OK;
