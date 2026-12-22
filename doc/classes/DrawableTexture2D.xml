@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		A 2D texture that can be modified via blit calls, copying from a target texture to itself. Primarily intended to be managed in code, a user must call [method setup] to initialize the state before drawing. Each [method blit_rect] call takes at least a rectangle, the area to draw to, and another texture, what to be drawn. The draw calls use a Texture_Blit Shader to process and calculate the result, pixel by pixel. Users can supply their own ShaderMaterial with custom Texture_Blit shaders for more complex behaviors.
+		To show and save a painted image, set [member picture]. Without one, a saved texture is empty after loading.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -18,6 +19,7 @@
 			<param index="4" name="material" type="Material" default="null" />
 			<description>
 				Draws to given [param rect] on this texture by copying from the given [param source]. A [param modulate] color can be passed in for the shader to use, but defaults to White. The [param mipmap] value can specify a draw to a lower mipmap level. The [param material] parameter can take a ShaderMaterial with a TextureBlit Shader for custom drawing behavior.
+				With a [member picture], this draws over it. It is visible until the picture changes in the same place, and it is not saved.
 			</description>
 		</method>
 		<method name="blit_rect_multi" experimental="">
@@ -30,6 +32,7 @@
 			<param index="5" name="material" type="Material" default="null" />
 			<description>
 				Draws to the given [param rect] on this texture, as well as on up to 3 DrawableTexture [param extra_targets]. All [param extra_targets] must be the same size and DrawableFormat as the original target, otherwise the Shader may fail. Expects up to 4 Texture [param sources], but will replace missing [param sources] with default Black Textures.
+				With a [member picture], this draws over it. It is visible until the picture changes in the same place, and it is not saved.
 			</description>
 		</method>
 		<method name="generate_mipmaps">
@@ -48,7 +51,7 @@
 			<return type="void" />
 			<param index="0" name="format" type="int" enum="DrawableTexture2D.DrawableFormat" />
 			<description>
-				Sets the format of this DrawableTexture.
+				Sets the format of this DrawableTexture. A texture with a [member picture] always has [constant DRAWABLE_FORMAT_RGBA8], another format gives an error in the console and changes nothing.
 			</description>
 		</method>
 		<method name="set_use_mipmaps">
@@ -66,11 +69,32 @@
 			<param index="3" name="color" type="Color" default="Color(1, 1, 1, 1)" />
 			<param index="4" name="use_mipmaps" type="bool" default="false" />
 			<description>
-				Initializes the DrawableTexture to a White texture of the given [param width], [param height], and [param format].
+				Initializes the DrawableTexture to a White texture of the given [param width], [param height], and [param format]. It ends the link to a [member picture], which is [code]null[/code] after it.
 			</description>
 		</method>
 	</methods>
 	<members>
+		<member name="picture" type="PaintPicture" setter="set_picture" getter="get_picture">
+			The picture that the texture shows and saves. Setting it gives the texture the size of the picture and [constant DRAWABLE_FORMAT_RGBA8]. Mipmaps stay on if they were on. They are saved with the picture and calculated again after each change.
+			Every change of the picture arrives in the texture before the next frame is drawn. Only the changed part is sent.
+			[code]null[/code] ends the link. The pixels stay visible, but they are not saved any more.
+			If the texture has a float format, or the picture has no layer, it gives an error in the console and changes nothing.
+			[codeblocks]
+			[gdscript]
+			var texture := DrawableTexture2D.new()
+			texture.picture = PaintPicture.create(Vector2i(512, 512), Color.STEEL_BLUE)
+			$Shield.texture = texture
+			texture.picture.get_layer(0).draw_stroke([Vector2(100, 100), Vector2(400, 300)], Color.RED, PaintBrush.new())
+			[/gdscript]
+			[csharp]
+			var texture = new DrawableTexture2D();
+			texture.Picture = PaintPicture.Create(size: new Vector2I(x: 512, y: 512), backgroundColor: Colors.SteelBlue);
+			GetNode&lt;Sprite2D&gt;(path: "Shield").Texture = texture;
+			var points = new[] { new Vector2(x: 100, y: 100), new Vector2(x: 400, y: 300) };
+			texture.Picture.GetLayer(index: 0).DrawStroke(points: points, color: Colors.Red, brush: new PaintBrush());
+			[/csharp]
+			[/codeblocks]
+		</member>
 		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="false" />
 	</members>
 	<constants>
