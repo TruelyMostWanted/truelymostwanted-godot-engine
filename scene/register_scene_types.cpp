@@ -728,6 +728,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(SpinBox);
 	GDREGISTER_INTERNAL_CLASS(PickerNumberField); // Fork: number with arrows and unit, a part of TimeSpanPicker (#2100).
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
+	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
