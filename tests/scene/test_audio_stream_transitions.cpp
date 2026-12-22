@@ -44,13 +44,17 @@ TEST_FORCE_LINK(test_audio_stream_transitions)
 
 namespace TestAudioStreamTransitions {
 
-// Keeps the text of the last error while it lives. The console stays quiet.
+// Counts the errors and warnings while it lives and keeps the text of the last one. The
+// console stays quiet. An error without a message has an empty text: only the count sees it.
 struct ErrorText {
 	ErrorHandlerList handler;
 	String text;
+	int count = 0;
 
 	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
-		static_cast<ErrorText *>(p_self)->text = String::utf8(p_message);
+		ErrorText *self = static_cast<ErrorText *>(p_self);
+		self->text = String::utf8(p_message);
+		self->count++;
 	}
 
 	String take() {
@@ -283,6 +287,32 @@ TEST_CASE("[AudioStreamTransitions] An empty side fits any stream, also none and
 	CHECK(list->find_rule(Ref<AudioStream>(), Ref<AudioStream>()).is_null());
 }
 
+TEST_CASE("[AudioStreamTransitions] A rule that is edited after add_rule() counts as it is now") {
+	const Ref<AudioStream> calm = make_stream(CALM);
+	const Ref<AudioStream> fight = make_stream(FIGHT);
+	const Ref<AudioStream> boss = make_stream(BOSS);
+	const Ref<AudioStreamTransitionRule> rule = make_rule(CALM, FIGHT);
+	const Ref<AudioStreamTransition> transition = rule->get_transition();
+	Ref<AudioStreamTransitions> list;
+	list.instantiate();
+	list->add_rule(rule);
+	CHECK(list->find_rule(calm, fight) == rule);
+
+	rule->set_to_path(BOSS);
+	CHECK(list->find_rule(calm, fight).is_null());
+	CHECK(list->find_rule(calm, boss) == rule);
+
+	rule->set_from_path("");
+	int closeness = -1;
+	CHECK(list->find_closest_rule(fight, boss, closeness) == rule);
+	CHECK(closeness == 1);
+
+	rule->set_transition(Ref<AudioStreamTransition>());
+	CHECK(list->find_rule(fight, boss).is_null());
+	rule->set_transition(transition);
+	CHECK(list->find_rule(fight, boss) == rule);
+}
+
 TEST_CASE("[AudioStreamTransitions] Rules that say nothing are skipped (REQ-30)") {
 	const Ref<AudioStream> calm = make_stream(CALM);
 	const Ref<AudioStream> fight = make_stream(FIGHT);
@@ -301,7 +331,7 @@ TEST_CASE("[AudioStreamTransitions] Rules that say nothing are skipped (REQ-30)"
 	REQUIRE(list->get_rules().size() == 3);
 	CHECK(Ref<AudioStreamTransitionRule>(list->get_rules()[0]).is_null());
 
-	String error_text;
+	int errors = 0;
 	{
 		ErrorText error;
 		int closeness = -1;
@@ -309,9 +339,9 @@ TEST_CASE("[AudioStreamTransitions] Rules that say nothing are skipped (REQ-30)"
 		CHECK(closeness == 0);
 		list->add_rule(only_new);
 		CHECK(list->find_rule(calm, fight) == only_new);
-		error_text = error.take();
+		errors = error.count;
 	}
-	CHECK(error_text == "");
+	CHECK(errors == 0);
 }
 
 TEST_CASE("[AudioStreamTransitions] A stream that was moved is still found by its uid (REQ-31)") {
@@ -349,15 +379,15 @@ TEST_CASE("[AudioStreamTransitions] An unknown uid fits nothing and prints nothi
 	list->add_rule(make_rule("", unknown));
 	list->add_rule(make_rule("uid://<invalid>", ""));
 
-	String error_text;
+	int errors = 0;
 	{
 		ErrorText error;
 		CHECK(list->find_rule(calm, calm).is_null());
 		CHECK(list->find_rule(without_file, without_file).is_null());
 		CHECK(list->find_rule(Ref<AudioStream>(), Ref<AudioStream>()).is_null());
-		error_text = error.take();
+		errors = error.count;
 	}
-	CHECK(error_text == "");
+	CHECK(errors == 0);
 }
 
 TEST_CASE("[AudioStreamTransitions] A list with 200 songs loads no stream (REQ-31)") {
@@ -376,30 +406,51 @@ TEST_CASE("[AudioStreamTransitions] A list with 200 songs loads no stream (REQ-3
 	const String path = TestUtils::get_temp_path("audio_stream_transitions_200.tres");
 	REQUIRE(ResourceSaver::save(list, path) == OK);
 
-	Ref<AudioStreamTransitions> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
-	REQUIRE(loaded.is_valid());
-	REQUIRE(loaded->get_rules().size() == song_count / 2);
-	List<String> dependencies;
-	ResourceLoader::get_dependencies(path, &dependencies);
-	CHECK(dependencies.is_empty());
-
-	// Only the last two songs are loaded, by this test. The search loads no other one.
+	// This test loads the last two songs. Then no song has a file any more, so each try to load
+	// another one gives an error, also if the song would be freed again at once.
 	const Ref<AudioStream> from = ResourceLoader::load(songs[song_count - 2]);
 	const Ref<AudioStream> to = ResourceLoader::load(songs[song_count - 1]);
 	REQUIRE(from.is_valid());
 	REQUIRE(to.is_valid());
-	const Ref<AudioStreamTransitionRule> found = loaded->find_rule(from, to);
+	for (const String &song_path : songs) {
+		REQUIRE(DirAccess::remove_absolute(song_path) == OK);
+	}
+
+	Ref<AudioStreamTransitions> loaded;
+	Ref<AudioStreamTransitionRule> found;
+	int errors = 0;
+	{
+		ErrorText error;
+		loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+		if (loaded.is_valid()) {
+			found = loaded->find_rule(from, to);
+		}
+		errors = error.count;
+	}
+	CHECK(errors == 0);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_rules().size() == song_count / 2);
 	REQUIRE(found.is_valid());
 	CHECK(found->get_from_path() == songs[song_count - 2]);
+	CHECK(found->get_to_path() == songs[song_count - 1]);
+
 	int loaded_songs = 0;
 	for (const String &song_path : songs) {
 		loaded_songs += ResourceCache::has(song_path) ? 1 : 0;
 	}
 	CHECK(loaded_songs == 2);
+	List<String> dependencies;
+	ResourceLoader::get_dependencies(path, &dependencies);
+	CHECK(dependencies.is_empty());
 
-	for (const String &song_path : songs) {
-		DirAccess::remove_absolute(song_path);
+	// The counter does see a try to load a song.
+	{
+		ErrorText error;
+		CHECK(ResourceLoader::load(songs[0]).is_null());
+		errors = error.count;
 	}
+	CHECK(errors > 0);
+
 	DirAccess::remove_absolute(path);
 }
 
