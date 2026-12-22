@@ -40,6 +40,7 @@
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_driver.h"
 #include "servers/audio/audio_frame.h"
+#include "servers/audio/audio_tap.h"
 #include "servers/audio/effects/audio_effect_compressor.h"
 
 #ifdef TOOLS_ENABLED
@@ -165,6 +166,12 @@ void AudioServer::_mix_step() {
 			bus->soloed = false;
 		}
 	}
+
+	// Silence, unless the source of the buffer adds something in this step.
+	for (TapSource &source : tap_sources) {
+		source.tap->clear_next(buffer_size);
+	}
+
 	// This is legacy code from 3.x that allows video players and other audio sources that do not implement AudioStreamPlayback to output audio.
 	for (CallbackItem *ci : mix_callback_list) {
 		ci->callback(ci->userdata);
@@ -221,6 +228,13 @@ void AudioServer::_mix_step() {
 			// Move the last little bit of what we just mixed into our lookahead buffer for the next call to _mix_step.
 			for (int i = 0; i < AuSC::LOOKAHEAD_BUFFER_SIZE; i++) {
 				playback->lookahead[i] = buf[buffer_size + i];
+			}
+		}
+
+		// Copy the playback into the buffers for live samples, before any volume.
+		for (TapSource &source : tap_sources) {
+			if (source.playbacks.has(playback->stream_playback->get_instance_id())) {
+				source.tap->add_next(buf, buffer_size);
 			}
 		}
 
@@ -374,6 +388,15 @@ void AudioServer::_mix_step() {
 			}
 		}
 
+		// Copy the front channel into the buffers for live samples, after the effects and before volume, mute and solo.
+		if (bus->channels[0].active) {
+			for (TapSource &source : tap_sources) {
+				if (source.from_bus && source.bus == bus->name) {
+					source.tap->add_next(bus->channels[0].buffer.ptr(), buffer_size);
+				}
+			}
+		}
+
 		// Process send.
 
 		Bus *send = nullptr;
@@ -448,6 +471,10 @@ void AudioServer::_mix_step() {
 				}
 			}
 		}
+	}
+
+	for (TapSource &source : tap_sources) {
+		source.tap->written.add(buffer_size);
 	}
 
 	mix_frames += buffer_size;
@@ -1593,6 +1620,65 @@ void AudioServer::remove_listener_changed_callback(AudioCallback p_callback, voi
 			listener_changed_callback_list.erase(ci, [](CallbackItem *c) { delete c; });
 		}
 	}
+}
+
+AudioServer::TapSource *AudioServer::_find_tap_source(const AudioTap *p_tap) {
+	for (TapSource &source : tap_sources) {
+		if (source.tap == p_tap) {
+			return &source;
+		}
+	}
+	return nullptr;
+}
+
+void AudioServer::add_tap(AudioTap *p_tap) {
+	ERR_FAIL_NULL(p_tap);
+	ERR_FAIL_COND_MSG(_find_tap_source(p_tap), "The buffer for live samples is already added.");
+	ERR_FAIL_COND_MSG(!Math::is_power_of_2(p_tap->samples.size()) || p_tap->samples.size() < buffer_size, vformat("The size of a buffer for live samples must be a power of two and at least %d.", buffer_size));
+
+	TapSource source;
+	source.tap = p_tap;
+
+	lock();
+	tap_sources.push_back(std::move(source));
+	unlock();
+}
+
+void AudioServer::remove_tap(AudioTap *p_tap) {
+	TapSource *source = _find_tap_source(p_tap);
+	ERR_FAIL_NULL(source);
+
+	lock();
+	tap_sources.remove_at_unordered(source - tap_sources.ptr());
+	unlock();
+}
+
+void AudioServer::set_tap_bus(AudioTap *p_tap, const StringName &p_bus) {
+	TapSource *source = _find_tap_source(p_tap);
+	ERR_FAIL_NULL(source);
+
+	lock();
+	source->from_bus = true;
+	source->bus = p_bus;
+	source->playbacks.clear();
+	unlock();
+}
+
+void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks) {
+	TapSource *source = _find_tap_source(p_tap);
+	ERR_FAIL_NULL(source);
+
+	LocalVector<ObjectID> playbacks;
+	for (const Ref<AudioStreamPlayback> &playback : p_playbacks) {
+		if (playback.is_valid()) {
+			playbacks.push_back(playback->get_instance_id());
+		}
+	}
+
+	lock();
+	source->from_bus = false;
+	source->playbacks = std::move(playbacks);
+	unlock();
 }
 
 void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
