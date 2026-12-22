@@ -2173,12 +2173,14 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 		return;
 	}
 	sample_playback_list.erase(p_playback);
+	lock(); // Called on the main thread, and by polyphonic streams on the audio thread, which already holds the lock.
 	for (uint32_t i = 0; i < default_sample_list.size(); i++) {
 		if (default_sample_list[i].sample == p_playback) {
 			default_sample_list.remove_at_unordered(i);
 			break;
 		}
 	}
+	unlock();
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
 	stop_playback_stream(p_playback->stream_playback);
