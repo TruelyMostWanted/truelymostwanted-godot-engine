@@ -45,7 +45,14 @@ void PadConfig::set_icon(const Ref<Texture2D> &p_icon) {
 	if (icon == p_icon) {
 		return;
 	}
+	// A texture that changes inside, such as to a new size, is a change of the config as well.
+	if (icon.is_valid()) {
+		icon->disconnect_changed(callable_mp((Resource *)this, &Resource::emit_changed));
+	}
 	icon = p_icon;
+	if (icon.is_valid()) {
+		icon->connect_changed(callable_mp((Resource *)this, &Resource::emit_changed));
+	}
 	emit_changed();
 }
 

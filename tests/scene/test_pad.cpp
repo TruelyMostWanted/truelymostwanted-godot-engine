@@ -603,14 +603,17 @@ TEST_CASE("[SceneTree][Pad] REQ-28: A change in a shared file shows on all its p
 	CHECK_FALSE(forest->is_processing_input());
 
 	rain->set_text("Rain");
+	CHECK(forest->get_combined_minimum_size().height < 64);
+	CHECK(harbor->get_combined_minimum_size().height < 64);
 	rain->set_icon(make_icon(64));
+	CHECK(forest->get_combined_minimum_size().height >= 64);
+	CHECK(harbor->get_combined_minimum_size().height >= 64);
 	rain->set_color(Color(0.1, 0.1, 0.44, 1));
 	rain->set_midi_note(39);
 	for (ProbePad *pad : { forest, harbor }) {
 		CHECK(pad->_get_accessibility_name() == "Rain");
 		CHECK(pad->_get_used_icon() == rain->get_icon());
 		CHECK(pad->_get_used_color() == Color(0.1, 0.1, 0.44, 1));
-		CHECK(pad->get_minimum_size().height >= 64);
 	}
 	CHECK(count_midi_hits(39, 0) == 2);
 
@@ -620,6 +623,29 @@ TEST_CASE("[SceneTree][Pad] REQ-28: A change in a shared file shows on all its p
 
 	rain->set_midi_note(-1);
 	CHECK_FALSE(forest->is_processing_input());
+
+	memdelete(forest);
+	memdelete(harbor);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-28: A texture that changes inside the file shows on all its pads") {
+	Pad *forest = make_pad();
+	Pad *harbor = make_pad(Point2(200, 0));
+	const Ref<PlaceholderTexture2D> icon = make_icon(32);
+	Ref<PadConfig> rain;
+	rain.instantiate();
+	rain->set_icon(icon);
+	forest->set_pad_config(rain);
+	harbor->set_pad_config(rain);
+	CHECK(forest->get_combined_minimum_size().height < 64);
+	CHECK(harbor->get_combined_minimum_size().height < 64);
+
+	icon->set_size(Size2(64, 64));
+	CHECK(forest->get_combined_minimum_size().height >= 64);
+	CHECK(harbor->get_combined_minimum_size().height >= 64);
+
+	rain->set_icon(make_icon(16));
+	CHECK_FALSE(icon->has_connections("changed")); // The file lets go of the old texture.
 
 	memdelete(forest);
 	memdelete(harbor);
@@ -733,6 +759,22 @@ TEST_CASE("[SceneTree][Pad] REQ-29: A file works on a pad that has no values of 
 	memdelete(pad);
 }
 
+TEST_CASE("[SceneTree][Pad] REQ-29: A shortcut without events in the file counts as set") {
+	Pad *pad = make_pad();
+	pad->set_shortcut(make_key_shortcut(Key::J));
+	Ref<Shortcut> empty;
+	empty.instantiate();
+	Ref<PadConfig> look;
+	look.instantiate();
+	look->set_shortcut(empty);
+	pad->set_pad_config(look);
+	CHECK(count_key_hits(Key::J) == 0);
+
+	look->set_shortcut(Ref<Shortcut>());
+	CHECK(count_key_hits(Key::J) == 1);
+	memdelete(pad);
+}
+
 TEST_CASE("[SceneTree][Pad] REQ-31: Without the file the pad has its own values, also those set meanwhile") {
 	ProbePad *pad = make_pad<ProbePad>();
 	const Ref<PadConfig> rain = make_full_config();
@@ -775,7 +817,18 @@ TEST_CASE("[SceneTree][Pad] REQ-32: The file does not say what a pad does, every
 	CHECK(loop->get_action_mode() == BaseButton::ACTION_MODE_BUTTON_PRESS);
 	CHECK(hit->_get_accessibility_name() == "Rain");
 
+	hits.clear();
 	send_midi(39, 100, 9);
+	int loop_presses = 0;
+	int hit_presses = 0;
+	for (const Hit &entry : hits) {
+		if (entry.signal == "pressed") {
+			loop_presses += entry.pad == loop ? 1 : 0;
+			hit_presses += entry.pad == hit ? 1 : 0;
+		}
+	}
+	CHECK(loop_presses == 1);
+	CHECK(hit_presses == 1);
 	CHECK(loop->is_pressed());
 	CHECK_FALSE(hit->is_pressed());
 	memdelete(loop);
