@@ -1353,11 +1353,11 @@
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_RESUMED" value="2014">
 			Notification received from the OS when the application is resumed.
-			Specific to the Android and iOS platforms.
+			Implemented on the Android, iOS, and Web platforms. On the web, it is sent when the browser tab is visible again.
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_PAUSED" value="2015">
 			Notification received from the OS when the application is paused.
-			Specific to the Android and iOS platforms.
+			Implemented on the Android, iOS, and Web platforms. On the web, it is sent when the browser tab is hidden or closed, or the browser is minimized.
 			[b]Note:[/b] On iOS, you only have approximately 5 seconds to finish a task started by this signal. If you go over this allotment, iOS will kill the app instead of pausing it.
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_FOCUS_IN" value="2016">

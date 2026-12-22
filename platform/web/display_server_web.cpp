@@ -850,6 +850,31 @@ void DisplayServerWeb::_window_blur_callback() {
 	Input::get_singleton()->release_pressed_events();
 }
 
+void DisplayServerWeb::visibility_change_callback(int p_hidden) {
+#ifdef PROXY_TO_PTHREAD_ENABLED
+	if (!Thread::is_main_thread()) {
+		callable_mp_static(DisplayServerWeb::_visibility_change_callback).call_deferred(p_hidden);
+		return;
+	}
+#endif
+
+	_visibility_change_callback(p_hidden);
+}
+
+void DisplayServerWeb::_visibility_change_callback(int p_hidden) {
+	MainLoop *main_loop = OS::get_singleton()->get_main_loop();
+	if (!main_loop) {
+		return; // The listener is older than the main loop.
+	}
+	if (p_hidden) {
+		main_loop->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		// A hidden tab gets no frames, so save what was written in the notification now.
+		OS_Web::get_singleton()->force_fs_sync();
+	} else {
+		main_loop->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	}
+}
+
 // Gamepad
 void DisplayServerWeb::gamepad_callback(int p_index, int p_connected, const char *p_id, const char *p_guid) {
 	String id = p_id;
@@ -1181,6 +1206,7 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 	// JS Display interface (js/libs/library_godot_display.js)
 	godot_js_display_fullscreen_cb(&DisplayServerWeb::fullscreen_change_callback);
 	godot_js_display_window_blur_cb(&DisplayServerWeb::window_blur_callback);
+	godot_js_display_visibility_cb(&DisplayServerWeb::visibility_change_callback);
 	godot_js_display_notification_cb(&DisplayServerWeb::send_window_event_callback,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_ENTER,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT,
@@ -1457,7 +1483,7 @@ void DisplayServerWeb::window_move_to_foreground(DisplayServerEnums::WindowID p_
 }
 
 bool DisplayServerWeb::window_is_focused(DisplayServerEnums::WindowID p_window) const {
-	return true;
+	return godot_js_display_canvas_is_focused() || godot_js_is_ime_focused();
 }
 
 bool DisplayServerWeb::window_can_draw(DisplayServerEnums::WindowID p_window) const {
