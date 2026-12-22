@@ -932,6 +932,58 @@ const Variant GDScript::get_rpc_config() const {
 	return rpc_config;
 }
 
+void GDScript::get_test_list(Vector<TestInfo> *r_tests) const {
+	// After a failed reload the tests of the last valid version are still stored.
+	if (!valid) {
+		return;
+	}
+	const String script_path = get_script_path();
+	for (TestInfo test : tests) {
+		test.path = script_path;
+		r_tests->push_back(test);
+	}
+}
+
+Ref<RefCounted> GDScript::call_test(Object *p_object, const StringName &p_function, const Callable &p_finished) {
+	Variant result;
+	String error;
+
+	HashMap<StringName, GDScriptFunction *>::Iterator E = member_functions.find(p_function);
+	if (!valid || !E) {
+		error = vformat(R"(Cannot call the test "%s": the script "%s" has no such function.)", p_function, get_script_path());
+	} else {
+		Callable::CallError call_error;
+		if (E->value->is_static()) {
+			result = E->value->call(nullptr, nullptr, 0, call_error);
+		} else {
+			ScriptInstance *instance = p_object ? p_object->get_script_instance() : nullptr;
+			if (instance == nullptr || instance->is_placeholder() || instance->get_script().ptr() != this) {
+				error = vformat(R"(Cannot call the test "%s": it needs an object of the script "%s".)", p_function, get_script_path());
+			} else {
+				result = instance->callp(p_function, nullptr, 0, call_error);
+			}
+		}
+		if (error.is_empty() && call_error.error != Callable::CallError::CALL_OK) {
+			error = vformat(R"(Cannot call the test "%s": %s.)", p_function, Variant::get_call_error_text(p_function, nullptr, 0, call_error));
+		}
+	}
+
+	if (!error.is_empty()) {
+		ERR_PRINT(error);
+		p_finished.call(Variant());
+		return Ref<RefCounted>();
+	}
+
+	Ref<GDScriptFunctionState> state = result;
+	if (state.is_valid()) {
+		state->connect(SNAME("completed"), p_finished, CONNECT_ONE_SHOT);
+		return state;
+	}
+
+	p_finished.call(result);
+	return Ref<RefCounted>();
+}
+
 Variant GDScript::callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
 	GDScript *top = this;
 	while (top) {
