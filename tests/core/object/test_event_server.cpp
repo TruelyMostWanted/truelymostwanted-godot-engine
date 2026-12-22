@@ -1007,11 +1007,14 @@ TEST_CASE("[EventServer] REQ-14: A listener that does not fit gives an error, th
 	server->emit(nullptr, "boss/health_changed", 40);
 	ERR_PRINT_ON;
 	CHECK(log == "12");
+#ifdef DEBUG_ENABLED
+	// Only a debug build checks the number and the types of the arguments of a callable_mp.
 	REQUIRE(errors.texts.size() == 2);
 	CHECK(errors.texts[0].begins_with("A listener of \"boss/health_changed\" failed: '"));
 	CHECK(errors.texts[0].ends_with("Cannot convert argument 3 from int to String."));
 	CHECK(errors.texts[1].begins_with("A listener of \"boss/health_changed\" failed: '"));
 	CHECK(errors.texts[1].ends_with("Method expected 2 argument(s), but called with 3."));
+#endif // DEBUG_ENABLED
 
 	server->finish();
 	memdelete(first);
