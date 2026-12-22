@@ -1068,6 +1068,11 @@
 		<member name="debug/shapes/paths/geometry_width" type="float" setter="" getter="" default="2.0">
 			Line width of the curve path geometry, visible when "Visible Paths" is enabled in the Debug menu.
 		</member>
+		<member name="debug/tests/timeout" type="float" setter="" getter="" default="10.0">
+			The time in seconds that one unit test may wait. After that, the test fails with [code]Waited longer than 10 seconds.[/code], and the next test starts. [code]0[/code] means no limit, and a negative number counts as [code]0[/code].
+			Time at a breakpoint does not count. The limit works only while a test waits with [code]await[/code]. A loop that never ends has to be stopped by hand or by the build server.
+			See also [annotation @GDScript.@test].
+		</member>
 		<member name="display/display_server/driver" type="String" setter="" getter="">
 			Sets the driver to be used by the display server. This property can not be edited directly, instead, set the driver using the platform-specific overrides.
 		</member>
