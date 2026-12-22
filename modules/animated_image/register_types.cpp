@@ -30,10 +30,16 @@
 
 #include "register_types.h"
 
+#include "animated_image.h"
+
+#include "core/object/class_db.h"
+
 void initialize_animated_image_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+
+	GDREGISTER_CLASS(AnimatedImage);
 }
 
 void uninitialize_animated_image_module(ModuleInitializationLevel p_level) {

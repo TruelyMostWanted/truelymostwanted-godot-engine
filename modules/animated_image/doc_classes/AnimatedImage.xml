@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AnimatedImage" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A GIF or an animated PNG with all its frames.
+	</brief_description>
+	<description>
+		[AnimatedImage] is to [code]AnimatedImageTexture[/code] what [Image] is to [ImageTexture]: the data, without a place on the screen. Use it to load a file while the game runs, or to look into one.
+		Files in your project are imported for you. There you get an [code]AnimatedImageTexture[/code], and this class is in its property [code]animated_image[/code].
+		The file stays packed in memory, and a frame is read when you ask for it. The format is found by the first bytes, not by the ending of the name. A file with a single picture works too and has one frame.
+		A frame time of 10 ms or less becomes 100 ms, as in web browsers. The picture may have at most 4096 x 4096 px.
+		If the file is broken after the first frame, the good frames stay and a warning is printed. If not even the first frame can be read, loading fails.
+		You can load and read frames on a thread. Do not use one object from two threads at the same time. On the web, files can be loaded from [code]user://[/code] and from the exported game.
+		[codeblocks]
+		[gdscript]
+		var emote := AnimatedImage.load_from_file("user://emotes/wave.gif")
+		if emote == null:
+			return # The reason is in the console.
+		print(emote.get_frame_count(), " frames, ", emote.get_length(), " s") # 24 frames, 2.4 s
+		$Emote.texture = AnimatedImageTexture.create_from_animated_image(emote)
+		[/gdscript]
+		[csharp]
+		AnimatedImage emote = AnimatedImage.LoadFromFile(path: "user://emotes/wave.gif");
+		if (emote == null)
+		{
+			return; // The reason is in the console.
+		}
+		GD.Print(emote.GetFrameCount(), " frames, ", emote.GetLength(), " s"); // 24 frames, 2.4 s
+		GetNode&lt;TextureRect&gt;(path: "Emote").Texture = AnimatedImageTexture.CreateFromAnimatedImage(animatedImage: emote);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_frame_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of frames. A still picture has 1. An empty object returns [code]0[/code].
+			</description>
+		</method>
+		<method name="get_frame_duration" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="frame" type="int" />
+			<description>
+				Returns how long a frame stays, in seconds. The first frame is 0. A frame that does not exist prints an error and returns [code]0.0[/code].
+			</description>
+		</method>
+		<method name="get_frame_image" qualifiers="const">
+			<return type="Image" />
+			<param index="0" name="frame" type="int" />
+			<description>
+				Returns the whole picture as it looks at this frame, in the format [constant Image.FORMAT_RGBA8]. The first frame is 0.
+				Frames build on the ones before. One after the other is fast, going back reads from the start again. A frame that does not exist prints an error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="get_length" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time of one play in seconds: all frame times together. An empty object returns [code]0.0[/code].
+			</description>
+		</method>
+		<method name="get_loop_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how often the file wants to be played. [code]0[/code] means forever, [code]1[/code] means once. An empty object returns [code]0[/code].
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns width and height in pixels. All frames have this size. An empty object returns [code]Vector2i(0, 0)[/code].
+			</description>
+		</method>
+		<method name="load_from_buffer" qualifiers="static">
+			<return type="AnimatedImage" />
+			<param index="0" name="buffer" type="PackedByteArray" />
+			<description>
+				Reads a whole GIF or PNG file from memory, for example the body of an [HTTPRequest]. Empty or broken bytes, another format, or a picture above 4096 x 4096 px print an error and give [code]null[/code].
+			</description>
+		</method>
+		<method name="load_from_file" qualifiers="static">
+			<return type="AnimatedImage" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Reads a GIF or PNG file from disk. Use it for files outside the project, such as [code]user://emotes/wave.gif[/code]. A file of the project is imported: use [method @GDScript.load], which gives you the texture.
+				A file that does not exist, and everything that [method load_from_buffer] refuses, print an error and give [code]null[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="data" type="PackedByteArray" setter="set_data" getter="get_data" default="PackedByteArray()">
+			The whole GIF or PNG file, byte for byte. You get a copy. Write it into a file to save the animation again.
+			Setting it reads the list of frames and emits [signal Resource.changed]. Bytes that are no GIF or PNG print an error, and the old content stays. An empty array makes the object empty, without an error.
+		</member>
+	</members>
+</class>

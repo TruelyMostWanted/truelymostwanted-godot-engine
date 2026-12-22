@@ -33,7 +33,11 @@
 #include "../animated_image.h"
 #include "../animated_image_gif_reader.h"
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 namespace TestAnimatedImage {
 
@@ -478,6 +482,458 @@ TEST_CASE("[AnimatedImage][GIF] A frame that does not fit the file gives no pixe
 
 	CHECK(AnimatedImageGIFReader::read_frame_pixels(PackedByteArray(), result.frames[0], rgba) == ERR_FILE_CORRUPT);
 	CHECK(rgba.is_empty());
+}
+
+// Collects the errors and warnings as the Output panel shows them, without printing them.
+struct MessageRecorder {
+	Vector<String> errors;
+	Vector<String> warnings;
+	ErrorHandlerList handler;
+
+	static void _handle(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		MessageRecorder *self = static_cast<MessageRecorder *>(p_self);
+		const String text = String::utf8(p_message != nullptr && p_message[0] != '\0' ? p_message : p_error);
+		if (p_type == ERR_HANDLER_WARNING) {
+			self->warnings.push_back(text);
+		} else {
+			self->errors.push_back(text);
+		}
+	}
+
+	MessageRecorder() {
+		handler.errfunc = _handle;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+
+	~MessageRecorder() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+static const char *NOT_A_PICTURE = "AnimatedImage: the data is neither a GIF nor a PNG file.";
+
+// Two pixels in a row. The second frame writes only the right one.
+static PackedByteArray gif_two_pixels(int p_disposal) {
+	return gif_join({
+			gif_header(2, 1),
+			gif_control(10),
+			gif_image(Rect2i(0, 0, 2, 1), { 0, 0 }),
+			gif_control(10, p_disposal),
+			gif_image(Rect2i(1, 0, 1, 1), { 1 }),
+			gif_control(10, 0, 3),
+			gif_image(Rect2i(0, 0, 2, 1), { 2, 3 }), // The right pixel is transparent.
+			gif_end(),
+	});
+}
+
+// Checks every pixel of the whole picture at one frame.
+static void check_frame_image(const Ref<AnimatedImage> &p_animated_image, int p_frame, const Vector<uint32_t> &p_expected) {
+	const Ref<Image> picture = p_animated_image->get_frame_image(p_frame);
+	REQUIRE(picture.is_valid());
+	CHECK(picture->get_format() == Image::FORMAT_RGBA8);
+	CHECK(picture->get_size() == p_animated_image->get_size());
+	REQUIRE(picture->get_data().size() == p_expected.size() * 4);
+	for (int i = 0; i < p_expected.size(); i++) {
+		CHECK_MESSAGE(gif_get_pixel(picture->get_data(), i) == p_expected[i], "Frame ", p_frame, ", pixel ", i);
+	}
+}
+
+static void check_is_empty(const Ref<AnimatedImage> &p_animated_image) {
+	CHECK(p_animated_image->get_data().is_empty());
+	CHECK(p_animated_image->get_size() == Vector2i(0, 0));
+	CHECK(p_animated_image->get_frame_count() == 0);
+	CHECK(p_animated_image->get_length() == 0.0f);
+	CHECK(p_animated_image->get_loop_count() == 0);
+}
+
+TEST_CASE("[AnimatedImage] REQ-13: Load from bytes") {
+	const PackedByteArray data = gif_three_frames();
+	MessageRecorder messages;
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(data);
+	REQUIRE(animated_image.is_valid());
+	CHECK(animated_image->get_data() == data);
+	CHECK(animated_image->get_frame_count() == 3);
+	CHECK(messages.errors.is_empty());
+	CHECK(messages.warnings.is_empty());
+}
+
+TEST_CASE("[AnimatedImage] REQ-13, REQ-17: Load from a file") {
+	// The ending does not matter, the first bytes do.
+	const String path = TestUtils::get_temp_path("animated_image_2058.png");
+	const PackedByteArray data = gif_three_frames();
+	auto store = [&path](const PackedByteArray &p_bytes) {
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(p_bytes);
+	};
+
+	store(data);
+	{
+		MessageRecorder messages;
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_file(path);
+		REQUIRE(animated_image.is_valid());
+		CHECK(animated_image->get_data() == data);
+		CHECK(animated_image->get_frame_count() == 3);
+		CHECK(messages.errors.is_empty());
+		CHECK(messages.warnings.is_empty());
+	}
+
+	store({ 'h', 'e', 'l', 'l', 'o' });
+	{
+		MessageRecorder messages;
+		CHECK(AnimatedImage::load_from_file(path).is_null());
+		REQUIRE(messages.errors.size() == 1);
+		CHECK(messages.errors[0] == "AnimatedImage: \"" + path + "\" is neither a GIF nor a PNG file.");
+	}
+
+	store(data.slice(0, data.size() - 2));
+	{
+		MessageRecorder messages;
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_file(path);
+		REQUIRE(animated_image.is_valid());
+		CHECK(animated_image->get_frame_count() == 2);
+		CHECK(messages.errors.is_empty());
+		REQUIRE(messages.warnings.size() == 1);
+		CHECK(messages.warnings[0] == "AnimatedImage: \"" + path + "\" is cut off after frame 2. The first 2 frames are used.");
+	}
+
+	DirAccess::remove_absolute(path);
+	{
+		MessageRecorder messages;
+		CHECK(AnimatedImage::load_from_file(path).is_null());
+		REQUIRE(messages.errors.size() == 1);
+		CHECK(messages.errors[0].contains(path));
+	}
+}
+
+TEST_CASE("[AnimatedImage] REQ-14: Size, number of frames, times and plays") {
+	const Ref<AnimatedImage> once = AnimatedImage::load_from_buffer(gif_three_frames());
+	REQUIRE(once.is_valid());
+	CHECK(once->get_size() == Vector2i(1, 1));
+	CHECK(once->get_frame_count() == 3);
+	CHECK(once->get_frame_duration(0) == doctest::Approx(0.1f));
+	CHECK(once->get_frame_duration(1) == doctest::Approx(0.2f));
+	CHECK(once->get_frame_duration(2) == doctest::Approx(0.3f));
+	CHECK(once->get_length() == doctest::Approx(0.6f));
+	CHECK(once->get_loop_count() == 1);
+
+	const PackedByteArray image = gif_image(Rect2i(0, 0, 1, 1), { 0 });
+	const Ref<AnimatedImage> forever = AnimatedImage::load_from_buffer(gif_join({ gif_header(300, 2), gif_loop(0), image, gif_end() }));
+	REQUIRE(forever.is_valid());
+	CHECK(forever->get_size() == Vector2i(300, 2));
+	CHECK(forever->get_frame_count() == 1); // A still picture.
+	CHECK(forever->get_loop_count() == 0);
+
+	const Ref<AnimatedImage> three_times = AnimatedImage::load_from_buffer(gif_join({ gif_header(1, 1), gif_loop(2), image, gif_end() }));
+	REQUIRE(three_times.is_valid());
+	CHECK(three_times->get_loop_count() == 3);
+}
+
+TEST_CASE("[AnimatedImage] An empty object") {
+	Ref<AnimatedImage> animated_image;
+	animated_image.instantiate();
+	check_is_empty(animated_image);
+
+	AnimatedImage::Cursor cursor;
+	CHECK(animated_image->read_next_frame(cursor) == ERR_UNCONFIGURED);
+	CHECK(cursor.frame == -1);
+}
+
+TEST_CASE("[AnimatedImage] A frame that does not exist") {
+	Ref<AnimatedImage> empty;
+	empty.instantiate();
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_three_frames());
+	REQUIRE(animated_image.is_valid());
+
+	MessageRecorder messages;
+	CHECK(animated_image->get_frame_duration(-1) == 0.0f);
+	CHECK(animated_image->get_frame_duration(3) == 0.0f);
+	CHECK(empty->get_frame_duration(0) == 0.0f);
+	CHECK(messages.errors.size() == 3);
+	CHECK(animated_image->get_frame_image(-1).is_null());
+	CHECK(animated_image->get_frame_image(3).is_null());
+	CHECK(empty->get_frame_image(0).is_null());
+	CHECK(messages.errors.size() == 6);
+}
+
+TEST_CASE("[AnimatedImage] REQ-5: What happens to a frame before the next one") {
+	SUBCASE("It stays") {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_two_pixels(1));
+		REQUIRE(animated_image.is_valid());
+		check_frame_image(animated_image, 0, { RED, RED });
+		check_frame_image(animated_image, 1, { RED, GREEN });
+		check_frame_image(animated_image, 2, { BLUE, GREEN });
+	}
+
+	SUBCASE("It is cleared") {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_two_pixels(2));
+		REQUIRE(animated_image.is_valid());
+		check_frame_image(animated_image, 1, { RED, GREEN });
+		check_frame_image(animated_image, 2, { BLUE, TRANSPARENT_PIXEL });
+	}
+
+	SUBCASE("The picture before it comes back") {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_two_pixels(3));
+		REQUIRE(animated_image.is_valid());
+		check_frame_image(animated_image, 1, { RED, GREEN });
+		check_frame_image(animated_image, 2, { BLUE, RED });
+	}
+
+	SUBCASE("The picture comes back after several frames") {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+				gif_header(3, 1),
+				gif_control(10),
+				gif_image(Rect2i(0, 0, 3, 1), { 0, 0, 0 }),
+				gif_control(10, 3),
+				gif_image(Rect2i(0, 0, 1, 1), { 1 }),
+				gif_control(10, 3),
+				gif_image(Rect2i(1, 0, 1, 1), { 2 }),
+				gif_image(Rect2i(2, 0, 1, 1), { 3 }),
+				gif_end(),
+		}));
+		REQUIRE(animated_image.is_valid());
+		check_frame_image(animated_image, 1, { GREEN, RED, RED });
+		check_frame_image(animated_image, 2, { RED, BLUE, RED });
+		check_frame_image(animated_image, 3, { RED, RED, WHITE });
+	}
+
+	SUBCASE("The first frame is taken away") {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+				gif_header(2, 1),
+				gif_control(10, 3),
+				gif_image(Rect2i(0, 0, 2, 1), { 0, 0 }),
+				gif_image(Rect2i(1, 0, 1, 1), { 1 }),
+				gif_end(),
+		}));
+		REQUIRE(animated_image.is_valid());
+		check_frame_image(animated_image, 0, { RED, RED });
+		check_frame_image(animated_image, 1, { TRANSPARENT_PIXEL, GREEN });
+	}
+}
+
+TEST_CASE("[AnimatedImage] REQ-5: Partial frames") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+			gif_header(2, 2),
+			gif_image(Rect2i(1, 1, 1, 1), { 0 }), // The rest stays transparent.
+			gif_image(Rect2i(1, 0, 2, 2), { 1, 3, 2, 3 }), // The right column is outside.
+			gif_image(Rect2i(5, 5, 1, 1), { 3 }), // All of it is outside.
+			gif_end(),
+	}));
+	REQUIRE(animated_image.is_valid());
+	check_frame_image(animated_image, 0, { TRANSPARENT_PIXEL, TRANSPARENT_PIXEL, TRANSPARENT_PIXEL, RED });
+	check_frame_image(animated_image, 1, { TRANSPARENT_PIXEL, GREEN, TRANSPARENT_PIXEL, BLUE });
+	check_frame_image(animated_image, 2, { TRANSPARENT_PIXEL, GREEN, TRANSPARENT_PIXEL, BLUE });
+}
+
+TEST_CASE("[AnimatedImage] REQ-5: Replace and draw over") {
+	const Ref<Image> canvas = Image::create_empty(4, 1, false, Image::FORMAT_RGBA8);
+	canvas->fill_rect(Rect2i(0, 0, 3, 1), Color(1, 0, 0, 1)); // The last pixel stays transparent.
+	const Vector<uint8_t> rgba = {
+		0,
+		0,
+		255,
+		255, // Solid.
+		0,
+		0,
+		255,
+		51, // 20 %.
+		0,
+		255,
+		0,
+		0, // Transparent.
+		0,
+		0,
+		255,
+		51, // 20 %.
+	};
+	AnimatedImageFrame frame;
+	frame.rect = Rect2i(0, 0, 4, 1);
+
+	SUBCASE("Replace") {
+		frame.blend = AnimatedImageFrame::BLEND_REPLACE;
+		AnimatedImage::draw_frame(frame, rgba, canvas);
+		CHECK(canvas->get_data() == rgba);
+	}
+
+	SUBCASE("Draw over") {
+		frame.blend = AnimatedImageFrame::BLEND_OVER;
+		AnimatedImage::draw_frame(frame, rgba, canvas);
+		CHECK(gif_get_pixel(canvas->get_data(), 0) == BLUE);
+		CHECK(gif_get_pixel(canvas->get_data(), 1) == 0xCC0033FF); // 80 % red, 20 % blue.
+		CHECK(gif_get_pixel(canvas->get_data(), 2) == RED);
+		CHECK(gif_get_pixel(canvas->get_data(), 3) == 0x0000FF33); // Nothing below it.
+	}
+
+	SUBCASE("Draw over a half transparent pixel") {
+		canvas->fill(Color(0, 0, 0, 0));
+		AnimatedImageFrame below;
+		below.rect = Rect2i(0, 0, 1, 1);
+		AnimatedImage::draw_frame(below, { 255, 0, 0, 51 }, canvas);
+		frame.rect = Rect2i(0, 0, 1, 1);
+		frame.blend = AnimatedImageFrame::BLEND_OVER;
+		AnimatedImage::draw_frame(frame, { 0, 0, 255, 51 }, canvas);
+		// Alpha 0.2 + 0.2 * 0.8 = 0.36, red 0.16 / 0.36, blue 0.2 / 0.36.
+		CHECK(gif_get_pixel(canvas->get_data(), 0) == 0x71008E5C);
+	}
+}
+
+TEST_CASE("[AnimatedImage] REQ-15: One frame as a still picture") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_two_pixels(3));
+	REQUIRE(animated_image.is_valid());
+
+	// Forward, the same again, backward and with a jump.
+	check_frame_image(animated_image, 0, { RED, RED });
+	check_frame_image(animated_image, 2, { BLUE, RED });
+	check_frame_image(animated_image, 2, { BLUE, RED });
+	check_frame_image(animated_image, 1, { RED, GREEN });
+	check_frame_image(animated_image, 0, { RED, RED });
+
+	// A picture that was taken out is my own.
+	const Ref<Image> first = animated_image->get_frame_image(0);
+	const Ref<Image> second = animated_image->get_frame_image(1);
+	REQUIRE(first.is_valid());
+	REQUIRE(second.is_valid());
+	CHECK(gif_get_pixel(first->get_data(), 1) == RED);
+	second->fill(Color(1, 1, 1, 1));
+	check_frame_image(animated_image, 1, { RED, GREEN });
+	check_frame_image(animated_image, 2, { BLUE, RED });
+}
+
+TEST_CASE("[AnimatedImage] Several players read one file") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_three_frames());
+	REQUIRE(animated_image.is_valid());
+	AnimatedImage::Cursor left;
+	AnimatedImage::Cursor right;
+	REQUIRE(animated_image->read_next_frame(left) == OK);
+	REQUIRE(animated_image->read_next_frame(left) == OK);
+	REQUIRE(animated_image->read_next_frame(right) == OK);
+	CHECK(left.frame == 1);
+	CHECK(right.frame == 0);
+	CHECK(gif_get_pixel(left.canvas->get_data(), 0) == GREEN);
+	CHECK(gif_get_pixel(right.canvas->get_data(), 0) == RED);
+
+	// After the last frame it starts again.
+	REQUIRE(animated_image->read_next_frame(left) == OK);
+	CHECK(left.frame == 2);
+	REQUIRE(animated_image->read_next_frame(left) == OK);
+	CHECK(left.frame == 0);
+	CHECK(gif_get_pixel(left.canvas->get_data(), 0) == RED);
+}
+
+TEST_CASE("[AnimatedImage] A second play starts with an empty picture") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+			gif_header(2, 1),
+			gif_image(Rect2i(0, 0, 1, 1), { 0 }),
+			gif_image(Rect2i(1, 0, 1, 1), { 1 }),
+			gif_end(),
+	}));
+	REQUIRE(animated_image.is_valid());
+	AnimatedImage::Cursor cursor;
+	for (int i = 0; i < 3; i++) {
+		REQUIRE(animated_image->read_next_frame(cursor) == OK);
+	}
+	CHECK(cursor.frame == 0);
+	CHECK(gif_get_pixel(cursor.canvas->get_data(), 0) == RED);
+	CHECK(gif_get_pixel(cursor.canvas->get_data(), 1) == TRANSPARENT_PIXEL);
+}
+
+TEST_CASE("[AnimatedImage] REQ-17: Setting the data") {
+	const PackedByteArray data = gif_three_frames();
+	const Array once = { {} };
+	Ref<AnimatedImage> animated_image;
+	animated_image.instantiate();
+	SIGNAL_WATCH(animated_image.ptr(), "changed");
+
+	animated_image->set_data(data);
+	SIGNAL_CHECK("changed", once);
+	CHECK(animated_image->get_frame_count() == 3);
+	check_frame_image(animated_image, 1, { GREEN });
+
+	{
+		// The old content stays.
+		MessageRecorder messages;
+		animated_image->set_data({ 'h', 'e', 'l', 'l', 'o' });
+		animated_image->set_data(gif_header(1, 1));
+		SIGNAL_CHECK_FALSE("changed");
+		REQUIRE(messages.errors.size() == 2);
+		CHECK(messages.errors[0] == NOT_A_PICTURE);
+		CHECK(messages.errors[1] == NOT_A_PICTURE);
+		CHECK(animated_image->get_data() == data);
+		CHECK(animated_image->get_frame_count() == 3);
+		CHECK(animated_image->get_length() == doctest::Approx(0.6f));
+		check_frame_image(animated_image, 2, { BLUE });
+	}
+
+	// Other pictures of the same size: nothing of the old ones is left.
+	animated_image->set_data(gif_join({ gif_header(1, 1), gif_image(Rect2i(0, 0, 1, 1), { 3 }), gif_end() }));
+	SIGNAL_CHECK("changed", once);
+	CHECK(animated_image->get_frame_count() == 1);
+	check_frame_image(animated_image, 0, { WHITE });
+
+	{
+		MessageRecorder messages;
+		animated_image->set_data(PackedByteArray());
+		SIGNAL_CHECK("changed", once);
+		CHECK(messages.errors.is_empty());
+		check_is_empty(animated_image);
+	}
+	SIGNAL_UNWATCH(animated_image.ptr(), "changed");
+}
+
+TEST_CASE("[AnimatedImage] Only the data is saved, a copy reads it again") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_three_frames());
+	REQUIRE(animated_image.is_valid());
+	const Ref<AnimatedImage> copy = animated_image->duplicate();
+	REQUIRE(copy.is_valid());
+	CHECK(copy->get_data() == animated_image->get_data());
+	CHECK(copy->get_frame_count() == 3);
+	check_frame_image(copy, 2, { BLUE });
+}
+
+TEST_CASE("[AnimatedImage] REQ-17: Empty and broken bytes give one error") {
+	const PackedByteArray data = gif_three_frames();
+	const PackedByteArray broken_files[] = {
+		PackedByteArray(),
+		{ 'h', 'e', 'l', 'l', 'o' },
+		{ 0xFF, 0xD8, 0xFF, 0xE0 }, // The start of a JPEG file.
+		gif_header(1, 1),
+		data.slice(0, 40), // Cut off in the first frame.
+	};
+	for (const PackedByteArray &broken : broken_files) {
+		MessageRecorder messages;
+		CHECK(AnimatedImage::load_from_buffer(broken).is_null());
+		CHECK(messages.warnings.is_empty());
+		REQUIRE(messages.errors.size() == 1);
+		CHECK(messages.errors[0] == NOT_A_PICTURE);
+	}
+}
+
+TEST_CASE("[AnimatedImage] REQ-18: A cut off file plays its good frames") {
+	const PackedByteArray data = gif_three_frames();
+	MessageRecorder messages;
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(data.slice(0, data.size() - 2));
+	REQUIRE(animated_image.is_valid());
+	CHECK(animated_image->get_frame_count() == 2);
+	CHECK(animated_image->get_length() == doctest::Approx(0.3f));
+	check_frame_image(animated_image, 1, { GREEN });
+	CHECK(messages.errors.is_empty());
+	REQUIRE(messages.warnings.size() == 1);
+	CHECK(messages.warnings[0] == "AnimatedImage: the data is cut off after frame 2. The first 2 frames are used.");
+}
+
+TEST_CASE("[AnimatedImage] REQ-19: A giant picture is refused") {
+	const PackedByteArray image = gif_image(Rect2i(0, 0, 1, 1), { 0 });
+	MessageRecorder messages;
+	CHECK(AnimatedImage::load_from_buffer(gif_join({ gif_header(30000, 30000), image, gif_end() })).is_null());
+	REQUIRE(messages.errors.size() == 1);
+	CHECK(messages.errors[0] == "AnimatedImage: the picture has 30000 x 30000 px. At most 4096 x 4096 px are possible.");
+	CHECK(messages.warnings.is_empty());
+
+	CHECK(AnimatedImage::load_from_buffer(gif_join({ gif_header(4096, 1), image, gif_end() })).is_valid());
+	CHECK(messages.errors.size() == 1);
 }
 
 } // namespace TestAnimatedImage

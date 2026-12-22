@@ -30,7 +30,11 @@
 
 #pragma once
 
+#include "core/io/image.h"
+#include "core/io/resource.h"
 #include "core/math/rect2i.h"
+#include "core/os/mutex.h"
+#include "core/templates/local_vector.h"
 #include "core/typedefs.h"
 
 // One frame of a GIF or an animated PNG. The pixels stay packed in the file.
@@ -59,3 +63,57 @@ struct AnimatedImageFrame {
 };
 
 static_assert(sizeof(AnimatedImageFrame) == 32);
+
+// A GIF or an animated PNG with all its frames. The file stays packed, a frame is read when it is needed.
+class AnimatedImage : public Resource {
+	GDCLASS(AnimatedImage, Resource);
+
+public:
+	// How far one player is. Every player has its own, so that several can share one file.
+	struct Cursor {
+		int32_t frame = -1; // The frame in `canvas`, -1 before the first one.
+		Ref<Image> canvas;
+		Ref<Image> restore_canvas; // The picture before a frame that is taken away again.
+	};
+
+private:
+	enum Format : uint8_t {
+		FORMAT_NONE,
+		FORMAT_GIF,
+	};
+
+	PackedByteArray data;
+	LocalVector<AnimatedImageFrame> frames;
+	Vector2i size;
+	uint32_t loop_count = 0;
+	Format format = FORMAT_NONE;
+
+	mutable Mutex mutex; // For `data` and `frames`: a thread can read a frame while the data is set.
+	mutable Cursor image_cursor; // For get_frame_image().
+
+	Error _read_data(const PackedByteArray &p_data, const String &p_name);
+
+protected:
+	static void _bind_methods();
+
+public:
+	static Ref<AnimatedImage> load_from_buffer(const PackedByteArray &p_buffer);
+	static Ref<AnimatedImage> load_from_file(const String &p_path);
+
+	void set_data(const PackedByteArray &p_data);
+	PackedByteArray get_data() const;
+
+	Vector2i get_size() const;
+	int get_frame_count() const;
+	float get_frame_duration(int p_frame) const;
+	float get_length() const;
+	int get_loop_count() const;
+	Ref<Image> get_frame_image(int p_frame) const;
+
+	// Draws the next frame into the canvas of the cursor. After the last frame it starts again. It prints nothing.
+	// If it fails, the cursor stays as it is.
+	Error read_next_frame(Cursor &r_cursor) const;
+
+	// Draws the RGBA8 pixels of one frame into an RGBA8 canvas. What reaches outside is cut.
+	static void draw_frame(const AnimatedImageFrame &p_frame, const Vector<uint8_t> &p_rgba, const Ref<Image> &p_canvas);
+};
