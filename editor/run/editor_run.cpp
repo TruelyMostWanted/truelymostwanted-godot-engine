@@ -40,6 +40,41 @@
 #include "main/main.h"
 #include "servers/display/display_server.h"
 
+// Checks the `user://` folder in the arguments of one game, as the game itself will do at its start.
+static bool _check_user_dir(const List<String> &p_args, const String &p_project_dir, String &r_error) {
+	String user_dir;
+	bool has_user_dir = false;
+	for (const List<String>::Element *E = p_args.front(); E; E = E->next()) {
+		if (E->get() == "--" || E->get() == "++") {
+			break; // The rest belongs to the game.
+		}
+		if (E->get() != "--user-dir") {
+			continue;
+		}
+
+		has_user_dir = true;
+		user_dir = E->next() ? E->next()->get().strip_edges().replace("%20", " ") : String();
+#ifdef WINDOWS_ENABLED
+		user_dir = user_dir.remove_char('"'); // Windows drops the quotes at the start of the game.
+#endif
+		if (user_dir.is_empty() || user_dir.begins_with("-") || user_dir == "++") {
+			user_dir = String();
+			break; // The game stops here, even if a folder follows later.
+		}
+		E = E->next();
+	}
+	if (!has_user_dir) {
+		return true;
+	}
+
+	String base_dir = p_project_dir;
+#if defined(WEB_ENABLED) || defined(ANDROID_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
+	base_dir = OS::get_singleton()->get_user_data_dir(String()); // The storage of the app.
+#endif
+	String full_path;
+	return OS::check_user_dir(user_dir, base_dir, full_path, r_error) == OK;
+}
+
 EditorRun::Status EditorRun::get_status() const {
 	return status;
 }
@@ -162,6 +197,18 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 
 	String exec = OS::get_singleton()->get_executable_path();
 	int instance_count = RunInstancesDialog::get_singleton()->get_instance_count();
+
+	// Check every game before the first one starts.
+	for (int i = 0; i < instance_count; i++) {
+		List<String> instance_args(args);
+		RunInstancesDialog::get_singleton()->get_argument_list_for_instance(i, instance_args);
+		String user_dir_error;
+		if (!_check_user_dir(instance_args, resource_path, user_dir_error)) {
+			EditorNode::get_singleton()->show_warning(TTR("Can't start the game.") + "\n" + user_dir_error);
+			return ERR_FILE_BAD_PATH;
+		}
+	}
+
 	for (int i = 0; i < instance_count; i++) {
 		List<String> instance_args(args);
 		RunInstancesDialog::get_singleton()->get_argument_list_for_instance(i, instance_args);

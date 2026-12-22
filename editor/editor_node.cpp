@@ -7034,6 +7034,13 @@ void EditorNode::_restart_editor(bool p_goto_project_manager) {
 		if (vbf) {
 			args.erase(vbf);
 		}
+
+		// The folder belongs to this project, the project list refuses it.
+		List<String>::Element *user_dir = args.find("--user-dir");
+		if (user_dir) {
+			args.erase(user_dir->next());
+			args.erase(user_dir);
+		}
 	} else {
 		args.push_back("--path");
 		args.push_back(ProjectSettings::get_singleton()->get_resource_path());
