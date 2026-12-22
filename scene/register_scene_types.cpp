@@ -101,6 +101,7 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/picker_number_field.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/reference_rect.h"
@@ -724,6 +725,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(InputActionOptionButton);
 	GDREGISTER_CLASS(TTSVoiceOptionButton);
 	GDREGISTER_CLASS(SpinBox);
+	GDREGISTER_INTERNAL_CLASS(PickerNumberField); // Fork: number with arrows and unit, a part of TimeSpanPicker (#2100).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
