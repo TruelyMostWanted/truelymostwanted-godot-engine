@@ -33,6 +33,7 @@
 #include "core/debugger/debugger_marshalls.h"
 #include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
+#include "core/math/math_fieldwise.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_dictionary.h"
@@ -60,16 +61,27 @@ bool EditorDebuggerRemoteObjects::_set_impl(const StringName &p_name, const Vari
 
 	Dictionary &values = prop_values[p_name];
 	Dictionary old_values = values.duplicate();
-	for (const uint64_t key : values.keys()) {
-		values.set(key, p_value);
+	Dictionary new_values = values;
+	String field = p_field;
+	if (p_value.get_type() == Variant::TIME_SPAN && !p_field.is_empty()) {
+		// The field of a duration holds the typed number, so undo would type it once more. Send whole values instead.
+		for (const uint64_t key : values.keys()) {
+			values.set(key, fieldwise_assign(values[key], p_value, p_field));
+		}
+		new_values = values.duplicate(); // The next edit changes `values`.
+		field = "";
+	} else {
+		for (const uint64_t key : values.keys()) {
+			values.set(key, p_value);
+		}
 	}
 
 	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
 	const int size = remote_object_ids.size();
 	ur->create_action(size == 1 ? vformat(TTR("Set %s"), name) : vformat(TTR("Set %s on %d objects"), name, size), UndoRedo::MERGE_ENDS);
 
-	ur->add_do_method(this, SNAME("emit_signal"), SNAME("values_edited"), name, values, p_field);
-	ur->add_undo_method(this, SNAME("emit_signal"), SNAME("values_edited"), name, old_values, p_field);
+	ur->add_do_method(this, SNAME("emit_signal"), SNAME("values_edited"), name, new_values, field);
+	ur->add_undo_method(this, SNAME("emit_signal"), SNAME("values_edited"), name, old_values, field);
 	ur->commit_action();
 
 	return true;

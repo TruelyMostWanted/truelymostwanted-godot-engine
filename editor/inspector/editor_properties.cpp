@@ -2216,6 +2216,138 @@ EditorPropertyRect2i::EditorPropertyRect2i(bool p_force_wide) {
 	}
 }
 
+///////////////////// TIME SPAN /////////////////////////
+
+void EditorPropertyTimeSpan::_set_read_only(bool p_read_only) {
+	for (EditorSpinSlider *part : spin) {
+		part->set_read_only(p_read_only);
+	}
+}
+
+void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_text) {
+	shown = p_value;
+	const double parts[PART_COUNT] = {
+		double(p_value.get_days()),
+		double(p_value.get_hours()),
+		double(p_value.get_minutes()),
+		double(p_value.get_seconds()),
+		p_value.get_milliseconds() + p_value.get_microseconds() / 1000.0,
+	};
+	for (int i = 0; i < PART_COUNT; i++) {
+		if (spin[i]->is_grabbing()) {
+			continue; // A refresh must not move the number away from the mouse.
+		}
+		spin[i]->set_value_no_signal(parts[i]);
+		if (!p_update_text || !has_text_field[i]) {
+			continue;
+		}
+		LineEdit *text_field = spin[i]->get_line_edit();
+		const String text = spin[i]->get_text_value();
+		if (text_field->get_text() != text) {
+			const bool all_selected = text_field->has_selection() && text_field->get_selected_text() == text_field->get_text();
+			text_field->set_text(text);
+			if (all_selected) {
+				text_field->select_all();
+			}
+		}
+	}
+}
+
+void EditorPropertyTimeSpan::_value_changed(double p_val, int p_part) {
+	static const char *part_names[PART_COUNT] = { "days", "hours", "minutes", "seconds", "milliseconds" };
+
+	TimeSpan new_value = shown;
+	if (Math::is_finite(p_val)) {
+		new_value = TimeSpan::from_days(spin[0]->get_value()) + TimeSpan::from_hours(spin[1]->get_value()) + TimeSpan::from_minutes(spin[2]->get_value()) + TimeSpan::from_seconds(spin[3]->get_value()) + TimeSpan::from_milliseconds(spin[4]->get_value());
+	}
+	const bool changed = new_value != shown;
+
+	// The spin slider reads its number and its text again before the inspector refreshes this row. Without the
+	// carried parts in all fields, 90 minutes would count twice.
+	_show_value(new_value, true);
+
+	if (changed) {
+		own_change = true;
+		// With several nodes, each one carries over by itself and needs the number as it was typed.
+		emit_changed(get_edited_property(), new_value, vformat("%s=%s", part_names[p_part], String::num(p_val, 3)));
+	}
+}
+
+void EditorPropertyTimeSpan::_text_field_opened(int p_part) {
+	has_text_field[p_part] = true;
+}
+
+void EditorPropertyTimeSpan::update_property() {
+	// A setter may have limited an own change. Any other refresh leaves the text alone that is being typed.
+	const bool update_text = own_change;
+	own_change = false;
+	_show_value(get_edited_property_value(), update_text);
+}
+
+void EditorPropertyTimeSpan::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
+			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+			const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
+			for (EditorSpinSlider *part : spin) {
+				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
+				part->add_theme_constant_override("line_edit_margin", box_width + 4 * EDSCALE);
+			}
+		} break;
+	}
+}
+
+EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
+	const bool horizontal = EDITOR_GET("interface/inspector/horizontal_vector_types_editing");
+	BoxContainer *bc;
+	if (horizontal) {
+		bc = memnew(HBoxContainer);
+	} else {
+		bc = memnew(VBoxContainer);
+	}
+	add_child(bc);
+	if (horizontal) {
+		set_bottom_editor(bc);
+	}
+
+	static const char *labels[PART_COUNT] = { "d", "h", "m", "s", "ms" };
+	static const char *accessibility_names[PART_COUNT] = { TTRC("Days"), TTRC("Hours"), TTRC("Minutes"), TTRC("Seconds"), TTRC("Milliseconds") };
+	for (int i = 0; i < PART_COUNT; i++) {
+		spin[i] = memnew(EditorSpinSlider);
+		spin[i]->set_flat(true);
+		spin[i]->set_label(labels[i]);
+		spin[i]->set_accessibility_name(accessibility_names[i]);
+		spin[i]->set_label_visible_while_typing(true);
+		spin[i]->set_allow_greater(true);
+		spin[i]->set_allow_lesser(true);
+		if (i < PART_COUNT - 1) {
+			spin[i]->set_step(1);
+			spin[i]->set_editing_integer(true);
+		} else {
+			spin[i]->set_step(0.001); // One microsecond.
+			spin[i]->set_control_state(EditorSpinSlider::CONTROL_STATE_HIDE);
+		}
+		// While dragging, each step beyond 59 minutes would add one more hour.
+		spin[i]->set_deferred_drag_mode_enabled(true);
+		if (horizontal) {
+			spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
+		} else {
+			spin[i]->set_label_box_min_width(36 * EDSCALE);
+		}
+		bc->add_child(spin[i]);
+		add_focusable(spin[i]);
+		spin[i]->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyTimeSpan::_value_changed).bind(i));
+		spin[i]->connect("value_focus_entered", callable_mp(this, &EditorPropertyTimeSpan::_text_field_opened).bind(i));
+	}
+
+	if (!horizontal) {
+		set_label_reference(spin[0]); // Show text and buttons around this.
+	}
+}
+
 ///////////////////// PLANE /////////////////////////
 
 void EditorPropertyPlane::_set_read_only(bool p_read_only) {
@@ -4232,6 +4364,9 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 			editor->setup(hint, p_hint == PROPERTY_HINT_LINK, true);
 			return editor;
 
+		} break;
+		case Variant::TIME_SPAN: {
+			return memnew(EditorPropertyTimeSpan);
 		} break;
 		case Variant::TRANSFORM2D: {
 			EditorPropertyTransform2D *editor = memnew(EditorPropertyTransform2D);

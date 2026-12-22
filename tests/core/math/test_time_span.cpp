@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_time_span)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_tree_mapper_internal.h"
+#include "core/math/math_fieldwise.h"
 #include "core/math/time_span.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
@@ -822,5 +823,49 @@ TEST_CASE("[TimeSpan] The type of a column is written as a name and read back") 
 	REQUIRE(back.is_valid());
 	CHECK(back->get_value_type() == Variant::TIME_SPAN);
 }
+
+#ifdef DEBUG_ENABLED
+static TimeSpan type_part(const TimeSpan &p_target, const String &p_field) {
+	return fieldwise_assign(p_target, TimeSpan(), p_field);
+}
+
+TEST_CASE("[TimeSpan] REQ-20: a number typed for several nodes replaces one part of each") {
+	// 90 minutes for 0 h 10, 1 h 10 and 2 h 10.
+	CHECK(type_part(TimeSpan(0, 0, 10, 0, 0), "minutes=90") == TimeSpan(0, 1, 30, 0, 0));
+	CHECK(type_part(TimeSpan(0, 1, 10, 0, 0), "minutes=90") == TimeSpan(0, 2, 30, 0, 0));
+	CHECK(type_part(TimeSpan(0, 2, 10, 0, 0), "minutes=90") == TimeSpan(0, 3, 30, 0, 0));
+
+	const TimeSpan span(2, 3, 30, 15, 2.4);
+	CHECK(type_part(span, "days=4") == TimeSpan(4, 3, 30, 15, 2.4));
+	CHECK(type_part(span, "hours=30") == TimeSpan(3, 6, 30, 15, 2.4));
+	CHECK(type_part(span, "seconds=90") == TimeSpan(2, 3, 31, 30, 2.4));
+	CHECK(type_part(span, "minutes=0.0") == TimeSpan(2, 3, 0, 15, 2.4));
+
+	// The field shows milliseconds with their fraction, so the microseconds belong to the old part.
+	CHECK(type_part(span, "milliseconds=0") == TimeSpan(2, 3, 30, 15, 0));
+	CHECK(type_part(span, "milliseconds=1500.5") == TimeSpan(2, 3, 30, 16, 500.5));
+
+	// A negative number counts backwards.
+	CHECK(type_part(TimeSpan(0, 1, 10, 0, 0), "minutes=-10") == TimeSpan(0, 0, 50, 0, 0));
+	CHECK(type_part(TimeSpan(0, -2, -30, 0, 0), "minutes=0") == TimeSpan(0, -2, 0, 0, 0));
+}
+
+TEST_CASE("[TimeSpan] A field without a known part or a number changes nothing") {
+	const TimeSpan span(0, 1, 10, 0, 0);
+	CHECK(type_part(span, "minutes") == span);
+	CHECK(type_part(span, "minutes=") == span);
+	CHECK(type_part(span, "minutes=abc") == span);
+	CHECK(type_part(span, "minutes=nan") == span);
+	CHECK(type_part(span, "weeks=2") == span);
+	CHECK(type_part(span, "x") == span);
+}
+
+TEST_CASE("[TimeSpan] REQ-15: a huge typed number stays at the largest or smallest value") {
+	ERR_PRINT_OFF;
+	CHECK(type_part(TimeSpan(), "days=1000000000000000000000.0").total_microseconds == INT64_MAX);
+	CHECK(type_part(TimeSpan(), "days=-1000000000000000000000.0").total_microseconds == INT64_MIN);
+	ERR_PRINT_ON;
+}
+#endif // DEBUG_ENABLED
 
 } // namespace TestTimeSpan
