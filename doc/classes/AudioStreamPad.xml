@@ -6,7 +6,7 @@
 	<description>
 		Use an [AudioStreamPad] for a drum pad, a jingle or background noise that goes on and off. Give it a [SoundBank] and the names to play. No script is needed. Text, color, key and MIDI note are set on the pad, or in a [PadConfig] that several pads share. The sounds always stay on the pad.
 		- One hit, with [member BaseButton.toggle_mode] off: every press plays all names from the start. Hits overlap up to [member max_polyphony].
-		- Loop, with [member BaseButton.toggle_mode] on: the first press plays, the second stops. The pad goes out when the sound ends and emits [signal BaseButton.toggled] with [code]false[/code]. A pad with [member BaseButton.button_pressed] on plays as soon as it is in the scene. The loop itself is a setting of the sound.
+		- Loop, with [member BaseButton.toggle_mode] on: the first press plays, the second stops. The pad goes out when the sound ends and emits [signal BaseButton.toggled] with [code]false[/code]. A pad with [member BaseButton.button_pressed] on plays as soon as it is in the scene, unless it is disabled. A disabled pad does not start when it is enabled later. The loop itself is a setting of the sound.
 		- Only one, with a [member BaseButton.button_group]: switching on one pad stops the others of the group. The lit one keeps playing if it is pressed again, unless [member ButtonGroup.allow_unpress] is on.
 		- The pad does not play [theme_item BaseButton.pressed_sound] and [theme_item BaseButton.pressed_disabled_sound].
 		- Every sound plays in an [AudioStreamPlayer] below the pad, an internal child with the name of the sound. If something else stops that player, the pad goes out too.

@@ -403,6 +403,30 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: A pad that is lit in the s
 	memdelete(pad);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: A disabled pad that is lit in the scene does not play, also not when it is enabled") {
+	AudioStreamPad *pad = memnew(AudioStreamPad);
+	pad->set_sound_bank(make_bank());
+	pad->set_sound_names({ "rain" });
+	pad->set_toggle_mode(true);
+	pad->set_pressed(true);
+	pad->set_disabled(true);
+
+	SceneTree::get_singleton()->get_root()->add_child(pad);
+	CHECK(pad->is_pressed());
+	CHECK_FALSE(pad->is_playing());
+	pad->set_disabled(false);
+	CHECK(pad->is_pressed());
+	CHECK_FALSE(pad->is_playing());
+
+	// From here on it is a normal pad: one press switches it off, the next one plays.
+	pad->press();
+	CHECK_FALSE(pad->is_pressed());
+	CHECK_FALSE(pad->is_playing());
+	pad->press();
+	CHECK(pad->is_playing());
+	memdelete(pad);
+}
+
 static void _light_pad(Object *p_pad) {
 	Object::cast_to<AudioStreamPad>(p_pad)->set_pressed(true);
 }
