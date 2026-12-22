@@ -334,6 +334,13 @@ String OS::get_user_data_dir(const String &p_user_dir) const {
 }
 
 String OS::get_user_data_dir() const {
+	if (!user_dir_override.is_empty()) {
+		return user_dir_override;
+	}
+	return get_default_user_data_dir();
+}
+
+String OS::get_default_user_data_dir() const {
 	String appname = get_safe_dir_name(GLOBAL_GET("application/config/name"));
 	if (!appname.is_empty()) {
 		bool use_custom_dir = GLOBAL_GET("application/config/use_custom_user_dir");
@@ -349,6 +356,61 @@ String OS::get_user_data_dir() const {
 	} else {
 		return get_user_data_dir(get_godot_dir_name().path_join("app_userdata").path_join("[unnamed project]"));
 	}
+}
+
+Error OS::check_user_dir(const String &p_path, const String &p_base_dir, String &r_full_path, String &r_error) {
+	r_full_path = String();
+	r_error = String();
+
+	if (p_path.is_empty()) {
+		r_error = "Missing folder after --user-dir.";
+		return ERR_INVALID_PARAMETER;
+	}
+
+	const String message = "Can't use %s as the user:// folder: %s";
+	const String path = p_path.replace_char('\\', '/');
+	// A prefix has at least two characters, a single one is a Windows drive.
+	if (path.find("://") > 1) {
+		r_error = vformat(message, p_path, "not a path of the system.");
+		return ERR_INVALID_PARAMETER;
+	}
+
+	const String full_path = (path.is_absolute_path() ? path : p_base_dir.replace_char('\\', '/').path_join(path)).simplify_path();
+
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	if (da->file_exists(full_path)) {
+		r_error = vformat(message, full_path, "it is a file.");
+		return ERR_FILE_BAD_PATH;
+	}
+	if (!da->dir_exists(full_path) && da->make_dir_recursive(full_path) != OK) {
+		r_error = vformat(message, full_path, "it cannot be created.");
+		return ERR_CANT_CREATE;
+	}
+
+	// The process ID keeps two games that start at the same time apart.
+	const String test_file = full_path.path_join(vformat(".user_dir_check_%d", get_singleton()->get_process_id()));
+	Ref<FileAccess> file = FileAccess::open(test_file, FileAccess::WRITE);
+	bool writable = file.is_valid();
+	if (writable) {
+		writable = file->store_8(0);
+		file.unref();
+		da->remove(test_file);
+	}
+	if (!writable) {
+		r_error = vformat(message, full_path, "no write access.");
+		return ERR_FILE_NO_PERMISSION;
+	}
+
+	r_full_path = full_path;
+	return OK;
+}
+
+void OS::set_user_dir_override(const String &p_full_path) {
+	user_dir_override = p_full_path;
+}
+
+String OS::get_user_dir_override() const {
+	return user_dir_override;
 }
 
 // Absolute path to res://
