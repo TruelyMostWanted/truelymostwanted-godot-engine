@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamPlayerServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Finds all audio players of the running game.
+	</brief_description>
+	<description>
+		Use [AudioStreamPlayerServer] if one place has to reach many players, such as a label that shows captions for every sound. It knows every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] in the scene tree. A player is in the list as long as it is in the scene tree, you do not have to add it. If you know the one player you want, call it directly.
+		Players are returned in the order in which they entered the tree. Sounds of [AudioMixerServer], the sound of videos and the click sounds of a GUI theme are not in the list. In the editor the list is empty, also for [code]@tool[/code] scripts.
+		[b]Patterns:[/b] a pattern says which players you mean. Upper and lower case matter, and the whole name or path has to fit. [code]*[/code] stands for any text, also for none, and [code]?[/code] for one character.
+		- [code]Steps[/code] finds every player with the node name "Steps".
+		- [code]Radio*[/code] finds "Radio", "Radio2" and "RadioOld".
+		- [code]/root/Level/House/Radio[/code] finds the one player at this path.
+		- [code]/root/Level/House/*[/code] finds every player below "House", also deeper.
+		- [code]*[/code] finds every player, also internal children of other nodes.
+		With a [code]/[/code], the pattern is compared with the whole path. Such a pattern starts with [code]/[/code], [code]*[/code] or [code]?[/code]: [code]House/Radio[/code] can never fit and gives an error, write [code]*/House/Radio[/code]. An absolute [NodePath] works too.
+		The three players share only the class [Node]. In C#, cast them to use their own members.
+		[codeblocks]
+		[gdscript]
+		for player in AudioStreamPlayerServer.find_players("Radio*"):
+			player.pitch_scale = 0.8
+		[/gdscript]
+		[csharp]
+		foreach (Node player in AudioStreamPlayerServer.FindPlayers(pattern: "Radio*"))
+		{
+			if (player is AudioStreamPlayer3D radio)
+			{
+				radio.PitchScale = 0.8f;
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns an empty array or [code]null[/code].
+	</description>
+	<tutorials>
+		<link title="Controlling all audio players">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Controlling-All-Audio-Players</link>
+	</tutorials>
+	<methods>
+		<method name="find_player" qualifiers="const">
+			<return type="Node" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Returns the first player that fits [param pattern], or [code]null[/code] without an error if there is none. An empty pattern or one that can never fit gives an error and [code]null[/code].
+			</description>
+		</method>
+		<method name="find_players" qualifiers="const">
+			<return type="Node[]" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Returns every player that fits [param pattern], or an empty array without an error if there is none. The array is a copy. An empty pattern or one that can never fit gives an error and an empty array.
+			</description>
+		</method>
+		<method name="get_players" qualifiers="const">
+			<return type="Node[]" />
+			<description>
+				Returns all players in the scene tree, playing or not. The array is a copy.
+			</description>
+		</method>
+		<method name="get_playing_players" qualifiers="const">
+			<return type="Node[]" />
+			<description>
+				Returns the players that sound right now. Paused ones are left out, one that fades out is still in.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="playing_changed">
+			<param index="0" name="player" type="Node" />
+			<param index="1" name="playing" type="bool" />
+			<description>
+				Emitted when any player of the list starts or stops to sound, also by a pause, at its end and when it leaves the tree. It comes right after the signal [signal AudioStreamPlayer.playing_changed] of the player itself. A player that starts again while it plays does not emit it.
+			</description>
+		</signal>
+	</signals>
+</class>

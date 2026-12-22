@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
+#include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -142,6 +143,7 @@ void AudioStreamPlayerInternal::ensure_playback_limit() {
 void AudioStreamPlayerInternal::notification(int p_what) {
 	switch (p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
+			AudioStreamPlayerServer::get_singleton()->add_player(node); // Before autoplay, for its `playing_changed`.
 			if (autoplay && !node->is_part_of_edited_scene()) {
 				play_callable.call(0.0);
 			}
@@ -150,6 +152,7 @@ void AudioStreamPlayerInternal::notification(int p_what) {
 
 		case Node::NOTIFICATION_EXIT_TREE: {
 			set_stream_paused(true);
+			AudioStreamPlayerServer::get_singleton()->remove_player(node);
 		} break;
 
 		case Node::NOTIFICATION_INTERNAL_PROCESS: {
@@ -382,6 +385,7 @@ void AudioStreamPlayerInternal::update_playing_state() {
 	if (now != playing_state) {
 		playing_state = now;
 		node->emit_signal(SNAME("playing_changed"), now);
+		AudioStreamPlayerServer::get_singleton()->notify_playing_changed(node, now);
 	}
 }
 
