@@ -59,6 +59,7 @@
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
+#include "scene/gui/bitmask_edit.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
@@ -680,6 +681,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioBusHSlider);
 	GDREGISTER_CLASS(AudioBusVSlider);
 	GDREGISTER_CLASS(ItemList);
+	GDREGISTER_CLASS(BitmaskEdit); // Fork: cells for bit flags (#946).
 
 	GDREGISTER_CLASS(LineEdit);
 	GDREGISTER_CLASS(VideoStreamPlayer);
