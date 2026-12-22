@@ -33,14 +33,20 @@
 TEST_FORCE_LINK(test_audio_stream_player_server)
 
 #include "core/config/engine.h"
+#include "core/io/dir_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/test_utils.h"
 
 #ifndef _2D_DISABLED
 #include "scene/2d/audio_stream_player_2d.h"
@@ -121,10 +127,25 @@ struct Level {
 // The messages printed while it is alive.
 struct ErrorCollector {
 	Vector<String> messages;
+	int warnings = 0;
 	ErrorHandlerList handler;
 
-	static void collect(void *p_self, const char *, const char *, int, const char *, const char *p_message, bool, ErrorHandlerType) {
-		static_cast<ErrorCollector *>(p_self)->messages.push_back(String::utf8(p_message));
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType p_type) {
+		ErrorCollector *self = static_cast<ErrorCollector *>(p_self);
+		// `ERR_PRINT()` and `WARN_PRINT()` have only the first text.
+		self->messages.push_back(String::utf8(p_message && p_message[0] ? p_message : p_error));
+		if (p_type == ERR_HANDLER_WARNING) {
+			self->warnings++;
+		}
+	}
+	// True if exactly this message was printed since the last call.
+	bool take(const String &p_expected) {
+		const bool same = messages.size() == 1 && messages[0] == p_expected;
+		if (!same) {
+			MESSAGE("Printed: ", String(" | ").join(messages));
+		}
+		messages.clear();
+		return same;
 	}
 	ErrorCollector() {
 		handler.errfunc = collect;
@@ -651,6 +672,474 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-19: Theme sounds are 
 	CHECK(SignalRecorder::take({}));
 }
 
+static Ref<AudioCommand> make_command(AudioCommand::Command p_type, const StringName &p_channel, float p_fade_time = -1.0f) {
+	Ref<AudioCommand> command;
+	command.instantiate();
+	command->set_command(p_type);
+	command->set_channel(p_channel);
+	command->set_fade_time(p_fade_time);
+	return command;
+}
+
+// A saved WAV for `stream_path`, removed at the end of the test case.
+struct SongFile {
+	String path;
+
+	explicit SongFile(const String &p_file) {
+		path = TestUtils::get_temp_path(p_file);
+		CHECK(ResourceSaver::save(make_wav(10.0), path) == OK);
+	}
+	~SongFile() { DirAccess::remove_absolute(path); }
+};
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Play") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	SongFile song("player_server_play.wav");
+
+	// Without a `stream_path`, the stream of the player.
+	const Ref<AudioStream> own_stream = level.radio->get_stream();
+	Ref<AudioCommand> play = make_command(AudioCommand::COMMAND_PLAY, "/root/Level/House/Radio");
+	play->set_position(2.0f);
+	CHECK(server->execute(play) == OK);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+	CHECK(level.radio->get_stream() == own_stream);
+	CHECK(level.radio->get_playback_position() >= 1.9f);
+
+	// With one, every player that fits gets it.
+	play->set_channel("Steps");
+	play->set_stream_path(song.path);
+	CHECK(server->execute(play) == OK);
+	CHECK(holds(server->get_playing_players(), { level.radio, level.steps_a, level.steps_b }));
+	CHECK(level.steps_a->get_stream()->get_path() == song.path);
+	CHECK(level.steps_b->get_stream() == level.steps_a->get_stream());
+	CHECK(level.steps_a->get_playback_position() >= 1.9f);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Toggle looks at each player on its own") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.steps_a->play();
+	level.radio->play();
+	level.radio->set_stream_paused(true);
+
+	const Ref<AudioCommand> toggle = make_command(AudioCommand::COMMAND_TOGGLE, "*");
+	CHECK(server->execute(toggle) == OK);
+	CHECK(holds(server->get_playing_players(), { level.radio2, level.steps_b }));
+	CHECK_FALSE(level.radio->has_stream_playback()); // A paused one stops.
+	CHECK(server->execute(toggle) == OK);
+	CHECK(holds(server->get_playing_players(), { level.radio, level.steps_a }));
+
+	// It stops with `fade_time`, and does not need the file of `stream_path` for that.
+	const Ref<AudioCommand> fading = make_command(AudioCommand::COMMAND_TOGGLE, "/root/Level/EnemyA/Steps", 0.5f);
+	fading->set_stream_path(TestUtils::get_temp_path("player_server_nothing.wav"));
+	CHECK(server->execute(fading) == OK);
+	CHECK(level.steps_a->is_fading());
+	SceneTree::get_singleton()->process(0.3);
+	CHECK(level.steps_a->has_stream_playback());
+	SceneTree::get_singleton()->process(0.3);
+	CHECK_FALSE(level.steps_a->has_stream_playback());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Stop") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	server->play("*");
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP, "Radio*")) == OK); // A negative time stops at once.
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP, "Steps", 0.5f)) == OK);
+	CHECK(level.steps_a->is_fading());
+	SceneTree::get_singleton()->process(0.3);
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+	SceneTree::get_singleton()->process(0.3);
+	CHECK(server->get_playing_players().is_empty());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Commands Pause and Resume") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	server->play("*");
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_PAUSE, "/root/Level/House/*")) == OK);
+	CHECK(level.radio->get_stream_paused());
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_RESUME, "Radio")) == OK);
+	CHECK(holds(server->get_playing_players(), { level.radio, level.steps_a, level.steps_b }));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Fade In") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	SongFile song("player_server_fade_in.wav");
+
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_FADE_IN, "Steps", 1.0f)) == OK);
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+	CHECK(level.steps_a->get_fade_gain() == doctest::Approx(0.0f));
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(level.steps_a->get_fade_gain() == doctest::Approx(0.5f));
+	SceneTree::get_singleton()->process(0.6);
+	CHECK(level.steps_a->get_fade_gain() == doctest::Approx(1.0f));
+	CHECK_FALSE(level.steps_a->is_fading());
+
+	// With a `stream_path`, it cross-fades to it. `fade_curve` is used.
+	const Ref<AudioCommand> other_song = make_command(AudioCommand::COMMAND_FADE_IN, "/root/Level/EnemyA/Steps", 1.0f);
+	other_song->set_stream_path(song.path);
+	other_song->set_fade_curve(AudioMixerServer::FADE_CURVE_EASE_IN);
+	CHECK(server->execute(other_song) == OK);
+	CHECK(level.steps_a->get_stream()->get_path() == song.path);
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(level.steps_a->get_fade_gain() == doctest::Approx(0.25f));
+
+	// A negative time acts at once.
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_FADE_IN, "Radio")) == OK);
+	SceneTree::get_singleton()->process(0.01);
+	CHECK(level.radio->get_fade_gain() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Fade Out") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->play();
+	level.steps_a->play();
+
+	const Ref<AudioCommand> fade_out = make_command(AudioCommand::COMMAND_FADE_OUT, "/root/Level/House/Radio", 1.0f);
+	fade_out->set_fade_curve(AudioMixerServer::FADE_CURVE_EASE_IN);
+	CHECK(server->execute(fade_out) == OK);
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(level.radio->get_fade_gain() == doctest::Approx(0.75f));
+	SceneTree::get_singleton()->process(0.6);
+	CHECK_FALSE(level.radio->has_stream_playback());
+	CHECK(holds(server->get_playing_players(), { level.steps_a }));
+
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_FADE_OUT, "Steps")) == OK);
+	SceneTree::get_singleton()->process(0.01);
+	CHECK_FALSE(level.steps_a->has_stream_playback());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Cross Fade") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	SongFile song("player_server_cross_fade.wav");
+	level.radio->play();
+	SignalRecorder recorder;
+
+	const Ref<AudioCommand> cross_fade = make_command(AudioCommand::COMMAND_CROSS_FADE, "Radio*", 1.0f);
+	cross_fade->set_stream_path(song.path);
+	CHECK(server->execute(cross_fade) == OK);
+	CHECK(SignalRecorder::take({ "server Radio2 true" })); // The radio has no gap, the silent one starts.
+	CHECK(level.radio->get_stream()->get_path() == song.path);
+	CHECK(level.radio->is_fading());
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(level.radio->get_fade_gain() == doctest::Approx(0.5f));
+	SceneTree::get_singleton()->process(0.6);
+	CHECK_FALSE(level.radio->is_fading());
+	CHECK(holds(server->get_playing_players(), { level.radio, level.radio2 }));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Set Volume") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	SceneTree *tree = SceneTree::get_singleton();
+	Level level;
+
+	// At once, also on a silent player.
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME, "Steps");
+	volume->set_volume_db(-6.0f);
+	CHECK(server->execute(volume) == OK);
+	CHECK(level.steps_a->get_volume_db() == doctest::Approx(-6.0f));
+	CHECK(level.steps_b->get_volume_db() == doctest::Approx(-6.0f));
+	CHECK(level.radio->get_volume_db() == doctest::Approx(0.0f));
+
+	// Over time in a straight line, without the `fade_curve`.
+	volume->set_channel("Radio");
+	volume->set_volume_db(-18.0f);
+	volume->set_fade_time(0.5f);
+	volume->set_fade_curve(AudioMixerServer::FADE_CURVE_EASE_IN);
+	CHECK(server->execute(volume) == OK);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(0.0f));
+	tree->process(0.25);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(-9.0f));
+
+	// It waits in the pause menu, because the player does.
+	tree->set_pause(true);
+	tree->process(1.0);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(-9.0f));
+	tree->set_pause(false);
+
+	// A new one replaces it and starts where the volume is.
+	volume->set_volume_db(-1.0f);
+	volume->set_fade_time(1.0f);
+	CHECK(server->execute(volume) == OK);
+	tree->process(0.5);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(-5.0f));
+	volume->set_volume_db(-3.0f);
+	volume->set_fade_time(-1.0f);
+	CHECK(server->execute(volume) == OK);
+	tree->process(1.0);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(-3.0f));
+
+	// A player that leaves the tree has its new volume when it comes back.
+	volume->set_volume_db(-12.0f);
+	volume->set_fade_time(1.0f);
+	CHECK(server->execute(volume) == OK);
+	tree->process(0.5);
+	level.house->remove_child(level.radio);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(-12.0f));
+	level.house->add_child(level.radio);
+	level.radio->set_volume_db(0.0f);
+	tree->process(1.0);
+	CHECK(level.radio->get_volume_db() == doctest::Approx(0.0f));
+
+	// A player that is freed while it fades does no harm.
+	CHECK(server->execute(volume) == OK);
+	memdelete(level.radio);
+	tree->process(1.0);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Set Pitch") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Ref<AudioCommand> pitch = make_command(AudioCommand::COMMAND_SET_PITCH, "Radio*");
+	pitch->set_pitch_scale(0.8f);
+	CHECK(server->execute(pitch) == OK);
+	CHECK(level.radio->get_pitch_scale() == doctest::Approx(0.8f));
+	CHECK(level.radio2->get_pitch_scale() == doctest::Approx(0.8f));
+	CHECK(level.steps_a->get_pitch_scale() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Seek") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->play();
+	const Ref<AudioCommand> seek = make_command(AudioCommand::COMMAND_SEEK, "Radio*");
+	seek->set_position(5.0f);
+	CHECK(server->execute(seek) == OK); // Radio2 does not play, one is enough.
+	CHECK(level.radio->get_playback_position() >= 4.9f);
+	CHECK_FALSE(level.radio2->has_stream_playback());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Switch To Clip") {
+	if (!ClassDB::class_exists("AudioStreamInteractive")) {
+		return; // Built without the module interactive_music.
+	}
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Ref<AudioStream> music = Object::cast_to<AudioStream>(ClassDB::instantiate("AudioStreamInteractive"));
+	REQUIRE(music.is_valid());
+	music->call("set_clip_count", 2);
+	music->call("set_clip_name", 0, "Calm");
+	music->call("set_clip_stream", 0, make_wav(10.0));
+	music->call("set_clip_name", 1, "Battle");
+	music->call("set_clip_stream", 1, make_wav(10.0));
+	level.radio->set_stream(music);
+	server->play("*");
+
+	const Ref<AudioCommand> clip = make_command(AudioCommand::COMMAND_SWITCH_TO_CLIP, "*");
+	clip->set_clip_name("Battle");
+	CHECK(server->execute(clip) == OK); // The other three play a WAV, one is enough.
+	CHECK(String(level.radio->get_stream_playback()->get_parameter("switch_to_clip")) == "Battle");
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Command Stop All") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	ErrorCollector errors;
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP_ALL, StringName())) == OK); // Without a player.
+
+	Level level;
+	server->play("*");
+	level.radio->set_stream_paused(true);
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP_ALL, StringName(), 0.5f)) == OK);
+	CHECK_FALSE(level.radio->has_stream_playback());
+	CHECK(level.steps_a->is_fading());
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP_ALL, "Radio")) == OK); // It needs no channel.
+	CHECK(server->get_playing_players().is_empty());
+	CHECK(errors.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-13: Commands reach 2D and 3D players") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	LocalVector<Node *> doors;
+#ifndef _2D_DISABLED
+	AudioStreamPlayer2D *player_2d = memnew(AudioStreamPlayer2D);
+	player_2d->set_stream(make_wav(10.0));
+	doors.push_back(player_2d);
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+	AudioStreamPlayer3D *player_3d = memnew(AudioStreamPlayer3D);
+	player_3d->set_stream(make_wav(10.0));
+	doors.push_back(player_3d);
+#endif // _3D_DISABLED
+	for (Node *door : doors) {
+		door->set_name("Door");
+		level.root->add_child(door);
+		const String path = String(door->get_path());
+		CHECK(server->execute(make_command(AudioCommand::COMMAND_PLAY, path)) == OK);
+		CHECK(holds(server->get_playing_players(), { door }));
+		const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME, path, 0.5f);
+		volume->set_volume_db(-10.0f);
+		CHECK(server->execute(volume) == OK);
+		SceneTree::get_singleton()->process(0.6);
+		CHECK(double(door->get("volume_db")) == doctest::Approx(-10.0));
+		CHECK(server->execute(make_command(AudioCommand::COMMAND_TOGGLE, path)) == OK);
+		CHECK(server->get_playing_players().is_empty());
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-14: Queue commands and one-shots name AudioMixerServer") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->play();
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	for (const AudioCommand::Command type : { AudioCommand::COMMAND_ENQUEUE, AudioCommand::COMMAND_DEQUEUE, AudioCommand::COMMAND_CLEAR, AudioCommand::COMMAND_SET_QUEUE_INDEX, AudioCommand::COMMAND_PLAY_NEXT, AudioCommand::COMMAND_PLAY_PREVIOUS }) {
+		const Ref<AudioCommand> command = make_command(type, "Radio");
+		command->set_command_name("next_song");
+		CHECK(server->execute(command) == ERR_UNAVAILABLE);
+		CHECK(errors.take(vformat("Audio command \"next_song\" (%s) failed: players have no queue. Run it with AudioMixerServer.", AudioCommand::get_command_label(type))));
+	}
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_PLAY_ONE_SHOT, "Radio")) == ERR_UNAVAILABLE);
+	CHECK(errors.take("Audio command Play One Shot failed: players have no one-shots. Run it with AudioMixerServer."));
+	ERR_PRINT_ON;
+	CHECK(errors.warnings == 0);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-11: A wrong command gives an error and changes nothing") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->play();
+	const Ref<AudioStream> own_stream = level.radio->get_stream();
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+
+	CHECK(server->execute(Ref<AudioCommand>()) == ERR_INVALID_PARAMETER);
+	CHECK(errors.messages.size() == 1);
+	CHECK(server->execute_commands(Ref<AudioCommands>()) == ERR_INVALID_PARAMETER);
+	CHECK(errors.messages.size() == 2);
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP, StringName())) == ERR_INVALID_PARAMETER);
+	CHECK(errors.messages.size() == 3);
+	errors.messages.clear();
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_STOP, "House/Radio")) == ERR_INVALID_PARAMETER);
+	CHECK(errors.take("Audio command Stop failed: The pattern \"House/Radio\" can never fit: a path starts with \"/root\". Did you mean \"*/House/Radio\"?"));
+
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_CROSS_FADE, "Radio")) == ERR_INVALID_PARAMETER); // No `stream_path`.
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_SWITCH_TO_CLIP, "Radio")) == ERR_INVALID_PARAMETER); // No `clip_name`.
+	const Ref<AudioCommand> pitch = make_command(AudioCommand::COMMAND_SET_PITCH, "Radio");
+	pitch->set_pitch_scale(0.0f);
+	CHECK(server->execute(pitch) == ERR_INVALID_PARAMETER);
+	CHECK(errors.messages.size() == 3);
+
+	// The stream file is missing or is no audio.
+	const Ref<AudioCommand> play = make_command(AudioCommand::COMMAND_PLAY, "Radio");
+	play->set_stream_path(TestUtils::get_temp_path("player_server_nothing.wav"));
+	CHECK(server->execute(play) == ERR_FILE_NOT_FOUND);
+	CHECK(errors.messages.size() == 4);
+	const String no_audio = TestUtils::get_temp_path("player_server_no_audio.tres");
+	Ref<AudioCommands> no_stream;
+	no_stream.instantiate();
+	CHECK(ResourceSaver::save(no_stream, no_audio) == OK);
+	play->set_stream_path(no_audio);
+	CHECK(server->execute(play) == ERR_FILE_UNRECOGNIZED);
+	CHECK(errors.messages.size() == 5);
+	DirAccess::remove_absolute(no_audio);
+	ERR_PRINT_ON;
+
+	CHECK(errors.warnings == 0);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+	CHECK(level.radio->get_stream() == own_stream);
+	CHECK(level.radio->get_pitch_scale() == doctest::Approx(1.0f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-14: Players fit, but none can do it") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	level.radio->set_stream(Ref<AudioStream>());
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_SEEK, "Radio")) == ERR_UNAVAILABLE);
+	CHECK(errors.take("Audio command Seek failed: no player that fits \"Radio\" is playing."));
+	for (const AudioCommand::Command type : { AudioCommand::COMMAND_PLAY, AudioCommand::COMMAND_TOGGLE, AudioCommand::COMMAND_FADE_IN, AudioCommand::COMMAND_STOP, AudioCommand::COMMAND_PAUSE, AudioCommand::COMMAND_RESUME, AudioCommand::COMMAND_FADE_OUT }) {
+		CHECK(server->execute(make_command(type, "Radio")) == ERR_UNAVAILABLE);
+		CHECK(errors.messages.size() == 1);
+		errors.messages.clear();
+	}
+	level.steps_a->play();
+	const Ref<AudioCommand> clip = make_command(AudioCommand::COMMAND_SWITCH_TO_CLIP, "Steps");
+	clip->set_clip_name("Battle");
+	CHECK(server->execute(clip) == ERR_UNAVAILABLE); // A WAV is not an AudioStreamInteractive.
+	CHECK(errors.messages.size() == 1);
+
+	// A seek does nothing on a paused player.
+	level.steps_a->set_stream_paused(true);
+	CHECK(server->execute(make_command(AudioCommand::COMMAND_SEEK, "Steps")) == ERR_UNAVAILABLE);
+	ERR_PRINT_ON;
+	CHECK(errors.warnings == 0);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-10: A command that finds no player gives one warning per pattern") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	const Ref<AudioCommand> quiet = make_command(AudioCommand::COMMAND_SET_VOLUME, "Step");
+	quiet->set_command_name("quiet_steps");
+	CHECK(server->execute(quiet) == ERR_DOES_NOT_EXIST);
+	CHECK(errors.warnings == 1);
+	CHECK(errors.take("Audio command \"quiet_steps\" (Set Volume) found no player for \"Step\"."));
+	CHECK(server->execute(quiet) == ERR_DOES_NOT_EXIST);
+	CHECK(errors.messages.is_empty());
+	quiet->set_channel("Stepp");
+	CHECK(server->execute(quiet) == ERR_DOES_NOT_EXIST);
+	CHECK(errors.warnings == 2);
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A command with a loop_mode runs and gives one warning") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Ref<AudioCommand> play = make_command(AudioCommand::COMMAND_PLAY, "Steps");
+	play->set_loop_mode(AudioCommand::LOOP_MODE_ON);
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	CHECK(server->execute(play) == OK);
+	ERR_PRINT_ON;
+	CHECK(errors.messages.size() == 1); // Not one per player.
+	CHECK(errors.warnings == 1);
+	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-14: All commands of a file run, the first error is returned") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	Ref<AudioCommands> list;
+	list.instantiate();
+	list->add_command(make_command(AudioCommand::COMMAND_PLAY, "Radio*"));
+	list->add_command(make_command(AudioCommand::COMMAND_PLAY_NEXT, "Radio"));
+	list->add_command(make_command(AudioCommand::COMMAND_CROSS_FADE, "Radio"));
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME, "Steps");
+	volume->set_volume_db(-18.0f);
+	list->add_command(volume);
+	const String path = TestUtils::get_temp_path("player_server_commands.tres");
+	CHECK(ResourceSaver::save(list, path) == OK);
+	const Ref<AudioCommands> loaded = ResourceLoader::load(path, "AudioCommands", ResourceLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(loaded.is_valid());
+
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	CHECK(server->execute_commands(loaded) == ERR_UNAVAILABLE); // Play Next, not the one of Cross Fade.
+	ERR_PRINT_ON;
+	CHECK(errors.messages.size() == 2);
+	CHECK(holds(server->get_playing_players(), { level.radio, level.radio2 }));
+	CHECK(level.steps_b->get_volume_db() == doctest::Approx(-18.0f));
+
+	Ref<AudioCommands> good;
+	good.instantiate();
+	CHECK(server->execute_commands(good) == OK);
+	good->add_command(volume);
+	CHECK(server->execute_commands(good) == OK);
+}
+
 #ifdef TOOLS_ENABLED
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] The list stays empty in the editor") {
 	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
@@ -683,7 +1172,7 @@ struct ThreadResult {
 
 static void call_from_thread(void *p_result) {
 	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
-	const bool unchanged = server->play("*") == 0 && server->stop("*") == 0 && server->pause("*") == 0 && server->resume("*") == 0 && server->get_or_add_global_player("Music") == nullptr;
+	const bool unchanged = server->play("*") == 0 && server->stop("*") == 0 && server->pause("*") == 0 && server->resume("*") == 0 && server->get_or_add_global_player("Music") == nullptr && server->execute(Ref<AudioCommand>()) == ERR_UNAVAILABLE && server->execute_commands(Ref<AudioCommands>()) == ERR_UNAVAILABLE;
 	static_cast<ThreadResult *>(p_result)->empty = unchanged && server->get_players().is_empty() && server->get_playing_players().is_empty() && server->find_players("*").is_empty() && server->find_player("*") == nullptr;
 }
 
@@ -699,7 +1188,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A call from another threa
 	ERR_PRINT_ON;
 	CHECK(result.empty);
 	CHECK(level.radio->is_playing());
-	REQUIRE(errors.messages.size() == 9);
+	REQUIRE(errors.messages.size() == 11);
 	for (const String &message : errors.messages) {
 		CHECK(message == "AudioStreamPlayerServer: call it on the main thread only.");
 	}

@@ -53,12 +53,57 @@
 		[/csharp]
 		[/codeblocks]
 		[b]Note:[/b] When the scene tree goes on after a pause, every player is resumed, also one that you paused yourself.
-		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns 0, an empty array or [code]null[/code].
+		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns 0, an empty array, [code]null[/code] or [constant ERR_UNAVAILABLE].
 	</description>
 	<tutorials>
 		<link title="Controlling all audio players">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Controlling-All-Audio-Players</link>
 	</tutorials>
 	<methods>
+		<method name="execute">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="AudioCommand" />
+			<description>
+				Runs [param command] on every player that fits the pattern in [member AudioCommand.channel]. Returns [constant OK] if at least one player could do it.
+				- [constant AudioCommand.COMMAND_PLAY] sets [member AudioCommand.stream_path] if it is not empty, then plays from [member AudioCommand.position].
+				- [constant AudioCommand.COMMAND_TOGGLE] looks at each player on its own: it stops a player that plays or is paused, and plays the others.
+				- [constant AudioCommand.COMMAND_STOP], [constant AudioCommand.COMMAND_PAUSE] and [constant AudioCommand.COMMAND_RESUME] do the same as [method stop], [method pause] and [method resume].
+				- [constant AudioCommand.COMMAND_FADE_IN] fades in. With a [member AudioCommand.stream_path], it cross-fades to it.
+				- [constant AudioCommand.COMMAND_FADE_OUT] and [constant AudioCommand.COMMAND_CROSS_FADE] do the same as [method AudioStreamPlayer.fade_out] and [method AudioStreamPlayer.crossfade_to].
+				- [constant AudioCommand.COMMAND_SET_VOLUME] moves the volume of the player to [member AudioCommand.volume_db] in [member AudioCommand.fade_time] seconds. It waits while the player is paused by the scene tree.
+				- [constant AudioCommand.COMMAND_SET_PITCH] sets the pitch, [constant AudioCommand.COMMAND_SEEK] jumps to [member AudioCommand.position].
+				- [constant AudioCommand.COMMAND_SWITCH_TO_CLIP] switches the clip of an [AudioStreamInteractive].
+				- [constant AudioCommand.COMMAND_STOP_ALL] needs no [member AudioCommand.channel] and stops all players, not the channels of [AudioMixerServer].
+				A negative [member AudioCommand.fade_time] acts at once. [member AudioCommand.loop_mode] is not used, because the stream of the player decides. Any other value than [constant AudioCommand.LOOP_MODE_CHANNEL] gives a warning.
+				On invalid input, nothing changes:
+				- [constant ERR_INVALID_PARAMETER] and an error if [param command] is [code]null[/code], has no [member AudioCommand.channel] or a pattern that can never fit, if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, or if [member AudioCommand.pitch_scale] is not above 0.
+				- [constant ERR_DOES_NOT_EXIST] and one warning per pattern if no player fits.
+				- [constant ERR_FILE_NOT_FOUND] or [constant ERR_FILE_UNRECOGNIZED] and an error if the stream file is missing or is no audio.
+				- [constant ERR_UNAVAILABLE] and an error if players fit, but none can do it, such as [constant AudioCommand.COMMAND_SEEK] while nothing plays. The same for the queue commands and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], they work only with [method AudioMixerServer.execute].
+			</description>
+		</method>
+		<method name="execute_commands">
+			<return type="int" enum="Error" />
+			<param index="0" name="commands" type="AudioCommands" />
+			<description>
+				Runs all commands in order, see [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If [param commands] is [code]null[/code], it gives an error and returns [constant ERR_INVALID_PARAMETER].
+				[codeblocks]
+				[gdscript]
+				var sounds: AudioCommands = ResourceLoader.load("res://audio/cutscene.csv", "AudioCommands")
+
+				func start():
+					AudioStreamPlayerServer.execute_commands(sounds)
+				[/gdscript]
+				[csharp]
+				private AudioCommands _sounds = ResourceLoader.Load&lt;AudioCommands&gt;(path: "res://audio/cutscene.csv", typeHint: "AudioCommands");
+
+				public void Start()
+				{
+					AudioStreamPlayerServer.ExecuteCommands(commands: _sounds);
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="find_player" qualifiers="const">
 			<return type="Node" />
 			<param index="0" name="pattern" type="String" />
