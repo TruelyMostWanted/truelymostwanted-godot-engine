@@ -701,16 +701,13 @@ Dictionary OS::execute_with_pipe(const String &p_path, const Vector<String> &p_a
 // Puts the folder chosen with `--user-dir` in front of the arguments, unless they name one themselves.
 static List<String> _get_arguments_with_user_dir(const Vector<String> &p_arguments) {
 	List<String> args;
-	bool has_user_dir = false;
-	bool in_user_args = false;
 	for (const String &arg : p_arguments) {
-		in_user_args = in_user_args || arg == "--" || arg == "++";
-		has_user_dir = has_user_dir || (!in_user_args && arg == "--user-dir");
 		args.push_back(arg);
 	}
 
 	const String user_dir = ::OS::get_singleton()->get_user_dir_override();
-	if (!user_dir.is_empty() && !has_user_dir) {
+	String own_user_dir;
+	if (!user_dir.is_empty() && !::OS::find_user_dir(args.front(), own_user_dir)) {
 		args.push_front(user_dir);
 		args.push_front("--user-dir");
 	}

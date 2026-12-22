@@ -358,6 +358,36 @@ String OS::get_default_user_data_dir() const {
 	}
 }
 
+bool OS::find_user_dir(const List<String>::Element *p_first, String &r_path) {
+	r_path = String();
+	bool found = false;
+	for (const List<String>::Element *E = p_first; E; E = E->next()) {
+		if (E->get() == "--" || E->get() == "++") {
+			break; // The rest belongs to the game.
+		}
+		if (E->get() != "--user-dir") {
+			continue;
+		}
+
+		found = true;
+		String path = E->next() ? E->next()->get().strip_edges().replace("%20", " ") : String();
+#ifdef WINDOWS_ENABLED
+		path = path.remove_char('"'); // Never part of a path. Windows drops them at the start of a game, also in the middle.
+#endif
+		// Other systems hand the quotes of the "Run Instances" window on to the game.
+		if (path.length() >= 2 && (path[0] == '"' || path[0] == '\'') && path[path.length() - 1] == path[0]) {
+			path = path.substr(1, path.length() - 2);
+		}
+		if (path.is_empty() || path.begins_with("-") || path == "++") {
+			r_path = String();
+			break; // The game stops here, even if a folder follows later.
+		}
+		r_path = path;
+		E = E->next();
+	}
+	return found;
+}
+
 Error OS::check_user_dir(const String &p_path, const String &p_base_dir, String &r_full_path, String &r_error) {
 	r_full_path = String();
 	r_error = String();
@@ -382,7 +412,8 @@ Error OS::check_user_dir(const String &p_path, const String &p_base_dir, String 
 		r_error = vformat(message, full_path, "it is a file.");
 		return ERR_FILE_BAD_PATH;
 	}
-	if (!da->dir_exists(full_path) && da->make_dir_recursive(full_path) != OK) {
+	// Windows reports a folder without access as an existing one, so look again after creating it.
+	if (!da->dir_exists(full_path) && (da->make_dir_recursive(full_path) != OK || !da->dir_exists(full_path))) {
 		r_error = vformat(message, full_path, "it cannot be created.");
 		return ERR_CANT_CREATE;
 	}

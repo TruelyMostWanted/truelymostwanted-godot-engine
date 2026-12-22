@@ -1553,8 +1553,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			}
 		} else if (arg == "--user-dir") { // folder for user://
 #ifdef DEBUG_ENABLED
-			if (N && !N->get().is_empty() && !N->get().begins_with("-") && N->get() != "++") {
-				user_dir = N->get();
+			OS::find_user_dir(I, user_dir);
+			if (!user_dir.is_empty()) { // Then the next argument is a folder.
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Error: Missing folder after --user-dir.\n");
