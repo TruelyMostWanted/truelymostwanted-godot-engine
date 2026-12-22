@@ -30,10 +30,12 @@
 
 #pragma once
 
+#include "../parquet_encoding.h"
 #include "../parquet_format.h"
 #include "../parquet_options.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access_memory.h"
 #include "core/io/marshalls.h"
@@ -42,7 +44,10 @@
 #include "core/object/class_db.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
+
+#include <cfloat>
 
 namespace TestParquet {
 
@@ -976,6 +981,1261 @@ TEST_CASE("[Parquet][Format] Thrift: every kind of field is written, read and sk
 	ParquetThriftReader large_reader(too_large, sizeof(too_large));
 	CHECK(large_reader.read_i32() == 0);
 	CHECK(large_reader.is_failed());
+}
+
+// The pages this engine writes for `get_own_page_values()` and `get_own_kind_values()`, one part per column, behind `PAR1`.
+// pyarrow 27.0.0 reads the same values out of them, with its check of the checksums on.
+// clang-format off
+static const uint8_t own_pages[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x00, 0x15, 0x3a, 0x15, 0x3a, 0x15, 0x9b, 0x82, 0xc7, 0x42, 0x1c,
+	0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x07,
+	0x05, 0x00, 0x00, 0x00, 0x53, 0x77, 0x6f, 0x72, 0x64, 0x03, 0x00, 0x00, 0x00, 0x42, 0x6f, 0x77,
+	0x03, 0x00, 0x00, 0x00, 0x41, 0x78, 0x65, 0x15, 0x00, 0x15, 0x2c, 0x15, 0x2c, 0x15, 0xb5, 0xae,
+	0x98, 0xca, 0x08, 0x1c, 0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x02, 0x00,
+	0x00, 0x00, 0x03, 0x05, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x3c, 0x15, 0x3c, 0x15, 0x9d, 0xd3, 0xf4, 0x94, 0x0d,
+	0x1c, 0x15, 0x06, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03,
+	0x07, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+// clang-format on
+
+// clang-format off
+static const uint8_t own_kinds[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x00, 0x15, 0x16, 0x15, 0x16, 0x15, 0x9a, 0x8a, 0x89, 0xda, 0x03,
+	0x1c, 0x15, 0x28, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x03,
+	0xef, 0x18, 0x01, 0x29, 0x49, 0x02, 0x15, 0x04, 0x15, 0x30, 0x15, 0x30, 0x15, 0x80, 0x9d, 0xf2,
+	0xb4, 0x0e, 0x3c, 0x15, 0x06, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8,
+	0x3f, 0x15, 0x00, 0x15, 0x1c, 0x15, 0x1c, 0x15, 0xd4, 0xa6, 0xe2, 0xf7, 0x0e, 0x1c, 0x15, 0x28,
+	0x15, 0x10, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x07, 0x77, 0x77, 0x07,
+	0x02, 0x05, 0x24, 0x49, 0x92, 0x24, 0x15, 0x04, 0x15, 0x3a, 0x15, 0x3a, 0x15, 0xa8, 0x81, 0x84,
+	0xeb, 0x06, 0x3c, 0x15, 0x06, 0x15, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x53, 0x77, 0x6f,
+	0x72, 0x64, 0x03, 0x00, 0x00, 0x00, 0x42, 0x6f, 0x77, 0x09, 0x00, 0x00, 0x00, 0xc3, 0x84, 0x78,
+	0x74, 0x65, 0x20, 0xe2, 0x82, 0xac, 0x15, 0x00, 0x15, 0x1c, 0x15, 0x1c, 0x15, 0xa4, 0xef, 0xad,
+	0xea, 0x0e, 0x1c, 0x15, 0x28, 0x15, 0x10, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x02, 0x00, 0x00,
+	0x00, 0x28, 0x01, 0x02, 0x07, 0x24, 0x49, 0x56, 0x55, 0x55, 0x00, 0x15, 0x04, 0x15, 0x1e, 0x15,
+	0x1e, 0x15, 0xfc, 0xbe, 0x8d, 0xc8, 0x0a, 0x3c, 0x15, 0x06, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0xff, 0x15, 0x00, 0x15,
+	0x1c, 0x15, 0x1c, 0x15, 0x8b, 0xf8, 0xcb, 0xcd, 0x07, 0x1c, 0x15, 0x28, 0x15, 0x10, 0x15, 0x06,
+	0x15, 0x06, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x07, 0xbb, 0xbb, 0x0b, 0x02, 0x05, 0x24, 0x49,
+	0x92, 0x24, 0x15, 0x00, 0x15, 0x0c, 0x15, 0x0c, 0x15, 0xfb, 0xc7, 0xc2, 0xea, 0x0b, 0x1c, 0x15,
+	0x28, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x28, 0x00, 0x15,
+	0x04, 0x15, 0x10, 0x15, 0x10, 0x15, 0xe0, 0xd9, 0xbe, 0xfe, 0x0d, 0x3c, 0x15, 0x02, 0x15, 0x00,
+	0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x10, 0x15, 0x10,
+	0x15, 0x90, 0xf4, 0xb4, 0xef, 0x0e, 0x1c, 0x15, 0x28, 0x15, 0x10, 0x15, 0x06, 0x15, 0x06, 0x00,
+	0x00, 0x02, 0x00, 0x00, 0x00, 0x28, 0x01, 0x00, 0x28,
+};
+// clang-format on
+
+// The same table of 5 records as pyarrow 27.0.0 writes it (without the footer), once per compression and version of the pages.
+// Its columns: `item_name` with a dictionary, `level`, `price` (needs every value), `weight`, `on`. No checksums.
+// clang-format off
+static const uint8_t foreign_v1_none[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x04, 0x15, 0x2e, 0x15, 0x2e, 0x4c, 0x15, 0x06, 0x15, 0x00, 0x12,
+	0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x53, 0x77, 0x6f, 0x72, 0x64, 0x03, 0x00, 0x00, 0x00, 0x42,
+	0x6f, 0x77, 0x03, 0x00, 0x00, 0x00, 0x41, 0x78, 0x65, 0x15, 0x00, 0x15, 0x14, 0x15, 0x14, 0x2c,
+	0x15, 0x0a, 0x15, 0x10, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+	0x03, 0x1b, 0x02, 0x03, 0x84, 0x00, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x4c, 0x2c, 0x15, 0x0a, 0x15,
+	0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x03,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x15,
+	0x00, 0x15, 0x50, 0x15, 0x50, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00,
+	0x00, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x4c,
+	0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
+	0x00, 0x03, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xe0, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x08, 0x40, 0x15, 0x00, 0x15, 0x0e, 0x15, 0x0e, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06,
+	0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x0d,
+};
+// clang-format on
+
+// clang-format off
+static const uint8_t foreign_v1_zstd[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x04, 0x15, 0x2e, 0x15, 0x40, 0x4c, 0x15, 0x06, 0x15, 0x00, 0x12,
+	0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x17, 0xb9, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x53,
+	0x77, 0x6f, 0x72, 0x64, 0x03, 0x00, 0x00, 0x00, 0x42, 0x6f, 0x77, 0x03, 0x00, 0x00, 0x00, 0x41,
+	0x78, 0x65, 0x15, 0x00, 0x15, 0x14, 0x15, 0x26, 0x2c, 0x15, 0x0a, 0x15, 0x10, 0x15, 0x06, 0x15,
+	0x06, 0x1c, 0x00, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x0a, 0x51, 0x00, 0x00, 0x02, 0x00,
+	0x00, 0x00, 0x03, 0x1b, 0x02, 0x03, 0x84, 0x00, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x4a, 0x2c, 0x15,
+	0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20,
+	0x26, 0xe5, 0x00, 0x00, 0x98, 0x02, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x03, 0x00, 0x07, 0x00, 0xff,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x03, 0x10, 0x00, 0x59, 0x0c, 0x3c, 0x70, 0x01,
+	0x15, 0x00, 0x15, 0x50, 0x15, 0x40, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c,
+	0x00, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x28, 0xbd, 0x00, 0x00, 0x80, 0x0a, 0x00, 0x0f,
+	0x00, 0x0c, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x54, 0x02,
+	0x00, 0x03, 0x01, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x4c, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06,
+	0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x26, 0xed, 0x00, 0x00, 0xa8,
+	0x02, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x00, 0xe0, 0x3f, 0x00, 0x80, 0x00, 0x40, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x08, 0x40, 0x03, 0x10, 0x00, 0x03, 0xcf, 0xb8, 0x8c, 0x15, 0x00, 0x15, 0x0e,
+	0x15, 0x20, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x28,
+	0xb5, 0x2f, 0xfd, 0x20, 0x07, 0x39, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x0d,
+};
+// clang-format on
+
+// clang-format off
+static const uint8_t foreign_v1_gzip[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x04, 0x15, 0x2e, 0x15, 0x4e, 0x4c, 0x15, 0x06, 0x15, 0x00, 0x12,
+	0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x63, 0x65, 0x60, 0x60,
+	0x08, 0x2e, 0xcf, 0x2f, 0x4a, 0x61, 0x06, 0x32, 0x9c, 0xf2, 0xcb, 0x41, 0x94, 0x63, 0x45, 0x2a,
+	0x00, 0x7c, 0xcd, 0xd9, 0x40, 0x17, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x14, 0x15, 0x3c, 0x2c,
+	0x15, 0x0a, 0x15, 0x10, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x63, 0x62, 0x60, 0x60, 0x60, 0x96, 0x66, 0x62, 0x6e, 0x61,
+	0x00, 0x00, 0xeb, 0x47, 0x7b, 0x81, 0x0a, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x4a,
+	0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x63, 0x62, 0x60, 0x60, 0x60, 0x96, 0x65, 0x66, 0x80,
+	0x00, 0x76, 0x28, 0xfd, 0x1f, 0x0a, 0xa0, 0x5c, 0x07, 0x00, 0x5a, 0x37, 0xbc, 0x74, 0x26, 0x00,
+	0x00, 0x00, 0x15, 0x00, 0x15, 0x50, 0x15, 0x44, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15,
+	0x06, 0x1c, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0xe3,
+	0x62, 0x80, 0x00, 0x7e, 0x28, 0xcd, 0x03, 0xa5, 0x19, 0xa1, 0x34, 0x13, 0x94, 0x06, 0x00, 0x4d,
+	0x8c, 0xa0, 0x1a, 0x28, 0x00, 0x00, 0x00, 0x15, 0x00, 0x15, 0x4c, 0x15, 0x50, 0x2c, 0x15, 0x0a,
+	0x15, 0x00, 0x15, 0x06, 0x15, 0x06, 0x1c, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x02, 0x0a, 0x63, 0x62, 0x60, 0x60, 0x60, 0x96, 0x65, 0x00, 0x83, 0x07, 0xf6, 0x10,
+	0x9a, 0xa1, 0x01, 0x4a, 0x3b, 0x40, 0x28, 0x0e, 0x07, 0x00, 0x77, 0xde, 0xba, 0xa4, 0x26, 0x00,
+	0x00, 0x00, 0x15, 0x00, 0x15, 0x0e, 0x15, 0x36, 0x2c, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x06, 0x15,
+	0x06, 0x1c, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0a, 0x63,
+	0x62, 0x60, 0x60, 0x60, 0x96, 0xe5, 0x05, 0x00, 0xaf, 0x60, 0x68, 0x89, 0x07, 0x00, 0x00, 0x00,
+};
+// clang-format on
+
+// clang-format off
+static const uint8_t foreign_v2_zstd[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x04, 0x15, 0x2e, 0x15, 0x40, 0x4c, 0x15, 0x06, 0x15, 0x00, 0x12,
+	0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x17, 0xb9, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x53,
+	0x77, 0x6f, 0x72, 0x64, 0x03, 0x00, 0x00, 0x00, 0x42, 0x6f, 0x77, 0x03, 0x00, 0x00, 0x00, 0x41,
+	0x78, 0x65, 0x15, 0x06, 0x15, 0x0c, 0x15, 0x0c, 0x5c, 0x15, 0x0a, 0x15, 0x02, 0x15, 0x0a, 0x15,
+	0x10, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x03, 0x1b, 0x02, 0x03, 0x84, 0x00,
+	0x15, 0x06, 0x15, 0x44, 0x15, 0x42, 0x5c, 0x15, 0x0a, 0x15, 0x02, 0x15, 0x0a, 0x15, 0x00, 0x15,
+	0x04, 0x15, 0x00, 0x11, 0x1c, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x20,
+	0xb5, 0x00, 0x00, 0x68, 0x03, 0x00, 0x07, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x40, 0x03, 0x10, 0x00, 0x59, 0x0c, 0x3c, 0x60, 0x01, 0x15, 0x06, 0x15, 0x50, 0x15, 0x40, 0x5c,
+	0x15, 0x0a, 0x15, 0x00, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x00, 0x15, 0x00, 0x11, 0x1c, 0x00, 0x00,
+	0x00, 0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x28, 0xbd, 0x00, 0x00, 0x80, 0x0a, 0x00, 0x0f, 0x00, 0x0c,
+	0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x54, 0x02, 0x00, 0x03,
+	0x01, 0x15, 0x06, 0x15, 0x44, 0x15, 0x44, 0x5c, 0x15, 0x0a, 0x15, 0x02, 0x15, 0x0a, 0x15, 0x00,
+	0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x03, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0xe0, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x40, 0x15, 0x06, 0x15, 0x06, 0x15,
+	0x06, 0x5c, 0x15, 0x0a, 0x15, 0x02, 0x15, 0x0a, 0x15, 0x00, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c,
+	0x00, 0x00, 0x00, 0x03, 0x1d, 0x0d,
+};
+// clang-format on
+
+// 48 records from 0 in steps of 3 by pyarrow 27.0.0: a dictionary of 8 values, then 5 pages without it.
+// clang-format off
+static const uint8_t foreign_fallback[] = {
+	0x50, 0x41, 0x52, 0x31, 0x15, 0x04, 0x15, 0x80, 0x01, 0x15, 0x80, 0x01, 0x4c, 0x15, 0x10, 0x15,
+	0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x15, 0x06, 0x15, 0x0e, 0x15, 0x0e, 0x5c, 0x15, 0x10, 0x15, 0x00, 0x15,
+	0x10, 0x15, 0x10, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x10, 0x01, 0x03, 0x03,
+	0x88, 0xc6, 0xfa, 0x15, 0x06, 0x15, 0x84, 0x01, 0x15, 0x84, 0x01, 0x5c, 0x15, 0x10, 0x15, 0x00,
+	0x15, 0x10, 0x15, 0x00, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x10, 0x01, 0x18,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1e,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2a,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15,
+	0x06, 0x15, 0x84, 0x01, 0x15, 0x84, 0x01, 0x5c, 0x15, 0x10, 0x15, 0x00, 0x15, 0x10, 0x15, 0x00,
+	0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x10, 0x01, 0x30, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x45, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x06, 0x15, 0x84, 0x01,
+	0x15, 0x84, 0x01, 0x5c, 0x15, 0x10, 0x15, 0x00, 0x15, 0x10, 0x15, 0x00, 0x15, 0x04, 0x15, 0x00,
+	0x12, 0x1c, 0x00, 0x00, 0x00, 0x10, 0x01, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4b,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x51,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x57,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5d,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x06, 0x15, 0x84, 0x01, 0x15, 0x84, 0x01, 0x5c,
+	0x15, 0x10, 0x15, 0x00, 0x15, 0x10, 0x15, 0x00, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00,
+	0x00, 0x10, 0x01, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x63, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x69, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x6c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x75, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x15, 0x06, 0x15, 0x84, 0x01, 0x15, 0x84, 0x01, 0x5c, 0x15, 0x10, 0x15, 0x00,
+	0x15, 0x10, 0x15, 0x00, 0x15, 0x04, 0x15, 0x00, 0x12, 0x1c, 0x00, 0x00, 0x00, 0x10, 0x01, 0x78,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7e,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x84,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x87, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x8a,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x8d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+// clang-format on
+
+struct ForeignFile {
+	const char *name;
+	const uint8_t *bytes;
+	uint32_t size;
+	ParquetOptions::CompressionKind compression;
+	// Of the five columns: where the part starts and how long it is. Only the first one has a dictionary.
+	int places[5];
+	int sizes[5];
+	int first_values_offset;
+};
+
+static const ForeignFile foreign_files[] = {
+	{ "v1_none", foreign_v1_none, sizeof(foreign_v1_none), ParquetOptions::COMPRESSION_NONE, { 4, 70, 127, 186, 243 }, { 66, 57, 59, 57, 26 }, 41 },
+	{ "v1_zstd", foreign_v1_zstd, sizeof(foreign_v1_zstd), ParquetOptions::COMPRESSION_ZSTD, { 4, 88, 144, 195, 252 }, { 84, 56, 51, 57, 35 }, 50 },
+	{ "v1_gzip", foreign_v1_gzip, sizeof(foreign_v1_gzip), ParquetOptions::COMPRESSION_GZIP, { 4, 106, 162, 215, 274 }, { 102, 56, 53, 59, 46 }, 57 },
+	{ "v2_zstd", foreign_v2_zstd, sizeof(foreign_v2_zstd), ParquetOptions::COMPRESSION_ZSTD, { 4, 80, 137, 193, 251 }, { 76, 57, 56, 58, 27 }, 50 },
+};
+
+static ParquetColumnPart get_foreign_part(const ForeignFile &p_file, int p_column) {
+	const int place = p_file.places[p_column];
+	return make_part(p_column == 0 ? p_file.first_values_offset : place, p_column == 0 ? place : 0, p_file.sizes[p_column], 5, p_file.compression);
+}
+
+static ParquetColumnPart get_fallback_part() {
+	return make_part(84, 4, 571, 48, ParquetOptions::COMPRESSION_NONE);
+}
+
+static ParquetColumnValues make_values(Variant::Type p_type, std::initializer_list<Variant> p_values) {
+	ParquetColumnValues values;
+	values.reset(p_type);
+	for (const Variant &value : p_values) {
+		CHECK(values.append(value) == OK);
+	}
+	return values;
+}
+
+static ParquetColumnValues get_foreign_values(int p_column) {
+	switch (p_column) {
+		case 0:
+			return make_values(Variant::STRING, { "Sword", "Bow", Variant(), "Sword", "Axe" });
+		case 1:
+			return make_values(Variant::INT, { 3, Variant(), 7, -1, int64_t(4611686018427387904) });
+		case 2:
+			return make_values(Variant::INT, { 10, 15, 12, 1, 2 });
+		case 3:
+			return make_values(Variant::FLOAT, { 0.5, Variant(), -0.0, 2.0, 3.0 });
+		default:
+			return make_values(Variant::BOOL, { true, Variant(), false, true, true });
+	}
+}
+
+static ParquetColumn get_foreign_column(int p_column) {
+	return ParquetFormat::make_column("column", get_foreign_values(p_column).type, p_column != 2);
+}
+
+// `own_pages`: `item_name`, `level`, `price`.
+static ParquetColumnValues get_own_page_values(int p_column) {
+	switch (p_column) {
+		case 0:
+			return make_values(Variant::STRING, { "Sword", "Bow", "Axe" });
+		case 1:
+			return make_values(Variant::INT, { 3, Variant(), 7 });
+		default:
+			return make_values(Variant::INT, { 10, 15, 12 });
+	}
+}
+
+static const ParquetColumnPart own_page_parts[] = {
+	make_part(4, 0, 51, 3, ParquetOptions::COMPRESSION_NONE),
+	make_part(55, 0, 45, 3, ParquetOptions::COMPRESSION_NONE),
+	make_part(100, 0, 53, 3, ParquetOptions::COMPRESSION_NONE),
+};
+// The bytes behind the header of each page.
+static const uint32_t own_page_body_sizes[] = { 29, 22, 30 };
+
+// `own_kinds`: `on`, `weight`, `kind`, `raw`, `gone`, `one` with 20 records.
+static ParquetColumnValues get_own_kind_values(int p_column) {
+	static constexpr Variant::Type TYPES[] = { Variant::BOOL, Variant::FLOAT, Variant::STRING, Variant::PACKED_BYTE_ARRAY, Variant::INT, Variant::INT };
+	const Variant weights[] = { -0.0, 0.0, 1.5, Variant() };
+	const Variant kinds[] = { "Sword", "Bow", String::utf8("\xC3\x84xte \xE2\x82\xAC") };
+	const Variant raws[] = { PackedByteArray(), PackedByteArray({ 0, 1 }), Variant(), PackedByteArray({ 0xFF }) };
+	ParquetColumnValues values;
+	values.reset(TYPES[p_column]);
+	for (int i = 0; i < 20; i++) {
+		const Variant records[] = { i == 4 ? Variant() : Variant(i % 3 == 0), weights[i % 4], i < 9 ? kinds[i % 3] : kinds[1], raws[i % 4], Variant(), 7 };
+		CHECK(values.append(records[p_column]) == OK);
+	}
+	return values;
+}
+
+static const ParquetColumnPart own_kind_parts[] = {
+	make_part(4, 0, 34, 20, ParquetOptions::COMPRESSION_NONE),
+	make_part(81, 38, 80, 20, ParquetOptions::COMPRESSION_NONE),
+	make_part(166, 118, 85, 20, ParquetOptions::COMPRESSION_NONE),
+	make_part(237, 203, 71, 20, ParquetOptions::COMPRESSION_NONE),
+	make_part(274, 0, 29, 20, ParquetOptions::COMPRESSION_NONE),
+	make_part(330, 303, 58, 20, ParquetOptions::COMPRESSION_NONE),
+};
+
+static int64_t get_part_start(const ParquetColumnPart &p_part) {
+	return p_part.dictionary_offset > 0 ? p_part.dictionary_offset : p_part.values_offset;
+}
+
+static Ref<FileAccessMemory> open_bytes(const uint8_t *p_bytes, uint64_t p_size) {
+	Ref<FileAccessMemory> file;
+	file.instantiate();
+	file->open_custom(p_bytes, p_size);
+	return file;
+}
+
+// Reads all pages into one list, `r_counts` gets the number of records of each page.
+static Error read_column(const Ref<FileAccess> &p_file, const ParquetColumn &p_column, const ParquetColumnPart &p_part, ParquetColumnValues &r_values, LocalVector<int64_t> &r_counts, String &r_message) {
+	r_values.reset(Variant::Type(p_column.value_type));
+	r_counts.clear();
+	ParquetPageReader reader;
+	Error error = reader.open(p_file, p_column, p_part, r_message);
+	while (error == OK) {
+		error = reader.next_page(r_message);
+		if (error == ERR_FILE_EOF) {
+			return OK;
+		}
+		if (error != OK) {
+			break;
+		}
+		ParquetColumnValues page;
+		error = reader.read_page(page, r_message);
+		if (error != OK) {
+			return page.size() == 0 ? error : ERR_BUG;
+		}
+		if (reader.get_first_record() != int64_t(r_values.size()) || reader.get_record_count() != int64_t(page.size())) {
+			return ERR_BUG;
+		}
+		r_counts.push_back(page.size());
+		for (uint32_t i = 0; i < page.size(); i++) {
+			r_values.append(page.get_value(i));
+		}
+	}
+	return error;
+}
+
+// Numbers are compared by their bits: -0.0 is not 0.0, and NaN is NaN.
+static bool is_same_value(const Variant &p_a, const Variant &p_b) {
+	if (p_a.get_type() != p_b.get_type()) {
+		return false;
+	}
+	if (p_a.get_type() == Variant::FLOAT) {
+		const double a = p_a;
+		const double b = p_b;
+		return memcmp(&a, &b, sizeof(double)) == 0;
+	}
+	return p_a == p_b;
+}
+
+// The first record that differs, -1 if there is none, -2 for another type or size.
+static int64_t find_difference(const ParquetColumnValues &p_values, const ParquetColumnValues &p_expected) {
+	if (p_values.type != p_expected.type || p_values.size() != p_expected.size()) {
+		return -2;
+	}
+	for (uint32_t i = 0; i < p_expected.size(); i++) {
+		if (!is_same_value(p_values.get_value(i), p_expected.get_value(i))) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+struct EncodedPart {
+	// A file: `PAR1`, then the part.
+	LocalVector<uint8_t> file;
+	ParquetColumnPart part;
+	int64_t unpacked_size = 0;
+	int64_t wrong_record = 0;
+	String message;
+};
+
+static Error encode_part(const ParquetColumnValues &p_values, ParquetOptions::CompressionKind p_compression, EncodedPart &r_encoded, bool p_can_be_missing = true) {
+	r_encoded.file = LocalVector<uint8_t>({ 'P', 'A', 'R', '1' });
+	return ParquetPages::encode_column(ParquetFormat::make_column("column", p_values.type, p_can_be_missing), p_values, p_compression, 4, r_encoded.file, r_encoded.part, r_encoded.unpacked_size, r_encoded.wrong_record, r_encoded.message);
+}
+
+// Writes the values and reads them back. The numbers of records of the pages.
+static LocalVector<int64_t> check_round_trip(const ParquetColumnValues &p_values, ParquetOptions::CompressionKind p_compression, bool p_can_be_missing = true) {
+	LocalVector<int64_t> counts;
+	EncodedPart encoded;
+	CHECK(encode_part(p_values, p_compression, encoded, p_can_be_missing) == OK);
+	CHECK(encoded.message == "");
+	CHECK(encoded.wrong_record == -1);
+	CHECK(encoded.part.packed_size == int64_t(encoded.file.size()) - 4);
+	CHECK(encoded.part.value_count == int64_t(p_values.size()));
+	if (p_compression == ParquetOptions::COMPRESSION_NONE) {
+		CHECK(encoded.unpacked_size == encoded.part.packed_size);
+	}
+	if (p_values.size() > 0) {
+		CHECK(encoded.part.compression == uint8_t(p_compression));
+		CHECK(get_part_start(encoded.part) == 4);
+	}
+	ParquetColumnValues values;
+	String message;
+	const Ref<FileAccess> file = open_bytes(encoded.file.ptr(), encoded.file.size());
+	CHECK(read_column(file, ParquetFormat::make_column("column", p_values.type, p_can_be_missing), encoded.part, values, counts, message) == OK);
+	CHECK(message == "");
+	CHECK(find_difference(values, p_values) == -1);
+	return counts;
+}
+
+static void check_own_part(const uint8_t *p_file, uint32_t p_file_size, const ParquetColumnPart &p_part, const ParquetColumnValues &p_values) {
+	const ParquetColumn column = ParquetFormat::make_column("column", p_values.type);
+	const int64_t start = get_part_start(p_part);
+	// What is already there stays.
+	LocalVector<uint8_t> bytes;
+	bytes.push_back(0xAA);
+	ParquetColumnPart part;
+	int64_t unpacked_size = 0;
+	int64_t wrong_record = 0;
+	String message;
+	REQUIRE(ParquetPages::encode_column(column, p_values, ParquetOptions::COMPRESSION_NONE, start, bytes, part, unpacked_size, wrong_record, message) == OK);
+	REQUIRE(int64_t(bytes.size()) == p_part.packed_size + 1);
+	CHECK(bytes[0] == 0xAA);
+	CHECK(memcmp(bytes.ptr() + 1, p_file + start, size_t(p_part.packed_size)) == 0);
+	CHECK(part.values_offset == p_part.values_offset);
+	CHECK(part.dictionary_offset == p_part.dictionary_offset);
+	CHECK(part.packed_size == p_part.packed_size);
+	CHECK(part.value_count == p_part.value_count);
+	CHECK(part.compression == p_part.compression);
+	CHECK(unpacked_size == p_part.packed_size);
+
+	ParquetColumnValues values;
+	LocalVector<int64_t> counts;
+	CHECK(read_column(open_bytes(p_file, p_file_size), column, p_part, values, counts, message) == OK);
+	CHECK(find_difference(values, p_values) == -1);
+	CHECK(counts.size() == 1);
+}
+
+TEST_CASE("[Parquet][Encoding] Our pages have exactly these bytes and are read back") {
+	for (int i = 0; i < 3; i++) {
+		INFO(i);
+		check_own_part(own_pages, sizeof(own_pages), own_page_parts[i], get_own_page_values(i));
+	}
+	for (int i = 0; i < 6; i++) {
+		INFO(i);
+		check_own_part(own_kinds, sizeof(own_kinds), own_kind_parts[i], get_own_kind_values(i));
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] The pages of another program") {
+	for (const ForeignFile &foreign : foreign_files) {
+		const Ref<FileAccess> file = open_bytes(foreign.bytes, foreign.size);
+		for (int i = 0; i < 5; i++) {
+			INFO(foreign.name, " ", i);
+			ParquetColumnValues values;
+			LocalVector<int64_t> counts;
+			String message;
+			CHECK(read_column(file, get_foreign_column(i), get_foreign_part(foreign, i), values, counts, message) == OK);
+			CHECK(message == "");
+			CHECK(find_difference(values, get_foreign_values(i)) == -1);
+		}
+	}
+
+	// From the second page on the dictionary was full, so the values follow as they are.
+	ParquetColumnValues values;
+	LocalVector<int64_t> counts;
+	String message;
+	CHECK(read_column(open_bytes(foreign_fallback, sizeof(foreign_fallback)), ParquetFormat::make_column("n", Variant::INT), get_fallback_part(), values, counts, message) == OK);
+	CHECK(counts.size() == 6);
+	REQUIRE(values.size() == 48);
+	for (int i = 0; i < 48; i++) {
+		CHECK(values.get_value(i) == Variant(i * 3));
+	}
+}
+
+static constexpr Variant::Type COLUMN_TYPES[] = { Variant::BOOL, Variant::INT, Variant::FLOAT, Variant::STRING, Variant::PACKED_BYTE_ARRAY };
+static constexpr ParquetOptions::CompressionKind COMPRESSIONS[] = { ParquetOptions::COMPRESSION_NONE, ParquetOptions::COMPRESSION_ZSTD, ParquetOptions::COMPRESSION_GZIP };
+
+static Variant make_value(Variant::Type p_type, int p_number) {
+	switch (p_type) {
+		case Variant::BOOL:
+			return p_number % 2 == 1;
+		case Variant::INT:
+			return int64_t(p_number) * 1000003 - 5;
+		case Variant::FLOAT:
+			return p_number * 0.25 - 1.0;
+		case Variant::STRING:
+			return "item " + itos(p_number);
+		default: {
+			PackedByteArray bytes;
+			bytes.push_back(uint8_t(p_number & 0xFF));
+			bytes.push_back(uint8_t((p_number >> 8) & 0xFF));
+			bytes.push_back(uint8_t((p_number >> 16) & 0xFF));
+			return bytes;
+		}
+	}
+}
+
+// 0 = no value is missing, 1 = every third, 2 = all.
+static ParquetColumnValues make_many_values(Variant::Type p_type, int p_count, int p_different, int p_missing) {
+	ParquetColumnValues values;
+	values.reset(p_type);
+	for (int i = 0; i < p_count; i++) {
+		const bool is_missing = p_missing == 2 || (p_missing == 1 && i % 3 == 1);
+		values.append(is_missing ? Variant() : make_value(p_type, i % p_different));
+	}
+	return values;
+}
+
+TEST_CASE("[Parquet][Encoding] Write and read back: every type, every compression, missing values") {
+	for (const Variant::Type type : COLUMN_TYPES) {
+		for (const int count : { 0, 1, 7, 8, 9, 65536 }) {
+			for (int missing = 0; missing < 3; missing++) {
+				const ParquetColumnValues values = make_many_values(type, count, 1000, missing);
+				for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+					INFO(int(type), " ", count, " ", missing, " ", int(compression));
+					const LocalVector<int64_t> counts = check_round_trip(values, compression);
+					CHECK(counts.size() == (count > 0 ? 1 : 0));
+					if (missing == 0) {
+						check_round_trip(values, compression, false);
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] Write and read back: few and many different values") {
+	for (const Variant::Type type : COLUMN_TYPES) {
+		for (const int different : { 1, 2, 3, 256, 257 }) {
+			for (int missing = 0; missing < 2; missing++) {
+				INFO(int(type), " ", different, " ", missing);
+				const ParquetColumnValues values = make_many_values(type, 3000, different, missing);
+				for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+					check_round_trip(values, compression);
+				}
+				EncodedPart encoded;
+				REQUIRE(encode_part(values, ParquetOptions::COMPRESSION_NONE, encoded) == OK);
+				CHECK((encoded.part.dictionary_offset == 4) == (type != Variant::BOOL));
+			}
+		}
+	}
+	// Only different values: a dictionary would make the part larger.
+	EncodedPart encoded;
+	REQUIRE(encode_part(make_many_values(Variant::INT, 1000, 1000, 0), ParquetOptions::COMPRESSION_NONE, encoded) == OK);
+	CHECK(encoded.part.dictionary_offset == 0);
+	CHECK(encoded.part.values_offset == 4);
+}
+
+TEST_CASE("[Parquet][Encoding] Write and read back: special values") {
+	PackedByteArray long_bytes;
+	for (int i = 0; i < 300; i++) {
+		long_bytes.push_back(uint8_t(i & 0xFF));
+	}
+	const String mark = String::chr(0xFEFF);
+	const ParquetColumnValues lists[] = {
+		make_values(Variant::INT, { int64_t(INT64_MIN), int64_t(INT64_MAX), 0, -1, Variant() }),
+		make_values(Variant::FLOAT, { Math::NaN, Math::INF, -Math::INF, -0.0, 0.0, DBL_MAX, DBL_MIN, Math::NaN, Variant() }),
+		make_values(Variant::STRING, { "", String::utf8("St\xC3\xA4rke"), mark, mark + "a", mark + mark + "a", "a" + mark, String::utf8("\xF0\x9F\x97\xA1"), Variant() }),
+		make_values(Variant::PACKED_BYTE_ARRAY, { PackedByteArray(), PackedByteArray({ 0 }), PackedByteArray({ 0, 0 }), long_bytes, Variant() }),
+	};
+	for (const ParquetColumnValues &list : lists) {
+		// Once as they are, once through a dictionary.
+		for (const int times : { 1, 20 }) {
+			ParquetColumnValues values;
+			values.reset(list.type);
+			for (uint32_t i = 0; i < list.size() * uint32_t(times); i++) {
+				values.append(list.get_value(i % list.size()));
+			}
+			INFO(int(list.type), " ", times);
+			for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+				check_round_trip(values, compression);
+			}
+			EncodedPart encoded;
+			REQUIRE(encode_part(values, ParquetOptions::COMPRESSION_NONE, encoded) == OK);
+			CHECK((encoded.part.dictionary_offset != 0) == (times > 1));
+		}
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] The packed bytes: zstd, and gzip without the operating system") {
+	const ParquetColumnValues values = make_many_values(Variant::STRING, 1000, 1000, 0);
+	EncodedPart zstd;
+	REQUIRE(encode_part(values, ParquetOptions::COMPRESSION_ZSTD, zstd) == OK);
+	CHECK(zstd.unpacked_size > zstd.part.packed_size);
+	EncodedPart gzip;
+	REQUIRE(encode_part(values, ParquetOptions::COMPRESSION_GZIP, gzip) == OK);
+	CHECK(gzip.unpacked_size > gzip.part.packed_size);
+
+	const auto find_body = [](const EncodedPart &p_encoded, std::initializer_list<uint8_t> p_start) -> int64_t {
+		for (uint32_t i = 4; i < 64 && i + p_start.size() <= p_encoded.file.size(); i++) {
+			if (memcmp(p_encoded.file.ptr() + i, p_start.begin(), p_start.size()) == 0) {
+				return i;
+			}
+		}
+		return -1;
+	};
+	CHECK(find_body(zstd, { 0x28, 0xB5, 0x2F, 0xFD }) > 0);
+	const int64_t gzip_place = find_body(gzip, { 0x1F, 0x8B, 0x08 });
+	REQUIRE(gzip_place > 0);
+	CHECK(gzip.file[uint32_t(gzip_place) + 9] == 255);
+}
+
+TEST_CASE("[Parquet][Encoding] Large columns get many pages") {
+	const ParquetColumnValues numbers = make_many_values(Variant::INT, 200000, 200000, 0);
+	LocalVector<int64_t> counts = check_round_trip(numbers, ParquetOptions::COMPRESSION_NONE);
+	REQUIRE(counts.size() == 2);
+	CHECK(counts[0] == 131072);
+	CHECK(counts[1] == 68928);
+
+	// The number of records ends a page of small values: bool, two different texts, nothing at all.
+	for (const ParquetColumnValues &values : { make_many_values(Variant::BOOL, 131073, 2, 0), make_many_values(Variant::STRING, 131073, 2, 1), make_many_values(Variant::INT, 131073, 2, 2) }) {
+		counts = check_round_trip(values, ParquetOptions::COMPRESSION_ZSTD);
+		REQUIRE(counts.size() == 2);
+		CHECK(counts[0] == 131072);
+		CHECK(counts[1] == 1);
+	}
+
+	// A value above 1 MiB gets its own page.
+	const ParquetColumnValues texts = make_values(Variant::STRING, { "a", String("x").repeat(2 * 1024 * 1024), "b" });
+	for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+		counts = check_round_trip(texts, compression);
+		REQUIRE(counts.size() == 3);
+		CHECK(counts[0] == 1);
+		CHECK(counts[1] == 1);
+		CHECK(counts[2] == 1);
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] A page that is passed over is not unpacked") {
+	const ParquetColumn column = ParquetFormat::make_column("column", Variant::INT);
+	const ParquetColumnValues numbers = make_many_values(Variant::INT, 200000, 200000, 0);
+	EncodedPart encoded;
+	REQUIRE(encode_part(numbers, ParquetOptions::COMPRESSION_NONE, encoded) == OK);
+	// Inside the body of the first page, which has 1 MiB of values.
+	memset(encoded.file.ptr() + 100, 0xFF, 1000000);
+	const Ref<FileAccess> file = open_bytes(encoded.file.ptr(), encoded.file.size());
+	ParquetPageReader reader;
+	ParquetColumnValues page;
+	String message;
+	REQUIRE(reader.open(file, column, encoded.part, message) == OK);
+	REQUIRE(reader.next_page(message) == OK);
+	CHECK(reader.get_first_record() == 0);
+	CHECK(reader.get_record_count() == 131072);
+	REQUIRE(reader.next_page(message) == OK);
+	CHECK(reader.get_first_record() == 131072);
+	CHECK(reader.get_record_count() == 68928);
+	REQUIRE(reader.read_page(page, message) == OK);
+	REQUIRE(page.size() == 68928);
+	CHECK(page.get_value(0) == numbers.get_value(131072));
+	CHECK(page.get_value(68927) == numbers.get_value(199999));
+	CHECK(reader.next_page(message) == ERR_FILE_EOF);
+	CHECK(reader.get_record_count() == 0);
+
+	REQUIRE(reader.open(file, column, encoded.part, message) == OK);
+	REQUIRE(reader.next_page(message) == OK);
+	CHECK(reader.read_page(page, message) == ERR_FILE_CORRUPT);
+	CHECK(message == "the page at 4 has changed bytes, its checksum is wrong");
+	CHECK(page.size() == 0);
+
+	// The dictionary waits until a page needs it.
+	const ForeignFile &foreign = foreign_files[1];
+	LocalVector<uint8_t> broken = LocalVector<uint8_t>(Span<uint8_t>(foreign.bytes, foreign.size));
+	broken[18] = 0; // The first byte of the packed dictionary.
+	REQUIRE(reader.open(open_bytes(broken.ptr(), broken.size()), get_foreign_column(0), get_foreign_part(foreign, 0), message) == OK);
+	CHECK(reader.next_page(message) == OK);
+	CHECK(reader.read_page(page, message) == ERR_FILE_CORRUPT);
+	CHECK(message == "the page at 4 cannot be unpacked");
+}
+
+TEST_CASE("[Parquet][Encoding] Two columns read in turn from one file") {
+	const Ref<FileAccess> file = open_bytes(foreign_fallback, sizeof(foreign_fallback));
+	const ParquetColumn column = ParquetFormat::make_column("n", Variant::INT);
+	ParquetPageReader readers[2];
+	ParquetColumnValues page;
+	String message;
+	REQUIRE(readers[0].open(file, column, get_fallback_part(), message) == OK);
+	REQUIRE(readers[1].open(file, column, get_fallback_part(), message) == OK);
+	REQUIRE(readers[1].next_page(message) == OK);
+	for (int i = 0; i < 5; i++) {
+		for (int k = 0; k < 2; k++) {
+			REQUIRE(readers[k].next_page(message) == OK);
+			REQUIRE(readers[k].read_page(page, message) == OK);
+			CHECK(readers[k].get_first_record() == (i + k) * 8);
+			CHECK(page.get_value(0) == Variant((i + k) * 24));
+		}
+	}
+}
+
+static void check_cut_part(const uint8_t *p_file, const ParquetColumn &p_column, const ParquetColumnPart &p_part) {
+	const int64_t start = get_part_start(p_part);
+	for (int64_t length = 0; length < p_part.packed_size; length++) {
+		INFO(length);
+		// Its own memory, so that a read behind the end is one.
+		const LocalVector<uint8_t> bytes = LocalVector<uint8_t>(Span<uint8_t>(p_file, uint64_t(start + length)));
+		const Ref<FileAccess> file = open_bytes(bytes.ptr(), bytes.size());
+		ParquetColumnValues values;
+		LocalVector<int64_t> counts;
+		String message;
+		CHECK(read_column(file, p_column, p_part, values, counts, message) == ERR_FILE_CORRUPT);
+		CHECK(message == "the values are outside the file");
+		// The footer says the same wrong size.
+		ParquetColumnPart part = p_part;
+		part.packed_size = length;
+		CHECK(read_column(file, p_column, part, values, counts, message) == ERR_FILE_CORRUPT);
+		CHECK_FALSE(message.is_empty());
+	}
+}
+
+// The last `p_body_size` bytes are covered by the checksum.
+static void check_changed_part(const uint8_t *p_file, uint32_t p_size, const ParquetColumn &p_column, const ParquetColumnPart &p_part, uint32_t p_body_size = 0) {
+	LocalVector<uint8_t> bytes = LocalVector<uint8_t>(Span<uint8_t>(p_file, p_size));
+	const uint32_t start = uint32_t(get_part_start(p_part));
+	const uint32_t end = start + uint32_t(p_part.packed_size);
+	for (uint32_t i = start; i < end; i++) {
+		const uint8_t old_byte = bytes[i];
+		const uint8_t new_bytes[] = { 0x00, 0xFF, uint8_t(old_byte ^ 0x80) };
+		for (const uint8_t new_byte : new_bytes) {
+			if (new_byte == old_byte) {
+				continue;
+			}
+			INFO(i, " ", int(new_byte));
+			bytes[i] = new_byte;
+			ParquetColumnValues values;
+			LocalVector<int64_t> counts;
+			String message;
+			const Error error = read_column(open_bytes(bytes.ptr(), bytes.size()), p_column, p_part, values, counts, message);
+			if (error == OK) {
+				CHECK(int64_t(values.size()) == p_part.value_count);
+				CHECK(i < end - p_body_size);
+			} else {
+				CHECK((error == ERR_FILE_CORRUPT || error == ERR_UNAVAILABLE || error == ERR_OUT_OF_MEMORY));
+				CHECK_FALSE(message.is_empty());
+			}
+			if (i >= end - p_body_size) {
+				CHECK(error == ERR_FILE_CORRUPT);
+				CHECK(message.contains("checksum"));
+			}
+		}
+		bytes[i] = old_byte;
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] Our pages cut at any place or with any byte changed") {
+	ErrorDetector detector;
+	for (int i = 0; i < 3; i++) {
+		INFO(i);
+		const ParquetColumn column = ParquetFormat::make_column("column", get_own_page_values(i).type);
+		check_cut_part(own_pages, column, own_page_parts[i]);
+		check_changed_part(own_pages, sizeof(own_pages), column, own_page_parts[i], own_page_body_sizes[i]);
+	}
+	for (int i = 0; i < 6; i++) {
+		INFO(i);
+		const ParquetColumn column = ParquetFormat::make_column("column", get_own_kind_values(i).type);
+		check_cut_part(own_kinds, column, own_kind_parts[i]);
+		check_changed_part(own_kinds, sizeof(own_kinds), column, own_kind_parts[i]);
+	}
+	for (const ParquetOptions::CompressionKind compression : { ParquetOptions::COMPRESSION_ZSTD, ParquetOptions::COMPRESSION_GZIP }) {
+		INFO(int(compression));
+		EncodedPart encoded;
+		REQUIRE(encode_part(get_own_kind_values(2), compression, encoded) == OK);
+		const ParquetColumn column = ParquetFormat::make_column("column", Variant::STRING);
+		check_cut_part(encoded.file.ptr(), column, encoded.part);
+		check_changed_part(encoded.file.ptr(), encoded.file.size(), column, encoded.part);
+	}
+	CHECK_FALSE(detector.has_error);
+}
+
+// These pages have no checksum, so every wrong byte reaches the decoder.
+TEST_CASE("[Parquet][Encoding] Pages of another program cut at any place or with any byte changed") {
+	ErrorDetector detector;
+	for (const ForeignFile &foreign : foreign_files) {
+		for (int i = 0; i < 5; i++) {
+			INFO(foreign.name, " ", i);
+			check_cut_part(foreign.bytes, get_foreign_column(i), get_foreign_part(foreign, i));
+			check_changed_part(foreign.bytes, foreign.size, get_foreign_column(i), get_foreign_part(foreign, i));
+		}
+	}
+	const ParquetColumn column = ParquetFormat::make_column("n", Variant::INT);
+	check_cut_part(foreign_fallback, column, get_fallback_part());
+	check_changed_part(foreign_fallback, sizeof(foreign_fallback), column, get_fallback_part());
+	CHECK_FALSE(detector.has_error);
+}
+
+// A page made by hand, without a checksum.
+struct PageRecipe {
+	// 0 = data, 1 = index, 2 = dictionary, 3 = data V2.
+	int type = 0;
+	// INT32_MIN = the size of the body.
+	int32_t unpacked_size = INT32_MIN;
+	int32_t packed_size = INT32_MIN;
+	int32_t value_count = 2;
+	int encoding = 0;
+	int level_encoding = 3;
+	int statistics_size = 0;
+	// Only V2. `is_packed`: -1 = the header does not say it.
+	int missing_count = 0;
+	int levels_size = 0;
+	int repeated_size = 0;
+	int is_packed = -1;
+	PackedByteArray body;
+
+	PageRecipe(int p_type, int p_encoding, const PackedByteArray &p_body) :
+			type(p_type), encoding(p_encoding), body(p_body) {}
+};
+
+static void append_page(const PageRecipe &p_page, LocalVector<uint8_t> &r_bytes) {
+	const int32_t size = int32_t(p_page.body.size());
+	ParquetThriftWriter writer(r_bytes);
+	writer.write_i32(1, p_page.type);
+	writer.write_i32(2, p_page.unpacked_size == INT32_MIN ? size : p_page.unpacked_size);
+	writer.write_i32(3, p_page.packed_size == INT32_MIN ? size : p_page.packed_size);
+	if (p_page.type == 0) {
+		writer.begin_struct(5);
+		writer.write_i32(1, p_page.value_count);
+		writer.write_i32(2, p_page.encoding);
+		writer.write_i32(3, p_page.level_encoding);
+		writer.write_i32(4, 3);
+		if (p_page.statistics_size > 0) {
+			writer.begin_struct(5);
+			writer.write_text(1, String("x").repeat(p_page.statistics_size).utf8());
+			writer.end_struct();
+		}
+		writer.end_struct();
+	} else if (p_page.type == 1) {
+		writer.begin_struct(6);
+		writer.end_struct();
+	} else if (p_page.type == 2) {
+		writer.begin_struct(7);
+		writer.write_i32(1, p_page.value_count);
+		writer.write_i32(2, p_page.encoding);
+		writer.end_struct();
+	} else if (p_page.type == 3) {
+		writer.begin_struct(8);
+		writer.write_i32(1, p_page.value_count);
+		writer.write_i32(2, p_page.missing_count);
+		writer.write_i32(3, p_page.value_count);
+		writer.write_i32(4, p_page.encoding);
+		writer.write_i32(5, p_page.levels_size);
+		writer.write_i32(6, p_page.repeated_size);
+		if (p_page.is_packed >= 0) {
+			writer.write_bool(7, p_page.is_packed == 1);
+		}
+		writer.end_struct();
+	}
+	writer.end_struct();
+	for (const uint8_t byte : p_page.body) {
+		r_bytes.push_back(byte);
+	}
+}
+
+struct HandReader {
+	ParquetColumn column = ParquetFormat::make_column("column", Variant::INT);
+	ParquetOptions::CompressionKind compression = ParquetOptions::COMPRESSION_NONE;
+	int64_t value_count = 2;
+	Error error = OK;
+	ParquetColumnValues values;
+
+	// The message, empty if it worked. The footer names no dictionary.
+	String read(std::initializer_list<PageRecipe> p_pages) {
+		LocalVector<uint8_t> bytes = LocalVector<uint8_t>({ 'P', 'A', 'R', '1' });
+		for (const PageRecipe &page : p_pages) {
+			append_page(page, bytes);
+		}
+		LocalVector<int64_t> counts;
+		String message;
+		ErrorDetector detector;
+		error = read_column(open_bytes(bytes.ptr(), bytes.size()), column, make_part(4, 0, int64_t(bytes.size()) - 4, value_count, compression), values, counts, message);
+		CHECK_FALSE(detector.has_error);
+		CHECK((error == OK) == message.is_empty());
+		return message;
+	}
+	bool has(std::initializer_list<Variant> p_values) const {
+		return error == OK && find_difference(values, make_values(values.type, p_values)) == -1;
+	}
+};
+
+static PackedByteArray join_bytes(const PackedByteArray &p_first, const PackedByteArray &p_second) {
+	PackedByteArray bytes = p_first;
+	bytes.append_array(p_second);
+	return bytes;
+}
+
+static PackedByteArray make_ints(std::initializer_list<int64_t> p_numbers) {
+	PackedByteArray bytes;
+	for (const int64_t number : p_numbers) {
+		uint8_t number_bytes[8];
+		encode_uint64(uint64_t(number), number_bytes);
+		for (const uint8_t byte : number_bytes) {
+			bytes.push_back(byte);
+		}
+	}
+	return bytes;
+}
+
+// The marks of two records that are both there, then `p_values`.
+static PackedByteArray make_body(const PackedByteArray &p_values) {
+	return join_bytes(PackedByteArray({ 2, 0, 0, 0, 0x03, 0x03 }), p_values);
+}
+
+static PackedByteArray pack_bytes(const PackedByteArray &p_bytes, Compression::Mode p_mode) {
+	PackedByteArray packed;
+	packed.resize_initialized(Compression::get_max_compressed_buffer_size(p_bytes.size(), p_mode));
+	const int64_t size = Compression::compress(packed.ptrw(), p_bytes.ptr(), p_bytes.size(), p_mode);
+	REQUIRE(size > 0);
+	packed.resize_initialized(size);
+	return packed;
+}
+
+TEST_CASE("[Parquet][Encoding] Wrong sizes and counts in the header of a page") {
+	HandReader reader;
+	const PageRecipe good(0, 0, make_body(make_ints({ 3, 7 })));
+	CHECK(reader.read({ good }) == "");
+	CHECK(reader.has({ 3, 7 }));
+
+	PageRecipe page = good;
+	page.unpacked_size = 64 * 1024 * 1024 + 1;
+	CHECK(reader.read({ page }) == "the page at 4 takes more than 64 MiB");
+	CHECK(reader.error == ERR_OUT_OF_MEMORY);
+	page.unpacked_size = -1;
+	CHECK(reader.read({ page }) == "the page at 4 has a negative size");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	page.unpacked_size = 21;
+	CHECK(reader.read({ page }) == "the page at 4 has two different sizes, but is not packed");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	page.unpacked_size = 1000;
+	page.packed_size = 1000;
+	CHECK(reader.read({ page }) == "the page at 4 is longer than the column");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	page = good;
+	page.packed_size = -1;
+	CHECK(reader.read({ page }) == "the page at 4 has a negative size");
+	page.packed_size = 65 * 1024 * 1024 + 1;
+	CHECK(reader.read({ page }) == "the page at 4 takes more than 64 MiB");
+	CHECK(reader.error == ERR_OUT_OF_MEMORY);
+
+	// A run of a few bytes could claim all of them.
+	page = good;
+	page.value_count = 2000000000;
+	reader.value_count = 2000000000;
+	CHECK(reader.read({ page }) == "the page at 4 takes more than 64 MiB");
+	CHECK(reader.error == ERR_OUT_OF_MEMORY);
+	reader.value_count = 2;
+	page.value_count = -1;
+	CHECK(reader.read({ page }) == "the page at 4 has a negative number of values");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	PageRecipe dictionary(2, 0, make_ints({ 3, 7 }));
+	dictionary.value_count = 2000000000;
+	CHECK(reader.read({ dictionary, good }) == "the page at 4 takes more than 64 MiB");
+	CHECK(reader.error == ERR_OUT_OF_MEMORY);
+
+	reader.value_count = 1;
+	CHECK(reader.read({ good }) == "the page at 4 has more records than the group");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	reader.value_count = 3;
+	CHECK(reader.read({ good }) == "the pages have 2 records, the group has 3");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	reader.value_count = 2;
+
+	// Other programs store long texts in the header.
+	page = good;
+	page.statistics_size = 10000;
+	CHECK(reader.read({ page }) == "");
+	CHECK(reader.has({ 3, 7 }));
+	page.statistics_size = 2 * 1024 * 1024;
+	CHECK(reader.read({ page }).begins_with("the page at 4 has a broken header"));
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[Parquet][Encoding] Pages without values are passed over") {
+	HandReader reader;
+	const PageRecipe good(0, 0, make_body(make_ints({ 3, 7 })));
+	const PageRecipe index(1, 0, PackedByteArray({ 1, 2, 3 }));
+	const PageRecipe unknown(9, 0, PackedByteArray({ 1, 2, 3 }));
+	PageRecipe empty(0, 0, PackedByteArray());
+	empty.value_count = 0;
+	CHECK(reader.read({ index, unknown, empty, good, index }) == "");
+	CHECK(reader.has({ 3, 7 }));
+
+	// Bytes behind the values are no error.
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(make_ints({ 3, 7, 9 }))) }) == "");
+	CHECK(reader.has({ 3, 7 }));
+}
+
+TEST_CASE("[Parquet][Encoding] Dictionaries: valid and broken") {
+	HandReader reader;
+	const PageRecipe dictionary(2, 0, make_ints({ 3, 7 }));
+	const auto make_page = [](const PackedByteArray &p_numbers) {
+		return PageRecipe(0, 8, make_body(p_numbers));
+	};
+	const PageRecipe good = make_page(PackedByteArray({ 1, 0x03, 0x02 }));
+	CHECK(reader.read({ dictionary, good }) == "");
+	CHECK(reader.has({ 3, 7 }));
+	// The old number of the same encoding, in both kinds of pages.
+	CHECK(reader.read({ PageRecipe(2, 2, make_ints({ 3, 7 })), PageRecipe(0, 2, good.body) }) == "");
+	CHECK(reader.has({ 3, 7 }));
+	CHECK(reader.read({ dictionary, make_page(PackedByteArray({ 32, 0x04, 1, 0, 0, 0 })) }) == "");
+	CHECK(reader.has({ 7, 7 }));
+	// One single value needs no bits.
+	PageRecipe single(2, 0, make_ints({ 5 }));
+	single.value_count = 1;
+	CHECK(reader.read({ single, make_page(PackedByteArray({ 0, 0x04 })) }) == "");
+	CHECK(reader.has({ 5, 5 }));
+	// Without a value even the width is missing.
+	CHECK(reader.read({ dictionary, PageRecipe(0, 8, PackedByteArray({ 2, 0, 0, 0, 0x04, 0x00 })) }) == "");
+	CHECK(reader.has({ Variant(), Variant() }));
+
+	const PackedByteArray wrong_numbers[] = {
+		PackedByteArray({ 2, 0x03, 0x0C, 0x00 }), // 0 and 3, packed.
+		PackedByteArray({ 2, 0x04, 0x02 }), // A run of 2.
+		PackedByteArray({ 32, 0x04, 0xFF, 0xFF, 0xFF, 0xFF }),
+		PackedByteArray({ 1, 0x00, 0x00, 0x00 }), // A run of length 0.
+		PackedByteArray({ 1, 0x01, 0x01, 0x01 }), // No groups.
+		PackedByteArray({ 1, 0x02, 0x00 }), // Only one number.
+		PackedByteArray({ 1 }),
+	};
+	for (const PackedByteArray &numbers : wrong_numbers) {
+		CHECK(reader.read({ dictionary, make_page(numbers) }).ends_with(" has a wrong number for a value of its dictionary"));
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+	}
+	CHECK(reader.read({ dictionary, make_page(PackedByteArray({ 33, 0x04, 0, 0, 0, 0, 0 })) }).ends_with(" has numbers of more than 32 bits"));
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	CHECK(reader.read({ dictionary, make_page(PackedByteArray()) }).ends_with(" has too few bytes for its values"));
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+
+	CHECK(reader.read({ good }) == "the page at 4 needs a dictionary, but there is none");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	reader.value_count = 4;
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(make_ints({ 3, 7 }))), dictionary, good }).ends_with(" is a dictionary behind other pages"));
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	reader.value_count = 2;
+	CHECK(reader.read({ PageRecipe(2, 0, make_ints({ 3 })), good }) == "the page at 4 has too few bytes for its values");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[Parquet][Encoding] Broken marks for missing values and broken texts") {
+	HandReader reader;
+	const PackedByteArray wrong_marks[] = {
+		PackedByteArray({ 2, 0, 0, 0, 0x04, 0x02 }), // A level of 2.
+		PackedByteArray({ 2, 0, 0, 0, 0x02, 0x01 }), // One mark for two records.
+		PackedByteArray({ 0, 0, 0, 0 }),
+		PackedByteArray({ 0xFF, 0xFF, 0xFF, 0xFF, 0x03, 0x03 }),
+		PackedByteArray({ 2, 0 }),
+	};
+	for (const PackedByteArray &marks : wrong_marks) {
+		CHECK(reader.read({ PageRecipe(0, 0, marks) }) == "the page at 4 has wrong marks for missing values");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+	}
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(make_ints({ 3 }))) }) == "the page at 4 has too few bytes for its values");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+
+	reader.column = ParquetFormat::make_column("column", Variant::STRING);
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(PackedByteArray({ 1, 0, 0, 0, 'a', 0, 0, 0, 0 }))) }) == "");
+	CHECK(reader.has({ "a", "" }));
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(PackedByteArray({ 1, 0, 0, 0, 0xFF, 0, 0, 0, 0 }))) }) == "the page at 4 has a text that is not valid UTF-8");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(PackedByteArray({ 1, 0, 0, 0, 0, 0, 0, 0, 0 }))) }) == "the page at 4 has a text that is not valid UTF-8");
+	CHECK(reader.read({ PageRecipe(0, 0, make_body(PackedByteArray({ 1, 0, 0, 0, 'a', 0xFF, 0xFF, 0xFF, 0xFF }))) }) == "the page at 4 has too few bytes for its values");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[Parquet][Encoding] An encoding that is not read is named") {
+	HandReader reader;
+	const PackedByteArray body = make_body(make_ints({ 3, 7 }));
+	CHECK(reader.read({ PageRecipe(0, 5, body) }) == "uses the encoding DELTA_BINARY_PACKED");
+	CHECK(reader.error == ERR_UNAVAILABLE);
+	CHECK(reader.read({ PageRecipe(0, 99, body) }) == "uses the encoding 99");
+	CHECK(reader.error == ERR_UNAVAILABLE);
+	CHECK(reader.read({ PageRecipe(2, 8, body) }) == "uses the encoding RLE_DICTIONARY");
+	CHECK(reader.error == ERR_UNAVAILABLE);
+
+	// The marks do not matter in a column that needs every value.
+	PageRecipe page(0, 0, body);
+	page.level_encoding = 4;
+	CHECK(reader.read({ page }) == "uses the encoding BIT_PACKED");
+	CHECK(reader.error == ERR_UNAVAILABLE);
+	reader.column = ParquetFormat::make_column("column", Variant::INT, false);
+	page.body = make_ints({ 3, 7 });
+	CHECK(reader.read({ page }) == "");
+	CHECK(reader.has({ 3, 7 }));
+
+	reader.column = ParquetFormat::make_column("column", Variant::BOOL);
+	CHECK(reader.read({ PageRecipe(0, 3, body) }) == "uses the encoding RLE");
+	CHECK(reader.error == ERR_UNAVAILABLE);
+}
+
+TEST_CASE("[Parquet][Encoding] Pages of version 2") {
+	HandReader reader;
+	reader.compression = ParquetOptions::COMPRESSION_ZSTD;
+	const PackedByteArray marks = { 0x03, 0x02 }; // Only the second record is there.
+	PageRecipe good(3, 0, join_bytes(marks, pack_bytes(make_ints({ 7 }), Compression::MODE_ZSTD)));
+	good.unpacked_size = 10;
+	good.missing_count = 1;
+	good.levels_size = 2;
+	// The header may leave out that the values are packed.
+	for (const int is_packed : { -1, 1 }) {
+		PageRecipe page = good;
+		page.is_packed = is_packed;
+		CHECK(reader.read({ page }) == "");
+		CHECK(reader.has({ Variant(), 7 }));
+	}
+	PageRecipe page = good;
+	page.is_packed = 0;
+	page.unpacked_size = INT32_MIN;
+	page.body = join_bytes(marks, make_ints({ 7 }));
+	CHECK(reader.read({ page }) == "");
+	CHECK(reader.has({ Variant(), 7 }));
+
+	// Nothing is left to unpack.
+	page = PageRecipe(3, 0, PackedByteArray({ 0x04, 0x00 }));
+	page.missing_count = 2;
+	page.levels_size = 2;
+	CHECK(reader.read({ page }) == "");
+	CHECK(reader.has({ Variant(), Variant() }));
+
+	for (const int missing_count : { -1, 0, 2, 3 }) {
+		page = good;
+		page.missing_count = missing_count;
+		CHECK(reader.read({ page }) == "the page at 4 has a wrong number of missing values");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+	}
+	for (const int levels_size : { -1, 11, 1000 }) {
+		page = good;
+		page.levels_size = levels_size;
+		CHECK(reader.read({ page }) == "the page at 4 has levels of a wrong size");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+	}
+	page = good;
+	page.repeated_size = 1;
+	CHECK(reader.read({ page }) == "the page at 4 has levels of a wrong size");
+	CHECK(reader.error == ERR_FILE_CORRUPT);
+}
+
+TEST_CASE("[Parquet][Encoding] Packed bytes that are broken or have another size") {
+	const PackedByteArray body = make_body(make_ints({ 3, 7 }));
+	for (const bool is_gzip : { false, true }) {
+		INFO(is_gzip);
+		HandReader reader;
+		reader.compression = is_gzip ? ParquetOptions::COMPRESSION_GZIP : ParquetOptions::COMPRESSION_ZSTD;
+		PageRecipe good(0, 0, pack_bytes(body, is_gzip ? Compression::MODE_GZIP : Compression::MODE_ZSTD));
+		good.unpacked_size = int32_t(body.size());
+		CHECK(reader.read({ good }) == "");
+		CHECK(reader.has({ 3, 7 }));
+
+		for (const int change : { -1, 1 }) {
+			PageRecipe page = good;
+			page.unpacked_size += change;
+			CHECK(reader.read({ page }) == "the page at 4 cannot be unpacked");
+			CHECK(reader.error == ERR_FILE_CORRUPT);
+		}
+		PageRecipe page = good;
+		page.body.set(0, 0);
+		CHECK(reader.read({ page }) == "the page at 4 cannot be unpacked");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+		page = good;
+		page.body.resize_initialized(page.body.size() - 1);
+		CHECK(reader.read({ page }) == "the page at 4 cannot be unpacked");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+		page.body.clear();
+		CHECK(reader.read({ page }) == "the page at 4 cannot be unpacked");
+		CHECK(reader.error == ERR_FILE_CORRUPT);
+	}
+}
+
+TEST_CASE("[Parquet][Encoding] What cannot be written is refused and appends nothing") {
+	ErrorDetector detector;
+	const ParquetColumn column = ParquetFormat::make_column("column", Variant::INT);
+	const ParquetColumnValues numbers = make_values(Variant::INT, { 3, Variant() });
+	LocalVector<uint8_t> bytes;
+	ParquetColumnPart part;
+	int64_t unpacked_size = 0;
+	int64_t wrong_record = 0;
+	String message;
+	CHECK(ParquetPages::encode_column(column, numbers, ParquetOptions::COMPRESSION_NONE, 3, bytes, part, unpacked_size, wrong_record, message) == ERR_INVALID_PARAMETER);
+	CHECK(ParquetPages::encode_column(column, numbers, ParquetOptions::CompressionKind(3), 4, bytes, part, unpacked_size, wrong_record, message) == ERR_INVALID_PARAMETER);
+	CHECK(ParquetPages::encode_column(column, make_values(Variant::FLOAT, { 3.0 }), ParquetOptions::COMPRESSION_NONE, 4, bytes, part, unpacked_size, wrong_record, message) == ERR_INVALID_PARAMETER);
+	CHECK(message == "the values do not have the type of the column");
+	CHECK(ParquetPages::encode_column(ParquetColumn(), ParquetColumnValues(), ParquetOptions::COMPRESSION_NONE, 4, bytes, part, unpacked_size, wrong_record, message) == ERR_INVALID_PARAMETER);
+	CHECK(bytes.is_empty());
+
+	EncodedPart encoded;
+	CHECK(encode_part(numbers, ParquetOptions::COMPRESSION_NONE, encoded, false) == ERR_INVALID_DATA);
+	CHECK(encoded.wrong_record == 1);
+	CHECK(encoded.message == "the value is missing, but the column needs one in every record");
+	CHECK(encoded.file.size() == 4);
+
+	// Half of a character that needs two in UTF-16.
+	String text = "ab";
+	text.ptrw()[1] = 0xD800;
+	CHECK(encode_part(make_values(Variant::STRING, { "a", Variant(), text }), ParquetOptions::COMPRESSION_NONE, encoded) == ERR_INVALID_DATA);
+	CHECK(encoded.wrong_record == 2);
+	CHECK(encoded.message == "the text has a character that cannot be stored");
+	CHECK(encoded.file.size() == 4);
+
+	// Nothing is written that is refused when reading: 64 MiB with its length, then with the marks of the page.
+	PackedByteArray large;
+	large.resize_initialized(64 * 1024 * 1024 - 3);
+	CHECK(encode_part(make_values(Variant::PACKED_BYTE_ARRAY, { PackedByteArray({ 1 }), large }), ParquetOptions::COMPRESSION_NONE, encoded) == ERR_OUT_OF_MEMORY);
+	CHECK(encoded.wrong_record == 1);
+	CHECK(encoded.message == "the value has 67108861 bytes, at most 64 MiB are allowed");
+	CHECK(encoded.file.size() == 4);
+	large.resize_initialized(64 * 1024 * 1024 - 4);
+	CHECK(encode_part(make_values(Variant::PACKED_BYTE_ARRAY, { PackedByteArray({ 1 }), large }), ParquetOptions::COMPRESSION_NONE, encoded) == ERR_OUT_OF_MEMORY);
+	CHECK(encoded.wrong_record == 1);
+	CHECK(encoded.message == "a page would take 67108870 bytes, at most 64 MiB are allowed");
+	CHECK(encoded.file.size() == 4);
+	CHECK(encoded.part.packed_size == 0);
+	CHECK(encoded.unpacked_size == 0);
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[Parquet][Encoding] The list of values takes only its type") {
+	ParquetColumnValues values;
+	values.reset(Variant::INT);
+	CHECK(values.append(3) == OK);
+	CHECK(values.append(Variant()) == OK);
+	CHECK(values.append(1.5) == ERR_INVALID_DATA);
+	CHECK(values.append("3") == ERR_INVALID_DATA);
+	CHECK(values.append(true) == ERR_INVALID_DATA);
+	CHECK(values.size() == 2);
+	CHECK(values.get_value(0) == Variant(3));
+	CHECK(values.get_value(1).get_type() == Variant::NIL);
+
+	values.reset(Variant::FLOAT);
+	CHECK(values.size() == 0);
+	CHECK(values.append(3) == OK);
+	CHECK(values.get_value(0).get_type() == Variant::FLOAT);
+	CHECK(values.append("3") == ERR_INVALID_DATA);
+	values.reset(Variant::BOOL);
+	CHECK(values.append(1) == ERR_INVALID_DATA);
+	values.reset(Variant::STRING);
+	CHECK(values.append(StringName("sword")) == OK);
+	CHECK(values.get_value(0).get_type() == Variant::STRING);
+	CHECK(values.append(1) == ERR_INVALID_DATA);
+	values.reset(Variant::PACKED_BYTE_ARRAY);
+	CHECK(values.append("sword") == ERR_INVALID_DATA);
+	values.reset(Variant::NIL);
+	CHECK(values.append(Variant()) == ERR_INVALID_DATA);
+
+	values.reset(Variant::STRING, 3);
+	CHECK(values.size() == 3);
+	CHECK(values.get_value(2).get_type() == Variant::NIL);
+}
+
+TEST_CASE("[Parquet][Encoding] A reader without a file, a column or a page") {
+	ParquetPageReader reader;
+	ParquetColumnValues page;
+	String message;
+	const ParquetColumn column = ParquetFormat::make_column("column", Variant::INT);
+	const Ref<FileAccess> file = open_bytes(own_pages, sizeof(own_pages));
+	CHECK(reader.open(Ref<FileAccess>(), column, own_page_parts[1], message) == ERR_INVALID_PARAMETER);
+	CHECK(reader.open(file, ParquetColumn(), own_page_parts[1], message) == ERR_INVALID_PARAMETER);
+	CHECK(reader.read_page(page, message) == ERR_UNCONFIGURED);
+	CHECK(reader.get_record_count() == 0);
+
+	ParquetColumnPart part = own_page_parts[1];
+	part.compression = 3;
+	CHECK(reader.open(file, column, part, message) == ERR_INVALID_PARAMETER);
+	part = own_page_parts[1];
+	part.values_offset = -1;
+	CHECK(reader.open(file, column, part, message) == ERR_FILE_CORRUPT);
+	part = own_page_parts[1];
+	part.packed_size = INT64_MAX;
+	CHECK(reader.open(file, column, part, message) == ERR_FILE_CORRUPT);
+	CHECK(message == "the values are outside the file");
+
+	REQUIRE(reader.open(file, column, own_page_parts[1], message) == OK);
+	CHECK(reader.read_page(page, message) == ERR_UNCONFIGURED);
+	CHECK(reader.next_page(message) == OK);
+	CHECK(reader.read_page(page, message) == OK);
+	CHECK(reader.next_page(message) == ERR_FILE_EOF);
+	CHECK(reader.read_page(page, message) == ERR_UNCONFIGURED);
+
+	// A group without records has no page.
+	REQUIRE(reader.open(file, column, ParquetColumnPart(), message) == OK);
+	CHECK(reader.next_page(message) == ERR_FILE_EOF);
 }
 
 } // namespace TestParquet
