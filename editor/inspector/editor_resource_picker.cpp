@@ -447,7 +447,7 @@ void EditorResourcePicker::_new_file_selected(const String &p_path) {
 	// TextFile.save() writes plain text files too (they have no resource saver).
 	const Error err = Ref<TextFile>(new_file)->save(p_path);
 	if (err != OK) {
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't save the new file \"%s\": %s."), p_path, error_names[get_shown_file_error(err)]), EditorToaster::SEVERITY_ERROR);
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't save the new file \"%s\": %s."), p_path, error_names[get_shown_resource_error(err, p_path)]), EditorToaster::SEVERITY_ERROR);
 		return;
 	}
 	new_file->set_path(p_path, true);

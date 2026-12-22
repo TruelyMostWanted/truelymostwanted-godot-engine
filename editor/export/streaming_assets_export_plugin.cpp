@@ -397,7 +397,7 @@ void StreamingAssetsExportPlugin::_build_pack() {
 	PCKPackageExporter::notify_export_end();
 
 	if (err != OK) {
-		_add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not build the streaming pack \"%s\" (error %d). See the output for details."), pack_path, int(get_shown_file_error(err))));
+		_add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not build the streaming pack \"%s\" (error %d). See the output for details."), pack_path, int(get_shown_pack_error(err))));
 		return;
 	}
 	const int64_t size = FileAccess::get_size(pack_path);

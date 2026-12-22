@@ -1721,8 +1721,7 @@ static String _resource_get_class(Ref<Resource> p_resource) {
 Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
 	Error err;
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	const bool has_cause = err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE;
-	ERR_FAIL_COND_V_MSG(err, has_cause ? pick_specific_error(err, ERR_CANT_OPEN) : ERR_CANT_OPEN, "Cannot save file '" + p_path + "'.");
+	ERR_FAIL_COND_V_MSG(err, pick_file_error(err, ERR_CANT_OPEN), "Cannot save file '" + p_path + "'.");
 	Ref<FileAccess> _fref(f);
 
 	return save_to_file(f, p_path, p_resource, p_flags);
@@ -2119,12 +2118,7 @@ Error ResourceFormatSaverTextInstance::save_to_file(const Ref<FileAccess> &p_fil
 		}
 	}
 
-	f->flush(); // A full disk shows only now.
-	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return f->get_error() == ERR_FILE_DISK_FULL ? pick_specific_error(ERR_FILE_DISK_FULL, ERR_CANT_CREATE) : ERR_CANT_CREATE;
-	}
-
-	return OK;
+	return f->get_write_error(ERR_CANT_CREATE);
 }
 
 Error ResourceLoaderText::set_uid(Ref<FileAccess> p_f, ResourceUID::ID p_uid) {

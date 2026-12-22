@@ -301,7 +301,7 @@ void OpenXRActionMapEditor::_load_action_map(const String &p_path, bool p_create
 	if (da->file_exists(p_path)) {
 		action_map = ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_REUSE, &err);
 		if (err != OK) {
-			EditorNode::get_singleton()->show_warning(vformat(TTR("Error loading %s: %s."), edited_path, TTR(error_names[get_shown_resource_error(err, p_path)])));
+			EditorNode::get_singleton()->show_warning(vformat(TTR("Error loading %s: %s."), edited_path, TTR(error_names[get_shown_load_error(err, p_path)])));
 
 			edited_path = "";
 			header_label->set_text("");

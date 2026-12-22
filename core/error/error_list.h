@@ -43,6 +43,7 @@
  * - Have a description added to error_names in core/error/error_list.cpp
  *   (specific errors: to specific_errors)
  * - Are bound with BIND_CORE_ENUM_CONSTANT() in core/core_constants.cpp
+ * - Are known to GD.ErrorBase() in modules/mono/glue/GodotSharp/GodotSharp/Core/GD.cs, which names the last general error
  * - Have a matching Android version in platform/android/java/lib/src/main/java/org/godotengine/godot/error/Error.kt
  */
 
@@ -152,3 +153,5 @@ void set_specific_errors_enabled(bool p_enabled);
 bool is_specific_errors_enabled();
 // Returns `p_specific` while specific errors are on, else `p_before`.
 Error pick_specific_error(Error p_specific, Error p_before);
+// Returns `p_error` while specific errors are on and it names the cause of a failed open or write, else `p_before`.
+Error pick_file_error(Error p_error, Error p_before);

@@ -388,23 +388,6 @@ bool SaveRequest::_end_task_locked(Error p_error, const String &p_message, bool 
 	return true;
 }
 
-// Error of a failed replace: `p_before` if it names a cause, else the cause that opening the target names, as in
-// ResourceSaver.save().
-static Error get_replace_failure(const String &p_target, Error p_before) {
-	if (!is_specific_errors_enabled() || (p_before != ERR_FILE_CANT_WRITE && p_before != FAILED)) {
-		return p_before;
-	}
-	if (!FileAccess::exists(p_target) && !DirAccess::dir_exists_absolute(p_target)) {
-		return p_before; // On Android, READ_WRITE can create a missing file.
-	}
-	Error open_error = OK;
-	FileAccess::open(p_target, FileAccess::READ_WRITE, &open_error); // Does not empty the file.
-	if (open_error == ERR_FILE_IS_DIRECTORY || open_error == ERR_FILE_NO_PERMISSION || open_error == ERR_FILE_ALREADY_IN_USE) {
-		return open_error;
-	}
-	return p_before;
-}
-
 void SaveRequest::_run_task(void *p_userdata) {
 	SaveRequest *request = static_cast<SaveRequest *>(p_userdata);
 	Error err = OK;
@@ -451,7 +434,7 @@ void SaveRequest::_run_task(void *p_userdata) {
 		Ref<DirAccess> da = DirAccess::create_for_path(request->path);
 		err = da.is_valid() ? da->replace_file(request->temp_path, request->path) : ERR_CANT_CREATE;
 		if (err != OK) {
-			err = get_replace_failure(request->path, err);
+			err = FileAccess::get_replace_error(request->path, err);
 			temp_kept = true;
 			message = vformat("Cannot replace '%s'. The saved data is kept in '%s'.", request->path, request->temp_path);
 		}

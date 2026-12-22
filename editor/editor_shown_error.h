@@ -38,9 +38,13 @@ class String;
 // without them. Only for the text shown to the user, code goes on with the exact error. Without specific errors, and for
 // every error that is not listed here, the error itself.
 
-// From `ResourceSaver::save()` or `ResourceLoader::load()` of `p_path`.
+// From `ResourceSaver::save()` to `p_path`.
 Error get_shown_resource_error(Error p_error, const String &p_path);
-// From a function that opens, copies or packs files itself.
+// From `ResourceLoader::load()` of `p_path`.
+Error get_shown_load_error(Error p_error, const String &p_path);
+// From a function that builds a pack.
+Error get_shown_pack_error(Error p_error);
+// From a function that writes or copies files itself.
 Error get_shown_file_error(Error p_error);
 // From `TCPServer::listen()`.
 Error get_shown_port_error(Error p_error);

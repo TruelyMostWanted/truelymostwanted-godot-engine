@@ -30,25 +30,114 @@
 
 #include "editor_shown_error.h"
 
-#include "core/string/ustring.h"
+#include "core/io/file_access.h"
+#include "core/object/class_db.h"
+
+// Error of an open for writing that the function passed on.
+static Error get_write_open_error(Error p_error) {
+#ifdef WINDOWS_ENABLED
+	if (p_error == ERR_FILE_NO_PERMISSION && FileAccess::is_backup_save_enabled()) {
+		return FAILED; // The temporary file of the safe save could not be created.
+	}
+#endif
+	return ERR_FILE_CANT_OPEN;
+}
+
+// Error of a failed open in the saver of the extension. Many savers gave the same one for every cause.
+static Error get_saver_open_error(Error p_error, const String &p_extension) {
+	if (p_extension == "tres" || p_extension == "tscn") {
+		return ERR_CANT_OPEN;
+	}
+	if (p_extension == "wav" || p_extension == "exr") {
+		return ERR_FILE_CANT_WRITE;
+	}
+	if (p_extension == "dds") {
+		return ERR_CANT_CREATE;
+	}
+	if (p_extension == "gltf" || p_extension == "glb") {
+		return FAILED;
+	}
+	if (p_extension == "crt" || p_extension == "key" || p_extension == "pub") {
+		return ERR_FILE_CANT_OPEN;
+	}
+	if (p_extension == "gdtable" && p_error != ERR_FILE_NO_PERMISSION) {
+		return ERR_FILE_CANT_WRITE; // Writes a temporary file, then the rename fails.
+	}
+	return get_write_open_error(p_error);
+}
+
+static Error get_saver_write_error(const String &p_extension) {
+	static const char *cant_write[] = { "gdtable", "srt", "vtt", "ttml", "dfxp", "ass", "ssa", "sbv" };
+	for (const char *extension : cant_write) {
+		if (p_extension == extension) {
+			return ERR_FILE_CANT_WRITE;
+		}
+	}
+	return p_extension == "jpg" || p_extension == "jpeg" ? FAILED : ERR_CANT_CREATE;
+}
+
+static bool is_binary_resource(const String &p_extension) {
+	List<String> extensions;
+	ClassDB::get_resource_base_extensions(&extensions);
+	return extensions.find(p_extension) != nullptr;
+}
 
 Error get_shown_resource_error(Error p_error, const String &p_path) {
 	if (!is_specific_errors_enabled()) {
 		return p_error; // A read-only path prefix returns ERR_FILE_NO_PERMISSION without them, too.
 	}
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "pck") {
+		return get_shown_pack_error(p_error);
+	}
 	switch (p_error) {
 		case ERR_FILE_IS_DIRECTORY:
 		case ERR_FILE_NO_PERMISSION:
 		case ERR_FILE_ALREADY_IN_USE: {
-			// The text format turns a failed open into ERR_CANT_OPEN, the other formats pass it on.
-			const String extension = p_path.get_extension().to_lower();
+			return get_saver_open_error(p_error, extension);
+		}
+		case ERR_FILE_DISK_FULL: {
+			return get_saver_write_error(extension);
+		}
+		default: {
+			return p_error;
+		}
+	}
+}
+
+Error get_shown_load_error(Error p_error, const String &p_path) {
+	if (!is_specific_errors_enabled()) {
+		return p_error;
+	}
+	const String extension = p_path.get_extension().to_lower();
+	switch (p_error) {
+		case ERR_FILE_IS_DIRECTORY:
+		case ERR_FILE_NO_PERMISSION:
+		case ERR_FILE_ALREADY_IN_USE: {
 			return extension == "tres" || extension == "tscn" ? ERR_CANT_OPEN : ERR_FILE_CANT_OPEN;
 		}
+		case ERR_TOO_NEW: {
+			return is_binary_resource(extension) ? ERR_FILE_EOF : ERR_FILE_UNRECOGNIZED;
+		}
+		default: {
+			return p_error;
+		}
+	}
+}
+
+Error get_shown_pack_error(Error p_error) {
+	if (!is_specific_errors_enabled()) {
+		return p_error;
+	}
+	switch (p_error) {
+		case ERR_FILE_IS_DIRECTORY:
+		case ERR_FILE_NO_PERMISSION:
+		case ERR_FILE_ALREADY_IN_USE:
 		case ERR_FILE_DISK_FULL: {
 			return ERR_CANT_CREATE;
 		}
 		case ERR_TOO_NEW: {
-			return ERR_FILE_UNRECOGNIZED;
+			return ERR_FILE_UNRECOGNIZED; // The base pack.
 		}
 		default: {
 			return p_error;
@@ -64,13 +153,10 @@ Error get_shown_file_error(Error p_error) {
 		case ERR_FILE_IS_DIRECTORY:
 		case ERR_FILE_NO_PERMISSION:
 		case ERR_FILE_ALREADY_IN_USE: {
-			return ERR_FILE_CANT_OPEN;
+			return get_write_open_error(p_error);
 		}
 		case ERR_FILE_DISK_FULL: {
 			return ERR_FILE_CANT_WRITE;
-		}
-		case ERR_TOO_NEW: {
-			return ERR_FILE_UNRECOGNIZED;
 		}
 		default: {
 			return p_error;

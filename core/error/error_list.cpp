@@ -33,6 +33,8 @@
 #include "core/string/ustring.h"
 #include "core/typedefs.h"
 
+#include <atomic>
+
 static const char *general_error_names[] = {
 	TTRC("OK"), // OK
 	TTRC("Failed"), // FAILED
@@ -132,7 +134,8 @@ static const SpecificError specific_errors[] = {
 
 static_assert(std_size(specific_errors) == 35);
 
-static bool specific_errors_enabled = false;
+// Read by every thread that opens or writes files.
+static std::atomic<bool> specific_errors_enabled = false;
 
 const char *ErrorNames::operator[](int p_error) const {
 	if (p_error >= 0 && p_error < ERR_MAX) {
@@ -159,13 +162,27 @@ Error error_base(int64_t p_error) {
 }
 
 void set_specific_errors_enabled(bool p_enabled) {
-	specific_errors_enabled = p_enabled;
+	specific_errors_enabled.store(p_enabled, std::memory_order_relaxed);
 }
 
 bool is_specific_errors_enabled() {
-	return specific_errors_enabled;
+	return specific_errors_enabled.load(std::memory_order_relaxed);
 }
 
 Error pick_specific_error(Error p_specific, Error p_before) {
-	return specific_errors_enabled ? p_specific : p_before;
+	return is_specific_errors_enabled() ? p_specific : p_before;
+}
+
+Error pick_file_error(Error p_error, Error p_before) {
+	switch (p_error) {
+		case ERR_FILE_IS_DIRECTORY:
+		case ERR_FILE_NO_PERMISSION:
+		case ERR_FILE_ALREADY_IN_USE:
+		case ERR_FILE_DISK_FULL: {
+			return pick_specific_error(p_error, p_before);
+		}
+		default: {
+			return p_before;
+		}
+	}
 }

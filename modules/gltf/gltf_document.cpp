@@ -712,6 +712,7 @@ Error GLTFDocument::_encode_buffer_glb(Ref<GLTFState> p_state) {
 		}
 		file->create(FileAccess::ACCESS_RESOURCES);
 		file->store_buffer(buffer_data.ptr(), buffer_data.size());
+		RETURN_IF_ERROR(file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK)));
 		gltf_buffer["uri"] = bin_filename;
 		gltf_buffer["byteLength"] = buffer_data.size();
 		buffers.push_back(gltf_buffer);
@@ -750,6 +751,7 @@ Error GLTFDocument::_encode_buffer_bins(Ref<GLTFState> p_state) {
 			return err;
 		}
 		file->store_buffer(buffer_data.ptr(), buffer_data.size());
+		RETURN_IF_ERROR(file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK)));
 		gltf_buffer["uri"] = bin_filename;
 		gltf_buffer["byteLength"] = buffer_data.size();
 		buffers.push_back(gltf_buffer);
@@ -6814,7 +6816,7 @@ Error GLTFDocument::_serialize_file(Ref<GLTFState> p_state) {
 		ERR_FAIL_COND_V(err != OK, err);
 		const String gltf_path = p_state->base_path.path_join(p_state->filename);
 		Ref<FileAccess> file = FileAccess::open(gltf_path, FileAccess::WRITE, &err);
-		ERR_FAIL_COND_V(file.is_null(), FAILED);
+		ERR_FAIL_COND_V(file.is_null(), pick_file_error(err, FAILED));
 
 		constexpr uint64_t header_size = 12;
 		constexpr uint64_t chunk_header_size = 8;
@@ -6874,15 +6876,17 @@ Error GLTFDocument::_serialize_file(Ref<GLTFState> p_state) {
 				file->store_8(0);
 			}
 		}
+		err = file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 	} else {
 		err = _encode_buffer_bins(p_state);
 		ERR_FAIL_COND_V(err != OK, err);
 		const String gltf_path = p_state->base_path.path_join(p_state->filename);
 		Ref<FileAccess> file = FileAccess::open(gltf_path, FileAccess::WRITE, &err);
-		ERR_FAIL_COND_V(file.is_null(), FAILED);
+		ERR_FAIL_COND_V(file.is_null(), pick_file_error(err, FAILED));
 
 		String json = JSON::stringify(p_state->json, "", true, true);
 		file->store_string(json);
+		err = file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 	}
 	return err;
 }
@@ -7244,7 +7248,7 @@ Error GLTFDocument::write_to_filesystem(Ref<GLTFState> p_state, const String &p_
 	RETURN_IF_ERROR(_serialize(p_state));
 	Error err = _serialize_file(p_state);
 	if (err != OK) {
-		return Error::FAILED;
+		return pick_file_error(err, Error::FAILED);
 	}
 	return OK;
 }
