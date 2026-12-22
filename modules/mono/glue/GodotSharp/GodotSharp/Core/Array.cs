@@ -1924,18 +1924,15 @@ namespace Godot.Collections
         {
             ThrowIfReadOnly();
 
-            if (Count == 0)
-            {
-                return default!;
-            }
-
+            // The call also checks the function, so an empty array needs it too.
+            bool isEmpty = Count == 0;
             using godot_callable callable = Marshaling.ConvertCallableToNative(func);
             var self = (godot_array)_underlyingArray.NativeValue;
             godot_variant resVariant;
             NativeFuncs.godotsharp_array_heap_pop_custom(ref self, callable, out resVariant);
             using (resVariant)
             {
-                return VariantUtils.ConvertTo<T>(resVariant);
+                return isEmpty ? default! : VariantUtils.ConvertTo<T>(resVariant);
             }
         }
 

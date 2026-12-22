@@ -600,6 +600,24 @@ const Variant &Array::get(int p_idx) const {
 	return operator[](p_idx);
 }
 
+// `Callable::is_valid()` asks `Object::has_method()`, but the objects of these classes run more functions in their
+// own `callp()`, such as native and inherited static methods. Only the call itself shows whether those exist.
+static bool _may_be_callable(const Callable &p_func) {
+	if (p_func.is_valid()) {
+		return true;
+	}
+	const Object *object = p_func.is_custom() ? nullptr : p_func.get_object();
+	if (!object) {
+		return false;
+	}
+	for (const char *name : { "Script", "GDScriptNativeClass", "JavaClass", "JavaObject", "JNISingleton", "JavaScriptObject" }) {
+		if (object->is_class(name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // Compares elements for a heap or a sorted array, with `<` or with a function of the user.
 // Keeps the first error instead of printing it, so that nothing runs between comparing and moving.
 class ArrayOrder {
@@ -655,7 +673,7 @@ public:
 			current_array_order = this;
 
 			// Here, and not only in `less()`: with nothing to compare, a wrong function would stay unnoticed.
-			if (unlikely(!func->is_valid())) {
+			if (unlikely(!_may_be_callable(*func))) {
 				const Variant none;
 				const Variant *argptrs[2] = { &none, &none };
 				Callable::CallError ce;
