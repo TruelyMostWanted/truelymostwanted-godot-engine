@@ -132,12 +132,20 @@ class SceneNotificationsDebuggerPanel : public VBoxContainer {
 	void _filter_changed(const String &p_filter);
 	void _clear();
 	void _session_started();
+	void _add_record(const Array &p_values);
 
 protected:
 	void _notification(int p_what);
 
 public:
-	void add_record(const Array &p_values);
+	// All records of one frame of the game, see SceneNotificationServer::flush_records().
+	void add_batch(const Array &p_records);
+	// For tests.
+	Button *get_record_button() const { return record_button; }
+	LineEdit *get_filter_edit() const { return filter_edit; }
+	Label *get_count_label() const { return count_label; }
+	Tree *get_list() const { return list; }
+	Label *get_hint_label() const { return hint_label; }
 
 	SceneNotificationsDebuggerPanel(const Ref<EditorDebuggerSession> &p_session);
 };

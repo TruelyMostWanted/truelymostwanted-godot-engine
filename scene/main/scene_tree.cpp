@@ -172,9 +172,6 @@ void SceneTree::node_removed(Node *p_node) {
 	if (nodes_removed_on_group_call_lock) {
 		nodes_removed_on_group_call.insert(p_node);
 	}
-	if (SceneNotificationServer::get_singleton()) {
-		SceneNotificationServer::get_singleton()->node_removed(p_node); // Truely (#1116).
-	}
 }
 
 void SceneTree::node_renamed(Node *p_node) {

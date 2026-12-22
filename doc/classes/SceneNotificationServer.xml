@@ -94,7 +94,7 @@
 				Tells every node in the scene tree. Returns how many nodes were chosen.
 				With [param nodes_per_frame] at [code]0[/code], all are told before the call returns. With a larger value, the first ones are told at once and the next ones in each following frame. If another notification is still being spread, this one waits until that is done.
 				From another thread, the call returns [code]0[/code] at once. The nodes are chosen and told on the main thread at the end of the frame.
-				A number that does not come from [method register_notification], or a negative [param nodes_per_frame], gives an error and [code]0[/code]. Nothing is sent. The same happens if [constant MAX_SEND_DEPTH] is reached or the game runs without a [SceneTree]. No node to tell gives [code]0[/code], without an error.
+				A number that does not come from [method register_notification], or a negative [param nodes_per_frame], gives an error and [code]0[/code]. Nothing is sent. The same happens if [constant MAX_SEND_DEPTH] is reached or the game runs without a [SceneTree]. After [constant MAX_SEND_DEPTH] was reached, every call returns [code]0[/code] without a further error, until the outermost call has returned. No node to tell gives [code]0[/code], without an error.
 			</description>
 		</method>
 		<method name="send_to_group">
@@ -133,7 +133,7 @@
 			<param index="0" name="notification" type="int" />
 			<param index="1" name="node_count" type="int" />
 			<description>
-				Emitted after the last node was told, for each call that chose nodes or found none. [param node_count] is the number of nodes that got the notification. It is smaller than the number that the call returned if nodes were freed or left the scene tree meanwhile. A call that gave an error does not emit it.
+				Emitted after the last node was told, for each call that chose nodes or found none. [param node_count] is the number of nodes that got the notification. It is smaller than the number that the call returned if nodes were freed or left the scene tree meanwhile. A call that gave an error or was refused because of [constant MAX_SEND_DEPTH] does not emit it.
 			</description>
 		</signal>
 	</signals>
@@ -142,7 +142,7 @@
 			The first number that is given out. Godot's own numbers end at 10000. Do not write numbers from here on by hand.
 		</constant>
 		<constant name="MAX_SEND_DEPTH" value="64">
-			So many notifications can run inside each other, when nodes send again in [method Object._notification]. The next one is an error.
+			So many notifications can run inside each other, when nodes send again in [method Object._notification]. The next one is an error. From then on nothing more is sent until the outermost one has returned, so nodes that answer each other without end cannot stop the game.
 		</constant>
 	</constants>
 </class>
