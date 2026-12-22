@@ -544,10 +544,12 @@ class EditorPropertyTimeSpan : public EditorProperty {
 	bool has_text_field[PART_COUNT] = {}; // Asking the spin slider for its text field would create one.
 	TimeSpan shown;
 	bool own_change = false;
+	bool below_each_other = false;
 
 	void _show_value(const TimeSpan &p_value, bool p_update_text);
 	void _value_changed(double p_val, int p_part);
 	void _text_field_opened(int p_part);
+	void _update_text_field_color(int p_part);
 	void _update_colors(); // In dark themes, this row has its own colors.
 
 protected:

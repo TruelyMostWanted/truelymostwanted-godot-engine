@@ -2277,6 +2277,7 @@ void EditorPropertyTimeSpan::_value_changed(double p_val, int p_part) {
 
 void EditorPropertyTimeSpan::_text_field_opened(int p_part) {
 	has_text_field[p_part] = true;
+	_update_text_field_color(p_part);
 }
 
 void EditorPropertyTimeSpan::update_property() {
@@ -2284,6 +2285,15 @@ void EditorPropertyTimeSpan::update_property() {
 	const bool update_text = own_change;
 	own_change = false;
 	_show_value(get_edited_property_value(), update_text);
+}
+
+void EditorPropertyTimeSpan::_update_text_field_color(int p_part) {
+	LineEdit *text_field = spin[p_part]->get_line_edit();
+	if (spin[p_part]->has_theme_color_override(SceneStringName(font_color))) {
+		text_field->add_theme_color_override(SceneStringName(font_color), spin[p_part]->get_theme_color(SceneStringName(font_color)));
+	} else {
+		text_field->remove_theme_color_override(SceneStringName(font_color));
+	}
 }
 
 void EditorPropertyTimeSpan::_update_colors() {
@@ -2294,7 +2304,9 @@ void EditorPropertyTimeSpan::_update_colors() {
 			part->remove_theme_style_override("label_bg");
 			part->remove_theme_color_override("label_color");
 			part->remove_theme_color_override("read_only_label_color");
+			part->remove_theme_color_override(SceneStringName(font_color));
 			part->remove_theme_color_override("font_uneditable_color");
+			part->remove_theme_color_override("updown_disabled_modulate");
 		}
 		return;
 	}
@@ -2315,7 +2327,9 @@ void EditorPropertyTimeSpan::_update_colors() {
 		part->add_theme_style_override("label_bg", label_box);
 		part->add_theme_color_override("label_color", label_color);
 		part->add_theme_color_override("read_only_label_color", read_only_label_color);
+		part->add_theme_color_override(SceneStringName(font_color), Color::hex(0xc9c9c9ff));
 		part->add_theme_color_override("font_uneditable_color", Color::hex(0x5c5c5cff));
+		part->add_theme_color_override("updown_disabled_modulate", Color(0.54, 0.54, 0.54)); // The gray icon becomes #535353 on the field.
 	}
 }
 
@@ -2323,6 +2337,11 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_colors();
+			for (int i = 0; i < PART_COUNT; i++) {
+				if (has_text_field[i]) {
+					_update_text_field_color(i);
+				}
+			}
 			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
 			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
 			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
@@ -2331,6 +2350,15 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
 				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
 				part->add_theme_constant_override("line_edit_margin", box_width + 4 * EDSCALE);
+			}
+		} break;
+
+		case NOTIFICATION_SORT_CHILDREN: {
+			if (below_each_other) {
+				// The name and its buttons are centered in the height of this container. Next to the first field, they are at the top.
+				HBoxContainer *name_container = get_inline_container(INLINE_CONTROL_LEFT);
+				const Size2 size(name_container->get_size().width, spin[0]->get_combined_minimum_size().height);
+				fit_child_in_rect(name_container, Rect2(name_container->get_position(), size));
 			}
 		} break;
 	}
@@ -2349,6 +2377,8 @@ EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
 	if (horizontal) {
 		set_bottom_editor(bc);
 	}
+
+	below_each_other = !horizontal;
 
 	static const char *labels[PART_COUNT] = { "d", "h", "m", "s", "ms" };
 	static const char *accessibility_names[PART_COUNT] = { TTRC("Days"), TTRC("Hours"), TTRC("Minutes"), TTRC("Seconds"), TTRC("Milliseconds") };

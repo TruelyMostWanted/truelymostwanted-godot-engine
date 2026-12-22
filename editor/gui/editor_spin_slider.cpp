@@ -372,8 +372,10 @@ void EditorSpinSlider::_draw_spin_slider() {
 	int vofs = (size.height - font->get_height(font_size)) / 2 + font->get_ascent(font_size);
 
 	Color fc = read_only ? theme_cache.font_uneditable_color : theme_cache.font_color;
-	if (read_only && has_theme_color_override(SNAME("font_uneditable_color"))) {
-		fc = get_theme_color(SNAME("font_uneditable_color")); // The cached color is the one of LineEdit, which knows no overrides of this control.
+	// The cached colors are the ones of LineEdit, which knows no overrides of this control.
+	const StringName font_color_name = read_only ? SNAME("font_uneditable_color") : SceneStringName(font_color);
+	if (has_theme_color_override(font_color_name)) {
+		fc = get_theme_color(font_color_name);
 	}
 	Color lc = read_only ? theme_cache.read_only_label_color : theme_cache.label_color;
 
@@ -437,6 +439,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 				updown_offset = size.width - sb->get_margin(SIDE_RIGHT) - updown2->get_width();
 			}
 			Color c(1, 1, 1);
+			if (read_only && has_theme_color_override(SNAME("updown_disabled_modulate"))) {
+				c = get_theme_color(SNAME("updown_disabled_modulate"));
+			}
 			if (hover_updown) {
 				c *= Color(1.2, 1.2, 1.2);
 			}
