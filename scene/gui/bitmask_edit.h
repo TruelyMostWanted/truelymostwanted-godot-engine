@@ -31,6 +31,7 @@
 #pragma once
 
 #include "scene/gui/control.h"
+#include "scene/resources/texture.h"
 
 // Holds up to 128 bit flags for the player to switch (#946).
 // Bits are numbered from 1, as in set_collision_layer_value().
@@ -51,15 +52,24 @@ class BitmaskEdit : public Control {
 
 	int32_t bit_count = 32;
 	int32_t columns = 8;
+	bool names_visible = false;
 	bool unnamed_bits_visible = true;
 	bool editable = true;
 
-	int hovered_cell = -1; // Its place in _get_shown_bits().
+	int hovered_cell = -1; // Its place in Grid::bits.
+
+	// The places of the cells. A place counts from 0, row by row.
+	struct Grid {
+		LocalVector<int> bits; // The numbers of the bits that have a cell.
+		LocalVector<float> column_widths;
+		float cell_height = 0;
+	};
 
 	struct ThemeCache {
 		int cell_height = 0;
 		int h_separation = 0;
 		int v_separation = 0;
+		int name_max_width = 0;
 
 		Color font_color;
 		Color font_hover_color;
@@ -68,6 +78,13 @@ class BitmaskEdit : public Control {
 
 		Ref<Font> font;
 		int font_size = 0;
+
+		Ref<Texture2D> checked_icon;
+		Ref<Texture2D> checked_disabled_icon;
+		Ref<Texture2D> unchecked_icon;
+		Ref<Texture2D> unchecked_disabled_icon;
+		Ref<Texture2D> indeterminate_icon;
+		Ref<Texture2D> indeterminate_disabled_icon;
 
 		Ref<StyleBox> off_style;
 		Ref<StyleBox> hover_style;
@@ -83,15 +100,23 @@ class BitmaskEdit : public Control {
 	String _get_name_from_setting(int p_bit_number) const;
 	// Without the check of the number.
 	String _get_name(int p_bit_number) const;
-	// The numbers of the bits that have a cell, in the order of the cells.
+	// What the cell shows: the translated name, or the number.
+	String _get_cell_text(int p_bit_number) const;
 	LocalVector<int> _get_shown_bits() const;
 
-	// All cells have the same size. The place counts from 0, row by row.
-	Size2 _get_cell_size(const LocalVector<int> &p_shown_bits) const;
-	Rect2 _get_cell_rect(int p_cell, const Size2 &p_cell_size) const;
-	int _get_cell_at(const Point2 &p_position) const;
+	float _get_text_width(const String &p_text) const;
+	Size2 _get_icon_size() const;
+	// The width of a name cell without its text.
+	float _get_name_margin() const;
+	// Name cells share the room of a wide control, but not in the minimum size.
+	Grid _get_grid(bool p_share_room) const;
+	Rect2 _get_cell_rect(int p_cell, const Grid &p_grid) const;
+	int _get_cell_at(const Point2 &p_position, const Grid &p_grid) const;
+	// Empty if the cell already shows everything.
+	String _get_cell_tooltip(const Point2 &p_position) const;
 	void _set_hovered_cell(int p_cell);
-	void _draw_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
+	void _draw_number_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
+	void _draw_name_cell(int p_bit_number, const Rect2 &p_rect, bool p_hovered) const;
 
 	void _cells_changed();
 	void _project_settings_changed();
@@ -104,11 +129,16 @@ protected:
 public:
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	virtual Size2 get_minimum_size() const override;
+	virtual String get_tooltip(const Point2 &p_pos) const override;
+	virtual AutoTranslateMode get_tooltip_auto_translate_mode_at(const Point2 &p_at) const override;
 
 	// Not bound. Empty if the bit has no cell.
 	Rect2 get_cell_rect(int p_bit_number) const;
 	// Not bound. Where the text stands, from the top of a cell.
 	float get_text_baseline(float p_cell_height) const;
+	// Not bound. The parts of a name cell, from its rectangle.
+	Rect2 get_icon_rect(const Rect2 &p_cell_rect) const;
+	Rect2 get_name_rect(const Rect2 &p_cell_rect) const;
 
 	void set_bit_count(int p_bit_count);
 	int get_bit_count() const;
@@ -121,6 +151,9 @@ public:
 
 	void set_names_setting(const String &p_names_setting);
 	String get_names_setting() const;
+
+	void set_names_visible(bool p_visible);
+	bool are_names_visible() const;
 
 	void set_unnamed_bits_visible(bool p_visible);
 	bool are_unnamed_bits_visible() const;

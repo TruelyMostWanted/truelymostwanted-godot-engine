@@ -38,6 +38,9 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/string/translation.h"
+#include "core/string/translation_domain.h"
+#include "core/string/translation_server.h"
 #include "scene/gui/bitmask_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -710,6 +713,256 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-10: a script still changes a read-only c
 	CHECK_FALSE(edit->is_editable());
 	edit->set_bit_value(3, true);
 	CHECK(edit->get_value() == 4);
+	memdelete(edit);
+}
+
+// Left margin, icon, space, name and right margin of the mockup, without the name.
+constexpr float NAME_CELL_MARGIN = 4 + 16 + 6 + 8;
+const char *LONG_NAME = "Ships and all other swimming enemies";
+
+float get_text_width(const BitmaskEdit *p_edit, const String &p_text) {
+	return Math::ceil(p_edit->get_theme_font("font")->get_string_size(p_text, HORIZONTAL_ALIGNMENT_LEFT, -1, p_edit->get_theme_font_size("font_size")).width);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-4, REQ-5: the grid of the name cells") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(4);
+	edit->set_columns(2);
+	edit->set_bit_names({ "Walkers", "Flyers", "Swimmers", "Bosses" });
+	CHECK_FALSE(edit->are_names_visible());
+	CHECK(edit->get_minimum_size() == Size2(68, 68));
+
+	edit->set_names_visible(true);
+	CHECK(edit->are_names_visible());
+
+	// Each column is as wide as its widest name.
+	const float first_width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
+	const float second_width = NAME_CELL_MARGIN + MAX(get_text_width(edit, "Flyers"), get_text_width(edit, "Bosses"));
+	REQUIRE(first_width > second_width);
+	CHECK(edit->get_minimum_size() == Size2(first_width + 4 + second_width, 68));
+	edit->set_size(Size2());
+	CHECK(edit->get_cell_rect(1) == Rect2(0, 0, first_width, 32));
+	CHECK(edit->get_cell_rect(2) == Rect2(first_width + 4, 0, second_width, 32));
+	CHECK(edit->get_cell_rect(3) == Rect2(0, 36, first_width, 32));
+
+	// Icon and name stand as in the mockup.
+	const Rect2 cell_rect(100, 36, 150, 32);
+	CHECK(edit->get_icon_rect(cell_rect) == Rect2(104, 44, 16, 16));
+	CHECK(edit->get_name_rect(cell_rect) == Rect2(126, 36, 116, 32));
+
+	SUBCASE("A wider control has equal columns, as the tower menu of the mockup") {
+		edit->set_size(Size2(304, 68));
+		CHECK(edit->get_cell_rect(1) == Rect2(0, 0, 150, 32));
+		CHECK(edit->get_cell_rect(4) == Rect2(154, 36, 150, 32));
+	}
+
+	SUBCASE("Touch: one column, the whole row is the cell") {
+		edit->set_columns(1);
+		edit->add_theme_constant_override("cell_height", 44);
+		edit->set_size(Size2(300, 188));
+		CHECK(edit->get_minimum_size() == Size2(first_width, 188));
+		CHECK(edit->get_cell_rect(2) == Rect2(0, 48, 300, 44));
+	}
+
+	SUBCASE("The number stands for a missing name, and it is never cut") {
+		edit->set_columns(1);
+		edit->set_bit_names(PackedStringArray());
+		const float number_width = NAME_CELL_MARGIN + get_text_width(edit, "4");
+		CHECK(edit->get_minimum_size() == Size2(number_width, 140));
+		edit->add_theme_constant_override("name_max_width", 0);
+		CHECK(edit->get_minimum_size() == Size2(number_width, 140));
+	}
+
+	SUBCASE("The icon still fits into its cell") {
+		edit->add_theme_constant_override("cell_height", 0);
+		edit->add_theme_font_size_override("font_size", 4);
+		CHECK(edit->get_cell_rect(1).size.height >= 16);
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-6: a long name is cut, the tooltip shows it in full") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_tooltip_text("Targets");
+	edit->set_bit_count(3);
+	edit->set_columns(1);
+	edit->set_bit_names({ "Walkers", LONG_NAME });
+	const float full_width = NAME_CELL_MARGIN + get_text_width(edit, LONG_NAME);
+	REQUIRE(full_width > 234);
+
+	// In a number cell the name is the tooltip. Without a name it is the one of the control.
+	edit->set_size(Size2());
+	CHECK(edit->get_tooltip(edit->get_cell_rect(1).get_center()) == "Walkers");
+	CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == LONG_NAME);
+	CHECK(edit->get_tooltip(edit->get_cell_rect(3).get_center()) == "Targets");
+
+	edit->set_names_visible(true);
+	CHECK(edit->get_minimum_size() == Size2(234, 104));
+	edit->set_size(Size2());
+	CHECK(edit->get_name_rect(edit->get_cell_rect(2)).size.width == 200);
+	CHECK(edit->get_tooltip(edit->get_cell_rect(1).get_center()) == "Targets");
+	CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == LONG_NAME);
+	CHECK(edit->get_tooltip(edit->get_cell_rect(3).get_center()) == "Targets");
+
+	SUBCASE("The theme sets the limit") {
+		edit->add_theme_constant_override("name_max_width", 100);
+		CHECK(edit->get_minimum_size().width == 134);
+		edit->add_theme_constant_override("name_max_width", 1000);
+		CHECK(edit->get_minimum_size().width == full_width);
+
+		// A negative number counts as 0, the number of bit 3 stays.
+		edit->add_theme_constant_override("name_max_width", -5);
+		CHECK(edit->get_minimum_size().width == NAME_CELL_MARGIN + get_text_width(edit, "3"));
+	}
+
+	SUBCASE("A wider control shows more") {
+		edit->set_size(Size2(full_width - 1, 104));
+		CHECK(edit->get_cell_rect(2).size.width == full_width - 1);
+		CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == LONG_NAME);
+		edit->set_size(Size2(full_width, 104));
+		CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == "Targets");
+	}
+
+	SUBCASE("The cut column gets the room first") {
+		edit->set_columns(2);
+		const float walkers_width = edit->get_cell_rect(1).size.width;
+		edit->set_size(Size2(edit->get_minimum_size().width + 10, 68));
+		CHECK(edit->get_cell_rect(1).size.width == walkers_width);
+		CHECK(edit->get_cell_rect(2).size.width == 244);
+
+		edit->set_size(Size2(4 + 2 * (full_width + 20), 68));
+		CHECK(edit->get_cell_rect(1).size.width == full_width + 20);
+		CHECK(edit->get_cell_rect(2).size.width == full_width + 20);
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-20: names are translated, the icon is on the right in right to left") {
+	const String translated_name = "Schwimmende Gegner";
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String locale = translation_server->get_locale();
+	Ref<Translation> german;
+	german.instantiate();
+	german->set_locale("de");
+	german->add_message("Swimmers", translated_name);
+	translation_server->get_or_add_domain("bitmask_edit_test")->add_translation(german);
+	translation_server->set_locale("de");
+
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(1);
+	edit->set_bit_names({ "Swimmers" });
+	edit->set_names_visible(true);
+	const float width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
+	const float translated_width = NAME_CELL_MARGIN + get_text_width(edit, translated_name);
+	REQUIRE(translated_width > width);
+	CHECK(edit->get_minimum_size().width == width);
+
+	edit->set_translation_domain("bitmask_edit_test");
+	CHECK(edit->get_minimum_size().width == translated_width);
+	CHECK(edit->get_bit_name(1) == "Swimmers");
+
+	// The tooltip is translated once, not again by its label.
+	edit->set_names_visible(false);
+	edit->set_size(Size2());
+	const Point2 cell_center = edit->get_cell_rect(1).get_center();
+	CHECK(edit->get_tooltip(cell_center) == translated_name);
+	CHECK(edit->get_tooltip_auto_translate_mode_at(cell_center) == Node::AUTO_TRANSLATE_MODE_DISABLED);
+	CHECK(edit->get_tooltip_auto_translate_mode_at(Point2(-10, -10)) == edit->get_tooltip_auto_translate_mode());
+
+	edit->set_names_visible(true);
+	edit->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+	CHECK(edit->get_minimum_size().width == width);
+
+	// The margins of the mockup: 4 px on the left, 8 px on the right.
+	edit->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+	const Rect2 cell_rect(100, 36, 150, 32);
+	CHECK(edit->get_icon_rect(cell_rect) == Rect2(226, 44, 16, 16));
+	CHECK(edit->get_name_rect(cell_rect) == Rect2(104, 36, 116, 32));
+
+	// The columns are mirrored, each with its own width.
+	edit->set_bit_count(2);
+	edit->set_bit_names({ "Swimmers", "Flyers" });
+	edit->set_size(Size2());
+	const float second_width = NAME_CELL_MARGIN + get_text_width(edit, "Flyers");
+	CHECK(edit->get_cell_rect(1) == Rect2(second_width + 4, 0, width, 32));
+	CHECK(edit->get_cell_rect(2) == Rect2(0, 0, second_width, 32));
+
+	memdelete(edit);
+	translation_server->remove_domain("bitmask_edit_test");
+	translation_server->set_locale(locale);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: the icons are the ones of PopupMenu") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	const char *icons[] = { "checked", "checked_disabled", "unchecked", "unchecked_disabled", "indeterminate", "indeterminate_disabled" };
+	for (const char *icon : icons) {
+		INFO("Icon ", icon);
+		CHECK(edit->has_theme_icon(icon));
+		CHECK(edit->get_theme_icon(icon) == edit->get_theme_icon(icon, "PopupMenu"));
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: a taller fallback font changes only the name cells") {
+	const int font_size = 24;
+	Ref<FontFile> tall_fallback; // Has a height, but no digits.
+	tall_fallback.instantiate();
+	tall_fallback->set_fixed_size(font_size);
+	tall_fallback->set_cache_ascent(0, font_size, 60);
+	tall_fallback->set_cache_descent(0, font_size, 20);
+
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	Ref<FontVariation> font;
+	font.instantiate();
+	font->set_base_font(edit->get_theme_font("font"));
+	TypedArray<Font> fallbacks;
+	fallbacks.push_back(tall_fallback);
+	font->set_fallbacks(fallbacks);
+
+	edit->set_bit_count(8);
+	edit->add_theme_font_override("font", font);
+	edit->add_theme_font_size_override("font_size", font_size);
+	edit->add_theme_constant_override("cell_height", 0);
+
+	const float digit_height = font->get_string_size("8", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).height;
+	REQUIRE(digit_height > 0);
+	REQUIRE(digit_height < 80);
+	REQUIRE(font->get_height(font_size) == 80);
+	CHECK(edit->get_minimum_size().height == digit_height);
+	CHECK(edit->get_cell_rect(8).size.height == digit_height);
+
+	edit->set_names_visible(true);
+	CHECK(edit->get_minimum_size().height == 80);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-2, REQ-5: a renamed layer changes the size") {
+	const String layer_setting = "layer_names/2d_physics/layer_1";
+	TemporarySetting layer_1(layer_setting, "Walkers");
+	MessageQueue::get_singleton()->flush();
+
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(1);
+	edit->set_names_setting("layer_names/2d_physics");
+	edit->set_names_visible(true);
+	MessageQueue::get_singleton()->flush();
+	const float walkers_width = NAME_CELL_MARGIN + get_text_width(edit, "Walkers");
+	CHECK(edit->get_combined_minimum_size() == Size2(walkers_width, 32));
+	CHECK(edit->get_size() == Size2(walkers_width, 32));
+
+	// The combined size is cached, so only the signal of the project settings renews it.
+	layer_1.set_value("Swimmers");
+	MessageQueue::get_singleton()->flush();
+	const float swimmers_width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
+	REQUIRE(swimmers_width > walkers_width);
+	CHECK(edit->get_combined_minimum_size() == Size2(swimmers_width, 32));
+	CHECK(edit->get_size() == Size2(swimmers_width, 32));
 	memdelete(edit);
 }
 

@@ -1052,6 +1052,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox("on_disabled", "BitmaskEdit", make_flat_stylebox(style_selected_color));
 	theme->set_stylebox("focus", "BitmaskEdit", focus);
 
+	theme->set_icon("checked", "BitmaskEdit", icons["checked"]);
+	theme->set_icon("checked_disabled", "BitmaskEdit", icons["checked_disabled"]);
+	theme->set_icon("unchecked", "BitmaskEdit", icons["unchecked"]);
+	theme->set_icon("unchecked_disabled", "BitmaskEdit", icons["unchecked_disabled"]);
+	theme->set_icon("indeterminate", "BitmaskEdit", icons["indeterminate"]);
+	theme->set_icon("indeterminate_disabled", "BitmaskEdit", icons["indeterminate_disabled"]);
+
 	theme->set_font(SceneStringName(font), "BitmaskEdit", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "BitmaskEdit", -1);
 
@@ -1063,6 +1070,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("cell_height", "BitmaskEdit", Math::round(32 * scale));
 	theme->set_constant("h_separation", "BitmaskEdit", Math::round(4 * scale));
 	theme->set_constant("v_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("name_max_width", "BitmaskEdit", Math::round(200 * scale));
 
 	// ItemList
 
