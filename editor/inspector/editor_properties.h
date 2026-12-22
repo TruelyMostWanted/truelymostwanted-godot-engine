@@ -548,6 +548,7 @@ class EditorPropertyTimeSpan : public EditorProperty {
 	void _show_value(const TimeSpan &p_value, bool p_update_text);
 	void _value_changed(double p_val, int p_part);
 	void _text_field_opened(int p_part);
+	void _update_colors(); // In dark themes, this row has its own colors.
 
 protected:
 	virtual void _set_read_only(bool p_read_only) override;

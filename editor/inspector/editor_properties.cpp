@@ -55,6 +55,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/themes/editor_theme_manager.h"
 #include "scene/2d/gpu_particles_2d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -67,6 +68,7 @@
 #include "scene/resources/font.h"
 #include "scene/resources/mesh.h"
 #include "scene/resources/sky.h"
+#include "scene/resources/style_box_flat.h"
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
@@ -2284,9 +2286,43 @@ void EditorPropertyTimeSpan::update_property() {
 	_show_value(get_edited_property_value(), update_text);
 }
 
+void EditorPropertyTimeSpan::_update_colors() {
+	Ref<StyleBoxFlat> field = theme_cache.child_background;
+	Ref<StyleBoxFlat> label_box = get_theme_stylebox(SNAME("label_bg"), SNAME("EditorSpinSlider"));
+	if (!EditorThemeManager::is_dark_theme() || field.is_null() || label_box.is_null()) {
+		for (EditorSpinSlider *part : spin) {
+			part->remove_theme_style_override("label_bg");
+			part->remove_theme_color_override("label_color");
+			part->remove_theme_color_override("read_only_label_color");
+			part->remove_theme_color_override("font_uneditable_color");
+		}
+		return;
+	}
+
+	// Copies, because all other rows share the originals.
+	field = field->duplicate();
+	field->set_bg_color(Color::hex(0x1d1d1dff));
+	theme_cache.child_background = field;
+	label_box = label_box->duplicate();
+	label_box->set_bg_color(Color::hex(0x161616ff));
+
+	// The spin slider draws its label with half the alpha.
+	Color label_color = Color::hex(0x8d8d8dff);
+	label_color.a = 2.0;
+	Color read_only_label_color = Color::hex(0x575757ff);
+	read_only_label_color.a = 2.0;
+	for (EditorSpinSlider *part : spin) {
+		part->add_theme_style_override("label_bg", label_box);
+		part->add_theme_color_override("label_color", label_color);
+		part->add_theme_color_override("read_only_label_color", read_only_label_color);
+		part->add_theme_color_override("font_uneditable_color", Color::hex(0x5c5c5cff));
+	}
+}
+
 void EditorPropertyTimeSpan::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
+			_update_colors();
 			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
 			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
 			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));

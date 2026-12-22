@@ -372,6 +372,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 	int vofs = (size.height - font->get_height(font_size)) / 2 + font->get_ascent(font_size);
 
 	Color fc = read_only ? theme_cache.font_uneditable_color : theme_cache.font_color;
+	if (read_only && has_theme_color_override(SNAME("font_uneditable_color"))) {
+		fc = get_theme_color(SNAME("font_uneditable_color")); // The cached color is the one of LineEdit, which knows no overrides of this control.
+	}
 	Color lc = read_only ? theme_cache.read_only_label_color : theme_cache.label_color;
 
 	if (flat && !label.is_empty()) {
