@@ -40,6 +40,7 @@
 #include "core/io/dir_access.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "scene/main/scene_tree.h"
 #include "servers/display/native_menu.h"
 #include "servers/rendering/dummy/rasterizer_dummy.h"
 
@@ -848,6 +849,10 @@ void DisplayServerWeb::window_blur_callback() {
 
 void DisplayServerWeb::_window_blur_callback() {
 	Input::get_singleton()->release_pressed_events();
+	// While text input is active, the canvas has no focus to lose and sends no event.
+	if (SceneTree::get_singleton()) {
+		SceneTree::get_singleton()->check_canvas_focus();
+	}
 }
 
 void DisplayServerWeb::visibility_change_callback(int p_hidden) {

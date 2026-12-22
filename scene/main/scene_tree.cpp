@@ -930,24 +930,26 @@ void SceneTree::_main_window_focus_in() {
 
 void SceneTree::_canvas_focus_in() {
 	// The root also gets the focus when an embedded window closes, while the canvas may still be without it.
-	if (!_quit && ApplicationServer::get_singleton() && DisplayServer::get_singleton()->window_is_focused()) {
-		ApplicationServer::get_singleton()->set_focus_reported(true);
-	}
+	check_canvas_focus();
 }
 
 void SceneTree::_canvas_focus_out() {
 	if (!root->get_focused_subwindow()) {
 		// An embedded window that takes the focus also ends the focus of the root, but it is known only after this signal.
-		callable_mp(this, &SceneTree::_check_canvas_focus).call_deferred();
+		check_canvas_focus();
 	} else if (!_quit && ApplicationServer::get_singleton()) {
 		ApplicationServer::get_singleton()->set_focus_reported(false);
 	}
 }
 
-void SceneTree::_check_canvas_focus() {
-	// The focus may be back already.
-	if (!_quit && ApplicationServer::get_singleton() && !DisplayServer::get_singleton()->window_is_focused()) {
-		ApplicationServer::get_singleton()->set_focus_reported(false);
+void SceneTree::check_canvas_focus() {
+	// Deferred: inside a focus event the browser may still give the old answer.
+	callable_mp(this, &SceneTree::_report_canvas_focus).call_deferred();
+}
+
+void SceneTree::_report_canvas_focus() {
+	if (!_quit && ApplicationServer::get_singleton()) {
+		ApplicationServer::get_singleton()->set_focus_reported(DisplayServer::get_singleton()->window_is_focused());
 	}
 }
 
@@ -955,7 +957,10 @@ void SceneTree::save_on_suspend() {
 	if (Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
 		return; // Nothing is saved there, so do not run deferred calls early either.
 	}
-	if (MessageQueue::get_singleton()->is_flushing()) {
+	// Only a paused application may be stopped before the next frame. Otherwise a script line that minimizes
+	// the window would run all waiting deferred calls in its middle.
+	const bool paused_by_system = ApplicationServer::get_singleton() && ApplicationServer::get_singleton()->is_application_paused();
+	if (!paused_by_system || MessageQueue::get_singleton()->is_flushing()) {
 		// Lands behind the deferred calls that are waiting already.
 		callable_mp(this, &SceneTree::_save_servers_on_suspend).call_deferred();
 		return;
@@ -1009,10 +1014,13 @@ void SceneTree::_report_to_application_server(int p_notification) {
 		} break;
 
 		case NOTIFICATION_APPLICATION_FOCUS_IN: {
+			// The windows first: Windows gives the focus back for a moment while it minimizes the last window.
+			server->set_windows_visible(DisplayServer::get_singleton()->can_any_window_draw());
 			server->set_focus_reported(true);
 		} break;
 
 		case NOTIFICATION_APPLICATION_FOCUS_OUT: {
+			server->set_windows_visible(DisplayServer::get_singleton()->can_any_window_draw());
 			server->set_focus_reported(false);
 			save_on_suspend(); // Also when the focus was lost before.
 		} break;

@@ -278,7 +278,7 @@ private:
 	// Web only: there the focus of the canvas is the focus of the game (#944).
 	void _canvas_focus_in();
 	void _canvas_focus_out();
-	void _check_canvas_focus();
+	void _report_canvas_focus();
 
 	void _report_to_application_server(int p_notification);
 	void _save_servers_on_suspend();
@@ -371,8 +371,12 @@ public:
 
 	void quit(int p_exit_code = EXIT_SUCCESS);
 
-	// Not bound. The player leaves (#944): runs the deferred calls, then the auto-save of statistics and achievements.
+	// Not bound. The player leaves (#944): the auto-save of statistics and achievements, after the waiting deferred calls.
+	// At once while the application is paused, otherwise with the next flush of the deferred calls.
 	void save_on_suspend();
+
+	// Not bound. Web only: reports with the next deferred calls whether the canvas has the focus (#944).
+	void check_canvas_focus();
 
 	_FORCE_INLINE_ double get_physics_process_time() const { return physics_process_time; }
 	_FORCE_INLINE_ double get_process_time() const { return process_time; }

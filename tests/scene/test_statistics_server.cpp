@@ -699,6 +699,7 @@ TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationS
 	server->start();
 	SceneTree::get_singleton()->get_root()->set_mode(Window::MODE_WINDOWED);
 	application->start();
+	MessageQueue::get_singleton()->flush(); // No save of an earlier test case may be waiting.
 	const Callable on_leaving = callable_mp_static(&add_kills_on_leaving);
 
 	SUBCASE("A value changed in the signal and in its deferred call") {
@@ -719,6 +720,8 @@ TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationS
 	SUBCASE("The same when only the focus is lost") {
 		application->connect("focus_exited", on_leaving);
 		send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(get_saved_kills(path) == -1); // The game runs on, so it saves behind the deferred calls.
+		MessageQueue::get_singleton()->flush();
 		CHECK(get_saved_kills(path) == 11);
 		application->disconnect("focus_exited", on_leaving);
 	}
@@ -726,6 +729,8 @@ TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationS
 	SUBCASE("All windows are minimized") {
 		application->connect("background_entered", on_leaving);
 		application->set_windows_visible(false);
+		CHECK(get_saved_kills(path) == -1);
+		MessageQueue::get_singleton()->flush();
 		CHECK(get_saved_kills(path) == 11);
 		application->disconnect("background_entered", on_leaving);
 	}

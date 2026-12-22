@@ -1020,7 +1020,11 @@ void Window::_report_mode() {
 		return;
 	}
 	if (old_mode == MODE_MINIMIZED || new_mode == MODE_WINDOWED) {
+		const ObjectID id = get_instance_id();
 		emit_signal(SNAME("restored"));
+		if (!ObjectDB::get_instance(id)) {
+			return; // Freed by a receiver.
+		}
 	}
 	if (new_mode == MODE_MAXIMIZED) {
 		emit_signal(SNAME("maximized"));
