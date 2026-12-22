@@ -107,6 +107,7 @@ struct TestDialog {
 	}
 	PickerNumberField *get_field(int p_index) const { return Object::cast_to<PickerNumberField>(picker->get_child(0, true)->get_child(p_index + 1)); }
 	LineEdit *get_line_edit(int p_index) const { return Object::cast_to<SpinBox>(get_field(p_index)->get_child(1, false))->get_line_edit(); }
+	Button *get_sign() const { return Object::cast_to<Button>(picker->get_child(0, true)->get_child(0)->get_child(1)); }
 	Rect2i get_rect() const { return Rect2i(dialog->get_position(), dialog->get_size()); }
 
 	static void _click(const Point2 &p_position) {
@@ -120,12 +121,14 @@ struct TestDialog {
 		SEND_GUI_KEY_UP_EVENT(p_key);
 	}
 
-	// `OK`, `Cancel` and `Cross` are clicked, `m` focuses a field, `m+` clicks its upper arrow, `pad0` to `pad2` are A, B and
+	// `OK`, `Cancel`, `Cross` and `sign` (the minus button) are clicked, `m` focuses a field, `m+` clicks its upper arrow, `pad0` to `pad2` are A, B and
 	// up of a gamepad, `Enter` and other names of keys. Everything else is typed. Returns the reports.
 	String play(const String &p_words) {
 		for (const String &word : p_words.split(" ", false)) {
 			const int index = String("dhmsx").find_char(word[0]);
-			if (word == "OK") {
+			if (word == "sign") {
+				_click(get_sign());
+			} else if (word == "OK") {
 				_click(dialog->get_ok_button());
 			} else if (word == "Cancel") {
 				_click(dialog->get_cancel_button());
@@ -328,6 +331,24 @@ TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: Cancel, Esc, B and the cross chan
 	}
 	test.open();
 	CHECK(test.play("m+ Enter") == "00:26:00"); // The next opening reports again.
+}
+
+TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: Cancel and the next opening take back a minus at zero") {
+	TestDialog test;
+	test.dialog->set_min_value(TimeSpan(0, -2, 0, 0, 0));
+	test.dialog->set_max_value(HOURS_2);
+	test.dialog->set_value(TimeSpan());
+	for (const char *close : { "Cancel", "Escape", "pad1", "Cross", "OK" }) {
+		CAPTURE(close);
+		test.open();
+		CHECK(test.play("sign") == "");
+		CHECK(test.get_sign()->is_pressed());
+		CHECK(test.play(close) == (String(close) == "OK" ? "00:00:00" : ""));
+		test.open();
+		CHECK_FALSE(test.get_sign()->is_pressed());
+		CHECK(test.play("h 1 OK") == "01:00:00");
+		test.dialog->set_value(TimeSpan());
+	}
 }
 
 TEST_CASE("[SceneTree][TimeSpanDialog] A of a gamepad ends the change of one number, not the dialog") {

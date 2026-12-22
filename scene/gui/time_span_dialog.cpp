@@ -40,7 +40,7 @@
 void TimeSpanDialog::_update_picker() {
 	picker->set_min_value(min_value);
 	picker->set_max_value(max_value);
-	picker->set_value(value);
+	picker->restore_value(value);
 	picker->set_days_visible(days_visible);
 	picker->set_hours_visible(hours_visible);
 	picker->set_minutes_visible(minutes_visible);

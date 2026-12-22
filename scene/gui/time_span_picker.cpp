@@ -309,6 +309,13 @@ void TimeSpanPicker::set_value(const TimeSpan &p_value) {
 	_set_shown_limit(LIMIT_NONE);
 }
 
+void TimeSpanPicker::restore_value(const TimeSpan &p_value) {
+	set_value(p_value);
+	minus = false;
+	_update_minus();
+	_update_fields();
+}
+
 TimeSpan TimeSpanPicker::get_value() const {
 	return value;
 }
@@ -510,7 +517,7 @@ void TimeSpanPickerButton::_create_popup() {
 void TimeSpanPickerButton::_update_picker() {
 	picker->set_min_value(min_value);
 	picker->set_max_value(max_value);
-	picker->set_value(value);
+	picker->restore_value(value);
 	picker->set_days_visible(days_visible);
 	picker->set_hours_visible(hours_visible);
 	picker->set_minutes_visible(minutes_visible);
@@ -541,7 +548,7 @@ Rect2i TimeSpanPickerButton::_get_popup_rect() const {
 }
 
 void TimeSpanPickerButton::_about_to_popup() {
-	if (popup_open) {
+	if (popup_open || !is_inside_tree()) {
 		return;
 	}
 	popup_open = true;
@@ -569,6 +576,9 @@ void TimeSpanPickerButton::_popup_hidden() {
 	Control *focused = popup->gui_get_focus_owner();
 	if (focused) {
 		focused->release_focus(); // A half typed number counts too, and has to come before `popup_closed`.
+		if (!popup_open) {
+			return; // A script has removed the button in `value_changed`, and `tree_exiting` has done the rest.
+		}
 	}
 	popup_open = false;
 	if (!get_tree()->get_root()->is_embedding_subwindows()) {
@@ -579,7 +589,7 @@ void TimeSpanPickerButton::_popup_hidden() {
 		canceled = false;
 		const TimeSpan new_value = value;
 		set_value(old_value);
-		picker->set_value(value); // The picker may have a number that this button has ignored.
+		picker->restore_value(value); // The picker may have a number that this button has ignored.
 		if (value != new_value) {
 			emit_signal(SceneStringName(value_changed), value);
 		}
@@ -660,6 +670,7 @@ void TimeSpanPickerButton::_notification(int p_what) {
 			}
 			[[fallthrough]];
 		}
+		case NOTIFICATION_ENTER_TREE: // A script may have opened the popup outside of the tree.
 		case NOTIFICATION_EXIT_TREE: // Else the popup would come back with the button.
 		case NOTIFICATION_WM_CLOSE_REQUEST: {
 			if (popup) {

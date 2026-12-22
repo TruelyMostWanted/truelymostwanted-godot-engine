@@ -135,6 +135,8 @@ public:
 	void focus_first_field();
 
 	// For TimeSpanPickerButton and TimeSpanDialog, not bound.
+	// As set_value(), but a minus that waits at zero is gone too.
+	void restore_value(const TimeSpan &p_value);
 	bool is_limit_shown() const;
 	void set_instant_keys(bool p_enabled);
 	// Called on Enter and `ui_accept` in a field, but not on the first one after a jump to a limit.
