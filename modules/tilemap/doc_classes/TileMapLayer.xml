@@ -468,6 +468,7 @@
 			[/csharp]
 			[/codeblocks]
 			[b]Note:[/b] The scene file holds [member shared_cells] instead of [member tile_map_data]. An inherited scene that has its own [member tile_map_data] or painted exits from before keeps them, and this layer does not share. So before the layer is in the scene tree, assigning [member tile_map_data] ends the sharing, with a warning.
+			[b]Note:[/b] [method convert_cell_coordinates] converts the shared cells and their exits. Call it on one of the layers only. If a cell or an exit would leave the range, nothing is converted, with an error.
 			[b]Note:[/b] [method fix_invalid_tiles] removes the cells that the [TileSet] of this layer does not have, also for layers with another [TileSet].
 		</member>
 		<member name="tile_map_data" type="PackedByteArray" setter="set_tile_map_data_from_array" getter="get_tile_map_data_as_array" default="PackedByteArray()">
