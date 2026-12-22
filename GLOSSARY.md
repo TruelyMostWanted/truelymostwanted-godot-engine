@@ -470,6 +470,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **sysfont://** / **SystemFont.find()** (#365): `SystemFont.find(name, weight, italic, stretch)` and `find_first(names, ...)` return an installed system font or `null` (no fallback to the theme font; the resolved face must belong to the requested family). Files: `scene/resources/system_font_resource_format.*`. Wiki: [Font-Files#system-fonts](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Font-Files#system-fonts), [Class-SystemFont](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-SystemFont).
   Details: `sysfont://<family>[,<family>...][?weight=&italic=&stretch=]` paths load the same through `ResourceLoader` (prefix-recognized loader, cached by path), usable in themes, settings and manifests. Web: always `null`.
 
+**Specific error** (`Error`, `error_base()`, #923, #1785): 35 values of `Error` beyond `ERR_MAX` (31 for every situation, such as `ERR_FULL`, four for files and ports, such as `ERR_FILE_DISK_FULL`). Number = general error + 256 * n; `error_base()` (C#: `GD.ErrorBase()`) returns the general one. `error_names[error]` gives the text for every number. Engine functions return them only with the project setting `application/run/specific_errors` (`pick_specific_error()`). Files: `core/error/error_list.*`. Wiki: [Specific-Errors](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Specific-Errors).
+
 ### T
 
 **Tables dock** (`FileDataTablesDock`, `FileDataTablesGrid`, `FileDataTablesDockPlugin`, #873): the editor dock for data text files that hold tables (JSON, CSV, INI, XML, YAML, TOML), as drawn in `tables-dock-view.png` and `tables-dock-edit.png`: Files and Tables lists with filters on the left, the mode switch, toolbar, table and status line on the right. The lists are a `FileDataNameList` (`editor/data/file_data_name_list.*`, also the Files list of the Tree dock): the full name first, the folder takes the rest (#879). Files: `editor/data/file_data_tables_dock.*`. Wiki: [Planned-Version-0.3.3](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Planned-Version-0.3.3).
@@ -588,6 +590,7 @@ One table per feature area; the first column is the term to search for.
 
 | Area | Classes | Source | Tests |
 |---|---|---|---|
+| Errors | `Error`, `error_base()`, `application/run/specific_errors` | `core/error/error_list.*`, `core/variant/variant_utility.*` | `tests/core/error/test_error_list.cpp` |
 | Path prefixes | `PathPrefixServer`, `PathPrefix`, `PathInfo` | `core/io/path_prefix_server.*`, `core/io/path_info.*` | `tests/core/io/test_path_prefix_server.cpp` |
 | Resource loading, formats, results | `ResourceLoader`, `ResourceSaver`, `ResourceFormatLoader`, `ResourceLoadResult`, `ResourceSaveResult` | `core/io/resource_loader.*`, `core/io/resource_result.*`, `core/io/resource_format_callable.*` | `tests/core/io/test_resource_formats.cpp`, `test_resource_result.cpp`, `test_resource_format_callable.cpp` |
 | File manifests, resource database | `FilesManifest`, `FilesManifestServer`, `ResourceDatabase`, `Preloads` | `core/io/files_manifest*.*`, `editor/inspector/files_manifest_editor_plugin.*`, `core/io/resource_database.*`, `core/io/preloads.*` | `tests/core/io/test_files_manifest*.cpp`, `test_resource_database.cpp` |

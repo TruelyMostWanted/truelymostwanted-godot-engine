@@ -2195,6 +2195,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif
 	}
 
+	set_specific_errors_enabled(GLOBAL_GET("application/run/specific_errors"));
+
 	if (clear_shader_cache && !project_path.is_empty()) {
 		const String cache_path = project_path.path_join(".godot").path_join("shader_cache");
 		if (DirAccess::dir_exists_absolute(cache_path)) {

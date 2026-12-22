@@ -128,4 +128,37 @@ TEST_CASE("[VariantUtility] Type conversion") {
 	}
 }
 
+TEST_CASE("[VariantUtility] error_base") {
+	// Examples of the class page.
+	CHECK(VariantUtilityFunctions::error_base(ERR_FILE_DISK_FULL) == ERR_FILE_CANT_WRITE);
+	CHECK(VariantUtilityFunctions::error_base(ERR_CANCELED) == ERR_SKIP);
+	CHECK(VariantUtilityFunctions::error_base(ERR_FULL) == FAILED);
+	CHECK(VariantUtilityFunctions::error_base(ERR_BUSY) == ERR_BUSY);
+	CHECK(VariantUtilityFunctions::error_base(-5) == FAILED);
+
+	CHECK(VariantUtilityFunctions::error_base(OK) == OK);
+	CHECK(VariantUtilityFunctions::error_base(48) == 48);
+	CHECK(VariantUtilityFunctions::error_base(49) == FAILED);
+	CHECK(VariantUtilityFunctions::error_base(255) == FAILED);
+	CHECK_MESSAGE(VariantUtilityFunctions::error_base(256) == FAILED, "Only OK gives OK.");
+	CHECK_MESSAGE(VariantUtilityFunctions::error_base(271) == 15, "An unknown specific error gives its general one.");
+	CHECK(VariantUtilityFunctions::error_base(305) == FAILED);
+	CHECK(VariantUtilityFunctions::error_base(int64_t(1) << 32) == FAILED);
+	CHECK(VariantUtilityFunctions::error_base((int64_t(1) << 32) + 13) == FAILED);
+
+	Variant result;
+	Variant argument = 269;
+	const Variant *arguments[] = { &argument };
+	Callable::CallError call_error;
+	Variant::call_utility_function("error_base", &result, arguments, 1, call_error);
+	CHECK(result == Variant(13));
+}
+
+TEST_CASE("[VariantUtility] error_string of specific errors and wrong numbers") {
+	CHECK(VariantUtilityFunctions::error_string(ERR_FULL) == "Full");
+	CHECK(VariantUtilityFunctions::error_string(ERR_FILE_DISK_FULL) == "File: Disk full");
+	CHECK(VariantUtilityFunctions::error_string(Error(-5)) == "(invalid error code)");
+	CHECK(VariantUtilityFunctions::error_string(Error(100)) == "(invalid error code)");
+}
+
 } // namespace TestVariantUtility
