@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "animated_image.h"
+#include "animated_image_texture.h"
 
 #include "core/object/class_db.h"
 
@@ -40,6 +41,7 @@ void initialize_animated_image_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(AnimatedImage);
+	GDREGISTER_CLASS(AnimatedImageTexture);
 }
 
 void uninitialize_animated_image_module(ModuleInitializationLevel p_level) {
