@@ -36,10 +36,11 @@
 #include "core/variant/typed_array.h"
 #include "scene/animation/tween.h"
 
+class AudioStreamPlayer;
 class Node;
 
 // Knows every AudioStreamPlayer, AudioStreamPlayer2D and AudioStreamPlayer3D in the scene tree of the
-// running game and finds them by name or path. The players add and remove themselves in
+// running game, finds them by name or path and controls them. The players add and remove themselves in
 // AudioStreamPlayerInternal. Main thread only.
 class AudioStreamPlayerServer : public Object {
 	GDCLASS(AudioStreamPlayerServer, Object);
@@ -56,6 +57,7 @@ class AudioStreamPlayerServer : public Object {
 
 	int64_t _find_entry(ObjectID p_player_id) const;
 	static bool _is_playing(Node *p_player);
+	static bool _is_paused(Node *p_player);
 	// Empty if the pattern can fit a player.
 	static String _get_pattern_error(const String &p_pattern);
 	static bool _fits_pattern(const Node *p_player, const String &p_pattern);
@@ -70,6 +72,14 @@ public:
 	TypedArray<Node> get_playing_players() const;
 	Node *find_player(const String &p_pattern) const;
 	TypedArray<Node> find_players(const String &p_pattern) const;
+
+	// They return how many players changed.
+	int play(const String &p_pattern, float p_from_position = 0.0);
+	int stop(const String &p_pattern, float p_fade_time = 0.0);
+	int pause(const String &p_pattern);
+	int resume(const String &p_pattern);
+
+	AudioStreamPlayer *get_or_add_global_player(const StringName &p_name);
 
 	// Called by the players, not bound.
 	void add_player(Node *p_player);
