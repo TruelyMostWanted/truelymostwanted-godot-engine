@@ -941,6 +941,95 @@ TEST_CASE("[Array] reserve() and trim_excess() with free places at the front") {
 	CHECK_EQ(arr.back(), Variant(9));
 }
 
+TEST_CASE("[Array] reserve() on shared memory with free places at the front") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	Array duplicate = arr.duplicate();
+
+	// Nothing is free at the front: reserve() within the capacity keeps sharing the memory.
+	const Variant *data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(100), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+	duplicate = Array();
+
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	duplicate = arr.duplicate();
+
+	// The free places at the end reach: still shared.
+	data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(90), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+
+	CHECK_EQ(arr.reserve(100), OK);
+
+	SUBCASE("The duplicate is released") {
+		duplicate = Array();
+	}
+	SUBCASE("The duplicate stays") {
+	}
+
+	// Up to 100 elements, adding at the end never reallocates.
+	data = arr.span().ptr();
+	for (int i = 0; i < 10; i++) {
+		arr.push_back(i + 100);
+	}
+	CHECK_EQ(arr.span().ptr(), data);
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.size(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(arr.back(), Variant(109));
+	if (!duplicate.is_empty()) {
+		CHECK_EQ(duplicate.size(), 90);
+		CHECK_EQ(duplicate.front(), Variant(10));
+		CHECK_EQ(duplicate.back(), Variant(99));
+	}
+}
+
+TEST_CASE("[Array] Shared memory with free places at the front keeps its capacity") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	const Array duplicate = arr.duplicate();
+
+	// The end is full, but there are places for 10 more elements.
+	SUBCASE("push_back()") {
+		arr.push_back(100);
+		CHECK_EQ(arr.back(), Variant(100));
+	}
+	SUBCASE("insert()") {
+		arr.insert(45, 100);
+		CHECK_EQ(arr[44], Variant(54));
+		CHECK_EQ(arr[45], Variant(100));
+		CHECK_EQ(arr[46], Variant(55));
+	}
+	SUBCASE("append_array()") {
+		arr.append_array({ 100, 101, 102 });
+		CHECK_EQ(arr.back(), Variant(102));
+	}
+	SUBCASE("resize()") {
+		arr.resize(100);
+		CHECK_EQ(arr.back(), Variant());
+	}
+	SUBCASE("Writing an element") {
+		arr[0] = 10;
+	}
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(duplicate.size(), 90);
+	CHECK_EQ(duplicate.front(), Variant(10));
+	CHECK_EQ(duplicate.back(), Variant(99));
+}
+
 TEST_CASE("[Array] Front of shared and duplicated arrays") {
 	Array arr = { "a", "b", "c", "d" };
 	arr.pop_front();

@@ -171,6 +171,18 @@ private:
 		*_get_start_offset() = p_start_offset;
 	}
 
+	/// Makes all free places available behind the last element. A shared buffer forks, with the same capacity.
+	/// Note: Assumes _ptr != nullptr and HAS_START_OFFSET.
+	[[nodiscard]] Error _make_front_free_at_end() {
+		RETURN_IF_ERROR(_copy_on_write());
+		// A fork has no free places at the front. Do not rely on an earlier look at the reference count:
+		// another thread may have released its reference since then, and nothing was forked.
+		if (*_get_start_offset() > 0) {
+			_move_start(0, size());
+		}
+		return OK;
+	}
+
 	// Decrements the reference count. Deallocates the backing buffer if needed.
 	// After this function, _ptr is guaranteed to be NULL.
 	void _unref();
@@ -448,13 +460,12 @@ Error CowData<T>::_insert_uninitialized_end_full(USize p_index, USize p_count) {
 	const USize current_size = size();
 	USize new_capacity = next_capacity(capacity(), current_size + p_count);
 
-	// A shared buffer forks into a new one, without free places at the front.
-	if (new_capacity == capacity() && _get_refcount()->get() == 1) {
-		if (*_get_start_offset() * 2 >= current_size) {
-			// Enough free places to pay for moving the elements: reuse the front.
-			_move_start(0, current_size);
-		} else {
+	if (new_capacity == capacity()) {
+		if (_get_refcount()->get() == 1 && *_get_start_offset() * 2 < current_size) {
+			// Too few free places to pay for moving the elements.
 			new_capacity = grow_capacity(new_capacity);
+		} else {
+			RETURN_IF_ERROR(_make_front_free_at_end());
 		}
 	}
 	return _insert_uninitialized(p_index, p_count, new_capacity);
@@ -562,8 +573,8 @@ Error CowData<T>::reserve(USize p_min_capacity) {
 		}
 		if constexpr (HAS_START_OFFSET) {
 			// The places must be free behind the elements, else adding at the end could still reallocate.
-			if (_ptr && *_get_start_offset() + p_min_capacity > capacity() && _get_refcount()->get() == 1) {
-				_move_start(0, size());
+			if (_ptr && *_get_start_offset() + p_min_capacity > capacity()) {
+				return _make_front_free_at_end();
 			}
 		}
 		// No need to reserve more, we already have (at least) the right size.
