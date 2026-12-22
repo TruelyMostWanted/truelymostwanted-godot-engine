@@ -1578,6 +1578,9 @@
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
 		</member>
+		<member name="ColorTokenServer" type="ColorTokenServer" setter="" getter="">
+			The [ColorTokenServer] singleton.
+		</member>
 		<member name="CommandServer" type="CommandServer" setter="" getter="">
 			The [CommandServer] singleton.
 		</member>

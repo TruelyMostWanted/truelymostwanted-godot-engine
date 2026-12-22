@@ -57,7 +57,7 @@
 			<param index="0" name="token" type="StringName" />
 			<param index="1" name="appearance" type="int" enum="ColorTokens.Appearance" />
 			<description>
-				Returns the color of [param token] in this look, or the next one that exists (see the class description). A name that is neither in the resource nor a common one gives an error and [code]Color(1, 0, 1)[/code].
+				Returns the color of [param token] in this look, or the next one that exists (see the class description). A name that is neither in the resource nor a common one gives an error and [code]Color(1, 0, 1)[/code]. It does not ask which look counts now, use [method ColorTokenServer.get_color] in a game.
 			</description>
 		</method>
 		<method name="get_token_names" qualifiers="const">

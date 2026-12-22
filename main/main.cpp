@@ -87,6 +87,7 @@
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/movie_writer/movie_writer.h"
@@ -4054,6 +4055,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 		// If running on editor, don't load the textures because the editor
 		// may want to import them first. Editor will reload those later.
 		rendering_server->global_shader_parameters_load_settings(!editor);
+		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor.
+		ColorTokenServer::get_singleton()->start();
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Startup", "Finalize Setup");
@@ -5310,6 +5313,12 @@ bool Main::iteration() {
 	GodotProfileZoneGrouped(_profile_zone, "process 3D navigation");
 	NavigationServer3D::get_singleton()->process(process_step * time_scale);
 #endif // NAVIGATION_3D_DISABLED
+
+	// Truely (#938): a change of the colors reaches the game before this frame is drawn, queue_redraw() included.
+	GodotProfileZoneGrouped(_profile_zone, "ColorTokenServer::flush");
+	if (ColorTokenServer::get_singleton()->flush()) {
+		message_queue->flush();
+	}
 
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
