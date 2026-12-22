@@ -36,8 +36,10 @@
 #include "core/templates/a_hash_map.h"
 #include "core/templates/local_vector.h"
 
-// Gives each notification name its own number (#1116). A number is valid until the game ends.
-// Every method can be called from any thread.
+class Node;
+
+// Gives each notification name its own number and sends it to nodes of the scene tree (#1116).
+// A number is valid until the game ends. The methods for names and numbers can be called from any thread.
 class SceneNotificationServer : public Object {
 	GDCLASS(SceneNotificationServer, Object);
 
@@ -49,20 +51,59 @@ class SceneNotificationServer : public Object {
 		AHashMap<StringName, int32_t> numbers;
 	};
 
+	// One running send_to_ call.
+	struct SceneNotificationSending {
+		uint64_t id = 0;
+		LocalVector<ObjectID> nodes; // In the order of telling. 0 = told early because of a newer sending, or left the tree.
+		AHashMap<ObjectID, uint32_t> node_index; // Node to place in `nodes`, filled when a newer sending or a leaving node needs it.
+		int32_t notification = 0;
+		int32_t nodes_per_frame = 0; // 0 tells all at once.
+		uint32_t next_node = 0;
+		int32_t reached_count = 0;
+
+		ObjectID *find_waiting(ObjectID p_node);
+	};
+
+	static constexpr uint64_t NO_FRAME = UINT64_MAX;
+
 	SceneNotificationNames notification_names;
 	mutable RWLock names_lock;
+
+	// Oldest first. A told node may send again, so pointers into it are invalid after every notification and signal.
+	LocalVector<SceneNotificationSending> sendings;
+	uint64_t last_sending_id = 0;
+	int send_depth = 0;
+	uint64_t first_portion_frame = NO_FRAME; // The frame in which a call told the first nodes of a spread sending.
+
+	static Node *_get_waiting_node(ObjectID p_node);
+	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes);
+
+	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const;
+	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame);
+	SceneNotificationSending *_get_unfinished(uint64_t p_id);
+	bool _tell_older(uint64_t p_id, ObjectID p_node);
+	void _tell_nodes(uint64_t p_id);
 
 protected:
 	static void _bind_methods();
 
 public:
 	static constexpr int FIRST_NOTIFICATION = 1000000000; // Godot's own numbers end at 10000.
+	static constexpr int MAX_SEND_DEPTH = 64;
 
 	static SceneNotificationServer *get_singleton();
 
 	int register_notification(const StringName &p_name);
 	bool has_notification(const StringName &p_name) const;
 	StringName get_notification_name(int p_notification) const;
+
+	int send_to_all(int p_notification, int p_nodes_per_frame = 0);
+	int send_to_subtree(Node *p_root, int p_notification, int p_nodes_per_frame = 0);
+
+	// Called by SceneTree: once per frame, when a node leaves the tree, and when the tree ends.
+	void process();
+	void node_removed(const Node *p_node);
+	void drop_sendings();
 
 	SceneNotificationServer();
 	~SceneNotificationServer();

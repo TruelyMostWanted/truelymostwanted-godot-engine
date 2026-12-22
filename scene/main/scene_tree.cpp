@@ -50,6 +50,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/main/achievements_server.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/time_server.h"
 #include "scene/main/transition_screen.h"
@@ -170,6 +171,9 @@ void SceneTree::node_removed(Node *p_node) {
 	emit_signal(node_removed_name, p_node);
 	if (nodes_removed_on_group_call_lock) {
 		nodes_removed_on_group_call.insert(p_node);
+	}
+	if (SceneNotificationServer::get_singleton()) {
+		SceneNotificationServer::get_singleton()->node_removed(p_node); // Truely (#1116).
 	}
 }
 
@@ -732,6 +736,10 @@ bool SceneTree::process(double p_time) {
 		_flush_scene_change();
 	}
 
+	if (SceneNotificationServer::get_singleton()) {
+		SceneNotificationServer::get_singleton()->process(); // Truely (#1116).
+	}
+
 	process_timers(p_time, false); //go through timers
 	process_tweens(p_time, false);
 
@@ -879,6 +887,10 @@ void SceneTree::finalize() {
 		// In case deletion of some objects was queued when destructing the `root`.
 		// E.g. if `queue_free()` was called for some node outside the tree when handling NOTIFICATION_PREDELETE for some node in the tree.
 		_flush_delete_queue();
+	}
+
+	if (SceneNotificationServer::get_singleton()) {
+		SceneNotificationServer::get_singleton()->drop_sendings(); // Truely (#1116).
 	}
 
 	MainLoop::finalize();
