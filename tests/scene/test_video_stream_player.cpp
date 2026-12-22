@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_video_stream_player)
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -201,6 +202,8 @@ public:
 	Ref<ImageTexture> image_texture;
 	Ref<SilentTexture> silent_texture;
 	int updates_left = 1000; // The film ends with the last one.
+	Size2i next_size; // Shown by the next update.
+	bool updating = false;
 
 	void show_picture(const Size2i &p_size) {
 		if (silent_texture.is_valid()) {
@@ -225,10 +228,16 @@ public:
 		return image_texture;
 	}
 	virtual void update(double p_delta) override {
+		updating = true;
+		if (next_size != Size2i()) {
+			show_picture(next_size);
+			next_size = Size2i();
+		}
 		updates_left--;
 		if (updates_left <= 0) {
 			playing = false;
 		}
+		updating = false;
 	}
 };
 
@@ -293,6 +302,44 @@ public:
 	void on_changed() { changes++; }
 };
 
+// Changes the player in a handler, once.
+class PlayerChanger : public Object {
+public:
+	VideoStreamPlayer *player = nullptr;
+	Ref<FakePlayback> playback;
+	Ref<VideoStream> next_film;
+	bool free_player = false;
+	int calls = 0;
+	bool called_in_update = false;
+
+	void on_target_changed() {
+		calls++;
+		if (playback->updating) {
+			called_in_update = true; // Changing the player here would crash.
+			return;
+		}
+		if (player == nullptr) {
+			return;
+		}
+		VideoStreamPlayer *current = player;
+		player = nullptr;
+		if (free_player) {
+			memdelete(current);
+		} else {
+			current->set_stream(next_film);
+		}
+	}
+
+	void on_playing_changed(bool p_playing) {
+		if (p_playing || player == nullptr) {
+			return;
+		}
+		VideoStreamPlayer *current = player;
+		player = nullptr;
+		current->set_stream(next_film);
+	}
+};
+
 static Ref<FakeStream> create_film(const Size2i &p_size, bool p_silent = false) {
 	Ref<FakeStream> film;
 	film.instantiate();
@@ -317,6 +364,11 @@ static Ref<DrawableTexture2D> create_target() {
 
 static void next_frame() {
 	SceneTree::get_singleton()->process(0.05);
+}
+
+// A player reports the setup of its target texture deferred.
+static void flush_signals() {
+	MessageQueue::get_singleton()->flush();
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Without a target texture, the player behaves as before") {
@@ -484,6 +536,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A new picture of the same size 
 	const Ref<DrawableTexture2D> target = create_target();
 	const Ref<FakeStream> film = create_film(Size2i(320, 180));
 	VideoStreamPlayer *player = add_player(film, target);
+	flush_signals();
 	target->connect_changed(callable_mp(counter, &ChangeCounter::on_changed));
 
 	player->play();
@@ -492,6 +545,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A new picture of the same size 
 		next_frame();
 	}
 	player->stop();
+	flush_signals();
 	CHECK(counter->changes == 0);
 
 	memdelete(player);
@@ -595,10 +649,12 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Mipmaps of the target texture c
 	VideoStreamPlayer *a = add_player(create_film(Size2i(10, 10)), target);
 	VideoStreamPlayer *b = add_player(create_film(Size2i(20, 20)), target);
 	b->play();
+	flush_signals();
 	target->connect_changed(callable_mp(counter, &ChangeCounter::on_changed));
 
 	target->set_use_mipmaps(true);
 	CHECK(target->get_use_mipmaps());
+	flush_signals();
 	CHECK(counter->changes == 2); // The flag, and one setup by the player that writes.
 	CHECK(target->get_size() == Size2(20, 20));
 
@@ -728,12 +784,110 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A target texture that does not 
 		CHECK(target->get_size() == Size2(320, 180));
 		CHECK(player->get_minimum_size() == Size2(16384, 8192));
 
+		player->set_stream(Ref<VideoStream>());
+		CHECK(target->get_size() == Size2(320, 180)); // The last picture stays.
+
 		player->set_stream(create_film(Size2i(16383, 1), true)); // The largest side that fits.
 		CHECK(target->get_size() == Size2(16383, 1));
 		CHECK(player->get_minimum_size() == Size2());
 		CHECK(errors.messages.size() == 1);
 		memdelete(player);
 	}
+
+	SUBCASE("A film that is too large, set before the texture") {
+		const Ref<DrawableTexture2D> target = create_target();
+		VideoStreamPlayer *player = add_player(create_film(Size2i(16384, 8192), true));
+
+		ERR_PRINT_OFF;
+		player->set_target_texture(target);
+		ERR_PRINT_ON;
+		CHECK(errors.messages.size() == 1);
+		CHECK_FALSE(target->is_set_up_for_video());
+
+		player->set_stream(Ref<VideoStream>());
+		CHECK(target->is_set_up_for_video()); // Transparent, not the pink placeholder.
+		CHECK(target->get_size() == Size2(64, 64));
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A listener of the target texture may change or free the player") {
+	const Ref<DrawableTexture2D> target = create_target();
+	const Ref<FakeStream> film = create_film(Size2i(10, 10));
+	VideoStreamPlayer *player = add_player(film, target);
+	const ObjectID player_id = player->get_instance_id();
+	player->play();
+	flush_signals();
+
+	PlayerChanger *changer = memnew(PlayerChanger);
+	changer->player = player;
+	changer->playback = film->playback;
+	target->connect_changed(callable_mp(changer, &PlayerChanger::on_target_changed));
+	film->playback->next_size = Size2i(20, 10); // Sets the texture up in the middle of the update.
+
+	SUBCASE("No film") {
+		next_frame();
+		flush_signals();
+		CHECK(player->get_stream().is_null());
+		CHECK_FALSE(player->is_playing());
+		CHECK(target->get_size() == Size2(20, 10));
+		CHECK(changer->calls == 1);
+	}
+
+	SUBCASE("A film of another size") {
+		changer->next_film = create_film(Size2i(30, 30));
+		next_frame();
+		flush_signals();
+		CHECK(player->get_stream() == changer->next_film);
+		CHECK(target->get_size() == Size2(30, 30));
+		CHECK(changer->calls == 2); // One setup for each size.
+	}
+
+	SUBCASE("The player is freed") {
+		changer->free_player = true;
+		next_frame();
+		flush_signals();
+		CHECK(ObjectDB::get_instance(player_id) == nullptr);
+		CHECK(target->get_size() == Size2(20, 10));
+		CHECK(changer->calls == 1);
+	}
+	CHECK_FALSE(changer->called_in_update);
+
+	memdelete(changer);
+	if (ObjectDB::get_instance(player_id) != nullptr) {
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A film set by a listener of playing_changed is let go") {
+	VideoStreamPlayer *player = add_player(create_film(Size2i(10, 10)));
+	player->play();
+
+	const Ref<FakeStream> inner_film = create_film(Size2i(20, 20));
+	PlayerChanger *changer = memnew(PlayerChanger);
+	changer->player = player;
+	changer->next_film = inner_film;
+	player->connect("playing_changed", callable_mp(changer, &PlayerChanger::on_playing_changed));
+
+	const Ref<FakeStream> outer_film = create_film(Size2i(30, 30));
+	player->set_stream(outer_film);
+	CHECK(player->get_stream() == outer_film);
+	CHECK(player->get_minimum_size() == Size2(30, 30));
+
+	REQUIRE(inner_film->playback.is_valid());
+	List<Object::Connection> connections;
+	inner_film->playback->image_texture->get_signal_connection_list("changed", &connections);
+	CHECK(connections.is_empty());
+
+	memdelete(player);
+	memdelete(changer);
+}
+
+TEST_CASE("[VideoStreamPlayer] The whole video is in the middle of a target texture with an own size") {
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1920, 1080), Size2i(1920, 1080)) == Rect2i(0, 0, 1920, 1080));
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1920, 1080), Size2i(1024, 1024)) == Rect2i(0, 224, 1024, 576));
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(100, 200), Size2i(1024, 512)) == Rect2i(384, 0, 256, 512)); // Tall, and enlarged.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(16383, 1), Size2i(64, 64)) == Rect2i(0, 31, 64, 1)); // At least 1 pixel.
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A warning tells that nobody sees the film") {

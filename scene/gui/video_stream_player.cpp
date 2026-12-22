@@ -50,7 +50,6 @@ Mutex VideoStreamPlayer::target_mutex;
 LocalVector<VideoStreamPlayer::VideoTargetWriter> VideoStreamPlayer::target_writers;
 Ref<BlitMaterial> VideoStreamPlayer::target_material;
 int VideoStreamPlayer::target_count = 0;
-thread_local ObjectID VideoStreamPlayer::target_in_setup;
 
 int VideoStreamPlayer::sp_get_channel_count() const {
 	if (playback.is_null()) {
@@ -285,15 +284,20 @@ bool VideoStreamPlayer::has_loop() const {
 	return loop;
 }
 
-void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
-	const bool stream_changed = stream != p_stream;
-
-	// Before the old film stops, because its empty picture must not reach the target texture.
+void VideoStreamPlayer::_remove_texture() {
 	if (texture.is_valid()) {
 		texture->disconnect_changed(callable_mp(this, &VideoStreamPlayer::texture_changed));
 		texture.unref();
 	}
+}
+
+void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
+	const bool stream_changed = stream != p_stream;
+
+	// Before the old film stops, because its empty picture must not reach the target texture.
+	_remove_texture();
 	stop();
+	_remove_texture(); // A listener of `playing_changed` may have set another film.
 
 	// Make sure to handle stream changes seamlessly, e.g. when done via
 	// translation remapping.
@@ -731,10 +735,14 @@ void VideoStreamPlayer::_update_target_error() {
 
 // The settings of the target texture changed, for example by `setup()` or `set_use_mipmaps()`.
 void VideoStreamPlayer::_target_changed() {
-	if (target_texture.is_null() || target_in_setup == target_texture->get_instance_id()) {
+	if (target_texture.is_null()) {
 		return;
 	}
+	const TargetError previous_error = target_error;
 	_update_target_error();
+	if (target_texture->is_set_up_for_video() && target_error == previous_error) {
+		return; // The signal comes from the setup by a player.
+	}
 	const VideoStreamPlayer *writer = _get_target_writer();
 	if (writer == nullptr || writer == this) {
 		_refresh_target();
@@ -750,7 +758,7 @@ void VideoStreamPlayer::_refresh_target() {
 	if (writer != nullptr && writer != this && (writer->is_playing() || !is_playing())) {
 		return;
 	}
-	if (writer != nullptr && !_has_picture()) {
+	if (!_has_picture() && (writer != nullptr || target_texture->is_set_up_for_video())) {
 		return; // Without a film, the last picture stays.
 	}
 	_write_target(true);
@@ -776,6 +784,12 @@ void VideoStreamPlayer::_write_unreported_picture() {
 	texture_changed(current_texture);
 }
 
+Rect2i VideoStreamPlayer::get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size) {
+	const double fit = MIN((double)p_target_size.width / p_video_size.width, (double)p_target_size.height / p_video_size.height);
+	const Size2i fitted_size = Size2i(Math::round(p_video_size.width * fit), Math::round(p_video_size.height * fit)).clamp(Size2i(1, 1), p_target_size);
+	return Rect2i((p_target_size - fitted_size) / 2, fitted_size);
+}
+
 void VideoStreamPlayer::_write_target(bool p_setup) {
 	if (target_error != TARGET_ERROR_NONE) {
 		return;
@@ -790,13 +804,9 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 		p_setup = true;
 	}
 	if (p_setup || (!target->is_own_size() && Size2i(target->get_size()) != video_size)) {
-		const ObjectID previous = target_in_setup;
-		target_in_setup = target->get_instance_id();
 		target->setup_for_video(video_size);
-		target_in_setup = previous;
 	}
-	// A listener of `changed` may have removed the texture or the film.
-	if (!has_picture || target_texture != target || !_has_picture()) {
+	if (!has_picture) {
 		return;
 	}
 
@@ -810,10 +820,7 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 		copy_material = target_material->get_rid();
 	}
 
-	// The whole video, as large as possible, in the middle.
 	const Size2i target_size = target->get_size();
-	const double fit = MIN((double)target_size.width / video_size.width, (double)target_size.height / video_size.height);
-	const Size2i fitted_size = Size2i(Math::round(video_size.width * fit), Math::round(video_size.height * fit)).clamp(Size2i(1, 1), target_size);
 
 	// Not `blit_rect()`: it rebuilds the inspector for every picture.
 	RenderingServer *rs = RenderingServer::get_singleton();
@@ -821,7 +828,7 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 	const TypedArray<RID> white = { RID() }; // The renderer takes white for an empty source.
 	const TypedArray<RID> video = { texture->get_rid() };
 	rs->texture_drawable_blit_rect(targets, Rect2i(Point2i(), target_size), copy_material, Color(0, 0, 0, 0), white);
-	rs->texture_drawable_blit_rect(targets, Rect2i((target_size - fitted_size) / 2, fitted_size), copy_material, Color(1, 1, 1, 1), video);
+	rs->texture_drawable_blit_rect(targets, get_fitted_rect(video_size, target_size), copy_material, Color(1, 1, 1, 1), video);
 	if (target->get_use_mipmaps()) {
 		target->generate_mipmaps();
 	}
