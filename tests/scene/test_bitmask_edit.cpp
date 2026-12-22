@@ -1257,7 +1257,7 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit 
 	}
 
 	SUBCASE("The gamepad moves and switches") {
-		Input::get_singleton()->release_pressed_events(); // Keys of other tests are never released.
+		SEND_GUI_KEY_UP_EVENT(Key::DOWN); // Another test may still hold it.
 		push_gamepad_button(JoyButton::DPAD_RIGHT);
 		CHECK(edit->get_current_bit() == 2);
 		push_gamepad_button(JoyButton::A);
