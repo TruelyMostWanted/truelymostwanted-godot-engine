@@ -53,6 +53,7 @@ func change_variables(parameter: TimeSpan, waits: Array[TimeSpan], untyped_chest
 	for wait in waits:
 		wait.add_minutes(5)
 	waits[0].add_minutes(5) # Warn.
+	@warning_ignore("unsafe_method_access")
 	untyped_chest.wait_time.add_minutes(5) # The type is not known.
 
 func test():

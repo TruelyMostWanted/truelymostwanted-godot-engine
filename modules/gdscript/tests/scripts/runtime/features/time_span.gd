@@ -37,6 +37,7 @@ func test():
 	print("Arguments and return values")
 	print(add_typed(TimeSpan.from_hours(hour), TimeSpan.from_minutes(half)))
 	print(add_untyped(TimeSpan.from_hours(hour), TimeSpan.from_minutes(half)))
+	@warning_ignore("unsafe_call_argument")
 	print(return_as_typed(untyped))
 	@warning_ignore("redundant_await")
 	print(await TimeSpan.from_hours(hours))
@@ -63,9 +64,10 @@ func test():
 
 	print("Methods that change the original")
 	var minutes := 5.0
+	var whole_minutes := 5 # An `int` for a `float` argument takes the slower call.
 	typed.add_minutes(minutes)
 	print(typed)
-	typed.add_minutes(5)
+	typed.add_minutes(whole_minutes)
 	print(typed)
 	untyped.subtract_minutes(10)
 	print(untyped)
@@ -88,7 +90,7 @@ func test():
 	print(getter_time)
 
 	print("Loop")
-	var total: TimeSpan
+	var total := TimeSpan()
 	for i in 3:
 		var step: TimeSpan
 		step.minutes = i * 10
