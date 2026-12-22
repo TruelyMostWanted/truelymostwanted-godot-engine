@@ -1331,7 +1331,7 @@ TEST_CASE("[BinaryRecord] REQ-3: a wrong field or place prints, returns null and
 	layout->set_records_per_block(1048576);
 	CHECK_FALSE(BinaryRecordReader::open(path, layout)->is_open());
 	CHECK(catcher.errors.is_empty());
-	MethodBind *open_method = ClassDB::get_method("BinaryRecordReader", "open");
+	const MethodBind *open_method = ClassDB::get_method("BinaryRecordReader", "open");
 	REQUIRE(open_method != nullptr);
 	const Variant path_argument = path;
 	const Variant layout_argument = layout;
@@ -1544,6 +1544,7 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that cannot be overwritten gives the re
 	const String path = TestUtils::get_temp_path("test_binary_layout_existing.bin");
 	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
 	ErrorCatcher catcher;
+	String reason;
 	const auto check_refused = [&](const Ref<BinaryLayout> &p_layout, Error p_error) {
 		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, p_layout);
 		CHECK_FALSE(writer->is_open());
@@ -1552,7 +1553,7 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that cannot be overwritten gives the re
 		CHECK(writer->overwrite_value(0, "price", 1) == p_error);
 		CHECK(writer->close() == p_error);
 		CHECK(catcher.errors.is_empty());
-		return writer->get_result()->get_error_message();
+		reason = writer->get_result()->get_error_message();
 	};
 	DirAccess::remove_absolute(path);
 	catcher.errors.clear();
@@ -1562,7 +1563,8 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that cannot be overwritten gives the re
 	PackedByteArray cut = _drops_by_fields();
 	cut.resize(47);
 	_store_file(path, cut);
-	CHECK(check_refused(layout, ERR_FILE_CORRUPT) == "The file has 47 bytes, records of 16 bytes do not fit");
+	check_refused(layout, ERR_FILE_CORRUPT);
+	CHECK(reason == "The file has 47 bytes, records of 16 bytes do not fit");
 	CHECK(FileAccess::get_file_as_bytes(path) == cut);
 
 	_store_file(path, _drops_by_fields());
