@@ -130,9 +130,10 @@ bool EventServer::_add(ListenerList<K> &r_list, const K &p_key, ObjectID p_sende
 }
 
 // A live object never has the ID 0, so 0 must not be taken for "every sender" or for a static listener.
+// GCC and Clang may drop the write of 0 in ~Object, so ObjectDB is asked too.
 // A new object in the same memory cannot be told apart.
 static bool _is_freed(const Object *p_object) {
-	return p_object && p_object->get_instance_id().is_null();
+	return p_object && ObjectDB::get_instance(p_object->get_instance_id()) != p_object;
 }
 
 Error EventServer::add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) {

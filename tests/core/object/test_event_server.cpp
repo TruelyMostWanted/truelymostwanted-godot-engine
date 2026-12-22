@@ -280,6 +280,27 @@ TEST_CASE("[EventServer] REQ-15: A freed sender is invalid input, not every send
 	memdelete(detached);
 }
 
+TEST_CASE("[EventServer] REQ-15: A freed sender that still holds its ID is invalid input") {
+	EventServer *server = EventServer::get_singleton();
+	server->finish();
+	// GCC and Clang may drop the write of ID 0 in ~Object: destroy in place and put the old bytes back.
+	alignas(Object) uint8_t memory[sizeof(Object)];
+	uint8_t bytes[sizeof(Object)];
+	Object *freed = memnew_placement(memory, Object);
+	memcpy(bytes, memory, sizeof(Object));
+	REQUIRE(predelete_handler(freed));
+	freed->~Object();
+	memcpy(memory, bytes, sizeof(Object));
+	REQUIRE(freed->get_instance_id().is_valid());
+
+	ERR_PRINT_OFF;
+	CHECK(server->add_listener("enemy/defeated", callable_mp_static(&_on_event), freed) == ERR_INVALID_PARAMETER);
+	CHECK(server->add_sender_listener(freed, callable_mp_static(&_on_event)) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(server->get_stored_listener_count() == 0);
+	server->finish();
+}
+
 struct ThreadData {
 	Listener *target = nullptr;
 	Object *sender = nullptr;
