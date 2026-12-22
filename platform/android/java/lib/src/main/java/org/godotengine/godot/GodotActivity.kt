@@ -205,7 +205,15 @@ abstract class GodotActivity : FragmentActivity(), GodotHost, PictureInPicturePr
 		super.onDestroy()
 	}
 
+	override fun onPause() {
+		// Before `super`, which queues the pause on the render thread.
+		godot?.setPictureInPicture(isInPictureInPictureMode)
+		super.onPause()
+	}
+
 	override fun onStop() {
+		// A stopped activity cannot be seen: this also reports a closed picture-in-picture window.
+		godot?.setPictureInPicture(false)
 		super.onStop()
 
 		if (isInPictureInPictureMode && !isFinishing) {
