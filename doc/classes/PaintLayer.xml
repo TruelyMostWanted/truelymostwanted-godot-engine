@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Keeps the pixels of one layer, how much it covers those below, and whether it is shown. The name of the layer is [member Resource.resource_name].
-		Paint on it by script with strokes, shapes and fill, also on a server without graphics. Coordinates are pixels of the picture, [code](0, 0)[/code] is the top left corner. What lies outside is cut off, without an error. A layer without an [member image] cannot be painted on and gives an error.
+		Paint on it by script with strokes, shapes and fill, also on a server without graphics. Coordinates are pixels of the picture, [code](0, 0)[/code] is the top left corner. What lies outside is cut off, without an error. A layer without an [member image] cannot be painted on and gives an error, and so does a color with [constant @GDScript.NAN] or [constant @GDScript.INF].
 		New pixels emit [signal region_changed]. [member opacity], [member visible] and the name emit [signal Resource.changed]. Change a layer from one thread at a time.
 	</description>
 	<tutorials>
@@ -36,7 +36,7 @@
 			<param index="2" name="brush" type="PaintBrush" />
 			<description>
 				Paints one stroke through all [param points]. One point gives one dab, two points give a line. The transparency of [param color] counts together with [member PaintBrush.opacity]. Where the stroke crosses itself, it does not get darker.
-				An empty list does nothing. Points with [constant @GDScript.NAN] are skipped with an error. Without a [param brush] it gives an error in the console and changes nothing.
+				An empty list does nothing. Points with [constant @GDScript.NAN] or [constant @GDScript.INF] are skipped with an error. Without a [param brush] it gives an error in the console and changes nothing.
 			</description>
 		</method>
 		<method name="erase_stroke">
