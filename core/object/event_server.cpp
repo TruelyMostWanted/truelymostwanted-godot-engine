@@ -45,13 +45,9 @@
 
 EventServer *EventServer::singleton = nullptr;
 
-// First the ID: a listener of a GDExtension keeps it, and its is_valid() may read the freed object.
 static bool _can_call(const Callable &p_listener) {
-	const ObjectID id = p_listener.get_object_id();
-	if (id.is_valid() && ObjectDB::get_instance(id) == nullptr) {
-		return false;
-	}
-	return p_listener.is_valid();
+	// is_dead() already asks a custom callable for is_valid(), and in a safe order. The others also need their method.
+	return !CallableServer::is_dead(p_listener) && (p_listener.is_custom() || p_listener.is_valid());
 }
 
 void EventServer::register_settings() {
