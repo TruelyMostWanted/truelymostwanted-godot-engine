@@ -57,6 +57,7 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/themes/editor_theme_manager.h"
 #include "scene/debugger/canvas_item_manipulator.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/flow_container.h"
@@ -115,7 +116,7 @@ public:
 		VBoxContainer *lines = memnew(VBoxContainer);
 		lines->add_theme_constant_override("separation", 0);
 		box->add_child(lines);
-		lines->add_child(_make_tooltip_label(atr(get_accessibility_name()), SNAME("bold"), dark_theme ? Color::hex(0xe6e6e6ff) : theme_color));
+		lines->add_child(_make_tooltip_label(get_accessibility_name(), SNAME("bold"), dark_theme ? Color::hex(0xe6e6e6ff) : theme_color));
 		lines->add_child(_make_tooltip_label(atr(p_text), SNAME("main"), dark_theme ? Color::hex(0xc9c9c9ff) : theme_color));
 		return box;
 	}
