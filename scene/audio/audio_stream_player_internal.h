@@ -38,6 +38,7 @@
 
 class AudioStream;
 class AudioStreamPlayback;
+class AudioStreamTransition;
 class AudioSamplePlayback;
 class Node;
 struct AudioFrame;
@@ -69,10 +70,20 @@ private:
 	// Playbacks of the previous stream of a crossfade; not counted in polyphony, no `finished`.
 	struct FadingPlayback {
 		Ref<AudioStreamPlayback> playback;
-		float gain = 1.0f;
+		Ref<AudioStream> stream; // Finds a stream that comes back while it fades out.
 		AudioFade fade;
+		float gain = 1.0f;
 	};
 	LocalVector<FadingPlayback> fading_out;
+
+	// The stream of transition_to() that starts when all others are silent. No stream: nothing waits.
+	struct WaitingStream {
+		Ref<AudioStream> stream;
+		float fade_in_duration = 0.0f;
+		int32_t curve = 0;
+	};
+	WaitingStream waiting;
+	bool transitioning = false; // The fades belong to transition_to(): seek() keeps them, play() ends them.
 	AudioFade fade;
 	bool fade_stop_at_end = false;
 	bool keep_fade_on_play = false;
@@ -82,8 +93,13 @@ private:
 	bool playing_state = false; // Last value of `playing_changed`.
 	bool restarting = false; // Stop and start of seek() and monophonic restarts: no `playing_changed`.
 
-	void _assign_stream(const Ref<AudioStream> &p_stream);
+	bool _assign_stream(const Ref<AudioStream> &p_stream); // Returns whether the stream is a different one.
+	void _stop_playbacks();
 	void _stop_fading_out();
+	void _move_to_fading_out(float p_duration, int p_curve);
+	bool _has_ended(const Ref<AudioStreamPlayback> &p_playback) const;
+	bool _can_start_waiting() const;
+	void _start_waiting();
 
 public:
 	Vector<Ref<AudioStreamPlayback>> stream_playbacks;
@@ -97,6 +113,7 @@ public:
 	StringName bus;
 	int max_polyphony = 1;
 	float fade_gain = 1.0f; // Multiplies the volume of the current playbacks.
+	bool fades_paused = false; // Fades stand still, and a playback that starts now starts paused.
 	bool volumes_dirty = false; // A fade gain changed; cleared by apply_bus_volumes().
 	float position_signal_interval = 0.0f;
 	String subtitle_path; // Override of `AudioStream.subtitle_path` for `SubtitlePlayer`.
@@ -140,6 +157,7 @@ public:
 	void fade_in(float p_duration, int p_curve);
 	void fade_out(float p_duration, int p_curve, bool p_stop_at_end);
 	void crossfade_to(const Ref<AudioStream> &p_stream, float p_duration, int p_curve);
+	void transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition);
 	bool is_fading() const;
 	void apply_bus_volumes(const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes);
 	Vector<AudioFrame> get_faded_volumes(const Vector<AudioFrame> &p_volumes) const;
