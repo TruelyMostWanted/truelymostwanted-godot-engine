@@ -125,6 +125,7 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/time_span_dialog.h"
 #include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
 #include "scene/gui/tree.h"
@@ -729,6 +730,7 @@ void register_scene_types() {
 	GDREGISTER_INTERNAL_CLASS(PickerNumberField); // Fork: number with arrows and unit, a part of TimeSpanPicker (#2100).
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
 	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
+	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
