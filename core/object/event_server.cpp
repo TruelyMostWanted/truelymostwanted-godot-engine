@@ -40,7 +40,7 @@
 EventServer *EventServer::singleton = nullptr;
 
 void EventServer::register_settings() {
-	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
 }
 
 PackedStringArray EventServer::get_declared_names() {
@@ -70,6 +70,9 @@ String EventServer::_take_name_warning(const StringName &p_event) {
 	{
 		MutexLock lock(mutex);
 		outdated = declared_names_version != version;
+		if (!outdated && (declared_names.is_empty() || declared_names.has(p_event) || warned_names.has(p_event))) {
+			return String();
+		}
 	}
 	// The project settings have a lock of their own, so they are not read under this one.
 	const PackedStringArray names = outdated ? get_declared_names() : PackedStringArray();
