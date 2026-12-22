@@ -295,6 +295,23 @@ TEST_CASE("[HTTPServer] listen() on a server that already listens names the caus
 	reset_state();
 }
 
+TEST_CASE("[HTTPServer] listen() on a taken port names the cause") {
+	Ref<HTTPServer> server = make_server();
+	REQUIRE(server.is_valid());
+	Ref<HTTPServer> second;
+	second.instantiate();
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		ERR_PRINT_OFF;
+		const Error err = second->listen(server->get_local_port());
+		ERR_PRINT_ON;
+		CHECK_EQ(err, enabled ? ERR_PORT_IN_USE : ERR_ALREADY_IN_USE);
+		CHECK_EQ(second->get_local_port(), 0);
+	}
+	server->stop();
+	reset_state();
+}
+
 TEST_CASE("[HTTPServer] Row 1: 431 for a head above max_header_size") {
 	Ref<HTTPServer> server = make_server();
 	REQUIRE(server.is_valid());

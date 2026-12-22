@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_resource_formats)
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/variant/variant_parser.h"
 #include "tests/test_utils.h"
 
 namespace TestResourceFormats {
@@ -591,6 +592,37 @@ TEST_CASE("[ResourceLoader] A missing dependency gives the same with specific er
 	}
 	ResourceLoader::set_abort_on_missing_resources(abort_before);
 	DirAccess::remove_absolute(path);
+}
+
+static Error parse_dependency_error(void *p_self, VariantParser::Stream *p_stream, Ref<Resource> &r_res, int &r_line, String &r_err_str) {
+	VariantParser::Token token;
+	VariantParser::get_token(p_stream, token, r_line, r_err_str); // The id.
+	VariantParser::get_token(p_stream, token, r_line, r_err_str); // The closing parenthesis.
+	return *static_cast<Error *>(p_self);
+}
+
+TEST_CASE("[VariantParser] A dependency that cannot be opened is only empty with specific errors") {
+	const auto parse = [](Error p_dependency_error) {
+		VariantParser::ResourceParser parser;
+		parser.userdata = &p_dependency_error;
+		parser.ext_func = &parse_dependency_error;
+		VariantParser::StreamString stream;
+		stream.s = "ExtResource(\"1\")";
+		Variant value;
+		String message;
+		int line = 1;
+		return VariantParser::parse(&stream, value, message, line, &parser);
+	};
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		for (const Error cause : { ERR_FILE_IS_DIRECTORY, ERR_FILE_NO_PERMISSION, ERR_FILE_ALREADY_IN_USE }) {
+			CHECK(parse(cause) == (enabled ? OK : cause));
+		}
+		for (const Error missing : { ERR_FILE_NOT_FOUND, ERR_CANT_OPEN, ERR_FILE_CANT_OPEN }) {
+			CHECK(parse(missing) == OK);
+		}
+		CHECK(parse(ERR_FILE_CORRUPT) == ERR_FILE_CORRUPT);
+	}
 }
 
 } // namespace TestResourceFormats
