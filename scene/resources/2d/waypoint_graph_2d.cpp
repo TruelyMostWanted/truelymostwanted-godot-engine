@@ -274,18 +274,50 @@ Dictionary WaypointGraph2D::_get_data() const {
 }
 
 void WaypointGraph2D::_set_data(const Dictionary &p_data) {
-	const PackedInt32Array ids = p_data.get("ids", PackedInt32Array());
-	const PackedVector2Array positions = p_data.get("positions", PackedVector2Array());
-	const PackedFloat32Array weight_scales = p_data.get("weight_scales", PackedFloat32Array());
-	const int64_t saved_next_id = p_data.get("next_id", 1);
+	// The saver writes every key, so a missing one, or one of another type, is damage.
+	struct Entry {
+		const char *key;
+		Variant::Type type;
+	};
+	const Entry entries[] = {
+		{ "connections", Variant::PACKED_INT32_ARRAY },
+		{ "disabled", Variant::PACKED_INT32_ARRAY },
+		{ "ids", Variant::PACKED_INT32_ARRAY },
+		{ "next_id", Variant::INT },
+		{ "one_way_connections", Variant::PACKED_INT32_ARRAY },
+		{ "positions", Variant::PACKED_VECTOR2_ARRAY },
+		{ "weight_scales", Variant::PACKED_FLOAT32_ARRAY },
+	};
+	Dictionary data = p_data.duplicate();
+	for (const Entry &entry : entries) {
+		if (data.get(entry.key, Variant()).get_type() != entry.type) {
+			ERR_PRINT(vformat("The saved graph has no valid \"%s\". It is not loaded.", entry.key));
+			data.erase(entry.key);
+		}
+	}
+
+	const PackedInt32Array ids = data.get("ids", PackedInt32Array());
+	const PackedVector2Array positions = data.get("positions", PackedVector2Array());
+	const PackedFloat32Array weight_scales = data.get("weight_scales", PackedFloat32Array());
+
+	// Above every number of the file, so that the number of a left out point stays used.
+	int64_t highest_id = 0;
+	for (const int32_t id : ids) {
+		highest_id = MAX(highest_id, (int64_t)id);
+	}
+	const int64_t saved_next_id = data.get("next_id", highest_id + 1);
+	next_id = (int32_t)CLAMP(MAX(saved_next_id, highest_id + 1), 1, INT32_MAX);
 
 	points.clear();
 	connections.clear();
 
-	if (ids.size() != positions.size() || ids.size() != weight_scales.size()) {
-		next_id = (int32_t)CLAMP(saved_next_id, 1, INT32_MAX);
+	// Without all three lists there are no points to load.
+	const bool complete = data.has("ids") && data.has("positions") && data.has("weight_scales");
+	if (!complete || ids.size() != positions.size() || ids.size() != weight_scales.size()) {
 		emit_changed();
-		ERR_FAIL_MSG(vformat("The saved graph has lists of different length (numbers: %d, positions: %d, weights: %d). The graph stays empty.", ids.size(), positions.size(), weight_scales.size()));
+		// A missing list is reported above.
+		ERR_FAIL_COND_MSG(complete, vformat("The saved graph has lists of different length (numbers: %d, positions: %d, weights: %d). The graph stays empty.", ids.size(), positions.size(), weight_scales.size()));
+		return;
 	}
 
 	for (int64_t i = 0; i < ids.size(); i++) {
@@ -305,7 +337,7 @@ void WaypointGraph2D::_set_data(const Dictionary &p_data) {
 		points.insert(index, point);
 	}
 
-	const PackedInt32Array disabled = p_data.get("disabled", PackedInt32Array());
+	const PackedInt32Array disabled = data.get("disabled", PackedInt32Array());
 	for (int64_t i = 0; i < disabled.size(); i++) {
 		const int64_t index = _find_point(disabled[i]);
 		ERR_CONTINUE_MSG(index < 0, vformat("The saved graph closes point %d, which does not exist. The entry is left out.", disabled[i]));
@@ -316,7 +348,7 @@ void WaypointGraph2D::_set_data(const Dictionary &p_data) {
 	HashSet<Vector2i> pairs;
 	for (int pass = 0; pass < 2; pass++) {
 		const bool bidirectional = pass == 0;
-		const PackedInt32Array ends = p_data.get(bidirectional ? "connections" : "one_way_connections", PackedInt32Array());
+		const PackedInt32Array ends = data.get(bidirectional ? "connections" : "one_way_connections", PackedInt32Array());
 		if (ends.size() % 2 != 0) {
 			ERR_PRINT(vformat("The saved graph ends a list of connections with the single number %d. It is left out.", ends[ends.size() - 1]));
 		}
@@ -337,9 +369,6 @@ void WaypointGraph2D::_set_data(const Dictionary &p_data) {
 		}
 	}
 
-	// The points are sorted, so the last one has the highest number.
-	const int64_t highest_id = points.is_empty() ? 0 : points[points.size() - 1].id;
-	next_id = (int32_t)CLAMP(MAX(saved_next_id, highest_id + 1), 1, INT32_MAX);
 	if (saved_next_id <= highest_id) {
 		ERR_PRINT(vformat("The saved graph has the next number %d, which is too small. It is set to %d.", saved_next_id, next_id));
 	}
