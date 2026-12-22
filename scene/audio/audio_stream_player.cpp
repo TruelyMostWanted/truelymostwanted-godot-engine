@@ -123,7 +123,7 @@ void AudioStreamPlayer::play(float p_from_pos) {
 	if (stream_playback.is_null()) {
 		return;
 	}
-	AudioServer::get_singleton()->start_playback_stream(stream_playback, internal->bus, internal->get_faded_volumes(_get_volume_vector()), p_from_pos, internal->pitch_scale, !can_process());
+	AudioServer::get_singleton()->start_playback_stream(stream_playback, internal->bus, internal->get_faded_volumes(_get_volume_vector()), p_from_pos, internal->pitch_scale, !can_process() || internal->fades_paused);
 	internal->ensure_playback_limit();
 
 	// Sample handling.
@@ -133,7 +133,7 @@ void AudioStreamPlayer::play(float p_from_pos) {
 		sample_playback->volume_vector = internal->get_faded_volumes(_get_volume_vector());
 		sample_playback->bus = get_bus();
 
-		AudioServer::get_singleton()->start_sample_playback(sample_playback, !can_process());
+		AudioServer::get_singleton()->start_sample_playback(sample_playback, !can_process() || internal->fades_paused);
 	}
 	internal->update_playing_state(); // After the start, so is_playing() is true in handlers.
 }
@@ -258,6 +258,10 @@ void AudioStreamPlayer::crossfade_to(const Ref<AudioStream> &p_stream, float p_d
 	internal->crossfade_to(p_stream, p_duration, p_curve);
 }
 
+void AudioStreamPlayer::transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
+	internal->transition_to(p_stream, p_transition);
+}
+
 bool AudioStreamPlayer::is_fading() const {
 	return internal->is_fading();
 }
@@ -338,6 +342,7 @@ void AudioStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("fade_in", "duration", "curve"), &AudioStreamPlayer::fade_in, DEFVAL(AudioMixerServer::FADE_CURVE_LINEAR));
 	ClassDB::bind_method(D_METHOD("fade_out", "duration", "curve", "stop_at_end"), &AudioStreamPlayer::fade_out, DEFVAL(AudioMixerServer::FADE_CURVE_LINEAR), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("crossfade_to", "stream", "duration", "curve"), &AudioStreamPlayer::crossfade_to, DEFVAL(AudioMixerServer::FADE_CURVE_EQUAL_POWER));
+	ClassDB::bind_method(D_METHOD("transition_to", "stream", "transition"), &AudioStreamPlayer::transition_to, DEFVAL(Ref<AudioStreamTransition>()));
 	ClassDB::bind_method(D_METHOD("is_fading"), &AudioStreamPlayer::is_fading);
 	ClassDB::bind_method(D_METHOD("get_fade_gain"), &AudioStreamPlayer::get_fade_gain);
 	ClassDB::bind_method(D_METHOD("get_current_track_index"), &AudioStreamPlayer::get_current_track_index);

@@ -68,7 +68,7 @@
 		<method name="get_fade_gain" qualifiers="const">
 			<return type="float" />
 			<description>
-				Returns the current fade gain, from [code]0.0[/code] to [code]1.0[/code]. It is [code]1.0[/code] unless [method fade_in], [method fade_out] or [method crossfade_to] changed it, and [method play] resets it to [code]1.0[/code].
+				Returns the current fade gain, from [code]0.0[/code] to [code]1.0[/code]. It is [code]1.0[/code] unless [method fade_in], [method fade_out], [method crossfade_to] or [method transition_to] changed it, and [method play] resets it to [code]1.0[/code].
 			</description>
 		</method>
 		<method name="get_playback_position">
@@ -105,7 +105,7 @@
 		<method name="is_fading" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] while a fade or the fade-out part of a crossfade is running.
+				Returns [code]true[/code] while a fade, the fade-out part of a crossfade or a change of [method transition_to] is running.
 			</description>
 		</method>
 		<method name="play">
@@ -126,6 +126,34 @@
 			<return type="void" />
 			<description>
 				Stops the audio.
+			</description>
+		</method>
+		<method name="transition_to">
+			<return type="void" />
+			<param index="0" name="stream" type="AudioStream" />
+			<param index="1" name="transition" type="AudioStreamTransition" default="null" />
+			<description>
+				Changes from the stream that plays to [param stream], as [param transition] describes it. If [param transition] is [code]null[/code], it is a crossfade of one second. The values of [param transition] are copied, so changing it later counts for the next change.
+				Both streams keep the place, the distance and the bus of the area. A stream starts in the next physics frame, as with [method play].
+				If nothing plays, [param stream] starts at once. If it plays or waits already, it goes on and does not start again. If it was fading out, it gets loud again. To start it again, use [method play].
+				During another change, everything that sounds starts from the volume it has and follows the new [param transition]. A stream that still fades out comes back where it is. With [constant AudioStreamTransition.MODE_FADE_OUT_IN], all others get silent first.
+				[member stream] changes when the new stream starts. With [constant AudioStreamTransition.MODE_FADE_OUT_IN], that is after the fade out, or as soon as the old stream ends. [member playing] stays [code]true[/code] during the whole change, and [signal finished] is not emitted for the old stream.
+				[signal stream_changed] is emitted when the new stream starts, and [signal fade_finished] when it is at full volume, also after a cut. If nothing has to change, no signal is emitted.
+				While the player or the game is paused, both streams and the change stand still. A change that starts in the pause waits until the player goes on.
+				[method play], [method stop], [method fade_in], [method fade_out], [method crossfade_to] and setting [member stream] drop a stream that waits. [method seek] keeps the change.
+				If [param stream] is [code]null[/code] or the player is outside the scene tree, this gives an error and nothing changes.
+				[codeblocks]
+				[gdscript]
+				func _on_fight_started(fight, to_fight):
+					$Music.transition_to(fight, to_fight)
+				[/gdscript]
+				[csharp]
+				private void OnFightStarted(AudioStream fight, AudioStreamTransition toFight)
+				{
+					GetNode&lt;AudioStreamPlayer3D&gt;("Music").TransitionTo(stream: fight, transition: toFight);
+				}
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 	</methods>
@@ -211,7 +239,7 @@
 	<signals>
 		<signal name="fade_finished">
 			<description>
-				Emitted when a fade started by [method fade_in], [method fade_out] or [method crossfade_to] has reached its target gain.
+				Emitted when a fade started by [method fade_in], [method fade_out], [method crossfade_to] or [method transition_to] has reached its target gain. With [method transition_to], this is when the new stream is at full volume.
 			</description>
 		</signal>
 		<signal name="finished">
@@ -234,7 +262,7 @@
 		<signal name="stream_changed">
 			<param index="0" name="stream" type="AudioStream" />
 			<description>
-				Emitted when [member stream] is set to a different stream, also by [method crossfade_to].
+				Emitted when [member stream] is set to a different stream, also by [method crossfade_to]. [method transition_to] emits it when the new stream starts.
 			</description>
 		</signal>
 		<signal name="track_changed">
