@@ -43,6 +43,8 @@ TEST_FORCE_LINK(test_time_span_picker)
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/time_span_picker.h"
 #include "scene/main/scene_tree.h"
@@ -1325,6 +1327,306 @@ TEST_CASE("[SceneTree][TimeSpanPicker] Enter calls the accept callback, but not 
 	test.get_sign()->grab_focus();
 	CHECK(test.play("Enter") == "-01:00:00");
 	CHECK(test.play("pad0") == "01:00:00");
+}
+
+// A button of 220 px at (200, 100) in a window of 800 x 600, as in the mockup, with 25 minutes.
+struct TestButton {
+	TimeSpanPickerButton *button = memnew(TimeSpanPickerButton);
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_window_size = root->get_size();
+	static inline String reports; // Every emitted duration and `closed`.
+
+	static void _value_changed(const TimeSpan &p_value, TimeSpanPickerButton *p_button) {
+		CHECK(p_button->get_value() == p_value);
+		CHECK(p_button->get_text() == p_value.to_text()); // The text comes before the signal.
+		reports += p_value.to_text() + " ";
+	}
+	static void _popup_closed(TimeSpanPickerButton *p_button) {
+		CHECK_FALSE(p_button->is_pressed());
+		reports += "closed ";
+	}
+
+	TestButton() {
+		reports = String();
+		root->set_size(Size2i(800, 600));
+		button->set_position(Point2(200, 100));
+		button->set_custom_minimum_size(Size2(220, 0));
+		button->set_value(MINUTES_25);
+		button->connect("value_changed", callable_mp_static(&_value_changed).bind(button));
+		button->connect("popup_closed", callable_mp_static(&_popup_closed).bind(button));
+		root->add_child(button);
+		InputMap::get_singleton()->action_add_event("ui_accept", TestFields::_pad_button(0, false)); // By default only keys.
+		InputMap::get_singleton()->action_add_event("ui_cancel", TestFields::_pad_button(1, false));
+		update();
+	}
+	~TestButton() {
+		memdelete(button);
+		root->set_size(old_window_size);
+	}
+
+	void update() const {
+		MessageQueue::get_singleton()->flush();
+		SceneTree::get_singleton()->process(0);
+		MessageQueue::get_singleton()->flush();
+	}
+	TestField get_field(int p_index) const { return TestField{ Object::cast_to<PickerNumberField>(TestPicker::get_box(button->get_picker())->get_child(p_index + 1)) }; }
+	bool is_open() const { return button->get_popup()->is_visible(); }
+	Rect2i get_popup_rect() const { return Rect2i(button->get_popup()->get_position(), button->get_popup()->get_size()); }
+
+	static void _click(const Point2 &p_position) {
+		SEND_GUI_MOUSE_MOTION_EVENT(p_position, MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+	}
+	static void _click(const Control *p_control) { _click(p_control->get_screen_position() + p_control->get_size() / 2); }
+
+	// `button` and `outside` click there, `m` focuses a field, `m+` and `m-` click its arrows, `pad0` and `pad1` are A and B
+	// of a gamepad, `Enter` and other names of keys. Everything else is typed. Returns the reports.
+	String play(const String &p_words) {
+		for (const String &word : p_words.split(" ", false)) {
+			const int index = String("dhmsx").find_char(word[0]);
+			if (word == "button") {
+				_click(button);
+			} else if (word == "outside") {
+				_click(Point2(5, 5));
+			} else if (word.begins_with("pad")) {
+				_SEND_DISPLAYSERVER_EVENT(TestFields::_pad_button(word[3] - '0', true));
+				_SEND_DISPLAYSERVER_EVENT(TestFields::_pad_button(word[3] - '0', false));
+			} else if (index >= 0 && word.length() == 1) {
+				get_field(index).field->focus_number();
+			} else if (index >= 0) {
+				_click(word[1] == '+' ? get_field(index).up : get_field(index).down);
+			} else if (is_ascii_upper_case(word[0])) {
+				TestFields::_key(find_keycode(word));
+			} else {
+				for (int i = 0; i < word.length(); i++) {
+					TestFields::_key(Key(word[i]));
+				}
+			}
+			MessageQueue::get_singleton()->flush();
+		}
+		update();
+		const String result = reports.strip_edges();
+		reports = String();
+		return result;
+	}
+};
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: look and places as in the mockup") {
+	TestButton test;
+	CHECK(test.button->get_text() == "00:25:00");
+	CHECK(test.button->get_size() == Size2(220, 31));
+	CHECK(test.button->get_text_alignment() == HORIZONTAL_ALIGNMENT_LEFT);
+	CHECK(test.button->get_icon_alignment() == HORIZONTAL_ALIGNMENT_RIGHT);
+	CHECK(test.button->get_theme_icon("icon") == test.button->get_theme_icon("arrow", "OptionButton"));
+	for (const char *style : { "normal", "hover", "pressed", "disabled" }) {
+		CAPTURE(style);
+		CHECK(test.button->get_theme_stylebox(style) == test.button->get_theme_stylebox(style, "OptionButton"));
+	}
+
+	CHECK(test.play("button") == "");
+	CHECK(test.is_open());
+	CHECK(test.button->is_pressed());
+	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 138)); // In the middle below the button, without a gap.
+	CHECK(test.get_field(0).line_edit->has_focus());
+
+	test.button->set_max_value(HOURS_2);
+	test.update();
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 165)); // With the line.
+	CHECK(test.play("h-") == "01:00:00");
+	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 138));
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above the button and in a narrow window") {
+	TestButton test;
+	test.button->set_days_visible(false);
+	test.button->set_hours_visible(false);
+	CHECK(test.play("button") == "");
+	CHECK(test.get_field(2).line_edit->has_focus());
+	CHECK_FALSE(test.get_field(0).field->is_visible());
+	CHECK(test.play("Enter") == "closed");
+
+	test.button->set_days_visible(true);
+	test.button->set_hours_visible(true);
+	test.button->set_max_value(HOURS_2);
+	test.button->set_position(Point2(200, 560));
+	CHECK(test.play("button") == "");
+	CHECK(test.get_popup_rect() == Rect2i(128, 422, 364, 138));
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.get_popup_rect() == Rect2i(128, 395, 364, 165)); // It grows away from the button.
+	CHECK(test.play("Enter") == "closed");
+
+	test.root->set_size(Size2i(300, 600));
+	test.button->set_position(Point2(40, 100));
+	CHECK(test.play("button") == "");
+	const ScrollContainer *scroll = Object::cast_to<ScrollContainer>(test.button->get_picker()->get_parent());
+	REQUIRE(scroll != nullptr);
+	CHECK(test.get_popup_rect().position == Point2i(0, 131));
+	CHECK(test.get_popup_rect().size.width == 300);
+	CHECK(test.get_popup_rect().size.height > 138); // Room for the scroll bar.
+	CHECK(scroll->get_h_scroll() == 0);
+	CHECK(test.play("x") == "");
+	CHECK(scroll->get_h_scroll() > 0);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Enter, A and a click outside keep the duration") {
+	TestButton test;
+	CHECK(test.play("button m 30 Enter") == "00:30:00 closed");
+	CHECK_FALSE(test.is_open());
+	CHECK(test.play("button m+ m+ pad0") == "00:31:00 00:32:00 closed");
+	CHECK(test.play("button m- outside") == "00:31:00 closed");
+	CHECK(test.play("button m 40 outside") == "00:40:00 closed"); // A half typed number counts.
+	CHECK(test.play("button m 50 button") == "00:50:00 closed"); // The button closes its popup too.
+	CHECK_FALSE(test.is_open());
+	CHECK_FALSE(test.button->is_pressed());
+	CHECK(test.play("button m+") == "00:51:00");
+	test.button->get_popup()->hide();
+	CHECK(test.play("") == "closed");
+	CHECK(test.button->get_text() == "00:51:00");
+
+	test.button->grab_focus();
+	for (const char *accept : { "Enter", "pad0" }) {
+		CAPTURE(accept);
+		CHECK(test.play(accept) == "");
+		CHECK(test.is_open());
+		CHECK(test.play(accept) == "closed");
+		CHECK_FALSE(test.is_open()); // Letting the key go does not open it again.
+	}
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: after a jump, Enter and A leave the popup open once") {
+	TestButton test;
+	test.button->set_max_value(HOURS_2);
+	for (const char *accept : { "Enter", "pad0" }) {
+		CAPTURE(accept);
+		test.button->set_value(MINUTES_25);
+		CHECK(test.play(vformat("button m 180 %s", accept)) == "02:00:00");
+		CHECK(test.is_open());
+		CHECK(test.button->get_picker()->is_limit_shown());
+		CHECK(test.play(accept) == "closed");
+		CHECK_FALSE(test.is_open());
+	}
+	CHECK(test.play("button") == "");
+	CHECK_FALSE(test.button->get_picker()->is_limit_shown());
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Esc and B bring the old duration back") {
+	TestButton test;
+	for (const char *cancel : { "Escape", "pad1" }) {
+		CAPTURE(cancel);
+		CHECK(test.play(vformat("button m+ m+ %s", cancel)) == "00:26:00 00:27:00 00:25:00 closed");
+		CHECK_FALSE(test.is_open());
+		CHECK(test.button->get_text() == "00:25:00");
+		CHECK(test.button->get_picker()->get_value() == MINUTES_25);
+		CHECK(test.play(vformat("button %s", cancel)) == "closed");
+		CHECK(test.play(vformat("button m 90 %s", cancel)) == "closed"); // A half typed number is dropped.
+		CHECK(test.button->get_picker()->get_value() == MINUTES_25);
+		CHECK(test.play("button m+ Enter") == "00:26:00 closed"); // The next opening keeps again.
+		test.button->set_value(MINUTES_25);
+	}
+
+	CHECK(test.play("button") == "");
+	test.button->set_value(HOUR); // A script, while the popup is open.
+	CHECK(test.get_field(1).line_edit->get_text() == "1");
+	CHECK(test.play("Escape") == "00:25:00 closed");
+	CHECK(test.play("button") == "");
+	test.button->set_max_value(TimeSpan(0, 0, 10, 0, 0));
+	CHECK(test.play("Escape") == "closed"); // The old duration is not allowed any more.
+	CHECK(test.button->get_text() == "00:10:00");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: switched off, hidden or removed") {
+	TestButton test;
+	test.button->set_disabled(true);
+	CHECK(test.play("button") == "");
+	CHECK(test.button->get_child_count(true) == 0); // Nothing is created before it is needed.
+	test.button->set_disabled(false);
+
+	CHECK(test.play("button m+") == "00:26:00");
+	test.button->hide();
+	CHECK(test.play("") == "closed");
+	CHECK_FALSE(test.is_open());
+	test.button->show();
+	test.update();
+
+	CHECK(test.play("button m+") == "00:27:00");
+	test.root->remove_child(test.button);
+	CHECK(test.play("") == "closed");
+	test.root->add_child(test.button);
+	test.update();
+	CHECK_FALSE(test.is_open());
+	CHECK_FALSE(test.button->is_pressed());
+	CHECK(test.play("button m+ Enter") == "00:28:00 closed");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] Properties set by a script") {
+	TestButton test;
+	test.button->set_text("25 min");
+	test.button->set_value(MINUTES_25);
+	CHECK(test.button->get_text() == "25 min"); // Only a new duration writes the text.
+	test.button->set_value(TimeSpan(1000, 0, 0, 0, 0));
+	CHECK(test.button->get_text() == "999.23:59:59.999000");
+	test.button->set_max_value(HOURS_2);
+	CHECK(test.button->get_text() == "02:00:00");
+	test.button->set_min_value(HOURS_5); // Raises the longest one too.
+	CHECK(test.button->get_max_value() == HOURS_5);
+	CHECK(test.button->get_text() == "05:00:00");
+	test.button->set_max_value(HOUR); // Below the shortest one.
+	CHECK(test.button->get_max_value() == HOURS_5);
+	test.button->set_min_value(MINUS_HOURS_2);
+	test.button->set_value(MINUS_HOURS_5);
+	CHECK(test.button->get_text() == "-02:00:00");
+	test.button->set_seconds_visible(false);
+
+	TimeSpanPicker *picker = test.button->get_picker(); // Created only now.
+	REQUIRE(picker != nullptr);
+	CHECK(test.button->get_popup()->is_ancestor_of(picker));
+	CHECK(picker->get_min_value() == MINUS_HOURS_2);
+	CHECK(picker->get_max_value() == HOURS_5);
+	CHECK(picker->get_value() == MINUS_HOURS_2);
+	CHECK_FALSE(picker->are_seconds_visible());
+	CHECK(picker->are_minutes_visible());
+
+	picker->set_max_value(HOUR); // The button overwrites it.
+	picker->set_minutes_visible(false);
+	CHECK(test.play("button Enter") == "closed");
+	CHECK(picker->get_max_value() == HOURS_5);
+	CHECK(picker->are_minutes_visible());
+	test.button->set_milliseconds_visible(false);
+	CHECK_FALSE(picker->are_milliseconds_visible());
+	CHECK(test.play("") == ""); // No signal for a script.
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] Saved in a scene and duplicated") {
+	TimeSpanPickerButton *button = memnew(TimeSpanPickerButton);
+	CHECK(button->get_text() == "00:00:00");
+	button->set_name("Button");
+	button->set_min_value(TimeSpan(1200, 0, 0, 0, 0));
+	button->set_max_value(TimeSpan(2000, 0, 0, 0, 0));
+	button->set_value(TimeSpan(1500, 0, 0, 0, 0));
+	button->set_hours_visible(false);
+	button->get_popup();
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	REQUIRE(scene->pack(button) == OK);
+	CHECK(scene->get_state()->get_node_count() == 1);
+	for (int i = 0; i < scene->get_state()->get_node_property_count(0); i++) {
+		CHECK(scene->get_state()->get_node_property_name(0, i) != StringName("text"));
+	}
+	for (Node *node : { scene->instantiate(), button->duplicate() }) {
+		TimeSpanPickerButton *copy = Object::cast_to<TimeSpanPickerButton>(node);
+		REQUIRE(copy != nullptr);
+		CHECK(copy->get_min_value() == TimeSpan(1200, 0, 0, 0, 0));
+		CHECK(copy->get_max_value() == TimeSpan(2000, 0, 0, 0, 0));
+		CHECK(copy->get_value() == TimeSpan(1500, 0, 0, 0, 0));
+		CHECK(copy->get_text() == "1500.00:00:00");
+		CHECK_FALSE(copy->are_hours_visible());
+		CHECK(copy->are_days_visible());
+		CHECK(copy->get_child_count(true) == 0);
+		memdelete(copy);
+	}
+	memdelete(button);
 }
 
 } // namespace TestTimeSpanPicker
