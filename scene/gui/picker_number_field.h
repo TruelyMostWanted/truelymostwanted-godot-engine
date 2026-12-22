@@ -77,6 +77,7 @@ class PickerNumberField : public VBoxContainer {
 	bool _take_typed_number(int64_t &r_number);
 	void _submit_typed_number();
 	void _accept();
+	void _end_change();
 	void _stop_changing();
 	void _deselect_if_idle();
 
@@ -94,7 +95,6 @@ class PickerNumberField : public VBoxContainer {
 	void _key_input(const Ref<InputEvent> &p_event);
 	void _joypad_input(const Ref<InputEvent> &p_event);
 	void _editing_toggled(bool p_editing);
-	void _number_focus_exited();
 	void _range_value_changed(double p_value);
 
 	void _update_widths();

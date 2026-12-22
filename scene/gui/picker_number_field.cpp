@@ -95,9 +95,16 @@ void PickerNumberField::_accept() {
 	emit_signal(SNAME("accepted"));
 }
 
+void PickerNumberField::_end_change() {
+	changing = false;
+	if (repeat_action != StringName()) {
+		_stop_repeat(); // The stick may still be held.
+	}
+}
+
 // Without `editing_toggled`, so the text has to be clean before.
 void PickerNumberField::_stop_changing() {
-	changing = false;
+	_end_change();
 	line_edit->unedit();
 	line_edit->deselect();
 }
@@ -213,7 +220,7 @@ void PickerNumberField::_key_input(const Ref<InputEvent> &p_event) {
 		} // Else LineEdit starts the typing.
 	} else if (p_event->is_action("ui_cancel")) {
 		if (line_edit->is_editing()) {
-			changing = false;
+			_end_change();
 			_write_number(); // Then LineEdit ends the typing.
 		} else if (changing) {
 			line_edit->accept_event();
@@ -278,13 +285,6 @@ void PickerNumberField::_editing_toggled(bool p_editing) {
 		_write_number(); // Esc closed the popup or dialog around the field.
 	} else {
 		_submit_typed_number();
-	}
-}
-
-void PickerNumberField::_number_focus_exited() {
-	changing = false;
-	if (repeat_action != StringName()) {
-		_stop_repeat();
 	}
 }
 
@@ -448,7 +448,7 @@ PickerNumberField::PickerNumberField() {
 	line_edit->set_virtual_keyboard_show_on_focus(false); // A tap on the number shows it, an arrow does not.
 	line_edit->connect(SceneStringName(gui_input), callable_mp(this, &PickerNumberField::_number_gui_input));
 	line_edit->connect("editing_toggled", callable_mp(this, &PickerNumberField::_editing_toggled)); // Not deferred, see _take_typed_number().
-	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &PickerNumberField::_number_focus_exited));
+	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &PickerNumberField::_end_change));
 	value->connect(SceneStringName(value_changed), callable_mp(this, &PickerNumberField::_range_value_changed));
 
 	down = memnew(Button);
