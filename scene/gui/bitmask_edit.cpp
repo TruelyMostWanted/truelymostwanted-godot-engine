@@ -180,19 +180,19 @@ BitmaskEdit::Grid BitmaskEdit::_get_grid(bool p_share_room) const {
 		return grid;
 	}
 	const float cell_height = MAX(theme_cache.cell_height, 0);
-	const float font_height = theme_cache.font->get_height(theme_cache.font_size);
 
 	if (!names_visible) {
 		// All number cells have the same size.
-		float cell_width = cell_height;
+		Size2 cell_size(cell_height, cell_height);
 		for (const int bit_number : grid.bits) {
-			cell_width = MAX(cell_width, _get_text_width(itos(bit_number)));
+			cell_size = cell_size.max(theme_cache.font->get_string_size(itos(bit_number), HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size));
 		}
+		cell_size = cell_size.ceil();
 		grid.column_widths.resize_initialized(column_count);
 		for (float &width : grid.column_widths) {
-			width = cell_width;
+			width = cell_size.width;
 		}
-		grid.cell_height = Math::ceil(MAX(cell_height, font_height));
+		grid.cell_height = cell_size.height;
 		return grid;
 	}
 
@@ -210,6 +210,8 @@ BitmaskEdit::Grid BitmaskEdit::_get_grid(bool p_share_room) const {
 		grid.column_widths[column] = MAX(grid.column_widths[column], margin + shown_width);
 		full_widths[column] = MAX(full_widths[column], margin + text_width);
 	}
+	// Names may need a fallback font, so the height is the one of the whole font.
+	const float font_height = theme_cache.font->get_height(theme_cache.font_size);
 	grid.cell_height = Math::ceil(MAX(MAX(cell_height, font_height), _get_icon_size().height));
 
 	if (p_share_room) {

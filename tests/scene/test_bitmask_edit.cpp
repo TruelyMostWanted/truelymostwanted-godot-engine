@@ -907,4 +907,63 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: the icons are the ones of PopupMenu"
 	memdelete(edit);
 }
 
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: a taller fallback font changes only the name cells") {
+	const int font_size = 24;
+	Ref<FontFile> tall_fallback; // Has a height, but no digits.
+	tall_fallback.instantiate();
+	tall_fallback->set_fixed_size(font_size);
+	tall_fallback->set_cache_ascent(0, font_size, 60);
+	tall_fallback->set_cache_descent(0, font_size, 20);
+
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	Ref<FontVariation> font;
+	font.instantiate();
+	font->set_base_font(edit->get_theme_font("font"));
+	TypedArray<Font> fallbacks;
+	fallbacks.push_back(tall_fallback);
+	font->set_fallbacks(fallbacks);
+
+	edit->set_bit_count(8);
+	edit->add_theme_font_override("font", font);
+	edit->add_theme_font_size_override("font_size", font_size);
+	edit->add_theme_constant_override("cell_height", 0);
+
+	const float digit_height = font->get_string_size("8", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).height;
+	REQUIRE(digit_height > 0);
+	REQUIRE(digit_height < 80);
+	REQUIRE(font->get_height(font_size) == 80);
+	CHECK(edit->get_minimum_size().height == digit_height);
+	CHECK(edit->get_cell_rect(8).size.height == digit_height);
+
+	edit->set_names_visible(true);
+	CHECK(edit->get_minimum_size().height == 80);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-2, REQ-5: a renamed layer changes the size") {
+	const String layer_setting = "layer_names/2d_physics/layer_1";
+	TemporarySetting layer_1(layer_setting, "Walkers");
+	MessageQueue::get_singleton()->flush();
+
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	SceneTree::get_singleton()->get_root()->add_child(edit);
+	edit->set_bit_count(1);
+	edit->set_names_setting("layer_names/2d_physics");
+	edit->set_names_visible(true);
+	MessageQueue::get_singleton()->flush();
+	const float walkers_width = NAME_CELL_MARGIN + get_text_width(edit, "Walkers");
+	CHECK(edit->get_combined_minimum_size() == Size2(walkers_width, 32));
+	CHECK(edit->get_size() == Size2(walkers_width, 32));
+
+	// The combined size is cached, so only the signal of the project settings renews it.
+	layer_1.set_value("Swimmers");
+	MessageQueue::get_singleton()->flush();
+	const float swimmers_width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
+	REQUIRE(swimmers_width > walkers_width);
+	CHECK(edit->get_combined_minimum_size() == Size2(swimmers_width, 32));
+	CHECK(edit->get_size() == Size2(swimmers_width, 32));
+	memdelete(edit);
+}
+
 } // namespace TestBitmaskEdit
