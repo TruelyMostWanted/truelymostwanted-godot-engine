@@ -2332,6 +2332,16 @@ void DisplayServerMacOS::window_set_mode(DisplayServerEnums::WindowMode p_mode, 
 			// Do nothing.
 		} break;
 		case DisplayServerEnums::WINDOW_MODE_MINIMIZED: {
+			// A minimized window can be maximized as well. Restore its size first, so it does not come back maximized.
+			if (p_mode == DisplayServerEnums::WINDOW_MODE_WINDOWED && NSEqualRects([wd.window_object frame], [[wd.window_object screen] visibleFrame])) {
+				if (wd.borderless) {
+					if (wd.pre_zoom_rect.size.width > 0 && wd.pre_zoom_rect.size.height > 0) {
+						[wd.window_object setFrame:wd.pre_zoom_rect display:NO animate:YES];
+					}
+				} else {
+					[wd.window_object zoom:nil];
+				}
+			}
 			[wd.window_object deminiaturize:nil];
 		} break;
 		case DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN:

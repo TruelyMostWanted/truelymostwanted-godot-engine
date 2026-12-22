@@ -2018,7 +2018,7 @@ void DisplayServerX11::show_window(DisplayServerEnums::WindowID p_id) {
 
 	DEBUG_LOG_X11("show_window: %lu (%u) \n", wd.x11_window, p_id);
 
-	// Setup initial minimize/maximize state.
+	// Setup initial minimize/maximize/fullscreen state.
 	// `_NET_WM_STATE` can be set directly when the window is unmapped.
 	LocalVector<Atom> hints;
 	if (wd.maximized) {
@@ -2027,6 +2027,9 @@ void DisplayServerX11::show_window(DisplayServerEnums::WindowID p_id) {
 	}
 	if (wd.minimized) {
 		hints.push_back(XInternAtom(x11_display, "_NET_WM_STATE_HIDDEN", False));
+	}
+	if (wd.fullscreen) {
+		hints.push_back(XInternAtom(x11_display, "_NET_WM_STATE_FULLSCREEN", False));
 	}
 	XChangeProperty(x11_display, wd.x11_window, XInternAtom(x11_display, "_NET_WM_STATE", False), XA_ATOM, 32, PropModeReplace, (unsigned char *)hints.ptr(), hints.size());
 
