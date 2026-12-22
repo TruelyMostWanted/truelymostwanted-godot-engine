@@ -67,6 +67,9 @@ class EditorSpinSlider : public Range {
 	bool value_input_dirty = false;
 	bool value_input_focus_visible = false;
 	bool deferred_drag_mode = false;
+	int label_box_min_width = 0;
+	int label_box_inset = 0;
+	bool label_visible_while_typing = false;
 
 public:
 	enum ControlState {
@@ -135,6 +138,15 @@ public:
 	String get_text_value() const;
 	void set_label(const String &p_label);
 	String get_label() const;
+
+	// Smallest width of the box behind the label, so that the numbers of several fields below each other line up.
+	void set_label_box_min_width(int p_width);
+	int get_label_box_min_width() const;
+	// How much of the field is visible above, below and before the box behind the label.
+	void set_label_box_inset(int p_inset);
+	int get_label_box_inset() const;
+	// Shows the label next to the number while it is typed, both in the focus frame, also after a mouse click.
+	void set_label_visible_while_typing(bool p_visible);
 
 	void set_suffix(const String &p_suffix);
 	String get_suffix() const;
