@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_error_list)
 
+#include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/error/error_list.h"
 #include "core/string/ustring.h"
@@ -147,6 +148,10 @@ TEST_CASE("[ErrorList] pick_specific_error follows the switch") {
 	CHECK(pick_specific_error(ERR_FILE_DISK_FULL, ERR_FILE_CANT_WRITE) == ERR_FILE_DISK_FULL);
 
 	set_specific_errors_enabled(enabled_before);
+}
+
+TEST_CASE("[ErrorList] The project setting is off when a project does not have it") {
+	CHECK_FALSE(bool(GLOBAL_GET("application/run/specific_errors")));
 }
 
 } // namespace TestErrorList

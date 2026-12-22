@@ -154,4 +154,11 @@ TEST_CASE("[VariantUtility] error_base") {
 	CHECK(result == Variant(13));
 }
 
+TEST_CASE("[VariantUtility] error_string of specific errors and wrong numbers") {
+	CHECK(VariantUtilityFunctions::error_string(ERR_FULL) == "Full");
+	CHECK(VariantUtilityFunctions::error_string(ERR_FILE_DISK_FULL) == "File: Disk full");
+	CHECK(VariantUtilityFunctions::error_string(Error(-5)) == "(invalid error code)");
+	CHECK(VariantUtilityFunctions::error_string(Error(100)) == "(invalid error code)");
+}
+
 } // namespace TestVariantUtility
