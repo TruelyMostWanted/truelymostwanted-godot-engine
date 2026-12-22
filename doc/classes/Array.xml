@@ -470,8 +470,8 @@
 		<method name="get_capacity" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of elements the array can hold without reallocating. It is always at least [method size]. Use [method reserve] to grow it and [method trim_excess] to shrink it to [method size].
-				Appending past the capacity grows it by 1.5 times. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(Variant)[/code] (24 bytes per element on 64-bit platforms).
+				Returns the number of places in the memory of the array, including the free places at the front that [method pop_front] and [method push_front] leave there. It is always at least [method size]. Use [method reserve] to grow it and [method trim_excess] to shrink it to [method size].
+				Appending past the capacity grows it by 1.5 times. When the end is full, free places at the front are used again once there are at least half as many as elements. With fewer, the array grows although places are free. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(Variant)[/code] (24 bytes per element on 64-bit platforms).
 			</description>
 		</method>
 		<method name="get_typed_builtin" qualifiers="const">
@@ -535,7 +535,7 @@
 			<description>
 				Inserts a new element ([param value]) at a given index ([param position]) in the array. [param position] should be between [code]0[/code] and the array's [method size]. If negative, [param position] is considered relative to the end of the array.
 				Returns [constant OK] on success, or one of the other [enum Error] constants if this method fails.
-				[b]Note:[/b] Every element's index after [param position] needs to be shifted forward, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] Every element's index after [param position] needs to be shifted forward, which may have a noticeable performance cost, especially on larger arrays. Inserting at index [code]0[/code] is fast, like [method push_front].
 			</description>
 		</method>
 		<method name="is_empty" qualifiers="const">
@@ -630,7 +630,7 @@
 			<param index="0" name="position" type="int" />
 			<description>
 				Removes and returns the element of the array at index [param position]. If negative, [param position] is considered relative to the end of the array. Returns [code]null[/code] if the array is empty. If [param position] is out of bounds, an error message is also generated.
-				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays. Removing the first element (index [code]0[/code]) is fast, like [method pop_front].
 			</description>
 		</method>
 		<method name="pop_back">
@@ -643,7 +643,7 @@
 			<return type="Variant" />
 			<description>
 				Removes and returns the first element of the array. Returns [code]null[/code] if the array is empty, without generating an error. See also [method pop_back].
-				[b]Note:[/b] This method shifts every other element's index back, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method is fast on arrays of any size: the other elements stay in place in memory, and the place of the removed element becomes free at the front. See also [method get_capacity].
 			</description>
 		</method>
 		<method name="push_back">
@@ -658,7 +658,7 @@
 			<param index="0" name="value" type="Variant" />
 			<description>
 				Adds an element at the beginning of the array. See also [method push_back].
-				[b]Note:[/b] This method shifts every other element's index forward, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method is fast on arrays of any size, on average over many calls: it uses a free place at the front. If there is none, all elements move once to make room for many calls. See also [method get_capacity].
 			</description>
 		</method>
 		<method name="reduce" qualifiers="const">
@@ -710,7 +710,7 @@
 			<description>
 				Removes the element from the array at the given index ([param position]). If the index is out of bounds, this method fails. If the index is negative, [param position] is considered relative to the end of the array.
 				If you need to return the removed element, use [method pop_at]. To remove an element by value, use [method erase] instead.
-				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays. Removing the first element (index [code]0[/code]) is fast, like [method pop_front].
 			</description>
 		</method>
 		<method name="reserve">

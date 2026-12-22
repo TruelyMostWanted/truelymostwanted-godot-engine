@@ -43,6 +43,8 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
+class Variant;
+
 static_assert(std::is_trivially_destructible_v<std::atomic<uint64_t>>);
 
 // Silences false-positive warnings.
@@ -80,9 +82,21 @@ private:
 	//             └────────────────────┴──┴───────────────┴──┴─────────────┴──┴───────────...
 	// Offset:     ↑ REF_COUNT_OFFSET      ↑ CAPACITY_OFFSET  ↑ SIZE_OFFSET    ↑ DATA_OFFSET
 
-	static constexpr size_t REF_COUNT_OFFSET = 0;
+	//
+	// Only for Variant (the storage of Array), the header also holds a USize `start offset`: the number of free places
+	// before the first element. The header always sits directly before the first element and moves along with it, so
+	// the block begins `start offset` places before the header. The capacity counts the free places at the front, too.
+	// The start offset takes the padding behind the size if there is enough (MAX_ALIGN of 16), else it comes first.
+	// Either way, the distance of the size to the data is the same for all types.
+
+	static constexpr bool HAS_START_OFFSET = std::is_same_v<T, Variant>;
+	static constexpr size_t PLAIN_HEADER_SIZE = Memory::get_aligned_address(sizeof(SafeNumeric<USize>), alignof(USize)) + 2 * sizeof(USize);
+	static constexpr bool START_OFFSET_FIRST = HAS_START_OFFSET && Memory::get_aligned_address(PLAIN_HEADER_SIZE, Memory::MAX_ALIGN) < PLAIN_HEADER_SIZE + sizeof(USize);
+
+	static constexpr size_t REF_COUNT_OFFSET = START_OFFSET_FIRST ? sizeof(USize) : 0;
 	static constexpr size_t CAPACITY_OFFSET = Memory::get_aligned_address(REF_COUNT_OFFSET + sizeof(SafeNumeric<USize>), alignof(USize));
 	static constexpr size_t SIZE_OFFSET = Memory::get_aligned_address(CAPACITY_OFFSET + sizeof(USize), alignof(USize));
+	static constexpr size_t START_OFFSET_OFFSET = START_OFFSET_FIRST ? 0 : SIZE_OFFSET + sizeof(USize); // Only used if HAS_START_OFFSET.
 	static constexpr size_t DATA_OFFSET = Memory::get_aligned_address(SIZE_OFFSET + sizeof(USize), Memory::MAX_ALIGN);
 
 	mutable T *_ptr = nullptr;
@@ -129,6 +143,34 @@ private:
 		return (USize *)((uint8_t *)_ptr - DATA_OFFSET + CAPACITY_OFFSET);
 	}
 
+	/// Note: Assumes _ptr != nullptr and HAS_START_OFFSET.
+	_FORCE_INLINE_ USize *_get_start_offset() const {
+		return (USize *)((uint8_t *)_ptr - DATA_OFFSET + START_OFFSET_OFFSET);
+	}
+
+	/// Returns the begin of the allocated memory.
+	/// Note: Assumes _ptr != nullptr.
+	_FORCE_INLINE_ uint8_t *_get_block() const {
+		if constexpr (HAS_START_OFFSET) {
+			return (uint8_t *)(_ptr - *_get_start_offset()) - DATA_OFFSET;
+		} else {
+			return (uint8_t *)_ptr - DATA_OFFSET;
+		}
+	}
+
+	/// Moves the header and the first p_count elements, so that p_start_offset places are free at the front.
+	/// It is the responsibility of the caller to:
+	/// - Ensure HAS_START_OFFSET, and that we are the only owner of the backing array
+	/// - Ensure the elements fit behind p_start_offset
+	_FORCE_INLINE_ void _move_start(USize p_start_offset, USize p_count) {
+		static_assert(sizeof(T) % alignof(SafeNumeric<USize>) == 0, "The header must stay aligned when it moves by one element.");
+		T *new_ptr = _ptr - *_get_start_offset() + p_start_offset;
+		// Relocates the elements (assumes trivial relocatability; see GH-100509).
+		memmove((void *)((uint8_t *)new_ptr - DATA_OFFSET), (void *)((uint8_t *)_ptr - DATA_OFFSET), DATA_OFFSET + p_count * sizeof(T));
+		_ptr = new_ptr;
+		*_get_start_offset() = p_start_offset;
+	}
+
 	// Decrements the reference count. Deallocates the backing buffer if needed.
 	// After this function, _ptr is guaranteed to be NULL.
 	void _unref();
@@ -140,7 +182,7 @@ private:
 	/// - Ensure p_capacity > 0
 	Error _alloc_exact(USize p_capacity);
 
-	/// Re-allocates the backing array to the given capacity.
+	/// Re-allocates the backing array to the given capacity. Free places at the front move to the end.
 	/// It is the responsibility of the caller to:
 	/// - Ensure we are the only owner of the backing array
 	/// - Ensure p_capacity > 0
@@ -151,8 +193,18 @@ private:
 	/// Does not modify the size.
 	[[nodiscard]] Error _insert_uninitialized(USize p_index, USize p_count, USize p_capacity);
 	[[nodiscard]] Error _insert_uninitialized(USize p_index, USize p_count) {
+		if constexpr (HAS_START_OFFSET) {
+			if (_ptr && unlikely(*_get_start_offset() + size() + p_count > capacity())) {
+				return _insert_uninitialized_end_full(p_index, p_count);
+			}
+		}
 		return _insert_uninitialized(p_index, p_count, next_capacity(capacity(), size() + p_count));
 	}
+	/// _insert_uninitialized for a buffer without enough places behind the last element, while some may be free at the front.
+	[[nodiscard]] Error _insert_uninitialized_end_full(USize p_index, USize p_count);
+	/// _insert_uninitialized for one element at index 0 of a buffer with elements, using a free place at the front.
+	/// If there is none, moves the elements once to make room for many calls.
+	[[nodiscard]] Error _insert_uninitialized_front();
 	/// Removes elements from the buffer at the specified position, moving elements behind to accommodate.
 	/// After the call, this CowData is the only owner of the buffer.
 	[[nodiscard]] Error _remove(USize p_index, USize p_count);
@@ -265,6 +317,7 @@ void CowData<T>::_unref() {
 	//          may lead to a segmentation fault.
 	USize current_size = size();
 	T *prev_ptr = _ptr;
+	uint8_t *block = _get_block();
 	_ptr = nullptr;
 
 #ifdef ASAN_ENABLED
@@ -276,7 +329,7 @@ void CowData<T>::_unref() {
 	destruct_arr_placement(prev_ptr, current_size);
 
 	// Free Memory.
-	Memory::free_static((uint8_t *)prev_ptr - DATA_OFFSET, false);
+	Memory::free_static(block, false);
 
 #ifdef ASAN_ENABLED
 	__asan_unpoison_memory_region(this, sizeof(CowData));
@@ -297,7 +350,17 @@ Error CowData<T>::insert(Size p_pos, T &&p_val) {
 	const Size new_size = size() + 1;
 	ERR_FAIL_INDEX_V(p_pos, new_size, ERR_INVALID_PARAMETER);
 
-	RETURN_IF_ERROR(_insert_uninitialized(p_pos, 1));
+	bool at_front = false;
+	if constexpr (HAS_START_OFFSET) {
+		// In an empty buffer, index 0 is the end.
+		if (p_pos == 0 && new_size > 1) {
+			RETURN_IF_ERROR(_insert_uninitialized_front());
+			at_front = true;
+		}
+	}
+	if (!at_front) {
+		RETURN_IF_ERROR(_insert_uninitialized(p_pos, 1));
+	}
 
 	// Create the new element at the given index.
 	memnew_placement(_ptr + p_pos, T(std::move(p_val)));
@@ -381,6 +444,57 @@ Error CowData<T>::_insert_uninitialized(USize p_index, USize p_count, USize p_ca
 }
 
 template <typename T>
+Error CowData<T>::_insert_uninitialized_end_full(USize p_index, USize p_count) {
+	const USize current_size = size();
+	USize new_capacity = next_capacity(capacity(), current_size + p_count);
+
+	// A shared buffer forks into a new one, without free places at the front.
+	if (new_capacity == capacity() && _get_refcount()->get() == 1) {
+		if (*_get_start_offset() * 2 >= current_size) {
+			// Enough free places to pay for moving the elements: reuse the front.
+			_move_start(0, current_size);
+		} else {
+			new_capacity = grow_capacity(new_capacity);
+		}
+	}
+	return _insert_uninitialized(p_index, p_count, new_capacity);
+}
+
+template <typename T>
+Error CowData<T>::_insert_uninitialized_front() {
+	const USize current_size = size();
+	const bool shared = _get_refcount()->get() > 1;
+
+	if (shared || *_get_start_offset() == 0) {
+		USize new_capacity = capacity();
+		if ((new_capacity - current_size) * 2 < current_size) {
+			new_capacity = grow_capacity(new_capacity);
+		}
+		// Half of the free places go to the front, rounded up.
+		const USize new_start_offset = (new_capacity - current_size + 1) / 2;
+
+		if (shared) {
+			// Insert new element by forking.
+			CowData new_data;
+			RETURN_IF_ERROR(new_data._alloc_exact(new_capacity));
+			new_data._move_start(new_start_offset, 0);
+			copy_arr_placement(new_data._ptr, _ptr, current_size);
+			*new_data._get_size() = current_size;
+			SWAP(_ptr, new_data._ptr);
+		} else {
+			if (new_capacity > capacity()) {
+				RETURN_IF_ERROR(_realloc_exact(new_capacity));
+			}
+			_move_start(new_start_offset, current_size);
+		}
+	}
+
+	// Only the header moves.
+	_move_start(*_get_start_offset() - 1, 0);
+	return OK;
+}
+
+template <typename T>
 Error CowData<T>::_remove(USize p_index, USize p_count) {
 	DEV_ASSERT(_ptr);
 	DEV_ASSERT(p_index + p_count <= (USize)size());
@@ -399,9 +513,19 @@ Error CowData<T>::_remove(USize p_index, USize p_count) {
 
 		// Destruct the elements, then relocate the rest down.
 		destruct_arr_placement(_ptr + p_index, p_count);
-		if (p_index != prev_size - p_count) {
+		bool at_front = false;
+		if constexpr (HAS_START_OFFSET) {
+			if (p_index == 0) {
+				// The elements stay in place, only the header moves.
+				_move_start(*_get_start_offset() + p_count, 0);
+				at_front = true;
+			}
+		}
+		if (!at_front && p_index != prev_size - p_count) {
 			memmove((void *)(_ptr + p_index), (void *)(_ptr + p_index + p_count), (new_size - p_index) * sizeof(T));
 		}
+
+		*_get_size() = new_size;
 
 		// Shrink to fit if necessary.
 		const USize new_capacity = smaller_capacity(capacity(), new_size);
@@ -422,10 +546,9 @@ Error CowData<T>::_remove(USize p_index, USize p_count) {
 				_ptr + p_index + p_count,
 				size() - p_index - p_count);
 
+		*new_data._get_size() = new_size;
 		SWAP(_ptr, new_data._ptr);
 	}
-
-	*_get_size() = new_size;
 
 	return OK;
 }
@@ -436,6 +559,12 @@ Error CowData<T>::reserve(USize p_min_capacity) {
 	if (p_min_capacity <= capacity()) {
 		if (p_min_capacity < (USize)size()) {
 			WARN_VERBOSE("reserve() called with a capacity smaller than the current size. This is likely a mistake.");
+		}
+		if constexpr (HAS_START_OFFSET) {
+			// The places must be free behind the elements, else adding at the end could still reallocate.
+			if (_ptr && *_get_start_offset() + p_min_capacity > capacity() && _get_refcount()->get() == 1) {
+				_move_start(0, size());
+			}
 		}
 		// No need to reserve more, we already have (at least) the right size.
 		return OK;
@@ -504,6 +633,9 @@ Error CowData<T>::_alloc_exact(USize p_capacity) {
 	// If we alloc, we're guaranteed to be the only reference.
 	new (_get_refcount()) SafeNumeric<USize>(1);
 	*_get_size() = 0;
+	if constexpr (HAS_START_OFFSET) {
+		*_get_start_offset() = 0;
+	}
 	// The actual capacity is whatever we can stuff into the alloc_size.
 	*_get_capacity() = p_capacity;
 
@@ -515,7 +647,13 @@ Error CowData<T>::_realloc_exact(USize p_capacity) {
 	DEV_ASSERT(_ptr);
 	ERR_FAIL_COND_V(p_capacity > (SIZE_MAX - DATA_OFFSET) / sizeof(T), ERR_OUT_OF_MEMORY);
 
-	uint8_t *mem_new = (uint8_t *)Memory::realloc_static(((uint8_t *)_ptr) - DATA_OFFSET, p_capacity * sizeof(T) + DATA_OFFSET, false);
+	if constexpr (HAS_START_OFFSET) {
+		if (*_get_start_offset() > 0) {
+			_move_start(0, size());
+		}
+	}
+
+	uint8_t *mem_new = (uint8_t *)Memory::realloc_static(_get_block(), p_capacity * sizeof(T) + DATA_OFFSET, false);
 	ERR_FAIL_NULL_V(mem_new, ERR_OUT_OF_MEMORY);
 
 	_ptr = _get_data_ptr(mem_new);
