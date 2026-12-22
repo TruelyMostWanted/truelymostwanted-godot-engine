@@ -1316,6 +1316,27 @@ static bool _smaller_and_assign(const Variant &p_a, const Variant &p_b) {
 	changed_array->assign(Array({ 100 }));
 	return int(p_a) < int(p_b);
 }
+// A compare function that uses a heap with an own order itself. Keeps the error of each `assign()`.
+static Array *outer_array = nullptr;
+static Array *inner_array = nullptr;
+static ErrorTexts *nested_errors = nullptr;
+static Vector<String> nested_results;
+static void _assign_both() {
+	outer_array->assign(Array({ 100 }));
+	nested_results.push_back(nested_errors->take());
+	inner_array->assign(Array({ 200 }));
+	nested_results.push_back(nested_errors->take());
+}
+static bool _smaller_inner(const Variant &p_a, const Variant &p_b) {
+	_assign_both();
+	return int(p_a) < int(p_b);
+}
+static bool _smaller_outer(const Variant &p_a, const Variant &p_b) {
+	inner_array->heap_push_custom(2, callable_mp_static(&_smaller_inner));
+	nested_results.push_back(nested_errors->take());
+	_assign_both();
+	return int(p_a) < int(p_b);
+}
 static bool _smaller_and_replace(const Variant &p_a, const Variant &p_b) {
 	*changed_array = Array();
 	*changed_value = Variant();
@@ -1643,6 +1664,42 @@ TEST_CASE("[Array] A compare function cannot change the array") {
 	array.assign(Array({ 5, 6 }));
 	CHECK_EQ(errors.take(), "");
 	CHECK_EQ(array, Array({ 5, 6 }));
+}
+
+TEST_CASE("[Array] A compare function calls heap_push_custom() on another array") {
+	ErrorTexts errors;
+	Array outer = { 1 };
+	Array inner = { 1 };
+	outer_array = &outer;
+	inner_array = &inner;
+	nested_errors = &errors;
+	nested_results.clear();
+
+	// One comparison each.
+	outer.heap_push_custom(2, callable_mp_static(&_smaller_outer));
+	CHECK_EQ(errors.take(), "");
+	REQUIRE_EQ(nested_results.size(), 5);
+	// While both functions run.
+	CHECK_EQ(nested_results[0], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[1], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[2], "");
+	// The inner call has ended, the outer one still compares.
+	CHECK_EQ(nested_results[3], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[4], "");
+	CHECK_EQ(outer, Array({ 1, 2 }));
+	CHECK_EQ(inner, Array({ 200 }));
+
+	// Both calls have ended.
+	nested_results.clear();
+	_assign_both();
+	CHECK_EQ(nested_results, Vector<String>({ "", "" }));
+	CHECK_EQ(outer, Array({ 100 }));
+	CHECK_EQ(inner, Array({ 200 }));
+
+	outer_array = nullptr;
+	inner_array = nullptr;
+	nested_errors = nullptr;
+	nested_results.clear();
 }
 
 TEST_CASE("[Array] A compare function replaces the variables of the call") {

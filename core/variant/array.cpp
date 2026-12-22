@@ -45,7 +45,6 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, String);
 
 struct ArrayPrivate {
 	SafeRefCount refcount;
-	bool comparing = false; // A function of the user compares the elements, see `ArrayOrder`.
 	Vector<Variant> array;
 	Variant *read_only = nullptr; // If enabled, a pointer is used to a temporary value that is used to return read-only values.
 	ContainerTypeValidate typed;
@@ -214,9 +213,14 @@ void Array::operator=(const Array &p_array) {
 	_ref(p_array);
 }
 
+class ArrayOrder;
+// The innermost running comparison with a function of the user, in this thread. Not in `ArrayPrivate`: C# mirrors its layout.
+static thread_local const ArrayOrder *current_array_order = nullptr;
+static bool _is_comparing(const ArrayPrivate *p_array);
+
 void Array::assign(const Array &p_array) {
 	// Not `read_only`: `assign()` has always worked on a read-only array.
-	ERR_FAIL_COND_MSG(_p->comparing, "Array is in read-only state.");
+	ERR_FAIL_COND_MSG(current_array_order && _is_comparing(_p), "Array is in read-only state.");
 
 	const ContainerTypeValidate &typed = _p->typed;
 	const ContainerTypeValidate &source_typed = p_array._p->typed;
@@ -604,6 +608,9 @@ class ArrayOrder {
 	const Callable *func;
 	// The function runs any script code: the array is read-only and this second reference keeps the elements in place.
 	Vector<Variant> elements;
+	const ArrayOrder *previous = nullptr; // The function may use these methods on another array.
+
+	friend bool _is_comparing(const ArrayPrivate *p_array);
 
 public:
 	String error;
@@ -639,20 +646,30 @@ public:
 			array(p_array), method(p_method), func(p_func) {
 		if (func) {
 			array->read_only = memnew(Variant);
-			array->comparing = true;
 			elements = array->array;
+			previous = current_array_order;
+			current_array_order = this;
 		}
 	}
 
 	~ArrayOrder() {
 		if (func) {
 			array->array = elements; // A non-const `begin()` in the function may have forked them.
-			array->comparing = false;
+			current_array_order = previous;
 			memdelete(array->read_only);
 			array->read_only = nullptr;
 		}
 	}
 };
+
+static bool _is_comparing(const ArrayPrivate *p_array) {
+	for (const ArrayOrder *order = current_array_order; order; order = order->previous) {
+		if (order->array == p_array) {
+			return true;
+		}
+	}
+	return false;
+}
 
 void Array::_heap_push(const Variant &p_value, const char *p_method, const Callable *p_func) {
 	if (_p->read_only) {
