@@ -2438,13 +2438,13 @@ DisplayServerEnums::WindowMode DisplayServerMacOS::window_get_mode(DisplayServer
 			return DisplayServerEnums::WINDOW_MODE_FULLSCREEN;
 		}
 	}
-	if (NSEqualRects([wd.window_object frame], [[wd.window_object screen] visibleFrame])) {
-		return DisplayServerEnums::WINDOW_MODE_MAXIMIZED;
-	}
 	if ([wd.window_object respondsToSelector:@selector(isMiniaturized)]) {
 		if ([wd.window_object isMiniaturized]) {
 			return DisplayServerEnums::WINDOW_MODE_MINIMIZED;
 		}
+	}
+	if (NSEqualRects([wd.window_object frame], [[wd.window_object screen] visibleFrame])) {
+		return DisplayServerEnums::WINDOW_MODE_MAXIMIZED;
 	}
 
 	// All other discarded, return windowed.
