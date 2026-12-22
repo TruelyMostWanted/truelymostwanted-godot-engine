@@ -104,7 +104,7 @@ class EventServer : public Object {
 	// The warning for a name outside the declared names, only the first time. Otherwise empty.
 	// The caller prints it: printing may run script code, which must not happen under the lock.
 	String _take_name_warning(const StringName &p_event);
-	// The messages of the debugger that start with "events:".
+	// The messages of the debugger that start with "event_server:".
 	static Error _capture(void *p_user, const String &p_message, const Array &p_args, bool &r_captured);
 	void _record_event(Object *p_sender, ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload, const LocalVector<Callable> &p_listeners);
 #endif

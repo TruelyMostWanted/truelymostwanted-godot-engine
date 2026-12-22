@@ -58,6 +58,10 @@ bool CallableServer::is_dead(const Callable &p_callable) {
 	return p_callable.is_custom() && !p_callable.is_valid();
 }
 
+bool CallableServer::is_same(const Callable &p_a, const Callable &p_b) {
+	return p_a == p_b && p_a.get_object_id() == p_b.get_object_id();
+}
+
 bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn) {
 	r_warn = false;
 	bool found = false;
@@ -115,7 +119,7 @@ int CallableServer::register_callable(const StringName &p_name, const Callable &
 	MutexLock lock(mutex);
 	if (const LocalVector<Entry> *existing_list = entries.getptr(p_name)) {
 		for (const Entry &existing : *existing_list) {
-			ERR_FAIL_COND_V_MSG(existing.callable == p_callable, 0, vformat("CallableServer: This callable is already registered under \"%s\".", p_name));
+			ERR_FAIL_COND_V_MSG(is_same(existing.callable, p_callable), 0, vformat("CallableServer: This callable is already registered under \"%s\".", p_name));
 		}
 	}
 	LocalVector<Entry> &list = entries[p_name];
@@ -144,7 +148,7 @@ bool CallableServer::unregister_callable(const StringName &p_name, const Variant
 	}
 	bool removed = false;
 	for (uint32_t i = 0; i < list->size(); i++) {
-		if (by_id ? (*list)[i].id == id : (*list)[i].callable == callable) {
+		if (by_id ? (*list)[i].id == id : is_same((*list)[i].callable, callable)) {
 			list->remove_at(i);
 			removed = true;
 			break;

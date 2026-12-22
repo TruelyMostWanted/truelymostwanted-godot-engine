@@ -45,13 +45,9 @@
 
 EventServer *EventServer::singleton = nullptr;
 
-// First the ID: a listener of a GDExtension keeps it, and its is_valid() may read the freed object.
 static bool _can_call(const Callable &p_listener) {
-	const ObjectID id = p_listener.get_object_id();
-	if (id.is_valid() && ObjectDB::get_instance(id) == nullptr) {
-		return false;
-	}
-	return p_listener.is_valid();
+	// is_dead() already asks a custom callable for is_valid(), and in a safe order. The others also need their method.
+	return !CallableServer::is_dead(p_listener) && (p_listener.is_custom() || p_listener.is_valid());
 }
 
 void EventServer::register_settings() {
@@ -188,7 +184,7 @@ void EventServer::flush_records() {
 	Array batch;
 	batch.push_back(rows);
 	batch.push_back(frame_left_out);
-	EngineDebugger::get_singleton()->send_message("events:batch", batch);
+	EngineDebugger::get_singleton()->send_message("event_server:batch", batch);
 }
 #endif
 
@@ -197,7 +193,7 @@ bool EventServer::ListenerList<K>::has(const K &p_key, ObjectID p_sender_id, con
 	const LocalVector<EventListener> *list = entries.getptr(p_key);
 	if (list) {
 		for (const EventListener &entry : *list) {
-			if (entry.sender_id == p_sender_id && entry.listener == p_listener) {
+			if (entry.sender_id == p_sender_id && CallableServer::is_same(entry.listener, p_listener)) {
 				return true;
 			}
 		}
@@ -227,7 +223,7 @@ bool EventServer::ListenerList<K>::remove(const K &p_key, ObjectID p_sender_id, 
 		return false;
 	}
 	for (uint32_t i = 0; i < list->size(); i++) {
-		if ((*list)[i].sender_id == p_sender_id && (*list)[i].listener == p_listener) {
+		if ((*list)[i].sender_id == p_sender_id && CallableServer::is_same((*list)[i].listener, p_listener)) {
 			r_released.push_back((*list)[i].listener);
 			list->remove_at(i);
 			count--;
@@ -352,11 +348,13 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 	} depth_scope(emit_depth);
 
 	Object *sender = p_sender && ObjectDB::get_instance(sender_id) == p_sender ? p_sender : nullptr;
-	if (!sender) {
-		sender_id = ObjectID(); // Freed: only those who listen to every sender hear it.
-	}
 	// Copies: a listener may change the variables that the caller passed.
 	Variant sender_value = sender;
+	if (sender_value.is_null()) {
+		// Freed, or another thread just dropped the last reference: only those who listen to every sender hear it.
+		sender = nullptr;
+		sender_id = ObjectID();
+	}
 	const Variant event_value = p_event;
 	const Variant payload_value = p_payload;
 	const Variant *args[3] = { &sender_value, &event_value, &payload_value };
@@ -513,14 +511,14 @@ void EventServer::_bind_methods() {
 EventServer::EventServer() {
 	singleton = this;
 #ifdef DEBUG_ENABLED
-	EngineDebugger::register_message_capture("events", EngineDebugger::Capture(this, &EventServer::_capture));
+	EngineDebugger::register_message_capture("event_server", EngineDebugger::Capture(this, &EventServer::_capture));
 #endif
 }
 
 EventServer::~EventServer() {
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::has_capture("events")) { // The debugger drops all of them when it ends.
-		EngineDebugger::unregister_message_capture("events");
+	if (EngineDebugger::has_capture("event_server")) { // The debugger drops all of them when it ends.
+		EngineDebugger::unregister_message_capture("event_server");
 	}
 #endif
 	finish();
