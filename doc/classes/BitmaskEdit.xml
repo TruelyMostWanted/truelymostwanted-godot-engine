@@ -7,7 +7,7 @@
 		Use [BitmaskEdit] in a menu where the player switches several things on and off that the game keeps as one number, such as the enemies a tower attacks.
 		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
 		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
-		[b]Mixed:[/b] A bit that is on in some units and off in others is mixed, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
+		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash and a thin frame, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
 		[b]Names:[/b] A cell takes its name from [member bit_names], then from [member names_setting]. Without a name it shows the bit number.
 		[b]Languages:[/b] In languages written from right to left, the cells run from right to left.
 		Bits that are not shown keep their state: those above [member bit_count] and those hidden by [member unnamed_bits_visible].
@@ -139,7 +139,7 @@
 			Text [Color] of a cell that is off and under the mouse, and of a mixed cell.
 		</theme_item>
 		<theme_item name="font_on_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
-			Text [Color] of a cell that is on. If [member editable] is [code]false[/code], it is drawn a little more transparent.
+			Text [Color] of a cell that is on. If [member editable] is [code]false[/code], it is drawn at 80% of its alpha.
 		</theme_item>
 		<theme_item name="cell_height" data_type="constant" type="int" default="32">
 			Minimum height of a cell in pixels, and minimum width of a number cell. Use 44 for touch. A negative number counts as 0.
@@ -166,7 +166,7 @@
 			Background of a cell that is off and under the mouse.
 		</theme_item>
 		<theme_item name="mixed" data_type="style" type="StyleBox">
-			Background of a mixed cell. The dash is drawn on top of it.
+			Background of a mixed cell, with a thin frame. The dash is drawn on top.
 		</theme_item>
 		<theme_item name="off" data_type="style" type="StyleBox">
 			Background of a cell that is off.

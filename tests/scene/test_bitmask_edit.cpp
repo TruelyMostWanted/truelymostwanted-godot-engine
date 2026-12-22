@@ -665,6 +665,10 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: sizes come from the theme") {
 	edit->add_theme_constant_override("cell_height", 44);
 	CHECK(edit->get_minimum_size() == Size2(332, 188));
 
+	// The digits stand as high as in the mockup, with the default font.
+	CHECK(edit->get_text_baseline(32) == 22);
+	CHECK(edit->get_text_baseline(44) == 28);
+
 	edit->add_theme_constant_override("h_separation", 10);
 	edit->add_theme_constant_override("v_separation", 0);
 	CHECK(edit->get_minimum_size() == Size2(368, 176));

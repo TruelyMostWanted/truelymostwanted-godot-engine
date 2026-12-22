@@ -154,8 +154,7 @@ void BitmaskEdit::_draw_cell(int p_bit_number, const Rect2 &p_rect, bool p_hover
 	const RID ci = get_canvas_item();
 	style->draw(ci, p_rect);
 
-	const float text_top = (p_rect.size.height - theme_cache.font->get_height(theme_cache.font_size)) / 2;
-	const Point2 text_position = p_rect.position + Point2(0, Math::round(text_top + theme_cache.font->get_ascent(theme_cache.font_size)));
+	const Point2 text_position = p_rect.position + Point2(0, get_text_baseline(p_rect.size.height));
 	theme_cache.font->draw_string(ci, text_position, itos(p_bit_number), HORIZONTAL_ALIGNMENT_CENTER, p_rect.size.width, theme_cache.font_size, color);
 
 	if (mixed) {
@@ -226,6 +225,11 @@ Rect2 BitmaskEdit::get_cell_rect(int p_bit_number) const {
 	const LocalVector<int> shown_bits = _get_shown_bits();
 	const int64_t cell = shown_bits.find(p_bit_number);
 	return cell < 0 ? Rect2() : _get_cell_rect(cell, _get_cell_size(shown_bits));
+}
+
+float BitmaskEdit::get_text_baseline(float p_cell_height) const {
+	const float text_top = (p_cell_height - theme_cache.font->get_height(theme_cache.font_size)) / 2;
+	return Math::floor(text_top + theme_cache.font->get_ascent(theme_cache.font_size));
 }
 
 void BitmaskEdit::set_bit_count(int p_bit_count) {

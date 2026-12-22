@@ -107,6 +107,8 @@ public:
 
 	// Not bound. Empty if the bit has no cell.
 	Rect2 get_cell_rect(int p_bit_number) const;
+	// Not bound. Where the text stands, from the top of a cell.
+	float get_text_baseline(float p_cell_height) const;
 
 	void set_bit_count(int p_bit_count);
 	int get_bit_count() const;
