@@ -590,7 +590,10 @@ void BitmaskEdit::_handle_keys(const Ref<InputEvent> &p_event) {
 	if (cell < 0) {
 		return;
 	}
-	if (_is_key_pressed(p_event, SNAME("ui_accept"), false)) {
+	// By default, ui_accept has no gamepad button.
+	const Ref<InputEventJoypadButton> gamepad_button = p_event;
+	const bool is_gamepad_a = gamepad_button.is_valid() && gamepad_button->is_pressed() && gamepad_button->get_button_index() == JoyButton::A;
+	if (is_gamepad_a || _is_key_pressed(p_event, SNAME("ui_accept"), false)) {
 		accept_event();
 		grab_focus(); // Shows the frame, also after a click.
 		_toggle_bit(grid.bits[cell]);

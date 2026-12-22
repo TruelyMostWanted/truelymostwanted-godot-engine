@@ -7,11 +7,15 @@
 		Use [BitmaskEdit] in a menu where the player switches several things on and off that the game keeps as one number, such as the enemies a tower attacks.
 		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
 		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
-		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash, in a number cell also a thin frame, see [method show_values]. In [member value] it counts as off. The mixed state is not saved.
+		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash, in a number cell also a thin frame, see [method show_values]. In [member value] it counts as off. A click turns it on. The mixed state is not saved.
 		[b]Names:[/b] A cell takes its name from [member bit_names], then from [member names_setting]. Without a name it shows the bit number.
 		[b]Two looks:[/b] Small cells with numbers, or cells with a check icon and the name, see [member names_visible]. In a number cell, the name is the tooltip.
 		[b]Long names:[/b] A name wider than [theme_item name_max_width] is cut with "…". The tooltip shows it in full. Touch has no tooltips: use fewer columns and a larger [theme_item name_max_width] there.
 		[b]Languages:[/b] Names go through the translations of the game, see [member Node.auto_translate_mode]. In languages written from right to left, the cells run from right to left.
+		[b]Mouse:[/b] A click switches a bit. Hold and drag to give all bits on the way the same state.
+		[b]Touch:[/b] A tap switches a bit when the finger lifts. Swiping scrolls the page and switches nothing.
+		[b]Keyboard and gamepad:[/b] Arrows move from cell to cell, at the edge they leave the control. The [code]ui_accept[/code] action, by default Enter and Space, and gamepad A switch a bit. Tab goes to the next control. Call [method Control.grab_focus] when the menu opens.
+		[b]Screen reader:[/b] Reads the name or number of a cell and "on", "off" or "mixed".
 		Bits that are not shown keep their state: those above [member bit_count] and those hidden by [member unnamed_bits_visible].
 		[codeblocks]
 		[gdscript]
@@ -97,11 +101,13 @@
 			Cells per row, from 1 to 128. The last row may be shorter. A number below 1 or above 128 gives an error and changes nothing.
 		</member>
 		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
-			If [code]false[/code], all cells are gray. The bits stay readable, and a script can still change them.
+			If [code]false[/code], all cells are gray and take no focus. The bits stay readable, and a script can still change them. Changing it sets [member Control.focus_mode].
 		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
 		<member name="high_value" type="int" setter="set_high_value" getter="get_high_value" default="0">
 			Bits 65 to 128: bit 65 has the value 1, bit 66 the value 2. Setting it emits no signal and ends the mixed state of these bits. The inspector shows it only if [member bit_count] is above 64.
 		</member>
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="1" />
 		<member name="names_setting" type="String" setter="set_names_setting" getter="get_names_setting" default="&quot;&quot;">
 			Path in the [ProjectSettings] that holds the names. Two forms work:
 			- A group with one setting per bit: [code]layer_names/2d_physics[/code] reads [code]layer_names/2d_physics/layer_1[/code], [code]layer_2[/code] and so on. The inspector suggests these groups.
@@ -123,7 +129,7 @@
 			<param index="0" name="bit_number" type="int" />
 			<param index="1" name="toggled_on" type="bool" />
 			<description>
-				Emitted when the player switches a bit, before [signal value_changed]. [member value] and [member high_value] are already new. Not emitted when a script changes a bit.
+				Emitted when the player switches a bit, before [signal value_changed]. [member value] and [member high_value] are already new. When the mouse drags over several cells, it is emitted once per bit. Not emitted when a script changes a bit.
 			</description>
 		</signal>
 		<signal name="value_changed">

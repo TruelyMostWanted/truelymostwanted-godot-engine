@@ -33,19 +33,25 @@
 TEST_FORCE_LINK(test_bitmask_edit)
 
 #include "core/config/project_settings.h"
+#include "core/input/input.h"
+#include "core/input/input_event.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/translation.h"
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/bitmask_edit.h"
+#include "scene/gui/button.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/font.h"
 #include "scene/resources/packed_scene.h"
+#include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
@@ -963,6 +969,434 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-2, REQ-5: a renamed layer changes the si
 	REQUIRE(swimmers_width > walkers_width);
 	CHECK(edit->get_combined_minimum_size() == Size2(swimmers_width, 32));
 	CHECK(edit->get_size() == Size2(swimmers_width, 32));
+	memdelete(edit);
+}
+
+// What the game hears, in its order. Both signals already see the new value.
+static PackedStringArray heard;
+
+static void on_bit_toggled(int p_bit_number, bool p_toggled_on, BitmaskEdit *p_edit) {
+	heard.push_back(vformat("bit %d %s, value is %d", p_bit_number, p_toggled_on ? "on" : "off", p_edit->get_value()));
+}
+
+static void on_value_changed(int64_t p_value) {
+	heard.push_back(vformat("value %d", p_value));
+}
+
+// In the root window, with the ears of the game.
+static BitmaskEdit *add_edit(int p_bit_count, Node *p_parent = nullptr) {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	edit->set_bit_count(p_bit_count);
+	edit->connect("bit_toggled", callable_mp_static(&on_bit_toggled).bind(edit));
+	edit->connect("value_changed", callable_mp_static(&on_value_changed));
+	(p_parent ? p_parent : SceneTree::get_singleton()->get_root())->add_child(edit);
+	MessageQueue::get_singleton()->flush();
+	heard.clear();
+	return edit;
+}
+
+static Point2 get_cell_center(const BitmaskEdit *p_edit, int p_bit_number) {
+	return p_edit->get_global_position() + p_edit->get_cell_rect(p_bit_number).get_center();
+}
+
+static void press_mouse(const Point2 &p_position) {
+	SEND_GUI_MOUSE_MOTION_EVENT(p_position, MouseButtonMask::NONE, Key::NONE);
+	SEND_GUI_MOUSE_BUTTON_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+}
+
+static void release_mouse(const Point2 &p_position) {
+	SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+}
+
+static void click(const BitmaskEdit *p_edit, int p_bit_number) {
+	press_mouse(get_cell_center(p_edit, p_bit_number));
+	release_mouse(get_cell_center(p_edit, p_bit_number));
+}
+
+static void touch(const Point2 &p_position, bool p_pressed, bool p_canceled = false, int p_index = 0) {
+	Ref<InputEventScreenTouch> event;
+	event.instantiate();
+	event->set_index(p_index);
+	event->set_position(p_position);
+	event->set_pressed(p_pressed);
+	event->set_canceled(p_canceled);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void swipe(const Point2 &p_from, const Point2 &p_to) {
+	Ref<InputEventScreenDrag> event;
+	event.instantiate();
+	event->set_position(p_to);
+	event->set_relative(p_to - p_from);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void push_gamepad_button(JoyButton p_button) {
+	for (const bool pressed : { true, false }) {
+		Ref<InputEventJoypadButton> event;
+		event.instantiate();
+		event->set_button_index(p_button);
+		event->set_pressed(pressed);
+		_SEND_DISPLAYSERVER_EVENT(event);
+		MessageQueue::get_singleton()->flush();
+	}
+}
+
+static void move_stick(JoyAxis p_axis, float p_value) {
+	Ref<InputEventJoypadMotion> event;
+	event.instantiate();
+	event->set_axis(p_axis);
+	event->set_axis_value(p_value);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-7: a click switches a bit, a drag gives all bits the same state") {
+	BitmaskEdit *edit = add_edit(8);
+	edit->set_value(5);
+
+	SUBCASE("A click") {
+		click(edit, 2);
+		CHECK(edit->get_value() == 7);
+		click(edit, 2);
+		CHECK(edit->get_value() == 5);
+
+		// Only the left button.
+		SEND_GUI_MOUSE_BUTTON_EVENT(get_cell_center(edit, 2), MouseButton::RIGHT, MouseButtonMask::RIGHT, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(get_cell_center(edit, 2), MouseButton::RIGHT, MouseButtonMask::NONE, Key::NONE);
+		CHECK(edit->get_value() == 5);
+
+		// Between two cells.
+		press_mouse(Point2(34, 16));
+		release_mouse(Point2(34, 16));
+		CHECK(edit->get_value() == 5);
+	}
+
+	SUBCASE("A drag turns bits on, also the ones a fast mouse jumps over") {
+		press_mouse(get_cell_center(edit, 2));
+		CHECK(edit->get_value() == 7);
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 6), MouseButtonMask::LEFT, Key::NONE);
+		CHECK(edit->get_value() == 63);
+		// One signal per bit that changed, in the order of the way. Bit 3 was already on.
+		CHECK(heard == PackedStringArray({ "bit 2 on, value is 7", "value 7", "bit 4 on, value is 15", "value 15", "bit 5 on, value is 31", "value 31", "bit 6 on, value is 63", "value 63" }));
+
+		// The way back changes nothing.
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 2), MouseButtonMask::LEFT, Key::NONE);
+		CHECK(edit->get_value() == 63);
+		CHECK(heard.size() == 8);
+		release_mouse(get_cell_center(edit, 2));
+
+		// Without the button, the mouse switches nothing.
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 8), MouseButtonMask::NONE, Key::NONE);
+		CHECK(edit->get_value() == 63);
+	}
+
+	SUBCASE("A drag turns bits off, from right to left") {
+		press_mouse(get_cell_center(edit, 3));
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 1), MouseButtonMask::LEFT, Key::NONE);
+		release_mouse(get_cell_center(edit, 1));
+		CHECK(edit->get_value() == 0);
+		CHECK(heard == PackedStringArray({ "bit 3 off, value is 1", "value 1", "bit 1 off, value is 0", "value 0" }));
+	}
+
+	SUBCASE("A button released somewhere else ends the drag") {
+		press_mouse(get_cell_center(edit, 2));
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 4), MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 6), MouseButtonMask::LEFT, Key::NONE);
+		CHECK(edit->get_value() == 7);
+		release_mouse(get_cell_center(edit, 6));
+	}
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-8: a tap switches a bit, a swipe scrolls the page") {
+	ScrollContainer *page = memnew(ScrollContainer);
+	SceneTree::get_singleton()->get_root()->add_child(page);
+	page->set_deadzone(0);
+	page->set_size(Size2(300, 100));
+	BitmaskEdit *edit = add_edit(128, page);
+	edit->set_value(5);
+	const Point2 cell_2 = get_cell_center(edit, 2);
+
+	SUBCASE("A tap counts when the finger lifts") {
+		touch(cell_2, true);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard.is_empty());
+		touch(cell_2, false);
+		CHECK(edit->get_value() == 7);
+		CHECK(heard == PackedStringArray({ "bit 2 on, value is 7", "value 7" }));
+	}
+
+	SUBCASE("The mouse events made from a tap do not switch it back") {
+		Input *input = Input::get_singleton();
+		const bool emulated = input->is_emulating_mouse_from_touch();
+		input->set_emulate_mouse_from_touch(true);
+		touch(cell_2, true);
+		CHECK(edit->get_value() == 5);
+		touch(cell_2, false);
+		CHECK(edit->get_value() == 7);
+		input->set_emulate_mouse_from_touch(emulated);
+	}
+
+	SUBCASE("A swipe scrolls and changes nothing") {
+		const Point2 cell_10 = get_cell_center(edit, 10);
+		touch(cell_10, true);
+		swipe(cell_10, cell_10 - Point2(0, 40));
+		CHECK(page->get_v_scroll() == 40);
+		touch(cell_10 - Point2(0, 40), false);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard.is_empty());
+	}
+
+	SUBCASE("A finger that goes to another cell and a canceled touch change nothing") {
+		page->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+		page->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+		touch(cell_2, true);
+		swipe(cell_2, get_cell_center(edit, 4));
+		swipe(get_cell_center(edit, 4), cell_2);
+		touch(cell_2, false);
+		CHECK(edit->get_value() == 5);
+
+		touch(cell_2, true);
+		touch(cell_2, false, true);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard.is_empty());
+	}
+
+	SUBCASE("Only the first finger counts") {
+		touch(cell_2, true);
+		touch(get_cell_center(edit, 4), true, false, 1);
+		touch(get_cell_center(edit, 4), false, false, 1);
+		CHECK(edit->get_value() == 5);
+		touch(cell_2, false);
+		CHECK(edit->get_value() == 7);
+	}
+	memdelete(page);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-8: a swipe inside of one wide name cell changes nothing") {
+	BitmaskEdit *edit = add_edit(4);
+	edit->set_names_visible(true);
+	edit->set_columns(1);
+	edit->add_theme_constant_override("cell_height", 44);
+	edit->set_size(Size2(300, 188));
+	const Point2 start = get_cell_center(edit, 2);
+
+	touch(start, true);
+	swipe(start, start + Point2(80, 0));
+	touch(start + Point2(80, 0), false);
+	CHECK(edit->get_value() == 0);
+
+	// A finger that only trembles still taps.
+	touch(start, true);
+	swipe(start, start + Point2(5, 0));
+	touch(start + Point2(5, 0), false);
+	CHECK(edit->get_value() == 2);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit and leave the control") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	BitmaskEdit *edit = add_edit(20);
+	Button *right_button = memnew(Button);
+	root->add_child(right_button);
+	right_button->set_position(Point2(320, 0));
+	right_button->set_size(Size2(60, 104));
+	Button *bottom_button = memnew(Button);
+	root->add_child(bottom_button);
+	bottom_button->set_position(Point2(0, 140));
+	bottom_button->set_size(Size2(284, 40));
+	MessageQueue::get_singleton()->flush();
+
+	// The first cell has the frame at first.
+	CHECK(edit->get_focus_mode() == Control::FOCUS_ALL);
+	edit->grab_focus();
+	CHECK(edit->get_current_bit() == 1);
+
+	SUBCASE("Arrows move, Enter and Space switch") {
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		CHECK(edit->get_current_bit() == 2);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(edit->get_current_bit() == 10);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		CHECK(edit->get_current_bit() == 9);
+		SEND_GUI_KEY_EVENT(Key::UP);
+		CHECK(edit->get_current_bit() == 1);
+		CHECK(edit->has_focus());
+		CHECK(edit->get_value() == 0);
+		CHECK(heard.is_empty());
+
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK(edit->get_value() == 1);
+		SEND_GUI_KEY_EVENT(Key::SPACE);
+		CHECK(edit->get_value() == 0);
+		CHECK(heard == PackedStringArray({ "bit 1 on, value is 1", "value 1", "bit 1 off, value is 0", "value 0" }));
+	}
+
+	SUBCASE("Every bit is reached") {
+		for (int row = 0; row < 3; row++) {
+			const int first_bit = row * 8 + 1;
+			const int last_bit = MIN(first_bit + 7, 20);
+			for (int bit = first_bit; bit <= last_bit; bit++) {
+				CHECK(edit->get_current_bit() == bit);
+				if (bit < last_bit) {
+					SEND_GUI_KEY_EVENT(Key::RIGHT);
+				}
+			}
+			for (int bit = last_bit; bit > first_bit; bit--) {
+				SEND_GUI_KEY_EVENT(Key::LEFT);
+			}
+			if (row < 2) {
+				SEND_GUI_KEY_EVENT(Key::DOWN);
+			}
+		}
+		CHECK(edit->get_current_bit() == 17);
+		CHECK(edit->has_focus());
+	}
+
+	SUBCASE("The gamepad moves and switches") {
+		Input::get_singleton()->release_pressed_events(); // Keys of other tests are never released.
+		push_gamepad_button(JoyButton::DPAD_RIGHT);
+		CHECK(edit->get_current_bit() == 2);
+		push_gamepad_button(JoyButton::A);
+		CHECK(edit->get_value() == 2);
+
+		// A held stick moves only once.
+		move_stick(JoyAxis::LEFT_Y, 1.0);
+		CHECK(edit->get_current_bit() == 10);
+		move_stick(JoyAxis::LEFT_Y, 0.9);
+		CHECK(edit->get_current_bit() == 10);
+		move_stick(JoyAxis::LEFT_Y, 0.0);
+		CHECK(edit->get_current_bit() == 10);
+	}
+
+	SUBCASE("An arrow at the edge leaves") {
+		for (int i = 0; i < 7; i++) {
+			SEND_GUI_KEY_EVENT(Key::RIGHT);
+		}
+		CHECK(edit->get_current_bit() == 8);
+		CHECK(edit->has_focus());
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		CHECK(right_button->has_focus());
+
+		// Back on the last cell the player used. The last row has no cell below bit 16.
+		edit->grab_focus();
+		CHECK(edit->get_current_bit() == 8);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(edit->get_current_bit() == 16);
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+		CHECK(bottom_button->has_focus());
+	}
+
+	SUBCASE("Tab leaves") {
+		SEND_GUI_KEY_EVENT(Key::TAB);
+		CHECK_FALSE(edit->has_focus());
+		CHECK(right_button->has_focus());
+	}
+
+	SUBCASE("A click moves the frame, the next key shows it") {
+		click(edit, 12);
+		CHECK(edit->get_current_bit() == 12);
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		CHECK(edit->get_current_bit() == 13);
+		CHECK(edit->has_focus(true));
+	}
+
+	SUBCASE("From right to left, the arrows go where they point") {
+		edit->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		SEND_GUI_KEY_EVENT(Key::LEFT);
+		CHECK(edit->get_current_bit() == 2);
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		CHECK(edit->get_current_bit() == 1);
+	}
+
+	SUBCASE("A cell that is gone gives the frame to the first one") {
+		click(edit, 12);
+		edit->set_bit_count(8);
+		CHECK(edit->get_current_bit() == 1);
+		edit->set_unnamed_bits_visible(false);
+		CHECK(edit->get_current_bit() == 0);
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK(heard.size() == 2); // Only the click.
+	}
+	memdelete(bottom_button);
+	memdelete(right_button);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-10: read-only takes no focus and no input") {
+	BitmaskEdit *edit = add_edit(8);
+	edit->set_value(5);
+	edit->grab_focus();
+	CHECK(edit->has_focus());
+
+	edit->set_editable(false);
+	CHECK_FALSE(edit->has_focus());
+	CHECK(edit->get_focus_mode() == Control::FOCUS_NONE);
+	click(edit, 2);
+	CHECK_FALSE(edit->has_focus());
+	touch(get_cell_center(edit, 2), true);
+	touch(get_cell_center(edit, 2), false);
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	CHECK(edit->get_value() == 5);
+	CHECK(heard.is_empty());
+
+	edit->set_editable(true);
+	CHECK(edit->get_focus_mode() == Control::FOCUS_ALL);
+	click(edit, 2);
+	CHECK(edit->get_value() == 7);
+
+	// It also ends a drag.
+	press_mouse(get_cell_center(edit, 4));
+	edit->set_editable(false);
+	edit->set_editable(true);
+	SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 6), MouseButtonMask::LEFT, Key::NONE);
+	release_mouse(get_cell_center(edit, 6));
+	CHECK(edit->get_value() == 15);
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-11: a click turns a mixed bit on, the others stay mixed") {
+	BitmaskEdit *edit = add_edit(8);
+	edit->show_values({ 7, 4 }); // Bits 1 and 2 are mixed, bit 3 is on.
+	REQUIRE(edit->is_bit_mixed(1));
+	REQUIRE(edit->is_bit_mixed(2));
+
+	click(edit, 1);
+	CHECK(edit->get_value() == 5);
+	CHECK_FALSE(edit->is_bit_mixed(1));
+	CHECK(edit->is_bit_mixed(2));
+	CHECK(heard == PackedStringArray({ "bit 1 on, value is 5", "value 5" }));
+
+	// The next click turns it off.
+	click(edit, 1);
+	CHECK(edit->get_value() == 4);
+	CHECK(edit->is_bit_mixed(2));
+
+	// A drag that turns bits off reaches mixed ones too, and the game hears it.
+	heard.clear();
+	press_mouse(get_cell_center(edit, 3));
+	SEND_GUI_MOUSE_MOTION_EVENT(get_cell_center(edit, 2), MouseButtonMask::LEFT, Key::NONE);
+	release_mouse(get_cell_center(edit, 2));
+	CHECK(edit->get_value() == 0);
+	CHECK_FALSE(edit->is_bit_mixed(2));
+	CHECK(heard == PackedStringArray({ "bit 3 off, value is 0", "value 0", "bit 2 off, value is 0", "value 0" }));
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-12: the game hears a bit above 64 too") {
+	BitmaskEdit *edit = add_edit(128);
+	edit->set_columns(16);
+	edit->set_value(5);
+	MessageQueue::get_singleton()->flush();
+
+	click(edit, 70);
+	CHECK(edit->get_bit_value(70));
+	CHECK(edit->get_high_value() == 32);
+	CHECK(heard == PackedStringArray({ "bit 70 on, value is 5", "value 5" }));
+	heard.clear();
 	memdelete(edit);
 }
 
