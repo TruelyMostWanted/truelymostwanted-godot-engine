@@ -51,6 +51,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/tab_container.h"
 #include "scene/main/scene_tree.h"
 
 #ifndef XR_DISABLED
@@ -392,17 +393,30 @@ void EditorRunBar::_run_native(const Ref<EditorExportPreset> &p_preset) {
 	}
 }
 
+// By class, because the position of a tab depends on the session and the modules, and a module class is unknown here.
+static void _switch_to_debugger_tab(const String &p_class) {
+	const TypedArray<Node> found = EditorDebuggerNode::get_singleton()->get_current_debugger()->find_children("*", p_class, true, false);
+	if (found.is_empty()) {
+		return; // The module of this profiler is not in this build.
+	}
+	Control *tab = Object::cast_to<Control>(found[0]);
+	ERR_FAIL_NULL(tab);
+	TabContainer *tabs = Object::cast_to<TabContainer>(tab->get_parent());
+	ERR_FAIL_NULL(tabs);
+	tabs->set_current_tab(tabs->get_tab_idx_from_control(tab));
+}
+
 void EditorRunBar::_profiler_autostart_indicator_pressed() {
 	// Switch to the first profiler tab in the bottom panel.
 	EditorDebuggerNode::get_singleton()->make_visible();
 
 	if (EditorSettings::get_singleton()->get_project_metadata("debug_options", "autostart_profiler", false)) {
-		EditorDebuggerNode::get_singleton()->get_current_debugger()->switch_to_debugger(3);
+		_switch_to_debugger_tab("EditorProfiler");
 	} else if (EditorSettings::get_singleton()->get_project_metadata("debug_options", "autostart_visual_profiler", false)) {
-		EditorDebuggerNode::get_singleton()->get_current_debugger()->switch_to_debugger(4);
+		_switch_to_debugger_tab("EditorVisualProfiler");
 	} else {
 		// Switch to the network profiler tab.
-		EditorDebuggerNode::get_singleton()->get_current_debugger()->switch_to_debugger(8);
+		_switch_to_debugger_tab("EditorNetworkProfiler");
 	}
 }
 
