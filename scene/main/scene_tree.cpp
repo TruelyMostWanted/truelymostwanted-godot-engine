@@ -45,6 +45,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/profiling/profiling.h"
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_stream_player_server.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
 #include "scene/main/achievements_server.h"
@@ -1880,6 +1881,7 @@ void SceneTree::play_theme_sound(const Ref<AudioStream> &p_stream) {
 	audio_stream_player->set_autoplay(true);
 	audio_stream_player->set_process_mode(Node::PROCESS_MODE_ALWAYS);
 	audio_stream_player->connect(SceneStringName(finished), callable_mp((Node *)audio_stream_player, &Node::queue_free));
+	AudioStreamPlayerServer::get_singleton()->ignore_player(audio_stream_player);
 	root->add_child(audio_stream_player);
 }
 
