@@ -74,6 +74,25 @@ class EventServer : public Object {
 	HashSet<StringName> declared_names; // The project setting, read again only when a setting changed.
 	uint32_t declared_names_version = 0; // Of the project settings. They start at 1.
 	HashSet<StringName> warned_names;
+
+	// One event as the debugger shows it. Texts, because the sender may be freed when it is read.
+	struct EventRecord {
+		uint64_t time_usec = 0; // Since the game started.
+		ObjectID sender_id; // 0 if there was no sender.
+		StringName event;
+		String sender_text;
+		String payload_text;
+		int32_t listener_count = 0; // Without the listeners of the signal.
+	};
+
+	static constexpr uint32_t MAX_FRAME_RECORDS = 200;
+	static constexpr int MAX_PAYLOAD_TEXT_LENGTH = 200;
+
+	// Only used on the main thread, like the messages of the debugger.
+	bool recording = false;
+	bool building_record = false; // The texts of a record may run script code that sends events.
+	LocalVector<EventRecord> records; // Of this frame.
+	uint32_t left_out = 0; // Events of this frame without a record.
 #endif
 
 	// False if the same listener is there already.
@@ -85,6 +104,9 @@ class EventServer : public Object {
 	// The warning for a name outside the declared names, only the first time. Otherwise empty.
 	// The caller prints it: printing may run script code, which must not happen under the lock.
 	String _take_name_warning(const StringName &p_event);
+	// The messages of the debugger that start with "events:".
+	static Error _capture(void *p_user, const String &p_message, const Array &p_args, bool &r_captured);
+	void _record_event(Object *p_sender, ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload, const LocalVector<Callable> &p_listeners);
 #endif
 
 protected:
@@ -100,6 +122,10 @@ public:
 	static PackedStringArray get_declared_names();
 	// Releases every listener before the script languages finish: script callables must not outlive them.
 	void finish();
+#ifdef DEBUG_ENABLED
+	// Sends the records of this frame to the debugger, in one packet.
+	void flush_records();
+#endif
 
 	Error add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr);
 	Error add_sender_listener(Object *p_sender, const Callable &p_listener);

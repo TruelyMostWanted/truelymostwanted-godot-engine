@@ -37,6 +37,12 @@
 #include "core/object/message_queue.h"
 #include "core/os/thread.h"
 
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#include "core/os/os.h"
+#include "scene/main/node.h"
+#endif
+
 EventServer *EventServer::singleton = nullptr;
 
 void EventServer::register_settings() {
@@ -104,6 +110,76 @@ String EventServer::_take_name_warning(const StringName &p_event) {
 		warning += vformat(" Did you mean \"%s\"?", closest_name);
 	}
 	return warning;
+}
+
+Error EventServer::_capture(void *p_user, const String &p_message, const Array &p_args, bool &r_captured) {
+	r_captured = p_message == "record" && p_args.size() == 1 && p_args[0].get_type() == Variant::BOOL;
+	if (r_captured) {
+		// What was recorded in this frame is still sent after a stop.
+		static_cast<EventServer *>(p_user)->recording = p_args[0];
+	}
+	return OK;
+}
+
+static String _get_sender_text(Object *p_sender) {
+	if (!p_sender) {
+		return String();
+	}
+	const Node *node = Object::cast_to<Node>(p_sender);
+	if (node && node->is_inside_tree()) {
+		return vformat("%s (%s)", node->get_name(), node->get_path());
+	}
+	return p_sender->to_string();
+}
+
+void EventServer::_record_event(Object *p_sender, ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload, const LocalVector<Callable> &p_listeners) {
+	if (building_record || records.size() >= MAX_FRAME_RECORDS) {
+		left_out++;
+		return;
+	}
+	EventRecord record;
+	record.time_usec = OS::get_singleton()->get_ticks_usec();
+	record.sender_id = p_sender_id;
+	record.event = p_event;
+	for (const Callable &listener : p_listeners) {
+		record.listener_count += listener.is_valid() ? 1 : 0;
+	}
+
+	// Both texts may run script code: it may send events, free the sender or stop the recording.
+	building_record = true;
+	record.sender_text = _get_sender_text(p_sender);
+	record.payload_text = p_payload.stringify().left(MAX_PAYLOAD_TEXT_LENGTH);
+	building_record = false;
+
+	if (!recording) {
+		return;
+	}
+	if (records.size() >= MAX_FRAME_RECORDS) {
+		left_out++;
+		return;
+	}
+	records.push_back(record);
+}
+
+void EventServer::flush_records() {
+	if (records.is_empty() && left_out == 0) {
+		return;
+	}
+	LocalVector<EventRecord> frame_records;
+	SWAP(frame_records, records);
+	const uint32_t frame_left_out = left_out;
+	left_out = 0;
+	if (!EngineDebugger::is_active()) {
+		return;
+	}
+	Array rows;
+	for (const EventRecord &record : frame_records) {
+		rows.push_back(Array({ record.time_usec, record.sender_id, record.event, record.sender_text, record.payload_text, record.listener_count }));
+	}
+	Array batch;
+	batch.push_back(rows);
+	batch.push_back(frame_left_out);
+	EngineDebugger::get_singleton()->send_message("events:batch", batch);
 }
 #endif
 
@@ -297,6 +373,13 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 		}
 	}
 
+#ifdef DEBUG_ENABLED
+	// Before the listeners: this event stands above the events they send.
+	if (unlikely(recording)) {
+		_record_event(sender, sender_id, event_value, payload_value, listeners);
+	}
+#endif
+
 	// A listener may free the sender: the next ones get null instead of a freed object.
 	const auto drop_freed_sender = [&]() {
 		if (sender && ObjectDB::get_instance(sender_id) == nullptr) {
@@ -385,6 +468,9 @@ void EventServer::finish() {
 	sender_listeners.sweep_count = sender_listeners.MIN_SWEEP_COUNT;
 #ifdef DEBUG_ENABLED
 	warned_names.clear();
+	recording = false;
+	records.clear();
+	left_out = 0;
 #endif
 }
 
@@ -417,9 +503,17 @@ void EventServer::_bind_methods() {
 
 EventServer::EventServer() {
 	singleton = this;
+#ifdef DEBUG_ENABLED
+	EngineDebugger::register_message_capture("events", EngineDebugger::Capture(this, &EventServer::_capture));
+#endif
 }
 
 EventServer::~EventServer() {
+#ifdef DEBUG_ENABLED
+	if (EngineDebugger::has_capture("events")) { // The debugger drops all of them when it ends.
+		EngineDebugger::unregister_message_capture("events");
+	}
+#endif
 	finish();
 	singleton = nullptr;
 }
