@@ -33,6 +33,7 @@ package org.godotengine.godot.io.directory
 import android.content.Context
 import android.util.Log
 import org.godotengine.godot.Godot
+import org.godotengine.godot.error.Error
 import org.godotengine.godot.io.StorageScope
 import org.godotengine.godot.io.directory.DirectoryAccessHandler.AccessType.ACCESS_RESOURCES
 import java.util.concurrent.locks.ReentrantLock
@@ -304,17 +305,21 @@ class DirectoryAccessHandler(context: Context) {
 		}
 	}
 
-	fun remove(nativeAccessType: Int, filename: String?): Boolean = lock.withLock {
+	/**
+	 * Returns the native value of the [Error], [Error.ERR_FILE_NOT_FOUND] if there is nothing to remove.
+	 */
+	fun remove(nativeAccessType: Int, filename: String?): Int = lock.withLock {
 		if (filename == null) {
-			return false
+			return Error.FAILED.toNativeValue()
 		}
 
 		val storageScope = storageScopeIdentifier.identifyStorageScope(filename)
-		val accessType = AccessType.fromNative(nativeAccessType, storageScope) ?: return false
-		return when (accessType) {
-			ACCESS_RESOURCES -> assetsDirAccess.remove(filename)
-			else -> fileSystemDirAccess.remove(filename)
+		val accessType = AccessType.fromNative(nativeAccessType, storageScope) ?: return Error.FAILED.toNativeValue()
+		val error = when (accessType) {
+			ACCESS_RESOURCES -> if (assetsDirAccess.remove(filename)) Error.OK else Error.FAILED
+			else -> fileSystemDirAccess.removeWithError(filename)
 		}
+		return error.toNativeValue()
 	}
 
 }
