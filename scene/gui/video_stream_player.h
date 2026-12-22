@@ -71,6 +71,7 @@ private:
 	Ref<Texture2D> texture;
 	Size2 texture_size;
 	void texture_changed(const Ref<Texture2D> &p_texture);
+	void _remove_texture();
 
 	AudioRBResampler resampler;
 	Vector<AudioFrame> mix_buffer;
@@ -101,7 +102,6 @@ private:
 	static LocalVector<VideoTargetWriter> target_writers;
 	static Ref<BlitMaterial> target_material; // Freed with the last target.
 	static int target_count;
-	static thread_local ObjectID target_in_setup; // Its `changed` comes from a player.
 
 	VideoStreamPlayer *_get_target_writer() const;
 	void _set_target_writer();
@@ -184,6 +184,9 @@ public:
 
 	void set_output_mode(OutputMode p_mode);
 	OutputMode get_output_mode() const;
+
+	// Internal: where the whole video lies in a target texture. As large as possible, in the middle.
+	static Rect2i get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size);
 
 	~VideoStreamPlayer();
 };

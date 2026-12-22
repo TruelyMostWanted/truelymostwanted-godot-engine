@@ -30,6 +30,7 @@
 
 #include "drawable_texture_2d.h"
 
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/material.h"
@@ -66,6 +67,7 @@ void DrawableTexture2D::setup(int p_width, int p_height, DrawableFormat p_format
 	mipmaps = p_use_mipmaps;
 	base_color = p_color;
 	has_own_size = true;
+	set_up_for_video = false;
 	_initialize();
 	notify_property_list_changed();
 	emit_changed();
@@ -77,7 +79,12 @@ void DrawableTexture2D::setup_for_video(const Size2i &p_size) {
 		height = p_size.height;
 	}
 	base_color = Color(0, 0, 0, 0);
+	set_up_for_video = true;
 	_initialize();
+	callable_mp(this, &DrawableTexture2D::_emit_video_setup).call_deferred();
+}
+
+void DrawableTexture2D::_emit_video_setup() {
 	notify_property_list_changed();
 	emit_changed();
 }
@@ -95,6 +102,7 @@ void DrawableTexture2D::set_drawable_format(DrawableFormat p_format) {
 		return;
 	}
 	format = p_format;
+	set_up_for_video = false;
 	notify_property_list_changed();
 	emit_changed();
 }
@@ -123,6 +131,7 @@ void DrawableTexture2D::set_use_mipmaps(bool p_mipmaps) {
 		return;
 	}
 	mipmaps = p_mipmaps;
+	set_up_for_video = false;
 	notify_property_list_changed();
 	emit_changed();
 }
