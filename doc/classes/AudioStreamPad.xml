@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamPad" inherits="Pad" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A pad that plays sounds by name.
+	</brief_description>
+	<description>
+		Use an [AudioStreamPad] for a drum pad, a jingle or background noise that goes on and off. Give it a [SoundBank] and the names to play. No script is needed. Text, color, key and MIDI note are set on the pad, or in a [PadConfig] that several pads share. The sounds always stay on the pad.
+		- One hit, with [member BaseButton.toggle_mode] off: every press plays all names from the start. Hits overlap up to [member max_polyphony].
+		- Loop, with [member BaseButton.toggle_mode] on: the first press plays, the second stops. The pad goes out when the sound ends and emits [signal BaseButton.toggled] with [code]false[/code]. A pad with [member BaseButton.button_pressed] on plays as soon as it is in the scene, unless it is disabled. A disabled pad does not start when it is enabled later. The loop itself is a setting of the sound.
+		- Only one, with a [member BaseButton.button_group]: switching on one pad stops the others of the group. The lit one keeps playing if it is pressed again, unless [member ButtonGroup.allow_unpress] is on.
+		- The pad does not play [theme_item BaseButton.pressed_sound] and [theme_item BaseButton.pressed_disabled_sound].
+		- Every sound plays in an [AudioStreamPlayer] below the pad, an internal child with the name of the sound. If something else stops that player, the pad goes out too.
+		The sounds stop when the pad leaves the scene tree. A hidden pad goes on playing. In a paused tree they pause, as with every player. In the editor nothing plays. To play a pad from a script, call [method BaseButton.press].
+		[codeblocks]
+		[gdscript]
+		var pad = AudioStreamPad.new()
+		pad.text = "Kick"
+		pad.color = Color.TOMATO
+		pad.midi_note = 36
+		pad.sound_bank = preload("res://audio/drums.tres")
+		pad.sound_names = ["drum_1"]
+		add_child(pad)
+		[/gdscript]
+		[csharp]
+		var pad = new AudioStreamPad
+		{
+			Text = "Kick",
+			Color = Colors.Tomato,
+			MidiNote = 36,
+			SoundBank = ResourceLoader.Load&lt;SoundBank&gt;(path: "res://audio/drums.tres"),
+			SoundNames = ["drum_1"],
+		};
+		AddChild(node: pad);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] On the web, sound starts after the first click.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_playing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while at least one sound of the pad plays, also while it is paused.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops all sounds of the pad at once. A lit pad goes out and emits [signal BaseButton.toggled] with [code]false[/code]. If nothing plays, nothing happens.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bus" type="StringName" setter="set_bus" getter="get_bus" default="&amp;&quot;Master&quot;">
+			Audio bus of the pad. A bus that does not exist plays on "Master", as with [member AudioStreamPlayer.bus].
+		</member>
+		<member name="max_polyphony" type="int" setter="set_max_polyphony" getter="get_max_polyphony" default="4">
+			How many hits can sound at the same time. One more stops the oldest. [code]1[/code] cuts each hit off with the next. With [member BaseButton.toggle_mode] it has no effect. Less than [code]1[/code] gives an error and the old value stays.
+		</member>
+		<member name="sound_bank" type="SoundBank" setter="set_sound_bank" getter="get_sound_bank">
+			The file with the sounds. A new bank stops the pad. Without a bank a press plays nothing and gives no error, [signal BaseButton.pressed] is still emitted.
+		</member>
+		<member name="sound_names" type="PackedStringArray" setter="set_sound_names" getter="get_sound_names" default="PackedStringArray()">
+			Names in the bank. All play at once. For another sound on each press, put an [AudioStreamRandomizer] behind one name. A change counts from the next press on.
+			A name that is not in the bank, or has no sound, gives an error on each press. The other names still play. An empty list plays nothing and gives no error.
+		</member>
+		<member name="velocity_sensitive" type="bool" setter="set_velocity_sensitive" getter="is_velocity_sensitive" default="true">
+			If [code]true[/code], a soft MIDI hit is quieter: half the strength is 6 dB less, see [method Pad.get_press_velocity]. A hit that still rings keeps its volume. If [code]false[/code], every hit has the same volume.
+		</member>
+		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
+			Volume of the pad in dB. A change is heard at once, also in hits that still ring. [constant @GDScript.NAN] gives an error and the old value stays.
+		</member>
+	</members>
+</class>
