@@ -825,7 +825,7 @@
 				Marks the next function as a unit test. The function must return [bool] or [enum Error], and cannot have parameters. The test passes if it returns [code]true[/code] or [constant OK]. An empty [param name] shows the function name.
 				[codeblock]
 				@test("Armor halves the damage")
-				func _test_armor() -> bool:
+				func _test_armor() -&gt; bool:
 					armor = 50
 					take_damage(40)
 					return health == 80
