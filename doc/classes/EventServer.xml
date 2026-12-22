@@ -7,9 +7,12 @@
 		An event has a sender, a name and one value, the payload. Use [EventServer] if many objects care about something that many objects can report, such as a defeated enemy. Nobody has to know the others.
 		If your game has a few events that never change, an autoload with signals is the better choice: the script editor finds a wrong name while you write. Take [EventServer] if names come from files or mods, if one listener wants to hear everything, or if enemies come and go. If one object follows one other object that it knows, connect a signal. To give an order and get an answer, use [CallableServer].
 		[b]Listener:[/b] a function with three parameters: [code]sender[/code], [code]event[/code], [code]payload[/code]. It may give each a type, such as [code]payload: int[/code].
+		[b]Order:[/b] listeners are called in the order in which they were added, those by name and those by sender together. The signal [signal event_emitted] comes last.
 		[b]Freed objects:[/b] a freed listener is not called any more, and everything that waited for a freed sender is dropped. A node outside the scene tree still listens until it is freed.
 		[b]Lambdas:[/b] one that uses [code]self[/code] ends with its object. Remove any other yourself, also a C# lambda that uses local variables.
-		Every method can be called from any thread.
+		[b]During an event:[/b] a listener may send, add and remove. An event that it sends runs at once, before the next listener. An added listener hears from the next event on, a removed one still hears the current one.
+		[b]Payload:[/b] an [Array], [Dictionary] or object is not copied. If one listener changes it, the next one sees the change.
+		Every method can be called from any thread. Listeners always run on the main thread. It works the same on all platforms and on the web.
 		[codeblocks]
 		[gdscript]
 		# score.gd
@@ -57,7 +60,34 @@
 			<param index="1" name="listener" type="Callable" />
 			<description>
 				Calls [param listener] for every event of [param sender], whatever its name. Returns [constant OK]. If the same function also listens by name, it is called twice.
-				[code]null[/code] as [param sender] or an invalid [param listener] gives an error and [constant ERR_INVALID_PARAMETER]. The same pair a second time gives an error and [constant ERR_ALREADY_EXISTS]. Nothing changes in both cases.
+				[code]null[/code] as [param sender] or an invalid [param listener] gives an error and [constant ERR_INVALID_PARAMETER]. The same pair a second time gives an error and [constant ERR_ALREADY_EXISTS]. Nothing changes in both cases. To hear all senders, use [signal event_emitted].
+			</description>
+		</method>
+		<method name="emit">
+			<return type="void" />
+			<param index="0" name="sender" type="Object" />
+			<param index="1" name="event" type="StringName" />
+			<param index="2" name="payload" type="Variant" default="null" />
+			<description>
+				Sends an event and returns after all listeners ran. Nobody listens: nothing happens, without an error. [param sender] can be [code]null[/code] if no object stands behind the event, for example in a static function.
+				From another thread it returns at once. The listeners run on the main thread at the end of the frame, in the order in which the thread sent the events. If the sender was freed in between, listeners get [code]null[/code].
+				An empty [param event] gives an error and nothing is sent. A listener whose parameters do not fit gives an error with the event name, and the others are still called. More than [constant MAX_EMIT_DEPTH] events inside each other give an error, and the last one is not sent.
+				[codeblocks]
+				[gdscript]
+				# enemy.gd
+				func die() -&gt; void:
+					EventServer.emit(self, &amp;"enemy/defeated", 10)
+					queue_free()
+				[/gdscript]
+				[csharp]
+				// Enemy.cs
+				public void Die()
+				{
+					EventServer.Emit(sender: this, @event: "enemy/defeated", payload: 10);
+					QueueFree();
+				}
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="has_listener" qualifiers="const">
@@ -103,4 +133,19 @@
 			</description>
 		</method>
 	</methods>
+	<signals>
+		<signal name="event_emitted">
+			<param index="0" name="sender" type="Object" />
+			<param index="1" name="event" type="StringName" />
+			<param index="2" name="payload" type="Variant" />
+			<description>
+				Emitted for every event, after its listeners. Use it for a log, statistics or achievements. For one event, [method add_listener] is cheaper: this signal calls you for all of them.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="MAX_EMIT_DEPTH" value="64">
+			So many events can run inside each other, when listeners send events themselves. The next one is an error.
+		</constant>
+	</constants>
 </class>

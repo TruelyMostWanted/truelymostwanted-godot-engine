@@ -30,8 +30,11 @@
 
 #include "event_server.h"
 
+#include "core/object/callable_mp.h"
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/thread.h"
 
 EventServer *EventServer::singleton = nullptr;
 
@@ -156,6 +159,85 @@ Error EventServer::add_sender_listener(Object *p_sender, const Callable &p_liste
 	return OK;
 }
 
+void EventServer::_emit_queued(ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload) {
+	emit(ObjectDB::get_instance(p_sender_id), p_event, p_payload);
+}
+
+void EventServer::emit(Object *p_sender, const StringName &p_event, const Variant &p_payload) {
+	ERR_FAIL_COND_MSG(p_event.is_empty(), "The event name must not be empty.");
+	// Read only once: a sender that is freed in between must not turn into "every sender".
+	ObjectID sender_id = p_sender ? p_sender->get_instance_id() : ObjectID();
+	if (!Thread::is_main_thread()) {
+		// Not get_singleton(): a thread may have a queue of its own.
+		CallQueue *queue = MessageQueue::get_main_singleton();
+		ERR_FAIL_NULL(queue);
+		queue->push_callable(callable_mp(this, &EventServer::_emit_queued), sender_id, p_event, p_payload);
+		return;
+	}
+	ERR_FAIL_COND_MSG(emit_depth >= MAX_EMIT_DEPTH, vformat("The event \"%s\" was not sent: %d events are already running inside each other. Do two listeners send each other's event?", p_event, MAX_EMIT_DEPTH));
+
+	// First, so it is lowered last: releasing the copied listeners may run script code that sends events too.
+	struct DepthScope {
+		int &depth;
+		DepthScope(int &r_depth) :
+				depth(r_depth) { depth++; }
+		~DepthScope() { depth--; }
+	} depth_scope(emit_depth);
+
+	Object *sender = p_sender && ObjectDB::get_instance(sender_id) == p_sender ? p_sender : nullptr;
+	if (!sender) {
+		sender_id = ObjectID(); // Freed: only those who listen to every sender hear it.
+	}
+	// Copies: a listener may change the variables that the caller passed.
+	Variant sender_value = sender;
+	const Variant event_value = p_event;
+	const Variant payload_value = p_payload;
+	const Variant *args[3] = { &sender_value, &event_value, &payload_value };
+
+	// The matching listeners are copied, then called without the lock: they may send, add and remove.
+	LocalVector<Callable> listeners;
+	{
+		MutexLock lock(mutex);
+		const LocalVector<EventListener> *by_event = event_listeners.entries.getptr(p_event);
+		const LocalVector<EventListener> *by_sender = sender ? sender_listeners.entries.getptr(sender_id) : nullptr;
+		const uint32_t event_count = by_event ? by_event->size() : 0;
+		const uint32_t sender_count = by_sender ? by_sender->size() : 0;
+		listeners.reserve(event_count + sender_count);
+		// Both lists are sorted by id already.
+		uint32_t i = 0;
+		uint32_t j = 0;
+		while (i < event_count || j < sender_count) {
+			const bool event_next = j == sender_count || (i < event_count && (*by_event)[i].id < (*by_sender)[j].id);
+			const EventListener &entry = event_next ? (*by_event)[i++] : (*by_sender)[j++];
+			if (entry.sender_id.is_null() || entry.sender_id == sender_id) {
+				listeners.push_back(entry.listener);
+			}
+		}
+	}
+
+	// A listener may free the sender: the next ones get null instead of a freed object.
+	const auto drop_freed_sender = [&]() {
+		if (sender && ObjectDB::get_instance(sender_id) == nullptr) {
+			sender = nullptr;
+			sender_value = sender;
+		}
+	};
+	for (const Callable &listener : listeners) {
+		if (!listener.is_valid()) {
+			continue; // Freed, maybe by a listener before it.
+		}
+		drop_freed_sender();
+		Variant result;
+		Callable::CallError ce;
+		listener.callp(args, 3, result, ce);
+		if (ce.error != Callable::CallError::CALL_OK) {
+			ERR_PRINT(vformat("A listener of \"%s\" failed: %s.", event_value, Variant::get_callable_error_text(listener, args, 3, ce)));
+		}
+	}
+	drop_freed_sender();
+	emit_signalp(SNAME("event_emitted"), args, 3);
+}
+
 bool EventServer::has_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender) const {
 	if (_is_freed(p_sender) || CallableServer::is_dead(p_listener)) {
 		return false; // Its entry may still be stored.
@@ -224,11 +306,16 @@ void EventServer::finish() {
 void EventServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_listener", "event", "listener", "sender"), &EventServer::add_listener, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("add_sender_listener", "sender", "listener"), &EventServer::add_sender_listener);
+	ClassDB::bind_method(D_METHOD("emit", "sender", "event", "payload"), &EventServer::emit, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("has_listener", "event", "listener", "sender"), &EventServer::has_listener, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("has_sender_listener", "sender", "listener"), &EventServer::has_sender_listener);
 	ClassDB::bind_method(D_METHOD("remove_all_listeners", "object"), &EventServer::remove_all_listeners);
 	ClassDB::bind_method(D_METHOD("remove_listener", "event", "listener", "sender"), &EventServer::remove_listener, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("remove_sender_listener", "sender", "listener"), &EventServer::remove_sender_listener);
+
+	ADD_SIGNAL(MethodInfo("event_emitted", PropertyInfo(Variant::OBJECT, "sender"), PropertyInfo(Variant::STRING_NAME, "event"), PropertyInfo(Variant::NIL, "payload", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_NIL_IS_VARIANT)));
+
+	BIND_CONSTANT(MAX_EMIT_DEPTH);
 }
 
 EventServer::EventServer() {

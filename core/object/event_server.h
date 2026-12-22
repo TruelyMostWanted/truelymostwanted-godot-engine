@@ -68,21 +68,27 @@ class EventServer : public Object {
 	ListenerList<StringName> event_listeners;
 	ListenerList<ObjectID> sender_listeners;
 	uint64_t last_id = 0;
+	int emit_depth = 0; // Only used on the main thread.
 
 	// False if the same listener is there already.
 	template <typename K>
 	bool _add(ListenerList<K> &r_list, const K &p_key, ObjectID p_sender_id, const Callable &p_listener);
+	// Sends an event of another thread. Its sender may be freed by now.
+	void _emit_queued(ObjectID p_sender_id, const StringName &p_event, const Variant &p_payload);
 
 protected:
 	static void _bind_methods();
 
 public:
+	static constexpr int MAX_EMIT_DEPTH = 64;
+
 	static EventServer *get_singleton() { return singleton; }
 	// Releases every listener before the script languages finish: script callables must not outlive them.
 	void finish();
 
 	Error add_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr);
 	Error add_sender_listener(Object *p_sender, const Callable &p_listener);
+	void emit(Object *p_sender, const StringName &p_event, const Variant &p_payload = Variant());
 	bool has_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr) const;
 	bool has_sender_listener(Object *p_sender, const Callable &p_listener) const;
 	bool remove_listener(const StringName &p_event, const Callable &p_listener, Object *p_sender = nullptr);
