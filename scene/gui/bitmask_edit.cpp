@@ -554,6 +554,9 @@ void BitmaskEdit::_handle_touch(const Ref<InputEventScreenTouch> &p_touch) {
 	if (touch_index != -1 && p_touch->get_index() != touch_index) {
 		return; // Only the first finger counts.
 	}
+	if (p_touch->is_pressed() && p_touch->is_long_press()) {
+		return; // The finger is already down, maybe in the middle of a swipe.
+	}
 	const Grid grid = _get_grid(true);
 	const int cell = _get_cell_at(p_touch->get_position(), grid);
 	const int bit_number = cell < 0 ? 0 : grid.bits[cell];

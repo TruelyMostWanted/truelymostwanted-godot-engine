@@ -1013,13 +1013,14 @@ static void click(const BitmaskEdit *p_edit, int p_bit_number) {
 	release_mouse(get_cell_center(p_edit, p_bit_number));
 }
 
-static void touch(const Point2 &p_position, bool p_pressed, bool p_canceled = false, int p_index = 0) {
+static void touch(const Point2 &p_position, bool p_pressed, bool p_canceled = false, int p_index = 0, bool p_long_press = false) {
 	Ref<InputEventScreenTouch> event;
 	event.instantiate();
 	event->set_index(p_index);
 	event->set_position(p_position);
 	event->set_pressed(p_pressed);
 	event->set_canceled(p_canceled);
+	event->set_long_press(p_long_press);
 	_SEND_DISPLAYSERVER_EVENT(event);
 	MessageQueue::get_singleton()->flush();
 }
@@ -1163,6 +1164,34 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-8: a tap switches a bit, a swipe scrolls
 		touch(cell_2, false, true);
 		CHECK(edit->get_value() == 5);
 		CHECK(heard.is_empty());
+	}
+
+	SUBCASE("A long press in the middle of a swipe changes nothing") {
+		page->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+		page->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+		const Point2 cell_4 = get_cell_center(edit, 4);
+		touch(cell_2, true);
+		swipe(cell_2, cell_4);
+		touch(cell_4, true, false, 0, true);
+		touch(cell_4, false);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard.is_empty());
+	}
+
+	SUBCASE("A long press of a swipe from another control changes nothing") {
+		touch(cell_2, true, false, 0, true);
+		touch(cell_2, false);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard.is_empty());
+	}
+
+	SUBCASE("A long tap switches once") {
+		touch(cell_2, true);
+		touch(cell_2, true, false, 0, true);
+		CHECK(edit->get_value() == 5);
+		touch(cell_2, false, false, 0, true); // Android marks the release too.
+		CHECK(edit->get_value() == 7);
+		CHECK(heard == PackedStringArray({ "bit 2 on, value is 7", "value 7" }));
 	}
 
 	SUBCASE("Only the first finger counts") {
