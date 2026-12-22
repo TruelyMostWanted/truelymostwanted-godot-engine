@@ -5384,6 +5384,7 @@ void DisplayServerX11::process_events() {
 			case PropertyNotify: {
 				if (event.xproperty.atom == XInternAtom(x11_display, "_NET_WM_STATE", False)) {
 					_update_wm_state_hints(window_id);
+					_send_window_event(windows[window_id], DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
 				}
 			} break;
 
