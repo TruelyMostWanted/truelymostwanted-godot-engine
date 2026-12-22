@@ -9,6 +9,7 @@
 		[b]OK:[/b] emits [signal value_selected] and closes the dialog. [kbd]Enter[/kbd] in a field does the same. After a jump to a limit, [kbd]Enter[/kbd] leaves the dialog open once, so the player sees the line with the limit.
 		[b]Cancel:[/b] the button, [kbd]Esc[/kbd], [code]ui_cancel[/code] of a gamepad and the cross close the dialog. [member value] stays as it was and the fields go back to it.
 		[b]Gamepad:[/b] [code]ui_accept[/code] starts and ends the change of a number, the dialog stays open.
+		[b]Touch:[/b] OK and Cancel get their height from the theme constant [theme_item AcceptDialog.buttons_min_height] of the dialog, the arrows from [theme_item TimeSpanPicker.buttons_height] of the picker. Set both to [code]44[/code] so that a finger hits them.
 		[codeblocks]
 		[gdscript]
 		var dialog = TimeSpanDialog.new()

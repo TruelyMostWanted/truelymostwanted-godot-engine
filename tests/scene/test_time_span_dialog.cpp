@@ -266,6 +266,52 @@ TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: after a jump, Enter leaves the di
 	CHECK_FALSE(test.dialog->is_visible());
 }
 
+TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: a click on OK or Cancel counts although the line moves the buttons") {
+	TestDialog test;
+	test.dialog->set_max_value(HOURS_2);
+	for (const bool ok : { true, false }) {
+		CAPTURE(ok);
+		test.dialog->set_value(MINUTES_25);
+		test.open();
+		CHECK(test.play("m 180") == "");
+		const Button *button = ok ? test.dialog->get_ok_button() : test.dialog->get_cancel_button();
+		const Point2 position = button->get_screen_position() + button->get_size() / 2;
+		SEND_GUI_MOUSE_MOTION_EVENT(position, MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_EVENT(position, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		test.update(); // As in a game, the layout follows before the release.
+		SEND_GUI_MOUSE_MOTION_EVENT(position + Point2(1, 0), MouseButtonMask::LEFT, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(position + Point2(1, 0), MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		CHECK(test.play("") == (ok ? "02:00:00" : "")); // Once.
+		CHECK_FALSE(test.dialog->is_visible());
+		CHECK(test.dialog->get_value() == (ok ? HOURS_2 : MINUTES_25));
+		CHECK(test.picker->get_value() == test.dialog->get_value());
+	}
+}
+
+TEST_CASE("[SceneTree][TimeSpanDialog] OK takes a half typed number without a change of the focus") {
+	TestDialog test;
+	test.dialog->set_hide_on_ok(false);
+	test.open();
+	CHECK(test.play("m 40") == "");
+	test.dialog->get_ok_button()->emit_signal("pressed"); // As a screen reader does.
+	CHECK(test.play("") == "00:40:00");
+	CHECK(test.dialog->is_visible());
+}
+
+TEST_CASE("[SceneTree][TimeSpanDialog] Sizes for touch as in the mockup") {
+	TestDialog test;
+	test.dialog->set_days_visible(false);
+	test.dialog->set_hours_visible(false);
+	test.dialog->set_milliseconds_visible(false);
+	test.dialog->add_theme_constant_override("buttons_min_height", 44);
+	test.picker->add_theme_constant_override("buttons_height", 44);
+	test.update();
+	test.open();
+	CHECK(test.dialog->get_ok_button()->get_size() == Size2(72, 44));
+	CHECK(test.dialog->get_cancel_button()->get_size() == Size2(72, 44));
+	CHECK(test.dialog->get_size() == Size2i(174, 226)); // 190 x 268 with the frame.
+}
+
 TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: Cancel, Esc, B and the cross change nothing") {
 	TestDialog test;
 	for (const char *cancel : { "Cancel", "Escape", "pad1", "Cross" }) {

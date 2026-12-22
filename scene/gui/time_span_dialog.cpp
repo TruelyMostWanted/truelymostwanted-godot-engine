@@ -126,7 +126,8 @@ void TimeSpanDialog::_post_popup() {
 
 // The signal comes last, a script may change everything in it.
 void TimeSpanDialog::ok_pressed() {
-	LineEdit *number = is_visible() ? nullptr : _get_focused_number();
+	// Enter has submitted the number already. With `dialog_hide_on_ok` off, the player types on.
+	LineEdit *number = enter_pressed && is_visible() ? nullptr : _get_focused_number();
 	if (number) {
 		number->release_focus(); // A half typed number counts too.
 	}
@@ -259,6 +260,11 @@ TimeSpanDialog::TimeSpanDialog() {
 	set_min_size(Size2i(174, 70)); // Room for the title and the cross.
 	// The same room beside and between the buttons, see also `buttons_min_width` in the default theme.
 	get_ok_button()->get_parent_control()->add_theme_constant_override("separation", 0);
+
+	// The press takes the focus from a half typed number. A number outside the limits then shows the line, and the
+	// buttons move away from the pointer before it is released.
+	get_ok_button()->set_action_mode(BaseButton::ACTION_MODE_BUTTON_PRESS);
+	get_cancel_button()->set_action_mode(BaseButton::ACTION_MODE_BUTTON_PRESS);
 
 	scroll = memnew(ScrollContainer);
 	scroll->set_name("Scroll");
