@@ -45,6 +45,13 @@ TEST_FORCE_LINK(test_http_server)
 
 namespace TestHTTPServer {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 static const uint64_t MAX_WAIT_USEC = 3000000;
 
 // What the handlers and the request_failed signal saw.
@@ -54,6 +61,7 @@ static Ref<HTTPServerRequest> last_request;
 static Ref<HTTPServerResponse> kept_response;
 static Ref<HTTPServer> stop_target;
 static int handler_calls = 0;
+static Error late_error = OK;
 static String handler_name;
 static String received_text;
 static Variant received_json;
@@ -69,6 +77,7 @@ static void reset_state() {
 	kept_response.unref();
 	stop_target.unref();
 	handler_calls = 0;
+	late_error = OK;
 	handler_name = String();
 	received_text = String();
 	received_json = Variant();
@@ -270,6 +279,22 @@ TEST_CASE("[HTTPServer] Listen, a valid GET and stop") {
 	reset_state();
 }
 
+TEST_CASE("[HTTPServer] listen() on a server that already listens names the cause") {
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		Ref<HTTPServer> server = make_server();
+		REQUIRE(server.is_valid());
+		const int port = server->get_local_port();
+		ERR_PRINT_OFF;
+		CHECK_EQ(server->listen(0), enabled ? ERR_ALREADY_RUNNING : ERR_ALREADY_IN_USE);
+		ERR_PRINT_ON;
+		CHECK_EQ(server->get_local_port(), port); // Still listens.
+		server->stop();
+		CHECK_EQ(server->listen(0), OK);
+	}
+	reset_state();
+}
+
 TEST_CASE("[HTTPServer] Row 1: 431 for a head above max_header_size") {
 	Ref<HTTPServer> server = make_server();
 	REQUIRE(server.is_valid());
@@ -453,7 +478,20 @@ TEST_CASE("[HTTPServer] Routes: parameters, query and the exact segment first") 
 	reset_state();
 }
 
+// Runs while the 500 of the server is queued and the connection is still open.
+static void answer_kept(const String &, int) {
+	if (kept_response.is_valid()) {
+		late_error = kept_response->send_text(200, "late");
+	}
+}
+
 TEST_CASE("[HTTPServer] Timeouts: 408 while reading, 500 after response_timeout") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	Ref<HTTPServer> server = make_server();
 	REQUIRE(server.is_valid());
 	server->set_request_timeout(0.2);
@@ -461,15 +499,23 @@ TEST_CASE("[HTTPServer] Timeouts: 408 while reading, 500 after response_timeout"
 
 	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
 	server->set_response_timeout(0.2);
+	server->connect("request_failed", callable_mp_static(&answer_kept));
 	check_status(server, "GET /keep HTTP/1.1\r\nHost: localhost\r\n\r\n", 500);
 	CHECK_EQ(handler_calls, 1);
 	REQUIRE(kept_response.is_valid());
-	CHECK_EQ(kept_response->send_text(200, "late"), ERR_UNAVAILABLE);
+	CHECK_EQ(late_error, ERR_UNAVAILABLE); // The connection was not gone yet: no exact cause.
+	CHECK_EQ(kept_response->send_text(200, "late"), enabled ? ERR_CLOSED : ERR_UNAVAILABLE);
 	CHECK_FALSE(kept_response->is_sent());
 	reset_state();
 }
 
 TEST_CASE("[HTTPServer] A kept response sends in a later poll") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	Ref<HTTPServer> server = make_server();
 	REQUIRE(server.is_valid());
 	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
@@ -486,16 +532,28 @@ TEST_CASE("[HTTPServer] A kept response sends in a later poll") {
 	CHECK_EQ(kept_response->send_text(200, "late"), OK);
 	CHECK(kept_response->is_sent());
 	ERR_PRINT_OFF;
-	CHECK_EQ(kept_response->set_header("X-After", "1"), ERR_ALREADY_IN_USE);
+	CHECK_EQ(kept_response->set_header("X-After", "1"), enabled ? ERR_ALREADY_DONE : ERR_ALREADY_IN_USE);
+	CHECK_EQ(kept_response->add_header("X-After", "1"), enabled ? ERR_ALREADY_DONE : ERR_ALREADY_IN_USE);
 	ERR_PRINT_ON;
-	CHECK_EQ(kept_response->send_text(200, "again"), ERR_UNAVAILABLE);
+	const Error sent_error = enabled ? ERR_ALREADY_DONE : ERR_UNAVAILABLE;
+	CHECK_EQ(kept_response->send(200, PackedByteArray()), sent_error);
+	CHECK_EQ(kept_response->send_text(200, "again"), sent_error);
+	CHECK_EQ(kept_response->send_json(200, "again"), sent_error);
+	CHECK_EQ(kept_response->send_file(200, "again.txt"), sent_error);
 	pump(server, client, [&]() { return client.closed; });
+	CHECK_EQ(kept_response->send_text(200, "again"), sent_error); // Also when the connection is closed.
 	CHECK_EQ(body_of(text_of(client.received)), "late");
 	CHECK(failed_codes.is_empty());
 	reset_state();
 }
 
 TEST_CASE("[HTTPServer] stop() inside a handler closes every connection") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	Ref<HTTPServer> server = make_server();
 	REQUIRE(server.is_valid());
 	server->add_route(HTTPClient::METHOD_GET, "/stop", callable_mp_static(&handle_stop));
@@ -506,7 +564,7 @@ TEST_CASE("[HTTPServer] stop() inside a handler closes every connection") {
 	CHECK_EQ(handler_calls, 1);
 	CHECK_EQ(server->get_local_port(), 0);
 	REQUIRE(kept_response.is_valid());
-	CHECK_EQ(kept_response->send_text(200, "late"), ERR_UNAVAILABLE);
+	CHECK_EQ(kept_response->send_text(200, "late"), enabled ? ERR_CLOSED : ERR_UNAVAILABLE);
 	reset_state();
 }
 
@@ -830,6 +888,12 @@ TEST_CASE("[HTTPServer] Keep-alive: idle timeout closes without a status, 404 ke
 }
 
 TEST_CASE("[HTTPServer] Keep-alive: a kept response cannot answer a later request") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	Ref<HTTPServer> server = make_keep_alive_server();
 	REQUIRE(server.is_valid());
 	server->add_route(HTTPClient::METHOD_GET, "/keep", callable_mp_static(&handle_keep));
@@ -847,7 +911,7 @@ TEST_CASE("[HTTPServer] Keep-alive: a kept response cannot answer a later reques
 	pump(server, client, [&]() { return handler_calls == 2; });
 	REQUIRE(kept_response.is_valid());
 	CHECK_NE(kept_response, first);
-	CHECK_EQ(first->send_text(200, "stale"), ERR_UNAVAILABLE);
+	CHECK_EQ(first->send_text(200, "stale"), enabled ? ERR_ALREADY_DONE : ERR_UNAVAILABLE);
 	CHECK_EQ(kept_response->send_text(200, "two"), OK);
 	pump(server, client, [&]() { return text_of(client.received).ends_with("two"); });
 	CHECK_FALSE(text_of(client.received).contains("stale"));
