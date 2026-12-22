@@ -1932,6 +1932,11 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 		}
 	}
 
+	// Cells with other exits go to the graphs only: for scripts these cells did not change (#786).
+	if (!following_graphs.is_empty() && !changed_exit_cells.is_empty()) {
+		dirty_cell_positions.append_array(changed_exit_cells);
+	}
+
 	// One update per pass for every graph that follows the layer.
 	if (!dirty_cell_positions.is_empty()) {
 		for (const ObjectID &graph_id : following_graphs) {
@@ -2196,6 +2201,7 @@ void TileMapLayer::_internal_update(bool p_force_cleanup) {
 
 	// Clear the dirty cells list.
 	dirty.cell_list.clear();
+	changed_exit_cells.clear();
 
 	pending_update = false;
 }
@@ -3419,10 +3425,31 @@ TileMapLayer::HighlightMode TileMapLayer::get_highlight_mode() const {
 	return highlight_mode;
 }
 
+void TileMapLayer::notify_shared_exits_changed(const TypedArray<Vector2i> &p_cells) {
+	// A graph that is attached later reads all exits when it is built.
+	if (path_graphs.is_empty() || p_cells.is_empty()) {
+		return;
+	}
+	changed_exit_cells.append_array(p_cells);
+	_queue_internal_update();
+}
+
+static void _append_exit_cells(const Dictionary &p_exits, TypedArray<Vector2i> &r_cells) {
+	for (const KeyValue<Variant, Variant> &E : p_exits) {
+		if (E.key.get_type() == Variant::VECTOR2I) {
+			r_cells.push_back(E.key);
+		}
+	}
+}
+
 void TileMapLayer::set_shared_cells(const Ref<TileMapCells> &p_value) {
 	if (p_value == shared_cells) {
 		return;
 	}
+
+	// Graphs read other exits afterwards: they get the cells of the old and of the new exits.
+	TypedArray<Vector2i> exit_cells;
+	_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
 
 	const Ref<TileMapCells> old_cells = shared_cells;
 	if (old_cells.is_valid()) {
@@ -3444,6 +3471,9 @@ void TileMapLayer::set_shared_cells(const Ref<TileMapCells> &p_value) {
 			set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, exits);
 		}
 	}
+
+	_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
+	notify_shared_exits_changed(exit_cells);
 
 	emit_signal(CoreStringName(changed));
 	notify_property_list_changed();
