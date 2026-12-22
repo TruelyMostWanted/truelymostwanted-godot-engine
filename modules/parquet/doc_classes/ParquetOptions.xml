@@ -43,7 +43,7 @@
 			The column that holds the keys of a [Dictionary] of records. Empty: a [Dictionary] gets a column [code skip-lint]key[/code]. On invalid input: a name that is no column fails the call with [constant @GlobalScope.ERR_INVALID_PARAMETER]. A key that appears twice fails reading with [constant @GlobalScope.ERR_DUPLICATE_SYMBOL].
 		</member>
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
-			Names and types of the columns, for writing. You only need it with [code skip-lint]ParquetWriter[/code], when the first records do not show every column or type. A variable without a column in the layout is left out, with a warning. Reading takes the types from the file.
+			Names and types of the columns, for writing. You only need it with [ParquetWriter], when the first records do not show every column or type. A variable without a column in the layout is left out, with a warning. Reading takes the types from the file.
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become values: enum form, color form, name case and selection, see [DataMapperOptions]. [code]null[/code] gives the defaults.

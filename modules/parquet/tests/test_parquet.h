@@ -33,8 +33,10 @@
 #include "../parquet_encoding.h"
 #include "../parquet_format.h"
 #include "../parquet_options.h"
+#include "../parquet_writer.h"
 
 #include "core/config/project_settings.h"
+#include "core/error/error_macros.h"
 #include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access_memory.h"
@@ -2236,6 +2238,392 @@ TEST_CASE("[Parquet][Encoding] A reader without a file, a column or a page") {
 	// A group without records has no page.
 	REQUIRE(reader.open(file, column, ParquetColumnPart(), message) == OK);
 	CHECK(reader.next_page(message) == ERR_FILE_EOF);
+}
+
+static Ref<ParquetOptions> make_writer_options(int p_records_per_group, ParquetOptions::CompressionKind p_compression = ParquetOptions::COMPRESSION_NONE) {
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(p_records_per_group);
+	options->set_compression(p_compression);
+	return options;
+}
+
+static Ref<DataLayout> make_layout(std::initializer_list<KeyValue<String, Variant::Type>> p_columns) {
+	TypedArray<DataLayoutColumn> list;
+	for (const KeyValue<String, Variant::Type> &entry : p_columns) {
+		Ref<DataLayoutColumn> column;
+		column.instantiate();
+		column->set_name(entry.key);
+		column->set_value_type(entry.value);
+		list.push_back(column);
+	}
+	Ref<DataLayout> layout;
+	layout.instantiate();
+	layout->set_columns(list);
+	return layout;
+}
+
+static LocalVector<uint8_t> read_file(const String &p_path) {
+	LocalVector<uint8_t> bytes;
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	if (file.is_valid()) {
+		bytes.resize_uninitialized(uint32_t(file->get_length()));
+		file->get_buffer(bytes.ptr(), bytes.size());
+	}
+	return bytes;
+}
+
+static void write_text_file(const String &p_path, const String &p_text) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(p_text);
+}
+
+// All groups of a written file, one list per column.
+static void read_table(const uint8_t *p_bytes, uint64_t p_size, ParquetFooter &r_footer, LocalVector<ParquetColumnValues> &r_columns) {
+	r_columns.clear();
+	const Ref<FileAccessMemory> file = open_bytes(p_bytes, p_size);
+	String message;
+	REQUIRE(ParquetFormat::read_file_end(file, r_footer, message) == OK);
+	for (uint32_t i = 0; i < r_footer.columns.size(); i++) {
+		CHECK(r_footer.unreadable[i] == "");
+		ParquetColumnValues all;
+		all.reset(Variant::Type(r_footer.columns[i].value_type));
+		for (const ParquetGroup &group : r_footer.groups) {
+			ParquetColumnValues values;
+			LocalVector<int64_t> counts;
+			CHECK(read_column(file, r_footer.columns[i], group.parts[i], values, counts, message) == OK);
+			CHECK(int64_t(values.size()) == group.record_count);
+			for (uint32_t record = 0; record < values.size(); record++) {
+				all.append(values.get_value(record));
+			}
+		}
+		r_columns.push_back(std::move(all));
+	}
+}
+
+// Closes a writer from `open_bytes()` and reads the table back.
+static void read_written(const Ref<ParquetWriter> &p_writer, ParquetFooter &r_footer, LocalVector<ParquetColumnValues> &r_columns) {
+	REQUIRE(p_writer->close() == OK);
+	const PackedByteArray bytes = p_writer->get_bytes();
+	read_table(bytes.ptr(), bytes.size(), r_footer, r_columns);
+}
+
+TEST_CASE("[Parquet][Writer] The example of the class page (REQ-12)") {
+	const String path = TestUtils::get_temp_path("parquet_writer_example.parquet");
+	const Ref<ParquetWriter> writer = ParquetWriter::open(path);
+	CHECK(writer->is_open());
+	CHECK(writer->write_record(Dictionary{ { "item_name", "Sword" }, { "level", 3 }, { "price", 10 } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "item_name", "Axe" }, { "price", 12 } }) == OK);
+	CHECK(writer->close() == OK);
+	CHECK_FALSE(writer->is_open());
+	CHECK(writer->close() == OK);
+	CHECK(writer->get_result()->is_ok());
+	CHECK(writer->get_result()->get_warnings().is_empty());
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	const LocalVector<uint8_t> bytes = read_file(path);
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_table(bytes.ptr(), bytes.size(), footer, columns);
+	REQUIRE(columns.size() == 3);
+	CHECK(footer.columns[0].name == StringName("item_name"));
+	CHECK(footer.columns[1].name == StringName("level"));
+	CHECK(footer.columns[2].name == StringName("price"));
+	CHECK(footer.columns[1].can_be_missing);
+	CHECK(find_difference(columns[0], make_values(Variant::STRING, { "Sword", "Axe" })) == -1);
+	CHECK(find_difference(columns[1], make_values(Variant::INT, { 3, Variant() })) == -1);
+	CHECK(find_difference(columns[2], make_values(Variant::INT, { 10, 12 })) == -1);
+	// The default compression is zstd.
+	CHECK(footer.groups[0].parts[0].compression == ParquetOptions::COMPRESSION_ZSTD);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Parquet][Writer] The bytes of the pages are the ones of the data model") {
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(make_writer_options(65536));
+	const Array records = { Dictionary{ { "item_name", "Sword" }, { "level", 3 }, { "price", 10 } },
+		Dictionary{ { "item_name", "Bow" }, { "level", Variant() }, { "price", 15 } },
+		Dictionary{ { "price", 12 }, { "level", 7 }, { "item_name", "Axe" } } };
+	CHECK(writer->write_records(records) == OK);
+	CHECK(writer->get_bytes().is_empty());
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(writer, footer, columns);
+	const PackedByteArray bytes = writer->get_bytes();
+	REQUIRE(bytes.size() > int64_t(sizeof(own_pages)));
+	CHECK(memcmp(bytes.ptr(), own_pages, sizeof(own_pages)) == 0);
+	REQUIRE(footer.groups.size() == 1);
+	for (int i = 0; i < 3; i++) {
+		CHECK(footer.groups[0].parts[i].values_offset == own_page_parts[i].values_offset);
+		CHECK(footer.groups[0].parts[i].packed_size == own_page_parts[i].packed_size);
+	}
+}
+
+TEST_CASE("[Parquet][Writer] Groups are written when they are full, in every compression (REQ-9, REQ-13)") {
+	for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+		const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(make_writer_options(4, compression));
+		ParquetColumnValues expected;
+		expected.reset(Variant::INT);
+		for (int i = 0; i < 10; i++) {
+			const Variant value = i % 3 == 0 ? Variant() : Variant(i);
+			CHECK(writer->write_record(Dictionary{ { "number", value } }) == OK);
+			expected.append(value);
+		}
+		ParquetFooter footer;
+		LocalVector<ParquetColumnValues> columns;
+		read_written(writer, footer, columns);
+		CHECK(footer.record_count == 10);
+		REQUIRE(footer.groups.size() == 3);
+		CHECK(footer.groups[0].record_count == 4);
+		CHECK(footer.groups[1].first_record == 4);
+		CHECK(footer.groups[2].record_count == 2);
+		for (const ParquetGroup &group : footer.groups) {
+			CHECK(group.parts[0].compression == uint8_t(compression));
+		}
+		REQUIRE(columns.size() == 1);
+		CHECK(find_difference(columns[0], expected) == -1);
+	}
+
+	// Exactly full groups: no empty one at the end.
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(make_writer_options(1));
+	CHECK(writer->write_records(Array{ Dictionary{ { "a", 1 } }, Dictionary{ { "a", 2 } } }) == OK);
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(writer, footer, columns);
+	CHECK(footer.groups.size() == 2);
+}
+
+TEST_CASE("[Parquet][Writer] The columns of the first group") {
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(make_writer_options(3));
+	CHECK(writer->write_record(Dictionary{ { "mixed", 1 }, { "empty", Variant() } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "late", true } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "mixed", 2.5 } }) == OK);
+	// After the first group a whole number still fits a column of floats, and the column without a value holds texts.
+	CHECK(writer->write_record(Dictionary{ { "mixed", 4 }, { "empty", "text" } }) == OK);
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(writer, footer, columns);
+	REQUIRE(columns.size() == 3);
+	CHECK(find_difference(columns[0], make_values(Variant::FLOAT, { 1.0, Variant(), 2.5, 4.0 })) == -1);
+	CHECK(find_difference(columns[1], make_values(Variant::STRING, { Variant(), Variant(), Variant(), "text" })) == -1);
+	CHECK(find_difference(columns[2], make_values(Variant::BOOL, { Variant(), true, Variant(), Variant() })) == -1);
+}
+
+TEST_CASE("[Parquet][Writer] The values of the table of types") {
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(make_writer_options(65536));
+	const PackedByteArray raw = { 0, 1, 255 };
+	CHECK(writer->write_record(Dictionary{
+				  { "name", StringName("Sword") },
+				  { "node", NodePath("Player/Hand") },
+				  { "raw", raw },
+				  { "color", Color(1, 0, 0) },
+				  { "place", Vector2(1, 2) },
+				  { "tags", Array{ "a", "b,c", 3 } },
+				  { "nothing", Variant((Object *)nullptr) },
+		  }) == OK);
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(writer, footer, columns);
+	REQUIRE(columns.size() == 7);
+	CHECK(columns[0].get_value(0) == Variant("Sword"));
+	CHECK(columns[1].get_value(0) == Variant("Player/Hand"));
+	CHECK(columns[2].get_value(0) == Variant(raw));
+	CHECK(columns[3].get_value(0) == Variant(String(Variant(Color(1, 0, 0)))));
+	CHECK(columns[4].get_value(0) == Variant(String(Variant(Vector2(1, 2)))));
+	CHECK(columns[5].get_value(0) == Variant("a,\"b,c\",3"));
+	CHECK(columns[6].get_value(0).get_type() == Variant::NIL);
+}
+
+TEST_CASE("[Parquet][Writer] The columns of a layout") {
+	const Ref<ParquetOptions> options = make_writer_options(1);
+	options->set_layout(make_layout({ { "item_name", Variant::STRING }, { "level", Variant::INT }, { "weight", Variant::FLOAT }, { "color", Variant::COLOR }, { "reward", Variant::OBJECT }, { "reward.gold", Variant::INT } }));
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(options);
+	CHECK(writer->write_record(Dictionary{ { "item_name", "Sword" }, { "extra", 1 }, { "reward", Variant() } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "level", 3 }, { "weight", 2 }, { "color", Color(1, 0, 0) }, { "reward.gold", 5 }, { "other", 1 } }) == OK);
+	const PackedStringArray warnings = writer->get_result()->get_warnings();
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings[0] == "2 values have no column in the layout (first: \"extra\" in record 1); they were not written.");
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(writer, footer, columns);
+	REQUIRE(columns.size() == 5);
+	CHECK(find_difference(columns[0], make_values(Variant::STRING, { "Sword", Variant() })) == -1);
+	CHECK(find_difference(columns[1], make_values(Variant::INT, { Variant(), 3 })) == -1);
+	CHECK(find_difference(columns[2], make_values(Variant::FLOAT, { Variant(), 2.0 })) == -1);
+	CHECK(footer.columns[3].value_type == Variant::STRING);
+	CHECK(footer.columns[4].name == StringName("reward.gold"));
+	CHECK(find_difference(columns[4], make_values(Variant::INT, { Variant(), 5 })) == -1);
+
+	// The type of the layout stays, also in the first group.
+	const Ref<ParquetWriter> wrong = ParquetWriter::open_bytes(options);
+	CHECK(wrong->write_record(Dictionary{ { "level", 1.5 } }) == ERR_INVALID_DATA);
+	CHECK(wrong->get_result()->get_error_message() == "Writing Parquet: \"level\" in record 1 has the type float, the column holds int.");
+
+	options->set_layout(make_layout({ { "a", Variant::INT }, { "a", Variant::INT } }));
+	const Ref<ParquetWriter> twice = ParquetWriter::open_bytes(options);
+	CHECK_FALSE(twice->is_open());
+	CHECK(twice->get_result()->get_error() == ERR_DUPLICATE_SYMBOL);
+}
+
+TEST_CASE("[Parquet][Writer] A file without records keeps the columns of the layout") {
+	const Ref<ParquetOptions> options = make_writer_options(65536);
+	options->set_layout(make_layout({ { "item_name", Variant::STRING }, { "level", Variant::INT }, { "price", Variant::INT } }));
+	const Ref<ParquetWriter> writer = ParquetWriter::open_bytes(options);
+	CHECK(writer->close() == OK);
+	const PackedByteArray bytes = writer->get_bytes();
+	REQUIRE(bytes.size() == int64_t(sizeof(own_empty_file)));
+	CHECK(memcmp(bytes.ptr(), own_empty_file, sizeof(own_empty_file)) == 0);
+
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_written(ParquetWriter::open_bytes(), footer, columns);
+	CHECK(columns.is_empty());
+	CHECK(footer.record_count == 0);
+}
+
+TEST_CASE("[Parquet][Writer] A value that does not fit names the column (REQ-17)") {
+	const String way_out = ". Parquet holds one flat table: leave it out, or use JSON or SQLite.";
+	Ref<RefCounted> object;
+	object.instantiate();
+	const struct {
+		Variant value;
+		const char *reason;
+	} nested[] = {
+		{ Dictionary{ { "gold", 1 } }, "is a Dictionary" },
+		{ Dictionary(), "is a Dictionary" },
+		{ Array({ Dictionary() }), "is a list of objects" },
+		{ Array({ 1, object }), "is a list of objects" },
+		{ object, "is an object" },
+	};
+	for (const auto &entry : nested) {
+		const Ref<ParquetWriter> writer = ParquetWriter::open_bytes();
+		CHECK(writer->write_record(Dictionary{ { "effects", entry.value } }) == ERR_INVALID_DATA);
+		CHECK(writer->get_result()->get_error_message() == "Writing Parquet: \"effects\" in record 1 " + String(entry.reason) + way_out);
+		CHECK(writer->get_result()->get_error_variable() == "effects");
+	}
+
+	// A text in a column of numbers, also in the first group.
+	Ref<ParquetWriter> writer = ParquetWriter::open_bytes();
+	CHECK(writer->write_record(Dictionary{ { "price", 10 } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "price", "ten" } }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message() == "Writing Parquet: \"price\" in record 2 has the type String, the column holds int.");
+	CHECK_FALSE(writer->is_open());
+	// Every later call returns the first error.
+	CHECK(writer->write_record(Dictionary{ { "price", 10 } }) == ERR_INVALID_DATA);
+	CHECK(writer->write_records(Array()) == ERR_INVALID_DATA);
+	CHECK(writer->close() == ERR_INVALID_DATA);
+	CHECK(writer->get_bytes().is_empty());
+
+	// A float in a column of whole numbers after the first group.
+	writer = ParquetWriter::open_bytes(make_writer_options(1));
+	CHECK(writer->write_record(Dictionary{ { "price", 10 } }) == OK);
+	CHECK(writer->write_record(Dictionary{ { "price", 1.5 } }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message() == "Writing Parquet: \"price\" in record 2 has the type float, the column holds int. Name all columns in ParquetOptions.layout.");
+
+	// A new column after the first group.
+	writer = ParquetWriter::open_bytes(make_writer_options(2));
+	CHECK(writer->write_records(Array{ Dictionary{ { "price", 1 } }, Dictionary{ { "price", 2 } }, Dictionary{ { "price", 3 }, { "level", 1 } }, Dictionary{ { "price", "x" } } }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message() == "Writing Parquet: record 3 has a new column \"level\". Name all columns in ParquetOptions.layout.");
+
+	writer = ParquetWriter::open_bytes();
+	CHECK(writer->write_records(Array{ Dictionary{ { "price", 1 } }, 5 }) == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message() == "Writing Parquet: record 2 is no Dictionary.");
+
+	// A text that cannot be stored is found when the group is packed.
+	String text = "ab";
+	text.ptrw()[1] = 0xD800;
+	writer = ParquetWriter::open_bytes(make_writer_options(2));
+	CHECK(writer->write_records(Array{ Dictionary{ { "a", "x" } }, Dictionary{ { "a", "y" } }, Dictionary{ { "a", "z" } } }) == OK);
+	ERR_PRINT_OFF;
+	const Error text_error = writer->write_record(Dictionary{ { "a", text } });
+	ERR_PRINT_ON;
+	CHECK(text_error == ERR_INVALID_DATA);
+	CHECK(writer->get_result()->get_error_message().begins_with("Writing Parquet: \"a\" in record 4: "));
+}
+
+TEST_CASE("[Parquet][Writer] The old file stays until the end (REQ-18)") {
+	const String path = TestUtils::get_temp_path("parquet_writer_old.parquet");
+	const String temp_path = path + ".tmp";
+	write_text_file(path, "old");
+
+	// Freed without close().
+	{
+		const Ref<ParquetWriter> writer = ParquetWriter::open(path, make_writer_options(1));
+		CHECK(writer->write_record(Dictionary{ { "price", 1 } }) == OK);
+		CHECK(FileAccess::exists(temp_path));
+		CHECK(FileAccess::get_file_as_string(path) == "old");
+	}
+	CHECK_FALSE(FileAccess::exists(temp_path));
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+
+	// Stopped by an error, which names the file.
+	Ref<ParquetWriter> writer = ParquetWriter::open(path, make_writer_options(1));
+	CHECK(writer->write_record(Dictionary{ { "price", 1 } }) == OK);
+	ERR_PRINT_OFF;
+	CHECK(writer->write_record(Dictionary{ { "level", 1 } }) == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(writer->get_result()->get_error_message() == vformat("Writing \"%s\": record 2 has a new column \"level\". Name all columns in ParquetOptions.layout.", path));
+	CHECK_FALSE(FileAccess::exists(temp_path));
+	CHECK(writer->close() == ERR_INVALID_DATA);
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+
+	// Closed: the new file is there.
+	writer = ParquetWriter::open(path);
+	CHECK(writer->write_record(Dictionary{ { "price", 1 } }) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+	CHECK(writer->close() == OK);
+	CHECK_FALSE(FileAccess::exists(temp_path));
+	const LocalVector<uint8_t> bytes = read_file(path);
+	ParquetFooter footer;
+	LocalVector<ParquetColumnValues> columns;
+	read_table(bytes.ptr(), bytes.size(), footer, columns);
+	CHECK(footer.record_count == 1);
+
+	// A record after close() is refused and changes nothing.
+	ERR_PRINT_OFF;
+	CHECK(writer->write_record(Dictionary{ { "price", 2 } }) == ERR_UNCONFIGURED);
+	ERR_PRINT_ON;
+	CHECK(writer->close() == OK);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Parquet][Writer] A folder that does not exist") {
+	const String path = TestUtils::get_temp_path("parquet_no_such_folder").path_join("drops.parquet");
+	const Ref<ParquetWriter> writer = ParquetWriter::open_silent(path);
+	REQUIRE(writer.is_valid());
+	CHECK_FALSE(writer->is_open());
+	const Error error = writer->get_result()->get_error();
+	CHECK(error != OK);
+	CHECK(writer->get_result()->get_error_message().contains(path));
+	CHECK(writer->write_record(Dictionary{ { "price", 1 } }) == error);
+	CHECK(writer->close() == error);
+}
+
+TEST_CASE("[Parquet][Writer] Only open() prints the error") {
+	const String path = TestUtils::get_temp_path("parquet_writer_print.parquet");
+	const Dictionary wrong = Dictionary{ { "price", Dictionary() } };
+	struct Counter {
+		int count = 0;
+		static void add(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_explanation, bool p_editor_notify, ErrorHandlerType p_type) {
+			static_cast<Counter *>(p_self)->count++;
+		}
+	} counter;
+	ErrorHandlerList handler;
+	handler.errfunc = Counter::add;
+	handler.userdata = &counter;
+	add_error_handler(&handler);
+	CHECK(ParquetWriter::open_silent(path)->write_record(wrong) == ERR_INVALID_DATA);
+	CHECK(ParquetWriter::open_bytes()->write_record(wrong) == ERR_INVALID_DATA);
+	const int silent_count = counter.count;
+	ERR_PRINT_OFF;
+	const Ref<ParquetWriter> writer = ParquetWriter::open(path);
+	writer->write_record(wrong);
+	writer->write_record(wrong);
+	writer->close();
+	ERR_PRINT_ON;
+	remove_error_handler(&handler);
+	CHECK(silent_count == 0);
+	CHECK(counter.count == 1);
 }
 
 } // namespace TestParquet
