@@ -345,6 +345,14 @@ TEST_CASE("[ColorTokenServer] The game asks the system when the window gets the 
 	CHECK(server->get_color("text") == text_dark);
 }
 
+TEST_CASE("[ColorTokenServer] A system without a look of its own gets no callback (REQ-6, REQ-18)") {
+	SystemScope system;
+	system->supported = false;
+	ServerScope server;
+	server->start();
+	CHECK(system->theme_callback.is_null());
+}
+
 #ifdef TOOLS_ENABLED
 TEST_CASE("[ColorTokenServer] In the editor the callback of the editor stays (REQ-6)") {
 	SystemScope system;
@@ -468,6 +476,14 @@ TEST_CASE("[ColorTokenServer] The start loads the resource of the project (REQ-1
 	REQUIRE(server->get_tokens().is_valid());
 	CHECK(server->get_color("ink").is_equal_approx(ink_light));
 	CHECK(server->flush());
+}
+
+TEST_CASE("[ColorTokenServer] The project settings store the path of the file, not its UID (REQ-17)") {
+	const PropertyInfo *info = ProjectSettings::get_singleton()->get_custom_property_info().getptr(ColorTokenServer::SETTING_TOKENS);
+	REQUIRE(info != nullptr);
+	CHECK(info->type == Variant::STRING);
+	CHECK(info->hint == PROPERTY_HINT_FILE_PATH);
+	CHECK(info->hint_string == "*.tres,*.res");
 }
 
 TEST_CASE("[ColorTokenServer] A missing or wrong file is one error that names it (REQ-17)") {

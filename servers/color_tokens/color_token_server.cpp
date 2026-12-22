@@ -175,7 +175,8 @@ void ColorTokenServer::start() {
 	if (display_server) {
 		window_focused = display_server->window_is_focused();
 		// There is only one callback and the editor needs it: there the focus has to do.
-		if (!Engine::get_singleton()->is_editor_hint()) {
+		// Linux without a desktop portal prints an error if it is set without support.
+		if (!Engine::get_singleton()->is_editor_hint() && display_server->is_dark_mode_supported()) {
 			display_server->set_system_theme_change_callback(callable_mp(this, &ColorTokenServer::_update_colors));
 		}
 	}
@@ -237,7 +238,8 @@ ColorTokenServer::ColorTokenServer() {
 	if (!singleton) {
 		singleton = this;
 	}
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_TOKENS, PROPERTY_HINT_FILE, "*.tres,*.res"), "");
+	// Not PROPERTY_HINT_FILE: that stores a UID, and the error for a missing file could not name the file.
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_TOKENS, PROPERTY_HINT_FILE_PATH, "*.tres,*.res"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_DEFAULT_MODE, PROPERTY_HINT_ENUM, "System,Light,Dark"), MODE_SYSTEM);
 	_update_colors();
 	change_queued = false; // Nobody knows older colors.
