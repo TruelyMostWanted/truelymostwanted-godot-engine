@@ -172,6 +172,7 @@
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
 #include "scene/resources/audio/audio_waveform_texture.h"
@@ -1250,6 +1251,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioCommands);
 	GDREGISTER_CLASS(AudioWaveformData);
 	GDREGISTER_CLASS(AudioWaveformTexture);
+	GDREGISTER_CLASS(AudioStreamTransition);
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
