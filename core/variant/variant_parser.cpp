@@ -781,6 +781,16 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 			}
 
 			r_value = Vector4i(args[0], args[1], args[2], args[3]);
+		} else if (id == "TimeSpan") {
+			Vector<double> args;
+			RETURN_IF_ERROR(_parse_construct<double>(p_stream, args, r_line, r_err_str));
+
+			if (args.size() != 5) {
+				r_err_str = "Expected 5 arguments for constructor";
+				return ERR_PARSE_ERROR;
+			}
+
+			r_value = TimeSpan(int64_t(args[0]), int64_t(args[1]), int64_t(args[2]), int64_t(args[3]), args[4]);
 		} else if (id == "Transform2D" || id == "Matrix32") { //compatibility
 			Vector<real_t> args;
 			RETURN_IF_ERROR(_parse_construct<real_t>(p_stream, args, r_line, r_err_str));
@@ -2348,6 +2358,12 @@ Error VariantWriter::write(const Variant &p_variant, StoreStringFunc p_store_str
 			}
 
 			p_store_string_func(p_store_string_ud, ")");
+		} break;
+		case Variant::TIME_SPAN: {
+			const TimeSpan span = p_variant;
+			// One division, so 2.4 ms are written as 2.4 and not as 2.4000000000000004.
+			const double milliseconds = double(span.get_milliseconds() * 1000 + span.get_microseconds()) / 1000.0;
+			p_store_string_func(p_store_string_ud, "TimeSpan(" + itos(span.get_days()) + ", " + itos(span.get_hours()) + ", " + itos(span.get_minutes()) + ", " + itos(span.get_seconds()) + ", " + rtos_fix(milliseconds, p_compat) + ")");
 		} break;
 
 		default: {

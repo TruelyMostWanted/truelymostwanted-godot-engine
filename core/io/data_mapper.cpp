@@ -811,7 +811,7 @@ Variant DataMapper::unwrap_value_records(const Variant &p_values, const Variant 
 }
 
 static bool _dm_is_packed_type(Variant::Type p_type) {
-	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX;
+	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type <= Variant::PACKED_VECTOR4_ARRAY;
 }
 
 static Variant::Type _dm_packed_element_type(Variant::Type p_type) {
