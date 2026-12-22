@@ -227,7 +227,6 @@ void SceneNotificationsDebuggerPanel::_update_list() {
 
 void SceneNotificationsDebuggerPanel::_clear_nodes() {
 	node_list->clear();
-	node_list->get_hscroll_bar()->set_value(0);
 	node_list->get_vscroll_bar()->set_value(0);
 	shown_id = 0;
 	node_count = 0;
