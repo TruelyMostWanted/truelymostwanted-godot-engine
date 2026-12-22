@@ -1038,7 +1038,7 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 				Error err = p_res_parser->ext_func(p_res_parser->userdata, p_stream, res, r_line, r_err_str);
 				if (err) {
 					// If the file is missing, the error can be ignored.
-					if (err != ERR_FILE_NOT_FOUND && err != ERR_CANT_OPEN && err != ERR_FILE_CANT_OPEN) {
+					if (err != ERR_FILE_NOT_FOUND && err != ERR_CANT_OPEN && err != ERR_FILE_CANT_OPEN && err != ERR_FILE_IS_DIRECTORY && err != ERR_FILE_NO_PERMISSION && err != ERR_FILE_ALREADY_IN_USE) {
 						return err;
 					}
 				}

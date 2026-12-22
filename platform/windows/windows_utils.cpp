@@ -206,7 +206,7 @@ Error WindowsUtils::copy_and_rename_pdb(const String &p_dll_path) {
 		Error err = OK;
 
 		Ref<FileAccess> test_pdb_is_locked = FileAccess::open(new_pdb_path, FileAccess::READ_WRITE, &err);
-		if (err == ERR_FILE_CANT_OPEN) {
+		if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_ALREADY_IN_USE || err == ERR_FILE_NO_PERMISSION) {
 			// If the file is blocked, continue searching.
 			continue;
 		} else if (err != OK && err != ERR_FILE_NOT_FOUND) {

@@ -33,7 +33,9 @@
 TEST_FORCE_LINK(test_image)
 
 #include "core/io/file_access.h"
+#include "core/io/file_access_memory.h"
 #include "core/io/image.h"
+#include "core/io/image_loader.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For bmp, jpg, svg, webp, tga, exr.
@@ -75,6 +77,58 @@ TEST_CASE("[Image] Instantiation") {
 	CHECK_MESSAGE(
 			image->get_data() == image_from_data->get_data(),
 			"An image created from data of another image should have the same data of the original image.");
+}
+
+// Reads from the file before it answers, like a loader that looks at a header.
+class FakeImageLoader : public ImageFormatLoader {
+public:
+	Error answer = OK;
+	int calls = 0;
+	uint64_t position = 0;
+	uint8_t first_byte = 0;
+
+	virtual Error load_image(Ref<Image> p_image, Ref<FileAccess> p_fileaccess, BitField<ImageFormatLoader::LoaderFlags> p_flags, float p_scale) override {
+		calls++;
+		position = p_fileaccess->get_position();
+		first_byte = p_fileaccess->get_8();
+		return answer;
+	}
+
+	virtual void get_recognized_extensions(List<String> *p_extensions) const override {
+		p_extensions->push_back("truelytest");
+	}
+};
+
+TEST_CASE("[Image] The next loader gets the file after ERR_TOO_NEW") {
+	const uint8_t data[4] = { 10, 20, 30, 40 };
+	Ref<FileAccessMemory> file;
+	file.instantiate();
+	REQUIRE(file->open_custom(data, sizeof(data)) == OK);
+	file->seek(1); // The image does not have to start at the beginning of the file.
+
+	Ref<FakeImageLoader> older = memnew(FakeImageLoader);
+	older->answer = ERR_TOO_NEW;
+	Ref<FakeImageLoader> next = memnew(FakeImageLoader);
+	Ref<Image> image;
+	image.instantiate();
+	ImageLoader::add_image_format_loader(older);
+
+	ERR_PRINT_OFF;
+	const Error only_older = ImageLoader::load_image("image.truelytest", image, file);
+	file->seek(1);
+	ImageLoader::add_image_format_loader(next);
+	const Error with_next = ImageLoader::load_image("image.truelytest", image, file);
+	ERR_PRINT_ON;
+
+	ImageLoader::remove_image_format_loader(older);
+	ImageLoader::remove_image_format_loader(next);
+
+	CHECK_MESSAGE(only_older == ERR_FILE_UNRECOGNIZED, "Without a loader left, the result is the one from before.");
+	CHECK(older->calls == 2);
+	CHECK(with_next == OK);
+	CHECK(next->calls == 1);
+	CHECK(next->position == 1);
+	CHECK(next->first_byte == 20);
 }
 
 TEST_CASE("[Image] Saving and loading") {

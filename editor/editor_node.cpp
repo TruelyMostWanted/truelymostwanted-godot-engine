@@ -1830,6 +1830,28 @@ void EditorNode::edit_resource(const Ref<Resource> &p_resource) {
 	InspectorDock::get_singleton()->edit_resource(p_resource);
 }
 
+// Truely (#1789): "Error saving resource" names the same cause with specific errors as without them. The text
+// saver turns a failed open into ERR_CANT_OPEN, the other savers pass it on.
+static Error _save_error_to_show(Error p_error, const String &p_path) {
+	if (!is_specific_errors_enabled()) {
+		return p_error; // A read-only path prefix returns ERR_FILE_NO_PERMISSION without them, too.
+	}
+	switch (p_error) {
+		case ERR_FILE_DISK_FULL: {
+			return ERR_CANT_CREATE;
+		}
+		case ERR_FILE_IS_DIRECTORY:
+		case ERR_FILE_NO_PERMISSION:
+		case ERR_FILE_ALREADY_IN_USE: {
+			const String extension = p_path.get_extension().to_lower();
+			return extension == "tres" || extension == "tscn" ? ERR_CANT_OPEN : ERR_FILE_CANT_OPEN;
+		}
+		default: {
+			return p_error;
+		}
+	}
+}
+
 void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const String &p_path) {
 	editor_data.apply_changes_in_editors();
 
@@ -1858,7 +1880,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 		if (ResourceLoader::is_imported(p_resource->get_path())) {
 			show_warning(vformat(TTR("Cannot save resource at path \"%s\", as it is imported.\nImported resources can't be saved. Instead, modify the source file or change options in the Import dock."), path));
 		} else {
-			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[err])));
+			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[_save_error_to_show(err, path)])));
 		}
 
 		saving_resources_in_path.erase(p_resource);
@@ -2241,7 +2263,8 @@ void EditorNode::_dialog_display_load_error(String p_file, Error p_error) {
 			case ERR_FILE_NOT_FOUND: {
 				show_warning(vformat(TTR("Missing file '%s' or one of its dependencies."), p_file.get_file()));
 			} break;
-			case ERR_FILE_UNRECOGNIZED: {
+			case ERR_FILE_UNRECOGNIZED:
+			case ERR_TOO_NEW: {
 				show_warning(vformat(TTR("File '%s' is saved in a format that is newer than the formats supported by this version of Godot, so it can't be opened."), p_file.get_file()));
 			} break;
 			default: {
@@ -2972,7 +2995,7 @@ void EditorNode::_dialog_action(String p_file) {
 			config.instantiate();
 			Error err = config->load(EditorSettings::get_singleton()->get_editor_layouts_config());
 
-			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND) {
+			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND || err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE) {
 				config.instantiate();
 			} else if (err != OK) {
 				show_warning(TTR("An error occurred while trying to save the editor layout.\nMake sure the editor's user data path is writable."));
