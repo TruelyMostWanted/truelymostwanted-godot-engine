@@ -45,6 +45,15 @@
 
 EventServer *EventServer::singleton = nullptr;
 
+// First the ID: a listener of a GDExtension keeps it, and its is_valid() may read the freed object.
+static bool _can_call(const Callable &p_listener) {
+	const ObjectID id = p_listener.get_object_id();
+	if (id.is_valid() && ObjectDB::get_instance(id) == nullptr) {
+		return false;
+	}
+	return p_listener.is_valid();
+}
+
 void EventServer::register_settings() {
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::PACKED_STRING_ARRAY, SETTING_NAMES), PackedStringArray());
 }
@@ -142,7 +151,7 @@ void EventServer::_record_event(Object *p_sender, ObjectID p_sender_id, const St
 	record.sender_id = p_sender_id;
 	record.event = p_event;
 	for (const Callable &listener : p_listeners) {
-		record.listener_count += listener.is_valid() ? 1 : 0;
+		record.listener_count += _can_call(listener) ? 1 : 0;
 	}
 
 	// Both texts may run script code: it may send events, free the sender or stop the recording.
@@ -388,7 +397,7 @@ void EventServer::emit(Object *p_sender, const StringName &p_event, const Varian
 		}
 	};
 	for (const Callable &listener : listeners) {
-		if (!listener.is_valid()) {
+		if (!_can_call(listener)) {
 			continue; // Freed, maybe by a listener before it.
 		}
 		drop_freed_sender();
