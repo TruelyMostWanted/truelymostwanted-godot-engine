@@ -215,7 +215,11 @@ void EventsDebuggerPanel::_update_texts() {
 		}
 	}
 	count_label->set_text(count_text);
-	left_out_dot->set_visible(total > 0 && left_out > 0);
+	const bool dot_visible = total > 0 && left_out > 0;
+	if (left_out_dot->is_visible() != dot_visible) {
+		left_out_dot->set_visible(dot_visible);
+		_update_count_margins();
+	}
 	clear_button->set_disabled(total == 0);
 
 	String hint;
@@ -231,24 +235,37 @@ Ref<StyleBox> EventsDebuggerPanel::_make_toolbar_style(const StringName &p_name,
 	const int text_height = Math::ceil(get_theme_font(SceneStringName(font), p_type)->get_height(get_theme_font_size(SceneStringName(font_size), p_type)));
 	const int free_height = MAX(0, int(28 * EDSCALE) - text_height);
 	const Ref<StyleBox> style = get_theme_stylebox(p_name, p_type)->duplicate();
-	style->set_content_margin(SIDE_TOP, free_height / 2);
-	style->set_content_margin(SIDE_BOTTOM, free_height - free_height / 2);
+	style->set_content_margin(SIDE_TOP, free_height - free_height / 2);
+	style->set_content_margin(SIDE_BOTTOM, free_height / 2);
 	return style;
+}
+
+// The number is on the same line as the other texts. Beside the dot the mockup has it a pixel higher.
+void EventsDebuggerPanel::_update_count_margins() {
+	const Ref<StyleBox> toolbar_style = _make_toolbar_style(CoreStringName(normal), SNAME("Label"));
+	const bool dot_visible = left_out_dot->is_visible();
+	Ref<StyleBoxEmpty> style;
+	style.instantiate(); // Up to the edge, without a margin at the sides.
+	style->set_content_margin(SIDE_TOP, toolbar_style->get_margin(dot_visible ? SIDE_BOTTOM : SIDE_TOP));
+	style->set_content_margin(SIDE_BOTTOM, toolbar_style->get_margin(dot_visible ? SIDE_TOP : SIDE_BOTTOM));
+	count_label->add_theme_style_override(CoreStringName(normal), style);
 }
 
 void EventsDebuggerPanel::_update_theme() {
 	// The colors that the theme does not have come from the mockup (#1072).
 	const Color text_color = get_theme_color(SNAME("font_focus_color"), EditorStringName(Editor));
-	const Color accent_color = get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
+	const bool light_text = EditorThemeManager::is_dark_icon_and_font();
+	// The accent of the theme is hard to read on the pressed button.
+	const Color record_color = light_text ? Color::hex(0x70bafaff) : get_theme_color(SNAME("accent_color"), EditorStringName(Editor)).darkened(0.5);
 	const Color error_color = get_theme_color(SNAME("error_color"), EditorStringName(Editor));
 	const Color off_color = Color::hex(0x8f8f8fff);
 	unheard_color = Color(text_color, 0.5);
-	unknown_color = EditorThemeManager::is_dark_icon_and_font() ? Color::hex(0xffdd65ff) : get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
+	unknown_color = light_text ? Color::hex(0xffdd65ff) : get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
 	row_dot = _make_dot(16, 8);
 
 	record_button->set_button_icon(_make_dot(10, 10));
-	record_button->add_theme_color_override("font_pressed_color", accent_color);
-	record_button->add_theme_color_override("font_hover_pressed_color", accent_color);
+	record_button->add_theme_color_override("font_pressed_color", record_color);
+	record_button->add_theme_color_override("font_hover_pressed_color", record_color);
 	record_button->add_theme_color_override("icon_normal_color", off_color);
 	record_button->add_theme_color_override("icon_hover_color", off_color);
 	record_button->add_theme_color_override("icon_focus_color", off_color);
@@ -275,6 +292,7 @@ void EventsDebuggerPanel::_update_theme() {
 	left_out_dot->set_texture(row_dot);
 	left_out_dot->set_self_modulate(unknown_color);
 	count_label->add_theme_color_override(SceneStringName(font_color), Color(text_color, 0.53));
+	_update_count_margins();
 
 	hint_label->add_theme_color_override(SceneStringName(font_color), unheard_color);
 
@@ -446,10 +464,12 @@ EventsDebuggerPanel::EventsDebuggerPanel(const Ref<EditorDebuggerSession> &p_ses
 	left_out_dot = memnew(TextureRect);
 	left_out_dot->set_mouse_filter(MOUSE_FILTER_IGNORE);
 	left_out_dot->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	left_out_dot->set_custom_minimum_size(Size2(0, 24) * EDSCALE); // The dot is 2 pixels above the middle of the toolbar, as in the mockup.
+	left_out_dot->set_v_size_flags(SIZE_SHRINK_BEGIN);
+	left_out_dot->hide();
 	count_box->add_child(left_out_dot);
 	count_label = memnew(Label);
 	count_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	count_label->add_theme_style_override(CoreStringName(normal), memnew(StyleBoxEmpty)); // Up to the edge, without a margin.
 	count_box->add_child(count_label);
 
 	list = memnew(Tree);

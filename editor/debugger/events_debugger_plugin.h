@@ -109,6 +109,7 @@ class EventsDebuggerPanel : public VBoxContainer {
 	void _update_list();
 	void _update_texts();
 	Ref<StyleBox> _make_toolbar_style(const StringName &p_name, const StringName &p_type) const;
+	void _update_count_margins();
 	void _update_theme();
 	void _update_list_theme();
 
