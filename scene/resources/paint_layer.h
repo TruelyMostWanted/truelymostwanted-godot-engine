@@ -33,6 +33,8 @@
 #include "core/io/image.h"
 #include "core/io/resource.h"
 
+class PaintBrush;
+
 // The pixels of one layer. It does not know its picture or the other layers.
 class PaintLayer : public Resource {
 	GDCLASS(PaintLayer, Resource);
@@ -42,6 +44,8 @@ class PaintLayer : public Resource {
 	bool visible = true;
 
 	Rect2i _find_changed_region(const Ref<Image> &p_new_image) const;
+	void _emit_region_changed(const Rect2i &p_region);
+	void _paint_stroke(const PackedVector2Array &p_points, const Color &p_color, const Ref<PaintBrush> &p_brush, bool p_erase);
 
 protected:
 	static void _bind_methods();
@@ -55,4 +59,12 @@ public:
 
 	void set_visible(bool p_visible);
 	bool is_visible() const { return visible; }
+
+	void draw_stroke(const PackedVector2Array &p_points, const Color &p_color, const Ref<PaintBrush> &p_brush);
+	void erase_stroke(const PackedVector2Array &p_points, const Ref<PaintBrush> &p_brush);
+	void draw_rectangle(const Rect2i &p_rect, const Color &p_color, const Ref<PaintBrush> &p_brush);
+	void draw_ellipse(const Rect2i &p_rect, const Color &p_color, const Ref<PaintBrush> &p_brush);
+	void fill_rectangle(const Rect2i &p_rect, const Color &p_color);
+	void fill_ellipse(const Rect2i &p_rect, const Color &p_color);
+	void fill_area(const Vector2i &p_position, const Color &p_color, float p_tolerance = 0.0f);
 };

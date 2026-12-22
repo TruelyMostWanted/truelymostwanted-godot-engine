@@ -5,10 +5,75 @@
 	</brief_description>
 	<description>
 		Keeps the pixels of one layer, how much it covers those below, and whether it is shown. The name of the layer is [member Resource.resource_name].
+		Paint on it by script with strokes, shapes and fill, also on a server without graphics. Coordinates are pixels of the picture, [code](0, 0)[/code] is the top left corner. What lies outside is cut off, without an error. A layer without an [member image] cannot be painted on and gives an error.
 		New pixels emit [signal region_changed]. [member opacity], [member visible] and the name emit [signal Resource.changed]. Change a layer from one thread at a time.
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="draw_ellipse">
+			<return type="void" />
+			<param index="0" name="rect" type="Rect2i" />
+			<param index="1" name="color" type="Color" />
+			<param index="2" name="brush" type="PaintBrush" />
+			<description>
+				Paints the outline of the ellipse that fits into [param rect] as one stroke. A negative size is turned around, a size of 0 does nothing. Without a [param brush] it gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="draw_rectangle">
+			<return type="void" />
+			<param index="0" name="rect" type="Rect2i" />
+			<param index="1" name="color" type="Color" />
+			<param index="2" name="brush" type="PaintBrush" />
+			<description>
+				Paints the outline of a rectangle as one stroke. A negative size is turned around, a size of 0 does nothing. Without a [param brush] it gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="draw_stroke">
+			<return type="void" />
+			<param index="0" name="points" type="PackedVector2Array" />
+			<param index="1" name="color" type="Color" />
+			<param index="2" name="brush" type="PaintBrush" />
+			<description>
+				Paints one stroke through all [param points]. One point gives one dab, two points give a line. The transparency of [param color] counts together with [member PaintBrush.opacity]. Where the stroke crosses itself, it does not get darker.
+				An empty list does nothing. Points with [constant @GDScript.NAN] are skipped with an error. Without a [param brush] it gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="erase_stroke">
+			<return type="void" />
+			<param index="0" name="points" type="PackedVector2Array" />
+			<param index="1" name="brush" type="PaintBrush" />
+			<description>
+				Makes the pixels of a stroke transparent. [member PaintBrush.opacity] is how much it takes away. Wrong input is handled as in [method draw_stroke].
+			</description>
+		</method>
+		<method name="fill_area">
+			<return type="void" />
+			<param index="0" name="position" type="Vector2i" />
+			<param index="1" name="color" type="Color" />
+			<param index="2" name="tolerance" type="float" default="0.0" />
+			<description>
+				Replaces the color at [param position] and every similar color that is connected to it by the sides of the pixels. It looks only at this layer.
+				[param tolerance] is the largest allowed difference of the red, green, blue and alpha channels, from 0, only the same color, to 1, every color. A position outside the picture, or a tolerance outside 0 to 1, gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="fill_ellipse">
+			<return type="void" />
+			<param index="0" name="rect" type="Rect2i" />
+			<param index="1" name="color" type="Color" />
+			<description>
+				Fills the ellipse that fits into [param rect]. A half transparent [param color] mixes with the pixels below it. A negative size is turned around, a size of 0 does nothing.
+			</description>
+		</method>
+		<method name="fill_rectangle">
+			<return type="void" />
+			<param index="0" name="rect" type="Rect2i" />
+			<param index="1" name="color" type="Color" />
+			<description>
+				Fills a rectangle. A half transparent [param color] mixes with the pixels below it. A negative size is turned around, a size of 0 does nothing.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="image" type="Image" setter="set_image" getter="get_image">
 			The pixels as [constant Image.FORMAT_RGBA8]. Reading and writing copies them, so a change of the copy does not change the layer. Another format is converted. An empty image, or another size as soon as the layer has pixels, gives an error in the console and changes nothing.
