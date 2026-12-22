@@ -129,6 +129,32 @@ Variant fieldwise_assign(const Variant &p_target, const Variant &p_source, const
 			return target;
 		}
 
+		case Variant::TIME_SPAN: {
+			// Too large a number carries over into the next part, so the field holds the typed number: "minutes=90".
+			TimeSpan target = p_target;
+			const String part = p_field.get_slicec('=', 0);
+			const String number_text = p_field.get_slicec('=', 1);
+			if (!number_text.is_valid_float()) {
+				return target;
+			}
+			const double number = number_text.to_float();
+
+			if (part == "days") {
+				target = target - TimeSpan::from_days(target.get_days()) + TimeSpan::from_days(number);
+			} else if (part == "hours") {
+				target = target - TimeSpan::from_hours(target.get_hours()) + TimeSpan::from_hours(number);
+			} else if (part == "minutes") {
+				target = target - TimeSpan::from_minutes(target.get_minutes()) + TimeSpan::from_minutes(number);
+			} else if (part == "seconds") {
+				target = target - TimeSpan::from_seconds(target.get_seconds()) + TimeSpan::from_seconds(number);
+			} else if (part == "milliseconds") {
+				const TimeSpan old_part = TimeSpan::from_microseconds(target.get_milliseconds() * 1000 + target.get_microseconds());
+				target = target - old_part + TimeSpan::from_milliseconds(number);
+			}
+
+			return target;
+		}
+
 		case Variant::PLANE: {
 			SETUP_TYPE(Plane)
 
