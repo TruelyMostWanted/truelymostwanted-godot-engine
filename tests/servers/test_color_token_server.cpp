@@ -38,6 +38,8 @@ TEST_FORCE_LINK(test_color_token_server)
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "servers/color_tokens/color_token_server.h"
+#include "servers/rendering/rendering_server.h"
+#include "servers/rendering/rendering_server_globals.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -102,11 +104,13 @@ class SystemDisplayServer : public DisplayServerMock {
 	GDSOFTCLASS(SystemDisplayServer, DisplayServerMock);
 
 public:
+	String name = "mock";
 	bool supported = true;
 	bool dark = false;
 	bool focused = true;
 	Callable theme_callback;
 
+	virtual String get_name() const override { return name; }
 	virtual bool is_dark_mode_supported() const override { return supported; }
 	virtual bool is_dark_mode() const override { return dark; }
 	virtual bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return focused; }
@@ -159,6 +163,103 @@ struct CallRecorder {
 		server->remove_listener(callable_mp_static(&CallRecorder::remove_itself));
 	}
 };
+
+// Keeps the global shader parameters with their values. The one of the tests keeps only names and types.
+class RecordingMaterialStorage : public RendererMaterialStorage {
+	RendererMaterialStorage *before = nullptr;
+	HashSet<RID> embedded_set;
+
+public:
+	HashMap<StringName, RSE::GlobalShaderParameterType> types;
+	HashMap<StringName, Variant> values;
+	HashMap<StringName, Variant> removed_values; // The last value of each removed parameter.
+
+	virtual void global_shader_parameter_add(const StringName &p_name, RSE::GlobalShaderParameterType p_type, const Variant &p_value) override {
+		CHECK_FALSE(types.has(p_name));
+		types[p_name] = p_type;
+		values[p_name] = p_value;
+	}
+	virtual void global_shader_parameter_remove(const StringName &p_name) override {
+		CHECK(types.erase(p_name));
+		removed_values[p_name] = global_shader_parameter_get(p_name);
+		values.erase(p_name);
+	}
+	virtual Vector<StringName> global_shader_parameter_get_list() const override {
+		Vector<StringName> names;
+		for (const KeyValue<StringName, Variant> &kv : values) {
+			names.push_back(kv.key);
+		}
+		names.sort_custom<StringName::AlphCompare>();
+		return names;
+	}
+	virtual void global_shader_parameter_set(const StringName &p_name, const Variant &p_value) override {
+		CHECK(types.has(p_name));
+		values[p_name] = p_value;
+	}
+	virtual Variant global_shader_parameter_get(const StringName &p_name) const override {
+		const Variant *value = values.getptr(p_name);
+		return value ? *value : Variant();
+	}
+	virtual RSE::GlobalShaderParameterType global_shader_parameter_get_type(const StringName &p_name) const override {
+		const RSE::GlobalShaderParameterType *type = types.getptr(p_name);
+		return type ? *type : RSE::GLOBAL_VAR_TYPE_MAX;
+	}
+
+	// Not used by the tests.
+	virtual void global_shader_parameter_set_override(const StringName &p_name, const Variant &p_value) override {}
+	virtual void global_shader_parameters_load_settings(bool p_load_textures = true) override {}
+	virtual void global_shader_parameters_clear() override {}
+	virtual int32_t global_shader_parameters_instance_allocate(RID p_instance) override { return 0; }
+	virtual void global_shader_parameters_instance_free(RID p_instance) override {}
+	virtual void global_shader_parameters_instance_update(RID p_instance, int p_index, const Variant &p_value, int p_flags_count = 0) override {}
+	virtual RID shader_allocate() override { return RID(); }
+	virtual void shader_initialize(RID p_rid, bool p_embedded = true) override {}
+	virtual void shader_free(RID p_rid) override {}
+	virtual void shader_set_code(RID p_shader, const String &p_code) override {}
+	virtual void shader_set_path_hint(RID p_shader, const String &p_path) override {}
+	virtual String shader_get_code(RID p_shader) const override { return String(); }
+	virtual void get_shader_parameter_list(RID p_shader, List<PropertyInfo> *p_param_list) const override {}
+	virtual void shader_set_default_texture_parameter(RID p_shader, const StringName &p_name, RID p_texture, int p_index) override {}
+	virtual RID shader_get_default_texture_parameter(RID p_shader, const StringName &p_name, int p_index) const override { return RID(); }
+	virtual Variant shader_get_parameter_default(RID p_material, const StringName &p_param) const override { return Variant(); }
+	virtual RenderingServerTypes::ShaderNativeSourceCode shader_get_native_source_code(RID p_shader) const override { return RenderingServerTypes::ShaderNativeSourceCode(); }
+	virtual void shader_embedded_set_lock() override {}
+	virtual const HashSet<RID> &shader_embedded_set_get() const override { return embedded_set; }
+	virtual void shader_embedded_set_unlock() override {}
+	virtual RID material_allocate() override { return RID(); }
+	virtual void material_initialize(RID p_rid) override {}
+	virtual void material_free(RID p_rid) override {}
+	virtual void material_set_render_priority(RID p_material, int p_priority) override {}
+	virtual void material_set_shader(RID p_shader_material, RID p_shader) override {}
+	virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value) override {}
+	virtual Variant material_get_param(RID p_material, const StringName &p_param) const override { return Variant(); }
+	virtual void material_set_next_pass(RID p_material, RID p_next_material) override {}
+	virtual bool material_is_animated(RID p_material) override { return false; }
+	virtual bool material_casts_shadows(RID p_material) override { return false; }
+	virtual RSE::CullMode material_get_cull_mode(RID p_material) const override { return RSE::CULL_MODE_DISABLED; }
+	virtual void material_get_instance_shader_parameters(RID p_material, List<InstanceShaderParam> *r_parameters) override {}
+	virtual void material_update_dependency(RID p_material, DependencyTracker *p_instance) override {}
+
+	RecordingMaterialStorage() {
+		before = RSG::material_storage;
+		RSG::material_storage = this;
+	}
+	~RecordingMaterialStorage() { RSG::material_storage = before; }
+
+	// What a shader reads when the signal arrives.
+	static inline Variant seen_ink;
+	static void look() { seen_ink = RenderingServer::get_singleton()->global_shader_parameter_get("token_ink"); }
+};
+
+// The list that the names must give: each with the prefix, sorted.
+static Vector<StringName> create_parameter_list(const PackedStringArray &p_names) {
+	Vector<StringName> list;
+	for (const String &token_name : p_names) {
+		list.push_back("token_" + token_name);
+	}
+	list.sort_custom<StringName::AlphCompare>();
+	return list;
+}
 
 static Ref<ColorTokens> create_ink_tokens() {
 	Ref<ColorTokens> tokens;
@@ -509,5 +610,149 @@ TEST_CASE("[ColorTokenServer] A missing or wrong file is one error that names it
 	CHECK(server->get_tokens().is_null());
 	CHECK(server->get_color("text") == text_light);
 }
+
+TEST_CASE("[ColorTokenServer] A shader parameter comes, changes and goes with its name (REQ-12)") {
+	SystemScope system;
+	RecordingMaterialStorage storage;
+	const RenderingServer *rendering_server = RenderingServer::get_singleton();
+	ServerScope server;
+	const Ref<ColorTokens> tokens = create_ink_tokens();
+	PackedStringArray names = ColorTokens::create_default()->get_token_names();
+	names.push_back("ink");
+
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	server->set_tokens(tokens);
+	CHECK(rendering_server->global_shader_parameter_get_list().is_empty());
+	server->flush();
+	CHECK(rendering_server->global_shader_parameter_get_list() == create_parameter_list(names));
+	CHECK(rendering_server->global_shader_parameter_get_type("token_ink") == RSE::GLOBAL_VAR_TYPE_COLOR);
+	CHECK(rendering_server->global_shader_parameter_get("token_ink") == Variant(ink_light));
+	CHECK(rendering_server->global_shader_parameter_get("token_text") == Variant(text_light));
+	CHECK(server->has_shader_parameter("token_ink"));
+	CHECK_FALSE(server->has_shader_parameter("ink"));
+
+	// New before the signal.
+	RecordingMaterialStorage::seen_ink = Variant();
+	server->connect("tokens_changed", callable_mp_static(&RecordingMaterialStorage::look));
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	CHECK(rendering_server->global_shader_parameter_get("token_ink") == Variant(ink_light));
+	server->flush();
+	CHECK(RecordingMaterialStorage::seen_ink == Variant(ink_dark));
+	CHECK(rendering_server->global_shader_parameter_get("token_text") == Variant(text_dark));
+
+	tokens->rename_token("ink", "water");
+	server->flush();
+	names.erase("ink");
+	names.push_back("water");
+	CHECK(rendering_server->global_shader_parameter_get_list() == create_parameter_list(names));
+	CHECK(rendering_server->global_shader_parameter_get("token_water") == Variant(ink_dark));
+
+	tokens->remove_token("water");
+	server->flush();
+	names.erase("water");
+	CHECK(rendering_server->global_shader_parameter_get_list() == create_parameter_list(names));
+	CHECK_FALSE(server->has_shader_parameter("token_water"));
+}
+
+TEST_CASE("[ColorTokenServer] The shader parameters are there after the start, for the first scene (REQ-12)") {
+	const String path = TestUtils::get_temp_path("color_token_server_shader_tokens.tres");
+	REQUIRE(ResourceSaver::save(create_ink_tokens(), path) == OK);
+	SettingOverride tokens_setting(ColorTokenServer::SETTING_TOKENS, path);
+	SystemScope system;
+	RecordingMaterialStorage storage;
+	ServerScope server;
+	server->start();
+	CHECK(storage.types.has("token_ink"));
+}
+
+TEST_CASE("[ColorTokenServer] Without a resource there are no shader parameters (REQ-18)") {
+	SystemScope system;
+	RecordingMaterialStorage storage;
+	const RenderingServer *rendering_server = RenderingServer::get_singleton();
+	ServerScope server;
+	server->start();
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	server->flush();
+	CHECK(rendering_server->global_shader_parameter_get_list().is_empty());
+
+	// The same colors as without a resource: no signal, but the parameters come and go.
+	const Ref<ColorTokens> tokens = ColorTokens::create_default();
+	server->set_tokens(tokens);
+	CHECK_FALSE(server->flush());
+	CHECK(rendering_server->global_shader_parameter_get_list() == create_parameter_list(tokens->get_token_names()));
+	CHECK_FALSE(ProjectSettings::get_singleton()->has_setting("shader_globals/token_text"));
+
+	server->set_tokens(Ref<ColorTokens>());
+	CHECK_FALSE(server->flush());
+	CHECK(rendering_server->global_shader_parameter_get_list().is_empty());
+	// Black, because the buffer of the renderer keeps the last value.
+	CHECK(storage.removed_values.size() == uint32_t(tokens->get_token_names().size()));
+	for (const KeyValue<StringName, Variant> &kv : storage.removed_values) {
+		CAPTURE(kv.key);
+		CHECK(kv.value == Variant(Color(0, 0, 0, 1)));
+	}
+}
+
+TEST_CASE("[ColorTokenServer] A shader parameter of the project stays, with one error that names it (REQ-18)") {
+	const String setting = "shader_globals/token_ink";
+	Dictionary parameter;
+	parameter["type"] = "float";
+	parameter["value"] = 0.5;
+	ProjectSettings::get_singleton()->set_setting(setting, parameter);
+
+	{
+		SystemScope system;
+		RecordingMaterialStorage storage;
+		RenderingServer *rendering_server = RenderingServer::get_singleton();
+		rendering_server->global_shader_parameter_add("token_ink", RSE::GLOBAL_VAR_TYPE_FLOAT, 0.5);
+		ServerScope server;
+		MessageRecorder messages;
+		server->set_mode(ColorTokenServer::MODE_LIGHT);
+		server->set_tokens(create_ink_tokens());
+		server->flush();
+		server->set_mode(ColorTokenServer::MODE_DARK);
+		server->flush();
+		CHECK(messages.errors.size() == 1);
+		CHECK(String(" ").join(messages.errors).contains("\"token_ink\""));
+		CHECK_FALSE(server->has_shader_parameter("token_ink"));
+		CHECK(server->has_shader_parameter("token_text"));
+		CHECK(rendering_server->global_shader_parameter_get("token_ink") == Variant(0.5));
+
+		server->set_tokens(Ref<ColorTokens>());
+		server->flush();
+		CHECK(rendering_server->global_shader_parameter_get_list() == Vector<StringName>({ "token_ink" }));
+		CHECK(rendering_server->global_shader_parameter_get_type("token_ink") == RSE::GLOBAL_VAR_TYPE_FLOAT);
+	}
+	ProjectSettings::get_singleton()->set_setting(setting, Variant());
+}
+
+TEST_CASE("[ColorTokenServer] A headless game has colors, but no shader parameters (REQ-12)") {
+	SystemScope system;
+	system->name = "headless";
+	RecordingMaterialStorage storage;
+	ServerScope server;
+	server->start();
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	server->set_tokens(create_ink_tokens());
+	CHECK(server->flush());
+	CHECK(server->get_color("ink") == ink_dark);
+	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get_list().is_empty());
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[ColorTokenServer] A headless editor has the shader parameters, for import and export (REQ-12)") {
+	SystemScope system;
+	system->name = "headless";
+	EditorHintScope editor_hint;
+	RecordingMaterialStorage storage;
+	ServerScope server;
+	server->start();
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	server->set_tokens(create_ink_tokens());
+	CHECK(server->flush());
+	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get_type("token_ink") == RSE::GLOBAL_VAR_TYPE_COLOR);
+	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get("token_ink") == Variant(ink_dark));
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestColorTokenServer
