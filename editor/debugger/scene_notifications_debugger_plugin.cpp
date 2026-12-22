@@ -256,6 +256,7 @@ void SceneNotificationsDebuggerPanel::_update_nodes() {
 		const String &node_class = record.node_classes[node_count];
 		TreeItem *row = node_list->create_item();
 		row->set_text(0, _to_one_line(record.node_texts[node_count]));
+		row->set_text_overrun_behavior(0, TextServer::OVERRUN_NO_TRIMMING); // The name of the node is at the end: a long path gets a scrollbar.
 		row->set_icon(0, EditorNode::get_singleton()->get_class_icon(node_class.is_empty() ? String("Node") : node_class, "Node"));
 		if (more_row) {
 			row->move_before(more_row);
@@ -304,8 +305,8 @@ void SceneNotificationsDebuggerPanel::_update_texts() {
 	String hint;
 	if (total == 0 && !record_button->is_pressed()) {
 		hint = TTR("Press Record to see the scene notifications of the running game.");
-	} else if (total > 0 && row_count == 0) {
-		hint = vformat(TTR(String(U"No name or target contains \u201C%s\u201D.")), filter_edit->get_text());
+	} else if (filtered && total > 0 && row_count == 0) { // Without a filter, the rows of new records only come with the timer.
+		hint = vformat(TTR("No name or target contains %s."), String(U"\u201C") + filter_edit->get_text() + String(U"\u201D"));
 	}
 	hint_label->set_text(hint);
 }
@@ -408,7 +409,7 @@ void SceneNotificationsDebuggerPanel::_update_list_theme() {
 	hint_label->set_offset(SIDE_TOP, title_bottom);
 	hint_label->set_offset(SIDE_BOTTOM, -4 * EDSCALE);
 	node_hint_label->set_offset(SIDE_LEFT, 12 * EDSCALE);
-	node_hint_label->set_offset(SIDE_TOP, title_bottom + 6 * EDSCALE);
+	node_hint_label->set_offset(SIDE_TOP, title_bottom);
 	node_hint_label->set_offset(SIDE_RIGHT, -12 * EDSCALE);
 	node_hint_label->set_offset(SIDE_BOTTOM, -4 * EDSCALE);
 
@@ -426,7 +427,7 @@ void SceneNotificationsDebuggerPanel::_record_toggled(bool p_pressed) {
 		first_id = 0;
 	}
 	if (session->is_active()) {
-		session->send_message("scene_notifications:record", Array({ p_pressed }));
+		session->send_message("scene_notification_server:record", Array({ p_pressed }));
 	}
 	_update_texts();
 }
@@ -471,8 +472,19 @@ void SceneNotificationsDebuggerPanel::_notification(int p_what) {
 	}
 }
 
-void SceneNotificationsDebuggerPanel::add_record(const Array &p_values) {
-	ERR_FAIL_COND_MSG(!_is_record(p_values), "The game sent a scene notification in a wrong format.");
+void SceneNotificationsDebuggerPanel::add_batch(const Array &p_records) {
+	for (const Variant &values : p_records) {
+		ERR_FAIL_COND_MSG(values.get_type() != Variant::ARRAY || !_is_record(values), "The game sent a scene notification in a wrong format.");
+	}
+	for (const Variant &values : p_records) {
+		_add_record(values);
+	}
+	if (is_visible_in_tree() && update_timer->is_stopped()) {
+		update_timer->start();
+	}
+}
+
+void SceneNotificationsDebuggerPanel::_add_record(const Array &p_values) {
 	const uint64_t id = p_values[1];
 	if (id <= cleared_id || (id <= earlier_id && !records.has(id))) {
 		return;
@@ -493,9 +505,6 @@ void SceneNotificationsDebuggerPanel::add_record(const Array &p_values) {
 	records.insert(id, record);
 	if (records.size() > MAX_RECORDS) {
 		records.erase(records.front());
-	}
-	if (is_visible_in_tree() && update_timer->is_stopped()) {
-		update_timer->start();
 	}
 }
 
@@ -605,6 +614,7 @@ SceneNotificationsDebuggerPanel::SceneNotificationsDebuggerPanel(const Ref<Edito
 	hint_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	list->add_child(hint_label);
 	node_hint_label = memnew(Label);
+	node_hint_label->set_theme_type_variation("LabelNoMargin"); // Its offsets are the ones of the mockup.
 	node_list->add_child(node_hint_label);
 	for (Label *label : { hint_label, node_hint_label }) {
 		label->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
@@ -631,18 +641,18 @@ void SceneNotificationsDebuggerPlugin::setup_session(int p_session) {
 }
 
 bool SceneNotificationsDebuggerPlugin::capture(const String &p_message, const Array &p_data, int p_session) {
-	if (p_message != "scene_notifications:sent") {
+	if (p_message != "scene_notification_server:batch") {
 		return false;
 	}
 	const ObjectID *panel_id = panels.getptr(p_session);
 	ERR_FAIL_NULL_V(panel_id, true);
 	SceneNotificationsDebuggerPanel *panel = ObjectDB::get_instance<SceneNotificationsDebuggerPanel>(*panel_id);
 	if (panel) {
-		panel->add_record(p_data);
+		panel->add_batch(p_data);
 	}
 	return true;
 }
 
 bool SceneNotificationsDebuggerPlugin::has_capture(const String &p_capture) const {
-	return p_capture == "scene_notifications";
+	return p_capture == "scene_notification_server";
 }

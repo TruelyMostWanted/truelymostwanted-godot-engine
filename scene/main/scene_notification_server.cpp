@@ -44,6 +44,7 @@
 
 #ifdef DEBUG_ENABLED
 #include "core/debugger/engine_debugger.h"
+#include "core/io/marshalls.h"
 #include "core/os/os.h"
 #endif // DEBUG_ENABLED
 
@@ -387,12 +388,7 @@ void SceneNotificationServer::_tell_nodes(uint64_t p_id) {
 	}
 }
 
-void SceneNotificationServer::process() {
-#ifdef DEBUG_ENABLED
-	if (unlikely(recording)) {
-		_record_new_frame();
-	}
-#endif // DEBUG_ENABLED
+void SceneNotificationServer::_tell_next_portion() {
 	const bool told_by_call = first_portion_frame == Engine::get_singleton()->get_process_frames();
 	first_portion_frame = NO_FRAME;
 	if (told_by_call) {
@@ -404,6 +400,16 @@ void SceneNotificationServer::process() {
 			return;
 		}
 	}
+}
+
+void SceneNotificationServer::process() {
+	_tell_next_portion();
+#ifdef DEBUG_ENABLED
+	if (unlikely(recording)) {
+		_record_left_out();
+		flush_records();
+	}
+#endif // DEBUG_ENABLED
 }
 
 // May run inside a notification, so it only empties entries. The sending itself ends at its next turn.
@@ -426,14 +432,36 @@ void SceneNotificationServer::drop_sendings() {
 
 #ifdef DEBUG_ENABLED
 // Nine values in the order of the fields.
-void SceneNotificationServer::SceneNotificationRecord::send_to_debugger() const {
-	if (EngineDebugger::is_active()) {
-		const Array values = { time_usec, id, name, target_text, node_texts, node_classes, chosen_count, reached_count, frame_count };
-		EngineDebugger::get_singleton()->send_message("scene_notifications:sent", values);
-	}
+Array SceneNotificationServer::SceneNotificationRecord::get_values() const {
+	return { time_usec, id, name, target_text, node_texts, node_classes, chosen_count, reached_count, frame_count };
 }
 
-// The editor sends "scene_notifications:record" with one bool.
+// Sends "scene_notification_server:batch" with one array of values per record. One message per frame, because the
+// debugger loses messages while too many are waiting. It is only split if it would get too large.
+void SceneNotificationServer::flush_records() {
+	Array batch;
+	int batch_bytes = 0;
+	const auto send_batch = [&]() {
+		if (!batch.is_empty() && EngineDebugger::is_active()) {
+			EngineDebugger::get_singleton()->send_message("scene_notification_server:batch", batch);
+		}
+		batch = Array(); // Not clear(): the debugger keeps the array until its thread has sent it.
+		batch_bytes = 0;
+	};
+	for (const Variant &values : pending_values) {
+		int bytes = 0;
+		encode_variant(values, nullptr, bytes);
+		if (batch_bytes + bytes > MAX_BATCH_BYTES) {
+			send_batch();
+		}
+		batch.push_back(values);
+		batch_bytes += bytes;
+	}
+	send_batch();
+	pending_values.clear();
+}
+
+// The editor sends "scene_notification_server:record" with one bool.
 Error SceneNotificationServer::_capture_message(void *p_user, const String &p_message, const Array &p_arguments, bool &r_captured) {
 	r_captured = p_message == "record" && p_arguments.size() == 1 && p_arguments[0].get_type() == Variant::BOOL;
 	if (r_captured) {
@@ -446,6 +474,7 @@ void SceneNotificationServer::_set_recording(bool p_recording) {
 	if (recording == p_recording) {
 		return;
 	}
+	flush_records(); // What ended in this frame belongs to the list too.
 	recording = p_recording;
 	records.clear();
 	left_out_record = SceneNotificationRecord();
@@ -475,7 +504,7 @@ void SceneNotificationServer::_add_record(const SceneNotificationSending &p_send
 	}
 	recorded_count++;
 	if (p_waits) {
-		record.send_to_debugger();
+		pending_values.push_back(record.get_values());
 	}
 	records.push_back(std::move(record));
 }
@@ -499,7 +528,7 @@ void SceneNotificationServer::_record_portion(const SceneNotificationSending &p_
 	SceneNotificationRecord *record = _find_record(p_sending.id);
 	if (record && record != &left_out_record) {
 		record->reached_count = p_sending.reached_count;
-		record->send_to_debugger();
+		pending_values.push_back(record->get_values());
 	}
 }
 
@@ -510,13 +539,14 @@ void SceneNotificationServer::_record_end(const SceneNotificationSending &p_send
 	}
 	record->reached_count = p_sending.reached_count;
 	record->frame_count = MAX(record->frame_count, 1); // A newer sending may end it before its first turn.
-	if (record != &left_out_record) { // That one is sent by _record_new_frame().
-		record->send_to_debugger();
+	if (record != &left_out_record) { // That one is added by _record_left_out().
+		pending_values.push_back(record->get_values());
 		records.remove_at(record - records.ptr());
 	}
 }
 
-void SceneNotificationServer::_record_new_frame() {
+// At the end of the frame.
+void SceneNotificationServer::_record_left_out() {
 	recorded_count = 0;
 	if (left_out_record.id == 0) {
 		return;
@@ -526,7 +556,7 @@ void SceneNotificationServer::_record_new_frame() {
 			return; // Its numbers are not final yet.
 		}
 	}
-	left_out_record.send_to_debugger();
+	pending_values.push_back(left_out_record.get_values());
 	left_out_record = SceneNotificationRecord();
 }
 #endif // DEBUG_ENABLED
@@ -549,14 +579,14 @@ void SceneNotificationServer::_bind_methods() {
 SceneNotificationServer::SceneNotificationServer() {
 	singleton = this;
 #ifdef DEBUG_ENABLED
-	EngineDebugger::register_message_capture("scene_notifications", EngineDebugger::Capture(this, _capture_message));
+	EngineDebugger::register_message_capture("scene_notification_server", EngineDebugger::Capture(this, _capture_message));
 #endif // DEBUG_ENABLED
 }
 
 SceneNotificationServer::~SceneNotificationServer() {
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::has_capture("scene_notifications")) { // EngineDebugger::deinitialize() removes all captures.
-		EngineDebugger::unregister_message_capture("scene_notifications");
+	if (EngineDebugger::has_capture("scene_notification_server")) { // EngineDebugger::deinitialize() removes all captures.
+		EngineDebugger::unregister_message_capture("scene_notification_server");
 	}
 #endif // DEBUG_ENABLED
 	singleton = nullptr;
