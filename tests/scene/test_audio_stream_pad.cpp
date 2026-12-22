@@ -223,6 +223,39 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-12, REQ-23: All names play bef
 	memdelete(pad);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-12: No player gets the name of another sound") {
+	AudioStreamPad *pad = make_pad(make_bank(), { "drum_1" });
+	Node *child = memnew(Node); // A child of the scene keeps its name.
+	child->set_name("rain");
+	pad->add_child(child);
+
+	pad->press();
+	pad->press();
+	Vector<AudioStreamPlayer *> players = get_players(pad);
+	REQUIRE(players.size() == 2);
+	CHECK(players[0]->get_name() == StringName("drum_1"));
+	CHECK(players[1]->get_name() == StringName("drum_1 #2"));
+
+	pad->set_sound_names({ "drum_2", "rain" });
+	pad->press();
+	players = get_players(pad);
+	REQUIRE(players.size() == 4);
+	CHECK(players[2]->get_name() == StringName("drum_2"));
+	CHECK(players[3]->get_name() == StringName("rain #2"));
+
+	// The players are used again and keep their names.
+	const int child_count = pad->get_child_count(true);
+	pad->stop();
+	pad->press();
+	CHECK(pad->get_child_count(true) == child_count);
+	REQUIRE(get_players(pad).size() == 2);
+	CHECK(get_players(pad)[0] == players[2]);
+	CHECK(get_players(pad)[1] == players[3]);
+	CHECK(players[2]->get_name() == StringName("drum_2"));
+	CHECK(players[3]->get_name() == StringName("rain #2"));
+	memdelete(pad);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-13: A soft hit is quieter and does not change a loud one") {
 	AudioStreamPad *pad = make_pad(make_bank(), { "drum_1" });
 	pad->set_midi_note(36);
@@ -367,6 +400,38 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: A pad that is lit in the s
 	CHECK_FALSE(pad->is_playing());
 	root->add_child(pad);
 	CHECK(pad->is_playing());
+	memdelete(pad);
+}
+
+static void _light_pad(Object *p_pad) {
+	Object::cast_to<AudioStreamPad>(p_pad)->set_pressed(true);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: Entering the tree starts the loop once and without errors") {
+	AudioStreamPad *pad = memnew(AudioStreamPad);
+	pad->set_sound_bank(make_bank());
+	pad->set_sound_names({ "drum_1", "rain" });
+	pad->set_toggle_mode(true);
+	bool light_on_enter = false;
+	SUBCASE("The pad is lit before") {
+	}
+	SUBCASE("A script lights the pad while it enters") {
+		light_on_enter = true;
+		pad->connect(SceneStringName(tree_entered), callable_mp_static(&_light_pad).bind(pad));
+	}
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	ErrorRecorder errors;
+	for (int i = 0; i < 3; i++) {
+		pad->set_pressed(!light_on_enter);
+		root->add_child(pad);
+		CHECK(pad->is_pressed());
+		CHECK(get_players(pad).size() == 2);
+		CHECK(pad->get_child_count(true) == 2);
+		root->remove_child(pad);
+		CHECK_FALSE(pad->is_playing());
+	}
+	CHECK(errors.messages.is_empty());
 	memdelete(pad);
 }
 

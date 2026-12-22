@@ -37,9 +37,9 @@
 
 void AudioStreamPad::_notification(int p_what) {
 	switch (p_what) {
-		case NOTIFICATION_ENTER_TREE: {
-			// The loop of a pad that is lit in the scene.
-			if (is_toggle_mode() && is_pressed() && !is_disabled()) {
+		case NOTIFICATION_POST_ENTER_TREE: {
+			// The loop of a pad that is lit in the scene. In `NOTIFICATION_ENTER_TREE` the players of an earlier stay are not in the tree yet.
+			if (is_toggle_mode() && is_pressed() && !is_disabled() && !is_playing()) {
 				_play_sounds();
 			}
 		} break;
@@ -63,6 +63,9 @@ void AudioStreamPad::pressed() {
 }
 
 void AudioStreamPad::toggled(bool p_pressed) {
+	if (!voices.is_empty() && !voices[0].player->is_inside_tree()) {
+		return; // The pad is just entering the tree, `NOTIFICATION_POST_ENTER_TREE` starts the loop.
+	}
 	// A lit pad of a group that is pressed again plays on. `_pressed_cleared()` stops the loop.
 	if (p_pressed && is_pressed() && !(_is_press_repeated() && is_playing())) {
 		_play_sounds();
@@ -73,24 +76,25 @@ void AudioStreamPad::_pressed_cleared() {
 	_stop_voices();
 }
 
-uint32_t AudioStreamPad::_get_free_voice(const Ref<AudioStream> &p_sound) {
-	uint32_t free_voice = voices.size();
-	for (uint32_t i = 0; i < voices.size(); i++) {
-		if (voices[i].player->has_stream_playback()) {
-			continue;
+uint32_t AudioStreamPad::_get_free_voice(const String &p_name) {
+	// A player keeps its name: the first one has the name of the sound, those that overlap are "name #2", "name #3".
+	for (int number = 1;; number++) {
+		const String player_name = number == 1 ? p_name : vformat("%s #%d", p_name, number);
+		const Node *child = get_node_or_null(NodePath(player_name));
+		if (!child) {
+			PadVoice voice;
+			voice.player = memnew(AudioStreamPlayer);
+			voice.player->set_name(player_name);
+			voice.player->connect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
+			voices.push_back(voice);
+			return voices.size() - 1;
 		}
-		if (voices[i].player->get_stream() == p_sound) {
-			return i;
+		for (uint32_t i = 0; i < voices.size(); i++) {
+			if (voices[i].player == child && !voices[i].player->has_stream_playback()) {
+				return i;
+			}
 		}
-		free_voice = i;
 	}
-	if (free_voice == voices.size()) {
-		PadVoice voice;
-		voice.player = memnew(AudioStreamPlayer);
-		voice.player->connect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
-		voices.push_back(voice);
-	}
-	return free_voice;
 }
 
 void AudioStreamPad::_play_sounds() {
@@ -121,20 +125,18 @@ void AudioStreamPad::_play_sounds() {
 			hit = ++last_hit;
 		}
 
-		const uint32_t index = _get_free_voice(sound);
+		const uint32_t index = _get_free_voice(sound_name.validate_node_name());
 		AudioStreamPlayer *player = voices[index].player;
 		voices[index].hit = 0;
 		voices[index].strength_db = strength_db;
 
-		// A second player of the same sound has a number behind the name.
-		const String node_name = sound_name.validate_node_name();
-		const String player_name = player->get_name();
-		const String suffix = player_name.trim_prefix(node_name);
-		if (!player_name.begins_with(node_name) || !(suffix.is_empty() || suffix.is_valid_int())) {
-			player->set_name(node_name);
-		}
 		if (!player->get_parent()) {
 			add_child(player, true, INTERNAL_MODE_BACK);
+			if (!player->get_parent()) { // A child of the pad pressed it while the children enter the tree.
+				voices.remove_at(index);
+				memdelete(player);
+				return;
+			}
 		}
 		if (player->get_stream() != sound) {
 			player->set_stream(sound);

@@ -56,7 +56,7 @@ class AudioStreamPad : public Pad {
 	uint32_t last_hit = 0;
 	bool velocity_sensitive = true;
 
-	uint32_t _get_free_voice(const Ref<AudioStream> &p_sound);
+	uint32_t _get_free_voice(const String &p_name);
 	void _play_sounds();
 	void _stop_hit(uint32_t p_hit);
 	void _stop_oldest_hits();
