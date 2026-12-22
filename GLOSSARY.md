@@ -75,7 +75,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
   Details: `get_bus_output_mode()`, `set_bus_output_mode()`; saved in the layout as `bus/<n>/output_mode`, only if not automatic. The mixer moves the direct gain (0 or 1) of the bus within one mix step, behind the meter; in the editor every bus is heard directly.
 
 **Bus speaker** (`AudioServer::BusSpeaker`, #926, #1898): C++ only, one speaker of an audio bus inside the mixer. Files: `servers/audio/audio_server.*`.
-  Details: `add_bus_speaker()`, `set_bus_speaker_volumes()`, `set_bus_speaker_stereo_side()`, `remove_bus_speaker()`, main thread only. Adds the finished bus into the next bus in the same mix step; for `Master` into a buffer of its own for the device. With a place it plays one signal (`AudioServer.StereoSide`), without one the channels stay. A missing bus is silent.
+  Details: `add_bus_speaker()`, `set_bus_speaker_volumes()`, `set_bus_speaker_stereo_side()`, `remove_bus_speaker()`, main thread only. Adds the finished bus into the next bus in the same mix step; for `Master` into a buffer of its own for the device. With a place it plays one signal (`AudioServer.StereoSide`), without one the channels stay. A missing bus is silent. `is_bus_streamed()` (#1903): whether the way of a bus to `Master` meets a speaker or an output mode; "Default" samples then play as streams, running ones go on at their position (`set_sample_playback_default()`).
 
 ### C
 

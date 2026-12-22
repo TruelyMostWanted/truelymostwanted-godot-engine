@@ -437,6 +437,7 @@
 		</constant>
 		<constant name="PLAYBACK_TYPE_DEFAULT" value="0" enum="PlaybackType" experimental="">
 			The playback will be considered of the type declared at [member ProjectSettings.audio/general/default_playback_type].
+			[b]Note:[/b] On the web, a sound is played as a stream instead of a sample if its way to the [code]Master[/code] bus meets a speaker, or a bus that is not [constant BUS_OUTPUT_MODE_AUTO]. This also works if the sound started before the speaker. It goes on at its position.
 		</constant>
 		<constant name="PLAYBACK_TYPE_STREAM" value="1" enum="PlaybackType" experimental="">
 			Force the playback to be considered as a stream.

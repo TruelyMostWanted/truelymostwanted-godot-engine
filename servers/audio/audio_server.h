@@ -254,6 +254,14 @@ private:
 	void _driver_process(int p_frames, int32_t *p_buffer);
 
 	LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
+	// Samples of the type "Default". They go on as streams when a speaker or an output mode arrives on their way.
+	struct DefaultSample {
+		Ref<AudioSamplePlayback> sample;
+		ObjectID polyphonic_playback; // What plays the sample, if that is a polyphonic stream.
+	};
+	LocalVector<DefaultSample> default_sample_list;
+	bool _is_sample_streamed(const DefaultSample &p_sample);
+	void _continue_samples_as_streams();
 
 protected:
 	static void _bind_methods();
@@ -325,6 +333,10 @@ public:
 	void set_bus_speaker_volumes(BusSpeaker *p_speaker, const SpeakerVolumes &p_volumes);
 	void set_bus_speaker_stereo_side(BusSpeaker *p_speaker, AuSE::StereoSide p_stereo_side);
 	void remove_bus_speaker(BusSpeaker *p_speaker);
+	// If the way from the bus to `Master` meets a speaker or a bus that is not automatic. Samples skip the mixer, so they never reach these.
+	bool is_bus_streamed(const StringName &p_bus);
+	// The same for any of the buses on which a started playback plays.
+	bool is_playback_streamed(const Ref<AudioStreamPlayback> &p_playback);
 
 	void add_bus_effect(int p_bus, const Ref<AudioEffect> &p_effect, int p_at_pos = -1);
 	void remove_bus_effect(int p_bus, int p_effect);
@@ -432,6 +444,8 @@ public:
 	void unregister_sample(const Ref<AudioSample> &p_sample);
 	void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused = false);
 	void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
+	// Not bound. Call it before the start of a sample whose playback type is "Default".
+	void set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback, ObjectID p_polyphonic_playback = ObjectID());
 	void set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused);
 	bool is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback);
 	double get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback);
