@@ -75,6 +75,23 @@ class SceneNotificationServer : public Object {
 		SceneNotificationType(const String &p_type);
 	};
 
+#ifdef DEBUG_ENABLED
+	// What the debugger shows of one sending. It holds texts, as the nodes may be freed when I read them.
+	struct SceneNotificationRecord {
+		uint64_t time_usec = 0;
+		uint64_t id = 0;
+		StringName name;
+		String target_text;
+		PackedStringArray node_texts; // Only nodes that were told, and only the first MAX_RECORDED_NODES.
+		PackedStringArray node_classes;
+		int32_t chosen_count = 0;
+		int32_t reached_count = 0;
+		int32_t frame_count = 0; // 0 while the sending waits for an older one.
+
+		void send_to_debugger() const;
+	};
+#endif // DEBUG_ENABLED
+
 	static constexpr uint64_t NO_FRAME = UINT64_MAX;
 
 	SceneNotificationNames notification_names;
@@ -86,12 +103,41 @@ class SceneNotificationServer : public Object {
 	int send_depth = 0;
 	uint64_t first_portion_frame = NO_FRAME; // The frame in which a call told the first nodes of a spread sending.
 
+#ifdef DEBUG_ENABLED
+	static constexpr int MAX_RECORDED_NODES = 200; // Per sending.
+	static constexpr int MAX_RECORDED_SENDINGS = 200; // Per frame.
+
+	// Only used on the main thread. A told node may switch Record off, so look a record up again after every notification and signal.
+	bool recording = false;
+	LocalVector<SceneNotificationRecord> records; // One per running recorded sending.
+	SceneNotificationRecord left_out_record; // The newest sending above the limit, without nodes, so that the editor sees the gap in the IDs. ID 0 = none.
+	int recorded_count = 0; // New records in this frame.
+
+	static Error _capture_message(void *p_user, const String &p_message, const Array &p_arguments, bool &r_captured);
+	void _set_recording(bool p_recording);
+	SceneNotificationRecord *_find_record(uint64_t p_id);
+	void _add_record(const SceneNotificationSending &p_sending, const String &p_target_text, bool p_waits);
+	void _record_turn(uint64_t p_id);
+	void _record_node(uint64_t p_id, const Node *p_node);
+	void _record_portion(const SceneNotificationSending &p_sending);
+	void _record_end(const SceneNotificationSending &p_sending);
+	void _record_new_frame();
+#endif // DEBUG_ENABLED
+
+	bool _is_recording() const {
+#ifdef DEBUG_ENABLED
+		return recording;
+#else
+		return false;
+#endif // DEBUG_ENABLED
+	}
+
 	static Node *_get_waiting_node(ObjectID p_node);
 	static void _add_if_reacts(const Node *p_node, LocalVector<ObjectID> &r_nodes);
 	static void _add_receivers(Node *p_node, LocalVector<ObjectID> &r_nodes, const SceneNotificationType *p_type = nullptr);
 
 	bool _can_send(const char *p_function, int p_notification, int p_nodes_per_frame) const;
-	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame);
+	int _send(LocalVector<ObjectID> &&p_nodes, int p_notification, int p_nodes_per_frame, const String &p_target_text);
 	SceneNotificationSending *_get_unfinished(uint64_t p_id);
 	bool _tell_older(uint64_t p_id, ObjectID p_node);
 	void _tell_nodes(uint64_t p_id);

@@ -50,6 +50,13 @@ TEST_FORCE_LINK(test_scene_notification_server)
 #include "scene/main/window.h"
 #include "tests/test_tools.h"
 
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
+#include "core/os/os.h"
+#include "scene/2d/light_2d.h"
+#endif // DEBUG_ENABLED
+
 #include "modules/modules_enabled.gen.h" // For gdscript.
 #ifdef MODULE_GDSCRIPT_ENABLED
 #include "modules/gdscript/gdscript.h"
@@ -1176,5 +1183,493 @@ TEST_CASE("[SceneTree][SceneNotificationServer] A running sending ends with the 
 	server->process();
 	CHECK(village.take_log() == "Village night");
 }
+
+#ifdef DEBUG_ENABLED
+// The places of the values in a record.
+enum {
+	RECORD_TIME,
+	RECORD_ID,
+	RECORD_NAME,
+	RECORD_TARGET,
+	RECORD_NODES,
+	RECORD_CLASSES,
+	RECORD_CHOSEN,
+	RECORD_REACHED,
+	RECORD_FRAMES,
+	RECORD_MAX,
+};
+
+// Sends what the button Record of the editor sends. Returns whether the game accepts it.
+static bool send_to_capture(const String &p_message, const Array &p_arguments) {
+	bool captured = false;
+	CHECK(EngineDebugger::get_singleton()->capture_parse("scene_notifications", p_message, p_arguments, captured) == OK);
+	return captured;
+}
+
+static void set_record(bool p_enabled) {
+	CHECK(send_to_capture("record", { p_enabled }));
+}
+
+// Stands for the connection to the editor and keeps the records that arrive there. Record goes off with it.
+class FakeDebugger final : public EngineDebugger {
+public:
+	LocalVector<Array> messages;
+
+	void send_message(const String &p_msg, const Array &p_data) override {
+		if (p_msg == "scene_notifications:sent") {
+			messages.push_back(p_data);
+		}
+	}
+	void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
+	void debug(bool p_can_continue = true, bool p_is_error_breakpoint = false) override {}
+
+	// The records since the last call, each as "name: nodes (reached of chosen, frames)".
+	String take_records() {
+		PackedStringArray texts;
+		for (const Array &record : messages) {
+			String text = String(record[RECORD_NAME]).get_file() + ":";
+			for (const String &node : PackedStringArray(record[RECORD_NODES])) {
+				text += " " + node.get_file();
+			}
+			texts.push_back(text + vformat(" (%d of %d, %d)", record[RECORD_REACHED], record[RECORD_CHOSEN], record[RECORD_FRAMES]));
+		}
+		messages.clear();
+		return String(", ").join(texts);
+	}
+
+	FakeDebugger(bool p_record = true) {
+		singleton = this;
+		script_debugger = memnew(ScriptDebugger);
+		if (p_record) {
+			set_record(true);
+		}
+	}
+	~FakeDebugger() {
+		set_record(false);
+	}
+};
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-21: without Record there are no records") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	village.add_receiver("Lamp", village.get_root());
+	const int night = number_of("record/off/night");
+	FakeDebugger debugger(false);
+
+	SUBCASE("Never switched on") {
+		server->send_to_all(night);
+		server->send_to_all(night, 1);
+		next_frame();
+		next_frame();
+		CHECK(village.take_log() == "Village night, Lamp night, sent night 2, Village night, Lamp night, sent night 2");
+	}
+
+	SUBCASE("Wrong messages do not switch it on") {
+		CHECK_FALSE(send_to_capture("record", Array()));
+		CHECK_FALSE(send_to_capture("record", { 1 }));
+		CHECK_FALSE(send_to_capture("record", { true, true }));
+		CHECK_FALSE(send_to_capture("other", { true }));
+		server->send_to_all(night);
+	}
+	CHECK(debugger.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: a record has the values of the data model") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_node("Market", village.get_root());
+	village.add_typed_receiver("Lamp1", market, memnew(PointLight2D));
+	village.add_typed_receiver("Sign", market, memnew(Marker2D));
+	for (int i = 2; i <= 310; i++) {
+		village.add_receiver("Lamp" + itos(i), market);
+	}
+	const int night = number_of("record/village/night");
+	FakeDebugger debugger;
+
+	const uint64_t before = OS::get_singleton()->get_ticks_usec();
+	CHECK(server->send_to_all(night, 100) == 312);
+	const uint64_t after = OS::get_singleton()->get_ticks_usec();
+	next_frame();
+	next_frame();
+	REQUIRE(debugger.messages.size() == 2);
+
+	const Array record = debugger.messages[1];
+	const Variant::Type types[RECORD_MAX] = { Variant::INT, Variant::INT, Variant::STRING_NAME, Variant::STRING, Variant::PACKED_STRING_ARRAY, Variant::PACKED_STRING_ARRAY, Variant::INT, Variant::INT, Variant::INT };
+	REQUIRE(record.size() == RECORD_MAX);
+	for (int i = 0; i < RECORD_MAX; i++) {
+		INFO(i);
+		CHECK(record[i].get_type() == types[i]);
+	}
+	CHECK(uint64_t(record[RECORD_TIME]) >= before);
+	CHECK(uint64_t(record[RECORD_TIME]) <= after);
+	CHECK(uint64_t(record[RECORD_ID]) > 0);
+	CHECK(record[RECORD_NAME] == Variant(StringName("record/village/night")));
+	CHECK(record[RECORD_TARGET] == Variant("all"));
+	CHECK(int(record[RECORD_CHOSEN]) == 312);
+	CHECK(int(record[RECORD_REACHED]) == 200);
+	CHECK(int(record[RECORD_FRAMES]) == 2);
+
+	const PackedStringArray nodes = record[RECORD_NODES];
+	const PackedStringArray classes = record[RECORD_CLASSES];
+	REQUIRE(nodes.size() == 200);
+	REQUIRE(classes.size() == 200);
+	CHECK(nodes[0] == "/root/Village");
+	CHECK(classes[0] == "Node");
+	CHECK(nodes[1] == "/root/Village/Market/Lamp1");
+	CHECK(classes[1] == "PointLight2D");
+	CHECK(nodes[2] == "/root/Village/Market/Sign");
+	CHECK(classes[2] == "Marker2D");
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: a record names the target") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_node("Market", village.get_root());
+	const Ref<Script> lamp = memnew(PathScript("res://record_lamp.gd"));
+	village.add_typed_receiver("Lamp", market, memnew(Marker2D), lamp)->add_to_group("shops");
+	const int night = number_of("record/target/night");
+	FakeDebugger debugger;
+
+	server->send_to_all(night);
+	server->send_to_subtree(market, night);
+	server->send_to_group("shops", night);
+	server->send_to_type("Marker2D", night);
+	// The text of the call, also for a script.
+	ScriptServer::add_global_class("RecordLamp", "Node", "RecordLanguage", "res://record_lamp.gd", false, false);
+	server->send_to_type("RecordLamp", night);
+	ScriptServer::remove_global_class("RecordLamp");
+	server->send_to_type("res://record_lamp.gd", night);
+
+	const String targets[] = { "all", "subtree /root/Village/Market", "group shops", "type Marker2D", "type RecordLamp", "type res://record_lamp.gd" };
+	REQUIRE(debugger.messages.size() == 6);
+	for (int i = 0; i < 6; i++) {
+		CHECK(debugger.messages[i][RECORD_TARGET] == Variant(targets[i]));
+		CHECK(int(debugger.messages[i][RECORD_REACHED]) == (i == 0 ? 2 : 1));
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-21: a sending without nodes has a record, wrong use has none") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("record/nobody/night");
+	FakeDebugger debugger;
+
+	server->send_to_group("record/nobody", night);
+	CHECK(debugger.take_records() == "night: (0 of 0, 1)");
+	server->send_to_group("record/nobody", night, 10);
+	CHECK(debugger.take_records() == "night: (0 of 0, 1)");
+
+	ErrorRecorder recorder;
+	server->send_to_all(42);
+	server->send_to_all(night, -5);
+	server->send_to_subtree(nullptr, night);
+	server->send_to_group(StringName(), night);
+	server->send_to_type("Anmial", night);
+	CHECK(recorder.errors.count == 5);
+	CHECK(debugger.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-21: 201 nodes, 200 are listed and all are counted") {
+	Village village;
+	for (int i = 1; i <= 200; i++) {
+		village.add_receiver("Lamp" + itos(i), village.get_root());
+	}
+	FakeDebugger debugger;
+
+	CHECK(SceneNotificationServer::get_singleton()->send_to_all(number_of("record/many/night")) == 201);
+	REQUIRE(debugger.messages.size() == 1);
+	const Array record = debugger.messages[0];
+	const PackedStringArray nodes = record[RECORD_NODES];
+	REQUIRE(nodes.size() == 200);
+	CHECK(nodes[199] == "/root/Village/Lamp199");
+	CHECK(PackedStringArray(record[RECORD_CLASSES]).size() == 200);
+	CHECK(int(record[RECORD_CHOSEN]) == 201);
+	CHECK(int(record[RECORD_REACHED]) == 201);
+	CHECK(int(record[RECORD_FRAMES]) == 1);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: a spread sending has one record per frame") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	for (int i = 1; i <= 4; i++) {
+		village.add_receiver("Lamp" + itos(i), village.get_root());
+	}
+	const int night = number_of("record/spread/night");
+	FakeDebugger debugger;
+
+	SUBCASE("The last frame has fewer nodes") {
+		server->send_to_all(night, 2);
+		CHECK(debugger.messages.size() == 1);
+		next_frame(); // The frame of the call: its nodes are told already.
+		CHECK(debugger.messages.size() == 1);
+		next_frame();
+		CHECK(debugger.messages.size() == 2);
+		next_frame();
+		next_frame();
+		REQUIRE(debugger.messages.size() == 3);
+		for (const Array &record : debugger.messages) {
+			CHECK(record[RECORD_ID] == debugger.messages[0][RECORD_ID]);
+			CHECK(record[RECORD_TIME] == debugger.messages[0][RECORD_TIME]);
+		}
+		CHECK(debugger.take_records() == "night: Village Lamp1 (2 of 5, 1), night: Village Lamp1 Lamp2 Lamp3 (4 of 5, 2), night: Village Lamp1 Lamp2 Lamp3 Lamp4 (5 of 5, 3)");
+	}
+
+	SUBCASE("The last frame is full") {
+		memdelete(village.get_root()->get_node(NodePath("Lamp4")));
+		server->send_to_all(night, 2);
+		for (int i = 0; i < 4; i++) {
+			next_frame();
+		}
+		CHECK(debugger.take_records() == "night: Village Lamp1 (2 of 4, 1), night: Village Lamp1 Lamp2 Lamp3 (4 of 4, 2)");
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: the record of a sending that waits for an older one") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	village.add_receiver("Lamp1", village.get_root());
+	const int night = number_of("record/wait/night");
+	const int rain = number_of("record/wait/rain");
+	FakeDebugger debugger;
+
+	SUBCASE("It gets its turn") {
+		village.add_receiver("Lamp2", village.get_root());
+		server->send_to_all(night, 2);
+		server->send_to_all(rain, 2);
+		CHECK(debugger.take_records() == "night: Village Lamp1 (2 of 3, 1), rain: (0 of 3, 0)");
+		next_frame();
+		CHECK(debugger.messages.is_empty());
+		next_frame();
+		CHECK(debugger.take_records() == "night: Village Lamp1 Lamp2 (3 of 3, 2)");
+		next_frame();
+		CHECK(debugger.take_records() == "rain: Village Lamp1 (2 of 3, 1)");
+		next_frame();
+		CHECK(debugger.take_records() == "rain: Village Lamp1 Lamp2 (3 of 3, 2)");
+	}
+
+	SUBCASE("A newer sending at once tells its nodes early") {
+		server->send_to_all(night, 1);
+		server->send_to_all(rain, 1);
+		CHECK(debugger.take_records() == "night: Village (1 of 2, 1), rain: (0 of 2, 0)");
+		server->send_to_all(number_of("record/wait/day"));
+		CHECK(debugger.take_records() == "night: Village Lamp1 (2 of 2, 1), rain: Village Lamp1 (2 of 2, 1), day: Village Lamp1 (2 of 2, 1)");
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: a record lists the nodes that got it, not the chosen ones") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *first = village.add_receiver("First", village.get_root(), [](Node *p_node, const String &p_notification) {
+		if (p_notification == "day") {
+			memdelete(p_node);
+		}
+	});
+	village.add_receiver("Lamp", village.get_root());
+	FakeDebugger debugger;
+
+	SUBCASE("Freed before its turn") {
+		server->send_to_all(number_of("record/told/night"), 1);
+		memdelete(first);
+		next_frame();
+		next_frame();
+		CHECK(debugger.take_records() == "night: Village (1 of 3, 1), night: Village Lamp (2 of 3, 2)");
+	}
+
+	SUBCASE("It frees itself") {
+		server->send_to_all(number_of("record/told/day"));
+		CHECK(debugger.take_records() == "day: Village First Lamp (3 of 3, 1)");
+	}
+
+	SUBCASE("It frees itself when a newer sending tells it early") {
+		server->send_to_all(number_of("record/told/day"), 1);
+		server->send_to_all(number_of("record/told/rain"));
+		CHECK(debugger.take_records() == "day: Village (1 of 3, 1), day: Village First Lamp (3 of 3, 1), rain: Village Lamp (2 of 3, 1)");
+	}
+}
+
+static void ring_at_night(Node *p_node, const String &p_notification) {
+	if (p_notification == "night") {
+		SceneNotificationServer::get_singleton()->send_to_all(number_of("record/inside/bell"));
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: a sending inside another one has a record of its own") {
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	Node *lamp = village.add_receiver("Lamp", market);
+	const int night = number_of("record/inside/night");
+	FakeDebugger debugger;
+
+	SUBCASE("Other nodes still wait: the outer one ends first") {
+		market->set_script_instance(memnew(ReceiverScriptInstance(market, ring_at_night)));
+		SceneNotificationServer::get_singleton()->send_to_all(night);
+		REQUIRE(debugger.messages.size() == 2);
+		CHECK(uint64_t(debugger.messages[0][RECORD_ID]) + 1 == uint64_t(debugger.messages[1][RECORD_ID]));
+		CHECK(debugger.take_records() == "night: Village Market Lamp (3 of 3, 1), bell: Village Market Lamp (3 of 3, 1)");
+	}
+
+	SUBCASE("The last node sends: the inner one ends first") {
+		lamp->set_script_instance(memnew(ReceiverScriptInstance(lamp, ring_at_night)));
+		SceneNotificationServer::get_singleton()->send_to_all(night);
+		REQUIRE(debugger.messages.size() == 2);
+		CHECK(uint64_t(debugger.messages[0][RECORD_ID]) == uint64_t(debugger.messages[1][RECORD_ID]) + 1);
+		CHECK(debugger.take_records() == "bell: Village Market Lamp (3 of 3, 1), night: Village Market Lamp (3 of 3, 1)");
+	}
+}
+
+static void stop_recording(int p_notification, int p_node_count) {
+	set_record(false);
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-20: Record can be switched at any time") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("record/switch/night");
+	FakeDebugger debugger;
+
+	SUBCASE("While a sending spreads") {
+		village.add_receiver("Lamp1", village.get_root());
+		village.add_receiver("Lamp2", village.get_root());
+		server->send_to_all(night, 1);
+		CHECK(debugger.take_records() == "night: Village (1 of 3, 1)");
+		set_record(true); // Changes nothing.
+		next_frame();
+		next_frame();
+		CHECK(debugger.take_records() == "night: Village Lamp1 (2 of 3, 2)");
+		set_record(false);
+		set_record(true); // The running sending is from before Record.
+		next_frame();
+		CHECK(village.take_log() == "Village night, Lamp1 night, Lamp2 night, sent night 3");
+		CHECK(debugger.messages.is_empty());
+		server->send_to_all(night);
+		CHECK(debugger.take_records() == "night: Village Lamp1 Lamp2 (3 of 3, 1)");
+	}
+
+	SUBCASE("A receiver switches it off") {
+		village.add_receiver("Lamp1", village.get_root(), [](Node *p_node, const String &p_notification) {
+			set_record(false);
+		});
+		village.add_receiver("Lamp2", village.get_root());
+		server->send_to_all(night);
+		server->send_to_all(night);
+		CHECK(debugger.messages.is_empty());
+	}
+
+	SUBCASE("A receiver switches it off and on") {
+		village.add_receiver("Lamp1", village.get_root(), [](Node *p_node, const String &p_notification) {
+			set_record(false);
+			set_record(true);
+		});
+		village.add_receiver("Lamp2", village.get_root());
+		server->send_to_all(night, 2);
+		next_frame();
+		next_frame();
+		CHECK(village.take_log() == "Village night, Lamp1 night, Lamp2 night, sent night 3");
+		CHECK(debugger.messages.is_empty());
+	}
+
+	SUBCASE("A listener of notification_sent switches it off") {
+		server->connect("notification_sent", callable_mp_static(stop_recording));
+		server->send_to_all(night);
+		server->send_to_all(night);
+		server->disconnect("notification_sent", callable_mp_static(stop_recording));
+		CHECK(debugger.take_records() == "night: Village (1 of 1, 1)");
+	}
+
+	SUBCASE("The end of the scene tree switches it off, the capture stays") {
+		server->send_to_all(night);
+		CHECK(debugger.take_records() == "night: Village (1 of 1, 1)");
+		server->drop_sendings();
+		server->send_to_all(night);
+		CHECK(debugger.messages.is_empty());
+		set_record(true);
+		server->send_to_all(night);
+		CHECK(debugger.take_records() == "night: Village (1 of 1, 1)");
+	}
+}
+
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-21: 200 sendings per frame have a record, the newest other one shows the gap") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	Node *market = village.add_receiver("Market", village.get_root());
+	village.add_receiver("Lamp1", market);
+	village.add_receiver("Lamp2", market);
+	Node *bird = village.add_receiver("Bird", village.get_root());
+	const int night = number_of("record/limit/night");
+	const int bell = number_of("record/limit/bell");
+	FakeDebugger debugger;
+
+	SUBCASE("205 sendings") {
+		server->send_to_subtree(market, night, 1);
+		for (int i = 0; i < 204; i++) {
+			server->send_to_subtree(bird, bell);
+		}
+		REQUIRE(debugger.messages.size() == 200);
+		const uint64_t first_id = debugger.messages[0][RECORD_ID];
+		for (uint64_t i = 0; i < 200; i++) {
+			CHECK(uint64_t(debugger.messages[i][RECORD_ID]) == first_id + i);
+		}
+		debugger.messages.clear();
+
+		next_frame(); // Nothing was sent since, and the nodes of the spread one were told in the call.
+		REQUIRE(debugger.messages.size() == 1);
+		const Array left_out = debugger.messages[0];
+		CHECK(uint64_t(left_out[RECORD_ID]) == first_id + 204); // 205 IDs, 201 of them arrived: 4 are missing.
+		CHECK(left_out[RECORD_TARGET] == Variant("subtree /root/Village/Bird"));
+		CHECK(PackedStringArray(left_out[RECORD_CLASSES]).is_empty());
+		CHECK(debugger.take_records() == "bell: (1 of 1, 1)");
+
+		server->send_to_subtree(bird, bell);
+		REQUIRE(debugger.messages.size() == 1);
+		CHECK(uint64_t(debugger.messages[0][RECORD_ID]) == first_id + 205);
+		CHECK(debugger.take_records() == "bell: Bird (1 of 1, 1)");
+		next_frame();
+		CHECK(debugger.take_records() == "night: Market Lamp1 (2 of 3, 2)");
+	}
+
+	SUBCASE("The newest one is spread") {
+		for (int i = 0; i < 200; i++) {
+			server->send_to_subtree(bird, bell);
+		}
+		debugger.messages.clear();
+		server->send_to_subtree(market, night, 2);
+		next_frame();
+		next_frame();
+		CHECK(village.log.has("sent night 3"));
+		CHECK(debugger.messages.is_empty());
+		next_frame();
+		CHECK(debugger.take_records() == "night: (3 of 3, 2)");
+		next_frame();
+		CHECK(debugger.messages.is_empty());
+	}
+
+	SUBCASE("Record off forgets it") {
+		for (int i = 0; i < 201; i++) {
+			server->send_to_subtree(bird, bell);
+		}
+		debugger.messages.clear();
+		set_record(false);
+		set_record(true);
+		next_frame();
+		CHECK(debugger.messages.is_empty());
+	}
+}
+
+#ifdef THREADS_ENABLED
+TEST_CASE("[SceneTree][SceneNotificationServer] REQ-18, REQ-20: a sending from a thread has one record") {
+	SceneNotificationServer *server = SceneNotificationServer::get_singleton();
+	Village village;
+	const int night = number_of("record/thread/night");
+	FakeDebugger debugger;
+
+	run_in_thread([&]() { server->send_to_subtree(village.get_root(), night); });
+	CHECK(debugger.messages.is_empty());
+	next_frame();
+	REQUIRE(debugger.messages.size() == 1);
+	CHECK(debugger.messages[0][RECORD_TARGET] == Variant("subtree /root/Village"));
+	CHECK(debugger.take_records() == "night: Village (1 of 1, 1)");
+}
+#endif // THREADS_ENABLED
+#endif // DEBUG_ENABLED
 
 } // namespace TestSceneNotificationServer
