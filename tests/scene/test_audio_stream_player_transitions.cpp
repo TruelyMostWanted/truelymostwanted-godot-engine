@@ -714,6 +714,26 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream e
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a new stream shorter than its fade in ends as always, and the old one stops too (REQ-10, REQ-16)") {
+	Ref<AudioStreamWAV> calm = make_wav(10.0);
+	Ref<AudioStreamWAV> fight = make_wav(0.05);
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+	player->play();
+	const Ref<AudioStreamPlayback> calm_playback = player->get_stream_playback();
+	SIGNAL_WATCH(player, "finished");
+
+	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_CROSSFADE, 100.0f, 100.0f));
+	REQUIRE(wait_for_end(player->get_stream_playback()));
+	frame(0.1);
+	CHECK_FALSE(is_active(calm_playback));
+	CHECK_FALSE(player->is_playing());
+	CHECK_FALSE(player->is_fading());
+	SIGNAL_CHECK("finished", one_emission());
+
+	SIGNAL_UNWATCH(player, "finished");
+	memdelete(player);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: if nothing plays, only the new stream fades in (REQ-15, REQ-16)") {
 	Ref<AudioStreamWAV> fight = make_wav(10.0);
 	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(Ref<AudioStream>());

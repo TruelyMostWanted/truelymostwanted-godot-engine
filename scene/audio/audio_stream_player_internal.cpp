@@ -145,6 +145,7 @@ void AudioStreamPlayerInternal::process() {
 		// This node is no longer actively playing audio.
 		active.clear();
 		_stop_fading_out(); // The old stream of a crossfade ends with the new one.
+		fade.active = false; // A stream that is shorter than its fade in.
 		_set_process(false);
 		update_playing_state();
 	}
