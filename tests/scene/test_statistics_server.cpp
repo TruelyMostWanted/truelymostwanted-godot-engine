@@ -730,6 +730,29 @@ TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationS
 		application->disconnect("background_entered", on_leaving);
 	}
 
+	SUBCASE("The platform ends picture-in-picture while paused, without a notification") {
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		server->add_value("kills", 1);
+		CHECK(get_saved_kills(path) == -1);
+		application->set_picture_in_picture(false);
+		CHECK(get_saved_kills(path) == 1);
+	}
+
+	SUBCASE("Both leaving signals together save once") {
+		application->connect("focus_exited", on_leaving);
+		application->connect("background_entered", on_leaving);
+		SIGNAL_WATCH(server, "saved");
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		Array one_save;
+		one_save.push_back(Array());
+		SIGNAL_CHECK("saved", one_save);
+		SIGNAL_UNWATCH(server, "saved");
+		CHECK(get_saved_kills(path) == 22);
+		application->disconnect("focus_exited", on_leaving);
+		application->disconnect("background_entered", on_leaving);
+	}
+
 	SUBCASE("A report without a signal") {
 		server->add_value("kills", 1);
 		send_notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);

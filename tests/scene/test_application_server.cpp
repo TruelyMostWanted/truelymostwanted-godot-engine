@@ -249,6 +249,16 @@ TEST_CASE("[SceneTree][ApplicationServer] Windows") {
 		CHECK(game.take() == LEFT);
 	}
 
+	SUBCASE("A pause counts without a window too") {
+		game.root->set_mode(Window::MODE_MINIMIZED);
+		game.server->start();
+		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(game.take() == LEFT);
+		game.frame(true);
+		send(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+		CHECK(game.take() == BACK);
+	}
+
 	SUBCASE("Minimized and paused: back only when both are over") {
 		game.frame(true);
 		send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
@@ -288,6 +298,14 @@ TEST_CASE("[SceneTree][ApplicationServer] Picture-in-picture is not the backgrou
 		game.server->set_picture_in_picture(false);
 		CHECK(game.take() == LEFT);
 	}
+}
+
+TEST_CASE("[SceneTree][ApplicationServer] Picture-in-picture opened while paused ends the background") {
+	Game game;
+	send(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+	CHECK(game.take() == LEFT);
+	send(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);
+	CHECK(game.take() == BACK);
 }
 
 TEST_CASE("[SceneTree][ApplicationServer] A handler reports something itself") {
