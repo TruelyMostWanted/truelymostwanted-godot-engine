@@ -37,11 +37,14 @@
 #include "../binary_record_serializer.h"
 #include "../binary_record_writer.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/object/method_bind.h"
 #include "core/os/os.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -1103,6 +1106,533 @@ TEST_CASE("[BinaryLayout] REQ-21: the inspector shows the order first, the block
 		CHECK((usage & PROPERTY_USAGE_DEFAULT) == PROPERTY_USAGE_DEFAULT);
 		CHECK(bool(usage & PROPERTY_USAGE_READ_ONLY) == (storage_order == BinaryLayout::ORDER_RECORDS));
 	}
+}
+
+// Collects the errors a call prints and keeps the console clean.
+struct ErrorCatcher {
+	ErrorHandlerList handler;
+	PackedStringArray errors;
+	static void catch_message(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		((ErrorCatcher *)p_self)->errors.push_back(String::utf8(p_error));
+	}
+	ErrorCatcher() {
+		handler.errfunc = &ErrorCatcher::catch_message;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCatcher() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+	// The text of the only error since the last call.
+	String take() {
+		const String text = errors.size() == 1 ? errors[0] : vformat("%d errors", errors.size());
+		errors.clear();
+		return text;
+	}
+};
+
+static void _store_file(const String &p_path, const PackedByteArray &p_bytes) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(p_bytes);
+}
+
+// Really every kind, with an object inside.
+static Ref<BinaryLayout> _all_kinds_layout(BinaryLayout::StorageOrder p_order, int p_records_per_block) {
+	const Ref<BinaryLayout> layout = _kinds_layout();
+	layout->add_field("l", BinaryLayout::FIELD_INT16);
+	layout->add_field("m", BinaryLayout::FIELD_INT64);
+	layout->add_field("n", BinaryLayout::FIELD_UINT8);
+	layout->add_field("o", BinaryLayout::FIELD_UINT32);
+	layout->add_field("reward", BinaryLayout::FIELD_OBJECT);
+	layout->add_field("reward.gold", BinaryLayout::FIELD_INT32);
+	layout->add_field("reward.item_name", BinaryLayout::FIELD_TEXT, 6);
+	layout->set_order(p_order);
+	layout->set_records_per_block(p_records_per_block);
+	return layout;
+}
+
+// Every value differs from record to record. Record 1, 4, 7... has no object.
+static Dictionary _all_kinds_record(int p_index) {
+	Dictionary record;
+	record["a"] = -p_index;
+	record["b"] = 65535 - p_index;
+	record["c"] = -2000000000 + p_index;
+	record["d"] = (int64_t(1) << 62) + p_index;
+	record["e"] = p_index + 0.5;
+	record["f"] = p_index + 0.1;
+	record["g"] = p_index % 2 == 0;
+	record["h"] = String::utf8("\xC3\xA4") + String("x").repeat(p_index % 7);
+	record["i"] = Vector2(p_index, 2);
+	record["j"] = Vector3(p_index, 2, 3);
+	record["k"] = Color(0.25, 0.5, 0.75, p_index);
+	record["l"] = -300 - p_index;
+	record["m"] = -(int64_t(1) << 60) - p_index;
+	record["n"] = 200 + p_index;
+	record["o"] = int64_t(4000000000) + p_index;
+	record["reward"] = p_index % 3 != 1;
+	if (p_index % 3 != 1) {
+		record["reward.gold"] = 1000 + p_index;
+		record["reward.item_name"] = "it" + itos(p_index);
+	}
+	return record;
+}
+
+static Array _all_kinds_records(int p_count) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		records.push_back(_all_kinds_record(i));
+	}
+	return records;
+}
+
+TEST_CASE("[BinaryRecord] REQ-3: one field of every kind, all or a part, in both orders") {
+	struct Expected {
+		const char *field;
+		Variant::Type type;
+		Variant absent; // Where the object is missing.
+	};
+	const Expected table[] = {
+		{ "a", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "B", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "c", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "d", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "e", Variant::PACKED_FLOAT64_ARRAY, Variant() },
+		{ "f", Variant::PACKED_FLOAT64_ARRAY, Variant() },
+		{ "g", Variant::PACKED_BYTE_ARRAY, Variant() },
+		{ "h", Variant::PACKED_STRING_ARRAY, Variant() },
+		{ "i", Variant::PACKED_VECTOR2_ARRAY, Variant() },
+		{ "j", Variant::PACKED_VECTOR3_ARRAY, Variant() },
+		{ "k", Variant::PACKED_COLOR_ARRAY, Variant() },
+		{ "l", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "m", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "n", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "o", Variant::PACKED_INT64_ARRAY, Variant() },
+		{ "reward", Variant::PACKED_BYTE_ARRAY, Variant() },
+		{ "reward.gold", Variant::PACKED_INT64_ARRAY, 0 },
+		{ "Reward.ItemName", Variant::PACKED_STRING_ARRAY, "" },
+	};
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		const Ref<BinaryLayout> layout = _all_kinds_layout(order, 4);
+		CHECK(int(std_size(table)) == layout->get_field_count());
+		for (const int total : { 0, 1, 3, 4, 5, 8, 9 }) {
+			const Array records = _all_kinds_records(total);
+			Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(_write_bytes(records, layout), layout);
+			for (const Expected &expected : table) {
+				const String key = layout->get_field_name(layout->find_field(expected.field));
+				for (int first = 0; first <= total; first++) {
+					for (const int64_t count : { int64_t(-1), int64_t(0), int64_t(1), int64_t(3), int64_t(5), INT64_MAX }) {
+						CAPTURE(int(order));
+						CAPTURE(total);
+						CAPTURE(key);
+						CAPTURE(first);
+						CAPTURE(count);
+						const Variant values = reader->read_field_values(expected.field, first, count);
+						REQUIRE(values.get_type() == expected.type);
+						const Array list = values;
+						REQUIRE(list.size() == (count < 0 ? total - first : int(MIN(count, int64_t(total - first)))));
+						bool same = true;
+						for (int i = 0; i < list.size(); i++) {
+							Variant wanted = Dictionary(records[first + i]).get(key, expected.absent);
+							if (wanted.get_type() == Variant::BOOL) {
+								wanted = bool(wanted) ? 1 : 0;
+							}
+							same = same && list[i] == wanted;
+						}
+						CHECK(same);
+					}
+				}
+			}
+			CHECK(reader->get_result()->is_ok());
+		}
+	}
+}
+
+TEST_CASE("[BinaryRecord] REQ-3: reading one field keeps the place of read_record(), also over several pieces of 64 KiB") {
+	const int total = 20003;
+	Array records;
+	PackedStringArray names;
+	for (int i = 0; i < total; i++) {
+		names.push_back("n" + itos(i));
+		records.push_back(_drop(i, names[i], i * 2));
+	}
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		const Ref<BinaryLayout> layout = _drops_layout(order, 20000); // 160000 bytes of names in the first block.
+		const Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(_write_bytes(records, layout), layout);
+		CHECK(reader->seek_record(7) == OK);
+		CHECK(reader->read_record() == records[7]);
+		CHECK(PackedStringArray(reader->read_field_values("ItemName")) == names);
+		CHECK(PackedStringArray(reader->read_field_values("item_name", 9000, 11002)) == names.slice(9000, 20002));
+		CHECK(reader->get_record_index() == 8);
+		CHECK(reader->read_record() == records[8]);
+		CHECK(reader->read_records(3) == records.slice(9, 12));
+	}
+}
+
+TEST_CASE("[BinaryRecord] REQ-3: in field order only the bytes of the field are read") {
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 4096);
+	Array records;
+	for (int i = 0; i < 2000; i++) {
+		records.push_back(_drop(i, "n" + itos(i), i * 2));
+	}
+	const String path = TestUtils::get_temp_path("test_binary_layout_one_field.bin");
+	_store_file(path, _write_bytes(records, layout));
+	Ref<BinaryRecordReader> reader = BinaryRecordReader::open(path, layout);
+	REQUIRE(reader->is_open());
+	{
+		// Only the first field is left: 8000 of 32000 bytes.
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ_WRITE);
+		REQUIRE(file.is_valid());
+		REQUIRE(file->resize(8000) == OK);
+	}
+	const PackedInt64Array ids = reader->read_field_values("id");
+	REQUIRE(ids.size() == 2000);
+	CHECK(ids[1999] == 1999);
+	CHECK(reader->get_result()->is_ok());
+	CHECK(reader->read_field_values("price").get_type() == Variant::NIL);
+	CHECK(reader->get_result()->get_error() == ERR_FILE_CORRUPT);
+	reader.unref();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-3: a wrong field or place prints, returns null and the reader goes on") {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("item_name", BinaryLayout::FIELD_TEXT, 32);
+	layout->add_field("level", BinaryLayout::FIELD_INT32);
+	layout->add_field("price", BinaryLayout::FIELD_INT32);
+	const String path = TestUtils::get_temp_path("test_binary_layout_wrong_field.bin");
+	PackedByteArray bytes;
+	bytes.resize_initialized(3 * 40);
+	_store_file(path, bytes);
+	ErrorCatcher catcher;
+	Ref<BinaryRecordReader> reader = BinaryRecordReader::open(path, layout);
+	CHECK(reader->read_field_values("levels").get_type() == Variant::NIL);
+	// The text of the mockup (#1107).
+	CHECK(catcher.take() == vformat("Reading \"%s\": the layout has no field \"levels\". Its fields are item_name, level, price.", path));
+	CHECK(reader->read_field_values("level", -1).get_type() == Variant::NIL);
+	CHECK(catcher.errors.size() == 1);
+	CHECK(reader->read_field_values("level", 4).get_type() == Variant::NIL);
+	CHECK(catcher.errors.size() == 2);
+	catcher.errors.clear();
+	CHECK(reader->get_result()->is_ok());
+	CHECK(PackedInt64Array(reader->read_field_values("level")).size() == 3);
+	CHECK(catcher.errors.is_empty());
+	reader->close();
+	CHECK(reader->read_field_values("level").get_type() == Variant::NIL);
+	CHECK(catcher.errors.size() == 1);
+	catcher.errors.clear();
+
+	// A block that is too large: only the call of a script prints it, the deserializer has its own text.
+	layout->set_text_size("item_name", 109);
+	layout->set_order(BinaryLayout::ORDER_FIELDS);
+	layout->set_records_per_block(1048576);
+	CHECK_FALSE(BinaryRecordReader::open(path, layout)->is_open());
+	CHECK(catcher.errors.is_empty());
+	MethodBind *open_method = ClassDB::get_method("BinaryRecordReader", "open");
+	REQUIRE(open_method != nullptr);
+	const Variant path_argument = path;
+	const Variant layout_argument = layout;
+	const Variant *arguments[2] = { &path_argument, &layout_argument };
+	Callable::CallError call_error;
+	reader = open_method->call(nullptr, arguments, 2, call_error);
+	REQUIRE(reader.is_valid());
+	CHECK_FALSE(reader->is_open());
+	CHECK(catcher.take() == vformat("Reading \"%s\": a block of 1048576 records takes 117 MiB, at most 64 MiB are allowed. Lower records_per_block of the BinaryLayout.", path));
+	reader.unref();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-15: a broken value in the field returns null with the record, in another field it does not matter") {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("n", BinaryLayout::FIELD_INT8);
+	layout->add_field("flag", BinaryLayout::FIELD_BOOL);
+	layout->add_field("text", BinaryLayout::FIELD_TEXT, 1);
+	layout->set_records_per_block(2);
+	ErrorCatcher catcher;
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		CAPTURE(int(order));
+		layout->set_order(order);
+		// Record 3 has a bad bool, record 4 a text that is no UTF-8.
+		const PackedByteArray bytes = order == BinaryLayout::ORDER_RECORDS
+				? PackedByteArray({ 1, 1, 'a', 2, 0, 'b', 3, 7, 'c', 4, 1, 0xFF })
+				: PackedByteArray({ 1, 2, 1, 0, 'a', 'b', 3, 4, 7, 1, 'c', 0xFF });
+		Ref<BinaryRecordReader> reader = BinaryRecordReader::open_bytes(bytes, layout);
+		CHECK(PackedInt64Array(reader->read_field_values("n")) == PackedInt64Array({ 1, 2, 3, 4 }));
+		CHECK(PackedByteArray(reader->read_field_values("flag", 0, 2)) == PackedByteArray({ 1, 0 }));
+		CHECK(reader->get_result()->is_ok());
+		CHECK(reader->read_field_values("flag").get_type() == Variant::NIL);
+		CHECK(reader->get_result()->get_error() == ERR_INVALID_DATA);
+		CHECK(reader->get_result()->get_error_line() == 3);
+		CHECK(reader->get_result()->get_error_column() == 2);
+		// The reader stands.
+		CHECK(reader->is_eof());
+		CHECK(reader->read_field_values("n").get_type() == Variant::NIL);
+		CHECK(reader->read_record().get_type() == Variant::NIL);
+
+		reader = BinaryRecordReader::open_bytes(bytes, layout);
+		CHECK(reader->read_field_values("text", 1).get_type() == Variant::NIL);
+		CHECK(reader->get_result()->get_error() == ERR_INVALID_DATA);
+		CHECK(reader->get_result()->get_error_line() == 4);
+		CHECK(reader->get_result()->get_error_column() == 3);
+	}
+	CHECK(catcher.errors.is_empty());
+}
+
+TEST_CASE("[BinaryRecord] REQ-27: overwriting the price of Sword changes 4 bytes, at 24 in field order and at 12 in record order") {
+	const String path = TestUtils::get_temp_path("test_binary_layout_price.bin");
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		CAPTURE(int(order));
+		const int place = order == BinaryLayout::ORDER_FIELDS ? 24 : 12;
+		PackedByteArray wanted = order == BinaryLayout::ORDER_FIELDS ? _drops_by_fields() : _drops_by_records();
+		_store_file(path, wanted);
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, _drops_layout(order, 2));
+		REQUIRE(writer->is_open());
+		CHECK(writer->overwrite_value(0, "price", 0x04030201) == OK);
+		CHECK(writer->close() == OK);
+		for (int i = 0; i < 4; i++) {
+			wanted.set(place + i, i + 1);
+		}
+		CHECK(FileAccess::get_file_as_bytes(path) == wanted);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-27: a value of every kind is overwritten, all other bytes stay") {
+	const String path = TestUtils::get_temp_path("test_binary_layout_overwrite.bin");
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		const Ref<BinaryLayout> layout = _all_kinds_layout(order, 4);
+		Array records = _all_kinds_records(6); // The last block has two records.
+		_store_file(path, _write_bytes(records, layout));
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, layout);
+		REQUIRE(writer->is_open());
+		const Dictionary other = _all_kinds_record(20);
+		for (const int index : { 5, 0, 3 }) {
+			for (int i = 0; i < layout->get_field_count(); i++) {
+				const String key = layout->get_field_name(i);
+				if (key == "reward") {
+					continue;
+				}
+				CAPTURE(int(order));
+				CAPTURE(index);
+				CAPTURE(key);
+				const Variant value = key == "h" ? Variant("y") : other[key]; // A shorter text.
+				CHECK(writer->overwrite_value(index, key, value) == OK);
+				Dictionary record = records[index];
+				record[key] = value;
+				CHECK(FileAccess::get_file_as_bytes(path) == _write_bytes(records, layout));
+			}
+		}
+		CHECK(writer->overwrite_value(1, "H", "z") == OK); // A record without the object.
+		CHECK(writer->close() == OK);
+
+		layout->set_truncate(true);
+		writer = BinaryRecordWriter::open_existing(path, layout);
+		CHECK(writer->overwrite_value(4, "h", "much too long") == OK);
+		CHECK(writer->close() == OK);
+		const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(path, layout);
+		CHECK(PackedStringArray(reader->read_field_values("h", 4, 1)) == PackedStringArray({ "much too" }));
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-28: a value that does not fit prints its error, no byte changes and the writer goes on") {
+	struct Refused {
+		int64_t index;
+		const char *field;
+		Variant value;
+		Error error;
+	};
+	const Refused table[] = {
+		{ -1, "a", 1, ERR_PARAMETER_RANGE_ERROR },
+		{ 6, "a", 1, ERR_PARAMETER_RANGE_ERROR },
+		{ 0, "z", 1, ERR_DOES_NOT_EXIST },
+		{ 0, "a", "1", ERR_INVALID_DATA },
+		{ 0, "e", true, ERR_INVALID_DATA },
+		{ 0, "g", 1, ERR_INVALID_DATA },
+		{ 0, "h", 1, ERR_INVALID_DATA },
+		{ 0, "i", Vector3(1, 2, 3), ERR_INVALID_DATA },
+		{ 0, "a", Variant(), ERR_INVALID_DATA },
+		{ 0, "h", Variant(), ERR_INVALID_DATA },
+		{ 0, "n", 300, ERR_INVALID_DATA },
+		{ 0, "n", -1, ERR_INVALID_DATA },
+		{ 0, "h", "123456789", ERR_INVALID_DATA },
+		{ 1, "reward.gold", 1, ERR_INVALID_DATA },
+		{ 0, "reward", true, ERR_INVALID_PARAMETER },
+		{ 0, "reward", Variant(), ERR_INVALID_PARAMETER },
+	};
+	const String path = TestUtils::get_temp_path("test_binary_layout_refused.bin");
+	ErrorCatcher catcher;
+	for (const BinaryLayout::StorageOrder order : { BinaryLayout::ORDER_RECORDS, BinaryLayout::ORDER_FIELDS }) {
+		const Ref<BinaryLayout> layout = _all_kinds_layout(order, 4);
+		Array records = _all_kinds_records(6);
+		_store_file(path, _write_bytes(records, layout));
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, layout);
+		REQUIRE(writer->is_open());
+		int number = 0;
+		for (const Refused &refused : table) {
+			CAPTURE(int(order));
+			CAPTURE(refused.index);
+			CAPTURE(refused.field);
+			CHECK(writer->overwrite_value(refused.index, refused.field, refused.value) == refused.error);
+			CHECK(writer->get_result()->get_error() == refused.error); // The last error.
+			const String printed = catcher.take();
+			CHECK(printed == writer->get_result()->get_error_message());
+			CHECK(printed.begins_with(vformat("Overwriting in \"%s\": ", path)));
+			CHECK(printed.ends_with("Nothing was written."));
+			CHECK(FileAccess::get_file_as_bytes(path) == _write_bytes(records, layout));
+			// The next value works.
+			CHECK(writer->overwrite_value(2, "c", number) == OK);
+			Dictionary record = records[2];
+			record["c"] = number++;
+			CHECK(FileAccess::get_file_as_bytes(path) == _write_bytes(records, layout));
+		}
+		CHECK(writer->write_record(_all_kinds_record(0)) == ERR_UNAVAILABLE);
+		CHECK(writer->write_records(Array()) == ERR_UNAVAILABLE);
+		catcher.errors.clear();
+		CHECK(writer->close() == OK);
+		CHECK(writer->close() == OK);
+		CHECK(writer->overwrite_value(0, "a", 1) == ERR_UNCONFIGURED);
+		catcher.errors.clear();
+		CHECK(FileAccess::get_file_as_bytes(path) == _write_bytes(records, layout));
+	}
+
+	// The text of the mockup (#1107).
+	Ref<BinaryLayout> names;
+	names.instantiate();
+	names->add_field("item_name", BinaryLayout::FIELD_TEXT, 32);
+	PackedByteArray bytes;
+	bytes.resize_initialized(64);
+	_store_file(path, bytes);
+	Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, names);
+	CHECK(writer->overwrite_value(1, "item_name", String("x").repeat(40)) == ERR_INVALID_DATA);
+	CHECK(catcher.take() == vformat("Overwriting in \"%s\": \"item_name\" in record 1: the text has 40 bytes, the field has 32. Nothing was written.", path));
+	writer.unref();
+
+	// An object inside an object: every one of them must be there.
+	Ref<BinaryLayout> nested;
+	nested.instantiate();
+	nested->add_field("reward", BinaryLayout::FIELD_OBJECT);
+	nested->add_field("reward.item", BinaryLayout::FIELD_OBJECT);
+	nested->add_field("reward.item.price", BinaryLayout::FIELD_INT8);
+	bytes = PackedByteArray({ 1, 1, 5, 0, 1, 5, 1, 0, 5, 2, 1, 5 });
+	_store_file(path, bytes);
+	writer = BinaryRecordWriter::open_existing(path, nested);
+	for (int i = 1; i < 4; i++) {
+		CHECK(writer->overwrite_value(i, "reward.item.price", 9) == ERR_INVALID_DATA);
+	}
+	CHECK(FileAccess::get_file_as_bytes(path) == bytes);
+	CHECK(writer->overwrite_value(0, "reward.item.price", 9) == OK);
+	bytes.set(2, 9);
+	CHECK(FileAccess::get_file_as_bytes(path) == bytes);
+	catcher.errors.clear();
+	writer.unref();
+
+	// A writer from open() refuses it and keeps its state.
+	writer = BinaryRecordWriter::open(path, _drops_layout(BinaryLayout::ORDER_RECORDS, 2));
+	CHECK(writer->overwrite_value(0, "price", 1) == ERR_UNAVAILABLE);
+	CHECK(writer->write_records(_drops()) == OK);
+	CHECK(writer->close() == OK);
+	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_records());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-28: a file that cannot be overwritten gives the reason and stays as it is") {
+	const String path = TestUtils::get_temp_path("test_binary_layout_existing.bin");
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	ErrorCatcher catcher;
+	const auto check_refused = [&](const Ref<BinaryLayout> &p_layout, Error p_error) {
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, p_layout);
+		CHECK_FALSE(writer->is_open());
+		CHECK(writer->get_result()->get_error() == p_error);
+		// The guide calls these without is_open().
+		CHECK(writer->overwrite_value(0, "price", 1) == p_error);
+		CHECK(writer->close() == p_error);
+		CHECK(catcher.errors.is_empty());
+		return writer->get_result()->get_error_message();
+	};
+	DirAccess::remove_absolute(path);
+	catcher.errors.clear();
+	check_refused(layout, ERR_FILE_NOT_FOUND);
+	CHECK_FALSE(FileAccess::exists(path));
+
+	PackedByteArray cut = _drops_by_fields();
+	cut.resize(47);
+	_store_file(path, cut);
+	CHECK(check_refused(layout, ERR_FILE_CORRUPT) == "The file has 47 bytes, records of 16 bytes do not fit");
+	CHECK(FileAccess::get_file_as_bytes(path) == cut);
+
+	_store_file(path, _drops_by_fields());
+	Ref<BinaryLayout> empty;
+	empty.instantiate();
+	check_refused(empty, ERR_UNCONFIGURED);
+	check_refused(Ref<BinaryLayout>(), ERR_UNCONFIGURED);
+	Ref<BinaryLayout> large;
+	large.instantiate();
+	large->add_field("text", BinaryLayout::FIELD_TEXT, 128);
+	large->set_order(BinaryLayout::ORDER_FIELDS);
+	large->set_records_per_block(524289); // One record above 64 MiB.
+	check_refused(large, ERR_OUT_OF_MEMORY);
+	// Not every system has this attribute (Linux and the Web do not).
+	if (FileAccess::set_read_only_attribute(path, true) == OK) {
+		check_refused(layout, ERR_FILE_CANT_WRITE);
+		CHECK(FileAccess::set_read_only_attribute(path, false) == OK);
+	}
+	CHECK(FileAccess::get_file_as_bytes(path) == _drops_by_fields());
+	CHECK(BinaryRecordWriter::open_existing(path, layout)->is_open());
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-29: every value is in the file at once, without a temp file and without close()") {
+	const String path = TestUtils::get_temp_path("test_binary_layout_at_once.bin");
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	_store_file(path, _drops_by_fields());
+	PackedByteArray wanted = _drops_by_fields();
+	{
+		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_existing(path, layout);
+		CHECK(writer->overwrite_value(2, "price", 77) == OK);
+		wanted.set(44, 77);
+		CHECK(FileAccess::get_file_as_bytes(path) == wanted);
+		CHECK(writer->overwrite_value(1, "price", 78) == OK);
+		wanted.set(28, 78);
+		CHECK(FileAccess::get_file_as_bytes(path) == wanted);
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	} // Freed without close().
+	CHECK(FileAccess::get_file_as_bytes(path) == wanted);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[BinaryRecord] REQ-28: a file that a background save still writes is busy") {
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String path = "user://test_binary_layout_busy.bin";
+	const String full_path = ProjectSettings::get_singleton()->globalize_path(path);
+	const Ref<BinaryLayout> layout = _drops_layout(BinaryLayout::ORDER_FIELDS, 2);
+	_store_file(path, _drops_by_fields());
+	BinaryRecordWriter::begin_background_save(path);
+	BinaryRecordWriter::begin_background_save(full_path);
+	CHECK(BinaryRecordWriter::open_existing(path, layout)->get_result()->get_error() == ERR_BUSY);
+	CHECK(BinaryRecordWriter::open_existing(full_path, layout)->get_result()->get_error() == ERR_BUSY);
+	BinaryRecordWriter::end_background_save(path);
+	CHECK(BinaryRecordWriter::open_existing(path, layout)->get_result()->get_error() == ERR_BUSY);
+	BinaryRecordWriter::end_background_save(path);
+	CHECK(BinaryRecordWriter::open_existing(path, layout)->is_open());
+
+	// A real save: when it has finished, the file is free.
+	const Ref<LoadRequest> request = BinaryRecordSerializer::request_serialize_to_file(path, _drops(), layout);
+	REQUIRE(request.is_valid());
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (request->get_result().is_null() && OS::get_singleton()->get_ticks_msec() - start < 5000) {
+		MessageQueue::get_singleton()->flush();
+		OS::get_singleton()->delay_usec(1000);
+	}
+	REQUIRE(request->get_result().is_valid());
+	CHECK(request->get_result()->is_ok());
+	CHECK(BinaryRecordWriter::open_existing(path, layout)->is_open());
+	DirAccess::remove_absolute(path);
 }
 
 } //namespace TestBinaryLayout
