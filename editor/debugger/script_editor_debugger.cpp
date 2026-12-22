@@ -1234,6 +1234,8 @@ void ScriptEditorDebugger::_notification(int p_what) {
 				}
 			}
 
+			// Asked before reading: when the connection has ended, all its messages are in the queue.
+			const bool is_active = is_session_active();
 			const uint64_t until = OS::get_singleton()->get_ticks_msec() + 20;
 
 			while (peer.is_valid() && peer->has_message()) {
@@ -1245,11 +1247,11 @@ void ScriptEditorDebugger::_notification(int p_what) {
 
 				_parse_message(arr[0], arr[1], arr[2]);
 
-				if (OS::get_singleton()->get_ticks_msec() > until) {
+				if (is_active && OS::get_singleton()->get_ticks_msec() > until) {
 					break;
 				}
 			}
-			if (!is_session_active()) {
+			if (!is_active || peer.is_null()) {
 				_stop_and_notify();
 				break;
 			};
