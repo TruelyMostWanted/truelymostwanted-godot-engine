@@ -264,6 +264,7 @@ void BaseButton::on_action_event(Ref<InputEvent> p_event) {
 				}
 
 				if (!status.disabled) {
+					_press_begins();
 					status.pressed = !status.pressed;
 
 					_unpress_group();
@@ -277,6 +278,9 @@ void BaseButton::on_action_event(Ref<InputEvent> p_event) {
 			}
 		} else {
 			if ((p_event->is_pressed() && action_mode == ACTION_MODE_BUTTON_PRESS) || (p_event->is_released() && action_mode == ACTION_MODE_BUTTON_RELEASE)) {
+				if (!status.disabled) {
+					_press_begins();
+				}
 				_pressed();
 			}
 		}
@@ -334,6 +338,7 @@ void BaseButton::press() {
 		return;
 	}
 
+	_press_begins();
 	if (toggle_mode) {
 		status.pressed = !status.pressed;
 
@@ -513,6 +518,22 @@ void BaseButton::_shortcut_feedback_timeout() {
 	queue_redraw();
 }
 
+void BaseButton::_start_press_feedback() {
+	if (shortcut_feedback && is_inside_tree()) {
+		if (shortcut_feedback_timer == nullptr) {
+			shortcut_feedback_timer = memnew(Timer);
+			shortcut_feedback_timer->set_one_shot(true);
+			shortcut_feedback_timer->set_ignore_time_scale(true);
+			add_child(shortcut_feedback_timer, false, INTERNAL_MODE_BACK);
+			shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
+			shortcut_feedback_timer->connect("timeout", callable_mp(this, &BaseButton::_shortcut_feedback_timeout));
+		}
+
+		in_shortcut_feedback = true;
+		shortcut_feedback_timer->start();
+	}
+}
+
 void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
@@ -527,19 +548,7 @@ void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 		press();
 		accept_event();
 
-		if (shortcut_feedback && is_inside_tree()) {
-			if (shortcut_feedback_timer == nullptr) {
-				shortcut_feedback_timer = memnew(Timer);
-				shortcut_feedback_timer->set_one_shot(true);
-				shortcut_feedback_timer->set_ignore_time_scale(true);
-				add_child(shortcut_feedback_timer, false, INTERNAL_MODE_BACK);
-				shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
-				shortcut_feedback_timer->connect("timeout", callable_mp(this, &BaseButton::_shortcut_feedback_timeout));
-			}
-
-			in_shortcut_feedback = true;
-			shortcut_feedback_timer->start();
-		}
+		_start_press_feedback();
 	}
 }
 
