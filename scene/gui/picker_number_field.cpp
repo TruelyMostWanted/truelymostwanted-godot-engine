@@ -121,10 +121,11 @@ bool PickerNumberField::_can_step(int p_direction) const {
 
 void PickerNumberField::_step(int p_direction, bool p_repeat, const StringName &p_action) {
 	_submit_typed_number();
-	if (!_can_step(p_direction)) { // The picker may have changed it just now.
+	// The picker may have changed it just now, or a script has removed or hidden the picker.
+	if (!_can_step(p_direction) || !is_visible_in_tree()) {
 		return;
 	}
-	if (p_repeat && is_inside_tree()) {
+	if (p_repeat) {
 		// Before the step: the picker may forbid the next one in the middle of the signal, and that stops the timer.
 		repeat_direction = p_direction;
 		repeat_action = p_action;
@@ -165,6 +166,9 @@ void PickerNumberField::_update_buttons() {
 void PickerNumberField::_arrow_down(int p_direction) {
 	(p_direction > 0 ? up_held : down_held) = true;
 	_submit_typed_number();
+	if (!is_visible_in_tree()) {
+		return; // A script has removed or hidden the picker in the signal.
+	}
 	if (!line_edit->has_focus() && line_edit->get_focus_mode_with_override() == FOCUS_ALL) {
 		// Ends the typing in another field, but starts none here: no caret, no selection, no on-screen keyboard.
 		line_edit->grab_focus(true);
@@ -237,14 +241,14 @@ void PickerNumberField::_key_input(const Ref<InputEvent> &p_event) {
 }
 
 // A stick sends many events while it is held, only the one that pressed the action counts.
-static bool _is_first_press(const Ref<InputEvent> &p_event, const StringName &p_action) {
+static bool _picker_is_first_press(const Ref<InputEvent> &p_event, const StringName &p_action) {
 	return Ref<InputEventJoypadMotion>(p_event).is_null() || Input::get_singleton()->is_action_just_pressed_by_event(p_action, p_event);
 }
 
 void PickerNumberField::_joypad_input(const Ref<InputEvent> &p_event) {
 	if (p_event->is_action_pressed("ui_accept")) {
 		line_edit->accept_event();
-		if (!_is_first_press(p_event, "ui_accept")) {
+		if (!_picker_is_first_press(p_event, "ui_accept")) {
 			return;
 		}
 		if (instant_keys || changing) {
@@ -271,7 +275,7 @@ void PickerNumberField::_joypad_input(const Ref<InputEvent> &p_event) {
 		if (is_up || p_event->is_action_pressed("ui_down", false, true)) {
 			line_edit->accept_event();
 			const StringName action = is_up ? SNAME("ui_up") : SNAME("ui_down");
-			if (_is_first_press(p_event, action)) {
+			if (_picker_is_first_press(p_event, action)) {
 				_step(is_up ? 1 : -1, true, action);
 			}
 		}

@@ -338,6 +338,41 @@ TEST_CASE("[SceneTree][PickerNumberField] Hidden while an arrow is held") {
 	}
 }
 
+static void _remove_box(int64_t p_number, Control *p_box) {
+	p_box->get_parent()->remove_child(p_box);
+}
+static void _hide_box(int64_t p_number, Control *p_box) {
+	p_box->hide();
+}
+
+TEST_CASE("[SceneTree][PickerNumberField] A script removes or hides the picker in the signal of a typed number") {
+	for (const bool remove : { true, false }) {
+		CAPTURE(remove);
+		for (const char *words : { "a 90 a+", "a 90 Up", "b 90 a+" }) { // The last one leaves another field.
+			CAPTURE(words);
+			TestFields fields;
+			ErrorDetector errors;
+			const Callable change = callable_mp_static(remove ? &_remove_box : &_hide_box).bind(fields.box);
+			fields.a.field->connect("number_submitted", change);
+			fields.b.field->connect("number_submitted", change);
+			CHECK(fields.play(words) == (words[0] == 'a' ? "a=90" : "b=90")); // No step after it.
+			CHECK(fields.a.timer->is_stopped());
+			CHECK_FALSE(errors.has_error);
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][PickerNumberField] Removed while the player types") {
+	TestFields fields;
+	Window *root = SceneTree::get_singleton()->get_root();
+	fields.act("a 90");
+	root->remove_child(fields.box);
+	root->add_child(fields.box);
+	CHECK(fields.play("") == "a=90");
+	CHECK_FALSE(fields.a.line_edit->is_editing());
+	CHECK(fields.play("wheel+") == ""); // A list around it scrolls.
+}
+
 TEST_CASE("[SceneTree][PickerNumberField] Steps with keys, arrows, wheel and screen reader") {
 	TestFields fields;
 	const TestField &a = fields.a;
@@ -947,8 +982,9 @@ TEST_CASE("[SceneTree][TimeSpanPicker] REQ-30: German and Arabic") {
 
 	translation_server->set_locale("de");
 	test.update();
-	CHECK(test.get_places() == "0:68 72:68 144:68 216:77 297:72");
-	CHECK(test.picker->get_combined_minimum_size().width == 369);
+	const int seconds_width = MAX(68, int(Math::ceil(_get_text_width(test.get_field(3).unit, "Sekunden")))); // About 77, the font decides.
+	CHECK(test.get_places() == vformat("0:68 72:68 144:68 216:%d %d:72", seconds_width, 220 + seconds_width));
+	CHECK(test.picker->get_combined_minimum_size().width == 292 + seconds_width);
 
 	translation_server->set_locale("ar");
 	test.picker->set_size(Size2(480, 130)); // Wider than the fields: they stay on the left.
@@ -1370,6 +1406,7 @@ struct TestButton {
 		MessageQueue::get_singleton()->flush();
 	}
 	TestField get_field(int p_index) const { return TestField{ Object::cast_to<PickerNumberField>(TestPicker::get_box(button->get_picker())->get_child(p_index + 1)) }; }
+	Button *get_sign() const { return Object::cast_to<Button>(TestPicker::get_box(button->get_picker())->get_child(0)->get_child(1)); }
 	bool is_open() const { return button->get_popup()->is_visible(); }
 	Rect2i get_popup_rect() const { return Rect2i(button->get_popup()->get_position(), button->get_popup()->get_size()); }
 
@@ -1380,13 +1417,15 @@ struct TestButton {
 	}
 	static void _click(const Control *p_control) { _click(p_control->get_screen_position() + p_control->get_size() / 2); }
 
-	// `button` and `outside` click there, `m` focuses a field, `m+` and `m-` click its arrows, `pad0` and `pad1` are A and B
+	// `button`, `outside` and `sign` (the minus button) click there, `m` focuses a field, `m+` and `m-` click its arrows, `pad0` and `pad1` are A and B
 	// of a gamepad, `Enter` and other names of keys. Everything else is typed. Returns the reports.
 	String play(const String &p_words) {
 		for (const String &word : p_words.split(" ", false)) {
 			const int index = String("dhmsx").find_char(word[0]);
 			if (word == "button") {
 				_click(button);
+			} else if (word == "sign") {
+				_click(get_sign());
 			} else if (word == "outside") {
 				_click(Point2(5, 5));
 			} else if (word.begins_with("pad")) {
@@ -1562,6 +1601,54 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Esc and B bring the old dur
 	test.button->set_max_value(TimeSpan(0, 0, 10, 0, 0));
 	CHECK(test.play("Escape") == "closed"); // The old duration is not allowed any more.
 	CHECK(test.button->get_text() == "00:10:00");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: Esc and the next opening take back a minus at zero") {
+	TestButton test;
+	test.button->set_min_value(MINUS_HOURS_2);
+	test.button->set_max_value(HOURS_2);
+	test.button->set_value(TimeSpan());
+	for (const char *close : { "Escape", "pad1", "outside" }) {
+		CAPTURE(close);
+		CHECK(test.play("button sign") == "");
+		CHECK(test.get_sign()->is_pressed());
+		CHECK(test.play(close) == "closed");
+		CHECK(test.play("button") == "");
+		CHECK_FALSE(test.get_sign()->is_pressed());
+		CHECK(test.play("h 1 Enter") == "01:00:00 closed");
+		test.button->set_value(TimeSpan());
+	}
+}
+
+static void _remove_button(const TimeSpan &p_value, TimeSpanPickerButton *p_button) {
+	p_button->get_parent()->remove_child(p_button);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] A script removes the button in value_changed while the popup closes") {
+	TestButton test;
+	const Callable remove = callable_mp_static(&_remove_button).bind(test.button);
+	test.button->connect("value_changed", remove);
+	CHECK(test.play("button m 40 outside") == "00:40:00 closed"); // Closed once.
+	CHECK_FALSE(test.button->is_inside_tree());
+	CHECK_FALSE(test.button->is_pressed());
+	test.button->disconnect("value_changed", remove);
+	test.root->add_child(test.button);
+	test.update();
+	CHECK_FALSE(test.is_open());
+	CHECK(test.play("button m+ Enter") == "00:41:00 closed");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPickerButton] A popup opened by a script outside of the tree") {
+	TestButton test;
+	test.root->remove_child(test.button);
+	ERR_PRINT_OFF; // Window reports the wrong use.
+	test.button->get_popup()->popup();
+	ERR_PRINT_ON;
+	CHECK_FALSE(test.button->is_pressed());
+	test.root->add_child(test.button);
+	test.update();
+	CHECK_FALSE(test.is_open()); // It does not come with the button.
+	CHECK(test.play("button m+ Enter") == "00:26:00 closed");
 }
 
 TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: switched off, hidden or removed") {

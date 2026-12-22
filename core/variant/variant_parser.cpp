@@ -790,7 +790,16 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 				return ERR_PARSE_ERROR;
 			}
 
-			r_value = TimeSpan(int64_t(args[0]), int64_t(args[1]), int64_t(args[2]), int64_t(args[3]), args[4]);
+			// A number too large for an `int64_t` stays out of range for any unit, so the constructor reports it.
+			int64_t units[4] = {};
+			for (int i = 0; i < 4; i++) {
+				if (Math::is_nan(args[i])) {
+					args.write[4] = args[i]; // The constructor reports it too.
+				} else {
+					units[i] = int64_t(CLAMP(args[i], -9.2e18, 9.2e18));
+				}
+			}
+			r_value = TimeSpan(units[0], units[1], units[2], units[3], args[4]);
 		} else if (id == "Transform2D" || id == "Matrix32") { //compatibility
 			Vector<real_t> args;
 			RETURN_IF_ERROR(_parse_construct<real_t>(p_stream, args, r_line, r_err_str));

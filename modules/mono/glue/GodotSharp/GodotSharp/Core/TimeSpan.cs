@@ -874,7 +874,8 @@ namespace Godot
             return Digits(magnitude % Second * 10, 7)[..count];
         }
 
-        // Letters of every language, as in C++. Half of a surrogate pair is none.
+        // Letters of every language. C++ asks for the start of a Unicode identifier instead, which differs only for rare
+        // characters such as U+0E33 and U+2118. Half of a surrogate pair is none.
         private static bool TryGetLetter(string format, int position, out Rune letter)
         {
             letter = default;
