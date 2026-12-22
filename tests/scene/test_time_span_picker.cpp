@@ -439,6 +439,7 @@ struct TestPicker {
 	static inline String reports; // Every emitted duration.
 
 	static void _value_changed(const TimeSpan &p_value) { reports += p_value.to_text() + " "; }
+	static void _accept() { reports += "! "; }
 
 	TestPicker() {
 		reports = String();
@@ -449,7 +450,15 @@ struct TestPicker {
 	~TestPicker() { memdelete(picker); }
 
 	static HBoxContainer *get_box(const TimeSpanPicker *p_picker) { return Object::cast_to<HBoxContainer>(p_picker->get_child(0, true)); }
-	TestField get_field(int p_index) const { return TestField{ Object::cast_to<PickerNumberField>(get_box(picker)->get_child(p_index)) }; }
+	TestField get_field(int p_index) const { return TestField{ Object::cast_to<PickerNumberField>(get_box(picker)->get_child(p_index + 1)) }; }
+	Control *get_sign_box() const { return Object::cast_to<Control>(get_box(picker)->get_child(0)); }
+	Button *get_sign() const { return Object::cast_to<Button>(get_sign_box()->get_child(1)); }
+	Label *get_limit() const { return Object::cast_to<Label>(picker->get_child(1, true)); }
+	// The line below the fields, empty while it is hidden.
+	String get_line() const {
+		CHECK(get_limit()->is_visible() == picker->is_limit_shown());
+		return get_limit()->is_visible() ? get_limit()->get_text() : String();
+	}
 	void update() const {
 		MessageQueue::get_singleton()->flush();
 		SceneTree::get_singleton()->process(0);
@@ -460,6 +469,7 @@ struct TestPicker {
 		picker->set_min_value(p_min);
 		picker->set_max_value(p_max);
 		picker->set_value(p_value);
+		update(); // The minus button may have come or gone.
 	}
 	// One letter per visible field: d, h, m, s and x for the milliseconds.
 	void show_fields(const String &p_letters) const {
@@ -471,13 +481,23 @@ struct TestPicker {
 		update();
 	}
 
-	// `m` focus, `m+` `m-` `m#` click an arrow or the number, `Enter` and other names of keys. Everything else is typed.
-	// Returns the reports.
+	// `m` focus, `m+` `m-` `m#` click an arrow or the number, `sign` clicks the minus button, `pad0` is A of a gamepad,
+	// `Enter` and other names of keys. Everything else is typed. Returns the reports, `!` for the accept callback.
 	String play(const String &p_words) {
 		for (const String &word : p_words.split(" ", false)) {
 			const int index = String("dhmsx").find_char(word[0]);
-			if (index >= 0 && word.length() == 1) {
-				get_field(index).field->focus_number();
+			if (word == "sign") {
+				TestFields::_press(get_sign());
+				TestFields::_release();
+			} else if (word == "pad0") {
+				_SEND_DISPLAYSERVER_EVENT(TestFields::_pad_button(0, true));
+				_SEND_DISPLAYSERVER_EVENT(TestFields::_pad_button(0, false));
+			} else if (index >= 0 && word.length() == 1) {
+				const TestField target = get_field(index);
+				if (target.line_edit->has_focus() && !target.line_edit->is_editing()) {
+					target.line_edit->release_focus(); // Enter ended the typing, only a new focus starts it again.
+				}
+				target.field->focus_number();
 			} else if (index >= 0 && word.length() == 2) {
 				const TestField target = get_field(index);
 				TestFields::_press(word[1] == '+' ? (Control *)target.up : (word[1] == '-' ? (Control *)target.down : target.line_edit));
@@ -971,12 +991,340 @@ TEST_CASE("[SceneTree][TimeSpanPicker] Saved in a scene and duplicated") {
 			CHECK_FALSE(copy->are_days_visible());
 			CHECK(copy->are_hours_visible());
 			CHECK_FALSE(copy->is_editable());
-			CHECK(copy->get_child_count(true) == 1);
-			CHECK(TestPicker::get_box(copy)->get_child_count(true) == 5);
+			CHECK(copy->get_child_count(true) == 2); // `Fields` and `Limit`.
+			CHECK(TestPicker::get_box(copy)->get_child_count(true) == 6); // `Sign` in its column and the fields.
+			CHECK(Object::cast_to<Control>(TestPicker::get_box(copy)->get_child(0))->is_visible() == (row[0] < TimeSpan()));
 			memdelete(copy);
 		}
 		memdelete(picker);
 	}
+}
+
+static const TimeSpan HOUR = TimeSpan(0, 1, 0, 0, 0);
+static const TimeSpan HOURS_2 = TimeSpan(0, 2, 0, 0, 0);
+static const TimeSpan HOURS_5 = TimeSpan(0, 5, 0, 0, 0);
+static const TimeSpan MINUS_HOUR = TimeSpan(0, -1, 0, 0, 0);
+static const TimeSpan MINUS_HOURS_2 = TimeSpan(0, -2, 0, 0, 0);
+static const TimeSpan MINUS_HOURS_5 = TimeSpan(0, -5, 0, 0, 0);
+
+TEST_CASE("[SceneTree][TimeSpanPicker] Sizes of the minus button and the limit line as in the mockup") {
+	TestPicker test;
+	const Button *sign = test.get_sign();
+	const Label *limit = test.get_limit();
+	CHECK(sign->get_name() == StringName("Sign"));
+	CHECK(limit->get_name() == StringName("Limit"));
+
+	test.set_limits(TimeSpan(), HOURS_2, MINUTES_25);
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 157));
+	CHECK(limit->get_position() == Point2(0, 134));
+	CHECK(limit->get_size().height == 23);
+	CHECK(limit->get_horizontal_alignment() == HORIZONTAL_ALIGNMENT_LEFT);
+	CHECK(test.get_places() == "0:68 72:68 144:68 216:68 288:68");
+
+	test.set_limits(MINUS_HOURS_2, HOURS_2, MINUS_HOURS_2);
+	CHECK(test.picker->get_combined_minimum_size() == Size2(392, 130));
+	CHECK(sign->get_global_rect() == Rect2(test.picker->get_global_position() + Point2(0, 36), Size2(32, 31)));
+	CHECK(test.get_places() == "36:68 108:68 180:68 252:68 324:68");
+	test.picker->add_theme_constant_override("buttons_height", 44);
+	test.update();
+	CHECK(test.picker->get_combined_minimum_size() == Size2(392, 154));
+	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 48);
+	test.picker->add_theme_constant_override("buttons_height", -1); // The arrows are 16 high, as their icon needs.
+	test.update();
+	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 20);
+	CHECK(sign->get_global_position().y == test.get_field(0).value->get_global_position().y);
+	test.picker->remove_theme_constant_override("buttons_height");
+	test.picker->set_min_value(TimeSpan());
+	test.update();
+	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 130));
+	CHECK(test.get_places() == "0:68 72:68 144:68 216:68 288:68");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: the minus button is there only with a shortest duration below zero") {
+	TestPicker test;
+	const Button *sign = test.get_sign();
+	CHECK_FALSE(sign->is_visible_in_tree());
+	test.set_limits(MINUS_HOURS_2, HOURS_2, TimeSpan());
+	CHECK(sign->is_visible_in_tree());
+	CHECK(sign->get_text() == String::utf8("\xE2\x88\x92"));
+	CHECK(sign->get_tooltip_text() == "Make the duration negative");
+	CHECK(sign->get_accessibility_name() == "Make the duration negative");
+	CHECK_FALSE(sign->is_disabled());
+	CHECK_FALSE(sign->is_pressed());
+	CHECK(sign->get_focus_mode() == Control::FOCUS_ALL);
+	test.picker->focus_first_field(); // Never the button.
+	CHECK(test.get_field(0).line_edit->has_focus());
+
+	test.picker->set_editable(false);
+	CHECK(sign->is_disabled());
+	CHECK(sign->get_focus_mode() == Control::FOCUS_NONE);
+	CHECK(test.play("sign") == "");
+	CHECK_FALSE(sign->is_pressed());
+	test.picker->set_editable(true);
+	CHECK_FALSE(sign->is_disabled());
+	CHECK(sign->get_focus_mode() == Control::FOCUS_ALL);
+	test.show_fields("");
+	CHECK_FALSE(sign->is_visible_in_tree());
+	test.show_fields("dhmsx");
+	CHECK(sign->is_visible_in_tree());
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: every number is negative if the longest duration is not above zero") {
+	TestPicker test;
+	const Button *sign = test.get_sign();
+	test.set_limits(MINUS_HOURS_2, TimeSpan(), TimeSpan());
+	CHECK(sign->is_visible_in_tree());
+	CHECK(sign->is_disabled());
+	CHECK(sign->is_pressed());
+	CHECK(sign->get_focus_mode() == Control::FOCUS_NONE);
+	CHECK(test.get_arrows() == ".xxxx .....");
+	CHECK(test.play("sign") == "");
+	CHECK(sign->is_pressed());
+	CHECK(test.play("m 1 Enter") == "-00:01:00");
+	CHECK(test.play("m-") == "00:00:00");
+	CHECK(test.play("m+") == "-00:01:00");
+
+	test.set_limits(MINUS_HOURS_2, MINUS_HOUR, MINUS_HOUR);
+	CHECK(sign->is_disabled());
+	CHECK(sign->is_pressed());
+	CHECK(test.get_arrows() == ".xxxx .....");
+	CHECK(test.play("m 1 Enter") == "-01:01:00");
+	CHECK(test.play("h 0 Enter") == "-01:00:00");
+	CHECK(test.get_line() == "Longest: -01:00:00");
+
+	test.set_limits(TimeSpan(), TimeSpan(), TimeSpan());
+	CHECK(test.picker->get_max_value() == TimeSpan());
+	CHECK_FALSE(sign->is_visible_in_tree());
+	CHECK(test.play("m 2 Enter") == "");
+	CHECK(test.get_line() == "Longest: 00:00:00");
+}
+
+static void _write_back(const TimeSpan &p_value, TimeSpanPicker *p_picker) {
+	p_picker->set_value(p_value);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: at zero the button remembers the minus") {
+	TestPicker test;
+	const Button *sign = test.get_sign();
+	test.set_limits(MINUS_HOURS_5, HOURS_5, TimeSpan());
+	CHECK(test.play("sign") == "");
+	CHECK(sign->is_pressed());
+	CHECK(test.get_line() == "");
+	CHECK(test.get_text() == "00:00:00");
+	CHECK(test.play("h 2 Enter") == "-02:00:00");
+	test.picker->set_value(TimeSpan());
+	CHECK_FALSE(sign->is_pressed());
+	CHECK(test.play("sign h+") == "-01:00:00");
+	test.picker->set_value(TimeSpan());
+	CHECK(test.play("sign sign h+") == "01:00:00");
+	CHECK_FALSE(sign->is_pressed());
+
+	// The player ends at zero, also if a script writes the value back.
+	const Callable write_back = callable_mp_static(&_write_back).bind(test.picker);
+	for (int i = 0; i < 2; i++) {
+		CAPTURE(i);
+		test.picker->set_value(MINUS_HOURS_2);
+		CHECK(sign->is_pressed());
+		CHECK(test.play("h 0 Enter m 30 Enter") == "00:00:00 -00:30:00");
+		if (i == 0) {
+			test.picker->connect("value_changed", write_back);
+		}
+	}
+	test.picker->disconnect("value_changed", write_back);
+
+	test.picker->set_value(TimeSpan());
+	CHECK(test.play("sign") == "");
+	test.picker->set_value(TimeSpan()); // The same value changes nothing.
+	CHECK(sign->is_pressed());
+	test.picker->set_value(HOUR);
+	CHECK_FALSE(sign->is_pressed());
+	CHECK(test.play("sign") == "-01:00:00");
+	CHECK(test.play("sign") == "01:00:00");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: arrows change the number the player sees") {
+	TestPicker test;
+	const TimeSpan hours_12 = TimeSpan(0, 12, 0, 0, 0);
+	test.set_limits(TimeSpan(0, -12, 0, 0, 0), hours_12, MINUS_HOURS_2);
+	CHECK(test.get_numbers() == "0 2 0 0 0"); // As in the mockup.
+	CHECK(test.get_arrows() == ".xxxx .xxxx");
+	CHECK(test.get_sign()->is_pressed());
+	CHECK(test.play("h+") == "-03:00:00");
+	test.picker->set_value(MINUS_HOURS_2);
+	CHECK(test.play("h-") == "-01:00:00");
+	CHECK(test.play("h-") == "00:00:00");
+	CHECK(test.get_arrows() == ".xxxx ....."); // Never crosses zero.
+	CHECK(test.play("h+") == "-01:00:00");
+
+	// At zero, up counts towards the limit of the sign.
+	test.set_limits(MINUS_HOUR, HOURS_2, TimeSpan());
+	CHECK(test.play("h+") == "01:00:00");
+	CHECK(test.get_arrows() == ".xxxx .xxxx");
+	test.picker->set_value(TimeSpan());
+	CHECK(test.play("sign") == "");
+	CHECK(test.get_arrows() == ".xxxx .....");
+	CHECK(test.play("h+") == "-01:00:00");
+	CHECK(test.get_arrows() == "..... .xxxx");
+	test.set_limits(MINUS_HOUR, TimeSpan(2, 0, 0, 0, 0), TimeSpan());
+	CHECK(test.get_arrows() == "xxxxx .....");
+	CHECK(test.play("sign") == "");
+	CHECK(test.get_arrows() == ".xxxx .....");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: a switch of the sign beyond a limit") {
+	TestPicker test;
+	ErrorDetector errors;
+	test.set_limits(MINUS_HOUR, HOURS_2, HOURS_2);
+	CHECK(test.play("sign") == "-01:00:00");
+	CHECK(test.get_line() == "Shortest: -01:00:00");
+	CHECK(test.play("sign") == "01:00:00"); // Within the limits again.
+	CHECK(test.get_line() == "");
+	test.set_limits(MINUS_HOURS_2, HOUR, MINUS_HOURS_2);
+	CHECK(test.play("sign") == "01:00:00");
+	CHECK(test.get_line() == "Longest: 01:00:00");
+
+	const TimeSpan shortest = TimeSpan::from_microseconds(INT64_MIN);
+	test.set_limits(shortest, TimeSpan::from_microseconds(INT64_MAX), shortest);
+	CHECK(test.play("sign") == "106751991.04:00:54.775807");
+	CHECK(test.picker->get_value().total_microseconds == INT64_MAX);
+	CHECK(test.get_line() == "Longest: 106751991.04:00:54.775807");
+
+	test.set_limits(MINUS_HOURS_5, HOURS_5, HOUR);
+	CHECK(test.play("h 3 sign") == "03:00:00 -03:00:00"); // The half typed number counts first.
+	test.picker->set_value(TimeSpan::from_microseconds(2400));
+	CHECK(test.play("sign") == "-00:00:00.002400"); // Keeps the rest that no field shows.
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-22: the line names the limit until the next change") {
+	TestPicker test;
+	ErrorDetector errors;
+	const String longest = "Longest: 02:00:00";
+	test.set_limits(TimeSpan(), HOURS_2, MINUTES_25);
+	CHECK(test.get_line() == "");
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.get_line() == longest);
+	CHECK(test.play("m abc Tab m Enter") == ""); // No change.
+	CHECK(test.get_line() == longest);
+	CHECK(test.play("h-") == "01:00:00");
+	CHECK(test.get_line() == "");
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.get_line() == longest);
+	CHECK(test.play("h 1 Enter") == "01:00:00");
+	CHECK(test.get_line() == "");
+	test.picker->set_value(TimeSpan(0, 3, 0, 0, 0)); // A script jumps without the line.
+	CHECK(test.get_text() == "02:00:00");
+	CHECK(test.get_line() == "");
+	CHECK(test.play("m 180 Enter") == ""); // Already at the limit: no signal, but the line.
+	CHECK(test.get_line() == longest);
+
+	test.picker->set_value(HOURS_2); // The same values change nothing.
+	test.picker->set_min_value(TimeSpan());
+	test.picker->set_max_value(HOURS_2);
+	CHECK(test.get_line() == longest);
+	test.picker->set_value(MINUTES_25);
+	CHECK(test.get_line() == "");
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	test.picker->set_max_value(HOURS_5);
+	CHECK(test.get_line() == "");
+	CHECK(test.play("d " + String("9").repeat(18) + " Enter") == "05:00:00");
+	CHECK(test.get_line() == "Longest: 05:00:00");
+	test.picker->set_min_value(HOUR);
+	CHECK(test.get_line() == "");
+
+	test.set_limits(TimeSpan(0, 0, 1, 0, 0), TimeSpan(999, 23, 59, 59, 999), MINUTES_25);
+	CHECK(test.play("m 0 Enter") == "00:01:00");
+	CHECK(test.get_line() == "Shortest: 00:01:00");
+	test.set_limits(MINUS_HOURS_2, HOURS_2, MINUS_HOUR);
+	CHECK(test.play("h 3 Enter") == "-02:00:00");
+	CHECK(test.get_line() == "Shortest: -02:00:00");
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-22: no old line when the picker opens again") {
+	TestPicker test;
+	test.set_limits(TimeSpan(), HOURS_2, MINUTES_25);
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.picker->is_limit_shown());
+	test.picker->hide();
+	CHECK_FALSE(test.picker->is_limit_shown());
+	test.picker->show();
+	test.update();
+	CHECK(test.get_line() == "");
+
+	CHECK(test.play("m 180") == ""); // Hidden with a half typed number.
+	test.picker->hide();
+	test.update();
+	CHECK_FALSE(test.picker->is_limit_shown());
+	test.picker->show();
+	test.update();
+	CHECK(test.get_line() == "");
+
+	CHECK(test.play("m 180 Enter") == "");
+	CHECK(test.picker->is_limit_shown());
+	Node *parent = test.picker->get_parent();
+	parent->remove_child(test.picker);
+	CHECK_FALSE(test.picker->is_limit_shown());
+	parent->add_child(test.picker);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] REQ-22: the line in another language") {
+	TestPicker test;
+	TranslationServer *translation_server = TranslationServer::get_singleton();
+	const String old_locale = translation_server->get_locale();
+	Ref<Translation> german;
+	german.instantiate();
+	german->set_locale("de");
+	german->add_message("Longest: %s", "Maximal: %s");
+	german->add_message("Shortest: %s", "Minimal: %s");
+	translation_server->add_translation(german);
+
+	test.set_limits(TimeSpan(0, 0, 1, 0, 0), HOURS_2, MINUTES_25);
+	CHECK(test.play("m 180 Enter") == "02:00:00");
+	CHECK(test.get_line() == "Longest: 02:00:00");
+	translation_server->set_locale("de"); // While it is shown.
+	test.update();
+	CHECK(test.get_line() == "Maximal: 02:00:00");
+	CHECK(test.play("h 0 Enter") == "00:01:00");
+	CHECK(test.get_line() == "Minimal: 00:01:00");
+
+	translation_server->set_locale(old_locale);
+	translation_server->remove_translation(german);
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] Enter calls the accept callback, but not right after a jump") {
+	TestPicker test;
+	InputMap::get_singleton()->action_add_event("ui_accept", TestFields::_pad_button(0, false)); // By default only keys.
+	test.set_limits(TimeSpan(), HOURS_2, MINUTES_25);
+	CHECK(test.play("m 180 Enter") == "02:00:00"); // Without a callback nothing happens.
+	test.picker->set_accept_callback(callable_mp_static(&TestPicker::_accept));
+
+	test.picker->set_value(MINUTES_25);
+	CHECK(test.play("m 180 Enter") == "02:00:00"); // As in a page: the first Enter also ends the typing,
+	CHECK(test.play("Enter") == ""); // the second one starts it again.
+	CHECK(test.play("Enter") == "!");
+
+	test.picker->set_instant_keys(true); // As in a popup.
+	test.picker->set_value(MINUTES_25);
+	CHECK(test.play("s m 30 Enter") == "00:30:00 !");
+	for (const char *accept : { "Enter", "pad0" }) {
+		CAPTURE(accept);
+		test.picker->set_value(MINUTES_25);
+		CHECK(test.play(vformat("s m 180 %s", accept)) == "02:00:00");
+		CHECK(test.picker->is_limit_shown());
+		CHECK(test.play(accept) == "!");
+		CHECK(test.play(vformat("s m 180 Tab %s", accept)) == ""); // Also in the next field.
+		CHECK(test.play(accept) == "!");
+	}
+	CHECK(test.play("s m 180 Enter") == "");
+	test.picker->set_value(MINUTES_25); // Hides the line, so there is nothing to read.
+	CHECK(test.play("Enter") == "!");
+
+	test.set_limits(MINUS_HOURS_2, HOURS_2, HOUR); // On the button Enter only switches the sign.
+	test.get_sign()->grab_focus();
+	CHECK(test.play("Enter") == "-01:00:00");
+	CHECK(test.play("pad0") == "01:00:00");
 }
 
 } // namespace TestTimeSpanPicker

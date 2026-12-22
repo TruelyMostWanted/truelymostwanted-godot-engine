@@ -420,6 +420,10 @@ void PickerNumberField::set_buttons_height(int p_height) {
 	down->set_custom_minimum_size(minimum_size);
 }
 
+float PickerNumberField::get_buttons_height() const {
+	return up->get_combined_minimum_size().height;
+}
+
 void PickerNumberField::set_instant_keys(bool p_enabled) {
 	instant_keys = p_enabled;
 }
