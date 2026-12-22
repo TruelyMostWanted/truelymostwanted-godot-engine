@@ -261,6 +261,48 @@ struct UserDirFixture {
 	}
 };
 
+// The folder found in the arguments, or "none" without the parameter.
+static String find_user_dir(const List<String> &p_args) {
+	String path = "old";
+	return OS::find_user_dir(p_args.front(), path) ? path : String("none");
+}
+
+TEST_CASE("[OS] User dir: the last folder before the arguments of the game counts") {
+	CHECK(find_user_dir({}) == "none");
+	CHECK(find_user_dir({ "--quiet" }) == "none");
+	CHECK(find_user_dir({ "--quiet", "--user-dir", "a", "--headless" }) == "a");
+	CHECK(find_user_dir({ "--user-dir", "a", "--user-dir", "b" }) == "b");
+	CHECK(find_user_dir({ "--", "--user-dir", "a" }) == "none");
+	CHECK(find_user_dir({ "++", "--user-dir", "a" }) == "none");
+	CHECK(find_user_dir({ "--user-dir", "a", "--", "--user-dir", "b" }) == "a");
+}
+
+TEST_CASE("[OS] User dir: a missing folder in the arguments gives an empty path") {
+	CHECK(find_user_dir({ "--user-dir" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "\"\"" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "--quiet" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "++" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "a", "--user-dir" }).is_empty());
+	CHECK_MESSAGE(find_user_dir({ "--user-dir", "--user-dir", "a" }).is_empty(), "The game stops at the first one.");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: quotes around the folder are removed") {
+	CHECK(find_user_dir({ "--user-dir", "my%20run" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "\"my%20run\"" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "'my run'" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "it's" }) == "it's");
+	CHECK(find_user_dir({ "--user-dir", "'" }) == "'");
+#ifdef WINDOWS_ENABLED
+	CHECK(find_user_dir({ "--user-dir", "C:/\"my run\"/a" }) == "C:/my run/a");
+#endif
+
+	const String folder = temp.path_join("run 1");
+	CHECK(OS::check_user_dir(find_user_dir({ "--user-dir", "\"" + folder + "\"" }), "base", full_path, error) == OK);
+	CHECK(full_path == folder);
+	CHECK(DirAccess::dir_exists_absolute(folder));
+}
+
 TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a missing folder is created with the folders above it") {
 	const String folder = temp.path_join("a/b");
 	CHECK(OS::check_user_dir(folder, String(), full_path, error) == OK);
@@ -295,6 +337,39 @@ TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder below a file cannot b
 	ERR_PRINT_ON;
 	CHECK(full_path.is_empty());
 	CHECK(error == "Can't use " + folder + " as the user:// folder: it cannot be created.");
+}
+
+#ifdef WINDOWS_ENABLED
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder below a protected one cannot be created") {
+	// Closed for administrators too.
+	const String parent = OS::get_singleton()->get_environment("SystemDrive") + "/System Volume Information";
+	if (!DirAccess::dir_exists_absolute(parent)) {
+		MESSAGE("Skipped, this system has no protected folder.");
+		return;
+	}
+	const String folder = parent.path_join("user_dir_test");
+	ERR_PRINT_OFF;
+	const Error err = OS::check_user_dir(folder, String(), full_path, error);
+	ERR_PRINT_ON;
+	if (err == OK) {
+		DirAccess::remove_absolute(folder);
+	}
+	CHECK(err == ERR_CANT_CREATE);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + folder + " as the user:// folder: it cannot be created.");
+}
+#endif // WINDOWS_ENABLED
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder without write access is refused") {
+	// A folder with the name of the small test file blocks it on every system, also for administrators.
+	const String blocker = temp.path_join(vformat(".user_dir_check_%d", OS::get_singleton()->get_process_id()));
+	REQUIRE(DirAccess::make_dir_recursive_absolute(blocker) == OK);
+	ERR_PRINT_OFF;
+	CHECK(OS::check_user_dir(temp, String(), full_path, error) == ERR_FILE_NO_PERMISSION);
+	ERR_PRINT_ON;
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + temp + " as the user:// folder: no write access.");
+	CHECK(DirAccess::dir_exists_absolute(blocker));
 }
 
 TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a path with a prefix is refused") {

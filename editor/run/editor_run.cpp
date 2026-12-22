@@ -43,27 +43,7 @@
 // Checks the `user://` folder in the arguments of one game, as the game itself will do at its start.
 static bool _check_user_dir(const List<String> &p_args, const String &p_project_dir, String &r_error) {
 	String user_dir;
-	bool has_user_dir = false;
-	for (const List<String>::Element *E = p_args.front(); E; E = E->next()) {
-		if (E->get() == "--" || E->get() == "++") {
-			break; // The rest belongs to the game.
-		}
-		if (E->get() != "--user-dir") {
-			continue;
-		}
-
-		has_user_dir = true;
-		user_dir = E->next() ? E->next()->get().strip_edges().replace("%20", " ") : String();
-#ifdef WINDOWS_ENABLED
-		user_dir = user_dir.remove_char('"'); // Windows drops the quotes at the start of the game.
-#endif
-		if (user_dir.is_empty() || user_dir.begins_with("-") || user_dir == "++") {
-			user_dir = String();
-			break; // The game stops here, even if a folder follows later.
-		}
-		E = E->next();
-	}
-	if (!has_user_dir) {
+	if (!OS::find_user_dir(p_args.front(), user_dir)) {
 		return true;
 	}
 
