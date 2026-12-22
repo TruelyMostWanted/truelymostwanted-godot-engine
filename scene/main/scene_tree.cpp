@@ -929,7 +929,8 @@ void SceneTree::_main_window_focus_in() {
 }
 
 void SceneTree::_canvas_focus_in() {
-	if (!_quit && ApplicationServer::get_singleton()) {
+	// The root also gets the focus when an embedded window closes, while the canvas may still be without it.
+	if (!_quit && ApplicationServer::get_singleton() && DisplayServer::get_singleton()->window_is_focused()) {
 		ApplicationServer::get_singleton()->set_focus_reported(true);
 	}
 }
@@ -945,8 +946,7 @@ void SceneTree::_canvas_focus_out() {
 
 void SceneTree::_check_canvas_focus() {
 	// The focus may be back already.
-	const bool lost = root && !root->get_focused_subwindow() && Window::get_focused_window() != root;
-	if (lost && !_quit && ApplicationServer::get_singleton()) {
+	if (!_quit && ApplicationServer::get_singleton() && !DisplayServer::get_singleton()->window_is_focused()) {
 		ApplicationServer::get_singleton()->set_focus_reported(false);
 	}
 }
