@@ -208,6 +208,12 @@ TEST_CASE("[AnimatedImage][GIF] Number of plays") {
 	CHECK(GIFResult(gif_join({ gif_header(1, 1), gif_loop(0), image, gif_end() })).loop_count == 0);
 	CHECK(GIFResult(gif_join({ gif_header(1, 1), gif_loop(1), image, gif_end() })).loop_count == 2);
 	CHECK(GIFResult(gif_join({ gif_header(1, 1), gif_loop(65535), image, gif_end() })).loop_count == 65536);
+
+	const PackedByteArray other_loop = {
+		0x21, 0xFF, 11, 'A', 'N', 'I', 'M', 'E', 'X', 'T', 'S', '1', '.', '0',
+		3, 1, 4, 0, 0
+	};
+	CHECK(GIFResult(gif_join({ gif_header(1, 1), other_loop, image, gif_end() })).loop_count == 5);
 }
 
 TEST_CASE("[AnimatedImage][GIF] What happens to a frame before the next one") {
@@ -222,15 +228,18 @@ TEST_CASE("[AnimatedImage][GIF] What happens to a frame before the next one") {
 			image,
 			gif_control(10, 3),
 			image,
+			gif_control(10, 4), // Some programs write 4 instead of 3.
+			image,
 			image, // The values of the frame before do not stay.
 			gif_end(),
 	}));
-	REQUIRE(result.frames.size() == 5);
+	REQUIRE(result.frames.size() == 6);
 	CHECK(int(result.frames[0].disposal) == int(AnimatedImageFrame::DISPOSAL_KEEP));
 	CHECK(int(result.frames[1].disposal) == int(AnimatedImageFrame::DISPOSAL_KEEP));
 	CHECK(int(result.frames[2].disposal) == int(AnimatedImageFrame::DISPOSAL_CLEAR));
 	CHECK(int(result.frames[3].disposal) == int(AnimatedImageFrame::DISPOSAL_RESTORE));
-	CHECK(int(result.frames[4].disposal) == int(AnimatedImageFrame::DISPOSAL_KEEP));
+	CHECK(int(result.frames[4].disposal) == int(AnimatedImageFrame::DISPOSAL_RESTORE));
+	CHECK(int(result.frames[5].disposal) == int(AnimatedImageFrame::DISPOSAL_KEEP));
 }
 
 TEST_CASE("[AnimatedImage][GIF] REQ-5: Pixels of a frame") {
@@ -249,6 +258,13 @@ TEST_CASE("[AnimatedImage][GIF] REQ-5: Pixels of a frame") {
 
 	SUBCASE("Transparent color") {
 		gif_check_pixels(gif_join({ gif_header(3, 1), gif_control(10, 0, 1), gif_image(Rect2i(0, 0, 3, 1), { 0, 1, 2 }), gif_end() }), 0, { RED, TRANSPARENT_PIXEL, BLUE });
+	}
+
+	SUBCASE("A comment between the control block and the picture") {
+		const PackedByteArray comment = { 0x21, 0xFE, 2, 'H', 'i', 0 };
+		const PackedByteArray data = gif_join({ gif_header(2, 1), gif_control(20, 0, 1), comment, gif_image(Rect2i(0, 0, 2, 1), { 0, 1 }), gif_end() });
+		gif_check_pixels(data, 0, { RED, TRANSPARENT_PIXEL });
+		CHECK(GIFResult(data).frames[0].duration == doctest::Approx(0.2f));
 	}
 
 	SUBCASE("Colors per frame") {
@@ -425,6 +441,7 @@ TEST_CASE("[AnimatedImage][GIF] REQ-19: Giant pictures are refused") {
 		const GIFResult result(gif_join({ gif_header(1, 1), giant_image, gif_end() }));
 		CHECK(result.error == ERR_OUT_OF_MEMORY);
 		CHECK(result.frames.is_empty());
+		CHECK(result.size == Vector2i(30000, 30000));
 	}
 
 	SUBCASE("A later frame") {
