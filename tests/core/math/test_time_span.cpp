@@ -550,14 +550,20 @@ TEST_CASE("[TimeSpan] Variant: REQ-7: methods") {
 			CHECK(span.call(method, 2) == Variant());
 			CHECK(span == Variant(span_of(90 * MINUTE + (add ? 2 : -2) * unit.microseconds)));
 			CHECK_FALSE(Variant::is_builtin_method_const(Variant::TIME_SPAN, method));
+#ifdef DEBUG_ENABLED // Else every name is `arg1`.
 			CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, method, 0) == unit.unit);
+#endif // DEBUG_ENABLED
 		}
 		const String create = String("from_") + unit.unit;
 		CHECK(Variant::is_builtin_method_static(Variant::TIME_SPAN, create));
+#ifdef DEBUG_ENABLED
 		CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, create, 0) == unit.unit);
+#endif // DEBUG_ENABLED
 	}
+#ifdef DEBUG_ENABLED
 	CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, "from_text", 0) == "text");
 	CHECK(Variant::get_builtin_method_argument_name(Variant::TIME_SPAN, "format", 0) == "format");
+#endif // DEBUG_ENABLED
 	CHECK(Variant::get_builtin_method_count(Variant::TIME_SPAN) == 21);
 }
 
@@ -649,6 +655,17 @@ TEST_CASE("[TimeSpan] REQ-9: text of .tscn, .tres and var_to_str()") {
 	ERR_PRINT_OFF;
 	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(0, 4, 0, 0)") == Variant());
 	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(\"04:00:00\")") == Variant());
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[TimeSpan] A number too large in a .tscn stays at the largest or smallest value") {
+	ERR_PRINT_OFF;
+	for (const char *text : { "TimeSpan(1e300, 0, 0, 0, 0)", "TimeSpan(0, 1e30, 0, 0, 0)", "TimeSpan(0, 0, inf, 0, 0)", "TimeSpan(0, 0, 0, 1e19, 0)", "TimeSpan(0, 0, 0, 0, 1e300)" }) {
+		CAPTURE(text);
+		CHECK(VariantUtilityFunctions::str_to_var(text) == Variant(span_of(INT64_MAX)));
+		CHECK(VariantUtilityFunctions::str_to_var(String(text).replace("1e", "-1e").replace("inf", "inf_neg")) == Variant(span_of(INT64_MIN)));
+	}
+	CHECK(VariantUtilityFunctions::str_to_var("TimeSpan(nan, 4, 0, 0, 0)") == Variant(TimeSpan()));
 	ERR_PRINT_ON;
 }
 
@@ -864,6 +881,8 @@ TEST_CASE("[TimeSpan] REQ-15: a huge typed number stays at the largest or smalle
 	ERR_PRINT_OFF;
 	CHECK(type_part(TimeSpan(), "days=1000000000000000000000.0").total_microseconds == INT64_MAX);
 	CHECK(type_part(TimeSpan(), "days=-1000000000000000000000.0").total_microseconds == INT64_MIN);
+	CHECK(type_part(TimeSpan(0, -2, 0, 0, 0), "days=1000000000000000000000.0").total_microseconds == INT64_MAX);
+	CHECK(type_part(TimeSpan(0, 2, 0, 0, 0), "days=-1000000000000000000000.0").total_microseconds == INT64_MIN);
 	ERR_PRINT_ON;
 }
 #endif // DEBUG_ENABLED

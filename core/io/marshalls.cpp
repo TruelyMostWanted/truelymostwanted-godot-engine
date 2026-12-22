@@ -92,12 +92,12 @@ enum ContainerTypeKind {
 // `TimeSpan` has a fixed number in saved data. `Variant::TIME_SPAN` itself moves up when Godot adds a type.
 static constexpr uint32_t STORED_TYPE_TIME_SPAN = 128;
 
-static uint32_t _type_to_stored(Variant::Type p_type) {
+static uint32_t _marshalls_type_to_stored(Variant::Type p_type) {
 	return p_type == Variant::TIME_SPAN ? STORED_TYPE_TIME_SPAN : uint32_t(p_type);
 }
 
 // Returns `VARIANT_MAX` for an unknown number.
-static Variant::Type _stored_to_type(uint32_t p_stored) {
+static Variant::Type _marshalls_stored_to_type(uint32_t p_stored) {
 	if (p_stored == STORED_TYPE_TIME_SPAN) {
 		return Variant::TIME_SPAN;
 	}
@@ -147,7 +147,7 @@ static Error _decode_container_type(const uint8_t *&p_buffer, int &r_left, int *
 		case CONTAINER_TYPE_KIND_BUILTIN: {
 			ERR_FAIL_COND_V(r_left < 4, ERR_INVALID_DATA);
 
-			const Variant::Type type = _stored_to_type(decode_uint32(p_buffer));
+			const Variant::Type type = _marshalls_stored_to_type(decode_uint32(p_buffer));
 			p_buffer += 4;
 			r_left -= 4;
 			if (r_len) {
@@ -201,7 +201,7 @@ Error decode_variant(Variant &r_variant, const uint8_t *p_buffer, int p_len, int
 
 	uint32_t header = decode_uint32(buf);
 
-	const Variant::Type variant_type = _stored_to_type(header & HEADER_TYPE_MASK);
+	const Variant::Type variant_type = _marshalls_stored_to_type(header & HEADER_TYPE_MASK);
 	ERR_FAIL_COND_V(variant_type == Variant::VARIANT_MAX, ERR_INVALID_DATA);
 
 	buf += 4;
@@ -1334,7 +1334,7 @@ static Error _encode_container_type(const ContainerType &p_type, uint8_t *&p_buf
 		} else {
 			// No need to check `p_full_objects` since `class_name` should be non-empty for `builtin_type == Variant::OBJECT`.
 			if (p_buffer) {
-				encode_uint32(_type_to_stored(p_type.variant_type), p_buffer);
+				encode_uint32(_marshalls_type_to_stored(p_type.variant_type), p_buffer);
 				p_buffer += 4;
 			}
 			r_len += 4;
@@ -1349,7 +1349,7 @@ Error encode_variant(const Variant &p_variant, uint8_t *p_buffer, int &r_len, bo
 
 	r_len = 0;
 
-	uint32_t header = _type_to_stored(p_variant.get_type());
+	uint32_t header = _marshalls_type_to_stored(p_variant.get_type());
 
 	switch (p_variant.get_type()) {
 		case Variant::INT: {
