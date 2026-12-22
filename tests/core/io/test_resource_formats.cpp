@@ -32,6 +32,8 @@
 
 TEST_FORCE_LINK(test_resource_formats)
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -41,6 +43,13 @@ TEST_FORCE_LINK(test_resource_formats)
 #include "tests/test_utils.h"
 
 namespace TestResourceFormats {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 // Recognizes one extension and returns a new Resource that records which loader created it.
 class LimitTestLoader : public ResourceFormatLoader {
@@ -483,6 +492,105 @@ TEST_CASE("[ResourceLoader] Extension index measurement" * doctest::skip()) {
 			ResourceLoader::remove_resource_format_loader(loader);
 		}
 	}
+}
+
+static Error get_load_error(const String &p_path) {
+	Error err = OK;
+	ERR_PRINT_OFF;
+	ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE, &err);
+	ERR_PRINT_ON;
+	return err;
+}
+
+static Error get_save_error(const Ref<Resource> &p_resource, const String &p_path) {
+	ERR_PRINT_OFF;
+	const Error err = ResourceSaver::save(p_resource, p_path);
+	ERR_PRINT_ON;
+	return err;
+}
+
+static void write_text(const String &p_path, const String &p_text) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_string(p_text);
+}
+
+TEST_CASE("[ResourceLoader] A file of a newer version is too new, not broken") {
+	const String text_path = TestUtils::get_temp_path("resource_formats_newer.tres");
+	write_text(text_path, "[gd_resource type=\"Resource\" format=999]\n\n[resource]\n");
+
+	const String binary_path = TestUtils::get_temp_path("resource_formats_newer.res");
+	Ref<Resource> resource;
+	resource.instantiate();
+	REQUIRE(ResourceSaver::save(resource, binary_path) == OK);
+	CHECK(get_load_error(binary_path) == OK);
+	{
+		Ref<FileAccess> f = FileAccess::open(binary_path, FileAccess::READ_WRITE);
+		REQUIRE(f.is_valid());
+		f->seek(20); // After the magic, two flags and the version of the engine.
+		f->store_32(999);
+	}
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK(get_load_error(text_path) == ERR_TOO_NEW);
+		CHECK(get_load_error(binary_path) == ERR_TOO_NEW);
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK(get_load_error(text_path) == ERR_FILE_UNRECOGNIZED);
+		CHECK(get_load_error(binary_path) == ERR_FILE_EOF);
+	}
+	DirAccess::remove_absolute(text_path);
+	DirAccess::remove_absolute(binary_path);
+}
+
+TEST_CASE("[ResourceSaver] Saving names the cause of a failed open") {
+	Ref<Resource> resource;
+	resource.instantiate();
+	const String text_path = TestUtils::get_temp_path("resource_formats_folder.tres");
+	const String binary_path = TestUtils::get_temp_path("resource_formats_folder.res");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(text_path) == OK);
+	REQUIRE(DirAccess::make_dir_recursive_absolute(binary_path) == OK);
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK(get_save_error(resource, text_path) == ERR_FILE_IS_DIRECTORY);
+		CHECK(get_save_error(resource, binary_path) == ERR_FILE_IS_DIRECTORY);
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK(get_save_error(resource, text_path) == ERR_CANT_OPEN);
+		CHECK(get_save_error(resource, binary_path) == ERR_FILE_CANT_OPEN);
+	}
+
+	// A missing folder is no cause of the list, the setting changes nothing.
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		CHECK(get_save_error(resource, text_path.path_join("missing/a.tres")) == ERR_CANT_OPEN);
+	}
+	DirAccess::remove_absolute(text_path);
+	DirAccess::remove_absolute(binary_path);
+}
+
+TEST_CASE("[ResourceLoader] A missing dependency gives the same with specific errors on and off") {
+	const String path = TestUtils::get_temp_path("resource_formats_dependency.tres");
+	write_text(path, "[gd_resource type=\"Resource\" format=3]\n\n[ext_resource type=\"Resource\" path=\"res://not_there.tres\" id=\"1\"]\n\n[resource]\nmetadata/other = ExtResource(\"1\")\n");
+
+	const bool abort_before = ResourceLoader::get_abort_on_missing_resources();
+	for (const bool abort : { true, false }) {
+		ResourceLoader::set_abort_on_missing_resources(abort);
+		Error before = OK;
+		{
+			SpecificErrors specific_errors(false);
+			before = get_load_error(path);
+		}
+		SpecificErrors specific_errors(true);
+		CHECK(get_load_error(path) == before);
+		CHECK((before == OK) == !abort);
+	}
+	ResourceLoader::set_abort_on_missing_resources(abort_before);
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestResourceFormats

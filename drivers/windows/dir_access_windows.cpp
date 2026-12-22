@@ -389,6 +389,21 @@ Error DirAccessWindows::replace_file(const String &p_temp, const String &p_targe
 	return ERR_FILE_CANT_WRITE;
 }
 
+// Error of a failed remove(): the cause if the system names it, else FAILED.
+static Error get_remove_failure(DWORD p_system_error) {
+	switch (p_system_error) {
+		case ERROR_FILE_NOT_FOUND:
+		case ERROR_PATH_NOT_FOUND:
+			return pick_specific_error(ERR_FILE_NOT_FOUND, FAILED);
+		case ERROR_DIR_NOT_EMPTY:
+			return pick_specific_error(ERR_DIRECTORY_NOT_EMPTY, FAILED);
+		case ERROR_ACCESS_DENIED:
+			return pick_specific_error(ERR_FILE_NO_PERMISSION, FAILED);
+		default:
+			return FAILED;
+	}
+}
+
 Error DirAccessWindows::remove(String p_path) {
 	String path = fix_path(p_path);
 	const Char16String &path_utf16 = path.utf16();
@@ -397,12 +412,12 @@ Error DirAccessWindows::remove(String p_path) {
 
 	fileAttr = GetFileAttributesW((LPCWSTR)(path_utf16.get_data()));
 	if (INVALID_FILE_ATTRIBUTES == fileAttr) {
-		return FAILED;
+		return get_remove_failure(GetLastError());
 	}
 	if ((fileAttr & FILE_ATTRIBUTE_DIRECTORY)) {
-		return RemoveDirectoryW((LPCWSTR)(path_utf16.get_data())) != 0 ? OK : FAILED;
+		return RemoveDirectoryW((LPCWSTR)(path_utf16.get_data())) != 0 ? OK : get_remove_failure(GetLastError());
 	} else {
-		return DeleteFileW((LPCWSTR)(path_utf16.get_data())) != 0 ? OK : FAILED;
+		return DeleteFileW((LPCWSTR)(path_utf16.get_data())) != 0 ? OK : get_remove_failure(GetLastError());
 	}
 }
 
