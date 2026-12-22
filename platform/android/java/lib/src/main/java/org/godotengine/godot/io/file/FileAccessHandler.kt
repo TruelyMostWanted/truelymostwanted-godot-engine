@@ -157,7 +157,13 @@ class FileAccessHandler(val context: Context) {
 			return FILE_OPEN_FAILED
 		}
 
-		val storageScope = storageScopeIdentifier.identifyStorageScope(path)
+		// An exception must not leave this method: the engine would read it as file id 0, which is success.
+		val storageScope = try {
+			storageScopeIdentifier.identifyStorageScope(path)
+		} catch (e: Exception) {
+			Log.w(TAG, "Error while opening $path", e)
+			return FILE_OPEN_FAILED
+		}
 		if (storageScope == StorageScope.UNKNOWN) {
 			return FILE_OPEN_FAILED
 		}
