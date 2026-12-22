@@ -275,6 +275,13 @@ private:
 	void _main_window_focus_in();
 	void _main_window_close();
 	void _main_window_go_back();
+	// Web only: there the focus of the canvas is the focus of the game (#944).
+	void _canvas_focus_in();
+	void _canvas_focus_out();
+	void _check_canvas_focus();
+
+	void _report_to_application_server(int p_notification);
+	void _save_servers_on_suspend();
 
 	enum CallInputType {
 		CALL_INPUT_TYPE_INPUT,
@@ -363,6 +370,9 @@ public:
 	void set_quit_on_go_back(bool p_enable);
 
 	void quit(int p_exit_code = EXIT_SUCCESS);
+
+	// Not bound. The player leaves (#944): runs the deferred calls, then the auto-save of statistics and achievements.
+	void save_on_suspend();
 
 	_FORCE_INLINE_ double get_physics_process_time() const { return physics_process_time; }
 	_FORCE_INLINE_ double get_process_time() const { return process_time; }
