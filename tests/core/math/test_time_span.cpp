@@ -156,6 +156,10 @@ TEST_CASE("[TimeSpan] REQ-32: set one part") {
 	CHECK_CHANGE(0, set_microseconds(-1.5), -1);
 	CHECK_CHANGE(INT64_MAX, set_days(int64_t(106751991)), INT64_MAX);
 	CHECK_CHANGE(INT64_MIN, set_microseconds(int64_t(-808)), INT64_MIN);
+	// Around 2^63, where a `double` stops to fit into 64 bits.
+	CHECK_CHANGE(0, set_microseconds(9223372036854774784.0), 9223372036854774784);
+	CHECK_CHANGE(0, set_microseconds(-9223372036854775808.0), INT64_MIN);
+	CHECK_CHANGE_ERROR(0, set_microseconds(9223372036854775808.0), INT64_MAX);
 	CHECK_CHANGE_ERROR(start, set_hours(Math::NaN), start);
 	CHECK_CHANGE_ERROR(start, set_hours(Math::INF), INT64_MAX);
 	CHECK_CHANGE_ERROR(start, set_hours(-1e300), INT64_MIN);
@@ -206,6 +210,7 @@ TEST_CASE("[TimeSpan] REQ-15: out of range stays at the largest or smallest valu
 	CHECK_ERROR(TimeSpan::from_hours(Math::INF), largest);
 	CHECK_ERROR(TimeSpan::from_hours(-Math::INF), smallest);
 	CHECK_ERROR(TimeSpan::from_days(106751992), largest);
+	CHECK_ERROR(TimeSpan::from_milliseconds(9223372036854775.808), largest); // 2^63 microseconds.
 	CHECK_ERROR(TimeSpan(INT64_MAX, 0, 0, 0, 0), largest);
 	CHECK_ERROR(TimeSpan(0, 0, 0, 0, -1e300), smallest);
 
@@ -214,6 +219,7 @@ TEST_CASE("[TimeSpan] REQ-15: out of range stays at the largest or smallest valu
 	CHECK(span_of(-1) - smallest == largest);
 	CHECK(largest + smallest == span_of(-1));
 	CHECK(TimeSpan::from_days(-106751991).total_microseconds == -106751991 * DAY);
+	CHECK(TimeSpan::from_milliseconds(-9223372036854775.808) == smallest);
 	// Only the sum counts: these days alone are out of range.
 	CHECK(TimeSpan(106751992, -24, 0, 0, 0).total_microseconds == 106751991 * DAY);
 	CHECK(TimeSpan(200000000, 0, 0, 0, -17280000000000000.0) == TimeSpan());
