@@ -86,8 +86,8 @@ public:
 		ProjectSettings::get_singleton()->set_setting("debug/tests/timeout", p_seconds);
 	}
 
-	void start(const Vector<String> &p_filters = Vector<String>()) {
-		runner = memnew(TestRunner(p_filters, folder));
+	void start(const Vector<String> &p_filters = Vector<String>(), const String &p_list_path = String()) {
+		runner = memnew(TestRunner(p_filters, folder, p_list_path));
 		SceneTree::get_singleton()->get_root()->add_child(runner);
 	}
 
@@ -106,8 +106,8 @@ public:
 		OS::get_singleton()->set_stdout_enabled(true);
 	}
 
-	void run(const Vector<String> &p_filters = Vector<String>()) {
-		start(p_filters);
+	void run(const Vector<String> &p_filters = Vector<String>(), const String &p_list_path = String()) {
+		start(p_filters, p_list_path);
 		const uint64_t begin = OS::get_singleton()->get_ticks_msec();
 		while (!runner->has_finished_run() && OS::get_singleton()->get_ticks_msec() - begin < 5000) {
 			process_frame();
@@ -179,6 +179,73 @@ public:
 		script_debugger = memnew(ScriptDebugger);
 	}
 };
+
+TEST_CASE("[SceneTree][TestRunner] A list of places runs exactly these tests (REQ-13)") {
+	TestProject project;
+	const String source = R"(extends RefCounted
+
+@test
+func _test_armor() -> bool:
+	return true
+
+@test
+func _test_armor_big() -> bool:
+	return true
+)";
+	project.write("a.gd", source);
+	project.write("b.gd", source);
+	project.write("broken.gd", "extends RefCounted\n\n@test\nfunc _x() -> bool:\n\treturn unknown_name\n");
+	const String a = project.folder.path_join("a.gd");
+	const String b = project.folder.path_join("b.gd");
+	const String list_path = project.folder.path_join("list.txt");
+
+	SUBCASE("One test, although its name is a part of another one") {
+		project.write("list.txt", a + "::_test_armor");
+		project.run(Vector<String>(), list_path);
+		REQUIRE(project.get_results().size() == 1);
+		CHECK(project.get_results()[0].path == a);
+		CHECK(project.get_results()[0].function == StringName("_test_armor"));
+		CHECK(project.get_exit_code() == EXIT_SUCCESS);
+	}
+	SUBCASE("A whole script and one test") {
+		project.write("list.txt", a + "::_test_armor_big\n" + b + "::");
+		project.run(Vector<String>(), list_path);
+		REQUIRE(project.get_results().size() == 3);
+		CHECK(project.get_results()[0].path == a);
+		CHECK(project.get_results()[0].function == StringName("_test_armor_big"));
+		CHECK(project.get_results()[1].path == b);
+		CHECK(project.get_results()[2].path == b);
+	}
+	SUBCASE("A chosen test whose script has errors now fails") {
+		project.write("list.txt", project.folder.path_join("broken.gd") + "::_x");
+		project.run(Vector<String>(), list_path);
+		REQUIRE(project.get_results().size() == 1);
+		CHECK_FALSE(project.has_passed(0));
+		CHECK(project.get_exit_code() == EXIT_FAILURE);
+	}
+	SUBCASE("More tests than a command line can name") {
+		Vector<String> places;
+		for (int i = 0; i < 1000; i++) {
+			places.push_back(a + vformat("::_a_test_that_does_not_exist_%d", i));
+		}
+		places.push_back(b + "::_test_armor");
+		project.write("list.txt", String("\n").join(places));
+		project.run(Vector<String>(), list_path);
+		REQUIRE(project.get_results().size() == 1);
+		CHECK(project.get_results()[0].path == b);
+	}
+	SUBCASE("A missing list does not start all tests") {
+		project.run(Vector<String>(), list_path);
+		CHECK(project.get_results().is_empty());
+		CHECK(project.get_exit_code() == EXIT_FAILURE);
+	}
+	SUBCASE("No chosen test is left") {
+		project.write("list.txt", a + "::_gone");
+		project.run(Vector<String>(), list_path);
+		CHECK(project.get_results().is_empty());
+		CHECK(project.get_exit_code() == EXIT_FAILURE);
+	}
+}
 
 TEST_CASE("[SceneTree][TestRunner] The returned value decides (REQ-3)") {
 	TestProject project;

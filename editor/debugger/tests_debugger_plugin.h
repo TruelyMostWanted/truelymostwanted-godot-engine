@@ -96,6 +96,7 @@ private:
 	int run_session = -1; // The debugger session of the run, known from its first message on.
 	int run_count = 0;
 	int run_finished_count = 0;
+	HashSet<String> run_removed_places; // Tests that left the list during the run.
 
 	Button *run_all_button = nullptr;
 	Button *run_failed_button = nullptr;
@@ -119,9 +120,8 @@ private:
 	void _files_changed_outside(const Vector<String> &p_paths);
 	void _update_list();
 
-	Vector<String> _get_typed_filters() const;
 	void _filter_changed(const String &p_text);
-	void _run(const Vector<String> &p_filters);
+	void _run(const Vector<String> &p_filters, const Vector<String> &p_places);
 	void _run_all();
 	void _run_failed();
 	void _stop();
@@ -136,16 +136,17 @@ public:
 	// The results stay, except those of a changed script.
 	void set_tests(const Vector<TestInfo> &p_tests, const HashSet<String> &p_changed_paths = HashSet<String>());
 
-	void begin_run(const Vector<String> &p_filters);
+	void begin_run(const Vector<String> &p_filters, const Vector<String> &p_places = Vector<String>());
 	void test_started(const String &p_path, const StringName &p_function, int p_session = 0);
 	void test_finished(const TestResult &p_result, int p_session = 0);
 	void session_stopped(int p_session);
 	void end_run(); // A test that still runs fails, the others stay "not run".
 	void set_game_running(bool p_running);
 
-	Vector<String> get_shown_filters() const;
-	Vector<String> get_failed_filters() const;
-	Vector<String> get_selected_filters() const;
+	Vector<String> get_typed_filters() const;
+	// See `TestRunner::matches_places()`.
+	Vector<String> get_failed_places() const;
+	Vector<String> get_selected_places() const;
 	String get_selected_messages() const;
 	// The place that a double click opens. Line 0 means the script only.
 	void get_place(TreeItem *p_item, String &r_path, int &r_line) const;

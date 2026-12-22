@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/editor_node.h"
@@ -212,7 +213,7 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 	return OK;
 }
 
-Error EditorRun::run_tests(const Vector<String> &p_filters) {
+Error EditorRun::run_tests(const Vector<String> &p_filters, const Vector<String> &p_places) {
 	for (const String &filter : p_filters) {
 		// The process would refuse it and end before it connects, and the editor would wait for it.
 		const String text = filter.strip_edges();
@@ -230,6 +231,17 @@ Error EditorRun::run_tests(const Vector<String> &p_filters) {
 	for (const String &filter : p_filters) {
 		args.push_back("--test-filter");
 		args.push_back(filter);
+	}
+	if (!p_places.is_empty()) {
+		// In a file, because a command line has a maximum length.
+		const String list_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("test_list.txt");
+		Error file_error;
+		Ref<FileAccess> file = FileAccess::open(list_path, FileAccess::WRITE, &file_error);
+		ERR_FAIL_COND_V_MSG(file.is_null(), file_error, vformat("Cannot write the list of tests \"%s\".", list_path));
+		file->store_string(String("\n").join(p_places));
+		file->close();
+		args.push_back("--test-list");
+		args.push_back(list_path);
 	}
 
 	ProcessID pid = 0;

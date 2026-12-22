@@ -461,7 +461,7 @@ void EditorRunBar::play_custom_scene(const String &p_custom, const Vector<String
 	_run_scene(p_custom, p_play_args);
 }
 
-void EditorRunBar::run_tests(const Vector<String> &p_filters) {
+void EditorRunBar::run_tests(const Vector<String> &p_filters, const Vector<String> &p_places) {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorToaster::get_singleton()->popup_str(TTR("Recovery Mode is enabled. Disable it to run the project."), EditorToaster::SEVERITY_WARNING);
 		return;
@@ -481,7 +481,7 @@ void EditorRunBar::run_tests(const Vector<String> &p_filters) {
 		uri = "tcp://";
 	}
 	EditorDebuggerNode::get_singleton()->start(uri);
-	if (editor_run.run_tests(p_filters) != OK) {
+	if (editor_run.run_tests(p_filters, p_places) != OK) {
 		EditorDebuggerNode::get_singleton()->stop();
 		EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
 		return;

@@ -71,8 +71,9 @@ public:
 	String get_running_scene() const;
 
 	Error run(const String &p_scene, const String &p_write_movie = "", const Vector<String> &p_run_args = Vector<String>());
-	// Runs the tests of the project in one process without a window. Without a filter all of them.
-	Error run_tests(const Vector<String> &p_filters);
+	// Runs the tests of the project in one process without a window. Without a filter and places all of them.
+	// The places are exact and may be many, see `TestRunner::matches_places()`.
+	Error run_tests(const Vector<String> &p_filters, const Vector<String> &p_places = Vector<String>());
 	void run_native_notify() { status = STATUS_PLAY; }
 	void stop();
 

@@ -202,14 +202,14 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The list before a run") {
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The filter") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
-	CHECK(tab.panel->get_shown_filters().is_empty());
+	CHECK(tab.panel->get_typed_filters().is_empty());
 
 	SUBCASE("By name") {
 		tab.type_filter("HEALTH never");
 		REQUIRE(tab.list->get_root()->get_child_count() == 1);
 		REQUIRE(tab.group(0)->get_child_count() == 1);
 		CHECK(tab.test(0, 0)->get_text(0) == "Health never goes below 0");
-		CHECK(tab.panel->get_shown_filters() == Vector<String>{ "HEALTH never" });
+		CHECK(tab.panel->get_typed_filters() == Vector<String>{ "HEALTH never" });
 	}
 	SUBCASE("By function") {
 		tab.type_filter("_full_bag");
@@ -230,14 +230,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The filter") {
 	SUBCASE("Only spaces are no filter") {
 		tab.type_filter("  ");
 		CHECK(tab.list->get_root()->get_child_count() == 2);
-		CHECK(tab.panel->get_shown_filters().is_empty());
-	}
-	SUBCASE("A text that looks like a parameter names its tests instead") {
-		Vector<TestInfo> tests = player_tests();
-		tests.write[1].name = "Health --never-- below 0";
-		tab.panel->set_tests(tests);
-		tab.type_filter("--never");
-		CHECK(tab.panel->get_shown_filters() == Vector<String>{ "res://player.gd::_test_health" });
+		CHECK(tab.panel->get_typed_filters().is_empty());
 	}
 }
 
@@ -404,9 +397,9 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Run only a part") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
 	run_all(tab);
-	CHECK(tab.panel->get_failed_filters() == Vector<String>{ "res://tests/inventory_test.gd::_full_bag" });
+	CHECK(tab.panel->get_failed_places() == Vector<String>{ "res://tests/inventory_test.gd::_full_bag" });
 
-	tab.panel->begin_run(tab.panel->get_failed_filters());
+	tab.panel->begin_run(Vector<String>(), tab.panel->get_failed_places());
 	CHECK(tab.panel->get_summary() == "0 of 1");
 	CHECK(tab.has_icon(tab.test(1, 0), "NodeDisabled"));
 	CHECK(tab.test(1, 0)->get_child_count() == 0);
@@ -414,7 +407,29 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Run only a part") {
 	tab.finish(INVENTORY, "_full_bag", 2000);
 	tab.panel->end_run();
 	CHECK(tab.panel->get_summary() == "5 passed");
-	CHECK(tab.panel->get_failed_filters().is_empty());
+	CHECK(tab.panel->get_failed_places().is_empty());
+}
+
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] One test does not start another with a longer name") {
+	Vector<TestInfo> tests = player_tests();
+	tests.push_back({ PLAYER, "_test_armor_big", "Big armor", 52, false });
+	Tab tab;
+	tab.panel->set_tests(tests);
+
+	tab.test(0, 0)->select(0);
+	tab.panel->begin_run(Vector<String>(), tab.panel->get_selected_places());
+	CHECK(tab.panel->get_summary() == "0 of 1");
+	tab.panel->end_run();
+
+	tab.list->deselect_all();
+	tab.group(0)->select(0);
+	tab.panel->begin_run(Vector<String>(), tab.panel->get_selected_places());
+	CHECK(tab.panel->get_summary() == "0 of 4");
+	tab.panel->end_run();
+
+	// Typed text still means "contains".
+	tab.panel->begin_run({ "res://player.gd::_test_armor" });
+	CHECK(tab.panel->get_summary() == "0 of 2");
 }
 
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A changed script loses its results") {
@@ -453,6 +468,52 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A changed script loses its re
 	}
 }
 
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A test that is removed during the run does not come back") {
+	Tab tab;
+	tab.panel->set_tests(all_tests());
+	tab.panel->begin_run(Vector<String>());
+	tab.finish(PLAYER, "_test_armor", 1000);
+
+	// "_test_health" is renamed, and the inventory script is deleted.
+	Vector<TestInfo> tests = player_tests();
+	tests.write[1].function = "_test_life";
+	HashSet<String> changed;
+	changed.insert(PLAYER);
+	tab.panel->set_tests(tests, changed);
+	tab.finish(PLAYER, "_test_health", 1000);
+	tab.finish(INVENTORY, "_full_bag", 1000);
+	CHECK(tab.panel->get_summary() == "3 of 5");
+	CHECK(tab.list->get_root()->get_child_count() == 1);
+	CHECK(tab.group(0)->get_child_count() == 3);
+
+	// Back again, but the run still tests the old version.
+	tab.panel->set_tests(all_tests());
+	tab.finish(INVENTORY, "_save", 1000);
+	CHECK(tab.panel->get_summary() == "4 of 5");
+	tab.panel->end_run();
+	CHECK(tab.panel->get_summary() == "5 tests");
+
+	// The next run counts again.
+	tab.panel->begin_run(Vector<String>());
+	tab.finish(INVENTORY, "_save", 1000);
+	tab.panel->end_run();
+	CHECK(tab.panel->get_summary() == "1 passed, 4 not run");
+}
+
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A test that was folded unfolds when it fails again") {
+	Tab tab;
+	tab.panel->set_tests(all_tests());
+	run_all(tab);
+	tab.test(1, 0)->set_collapsed(true);
+
+	tab.panel->begin_run(Vector<String>());
+	tab.panel->test_started(INVENTORY, "_full_bag");
+	tab.panel->end_run();
+	REQUIRE(tab.test(1, 0)->get_child_count() == 1);
+	CHECK(tab.test(1, 0)->get_child(0)->get_text(0) == "The run ended during this test.");
+	CHECK_FALSE(tab.test(1, 0)->is_collapsed());
+}
+
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A test that the list does not know is added") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
@@ -468,7 +529,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] What the menu works with") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
 	run_all(tab);
-	CHECK(tab.panel->get_selected_filters().is_empty());
+	CHECK(tab.panel->get_selected_places().is_empty());
 	CHECK(tab.panel->get_selected_messages() == "");
 
 	String path;
@@ -477,7 +538,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] What the menu works with") {
 
 	SUBCASE("A script") {
 		tab.group(1)->select(0);
-		CHECK(tab.panel->get_selected_filters() == Vector<String>{ "res://tests/inventory_test.gd::" });
+		CHECK(tab.panel->get_selected_places() == Vector<String>{ "res://tests/inventory_test.gd::" });
 		CHECK(tab.panel->get_selected_messages() == "");
 		tab.panel->get_place(tab.group(1), path, line);
 		CHECK(path == INVENTORY);
@@ -486,12 +547,12 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] What the menu works with") {
 	SUBCASE("Several tests") {
 		tab.test(0, 1)->select(0);
 		tab.test(1, 1)->select(0);
-		CHECK(tab.panel->get_selected_filters() == Vector<String>{ "res://player.gd::_test_health", "res://tests/inventory_test.gd::_save" });
+		CHECK(tab.panel->get_selected_places() == Vector<String>{ "res://player.gd::_test_health", "res://tests/inventory_test.gd::_save" });
 	}
 	SUBCASE("A test and its message mean the same test") {
 		tab.test(1, 0)->select(0);
 		message->select(0);
-		CHECK(tab.panel->get_selected_filters() == Vector<String>{ "res://tests/inventory_test.gd::_full_bag" });
+		CHECK(tab.panel->get_selected_places() == Vector<String>{ "res://tests/inventory_test.gd::_full_bag" });
 		CHECK(tab.panel->get_selected_messages() == BAG_TEXT);
 		tab.panel->get_place(tab.test(1, 0), path, line);
 		CHECK(path == INVENTORY);
@@ -529,7 +590,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] What is chosen or folded surv
 	CHECK(tab.group(0)->is_collapsed());
 	CHECK_FALSE(tab.group(1)->is_collapsed());
 	CHECK(tab.test(1, 0)->is_collapsed());
-	CHECK(tab.panel->get_selected_filters() == Vector<String>{ "res://player.gd::_test_health" });
+	CHECK(tab.panel->get_selected_places() == Vector<String>{ "res://player.gd::_test_health" });
 	CHECK(tab.list->get_selected() == tab.test(0, 1));
 }
 
@@ -578,7 +639,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Choose rows with keys and mou
 		SEND_GUI_MOUSE_BUTTON_EVENT(first, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
 		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(first, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
 		CHECK(tab.is_row_highlighted(tab.test(0, 0)));
-		CHECK(tab.panel->get_selected_filters() == Vector<String>{ "res://player.gd::_test_armor" });
+		CHECK(tab.panel->get_selected_places() == Vector<String>{ "res://player.gd::_test_armor" });
 
 		SEND_GUI_MOUSE_BUTTON_EVENT(second, MouseButton::LEFT, MouseButtonMask::LEFT, ctrl);
 		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(second, MouseButton::LEFT, MouseButtonMask::NONE, ctrl);

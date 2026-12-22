@@ -37,6 +37,7 @@
 #include "core/object/editor_language.h"
 #include "core/object/script_language.h"
 #include "editor/debugger/editor_debugger_node.h"
+#include "editor/debugger/editor_performance_profiler.h"
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/run/editor_run_bar.h"
@@ -48,6 +49,7 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/tab_container.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/scene_string_names.h"
 #include "servers/display/display_server.h"
@@ -218,7 +220,7 @@ static String _get_place_text(const String &p_path, int p_line) {
 	return p_line > 0 ? vformat("%s:%d", p_path.get_file(), p_line) : p_path.get_file();
 }
 
-static String _get_test_filter(const TestInfo &p_info) {
+static String _get_place(const TestInfo &p_info) {
 	// For a script with errors this is the whole script.
 	return p_info.path + "::" + String(p_info.function);
 }
@@ -226,14 +228,16 @@ static String _get_test_filter(const TestInfo &p_info) {
 void TestsDebuggerPanel::set_tests(const Vector<TestInfo> &p_tests, const HashSet<String> &p_changed_paths) {
 	HashMap<String, int> old_indices;
 	for (int i = 0; i < tests.size(); i++) {
-		old_indices[_get_test_filter(tests[i].info)] = i;
+		old_indices[_get_place(tests[i].info)] = i;
 	}
 
 	Vector<ListedTest> new_tests;
+	HashSet<String> new_places;
 	for (const TestInfo &info : p_tests) {
+		new_places.insert(_get_place(info));
 		ListedTest test;
 		const bool is_changed = p_changed_paths.has(info.path);
-		const int *old_index = old_indices.getptr(_get_test_filter(info));
+		const int *old_index = old_indices.getptr(_get_place(info));
 		if (old_index != nullptr && !is_changed) {
 			test = tests[*old_index];
 			test.item = nullptr;
@@ -241,18 +245,26 @@ void TestsDebuggerPanel::set_tests(const Vector<TestInfo> &p_tests, const HashSe
 		test.info = info;
 		test.result.path = info.path;
 		test.result.function = info.function;
-		test.is_outdated = test.is_outdated || (is_running && is_changed);
+		test.is_outdated = test.is_outdated || (is_running && (is_changed || run_removed_places.has(_get_place(info))));
 		if (test.is_broken() && test.result.messages.is_empty()) {
 			test.result.state = TestResult::STATE_FAILED;
 			test.result.messages.push_back({ info.name, info.path, info.line, true });
 		}
 		new_tests.push_back(test);
 	}
+	if (is_running) {
+		for (const KeyValue<String, int> &old : old_indices) {
+			if (!new_places.has(old.key)) {
+				run_removed_places.insert(old.key);
+			}
+		}
+	}
 	tests = new_tests;
 	has_list = true;
 	_rebuild_list();
 }
 
+// -1 if the test was removed during the run: the run still tests the old version, but the list follows the scripts.
 int TestsDebuggerPanel::_find_or_add_test(const String &p_path, const StringName &p_function) {
 	int position = tests.size();
 	for (int i = 0; i < tests.size(); i++) {
@@ -262,6 +274,10 @@ int TestsDebuggerPanel::_find_or_add_test(const String &p_path, const StringName
 			}
 			position = i + 1;
 		}
+	}
+
+	if (run_removed_places.has(p_path + "::" + String(p_function))) {
+		return -1;
 	}
 
 	// The run found a test that the list does not know yet.
@@ -304,7 +320,7 @@ void TestsDebuggerPanel::_rebuild_list() {
 	list->clear();
 	TreeItem *root = list->create_item();
 	TreeItem *group = nullptr;
-	const Vector<String> filters = _get_typed_filters();
+	const Vector<String> filters = get_typed_filters();
 	for (int i = 0; i < tests.size(); i++) {
 		ListedTest &test = tests.write[i];
 		test.item = nullptr;
@@ -333,7 +349,7 @@ void TestsDebuggerPanel::_rebuild_list() {
 			test.item->set_text(COLUMN_PLACE, _get_place_text(test.info.path, test.info.line));
 			test.item->set_metadata(DATA_TEST, i);
 			test.item->set_metadata(DATA_MESSAGE, -1);
-			test.item->set_metadata(DATA_KEY, _get_test_filter(test.info));
+			test.item->set_metadata(DATA_KEY, _get_place(test.info));
 			_init_item(test.item);
 		}
 		_update_test(i);
@@ -415,7 +431,7 @@ void TestsDebuggerPanel::_update_test(int p_index) {
 		item->set_text(COLUMN_PLACE, _get_place_text(message.path, message.line));
 		item->set_metadata(DATA_TEST, p_index);
 		item->set_metadata(DATA_MESSAGE, i);
-		item->set_metadata(DATA_KEY, vformat("%s::%d", _get_test_filter(test.info), i));
+		item->set_metadata(DATA_KEY, vformat("%s::%d", _get_place(test.info), i));
 		_init_item(item);
 	}
 	if (!test.result.messages.is_empty()) {
@@ -439,49 +455,31 @@ void TestsDebuggerPanel::_update_group(TreeItem *p_group) {
 ////////////////////////////////////////////////////////////////////////////////
 // TestsDebuggerPanel: toolbar
 
-Vector<String> TestsDebuggerPanel::_get_typed_filters() const {
+Vector<String> TestsDebuggerPanel::get_typed_filters() const {
 	const String text = filter_edit->get_text();
 	return text.strip_edges().is_empty() ? Vector<String>() : Vector<String>{ text };
 }
 
-Vector<String> TestsDebuggerPanel::get_shown_filters() const {
-	Vector<String> filters = _get_typed_filters();
-	if (filters.is_empty()) {
-		return filters;
-	}
-	const String text = filters[0].strip_edges();
-	if (text.begins_with("--") || text == "++") {
-		// `EditorRun::run_tests()` refuses such a text, so name the tests.
-		filters.clear();
-		for (const ListedTest &test : tests) {
-			if (test.item != nullptr) {
-				filters.push_back(_get_test_filter(test.info));
-			}
-		}
-	}
-	return filters;
-}
-
-Vector<String> TestsDebuggerPanel::get_failed_filters() const {
-	Vector<String> filters;
+Vector<String> TestsDebuggerPanel::get_failed_places() const {
+	Vector<String> places;
 	for (const ListedTest &test : tests) {
 		if (test.result.state == TestResult::STATE_FAILED) {
-			filters.push_back(_get_test_filter(test.info));
+			places.push_back(_get_place(test.info));
 		}
 	}
-	return filters;
+	return places;
 }
 
-Vector<String> TestsDebuggerPanel::get_selected_filters() const {
-	Vector<String> filters;
+Vector<String> TestsDebuggerPanel::get_selected_places() const {
+	Vector<String> places;
 	for (TreeItem *item = list->get_next_selected(nullptr); item != nullptr; item = list->get_next_selected(item)) {
 		const Variant test_data = item->get_metadata(DATA_TEST);
-		const String filter = test_data.get_type() == Variant::STRING ? String(test_data) + "::" : _get_test_filter(tests[test_data].info);
-		if (!filters.has(filter)) {
-			filters.push_back(filter);
+		const String place = test_data.get_type() == Variant::STRING ? String(test_data) + "::" : _get_place(tests[test_data].info);
+		if (!places.has(place)) {
+			places.push_back(place);
 		}
 	}
-	return filters;
+	return places;
 }
 
 void TestsDebuggerPanel::_update_toolbar() {
@@ -541,12 +539,12 @@ void TestsDebuggerPanel::_filter_changed(const String &p_text) {
 ////////////////////////////////////////////////////////////////////////////////
 // TestsDebuggerPanel: run
 
-void TestsDebuggerPanel::_run(const Vector<String> &p_filters) {
+void TestsDebuggerPanel::_run(const Vector<String> &p_filters, const Vector<String> &p_places) {
 	EditorRunBar *run_bar = EditorRunBar::get_singleton();
 	if (is_running || run_bar->is_playing()) {
 		return;
 	}
-	run_bar->run_tests(p_filters);
+	run_bar->run_tests(p_filters, p_places);
 	if (!run_bar->is_playing()) {
 		return; // The reason is already on the screen.
 	}
@@ -557,15 +555,15 @@ void TestsDebuggerPanel::_run(const Vector<String> &p_filters) {
 		csharp->reload_scripts(Array());
 	}
 	_update_list();
-	begin_run(p_filters);
+	begin_run(p_filters, p_places);
 }
 
 void TestsDebuggerPanel::_run_all() {
-	_run(get_shown_filters());
+	_run(get_typed_filters(), Vector<String>());
 }
 
 void TestsDebuggerPanel::_run_failed() {
-	_run(get_failed_filters());
+	_run(Vector<String>(), get_failed_places());
 }
 
 void TestsDebuggerPanel::_stop() {
@@ -573,15 +571,16 @@ void TestsDebuggerPanel::_stop() {
 	end_run();
 }
 
-void TestsDebuggerPanel::begin_run(const Vector<String> &p_filters) {
+void TestsDebuggerPanel::begin_run(const Vector<String> &p_filters, const Vector<String> &p_places) {
 	is_running = true;
 	is_game_running = false;
 	run_session = -1;
 	run_count = 0;
 	run_finished_count = 0;
+	run_removed_places.clear();
 	for (ListedTest &test : tests) {
 		test.is_outdated = false;
-		if (!TestRunner::matches_filters(test.info, p_filters)) {
+		if (!TestRunner::matches_filters(test.info, p_filters) || (!p_places.is_empty() && !TestRunner::matches_places(test.info, p_places))) {
 			continue;
 		}
 		run_count++;
@@ -601,6 +600,9 @@ void TestsDebuggerPanel::test_started(const String &p_path, const StringName &p_
 	}
 	run_session = p_session;
 	const int index = _find_or_add_test(p_path, p_function);
+	if (index == -1) {
+		return;
+	}
 	ListedTest &test = tests.write[index];
 	if (test.is_outdated || test.is_broken()) {
 		return;
@@ -616,6 +618,10 @@ void TestsDebuggerPanel::test_finished(const TestResult &p_result, int p_session
 	run_session = p_session;
 	const int index = _find_or_add_test(p_result.path, p_result.function);
 	run_finished_count++;
+	if (index == -1) {
+		_update_toolbar();
+		return;
+	}
 	ListedTest &test = tests.write[index];
 	if (!test.is_outdated) {
 		test.result = p_result;
@@ -640,10 +646,12 @@ void TestsDebuggerPanel::end_run() {
 		return;
 	}
 	is_running = false;
-	for (ListedTest &test : tests) {
+	for (int i = 0; i < tests.size(); i++) {
+		ListedTest &test = tests.write[i];
 		if (test.result.state == TestResult::STATE_RUNNING) {
 			test.result.state = TestResult::STATE_FAILED;
 			test.result.messages = { { TTR("The run ended during this test."), test.info.path, test.info.line, true } };
+			_update_test(i); // Unfolds it, and the new list keeps that.
 		}
 	}
 	_rebuild_list();
@@ -792,9 +800,9 @@ void TestsDebuggerPanel::_item_activated() {
 void TestsDebuggerPanel::_menu_option(int p_option) {
 	switch (p_option) {
 		case MENU_RUN: {
-			const Vector<String> filters = get_selected_filters();
-			if (!filters.is_empty()) { // No filter would mean all tests.
-				_run(filters);
+			const Vector<String> places = get_selected_places();
+			if (!places.is_empty()) { // No place would mean all tests.
+				_run(Vector<String>(), places);
 			}
 		} break;
 
@@ -986,6 +994,15 @@ void TestsDebuggerPlugin::setup_session(int p_session) {
 		panel = memnew(TestsDebuggerPanel);
 		panel_id = panel->get_instance_id();
 		session->add_session_tab(panel);
+		TabContainer *tabs = Object::cast_to<TabContainer>(panel->get_parent());
+		ERR_FAIL_NULL(tabs);
+		for (int i = 0; i < tabs->get_tab_count(); i++) {
+			Control *tab = tabs->get_tab_control(i);
+			if (Object::cast_to<EditorPerformanceProfiler>(tab) != nullptr) { // "Monitors"
+				tabs->move_child(panel, tab->get_index(false) + 1);
+				break;
+			}
+		}
 	}
 	session->connect("stopped", callable_mp(panel, &TestsDebuggerPanel::session_stopped).bind(p_session));
 }
