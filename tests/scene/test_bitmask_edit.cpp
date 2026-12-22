@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "scene/gui/bitmask_edit.h"
 #include "scene/main/scene_tree.h"
@@ -218,6 +219,24 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-3: names of a script win bit by bit") {
 	edit->set_bit_count(8);
 	CHECK(edit->get_bit_name(5) == "Boats");
 	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] A scene keeps the path of the names and the own names") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	edit->set_names_setting("game/targets");
+	edit->set_bit_names({ "", "Air" });
+	edit->set_unnamed_bits_visible(false);
+	Ref<PackedScene> packed;
+	packed.instantiate();
+	REQUIRE(packed->pack(edit) == OK);
+	memdelete(edit);
+
+	BitmaskEdit *copy = Object::cast_to<BitmaskEdit>(packed->instantiate());
+	REQUIRE(copy != nullptr);
+	CHECK(copy->get_names_setting() == "game/targets");
+	CHECK(copy->get_bit_names() == PackedStringArray({ "", "Air" }));
+	CHECK_FALSE(copy->are_unnamed_bits_visible());
+	memdelete(copy);
 }
 
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-4, REQ-14: hidden bits keep their state") {
