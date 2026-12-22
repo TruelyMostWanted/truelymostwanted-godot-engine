@@ -120,6 +120,7 @@ TEST_CASE("[PaintPicture] REQ-25: sides from 1 to 4096 are allowed, all others g
 	CHECK(PaintPicture::create(Vector2i(4097, 1)).is_null());
 	CHECK(PaintPicture::create(Vector2i(1, 4097)).is_null());
 	CHECK(PaintPicture::create(Vector2i(4, 4), Color(Math::NaN, 0, 0)).is_null());
+	CHECK(PaintPicture::create(Vector2i(4, 4), Color(0, 0, 0, Math::INF)).is_null());
 	ERR_PRINT_ON;
 }
 
@@ -331,6 +332,28 @@ TEST_CASE("[PaintPicture] REQ-25: layers of a file beyond the 16th are left out"
 	ERR_PRINT_ON;
 	REQUIRE(picture->get_layer_count() == 16);
 	CHECK(picture->get_layer(15) == Ref<PaintLayer>(layers[15]));
+}
+
+TEST_CASE("[PaintPicture] REQ-24, REQ-25: missing, repeated and too large layers of _layers are left out") {
+	const Ref<PaintLayer> too_wide = _make_layer(4097, 1, Color(1, 0, 0));
+	const Ref<PaintLayer> shield = _make_layer(2, 1, Color(0, 1, 0));
+	const Ref<PaintLayer> star = _make_layer(2, 1, Color(1, 1, 0));
+	TypedArray<PaintLayer> layers;
+	layers.push_back(too_wide); // The lowest one, so the next valid layer gives the size.
+	layers.push_back(Ref<PaintLayer>());
+	layers.push_back(shield);
+	layers.push_back(shield);
+	layers.push_back(star);
+
+	Ref<PaintPicture> picture;
+	picture.instantiate();
+	ERR_PRINT_OFF;
+	picture->set("_layers", layers);
+	ERR_PRINT_ON;
+	CHECK(picture->get_size() == Vector2i(2, 1));
+	REQUIRE(picture->get_layer_count() == 2);
+	CHECK(picture->get_layer(0) == shield);
+	CHECK(picture->get_layer(1) == star);
 }
 
 TEST_CASE("[SceneTree][PaintPicture] REQ-22: duplicate(true) copies the pixels, also of layers in own files") {
