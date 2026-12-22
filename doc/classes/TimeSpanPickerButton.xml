@@ -5,11 +5,12 @@
 	</brief_description>
 	<description>
 		Use [TimeSpanPickerButton] where five number fields take too much room, such as a row in a settings menu. It relates to [TimeSpanPicker] as [ColorPickerButton] to [ColorPicker].
-		[b]Text:[/b] the button writes [member Button.text] itself, for example [code]00:25:00[/code] (see [method TimeSpan.to_text]). It does so each time [member value] changes, before [signal value_changed]. For your own words, set [member Button.text] after [member value], and again in [signal value_changed].
+		[b]Text:[/b] the button writes [member Button.text] itself, for example [code]00:25:00[/code] (see [method TimeSpan.to_text]). It does so each time [member value] changes, before [signal value_changed]. [member Button.text] is therefore neither shown in the inspector nor saved. For your own words, set [member Button.text] after [member value], and again in [signal value_changed].
 		[b]Popup:[/b] it opens below the button, or above it if there is no room. The first visible field gets the focus. If the window is narrower than the fields, they scroll sideways.
 		[b]Keep the duration:[/b] [kbd]Enter[/kbd], [code]ui_accept[/code] of a gamepad or a click outside closes the popup. After a jump to a limit, the first two leave it open once, so the player sees the line with the limit.
 		[b]Take it back:[/b] [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad closes the popup and brings back the duration from before it opened.
 		[b]Gamepad:[/b] in the popup, up and down change the number at once, left and right go to the next field. On the minus button, [code]ui_accept[/code] switches the sign and the popup stays open.
+		[b]Switch off:[/b] set [member BaseButton.disabled], as with every button.
 		[codeblocks]
 		[gdscript]
 		@onready var button = $TimeSpanPickerButton

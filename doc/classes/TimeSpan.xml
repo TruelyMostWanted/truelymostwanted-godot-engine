@@ -24,6 +24,8 @@
 		Every part can be read and set, such as [member hours]. A negative number counts backwards. A fraction is cut off, as with [Vector2i]: [code]hours = 1.5[/code] gives 1. The [code]total_[/code] properties are read-only.
 		In the constructor and in the [code]from_[/code], [code]add_[/code] and [code]subtract_[/code] methods, a [float] is rounded to the nearest microsecond, a half away from zero. Infinity counts as out of range.
 		A duration that gets too large or too small stays at the largest or smallest value, about 292,000 years. This prints an error and the game goes on.
+		The [code]add_[/code] and [code]subtract_[/code] methods change the duration itself. On a property of another object or an element of an array they change only a copy, as with [Vector2]. Use [code]+=[/code] or [code]-=[/code] there: [code]chest.wait_time -= TimeSpan.from_minutes(10)[/code].
+		In C#, [code]Godot.TimeSpan[/code] converts from and to [code]System.TimeSpan[/code] by itself. .NET counts in 100 ns, so a rest below 1 microsecond is lost on the way to Godot. A duration too long for .NET (about 29,000 years) stays at its largest or smallest value, with an error.
 		Two durations of the same length are the same key in a [Dictionary].
 		[b]Note:[/b] In a boolean context, a duration of zero evaluates to [code]false[/code]. Every other duration evaluates to [code]true[/code].
 		[b]Note:[/b] Use [constant @GlobalScope.TYPE_TIME_SPAN] by its name, not by its number. The number can change with a new Godot version.
@@ -120,6 +122,7 @@
 				Text in [code]'single'[/code] or [code]"double"[/code] quotes and a character after a backslash stay as they are: [code]"h' h 'mm' min'"[/code] gives [code]3 h 05 min[/code]. Every character that is not a letter needs no quotes. A [code]%[/code] in front of a single letter, as in C#, changes nothing. [code]"c"[/code] and an empty format give the fixed text of [method to_text].
 				A unit without its letter is left out: 2 days and 4 hours with [code]"hh:mm"[/code] give [code]04:00[/code]. Nothing is rounded: 1.999 seconds with [code]"ss"[/code] give [code]01[/code].
 				On invalid input, which is another letter ([code]"hh:xx"[/code]), too many of one letter ([code]"hhh"[/code]) or an open quote: prints an error and returns the fixed text of [method to_text].
+				In C#, use [code]ToString("hh:mm")[/code].
 			</description>
 		</method>
 		<method name="from_days" qualifiers="static">
@@ -177,6 +180,7 @@
 				Creates a duration from the fixed text that [method to_text] gives: [code]"04:00:00"[/code], [code]"2.03:30:00"[/code], [code]"-02:00:00"[/code] or [code]"00:00:00.002400"[/code]. Use it for JSON files, tables and input fields.
 				The form is [code]"[lb]-[rb][lb]days.[rb]hours:minutes:seconds[lb].fraction[rb]"[/code]. Hours go from 0 to 23, minutes and seconds from 0 to 59, with one or two digits. The fraction has one to seven digits: [code].5[/code] is half a second, the seventh digit (from .NET) is dropped. Spaces around the text are ignored.
 				On invalid input such as [code]"4 hours"[/code], [code]"04:00"[/code], [code]"24:00:00"[/code] or an empty text: prints an error and returns zero. A text out of range gives the largest or smallest value, with an error.
+				In C#, use [code]Parse("04:00:00")[/code].
 			</description>
 		</method>
 		<method name="subtract_days">
@@ -231,6 +235,7 @@
 			<return type="String" />
 			<description>
 				Returns the duration in the fixed format: [code]01:30:00[/code], with days [code]2.03:30:00[/code], with fractions of a second [code]00:00:00.002400[/code], negative [code]-02:00:00[/code]. [method from_text] reads it back. For your own format, use [method format].
+				In C#, use [code]ToString()[/code].
 			</description>
 		</method>
 	</methods>
