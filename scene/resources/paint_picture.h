@@ -32,10 +32,11 @@
 
 #include "core/io/image.h"
 #include "core/io/resource.h"
+#include "core/templates/hash_map.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/paint_layer.h"
 
-// The order of the layers of one picture. It does not change their pixels.
+// The order of the layers of one picture, and their flat image. It does not change their pixels.
 class PaintPicture : public Resource {
 	GDCLASS(PaintPicture, Resource);
 
@@ -46,10 +47,15 @@ public:
 private:
 	Vector<Ref<PaintLayer>> layers; // The first one is at the bottom.
 	Vector2i size; // Not saved, it comes from the lowest layer.
+	HashMap<ObjectID, float> shown_opacities; // As last seen, 0 for a hidden layer. Tells a new name from a new look.
 
 	void _connect_layer(const Ref<PaintLayer> &p_layer);
 	void _disconnect_layer(const Ref<PaintLayer> &p_layer);
 	void _layer_changed();
+	void _layer_region_changed(const Rect2i &p_region, uint64_t p_layer_id);
+	void _emit_region_changed(const Rect2i &p_region);
+	void _emit_layer_region_changed(const Ref<PaintLayer> &p_layer);
+	void _merge_layers(int p_first, int p_last);
 
 	void _set_layers(const TypedArray<PaintLayer> &p_layers);
 	TypedArray<PaintLayer> _get_layers() const;
@@ -70,4 +76,9 @@ public:
 	Ref<PaintLayer> add_layer(const Ref<PaintLayer> &p_layer = Ref<PaintLayer>(), int p_index = -1);
 	void move_layer(int p_from_index, int p_to_index);
 	void remove_layer(int p_index);
+	void merge_layer_down(int p_index);
+	void merge_all_layers();
+
+	Ref<Image> get_image() const;
+	Ref<Image> get_region_image(const Rect2i &p_region) const; // Only the part of the flat image inside the region.
 };

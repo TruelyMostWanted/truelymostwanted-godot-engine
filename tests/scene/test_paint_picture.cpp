@@ -79,6 +79,19 @@ static Array _one_emission() {
 	return result;
 }
 
+// What SIGNAL_CHECK expects for one emission of region_changed.
+static Array _one_region(const Rect2i &p_region) {
+	Array arguments;
+	arguments.push_back(p_region);
+	Array result;
+	result.push_back(arguments);
+	return result;
+}
+
+static uint32_t _get_rgba(const Ref<Image> &p_image, int p_x, int p_y) {
+	return p_image->get_pixel(p_x, p_y).to_rgba32();
+}
+
 TEST_CASE("[PaintPicture] REQ-17: create gives one layer filled with the color") {
 	const Color steel_blue = Color::from_rgba8(70, 130, 180);
 	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(512, 512), steel_blue);
@@ -385,6 +398,153 @@ TEST_CASE("[SceneTree][PaintPicture] REQ-22: duplicate(true) copies the pixels, 
 	copy->get_layer(3)->set_visible(false);
 	SIGNAL_CHECK("layers_changed", _one_emission());
 	SIGNAL_UNWATCH(copy.ptr(), "layers_changed");
+}
+
+TEST_CASE("[PaintPicture] REQ-2, REQ-17: get_image mixes the visible layers from bottom to top") {
+	Ref<PaintPicture> picture = _make_shield();
+	Ref<Image> image = picture->get_image();
+	REQUIRE(image.is_valid());
+	CHECK(image->get_format() == Image::FORMAT_RGBA8);
+	CHECK(image->get_size() == Vector2i(4, 4));
+	CHECK_FALSE(image->has_mipmaps());
+	CHECK_MESSAGE(_get_rgba(image, 3, 3) == 0xBF0040FF, "Red with 75 % over blue.");
+
+	image->fill(Color(0, 1, 0));
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 3, 3) == 0xBF0040FF, "Each call returns a new copy.");
+
+	picture->move_layer(2, 0);
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 3, 3) == 0x0000FFFF, "Blue covers red.");
+	picture->move_layer(0, 2);
+	picture->get_layer(2)->set_visible(false);
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 3, 3) == 0x0000FFFF, "A hidden layer is left out.");
+	picture->get_layer(0)->set_opacity(0.5);
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 3, 3) == 0x0000FF80, "The opacity counts for the lowest layer too.");
+	picture->get_layer(0)->set_visible(false);
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 3, 3) == 0x00000000, "Only the empty layer is left.");
+}
+
+TEST_CASE("[PaintPicture] REQ-24: get_image of a picture made with new() is empty") {
+	Ref<PaintPicture> picture;
+	picture.instantiate();
+	REQUIRE(picture->get_image().is_valid());
+	CHECK(picture->get_image()->is_empty());
+	picture->merge_all_layers();
+	CHECK(picture->get_layer_count() == 0);
+}
+
+TEST_CASE("[PaintPicture] REQ-26: a region is mixed like the same part of the whole picture") {
+	Ref<PaintPicture> picture = _make_shield();
+	picture->get_layer(1)->fill_rectangle(Rect2i(1, 0, 2, 3), Color(1, 1, 0, 0.5));
+	const Rect2i region = Rect2i(1, 2, 3, 2);
+	const Ref<Image> part = picture->get_region_image(region);
+	CHECK(part->get_size() == Vector2i(3, 2));
+	CHECK(part->get_data() == picture->get_image()->get_region(region)->get_data());
+	CHECK_MESSAGE(picture->get_region_image(Rect2i(3, 3, 9, 9))->get_size() == Vector2i(1, 1), "Cut off at the edge.");
+	CHECK(picture->get_region_image(Rect2i(4, 4, 2, 2))->is_empty());
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-26: region_changed names only the part that looks different") {
+	Ref<PaintPicture> picture = _make_shield();
+	const Rect2i whole = Rect2i(0, 0, 4, 4);
+	SIGNAL_WATCH(picture.ptr(), "region_changed");
+
+	picture->get_layer(1)->fill_rectangle(Rect2i(1, 1, 2, 1), Color(1, 1, 0));
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(1, 1, 2, 1)));
+	picture->get_layer(1)->set_name("Moon");
+	SIGNAL_CHECK_FALSE("region_changed");
+	picture->get_layer(1)->set_opacity(0.5);
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(1, 1, 2, 1)));
+	picture->get_layer(1)->set_visible(false);
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(1, 1, 2, 1)));
+
+	// Nothing of a hidden layer is seen.
+	picture->get_layer(1)->set_opacity(1.0);
+	picture->get_layer(1)->fill_rectangle(Rect2i(0, 0, 1, 1), Color(1, 1, 0));
+	picture->move_layer(1, 2);
+	picture->move_layer(2, 1);
+	SIGNAL_CHECK_FALSE("region_changed");
+	picture->get_layer(1)->set_visible(true);
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(0, 0, 3, 2)));
+
+	picture->move_layer(1, 2);
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(0, 0, 3, 2)));
+	picture->add_layer();
+	SIGNAL_CHECK_FALSE("region_changed");
+	const Ref<PaintLayer> green = picture->add_layer(_make_layer(4, 4, Color(0, 1, 0)));
+	SIGNAL_CHECK("region_changed", _one_region(whole));
+	picture->remove_layer(4);
+	SIGNAL_CHECK("region_changed", _one_region(whole));
+	green->fill_rectangle(whole, Color(1, 0, 0));
+	SIGNAL_CHECK_FALSE("region_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "region_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-13: merge_layer_down keeps the look and the name of the lower layer") {
+	Ref<PaintPicture> picture = _make_shield();
+	const PackedByteArray before = picture->get_image()->get_data();
+	const Ref<PaintLayer> star = picture->get_layer(1);
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+	SIGNAL_WATCH(picture.ptr(), "region_changed");
+
+	picture->merge_layer_down(2);
+	CHECK(_get_names(picture) == "Shield,Star");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	SIGNAL_CHECK_FALSE("region_changed");
+	CHECK(picture->get_image()->get_data() == before);
+	CHECK(picture->get_layer(1)->is_visible());
+	CHECK(picture->get_layer(1)->get_opacity() == doctest::Approx(1.0));
+	CHECK(_get_rgba(picture->get_layer(1)->get_image(), 0, 0) == 0xFF0000BF);
+	CHECK_MESSAGE(_get_rgba(star->get_image(), 0, 0) == 0x00000000, "The merged layers themselves do not change.");
+
+	picture->get_layer(1)->set_visible(false);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	SIGNAL_CHECK("region_changed", _one_region(Rect2i(0, 0, 4, 4)));
+	picture->merge_layer_down(1);
+	CHECK(_get_names(picture) == "Shield");
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 0, 0) == 0x0000FFFF, "A hidden layer is gone after it.");
+	SIGNAL_CHECK("layers_changed", _one_emission());
+	SIGNAL_CHECK_FALSE("region_changed");
+
+	ERR_PRINT_OFF;
+	picture->merge_layer_down(0);
+	picture->merge_layer_down(1);
+	picture->merge_layer_down(-1);
+	ERR_PRINT_ON;
+	CHECK(_get_names(picture) == "Shield");
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "region_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-13: merge_all_layers leaves one layer that looks the same") {
+	Ref<PaintPicture> picture = _make_shield();
+	picture->get_layer(1)->fill_rectangle(Rect2i(0, 0, 2, 2), Color(1, 1, 0, 0.3));
+	picture->add_layer(_make_layer(4, 4, Color(0, 1, 0)))->set_visible(false);
+	const PackedByteArray before = picture->get_image()->get_data();
+	SIGNAL_WATCH(picture.ptr(), "layers_changed");
+	SIGNAL_WATCH(picture.ptr(), "region_changed");
+
+	picture->merge_all_layers();
+	CHECK(_get_names(picture) == "Shield");
+	CHECK(picture->get_image()->get_data() == before);
+	SIGNAL_CHECK("layers_changed", _one_emission());
+
+	const Ref<PaintLayer> layer = picture->get_layer(0);
+	picture->merge_all_layers();
+	CHECK_MESSAGE(picture->get_layer(0) == layer, "With one layer, nothing changes.");
+	SIGNAL_CHECK_FALSE("layers_changed");
+	SIGNAL_CHECK_FALSE("region_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "region_changed");
+	SIGNAL_UNWATCH(picture.ptr(), "layers_changed");
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-22: the flat image is the same after loading") {
+	const Ref<PaintPicture> picture = _make_shield();
+	const String path = TestUtils::get_temp_path("paint_picture_flat.res");
+	REQUIRE(ResourceSaver::save(picture, path) == OK);
+	const Ref<PaintPicture> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_image()->get_data() == picture->get_image()->get_data());
 }
 
 } // namespace TestPaintPicture

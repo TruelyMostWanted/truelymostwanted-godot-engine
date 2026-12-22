@@ -15,12 +15,14 @@
 		var scratches := picture.add_layer()
 		scratches.resource_name = "Scratches"
 		ResourceSaver.save(picture, "user://shield.res")
+		picture.get_image().save_png("user://shield.png")
 		[/gdscript]
 		[csharp]
 		var picture = PaintPicture.Create(size: new Vector2I(x: 512, y: 512), backgroundColor: Colors.SteelBlue);
 		PaintLayer scratches = picture.AddLayer();
 		scratches.ResourceName = "Scratches";
 		ResourceSaver.Save(resource: picture, path: "user://shield.res");
+		picture.GetImage().SavePng(path: "user://shield.png");
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -51,6 +53,12 @@
 				Creates a picture as large as [param image], with a copy of it as the only layer. Compressed images are unpacked, float colors are cut to 8 bits. An empty image, or one larger than [constant MAX_SIZE], gives an error in the console and returns [code]null[/code].
 			</description>
 		</method>
+		<method name="get_image" qualifiers="const">
+			<return type="Image" />
+			<description>
+				Returns the flat image in [constant Image.FORMAT_RGBA8]: all visible layers with their opacity, from bottom to top. It is a new copy each time and also works with [code]--headless[/code]. A picture made with [code]new()[/code] gives an empty image.
+			</description>
+		</method>
 		<method name="get_layer" qualifiers="const">
 			<return type="PaintLayer" />
 			<param index="0" name="index" type="int" />
@@ -68,6 +76,19 @@
 			<return type="Vector2i" />
 			<description>
 				Returns the width and height in pixels. It is [code](0, 0)[/code] for a picture made with [code]new()[/code], which has no layer.
+			</description>
+		</method>
+		<method name="merge_all_layers">
+			<return type="void" />
+			<description>
+				Combines all layers into one, as the picture looks now. The new layer has the name of the lowest one. Hidden layers are gone after it. With one layer, nothing changes.
+			</description>
+		</method>
+		<method name="merge_layer_down">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Combines a layer with the one below it, as they look now. The name of the lower one stays. A wrong [param index], or [code]0[/code], gives an error in the console and changes nothing.
 			</description>
 		</method>
 		<method name="move_layer">
@@ -89,7 +110,13 @@
 	<signals>
 		<signal name="layers_changed">
 			<description>
-				Emitted when a layer was added, removed or moved, or when its name, visibility or opacity changed.
+				Emitted when a layer was added, removed, moved or merged, or when its name, visibility or opacity changed.
+			</description>
+		</signal>
+		<signal name="region_changed">
+			<param index="0" name="region" type="Rect2i" />
+			<description>
+				Emitted when the picture looks different in [param region]. Textures and canvases listen to it.
 			</description>
 		</signal>
 	</signals>

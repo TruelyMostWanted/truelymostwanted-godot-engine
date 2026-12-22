@@ -33,6 +33,8 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
+#include <cstring> // memcpy
+
 static Vector2i _get_layer_size(const Ref<PaintLayer> &p_layer) {
 	const Ref<Image> image = p_layer->get_image();
 	return image.is_valid() ? image->get_size() : Vector2i();
@@ -42,16 +44,109 @@ static bool _is_size_valid(const Vector2i &p_size) {
 	return p_size.x >= 1 && p_size.y >= 1 && p_size.x <= PaintPicture::MAX_SIZE && p_size.y <= PaintPicture::MAX_SIZE;
 }
 
+static float _get_shown_opacity(const Ref<PaintLayer> &p_layer) {
+	return p_layer->is_visible() ? p_layer->get_opacity() : 0.0f;
+}
+
+// Lays the visible layers over each other, from bottom to top. The region must be inside the layers.
+static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Rect2i &p_region) {
+	const int width = p_region.size.x;
+	const int height = p_region.size.y;
+	Vector<uint8_t> data;
+	ERR_FAIL_COND_V(data.resize_initialized(int64_t(width) * height * 4) != OK, Ref<Image>());
+	uint8_t *mixed_pixels = data.ptrw();
+
+	bool is_lowest = true;
+	for (const Ref<PaintLayer> &layer : p_layers) {
+		const float opacity = _get_shown_opacity(layer);
+		if (opacity <= 0.0f) {
+			continue;
+		}
+		const Ref<Image> image = layer->get_image();
+		const uint8_t *layer_pixels = image->ptr();
+		for (int y = 0; y < height; y++) {
+			const uint8_t *source = layer_pixels + (int64_t(p_region.position.y + y) * image->get_width() + p_region.position.x) * 4;
+			uint8_t *target = mixed_pixels + int64_t(y) * width * 4;
+			if (is_lowest) {
+				// Nothing is below, so the colors stay exactly as they are.
+				memcpy(target, source, width * 4);
+				if (opacity < 1.0f) {
+					for (int x = 0; x < width; x++) {
+						target[x * 4 + 3] = uint8_t(Math::round(source[x * 4 + 3] * opacity));
+					}
+				}
+				continue;
+			}
+			for (int x = 0; x < width; x++, source += 4, target += 4) {
+				if (source[3] == 0) {
+					continue;
+				}
+				if (source[3] == 255 && opacity >= 1.0f) {
+					memcpy(target, source, 4);
+					continue;
+				}
+				Color color = Color::from_rgba8(source[0], source[1], source[2], source[3]);
+				color.a *= opacity;
+				const Color mixed = Color::from_rgba8(target[0], target[1], target[2], target[3]).blend(color);
+				target[0] = uint8_t(mixed.get_r8());
+				target[1] = uint8_t(mixed.get_g8());
+				target[2] = uint8_t(mixed.get_b8());
+				target[3] = uint8_t(mixed.get_a8());
+			}
+		}
+		is_lowest = false;
+	}
+	return Image::create_from_data(width, height, false, Image::FORMAT_RGBA8, data);
+}
+
 void PaintPicture::_connect_layer(const Ref<PaintLayer> &p_layer) {
+	const ObjectID layer_id = p_layer->get_instance_id();
+	shown_opacities[layer_id] = _get_shown_opacity(p_layer);
 	p_layer->connect_changed(callable_mp(this, &PaintPicture::_layer_changed));
+	p_layer->connect(SNAME("region_changed"), callable_mp(this, &PaintPicture::_layer_region_changed).bind(uint64_t(layer_id)));
 }
 
 void PaintPicture::_disconnect_layer(const Ref<PaintLayer> &p_layer) {
+	shown_opacities.erase(p_layer->get_instance_id());
 	p_layer->disconnect_changed(callable_mp(this, &PaintPicture::_layer_changed));
+	p_layer->disconnect(SNAME("region_changed"), callable_mp(this, &PaintPicture::_layer_region_changed));
 }
 
+// The same signal tells about name, visibility and opacity. Only the last two change the look.
 void PaintPicture::_layer_changed() {
+	Vector<Ref<PaintLayer>> changed_layers;
+	for (const Ref<PaintLayer> &layer : layers) {
+		float &shown_opacity = shown_opacities[layer->get_instance_id()];
+		const float new_opacity = _get_shown_opacity(layer);
+		if (shown_opacity != new_opacity) {
+			shown_opacity = new_opacity;
+			changed_layers.push_back(layer);
+		}
+	}
 	emit_signal(SNAME("layers_changed"));
+	for (const Ref<PaintLayer> &layer : changed_layers) {
+		_emit_region_changed(layer->get_image()->get_used_rect());
+	}
+}
+
+void PaintPicture::_layer_region_changed(const Rect2i &p_region, uint64_t p_layer_id) {
+	const float *shown_opacity = shown_opacities.getptr(ObjectID(p_layer_id));
+	if (shown_opacity && *shown_opacity > 0.0f) {
+		_emit_region_changed(p_region);
+	}
+}
+
+void PaintPicture::_emit_region_changed(const Rect2i &p_region) {
+	if (p_region.has_area()) {
+		emit_signal(SNAME("region_changed"), p_region);
+	}
+}
+
+// For a layer that was added, removed or moved: only where it has pixels, the picture looks different.
+void PaintPicture::_emit_layer_region_changed(const Ref<PaintLayer> &p_layer) {
+	if (_get_shown_opacity(p_layer) > 0.0f) {
+		_emit_region_changed(p_layer->get_image()->get_used_rect());
+	}
 }
 
 void PaintPicture::_set_layers(const TypedArray<PaintLayer> &p_layers) {
@@ -82,6 +177,7 @@ void PaintPicture::_set_layers(const TypedArray<PaintLayer> &p_layers) {
 		_connect_layer(layer);
 	}
 	emit_signal(SNAME("layers_changed"));
+	_emit_region_changed(Rect2i(Point2i(), size));
 }
 
 TypedArray<PaintLayer> PaintPicture::_get_layers() const {
@@ -162,6 +258,7 @@ Ref<PaintLayer> PaintPicture::add_layer(const Ref<PaintLayer> &p_layer, int p_in
 	layers.insert(p_index == -1 ? int(layers.size()) : p_index, layer);
 	_connect_layer(layer);
 	emit_signal(SNAME("layers_changed"));
+	_emit_layer_region_changed(layer);
 	return layer;
 }
 
@@ -175,14 +272,61 @@ void PaintPicture::move_layer(int p_from_index, int p_to_index) {
 	layers.remove_at(p_from_index);
 	layers.insert(p_to_index, layer);
 	emit_signal(SNAME("layers_changed"));
+	_emit_layer_region_changed(layer);
 }
 
 void PaintPicture::remove_layer(int p_index) {
 	ERR_FAIL_INDEX(p_index, layers.size());
 	ERR_FAIL_COND_MSG(layers.size() == 1, "The last layer of a picture cannot be removed.");
-	_disconnect_layer(layers[p_index]);
+	const Ref<PaintLayer> layer = layers[p_index];
+	_disconnect_layer(layer);
 	layers.remove_at(p_index);
 	emit_signal(SNAME("layers_changed"));
+	_emit_layer_region_changed(layer);
+}
+
+// Puts a new layer in the place of the merged ones. They stay as they are, because an undo step may still hold them.
+void PaintPicture::_merge_layers(int p_first, int p_last) {
+	const Ref<Image> image = _mix_layers(layers.slice(p_first, p_last + 1), Rect2i(Point2i(), size));
+	ERR_FAIL_COND(image.is_null());
+	Ref<PaintLayer> merged_layer;
+	merged_layer.instantiate();
+	merged_layer->set_name(layers[p_first]->get_name());
+	merged_layer->set_image(image);
+
+	for (int i = p_last; i >= p_first; i--) {
+		_disconnect_layer(layers[i]);
+		layers.remove_at(i);
+	}
+	layers.insert(p_first, merged_layer);
+	_connect_layer(merged_layer);
+	emit_signal(SNAME("layers_changed")); // No region_changed, the picture looks the same.
+}
+
+void PaintPicture::merge_layer_down(int p_index) {
+	ERR_FAIL_INDEX(p_index, layers.size());
+	ERR_FAIL_COND_MSG(p_index == 0, "The lowest layer has no layer below it to merge with.");
+	_merge_layers(p_index - 1, p_index);
+}
+
+void PaintPicture::merge_all_layers() {
+	if (layers.size() > 1) {
+		_merge_layers(0, layers.size() - 1);
+	}
+}
+
+Ref<Image> PaintPicture::get_image() const {
+	return get_region_image(Rect2i(Point2i(), size));
+}
+
+Ref<Image> PaintPicture::get_region_image(const Rect2i &p_region) const {
+	const Rect2i region = p_region.intersection(Rect2i(Point2i(), size));
+	if (!region.has_area()) {
+		Ref<Image> empty_image;
+		empty_image.instantiate();
+		return empty_image;
+	}
+	return _mix_layers(layers, region);
 }
 
 void PaintPicture::_bind_methods() {
@@ -196,12 +340,17 @@ void PaintPicture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_layer", "layer", "index"), &PaintPicture::add_layer, DEFVAL(Ref<PaintLayer>()), DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("move_layer", "from_index", "to_index"), &PaintPicture::move_layer);
 	ClassDB::bind_method(D_METHOD("remove_layer", "index"), &PaintPicture::remove_layer);
+	ClassDB::bind_method(D_METHOD("merge_layer_down", "index"), &PaintPicture::merge_layer_down);
+	ClassDB::bind_method(D_METHOD("merge_all_layers"), &PaintPicture::merge_all_layers);
+
+	ClassDB::bind_method(D_METHOD("get_image"), &PaintPicture::get_image);
 
 	ClassDB::bind_method(D_METHOD("_set_layers", "layers"), &PaintPicture::_set_layers);
 	ClassDB::bind_method(D_METHOD("_get_layers"), &PaintPicture::_get_layers);
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "_layers", PROPERTY_HINT_ARRAY_TYPE, "PaintLayer", PROPERTY_USAGE_INTERNAL | PROPERTY_USAGE_STORAGE), "_set_layers", "_get_layers");
 
 	ADD_SIGNAL(MethodInfo("layers_changed"));
+	ADD_SIGNAL(MethodInfo("region_changed", PropertyInfo(Variant::RECT2I, "region")));
 
 	BIND_CONSTANT(MAX_SIZE);
 	BIND_CONSTANT(MAX_LAYERS);
