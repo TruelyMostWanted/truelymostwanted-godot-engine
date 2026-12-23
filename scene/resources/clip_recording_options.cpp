@@ -65,7 +65,7 @@ void ClipRecordingOptions::set_format(Format p_value) {
 	if (format == p_value) {
 		return;
 	}
-	format = p_value;
+	format = uint8_t(p_value);
 	notify_property_list_changed(); // A GIF hides the quality and the sound.
 	emit_changed();
 }
