@@ -51,6 +51,7 @@ TEST_FORCE_LINK(test_time_span_picker)
 #include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/style_box_flat.h"
 #include "tests/display_server_mock.h"
 #include "tests/test_tools.h"
 
@@ -92,6 +93,7 @@ struct TestFields {
 		for (PickerNumberField *field : { a.field, b.field }) {
 			field->set_name(field == a.field ? "a" : "b");
 			field->set_unit("Minutes", "Minutes", "One minute more", "One minute less");
+			field->set_unit_font_size(13); // As in the theme of the picker.
 			field->set_number(25);
 			field->connect("number_submitted", callable_mp_static(&_submitted).bind(field));
 			field->connect("stepped", callable_mp_static(&_stepped).bind(field));
@@ -193,7 +195,7 @@ static float _get_text_width(const Control *p_control, const String &p_text) {
 TEST_CASE("[SceneTree][PickerNumberField] Heights, positions and icons as in the mockup") {
 	TestFields fields;
 	const TestField &a = fields.a;
-	const float expected[2][5] = { { 32, 36, 71, 107, 130 }, { 44, 48, 83, 131, 154 } }; // Arrow, y of Value, Down, Unit, whole field.
+	const float expected[2][5] = { { 24, 24, 55, 79, 97 }, { 44, 44, 75, 119, 137 } }; // Arrow, y of Value, Down, Unit, whole field.
 	for (const float *row : expected) {
 		a.field->set_buttons_height(row[0]);
 		fields.b.field->set_buttons_height(row[0]);
@@ -201,22 +203,58 @@ TEST_CASE("[SceneTree][PickerNumberField] Heights, positions and icons as in the
 		CHECK(a.up->get_rect() == Rect2(0, 0, a.field->get_size().width, row[0]));
 		CHECK(a.value->get_rect() == Rect2(0, row[1], a.field->get_size().width, 31));
 		CHECK(a.down->get_rect() == Rect2(0, row[2], a.field->get_size().width, row[0]));
-		CHECK(a.unit->get_rect() == Rect2(0, row[3], a.field->get_size().width, 23));
+		CHECK(a.unit->get_rect() == Rect2(0, row[3], a.field->get_size().width, 18));
 		CHECK(a.field->get_combined_minimum_size().height == row[4]);
 	}
-	a.field->set_buttons_height(-1); // The icon and the margins of the button.
-	CHECK(a.up->get_combined_minimum_size().height == 16);
+	a.field->set_buttons_height(-1); // Only the icon.
+	CHECK(a.up->get_combined_minimum_size().height == 8);
 	CHECK(a.up->get_button_icon() == a.field->get_theme_icon("up", "SpinBox"));
 	CHECK(a.down->get_button_icon() == a.field->get_theme_icon("down", "SpinBox"));
 	CHECK(a.value->get_theme_icon("up_disabled")->get_size() == Size2()); // Nothing behind the number.
 	CHECK(a.line_edit->get_size() == a.value->get_size());
 }
 
+TEST_CASE("[SceneTree][PickerNumberField] Arrows have a box only under the mouse") {
+	TestFields fields;
+	for (const Button *arrow : { fields.a.up, fields.a.down }) {
+		for (const char *state : { "normal", "disabled" }) {
+			CAPTURE(state);
+			CHECK(Ref<StyleBoxEmpty>(arrow->get_theme_stylebox(state)).is_valid());
+		}
+		for (const char *state : { "hover", "pressed" }) {
+			CAPTURE(state);
+			const Ref<StyleBoxFlat> style = arrow->get_theme_stylebox(state);
+			const Ref<StyleBoxFlat> button_style = fields.a.field->get_theme_stylebox(state, "Button");
+			REQUIRE(style.is_valid());
+			REQUIRE(button_style.is_valid());
+			CHECK(style->get_bg_color() == button_style->get_bg_color());
+			CHECK(style->get_minimum_size() == Size2(4, 0));
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][PickerNumberField] Without a name") {
+	TestFields fields;
+	const TestField &a = fields.a;
+	CHECK(a.line_edit->get_tooltip_text() == "");
+	a.field->set_unit("Millisec.", "Milliseconds", "", "");
+	a.field->set_name_visible(false);
+	fields.act("");
+	CHECK_FALSE(a.unit->is_visible());
+	CHECK(a.field->get_combined_minimum_size() == Size2(48, 79));
+	CHECK(a.line_edit->get_tooltip_text() == "Milliseconds");
+	CHECK(a.value->get_accessibility_name() == "Milliseconds");
+	a.field->set_name_visible(true);
+	fields.act("");
+	CHECK(a.field->get_combined_minimum_size() == Size2(56, 97));
+	CHECK(a.line_edit->get_tooltip_text() == "");
+}
+
 TEST_CASE("[SceneTree][PickerNumberField] Width of numbers and units") {
 	TestFields fields;
 	const TestField &a = fields.a;
 	const float margins = a.line_edit->get_theme_stylebox("normal")->get_minimum_size().width;
-	const float width = 68; // As in the mockup: five fields fit a screen of 360 px.
+	const float width = 56; // As in the mockup: five fields fit a screen of 360 px.
 	CHECK(a.field->get_size().width == width);
 	a.field->set_max_number(999);
 	CHECK(a.field->get_combined_minimum_size().width == width);
@@ -237,9 +275,9 @@ TEST_CASE("[SceneTree][PickerNumberField] Width of numbers and units") {
 	TranslationServer::get_singleton()->set_locale("de");
 	fields.act("");
 	const float seconds_width = Math::ceil(_get_text_width(fields.b.unit, "Sekunden"));
-	MESSAGE("Width, picture | font: Sekunden 77 | ", seconds_width, ", Millisekunden 72 | ", a.field->get_size().width);
+	MESSAGE("Width, picture | font: Sekunden 63 | ", seconds_width, ", Millisekunden 59 | ", a.field->get_size().width);
 	CHECK(fields.b.field->get_size().width == MAX(width, seconds_width));
-	CHECK(a.field->get_size().width == MAX(width, 72));
+	CHECK(a.field->get_size().width == MAX(width, 59));
 	CHECK(a.unit->get_text_overrun_behavior() == TextServer::OVERRUN_TRIM_ELLIPSIS);
 	TranslationServer::get_singleton()->set_locale("en");
 	TranslationServer::get_singleton()->remove_translation(german);
@@ -593,41 +631,53 @@ static const TimeSpan MINUTES_25 = TimeSpan(0, 0, 25, 0, 0);
 
 TEST_CASE("[SceneTree][TimeSpanPicker] Sizes as in the mockup") {
 	TestPicker test;
-	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 130));
-	CHECK(test.get_places() == "0:68 72:68 144:68 216:68 288:68");
+	CHECK(test.picker->get_combined_minimum_size() == Size2(296, 97));
+	CHECK(test.get_places() == "0:56 60:56 120:56 180:56 240:56");
 	const char *names[5] = { "Days", "Hours", "Minutes", "Seconds", "Milliseconds" };
 	CHECK(TestPicker::get_box(test.picker)->get_name() == StringName("Fields"));
 	for (int i = 0; i < 5; i++) {
 		CHECK(test.get_field(i).field->get_name() == StringName(names[i]));
 	}
 	test.show_fields("hm");
-	CHECK(test.picker->get_combined_minimum_size() == Size2(140, 130));
-	CHECK(test.get_places() == "0:68 72:68");
+	CHECK(test.picker->get_combined_minimum_size() == Size2(116, 97));
+	CHECK(test.get_places() == "0:56 60:56");
 	test.show_fields("m");
-	// The default limit of 999 days is 1439999 minutes, too wide for 68 px.
+	// The default limit of 999 days is 1439999 minutes, too wide for 56 px.
 	const LineEdit *minutes = test.get_field(2).line_edit;
 	const float margins = minutes->get_theme_stylebox("normal")->get_minimum_size().width;
-	CHECK(test.picker->get_combined_minimum_size() == Size2(Math::ceil(_get_text_width(minutes, "8888888") + margins + 1), 130)); // 1: the caret.
+	CHECK(test.picker->get_combined_minimum_size() == Size2(Math::ceil(_get_text_width(minutes, "8888888") + margins + 1), 97)); // 1: the caret.
 	test.picker->set_max_value(TimeSpan(1, 0, 0, 0, 0)); // 1440 minutes.
 	test.update();
-	CHECK(test.picker->get_combined_minimum_size() == Size2(68, 130));
+	CHECK(test.picker->get_combined_minimum_size() == Size2(56, 97));
 	test.picker->set_size(Size2(500, 200)); // The fields stay on the left and keep their width.
 	test.update();
-	CHECK(test.get_places() == "0:68");
+	CHECK(test.get_places() == "0:56");
 }
 
 TEST_CASE("[SceneTree][TimeSpanPicker] Theme: height of the arrows") {
 	TestPicker test;
-	CHECK(test.picker->get_theme_constant("buttons_height") == 32);
+	CHECK(test.picker->get_theme_constant("buttons_height") == 24);
 	test.picker->add_theme_constant_override("buttons_height", 44);
 	test.update();
-	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 154));
+	CHECK(test.picker->get_combined_minimum_size() == Size2(296, 137));
 	test.picker->add_theme_constant_override("buttons_height", -1); // As high as the icon needs.
 	test.update();
-	CHECK(test.get_field(0).up->get_size().height == 16);
+	CHECK(test.get_field(0).up->get_size().height == 8);
 	test.picker->remove_theme_constant_override("buttons_height");
 	test.update();
-	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 130));
+	CHECK(test.picker->get_combined_minimum_size() == Size2(296, 97));
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] Theme: size of the names") {
+	TestPicker test;
+	CHECK(test.picker->get_theme_font_size("unit_font_size") == 13);
+	for (int i = 0; i < 5; i++) {
+		CHECK(test.get_field(i).unit->get_theme_font_size("font_size") == 13);
+	}
+	test.picker->add_theme_font_size_override("unit_font_size", 16);
+	test.update();
+	CHECK(test.get_field(4).unit->get_theme_font_size("font_size") == 16);
+	CHECK(test.picker->get_combined_minimum_size().height == 102); // The names are 23 high instead of 18.
 }
 
 TEST_CASE("[SceneTree][TimeSpanPicker] REQ-19: one number field per unit") {
@@ -853,7 +903,7 @@ TEST_CASE("[SceneTree][TimeSpanPicker] REQ-22: the width fits the largest number
 	CHECK(test.play("x 86399999999 Enter") == "999.23:59:59.999000");
 	CHECK(test.picker->get_combined_minimum_size().width == width); // Nothing moves.
 	test.show_fields("sx");
-	CHECK(test.get_field(4).field->get_combined_minimum_size().width == 68);
+	CHECK(test.get_field(4).field->get_combined_minimum_size().width == 56);
 }
 
 TEST_CASE("[SceneTree][TimeSpanPicker] A negative duration keeps its sign") {
@@ -988,12 +1038,12 @@ TEST_CASE("[SceneTree][TimeSpanPicker] REQ-30: German and Arabic") {
 
 	translation_server->set_locale("de");
 	test.update();
-	const int seconds_width = MAX(68, int(Math::ceil(_get_text_width(test.get_field(3).unit, "Sekunden")))); // About 77, the font decides.
-	CHECK(test.get_places() == vformat("0:68 72:68 144:68 216:%d %d:72", seconds_width, 220 + seconds_width));
-	CHECK(test.picker->get_combined_minimum_size().width == 292 + seconds_width);
+	const int seconds_width = MAX(56, int(Math::ceil(_get_text_width(test.get_field(3).unit, "Sekunden")))); // About 63, the font decides.
+	CHECK(test.get_places() == vformat("0:56 60:56 120:56 180:%d %d:59", seconds_width, 184 + seconds_width));
+	CHECK(test.picker->get_combined_minimum_size().width == 243 + seconds_width);
 
 	translation_server->set_locale("ar");
-	test.picker->set_size(Size2(480, 130)); // Wider than the fields: they stay on the left.
+	test.picker->set_size(Size2(480, 97)); // Wider than the fields: they stay on the left.
 	test.update();
 	CHECK(test.picker->is_layout_rtl());
 	float right = test.picker->get_global_position().x - 4; // The window mirrors the place of the picker, not its fields.
@@ -1060,29 +1110,65 @@ TEST_CASE("[SceneTree][TimeSpanPicker] Sizes of the minus button and the limit l
 
 	test.set_limits(TimeSpan(), HOURS_2, MINUTES_25);
 	CHECK(test.play("m 180 Enter") == "02:00:00");
-	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 157));
-	CHECK(limit->get_position() == Point2(0, 134));
+	CHECK(test.picker->get_combined_minimum_size() == Size2(296, 124));
+	CHECK(limit->get_position() == Point2(0, 101));
 	CHECK(limit->get_size().height == 23);
 	CHECK(limit->get_horizontal_alignment() == HORIZONTAL_ALIGNMENT_LEFT);
-	CHECK(test.get_places() == "0:68 72:68 144:68 216:68 288:68");
+	CHECK(test.get_places() == "0:56 60:56 120:56 180:56 240:56");
 
 	test.set_limits(MINUS_HOURS_2, HOURS_2, MINUS_HOURS_2);
-	CHECK(test.picker->get_combined_minimum_size() == Size2(392, 130));
-	CHECK(sign->get_global_rect() == Rect2(test.picker->get_global_position() + Point2(0, 36), Size2(32, 31)));
-	CHECK(test.get_places() == "36:68 108:68 180:68 252:68 324:68");
+	CHECK(test.picker->get_combined_minimum_size() == Size2(328, 97));
+	CHECK(sign->get_global_rect() == Rect2(test.picker->get_global_position() + Point2(0, 24), Size2(28, 31)));
+	CHECK(test.get_places() == "32:56 92:56 152:56 212:56 272:56");
 	test.picker->add_theme_constant_override("buttons_height", 44);
 	test.update();
-	CHECK(test.picker->get_combined_minimum_size() == Size2(392, 154));
-	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 48);
-	test.picker->add_theme_constant_override("buttons_height", -1); // The arrows are 16 high, as their icon needs.
+	CHECK(test.picker->get_combined_minimum_size() == Size2(328, 137));
+	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 44);
+	test.picker->add_theme_constant_override("buttons_height", -1); // The arrows are 8 high, as their icon needs.
 	test.update();
-	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 20);
+	CHECK(sign->get_global_position().y == test.picker->get_global_position().y + 8);
 	CHECK(sign->get_global_position().y == test.get_field(0).value->get_global_position().y);
 	test.picker->remove_theme_constant_override("buttons_height");
 	test.picker->set_min_value(TimeSpan());
 	test.update();
-	CHECK(test.picker->get_combined_minimum_size() == Size2(356, 130));
-	CHECK(test.get_places() == "0:68 72:68 144:68 216:68 288:68");
+	CHECK(test.picker->get_combined_minimum_size() == Size2(296, 97));
+	CHECK(test.get_places() == "0:56 60:56 120:56 180:56 240:56");
+}
+
+TEST_CASE("[SceneTree][TimeSpanPicker] Theme: the minus that is on") {
+	TestPicker test;
+	const Button *sign = test.get_sign();
+	const Ref<StyleBoxFlat> style = test.picker->get_theme_stylebox("sign_pressed");
+	const Color color = test.picker->get_theme_color("sign_pressed_font_color");
+	REQUIRE(style.is_valid());
+	CHECK(style->get_bg_color() == Color(0.875, 0.875, 0.875));
+	CHECK(color == Color(0.1, 0.1, 0.1));
+
+	test.set_limits(MINUS_HOURS_2, HOURS_2, MINUS_HOURS_2);
+	CHECK(sign->is_pressed());
+	for (const char *state : { "pressed", "hover_pressed" }) {
+		CAPTURE(state);
+		CHECK(sign->get_theme_stylebox(state) == style);
+	}
+	CHECK(sign->get_theme_color("font_pressed_color") == color);
+	CHECK(sign->get_theme_color("font_hover_pressed_color") == color);
+	CHECK(sign->get_theme_stylebox("normal") == test.picker->get_theme_stylebox("normal", "Button"));
+	CHECK(sign->get_theme_stylebox("disabled") == test.picker->get_theme_stylebox("disabled", "Button"));
+
+	test.picker->set_editable(false); // On and gray: the same color, half transparent.
+	const Ref<StyleBoxFlat> dimmed = sign->get_theme_stylebox("disabled");
+	REQUIRE(dimmed.is_valid());
+	CHECK(dimmed->get_bg_color() == style->get_bg_color() * Color(1, 1, 1, 0.5));
+	CHECK(sign->get_theme_color("font_disabled_color") == color * Color(1, 1, 1, 0.54));
+	test.picker->set_value(HOURS_2);
+	CHECK(sign->get_theme_stylebox("disabled") == test.picker->get_theme_stylebox("disabled", "Button"));
+
+	Ref<StyleBoxFlat> own_style;
+	own_style.instantiate();
+	test.picker->add_theme_style_override("sign_pressed", own_style);
+	test.picker->add_theme_color_override("sign_pressed_font_color", Color(1, 0, 0));
+	CHECK(sign->get_theme_stylebox("pressed") == own_style);
+	CHECK(sign->get_theme_color("font_pressed_color") == Color(1, 0, 0));
 }
 
 TEST_CASE("[SceneTree][TimeSpanPicker] REQ-23: the minus button is there only with a shortest duration below zero") {
@@ -1473,7 +1559,11 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: look and places as in the m
 	CHECK(test.play("button") == "");
 	CHECK(test.is_open());
 	CHECK(test.button->is_pressed());
-	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 138)); // In the middle below the button, without a gap.
+	CHECK(test.get_popup_rect() == Rect2i(154, 131, 312, 113)); // In the middle below the button, without a gap.
+	const Ref<StyleBox> panel = test.button->get_popup()->get_theme_stylebox("panel");
+	for (const Side side : { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM }) {
+		CHECK(panel->get_margin(side) == 8);
+	}
 	CHECK(test.get_field(0).line_edit->has_focus());
 	// The focus ring reaches 2 px beyond the field, into the margin of the popup.
 	CHECK_FALSE(Object::cast_to<Control>(test.button->get_picker()->get_parent())->is_clipping_contents());
@@ -1481,9 +1571,9 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: look and places as in the m
 	test.button->set_max_value(HOURS_2);
 	test.update();
 	CHECK(test.play("m 180 Enter") == "02:00:00");
-	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 165)); // With the line.
+	CHECK(test.get_popup_rect() == Rect2i(154, 131, 312, 140)); // With the line.
 	CHECK(test.play("h-") == "01:00:00");
-	CHECK(test.get_popup_rect() == Rect2i(128, 131, 364, 138));
+	CHECK(test.get_popup_rect() == Rect2i(154, 131, 312, 113));
 }
 
 TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above the button and in a narrow window") {
@@ -1500,9 +1590,9 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above 
 	test.button->set_max_value(HOURS_2);
 	test.button->set_position(Point2(200, 560));
 	CHECK(test.play("button") == "");
-	CHECK(test.get_popup_rect() == Rect2i(128, 422, 364, 138));
+	CHECK(test.get_popup_rect() == Rect2i(154, 447, 312, 113));
 	CHECK(test.play("m 180 Enter") == "02:00:00");
-	CHECK(test.get_popup_rect() == Rect2i(128, 395, 364, 165)); // It grows away from the button.
+	CHECK(test.get_popup_rect() == Rect2i(154, 420, 312, 140)); // It grows away from the button.
 	CHECK(test.play("Enter") == "closed");
 
 	test.root->set_size(Size2i(300, 600));
@@ -1512,7 +1602,7 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above 
 	REQUIRE(scroll != nullptr);
 	CHECK(test.get_popup_rect().position == Point2i(0, 131));
 	CHECK(test.get_popup_rect().size.width == 300);
-	CHECK(test.get_popup_rect().size.height > 138); // Room for the scroll bar.
+	CHECK(test.get_popup_rect().size.height > 113); // Room for the scroll bar.
 	CHECK(scroll->is_clipping_contents());
 	CHECK(scroll->get_h_scroll() == 0);
 	CHECK(test.play("x") == "");
@@ -1521,7 +1611,7 @@ TEST_CASE("[SceneTree][TimeSpanPickerButton] REQ-26: first visible field, above 
 
 	test.root->set_size(Size2i(800, 600)); // Wide again.
 	CHECK(test.play("button") == "");
-	CHECK(test.get_popup_rect().size == Size2i(364, 138));
+	CHECK(test.get_popup_rect().size == Size2i(312, 113));
 	CHECK_FALSE(scroll->is_clipping_contents());
 }
 

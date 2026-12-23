@@ -1045,7 +1045,15 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	// TimeSpanPicker (fork, #2103).
 
-	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(32 * scale));
+	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(24 * scale));
+	theme->set_font_size("unit_font_size", "TimeSpanPicker", Math::round(13 * scale));
+	theme->set_stylebox("sign_pressed", "TimeSpanPicker", make_flat_stylebox(control_font_color));
+	theme->set_color("sign_pressed_font_color", "TimeSpanPicker", Color(0.1, 0.1, 0.1));
+
+	// The popups of TimeSpanPickerButton and DateTimePickerButton, with more room around the fields.
+
+	theme->set_type_variation("PickerPopupPanel", "PopupPanel");
+	theme->set_stylebox(SceneStringName(panel), "PickerPopupPanel", make_flat_stylebox(style_normal_color, 8, 8, 8, 8));
 
 	// DateTimePicker (fork, #2430).
 

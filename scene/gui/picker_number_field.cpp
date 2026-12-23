@@ -40,6 +40,7 @@
 #include "scene/gui/spin_box.h"
 #include "scene/main/timer.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/style_box.h"
 
 String PickerNumberField::_number_to_text(int64_t p_number) {
 	return String::num_int64(p_number);
@@ -338,8 +339,8 @@ void PickerNumberField::_update_widths() {
 	const String widest = String("8").repeat(_number_to_text(max_number).length());
 	const float margins = MAX(line_edit->get_theme_stylebox(CoreStringName(normal))->get_minimum_size().width, line_edit->get_theme_stylebox(SNAME("read_only"))->get_minimum_size().width);
 	const float number_width = number_font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, number_font_size).width + margins + line_edit->get_theme_constant(SNAME("caret_width"));
-	// At least 4.25 x the font size: five fields and their gaps fit a screen of 360 px.
-	value->set_custom_minimum_size(Size2(MAX(Math::ceil(number_width), Math::round(number_font_size * 4.25f)), 0));
+	// At least 3.5 x the font size, the name of the unit needs it. 3 x is enough for two digits without a name.
+	value->set_custom_minimum_size(Size2(MAX(Math::ceil(number_width), Math::round(number_font_size * (name_visible ? 3.5f : 3.0f))), 0));
 
 	// A name of up to 5 x the font size widens the field, a longer one is cut at 4.5 x the font size.
 	const String shown_name = unit->atr(unit->get_text());
@@ -349,6 +350,28 @@ void PickerNumberField::_update_widths() {
 	unit->set_text_overrun_behavior(cut ? TextServer::OVERRUN_TRIM_ELLIPSIS : TextServer::OVERRUN_NO_TRIMMING);
 	unit->set_custom_minimum_size(Size2(cut ? Math::round(unit_font_size * 4.5) : 0, 0));
 	unit->set_tooltip_text(cut || unit->atr(unit_full_name) != shown_name ? unit_full_name : String());
+	line_edit->set_tooltip_text(name_visible ? String() : unit_full_name);
+}
+
+void PickerNumberField::add_flat_styles(Button *p_button, const Control *p_theme_owner) {
+	const float side_margin = Math::round(2 * p_theme_owner->get_theme_default_base_scale());
+	p_button->begin_bulk_theme_override();
+	// The editor themes have all of them and give each button the margins of the largest one.
+	for (const String state : { "normal", "hover", "pressed", "hover_pressed", "disabled", "normal_mirrored", "hover_mirrored", "pressed_mirrored", "hover_pressed_mirrored", "disabled_mirrored" }) {
+		p_button->remove_theme_style_override(state);
+		if (!p_theme_owner->has_theme_stylebox(state, SNAME("Button"))) {
+			continue;
+		}
+		Ref<StyleBox> style;
+		if (state.begins_with("normal") || state.begins_with("disabled")) {
+			style = Ref<StyleBox>(memnew(StyleBoxEmpty));
+		} else {
+			style = p_theme_owner->get_theme_stylebox(state, SNAME("Button"))->duplicate();
+		}
+		style->set_content_margin_individual(side_margin, 0, side_margin, 0);
+		p_button->add_theme_style_override(state, style);
+	}
+	p_button->end_bulk_theme_override();
 }
 
 void PickerNumberField::_notification(int p_what) {
@@ -356,6 +379,8 @@ void PickerNumberField::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			up->set_button_icon(get_theme_icon(SNAME("up"), SNAME("SpinBox")));
 			down->set_button_icon(get_theme_icon(SNAME("down"), SNAME("SpinBox")));
+			add_flat_styles(up, this);
+			add_flat_styles(down, this);
 			callable_mp(this, &PickerNumberField::_update_widths).call_deferred(); // The children get their theme after this node.
 		} break;
 
@@ -465,6 +490,17 @@ void PickerNumberField::set_buttons_height(int p_height) {
 	down->set_custom_minimum_size(minimum_size);
 }
 
+void PickerNumberField::set_unit_font_size(int p_font_size) {
+	unit->add_theme_font_size_override(SceneStringName(font_size), p_font_size);
+	_update_widths();
+}
+
+void PickerNumberField::set_name_visible(bool p_visible) {
+	name_visible = p_visible;
+	unit->set_visible(name_visible);
+	_update_widths();
+}
+
 float PickerNumberField::get_buttons_height() const {
 	return up->get_combined_minimum_size().height;
 }
@@ -484,6 +520,8 @@ void PickerNumberField::focus_number() {
 }
 
 PickerNumberField::PickerNumberField() {
+	add_theme_constant_override("separation", 0); // The arrows and the name belong to the number.
+
 	up = memnew(Button);
 	up->set_name("Up");
 	add_child(up);
@@ -531,7 +569,7 @@ PickerNumberField::PickerNumberField() {
 		button->connect("button_up", callable_mp(this, &PickerNumberField::_arrow_up).bind(direction));
 		button->connect(SceneStringName(pressed), callable_mp(this, &PickerNumberField::_arrow_pressed).bind(direction));
 	}
-	set_buttons_height(32);
+	set_buttons_height(24);
 
 	unit = memnew(Label);
 	unit->set_name("Unit");

@@ -164,18 +164,18 @@ TEST_CASE("[SceneTree][TimeSpanDialog] Sizes and places as in the mockup") {
 	CHECK(test.dialog->get_title() == "Set a Duration");
 	test.dialog->set_min_value(MINUTE);
 	test.open();
-	CHECK(test.get_rect() == Rect2i(214, 205, 372, 189));
+	CHECK(test.get_rect() == Rect2i(244, 222, 312, 156));
 	CHECK(test.picker->get_global_position() == Point2(8, 10));
-	CHECK(test.picker->get_size() == Size2(356, 130));
+	CHECK(test.picker->get_size() == Size2(296, 97));
 	const Button *ok = test.dialog->get_ok_button();
 	const Button *cancel = test.dialog->get_cancel_button();
 	CHECK(ok->get_size() == Size2(72, 31));
 	CHECK(cancel->get_size() == Size2(72, 31));
-	CHECK(ok->get_global_position().y == 150);
-	CHECK(cancel->get_global_position().y == 150);
+	CHECK(ok->get_global_position().y == 117);
+	CHECK(cancel->get_global_position().y == 117);
 	// The same room beside and between them. Their order follows the system.
-	CHECK(MIN(ok->get_global_position().x, cancel->get_global_position().x) == 78);
-	CHECK(MAX(ok->get_global_position().x, cancel->get_global_position().x) == 221);
+	CHECK(MIN(ok->get_global_position().x, cancel->get_global_position().x) == 58);
+	CHECK(MAX(ok->get_global_position().x, cancel->get_global_position().x) == 181);
 
 	const Ref<StyleBoxFlat> frame = test.dialog->get_theme_stylebox("embedded_border");
 	REQUIRE(frame.is_valid());
@@ -183,10 +183,10 @@ TEST_CASE("[SceneTree][TimeSpanDialog] Sizes and places as in the mockup") {
 
 	CHECK(test.play("m 0 Enter") == "");
 	CHECK(test.picker->is_limit_shown());
-	CHECK(test.get_rect() == Rect2i(214, 205, 372, 216)); // With the line.
+	CHECK(test.get_rect() == Rect2i(244, 222, 312, 183)); // With the line.
 	CHECK(test.play("m+") == "");
 	CHECK_FALSE(test.picker->is_limit_shown());
-	CHECK(test.get_rect() == Rect2i(214, 205, 372, 189));
+	CHECK(test.get_rect() == Rect2i(244, 222, 312, 156));
 }
 
 TEST_CASE("[SceneTree][TimeSpanDialog] First visible field, hidden fields and a narrow window") {
@@ -203,7 +203,7 @@ TEST_CASE("[SceneTree][TimeSpanDialog] First visible field, hidden fields and a 
 	test.dialog->set_milliseconds_visible(false);
 	test.open();
 	CHECK(test.get_line_edit(2)->has_focus());
-	CHECK(test.dialog->get_size() == Size2i(174, 189)); // As narrow as the title allows.
+	CHECK(test.dialog->get_size() == Size2i(174, 156)); // As narrow as the title allows.
 	CHECK(test.play("OK") == "00:25:00");
 
 	test.dialog->set_days_visible(true);
@@ -213,7 +213,7 @@ TEST_CASE("[SceneTree][TimeSpanDialog] First visible field, hidden fields and a 
 	test.open();
 	CHECK(test.get_rect().position.x == 0);
 	CHECK(test.dialog->get_size().width == 300);
-	CHECK(test.dialog->get_size().height > 189); // Room for the scroll bar.
+	CHECK(test.dialog->get_size().height > 156); // Room for the scroll bar.
 	CHECK(scroll->is_clipping_contents());
 	CHECK(scroll->get_h_scroll() == 0);
 	CHECK(test.play("x") == "");
@@ -222,7 +222,7 @@ TEST_CASE("[SceneTree][TimeSpanDialog] First visible field, hidden fields and a 
 
 	test.root->set_size(Size2i(800, 600)); // Wide again.
 	test.open();
-	CHECK(test.dialog->get_size() == Size2i(372, 189));
+	CHECK(test.dialog->get_size() == Size2i(312, 156));
 	CHECK(test.play("OK") == "00:25:00");
 	test.dialog->popup_centered(Size2i(500, 300)); // A size of the script stays.
 	test.update();
@@ -314,7 +314,7 @@ TEST_CASE("[SceneTree][TimeSpanDialog] Sizes for touch as in the mockup") {
 	test.open();
 	CHECK(test.dialog->get_ok_button()->get_size() == Size2(72, 44));
 	CHECK(test.dialog->get_cancel_button()->get_size() == Size2(72, 44));
-	CHECK(test.dialog->get_size() == Size2i(174, 226)); // 190 x 268 with the frame.
+	CHECK(test.dialog->get_size() == Size2i(174, 209)); // 190 x 251 with the frame.
 }
 
 TEST_CASE("[SceneTree][TimeSpanDialog] REQ-27: Cancel, Esc, B and the cross change nothing") {

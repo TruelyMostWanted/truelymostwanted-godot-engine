@@ -1308,6 +1308,18 @@ void ThemeClassic::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edi
 #endif
 	}
 
+	// TimeSpanPicker (fork, #2687).
+	{
+		p_theme->set_constant("buttons_height", "TimeSpanPicker", EDSCALE_RND(24));
+		p_theme->set_font_size("unit_font_size", "TimeSpanPicker", EDSCALE_RND(12));
+
+		const Ref<StyleBoxFlat> sign_pressed_style = EditorThemeManager::make_flat_stylebox(p_config.accent_color, 4, 4, 4, 4, 3);
+		p_theme->set_stylebox("sign_pressed", "TimeSpanPicker", sign_pressed_style);
+		// Dark or white, whatever is easier to read on the accent color.
+		const bool is_accent_light = p_config.accent_color.srgb_to_linear().get_luminance() > 0.18;
+		p_theme->set_color("sign_pressed_font_color", "TimeSpanPicker", is_accent_light ? Color(0.1, 0.1, 0.1) : Color(1, 1, 1));
+	}
+
 	// ProgressBar.
 	p_theme->set_stylebox("background", "ProgressBar", EditorThemeManager::make_stylebox(p_theme->get_icon(SNAME("GuiProgressBar"), EditorStringName(EditorIcons)), 4, 4, 4, 4, 0, 0, 0, 0));
 	p_theme->set_stylebox("fill", "ProgressBar", EditorThemeManager::make_stylebox(p_theme->get_icon(SNAME("GuiProgressFill"), EditorStringName(EditorIcons)), 6, 6, 6, 6, 2, 1, 2, 1));
