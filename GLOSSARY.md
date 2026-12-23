@@ -269,6 +269,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **InputSettings** / **InputSettingsServer** (#19): settings domain for input options. Files: `servers/settings/input_settings*.*`. Wiki: [Input-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Input-Settings).
 
+**Interval** (#2460): base control for two values in order inside one range (`lower_value`, `upper_value`), as `Range` is for one. Draws nothing, scripts can extend it. Steps, minimum distance and uneven scale (`exp_edit`); until the scene tree it remembers both values as they were set, so a loaded scene has the saved ones. Files: `scene/gui/interval.*`. Wiki: [Class-Interval](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Interval).
+
 ### K
 
 ### L
@@ -595,6 +597,7 @@ One table per feature area; the first column is the term to search for.
 | Picker for a duration (#2103) | `TimeSpanPicker` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Button for a duration (#2109) | `TimeSpanPickerButton` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Dialog for a duration (#2112) | `TimeSpanDialog` | `scene/gui/time_span_dialog.*` | `tests/scene/test_time_span_dialog.cpp` |
+| Two values in one range (#2460) | `Interval` | `scene/gui/interval.*` | `tests/scene/test_interval.cpp` |
 | Audio bus sliders | `AudioBusHSlider`, `AudioBusVSlider` | `scene/gui/audio_bus_slider.*` (shared `AudioBusSliderImpl`), used by `editor/inspector/audio_bus_settings_editor_plugin.cpp`; `AudioWaveform` draws the Subtitles dock timeline waveform (`editor/audio/subtitles_dock.cpp`) | `tests/scene/test_audio_bus_slider.cpp` |
 | Project settings migration | `ProjectSettingsMigration` | `core/config/project_settings_migration.*` | `tests/core/config/test_project_settings_migration.cpp` |
 | Project Settings tabs | `LocalizationSettingsEditor`, `PreloadsSettingsEditor` | `editor/settings/localization_settings_editor.*`, `editor/settings/preloads_settings_editor.*` | `tests/editor/settings/test_project_settings_tabs.cpp` |

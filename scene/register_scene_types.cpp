@@ -87,6 +87,7 @@
 #include "scene/gui/grid_container.h"
 #include "scene/gui/input_action_option_button.h"
 #include "scene/gui/input_device_option_button.h"
+#include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -641,6 +642,7 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(Slider);
 	GDREGISTER_CLASS(HSlider);
 	GDREGISTER_CLASS(VSlider);
+	GDREGISTER_VIRTUAL_CLASS(Interval); // Fork: two values in one range, the base of the range sliders (#1316).
 	GDREGISTER_CLASS(Popup);
 	GDREGISTER_CLASS(PopupPanel);
 	GDREGISTER_CLASS(CheckBox);
