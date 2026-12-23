@@ -30,12 +30,27 @@
 
 #include "audio_stream_transition_editor_plugin.h"
 
+#include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/editor_undo_redo_manager.h"
+#include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_file_dialog.h"
+#include "editor/inspector/editor_resource_picker.h"
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/audio/audio_fade.h"
+#include "scene/gui/button.h"
+#include "scene/gui/label.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/resources/font.h"
+#include "scene/resources/style_box_flat.h"
 
 // Adds the points of one fade that starts at p_x and is p_width wide. Volume 0 is at p_bottom, volume 1 at p_top.
 static void _add_fade(PackedVector2Array &r_points, float p_from, float p_to, int p_curve, float p_x, float p_width, float p_top, float p_bottom) {
@@ -193,8 +208,380 @@ AudioStreamTransitionPreview::AudioStreamTransitionPreview(const Ref<AudioStream
 	transition->connect_changed(callable_mp(static_cast<CanvasItem *>(this), &CanvasItem::queue_redraw));
 }
 
+// An empty side misses nothing. An unknown `uid://` does: its file is gone.
+static bool _is_stream_missing(const String &p_rule_path) {
+	if (p_rule_path.is_empty()) {
+		return false;
+	}
+	const String path = ResourceUID::ensure_path_nocheck(p_rule_path);
+	return path.is_empty() || !FileAccess::exists(path.get_slice("::", 0)); // A stream inside of a scene has the path of the scene.
+}
+
+// The path that a person knows. An unknown `uid://` has none.
+static String _get_shown_path(const String &p_rule_path) {
+	const String path = ResourceUID::ensure_path_nocheck(p_rule_path);
+	return path.is_empty() ? p_rule_path : path;
+}
+
+void AudioStreamTransitionSide::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			arrow_button->set_button_icon(get_theme_icon(SNAME("select_arrow"), SNAME("Tree")));
+			file_button->add_theme_constant_override("icon_max_width", get_theme_constant(SNAME("class_icon_size"), EditorStringName(Editor)));
+			if (path.is_empty()) {
+				const Color color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
+				file_button->add_theme_color_override(SceneStringName(font_color), color);
+			} else if (_is_stream_missing(path)) {
+				file_button->set_button_icon(get_editor_theme_icon(SNAME("Breakpoint"))); // A dot, red as in the script editor.
+				const Color color = get_theme_color(SNAME("error_color"), EditorStringName(Editor));
+				for (const char *name : { "icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color", "icon_disabled_color" }) {
+					file_button->add_theme_color_override(name, color);
+				}
+			} else {
+				const String type = EditorFileSystem::get_singleton()->get_file_type(_get_shown_path(path));
+				file_button->set_button_icon(EditorNode::get_singleton()->get_class_icon(type.is_empty() ? AudioStream::get_class_static() : StringName(type), "AudioStream"));
+			}
+		} break;
+		case NOTIFICATION_DRAW: {
+			draw_style_box(get_theme_stylebox(SceneStringName(panel), SNAME("Tree")), Rect2(Point2(), get_size()));
+		} break;
+	}
+}
+
+AudioStreamTransitionSide::AudioStreamTransitionSide(const String &p_path, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop) {
+	path = p_path;
+	set_h_size_flags(SIZE_EXPAND_FILL);
+	add_theme_constant_override("separation", 0);
+
+	file_button = memnew(Button);
+	file_button->set_flat(true);
+	file_button->set_theme_type_variation(SNAME("EditorInspectorButton"));
+	file_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	file_button->set_text(path.is_empty() ? TTR("Any stream") : _get_shown_path(path).get_file());
+	file_button->set_tooltip_text(path.is_empty() ? TTR("Fits any stream. Drop a sound file here to choose one.") : _get_shown_path(path));
+	file_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	file_button->set_clip_text(true);
+	file_button->set_h_size_flags(SIZE_EXPAND_FILL);
+	file_button->set_disabled(p_read_only);
+	file_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
+	file_button->connect(SceneStringName(pressed), p_pressed.bind(this));
+	add_child(file_button);
+
+	arrow_button = memnew(Button);
+	arrow_button->set_theme_type_variation(SNAME("EditorInspectorFlatButton"));
+	arrow_button->set_tooltip_text(TTRC("Choose a stream."));
+	arrow_button->set_disabled(p_read_only);
+	arrow_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
+	arrow_button->connect(SceneStringName(pressed), p_pressed.bind(this));
+	add_child(arrow_button);
+}
+
+Vector<String> EditorPropertyAudioStreamTransitionRules::get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules) {
+	Vector<String> warnings;
+	HashMap<String, int> used_rules; // Both streams -> number of the first rule that is used for them.
+	for (int i = 0; i < p_rules.size(); i++) {
+		const Ref<AudioStreamTransitionRule> rule = p_rules[i];
+		const String from = rule.is_valid() ? rule->get_from_path() : String();
+		const String to = rule.is_valid() ? rule->get_to_path() : String();
+		const String streams = _get_shown_path(from) + "\n" + _get_shown_path(to);
+		String warning;
+		if (_is_stream_missing(from) || _is_stream_missing(to)) {
+			warning = vformat(TTR("The file is missing: %s"), _get_shown_path(_is_stream_missing(from) ? from : to));
+		} else if (from.is_empty() && to.is_empty()) {
+			warning = TTR("Choose a stream, or use Default Transition.");
+		} else if (_get_shown_path(from) == _get_shown_path(to)) {
+			warning = TTR("Never used. The same stream goes on.");
+		} else if (rule->get_transition().is_null()) {
+			warning = TTR("No transition. This rule is skipped.");
+		} else if (used_rules.has(streams)) {
+			warning = vformat(TTR("Never used. Rule %d has the same streams."), used_rules[streams]);
+		} else {
+			used_rules[streams] = i + 1;
+		}
+		warnings.push_back(warning);
+	}
+	return warnings;
+}
+
+void EditorPropertyAudioStreamTransitionRules::_set_rules(const String &p_action, const Array &p_rules) {
+	// One undo step per action, as in the list of a playlist.
+	Object *edited_object = get_edited_object();
+	const StringName edited_property = get_edited_property();
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action(p_action, UndoRedo::MERGE_DISABLE, edited_object);
+	undo_redo->add_do_property(edited_object, edited_property, p_rules);
+	undo_redo->add_do_method(this, "update_property");
+	undo_redo->add_undo_property(edited_object, edited_property, get_edited_property_value());
+	undo_redo->add_undo_method(this, "update_property");
+	undo_redo->commit_action();
+}
+
+void EditorPropertyAudioStreamTransitionRules::_set_rule_property(int p_index, const StringName &p_property, const Variant &p_value, const String &p_action) {
+	Array rules = Array(get_edited_property_value()).duplicate();
+	if (p_index < 0 || p_index >= rules.size()) {
+		return;
+	}
+	Ref<AudioStreamTransitionRule> rule = rules[p_index];
+	if (rule.is_null()) {
+		// An empty entry of a script: its box edits a new rule.
+		rule.instantiate();
+		rule->set(p_property, p_value);
+		rules.set(p_index, rule);
+		_set_rules(p_action, rules);
+		return;
+	}
+	const Variant before = rule->get(p_property);
+	if (before == p_value) {
+		update_property();
+		return;
+	}
+	Object *edited_object = get_edited_object();
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action(p_action, UndoRedo::MERGE_DISABLE, edited_object);
+	undo_redo->force_fixed_history(); // A new rule has no path yet, but belongs to the history of its list.
+	undo_redo->add_do_property(rule.ptr(), p_property, p_value);
+	undo_redo->add_do_method(edited_object, "emit_changed"); // The rule is saved in the file of the list.
+	undo_redo->add_do_method(this, "update_property");
+	undo_redo->add_undo_property(rule.ptr(), p_property, before);
+	undo_redo->add_undo_method(edited_object, "emit_changed");
+	undo_redo->add_undo_method(this, "update_property");
+	undo_redo->commit_action();
+}
+
+void EditorPropertyAudioStreamTransitionRules::_set_stream(int p_index, bool p_is_to, const String &p_file) {
+	const String path = p_file.is_empty() ? String() : ResourceUID::path_to_uid(p_file);
+	_set_rule_property(p_index, p_is_to ? SNAME("to_path") : SNAME("from_path"), path, TTR("Set Stream of Transition Rule"));
+}
+
+void EditorPropertyAudioStreamTransitionRules::_transition_changed(const Ref<Resource> &p_transition, int p_index) {
+	_set_rule_property(p_index, SNAME("transition"), p_transition, TTR("Set Transition of Rule"));
+}
+
+void EditorPropertyAudioStreamTransitionRules::_transition_selected(const Ref<Resource> &p_transition, bool p_inspect) {
+	emit_signal(SNAME("resource_selected"), get_edited_property(), p_transition);
+}
+
+bool EditorPropertyAudioStreamTransitionRules::_can_drop_stream(const Point2 &p_point, const Variant &p_data, int p_index, bool p_is_to) const {
+	const Dictionary drag_data = p_data;
+	if (is_read_only() || String(drag_data.get("type", "")) != "files") {
+		return false;
+	}
+	const PackedStringArray files = drag_data.get("files", PackedStringArray());
+	return files.size() == 1 && ClassDB::is_parent_class(EditorFileSystem::get_singleton()->get_file_type(files[0]), AudioStream::get_class_static());
+}
+
+void EditorPropertyAudioStreamTransitionRules::_drop_stream(const Point2 &p_point, const Variant &p_data, int p_index, bool p_is_to) {
+	const PackedStringArray files = Dictionary(p_data).get("files", PackedStringArray());
+	if (!files.is_empty()) {
+		_set_stream(p_index, p_is_to, files[0]);
+	}
+}
+
+void EditorPropertyAudioStreamTransitionRules::_open_menu(Control *p_side, int p_index, bool p_is_to) {
+	menu_index = p_index;
+	menu_is_to = p_is_to;
+	if (!menu) {
+		menu = memnew(PopupMenu);
+		menu->add_item(TTRC("Any stream"), MENU_ANY_STREAM);
+		menu->add_item(TTRC("Load..."), MENU_LOAD);
+		menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_menu_pressed));
+		add_child(menu, false, INTERNAL_MODE_BACK);
+	}
+	menu->set_item_icon(MENU_LOAD, get_editor_theme_icon(SNAME("Load")));
+	const Rect2 side = p_side->get_screen_rect();
+	menu->set_min_size(Size2(side.size.x, 0));
+	menu->reset_size();
+	menu->set_position(side.position + Vector2(0, side.size.y));
+	menu->popup();
+}
+
+void EditorPropertyAudioStreamTransitionRules::_menu_pressed(int p_id) {
+	if (p_id == MENU_ANY_STREAM) {
+		_set_stream(menu_index, menu_is_to, String());
+		return;
+	}
+	if (!dialog) {
+		dialog = memnew(EditorFileDialog);
+		dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+		List<String> extensions;
+		ResourceLoader::get_recognized_extensions_for_type(AudioStream::get_class_static(), &extensions);
+		for (const String &extension : extensions) {
+			dialog->add_filter("*." + extension, extension.to_upper());
+		}
+		dialog->connect("file_selected", callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_file_selected));
+		add_child(dialog, false, INTERNAL_MODE_BACK);
+	}
+	dialog->popup_file_dialog();
+}
+
+void EditorPropertyAudioStreamTransitionRules::_file_selected(const String &p_file) {
+	// A `.tres` file can hold anything. Only its type is read, the stream is not loaded.
+	const String type = ResourceLoader::get_resource_type(p_file);
+	if (!ClassDB::is_parent_class(type, AudioStream::get_class_static())) {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("The selected resource (%s) does not match any type expected for this property (%s)."), type, AudioStream::get_class_static()));
+		return;
+	}
+	_set_stream(menu_index, menu_is_to, p_file);
+}
+
+void EditorPropertyAudioStreamTransitionRules::_move(int p_index, int p_offset) {
+	Array rules = Array(get_edited_property_value()).duplicate();
+	const int target = p_index + p_offset;
+	if (p_index < 0 || p_index >= rules.size() || target < 0 || target >= rules.size()) {
+		return;
+	}
+	const Variant rule = rules.get(p_index);
+	rules.set(p_index, rules.get(target));
+	rules.set(target, rule);
+	_set_rules(TTR("Move Transition Rule"), rules);
+}
+
+void EditorPropertyAudioStreamTransitionRules::_remove(int p_index) {
+	Array rules = Array(get_edited_property_value()).duplicate();
+	if (p_index >= 0 && p_index < rules.size()) {
+		rules.remove_at(p_index);
+		_set_rules(TTR("Remove Transition Rule"), rules);
+	}
+}
+
+void EditorPropertyAudioStreamTransitionRules::_add() {
+	Array rules = Array(get_edited_property_value()).duplicate();
+	Ref<AudioStreamTransitionRule> rule;
+	rule.instantiate();
+	rules.push_back(rule);
+	_set_rules(TTR("Add Transition Rule"), rules);
+}
+
+void EditorPropertyAudioStreamTransitionRules::_add_row(const Ref<AudioStreamTransitionRule> &p_rule, int p_index, int p_count, const String &p_warning) {
+	const bool locked = is_read_only();
+	const Color faint_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
+
+	PanelContainer *box = memnew(PanelContainer);
+	box->add_theme_style_override(SceneStringName(panel), row_style);
+	rows->add_child(box);
+	VBoxContainer *lines = memnew(VBoxContainer);
+	box->add_child(lines);
+
+	HBoxContainer *streams = memnew(HBoxContainer);
+	lines->add_child(streams);
+	for (const bool is_to : { false, true }) {
+		if (is_to) {
+			Label *to_label = memnew(Label(TTRC("to")));
+			to_label->add_theme_color_override(SceneStringName(font_color), faint_color);
+			streams->add_child(to_label);
+		}
+		const String path = p_rule.is_null() ? String() : (is_to ? p_rule->get_to_path() : p_rule->get_from_path());
+		streams->add_child(memnew(AudioStreamTransitionSide(path, locked,
+				callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_open_menu).bind(p_index, is_to),
+				callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_can_drop_stream).bind(p_index, is_to),
+				callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_drop_stream).bind(p_index, is_to))));
+	}
+
+	HBoxContainer *with = memnew(HBoxContainer);
+	lines->add_child(with);
+	Label *with_label = memnew(Label(TTRC("with")));
+	with_label->add_theme_color_override(SceneStringName(font_color), faint_color);
+	with->add_child(with_label);
+
+	EditorResourcePicker *picker = memnew(EditorResourcePicker);
+	picker->set_base_type(AudioStreamTransition::get_class_static());
+	picker->set_edited_resource(p_rule.is_valid() ? p_rule->get_transition() : Ref<AudioStreamTransition>());
+	picker->set_editable(!locked);
+	picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	picker->connect(SNAME("resource_changed"), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_transition_changed).bind(p_index));
+	picker->connect(SNAME("resource_selected"), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_transition_selected));
+	with->add_child(picker);
+
+	struct RowButton {
+		const char *icon;
+		String tooltip;
+		Callable callback;
+		bool disabled;
+	};
+	const RowButton buttons[] = {
+		{ "MoveUp", TTR("Move up: wins over the rules below that fit equally."), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_move).bind(p_index, -1), p_index == 0 },
+		{ "MoveDown", TTR("Move down: the rules above that fit equally win."), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_move).bind(p_index, 1), p_index == p_count - 1 },
+		{ "Remove", TTR("Remove."), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_remove).bind(p_index), false },
+	};
+	for (const RowButton &info : buttons) {
+		Button *button = memnew(Button);
+		button->set_flat(true);
+		button->set_button_icon(get_editor_theme_icon(info.icon));
+		button->set_tooltip_text(info.tooltip);
+		button->set_disabled(locked || info.disabled);
+		button->connect(SceneStringName(pressed), info.callback);
+		with->add_child(button);
+	}
+
+	if (p_warning.is_empty()) {
+		return;
+	}
+	HBoxContainer *warning = memnew(HBoxContainer);
+	lines->add_child(warning);
+	TextureRect *icon = memnew(TextureRect);
+	icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
+	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
+	warning->add_child(icon);
+	Label *text = memnew(Label(p_warning));
+	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	text->set_h_size_flags(SIZE_EXPAND_FILL);
+	text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+	warning->add_child(text);
+}
+
+void EditorPropertyAudioStreamTransitionRules::update_property() {
+	for (int i = rows->get_child_count() - 1; i >= 0; i--) {
+		Node *row = rows->get_child(i);
+		rows->remove_child(row);
+		row->queue_free();
+	}
+
+	const Array rules = get_edited_property_value();
+	const Vector<String> warnings = get_warnings(rules);
+	for (int i = 0; i < rules.size(); i++) {
+		_add_row(rules[i], i, rules.size(), warnings[i]);
+	}
+	add_button->set_disabled(is_read_only());
+}
+
+void EditorPropertyAudioStreamTransitionRules::_set_read_only(bool p_read_only) {
+	update_property();
+}
+
+void EditorPropertyAudioStreamTransitionRules::_notification(int p_what) {
+	if (p_what == NOTIFICATION_THEME_CHANGED) {
+		row_style->set_bg_color(get_theme_color(SNAME("bg"), SNAME("EditorInspectorArray")).darkened(-0.1)); // As the boxes of other arrays.
+		row_style->set_corner_radius_all(EDITOR_GET("interface/theme/corner_radius").operator int() * EDSCALE);
+		row_style->set_content_margin_all(6 * EDSCALE);
+		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
+		update_property();
+	}
+}
+
+EditorPropertyAudioStreamTransitionRules::EditorPropertyAudioStreamTransitionRules() {
+	row_style.instantiate();
+
+	VBoxContainer *box = memnew(VBoxContainer);
+	add_child(box);
+	set_bottom_editor(box);
+
+	rows = memnew(VBoxContainer);
+	box->add_child(rows);
+
+	add_button = memnew(Button);
+	add_button->set_text(TTRC("Add Rule"));
+	add_button->set_tooltip_text(TTRC("Add a rule for two streams at the end of the list."));
+	add_button->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_add));
+	box->add_child(add_button);
+
+	// A file that was added, moved or deleted changes the names and the yellow lines.
+	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(static_cast<EditorProperty *>(this), &EditorProperty::update_property));
+}
+
 bool EditorInspectorPluginAudioStreamTransition::can_handle(Object *p_object) {
-	return Object::cast_to<AudioStreamTransition>(p_object) != nullptr;
+	return Object::cast_to<AudioStreamTransition>(p_object) || Object::cast_to<AudioStreamTransitions>(p_object);
 }
 
 void EditorInspectorPluginAudioStreamTransition::parse_category(Object *p_object, const String &p_category) {
@@ -202,6 +589,14 @@ void EditorInspectorPluginAudioStreamTransition::parse_category(Object *p_object
 	if (p_category == "AudioStreamTransition") {
 		add_custom_control(memnew(AudioStreamTransitionPreview(Ref<AudioStreamTransition>(Object::cast_to<AudioStreamTransition>(p_object)))));
 	}
+}
+
+bool EditorInspectorPluginAudioStreamTransition::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (p_path != "rules" || !Object::cast_to<AudioStreamTransitions>(p_object)) {
+		return false;
+	}
+	add_property_editor(p_path, memnew(EditorPropertyAudioStreamTransitionRules));
+	return true;
 }
 
 AudioStreamTransitionEditorPlugin::AudioStreamTransitionEditorPlugin() {
