@@ -314,6 +314,9 @@ String DeviceNotificationServer::get_last_opened_id() const {
 }
 
 void DeviceNotificationServer::post_notification_opened(const String &p_id) {
+	if (Thread::is_main_thread() && !p_id.is_empty()) {
+		last_opened_id = p_id; // The tap that started the game: `_ready()` of the main scene may ask for it.
+	}
 	callable_mp(this, &DeviceNotificationServer::_open_notification).call_deferred(p_id);
 }
 
