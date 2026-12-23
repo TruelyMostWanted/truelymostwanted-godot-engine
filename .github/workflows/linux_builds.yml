@@ -133,13 +133,6 @@ jobs:
           scons-flags: target=template_debug dev_build=yes verbose=yes
           godot-cpp-branch: ${{ env.GODOT_CPP_BRANCH }}
 
-      - name: Released godot-cpp and probe extension
-        uses: ./.github/actions/godot-cpp-probe
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.godot-cpp-probe }}
-        with:
-          bin: ${{ matrix.bin }}
-          godot-cpp-tag: ${{ env.GODOT_CPP_PROBE_TAG }}
-
       - name: Save Godot build cache
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         uses: ./.github/actions/godot-cache-save
@@ -158,6 +151,14 @@ jobs:
         run: |
           dotnet --info
           ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=linuxbsd --werror
+
+      # After the .NET solutions: without its assemblies the editor prints an error, and this step allows none.
+      - name: Released godot-cpp and probe extension
+        uses: ./.github/actions/godot-cpp-probe
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.godot-cpp-probe }}
+        with:
+          bin: ${{ matrix.bin }}
+          godot-cpp-tag: ${{ env.GODOT_CPP_PROBE_TAG }}
 
       - name: Prepare artifact
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.artifact }}

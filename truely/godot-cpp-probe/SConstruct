@@ -9,4 +9,4 @@ from SCons.Script import Default, Glob, SConscript
 env = SConscript("../godot-cpp/SConstruct")
 if os.environ.get("PROBE_DATE_TIME") == "1":
     env.Append(CPPDEFINES=["PROBE_DATE_TIME"])
-Default(env.SharedLibrary("bin/probe" + env["suffix"] + env["SHLIBSUFFIX"], source=Glob("src/*.cpp")))
+Default(env.SharedLibrary("bin/probe" + env["suffix"] + env["SHLIBSUFFIX"], source=Glob("src/*.cpp"), SHLIBPREFIX=""))
