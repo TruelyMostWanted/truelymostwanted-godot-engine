@@ -560,6 +560,13 @@ void enet_host_refuse_new_connections(ENetHost *host, int p_refuse) {
 	((ENetGodotSocket *)host->socket)->set_refuse_new_connections(p_refuse);
 }
 
+// ENet only knows -1, so the result of the last enet_socket_bind() is kept per thread.
+static thread_local Error last_bind_error = OK;
+
+Error enet_get_last_bind_error() {
+	return last_bind_error;
+}
+
 int enet_socket_bind(ENetSocket socket, const ENetAddress *address) {
 	IPAddress ip;
 	if (address->wildcard) {
@@ -569,7 +576,8 @@ int enet_socket_bind(ENetSocket socket, const ENetAddress *address) {
 	}
 
 	ENetGodotSocket *sock = (ENetGodotSocket *)socket;
-	if (sock->bind(ip, address->port) != OK) {
+	last_bind_error = sock->bind(ip, address->port);
+	if (last_bind_error != OK) {
 		return -1;
 	}
 	return 0;

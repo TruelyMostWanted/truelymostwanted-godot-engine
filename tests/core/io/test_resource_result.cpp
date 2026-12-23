@@ -271,4 +271,10 @@ TEST_CASE("[ResourceSaveResult] A failed save gives the error and the saver's me
 	DirAccess::remove_absolute(ok_path);
 }
 
+TEST_CASE("[ResourceLoadResult] The message names a specific error, and a number that is no error does not crash") {
+	CHECK(resource_result_error_message(ERR_FULL, "res://a.tres", "") == "Full: 'res://a.tres'.");
+	CHECK(resource_result_error_message(ERR_FILE_DISK_FULL, "res://a.tres", "") == "File: Disk full: 'res://a.tres'.");
+	CHECK(resource_result_error_message(Error(100), "res://a.tres", "") == "(invalid error code): 'res://a.tres'.");
+}
+
 } // namespace TestResourceResult

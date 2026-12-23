@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/missing_export_file.h"
 #include "core/io/path_prefix_server.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -270,7 +271,10 @@ Ref<DirAccess> DirAccess::open(const String &p_path, Error *r_error) {
 Ref<DirAccess> DirAccess::_open(const String &p_path) {
 	Error err = OK;
 	Ref<DirAccess> da = open(p_path, &err);
-	last_dir_open_error = err;
+	if (err != OK) {
+		MissingExportFile::warn_folder(p_path);
+	}
+	last_dir_open_error = err; // Last: a script that receives the warning may open folders itself.
 	if (err) {
 		return Ref<DirAccess>();
 	}
@@ -499,6 +503,9 @@ Error DirAccess::copy(const String &p_from, const String &p_to, int p_chmod_flag
 			fdst->store_buffer(buffer.ptr(), bytes_read);
 
 			size -= bytes_read;
+		}
+		if (err == OK) {
+			err = fdst->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 		}
 	}
 

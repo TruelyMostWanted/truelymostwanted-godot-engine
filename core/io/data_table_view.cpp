@@ -588,7 +588,7 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 		return;
 	}
 	if (cancelled.is_set()) {
-		error = ERR_SKIP;
+		error = pick_specific_error(ERR_CANCELED, ERR_SKIP);
 		finished.set();
 		return;
 	}
@@ -613,7 +613,7 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 		_process_chunk();
 	}
 	if (cancelled.is_set()) {
-		error = ERR_SKIP;
+		error = pick_specific_error(ERR_CANCELED, ERR_SKIP);
 		finished.set();
 	} else if (err == ERR_FILE_EOF || (second_pass && wanted_next >= wanted_file_count)) {
 		_finish_reading(); // A refining pass ends with the last row it needs.

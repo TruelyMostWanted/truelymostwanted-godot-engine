@@ -532,16 +532,16 @@ void ScriptServer::get_global_class_list(LocalVector<StringName> &r_global_class
 	sorter.sort(&r_global_classes[r_global_classes.size() - global_classes.size()], global_classes.size());
 }
 
-void ScriptServer::save_global_classes() {
+Array ScriptServer::_make_global_class_list() {
 	Dictionary class_icons;
 
 	Array script_classes = ProjectSettings::get_singleton()->get_global_class_list();
 	for (const Variant &script_class : script_classes) {
 		Dictionary d = script_class;
-		if (!d.has("name") || !d.has("icon")) {
+		if (!d.has("class") || !d.has("icon")) {
 			continue;
 		}
-		class_icons[d["name"]] = d["icon"];
+		class_icons[d["class"]] = d["icon"];
 	}
 
 	LocalVector<StringName> gc;
@@ -559,7 +559,15 @@ void ScriptServer::save_global_classes() {
 		d["is_tool"] = global_class.is_tool;
 		gcarr.push_back(d);
 	}
-	ProjectSettings::get_singleton()->store_global_class_list(gcarr);
+	return gcarr;
+}
+
+void ScriptServer::save_global_classes() {
+	ProjectSettings::get_singleton()->store_global_class_list(_make_global_class_list());
+}
+
+void ScriptServer::publish_global_classes() {
+	ProjectSettings::get_singleton()->set_global_class_list(_make_global_class_list(), true);
 }
 
 Vector<Ref<ScriptBacktrace>> ScriptServer::capture_script_backtraces(bool p_include_variables) {

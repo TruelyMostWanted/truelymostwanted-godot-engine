@@ -220,6 +220,8 @@ namespace Godot.NativeInterop
             [FieldOffset(0)] public Color _m_color;
             [FieldOffset(0)] public godot_node_path _m_node_path;
             [FieldOffset(0)] public Rid _m_rid;
+            [FieldOffset(0)] public TimeSpan _m_time_span;
+            [FieldOffset(0)] public DateTime _m_date_time;
             [FieldOffset(0)] public godot_variant_obj_data _m_obj_data;
             [FieldOffset(0)] public godot_callable _m_callable;
             [FieldOffset(0)] public godot_signal _m_signal;
@@ -427,6 +429,22 @@ namespace Godot.NativeInterop
             set => _data._m_rid = value;
         }
 
+        public TimeSpan TimeSpan
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            readonly get => _data._m_time_span;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            set => _data._m_time_span = value;
+        }
+
+        public DateTime DateTime
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            readonly get => _data._m_date_time;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            set => _data._m_date_time = value;
+        }
+
         public godot_callable Callable
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -491,6 +509,8 @@ namespace Godot.NativeInterop
                 case Variant.Type.Quaternion:
                 case Variant.Type.Color:
                 case Variant.Type.Rid:
+                case Variant.Type.TimeSpan:
+                case Variant.Type.DateTime:
                     return;
             }
 

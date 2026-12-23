@@ -1,0 +1,33 @@
+name: "Approve feature"
+description: "The only gate: the person reads the plan and says yes. Nothing is built before."
+title: "APPROVE FEATURE 📝 Approve the plan of "
+labels: ["type: review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: three
+    attributes:
+      label: "Look at these three"
+      description: "Links in this order."
+      value: |
+        1. **MOCKUP** #<N>: how will it look? Can I picture it?
+        2. **DOCS** #<N>: which classes and guides are there? Is this how I want to use it?
+        3. **REQUIREMENTS** <link to comment 3 of the FEATURE>: what is it supposed to do? Is something missing or wrong?
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      value: |
+        - BRAINSTORM <link> · RESEARCH <link> · CONCEPT <link>: to look things up
+        - Questions and decisions: the table in #<feature>
+        - Done on this issue is the yes. A list of changes as a comment sends the plan back.
+    validations:
+      required: true

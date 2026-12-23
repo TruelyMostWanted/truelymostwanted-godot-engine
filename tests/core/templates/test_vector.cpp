@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_vector)
 
 #include "core/templates/vector.h"
+#include "core/variant/variant.h"
 
 namespace TestVector {
 
@@ -677,6 +678,57 @@ TEST_CASE("[Vector] Operators") {
 
 	vector_other.push_back(10);
 	CHECK(vector != vector_other);
+}
+
+TEST_CASE("[Vector] Front of a Variant vector: only the header moves") {
+	Vector<Variant> vector;
+	vector.reserve_exact(8);
+	for (int i = 0; i < 6; i++) {
+		vector.push_back(i);
+	}
+	const Variant *data = vector.ptr();
+
+	// Taking from the front leaves the other elements where they are.
+	vector.remove_at(0);
+	CHECK_EQ(vector.ptr(), data + 1);
+	vector.remove_at(0);
+	CHECK_EQ(vector.ptr(), data + 2);
+	CHECK_EQ(vector.size(), 4);
+	CHECK_EQ(vector.capacity(), 8U);
+	// The size stays directly before the padding of the data, where C# and the debugger views read it.
+	const size_t size_distance = Memory::get_aligned_address(3 * sizeof(uint64_t), Memory::MAX_ALIGN) - 2 * sizeof(uint64_t);
+	CHECK_EQ(*(const uint64_t *)((const uint8_t *)vector.ptr() - size_distance), 4U);
+
+	// Adding at the front takes the free places.
+	vector.insert(0, 11);
+	CHECK_EQ(vector.ptr(), data + 1);
+	vector.insert(0, 10);
+	CHECK_EQ(vector.ptr(), data);
+	CHECK_EQ(vector, Vector<Variant>({ 10, 11, 2, 3, 4, 5 }));
+
+	// None free at the front, and two free places are less than half of six elements: grows by 1.5 to 12.
+	// Half of the six free places go to the front, one of them is taken.
+	vector.insert(0, 9);
+	CHECK_EQ(vector.capacity(), 12U);
+	CHECK_EQ(vector, Vector<Variant>({ 9, 10, 11, 2, 3, 4, 5 }));
+	data = vector.ptr();
+	vector.insert(0, 8);
+	vector.insert(0, 7);
+	CHECK_EQ(vector.ptr(), data - 2);
+	CHECK_EQ(vector.capacity(), 12U);
+	CHECK_EQ(vector, Vector<Variant>({ 7, 8, 9, 10, 11, 2, 3, 4, 5 }));
+}
+
+TEST_CASE("[Vector] Front of other types stays as it was") {
+	Vector<int> vector = { 1, 2, 3, 4, 5, 6 };
+	const int *data = vector.ptr();
+	vector.remove_at(0);
+	CHECK_EQ(vector.ptr(), data);
+	CHECK_EQ(vector, Vector<int>({ 2, 3, 4, 5, 6 }));
+	vector.insert(0, 1);
+	CHECK_EQ(vector.ptr(), data);
+	CHECK_EQ(vector.capacity(), 6U);
+	CHECK_EQ(vector, Vector<int>({ 1, 2, 3, 4, 5, 6 }));
 }
 
 struct CyclicVectorHolder {

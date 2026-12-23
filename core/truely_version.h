@@ -48,15 +48,13 @@
 // Example: 0.1.0 will be 0x000100.
 #define TRUELY_VERSION_HEX (0x10000 * TRUELY_VERSION_MAJOR + 0x100 * TRUELY_VERSION_MINOR + TRUELY_VERSION_PATCH)
 
-// Example: "Truely 0.3.3" (no "v", the patch number is always shown).
-#define TRUELY_VERSION_FULL_NAME TRUELY_VERSION_NAME " " TRUELY_VERSION_NUMBER
+// Example: "Truely0.4.0" (no space and no "v", the patch number is always shown).
+#define TRUELY_VERSION_FULL_NAME TRUELY_VERSION_NAME TRUELY_VERSION_NUMBER
 
-// Label of the editor status bar, the startup header and the window title.
-// Example: "Truely 0.3.3 (Godot 4.8.0-stable-dotnet)". "dotnet" replaces Godot's "mono".
-inline String truely_version_label() {
-	String config = String(GODOT_VERSION_MODULE_CONFIG).replace(".mono", ".dotnet");
-#ifdef REAL_T_IS_DOUBLE
-	config += ".double";
-#endif
-	return String(TRUELY_VERSION_FULL_NAME " (Godot " GODOT_VERSION_BRANCH "." _MKSTR(GODOT_VERSION_PATCH) "-" GODOT_VERSION_STATUS) + config.replace(".", "-") + ")";
-}
+// The complete version from its parts, each of them may be empty. Example with "Dev4", ".mono" and a commit:
+// "Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [837078339]". "dotnet" replaces Godot's "mono".
+String truely_version_format(const String &p_stage, const String &p_module_config, const String &p_hash);
+
+// The version of this build, for every place that shows it. The stage (Dev<N>, Beta<N>, RC<N> or Stable) comes from
+// the environment variable TRUELY_STAGE at build time; a local build has none.
+String truely_version_label();

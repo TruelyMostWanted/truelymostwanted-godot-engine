@@ -58,6 +58,8 @@ namespace Godot.SourceGenerators
                 MarshalType.Plane => VariantType.Plane,
                 MarshalType.Callable => VariantType.Callable,
                 MarshalType.Signal => VariantType.Signal,
+                MarshalType.TimeSpan => VariantType.TimeSpan,
+                MarshalType.DateTime => VariantType.DateTime,
                 MarshalType.Enum => VariantType.Int,
                 MarshalType.ByteArray => VariantType.PackedByteArray,
                 MarshalType.Int32Array => VariantType.PackedInt32Array,
@@ -150,6 +152,8 @@ namespace Godot.SourceGenerators
                                 { Name: "Rid" } => MarshalType.Rid,
                                 { Name: "Callable" } => MarshalType.Callable,
                                 { Name: "Signal" } => MarshalType.Signal,
+                                { Name: "TimeSpan" } => MarshalType.TimeSpan,
+                                { Name: "DateTime" } => MarshalType.DateTime,
                                 { Name: "Variant" } => MarshalType.Variant,
                                 _ => null
                             };
