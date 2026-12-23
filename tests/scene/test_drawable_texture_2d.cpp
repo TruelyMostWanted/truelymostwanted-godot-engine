@@ -292,6 +292,27 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: a video covers the picture, but
 	CHECK(texture->is_set_up_for_video());
 }
 
+TEST_CASE("[SceneTree][DrawableTexture2D] Only setup() fixes the size for a video, a picture does not") {
+	Ref<DrawableTexture2D> texture;
+	texture.instantiate();
+
+	SUBCASE("Without setup()") {
+		texture->set_picture(PaintPicture::create(Vector2i(5, 3)));
+		texture->set_picture(Ref<PaintPicture>());
+		CHECK(texture->get_size() == Size2(5, 3)); // The pixels stay visible.
+		CHECK_FALSE(texture->is_own_size());
+		texture->setup_for_video(Size2i(16, 9));
+		CHECK(texture->get_size() == Size2(16, 9));
+	}
+	SUBCASE("After setup()") {
+		texture->set_picture(PaintPicture::create(Vector2i(5, 3)));
+		texture->setup(8, 4, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+		CHECK(texture->get_picture().is_null());
+		texture->setup_for_video(Size2i(16, 9));
+		CHECK(texture->get_size() == Size2(8, 4));
+	}
+}
+
 TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: without a picture, the file stays empty") {
 	Ref<DrawableTexture2D> texture;
 	texture.instantiate();
