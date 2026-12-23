@@ -253,6 +253,12 @@ void SceneTree::flush_transform_notifications() {
 	}
 }
 
+void SceneTree::set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside) {
+	ERR_FAIL_NULL(p_viewport);
+	ERR_FAIL_COND(p_viewport->get_parent() != nullptr);
+	p_viewport->_set_tree(p_inside ? this : nullptr);
+}
+
 bool SceneTree::is_accessibility_enabled() const {
 	if (!DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_ACCESSIBILITY_SCREEN_READER)) {
 		return false;

@@ -2740,6 +2740,9 @@ Window *Viewport::get_base_window() {
 	Window *w = Object::cast_to<Window>(v);
 	while (!w) {
 		v = v->get_parent_viewport();
+		if (!v) {
+			return get_tree()->get_root(); // Fork (#959): a hidden viewport has no parent.
+		}
 		w = Object::cast_to<Window>(v);
 	}
 

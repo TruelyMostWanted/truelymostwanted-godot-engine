@@ -50,6 +50,7 @@ class MultiplayerAPI;
 class Node;
 class PackedScene;
 class Tween;
+class SubViewport;
 class Viewport;
 class Window;
 
@@ -352,6 +353,8 @@ public:
 	}
 
 	void flush_transform_notifications();
+	// Fork (#959): a viewport without a parent, so that nothing of the game sees it, and it is drawn while the window rests.
+	void set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside);
 
 	bool is_accessibility_enabled() const;
 	bool is_accessibility_supported() const;
