@@ -333,8 +333,7 @@ namespace Godot
             }
 
             // The day starts in the zone the date shows: that is UTC where the clock would leave the range.
-            long clock = _unixMicroseconds + (OffsetAt(_unixMicroseconds, offsetMinutes) * MicrosecondsPerMinute);
-            long shownZone = IsInRange(clock) ? offsetMinutes : Utc;
+            long shownZone = ToShownZone(_unixMicroseconds, offsetMinutes);
             long midnight = ToMicroseconds(ToClock(offsetMinutes).Date);
 
             // East of UTC the first day begins before the range.
@@ -391,15 +390,15 @@ namespace Godot
         /// <param name="offsetMinutes">The zone whose clock time stays, as in <see cref="FromParts"/>.</param>
         public void ChangeDate(long year, long month, long day, long offsetMinutes = LocalTime)
         {
-            if (!IsOffset(offsetMinutes))
-            {
-                GD.PushError($"Cannot change a DateTime with an offset of {offsetMinutes} minutes, no time zone has it. It is unchanged.");
-                return;
-            }
-
             if (!IsDay(year, month, day))
             {
                 GD.PushError($"Cannot change a DateTime to year {year}, month {month}, day {day}. It is unchanged.");
+                return;
+            }
+
+            if (!IsOffset(offsetMinutes))
+            {
+                GD.PushError($"Cannot change a DateTime with an offset of {offsetMinutes} minutes, no time zone has it. It is unchanged.");
                 return;
             }
 
@@ -445,8 +444,7 @@ namespace Godot
 
         /// <summary>
         /// Adds hours to this date itself, only positive numbers. 18:30 plus 2 hours is 20:30.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>+=</c> there.</remarks>
         /// <param name="hours">The number of hours, 0 or more.</param>
@@ -454,8 +452,7 @@ namespace Godot
 
         /// <summary>
         /// Adds minutes to this date itself, only positive numbers. 18:30 plus 45 minutes is 19:15.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>+=</c> there.</remarks>
         /// <param name="minutes">The number of minutes, 0 or more.</param>
@@ -463,8 +460,7 @@ namespace Godot
 
         /// <summary>
         /// Adds seconds to this date itself, only positive numbers. 18:30:00 plus 30 seconds is 18:30:30.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>+=</c> there.</remarks>
         /// <param name="seconds">The number of seconds, 0 or more.</param>
@@ -472,8 +468,7 @@ namespace Godot
 
         /// <summary>
         /// Adds milliseconds to this date itself, only positive numbers. 2.4 is 2.4 ms later.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the latest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>+=</c> there.</remarks>
         /// <param name="milliseconds">The number of milliseconds, 0 or more.</param>
@@ -481,8 +476,7 @@ namespace Godot
 
         /// <summary>
         /// Adds microseconds to this date itself, only positive numbers. 400 is 400 microseconds later.
-        /// A negative number or an empty date changes nothing, a result out of range stays at the latest date,
-        /// all with an error.
+        /// Errors: a negative number or an empty date changes nothing, a result out of range stays at the latest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>+=</c> there.</remarks>
         /// <param name="microseconds">The number of microseconds, 0 or more.</param>
@@ -520,8 +514,7 @@ namespace Godot
 
         /// <summary>
         /// Subtracts hours from this date itself, only positive numbers. 18:30 minus 2 hours is 16:30.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>-=</c> there.</remarks>
         /// <param name="hours">The number of hours, 0 or more.</param>
@@ -529,8 +522,7 @@ namespace Godot
 
         /// <summary>
         /// Subtracts minutes from this date itself, only positive numbers. 18:30 minus 45 minutes is 17:45.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>-=</c> there.</remarks>
         /// <param name="minutes">The number of minutes, 0 or more.</param>
@@ -538,8 +530,7 @@ namespace Godot
 
         /// <summary>
         /// Subtracts seconds from this date itself, only positive numbers. 18:30:30 minus 30 seconds is 18:30:00.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>-=</c> there.</remarks>
         /// <param name="seconds">The number of seconds, 0 or more.</param>
@@ -547,8 +538,7 @@ namespace Godot
 
         /// <summary>
         /// Subtracts milliseconds from this date itself, only positive numbers. 2.4 is 2.4 ms earlier.
-        /// A negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date,
-        /// all with an error.
+        /// Errors: a negative number, <see cref="double.NaN"/> or an empty date changes nothing, a result out of range stays at the earliest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>-=</c> there.</remarks>
         /// <param name="milliseconds">The number of milliseconds, 0 or more.</param>
@@ -556,8 +546,7 @@ namespace Godot
 
         /// <summary>
         /// Subtracts microseconds from this date itself, only positive numbers. 400 is 400 microseconds earlier.
-        /// A negative number or an empty date changes nothing, a result out of range stays at the earliest date,
-        /// all with an error.
+        /// Errors: a negative number or an empty date changes nothing, a result out of range stays at the earliest date.
         /// </summary>
         /// <remarks>On a property, such as <c>chest.OpensAt</c>, this changes only a copy. Use <c>-=</c> there.</remarks>
         /// <param name="microseconds">The number of microseconds, 0 or more.</param>
@@ -601,6 +590,12 @@ namespace Godot
 
         private readonly bool CanMove(double value, long offsetMinutes = Utc)
         {
+            if (!_isSet)
+            {
+                GD.PushError("Cannot add to an empty DateTime or subtract from it, it stays empty.");
+                return false;
+            }
+
             if (double.IsNaN(value) || value < 0)
             {
                 GD.PushError("Only a positive number can be added to a DateTime or subtracted from it, it is unchanged.");
@@ -610,12 +605,6 @@ namespace Godot
             if (!IsOffset(offsetMinutes))
             {
                 GD.PushError($"Cannot change a DateTime with an offset of {offsetMinutes} minutes, no time zone has it. It is unchanged.");
-                return false;
-            }
-
-            if (!_isSet)
-            {
-                GD.PushError("Cannot add to an empty DateTime or subtract from it, it stays empty.");
                 return false;
             }
 
@@ -667,11 +656,15 @@ namespace Godot
             }
 
             System.DateTime clock = ToClock(offsetMinutes);
-            long months = Math.Min(count, 120000) * unit;
-
-            // Years 0 and 10000 are far enough: only their inner edge can still be in the range in UTC.
-            long month = Math.Clamp((clock.Year * 12) + clock.Month - 1 + months, 0, (10000 * 12) + 11);
-            MoveToDay(month / 12, (month % 12) + 1, clock.Day, offsetMinutes);
+            long month = ((clock.Year - 1) * 12) + clock.Month - 1 + (Math.Min(count, 120000) * unit);
+            if (month is >= 0 and < 9999 * 12)
+            {
+                MoveToDay((month / 12) + 1, (month % 12) + 1, clock.Day, offsetMinutes);
+            }
+            else
+            {
+                MoveToClock(Math.Sign(unit) * MaxStep, offsetMinutes);
+            }
         }
 
         // The clock time stays. If the month is too short, its last day counts.
@@ -681,24 +674,23 @@ namespace Godot
             MoveToClock(DayToClock(year, month, day) + timeOfDay, offsetMinutes);
         }
 
-        // Midnight of a day in the years 0 to 10000. .NET knows 1 to 9999, but the calendar repeats every 400 years.
         private static long DayToClock(long year, long month, long day)
         {
-            long cycle = year < 1 ? -1 : year > 9999 ? 1 : 0;
-            int netYear = (int)(year - (cycle * 400));
-            int netDay = Math.Min((int)day, System.DateTime.DaysInMonth(netYear, (int)month));
-            return ToMicroseconds(new System.DateTime(netYear, (int)month, netDay)) + (cycle * 146097 * MicrosecondsPerDay);
+            int lastDay = System.DateTime.DaysInMonth((int)year, (int)month);
+            return ToMicroseconds(new System.DateTime((int)year, (int)month, Math.Min((int)day, lastDay)));
         }
 
-        // Moves this date to another time on the clock it shows.
+        // Moves this date to another time on the clock it shows. A time out of range gives the end of the range.
         private void MoveToClock(long clock, long offsetMinutes)
         {
             long offset = ToOffset(_unixMicroseconds, offsetMinutes);
-            long moment = ClockToUtc(clock, offsetMinutes);
+            long moment = IsInRange(clock) ? ClockToUtc(clock, offsetMinutes) : clock;
 
-            // The second of two equal clock times stays in its half, and an end of the range stays in UTC,
-            // as long as the new time has that offset too.
-            if (ClockToUtc(_unixMicroseconds + (offset * MicrosecondsPerMinute), offsetMinutes) != _unixMicroseconds)
+            // On the same day the second of two equal clock times stays in its half, and an end of the range
+            // stays in UTC, as long as the new time has that offset too.
+            long oldClock = _unixMicroseconds + (offset * MicrosecondsPerMinute);
+            bool sameDay = (oldClock - MinMicroseconds) / MicrosecondsPerDay == (clock - MinMicroseconds) / MicrosecondsPerDay;
+            if (sameDay && ClockToUtc(oldClock, offsetMinutes) != _unixMicroseconds)
             {
                 long sameOffset = clock - (offset * MicrosecondsPerMinute);
                 if (IsInRange(sameOffset) && ToOffset(sameOffset, offsetMinutes) == offset)
@@ -917,12 +909,14 @@ namespace Godot
             return offsetMinutes == LocalTime ? LocalOffsetAt(microseconds) : offsetMinutes;
         }
 
-        // The offset a moment shows in a zone. If its clock time would leave the range, it shows UTC.
-        private static long ToOffset(long microseconds, long offsetMinutes)
+        // The zone a moment is shown in. If its clock time would leave the range, that is UTC.
+        private static long ToShownZone(long microseconds, long offsetMinutes)
         {
-            long offset = OffsetAt(microseconds, offsetMinutes);
-            return IsInRange(microseconds + (offset * MicrosecondsPerMinute)) ? offset : Utc;
+            long clock = microseconds + (OffsetAt(microseconds, offsetMinutes) * MicrosecondsPerMinute);
+            return IsInRange(clock) ? offsetMinutes : Utc;
         }
+
+        private static long ToOffset(long microseconds, long offsetMinutes) => OffsetAt(microseconds, ToShownZone(microseconds, offsetMinutes));
 
         // What calendar and clock show in a zone. Only for a date that is not empty.
         private readonly System.DateTime ToClock(long offsetMinutes)
@@ -1167,10 +1161,13 @@ namespace Godot
             }
 
             System.DateTime clock = ToClock(offsetMinutes);
-            long offset = ToOffset(_unixMicroseconds, offsetMinutes);
             long fraction = ToFraction(clock);
+
+            // Local time that is 0 minutes away from UTC is still local time: +00:00.
+            bool isUtc = ToShownZone(_unixMicroseconds, offsetMinutes) == Utc;
+            string zone = isUtc ? "Z" : OffsetText(ToOffset(_unixMicroseconds, offsetMinutes));
             string text = string.Create(CultureInfo.InvariantCulture, $"{clock.Year:D4}-{clock.Month:D2}-{clock.Day:D2}T{clock.Hour:D2}:{clock.Minute:D2}:{clock.Second:D2}");
-            return text + (fraction > 0 ? "." + Digits(fraction, 6) : "") + (offset == Utc ? "Z" : OffsetText(offset));
+            return text + (fraction > 0 ? "." + Digits(fraction, 6) : "") + zone;
         }
 
         /// <summary>
@@ -1212,7 +1209,7 @@ namespace Godot
                     if (end < 0)
                     {
                         GD.PushError($"The DateTime format \"{format}\" has an open quote, the fixed text is used.");
-                        return ToString(offsetMinutes);
+                        return ToString();
                     }
 
                     text.Append(format, position + 1, end - position - 1);
@@ -1245,7 +1242,7 @@ namespace Godot
                 if (part == null)
                 {
                     GD.PushError($"The DateTime format \"{format}\" has an unknown letter or a wrong number of \"{letter}\", the fixed text is used.");
-                    return ToString(offsetMinutes);
+                    return ToString();
                 }
 
                 text.Append(part);
