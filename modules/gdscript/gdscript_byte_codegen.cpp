@@ -93,6 +93,8 @@ uint32_t GDScriptByteCodeGenerator::add_temporary(const GDScriptDataType &p_type
 			case Variant::RID:
 			case Variant::CALLABLE:
 			case Variant::SIGNAL:
+			case Variant::TIME_SPAN:
+			case Variant::DATE_TIME:
 				temp_type = p_type.builtin_type;
 				break;
 			case Variant::OBJECT:
@@ -546,6 +548,12 @@ void GDScriptByteCodeGenerator::write_type_adjust(const Address &p_target, Varia
 			break;
 		case Variant::PACKED_VECTOR4_ARRAY:
 			append_opcode(GDScriptFunction::OPCODE_TYPE_ADJUST_PACKED_VECTOR4_ARRAY);
+			break;
+		case Variant::TIME_SPAN:
+			append_opcode(GDScriptFunction::OPCODE_TYPE_ADJUST_TIME_SPAN);
+			break;
+		case Variant::DATE_TIME:
+			append_opcode(GDScriptFunction::OPCODE_TYPE_ADJUST_DATE_TIME);
 			break;
 		case Variant::NIL:
 		case Variant::VARIANT_MAX:

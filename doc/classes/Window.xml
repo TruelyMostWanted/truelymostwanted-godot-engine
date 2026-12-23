@@ -907,6 +907,19 @@
 				Emitted when a go back request is sent (e.g. pressing the "Back" button on Android), right after [constant Node.NOTIFICATION_WM_GO_BACK_REQUEST].
 			</description>
 		</signal>
+		<signal name="maximized">
+			<description>
+				Emitted shortly after the [Window] has been maximized by the player, the system, or [member mode]. If it was minimized before, [signal restored] is emitted first. Not emitted when the window opens.
+				[b]Note:[/b] This signal is only emitted on Windows, macOS, and Linux, and only for native windows. Embedded windows (see [member Viewport.gui_embed_subwindows]) and a game embedded in the editor do not emit it.
+			</description>
+		</signal>
+		<signal name="minimized">
+			<description>
+				Emitted shortly after the [Window] has been minimized by the player, the system, or [member mode]. Not emitted when the window opens. When the window comes back, [signal restored] is emitted.
+				[b]Note:[/b] On Linux (Wayland), this signal is only emitted when the project minimizes the window with [member mode], as the desktop does not report it.
+				[b]Note:[/b] This signal is only emitted on Windows, macOS, and Linux, and only for native windows. Embedded windows (see [member Viewport.gui_embed_subwindows]) and a game embedded in the editor do not emit it.
+			</description>
+		</signal>
 		<signal name="mouse_entered">
 			<description>
 				Emitted when the mouse cursor enters the [Window]'s visible area, that is not occluded behind other [Control]s or windows, provided its [member Viewport.gui_disable_input] is [code]false[/code] and regardless if it's currently focused or not.
@@ -927,6 +940,12 @@
 			<param index="0" name="output_max_linear_value" type="float" />
 			<description>
 				Emitted when the output max linear value returned by [method Window.get_output_max_linear_value] has changed. This occurs when HDR output is enabled or disabled and when any HDR output luminance values of the window have changed, such as when the player adjusts their screen brightness setting or moves the window to a different screen. [param output_max_linear_value] is the new value.
+			</description>
+		</signal>
+		<signal name="restored">
+			<description>
+				Emitted shortly after the [Window] has come back from minimized, whatever its mode is now, and when it is windowed again after it was maximized or fullscreen. Not emitted when the window opens.
+				[b]Note:[/b] This signal is only emitted on Windows, macOS, and Linux, and only for native windows. Embedded windows (see [member Viewport.gui_embed_subwindows]) and a game embedded in the editor do not emit it.
 			</description>
 		</signal>
 		<signal name="theme_changed">

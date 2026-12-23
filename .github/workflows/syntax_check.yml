@@ -49,6 +49,11 @@ jobs:
           if [ -z "$BASE_REF" ]; then
             git fetch --no-tags origin truely-godot-engine
             BASE_REF=$(git merge-base HEAD FETCH_HEAD || git rev-parse HEAD~1)
+            # Truely (#895): on truely-godot-engine itself that is HEAD, no file at all: check everything since the last release.
+            if [ "$BASE_REF" == "$(git rev-parse HEAD)" ]; then
+              git fetch --no-tags origin truely-godot-engine-releases
+              BASE_REF=$(git merge-base HEAD FETCH_HEAD)
+            fi
           fi
           echo "Base of the change: $BASE_REF"
           python truely/ci_syntax_check.py --config ${{ matrix.config }} --compiler ${{ matrix.compiler }} --base "$BASE_REF"

@@ -210,4 +210,25 @@ TEST_CASE("[JSON][Native] Conversion between native and JSON formats") {
 	test(pv4arr, R"({"type":"PackedVector4Array","args":[1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0]})");
 }
 
+TEST_CASE("[JSON][Native] REQ-18: a DateTime is its text in UTC") {
+	test(DateTime(), R"({"type":"DateTime","args":[]})");
+	test(DateTime::from_unix_microseconds(0), R"({"type":"DateTime","args":["1970-01-01T00:00:00Z"]})");
+	test(DateTime::from_unix_microseconds(1798133400002400), R"({"type":"DateTime","args":["2026-12-24T17:30:00.002400Z"]})");
+	test(DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS), R"({"type":"DateTime","args":["0001-01-01T00:00:00Z"]})");
+	test(DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS), R"({"type":"DateTime","args":["9999-12-31T23:59:59.999999Z"]})");
+
+	TypedArray<DateTime> dates;
+	dates.push_back(DateTime::from_unix_microseconds(1798133400000000));
+	dates.push_back(DateTime());
+	const Variant loaded = decode(encode(dates));
+	CHECK(loaded == Variant(dates));
+	CHECK(Array(loaded).get_typed_builtin() == Variant::DATE_TIME);
+
+	ERR_PRINT_OFF;
+	CHECK(decode(R"({"type":"DateTime","args":["2026-02-30"]})") == Variant(DateTime()));
+	CHECK(decode(R"({"type":"DateTime","args":["2026-12-24", 5]})") == Variant());
+	CHECK(decode(R"({"type":"DateTime"})") == Variant());
+	ERR_PRINT_ON;
+}
+
 } // namespace TestJSONNative

@@ -166,6 +166,35 @@
 				Returns an [Array] containing all nodes inside this tree, that have been added to the given [param group], in scene hierarchy order.
 			</description>
 		</method>
+		<method name="get_nodes_with_all_tags">
+			<return type="Node[]" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Returns a new [Array] with all nodes inside this tree that have every tag in [param mask], in scene hierarchy order. Nodes outside the tree are missing. With [code]0[/code] the array is empty. See also [method Node.get_node_tag_mask].
+			</description>
+		</method>
+		<method name="get_nodes_with_any_tag">
+			<return type="Node[]" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Returns a new [Array] with all nodes inside this tree that have at least one tag in [param mask], in scene hierarchy order. Nodes outside the tree are missing. With [code]0[/code] the array is empty. Tags may be changed and nodes freed while iterating over it.
+				[codeblocks]
+				[gdscript]
+				var targets = Node.get_node_tag_mask(["flying", "burning"])
+				for enemy in get_tree().get_nodes_with_any_tag(targets):
+					print(enemy.name)
+				[/gdscript]
+				[csharp]
+				ulong targets = Node.GetNodeTagMask(names: new[] { "flying", "burning" });
+				foreach (Node enemy in GetTree().GetNodesWithAnyTag(mask: targets))
+				{
+				    GD.Print(enemy.Name);
+				}
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] This method reads every node that has a tag. If thousands of nodes have tags and only a few are needed, [method get_nodes_in_group] is faster.
+			</description>
+		</method>
 		<method name="get_processed_tweens">
 			<return type="Tween[]" />
 			<description>

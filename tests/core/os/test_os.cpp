@@ -32,7 +32,12 @@
 
 TEST_FORCE_LINK(test_os)
 
+#include "core/config/project_settings.h"
+#include "core/core_bind.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
+#include "tests/test_utils.h"
 
 namespace TestOS {
 
@@ -221,6 +226,223 @@ TEST_CASE("[OS] Execute") {
 			exit_code == 0,
 			"Running the command `sh -c \"ls > /dev/null\"` returns a zero (successful) exit code.");
 #endif
+}
+
+// Empty folder for one test, removed again at the end.
+struct UserDirFixture {
+	String temp = TestUtils::get_temp_path("user_dir");
+	String full_path;
+	String error;
+
+	void clear() {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		if (da->change_dir(temp) == OK) {
+			da->erase_contents_recursive();
+			da->remove(temp);
+		}
+	}
+
+	String create_file() {
+		const String path = temp.path_join("file.txt");
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("save");
+		return path;
+	}
+
+	UserDirFixture() {
+		clear();
+		DirAccess::make_dir_recursive_absolute(temp);
+	}
+
+	~UserDirFixture() {
+		OS::get_singleton()->set_user_dir_override(String());
+		clear();
+	}
+};
+
+// The folder found in the arguments, or "none" without the parameter.
+static String find_user_dir(const List<String> &p_args) {
+	String path = "old";
+	return OS::find_user_dir(p_args.front(), path) ? path : String("none");
+}
+
+TEST_CASE("[OS] User dir: the last folder before the arguments of the game counts") {
+	CHECK(find_user_dir({}) == "none");
+	CHECK(find_user_dir({ "--quiet" }) == "none");
+	CHECK(find_user_dir({ "--quiet", "--user-dir", "a", "--headless" }) == "a");
+	CHECK(find_user_dir({ "--user-dir", "a", "--user-dir", "b" }) == "b");
+	CHECK(find_user_dir({ "--", "--user-dir", "a" }) == "none");
+	CHECK(find_user_dir({ "++", "--user-dir", "a" }) == "none");
+	CHECK(find_user_dir({ "--user-dir", "a", "--", "--user-dir", "b" }) == "a");
+}
+
+TEST_CASE("[OS] User dir: a missing folder in the arguments gives an empty path") {
+	CHECK(find_user_dir({ "--user-dir" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "\"\"" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "--quiet" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "++" }).is_empty());
+	CHECK(find_user_dir({ "--user-dir", "a", "--user-dir" }).is_empty());
+	CHECK_MESSAGE(find_user_dir({ "--user-dir", "--user-dir", "a" }).is_empty(), "The game stops at the first one.");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: quotes around the folder are removed") {
+	CHECK(find_user_dir({ "--user-dir", "my%20run" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "\"my%20run\"" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "'my run'" }) == "my run");
+	CHECK(find_user_dir({ "--user-dir", "it's" }) == "it's");
+	CHECK(find_user_dir({ "--user-dir", "'" }) == "'");
+#ifdef WINDOWS_ENABLED
+	CHECK(find_user_dir({ "--user-dir", "C:/\"my run\"/a" }) == "C:/my run/a");
+#endif
+
+	const String folder = temp.path_join("run 1");
+	CHECK(OS::check_user_dir(find_user_dir({ "--user-dir", "\"" + folder + "\"" }), "base", full_path, error) == OK);
+	CHECK(full_path == folder);
+	CHECK(DirAccess::dir_exists_absolute(folder));
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a missing folder is created with the folders above it") {
+	const String folder = temp.path_join("a/b");
+	CHECK(OS::check_user_dir(folder, String(), full_path, error) == OK);
+	CHECK(full_path == folder);
+	CHECK(error.is_empty());
+	CHECK(DirAccess::dir_exists_absolute(folder));
+	CHECK_MESSAGE(DirAccess::get_files_at(folder).is_empty(), "The small test file is removed again.");
+
+	OS::get_singleton()->set_user_dir_override(full_path);
+	CHECK(OS::get_singleton()->get_user_dir_override() == folder);
+	CHECK(OS::get_singleton()->get_user_data_dir() == folder);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a relative path starts in the base folder") {
+	CHECK(OS::check_user_dir("run 1/", temp, full_path, error) == OK);
+	CHECK(full_path == temp.path_join("run 1"));
+	CHECK(DirAccess::dir_exists_absolute(temp.path_join("run 1")));
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a file is refused") {
+	const String file = create_file();
+	CHECK(OS::check_user_dir(file, String(), full_path, error) != OK);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + file + " as the user:// folder: it is a file.");
+	CHECK(FileAccess::get_file_as_string(file) == "save");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder below a file cannot be created") {
+	const String folder = create_file().path_join("sub");
+	ERR_PRINT_OFF;
+	CHECK(OS::check_user_dir(folder, String(), full_path, error) != OK);
+	ERR_PRINT_ON;
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + folder + " as the user:// folder: it cannot be created.");
+}
+
+#ifdef WINDOWS_ENABLED
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder below a protected one cannot be created") {
+	// Closed for administrators too.
+	const String parent = OS::get_singleton()->get_environment("SystemDrive") + "/System Volume Information";
+	if (!DirAccess::dir_exists_absolute(parent)) {
+		MESSAGE("Skipped, this system has no protected folder.");
+		return;
+	}
+	const String folder = parent.path_join("user_dir_test");
+	ERR_PRINT_OFF;
+	const Error err = OS::check_user_dir(folder, String(), full_path, error);
+	ERR_PRINT_ON;
+	if (err == OK) {
+		DirAccess::remove_absolute(folder);
+	}
+	CHECK(err == ERR_CANT_CREATE);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + folder + " as the user:// folder: it cannot be created.");
+}
+#endif // WINDOWS_ENABLED
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a folder without write access is refused") {
+	// A folder with the name of the small test file blocks it on every system, also for administrators.
+	const String blocker = temp.path_join(vformat(".user_dir_check_%d", OS::get_singleton()->get_process_id()));
+	REQUIRE(DirAccess::make_dir_recursive_absolute(blocker) == OK);
+	ERR_PRINT_OFF;
+	CHECK(OS::check_user_dir(temp, String(), full_path, error) == ERR_FILE_NO_PERMISSION);
+	ERR_PRINT_ON;
+	CHECK(full_path.is_empty());
+	CHECK(error == "Can't use " + temp + " as the user:// folder: no write access.");
+	CHECK(DirAccess::dir_exists_absolute(blocker));
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a path with a prefix is refused") {
+	CHECK(OS::check_user_dir("user://test", temp, full_path, error) != OK);
+	CHECK(error == "Can't use user://test as the user:// folder: not a path of the system.");
+	CHECK(OS::check_user_dir("res://test", temp, full_path, error) != OK);
+	CHECK(error == "Can't use res://test as the user:// folder: not a path of the system.");
+	CHECK(full_path.is_empty());
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: an empty path is refused") {
+	CHECK(OS::check_user_dir(String(), temp, full_path, error) != OK);
+	CHECK(full_path.is_empty());
+	CHECK(error == "Missing folder after --user-dir.");
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: without a choice nothing changes") {
+	const String before = OS::get_singleton()->get_user_data_dir();
+	CHECK(OS::get_singleton()->get_user_dir_override().is_empty());
+	OS::get_singleton()->set_user_dir_override(temp);
+	CHECK(OS::get_singleton()->get_user_data_dir() == temp);
+	OS::get_singleton()->set_user_dir_override(String());
+	CHECK(OS::get_singleton()->get_user_data_dir() == before);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: the data and config folders do not move") {
+	OS *os = OS::get_singleton();
+	const String default_dir = os->get_user_data_dir();
+	const String data_path = os->get_data_path();
+	const String config_path = os->get_config_path();
+	CHECK(os->get_default_user_data_dir() == default_dir);
+
+	os->set_user_dir_override(temp);
+	CHECK(os->get_user_data_dir() == temp);
+	// Android builds its data and config folders from this one.
+	CHECK(os->get_default_user_data_dir() == default_dir);
+	CHECK(os->get_data_path() == data_path);
+	CHECK(os->get_config_path() == config_path);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: the choice wins over the project settings") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant old_name = settings->get_setting("application/config/name");
+	const Variant old_use = settings->get_setting("application/config/use_custom_user_dir");
+	const Variant old_custom = settings->get_setting("application/config/custom_user_dir_name");
+	settings->set_setting("application/config/name", "user_dir_test");
+	settings->set_setting("application/config/use_custom_user_dir", true);
+	settings->set_setting("application/config/custom_user_dir_name", "user_dir_custom");
+
+	CHECK(OS::get_singleton()->get_user_data_dir().get_file() == "user_dir_custom");
+	OS::get_singleton()->set_user_dir_override(temp);
+	CHECK(OS::get_singleton()->get_user_data_dir() == temp);
+
+	settings->set_setting("application/config/name", old_name);
+	settings->set_setting("application/config/use_custom_user_dir", old_use);
+	settings->set_setting("application/config/custom_user_dir_name", old_custom);
+}
+
+TEST_CASE_FIXTURE(UserDirFixture, "[OS] User dir: a restart keeps the folder") {
+	CoreBind::OS *os = CoreBind::OS::get_singleton();
+	os->set_restart_on_exit(true, { "--quiet" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--quiet" }));
+
+	OS::get_singleton()->set_user_dir_override(temp);
+	os->set_restart_on_exit(true, { "--quiet" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", temp, "--quiet" }));
+	os->set_restart_on_exit(true, { "--user-dir", "other" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", "other" }));
+	os->set_restart_on_exit(true, { "--", "--user-dir", "other" });
+	CHECK(os->get_restart_on_exit_arguments() == Vector<String>({ "--user-dir", temp, "--", "--user-dir", "other" }));
+
+	// The test run itself must not restart.
+	OS::get_singleton()->set_restart_on_exit(false, List<String>());
 }
 
 } // namespace TestOS

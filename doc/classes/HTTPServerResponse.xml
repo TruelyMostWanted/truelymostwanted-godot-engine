@@ -31,7 +31,7 @@
 			<param index="0" name="name" type="String" />
 			<param index="1" name="value" type="String" />
 			<description>
-				Adds a header line, also if a header with this [param name] exists, for example a second [code]Set-Cookie[/code]. Returns [constant ERR_INVALID_PARAMETER] for a name that is not an HTTP token or a value with a line break or NUL, and [constant ERR_ALREADY_IN_USE] after the response was sent.
+				Adds a header line, also if a header with this [param name] exists, for example a second [code]Set-Cookie[/code]. Returns [constant ERR_INVALID_PARAMETER] for a name that is not an HTTP token or a value with a line break or NUL, and [constant ERR_ALREADY_IN_USE] after the response was sent ([constant ERR_ALREADY_DONE] if [member ProjectSettings.application/run/specific_errors] is on).
 			</description>
 		</method>
 		<method name="is_sent" qualifiers="const">
@@ -48,6 +48,7 @@
 			<description>
 				Queues the answer with [param status_code] (from [code]200[/code] to [code]599[/code]), [param body] and the [code]Content-Type[/code] [param content_type]. An empty [param content_type] keeps one set with [method set_header]. The server writes [code]Content-Length[/code] and [code]Connection[/code] ([code]keep-alive[/code] or [code]close[/code]) itself; such headers set by the game are dropped. For a [code]HEAD[/code] request only the headers are written.
 				Returns [constant ERR_UNAVAILABLE] if the response can no longer be sent: after an earlier [method send], after [method HTTPServer.stop], once the connection moved on to a later request, after the server answered [code]408[/code] or [code]500[/code] itself, or when the server closed the connection because the peer left while the request was read. A client that leaves while the handler runs is noticed only when the answer is written: [method send] still returns [constant OK], [method is_sent] becomes [code]true[/code], and [signal HTTPServer.request_failed] passes [code]0[/code]. Unlike [method set_header] and [method add_header], which return [constant ERR_ALREADY_IN_USE] after a send, a second [method send] returns [constant ERR_UNAVAILABLE].
+				If [member ProjectSettings.application/run/specific_errors] is on, the error names the cause: [constant ERR_ALREADY_DONE] after an earlier [method send], also from [method set_header] and [method add_header], and [constant ERR_CLOSED] when the connection is closed. While the connection is still open after an answer of the server itself, it stays [constant ERR_UNAVAILABLE].
 				Returns [constant ERR_INVALID_PARAMETER] for a [param status_code] outside [code]200[/code] to [code]599[/code] or a [param content_type] with a line break.
 			</description>
 		</method>
@@ -59,7 +60,7 @@
 			<description>
 				Sends the file at [param path], relative to [member HTTPServer.file_root], without loading it whole: the server reads and writes it in chunks of 64 KiB over the next frames. An empty [param content_type] is taken from the file extension (for example [code]text/html; charset=utf-8[/code] for [code]html[/code], [code]image/png[/code] for [code]png[/code]), else [code]application/octet-stream[/code]. For a [code]HEAD[/code] request only the headers are written.
 				[param path] must stay inside the root: an empty or absolute path (starting with [code]/[/code]), a path with another scheme or a drive (any [code]:[/code]), a backslash or a [code]..[/code] segment returns [constant ERR_FILE_BAD_PATH]. Percent signs are not decoded here; [member HTTPServerRequest.path], [member HTTPServerRequest.parameters] and [member HTTPServerRequest.query] are already decoded. A missing file or a folder returns [constant ERR_FILE_NOT_FOUND], and [constant ERR_UNCONFIGURED] is returned while [member HTTPServer.file_root] is empty. In all these cases the client gets [code]404[/code] without the headers set with [method set_header], nothing is printed, and the response counts as sent.
-				Like [method send], it returns [constant ERR_UNAVAILABLE] if the response can no longer be sent. A file answer may take longer than [member HTTPServer.request_timeout] in total: the timeout restarts with every chunk written.
+				If the response can no longer be sent, it returns the same errors as [method send]. A file answer may take longer than [member HTTPServer.request_timeout] in total: the timeout restarts with every chunk written.
 				[codeblocks]
 				[gdscript]
 				server.file_root = "res://web"

@@ -21,6 +21,23 @@ inputs:
 runs:
   using: composite
   steps:
+    # Truely (#2719): the engine shows the name of the development run, Truely0.4.0-Dev4. Every other run has no stage.
+    # The variable stays for the later steps of the job: the unit tests compare the build with it.
+    - name: Stage of the version
+      shell: sh
+      env:
+        RUN_NAME: ${{ github.event.inputs.development == 'true' && github.event.inputs.name || '' }}
+      run: |
+        name="$(printf '%s\n' "$RUN_NAME" | sed -n '1s/^\(Truely[0-9.]*-Dev[1-9][0-9]*\)\( .*\)\{0,1\}$/\1/p')"
+        if [ -n "$name" ]; then
+          version="$(tr -d '[:space:]' < truely/version.txt)"
+          if [ "${name%-Dev*}" != "Truely$version" ]; then
+            echo "::error::The run is named $name, but truely/version.txt says $version."
+            exit 1
+          fi
+          echo "TRUELY_STAGE=${name##*-}" >> "$GITHUB_ENV"
+        fi
+
     - name: SCons Build
       shell: sh
       run: |

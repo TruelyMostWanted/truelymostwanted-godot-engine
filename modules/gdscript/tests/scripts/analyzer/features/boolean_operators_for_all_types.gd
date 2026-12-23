@@ -354,3 +354,39 @@ func test():
 	prints(x and true)
 	prints(x or false)
 	prints(x or true)
+
+	# TYPE_TIME_SPAN
+	x = TimeSpan(0, 4, 0, 0, 0)
+	prints("TYPE_TIME_SPAN")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)
+
+	# TYPE_TIME_SPAN, a duration of zero counts as false.
+	x = TimeSpan()
+	prints("TYPE_TIME_SPAN zero")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)
+
+	# TYPE_DATE_TIME, the start of 1970 is a date too.
+	x = DateTime("1970-01-01T00:00:00Z")
+	prints("TYPE_DATE_TIME")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)
+
+	# TYPE_DATE_TIME, no date counts as false.
+	x = DateTime()
+	prints("TYPE_DATE_TIME empty")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)

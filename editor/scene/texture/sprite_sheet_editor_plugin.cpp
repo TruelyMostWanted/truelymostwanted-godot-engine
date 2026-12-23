@@ -43,6 +43,7 @@
 #include "editor/docks/inspector_dock.h"
 #include "editor/editor_data.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
@@ -1063,7 +1064,7 @@ void SpriteSheetEditor::_create_sprite_frames_confirmed(const String &p_path) {
 	const Ref<SpriteFrames> frames = copy->create_sprite_frames();
 	const Error err = ResourceSaver::save(frames, p_path, ResourceSaver::FLAG_CHANGE_PATH);
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving \"%s\" failed: %s."), p_path, error_names[err]));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving \"%s\" failed: %s."), p_path, error_names[get_shown_resource_error(err, p_path)]));
 		return;
 	}
 	EditorFileSystem::get_singleton()->update_file(p_path);
@@ -1158,7 +1159,7 @@ void SpriteSheetEditor::_export_confirmed(const String &p_path) {
 	const String path = ProjectSettings::get_singleton()->localize_path(p_path);
 	const Error err = atlas->save_to_file(path);
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Exporting \"%s\" failed: %s."), path, error_names[err]));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Exporting \"%s\" failed: %s."), path, error_names[get_shown_file_error(err)]));
 		return;
 	}
 	if (path.begins_with("res://")) {
