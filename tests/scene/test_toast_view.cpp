@@ -36,7 +36,9 @@ TEST_FORCE_LINK(test_toast_view)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/texture_rect.h"
@@ -46,6 +48,7 @@ TEST_FORCE_LINK(test_toast_view)
 #include "scene/resources/image_texture.h"
 #include "scene/resources/style_box_flat.h"
 #include "servers/settings/accessibility_settings_server.h"
+#include "tests/display_server_mock.h"
 #include "tests/test_tools.h"
 
 namespace TestToastView {
@@ -151,6 +154,7 @@ TEST_CASE("[SceneTree][ToastView] The start values, and invalid input changes no
 	CHECK(view->get_horizontal_alignment() == HORIZONTAL_ALIGNMENT_RIGHT);
 	CHECK(view->get_vertical_alignment() == VERTICAL_ALIGNMENT_TOP);
 	CHECK(view->get_max_visible_count() == 3);
+	CHECK(view->is_closable());
 	CHECK(view->get_process_mode() == Node::PROCESS_MODE_ALWAYS);
 	CHECK(view->get_mouse_filter() == Control::MOUSE_FILTER_IGNORE);
 	CHECK(view->get_anchor(SIDE_RIGHT) == 1);
@@ -217,12 +221,76 @@ TEST_CASE("[SceneTree][ToastView] REQ-16: a small room shows fewer toasts, at le
 	view->set_max_visible_count(1);
 	stage.settle();
 	CHECK(toasts_of(view).size() == 1);
+	CHECK(view->get_configuration_warnings().is_empty());
 
 	view->set_size(Size2(40, 20));
 	stage.settle();
 	LocalVector<Control *> toasts = toasts_of(view);
 	REQUIRE(toasts.size() == 1);
 	CHECK(rect_of(toasts[0]) == Rect2(-120, 0, 160, 40));
+	const PackedStringArray warnings = view->get_configuration_warnings();
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings[0] == "The control is 40 x 20. A toast needs at least 160 x 40. Make it larger, or set its anchors to \"Full Rect\".");
+}
+
+TEST_CASE("[ToastView] REQ-16: toasts stay out of the notch") {
+	const Rect2 room(0, 0, 600, 400);
+	const Rect2 safe(0, 100, 1000, 900);
+	CHECK(ToastView::get_safe_part(room, Transform2D(), safe) == Rect2(0, 100, 600, 300));
+	CHECK(ToastView::get_safe_part(room, Transform2D(0, Point2(0, 60)), safe) == Rect2(0, 40, 600, 360));
+	CHECK(ToastView::get_safe_part(room, Transform2D(0, Size2(2, 2), 0, Point2()), safe) == Rect2(0, 50, 500, 350));
+	CHECK(ToastView::get_safe_part(room, Transform2D(), Rect2(700, 0, 10, 10)) == room);
+	CHECK(ToastView::get_safe_part(room, Transform2D(), Rect2()) == room);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-12, REQ-13: a click closes a toast, the focus stays") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	Button *button = memnew(Button);
+	stage.root->add_child(button);
+	button->grab_focus();
+	stage.push("Rain tomorrow");
+	stage.settle();
+	const Point2 on_toast(300, 36);
+
+	SUBCASE("A click closes") {
+		SEND_GUI_MOUSE_BUTTON_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		CHECK(button->has_focus());
+		CHECK(stage.server->get_shown_toasts().size() == 1);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		stage.settle();
+		CHECK(toasts_of(view).is_empty());
+	}
+	SUBCASE("Released beside the toast, it stays") {
+		SEND_GUI_MOUSE_BUTTON_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(Point2(300, 300), MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		stage.settle();
+		CHECK(toasts_of(view).size() == 1);
+	}
+	SUBCASE("Not closable, the click goes through") {
+		view->set_closable(false);
+		CHECK_FALSE(view->is_closable());
+		SEND_GUI_MOUSE_BUTTON_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		stage.settle();
+		CHECK(toasts_of(view).size() == 1);
+	}
+	SUBCASE("The time stands still while the mouse rests on it") {
+		SEND_GUI_MOUSE_MOTION_EVENT(on_toast, MouseButtonMask::NONE, Key::NONE);
+		for (int i = 0; i < 50; i++) {
+			stage.frame();
+		}
+		CHECK(stage.server->get_shown_toasts().size() == 1);
+		SEND_GUI_MOUSE_MOTION_EVENT(Point2(300, 300), MouseButtonMask::NONE, Key::NONE);
+		for (int i = 0; i < 50; i++) {
+			stage.frame();
+		}
+		CHECK(stage.server->get_shown_toasts().is_empty());
+	}
+
+	CHECK(button->has_focus());
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2(300, 300), MouseButtonMask::NONE, Key::NONE);
+	memdelete(button);
 }
 
 TEST_CASE("[SceneTree][ToastView] REQ-14: the view that became visible last shows the toasts") {
@@ -418,6 +486,38 @@ TEST_CASE("[SceneTree][ToastView] REQ-17: the look follows the theme") {
 	view->add_theme_style_override("panel", style);
 	CHECK(toasts[0]->get_size().y > 140);
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SceneTree][ToastView] REQ-18: the editor shows samples and leaves the queue alone") {
+	Stage stage;
+	const bool before = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	ToastView *view = stage.add_view();
+
+	LocalVector<Control *> toasts = toasts_of(view);
+	CHECK(toasts.size() == 3);
+	if (toasts.size() == 3) {
+		CHECK(labels_of(toasts[0])[0]->get_text() == "Sample information");
+		CHECK(labels_of(toasts[1])[0]->get_text() == "Sample success");
+		CHECK(labels_of(toasts[2])[0]->get_text() == "Sample title");
+		CHECK(toasts[0]->get_position() == Point2(184, 16));
+	}
+	CHECK(view->get_child_count(false) == 0);
+	CHECK(stage.server->get_shown_toasts().is_empty());
+
+	view->set_max_visible_count(2);
+	CHECK(toasts_of(view).size() <= 3); // The third one can still fade out.
+	view->advance_animations(1.0);
+	CHECK(toasts_of(view).size() == 2);
+	view->set_size(Size2(600, 60));
+	view->advance_animations(1.0);
+	CHECK(toasts_of(view).size() == 1);
+
+	stage.views.clear();
+	memdelete(view);
+	Engine::get_singleton()->set_editor_hint(before);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestToastView
 
