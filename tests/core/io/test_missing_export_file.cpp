@@ -34,6 +34,8 @@ TEST_FORCE_LINK(test_missing_export_file)
 
 #include "core/io/file_access_pack.h"
 #include "core/io/missing_export_file.h"
+#include "core/io/path_prefix_server.h"
+#include "core/io/resource_uid.h"
 #include "core/object/worker_thread_pool.h"
 
 namespace TestMissingExportFile {
@@ -98,9 +100,39 @@ TEST_CASE("[MissingExportFile] Only paths inside the project count") {
 	CHECK(MissingExportFile::get_project_path("credits.txt").is_empty());
 }
 
+TEST_CASE("[MissingExportFile] A path prefix counts when it ends up in the project") {
+	PathPrefixServer *server = PathPrefixServer::get_singleton();
+	REQUIRE(server);
+	REQUIRE(server->register_prefix_folder("unittestmissing://", "res://missing_export") == OK);
+	REQUIRE(server->register_prefix_folder("unittestmissinguser://", "user://missing_export") == OK);
+
+	CHECK(MissingExportFile::get_project_path("unittestmissing://docs/../credits.txt") == "res://missing_export/credits.txt");
+	CHECK(MissingExportFile::get_project_path("unittestmissinguser://save.dat").is_empty());
+	CHECK_MESSAGE(MissingExportFile::get_project_path("unittestnotregistered://credits.txt").is_empty(), "The prefix is unknown.");
+
+	CHECK(server->unregister_prefix("unittestmissing://") == OK);
+	CHECK(server->unregister_prefix("unittestmissinguser://") == OK);
+}
+
+TEST_CASE("[MissingExportFile] A known UID counts as the path it stands for") {
+	ResourceUID *uids = ResourceUID::get_singleton();
+	REQUIRE(uids);
+	const ResourceUID::ID id = uids->create_id();
+	const String uid = uids->id_to_text(id);
+
+	CHECK_MESSAGE(MissingExportFile::get_project_path(uid).is_empty(), "The UID is unknown.");
+	uids->add_id(id, "res://missing_export/credits.txt");
+	CHECK(MissingExportFile::get_project_path(uid) == "res://missing_export/credits.txt");
+	uids->remove_id(id);
+	CHECK_MESSAGE(MissingExportFile::get_project_path(uid).is_empty(), "The UID is removed again.");
+}
+
 TEST_CASE("[MissingExportFile] Each path is reported once, up to the limit (REQ-7)") {
 	MissingExportFile::ReportedPaths reported;
+	CHECK_FALSE(reported.is_quiet("res://credits.txt"));
 	CHECK(reported.add("res://credits.txt"));
+	CHECK_MESSAGE(reported.is_quiet("res://credits.txt"), "A reported path needs no second look at the disk.");
+	CHECK_FALSE(reported.is_quiet("res://one_more.txt"));
 	for (int i = 0; i < 100; i++) {
 		CHECK_FALSE(reported.add("res://credits.txt"));
 	}
@@ -109,6 +141,7 @@ TEST_CASE("[MissingExportFile] Each path is reported once, up to the limit (REQ-
 		CHECK(reported.add(vformat("res://%d.txt", i)));
 	}
 	CHECK_FALSE_MESSAGE(reported.add("res://one_more.txt"), "The list is full.");
+	CHECK_MESSAGE(reported.is_quiet("res://one_more.txt"), "The list is full.");
 }
 
 struct ThreadedReports {

@@ -40,6 +40,11 @@
 
 static MissingExportFile::ReportedPaths reported_paths;
 
+bool MissingExportFile::ReportedPaths::is_quiet(const String &p_path) const {
+	MutexLock lock(mutex);
+	return paths.size() >= MAX_PATHS || paths.has(p_path);
+}
+
 bool MissingExportFile::ReportedPaths::add(const String &p_path) {
 	MutexLock lock(mutex);
 	if (paths.size() >= MAX_PATHS || paths.has(p_path)) {
@@ -93,7 +98,8 @@ void MissingExportFile::_warn(const String &p_path, bool p_folder) {
 		return; // Not an exported game: the whole project folder is readable.
 	}
 	const String path = get_project_path(p_path);
-	if (path.is_empty()) {
+	// The list first: a file that is read every frame must not be looked for on the disk each time.
+	if (path.is_empty() || reported_paths.is_quiet(path)) {
 		return;
 	}
 	// A file that is there but can't be read (wrong key, broken data) is not missing.

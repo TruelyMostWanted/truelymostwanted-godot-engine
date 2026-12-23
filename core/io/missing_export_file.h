@@ -48,6 +48,8 @@ public:
 	public:
 		static constexpr int MAX_PATHS = 256;
 
+		// True when `add()` would refuse the path: it is known, or the list is full.
+		bool is_quiet(const String &p_path) const;
 		// True only the first time a path is added, and never again once `MAX_PATHS` paths are known.
 		bool add(const String &p_path);
 	};
