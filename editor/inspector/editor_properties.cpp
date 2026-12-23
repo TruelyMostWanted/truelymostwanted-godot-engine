@@ -2314,7 +2314,6 @@ void EditorPropertyTimeSpan::_value_changed(double p_val, int p_part) {
 
 void EditorPropertyTimeSpan::_text_field_opened(int p_part) {
 	has_text_field[p_part] = true;
-	_update_text_field_color(p_part);
 }
 
 void EditorPropertyTimeSpan::update_property() {
@@ -2322,15 +2321,6 @@ void EditorPropertyTimeSpan::update_property() {
 	const bool update_text = own_change;
 	own_change = false;
 	_show_value(get_edited_property_value(), update_text);
-}
-
-void EditorPropertyTimeSpan::_update_text_field_color(int p_part) {
-	LineEdit *text_field = spin[p_part]->get_line_edit();
-	if (spin[p_part]->has_theme_color_override(SceneStringName(font_color))) {
-		text_field->add_theme_color_override(SceneStringName(font_color), spin[p_part]->get_theme_color(SceneStringName(font_color)));
-	} else {
-		text_field->remove_theme_color_override(SceneStringName(font_color));
-	}
 }
 
 void EditorPropertyTimeSpan::_update_text_field_margins() {
@@ -2427,7 +2417,7 @@ void EditorPropertyTimeSpan::_update_arrangement() {
 }
 
 void EditorPropertyTimeSpan::_update_colors() {
-	Ref<StyleBoxFlat> field = theme_cache.child_background;
+	const Ref<StyleBoxFlat> field = theme_cache.child_background;
 	Ref<StyleBoxFlat> label_box = get_theme_stylebox(SNAME("label_bg"), SNAME("EditorSpinSlider"));
 	if (!EditorThemeManager::is_dark_theme() || field.is_null() || label_box.is_null()) {
 		for (EditorSpinSlider *part : spin) {
@@ -2436,19 +2426,14 @@ void EditorPropertyTimeSpan::_update_colors() {
 			part->remove_theme_style_override("label_bg");
 			part->remove_theme_color_override("label_color");
 			part->remove_theme_color_override("read_only_label_color");
-			part->remove_theme_color_override(SceneStringName(font_color));
 			part->remove_theme_color_override("font_uneditable_color");
 			part->remove_theme_color_override("updown_disabled_modulate");
 		}
 		return;
 	}
 
-	// Copies, because all other rows share the originals.
-	field = field->duplicate();
-	field->set_bg_color(Color::hex(0x1d1d1dff));
-	theme_cache.child_background = field;
-	label_box = label_box->duplicate();
-	label_box->set_bg_color(Color::hex(0x161616ff));
+	label_box = label_box->duplicate(); // All other rows share the original.
+	label_box->set_bg_color(field->get_bg_color().darkened(0.2));
 	// Smaller than the field and only rounded at its outer side.
 	const int inset = 2 * EDSCALE;
 	const int corner_radius = MAX(0, label_box->get_corner_radius(CORNER_TOP_LEFT) - int(EDSCALE));
@@ -2458,20 +2443,20 @@ void EditorPropertyTimeSpan::_update_colors() {
 	label_box->set_corner_radius(CORNER_TOP_RIGHT, rtl ? corner_radius : 0);
 	label_box->set_corner_radius(CORNER_BOTTOM_RIGHT, rtl ? corner_radius : 0);
 
-	// The spin slider draws its label with half the alpha.
-	Color label_color = Color::hex(0x8d8d8dff);
-	label_color.a = 2.0;
-	Color read_only_label_color = Color::hex(0x575757ff);
-	read_only_label_color.a = 2.0;
+	// Read-only parts are dimmer than in the theme, else they look editable. The spin slider draws its label with half the alpha.
+	const float read_only_alpha = 0.43;
+	const Color label_color = get_theme_color(SNAME("label_color"), SNAME("EditorSpinSlider")) * Color(1, 1, 1, 0.68 * 2);
+	const Color read_only_label_color = get_theme_color(SNAME("read_only_label_color"), SNAME("EditorSpinSlider")) * Color(1, 1, 1, read_only_alpha * 2);
+	const Color read_only_font_color = get_theme_color(SNAME("font_uneditable_color"), SNAME("LineEdit")) * Color(1, 1, 1, read_only_alpha);
+	const Color read_only_icon_color = get_theme_color(SNAME("icon_disabled_color"), SNAME("Button")) * Color(1, 1, 1, 1.3); // This icon is darker than the one of a button.
 	for (EditorSpinSlider *part : spin) {
 		part->set_label_box_inset(inset);
 		part->set_label_box_min_width(below_each_other ? 36 * EDSCALE + inset : 0);
 		part->add_theme_style_override("label_bg", label_box);
 		part->add_theme_color_override("label_color", label_color);
 		part->add_theme_color_override("read_only_label_color", read_only_label_color);
-		part->add_theme_color_override(SceneStringName(font_color), Color::hex(0xc9c9c9ff));
-		part->add_theme_color_override("font_uneditable_color", Color::hex(0x5c5c5cff));
-		part->add_theme_color_override("updown_disabled_modulate", Color(0.54, 0.54, 0.54)); // The gray icon becomes #535353 on the field.
+		part->add_theme_color_override("font_uneditable_color", read_only_font_color);
+		part->add_theme_color_override("updown_disabled_modulate", read_only_icon_color);
 	}
 }
 
@@ -2479,11 +2464,6 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_colors();
-			for (int i = 0; i < PART_COUNT; i++) {
-				if (has_text_field[i]) {
-					_update_text_field_color(i);
-				}
-			}
 			_update_text_field_margins();
 			_update_digit_width();
 			_update_arrangement();
@@ -2586,7 +2566,7 @@ static Control *_editor_property_date_time_make_tooltip(const Control *p_owner, 
 		label->set_theme_type_variation(SNAME("TooltipLabel"));
 		label->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
 		if (EditorThemeManager::is_dark_theme()) {
-			label->add_theme_color_override(SceneStringName(font_color), Color::hex(0xc9c9c9ff));
+			label->add_theme_color_override(SceneStringName(font_color), p_owner->get_theme_color(SceneStringName(font_color), EditorStringName(Editor)));
 		}
 	}
 	return margin;
@@ -2702,33 +2682,28 @@ Control *EditorPropertyDateTime::make_custom_tooltip(const String &p_text) const
 }
 
 void EditorPropertyDateTime::_update_colors() {
-	static const char *text_colors[] = { "font_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color" };
+	static const char *text_colors[] = { "font_focus_color", "font_pressed_color", "font_hover_pressed_color" };
 	static const char *icon_colors[] = { "icon_normal_color", "icon_focus_color", "icon_pressed_color", "icon_hover_pressed_color" };
 
-	Ref<StyleBoxFlat> field = theme_cache.child_background;
-	if (!EditorThemeManager::is_dark_theme() || field.is_null()) {
+	if (!EditorThemeManager::is_dark_theme()) {
 		for (const char *color : text_colors) {
 			button->remove_theme_color_override(color);
 		}
 		for (const char *color : icon_colors) {
 			button->remove_theme_color_override(color);
 		}
-		button->remove_theme_color_override("font_disabled_color");
-		button->remove_theme_color_override("icon_disabled_color");
 		return;
 	}
 
-	field = field->duplicate(); // All other rows share the original.
-	field->set_bg_color(Color::hex(0x1d1d1dff));
-	theme_cache.child_background = field;
+	// With the focus or the open popup, the text and the icon stay as they are.
+	const Color text_color = get_theme_color(SceneStringName(font_color), SNAME("Button"));
 	for (const char *color : text_colors) {
-		button->add_theme_color_override(color, Color::hex(0xc9c9c9ff));
+		button->add_theme_color_override(color, text_color);
 	}
+	const Color icon_color = Color(get_theme_color(SNAME("icon_normal_color"), SNAME("Button")), 1);
 	for (const char *color : icon_colors) {
-		button->add_theme_color_override(color, Color(1, 1, 1)); // The icon is #e0e0e0.
+		button->add_theme_color_override(color, icon_color);
 	}
-	button->add_theme_color_override("font_disabled_color", Color::hex(0x6a6a6aff));
-	button->add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.35)); // The icon becomes #616161 on the field.
 }
 
 void EditorPropertyDateTime::_notification(int p_what) {

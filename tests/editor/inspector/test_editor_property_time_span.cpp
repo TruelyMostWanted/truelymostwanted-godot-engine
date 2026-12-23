@@ -42,14 +42,20 @@ TEST_FORCE_LINK(test_editor_property_time_span)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/font.h"
-#include "scene/resources/style_box.h"
+#include "scene/resources/style_box_flat.h"
+#include "tests/editor/inspector/editor_row_theme.h"
 
 namespace TestEditorPropertyTimeSpan {
+
+class TestRow : public EditorPropertyTimeSpan {
+public:
+	Ref<StyleBoxFlat> get_field() const { return theme_cache.child_background; }
+};
 
 // A row of the inspector for a time in the metadata of an object, with the width of the inspector.
 struct TimeSpanRow {
 	Ref<RefCounted> object;
-	EditorPropertyTimeSpan *row = nullptr;
+	TestRow *row = nullptr;
 	LocalVector<EditorSpinSlider *> fields;
 
 	void set_time(const TimeSpan &p_time) {
@@ -106,7 +112,7 @@ struct TimeSpanRow {
 	TimeSpanRow(const TimeSpan &p_time, float p_width, float p_scale = 1.0) {
 		EditorScale::set_scale(p_scale);
 		object.instantiate();
-		row = memnew(EditorPropertyTimeSpan);
+		row = memnew(TestRow);
 		row->set_label("Elapsed");
 		row->set_object_and_property(object.ptr(), "metadata/time");
 		find_fields(row);
@@ -214,6 +220,91 @@ TEST_CASE("[Editor][EditorPropertyTimeSpan] With horizontal editing off, a wide 
 	time_row.set_width(280);
 	CHECK(time_row.is_below_each_other());
 	CHECK(time_row.all_have_room());
+}
+
+TEST_CASE("[Editor][EditorPropertyTimeSpan] In a dark theme, the row has the colors of the theme (#2717)") {
+	const struct {
+		const char *style;
+		Color base_color;
+	} themes[] = {
+		{ "Modern", Color(0.161, 0.161, 0.161) },
+		{ "Modern", Color(0.03, 0.21, 0.26) },
+		{ "Truely", Color(0.161, 0.161, 0.161) },
+	};
+	for (const auto &data : themes) {
+		CAPTURE(data.style);
+		CAPTURE(data.base_color.to_html());
+		const EditorRowTheme row_theme(data.style, data.base_color);
+		TimeSpanRow time_row(TimeSpan(0, 0, 25, 0, 0), 1000);
+		REQUIRE(time_row.fields.size() == 5);
+		time_row.row->set_theme(row_theme.theme);
+		MessageQueue::get_singleton()->flush();
+
+		REQUIRE(time_row.row->get_field().is_valid());
+		const Color field_color = time_row.row->get_field()->get_bg_color();
+		CHECK(field_color == row_theme.config.surface_lower_color);
+		if (String(data.style) == "Truely") {
+			CHECK(field_color.to_html(false) == "21262e"); // As Label, Position and Script.
+		}
+		for (const EditorSpinSlider *field : time_row.fields) {
+			const Ref<StyleBoxFlat> label_box = field->get_theme_stylebox("label_bg");
+			REQUIRE(label_box.is_valid());
+			CHECK(label_box->get_bg_color().is_equal_approx(field_color.darkened(0.2)));
+			// Without an override, the number has the color of LineEdit, as in all other rows.
+			CHECK_FALSE(field->has_theme_color_override("font_color"));
+			// The same hue as the texts of the theme.
+			CHECK(Color(field->get_theme_color("label_color"), 1).is_equal_approx(Color(row_theme.config.font_color, 1)));
+			CHECK(Color(field->get_theme_color("read_only_label_color"), 1).is_equal_approx(Color(row_theme.config.font_readonly_color, 1)));
+			CHECK(Color(field->get_theme_color("font_uneditable_color"), 1).is_equal_approx(Color(row_theme.config.font_readonly_color, 1)));
+		}
+	}
+}
+
+TEST_CASE("[Editor][EditorPropertyTimeSpan] In the default dark theme, the row looks like the mockup (#2717)") {
+	const EditorRowTheme row_theme("Modern", Color(0.161, 0.161, 0.161));
+	TimeSpanRow time_row(TimeSpan(0, 0, 25, 0, 0), 1000);
+	REQUIRE(time_row.fields.size() == 5);
+	time_row.row->set_theme(row_theme.theme);
+	MessageQueue::get_singleton()->flush();
+
+	REQUIRE(time_row.row->get_field().is_valid());
+	const Color field_color = time_row.row->get_field()->get_bg_color();
+	CHECK(EditorRowTheme::looks_like(field_color, Color(0, 0, 0, 0), "1d1d1d"));
+	const Color half(1, 1, 1, 0.5); // The spin slider draws its label with half the alpha.
+	for (const EditorSpinSlider *field : time_row.fields) {
+		const Ref<StyleBoxFlat> label_box = field->get_theme_stylebox("label_bg");
+		REQUIRE(label_box.is_valid());
+		const Color box_color = label_box->get_bg_color();
+		CHECK(EditorRowTheme::looks_like(box_color, Color(0, 0, 0, 0), "161616"));
+		CHECK(EditorRowTheme::looks_like(box_color, field->get_theme_color("label_color") * half, "8d8d8d"));
+		CHECK(EditorRowTheme::looks_like(box_color, field->get_theme_color("read_only_label_color") * half, "575757"));
+		CHECK(EditorRowTheme::looks_like(field_color, field->get_theme_color("font_color", "LineEdit"), "c9c9c9"));
+		CHECK(EditorRowTheme::looks_like(field_color, field->get_theme_color("font_uneditable_color"), "5c5c5c"));
+		// The arrows of read-only fields are #b3b3b3 with an alpha of 0.8.
+		CHECK(EditorRowTheme::looks_like(field_color, Color::html("b3b3b3cc") * field->get_theme_color("updown_disabled_modulate"), "535353"));
+	}
+}
+
+TEST_CASE("[Editor][EditorPropertyTimeSpan] In a light theme, the row has no colors of its own (#2717)") {
+	const EditorRowTheme dark("Modern", Color(0.161, 0.161, 0.161));
+	TimeSpanRow time_row(TimeSpan(0, 0, 25, 0, 0), 1000);
+	REQUIRE(time_row.fields.size() == 5);
+	time_row.row->set_theme(dark.theme);
+	MessageQueue::get_singleton()->flush();
+	REQUIRE(time_row.fields[0]->has_theme_color_override("label_color"));
+
+	const EditorRowTheme light("Modern", Color(0.9, 0.9, 0.9), false);
+	time_row.row->set_theme(light.theme);
+	MessageQueue::get_singleton()->flush();
+	REQUIRE(time_row.row->get_field().is_valid());
+	CHECK(time_row.row->get_field()->get_bg_color() == light.config.surface_lower_color);
+	for (const EditorSpinSlider *field : time_row.fields) {
+		CHECK_FALSE(field->has_theme_stylebox_override("label_bg"));
+		for (const char *color : { "label_color", "read_only_label_color", "font_color", "font_uneditable_color", "updown_disabled_modulate" }) {
+			CAPTURE(color);
+			CHECK_FALSE(field->has_theme_color_override(color));
+		}
+	}
 }
 
 } // namespace TestEditorPropertyTimeSpan
