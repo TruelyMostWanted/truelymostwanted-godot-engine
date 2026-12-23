@@ -37,6 +37,11 @@
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 
+#ifdef GODOT_ENET
+// Defined in thirdparty/enet/enet_godot.cpp.
+Error enet_get_last_bind_error();
+#endif
+
 void ENetConnection::broadcast(enet_uint8 p_channel, ENetPacket *p_packet) {
 	ERR_FAIL_NULL_MSG(host, "The ENetConnection instance isn't currently active.");
 	ERR_FAIL_COND_MSG(p_channel >= host->channelLimit, vformat("Unable to send packet on channel %d, max channels: %d", p_channel, (int)host->channelLimit));
@@ -316,7 +321,14 @@ Error ENetConnection::_create(ENetAddress *p_address, int p_max_peers, int p_max
 			p_in_bandwidth /* limit incoming bandwidth if > 0 */,
 			p_out_bandwidth /* limit outgoing bandwidth if > 0 */);
 
-	ERR_FAIL_NULL_V_MSG(host, ERR_CANT_CREATE, "Couldn't create an ENet host.");
+	Error err = ERR_CANT_CREATE;
+#ifdef GODOT_ENET
+	// Without an address nothing was bound, the last error is from another call.
+	if (p_address != nullptr && enet_get_last_bind_error() == ERR_PORT_IN_USE) {
+		err = ERR_PORT_IN_USE;
+	}
+#endif
+	ERR_FAIL_NULL_V_MSG(host, err, "Couldn't create an ENet host.");
 	return OK;
 }
 

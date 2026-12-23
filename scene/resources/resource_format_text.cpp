@@ -1138,7 +1138,7 @@ void ResourceLoaderText::open(Ref<FileAccess> p_f, bool p_skip_first_tag) {
 		if (format_version > FORMAT_VERSION) {
 			error_text = "Saved with newer format version";
 			ERR_PRINT(_get_error_string());
-			error = ERR_FILE_UNRECOGNIZED;
+			error = pick_specific_error(ERR_TOO_NEW, ERR_FILE_UNRECOGNIZED);
 			return;
 		}
 	} else {
@@ -1721,7 +1721,7 @@ static String _resource_get_class(Ref<Resource> p_resource) {
 Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Resource> &p_resource, uint32_t p_flags) {
 	Error err;
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(err, ERR_CANT_OPEN, "Cannot save file '" + p_path + "'.");
+	ERR_FAIL_COND_V_MSG(err, pick_file_error(err, ERR_CANT_OPEN), "Cannot save file '" + p_path + "'.");
 	Ref<FileAccess> _fref(f);
 
 	return save_to_file(f, p_path, p_resource, p_flags);
@@ -2118,11 +2118,7 @@ Error ResourceFormatSaverTextInstance::save_to_file(const Ref<FileAccess> &p_fil
 		}
 	}
 
-	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-
-	return OK;
+	return f->get_write_error(ERR_CANT_CREATE);
 }
 
 Error ResourceLoaderText::set_uid(Ref<FileAccess> p_f, ResourceUID::ID p_uid) {
