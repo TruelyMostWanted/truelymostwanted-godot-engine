@@ -73,6 +73,9 @@ public:
 	static CallableServer *get_singleton() { return singleton; }
 	// True when the object of the callable was freed; such entries are dropped on the next lookup.
 	static bool is_dead(const Callable &p_callable);
+	// True for the same function of the same object. Equal is not enough: callables of a GDExtension compare only the
+	// address of their object, and a new object may get the address of a freed one whose entry is still stored.
+	static bool is_same(const Callable &p_a, const Callable &p_b);
 	static void register_settings();
 	// The names declared in the project setting, for Inspector suggestions and warnings.
 	static PackedStringArray get_declared_names();

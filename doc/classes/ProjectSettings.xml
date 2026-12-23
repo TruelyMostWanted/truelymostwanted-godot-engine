@@ -84,6 +84,7 @@
 				- [code]language[/code] is a name of a programming language in which the global class is written;
 				- [code]path[/code] is a path to a file containing the global class.
 				[b]Note:[/b] Both the script and the icon paths are local to the project filesystem, i.e. they start with [code]res://[/code].
+				[b]Note:[/b] When a project folder is run from the command line without the editor, the list holds the classes that the scripts have at the start of the run, not those of the last import. Nothing is saved. In such a run, [code]icon[/code] is empty for classes that the last import does not know, and the classes of a C# project that is not built are those of the last import.
 			</description>
 		</method>
 		<method name="get_order" qualifiers="const">
@@ -420,6 +421,9 @@
 		<member name="application/config/windows_native_icon" type="String" setter="" getter="" default="&quot;&quot;">
 			Icon set in [code].ico[/code] format used on Windows to set the game's icon. This is done automatically on start by calling [method DisplayServer.set_native_icon].
 		</member>
+		<member name="application/events/declared_names" type="PackedStringArray" setter="" getter="" default="PackedStringArray()">
+			Optional list of the event names of this project, for example [code]enemy/defeated[/code]. The script editor suggests them for [method EventServer.emit] and [method EventServer.add_listener]. A name that is not in the list gives one warning per name, with the closest name from the list. The event still arrives. Export templates for release do not check names. When the list is empty, nothing is suggested and nothing is checked.
+		</member>
 		<member name="application/packs/replaced_resources" type="int" setter="" getter="" default="1">
 			What [PCKPackageServer] does with resources that are already in the cache when a mounted pack replaces their file (or an unmounted pack gives the old file back). [code]Keep[/code] (0) leaves them unchanged, [code]Reload[/code] (1) reloads them in place with [code]Resource.reload_from_file()[/code], [code]Evict[/code] (2) removes them from the cache so the next [method ResourceLoader.load] reads the new file. Reloaded and evicted paths are reported by [signal PCKPackageServer.resources_reloaded].
 		</member>
@@ -486,6 +490,11 @@
 		</member>
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
+		</member>
+		<member name="application/run/specific_errors" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], functions of the engine return exact causes of an error, such as [constant @GlobalScope.ERR_FILE_DISK_FULL] in place of [constant @GlobalScope.ERR_FILE_CANT_WRITE]. It is off in a project that does not have it yet, and on in a project made with this engine. It does not touch what your own functions return. Use [method @GlobalScope.error_base] to get the general error.
+			Switch it on in an older project only after you checked the places that compare errors. They need a branch for the new ones.
+			A change counts from the next start. In the editor, [code]@tool[/code] scripts follow the same setting.
 		</member>
 		<member name="application/run/timer_nodes_use_time_server" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [Timer] nodes run on [TimeServer]: [signal Timer.timeout] is emitted after all [code]_process[/code] callbacks of the frame, [signal Timer.ticked], [signal Timer.alert_reached] and the ticks, alerts and time scale of [member Timer.timer_info] work, and [method TimeServer.pause_all_timers], [method TimeServer.resume_all_timers] and [method TimeServer.stop_all_timers] reach the nodes, and [member TimerInfo.clock] can name a clock added with [method TimeServer.add_clock]. If [code]false[/code], [Timer] nodes run on Godot's own code path and behave exactly as in Godot. Read at startup; [TimerInstance] and [TimeServer] work in both cases. See [Timer] for the differences.
@@ -661,6 +670,9 @@
 		</member>
 		<member name="debug/gdscript/warnings/assert_always_true" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when an [code]assert[/code] call always evaluates to [code]true[/code].
+		</member>
+		<member name="debug/gdscript/warnings/changed_value_copy" type="int" setter="" getter="" default="1">
+			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a method that changes a [TimeSpan] or a [DateTime], such as [method TimeSpan.add_minutes] or [method DateTime.add_days], is called on a property or an element that gives only a copy. The property or the element keeps its value. Use the [code]+=[/code] or [code]-=[/code] operator instead. For years, months and days of a [DateTime], change a variable and assign it back.
 		</member>
 		<member name="debug/gdscript/warnings/confusable_capture_reassignment" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a local variable captured by a lambda is reassigned, since this does not modify the outer local variable.
@@ -2658,6 +2670,198 @@
 		</member>
 		<member name="layer_names/avoidance/layer_32" type="String" setter="" getter="" default="&quot;&quot;">
 			Optional name for the navigation avoidance layer 32. If left empty, the layer will display as "Layer 32".
+		</member>
+		<member name="layer_names/node_tags/layer_1" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 1. If left empty, the tag will display as "Layer 1". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_2" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 2. If left empty, the tag will display as "Layer 2". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_3" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 3. If left empty, the tag will display as "Layer 3". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_4" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 4. If left empty, the tag will display as "Layer 4". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_5" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 5. If left empty, the tag will display as "Layer 5". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_6" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 6. If left empty, the tag will display as "Layer 6". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_7" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 7. If left empty, the tag will display as "Layer 7". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_8" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 8. If left empty, the tag will display as "Layer 8". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_9" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 9. If left empty, the tag will display as "Layer 9". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_10" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 10. If left empty, the tag will display as "Layer 10". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_11" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 11. If left empty, the tag will display as "Layer 11". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_12" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 12. If left empty, the tag will display as "Layer 12". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_13" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 13. If left empty, the tag will display as "Layer 13". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_14" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 14. If left empty, the tag will display as "Layer 14". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_15" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 15. If left empty, the tag will display as "Layer 15". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_16" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 16. If left empty, the tag will display as "Layer 16". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_17" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 17. If left empty, the tag will display as "Layer 17". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_18" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 18. If left empty, the tag will display as "Layer 18". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_19" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 19. If left empty, the tag will display as "Layer 19". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_20" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 20. If left empty, the tag will display as "Layer 20". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_21" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 21. If left empty, the tag will display as "Layer 21". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_22" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 22. If left empty, the tag will display as "Layer 22". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_23" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 23. If left empty, the tag will display as "Layer 23". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_24" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 24. If left empty, the tag will display as "Layer 24". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_25" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 25. If left empty, the tag will display as "Layer 25". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_26" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 26. If left empty, the tag will display as "Layer 26". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_27" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 27. If left empty, the tag will display as "Layer 27". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_28" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 28. If left empty, the tag will display as "Layer 28". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_29" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 29. If left empty, the tag will display as "Layer 29". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_30" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 30. If left empty, the tag will display as "Layer 30". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_31" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 31. If left empty, the tag will display as "Layer 31". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_32" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 32. If left empty, the tag will display as "Layer 32". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_33" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 33. If left empty, the tag will display as "Layer 33". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_34" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 34. If left empty, the tag will display as "Layer 34". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_35" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 35. If left empty, the tag will display as "Layer 35". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_36" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 36. If left empty, the tag will display as "Layer 36". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_37" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 37. If left empty, the tag will display as "Layer 37". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_38" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 38. If left empty, the tag will display as "Layer 38". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_39" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 39. If left empty, the tag will display as "Layer 39". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_40" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 40. If left empty, the tag will display as "Layer 40". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_41" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 41. If left empty, the tag will display as "Layer 41". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_42" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 42. If left empty, the tag will display as "Layer 42". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_43" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 43. If left empty, the tag will display as "Layer 43". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_44" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 44. If left empty, the tag will display as "Layer 44". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_45" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 45. If left empty, the tag will display as "Layer 45". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_46" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 46. If left empty, the tag will display as "Layer 46". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_47" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 47. If left empty, the tag will display as "Layer 47". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_48" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 48. If left empty, the tag will display as "Layer 48". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_49" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 49. If left empty, the tag will display as "Layer 49". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_50" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 50. If left empty, the tag will display as "Layer 50". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_51" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 51. If left empty, the tag will display as "Layer 51". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_52" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 52. If left empty, the tag will display as "Layer 52". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_53" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 53. If left empty, the tag will display as "Layer 53". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_54" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 54. If left empty, the tag will display as "Layer 54". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_55" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 55. If left empty, the tag will display as "Layer 55". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_56" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 56. If left empty, the tag will display as "Layer 56". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_57" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 57. If left empty, the tag will display as "Layer 57". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_58" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 58. If left empty, the tag will display as "Layer 58". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_59" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 59. If left empty, the tag will display as "Layer 59". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_60" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 60. If left empty, the tag will display as "Layer 60". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_61" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 61. If left empty, the tag will display as "Layer 61". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_62" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 62. If left empty, the tag will display as "Layer 62". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_63" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 63. If left empty, the tag will display as "Layer 63". See [member Node.node_tags].
+		</member>
+		<member name="layer_names/node_tags/layer_64" type="String" setter="" getter="" default="&quot;&quot;">
+			Optional name for the node tag 64. If left empty, the tag will display as "Layer 64". See [member Node.node_tags].
 		</member>
 		<member name="memory/limits/message_queue/max_size_mb" type="int" setter="" getter="" default="32">
 			Godot uses a message queue to defer some function calls. If you run out of space on it (you will see an error), you can increase the size here.

@@ -339,6 +339,22 @@ OS::TimeZoneInfo OS_Unix::get_time_zone_info() const {
 	return ret;
 }
 
+static int _os_unix_get_utc_offset_minutes(int64_t p_unix_time) {
+	const time_t t = static_cast<time_t>(sizeof(time_t) < 8 ? OS::fit_32_bit_time(p_unix_time) : p_unix_time);
+	struct tm lt;
+	if (localtime_r(&t, &lt) == nullptr) {
+		return 0;
+	}
+	return static_cast<int>(lt.tm_gmtoff / 60);
+}
+
+int OS_Unix::get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const {
+	if (p_time_is_local) {
+		return find_local_offset_minutes(p_unix_time, &_os_unix_get_utc_offset_minutes);
+	}
+	return _os_unix_get_utc_offset_minutes(p_unix_time);
+}
+
 void OS_Unix::delay_usec(uint32_t p_usec) const {
 	struct timespec requested = { static_cast<time_t>(p_usec / 1000000), (static_cast<long>(p_usec) % 1000000) * 1000 };
 	struct timespec remaining;

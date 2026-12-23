@@ -38,6 +38,8 @@ namespace Godot.SourceGenerators
         Plane,
         Callable,
         Signal,
+        TimeSpan,
+        DateTime,
 
         // Enums
         Enum,

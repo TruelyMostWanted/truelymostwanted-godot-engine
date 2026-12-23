@@ -39,11 +39,19 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "core/io/file_access.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For csv, json.
 
 namespace TestDataTableView {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 static const char *NAMES[] = { "banana", "Apple", "apple", "\303\251clair",
 	"zebra", "common_prefix_b", "common_prefix_a", "common_prefix_a", "common_pre", "Zulu", "common_prefix_a2", "mango" };
@@ -598,6 +606,44 @@ TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as 
 	CHECK(String(view->get_table()->get_cell(5, 1)) == "edited");
 	CHECK(String(view->get_row_values(id_before)["name"]) == "edited");
 }
+
+#ifdef MODULE_CSV_ENABLED
+TEST_CASE("[DataTableView] A cancel ends in the same state with exact causes on and off") {
+	const String path = write_table("view_cancel_causes.csv", 3000); // A .gdtable knows its row count: it is not indexed.
+	for (const bool enabled : { true, false }) {
+		for (const bool threaded : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			ErrorDetector errors;
+			// While indexing: the view closes.
+			Ref<DataTableView> indexing;
+			indexing.instantiate();
+			indexing->set_threaded(threaded);
+			REQUIRE(indexing->open(path) == OK);
+			REQUIRE(indexing->get_state() == DataTableView::STATE_INDEXING);
+			indexing->cancel();
+			CHECK(indexing->get_state() == DataTableView::STATE_CLOSED);
+
+			// While scanning: the view is ready with the order from before.
+			Ref<DataTableView> scanning = open_view(path, threaded);
+			REQUIRE(scanning->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
+			REQUIRE(scanning->get_state() == DataTableView::STATE_SCANNING);
+			scanning->cancel();
+			CHECK(scanning->get_state() == DataTableView::STATE_READY);
+			CHECK(scanning->get_sort_column() == -1);
+			CHECK(scanning->get_row_count() == 3000);
+
+			// The canceled workers end on their own and change nothing.
+			for (int i = 0; i < 100; i++) {
+				MessageQueue::get_singleton()->flush();
+				OS::get_singleton()->delay_usec(1000);
+			}
+			CHECK(indexing->get_state() == DataTableView::STATE_CLOSED);
+			CHECK(scanning->get_state() == DataTableView::STATE_READY);
+			CHECK_FALSE(errors.has_error);
+		}
+	}
+}
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[DataTableView] NaN sorts last and values without a number order by their type") {
 	const String path = TestUtils::get_temp_path("view_nan.gdtable");

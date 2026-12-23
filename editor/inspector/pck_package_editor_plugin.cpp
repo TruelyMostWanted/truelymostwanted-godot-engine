@@ -42,6 +42,7 @@
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/pck_package_dock.h"
 #include "editor/file_system/editor_file_system.h"
@@ -400,7 +401,7 @@ void PCKPackageBuildDialog::_build() {
 	memdelete(progress);
 	progress = nullptr;
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[err]));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Building the pack \"%s\" failed: %s.\nSee the Output panel for details."), target, error_names[get_shown_pack_error(err)]));
 		return;
 	}
 	const String local_path = ProjectSettings::get_singleton()->localize_path(target);

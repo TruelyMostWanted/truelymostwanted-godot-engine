@@ -1,20 +1,21 @@
-name: Playtest
-description: "Round 1 by the AI with a report, round 2 by a person with their own list."
-title: "PLAYTEST 🎮 Playtest "
+name: "Playtest"
+description: "The whole feature is played on the common build, one box per point."
+title: "PLAYTEST 🎮 Test the whole feature: "
 labels: ["type: playtest"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "What is played, on which build."
+      value: |
+        - Everything the merged pull requests of this feature left open, tested on the common build.
+        - A box gets its tick only when the point is proven.
     validations:
       required: true
 
@@ -22,9 +23,9 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      description: "The feature. Its plan is linked there, nothing is copied here."
       value: |
-        - #
+        - #<feature>
     validations:
       required: true
 
@@ -32,26 +33,21 @@ body:
     id: checklist
     attributes:
       label: "Checklist"
-      description: "The steps, each checkable, in order."
+      description: "One box per point. A mistake becomes a BUGFIX task of the feature."
       value: |
-        - [ ] Round 1: AI plays by script, report below
-        - [ ] Round 2: I play and write my list below
-        - [ ] One BUGFIX or ITERATE task per item
+        - [ ] Full build, no errors or warnings
+        - [ ] All unit tests green, no console errors of the feature
+        - [ ] Examples of the guide in GDScript and C#
+        - [ ] REQ-<n>: <what is played, what must be seen>
+        - [ ] Every screenshot next to its picture of the MOCKUP
     validations:
       required: true
 
   - type: textarea
-    id: round1
+    id: measurements
     attributes:
-      label: "Round 1: report of the AI"
-      description: "Bullets: step, expected, seen. Screenshots. Console errors count as findings."
+      label: "Measurements"
+      description: "Every requirement with the proof `measure`. Machine and build type in one line. Expected is the number of the requirement."
       value: |
-        -
-
-  - type: textarea
-    id: round2
-    attributes:
-      label: "Round 2: my list"
-      description: "My own bullets. Empty: the list of round 1 counts. Both empty: done."
-      value: |
-        -
+        | What | Expected | Measured |
+        |---|---|---|

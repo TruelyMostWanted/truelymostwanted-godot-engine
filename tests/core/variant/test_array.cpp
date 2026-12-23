@@ -866,6 +866,276 @@ TEST_CASE("[Array] Capacity with copy-on-write") {
 	CHECK_EQ(shared, arr);
 }
 
+TEST_CASE("[Array] Capacity stays as before when only the end changes") {
+	Array arr;
+	const int64_t capacities[] = { 2, 2, 3, 5, 5, 8, 8, 8, 12 };
+	for (int i = 0; i < 9; i++) {
+		arr.push_back(i);
+		CHECK_EQ(arr.capacity(), capacities[i]);
+	}
+	// Two of twelve are less than a quarter: shrinks to 1.5 times the size.
+	while (arr.size() > 3) {
+		arr.pop_back();
+		CHECK_EQ(arr.capacity(), 12);
+	}
+	arr.pop_back();
+	CHECK_EQ(arr.capacity(), 3);
+
+	// Taking the last element gives all memory back, from both ends.
+	arr = { 1 };
+	arr.pop_front();
+	CHECK_EQ(arr.capacity(), 0);
+}
+
+TEST_CASE("[Array] A line of 100 never has more than 400 places") {
+	Array line;
+	for (int i = 0; i < 100; i++) {
+		line.push_back(i);
+	}
+	int64_t max_capacity = 0;
+	int wrong = 0;
+	for (int i = 0; i < 1000000; i++) {
+		line.push_back(i + 100);
+		if (line.pop_front() != Variant(i)) {
+			wrong++;
+		}
+		max_capacity = MAX(max_capacity, line.capacity());
+	}
+	CHECK_EQ(wrong, 0);
+	CHECK_EQ(line.size(), 100);
+	CHECK(max_capacity <= 400);
+
+	// The other direction.
+	for (int i = 0; i < 1000000; i++) {
+		line.push_front(i);
+		line.pop_back();
+		max_capacity = MAX(max_capacity, line.capacity());
+	}
+	CHECK_EQ(line.front(), Variant(999999));
+	CHECK_EQ(line.back(), Variant(999900));
+	CHECK(max_capacity <= 400);
+}
+
+TEST_CASE("[Array] reserve() and trim_excess() with free places at the front") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	CHECK_EQ(arr.capacity(), 100);
+
+	// After reserve() the places are free at the end: no reallocation up to 100 elements.
+	CHECK_EQ(arr.reserve(100), OK);
+	for (int i = 0; i < 10; i++) {
+		arr.push_back(i);
+	}
+	CHECK_EQ(arr.capacity(), 100);
+
+	arr.pop_front();
+	CHECK_EQ(arr.trim_excess(), OK);
+	CHECK_EQ(arr.capacity(), 99);
+	CHECK_EQ(arr.front(), Variant(11));
+	CHECK_EQ(arr.back(), Variant(9));
+}
+
+TEST_CASE("[Array] reserve() on shared memory with free places at the front") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	Array duplicate = arr.duplicate();
+
+	// Nothing is free at the front: reserve() within the capacity keeps sharing the memory.
+	const Variant *data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(100), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+	duplicate = Array();
+
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	duplicate = arr.duplicate();
+
+	// The free places at the end reach: still shared.
+	data = arr.span().ptr();
+	CHECK_EQ(arr.reserve(90), OK);
+	CHECK_EQ(arr.span().ptr(), data);
+
+	CHECK_EQ(arr.reserve(100), OK);
+
+	SUBCASE("The duplicate is released") {
+		duplicate = Array();
+	}
+	SUBCASE("The duplicate stays") {
+	}
+
+	// Up to 100 elements, adding at the end never reallocates.
+	data = arr.span().ptr();
+	for (int i = 0; i < 10; i++) {
+		arr.push_back(i + 100);
+	}
+	CHECK_EQ(arr.span().ptr(), data);
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.size(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(arr.back(), Variant(109));
+	if (!duplicate.is_empty()) {
+		CHECK_EQ(duplicate.size(), 90);
+		CHECK_EQ(duplicate.front(), Variant(10));
+		CHECK_EQ(duplicate.back(), Variant(99));
+	}
+}
+
+TEST_CASE("[Array] Shared memory with free places at the front keeps its capacity") {
+	Array arr;
+	arr.reserve(100);
+	for (int i = 0; i < 100; i++) {
+		arr.push_back(i);
+	}
+	for (int i = 0; i < 10; i++) {
+		arr.pop_front();
+	}
+	const Array duplicate = arr.duplicate();
+
+	// The end is full, but there are places for 10 more elements.
+	SUBCASE("push_back()") {
+		arr.push_back(100);
+		CHECK_EQ(arr.back(), Variant(100));
+	}
+	SUBCASE("insert()") {
+		arr.insert(45, 100);
+		CHECK_EQ(arr[44], Variant(54));
+		CHECK_EQ(arr[45], Variant(100));
+		CHECK_EQ(arr[46], Variant(55));
+	}
+	SUBCASE("append_array()") {
+		arr.append_array({ 100, 101, 102 });
+		CHECK_EQ(arr.back(), Variant(102));
+	}
+	SUBCASE("resize()") {
+		arr.resize(100);
+		CHECK_EQ(arr.back(), Variant());
+	}
+	SUBCASE("Writing an element") {
+		arr[0] = 10;
+	}
+	CHECK_EQ(arr.capacity(), 100);
+	CHECK_EQ(arr.front(), Variant(10));
+	CHECK_EQ(duplicate.size(), 90);
+	CHECK_EQ(duplicate.front(), Variant(10));
+	CHECK_EQ(duplicate.back(), Variant(99));
+}
+
+TEST_CASE("[Array] Front of shared and duplicated arrays") {
+	Array arr = { "a", "b", "c", "d" };
+	arr.pop_front();
+
+	// The same array: both variables see every change.
+	Array same = arr;
+	same.push_front("x");
+	same.pop_back();
+	CHECK_EQ(arr, Array({ "x", "b", "c" }));
+	arr.pop_front();
+	CHECK_EQ(same, Array({ "b", "c" }));
+
+	// Duplicates share the memory until the first change, here with a free place at the front.
+	Array front_added = arr.duplicate();
+	Array front_taken = arr.duplicate();
+	Array end_added = arr.duplicate();
+	Array end_taken = arr.duplicate();
+	Array written = arr.duplicate();
+	Array trimmed = arr.duplicate();
+	front_added.push_front("y");
+	front_taken.pop_front();
+	end_added.append_array({ "d", "e", "f", "g" });
+	end_taken.pop_back();
+	written[0] = "z";
+	trimmed.trim_excess();
+	CHECK_EQ(arr, Array({ "b", "c" }));
+	CHECK_EQ(front_added, Array({ "y", "b", "c" }));
+	CHECK_EQ(front_taken, Array({ "c" }));
+	CHECK_EQ(end_added, Array({ "b", "c", "d", "e", "f", "g" }));
+	CHECK_EQ(end_taken, Array({ "b" }));
+	CHECK_EQ(written, Array({ "z", "c" }));
+	CHECK_EQ(trimmed, arr);
+	CHECK_EQ(trimmed.capacity(), 2);
+	CHECK_EQ(trimmed.hash(), arr.hash());
+}
+
+TEST_CASE("[Array] Mixed changes at the front, the middle and the end") {
+	// Compares with a plain list that has no free places at the front.
+	Array arr;
+	Vector<String> expected;
+	Array snapshot;
+	Vector<String> expected_snapshot;
+	uint32_t random = 12345;
+	int wrong = 0;
+	for (int step = 0; step < 20000; step++) {
+		random = random * 1664525 + 1013904223;
+		const int action = (random >> 16) % 16;
+		const int pos = (random >> 8) % (expected.size() + 1);
+		const String value = "value " + itos(step);
+		// Grows for 1000 steps, then drains for 1000 steps.
+		const bool grow = (step / 1000) % 2 == 0;
+		if (action < 5) {
+			if (grow) {
+				arr.push_front(value);
+				expected.insert(0, value);
+			} else if (!expected.is_empty()) {
+				wrong += arr.pop_front() != Variant(expected[0]);
+				expected.remove_at(0);
+			}
+		} else if (action < 8) {
+			arr.push_back(value);
+			expected.push_back(value);
+		} else if (action < 10) {
+			if (!expected.is_empty()) {
+				wrong += arr.pop_front() != Variant(expected[0]);
+				expected.remove_at(0);
+			}
+		} else if (action == 10) {
+			if (!expected.is_empty()) {
+				arr.pop_back();
+				expected.remove_at(expected.size() - 1);
+			}
+		} else if (action == 11) {
+			arr.insert(pos, value);
+			expected.insert(pos, value);
+		} else if (action == 12) {
+			if (pos < expected.size()) {
+				arr.remove_at(pos);
+				expected.remove_at(pos);
+			}
+		} else if (action == 13) {
+			snapshot = arr.duplicate();
+			expected_snapshot = expected;
+		} else if (action == 14) {
+			arr.reserve(expected.size() + 5);
+			if (expected.size() < 50) {
+				arr.append_array(arr);
+				expected.append_array(Vector<String>(expected));
+			}
+		} else if (pos % 8 == 0) {
+			arr.trim_excess();
+			arr.resize(pos);
+			expected.resize(pos);
+		}
+
+		wrong += arr.size() != expected.size() || arr.capacity() < arr.size() || snapshot.size() != expected_snapshot.size();
+		for (int i = 0; i < MIN(arr.size(), (int)expected.size()); i++) {
+			wrong += arr[i] != Variant(expected[i]);
+		}
+	}
+	for (int i = 0; i < MIN(snapshot.size(), (int)expected_snapshot.size()); i++) {
+		wrong += snapshot[i] != Variant(expected_snapshot[i]);
+	}
+	CHECK_EQ(wrong, 0);
+}
+
 TEST_CASE("[Array] Capacity of typed arrays") {
 	Array arr;
 	arr.set_typed(Variant::INT, StringName(), Variant());
@@ -988,6 +1258,666 @@ TEST_CASE("[Array] copy_of") {
 	CHECK_EQ(typed_copy, typed);
 
 	CHECK_EQ(Array::copy_of(Array()).capacity(), 0);
+}
+
+// Keeps the texts of all errors, the console stays clean.
+struct ErrorTexts {
+	Vector<String> texts;
+	ErrorHandlerList handler;
+
+	static void _add(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		((ErrorTexts *)p_self)->texts.push_back(String::utf8(p_message && *p_message ? p_message : p_error));
+	}
+
+	// The only error since the last call, or all of them.
+	String take() {
+		const String text = String(" | ").join(texts);
+		texts.clear();
+		return text;
+	}
+
+	ErrorTexts() {
+		handler.errfunc = _add;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+
+	~ErrorTexts() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+static const String READ_ONLY_ERROR = "Array is in read-only state.";
+static const String WRONG_ORDER_ERROR = "The array is not in priority order. Call sort() once before the first dequeue_by_priority(), or sort_custom() with the same function.";
+
+static int compare_count = 0;
+static bool _larger(const Variant &p_a, const Variant &p_b) {
+	compare_count++;
+	return int(p_a) > int(p_b);
+}
+static bool _smaller(const Variant &p_a, const Variant &p_b) {
+	compare_count++;
+	return int(p_a) < int(p_b);
+}
+static int _no_bool(const Variant &p_a, const Variant &p_b) {
+	return 1;
+}
+
+// The array and the variables a compare function changes while it runs.
+static Array *changed_array = nullptr;
+static Variant *changed_value = nullptr;
+static bool _smaller_and_push(const Variant &p_a, const Variant &p_b) {
+	changed_array->push_back(100);
+	return int(p_a) < int(p_b);
+}
+static bool _smaller_and_assign(const Variant &p_a, const Variant &p_b) {
+	changed_array->assign(Array({ 100 }));
+	return int(p_a) < int(p_b);
+}
+static bool _smaller_and_lock(const Variant &p_a, const Variant &p_b) {
+	changed_array->make_read_only();
+	return int(p_a) < int(p_b);
+}
+// A compare function that uses a heap with an own order itself. Keeps the error of each `assign()`.
+static Array *outer_array = nullptr;
+static Array *inner_array = nullptr;
+static ErrorTexts *nested_errors = nullptr;
+static Vector<String> nested_results;
+static void _assign_both() {
+	outer_array->assign(Array({ 100 }));
+	nested_results.push_back(nested_errors->take());
+	inner_array->assign(Array({ 200 }));
+	nested_results.push_back(nested_errors->take());
+}
+static bool _smaller_inner(const Variant &p_a, const Variant &p_b) {
+	_assign_both();
+	return int(p_a) < int(p_b);
+}
+static bool _smaller_outer(const Variant &p_a, const Variant &p_b) {
+	inner_array->enqueue_by_priority_custom(2, callable_mp_static(&_smaller_inner));
+	nested_results.push_back(nested_errors->take());
+	_assign_both();
+	return int(p_a) < int(p_b);
+}
+static bool _smaller_and_replace(const Variant &p_a, const Variant &p_b) {
+	*changed_array = Array();
+	*changed_value = Variant();
+	return int(p_a) < int(p_b);
+}
+
+static Array _pop_all(Array &p_heap) {
+	Array result;
+	while (!p_heap.is_empty()) {
+		result.push_back(p_heap.dequeue_by_priority());
+	}
+	return result;
+}
+
+TEST_CASE("[Array] enqueue() and dequeue()") {
+	ErrorTexts errors;
+	Array line;
+	line.enqueue("Goblin");
+	line.enqueue("Orc");
+	CHECK_EQ(line.dequeue(), Variant("Goblin"));
+	line.enqueue("Troll");
+	CHECK_EQ(line.dequeue(), Variant("Orc"));
+	CHECK_EQ(line.dequeue(), Variant("Troll"));
+	CHECK_EQ(line.dequeue(), Variant());
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] All names for one end do the same") {
+	ErrorTexts errors;
+	Array line = { 2 };
+	line.add_back(3);
+	line.push(4);
+	line.enqueue(5);
+	line.add_front(1);
+	CHECK_EQ(line, Array({ 1, 2, 3, 4, 5 }));
+
+	CHECK_EQ(line.remove_front(), Variant(1));
+	CHECK_EQ(line.dequeue(), Variant(2));
+	CHECK_EQ(line.remove_back(), Variant(5));
+	CHECK_EQ(line.pop(), Variant(4));
+	CHECK_EQ(line, Array({ 3 }));
+
+	line.clear();
+	CHECK_EQ(line.remove_front(), Variant());
+	CHECK_EQ(line.remove_back(), Variant());
+	CHECK_EQ(line.pop(), Variant());
+	CHECK_EQ(line.size(), 0);
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] peek_front() and peek_back()") {
+	ErrorTexts errors;
+	Array array = { 1, 2, 3 };
+	CHECK_EQ(array.peek_front(), Variant(1));
+	CHECK_EQ(array.peek_back(), Variant(3));
+	CHECK_EQ(array, Array({ 1, 2, 3 }));
+
+	array.make_read_only();
+	CHECK_EQ(array.peek_front(), Variant(1));
+	CHECK_EQ(array.peek_back(), Variant(3));
+
+	const Array empty;
+	CHECK_EQ(empty.peek_front(), Variant());
+	CHECK_EQ(empty.peek_back(), Variant());
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] enqueue_by_priority(), dequeue_by_priority() and peek_by_priority()") {
+	ErrorTexts errors;
+	Array heap;
+	for (const int number : { 5, 1, 4, 1, 3, 9, 2 }) {
+		heap.enqueue_by_priority(number);
+	}
+	CHECK_EQ(heap.peek_by_priority(), Variant(1));
+	CHECK_EQ(heap.size(), 7);
+	CHECK_EQ(_pop_all(heap), Array({ 1, 1, 2, 3, 4, 5, 9 }));
+
+	CHECK_EQ(heap.dequeue_by_priority(), Variant());
+	CHECK_EQ(heap.peek_by_priority(), Variant());
+
+	// Pushing and popping in turns, against a sorted array.
+	Array sorted;
+	for (int i = 0; i < 500; i++) {
+		const int number = (i * 7919) % 211;
+		heap.enqueue_by_priority(number);
+		sorted.push_back(number);
+		if (i % 3 == 0) {
+			sorted.sort();
+			REQUIRE_EQ(heap.dequeue_by_priority(), sorted.pop_front());
+		}
+	}
+	sorted.sort();
+	CHECK_EQ(_pop_all(heap), sorted);
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] A number in front decides the order of a heap") {
+	ErrorTexts errors;
+	Object *goblin = memnew(Object);
+	Object *orc = memnew(Object);
+	Array heap;
+	heap.enqueue_by_priority(Array({ 15, orc }));
+	heap.enqueue_by_priority(Array({ 12, goblin }));
+	heap.enqueue_by_priority(Array({ 15, goblin }));
+	CHECK_EQ(heap.dequeue_by_priority(), Variant(Array({ 12, goblin })));
+
+	// Equal numbers with units behind them are no error.
+	heap.dequeue_by_priority();
+	heap.dequeue_by_priority();
+	CHECK_EQ(errors.take(), "");
+	memdelete(goblin);
+	memdelete(orc);
+}
+
+TEST_CASE("[Array] Heap with an own order") {
+	ErrorTexts errors;
+	const Callable larger = callable_mp_static(&_larger);
+	Array heap;
+	for (const int number : { 5, 1, 4, 9, 3 }) {
+		heap.enqueue_by_priority_custom(number, larger);
+	}
+	Array result;
+	while (!heap.is_empty()) {
+		result.push_back(heap.dequeue_by_priority_custom(larger));
+	}
+	CHECK_EQ(result, Array({ 9, 5, 4, 3, 1 }));
+	CHECK_EQ(heap.dequeue_by_priority_custom(larger), Variant());
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] insert_sorted() and insert_sorted_custom()") {
+	ErrorTexts errors;
+	Array scores = { 100, 250, 400 };
+	CHECK_EQ(scores.insert_sorted(300), 2);
+	CHECK_EQ(scores, Array({ 100, 250, 300, 400 }));
+	CHECK_EQ(scores.insert_sorted(50), 0);
+	CHECK_EQ(scores.insert_sorted(500), 5);
+	CHECK_EQ(Array({ 100, 250, 250 }).insert_sorted(250), 3);
+	CHECK_EQ(Array().insert_sorted(1), 0);
+
+	// Behind equal values: the new one is last.
+	Array mixed = { 1, 2.0, 3 };
+	CHECK_EQ(mixed.insert_sorted(2), 2);
+	CHECK_EQ(mixed[1].get_type(), Variant::FLOAT);
+	CHECK_EQ(mixed[2].get_type(), Variant::INT);
+
+	const Callable larger = callable_mp_static(&_larger);
+	Array best = { 400, 250 };
+	CHECK_EQ(best.insert_sorted_custom(300, larger), 1);
+	CHECK_EQ(best.insert_sorted_custom(250, larger), 3);
+	CHECK_EQ(best, Array({ 400, 300, 250, 250 }));
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] A sorted array is a heap") {
+	ErrorTexts errors;
+	Array numbers = { 5, 1, 3 };
+	numbers.sort();
+	numbers.enqueue_by_priority(2);
+	CHECK_EQ(numbers.dequeue_by_priority(), Variant(1));
+
+	// Sorting in between keeps the heap.
+	numbers.sort();
+	CHECK_EQ(_pop_all(numbers), Array({ 2, 3, 5 }));
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] Comparisons of a heap with 100,000 elements") {
+	const Callable smaller = callable_mp_static(&_smaller);
+	Array heap;
+	for (int i = 1; i < 100000; i++) {
+		heap.push_back(i);
+	}
+
+	// A new smallest element goes all the way to the front.
+	compare_count = 0;
+	heap.enqueue_by_priority_custom(0, smaller);
+	CHECK_EQ(heap.size(), 100000);
+	CHECK_GT(compare_count, 0);
+	CHECK_LE(compare_count, 17);
+
+	int most = 0;
+	for (int i = 0; i < 1000; i++) {
+		compare_count = 0;
+		REQUIRE_EQ(heap.dequeue_by_priority_custom(smaller), Variant(i));
+		most = MAX(most, compare_count);
+	}
+	CHECK_GT(most, 0);
+	CHECK_LE(most, 34);
+}
+
+TEST_CASE("[Array] Heap and sorted insert on a read-only array") {
+	ErrorTexts errors;
+	const Callable larger = callable_mp_static(&_larger);
+	Array array = { 1, 2, 3 };
+	array.make_read_only();
+
+	array.enqueue(4);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.dequeue(), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	array.add_back(4);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	array.add_front(0);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	array.push(4);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.remove_front(), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.remove_back(), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.pop(), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	array.enqueue_by_priority(0);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	array.enqueue_by_priority_custom(0, larger);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.dequeue_by_priority(), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.dequeue_by_priority_custom(larger), Variant());
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.insert_sorted(0), -1);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array.insert_sorted_custom(0, larger), -1);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+
+	CHECK_EQ(array.peek_by_priority(), Variant(1));
+	CHECK_EQ(errors.take(), "");
+	CHECK(array.is_read_only());
+	CHECK_EQ(array, Array({ 1, 2, 3 }));
+}
+
+TEST_CASE("[Array] Heap and sorted insert on a typed array") {
+	ErrorTexts errors;
+	const Callable larger = callable_mp_static(&_larger);
+	TypedArray<int> array = { 1, 2, 3 };
+	array.enqueue("4");
+	CHECK_NE(errors.take(), "");
+	array.add_back("4");
+	CHECK_NE(errors.take(), "");
+	array.add_front("0");
+	CHECK_NE(errors.take(), "");
+	array.push("4");
+	CHECK_NE(errors.take(), "");
+	array.enqueue_by_priority("0");
+	CHECK_NE(errors.take(), "");
+	array.enqueue_by_priority_custom("0", larger);
+	CHECK_NE(errors.take(), "");
+	CHECK_EQ(array.insert_sorted("0"), -1);
+	CHECK_NE(errors.take(), "");
+	CHECK_EQ(array.insert_sorted_custom("0", larger), -1);
+	CHECK_NE(errors.take(), "");
+	CHECK_EQ(array, Array({ 1, 2, 3 }));
+
+	// Values that fit are converted, as with push_back().
+	array.enqueue_by_priority(0.0);
+	CHECK_EQ(array[0].get_type(), Variant::INT);
+	CHECK_EQ(array.insert_sorted(7.0), 4);
+	CHECK_EQ(array[4].get_type(), Variant::INT);
+	CHECK_EQ(errors.take(), "");
+}
+
+TEST_CASE("[Array] Values that cannot be compared") {
+	ErrorTexts errors;
+	Object *goblin = memnew(Object);
+	Object *orc = memnew(Object);
+	const String start = "Cannot compare 'Object' with 'Object'. Put a number in front, such as [priority, value], or use ";
+
+	// The first value is compared with nothing.
+	Array units;
+	units.enqueue_by_priority(goblin);
+	CHECK_EQ(errors.take(), "");
+	units.enqueue_by_priority(orc);
+	CHECK_EQ(errors.take(), start + "enqueue_by_priority_custom(). Leaving the array untouched.");
+	CHECK_EQ(units.insert_sorted(orc), -1);
+	CHECK_EQ(errors.take(), start + "insert_sorted_custom(). Leaving the array untouched.");
+	CHECK_EQ(units, Array({ goblin }));
+
+	// Taking still removes the first one, with one error per call. A loop ends.
+	units = { goblin, orc, goblin, orc };
+	CHECK_EQ(units.dequeue_by_priority(), Variant(goblin));
+	CHECK_EQ(errors.take(), start + "dequeue_by_priority_custom(). Treating them as equal.");
+	int count = 0;
+	while (!units.is_empty()) {
+		units.dequeue_by_priority();
+		count++;
+	}
+	CHECK_EQ(count, 3);
+
+	memdelete(goblin);
+	memdelete(orc);
+}
+
+TEST_CASE("[Array] dequeue_by_priority() on an array in the wrong order") {
+	ErrorTexts errors;
+	Array numbers = { 5, 1, 3 };
+	CHECK_EQ(numbers.dequeue_by_priority(), Variant(5));
+#ifdef DEBUG_ENABLED
+	CHECK_EQ(errors.take(), WRONG_ORDER_ERROR);
+#else
+	CHECK_EQ(errors.take(), "");
+#endif
+
+	// A heap in the other order.
+	numbers = { 1, 2, 3 };
+	CHECK_EQ(numbers.dequeue_by_priority_custom(callable_mp_static(&_larger)), Variant(1));
+#ifdef DEBUG_ENABLED
+	CHECK_EQ(errors.take(), WRONG_ORDER_ERROR);
+#else
+	CHECK_EQ(errors.take(), "");
+#endif
+}
+
+TEST_CASE("[Array] A compare function that gives no bool or cannot be called") {
+	ErrorTexts errors;
+	const Callable no_bool = callable_mp_static(&_no_bool);
+	const String end = "': Return type of callable must be boolean.";
+	Array array = { 1, 2, 3 };
+	array.enqueue_by_priority_custom(0, no_bool);
+	CHECK_EQ(errors.take(), "Error calling method from 'enqueue_by_priority_custom" + end);
+	CHECK_EQ(array.insert_sorted_custom(0, no_bool), -1);
+	CHECK_EQ(errors.take(), "Error calling method from 'insert_sorted_custom" + end);
+	CHECK_EQ(array, Array({ 1, 2, 3 }));
+	CHECK_EQ(array.dequeue_by_priority_custom(no_bool), Variant(1));
+	CHECK_EQ(errors.take(), "Error calling method from 'dequeue_by_priority_custom" + end);
+	CHECK_EQ(array.size(), 2);
+
+	array = { 1, 2, 3 };
+	array.enqueue_by_priority_custom(0, Callable());
+	CHECK(errors.take().begins_with("Error calling method from 'enqueue_by_priority_custom': "));
+	CHECK_EQ(array.insert_sorted_custom(0, Callable()), -1);
+	CHECK(errors.take().begins_with("Error calling method from 'insert_sorted_custom': "));
+	CHECK_EQ(array, Array({ 1, 2, 3 }));
+	CHECK_EQ(array.dequeue_by_priority_custom(Callable()), Variant(1));
+	CHECK(errors.take().begins_with("Error calling method from 'dequeue_by_priority_custom': "));
+	CHECK_EQ(array.size(), 2);
+
+	// Not locked after an error.
+	CHECK_FALSE(array.is_read_only());
+}
+
+TEST_CASE("[Array] A compare function that cannot be called is an error with nothing to compare") {
+	ErrorTexts errors;
+	Object *object = memnew(Object);
+	const Callable missing_method(object, "missing_method");
+	Object *freed = memnew(Object);
+	const Callable freed_object(freed, "get_class");
+	memdelete(freed);
+
+	const String start = "Error calling method from '";
+	for (const Callable &func : { Callable(), missing_method, freed_object, missing_method.unbind(1) }) {
+		const String reason = func.get_object() ? "Method not found" : "null";
+		Array array;
+		array.enqueue_by_priority_custom(7, func);
+		String error = errors.take();
+		CHECK_MESSAGE(error.begins_with(start + "enqueue_by_priority_custom': "), error);
+		CHECK_MESSAGE(error.contains(reason), error);
+		CHECK_FALSE(error.contains(" | ")); // One error per call.
+		CHECK_EQ(array.insert_sorted_custom(7, func), -1);
+		CHECK(errors.take().begins_with(start + "insert_sorted_custom': "));
+		CHECK(array.is_empty());
+		CHECK_EQ(array.dequeue_by_priority_custom(func), Variant());
+		CHECK(errors.take().begins_with(start + "dequeue_by_priority_custom': "));
+
+		// The first element is still removed and returned.
+		array = { 7 };
+		CHECK_EQ(array.dequeue_by_priority_custom(func), Variant(7));
+		error = errors.take();
+		CHECK_MESSAGE(error.begins_with(start + "dequeue_by_priority_custom': "), error);
+		CHECK_FALSE(error.contains(" | "));
+		CHECK(array.is_empty());
+		CHECK_FALSE(array.is_read_only());
+	}
+	memdelete(object);
+
+	// A wrong return type is found at the first comparison, not before.
+	const Callable no_bool = callable_mp_static(&_no_bool);
+	Array array;
+	CHECK_EQ(array.dequeue_by_priority_custom(no_bool), Variant());
+	array.enqueue_by_priority_custom(7, no_bool);
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 7 }));
+	array.enqueue_by_priority_custom(8, no_bool);
+	CHECK_EQ(errors.take(), "Error calling method from 'enqueue_by_priority_custom': Return type of callable must be boolean.");
+	CHECK_EQ(array, Array({ 7 }));
+}
+
+TEST_CASE("[Array] A compare function cannot change the array") {
+	ErrorTexts errors;
+	Array array = { 1, 3 };
+	changed_array = &array;
+
+	const Callable push = callable_mp_static(&_smaller_and_push);
+	array.enqueue_by_priority_custom(2, push);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_EQ(array, Array({ 1, 3, 2 }));
+	CHECK_EQ(array.dequeue_by_priority_custom(push), Variant(1));
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_EQ(array, Array({ 2, 3 }));
+	CHECK_EQ(array.insert_sorted_custom(4, push), 2);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_EQ(array, Array({ 2, 3, 4 }));
+	CHECK_FALSE(array.is_read_only());
+
+	const Callable assign = callable_mp_static(&_smaller_and_assign);
+	array.enqueue_by_priority_custom(1, assign);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_EQ(array, Array({ 1, 2, 4, 3 }));
+	CHECK_EQ(array.dequeue_by_priority_custom(assign), Variant(1));
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_EQ(array, Array({ 2, 3, 4 }));
+	CHECK_EQ(array.insert_sorted_custom(5, assign), 3);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_EQ(array, Array({ 2, 3, 4, 5 }));
+	changed_array = nullptr;
+
+	// Only while the function runs: afterwards `assign()` works again, also after an error.
+	array.assign(Array({ 1, 2 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 1, 2 }));
+	array.enqueue_by_priority_custom(0, Callable());
+	CHECK_NE(errors.take(), "");
+	array.assign(Array({ 3, 4 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 3, 4 }));
+
+	// On any other read-only array `assign()` stays as it always was.
+	array.make_read_only();
+	array.assign(Array({ 5, 6 }));
+	CHECK_EQ(errors.take(), "");
+	CHECK_EQ(array, Array({ 5, 6 }));
+}
+
+TEST_CASE("[Array] A compare function cannot lock the array with make_read_only()") {
+	ErrorTexts errors;
+	const Callable lock = callable_mp_static(&_smaller_and_lock);
+	Array array = { 1, 3 };
+	changed_array = &array;
+
+	array.enqueue_by_priority_custom(2, lock);
+	CHECK_EQ(errors.take(), READ_ONLY_ERROR);
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array, Array({ 1, 3, 2 }));
+	CHECK_EQ(array.dequeue_by_priority_custom(lock), Variant(1));
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array.insert_sorted_custom(4, lock), 2);
+	CHECK(errors.take().begins_with(READ_ONLY_ERROR));
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(array, Array({ 2, 3, 4 }));
+
+	// Another array is free to be locked, and stays so.
+	Array other = { 1 };
+	changed_array = &other;
+	array.enqueue_by_priority_custom(5, lock);
+	CHECK_EQ(errors.take(), "");
+	CHECK(other.is_read_only());
+	CHECK_FALSE(array.is_read_only());
+	changed_array = nullptr;
+
+	// Outside of a comparison it works, also twice.
+	array.make_read_only();
+	array.make_read_only();
+	CHECK_EQ(errors.take(), "");
+	CHECK(array.is_read_only());
+}
+
+TEST_CASE("[Array] A compare function calls enqueue_by_priority_custom() on another array") {
+	ErrorTexts errors;
+	Array outer = { 1 };
+	Array inner = { 1 };
+	outer_array = &outer;
+	inner_array = &inner;
+	nested_errors = &errors;
+	nested_results.clear();
+
+	// One comparison each.
+	outer.enqueue_by_priority_custom(2, callable_mp_static(&_smaller_outer));
+	CHECK_EQ(errors.take(), "");
+	REQUIRE_EQ(nested_results.size(), 5);
+	// While both functions run.
+	CHECK_EQ(nested_results[0], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[1], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[2], "");
+	// The inner call has ended, the outer one still compares.
+	CHECK_EQ(nested_results[3], READ_ONLY_ERROR);
+	CHECK_EQ(nested_results[4], "");
+	CHECK_EQ(outer, Array({ 1, 2 }));
+	CHECK_EQ(inner, Array({ 200 }));
+
+	// Both calls have ended.
+	nested_results.clear();
+	_assign_both();
+	CHECK_EQ(nested_results, Vector<String>({ "", "" }));
+	CHECK_EQ(outer, Array({ 100 }));
+	CHECK_EQ(inner, Array({ 200 }));
+
+	outer_array = nullptr;
+	inner_array = nullptr;
+	nested_errors = nullptr;
+	nested_results.clear();
+}
+
+TEST_CASE("[Array] A compare function replaces the variables of the call") {
+	ErrorTexts errors;
+	const Callable replace = callable_mp_static(&_smaller_and_replace);
+	Array variable = { 2, 3, 4 };
+	Array array = variable;
+	Variant value = 1;
+	changed_array = &variable;
+	changed_value = &value;
+
+	variable.enqueue_by_priority_custom(value, replace);
+	CHECK_EQ(array, Array({ 1, 2, 4, 3 }));
+	variable = array;
+	CHECK_EQ(variable.dequeue_by_priority_custom(replace), Variant(1));
+	CHECK_EQ(array, Array({ 2, 3, 4 }));
+	variable = array;
+	value = 5;
+	CHECK_EQ(variable.insert_sorted_custom(value, replace), 3);
+	CHECK_EQ(array, Array({ 2, 3, 4, 5 }));
+
+	CHECK(variable.is_empty());
+	CHECK_FALSE(array.is_read_only());
+	CHECK_EQ(errors.take(), "");
+	changed_array = nullptr;
+	changed_value = nullptr;
+}
+
+TEST_CASE("[Array] Heap of shared and duplicated arrays") {
+	Array heap = { 1, 2, 3 };
+	Array same = heap;
+	Array copy = heap.duplicate();
+	heap.enqueue_by_priority(0);
+	heap.insert_sorted(9);
+	CHECK_EQ(heap.dequeue_by_priority(), Variant(0));
+	CHECK_EQ(same, heap);
+	CHECK_EQ(copy, Array({ 1, 2, 3 }));
+	CHECK_EQ(copy.dequeue_by_priority(), Variant(1));
+	CHECK_EQ(heap.size(), 4);
+}
+
+TEST_CASE("[Array] Queue and heap methods through Variant calls") {
+#ifdef DEBUG_ENABLED // Else every name is `arg1`.
+	const Vector<String> with_value = { "add_back", "add_front", "enqueue", "enqueue_by_priority", "insert_sorted", "push" };
+	for (const String &method : with_value) {
+		CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, method, 0), "value");
+	}
+	const Vector<String> with_func = { "enqueue_by_priority_custom", "insert_sorted_custom" };
+	for (const String &method : with_func) {
+		CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, method, 0), "value");
+		CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, method, 1), "func");
+	}
+	CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, "dequeue_by_priority_custom", 0), "func");
+#endif // DEBUG_ENABLED
+	const Vector<String> only_look = { "peek_back", "peek_by_priority", "peek_front" };
+	for (const String &method : only_look) {
+		CHECK(Variant::is_builtin_method_const(Variant::ARRAY, method));
+	}
+
+	Variant heap = Array();
+	heap.call("enqueue_by_priority", 2);
+	heap.call("enqueue_by_priority", 1);
+	CHECK_EQ(heap.call("peek_by_priority"), Variant(1));
+	CHECK_EQ(heap.call("dequeue_by_priority"), Variant(1));
+	CHECK_EQ(heap.call("dequeue"), Variant(2));
+
+	Variant line = Array();
+	line.call("add_back", 2);
+	line.call("push", 3);
+	line.call("add_front", 1);
+	CHECK_EQ(line, Variant(Array({ 1, 2, 3 })));
+	CHECK_EQ(line.call("peek_front"), Variant(1));
+	CHECK_EQ(line.call("peek_back"), Variant(3));
+	CHECK_EQ(line.call("remove_front"), Variant(1));
+	CHECK_EQ(line.call("remove_back"), Variant(3));
+	CHECK_EQ(line.call("pop"), Variant(2));
 }
 
 TEST_CASE("[Vector] shrink_to_fit on a non-Variant type") {

@@ -86,8 +86,9 @@ Error PCKPacker::pck_start(const String &p_pck_path, int p_alignment, const Stri
 	}
 	enc_dir = p_encrypt_directory;
 
-	file = FileAccess::open(p_pck_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(file.is_null(), ERR_CANT_CREATE, vformat("Can't open file to write: '%s'.", String(p_pck_path)));
+	Error err = OK;
+	file = FileAccess::open(p_pck_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(file.is_null(), pick_file_error(err, ERR_CANT_CREATE), vformat("Can't open file to write: '%s'.", String(p_pck_path)));
 
 	alignment = p_alignment;
 
@@ -277,8 +278,9 @@ Error PCKPacker::flush(bool p_verbose) {
 		fae.unref();
 	}
 
+	const Error write_error = file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 	file.unref();
-	return OK;
+	return write_error;
 }
 
 PCKPacker::~PCKPacker() {
