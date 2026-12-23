@@ -134,11 +134,14 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-23, REQ-26: the changes of one fra
 	picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 2, 2), Color(1, 0, 0));
 	picture->get_layer(0)->fill_rectangle(Rect2i(4, 4, 2, 2), Color(0, 1, 0));
 	CHECK(_count_waiting(texture) == 1);
+	CHECK_MESSAGE(texture->get_pending_region() == Rect2i(0, 0, 6, 6), "Only the part around both changes.");
 	RenderingServer::get_singleton()->emit_signal("frame_pre_draw");
 	CHECK(_count_waiting(texture) == 0);
+	CHECK(texture->get_pending_region() == Rect2i());
 
 	picture->get_layer(0)->fill_rectangle(Rect2i(1, 1, 1, 1), Color(0, 0, 1));
 	CHECK(_count_waiting(texture) == 1);
+	CHECK(texture->get_pending_region() == Rect2i(1, 1, 1, 1));
 	RenderingServer::get_singleton()->emit_signal("frame_pre_draw");
 	CHECK(_count_waiting(texture) == 0);
 

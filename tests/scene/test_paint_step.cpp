@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_paint_step)
 
 #include "core/io/image.h"
+#include "core/os/memory.h"
 #include "scene/resources/paint_brush.h"
 #include "scene/resources/paint_layer.h"
 #include "scene/resources/paint_picture.h"
@@ -82,7 +83,30 @@ TEST_CASE("[PaintStep] REQ-14: an empty step does nothing") {
 	step->apply();
 	step->revert();
 	CHECK(step->get_action_name() == String());
-	CHECK(step->get_memory_usage() < 256);
+	CHECK_MESSAGE(step->get_memory_usage() == int64_t(sizeof(PaintStep)), "Without pixels and layers, only the step itself counts.");
+}
+
+TEST_CASE("[PaintStep] REQ-15: a step takes about as much memory as it says") {
+	// Noise can hardly be compressed, so the blocks are large.
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(256, 128), Color(0, 0, 1));
+	const Ref<PaintLayer> layer = picture->get_layer(0);
+	const Ref<Image> before = layer->get_image();
+	const Ref<Image> noise = layer->get_image();
+	uint32_t seed = 1;
+	for (int y = 0; y < noise->get_height(); y++) {
+		for (int x = 0; x < noise->get_width(); x++) {
+			seed = seed * 1664525 + 1013904223;
+			noise->set_pixel(x, y, Color::hex(seed | 0xFF));
+		}
+	}
+	layer->set_image(noise);
+
+	const uint64_t old_usage = Memory::get_mem_usage();
+	const Ref<PaintStep> step = PaintStep::create_from_pixels(picture, layer, "Brush Stroke", before, Rect2i(0, 0, 256, 128));
+	const int64_t real_usage = int64_t(Memory::get_mem_usage()) - int64_t(old_usage); // Always 0 in a build without debug.
+	REQUIRE(step.is_valid());
+	CHECK(step->get_memory_usage() > 64 * 1024);
+	CHECK(real_usage < step->get_memory_usage() * 5 / 4);
 }
 
 TEST_CASE("[PaintStep] REQ-14: a stroke is taken back and done again, pixel by pixel") {

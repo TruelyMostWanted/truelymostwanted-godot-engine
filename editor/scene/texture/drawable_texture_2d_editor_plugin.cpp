@@ -257,6 +257,7 @@ void PaintWindow::_step_finished(const Ref<PaintStep> &p_step) {
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(TTR(p_step->get_action_name()), UndoRedo::MERGE_DISABLE, texture.ptr());
+	undo_redo->force_fixed_history(); // A new picture has no file yet and would count to the scene, also when the texture has its own file.
 	Ref<FirstPaintStep> first_step;
 	if (texture->get_picture() != picture) {
 		first_step.instantiate();

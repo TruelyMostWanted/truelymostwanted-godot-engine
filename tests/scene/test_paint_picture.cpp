@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_paint_picture)
 #include "scene/resources/paint_layer.h"
 #include "scene/resources/paint_picture.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestPaintPicture {
@@ -313,6 +314,66 @@ TEST_CASE("[SceneTree][PaintPicture] REQ-2: a file with another size is loaded i
 		SIGNAL_CHECK_FALSE("layers_changed");
 		SIGNAL_UNWATCH(loaded.ptr(), "layers_changed");
 	}
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-2, REQ-24: a hidden layer with a name is loaded in place") {
+	const String paths[] = { TestUtils::get_temp_path("paint_picture_named.tres"), TestUtils::get_temp_path("paint_picture_named.res") };
+	for (const String &path : paths) {
+		Ref<PaintPicture> old_picture = PaintPicture::create(Vector2i(8, 8), Color(1, 0, 0));
+		old_picture->get_layer(0)->set_scene_unique_id("lower");
+		old_picture->get_layer(0)->set_name("Shield");
+		old_picture->get_layer(0)->set_visible(false);
+		REQUIRE(ResourceSaver::save(old_picture, path) == OK);
+		const Ref<PaintPicture> loaded = ResourceLoader::load(path);
+		REQUIRE(loaded.is_valid());
+		REQUIRE_FALSE(loaded->get_layer(0)->is_visible());
+
+		Ref<PaintPicture> new_picture = PaintPicture::create(Vector2i(4, 2), Color(0, 1, 0));
+		new_picture->get_layer(0)->set_scene_unique_id("lower");
+		new_picture->get_layer(0)->set_name("Sun");
+		REQUIRE(ResourceSaver::save(new_picture, path) == OK);
+		// The name arrives before the pixels.
+		ErrorDetector errors;
+		CHECK(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_REPLACE) == loaded);
+		CHECK_FALSE(errors.has_error);
+		CHECK(_get_names(loaded) == "Sun");
+		CHECK(loaded->get_size() == Vector2i(4, 2));
+		CHECK(loaded->get_image()->get_pixel(3, 1) == Color(0, 1, 0));
+	}
+}
+
+TEST_CASE("[SceneTree][PaintPicture] REQ-24: a layer that lost its pixels or its size is not shown") {
+	const String path = TestUtils::get_temp_path("paint_layer_of_its_own.tres");
+	REQUIRE(ResourceSaver::save(_make_layer(8, 8, Color(1, 0, 0)), path) == OK);
+	const Ref<PaintLayer> layer = ResourceLoader::load(path);
+	REQUIRE(layer.is_valid());
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(8, 8), Color(0, 0, 1));
+	const Vector<uint8_t> blue_pixels = picture->get_image()->get_data();
+	picture->add_layer(layer);
+	REQUIRE(picture->get_image()->get_data() != blue_pixels);
+	SIGNAL_WATCH(picture.ptr(), "region_changed");
+	ErrorDetector errors;
+
+	SUBCASE("Smaller") {
+		REQUIRE(ResourceSaver::save(_make_layer(2, 2, Color(1, 0, 0)), path) == OK);
+		REQUIRE(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_REPLACE) == layer);
+		REQUIRE(layer->get_image()->get_size() == Size2i(2, 2));
+		SIGNAL_CHECK("region_changed", _one_region(Rect2i(0, 0, 8, 8)));
+	}
+	SUBCASE("Larger") {
+		REQUIRE(ResourceSaver::save(_make_layer(16, 16, Color(1, 0, 0)), path) == OK);
+		REQUIRE(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_REPLACE) == layer);
+		SIGNAL_CHECK("region_changed", _one_region(Rect2i(0, 0, 8, 8)));
+	}
+	SUBCASE("Without pixels") {
+		layer->reset_state();
+		layer->set_visible(false);
+		layer->set_visible(true);
+		SIGNAL_CHECK_FALSE("region_changed");
+	}
+	CHECK(picture->get_image()->get_data() == blue_pixels);
+	CHECK_FALSE(errors.has_error);
+	SIGNAL_UNWATCH(picture.ptr(), "region_changed");
 }
 
 TEST_CASE("[SceneTree][PaintPicture] REQ-24: damaged layers of a file are left out") {

@@ -51,10 +51,13 @@ void PaintCanvas::_settings_changed() {
 
 // Layers can disappear by the panel, by a script or by undo.
 void PaintCanvas::_layers_changed() {
-	const int highest_layer = MAX(0, picture->get_layer_count() - 1);
 	if (painting && stroke_layer.is_valid() && (!picture->get_layers().has(stroke_layer) || !stroke_layer->is_visible())) {
 		cancel_stroke(); // Nobody would see it.
+		if (picture.is_null()) {
+			return; // Taken away by a listener.
+		}
 	}
+	const int highest_layer = MAX(0, picture->get_layer_count() - 1);
 	if (active_layer < picture->get_layer_count() && picture->get_layer(active_layer)->is_visible()) {
 		_set_hidden_message_time(0.0);
 	}
@@ -129,21 +132,28 @@ void PaintCanvas::_begin_stroke(const Vector2 &p_point, bool p_shift) {
 		return;
 	}
 
-	stroke_layer = picture->get_layer(active_layer);
-	if (!stroke_layer->is_visible()) {
-		stroke_layer.unref();
+	if (active_layer >= picture->get_layer_count()) {
+		return; // The picture was emptied, for example by a damaged file.
+	}
+	const Ref<PaintLayer> layer = picture->get_layer(active_layer);
+	if (!layer->is_visible()) {
 		_set_hidden_message_time(2.0);
 		return;
 	}
+	const Ref<Image> image_before = layer->get_image();
+	if (image_before.is_null()) {
+		return;
+	}
 	painting = true;
-	stroke_image_before = stroke_layer->get_image();
+	stroke_layer = layer;
+	stroke_image_before = image_before;
 	stroke_region = Rect2i();
 	stroke_layer->connect(SNAME("region_changed"), callable_mp(this, &PaintCanvas::_stroke_region_changed));
 
 	if (stroke_tool == TOOL_FILL) {
 		const Vector2i pixel = Vector2i(p_point.floor());
 		if (Rect2i(Point2i(), picture->get_size()).has_point(pixel)) {
-			stroke_layer->fill_area(pixel, color, fill_tolerance);
+			layer->fill_area(pixel, color, fill_tolerance);
 		}
 		_finish_stroke(); // A click is enough.
 		return;
@@ -154,7 +164,7 @@ void PaintCanvas::_begin_stroke(const Vector2 &p_point, bool p_shift) {
 		return;
 	}
 	growing_stroke = memnew(PaintStroke);
-	if (!growing_stroke->start(stroke_layer, p_point, color, brush, stroke_tool == TOOL_ERASER)) {
+	if (!growing_stroke->start(layer, p_point, color, brush, stroke_tool == TOOL_ERASER)) {
 		_clear_stroke();
 	}
 }
@@ -233,8 +243,12 @@ void PaintCanvas::_stroke_region_changed(const Rect2i &p_region) {
 
 // Takes the shape of the last move back and draws the new one.
 void PaintCanvas::_update_straight_stroke() {
+	const Ref<PaintLayer> layer = stroke_layer; // Listeners may end the stroke at every change.
 	if (stroke_region.has_area()) {
-		stroke_layer->restore_region(stroke_image_before, stroke_region);
+		layer->restore_region(stroke_image_before, stroke_region);
+		if (!painting) {
+			return;
+		}
 		stroke_region = Rect2i();
 	}
 
@@ -250,14 +264,14 @@ void PaintCanvas::_update_straight_stroke() {
 		const Rect2i rect = Rect2i(first_pixel.min(first_pixel + distance), distance.abs() + Size2i(1, 1));
 		if (stroke_tool == TOOL_RECTANGLE) {
 			if (shapes_filled) {
-				stroke_layer->fill_rectangle(rect, color);
+				layer->fill_rectangle(rect, color);
 			} else {
-				stroke_layer->draw_rectangle(rect, color, brush);
+				layer->draw_rectangle(rect, color, brush);
 			}
 		} else if (shapes_filled) {
-			stroke_layer->fill_ellipse(rect, color);
+			layer->fill_ellipse(rect, color);
 		} else {
-			stroke_layer->draw_ellipse(rect, color, brush);
+			layer->draw_ellipse(rect, color, brush);
 		}
 		return;
 	}
@@ -271,9 +285,9 @@ void PaintCanvas::_update_straight_stroke() {
 	points.push_back(stroke_start);
 	points.push_back(end);
 	if (stroke_tool == TOOL_ERASER) {
-		stroke_layer->erase_stroke(points, brush);
+		layer->erase_stroke(points, brush);
 	} else {
-		stroke_layer->draw_stroke(points, color, brush);
+		layer->draw_stroke(points, color, brush);
 	}
 }
 
@@ -292,10 +306,17 @@ void PaintCanvas::cancel_stroke() {
 	if (!painting) {
 		return;
 	}
-	if (stroke_layer.is_valid() && stroke_region.has_area()) {
-		stroke_layer->restore_region(stroke_image_before, stroke_region);
+	const Ref<PaintLayer> layer = stroke_layer;
+	const Ref<Image> image_before = stroke_image_before;
+	_clear_stroke(); // First, because a listener of the restored pixels may cancel again.
+	if (layer.is_null()) {
+		return;
 	}
-	_clear_stroke();
+	// Not only `stroke_region`: called by a listener, the newest change is not in it yet.
+	const Ref<Image> image = layer->get_image();
+	if (image.is_valid() && image->get_size() == image_before->get_size()) {
+		layer->set_image(image_before);
+	}
 }
 
 void PaintCanvas::_set_hidden_message_time(double p_time) {
@@ -479,6 +500,10 @@ bool PaintCanvas::_button_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventJoypadButton> joy_button = p_event;
 	const bool has_command = key.is_valid() && (key->is_ctrl_pressed() || key->is_meta_pressed());
 	const bool has_shift = key.is_valid() && key->is_shift_pressed();
+	// By default, `ui_accept` and `ui_cancel` have no button of a gamepad. If a game swaps A and B, its actions count.
+	const JoyButton button_index = joy_button.is_valid() ? joy_button->get_button_index() : JoyButton::INVALID;
+	const bool is_accept = p_event->is_action("ui_accept") || (button_index == JoyButton::A && !p_event->is_action("ui_cancel"));
+	const bool is_cancel = p_event->is_action("ui_cancel") || (button_index == JoyButton::B && !p_event->is_action("ui_accept"));
 
 	if (key.is_valid() && key->get_keycode() == Key::SPACE) {
 		return true; // For moving with the mouse, not for painting.
@@ -504,7 +529,7 @@ bool PaintCanvas::_button_input(const Ref<InputEvent> &p_event) {
 		_update_processing();
 		return true;
 	}
-	if (p_event->is_action("ui_accept")) {
+	if (is_accept) {
 		if (!editable) {
 			return false;
 		}
@@ -523,7 +548,7 @@ bool PaintCanvas::_button_input(const Ref<InputEvent> &p_event) {
 	if (!p_event->is_pressed()) {
 		return false;
 	}
-	if (p_event->is_action("ui_cancel")) {
+	if (is_cancel) {
 		if (painting) {
 			cancel_stroke();
 			return true;
@@ -1027,6 +1052,7 @@ void PaintCanvas::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "active_layer", PROPERTY_HINT_RANGE, "0,15,1"), "set_active_layer", "get_active_layer");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "tool", PROPERTY_HINT_ENUM, "Brush,Eraser,Line,Rectangle,Ellipse,Fill,Pick Color"), "set_tool", "get_tool");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "brush", PROPERTY_HINT_RESOURCE_TYPE, PaintBrush::get_class_static()), "set_brush", "get_brush");
+	ADD_PROPERTY_DEFAULT("brush", Variant()); // Each canvas makes its own.
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fill_tolerance", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_fill_tolerance", "get_fill_tolerance");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "shapes_filled"), "set_shapes_filled", "are_shapes_filled");

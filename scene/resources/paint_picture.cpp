@@ -40,6 +40,12 @@ static Vector2i _get_layer_size(const Ref<PaintLayer> &p_layer) {
 	return image.is_valid() ? image->get_size() : Vector2i();
 }
 
+// Empty for a layer without pixels, for example while its file is loaded again.
+static Rect2i _get_used_rect(const Ref<PaintLayer> &p_layer) {
+	const Ref<Image> image = p_layer->get_image();
+	return image.is_valid() ? image->get_used_rect() : Rect2i();
+}
+
 static bool _is_size_valid(const Vector2i &p_size) {
 	return p_size.x >= 1 && p_size.y >= 1 && p_size.x <= PaintPicture::MAX_SIZE && p_size.y <= PaintPicture::MAX_SIZE;
 }
@@ -48,8 +54,8 @@ static float _get_shown_opacity(const Ref<PaintLayer> &p_layer) {
 	return p_layer->is_visible() ? p_layer->get_opacity() : 0.0f;
 }
 
-// Lays the visible layers over each other, from bottom to top. The region must be inside the layers.
-static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Rect2i &p_region) {
+// Lays the visible layers over each other, from bottom to top. The region must be inside the picture.
+static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Vector2i &p_size, const Rect2i &p_region) {
 	const int width = p_region.size.x;
 	const int height = p_region.size.y;
 	Vector<uint8_t> data;
@@ -63,6 +69,9 @@ static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Rec
 			continue;
 		}
 		const Ref<Image> image = layer->get_image();
+		if (image.is_null() || image->get_size() != p_size) {
+			continue; // A layer in an own file can be loaded again with another size.
+		}
 		const uint8_t *layer_pixels = image->ptr();
 		for (int y = 0; y < height; y++) {
 			const uint8_t *source = layer_pixels + (int64_t(p_region.position.y + y) * image->get_width() + p_region.position.x) * 4;
@@ -125,27 +134,31 @@ void PaintPicture::_layer_changed() {
 	}
 	emit_signal(SNAME("layers_changed"));
 	for (const Ref<PaintLayer> &layer : changed_layers) {
-		_emit_region_changed(layer->get_image()->get_used_rect());
+		_emit_region_changed(_get_used_rect(layer));
 	}
 }
 
 void PaintPicture::_layer_region_changed(const Rect2i &p_region, uint64_t p_layer_id) {
 	const float *shown_opacity = shown_opacities.getptr(ObjectID(p_layer_id));
 	if (shown_opacity && *shown_opacity > 0.0f) {
-		_emit_region_changed(p_region);
+		const Ref<PaintLayer> layer = ObjectDB::get_ref<PaintLayer>(ObjectID(p_layer_id));
+		// A layer that got another size is not shown any more, so all its old pixels are gone.
+		const bool is_shown = layer.is_valid() && _get_layer_size(layer) == size;
+		_emit_region_changed(is_shown ? p_region : Rect2i(Point2i(), size));
 	}
 }
 
 void PaintPicture::_emit_region_changed(const Rect2i &p_region) {
-	if (p_region.has_area()) {
-		emit_signal(SNAME("region_changed"), p_region);
+	const Rect2i region = p_region.intersection(Rect2i(Point2i(), size)); // A layer can get another size than the picture.
+	if (region.has_area()) {
+		emit_signal(SNAME("region_changed"), region);
 	}
 }
 
 // For a layer that was added, removed or moved: only where it has pixels, the picture looks different.
 void PaintPicture::_emit_layer_region_changed(const Ref<PaintLayer> &p_layer) {
 	if (_get_shown_opacity(p_layer) > 0.0f) {
-		_emit_region_changed(p_layer->get_image()->get_used_rect());
+		_emit_region_changed(_get_used_rect(p_layer));
 	}
 }
 
@@ -300,7 +313,7 @@ void PaintPicture::remove_layer(int p_index) {
 
 // Puts a new layer in the place of the merged ones. They stay as they are, because an undo step may still hold them.
 void PaintPicture::_merge_layers(int p_first, int p_last) {
-	const Ref<Image> image = _mix_layers(layers.slice(p_first, p_last + 1), Rect2i(Point2i(), size));
+	const Ref<Image> image = _mix_layers(layers.slice(p_first, p_last + 1), size, Rect2i(Point2i(), size));
 	ERR_FAIL_COND(image.is_null());
 	Ref<PaintLayer> merged_layer;
 	merged_layer.instantiate();
@@ -339,7 +352,7 @@ Ref<Image> PaintPicture::get_region_image(const Rect2i &p_region) const {
 		empty_image.instantiate();
 		return empty_image;
 	}
-	return _mix_layers(layers, region);
+	return _mix_layers(layers, size, region);
 }
 
 void PaintPicture::_bind_methods() {
