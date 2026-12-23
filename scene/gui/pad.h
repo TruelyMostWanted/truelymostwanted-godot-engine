@@ -74,6 +74,9 @@ private:
 	mutable Ref<StyleBox> tinted_panels[DRAW_HOVER_PRESSED];
 	mutable Color tinted_color;
 
+	PackedStringArray config_fields; // The properties that `pad_config` sets, gray in the inspector.
+
+	PackedStringArray _get_config_fields() const;
 	void _pad_config_changed();
 	Color _get_tint(DrawMode p_mode) const;
 	Ref<StyleBox> _get_tinted_panel(DrawMode p_mode) const;
@@ -81,6 +84,7 @@ private:
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 	virtual void input(const Ref<InputEvent> &p_event) override;
 	virtual void _press_begins() override;
 	virtual String _get_translated_text(const String &p_text) const override;

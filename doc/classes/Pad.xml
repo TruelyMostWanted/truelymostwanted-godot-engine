@@ -68,11 +68,11 @@
 			The channel of the note, from [code]0[/code] to [code]15[/code], or [constant MIDI_CHANNEL_ANY]. Most devices count from 1, so their channel 10 is [code]9[/code] here. A channel in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
 		</member>
 		<member name="midi_note" type="int" setter="set_midi_note" getter="get_midi_note" default="-1">
-			The MIDI note that presses the pad, from [code]0[/code] to [code]127[/code], or [constant MIDI_NOTE_NONE]. [code]60[/code] is C4, some devices call the same note C3. A note in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
+			The MIDI note that presses the pad, from [code]0[/code] to [code]127[/code], or [constant MIDI_NOTE_NONE]. The inspector shows the names too: [code]60[/code] is C4, some devices call the same note C3. A note in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
 		</member>
 		<member name="pad_config" type="PadConfig" setter="set_pad_config" getter="get_pad_config">
 			An optional file with text, icon, color, shortcut, MIDI note and MIDI channel. Several pads can share it. A change in the file shows at once on all of them, also in the editor.
-			A value that is set in the file counts instead of the value of the pad. What is empty in the file comes from the pad. The file never changes the own values: [member Button.text], [member Button.icon], [member BaseButton.shortcut], [member color], [member midi_note] and [member midi_channel] always return them, and only they are saved in the scene. A value that a script sets while the file has one is stored and counts as soon as the file has none. To read what the file says, ask the file, such as [code]pad.pad_config.text[/code].
+			A value that is set in the file counts instead of the value of the pad. Its field on the pad is gray in the inspector. What is empty in the file comes from the pad. The file never changes the own values: [member Button.text], [member Button.icon], [member BaseButton.shortcut], [member color], [member midi_note] and [member midi_channel] always return them, and only they are saved in the scene. A value that a script sets while the file has one is stored and counts as soon as the file has none. To read what the file says, ask the file, such as [code]pad.pad_config.text[/code].
 			A new file does not press or release the pad. A file without any value changes nothing.
 		</member>
 	</members>

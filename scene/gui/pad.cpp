@@ -111,7 +111,44 @@ void Pad::set_pad_config(const Ref<PadConfig> &p_pad_config) {
 	_pad_config_changed();
 }
 
+PackedStringArray Pad::_get_config_fields() const {
+	PackedStringArray fields;
+	if (pad_config.is_null()) {
+		return fields;
+	}
+	if (!pad_config->get_text().is_empty()) {
+		fields.push_back("text");
+	}
+	if (pad_config->get_icon().is_valid()) {
+		fields.push_back("icon");
+	}
+	if (pad_config->get_shortcut().is_valid()) {
+		fields.push_back("shortcut");
+	}
+	if (pad_config->get_color().a > 0) {
+		fields.push_back("color");
+	}
+	if (pad_config->get_midi_note() != MIDI_NOTE_NONE) {
+		fields.push_back("midi_note");
+	}
+	if (pad_config->get_midi_channel() != MIDI_CHANNEL_ANY) {
+		fields.push_back("midi_channel");
+	}
+	return fields;
+}
+
+void Pad::_validate_property(PropertyInfo &p_property) const {
+	if (config_fields.has(p_property.name)) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+	}
+}
+
 void Pad::_pad_config_changed() {
+	const PackedStringArray fields = _get_config_fields();
+	if (fields != config_fields) { // Not for each new value, the inspector is built again.
+		config_fields = fields;
+		notify_property_list_changed();
+	}
 	set_text(get_text()); // Takes the text of the file, or the own one again.
 	set_process_input(_get_used_midi_note() != MIDI_NOTE_NONE || GDVIRTUAL_IS_OVERRIDDEN(_input));
 	set_process_shortcut_input(_get_used_shortcut().is_valid() || GDVIRTUAL_IS_OVERRIDDEN(_shortcut_input));
@@ -369,8 +406,8 @@ void Pad::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "pad_config", PROPERTY_HINT_RESOURCE_TYPE, PadConfig::get_class_static()), "set_pad_config", "get_pad_config");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_note", PROPERTY_HINT_RANGE, "-1,127,1"), "set_midi_note", "get_midi_note");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_channel", PROPERTY_HINT_RANGE, "-1,15,1"), "set_midi_channel", "get_midi_channel");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_note", PROPERTY_HINT_ENUM, PadConfig::get_midi_note_hint("None")), "set_midi_note", "get_midi_note");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_channel", PROPERTY_HINT_ENUM, PadConfig::get_midi_channel_hint("Any")), "set_midi_channel", "get_midi_channel");
 
 	BIND_CONSTANT(MIDI_CHANNEL_ANY);
 	BIND_CONSTANT(MIDI_NOTE_NONE);

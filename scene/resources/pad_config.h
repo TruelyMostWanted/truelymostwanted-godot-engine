@@ -65,4 +65,8 @@ public:
 	int get_midi_channel() const { return midi_channel; }
 
 	TypedArray<PackedStringArray> get_translatable_strings() const;
+
+	// The lists of the inspector for `PROPERTY_HINT_ENUM`, `p_empty` is the text for -1.
+	static String get_midi_note_hint(const String &p_empty);
+	static String get_midi_channel_hint(const String &p_empty);
 };

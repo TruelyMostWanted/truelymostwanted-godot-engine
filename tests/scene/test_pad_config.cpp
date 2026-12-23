@@ -241,4 +241,36 @@ TEST_CASE("[PadConfig] REQ-34: The text is one entry of the translation list") {
 	CHECK(entry[0] == "Rain");
 }
 
+TEST_CASE("[PadConfig] REQ-21: The inspector offers MIDI notes by name and an empty entry") {
+	const PackedStringArray notes = PadConfig::get_midi_note_hint("None").split(",");
+	REQUIRE(notes.size() == 129);
+	CHECK(notes[0] == "None:-1");
+	CHECK(notes[1] == "0 (C-1)");
+	CHECK(notes[37] == "36 (C2)");
+	CHECK(notes[40] == "39 (D#2)");
+	CHECK(notes[61] == "60 (C4)");
+	CHECK(notes[128] == "127 (G9)");
+
+	const PackedStringArray channels = PadConfig::get_midi_channel_hint("Any").split(",");
+	REQUIRE(channels.size() == 17);
+	CHECK(channels[0] == "Any:-1");
+	CHECK(channels[1] == "0");
+	CHECK(channels[16] == "15");
+
+	// In the file, empty means that the pad decides.
+	Ref<PadConfig> config;
+	config.instantiate();
+	List<PropertyInfo> properties;
+	config->get_property_list(&properties);
+	int found = 0;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "midi_note" || property.name == "midi_channel") {
+			found++;
+			CHECK(property.hint == PROPERTY_HINT_ENUM);
+			CHECK(property.hint_string.begins_with("From Pad:-1,0"));
+		}
+	}
+	CHECK(found == 2);
+}
+
 } // namespace TestPadConfig
