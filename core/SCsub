@@ -234,6 +234,11 @@ env.CommandNoCache(
     env.Value(truely_version_builders.get_truely_version_info()),
     env.Run(truely_version_builders.truely_version_builder),
 )
+env.CommandNoCache(
+    "truely_version_stage.gen.h",
+    env.Value(truely_version_builders.get_truely_version_stage()),
+    env.Run(truely_version_builders.truely_version_stage_builder),
+)
 
 # Generate version hash
 gen_hash = env.CommandNoCache(

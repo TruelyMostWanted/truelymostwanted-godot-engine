@@ -55,6 +55,7 @@
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
@@ -2289,7 +2290,7 @@ void FileDataTablesDock::_document_saved(const Ref<EditorDataDocument> &p_docume
 		}
 		const Error err = ResourceSaver::save(file.layout, file.layout_path);
 		if (err != OK) {
-			_set_message(vformat(TTR("Could not save the DataLayout %s: %s"), file.layout_path.get_file(), error_names[err]));
+			_set_message(vformat(TTR("Could not save the DataLayout %s: %s"), file.layout_path.get_file(), error_names[get_shown_resource_error(err, file.layout_path)]));
 			continue; // Tried again with the next save.
 		}
 		file.layout_dirty = false;
@@ -2360,7 +2361,7 @@ void FileDataTablesDock::_layout_file_selected(const String &p_path) {
 		const Ref<DataLayout> layout = layout_from_table(_get_table()->get_table());
 		const Error err = ResourceSaver::save(layout, p_path);
 		if (err != OK) {
-			EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not save the DataLayout: %s"), error_names[err]), EditorToaster::SEVERITY_ERROR);
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Could not save the DataLayout: %s"), error_names[get_shown_resource_error(err, p_path)]), EditorToaster::SEVERITY_ERROR);
 			return;
 		}
 		if (EditorFileSystem::get_singleton()) {

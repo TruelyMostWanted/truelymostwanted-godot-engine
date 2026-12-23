@@ -88,6 +88,51 @@ static String get_property_info_type_name(const PropertyInfo &p_info) {
 	return get_builtin_or_variant_type_name(p_info.type);
 }
 
+// Fork (#2639): godot-cpp lists the builtin types of Godot by hand and does not compile against any other.
+// So the dump leaves out the types of this fork, which stand behind the last type of Godot, and all that uses one.
+// An extension still reaches them at runtime through `Variant`.
+static bool is_fork_type(int p_type) {
+	return p_type > Variant::PACKED_VECTOR4_ARRAY && p_type < Variant::VARIANT_MAX;
+}
+
+static bool is_fork_type_name(const String &p_type_name) {
+	// A typed collection names its elements `typedarray::<name>`, `typeddictionary::<key>;<value>`
+	// or, from a hint string, `typedarray::<type number>/<hint>:<text>`.
+	for (const String &part : p_type_name.replace_char(';', ':').split(":", false)) {
+		if (part.contains_char('/')) {
+			const String number = part.get_slicec('/', 0);
+			if (number.is_valid_int() && is_fork_type(number.to_int())) {
+				return true;
+			}
+			continue;
+		}
+		for (int i = Variant::PACKED_VECTOR4_ARRAY + 1; i < Variant::VARIANT_MAX; i++) {
+			if (part == Variant::get_type_name(Variant::Type(i))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// `p_entry` is a finished entry of the dump: an operator, constructor, method, utility function, signal or property.
+static bool uses_fork_type(const Dictionary &p_entry) {
+	if (is_fork_type_name(p_entry.get("type", "")) || is_fork_type_name(p_entry.get("return_type", "")) || is_fork_type_name(p_entry.get("right_type", ""))) {
+		return true;
+	}
+	const Dictionary return_value = p_entry.get("return_value", Dictionary());
+	if (is_fork_type_name(return_value.get("type", ""))) {
+		return true;
+	}
+	const Array arguments = p_entry.get("arguments", Array());
+	for (const Variant &argument : arguments) {
+		if (is_fork_type_name(Dictionary(argument).get("type", ""))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static String get_type_meta_name(const GodotTypeInfo::Metadata p_metadata) {
 	static const char *argmeta[14] = { "none", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double", "char16", "char32", "required" };
 	return argmeta[p_metadata];
@@ -199,6 +244,8 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 			{ Variant::PACKED_VECTOR3_ARRAY, ptrsize_32 * 2, ptrsize_64 * 2, ptrsize_32 * 2, ptrsize_64 * 2 },
 			{ Variant::PACKED_COLOR_ARRAY, ptrsize_32 * 2, ptrsize_64 * 2, ptrsize_32 * 2, ptrsize_64 * 2 },
 			{ Variant::PACKED_VECTOR4_ARRAY, ptrsize_32 * 2, ptrsize_64 * 2, ptrsize_32 * 2, ptrsize_64 * 2 },
+			{ Variant::TIME_SPAN, sizeof(int64_t), sizeof(int64_t), sizeof(int64_t), sizeof(int64_t) },
+			{ Variant::DATE_TIME, sizeof(int64_t) * 2, sizeof(int64_t) * 2, sizeof(int64_t) * 2, sizeof(int64_t) * 2 },
 			{ Variant::VARIANT_MAX, sizeof(uint64_t) + sizeof(float) * 4, sizeof(uint64_t) + sizeof(float) * 4, sizeof(uint64_t) + sizeof(double) * 4, sizeof(uint64_t) + sizeof(double) * 4 },
 		};
 
@@ -241,6 +288,8 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 		static_assert(type_size_array[Variant::PACKED_VECTOR3_ARRAY][sizeof(void *)] == sizeof(PackedVector3Array), "Size of PackedVector3Array mismatch");
 		static_assert(type_size_array[Variant::PACKED_COLOR_ARRAY][sizeof(void *)] == sizeof(PackedColorArray), "Size of PackedColorArray mismatch");
 		static_assert(type_size_array[Variant::PACKED_VECTOR4_ARRAY][sizeof(void *)] == sizeof(PackedVector4Array), "Size of PackedVector4Array mismatch");
+		static_assert(type_size_array[Variant::TIME_SPAN][sizeof(void *)] == sizeof(TimeSpan), "Size of TimeSpan mismatch");
+		static_assert(type_size_array[Variant::DATE_TIME][sizeof(void *)] == sizeof(DateTime), "Size of DateTime mismatch");
 		static_assert(type_size_array[Variant::VARIANT_MAX][sizeof(void *)] == sizeof(Variant), "Size of Variant mismatch");
 
 		Array core_type_sizes;
@@ -251,6 +300,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 			Array sizes;
 			for (int j = 0; j <= Variant::VARIANT_MAX; j++) {
 				Variant::Type t = type_size_array[j].type;
+				if (is_fork_type(t)) {
+					continue;
+				}
 				String name = t == Variant::VARIANT_MAX ? String("Variant") : Variant::get_type_name(t);
 				Dictionary d2;
 				d2["name"] = name;
@@ -613,7 +665,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 				}
 			}
 
-			utility_funcs.push_back(func);
+			if (!uses_fork_type(func)) {
+				utility_funcs.push_back(func);
+			}
 		}
 
 		api_dump["utility_functions"] = utility_funcs;
@@ -625,7 +679,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 		Array builtins;
 
 		for (int i = 0; i < Variant::VARIANT_MAX; i++) {
-			if (i == Variant::OBJECT) {
+			if (i == Variant::OBJECT || is_fork_type(i)) {
 				continue;
 			}
 
@@ -772,7 +826,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 								}
 							}
 
-							operators.push_back(d2);
+							if (!uses_fork_type(d2)) {
+								operators.push_back(d2);
+							}
 						}
 					}
 				}
@@ -838,7 +894,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 						}
 					}
 
-					methods.push_back(d2);
+					if (!uses_fork_type(d2)) {
+						methods.push_back(d2);
+					}
 				}
 				if (methods.size()) {
 					d["methods"] = methods;
@@ -885,7 +943,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 						}
 					}
 
-					constructors.push_back(d2);
+					if (!uses_fork_type(d2)) {
+						constructors.push_back(d2);
+					}
 				}
 
 				if (constructors.size()) {
@@ -1091,7 +1151,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 							}
 						}
 
-						methods.push_back(d2);
+						if (!uses_fork_type(d2)) {
+							methods.push_back(d2);
+						}
 
 					} else if (F.name.begins_with("_")) {
 						//hidden method, ignore
@@ -1168,7 +1230,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 							}
 						}
 
-						methods.push_back(d2);
+						if (!uses_fork_type(d2)) {
+							methods.push_back(d2);
+						}
 					}
 				}
 
@@ -1215,7 +1279,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 						}
 					}
 
-					signals.push_back(d2);
+					if (!uses_fork_type(d2)) {
+						signals.push_back(d2);
+					}
 				}
 
 				if (signals.size()) {
@@ -1264,7 +1330,9 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 						}
 					}
 
-					properties.push_back(d2);
+					if (!uses_fork_type(d2)) {
+						properties.push_back(d2);
+					}
 				}
 
 				if (properties.size()) {
@@ -1295,8 +1363,10 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 			d["name"] = s.name;
 			if (s.class_name != StringName()) {
 				d["type"] = String(s.class_name);
-			} else {
+			} else if (s.ptr) {
 				d["type"] = String(s.ptr->get_class());
+			} else {
+				d["type"] = String(s.name); // Unit tests register `Input` and `InputMap` before they exist.
 			}
 			singletons.push_back(d);
 		}

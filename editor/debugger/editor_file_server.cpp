@@ -235,7 +235,7 @@ void EditorFileServer::poll() {
 			continue;
 		}
 
-		Vector<uint8_t> array = FileAccess::_get_file_as_bytes("res://" + K.key);
+		Vector<uint8_t> array = FileAccess::get_file_as_bytes("res://" + K.key);
 		tcp_peer->put_64(array.size());
 		tcp_peer->put_data(array.ptr(), array.size());
 		ERR_FAIL_COND(tcp_peer->get_status() != StreamPeerTCP::STATUS_CONNECTED);

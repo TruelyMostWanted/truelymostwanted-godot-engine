@@ -50,6 +50,7 @@ jmethodID FileAccessFilesystemJAndroid::_file_set_eof = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_close = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_write = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_flush = nullptr;
+jmethodID FileAccessFilesystemJAndroid::_file_get_error = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_exists = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_last_modified = nullptr;
 jmethodID FileAccessFilesystemJAndroid::_file_last_accessed = nullptr;
@@ -75,7 +76,7 @@ Error FileAccessFilesystemJAndroid::open_internal(const String &p_path, int p_mo
 
 		String path = fix_path(p_path).simplify_path();
 		jstring js = env->NewStringUTF(path.utf8().get_data());
-		int res = env->CallIntMethod(file_access_handler, _file_open, js, p_mode_flags);
+		int res = env->CallIntMethod(file_access_handler, _file_open, js, p_mode_flags, is_specific_errors_enabled());
 		env->DeleteLocalRef(js);
 
 		if (res < 0) {
@@ -257,6 +258,14 @@ bool FileAccessFilesystemJAndroid::store_buffer(const uint8_t *p_src, uint64_t p
 }
 
 Error FileAccessFilesystemJAndroid::get_error() const {
+	if (_file_get_error && is_open() && is_specific_errors_enabled()) {
+		JNIEnv *env = get_jni_env();
+		ERR_FAIL_NULL_V(env, FAILED);
+		const Error write_error = static_cast<Error>(env->CallIntMethod(file_access_handler, _file_get_error, id));
+		if (write_error != OK) {
+			return write_error;
+		}
+	}
 	if (eof_reached()) {
 		return ERR_FILE_EOF;
 	}
@@ -351,7 +360,7 @@ void FileAccessFilesystemJAndroid::setup(jobject p_file_access_handler) {
 	jclass c = env->GetObjectClass(file_access_handler);
 	cls = (jclass)env->NewGlobalRef(c);
 
-	_file_open = env->GetMethodID(cls, "fileOpen", "(Ljava/lang/String;I)I");
+	_file_open = env->GetMethodID(cls, "fileOpen", "(Ljava/lang/String;IZ)I");
 	_file_get_size = env->GetMethodID(cls, "fileGetSize", "(I)J");
 	_file_tell = env->GetMethodID(cls, "fileGetPosition", "(I)J");
 	_file_eof = env->GetMethodID(cls, "isFileEof", "(I)Z");
@@ -362,6 +371,7 @@ void FileAccessFilesystemJAndroid::setup(jobject p_file_access_handler) {
 	_file_close = env->GetMethodID(cls, "fileClose", "(I)V");
 	_file_write = env->GetMethodID(cls, "fileWrite", "(ILjava/nio/ByteBuffer;)Z");
 	_file_flush = env->GetMethodID(cls, "fileFlush", "(I)V");
+	_file_get_error = env->GetMethodID(cls, "fileGetError", "(I)I");
 	_file_exists = env->GetMethodID(cls, "fileExists", "(Ljava/lang/String;)Z");
 	_file_last_modified = env->GetMethodID(cls, "fileLastModified", "(Ljava/lang/String;)J");
 	_file_last_accessed = env->GetMethodID(cls, "fileLastAccessed", "(Ljava/lang/String;)J");

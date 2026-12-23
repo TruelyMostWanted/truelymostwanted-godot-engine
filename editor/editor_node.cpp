@@ -80,6 +80,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_log.h"
 #include "editor/editor_main_screen.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/export/dedicated_server_export_plugin.h"
@@ -1858,7 +1859,7 @@ void EditorNode::save_resource_in_path(const Ref<Resource> &p_resource, const St
 		if (ResourceLoader::is_imported(p_resource->get_path())) {
 			show_warning(vformat(TTR("Cannot save resource at path \"%s\", as it is imported.\nImported resources can't be saved. Instead, modify the source file or change options in the Import dock."), path));
 		} else {
-			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[err])));
+			show_warning(vformat(TTR("Error saving resource at path \"%s\": %s."), path, TTR(error_names[get_shown_resource_error(err, path)])));
 		}
 
 		saving_resources_in_path.erase(p_resource);
@@ -2228,7 +2229,7 @@ void EditorNode::_dialog_display_save_error(String p_file, Error p_error) {
 
 void EditorNode::_dialog_display_load_error(String p_file, Error p_error) {
 	if (p_error) {
-		switch (p_error) {
+		switch (get_shown_load_error(p_error, p_file)) {
 			case ERR_CANT_OPEN: {
 				show_warning(vformat(TTR("Can't open file '%s'. The file could have been moved or deleted."), p_file.get_file()));
 			} break;
@@ -2972,7 +2973,7 @@ void EditorNode::_dialog_action(String p_file) {
 			config.instantiate();
 			Error err = config->load(EditorSettings::get_singleton()->get_editor_layouts_config());
 
-			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND) {
+			if (err == ERR_FILE_CANT_OPEN || err == ERR_FILE_NOT_FOUND || err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE) {
 				config.instantiate();
 			} else if (err != OK) {
 				show_warning(TTR("An error occurred while trying to save the editor layout.\nMake sure the editor's user data path is writable."));
@@ -6273,12 +6274,7 @@ String EditorNode::_get_system_info() const {
 	}
 	const String distribution_version = OS::get_singleton()->get_version_alias();
 
-	String godot_version = "Godot v" + String(GODOT_VERSION_FULL_CONFIG);
-	if (String(GODOT_VERSION_BUILD) != "official") {
-		String hash = String(GODOT_VERSION_HASH);
-		hash = hash.is_empty() ? String("unknown") : vformat("(%s)", hash.left(9));
-		godot_version += " " + hash;
-	}
+	const String godot_version = truely_version_label();
 
 	String display_session_type;
 #ifdef LINUXBSD_ENABLED
@@ -7033,6 +7029,13 @@ void EditorNode::_restart_editor(bool p_goto_project_manager) {
 		List<String>::Element *vbf = args.find("--verbose");
 		if (vbf) {
 			args.erase(vbf);
+		}
+
+		// The folder belongs to this project, the project list refuses it.
+		List<String>::Element *user_dir = args.find("--user-dir");
+		if (user_dir) {
+			args.erase(user_dir->next());
+			args.erase(user_dir);
 		}
 	} else {
 		args.push_back("--path");

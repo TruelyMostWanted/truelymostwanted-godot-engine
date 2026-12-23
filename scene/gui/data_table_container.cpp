@@ -861,7 +861,7 @@ void DataTableContainer::cancel_load() {
 	if (view.is_valid()) {
 		if (view->get_state() == DataTableView::STATE_INDEXING) {
 			_close_view();
-			emit_signal(SNAME("load_finished"), int(ERR_SKIP));
+			emit_signal(SNAME("load_finished"), int(pick_specific_error(ERR_CANCELED, ERR_SKIP)));
 		}
 		return;
 	}
@@ -999,7 +999,7 @@ void DataTableContainer::_load_end(Error p_error) {
 	grid->set_sortable(sortable_before_load);
 	search->set_editable(true);
 	_update_status();
-	emit_signal(SNAME("load_finished"), p_error);
+	emit_signal(SNAME("load_finished"), p_error == ERR_SKIP ? pick_specific_error(ERR_CANCELED, ERR_SKIP) : p_error);
 }
 
 void DataTableContainer::set_editable(bool p_editable) {

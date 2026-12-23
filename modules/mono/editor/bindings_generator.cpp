@@ -1638,6 +1638,8 @@ void BindingsGenerator::_generate_array_extensions(StringBuilder &p_output) {
 	ARRAY_ALL(Vector3I);
 	ARRAY_ALL(Vector4);
 	ARRAY_ALL(Vector4I);
+	ARRAY_ALL(TimeSpan);
+	ARRAY_ALL(DateTime);
 
 #undef ARRAY_ALL
 #undef ARRAY_IS_EMPTY
@@ -3837,6 +3839,8 @@ bool BindingsGenerator::_arg_default_value_is_assignable_to_type(const Variant &
 		case Variant::PACKED_COLOR_ARRAY:
 		case Variant::CALLABLE:
 		case Variant::SIGNAL:
+		case Variant::TIME_SPAN:
+		case Variant::DATE_TIME:
 			return p_arg_type.name == Variant::get_type_name(p_val.get_type());
 		case Variant::ARRAY:
 			return p_arg_type.name == Variant::get_type_name(p_val.get_type()) || p_arg_type.cname == name_cache.type_Array_generic;
@@ -4613,6 +4617,16 @@ bool BindingsGenerator::_arg_default_value_from_variant(const Variant &p_val, Ar
 			r_iarg.default_argument = "new Vector4I(" + _get_vector4i_cs_ctor_args(p_val.operator Vector4i()) + ")";
 			r_iarg.def_param_mode = ArgumentInterface::NULLABLE_VAL;
 			break;
+		case Variant::TIME_SPAN:
+			// Microseconds are exact for every value, the constructor takes milliseconds as a double.
+			r_iarg.default_argument = "TimeSpan.FromMicroseconds(" + itos(p_val.operator TimeSpan().total_microseconds) + ")";
+			r_iarg.def_param_mode = ArgumentInterface::NULLABLE_VAL;
+			break;
+		case Variant::DATE_TIME: {
+			const DateTime date = p_val;
+			r_iarg.default_argument = date.is_empty() ? String("new DateTime()") : "DateTime.FromUnixMicroseconds(" + itos(date.unix_microseconds) + ")";
+			r_iarg.def_param_mode = ArgumentInterface::NULLABLE_VAL;
+		} break;
 		case Variant::OBJECT:
 			ERR_FAIL_COND_V_MSG(!p_val.is_zero(), false,
 					"Parameter of type '" + String(r_iarg.type.cname) + "' can only have null/zero as the default value.");
@@ -4774,6 +4788,8 @@ void BindingsGenerator::_populate_builtin_type_interfaces() {
 	INSERT_STRUCT_TYPE(Vector4, Vector4)
 	INSERT_STRUCT_TYPE(Vector4i, Vector4I)
 	INSERT_STRUCT_TYPE(Projection, Projection)
+	INSERT_STRUCT_TYPE(TimeSpan, TimeSpan)
+	INSERT_STRUCT_TYPE(DateTime, DateTime)
 
 #undef INSERT_STRUCT_TYPE
 

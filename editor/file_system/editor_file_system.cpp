@@ -44,6 +44,7 @@
 #include "core/variant/variant_parser.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/script/script_editor_plugin.h"
@@ -55,7 +56,7 @@
 
 EditorFileSystem *EditorFileSystem::singleton = nullptr;
 int EditorFileSystem::nb_files_total = 0;
-EditorFileSystem::ScannedDirectory *EditorFileSystem::first_scan_root_dir = nullptr;
+GlobalClassScanner::ScannedDirectory *EditorFileSystem::first_scan_root_dir = nullptr;
 
 int EditorFileSystemDirectory::find_file_index(const String &p_file) const {
 	for (int i = 0; i < files.size(); i++) {
@@ -248,18 +249,12 @@ void EditorFileSystemImportFormatSupportQuery::_bind_methods() {
 	GDVIRTUAL_BIND(_query);
 }
 
-EditorFileSystem::ScannedDirectory::~ScannedDirectory() {
-	for (ScannedDirectory *dir : subdirs) {
-		memdelete(dir);
-	}
-}
-
 void EditorFileSystem::_load_first_scan_root_dir() {
 	Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	first_scan_root_dir = memnew(ScannedDirectory);
 	first_scan_root_dir->full_path = "res://";
 
-	nb_files_total = _scan_new_dir(first_scan_root_dir, d);
+	nb_files_total = GlobalClassScanner::scan_directory(first_scan_root_dir, d, _is_before_first_scan());
 }
 
 void EditorFileSystem::scan_for_uid() {
@@ -322,18 +317,22 @@ void EditorFileSystem::_first_scan_filesystem() {
 	}
 
 	// Preloading GDExtensions file extensions to prevent looping on all the resource loaders
-	// for each files in _first_scan_process_scripts.
+	// for each files in _first_scan_find_extensions.
 	List<String> gdextension_extensions;
 	ResourceLoader::get_recognized_extensions_for_type("GDExtension", &gdextension_extensions);
 
 	// This loads the global class names from the scripts and ensures that even if the
 	// global_script_class_cache.cfg was missing or invalid, the global class names are valid in ScriptServer.
-	// At the same time, to prevent looping multiple times in all files, it looks for extensions.
 	ep.step(TTR("Loading global class names..."), 1, true);
-	_first_scan_process_scripts(first_scan_root_dir, gdextension_extensions, existing_class_names, extensions);
+	LocalVector<GlobalClassScanner::FoundClass> found_classes;
+	GlobalClassScanner::register_classes(first_scan_root_dir, existing_class_names, found_classes);
+	for (const GlobalClassScanner::FoundClass &found : found_classes) {
+		_set_script_class_icon(found.path, found.info);
+	}
+	_first_scan_find_extensions(first_scan_root_dir, gdextension_extensions, extensions);
 
 	// Removing invalid global class to prevent having invalid paths in ScriptServer.
-	bool save_scripts = _remove_invalid_global_class_names(existing_class_names);
+	bool save_scripts = GlobalClassScanner::remove_missing_classes(existing_class_names);
 
 	// If a global class is found or removed, we sync global_script_class_cache.cfg with the ScriptServer
 	if (!existing_class_names.is_empty() || save_scripts) {
@@ -359,45 +358,17 @@ void EditorFileSystem::_first_scan_filesystem() {
 	ep.step(TTR("Starting file scan..."), 5, true);
 }
 
-void EditorFileSystem::_first_scan_process_scripts(const ScannedDirectory *p_scan_dir, List<String> &p_gdextension_extensions, HashSet<String> &p_existing_class_names, HashSet<String> &p_extensions) {
-	for (ScannedDirectory *scan_sub_dir : p_scan_dir->subdirs) {
-		_first_scan_process_scripts(scan_sub_dir, p_gdextension_extensions, p_existing_class_names, p_extensions);
+void EditorFileSystem::_first_scan_find_extensions(const ScannedDirectory *p_scan_dir, const List<String> &p_gdextension_extensions, HashSet<String> &r_extensions) {
+	for (const ScannedDirectory *scan_sub_dir : p_scan_dir->subdirs) {
+		_first_scan_find_extensions(scan_sub_dir, p_gdextension_extensions, r_extensions);
 	}
 
 	for (const String &scan_file : p_scan_dir->files) {
-		// Optimization to skip the ResourceLoader::get_resource_type for files
-		// that are not scripts. Some loader get_resource_type methods read the file
-		// which can be very slow on large projects.
-		const String ext = scan_file.get_extension().to_lower();
-		bool is_script = false;
-		for (int i = 0; i < ScriptServer::get_language_count(); i++) {
-			if (ScriptServer::get_language(i)->get_extension() == ext) {
-				is_script = true;
-				break;
-			}
-		}
-		if (is_script) {
-			const String path = p_scan_dir->full_path.path_join(scan_file);
-			const String type = ResourceLoader::get_resource_type(path);
-
-			if (ClassDB::is_parent_class(type, SNAME("Script"))) {
-				const ScriptClassInfo &info = _get_global_script_class(type, path);
-				ScriptClassInfoUpdate update(info);
-				update.type = type;
-				_register_global_class_script(path, path, update);
-
-				if (!info.name.is_empty()) {
-					p_existing_class_names.insert(info.name);
-				}
-			}
-		}
-
-		// Check for GDExtensions.
-		if (p_gdextension_extensions.find(ext)) {
+		if (p_gdextension_extensions.find(scan_file.get_extension().to_lower())) {
 			const String path = p_scan_dir->full_path.path_join(scan_file);
 			const String type = ResourceLoader::get_resource_type(path);
 			if (type == SNAME("GDExtension")) {
-				p_extensions.insert(path);
+				r_extensions.insert(path);
 			}
 		}
 	}
@@ -517,7 +488,7 @@ void EditorFileSystem::_scan_filesystem() {
 		Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 		sd = memnew(ScannedDirectory);
 		sd->full_path = "res://";
-		nb_files_total = _scan_new_dir(sd, d);
+		nb_files_total = GlobalClassScanner::scan_directory(sd, d, _is_before_first_scan());
 	}
 
 	_process_file_system(sd, new_filesystem, sp, processed_files);
@@ -1155,74 +1126,6 @@ void EditorFileSystem::ScanProgress::increment() {
 	EditorFileSystem::singleton->scan_total = ratio;
 }
 
-int EditorFileSystem::_scan_new_dir(ScannedDirectory *p_dir, Ref<DirAccess> &da) {
-	List<String> dirs;
-	List<String> files;
-
-	String cd = da->get_current_dir();
-
-	da->list_dir_begin();
-	while (true) {
-		String f = da->get_next();
-		if (f.is_empty()) {
-			break;
-		}
-
-		if (da->current_is_hidden()) {
-			continue;
-		}
-
-		if (da->current_is_dir()) {
-			if (f.begins_with(".")) { // Ignore special and . / ..
-				continue;
-			}
-
-			if (_should_skip_directory(cd.path_join(f))) {
-				continue;
-			}
-
-			dirs.push_back(f);
-
-		} else {
-			files.push_back(f);
-		}
-	}
-
-	da->list_dir_end();
-
-	dirs.sort_custom<FileNoCaseComparator>();
-	files.sort_custom<FileNoCaseComparator>();
-
-	int nb_files_total_scan = 0;
-
-	for (const String &dir : dirs) {
-		if (da->change_dir(dir) == OK) {
-			String d = da->get_current_dir();
-
-			if (d == cd || !d.begins_with(cd)) {
-				da->change_dir(cd); //avoid recursion
-			} else {
-				ScannedDirectory *sd = memnew(ScannedDirectory);
-				sd->name = dir;
-				sd->full_path = p_dir->full_path.path_join(sd->name);
-
-				nb_files_total_scan += _scan_new_dir(sd, da);
-
-				p_dir->subdirs.push_back(sd);
-
-				da->change_dir("..");
-			}
-		} else {
-			ERR_PRINT("Cannot go into subdir '" + dir + "'.");
-		}
-	}
-
-	p_dir->files = files;
-	nb_files_total_scan += files.size();
-
-	return nb_files_total_scan;
-}
-
 void EditorFileSystem::_process_file_system(const ScannedDirectory *p_scan_dir, EditorFileSystemDirectory *p_dir, ScanProgress &p_progress, HashSet<String> *r_processed_files) {
 	p_dir->modified_time = FileAccess::get_modified_time(p_scan_dir->full_path);
 
@@ -1307,7 +1210,7 @@ void EditorFileSystem::_process_file_system(const ScannedDirectory *p_scan_dir, 
 			} else {
 				// Using get_resource_import_info() to prevent calling 3 times ResourceFormatImporter::_get_path_and_type.
 				ResourceFormatImporter::get_singleton()->get_resource_import_info(path, fi->type, fi->uid, fi->import_group_file);
-				fi->class_info = _get_global_script_class(fi->type, path);
+				fi->class_info = GlobalClassScanner::read_script_class(fi->type, path);
 				fi->modified_time = 0;
 				fi->import_modified_time = 0;
 				fi->import_md5 = FileAccess::get_md5(path + ".import");
@@ -1337,7 +1240,7 @@ void EditorFileSystem::_process_file_system(const ScannedDirectory *p_scan_dir, 
 				if (first_scan && ClassDB::is_parent_class(fi->type, SNAME("Script"))) {
 					bool update_script = false;
 					String old_class_name = fi->class_info.name;
-					fi->class_info = _get_global_script_class(fi->type, path);
+					fi->class_info = GlobalClassScanner::read_script_class(fi->type, path);
 					if (old_class_name != fi->class_info.name) {
 						update_script = true;
 					} else if (!fi->class_info.name.is_empty() && (!ScriptServer::is_global_class(fi->class_info.name) || ScriptServer::get_global_class_path(fi->class_info.name) != path)) {
@@ -1359,7 +1262,7 @@ void EditorFileSystem::_process_file_system(const ScannedDirectory *p_scan_dir, 
 					fi->type = "OtherFile";
 				}
 				fi->uid = ResourceLoader::get_resource_uid(path);
-				fi->class_info = _get_global_script_class(fi->type, path);
+				fi->class_info = GlobalClassScanner::read_script_class(fi->type, path);
 				fi->deps = _get_dependencies(path);
 				fi->modified_time = mt;
 				fi->import_modified_time = 0;
@@ -1490,7 +1393,7 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 
 					Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 					d->change_dir(dir_path);
-					int nb_files_dir = _scan_new_dir(&sd, d);
+					int nb_files_dir = GlobalClassScanner::scan_directory(&sd, d, _is_before_first_scan());
 					p_progress.hi += nb_files_dir;
 					diff_nb_files += nb_files_dir;
 					_process_file_system(&sd, efd, p_progress, nullptr);
@@ -1531,7 +1434,7 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 					if (fi->type == "" && other_file_extensions.has(ext)) {
 						fi->type = "OtherFile";
 					}
-					fi->class_info = _get_global_script_class(fi->type, path);
+					fi->class_info = GlobalClassScanner::read_script_class(fi->type, path);
 					fi->import_valid = (fi->type == "TextFile" || fi->type == "OtherFile") ? true : ResourceLoader::is_import_valid(path);
 					fi->import_group_file = ResourceLoader::get_import_group_file(path);
 
@@ -1671,19 +1574,6 @@ void EditorFileSystem::_thread_func_sources(void *_userdata) {
 		efs->_scan_fs_changes(efs->filesystem, sp);
 	}
 	efs->scanning_changes_done.set();
-}
-
-bool EditorFileSystem::_remove_invalid_global_class_names(const HashSet<String> &p_existing_class_names) {
-	LocalVector<StringName> global_classes;
-	bool must_save = false;
-	ScriptServer::get_global_class_list(global_classes);
-	for (const StringName &class_name : global_classes) {
-		if (!p_existing_class_names.has(class_name)) {
-			ScriptServer::remove_global_class(class_name);
-			must_save = true;
-		}
-	}
-	return must_save;
 }
 
 String EditorFileSystem::_get_file_by_class_name(EditorFileSystemDirectory *p_dir, const String &p_class_name, EditorFileSystemDirectory::FileInfo *&r_file_info) {
@@ -2092,17 +1982,6 @@ Vector<String> EditorFileSystem::_get_dependencies(const String &p_path) {
 	return ret;
 }
 
-EditorFileSystem::ScriptClassInfo EditorFileSystem::_get_global_script_class(const String &p_type, const String &p_path) const {
-	ScriptClassInfo info;
-	for (int i = 0; i < ScriptServer::get_language_count(); i++) {
-		if (ScriptServer::get_language(i)->handles_global_class_type(p_type)) {
-			info.name = ScriptServer::get_language(i)->get_global_class_name(p_path, &info.extends, &info.icon_path, &info.is_abstract, &info.is_tool);
-			break;
-		}
-	}
-	return info;
-}
-
 void EditorFileSystem::_update_file_icon_path(EditorFileSystemDirectory::FileInfo *file_info) {
 	String icon_path;
 	if (file_info->resource_script_class != StringName()) {
@@ -2480,7 +2359,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			fi->type = type;
 			fi->resource_script_class = script_class;
 			fi->uid = uid;
-			fi->class_info = _get_global_script_class(type, file);
+			fi->class_info = GlobalClassScanner::read_script_class(type, file);
 			fi->import_group_file = ResourceLoader::get_import_group_file(file);
 			fi->modified_time = FileAccess::get_modified_time(file);
 			fi->deps = _get_dependencies(file);
@@ -2562,26 +2441,14 @@ HashSet<String> EditorFileSystem::get_valid_extensions() const {
 }
 
 void EditorFileSystem::_register_global_class_script(const String &p_search_path, const String &p_target_path, const ScriptClassInfoUpdate &p_script_update) {
-	ScriptServer::remove_global_class_by_path(p_search_path); // First remove, just in case it changed
-
-	if (p_script_update.name.is_empty()) {
-		return;
+	if (GlobalClassScanner::register_class(p_search_path, p_target_path, p_script_update.type, p_script_update)) {
+		_set_script_class_icon(p_target_path, p_script_update);
 	}
+}
 
-	String lang;
-	for (int j = 0; j < ScriptServer::get_language_count(); j++) {
-		if (ScriptServer::get_language(j)->handles_global_class_type(p_script_update.type)) {
-			lang = ScriptServer::get_language(j)->get_name();
-			break;
-		}
-	}
-	if (lang.is_empty()) {
-		return; // No lang found that can handle this global class
-	}
-
-	ScriptServer::add_global_class(p_script_update.name, p_script_update.extends, lang, p_target_path, p_script_update.is_abstract, p_script_update.is_tool);
-	EditorNode::get_editor_data().script_class_set_icon_path(p_script_update.name, p_script_update.icon_path);
-	EditorNode::get_editor_data().script_class_set_name(p_target_path, p_script_update.name);
+void EditorFileSystem::_set_script_class_icon(const String &p_path, const ScriptClassInfo &p_info) {
+	EditorNode::get_editor_data().script_class_set_icon_path(p_info.name, p_info.icon_path);
+	EditorNode::get_editor_data().script_class_set_name(p_path, p_info.name);
 }
 
 void EditorFileSystem::register_global_class_script(const String &p_search_path, const String &p_target_path) {
@@ -3177,12 +3044,12 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 		if (err == OK && res.is_valid()) {
 			err = ResourceSaver::save(res, p_to, ResourceSaver::FLAG_COMPRESS);
 			if (err != OK) {
-				return err;
+				return get_shown_resource_error(err, p_to); // Only shown, by the FileSystem dock.
 			}
 		} else if (err != OK) {
 			// When loading files like text files the error is OK but the resource is still null.
 			// We can ignore such files.
-			return err;
+			return get_shown_load_error(err, p_from); // Only shown, too.
 		}
 	}
 	return OK;
@@ -3474,25 +3341,7 @@ Ref<Resource> EditorFileSystem::_load_resource_on_startup(ResourceFormatImporter
 }
 
 bool EditorFileSystem::_should_skip_directory(const String &p_path) {
-	String project_data_path = ProjectSettings::get_singleton()->get_project_data_path();
-	if (p_path == project_data_path || p_path.begins_with(project_data_path + "/")) {
-		return true;
-	}
-
-	if (FileAccess::exists(p_path.path_join("project.godot"))) {
-		// Skip if another project inside this.
-		if (EditorFileSystem::get_singleton() == nullptr || EditorFileSystem::get_singleton()->first_scan) {
-			WARN_PRINT_ONCE(vformat("Detected another project.godot at %s. The folder will be ignored.", p_path));
-		}
-		return true;
-	}
-
-	if (FileAccess::exists(p_path.path_join(".gdignore"))) {
-		// Skip if a `.gdignore` file is inside this.
-		return true;
-	}
-
-	return false;
+	return GlobalClassScanner::should_skip_directory(p_path, _is_before_first_scan());
 }
 
 bool EditorFileSystem::is_group_file(const String &p_path) const {

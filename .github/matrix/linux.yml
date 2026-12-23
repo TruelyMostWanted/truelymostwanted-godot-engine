@@ -1,7 +1,9 @@
 # Truely (#805): the build matrix of linux_builds.yml; the plan job of runner.yml reads it (truely/ci_matrix.py).
-# `pre-release: true` marks the jobs of the workflow_dispatch input `pre-release`.
+# `pre-release: true` marks the jobs of the workflow_dispatch input `pre-release`, `feature: true` those of `feature-tests`.
+# `development: false` leaves a job out of the development pipeline, `development: only` runs it nowhere else (#895).
 - name: Editor w/ Mono (target=editor)
   cache-name: linux-editor-mono
+  feature: true
   target: editor
   scons-flags: module_mono_enabled=yes compiledb=yes
   bin: ./bin/godot.linuxbsd.editor.x86_64.mono
@@ -13,6 +15,8 @@
   artifact: true
   # Validate godot-cpp compatibility on one arbitrary editor build.
   godot-cpp: true
+  # Truely (#895): the released godot-cpp compiles against our API dump and a probe extension runs.
+  godot-cpp-probe: true
   clangd-tidy: true
 
 - name: Editor with doubles and GCC sanitizers (target=editor, dev_build=yes, scu_build=yes, precision=double, use_asan=yes, use_ubsan=yes, linker=mold)
@@ -66,8 +70,11 @@
   bin: ./bin/godot.linuxbsd.editor.dev.x86_64.llvm.san
   free-space: true
 
+# Left out of the development pipeline: the .NET templates are built on Windows there, GCC with all modules is
+# "Template w/ GCC", Linux code without the editor is "Minimal template".
 - name: Template w/ Mono, release (target=template_release)
   cache-name: linux-template-mono
+  development: false
   target: template_release
   scons-flags: module_mono_enabled=yes
   bin: ./bin/godot.linuxbsd.template_release.x86_64.mono
@@ -75,6 +82,7 @@
 
 - name: Template w/ Mono, debug (target=template_debug)
   cache-name: linux-template-mono-debug
+  development: false
   target: template_debug
   scons-flags: module_mono_enabled=yes
   bin: ./bin/godot.linuxbsd.template_debug.x86_64.mono
@@ -83,6 +91,9 @@
 - name: Minimal template (target=template_release, everything disabled)
   cache-name: linux-template-minimal
   pre-release: true
+  feature: true
+  # The tests of a feature may be compiled out here.
+  tests-optional: true
   target: template_release
   scons-flags: >-
     modules_enabled_by_default=no
