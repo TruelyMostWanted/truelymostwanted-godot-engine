@@ -32,10 +32,48 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/file_access_pack.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
+
+// Returns false only if the GDScript file surely has no class name. That is much faster than the parser.
+// `true` can be a false alarm, for example for a comment. A file that cannot be read here is also left to the parser.
+static bool _may_have_class_name(const String &p_path) {
+	PackedData *packed_data = PackedData::get_singleton();
+	if (packed_data && !packed_data->is_disabled() && packed_data->has_path(p_path)) {
+		return true; // The file of the pack counts, not the one on the disk.
+	}
+
+	// The absolute path skips the check for upper and lower case of `res://` paths on Windows, which asks the disk once
+	// per folder. The path comes from the folder list, so its case is right.
+	Ref<FileAccess> file = FileAccess::open(ProjectSettings::get_singleton()->globalize_path(p_path), FileAccess::READ);
+	if (file.is_null()) {
+		return true;
+	}
+	const Vector<uint8_t> source = file->get_buffer(file->get_length());
+
+	// Search the rare `_`, then compare the word around it.
+	constexpr char KEYWORD[] = "class_name";
+	constexpr int64_t KEYWORD_LENGTH = sizeof(KEYWORD) - 1;
+	constexpr int64_t UNDERSCORE = 5;
+	const uint8_t *data = source.ptr();
+	const int64_t last = source.size() - KEYWORD_LENGTH; // Last place where the word fits.
+	int64_t from = 0;
+	while (from <= last) {
+		const uint8_t *found = (const uint8_t *)memchr(data + from + UNDERSCORE, '_', last - from + 1);
+		if (!found) {
+			return false;
+		}
+		const int64_t start = found - data - UNDERSCORE;
+		if (memcmp(data + start, KEYWORD, KEYWORD_LENGTH) == 0) {
+			return true;
+		}
+		from = start + 1;
+	}
+	return false;
+}
 
 GlobalClassScanner::ScannedDirectory::~ScannedDirectory() {
 	for (ScannedDirectory *dir : subdirs) {
@@ -195,7 +233,10 @@ int GlobalClassScanner::register_classes(const ScannedDirectory *p_dir, HashSet<
 		}
 
 		script_count++;
-		const ScriptClassInfo info = read_script_class(type, path);
+		ScriptClassInfo info;
+		if (type != "GDScript" || _may_have_class_name(path)) {
+			info = read_script_class(type, path);
+		}
 		if (register_class(path, path, type, info)) {
 			r_found.push_back({ path, info });
 		}
