@@ -110,15 +110,17 @@ String ScreenshotServer::make_unique_path(const String &p_path) {
 }
 
 String ScreenshotServer::make_screenshot_path() const {
+	return make_file_path(GLOBAL_GET(SETTING_FILE_NAME), String(GLOBAL_GET(SETTING_FORMAT)).to_lower());
+}
+
+String ScreenshotServer::make_file_path(const String &p_pattern, const String &p_extension) {
 	const String folder = String(GLOBAL_GET(SETTING_FOLDER)).strip_edges();
-	const String pattern = GLOBAL_GET(SETTING_FILE_NAME);
-	const String format = String(GLOBAL_GET(SETTING_FORMAT)).to_lower();
 	Time *time = Time::get_singleton();
 	const double unix_time = time->get_unix_time_from_system();
 	const int millisecond = int(Math::fmod(unix_time, 1.0) * 1000.0);
 	const String project = GLOBAL_GET("application/config/name");
-	const String name = format_file_name(pattern, time->get_datetime_dict_from_system(), millisecond, int64_t(unix_time), project);
-	return make_unique_path(folder.path_join(name + "." + format));
+	const String name = format_file_name(p_pattern, time->get_datetime_dict_from_system(), millisecond, int64_t(unix_time), project);
+	return make_unique_path(folder.path_join(name + "." + p_extension));
 }
 
 String ScreenshotServer::save_screenshot(const Ref<Image> &p_image, const String &p_path) {

@@ -144,6 +144,7 @@
 #include "scene/main/application_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/clip_recorder_server.h"
 #include "scene/main/clock_alarm.h"
 #include "scene/main/clock_cycle.h"
 #include "scene/main/clock_schedule.h"
@@ -467,6 +468,7 @@
 
 static AudioMixerServer *audio_mixer_server = nullptr;
 static ScreenshotServer *screenshot_server = nullptr;
+static ClipRecorderServer *clip_recorder_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
@@ -1617,6 +1619,10 @@ void unregister_scene_types() {
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
 
+	if (clip_recorder_server) {
+		memdelete(clip_recorder_server);
+		clip_recorder_server = nullptr;
+	}
 	if (screenshot_server) {
 		memdelete(screenshot_server);
 		screenshot_server = nullptr;
@@ -1767,6 +1773,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ScreenshotServer);
 	screenshot_server = memnew(ScreenshotServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotServer", ScreenshotServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ClipRecorderServer);
+	clip_recorder_server = memnew(ClipRecorderServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ClipRecorderServer", ClipRecorderServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(ViewportServer);
 	viewport_server = memnew(ViewportServer);
