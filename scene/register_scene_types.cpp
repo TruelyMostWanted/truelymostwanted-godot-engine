@@ -231,6 +231,7 @@
 #include "scene/resources/paint_brush.h"
 #include "scene/resources/paint_layer.h"
 #include "scene/resources/paint_picture.h"
+#include "scene/resources/paint_step.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
@@ -1192,6 +1193,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(PaintBrush);
 	GDREGISTER_CLASS(PaintLayer);
 	GDREGISTER_CLASS(PaintPicture);
+	GDREGISTER_CLASS(PaintStep);
 	GDREGISTER_VIRTUAL_CLASS(TextureLayered);
 	GDREGISTER_ABSTRACT_CLASS(ImageTextureLayered);
 	GDREGISTER_VIRTUAL_CLASS(Texture3D);

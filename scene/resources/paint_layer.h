@@ -38,6 +38,7 @@ class PaintBrush;
 // The pixels of one layer. It does not know its picture or the other layers.
 class PaintLayer : public Resource {
 	GDCLASS(PaintLayer, Resource);
+	friend class PaintStep; // Puts single blocks of pixels back.
 
 	Ref<Image> image; // Null or RGBA8 without mipmaps. Never handed out, only copies.
 	float opacity = 1.0f;
