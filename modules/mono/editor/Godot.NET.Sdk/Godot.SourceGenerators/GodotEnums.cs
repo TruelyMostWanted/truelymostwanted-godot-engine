@@ -92,7 +92,8 @@ namespace Godot.SourceGenerators
         LayersAvoidance = 37,
         DictionaryType = 38,
         ToolButton = 39,
-        Max = 40
+        LayersNodeTags = 46,
+        Max = 47
     }
 
     [Flags]

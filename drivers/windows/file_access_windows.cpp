@@ -44,14 +44,45 @@
 #include <tchar.h>
 
 #include <cerrno>
+#include <cstdlib>
 #include <cwchar>
 
 #ifdef _MSC_VER
 #define S_ISREG(m) ((m) & _S_IFREG)
 #endif
 
+static void clear_system_error() {
+	errno = 0;
+	_doserrno = 0;
+}
+
+// Whether the last write, flush or seek failed because the disk or the quota is full. Call clear_system_error() before
+// it, the error of the file stays set after the first failure.
+static bool is_disk_full(FILE *p_file) {
+	const int c_error = errno;
+	const unsigned long system_error = _doserrno; // Not every full disk becomes `ENOSPC`.
+	return is_specific_errors_enabled() && ferror(p_file) && (c_error == ENOSPC || system_error == ERROR_DISK_FULL || system_error == ERROR_HANDLE_DISK_FULL || system_error == ERROR_DISK_QUOTA_EXCEEDED);
+}
+
+Error FileAccessWindows::get_open_failure(unsigned long p_system_error, Error p_before) {
+	switch (p_system_error) {
+		case ERROR_ACCESS_DENIED:
+			return pick_specific_error(ERR_FILE_NO_PERMISSION, p_before);
+		case ERROR_SHARING_VIOLATION:
+		case ERROR_LOCK_VIOLATION:
+			return pick_specific_error(ERR_FILE_ALREADY_IN_USE, p_before);
+		default:
+			return p_before;
+	}
+}
+
 void FileAccessWindows::check_errors(bool p_write) const {
 	ERR_FAIL_NULL(f);
+
+	if (is_disk_full(f) || (last_error == ERR_FILE_DISK_FULL && ferror(f))) {
+		last_error = ERR_FILE_DISK_FULL;
+		return;
+	}
 
 	last_error = OK;
 	if (ferror(f)) {
@@ -127,11 +158,11 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 		return ERR_INVALID_PARAMETER;
 	}
 
-	if (path.ends_with(":\\") || path.ends_with(":")) {
-		return ERR_FILE_CANT_OPEN;
-	}
 	DWORD file_attr = GetFileAttributesW((LPCWSTR)(path.utf16().get_data()));
 	if (file_attr != INVALID_FILE_ATTRIBUTES && (file_attr & FILE_ATTRIBUTE_DIRECTORY)) {
+		return pick_specific_error(ERR_FILE_IS_DIRECTORY, ERR_FILE_CANT_OPEN);
+	}
+	if (path.ends_with(":\\") || path.ends_with(":")) {
 		return ERR_FILE_CANT_OPEN;
 	}
 
@@ -202,20 +233,26 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 		uint64_t id = OS::get_singleton()->get_ticks_usec();
 		while (true) {
 			tmpfile = path + itos(id++) + ".tmp";
-			HANDLE handle = CreateFileW((LPCWSTR)tmpfile.utf16().get_data(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+			const Char16String tmpfile_utf16 = tmpfile.utf16();
+			HANDLE handle = CreateFileW((LPCWSTR)tmpfile_utf16.get_data(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (handle != INVALID_HANDLE_VALUE) {
 				CloseHandle(handle);
 				break;
 			}
-			if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_SHARING_VIOLATION) {
-				last_error = ERR_FILE_CANT_WRITE;
-				return FAILED;
+			const DWORD create_error = GetLastError();
+			if (create_error != ERROR_FILE_EXISTS && create_error != ERROR_SHARING_VIOLATION) {
+				last_error = get_open_failure(create_error, ERR_FILE_CANT_WRITE);
+				return get_open_failure(create_error, FAILED);
 			}
 		}
 		path = tmpfile;
 	}
 
-	f = _wfsopen((LPCWSTR)(path.utf16().get_data()), mode_string, is_backup_save_enabled() ? ((p_mode_flags == READ) ? _SH_DENYWR : _SH_DENYRW) : _SH_DENYNO);
+	const Char16String path_utf16 = path.utf16();
+	clear_system_error();
+	f = _wfsopen((LPCWSTR)(path_utf16.get_data()), mode_string, is_backup_save_enabled() ? ((p_mode_flags == READ) ? _SH_DENYWR : _SH_DENYRW) : _SH_DENYNO);
+
+	const unsigned long open_error = _doserrno; // `errno` is the same for "in use" and "no permission".
 
 	if (f == nullptr) {
 		switch (errno) {
@@ -223,7 +260,7 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 				last_error = ERR_FILE_NOT_FOUND;
 			} break;
 			default: {
-				last_error = ERR_FILE_CANT_OPEN;
+				last_error = get_open_failure(open_error, ERR_FILE_CANT_OPEN);
 			} break;
 		}
 		return last_error;
@@ -293,7 +330,8 @@ bool FileAccessWindows::is_open() const {
 void FileAccessWindows::seek(uint64_t p_position) {
 	ERR_FAIL_NULL(f);
 
-	if (_fseeki64(f, p_position, SEEK_SET)) {
+	clear_system_error();
+	if (_fseeki64(f, p_position, SEEK_SET) || is_disk_full(f)) { // Writes the buffer, too, and hides if that failed.
 		check_errors();
 	}
 	prev_op = 0;
@@ -302,7 +340,8 @@ void FileAccessWindows::seek(uint64_t p_position) {
 void FileAccessWindows::seek_end(int64_t p_position) {
 	ERR_FAIL_NULL(f);
 
-	if (_fseeki64(f, p_position, SEEK_END)) {
+	clear_system_error();
+	if (_fseeki64(f, p_position, SEEK_END) || is_disk_full(f)) { // Writes the buffer, too, and hides if that failed.
 		check_errors();
 	}
 	prev_op = 0;
@@ -311,6 +350,7 @@ void FileAccessWindows::seek_end(int64_t p_position) {
 uint64_t FileAccessWindows::get_position() const {
 	ERR_FAIL_NULL_V_MSG(f, 0, "File must be opened before use.");
 
+	clear_system_error();
 	int64_t aux_position = _ftelli64(f);
 	if (aux_position < 0) {
 		check_errors();
@@ -322,7 +362,11 @@ uint64_t FileAccessWindows::get_length() const {
 	ERR_FAIL_NULL_V(f, 0);
 
 	uint64_t pos = get_position();
-	_fseeki64(f, 0, SEEK_END);
+	clear_system_error();
+	_fseeki64(f, 0, SEEK_END); // Writes the buffer, too.
+	if (is_disk_full(f)) {
+		last_error = ERR_FILE_DISK_FULL;
+	}
 	uint64_t size = get_position();
 	_fseeki64(f, pos, SEEK_SET);
 
@@ -339,11 +383,16 @@ uint64_t FileAccessWindows::get_buffer(uint8_t *p_dst, uint64_t p_length) const 
 
 	if (flags == READ_WRITE || flags == WRITE_READ) {
 		if (prev_op == WRITE) {
+			clear_system_error();
 			fflush(f);
+			if (is_disk_full(f)) {
+				last_error = ERR_FILE_DISK_FULL; // Kept by check_errors().
+			}
 		}
 		prev_op = READ;
 	}
 
+	clear_system_error();
 	uint64_t read = fread(p_dst, 1, p_length, f);
 	check_errors();
 
@@ -375,7 +424,10 @@ Error FileAccessWindows::resize(int64_t p_length) {
 void FileAccessWindows::flush() {
 	ERR_FAIL_NULL(f);
 
-	fflush(f);
+	clear_system_error();
+	if (fflush(f) != 0 && ferror(f) && is_specific_errors_enabled()) {
+		check_errors(true);
+	}
 	if (prev_op == WRITE) {
 		prev_op = 0;
 	}
@@ -394,6 +446,7 @@ bool FileAccessWindows::store_buffer(const uint8_t *p_src, uint64_t p_length) {
 		prev_op = WRITE;
 	}
 
+	clear_system_error();
 	bool res = fwrite(p_src, 1, p_length, f) == (size_t)p_length;
 	check_errors(true);
 	return res;

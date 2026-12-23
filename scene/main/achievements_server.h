@@ -145,6 +145,7 @@ public:
 	// Engine hooks, not bound; called next to the StatisticsServer hooks, they do nothing without `analytics/achievements/enabled`. start(): Main::start() of a game.
 	void start();
 	void process();
+	// SceneTree on focus loss and in the background, after the signals of ApplicationServer.
 	void save_on_suspend();
 	void finish();
 

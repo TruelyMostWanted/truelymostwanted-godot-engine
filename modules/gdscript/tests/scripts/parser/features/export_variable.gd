@@ -16,6 +16,7 @@ enum CustomEnum {A, B, C}
 @export var test_color: Color
 @export_color_no_alpha var test_color_no_alpha: Color
 @export_node_path("Sprite2D", "Sprite3D", "Control", "Node") var test_node_path := ^"hello"
+@export_flags_node_tags var test_flags_node_tags: int = 6
 
 # Enums.
 @export var test_side_weak = SIDE_LEFT

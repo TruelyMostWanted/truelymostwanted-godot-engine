@@ -12,8 +12,8 @@ upstream/master
       ├─► 195-feature-opus-audio, …        carried Godot PRs (upstream-prs.tsv), merge-chain.ps1
       ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
       └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
-                      ├─► <nn>-feature-…   feature branches (are kept)
-                      │    └─► <nn>-code-…  task branches (squash into the feature branch, are kept)
+                      ├─► <nn>-feature-…   feature branches (merge commit, are kept)
+                      │    └─► <nn>-code-…  task branches (squash into the feature branch, then deleted)
                       └──(fast-forward, release.ps1)──► truely-godot-engine-releases
                                                          approved states: CI → builds → release
 ```
@@ -98,7 +98,7 @@ Open Godot PRs that our engine contains before Godot merges them are listed in [
 
 Development and publishing are separate:
 
-- `truely-godot-engine` is the development state: merges, checked locally, **no** CI and **no** releases.
+- `truely-godot-engine` is the development state: merges, checked locally with the Windows .NET build, then with the development pipeline. **No** releases.
 - `truely-godot-engine-releases` holds only approved states.
 
 ```powershell
@@ -106,21 +106,37 @@ Development and publishing are separate:
 ./truely/release.ps1 -Commit 3acb141  # release a specific commit that was tested green
 ```
 
+### Development pipeline
+
+```powershell
+python truely/dev-pipeline.py --dry-run                      # name of the next run, starts nothing
+python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, download (folder outside of every repository)
+```
+
+- One run of `runner.yml` per batch of merged features, with the input `development` (#895). It never starts a release and makes no tag.
+- **Name:** `Truely0.4.0-Dev1 (#123 #193)`. The artifacts and the folder of the download start with `Truely0.4.0-Dev1`.
+- **To download, kept for 5 days:** editor with .NET for Windows, Linux and macOS, .NET templates for Windows (debug and release), Web template with and without threads. The Android and iOS builds are on the page of the run.
+- **Without a runner:** GitHub cancels a macOS or iOS job that waits 15 minutes. The script says `NOT TESTED`, the run can still be green, and the next run tries it again.
+- **Not in it:** the standard Windows editor and template (the .NET ones build the same files and more), clang-cl, the Linux .NET templates. The full CI before a release builds them.
+- **C# projects** need the packages of the downloaded editor: `GodotSharp/Tools/nupkgs` next to the editor is the NuGet source.
+- Linux and macOS: run `chmod +x` on the editor after the download, artifacts lose that bit.
+
 ### How a release happens
 
 - The script moves the release branch to the commit by fast-forward.
 - The push starts the full CI on `truely-godot-engine-releases`.
 - Stages of that run (`runner.yml`, #805): *Static checks* (prek hooks, gitleaks over the pushed commits) -> *Syntax check* (four parallel jobs, 1-3 min: the changed C++ files with `-fsyntax-only` and the CI flags, GCC and Clang, editor and Linux minimal template; `truely/ci_syntax_check.py`) -> the 20 builds. A build error that GCC or Clang finds in a changed file stops the run after minutes, not after 20-40 minutes.
-- Pre-release run: *Actions -> GHA -> Run workflow* with `pre-release` (or `gh workflow run runner.yml --ref <branch> -f pre-release=true`, also on a feature or batch branch). It runs the stages above and only these builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. Its name is *GHA (pre-release subset)*, so `truely_release.yml` never releases after it. The jobs come from `.github/matrix/*.yml` (`pre-release: true`).
+- Pre-release subset: *Actions -> GHA -> Run workflow* with `pre-release` (or `gh workflow run runner.yml --ref <branch> -f pre-release=true`, also on a feature or batch branch). It runs the stages above and only these builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. Its name is `Truely<version>-PreRelease (...)`. `truely_release.yml` releases only after a run named `Truely<version>-FullCI (...)`. The jobs come from `.github/matrix/*.yml` (`pre-release: true`).
 - When the CI is green, the workflow [`truely_release.yml`](../.github/workflows/truely_release.yml) (`workflow_run`) starts and builds exactly this commit (`head_sha`).
 - It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-<truely>-*`, older `truely-v*` and `truely-godot*`). `doc/classes/` counts.
 - By hand: *Actions → 📦 Truely Release → Run workflow* (option `draft` for a draft). This always releases.
+- A commit from before #2680 runs as `🔗 GHA` and releases nothing: start *Truely Release* by hand.
 
 ### Release notes
 
 [`release-notes.sh`](../.github/truely/release-notes.sh) writes them from the Git history.
 
-- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without merge and `[skip ci]` commits.
+- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without `[skip ci]` commits. Merge commits count only for features: a subject that ends with `(#N)` and does not start with "Merge", or the default merge subject of a `<N>-feature-<name>` branch. Syncs with Godot and branch updates stay out.
 - **Issue lookup:** the issue number `(#N)` at the end of the subject line is looked up with `gh`.
 - **Grouping:** by topic, in the order of Godot's interactive changelog (2D, 3D, Animation, Audio, ..., Core, Editor, ..., XR). Inside a topic the order is Feature, Enhancement, Bugfix (from the labels `type: feature`, `type: refactoring`, `type: bug`).
 - **Topic of an issue:** its row in [`changelog-categories.tsv`](../.github/truely/changelog-categories.tsv) (an issue number overrides), else the first label row it matches, else "Core". The category `-` leaves an issue out. `type: task` and `type: concept` appear only with an override there; `type: review` and `type: playtest` never appear.
@@ -147,7 +163,7 @@ Development and publishing are separate:
 
 ### Truely version
 
-- **File:** [`version.txt`](version.txt), SemVer `MAJOR.MINOR.PATCH`, start `0.1.0`.
+- **File:** [`version.txt`](version.txt), SemVer `MAJOR.MINOR.PATCH`, start `0.1.0`. Raise it with `python truely/pipeline_lint.py --set-version <x.y.z>`, which also writes the names of the CI runs.
 - **MINOR** for new features. **PATCH** only for bug fixes. **MAJOR** when the Godot base moves to a new major/minor (4.8 → 4.9) or for incompatible API changes.
 - **Raised once per release,** when the first change after a release is merged (rule in `FEATURE-WORKFLOW.md`, 2.5). If the tag already exists on another commit, `release.ps1` and the workflow stop with "Raise truely/version.txt".
 - **In the build:** it reads the file into `core/truely_version.gen.h` (`core/truely_version_builders.py`).

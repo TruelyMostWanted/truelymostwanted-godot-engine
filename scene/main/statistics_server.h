@@ -43,7 +43,7 @@ class PCKMountResult;
 // Holds the values of the statistics of the loaded `Statistics` resources (#651, #659), clamps and converts them, and
 // saves them per player as a ConfigFile (section `statistics`, file `analytics/statistics/values`). With `analytics/statistics/enabled` a game
 // loads the file and `analytics/statistics/definitions` in Main::start() before its autoloads, loads `statistics.json` of mounted
-// packs with `analytics/statistics/auto_load_packs`, saves on quit, on focus loss and pause, and every `auto_save_interval` with
+// packs with `analytics/statistics/auto_load_packs`, saves on quit, on focus loss and in the background, and every `auto_save_interval` with
 // AUTO_SAVE_INTERVAL; the editor never saves on its own. The calls from code work without `enabled`. Main thread only.
 class StatisticsServer : public Object {
 	GDCLASS(StatisticsServer, Object);
@@ -146,7 +146,7 @@ public:
 	void start();
 	// Main::iteration(): saves when AUTO_SAVE_INTERVAL is due.
 	void process();
-	// SceneTree on focus loss and pause (the web has no visibilitychange hook): saves unless AUTO_SAVE_NEVER.
+	// SceneTree on focus loss and in the background, after the signals of ApplicationServer: saves unless AUTO_SAVE_NEVER.
 	void save_on_suspend();
 	// AchievementsServer after an unlock: saves a dirty file with AUTO_SAVE_ON_UNLOCK.
 	void save_on_unlock();

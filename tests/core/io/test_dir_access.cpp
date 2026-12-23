@@ -39,6 +39,13 @@ TEST_FORCE_LINK(test_dir_access)
 
 namespace TestDirAccess {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 static void write_file(const String &p_path) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
 	REQUIRE(f.is_valid());
@@ -170,6 +177,67 @@ TEST_CASE("[DirAccess] File paths, directory paths and extensions") {
 	}
 
 	remove_test_tree(root);
+}
+
+TEST_CASE("[DirAccess] remove() names the cause") {
+	const String folder = TestUtils::get_temp_path("dir_access_remove");
+	const String file = folder.path_join("file.txt");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(folder) == OK);
+	write_file(file);
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK(DirAccess::remove_absolute(folder) == ERR_DIRECTORY_NOT_EMPTY);
+		CHECK(DirAccess::remove_absolute(folder.path_join("missing")) == ERR_FILE_NOT_FOUND);
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK(DirAccess::remove_absolute(folder) == FAILED);
+		CHECK(DirAccess::remove_absolute(folder.path_join("missing")) == FAILED);
+	}
+
+#ifdef WINDOWS_ENABLED
+	// Unix asks for the permission of the folder, not of the file.
+	REQUIRE(FileAccess::set_read_only_attribute(file, true) == OK);
+	{
+		SpecificErrors specific_errors(true);
+		CHECK(DirAccess::remove_absolute(file) == ERR_FILE_NO_PERMISSION);
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK(DirAccess::remove_absolute(file) == FAILED);
+	}
+	REQUIRE(FileAccess::set_read_only_attribute(file, false) == OK);
+#endif
+
+	SpecificErrors specific_errors(true);
+	CHECK(DirAccess::remove_absolute(file) == OK);
+	CHECK(DirAccess::remove_absolute(folder) == OK);
+}
+
+TEST_CASE("[DirAccess] copy() of a good file is no error") {
+	const String source = TestUtils::get_temp_path("dir_access_copy_source.bin");
+	const String target = TestUtils::get_temp_path("dir_access_copy_target.bin");
+	// Empty, small, and more than the 64 KB of one step.
+	for (const int size : { 0, 1, 70000 }) {
+		INFO(size);
+		Vector<uint8_t> data;
+		data.resize_initialized(size);
+		data.fill(7);
+		{
+			Ref<FileAccess> file = FileAccess::open(source, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_buffer(data);
+		}
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			CHECK(DirAccess::copy_absolute(source, target) == OK);
+			CHECK(FileAccess::exists(target));
+			CHECK(FileAccess::get_file_as_bytes(target) == data);
+			DirAccess::remove_absolute(target);
+		}
+	}
+	DirAccess::remove_absolute(source);
 }
 
 } // namespace TestDirAccess

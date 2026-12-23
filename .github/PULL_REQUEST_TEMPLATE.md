@@ -1,14 +1,15 @@
 <!--
 Title: what the PR does, issue number at the end, e.g. `Subtitles dock: timing tools (#443)`.
-Base branch: the project's working branch (project.md BASE_BRANCH), never `master` / upstream.
-Layout like godot#99404. Short: bullets, no filler. Agent-made PRs end with the attribution lines at the bottom.
+Base branch: a task goes into its feature branch (squash), a feature into the default branch (merge commit).
+Short: bullets, no filler. Agent-made PRs end with the attribution lines at the bottom.
 -->
 
 <!-- One or two sentences: what this PR adds or changes, and why. -->
 
+<!-- Always name the issue. PR of a task: "Task #N of #F" instead of Closes. -->
 Closes #
 
-<!-- Main screenshot of the result (playtest or wiki), full URL. Skip for non-visual changes. -->
+<!-- Main screenshot of the result, full URL. Skip for non-visual changes. -->
 
 ## Changes
 
@@ -18,19 +19,21 @@ Closes #
 
 ## API
 
-<!-- New and changed classes, methods, properties, signals, settings. Short snippet (GDScript; C# if it differs). -->
+<!-- New and changed classes, methods, properties, signals, settings. Short snippet (GDScript; C# if it differs). Remove the section if there are none. -->
 
 ## Tests
 
+<!-- PR of a task: "Not compiled, not run." and one plain bullet per thing the common build must prove (compile, unit tests by name, checks, pictures). A box only for what is proven now, ticked. -->
+
 - Unit tests:
-- Test project: `res://<guide>/` Example and Test (GDScript and C#)
-- Playtest: scenario `pt_<nr>`, no ERROR/WARNING lines from the feature
+- Test project: Example and Test (GDScript and C#)
+- Playtest: no ERROR/WARNING lines from the feature
 
 ## Measurements
 
-<!-- Machine + build type in one line. Same actions before and after. Remove the section if nothing was measured. -->
+<!-- Machine + build type in one line. Same actions for every row. Remove the section if nothing was measured. -->
 
-| Action | Before | After |
+| What | Expected | Measured |
 |---|---|---|
 
 ## Not in this PR

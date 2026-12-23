@@ -344,7 +344,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	uint32_t value = 0;
+	uint64_t value = 0;
 	int layer_group_size = 0;
 	uint32_t layer_count = 0;
 	Vector<String> names;
@@ -354,7 +354,7 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	void gui_input(const Ref<InputEvent> &p_ev) override;
-	void set_flag(uint32_t p_flag);
+	void set_flag(uint64_t p_flag);
 	EditorPropertyLayersGrid();
 };
 
@@ -370,11 +370,12 @@ public:
 		LAYER_RENDER_3D,
 		LAYER_NAVIGATION_3D,
 		LAYER_AVOIDANCE,
+		LAYER_NODE_TAGS,
 	};
 
 private:
 	EditorPropertyLayersGrid *grid = nullptr;
-	void _grid_changed(uint32_t p_grid);
+	void _grid_changed(uint64_t p_grid);
 	String basename;
 	LayerType layer_type;
 	PopupMenu *layers = nullptr;

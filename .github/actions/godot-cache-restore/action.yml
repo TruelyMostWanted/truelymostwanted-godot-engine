@@ -17,11 +17,9 @@ runs:
       with:
         path: ${{ inputs.scons-cache }}
         key: ${{ inputs.cache-name }}|${{ github.event.repository.default_branch }}|${{ github.sha }}
-        # Truely (#805): full CI runs on the release branch only, so the default branch never saves a cache;
-        # the release branch's cache is the newest one for every other ref (feature branch, dispatch).
-        restore-keys: |
-          ${{ inputs.cache-name }}|${{ github.event.repository.default_branch }}
-          ${{ inputs.cache-name }}|truely-godot-engine-releases
+        # Truely (#895): GitHub restores only caches of the own branch and of the default branch. The development
+        # pipeline on truely-godot-engine fills the default branch, so the release branch and every other branch hit it.
+        restore-keys: ${{ inputs.cache-name }}|${{ github.event.repository.default_branch }}
 
     - name: Log default cache files
       if: steps.cache-ping.outputs.cache-matched-key && github.ref_name != github.event.repository.default_branch

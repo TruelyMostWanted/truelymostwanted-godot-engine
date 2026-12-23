@@ -39,9 +39,11 @@ TEST_FORCE_LINK(test_statistics_server)
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
 #include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
 #include "core/os/time.h"
 #include "scene/gui/statistic_label.h"
 #include "scene/gui/statistics_view.h"
+#include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
@@ -658,6 +660,179 @@ TEST_CASE("[StatisticsServer] start() and the auto saves need analytics/statisti
 	CHECK(int64_t(file->get_value("statistics", "kills")) == 8);
 
 	ProjectSettings::get_singleton()->set_setting(StatisticsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
+static void add_kills(int p_amount) {
+	StatisticsServer::get_singleton()->add_value("kills", p_amount);
+}
+
+// Changes the value inside the signal and once more in a deferred call of it.
+static void add_kills_on_leaving() {
+	StatisticsServer::get_singleton()->add_value("kills", 1);
+	callable_mp_static(&add_kills).call_deferred(10);
+}
+
+static void send_notification(int p_notification) {
+	SceneTree::get_singleton()->notification(p_notification);
+}
+
+// -1: there is no file.
+static int64_t get_saved_kills(const String &p_path) {
+	Ref<ConfigFile> file;
+	file.instantiate();
+	return FileAccess::exists(p_path) && file->load(p_path) == OK ? int64_t(file->get_value("statistics", "kills", 0)) : -1;
+}
+
+TEST_CASE("[SceneTree][StatisticsServer] Saves after the signals of ApplicationServer") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	ApplicationServer *application = ApplicationServer::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_background.cfg");
+	DirAccess::remove_absolute(path);
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, true);
+	server->start();
+	SceneTree::get_singleton()->get_root()->set_mode(Window::MODE_WINDOWED);
+	application->start();
+	MessageQueue::get_singleton()->flush(); // No save of an earlier test case may be waiting.
+	const Callable on_leaving = callable_mp_static(&add_kills_on_leaving);
+
+	SUBCASE("A value changed in the signal and in its deferred call") {
+		application->connect("background_entered", on_leaving);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(get_saved_kills(path) == 11);
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	SUBCASE("The same while the deferred calls are running already") {
+		application->connect("background_entered", on_leaving);
+		callable_mp_static(&send_notification).call_deferred(int(MainLoop::NOTIFICATION_APPLICATION_PAUSED));
+		MessageQueue::get_singleton()->flush();
+		CHECK(get_saved_kills(path) == 11);
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	SUBCASE("The same when only the focus is lost") {
+		application->connect("focus_exited", on_leaving);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(get_saved_kills(path) == -1); // The game runs on, so it saves behind the deferred calls.
+		MessageQueue::get_singleton()->flush();
+		CHECK(get_saved_kills(path) == 11);
+		application->disconnect("focus_exited", on_leaving);
+	}
+
+	SUBCASE("All windows are minimized") {
+		application->connect("background_entered", on_leaving);
+		application->set_windows_visible(false);
+		CHECK(get_saved_kills(path) == -1);
+		MessageQueue::get_singleton()->flush();
+		CHECK(get_saved_kills(path) == 11);
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	SUBCASE("The platform ends picture-in-picture while paused, without a notification") {
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		server->add_value("kills", 1);
+		CHECK(get_saved_kills(path) == -1);
+		application->set_picture_in_picture(false);
+		CHECK(get_saved_kills(path) == 1);
+	}
+
+	SUBCASE("Both leaving signals together save once") {
+		application->connect("focus_exited", on_leaving);
+		application->connect("background_entered", on_leaving);
+		SIGNAL_WATCH(server, "saved");
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		Array one_save;
+		one_save.push_back(Array());
+		SIGNAL_CHECK("saved", one_save);
+		SIGNAL_UNWATCH(server, "saved");
+		CHECK(get_saved_kills(path) == 22);
+		application->disconnect("focus_exited", on_leaving);
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	SUBCASE("A report without a signal") {
+		server->add_value("kills", 1);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK_FALSE(application->is_application_in_background());
+		CHECK(get_saved_kills(path) == 1);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		server->add_value("kills", 1);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+		CHECK(get_saved_kills(path) == 2);
+	}
+
+	SUBCASE("Unchanged values write no file") {
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(get_saved_kills(path) == -1);
+	}
+
+	SUBCASE("Never stays never") {
+		settings->set_setting(StatisticsServer::SETTING_AUTO_SAVE, StatisticsServer::AUTO_SAVE_NEVER);
+		application->connect("background_entered", on_leaving);
+		send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(server->is_dirty());
+		CHECK(get_saved_kills(path) == -1);
+		application->disconnect("background_entered", on_leaving);
+		settings->set_setting(StatisticsServer::SETTING_AUTO_SAVE, StatisticsServer::AUTO_SAVE_ON_UNLOCK);
+	}
+
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	application->start();
+	server->finish();
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
+// iOS runs on after quit() and never reaches finish(), so these two notifications have to save.
+TEST_CASE("[SceneTree][StatisticsServer] Paused and focus lost after quit() still save") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	ApplicationServer *application = ApplicationServer::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_after_quit.cfg");
+	DirAccess::remove_absolute(path);
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, true);
+	server->start();
+	SceneTree::get_singleton()->get_root()->set_mode(Window::MODE_WINDOWED);
+	application->start();
+	SIGNAL_WATCH(application, "focus_exited");
+	SIGNAL_WATCH(application, "background_entered");
+	SceneTree::get_singleton()->quit();
+
+	server->add_value("kills", 1);
+	callable_mp_static(&add_kills).call_deferred(10);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+	CHECK(get_saved_kills(path) == 1); // The deferred call did not run early.
+	server->add_value("kills", 1);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+	CHECK(get_saved_kills(path) == 2);
+
+	SIGNAL_CHECK_FALSE("focus_exited");
+	SIGNAL_CHECK_FALSE("background_entered");
+	CHECK_FALSE(application->is_application_in_background());
+
+	SIGNAL_UNWATCH(application, "focus_exited");
+	SIGNAL_UNWATCH(application, "background_entered");
+	MessageQueue::get_singleton()->flush();
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	send_notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	application->start();
+	server->finish();
+	settings->set_setting(StatisticsServer::SETTING_ENABLED, false);
 	server->set_save_path(String());
 	DirAccess::remove_absolute(path);
 	clear_server();

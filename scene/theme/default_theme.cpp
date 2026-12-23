@@ -271,6 +271,11 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("h_separation", "MenuButton", Math::round(4 * scale));
 	theme->set_constant("outline_size", "MenuButton", 0);
 
+	// AudioBusMuteButton: the rest comes from Button.
+
+	theme->set_icon("muted", "AudioBusMuteButton", icons["mute_button_muted"]);
+	theme->set_icon("unmuted", "AudioBusMuteButton", icons["mute_button_unmuted"]);
+
 	// CheckBox
 
 	Ref<StyleBox> cbx_empty = memnew(StyleBoxEmpty);
