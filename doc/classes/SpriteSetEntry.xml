@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="SpriteSetEntry" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		One thing that a [code]SpriteLayer[/code] can draw, for example a tree.
+		One thing that a [SpriteLayer] can draw, for example a tree.
 	</brief_description>
 	<description>
 		Give it an image in [member texture], or animations in [member sprite_frames]. An image can be a whole file or an [AtlasTexture] that shows a part of a sheet.
