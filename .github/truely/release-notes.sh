@@ -14,7 +14,9 @@
 #
 # Changes: the first-parent commits since the previous release tag, truely-<truely>-*, truely-v* or the older
 # truely-godot* (without one: the last
-# 50), merge commits and "[skip ci]" commits left out. The issue number "(#N)" at the end of each
+# 50), "[skip ci]" commits left out. Of the merge commits only feature merges count: a subject that
+# ends with "(#N)" and does not start with "Merge ", or the default merge subject of a
+# "<N>-feature-<name>" branch of this repository. The issue number "(#N)" at the end of each
 # subject is looked up with gh and grouped by category (Godot's topic groups) and type (Feature,
 # Enhancement, Bugfix) with the rules of .github/truely/changelog-categories.tsv.
 set -euo pipefail
@@ -49,8 +51,21 @@ fi
 declare -A seen=()
 order=()
 others=()
-while IFS= read -r subject; do
+# Default merge subjects of a feature branch (by gh or GitHub, or a local merge into the engine branch).
+FEATURE_PR="^Merge pull request #[0-9]+ from ${REPO%%/*}/0*([0-9]+)-feature-"
+FEATURE_LOCAL="^Merge (branch ')?0*([0-9]+)-feature-[^ ]+ into truely-godot-engine"
+while IFS=$'\t' read -r parents subject; do
 	case "$subject" in *"[skip ci]"*) continue ;; esac
+	# A merge commit has two parents. Syncs with Godot, release branch merges and branch updates stay out.
+	if [[ "$parents" == *" "* ]]; then
+		if [[ "$subject" =~ $FEATURE_PR ]]; then
+			subject="Feature merge (#${BASH_REMATCH[1]})"
+		elif [[ "$subject" =~ $FEATURE_LOCAL ]]; then
+			subject="Feature merge (#${BASH_REMATCH[2]})"
+		elif [[ "$subject" == "Merge "* || ! "$subject" =~ \(#[0-9]+\)$ ]]; then
+			continue
+		fi
+	fi
 	if [[ "$subject" =~ \(#([0-9]+)\)( \(#([0-9]+)\))?$ ]]; then
 		for n in "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}"; do
 			[ -n "$n" ] || continue
@@ -62,7 +77,7 @@ while IFS= read -r subject; do
 	elif [ -n "$PREV" ]; then
 		others+=("$subject")
 	fi
-done < <(git log --first-parent --no-merges --reverse --format='%s' "${RANGE[@]}")
+done < <(git log --first-parent --reverse --format='%p%x09%s' "${RANGE[@]}")
 
 # Category of an issue: its row in changelog-categories.tsv (issue number), else the first label row
 # it carries, else Core. "-" leaves the issue out. See that file for the rules.
