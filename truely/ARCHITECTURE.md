@@ -812,7 +812,7 @@ EditorDockManager::get_singleton()->add_dock(atlas_editor);
 
 ## 8. Checklist for new features
 
-Put this in the "Implementation plan" of the feature issue, before implementation starts:
+Answer this in the CONCEPT of the feature, before the plan is approved:
 
 1. **Class kinds** (section 2): Which parts are Resource, Playback, Node, Server, Registry, Editor? Why is a node needed? Use a base class only for the shared lifecycle (2.7).
 2. **Layers** (section 1): Dependencies only downwards. Editor parts behind `TOOLS_ENABLED`. Optional modules checked.
