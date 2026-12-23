@@ -136,6 +136,67 @@ void PackedData::mark_main_pack(const String &p_path) {
 	}
 }
 
+bool PackedData::has_main_pack() const {
+	for (const PackInfo &info : packs) {
+		if (info.main_pack) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String PackedData::find_other_spelling(const String &p_path, bool p_folder) const {
+	const Vector<String> names = p_path.simplify_path().trim_prefix("res://").split("/", false);
+	if (names.is_empty()) {
+		return String();
+	}
+	return _find_other_spelling(root, "res://", names, 0, p_folder, true);
+}
+
+String PackedData::_find_other_spelling(const PackedDir *p_dir, const String &p_dir_path, const Vector<String> &p_names, int p_index, bool p_folder, bool p_same_dir) const {
+	const String &name = p_names[p_index];
+	const bool last = p_index == p_names.size() - 1;
+
+	if (last && !p_folder) {
+		for (const String &file : p_dir->files) {
+			const String original = file.trim_suffix(".import").trim_suffix(".remap");
+			if ((!p_same_dir || original != name) && original.nocasecmp_to(name) == 0) {
+				return p_dir_path.path_join(original);
+			}
+		}
+		return String();
+	}
+
+	for (const KeyValue<String, PackedDir *> &E : p_dir->subdirs) {
+		if (E.key.nocasecmp_to(name) != 0) {
+			continue;
+		}
+		const bool same_dir = p_same_dir && E.key == name;
+		const String dir_path = p_dir_path.path_join(E.key);
+		if (last) {
+			if (!same_dir) {
+				return dir_path;
+			}
+			continue;
+		}
+		const String found = _find_other_spelling(E.value, dir_path, p_names, p_index + 1, p_folder, same_dir);
+		if (!found.is_empty()) {
+			return found;
+		}
+	}
+	return String();
+}
+
+PackedData::ConvertedType PackedData::get_converted_type(const String &p_path) const {
+	if (files.has(_get_simplified_path(p_path + ".import"))) {
+		return CONVERTED_IMPORT;
+	}
+	if (files.has(_get_simplified_path(p_path + ".remap"))) {
+		return CONVERTED_REMAP;
+	}
+	return CONVERTED_NONE;
+}
+
 String PackedData::get_pack_of(const String &p_path) {
 	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(_get_simplified_path(p_path));
 	if (!E) {
