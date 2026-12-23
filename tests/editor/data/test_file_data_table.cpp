@@ -1025,6 +1025,39 @@ TEST_CASE("[FileDataTable][Parquet] Another type counts the values that do not f
 	CHECK(table->remove_column(0) == ERR_INVALID_PARAMETER);
 	CHECK(table->get_column_count() == 1);
 }
+
+TEST_CASE("[FileDataTable][Parquet] Save keeps the group size of a file with one group (REQ-30)") {
+	const String path = TestUtils::get_temp_path("file_data_table_group.parquet");
+	Array records;
+	for (int i = 0; i < 10; i++) {
+		records.push_back(Dictionary({ { "level", i } }));
+	}
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK);
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	REQUIRE(view->open(path) == OK);
+	Ref<FileDataTable> table;
+	table.instantiate();
+	REQUIRE(table->use_view(view) == OK);
+	CHECK(view->set_row_cell(3, 0, 42) == OK);
+	REQUIRE(table->start_save() == OK);
+	while (!table->work_job(1000)) {
+	}
+	CHECK(table->get_last_error() == OK);
+
+	const Ref<ParquetReader> reader = ParquetReader::open(path);
+	REQUIRE(reader->is_open());
+	CHECK(reader->get_records_per_group() == 100);
+	CHECK(reader->read_records(20).size() == 10);
+	reader->close();
+	table.unref();
+	view->close();
+	DirAccess::remove_absolute(path);
+}
 #endif // MODULE_PARQUET_ENABLED
 
 } // namespace TestFileDataTable

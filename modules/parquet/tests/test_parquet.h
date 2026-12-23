@@ -3072,6 +3072,78 @@ TEST_CASE("[Parquet][Reader] Only the pages that are needed are unpacked (REQ-11
 	CHECK(reader->is_eof());
 }
 
+// A file with groups of these sizes and these entries (key, text) at its end; opening it reads no page.
+static PackedByteArray make_entry_file(std::initializer_list<int64_t> p_groups, std::initializer_list<KeyValue<CharString, CharString>> p_entries) {
+	ParquetFooter footer;
+	footer.columns.push_back(ParquetFormat::make_column("level", Variant::INT));
+	for (const int64_t records : p_groups) {
+		add_group(footer, records);
+		add_part(footer, make_part(4, 0, 16, records, ParquetOptions::COMPRESSION_NONE), 16);
+	}
+	LocalVector<uint8_t> end;
+	REQUIRE(ParquetFormat::encode_file_end(footer, end) == OK);
+	// The footer ends with the name of the program (field 6, 21 bytes), the stop byte, its size and the magic. The entries take their place.
+	end.resize(end.size() - 8 - 1 - 21);
+	end.push_back(0x19); // Field 5, a list.
+	end.push_back(uint8_t((p_entries.size() << 4) | PARQUET_THRIFT_STRUCT));
+	ParquetThriftWriter writer(end);
+	for (const KeyValue<CharString, CharString> &entry : p_entries) {
+		writer.begin_item();
+		writer.write_text(1, entry.key);
+		writer.write_text(2, entry.value);
+		writer.end_struct();
+	}
+	end.push_back(0x00);
+	return to_byte_array(make_file(end.ptr(), end.size(), 20));
+}
+
+static int get_group_size(const PackedByteArray &p_bytes) {
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(p_bytes);
+	CHECK(reader->is_open());
+	return reader->get_records_per_group();
+}
+
+TEST_CASE("[Parquet][Reader] A file remembers the group size of its writer (REQ-30)") {
+	Array records;
+	for (int i = 0; i < 10; i++) {
+		records.push_back(Dictionary{ { "level", i } });
+	}
+	// One group that is not full, exactly full, and several groups.
+	CHECK(get_group_size(write_table(records, make_writer_options(100))) == 100);
+	CHECK(get_group_size(write_table(records, make_writer_options(10))) == 10);
+	CHECK(get_group_size(write_table(records, make_writer_options(4))) == 4);
+	CHECK(get_group_size(write_table(records, make_writer_options(1))) == 1);
+	CHECK(get_group_size(write_table(records, make_writer_options(1048576))) == 1048576);
+	CHECK(get_group_size(write_table(records, Ref<ParquetOptions>())) == 65536);
+	// An export of a whole value uses the same writer.
+	CHECK(get_group_size(ParquetSerializer::serialize(records, make_writer_options(100))) == 100);
+	CHECK(ParquetReader::open_bytes(write_table(records, make_writer_options(100)))->read_records(20) == records);
+}
+
+TEST_CASE("[Parquet][Reader] The group size of a file without a valid entry (REQ-31)") {
+	const CharString key = "truely.records_per_group";
+	CHECK(get_group_size(make_entry_file({ 10 }, {})) == 65536);
+	CHECK(get_group_size(make_entry_file({ 70000 }, {})) == 70000);
+	CHECK(get_group_size(make_entry_file({ 2000000 }, {})) == 1048576);
+	CHECK(get_group_size(make_entry_file({ 10, 30, 5 }, {})) == 30);
+
+	for (const char *text : { "abc", "0", "1048577", "", "-5", "+5", " 50", "50.0", "5e3", "18446744073709551716" }) {
+		INFO(text);
+		CHECK(get_group_size(make_entry_file({ 10 }, { { key, text } })) == 65536);
+		CHECK(get_group_size(make_entry_file({ 10, 30, 5 }, { { key, text } })) == 30);
+	}
+	// Smaller than a group: the entry is wrong.
+	CHECK(get_group_size(make_entry_file({ 10 }, { { key, "9" } })) == 65536);
+	CHECK(get_group_size(make_entry_file({ 10, 30, 5 }, { { key, "29" } })) == 30);
+
+	CHECK(get_group_size(make_entry_file({ 10 }, { { key, "10" } })) == 10);
+	CHECK(get_group_size(make_entry_file({ 10, 30, 5 }, { { key, "500" } })) == 500);
+	// Two entries: the first counts. Entries of other programs are skipped, also with a text that is no UTF-8.
+	CHECK(get_group_size(make_entry_file({ 10 }, { { key, "500" }, { key, "600" } })) == 500);
+	CHECK(get_group_size(make_entry_file({ 10 }, { { "pandas", "{}" }, { "\xC0\xFF", "\xFF" }, { key, "500" }, { "other", "7" } })) == 500);
+	CHECK(get_group_size(make_entry_file({ 10 }, { { "truely.records_per_grou", "500" }, { "Truely.records_per_group", "500" } })) == 65536);
+}
+
 TEST_CASE("[Parquet][Reader] The columns of the options (REQ-11)") {
 	const PackedByteArray bytes = write_table(make_drops(), make_writer_options(65536));
 	ErrorDetector detector;

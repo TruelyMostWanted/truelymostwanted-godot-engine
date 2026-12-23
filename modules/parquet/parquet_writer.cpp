@@ -132,6 +132,7 @@ Ref<ParquetWriter> ParquetWriter::_open(const String &p_path, const Ref<ParquetO
 	// Copied: a change of the options while the file is open has no effect.
 	const Ref<ParquetOptions> options = ParquetOptions::resolve(p_options);
 	writer->records_per_group = uint32_t(options->get_records_per_group());
+	writer->footer.records_per_group = int32_t(writer->records_per_group);
 	writer->compression = options->get_compression();
 	writer->enum_form = options->get_mapping()->get_enum_form();
 	const Ref<DataLayout> layout = options->get_layout();

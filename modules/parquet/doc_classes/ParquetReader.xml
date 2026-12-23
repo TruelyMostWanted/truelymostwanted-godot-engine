@@ -6,6 +6,7 @@
 	<description>
 		[method open] reads only the end of the file: names, types and places of the columns. After that you jump to any record, or take one column. A record is a [Dictionary]; a missing value is not in it.
 		With [member ParquetOptions.columns] the records hold only these columns, and the others are never unpacked.
+		[method open] also reads the group size that the writer stored, the entry [code]truely.records_per_group[/code]. The Tables dock takes it when it saves the file again. Every other entry at the end of the file is skipped.
 		In memory is one page per column, often 1 MiB, and the list of its different values. A page or list of more than 64 MiB fails with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
 		One reader belongs to one thread at a time. On the web it works the same.
 		[codeblocks]

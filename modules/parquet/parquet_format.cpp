@@ -37,6 +37,8 @@
 
 static constexpr char PARQUET_MAGIC[4] = { 'P', 'A', 'R', '1' };
 static constexpr int64_t FILE_END_SIZE = 8;
+// Our entry in the list of keys and texts at the end of a file.
+static constexpr char GROUP_SIZE_KEY[] = "truely.records_per_group";
 
 enum ParquetPhysicalType {
 	PHYSICAL_BOOLEAN = 0,
@@ -107,6 +109,7 @@ void ParquetFooter::clear() {
 	columns.clear();
 	groups.clear();
 	record_count = 0;
+	records_per_group = 0;
 	unreadable.clear();
 	unpacked_sizes.clear();
 }
@@ -791,6 +794,50 @@ static void _read_group(ParquetThriftReader &r_reader, const LocalVector<Parquet
 	r_footer.groups.push_back(std::move(group));
 }
 
+// The number in an entry with the group size; 0 = not valid.
+static int32_t _parse_group_size(const uint8_t *p_text, uint64_t p_size) {
+	int64_t number = 0;
+	for (uint64_t i = 0; i < p_size; i++) {
+		if (!is_digit(char32_t(p_text[i]))) {
+			return 0;
+		}
+		number = number * 10 + (p_text[i] - '0');
+		if (number > ParquetOptions::MAX_RECORDS_PER_GROUP) {
+			return 0;
+		}
+	}
+	return int32_t(number);
+}
+
+// The entries belong to any program: they are compared as bytes, because their text can be broken or very long.
+static void _read_entries(ParquetThriftReader &r_reader, const ParquetThriftField &p_field, ParquetFooter &r_footer) {
+	const uint64_t count = r_reader.read_list(p_field, PARQUET_THRIFT_STRUCT);
+	for (uint64_t i = 0; i < count && !r_reader.is_failed(); i++) {
+		bool is_group_size = false;
+		int32_t group_size = 0;
+		ParquetThriftField field;
+		while (r_reader.next_field(field)) {
+			if ((field.id != 1 && field.id != 2) || field.type != PARQUET_THRIFT_BINARY) {
+				r_reader.skip(field);
+				continue;
+			}
+			const uint64_t size = r_reader.read_varint();
+			const uint8_t *bytes = r_reader.read_bytes(size);
+			if (!bytes) {
+				return;
+			}
+			if (field.id == 1) {
+				is_group_size = size == sizeof(GROUP_SIZE_KEY) - 1 && memcmp(bytes, GROUP_SIZE_KEY, size) == 0;
+			} else {
+				group_size = _parse_group_size(bytes, size);
+			}
+		}
+		if (is_group_size && r_footer.records_per_group == 0) {
+			r_footer.records_per_group = group_size;
+		}
+	}
+}
+
 // `p_data_end` is the place of the footer in the file.
 static void _read_footer(ParquetThriftReader &r_reader, int64_t p_data_end, ParquetFooter &r_footer) {
 	LocalVector<ParquetSchemaElement> schema;
@@ -817,6 +864,9 @@ static void _read_footer(ParquetThriftReader &r_reader, int64_t p_data_end, Parq
 				groups_field = field;
 				groups_position = r_reader.get_position();
 				r_reader.skip(field);
+			} break;
+			case 5: {
+				_read_entries(r_reader, field, r_footer);
 			} break;
 			default: {
 				r_reader.skip(field);
@@ -1054,6 +1104,13 @@ Error ParquetFormat::encode_file_end(const ParquetFooter &p_footer, LocalVector<
 		}
 		writer.write_i64(2, unpacked_size);
 		writer.write_i64(3, group.record_count);
+		writer.end_struct();
+	}
+	if (p_footer.records_per_group > 0) {
+		writer.begin_list(5, PARQUET_THRIFT_STRUCT, 1);
+		writer.begin_item();
+		writer.write_text(1, GROUP_SIZE_KEY);
+		writer.write_text(2, itos(p_footer.records_per_group).utf8());
 		writer.end_struct();
 	}
 	writer.write_text(6, "truely-godot-engine");
