@@ -413,6 +413,44 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: The pad goes out with the 
 	memdelete(pad);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15, REQ-23: Only a pad with toggle_mode watches its players") {
+	AudioStreamPad *pad = make_pad(make_bank(), { "drum_1", "drum_2" });
+	pad->press();
+	const Vector<AudioStreamPlayer *> players = get_players(pad);
+	REQUIRE(players.size() == 2);
+	CHECK_FALSE(players[0]->has_connections(SNAME("playing_changed"))); // It would make each press slower.
+	CHECK_FALSE(players[1]->has_connections(SNAME("playing_changed")));
+
+	// One sound is over before the pad gets `toggle_mode`, the other one rings on.
+	end_sound(players[0]);
+	pad->set_toggle_mode(true);
+	pad->set_toggle_mode(true);
+	CHECK(players[0]->has_connections(SNAME("playing_changed")));
+	CHECK(players[1]->has_connections(SNAME("playing_changed")));
+	pad->set_pressed_no_signal(true);
+	CHECK(pad->is_pressed());
+	end_sound(players[1]);
+	CHECK_FALSE(pad->is_pressed()); // Goes out with its last sound.
+
+	// Players that are made later, and one that a script takes.
+	pad->set_sound_names({ "rain" });
+	pad->press();
+	Vector<AudioStreamPlayer *> later = get_players(pad);
+	REQUIRE(later.size() == 1);
+	CHECK(later[0]->has_connections(SNAME("playing_changed")));
+
+	pad->set_toggle_mode(false);
+	CHECK_FALSE(pad->is_playing());
+	CHECK_FALSE(players[0]->has_connections(SNAME("playing_changed")));
+	CHECK_FALSE(later[0]->has_connections(SNAME("playing_changed")));
+	ErrorRecorder errors;
+	memdelete(later[0]);
+	CHECK(errors.messages.is_empty());
+	pad->press();
+	CHECK(get_players(pad).size() == 1);
+	memdelete(pad);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: A pad that has nothing to play does not stay lit") {
 	AudioStreamPad *pad = make_pad(make_bank(), { "wrong", "crash" }, true);
 	ErrorRecorder errors;

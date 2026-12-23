@@ -103,6 +103,8 @@ protected:
 	bool _is_press_repeated() const { return press_repeated; }
 	// Fork: a lit button goes out, also if it is disabled or no signal is sent. Runs before `_toggled()` (#929).
 	virtual void _pressed_cleared() {}
+	// Fork: runs after `toggle_mode` changed (#929).
+	virtual void _toggle_mode_changed() {}
 	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
 	virtual bool _has_press_sound() const { return true; }
 	// Fork: false leaves the event of the shortcut to other nodes while the button is disabled (#929).

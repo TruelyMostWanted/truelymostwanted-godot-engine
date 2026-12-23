@@ -75,6 +75,7 @@ class AudioStreamPad : public Pad {
 	void _stop_hit(uint32_t p_hit);
 	void _stop_oldest_hits();
 	void _stop_voices();
+	void _watch_player(AudioStreamPlayer *p_player, bool p_watch);
 	void _update_voices(bool p_playing);
 
 protected:
@@ -85,6 +86,7 @@ protected:
 	virtual void pressed() override;
 	virtual void toggled(bool p_pressed) override;
 	virtual void _pressed_cleared() override;
+	virtual void _toggle_mode_changed() override;
 	virtual bool _has_press_sound() const override { return false; }
 
 public:

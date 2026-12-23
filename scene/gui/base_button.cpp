@@ -469,7 +469,11 @@ void BaseButton::set_toggle_mode(bool p_on) {
 	}
 	queue_accessibility_update();
 
+	const bool changed = toggle_mode != p_on;
 	toggle_mode = p_on;
+	if (changed) {
+		_toggle_mode_changed();
+	}
 	update_configuration_warnings();
 }
 

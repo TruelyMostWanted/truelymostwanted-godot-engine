@@ -148,6 +148,25 @@ void AudioStreamPad::_pressed_cleared() {
 	_stop_voices();
 }
 
+void AudioStreamPad::_toggle_mode_changed() {
+	for (PadVoice &voice : voices) {
+		if (!voice.player->has_stream_playback()) {
+			voice.hit = 0; // Ended while nobody watched it.
+		}
+		_watch_player(voice.player, is_toggle_mode());
+	}
+}
+
+// Only a pad with `toggle_mode` goes out with its last sound. For the others the signal would make each press slower for nothing.
+void AudioStreamPad::_watch_player(AudioStreamPlayer *p_player, bool p_watch) {
+	const Callable update = callable_mp(this, &AudioStreamPad::_update_voices);
+	if (p_watch) {
+		p_player->connect(SNAME("playing_changed"), update);
+	} else {
+		p_player->disconnect(SNAME("playing_changed"), update);
+	}
+}
+
 AudioStreamPlayer *AudioStreamPad::_get_free_player(const StringName &p_player_name) {
 	for (const PadVoice &voice : voices) {
 		if (voice.player_name == p_player_name && !voice.player->has_stream_playback()) {
@@ -165,6 +184,9 @@ AudioStreamPlayer *AudioStreamPad::_get_free_player(const StringName &p_player_n
 	voice.player_name = p_player_name;
 	voice.player->set_name(node_name);
 	voice.player->set_bus(bus);
+	if (is_toggle_mode()) {
+		_watch_player(voice.player, true);
+	}
 	voices.push_back(voice);
 	add_child(voice.player, true, INTERNAL_MODE_BACK);
 	if (!voice.player->get_parent()) { // A child of the pad pressed it while the children enter the tree.
@@ -172,7 +194,6 @@ AudioStreamPlayer *AudioStreamPad::_get_free_player(const StringName &p_player_n
 		memdelete(voice.player);
 		return nullptr;
 	}
-	voice.player->connect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
 	return voice.player;
 }
 
@@ -193,7 +214,9 @@ void AudioStreamPad::remove_child_notify(Node *p_child) {
 	if (!voice) {
 		return;
 	}
-	voice->player->disconnect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
+	if (is_toggle_mode()) {
+		_watch_player(voice->player, false);
+	}
 	const bool was_playing = voice->hit != 0;
 	voices.remove_at(uint32_t(voice - voices.ptr()));
 	if (was_playing) {
