@@ -32,6 +32,7 @@
 
 #include "core/io/image.h"
 #include "core/object/object.h"
+#include "core/templates/hash_map.h"
 
 class Viewport;
 
@@ -55,6 +56,10 @@ public:
 	String take_screen_screenshot(int p_screen);
 	String make_screenshot_path() const;
 
+	// The values of all placeholders of the file name, by name without braces. The second one reads them from one Unix time.
+	// `ScreenshotOverlayServer` uses the same ones.
+	static HashMap<String, String> make_file_name_values(const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project);
+	static HashMap<String, String> make_file_name_values(double p_unix_time);
 	// The file name pattern with the placeholders replaced by `p_datetime` (keys of
 	// Time.get_datetime_dict_from_system()) and `p_millisecond`; characters that are invalid in file names become `-`.
 	static String format_file_name(const String &p_pattern, const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project);

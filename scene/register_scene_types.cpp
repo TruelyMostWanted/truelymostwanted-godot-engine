@@ -161,6 +161,7 @@
 #include "scene/main/resource_preloader.h"
 #include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
 #include "scene/main/statistics_server.h"
@@ -466,6 +467,7 @@
 
 static AudioMixerServer *audio_mixer_server = nullptr;
 static ScreenshotServer *screenshot_server = nullptr;
+static ScreenshotOverlayServer *screenshot_overlay_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
@@ -1615,6 +1617,10 @@ void unregister_scene_types() {
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
 
+	if (screenshot_overlay_server) {
+		memdelete(screenshot_overlay_server);
+		screenshot_overlay_server = nullptr;
+	}
 	if (screenshot_server) {
 		memdelete(screenshot_server);
 		screenshot_server = nullptr;
@@ -1765,6 +1771,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ScreenshotServer);
 	screenshot_server = memnew(ScreenshotServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotServer", ScreenshotServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ScreenshotOverlayServer); // Fork: info lines in saved pictures (#959).
+	screenshot_overlay_server = memnew(ScreenshotOverlayServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotOverlayServer", ScreenshotOverlayServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(ViewportServer);
 	viewport_server = memnew(ViewportServer);

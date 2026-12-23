@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/os/time.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -74,17 +75,30 @@ Ref<Image> ScreenshotServer::capture_screen(int p_screen) const {
 	return image;
 }
 
+HashMap<String, String> ScreenshotServer::make_file_name_values(const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project) {
+	HashMap<String, String> values;
+	values["year"] = String::num_int64(int64_t(p_datetime.get("year", 0))).pad_zeros(4);
+	for (const char *key : { "month", "day", "hour", "minute", "second" }) {
+		values[key] = String::num_int64(int64_t(p_datetime.get(key, 0))).pad_zeros(2);
+	}
+	values["millisecond"] = String::num_int64(p_millisecond).pad_zeros(3);
+	values["unix"] = String::num_int64(p_unix_time);
+	values["project"] = p_project; // The last one, so that braces in the name of the project stay.
+	return values;
+}
+
+HashMap<String, String> ScreenshotServer::make_file_name_values(double p_unix_time) {
+	const int64_t unix_time = int64_t(p_unix_time);
+	const int millisecond = int(Math::fmod(p_unix_time, 1.0) * 1000.0);
+	const int64_t local_time = unix_time + int64_t(OS::get_singleton()->get_utc_offset_minutes(unix_time, false)) * 60;
+	return make_file_name_values(Time::get_singleton()->get_datetime_dict_from_unix_time(local_time), millisecond, unix_time, GLOBAL_GET("application/config/name"));
+}
+
 String ScreenshotServer::format_file_name(const String &p_pattern, const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project) {
 	String name = p_pattern;
-	name = name.replace("{year}", String::num_int64(int64_t(p_datetime.get("year", 0))).pad_zeros(4));
-	name = name.replace("{month}", String::num_int64(int64_t(p_datetime.get("month", 0))).pad_zeros(2));
-	name = name.replace("{day}", String::num_int64(int64_t(p_datetime.get("day", 0))).pad_zeros(2));
-	name = name.replace("{hour}", String::num_int64(int64_t(p_datetime.get("hour", 0))).pad_zeros(2));
-	name = name.replace("{minute}", String::num_int64(int64_t(p_datetime.get("minute", 0))).pad_zeros(2));
-	name = name.replace("{second}", String::num_int64(int64_t(p_datetime.get("second", 0))).pad_zeros(2));
-	name = name.replace("{millisecond}", String::num_int64(p_millisecond).pad_zeros(3));
-	name = name.replace("{unix}", String::num_int64(p_unix_time));
-	name = name.replace("{project}", p_project);
+	for (const KeyValue<String, String> &E : make_file_name_values(p_datetime, p_millisecond, p_unix_time, p_project)) {
+		name = name.replace("{" + E.key + "}", E.value);
+	}
 	// Characters that are not allowed in file names on some platforms.
 	const char32_t invalid[] = { ':', '/', '\\', '?', '*', '"', '<', '>', '|' };
 	for (const char32_t c : invalid) {
