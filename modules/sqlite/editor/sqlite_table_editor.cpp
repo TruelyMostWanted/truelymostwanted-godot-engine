@@ -256,7 +256,11 @@ bool SQLiteTableEditor::set_column_reference(int p_index, const String &p_table,
 
 bool SQLiteTableEditor::remove_column(int p_index) {
 	ERR_FAIL_INDEX_V(p_index, table.columns.size(), false);
-	if (!can_remove_column(p_index)) {
+	const PackedStringArray rules = get_rules_naming(p_index);
+	if (!rules.is_empty()) {
+		// The rule would be lost, or mean something else (REQ-17).
+		list_error = vformat(TTR("A rule still names the column %s: %s. Change the rule in Advanced first."), table.columns[p_index].name, String(", ").join(rules));
+		_changed();
 		return false;
 	}
 	TableSpec changed = table;
@@ -264,11 +268,8 @@ bool SQLiteTableEditor::remove_column(int p_index) {
 	return _change(changed);
 }
 
-bool SQLiteTableEditor::can_remove_column(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, table.columns.size(), false);
-	if (table.list_locked) {
-		return false;
-	}
+PackedStringArray SQLiteTableEditor::get_rules_naming(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, table.columns.size(), PackedStringArray());
 	auto rules_of = [p_index](const TableSpec &p_table) {
 		PackedStringArray rules = p_table.extra_sql;
 		for (int i = 0; i < p_table.columns.size(); i++) {
@@ -280,7 +281,7 @@ bool SQLiteTableEditor::can_remove_column(int p_index) const {
 	};
 	const PackedStringArray rules = rules_of(table);
 	if (rules.is_empty()) {
-		return true;
+		return rules;
 	}
 	// SQLite carries a new name into every rule that means the column. It does not refuse a rule on a missing column: it reads
 	// CHECK ("price" > 0) as text then.
@@ -293,7 +294,17 @@ bool SQLiteTableEditor::can_remove_column(int p_index) const {
 	}
 	TableSpec renamed = _with_name(table);
 	String ignored;
-	return SQLiteDatabaseDockSchema::rename_column(renamed, p_index, name, ignored) == OK && rules_of(renamed) == rules;
+	const bool can_rename = SQLiteDatabaseDockSchema::rename_column(renamed, p_index, name, ignored) == OK;
+	const PackedStringArray renamed_rules = can_rename ? rules_of(renamed) : PackedStringArray();
+	PackedStringArray naming;
+	for (int i = 0; i < rules.size(); i++) {
+		// A table that is not valid yet has no rename: then the text of the rule decides.
+		const bool names_it = renamed_rules.size() == rules.size() ? renamed_rules[i] != rules[i] : rules[i].containsn(table.columns[p_index].name);
+		if (names_it) {
+			naming.push_back(rules[i]);
+		}
+	}
+	return naming;
 }
 
 // ---- Advanced ----
@@ -527,9 +538,8 @@ void SQLiteTableEditor::_build_item(TreeItem *p_item, int p_index) {
 	const bool editable = !table.list_locked;
 	const Color warning = get_theme_color(SceneStringName(font_color), SNAME("FileDataWarningLabel"));
 	p_item->set_metadata(TREE_COLUMN_REMOVE, p_index);
-	const bool removable = can_remove_column(p_index);
-	p_item->set_selectable(TREE_COLUMN_REMOVE, removable);
-	if (removable) {
+	p_item->set_selectable(TREE_COLUMN_REMOVE, editable);
+	if (editable) {
 		p_item->add_button(TREE_COLUMN_REMOVE, get_editor_theme_icon(SNAME("Remove")), 0, false, TTR("Remove this column"));
 	}
 

@@ -172,9 +172,10 @@ public:
 	bool set_column_not_null(int p_index, bool p_not_null);
 	bool set_column_key(int p_index, Key p_key);
 	bool set_column_reference(int p_index, const String &p_table, const String &p_column);
+	// Refused as well while get_rules_naming() has a rule.
 	bool remove_column(int p_index);
-	// False when a rule of the table or of another column names the column.
-	bool can_remove_column(int p_index) const;
+	// The rules of the table and of the other columns that name the column.
+	PackedStringArray get_rules_naming(int p_index) const;
 
 	SQLiteTableEditor();
 };
