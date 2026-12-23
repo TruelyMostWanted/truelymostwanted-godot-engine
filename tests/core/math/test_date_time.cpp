@@ -1123,6 +1123,10 @@ TEST_CASE("[DateTime] Variant: REQ-5, REQ-6: operators") {
 	Variant::evaluate(Variant::OP_SUBTRACT, date, event, date, valid);
 	CHECK(valid);
 	CHECK(date == hour);
+	date = event; // The right operand.
+	Variant::evaluate(Variant::OP_SUBTRACT, later, date, date, valid);
+	CHECK(valid);
+	CHECK(date == hour);
 
 	// Two dates have no sum, and a loose number has no unit.
 	Variant result;

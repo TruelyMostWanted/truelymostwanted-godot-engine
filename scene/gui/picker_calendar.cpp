@@ -352,6 +352,7 @@ void PickerCalendar::_day_pressed(int p_cell) {
 	picked_day = picked;
 	cursor = picked;
 	_show_page(_get_page_of(picked));
+	accept_event(); // A script may remove the popup around it, then the viewport cannot mark the click as handled.
 	emit_signal(SNAME("day_picked")); // The last line: a script may have freed the calendar.
 }
 

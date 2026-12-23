@@ -185,6 +185,23 @@ struct TestPicker {
 	String get_value() const { return _to_text(picker->get_value()); }
 };
 
+// The engine prints this warning only once, so this test comes before every other picker.
+TEST_CASE("[SceneTree][DateTimePicker] A date before the picker is in the tree prints no warning") {
+	ErrorDetector detector;
+	DateTimePicker *picker = memnew(DateTimePicker);
+	picker->set_offset_minutes(UTC);
+	picker->set_value(_utc(24, 18, 30));
+	CHECK_FALSE(detector.has_error);
+	SceneTree::get_singleton()->get_root()->add_child(picker);
+	MessageQueue::get_singleton()->flush();
+	CHECK_FALSE(detector.has_error);
+	const Button *picked = Object::cast_to<Button>(picker->get_child(0, true)->get_child(0)->get_child(1)->get_child(7 + 24));
+	const Ref<StyleBoxFlat> style = picked->get_theme_stylebox("normal");
+	REQUIRE(style.is_valid());
+	CHECK(style->get_bg_color() == Color(0.875, 0.875, 0.875)); // It gets its colors with the theme.
+	memdelete(picker);
+}
+
 TEST_CASE("[SceneTree][DateTimePicker] Sizes and places as in the mockup") {
 	TestPicker test;
 	CHECK(test.picker->get_size() == Size2(249, 296));
@@ -234,6 +251,13 @@ TEST_CASE("[SceneTree][DateTimePicker] Sizes and places as in the mockup") {
 		SceneTree::get_singleton()->process(0);
 		CHECK(test.get_place(test.get_field(0)) == Rect2(340, 0, 48, 119));
 		CHECK(test.get_place(test.get_now()).position.x == 492);
+	}
+	SUBCASE("A low window, the time just fits beside the calendar") {
+		test.picker->set_size(Size2(249 + 20 + 168, 209));
+		SceneTree::get_singleton()->process(0);
+		CHECK(test.get_place(test.get_calendar()) == Rect2(0, 0, 249, 209));
+		CHECK(test.get_place(test.get_field(0)) == Rect2(269, 0, 48, 79));
+		CHECK(test.get_place(test.get_now()) == Rect2(381, 24, 56, 31));
 	}
 	SUBCASE("The line with the limit") {
 		test.picker->set_min_value(_utc(24, 18, 0));
@@ -321,6 +345,7 @@ TEST_CASE("[SceneTree][DateTimePicker] Carry over") {
 	CHECK(test.get_month() == "January");
 
 	test.picker->set_date_visible(false); // The day stays.
+	test.update(); // The arrows move up. The first event of a click would move them away from the pointer.
 	CHECK(test.play("m-") == "2027-01-01|23:59:00");
 	CHECK(test.play("m+") == "2027-01-01|00:00:00");
 	CHECK(test.play("h 25 Enter") == "2027-01-01|01:00:00");
