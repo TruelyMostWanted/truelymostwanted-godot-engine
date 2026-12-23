@@ -57,7 +57,7 @@ private:
 	TypedDictionary<StringName, Color> high_contrast_light;
 	TypedDictionary<StringName, Color> high_contrast_dark;
 
-	// Not saved: the names of all looks in the order in which they were added, which four dictionaries cannot tell.
+	// Not saved: the names of all looks in the order in which they were added (alphabetical after loading), which four dictionaries cannot tell.
 	LocalVector<StringName> names;
 
 	const TypedDictionary<StringName, Color> &_get_colors(Appearance p_appearance) const;

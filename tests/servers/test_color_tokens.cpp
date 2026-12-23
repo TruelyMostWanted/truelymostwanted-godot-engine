@@ -437,6 +437,36 @@ TEST_CASE("[ColorTokens] The colors are saved as text and come back exactly (REQ
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[ColorTokens] After loading, names without a color for light are in the alphabetical order too (REQ-22)") {
+	const String path = TestUtils::get_temp_path("color_tokens").path_join("color_token_names.tres");
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
+
+	Ref<ColorTokens> tokens = create_tokens();
+	tokens->set_color("water", ColorTokens::APPEARANCE_LIGHT, Color(0, 0, 1));
+	tokens->set_color("ink", ColorTokens::APPEARANCE_LIGHT, Color(0, 0, 0));
+	tokens->set_color("moss", ColorTokens::APPEARANCE_DARK, Color(0, 1, 0));
+	tokens->set_color("edge", ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT, Color(1, 1, 1));
+	tokens->set_color("sand", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 0));
+	CHECK(tokens->get_token_names() == PackedStringArray({ "water", "ink", "moss", "edge", "sand" }));
+	REQUIRE(ResourceSaver::save(tokens, path) == OK);
+
+	const Ref<ColorTokens> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	const PackedStringArray sorted_names = { "edge", "ink", "moss", "sand", "water" };
+	CHECK(loaded->get_token_names() == sorted_names);
+	CHECK_FALSE(loaded->has_color("moss", ColorTokens::APPEARANCE_LIGHT));
+
+	// The editor works on a copy.
+	const Ref<ColorTokens> copy = loaded->duplicate();
+	CHECK(copy->get_token_names() == sorted_names);
+
+	// A name that is added later still comes at the end.
+	loaded->set_color("blue", ColorTokens::APPEARANCE_DARK, Color(0, 0, 1));
+	CHECK(loaded->get_token_names() == PackedStringArray({ "edge", "ink", "moss", "sand", "water", "blue" }));
+
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[ColorTokens] Assign a whole dictionary (REQ-22)") {
 	Ref<ColorTokens> tokens = create_tokens();
 	tokens->set_color("old", ColorTokens::APPEARANCE_LIGHT, Color(0, 1, 0));

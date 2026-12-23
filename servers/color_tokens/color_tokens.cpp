@@ -83,6 +83,15 @@ bool is_name_allowed(const StringName &p_name) {
 	return String(p_name).is_valid_ascii_identifier();
 }
 
+bool is_alphabetical(const LocalVector<StringName> &p_names) {
+	for (uint32_t i = 1; i < p_names.size(); i++) {
+		if (StringName::AlphCompare::compare(p_names[i], p_names[i - 1])) {
+			return false;
+		}
+	}
+	return true;
+}
+
 String get_name_not_allowed_message(const StringName &p_name) {
 	return vformat("The color token name \"%s\" is not allowed. A name has only letters, digits and \"_\", and does not start with a digit.", p_name);
 }
@@ -110,15 +119,22 @@ void ColorTokens::_replace_colors(Appearance p_appearance, const TypedDictionary
 
 void ColorTokens::_assign_colors(Appearance p_appearance, const TypedDictionary<StringName, Color> &p_colors) {
 	TypedDictionary<StringName, Color> colors;
+	LocalVector<StringName> assigned_names;
+	const bool was_alphabetical = is_alphabetical(names);
 	for (const KeyValue<Variant, Variant> &kv : p_colors) {
 		const StringName token_name = kv.key;
 		ERR_CONTINUE_MSG(!is_name_allowed(token_name), get_name_not_allowed_message(token_name));
 		colors.set(token_name, kv.value);
+		assigned_names.push_back(token_name);
 		if (!names.has(token_name)) {
 			names.push_back(token_name);
 		}
 	}
 	_replace_colors(p_appearance, colors);
+	// A .tres file has sorted names, but sets one look after the other: a name without a color for light comes later.
+	if (was_alphabetical && is_alphabetical(assigned_names)) {
+		names.sort_custom<StringName::AlphCompare>();
+	}
 
 	for (uint32_t i = names.size(); i > 0; i--) {
 		if (!has_token(names[i - 1])) {
