@@ -647,6 +647,7 @@ TEST_CASE("[SceneTree][TransitionScreenTweener] REQ-18: Loops and parallel steps
 	}
 }
 
+#ifdef TOOLS_ENABLED // Else `is_editor_hint()` is always false.
 TEST_CASE("[SceneTree][TransitionScreenTweener] REQ-19: Nothing is covered in the editor") {
 	TestWorld world;
 	const int child_count = world.tree->get_root()->get_child_count();
@@ -668,6 +669,7 @@ TEST_CASE("[SceneTree][TransitionScreenTweener] REQ-19: Nothing is covered in th
 	CHECK(world.tree->get_root()->get_child_count() == child_count);
 	CHECK(world.tree->get_current_scene() == world.old_scene);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][TransitionScreenTweener] With a time scale of 0 the transition and the tween wait") {
 	TestWorld world;

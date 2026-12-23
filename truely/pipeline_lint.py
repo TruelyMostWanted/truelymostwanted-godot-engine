@@ -106,6 +106,20 @@ STD_HEADERS = {name: header for header, names in STD_INCLUDES.items() for name i
 STD_NAME = re.compile(rf"\bstd::({'|'.join(sorted(STD_HEADERS, key=len, reverse=True))})\b")
 SYSTEM_INCLUDE = re.compile(r"^\s*#\s*include\s*<([^>]+)>", re.MULTILINE)
 THREADS_MACRO = re.compile(r"\bTHREADS_ENABLED\b")
+# P36: a test that needs more than a release template has: the editor hint (else `is_editor_hint()` stays false) and the
+# argument names of methods (else `arg1`, `arg2`). `TOOLS_ENABLED` includes `DEBUG_ENABLED`.
+TEST_NEEDS = [
+    (
+        re.compile(r"\bset_editor_hint\(\s*true\s*\)"),
+        re.compile(r"\bTOOLS_ENABLED\b"),
+        "`set_editor_hint(true)` outside `#ifdef TOOLS_ENABLED`; in an export template the hint stays false",
+    ),
+    (
+        re.compile(r"\bget_builtin_method_argument_name\(|\barguments\[\d+\]\.name\b"),
+        re.compile(r"\b(?:DEBUG|TOOLS)_ENABLED\b"),
+        "argument name checked outside `#ifdef DEBUG_ENABLED`; a release template calls every argument `arg1`, `arg2`",
+    ),
+]
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
@@ -507,6 +521,17 @@ def _std_include_findings(path: Path, code: str) -> list[str]:
     return findings
 
 
+def _test_needs_findings(path: Path, code: str) -> list[str]:
+    """P36: in `tests/` and `modules/*/tests/`, what an export template lacks stands behind its macro."""
+    lines = code.split("\n")
+    findings = []
+    for need, macro, problem in TEST_NEEDS:
+        for number, (line, guarded) in enumerate(zip(lines, _guarded_lines(lines, macro)), 1):
+            if need.search(line) and not guarded:
+                findings.append(f"{path}:{number}: P36 {problem}")
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -608,6 +633,8 @@ def check(paths: list[Path]) -> list[str]:
                     findings.append(
                         f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
                     )
+        if parts[:1] == ("tests",) or (parts[:1] == ("modules",) and parts[2:3] == ("tests",)):
+            findings += _test_needs_findings(path, code)
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] != "tests":
             # Outside the tests only helpers that this change adds: upstream files stay as they are.
             added = _added_text(path)
