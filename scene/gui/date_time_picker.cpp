@@ -189,10 +189,10 @@ void DateTimePicker::_update_layout() {
 		button->set_custom_minimum_size(Size2(MAX(text_width, Math::round(font_size * (button == am_pm ? 2.75f : 3.5f))), height)); // 44 or 56
 	}
 
+	for (VBoxContainer *colon_box : colon_boxes) {
+		Object::cast_to<Control>(colon_box->get_child(1))->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0));
+	}
 	for (VBoxContainer *box : { colon_boxes[0], colon_boxes[1], am_pm_box, buttons_box }) {
-		if (box != buttons_box && box != am_pm_box) {
-			Object::cast_to<Control>(box->get_child(1))->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0));
-		}
 		const int separation = box->get_theme_constant(SNAME("separation"));
 		const float center = fields[UNIT_HOUR]->get_buttons_height() + separation + number_height / 2;
 		const float box_height = Object::cast_to<Control>(box->get_child(1))->get_combined_minimum_size().height;
