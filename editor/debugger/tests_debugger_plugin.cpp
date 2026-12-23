@@ -985,8 +985,27 @@ bool TestsDebuggerPlugin::result_from_dictionary(const Dictionary &p_dictionary,
 	return true;
 }
 
-void TestsDebuggerPlugin::set_panel(const TestsDebuggerPanel *p_panel) {
-	panel_id = p_panel->get_instance_id();
+bool TestsDebuggerPlugin::is_tests_capture(const String &p_capture) {
+	return p_capture == "tests";
+}
+
+bool TestsDebuggerPlugin::handle_message(TestsDebuggerPanel *p_panel, const String &p_message, const Array &p_data, int p_session) {
+	if (p_message == "tests:started") {
+		ERR_FAIL_COND_V(p_data.size() != 2, true);
+		if (p_panel != nullptr) {
+			p_panel->test_started(p_data[0], p_data[1], p_session);
+		}
+		return true;
+	}
+	if (p_message == "tests:finished") {
+		TestResult result;
+		ERR_FAIL_COND_V(p_data.size() != 1 || p_data[0].get_type() != Variant::DICTIONARY || !result_from_dictionary(p_data[0], result), true);
+		if (p_panel != nullptr) {
+			p_panel->test_finished(result, p_session);
+		}
+		return true;
+	}
+	return false;
 }
 
 void TestsDebuggerPlugin::setup_session(int p_session) {
@@ -996,7 +1015,7 @@ void TestsDebuggerPlugin::setup_session(int p_session) {
 	TestsDebuggerPanel *panel = ObjectDB::get_instance<TestsDebuggerPanel>(panel_id);
 	if (panel == nullptr) {
 		panel = memnew(TestsDebuggerPanel);
-		set_panel(panel);
+		panel_id = panel->get_instance_id();
 		session->add_session_tab(panel);
 		TabContainer *tabs = Object::cast_to<TabContainer>(panel->get_parent());
 		ERR_FAIL_NULL(tabs);
@@ -1012,25 +1031,9 @@ void TestsDebuggerPlugin::setup_session(int p_session) {
 }
 
 bool TestsDebuggerPlugin::capture(const String &p_message, const Array &p_data, int p_session) {
-	TestsDebuggerPanel *panel = ObjectDB::get_instance<TestsDebuggerPanel>(panel_id);
-	if (p_message == "tests:started") {
-		ERR_FAIL_COND_V(p_data.size() != 2, true);
-		if (panel != nullptr) {
-			panel->test_started(p_data[0], p_data[1], p_session);
-		}
-		return true;
-	}
-	if (p_message == "tests:finished") {
-		TestResult result;
-		ERR_FAIL_COND_V(p_data.size() != 1 || p_data[0].get_type() != Variant::DICTIONARY || !result_from_dictionary(p_data[0], result), true);
-		if (panel != nullptr) {
-			panel->test_finished(result, p_session);
-		}
-		return true;
-	}
-	return false;
+	return handle_message(ObjectDB::get_instance<TestsDebuggerPanel>(panel_id), p_message, p_data, p_session);
 }
 
 bool TestsDebuggerPlugin::has_capture(const String &p_capture) const {
-	return p_capture == "tests";
+	return is_tests_capture(p_capture);
 }
