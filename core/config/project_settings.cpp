@@ -1773,6 +1773,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/packs/replaced_resources", PROPERTY_HINT_ENUM, "Keep,Reload,Evict"), 1);
 
 	GLOBAL_DEF("application/run/main_loop_type", "SceneTree");
+	// Off when missing, so an existing project keeps its errors. A new project switches it on.
+	GLOBAL_DEF_RST_BASIC("application/run/specific_errors", false);
 	GLOBAL_DEF("application/config/auto_accept_quit", true);
 	GLOBAL_DEF("application/config/quit_on_go_back", true);
 

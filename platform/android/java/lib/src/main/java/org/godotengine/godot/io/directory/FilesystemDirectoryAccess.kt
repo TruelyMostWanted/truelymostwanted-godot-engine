@@ -34,11 +34,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.storage.StorageManager
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import android.util.SparseArray
+import org.godotengine.godot.error.Error
 import org.godotengine.godot.io.StorageScope
 import org.godotengine.godot.io.directory.DirectoryAccessHandler.Companion.INVALID_DIR_ID
 import org.godotengine.godot.io.directory.DirectoryAccessHandler.Companion.STARTING_DIR_ID
+import org.godotengine.godot.io.file.DataAccess
 import org.godotengine.godot.io.file.FileAccessHandler
 import java.io.File
 
@@ -204,24 +209,48 @@ internal class FilesystemDirectoryAccess(private val context: Context, private v
 	}
 
 	override fun remove(filename: String): Boolean {
+		val error = removeWithError(filename)
+		return error == Error.OK || error == Error.ERR_FILE_NOT_FOUND
+	}
+
+	/**
+	 * Removes a file or an empty directory and returns the cause if it fails.
+	 */
+	fun removeWithError(filename: String): Error {
 		if (!inScope(filename)) {
 			Log.w(TAG, "Filename $filename is not accessible.")
-			return false
+			return Error.FAILED
+		}
+
+		val storageScope = storageScopeIdentifier.identifyStorageScope(filename)
+		if (storageScope == StorageScope.SAF) {
+			// [File] can't tell whether a content uri exists.
+			return Error.OK
 		}
 
 		return try {
 			val deleteFile = File(filename)
-			if (deleteFile.exists()) {
-				if (deleteFile.isDirectory) {
-					deleteFile.delete()
-				} else {
-					FileAccessHandler.removeFile(context, storageScopeIdentifier, filename)
-				}
+			if (!deleteFile.exists()) {
+				Error.ERR_FILE_NOT_FOUND
+			} else if (storageScope == StorageScope.APP || deleteFile.isDirectory) {
+				// Same as [File.delete], which hides the cause.
+				Os.remove(deleteFile.path)
+				Error.OK
+			} else if (DataAccess.removeFile(storageScope, context, filename)) {
+				Error.OK
 			} else {
-				true
+				Error.FAILED
+			}
+		} catch (e: ErrnoException) {
+			when (e.errno) {
+				OsConstants.ENOTEMPTY, OsConstants.EEXIST -> Error.ERR_DIRECTORY_NOT_EMPTY
+				OsConstants.EACCES, OsConstants.EPERM -> Error.ERR_FILE_NO_PERMISSION
+				else -> Error.FAILED
 			}
 		} catch (e: SecurityException) {
-			false
+			Error.ERR_FILE_NO_PERMISSION
+		} catch (e: Exception) {
+			Error.FAILED
 		}
 	}
 }
