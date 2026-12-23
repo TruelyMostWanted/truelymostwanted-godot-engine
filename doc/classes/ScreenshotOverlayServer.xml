@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ScreenshotOverlayServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Collects info lines, such as version, graphics card and level, for saved pictures.
+	</brief_description>
+	<description>
+		Knows the values of the engine and the lines of your game, and gives them as text, for example for a bug form.
+		- Lines of the engine: [member text], with placeholders.
+		- Lines of the game: [method line_set], below the others, in the order in which they were added.
+		The project settings [code]display/screenshots/overlay/*[/code] are the start values. A script changes only the running game.
+		Call everything on the main thread, because a line can call a method of the game.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+		    ScreenshotOverlayServer.line_set("Level", "Forest")
+		    print(ScreenshotOverlayServer.make_overlay_text())
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    ScreenshotOverlayServer.LineSet(name: "Level", value: "Forest");
+		    GD.Print(ScreenshotOverlayServer.MakeOverlayText());
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_value" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns one value as text. [param name] is a placeholder of [member text] without braces, such as [code]"gpu"[/code], or the name of a line of the game, such as [code]"Level"[/code]. A name of the engine goes first.
+				Returns an empty text for an unknown name, without an error. A line of the game may be missing, for example in the main menu.
+			</description>
+		</method>
+		<method name="line_remove">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes one line of the game. Nothing happens if there is no line with this name.
+			</description>
+		</method>
+		<method name="line_remove_all">
+			<return type="void" />
+			<description>
+				Removes all lines of the game. The lines of [member text] stay.
+			</description>
+		</method>
+		<method name="line_set">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Adds the line "name: value". If the name exists, only its value changes and it keeps its place. Names are compared exactly, so "Seed" and "seed" are two lines. An empty [param name] gives an error and changes nothing.
+				- A value, such as a text, a number or a [Vector2], is turned into text at once. With [code]null[/code] or an empty text, the line is left out until you set another value.
+				- A [Callable] without parameters is called each time a picture or a text is made. Its result is the value. If it returns [code]null[/code] or an empty text, the line is left out this time. If its object is gone, the line is removed without an error.
+				[codeblocks]
+				[gdscript]
+				ScreenshotOverlayServer.line_set("Seed", world_seed)
+				ScreenshotOverlayServer.line_set("Position", func(): return $Player.global_position.round())
+				[/gdscript]
+				[csharp]
+				ScreenshotOverlayServer.LineSet(name: "Seed", value: _worldSeed);
+				ScreenshotOverlayServer.LineSet(name: "Position", value: Callable.From(func: () =&gt; _player.GlobalPosition.Round()));
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="make_overlay_text">
+			<return type="String" />
+			<description>
+				Returns all lines as they would be in a picture now, also if [member enabled] is off. Lines that are too long or too many are not cut.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="corner" type="int" setter="set_corner" getter="get_corner" enum="Corner" default="3">
+			The corner of the picture with the lines. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
+			If [code]true[/code], [method ScreenshotServer.take_screenshot] and [method ScreenshotServer.take_screen_screenshot] draw the lines into the picture.
+		</member>
+		<member name="layout" type="int" setter="set_layout" getter="get_layout" enum="ScreenshotOverlayServer.Layout" default="0">
+			A box with one value per row, or one line from left to right. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
+			A scene of your own that is drawn over the picture instead of box and line. [code]null[/code] brings the box back.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;{project} {version} {engine} {cpu} {gpu} {ram} {year}-{month}-{day} {hour}:{minute}:{second}&quot;">
+			The lines of the engine. One line here is one line in the picture. By default, title and version of the game, engine, processor, graphics card, memory, and date and time have a line each.
+			- [code]{project}[/code]: name of the project.
+			- [code]{version}[/code]: [member ProjectSettings.application/config/version].
+			- [code]{year}[/code], [code]{month}[/code], [code]{day}[/code], [code]{hour}[/code], [code]{minute}[/code], [code]{second}[/code], [code]{millisecond}[/code]: local time, the same as in the file name.
+			- [code]{unix}[/code]: Unix time.
+			- [code]{engine}[/code]: version of the engine.
+			- [code]{os}[/code]: system and its version, on the web only [code]Web[/code].
+			- [code]{gpu}[/code]: graphics card. Empty without a window. Some browsers give a wrong one.
+			- [code]{cpu}[/code]: processor, on phones the chip. Empty if the name is unknown: always on the web, before Android 12, on some ARM computers with Linux, and on an iPhone newer than the engine.
+			- [code]{ram}[/code]: memory of the computer or phone. Empty on the web.
+			- [code]{renderer}[/code]: graphics interface and rendering method.
+			- [code]{fps}[/code]: frames per second.
+			- [code]{physics_frame}[/code]: physics frames since the start.
+			An empty value takes the spaces and commas before it with it. If all values of a line are empty, the line is left out. An unknown placeholder stays in the line as it was typed, so you see the mistake. The text is plain, tags such as [code skip-lint][b][/code] stay as they are.
+			No placeholder gives the name of the player or the computer, the model of the device, or a folder. If the version of a system contains [code]@[/code] or [code]/[/code], only its name is shown.
+		</member>
+		<member name="text_scale" type="float" setter="set_text_scale" getter="get_text_scale" default="1.0">
+			Makes the letters larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Another number gives an error and changes nothing.
+		</member>
+	</members>
+	<constants>
+		<constant name="LAYOUT_BOX" value="0" enum="Layout">
+			One value per row.
+		</constant>
+		<constant name="LAYOUT_LINE" value="1" enum="Layout">
+			All values from left to right, with [code] | [/code] between them.
+		</constant>
+		<constant name="LAYOUT_MAX" value="2" enum="Layout">
+			Represents the size of the [enum Layout] enum.
+		</constant>
+	</constants>
+</class>
