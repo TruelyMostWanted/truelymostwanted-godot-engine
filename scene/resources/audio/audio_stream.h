@@ -75,6 +75,8 @@ public:
 
 ///////////
 
+struct TrackTransitions;
+
 class AudioStreamPlayback : public RefCounted {
 	GDCLASS(AudioStreamPlayback, RefCounted);
 
@@ -124,6 +126,12 @@ public:
 		Ref<AudioStream> stream;
 	};
 	virtual bool get_track_info(TrackInfo &r_info) const { return false; }
+
+	// Transitions between the tracks. The stream players ask for the tracks and their lengths in seconds
+	// (0 if unknown) and hand over the table before the playback starts.
+	virtual Vector<Ref<AudioStream>> get_track_streams() const { return Vector<Ref<AudioStream>>(); }
+	virtual double get_track_length(int p_index) const { return 0.0; }
+	virtual void set_track_transitions(const TrackTransitions &p_transitions) {}
 
 	AudioStreamPlayback();
 	~AudioStreamPlayback();

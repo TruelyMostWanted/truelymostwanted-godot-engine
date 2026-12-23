@@ -102,6 +102,7 @@ private:
 	bool _can_start_waiting() const;
 	void _start_waiting();
 	Ref<AudioStreamTransition> _find_transition_to(const Ref<AudioStream> &p_to) const;
+	void _set_track_transitions(const Ref<AudioStreamPlayback> &p_playback) const;
 
 public:
 	Vector<Ref<AudioStreamPlayback>> stream_playbacks;

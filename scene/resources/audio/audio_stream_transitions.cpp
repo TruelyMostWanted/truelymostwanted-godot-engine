@@ -118,6 +118,68 @@ Ref<AudioStreamTransitionRule> AudioStreamTransitions::find_closest_rule(const R
 	return closest;
 }
 
+// The tracks that one side of a rule fits, with the same answer as _fits().
+static void _find_fitting_tracks(const String &p_rule_path, const LocalVector<String> &p_track_paths, LocalVector<uint32_t> &r_tracks) {
+	r_tracks.clear();
+	const String path = ResourceUID::ensure_path_nocheck(p_rule_path);
+	for (uint32_t i = 0; i < p_track_paths.size(); i++) {
+		if (p_rule_path.is_empty() || (!path.is_empty() && path == p_track_paths[i])) {
+			r_tracks.push_back(i);
+		}
+	}
+}
+
+void AudioStreamTransitions::find_track_transitions(const Vector<Ref<AudioStream>> &p_tracks, LocalVector<const AudioStreamTransition *> &r_transitions) const {
+	const uint32_t count = p_tracks.size();
+	ERR_FAIL_COND(r_transitions.size() != count * count);
+
+	LocalVector<String> paths;
+	for (const Ref<AudioStream> &track : p_tracks) {
+		paths.push_back(track.is_valid() ? track->get_path() : String());
+	}
+
+	LocalVector<const AudioStreamTransition *> closest;
+	closest.resize_initialized(count * count);
+	LocalVector<int> closest_closeness;
+	closest_closeness.resize_initialized(count * count);
+	LocalVector<uint32_t> from_tracks;
+	LocalVector<uint32_t> to_tracks;
+	for (const Ref<AudioStreamTransitionRule> &rule : rules) {
+		if (rule.is_null() || rule->get_transition().is_null()) {
+			continue;
+		}
+		const String from_path = rule->get_from_path();
+		const String to_path = rule->get_to_path();
+		const int closeness = (from_path.is_empty() ? 0 : 2) + (to_path.is_empty() ? 0 : 1);
+		if (closeness == 0) {
+			continue;
+		}
+		_find_fitting_tracks(from_path, paths, from_tracks);
+		if (from_tracks.is_empty()) {
+			continue;
+		}
+		_find_fitting_tracks(to_path, paths, to_tracks);
+		for (const uint32_t from : from_tracks) {
+			for (const uint32_t to : to_tracks) {
+				if (closeness == 3 && paths[from] == paths[to]) {
+					continue; // As in find_closest_rule().
+				}
+				const uint32_t pair = from * count + to;
+				if (closeness > closest_closeness[pair]) {
+					closest_closeness[pair] = closeness;
+					closest[pair] = rule->get_transition().ptr();
+				}
+			}
+		}
+	}
+
+	for (uint32_t i = 0; i < closest.size(); i++) {
+		if (!r_transitions[i]) {
+			r_transitions[i] = closest[i];
+		}
+	}
+}
+
 Ref<AudioStreamTransitions> AudioStreamTransitions::get_project_list() {
 	const String path = GLOBAL_GET("audio/transitions/default_list");
 	if (path == project_list_path) {

@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/scene_tree.h"
@@ -1163,6 +1164,194 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: turned around, a rule fr
 	frame(0.5);
 	CHECK(player->get_stream_playback() == again);
 	CHECK(player->get_fade_gain() == doctest::Approx(expected));
+
+	memdelete(player);
+}
+
+// A silent stream with tracks that keeps the table of the player.
+struct TrackList {
+	Vector<Ref<AudioStream>> tracks;
+	Vector<double> lengths;
+	TrackTransitions table;
+	int tables = 0;
+};
+
+class TrackListPlayback : public AudioStreamPlayback {
+	SafeFlag playing;
+
+public:
+	TrackList *list = nullptr;
+
+	virtual void start(double p_from_pos = 0.0) override { playing.set(); }
+	virtual void stop() override { playing.clear(); }
+	virtual bool is_playing() const override { return playing.is_set(); }
+	virtual int get_loop_count() const override { return 0; }
+	virtual double get_playback_position() const override { return 0.0; }
+	virtual void tag_used_streams() override {}
+	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
+		for (int i = 0; i < p_frames; i++) {
+			p_buffer[i] = AudioFrame(0, 0);
+		}
+		return p_frames;
+	}
+
+	virtual Vector<Ref<AudioStream>> get_track_streams() const override { return list->tracks; }
+	virtual double get_track_length(int p_index) const override { return list->lengths[p_index]; }
+	virtual void set_track_transitions(const TrackTransitions &p_transitions) override {
+		CHECK_FALSE(playing.is_set()); // The audio thread does not read it yet.
+		list->table = p_transitions;
+		list->tables++;
+	}
+};
+
+class TrackListStream : public AudioStream {
+public:
+	TrackList *list = nullptr;
+
+	virtual Ref<AudioStreamPlayback> instantiate_playback() override {
+		Ref<TrackListPlayback> playback;
+		playback.instantiate();
+		playback->list = list;
+		return playback;
+	}
+};
+
+static Ref<AudioStream> make_track_list(TrackList &r_list, const Vector<Ref<AudioStream>> &p_tracks, double p_length = 60.0) {
+	r_list.tracks = p_tracks;
+	r_list.lengths.resize(p_tracks.size());
+	r_list.lengths.fill(p_length);
+	Ref<TrackListStream> stream;
+	stream.instantiate();
+	stream->list = &r_list;
+	return stream;
+}
+
+// What the playlist reads for two of its tracks, or null.
+static const TrackTransition *find_pair(const TrackList &p_list, int p_from, int p_to) {
+	const uint32_t pair = p_from * p_list.tracks.size() + p_to;
+	if (pair >= p_list.table.pairs.size() || p_list.table.pairs[pair] == 0) {
+		return nullptr;
+	}
+	return &p_list.table.transitions[p_list.table.pairs[pair] - 1];
+}
+
+static double pair_seconds(const TrackList &p_list, int p_from, int p_to) {
+	const TrackTransition *transition = find_pair(p_list, p_from, p_to);
+	return transition ? transition->fade_out_duration : 0.0;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the tracks of a playlist find their pairs in both lists (REQ-28, REQ-33)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamWAV> boss = make_song(BOSS);
+	const Ref<AudioStreamTransitions> own = make_list(5.0f);
+	add_rule(own, "", FIGHT, 3.0f);
+	const Ref<AudioStreamTransitions> saved = make_list(6.0f);
+	add_rule(saved, CALM, FIGHT, 4.0f);
+	add_rule(saved, CALM, BOSS, 7.0f);
+	const String path = save_list(saved, "tracks");
+	TrackList list;
+	const Ref<AudioStream> stream = make_track_list(list, { calm, fight, boss });
+	{
+		ProjectListSetting setting(path);
+		AudioStreamPlayer *player = make_player<AudioStreamPlayer>(stream);
+		player->set_transitions(own);
+		player->play();
+		CHECK(list.tables == 1);
+		CHECK_SECONDS(pair_seconds(list, 0, 1), 3.0); // Rule of the player.
+		CHECK_SECONDS(pair_seconds(list, 0, 2), 7.0); // Rule of the project.
+		CHECK_SECONDS(pair_seconds(list, 1, 0), 5.0); // General one of the player.
+		CHECK_SECONDS(pair_seconds(list, 2, 1), 3.0);
+
+		// Later edits count from the next start on.
+		own->remove_rule(0);
+		own->set_default_transition(Ref<AudioStreamTransition>());
+		CHECK(list.tables == 1);
+		player->play();
+		CHECK(list.tables == 2);
+		CHECK_SECONDS(pair_seconds(list, 0, 1), 4.0);
+		CHECK_SECONDS(pair_seconds(list, 1, 0), 6.0); // General one of the project.
+		memdelete(player);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: which pairs of tracks have no transition (REQ-32)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamTransitions> own = make_list();
+	ProjectListSetting setting("");
+	TrackList list;
+
+	SUBCASE("The same track again, an empty track, a track without a known length") {
+		own->set_default_transition(crossfade(1.0f));
+		const Ref<AudioStream> stream = make_track_list(list, { calm, fight, calm, Ref<AudioStream>(), make_wav(1.0) });
+		list.lengths.write[4] = 0.0;
+		AudioStreamPlayer *player = make_player<AudioStreamPlayer>(stream);
+		player->set_transitions(own);
+		player->play();
+		REQUIRE(list.tables == 1);
+		int found = 0;
+		for (int from = 0; from < 5; from++) {
+			for (int to = 0; to < 5; to++) {
+				found += find_pair(list, from, to) ? 1 : 0;
+			}
+		}
+		CHECK(found == 4);
+		CHECK(find_pair(list, 0, 1) != nullptr);
+		CHECK(find_pair(list, 1, 0) != nullptr);
+		CHECK(find_pair(list, 1, 2) != nullptr);
+		CHECK(find_pair(list, 2, 1) != nullptr);
+		CHECK(list.table.transitions.size() == 1); // Equal values are saved once.
+		memdelete(player);
+	}
+
+	SUBCASE("Without a list, or with nothing that fits, there is no table") {
+		const Ref<AudioStream> stream = make_track_list(list, { calm, fight });
+		AudioStreamPlayer *player = make_player<AudioStreamPlayer>(stream);
+		player->play();
+		CHECK(list.tables == 0);
+		add_rule(own, BOSS, "", 1.0f);
+		player->set_transitions(own);
+		player->play();
+		CHECK(list.tables == 0);
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: fades take at most half of the shorter track (REQ-35, case 5)") {
+	const Ref<AudioStreamWAV> calm = make_song(CALM);
+	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
+	const Ref<AudioStreamTransitions> own = make_list();
+	ProjectListSetting setting("");
+	TrackList list;
+	const Ref<AudioStream> stream = make_track_list(list, { calm, fight });
+	list.lengths.write[1] = 2.0;
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(stream);
+	player->set_transitions(own);
+
+	SUBCASE("Both fades") {
+		own->set_default_transition(make_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 10.0f, 0.5f, AudioMixerServer::FADE_CURVE_EASE_IN));
+		player->play();
+		for (int from = 0; from < 2; from++) {
+			const TrackTransition *transition = find_pair(list, from, 1 - from);
+			REQUIRE(transition != nullptr);
+			CHECK(transition->mode == AudioStreamTransition::MODE_FADE_OUT_IN);
+			CHECK(transition->curve == AudioMixerServer::FADE_CURVE_EASE_IN);
+			CHECK(transition->fade_out_duration == doctest::Approx(1.0));
+			CHECK(transition->fade_in_duration == doctest::Approx(0.5));
+		}
+	}
+
+	SUBCASE("A cut has no times") {
+		own->set_default_transition(make_transition(AudioStreamTransition::MODE_CUT, 10.0f, 10.0f));
+		player->play();
+		const TrackTransition *transition = find_pair(list, 0, 1);
+		REQUIRE(transition != nullptr);
+		CHECK(transition->mode == AudioStreamTransition::MODE_CUT);
+		CHECK(transition->fade_out_duration == 0.0f);
+		CHECK(transition->fade_in_duration == 0.0f);
+	}
 
 	memdelete(player);
 }

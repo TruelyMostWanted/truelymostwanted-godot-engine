@@ -355,6 +355,53 @@ TEST_CASE("[AudioStreamTransitions] A rule from a stream to itself is never used
 	CHECK(list->find_rule(calm, calm) == any_to_calm);
 }
 
+TEST_CASE("[AudioStreamTransitions] All pairs of tracks at once give the same rules as one pair (REQ-33)") {
+	const Ref<AudioStream> calm = make_stream(CALM);
+	const Ref<AudioStream> fight = make_stream(FIGHT);
+	const Ref<AudioStream> boss = make_stream(BOSS);
+	const Vector<Ref<AudioStream>> tracks = { calm, fight, boss, calm, make_stream(), Ref<AudioStream>() };
+	const uint32_t count = tracks.size();
+
+	Ref<AudioStreamTransitions> list;
+	list.instantiate();
+	list->add_rule(make_rule("", FIGHT));
+	list->add_rule(make_rule(CALM, ""));
+	list->add_rule(make_rule(CALM, "")); // Fits equally, so the upper one counts.
+	list->add_rule(make_rule(CALM, FIGHT, false)); // Skipped.
+	list->add_rule(make_rule(CALM, FIGHT));
+	list->add_rule(make_rule(CALM, CALM)); // Never used.
+	list->add_rule(make_rule("", "")); // Skipped.
+	list->add_rule(make_rule("uid://bq2c4calm0x1", BOSS)); // Nobody knows this file.
+
+	LocalVector<const AudioStreamTransition *> found;
+	found.resize_initialized(count * count);
+	list->find_track_transitions(tracks, found);
+	int different = 0;
+	int filled = 0;
+	for (uint32_t from = 0; from < count; from++) {
+		for (uint32_t to = 0; to < count; to++) {
+			const Ref<AudioStreamTransitionRule> rule = list->find_rule(tracks[from], tracks[to]);
+			const AudioStreamTransition *expected = rule.is_valid() ? rule->get_transition().ptr() : nullptr;
+			different += found[from * count + to] == expected ? 0 : 1;
+			filled += expected ? 1 : 0;
+		}
+	}
+	CHECK(different == 0);
+	CHECK(filled > 10);
+
+	// A pair that has a transition already keeps it.
+	const Ref<AudioStreamTransitionRule> other = make_rule("", BOSS);
+	Ref<AudioStreamTransitions> second;
+	second.instantiate();
+	second->add_rule(other);
+	const AudioStreamTransition *calm_to_boss = found[2];
+	REQUIRE(calm_to_boss != nullptr);
+	CHECK(found[1 * count + 2] == nullptr);
+	second->find_track_transitions(tracks, found);
+	CHECK(found[2] == calm_to_boss);
+	CHECK(found[1 * count + 2] == other->get_transition().ptr());
+}
+
 TEST_CASE("[AudioStreamTransitions] A stream that was moved is still found by its uid (REQ-31)") {
 	ResourceUID *uids = ResourceUID::get_singleton();
 	const ResourceUID::ID id = uids->create_id();
