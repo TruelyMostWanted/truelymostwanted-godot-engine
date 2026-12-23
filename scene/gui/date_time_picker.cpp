@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/gui/button.h"
 #include "scene/gui/flex_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/picker_calendar.h"
@@ -114,6 +115,10 @@ void DateTimePicker::_update_value() {
 		numbers[UNIT_MINUTE] = time_of_day / UNIT_MICROSECONDS[UNIT_MINUTE] % 60;
 		numbers[UNIT_SECOND] = time_of_day / UNIT_MICROSECONDS[UNIT_SECOND] % 60;
 	}
+	am_pm->set_text(numbers[UNIT_HOUR] < 12 ? ETR("AM") : ETR("PM"));
+	if (twelve_hour_clock) {
+		numbers[UNIT_HOUR] = (numbers[UNIT_HOUR] + 11) % 12 + 1;
+	}
 	for (int i = 0; i < UNIT_MAX; i++) {
 		if (value.is_empty()) {
 			fields[i]->clear_number();
@@ -127,17 +132,42 @@ void DateTimePicker::_update_value() {
 	}
 }
 
+void DateTimePicker::_update_buttons() {
+	for (Button *button : { am_pm, now, clear }) {
+		button->set_disabled(!editable);
+		button->set_focus_mode(editable ? FOCUS_ALL : FOCUS_NONE);
+	}
+	for (VBoxContainer *colon_box : colon_boxes) {
+		colon_box->set_modulate(Color(1, 1, 1, editable ? 1.0 : 0.5)); // As the units of the fields.
+	}
+}
+
 void DateTimePicker::_update_visibility() {
+	const bool any_button = now_button_visible || clear_button_visible;
 	changing_visibility = true;
 	calendar->set_visible(date_visible);
-	time_box->set_visible(time_visible);
+	time_box->set_visible(time_visible || (date_visible && any_button));
 	fields[UNIT_HOUR]->set_visible(time_visible);
 	colon_boxes[0]->set_visible(time_visible);
 	fields[UNIT_MINUTE]->set_visible(time_visible);
 	colon_boxes[1]->set_visible(time_visible && seconds_visible);
 	fields[UNIT_SECOND]->set_visible(time_visible && seconds_visible);
+	am_pm_box->set_visible(time_visible && twelve_hour_clock);
+	time_gap->set_visible(!date_visible && any_button);
+	buttons_box->set_visible(any_button);
+	now->set_visible(now_button_visible);
+	clear->set_visible(clear_button_visible);
 	changing_visibility = false;
 
+	// 18:30 stays 18:30 in every language, but buttons alone follow the calendar.
+	time_box->set_layout_direction(time_visible ? LAYOUT_DIRECTION_LTR : LAYOUT_DIRECTION_INHERITED);
+	Object::cast_to<Control>(buttons_box->get_child(0))->set_visible(time_visible);
+	buttons->set_vertical(time_visible);
+	now->set_text(time_visible ? ETR("Now") : ETR("Today"));
+	now->set_tooltip_text(time_visible ? ETR("Use the current date and time") : ETR("Use the current date"));
+
+	fields[UNIT_HOUR]->set_two_digits(!twelve_hour_clock);
+	fields[UNIT_HOUR]->set_max_number(twelve_hour_clock ? 12 : 23);
 	_update_value();
 	_update_layout();
 	_update_limit_label();
@@ -146,13 +176,23 @@ void DateTimePicker::_update_visibility() {
 
 // The numbers are the ones of the mockup #982 with a font size of 16.
 void DateTimePicker::_update_layout() {
-	const int font_size = limit_label->get_theme_font_size(SceneStringName(font_size));
+	const int font_size = now->get_theme_font_size(SceneStringName(font_size));
 	content->add_theme_constant_override("gap", Math::round(font_size * 1.25f)); // 20
+	time_gap->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0)); // 4
+
+	// As high as the numbers, only the size for touch makes them higher.
 	const float number_height = fields[UNIT_HOUR]->get_number_height();
+	const int height = theme_cache.buttons_height > number_height * 1.25f ? theme_cache.buttons_height : 0;
+	for (Button *button : { am_pm, now, clear }) {
+		button->set_custom_minimum_size(Size2());
+		const float text_width = button->get_combined_minimum_size().width + Math::round(font_size * 0.5f); // 8
+		button->set_custom_minimum_size(Size2(MAX(text_width, Math::round(font_size * (button == am_pm ? 2.75f : 3.5f))), height)); // 44 or 56
+	}
+
 	for (VBoxContainer *colon_box : colon_boxes) {
 		Object::cast_to<Control>(colon_box->get_child(1))->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0));
 	}
-	for (VBoxContainer *box : colon_boxes) {
+	for (VBoxContainer *box : { colon_boxes[0], colon_boxes[1], am_pm_box, buttons_box }) {
 		const int separation = box->get_theme_constant(SNAME("separation"));
 		const float center = fields[UNIT_HOUR]->get_buttons_height() + separation + number_height / 2;
 		const float box_height = Object::cast_to<Control>(box->get_child(1))->get_combined_minimum_size().height;
@@ -174,8 +214,9 @@ void DateTimePicker::_update_limit_label() {
 		String format = date_visible ? "d MMMM yyyy" : "";
 		if (time_visible) {
 			format += date_visible ? ", " : "";
-			format += "HH:mm";
+			format += twelve_hour_clock ? "h:mm" : "HH:mm";
 			format += seconds_visible ? ":ss" : "";
+			format += twelve_hour_clock ? " tt" : "";
 		}
 		const String limit_text = format.is_empty() ? String() : limit.format(format, offset_minutes);
 		limit_label->set_text(vformat(is_earliest ? atr(ETR("Earliest: %s")) : atr(ETR("Latest: %s")), limit_text));
@@ -240,6 +281,9 @@ void DateTimePicker::_number_submitted(int64_t p_number, int p_unit) {
 		_change_value(_get_moved_time((number - time_of_day / unit % 60) * unit));
 		return;
 	}
+	if (twelve_hour_clock && number > 0 && number <= 12) {
+		number = number % 12 + (time_of_day < DAY / 2 ? 0 : 12);
+	}
 	_change_value(_from_clock(clock - time_of_day + number * unit + time_of_day % unit));
 }
 
@@ -248,6 +292,42 @@ void DateTimePicker::_stepped(int p_direction, int p_unit) {
 	DateTime limited;
 	if (value.is_empty() || _apply_limits(stepped, limited) == LIMIT_NONE) {
 		_change_value(stepped);
+	}
+}
+
+// A button that is hidden while held sends `pressed` too.
+void DateTimePicker::_am_pm_pressed() {
+	if (is_visible_in_tree() && am_pm->is_visible_in_tree()) {
+		const int64_t clock = _get_clock(DateTime::from_unix_microseconds(_get_base()));
+		_change_value(_from_clock(clock + (Math::posmod(clock, DAY) < DAY / 2 ? DAY / 2 : -DAY / 2)));
+	}
+}
+
+void DateTimePicker::_now_pressed() {
+	if (!now->is_visible_in_tree()) {
+		return;
+	}
+	const DateTime current = DateTime::now();
+	if (!time_visible) {
+		_change_value(current.start_of_day(offset_minutes).get_unix_microseconds());
+	} else if (date_visible || value.is_empty()) {
+		_change_value(_cut_hidden_part(current.get_unix_microseconds()));
+	} else {
+		const int64_t clock = _get_clock(value);
+		_change_value(_from_clock(clock - Math::posmod(clock, DAY) + _cut_hidden_part(Math::posmod(_get_clock(current), DAY))));
+	}
+}
+
+void DateTimePicker::_clear_pressed() {
+	if (!clear->is_visible_in_tree()) {
+		return;
+	}
+	const bool was_empty = value.is_empty();
+	value = DateTime();
+	_update_value();
+	_set_shown_limit(LIMIT_NONE);
+	if (!was_empty) {
+		emit_signal(SceneStringName(value_changed), value);
 	}
 }
 
@@ -298,6 +378,8 @@ void DateTimePicker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_offset_minutes"), &DateTimePicker::get_offset_minutes);
 	ClassDB::bind_method(D_METHOD("set_first_weekday", "weekday"), &DateTimePicker::set_first_weekday);
 	ClassDB::bind_method(D_METHOD("get_first_weekday"), &DateTimePicker::get_first_weekday);
+	ClassDB::bind_method(D_METHOD("set_twelve_hour_clock", "enabled"), &DateTimePicker::set_twelve_hour_clock);
+	ClassDB::bind_method(D_METHOD("is_twelve_hour_clock"), &DateTimePicker::is_twelve_hour_clock);
 	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &DateTimePicker::set_editable);
 	ClassDB::bind_method(D_METHOD("is_editable"), &DateTimePicker::is_editable);
 	ClassDB::bind_method(D_METHOD("set_date_visible", "visible"), &DateTimePicker::set_date_visible);
@@ -306,6 +388,10 @@ void DateTimePicker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_time_visible"), &DateTimePicker::is_time_visible);
 	ClassDB::bind_method(D_METHOD("set_seconds_visible", "visible"), &DateTimePicker::set_seconds_visible);
 	ClassDB::bind_method(D_METHOD("are_seconds_visible"), &DateTimePicker::are_seconds_visible);
+	ClassDB::bind_method(D_METHOD("set_now_button_visible", "visible"), &DateTimePicker::set_now_button_visible);
+	ClassDB::bind_method(D_METHOD("is_now_button_visible"), &DateTimePicker::is_now_button_visible);
+	ClassDB::bind_method(D_METHOD("set_clear_button_visible", "visible"), &DateTimePicker::set_clear_button_visible);
+	ClassDB::bind_method(D_METHOD("is_clear_button_visible"), &DateTimePicker::is_clear_button_visible);
 
 	ClassDB::bind_method(D_METHOD("focus_first_field"), &DateTimePicker::focus_first_field);
 
@@ -315,10 +401,13 @@ void DateTimePicker::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::DATE_TIME, "value"), "set_value", "get_value");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "offset_minutes", PROPERTY_HINT_ENUM, "Local Time:-2147483648,UTC:0"), "set_offset_minutes", "get_offset_minutes");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "first_weekday", PROPERTY_HINT_ENUM, "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"), "set_first_weekday", "get_first_weekday");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "twelve_hour_clock"), "set_twelve_hour_clock", "is_twelve_hour_clock");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "date_visible"), "set_date_visible", "is_date_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "time_visible"), "set_time_visible", "is_time_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "seconds_visible"), "set_seconds_visible", "are_seconds_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "now_button_visible"), "set_now_button_visible", "is_now_button_visible");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clear_button_visible"), "set_clear_button_visible", "is_clear_button_visible");
 
 	ADD_SIGNAL(MethodInfo("value_changed", PropertyInfo(Variant::DATE_TIME, "value")));
 
@@ -401,13 +490,22 @@ void DateTimePicker::set_editable(bool p_editable) {
 	for (PickerNumberField *field : fields) {
 		field->set_editable(editable);
 	}
-	for (VBoxContainer *colon_box : colon_boxes) {
-		colon_box->set_modulate(Color(1, 1, 1, editable ? 1.0 : 0.5)); // As the units of the fields.
-	}
+	_update_buttons();
 }
 
 bool DateTimePicker::is_editable() const {
 	return editable;
+}
+
+void DateTimePicker::set_twelve_hour_clock(bool p_enabled) {
+	if (twelve_hour_clock != p_enabled) {
+		twelve_hour_clock = p_enabled;
+		_update_visibility();
+	}
+}
+
+bool DateTimePicker::is_twelve_hour_clock() const {
+	return twelve_hour_clock;
 }
 
 void DateTimePicker::set_date_visible(bool p_visible) {
@@ -441,6 +539,28 @@ void DateTimePicker::set_seconds_visible(bool p_visible) {
 
 bool DateTimePicker::are_seconds_visible() const {
 	return seconds_visible;
+}
+
+void DateTimePicker::set_now_button_visible(bool p_visible) {
+	if (now_button_visible != p_visible) {
+		now_button_visible = p_visible;
+		_update_visibility();
+	}
+}
+
+bool DateTimePicker::is_now_button_visible() const {
+	return now_button_visible;
+}
+
+void DateTimePicker::set_clear_button_visible(bool p_visible) {
+	if (clear_button_visible != p_visible) {
+		clear_button_visible = p_visible;
+		_update_visibility();
+	}
+}
+
+bool DateTimePicker::is_clear_button_visible() const {
+	return clear_button_visible;
 }
 
 void DateTimePicker::focus_first_field() {
@@ -488,7 +608,6 @@ DateTimePicker::DateTimePicker() {
 	time_box = memnew(HBoxContainer);
 	time_box->set_name("Time");
 	time_box->set_h_size_flags(SIZE_EXPAND_FILL);
-	time_box->set_layout_direction(LAYOUT_DIRECTION_LTR); // 18:30 stays 18:30 in every language.
 	content->add_child(time_box);
 
 	const auto add_column = [this](const String &p_name) {
@@ -526,6 +645,33 @@ DateTimePicker::DateTimePicker() {
 	fields[UNIT_HOUR]->set_unit(ETR("Hour"), ETR("Hour"), ETR("One hour more"), ETR("One hour less"));
 	fields[UNIT_MINUTE]->set_unit(ETR("Minute"), ETR("Minute"), ETR("One minute more"), ETR("One minute less"));
 	fields[UNIT_SECOND]->set_unit(ETR("Second"), ETR("Second"), ETR("One second more"), ETR("One second less"));
+
+	am_pm_box = add_column("AmPmBox");
+	am_pm = memnew(Button);
+	am_pm->set_name("AmPm");
+	am_pm->connect(SceneStringName(pressed), callable_mp(this, &DateTimePicker::_am_pm_pressed));
+	am_pm_box->add_child(am_pm);
+
+	time_gap = memnew(Control);
+	time_gap->set_name("Gap");
+	time_gap->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	time_box->add_child(time_gap);
+
+	buttons_box = add_column("ButtonsBox");
+	buttons_box->set_h_size_flags(SIZE_EXPAND | SIZE_SHRINK_END);
+	buttons = memnew(BoxContainer);
+	buttons->set_name("Buttons");
+	buttons_box->add_child(buttons);
+	now = memnew(Button);
+	now->set_name("Now");
+	now->connect(SceneStringName(pressed), callable_mp(this, &DateTimePicker::_now_pressed));
+	buttons->add_child(now);
+	clear = memnew(Button);
+	clear->set_name("Clear");
+	clear->set_text(ETR("Clear"));
+	clear->set_tooltip_text(ETR("Remove the date"));
+	clear->connect(SceneStringName(pressed), callable_mp(this, &DateTimePicker::_clear_pressed));
+	buttons->add_child(clear);
 
 	limit_label = memnew(Label);
 	limit_label->set_name("Limit");
