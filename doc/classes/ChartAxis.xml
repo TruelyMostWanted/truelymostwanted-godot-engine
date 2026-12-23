@@ -4,7 +4,7 @@
 		The settings of one axis of a chart: range, grid and labels.
 	</brief_description>
 	<description>
-		Every [code]AxisChart[/code] has two of them, [code]x_axis[/code] and [code]y_axis[/code]. A [code]RadarChart[/code] has one, [code]value_axis[/code], for the range of all its axes. You only change what you need.
+		Every [AxisChart] has two of them, [code]x_axis[/code] and [code]y_axis[/code]. A [code]RadarChart[/code] has one, [code]value_axis[/code], for the range of all its axes. You only change what you need.
 		[b]Range:[/b] both ends follow the data until you turn [member auto_min] or [member auto_max] off. For money, a fixed lower end of 0 and an automatic upper end fit well.
 		[b]Wrong range:[/b] if [member min_value] is not below [member max_value], the chart uses the automatic range and the scene dock shows a warning.
 		[b]Unit:[/b] [member prefix] and [member suffix] stand at every label, as in [SpinBox].
