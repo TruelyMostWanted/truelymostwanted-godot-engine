@@ -36,6 +36,7 @@
 #include "../editor/sqlite_database_dock_rows.h"
 #include "../editor/sqlite_database_dock_schema.h"
 #include "../editor/sqlite_new_table_dialog.h"
+#include "../editor/sqlite_table_editor.h"
 #include "../sqlite_database.h"
 #include "../sqlite_serializer.h"
 
@@ -1304,6 +1305,117 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: the columns of a class, with and with
 		DirAccess::remove_absolute(folder.path_join(source[0]) + ".gd");
 	}
 	DirAccess::remove_absolute(folder);
+}
+
+// ---- The control with Column List and Advanced (#1630) ----
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: every change in the list is in the SQL after switching (REQ-10, #1630)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL, shop_id INTEGER, old TEXT);"));
+	editor->set_table_name("blades");
+	CHECK(editor->rename_column(1, "cost"));
+	CHECK(editor->set_column_type(1, "NUMERIC"));
+	CHECK(editor->set_column_default(1, "5"));
+	CHECK(editor->set_column_not_null(1, true));
+	CHECK(editor->set_column_key(2, Key::FOREIGN));
+	CHECK(editor->get_problem() == "Pick what shop_id references.");
+	CHECK(editor->set_column_reference(2, "shops", "id"));
+	CHECK(editor->remove_column(3));
+	CHECK(editor->append_column("note"));
+	CHECK_MESSAGE(editor->get_problem().is_empty(), editor->get_problem());
+
+	CHECK(editor->set_advanced_open(true));
+	CHECK(editor->is_advanced_open());
+	CHECK(editor->get_sql() == R"(CREATE TABLE blades (
+    id INTEGER PRIMARY KEY,
+    cost NUMERIC NOT NULL DEFAULT 5,
+    shop_id INTEGER REFERENCES shops(id),
+    note TEXT
+);)");
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: every change in the SQL is in the list after switching (REQ-11, #1630)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY);"));
+	REQUIRE(editor->set_advanced_open(true));
+	editor->set_sql(String(SWORDS_SQL).replace("TABLE swords", "TABLE blades"));
+	CHECK(editor->get_table().name == "blades"); // The window shows the name while Advanced is open.
+	CHECK(editor->set_advanced_open(false));
+	SQLiteDatabaseDockSchema::TableSpec table = editor->get_table();
+	CHECK(table.name == "blades");
+	REQUIRE(table.columns.size() == 3);
+	CHECK(table.columns[1].type == "DECIMAL(10, 2)");
+	CHECK(table.columns[2].references_table == "shops");
+	CHECK(table.extra_sql.size() == 1);
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: switching without a change keeps the text and the list (REQ-12, #1630)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE a (id INTEGER PRIMARY KEY);"));
+	REQUIRE(editor->set_advanced_open(true));
+	const String typed = "create table  b (id integer, -- the shop\n\tshop_id int);";
+	editor->set_sql(typed);
+	CHECK(editor->set_advanced_open(false));
+	CHECK(editor->set_advanced_open(true));
+	CHECK(editor->get_sql() == typed);
+	CHECK(editor->set_advanced_open(false));
+
+	// A foreign key without a target is not in the SQL, and still in the list.
+	CHECK(editor->set_column_key(1, Key::FOREIGN));
+	CHECK(editor->set_advanced_open(true));
+	CHECK(editor->get_problem() == "Pick what shop_id references.");
+	CHECK(editor->set_advanced_open(false));
+	CHECK(editor->get_table().columns[1].key == Key::FOREIGN);
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: an error keeps Advanced open with its text (REQ-13, #1630)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY);"));
+	REQUIRE(editor->set_advanced_open(true));
+	const String typed = "CREATE TABLE swords (\n    id INTEGER PRIMARY KEY,\n    kind ENUM('blade', 'axe')\n);";
+	editor->set_sql(typed);
+	CHECK(editor->get_problem() == "near \"'blade'\": syntax error. SQLite has no ENUM type, use TEXT.");
+	CHECK_FALSE(editor->set_advanced_open(false));
+	CHECK(editor->is_advanced_open());
+	CHECK(editor->get_sql() == typed);
+	editor->set_sql("CREATE TABLE swords (id INTEGER PRIMARY KEY, kind TEXT);");
+	CHECK(editor->get_problem().is_empty());
+	CHECK(editor->set_advanced_open(false));
+	CHECK(editor->get_table().columns.size() == 2);
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the list refuses what SQLite refuses and keeps the rules (REQ-17, #1630)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, price REAL CHECK (price > cost), cost REAL, name TEXT CHECK (name <> 'cost'));"));
+	CHECK_FALSE(editor->append_column("Price"));
+	CHECK_FALSE(editor->rename_column(1, "cost"));
+	CHECK_FALSE(editor->rename_column(1, " "));
+	CHECK_FALSE(editor->set_column_type(0, "TEXT")); // AUTOINCREMENT needs an INTEGER.
+	CHECK(editor->get_table().columns.size() == 4);
+	CHECK(editor->get_table().columns[1].name == "price");
+	CHECK(editor->get_problem().is_empty());
+
+	CHECK_FALSE(editor->can_remove_column(2)); // The rule of `price` names it.
+	CHECK(editor->can_remove_column(1)); // Only its own rule names it.
+	CHECK(editor->can_remove_column(3));
+	CHECK(editor->rename_column(2, "worth"));
+	CHECK(editor->get_table().columns[1].extra_sql == "CHECK (price > worth)");
+	CHECK(editor->set_column_key(0, Key::NONE)); // AUTOINCREMENT goes with the key.
+	CHECK(editor->get_table().columns[0].key_extra.is_empty());
+
+	// Without a name for the table the list works as well.
+	editor->set_table_name("");
+	CHECK(editor->rename_column(2, "cost"));
+	CHECK(editor->get_table().name.is_empty());
+	CHECK(editor->get_problem().is_empty());
+	memdelete(editor);
 }
 
 } // namespace TestSQLiteDatabaseDock
