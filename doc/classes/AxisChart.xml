@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AxisChart" inherits="Chart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Abstract base class for charts with an x axis and a y axis.
+	</brief_description>
+	<description>
+		[AxisChart] is what all charts with an x axis and a y axis share. You cannot add it to a scene. Use [code]LineChart[/code], [code]BarChart[/code] or [code]ScatterChart[/code]. Do not mix it up with [ChartAxis], which holds the settings of one axis.
+		[b]Corner:[/b] both axes start in [member coordinate_anchor], at their lower ends. Labels and titles go along, see the list below. Text is never mirrored.
+		[b]Range:[/b] an automatic end of an axis follows the data. The y axis goes on to the next round number, so nothing touches the edge.
+		[b]Fixed range:[/b] what is outside is cut off.
+		[b]Grid and labels:[/b] steps are 1, 2 or 5 times a power of ten, as many as fit. Labels never overlap.
+		[b]Zero:[/b] if 0 is between the two ends of the y axis, a line marks it.
+		[b]No data:[/b] the grid without numbers.
+		[b]Screen reader:[/b] also reads the titles of the axes.
+		[b]Languages:[/b] titles, prefixes and suffixes go through the translations of the game. The language never changes the corner.
+		- [constant @GlobalScope.CORNER_BOTTOM_LEFT]: x goes right, values go up, the labels stand below and on the left.
+		- [constant @GlobalScope.CORNER_BOTTOM_RIGHT]: x goes left, values go up, the labels stand below and on the right.
+		- [constant @GlobalScope.CORNER_TOP_LEFT]: x goes right, values go down, the labels stand above and on the left.
+		- [constant @GlobalScope.CORNER_TOP_RIGHT]: x goes left, values go down, the labels stand above and on the right.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="chart_to_local" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="x" type="float" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Returns the place of a point in the control, in pixels, from every corner. Use it to draw something at a value, such as a mark where the boss died. A point outside the range gives a place outside the grid. On invalid input: [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="local_to_value" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the value at a place in the control, such as the mouse position. A place outside the grid gives a value outside the range. On invalid input: [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and [code]0.0[/code].
+			</description>
+		</method>
+		<method name="local_to_x" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the x at a place in the control. On invalid input: as for [method local_to_value].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="coordinate_anchor" type="int" enum="Corner" setter="set_coordinate_anchor" getter="get_coordinate_anchor" default="3">
+			The corner in which both axes start, one of the four values of [enum @GlobalScope.Corner]. With a corner on the right, x runs to the left. With a corner at the top, values grow downwards, and so do bars. The default [code]3[/code] is [constant @GlobalScope.CORNER_BOTTOM_LEFT]. On invalid input: an unknown number gives an error in the console and changes nothing.
+		</member>
+		<member name="x_axis" type="ChartAxis" setter="set_x_axis" getter="get_x_axis">
+			Settings of the horizontal axis. The chart makes one itself, so it is never [code]null[/code]. Two charts may share one axis, each still calculates its own range. On invalid input: [code]null[/code] gives a new axis with the default settings.
+		</member>
+		<member name="y_axis" type="ChartAxis" setter="set_y_axis" getter="get_y_axis">
+			Settings of the vertical axis, as for [member x_axis]. On invalid input: [code]null[/code] gives a new axis with the default settings.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="axis_color" data_type="color" type="Color" default="Color(0.58431375, 0.58431375, 0.58431375, 1)">
+			The two lines that start in the corner, and the line at 0.
+		</theme_item>
+		<theme_item name="grid_color" data_type="color" type="Color" default="Color(0.24313726, 0.24313726, 0.24313726, 1)">
+			Grid lines.
+		</theme_item>
+		<theme_item name="title_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			Titles of the axes.
+		</theme_item>
+		<theme_item name="grid_separation" data_type="constant" type="int" default="46">
+			Smallest space between two grid lines in pixels. Below 8 counts as 8.
+		</theme_item>
+	</theme_items>
+</class>

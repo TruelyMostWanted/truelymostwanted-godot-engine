@@ -60,6 +60,7 @@
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
+#include "scene/gui/axis_chart.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
@@ -767,6 +768,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
 	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
 	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
+	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
 	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
