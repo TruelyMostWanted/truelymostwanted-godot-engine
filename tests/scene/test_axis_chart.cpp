@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_axis_chart)
 #ifndef ADVANCED_GUI_DISABLED
 
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "scene/gui/axis_chart.h"
 #include "scene/gui/chart_ticks.h"
 #include "tests/scene/test_chart.h"
