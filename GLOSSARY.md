@@ -732,7 +732,7 @@ One table per feature area; the first column is the term to search for.
 | Audio mixer, commands | `AudioMixerServer`, `AudioMixerChannel`, `AudioMixerLayout`, `AudioCommand`, `AudioCommands` | `scene/audio/`, `scene/resources/audio/` | `tests/scene/test_audio_*.cpp` |
 | Audio player fades, playlist API | `AudioFade`, `AudioStreamPlayer*` fades and track info, `AudioStreamPlaylist` list and time API | `scene/audio/audio_fade.h`, `scene/audio/audio_stream_player_internal.*`, `modules/interactive_music/audio_stream_playlist.*` | `tests/scene/test_audio_stream_player_fades.cpp`, `modules/interactive_music/tests/test_audio_stream_playlist.h` |
 | Audio track information | `AudioStream` track fields, format getters, `load_info()`, `AudioStreamTags` (C++ only) | `scene/resources/audio/audio_stream.*`, `scene/resources/audio/audio_stream_tags.*` | `tests/scene/test_audio_stream_tags.cpp` |
-| Audio waveform | `AudioWaveform`, `AudioWaveformData`, `AudioWaveformTexture` | `scene/gui/audio_waveform.*`, `scene/audio/audio_waveform_data.*`, `scene/resources/audio/audio_waveform_texture.*` | `tests/scene/test_audio_waveform.cpp` |
+| Audio waveform | `AudioWaveform`, `AudioWaveformData`, `AudioWaveformTexture` | `scene/gui/audio_waveform.*`, `scene/audio/audio_waveform_data.*`, `scene/resources/audio/audio_waveform_texture.*` | `tests/scene/test_audio_waveform.cpp`, `tests/scene/test_audio_waveform_data.cpp` |
 | Subtitles, TTS | `SubtitleServer`, `Subtitle`, `SubtitlePlayback`, `SubtitlePlayer`, `TTSServer`, `TTSPersona` | `servers/subtitle/`, `scene/main/subtitle_player.*`, `servers/tts/` | `tests/servers/test_subtitle*.cpp`, `tests/scene/test_subtitle_player.cpp`, `test_tts_server.cpp` |
 
 ### 2D, physics and GUI
