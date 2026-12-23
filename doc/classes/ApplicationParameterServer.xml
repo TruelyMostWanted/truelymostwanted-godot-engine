@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ApplicationParameterServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Knows every parameter that the game was started with, also those the engine used itself.
+	</brief_description>
+	<description>
+		An engine singleton, ready in every script, in the first autoload and in an extension. In the editor, it knows the parameters of the editor itself.
+		The example uses a game that was started with [code]godot --headless --max-fps 30 -- --level=2 --name "Red Fox" --hardcore[/code]:
+		[codeblocks]
+		[gdscript]
+		var level: int = ApplicationParameterServer.get_value("level", 1) # 2
+		var player: String = ApplicationParameterServer.get_value("name", "Player") # Red Fox
+		if ApplicationParameterServer.has_parameter("headless"):
+			print("No window")
+		[/gdscript]
+		[csharp]
+		int level = (int)ApplicationParameterServer.GetValue(name: "level", defaultValue: 1); // 2
+		string player = (string)ApplicationParameterServer.GetValue(name: "name", defaultValue: "Player"); // Red Fox
+		if (ApplicationParameterServer.HasParameter(name: "headless"))
+			GD.Print("No window");
+		[/csharp]
+		[/codeblocks]
+		[b]Names:[/b] [code]level[/code], [code]-level[/code] and [code]--level[/code] ask for the same. Upper and lower case differ. The short and the long name of an engine parameter are the same: [code]v[/code] and [code]verbose[/code]. An empty name stands for words without a name, such as a file dropped on the game.
+		[b]Values:[/b] [code]--level=2[/code] and [code]--level 2[/code] both give [code]2[/code]. Only the first [code]=[/code] counts. The next word is the value if it does not start with a dash. Negative numbers are fine. To be sure, write [code]=[/code]. [code]%20[/code] always arrives as a space.
+		[b]Engine:[/b] the engine itself only knows the form with a space. [code]--max-fps=30[/code] is not used by it, so it is a parameter of the game. What the engine uses is never the value of another parameter: in [code]--custom foo.tscn[/code] before [code]--[/code], the engine starts that scene.
+		The list is complete before the first script runs and never changes. Every thread can ask.
+		[b]Note:[/b] Nothing here prints a value on its own. Still, do not pass passwords this way: other programs on the same computer can read the parameters of a game.
+		[b]Note:[/b] On Web, the parameters come from [code]args[/code] of the page. On Android, [code]--background_color[/code], [code]--debug_opengl[/code], [code]--disable_godot_splash[/code], [code]--edge_to_edge[/code] and [code]--xr_mode_...[/code] never reach the engine, so they are missing here. On iOS, [code]godot_cmdline[/code] of the Info.plist is there too. On macOS, files opened with the app come last.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_parameter" qualifiers="const">
+			<return type="ApplicationParameter" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="7" />
+			<description>
+				Returns the last parameter called [param name] of the given [param kinds], or [code]null[/code] if it was not passed.
+			</description>
+		</method>
+		<method name="get_parameters" qualifiers="const">
+			<return type="ApplicationParameter[]" />
+			<param index="0" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="7" />
+			<description>
+				Returns all parameters of the given [param kinds] in their order. The array is a copy, so sorting it changes nothing here. A filter that matches nothing gives an empty array.
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="default_value" type="Variant" default="null" />
+			<param index="2" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="7" />
+			<description>
+				Returns the value of the last parameter called [param name]. It has the type of [param default_value]:
+				- None or [String]: the text.
+				- [int] or [float]: the number.
+				- [bool]: [code]true[/code] for [code]true[/code], [code]1[/code] and a parameter without a value, [code]false[/code] for [code]false[/code] and [code]0[/code].
+				If the parameter was not passed, or has no value, [param default_value] is returned, or the empty text without a default. Only a [bool] gives [code]true[/code] for a parameter without a value, so [code]--hardcore[/code] is a switch.
+				A text that does not fit, such as [code]--level=abc[/code] or the empty [code]--level=[/code] for a number, gives [param default_value] and a warning. It names the parameter, not the value. A default of another type, such as [Vector2], is returned with an error.
+			</description>
+		</method>
+		<method name="get_values" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="7" />
+			<description>
+				Returns the values of all parameters called [param name], in their order. Parameters without a value are left out. An empty [param name] returns the words without a name. A name that was not passed gives an empty array.
+			</description>
+		</method>
+		<method name="has_parameter" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="7" />
+			<description>
+				Returns [code]true[/code] if the parameter was passed at this start, with or without a value. It does not say whether the engine knows such a parameter.
+			</description>
+		</method>
+	</methods>
+</class>
