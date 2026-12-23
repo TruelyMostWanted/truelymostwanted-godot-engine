@@ -63,7 +63,7 @@
 		<method name="get_token_names" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
-				Returns the names in the resource, in the order in which they were added. After loading a [code].tres[/code] file, the order is alphabetical, because Godot sorts the names when it saves. Names without a color for light then follow at the end. Common names that are not in the resource are not in the list.
+				Returns the names in the resource, in the order in which they were added. After loading a [code].tres[/code] file, the order is alphabetical, because Godot sorts the names when it saves. This includes names without a color for light. Assigning dictionaries with sorted names keeps a sorted list sorted too. Common names that are not in the resource are not in the list.
 			</description>
 		</method>
 		<method name="has_color" qualifiers="const">
