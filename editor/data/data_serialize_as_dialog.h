@@ -170,9 +170,9 @@ public:
 	static String get_target_path(const DataSerializeBackend::Format &p_format, const String &p_text);
 	// The hint for an ending that is not one of the format; empty when it fits.
 	static String get_ending_note(const DataSerializeBackend::Format &p_format, const String &p_path);
-	// The fields the dialog shows for a format (#869 S15, S16, M12).
 	// The text of a refused write: a list of objects in Parquet names the ways out of the dialog, else the message of the call.
 	static String get_refusal(const DataSerializeBackend::Format &p_format, const String &p_message);
+	// The fields the dialog shows for a format (#869 S15, S16, M12).
 	static bool shows_name(const DataSerializeBackend::Format &p_format);
 	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);
 	static bool shows_key(const DataSerializeBackend::Format &p_format);

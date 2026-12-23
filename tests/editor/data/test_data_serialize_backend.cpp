@@ -771,9 +771,12 @@ TEST_CASE("[Editor][DataSerializeBackend][Parquet] Serialize As plans and writes
 		CHECK(plan.is_empty());
 		CHECK(DataSerializeAsDialog::get_refusal(*format, message) == "\"effects\" is a list of objects. Parquet holds one flat table.\nLeave the variable out in Settings, or save as JSON.");
 		CHECK(DataSerializeAsDialog::get_refusal(*format, "The disk is full.") == "The disk is full.");
+		CHECK(DataSerializeAsDialog::get_refusal(*format, "Writing Parquet: \"tags\" in record 1 is a list of lists.") == "Writing Parquet: \"tags\" in record 1 is a list of lists.");
 		written.clear();
 		CHECK(DataSerializeBackend::write_files(*format, path, shop, options, Ref<Resource>(), true, true, written, message) != OK);
 		CHECK(written.is_empty());
+		message = "Writing \"res://drops.parquet\": \"effects\" in record 2 is a list of objects. Parquet holds one flat table: leave it out, or use JSON or SQLite."; // Of a call that got the file.
+		CHECK(DataSerializeAsDialog::get_refusal(*format, message) == "\"effects\" is a list of objects. Parquet holds one flat table.\nLeave the variable out in Settings, or save as JSON.");
 		CHECK(FileAccess::get_file_as_bytes(path) == before);
 	}
 

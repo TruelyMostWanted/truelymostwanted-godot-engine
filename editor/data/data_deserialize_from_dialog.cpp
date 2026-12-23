@@ -202,6 +202,14 @@ String DataDeserializeFromDialog::get_column_note(const DataSerializeBackend::Fi
 	return vformat(p_has_defaults ? TTR("%d missing, keeps the default") : TTR("%d missing"), p_column.missing);
 }
 
+const Vector<DataSerializeBackend::FileColumn> &DataDeserializeFromDialog::_get_file_columns() {
+	if (!has_file_columns) {
+		file_columns = DataSerializeBackend::get_file_columns(format, file_edit->get_text().strip_edges());
+		has_file_columns = true;
+	}
+	return file_columns;
+}
+
 // Parquet names its columns: which column fits which variable, in place of the first records (`serialize-as-parquet.png`).
 void DataDeserializeFromDialog::_show_columns(const Variant &p_record, const String &p_key_column) {
 	preview_tree->clear();
@@ -215,7 +223,7 @@ void DataDeserializeFromDialog::_show_columns(const Variant &p_record, const Str
 	}
 	const Color dim = DataTransferStyle::color(preview_tree, SNAME("text_dim"));
 	TreeItem *root = preview_tree->create_item();
-	for (const DataSerializeBackend::FileColumn &column : DataSerializeBackend::get_file_columns(format, file_edit->get_text().strip_edges())) {
+	for (const DataSerializeBackend::FileColumn &column : _get_file_columns()) {
 		const String variable = find_variable(p_record, column.name);
 		const bool is_key = variable.is_empty() && column.name == p_key_column;
 		const String note = is_key ? TTR("the key of the entry") : get_column_note(column, variable, p_record.get_type() == Variant::OBJECT);
@@ -236,7 +244,7 @@ void DataDeserializeFromDialog::_show_columns(const Variant &p_record, const Str
 void DataDeserializeFromDialog::_add_warnings(const PackedStringArray &p_warnings) {
 	HashSet<String> shown;
 	if (format.typed_bytes) {
-		for (const DataSerializeBackend::FileColumn &column : DataSerializeBackend::get_file_columns(format, file_edit->get_text().strip_edges())) {
+		for (const DataSerializeBackend::FileColumn &column : _get_file_columns()) {
 			for (const String &part : DataMapper::split_column(column.name)) {
 				shown.insert(part.to_snake_case());
 			}
@@ -836,6 +844,8 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 
 void DataDeserializeFromDialog::_load() {
 	pending = Pending();
+	file_columns.clear();
+	has_file_columns = false;
 	notes_tree->clear();
 	notes_tree->set_columns(3);
 	notes_tree->create_item();

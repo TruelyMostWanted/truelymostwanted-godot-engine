@@ -60,6 +60,9 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	DataSerializeBackend::Format format;
 	bool has_format = false;
 	Pending pending;
+	// Of the file that _load() shows, see _get_file_columns().
+	Vector<DataSerializeBackend::FileColumn> file_columns;
+	bool has_file_columns = false;
 	Ref<Resource> created; // The new resource for a property that holds none (`request.property` of a TARGET_RESOURCE).
 
 	LineEdit *file_edit = nullptr;
@@ -135,6 +138,8 @@ private:
 	void _load_collection(const Ref<Resource> &p_options);
 	void _load_resource(const Ref<Resource> &p_options);
 	void _load_nodes(const Ref<Resource> &p_options);
+	// Read once per _load(): counting the missing values reads the whole file.
+	const Vector<DataSerializeBackend::FileColumn> &_get_file_columns();
 	void _show_columns(const Variant &p_record, const String &p_key_column = String());
 	void _show_records(const Array &p_records, int p_count, const HashSet<String> &p_unknown, const HashSet<String> &p_bad_cells);
 	void _show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties);

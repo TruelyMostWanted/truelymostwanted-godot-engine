@@ -38,6 +38,7 @@
 #include "core/io/data_table.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
@@ -47,6 +48,8 @@ namespace {
 // Reads the file, one block of records per piece, then builds the value and sets the target.
 class DeserializeWork : public ParquetRequestWork {
 	static constexpr int64_t RECORDS_PER_PIECE = 8192;
+	// What a Dictionary without entries takes at least.
+	static constexpr int64_t EMPTY_RECORD_SIZE = sizeof(void *) == 8 ? 128 : 64;
 
 	// What the call asks for.
 	enum Shape {
@@ -82,6 +85,7 @@ class DeserializeWork : public ParquetRequestWork {
 
 	bool _fail(Error p_error, const String &p_reason, const String &p_column = String(), int64_t p_record = -1);
 	bool _fail_mapping(const Ref<DataResult> &p_failure);
+	bool _fits_memory(int64_t p_record_count) const;
 	bool _open();
 	String _find_column(const String &p_name) const;
 	void _find_inner_names();
@@ -257,6 +261,18 @@ void DeserializeWork::_find_inner_names() {
 	}
 }
 
+// False when so many records are more than the whole machine holds. Pages of equal values are a few bytes long, so the size of the
+// file does not tell. Counts the least a record needs: it never refuses a file that fits.
+bool DeserializeWork::_fits_memory(int64_t p_record_count) const {
+	if (p_record_count > INT32_MAX) {
+		return false;
+	}
+	const Dictionary memory = OS::get_singleton()->get_memory_info();
+	const int64_t most = MAX(int64_t(memory.get("physical", -1)), int64_t(memory.get("available", -1)));
+	const int64_t record_size = int64_t(sizeof(Variant)) + (shape == SHAPE_VALUES ? 0 : EMPTY_RECORD_SIZE);
+	return most <= 0 || p_record_count <= most / record_size; // -1: not known here.
+}
+
 bool DeserializeWork::_open() {
 	reader = from_bytes ? ParquetReader::open_bytes(bytes, options) : ParquetReader::open(path, options);
 	if (!reader->is_open()) {
@@ -264,7 +280,7 @@ bool DeserializeWork::_open() {
 		return false;
 	}
 	const int64_t record_count = reader->get_record_count();
-	if (record_count > INT32_MAX) {
+	if (!_fits_memory(record_count)) {
 		return _fail(ERR_OUT_OF_MEMORY, vformat("%d records do not fit into memory. Read them one by one with ParquetReader.", record_count));
 	}
 	total_pieces = int(MAX((record_count + RECORDS_PER_PIECE - 1) / RECORDS_PER_PIECE, int64_t(1)));

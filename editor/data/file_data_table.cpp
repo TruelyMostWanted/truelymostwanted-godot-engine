@@ -1462,6 +1462,14 @@ struct FileDataTableJob {
 	bool write = false;
 	LocalVector<int32_t> order;
 	uint32_t next = 0;
+	// Its own outcome: a call that is refused meanwhile sets only last_error.
+	Error error = OK;
+	String message;
+
+	void fail(Error p_error, const String &p_message) {
+		error = p_error;
+		message = p_message;
+	}
 };
 
 Error FileDataTable::_fail(Error p_error, const String &p_message) {
@@ -1656,7 +1664,9 @@ Error FileDataTable::_begin_job(bool p_write) {
 
 Error FileDataTable::start_count(int p_column, Variant::Type p_type) {
 	ERR_FAIL_INDEX_V(p_column, get_column_count(), ERR_PARAMETER_RANGE_ERROR);
-	misfit_count = 0;
+	if (job == nullptr) {
+		misfit_count = 0; // Else the call is refused and the job counts on.
+	}
 	const Error err = _begin_job(false);
 #ifdef MODULE_PARQUET_ENABLED
 	if (err == OK) {
@@ -1700,7 +1710,7 @@ Error FileDataTable::start_save() {
 	return err;
 }
 
-// The next rows of the job; true at the end or after an error (last_error).
+// The next rows of the job; true at the end or after an error (job->error).
 bool FileDataTable::_work_job(uint64_t p_usec) {
 #ifdef MODULE_PARQUET_ENABLED
 	const uint64_t begin = OS::get_singleton()->get_ticks_usec();
@@ -1716,7 +1726,7 @@ bool FileDataTable::_work_job(uint64_t p_usec) {
 			}
 			if (!job->reader->read_cells(job->cells)) {
 				const Ref<DataResult> result = job->reader->get_result();
-				_fail(result->is_ok() ? ERR_FILE_CORRUPT : result->get_error(), result->is_ok() ? TTR("The file ends too early.") : result->get_error_message());
+				job->fail(result->is_ok() ? ERR_FILE_CORRUPT : result->get_error(), result->is_ok() ? TTR("The file ends too early.") : result->get_error_message());
 				return true;
 			}
 		}
@@ -1745,7 +1755,7 @@ bool FileDataTable::_work_job(uint64_t p_usec) {
 			}
 		}
 		if (job->write && job->writer->write_record(record) != OK) {
-			_fail(job->writer->get_result()->get_error(), job->writer->get_result()->get_error_message());
+			job->fail(job->writer->get_result()->get_error(), job->writer->get_result()->get_error_message());
 			return true;
 		}
 		job->next++;
@@ -1761,7 +1771,7 @@ bool FileDataTable::_work_job(uint64_t p_usec) {
 void FileDataTable::_finish_save() {
 #ifdef MODULE_PARQUET_ENABLED
 	if (_is_view_file_changed()) {
-		_fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
+		job->fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
 		return;
 	}
 	// Windows does not replace a file that is open.
@@ -1769,12 +1779,12 @@ void FileDataTable::_finish_save() {
 	view->release_file();
 	const Error err = job->writer->close();
 	if (err != OK) {
-		_fail(err, job->writer->get_result()->get_error_message());
+		job->fail(err, job->writer->get_result()->get_error_message());
 	}
 	const Error reopened = view->end_save(err == OK, job->order);
 	if (err == OK) {
 		if (reopened != OK) {
-			_fail(reopened, TTR("The file was saved, but it cannot be opened again."));
+			job->fail(reopened, TTR("The file was saved, but it cannot be opened again."));
 			return;
 		}
 		_note_view_file();
@@ -1794,11 +1804,11 @@ bool FileDataTable::work_job(uint64_t p_usec) {
 	if (!_work_job(p_usec)) {
 		return false;
 	}
-	if (last_error == OK && job->write) {
+	if (job->error == OK && job->write) {
 		_finish_save();
 	}
-	const Error err = last_error;
-	const String message = last_error_message;
+	const Error err = job->error;
+	const String message = job->message;
 	cancel_job();
 	_fail(err, message);
 	return true;
