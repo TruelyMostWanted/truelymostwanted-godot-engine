@@ -71,7 +71,7 @@
 			<return type="float" />
 			<param index="0" name="sprite" type="int" />
 			<description>
-				Returns how fast the sprite plays its animation, as a factor on the speed in [SpriteFrames]. It is [code]1.0[/code] for a new sprite and is set with [code]SpriteLayer.set_sprite_animation_speed()[/code].
+				Returns how fast the sprite plays its animation, as a factor on the speed in [SpriteFrames]. It is [code]1.0[/code] for a new sprite and is set with [method SpriteLayer.set_sprite_animation_speed].
 				An unknown sprite returns [code]1.0[/code], with an error.
 			</description>
 		</method>
@@ -156,7 +156,7 @@
 			<param index="1" name="animation" type="StringName" />
 			<param index="2" name="start_time" type="float" default="0.0" />
 			<description>
-				Sets the animation and the time at which it began, in seconds of [code]SpriteLayer.animation_time[/code]. Different times keep a forest from moving in step, negative ones are fine. The speed of the sprite stays as it is. At speed 0, [param start_time] is the place in the animation where the sprite stands still. In a running game, [code]SpriteLayer.play_sprite()[/code] is easier. An animation that the entry does not have is stored, and the sprite plays the one of its entry.
+				Sets the animation and the time at which it began, in seconds of [member SpriteLayer.animation_time]. Different times keep a forest from moving in step, negative ones are fine. The speed of the sprite stays as it is. At speed 0, [param start_time] is the place in the animation where the sprite stands still. In a running game, [method SpriteLayer.play_sprite] is easier. An animation that the entry does not have is stored, and the sprite plays the one of its entry.
 				An unknown sprite, [constant @GDScript.NAN] or infinity changes nothing, with an error.
 			</description>
 		</method>

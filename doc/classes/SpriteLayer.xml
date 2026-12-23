@@ -38,7 +38,30 @@
 	<tutorials>
 		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
 	</tutorials>
+	<methods>
+		<method name="play_sprite">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="animation" type="StringName" />
+			<description>
+				Starts an animation from its first frame now, on the clock of this layer. The speed of the sprite stays as it is. If several layers share the sprites, all show it. An unknown sprite or an animation that its entry does not have changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_animation_speed">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="speed" type="float" />
+			<description>
+				Sets how fast one sprite plays its animations, as a factor on the speed in [SpriteFrames], like [member AnimatedSprite2D.speed_scale]. [code]0.5[/code] is half as fast. [code]0[/code] lets it stand still, and it goes on from there with the next speed. The picture does not jump.
+				If several layers share the sprites, the speed counts in all of them, but the picture can jump in a layer with another [member animation_time]. Read it with [method PlacedSprites.get_sprite_animation_speed].
+				An unknown sprite, a negative speed, [constant @GDScript.NAN] or infinity changes nothing, with an error.
+			</description>
+		</method>
+	</methods>
 	<members>
+		<member name="animation_time" type="float" setter="set_animation_time" getter="get_animation_time">
+			The clock of all animations in this layer, in seconds. It starts at 0 when the layer enters the scene tree and stands still while the node is paused. It is not saved. For a save game with running animations, keep it next to the sprites and set it again. [constant @GDScript.NAN] or infinity changes nothing, with an error.
+		</member>
 		<member name="placed_sprites" type="PlacedSprites" setter="set_placed_sprites" getter="get_placed_sprites">
 			What stands where. A new node gets an empty list of its own. Two layers with the same list show the same sprites. [code]null[/code] draws nothing.
 		</member>
@@ -47,4 +70,12 @@
 		</member>
 		<member name="y_sort_enabled" type="bool" setter="set_y_sort_enabled" getter="is_y_sort_enabled" overrides="CanvasItem" default="true" />
 	</members>
+	<signals>
+		<signal name="animation_finished">
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Emitted when an animation that plays once shows its last frame to the end. The sprite keeps this frame. Looping animations do not emit it. At half speed it comes after twice the time, at speed 0 not at all. If several layers share the sprites, each one emits it.
+			</description>
+		</signal>
+	</signals>
 </class>
