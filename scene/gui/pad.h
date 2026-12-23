@@ -51,7 +51,33 @@ private:
 	float next_velocity = 1.0f; // Strength of the MIDI hit that is about to press the pad, else 1.0.
 	Ref<PadConfig> pad_config;
 
+	struct ThemeCache {
+		Ref<StyleBox> panel;
+	} theme_cache;
+
+	enum LookColor {
+		LOOK_FONT,
+		LOOK_ICON,
+		LOOK_COLOR_MAX,
+	};
+
+	// What the pad itself or a theme for pads sets for one state. All else comes from `panel` and the color of the pad.
+	struct StateLook {
+		Ref<StyleBox> box; // Drawn without tint.
+		Color colors[LOOK_COLOR_MAX];
+		bool has_color[LOOK_COLOR_MAX] = {};
+	};
+	static constexpr int LOOK_FOCUS = DRAW_HOVER_PRESSED + 1; // Only colors, `Button` draws the box on top.
+	StateLook looks[LOOK_FOCUS + 1]; // By `DrawMode`.
+
+	// Copies of `panel` by `DrawMode`, made when a state is drawn first. "Hover pressed" looks like "pressed".
+	mutable Ref<StyleBox> tinted_panels[DRAW_HOVER_PRESSED];
+	mutable Color tinted_color;
+
 	void _pad_config_changed();
+	Color _get_tint(DrawMode p_mode) const;
+	Ref<StyleBox> _get_tinted_panel(DrawMode p_mode) const;
+	Color _get_look_color(LookColor p_which, const Color &p_theme_color) const;
 
 protected:
 	static void _bind_methods();
@@ -60,6 +86,10 @@ protected:
 	virtual String _get_translated_text(const String &p_text) const override;
 	virtual Ref<Texture2D> _get_used_icon() const override;
 	virtual Ref<Shortcut> _get_used_shortcut() const override;
+	virtual void _update_theme_item_cache() override;
+	virtual Ref<StyleBox> _get_current_stylebox() const override;
+	virtual Color _get_used_font_color(const Color &p_theme_color) const override { return _get_look_color(LOOK_FONT, p_theme_color); }
+	virtual Color _get_used_icon_color(const Color &p_theme_color) const override { return _get_look_color(LOOK_ICON, p_theme_color); }
 
 	// The value of `pad_config` if it is set there, else the own one.
 	Color _get_used_color() const;
