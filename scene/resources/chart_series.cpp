@@ -77,15 +77,14 @@ const LocalVector<int> &ChartSeries::get_sorted_points() const {
 // -1 without a point, so that the first added value is at 0.
 double ChartSeries::_get_largest_x() const {
 	if (largest_x_dirty) {
-		bool found = false;
+		largest_x = -Math::INF;
 		for (int i = 0; i < values.size(); i++) {
 			const double x = get_point_x(i);
-			if (Math::is_finite(x) && (!found || x > largest_x)) {
-				largest_x = x;
-				found = true;
+			if (Math::is_finite(x)) {
+				largest_x = MAX(largest_x, x);
 			}
 		}
-		if (!found) {
+		if (largest_x == -Math::INF) {
 			largest_x = -1.0;
 		}
 		largest_x_dirty = false;
@@ -94,16 +93,11 @@ double ChartSeries::_get_largest_x() const {
 }
 
 void ChartSeries::_fill_x_values() {
-	const int from = x_values.size();
-	const int count = values.size();
-	if (from >= count) {
-		x_values.resize(count); // Extra ones are not used and would get a point now.
-		return;
-	}
+	const int from = MIN(x_values.size(), values.size());
 	const double first = get_point_x(from);
-	x_values.resize(count);
+	x_values.resize(values.size()); // Extra ones are not used and would get a point now.
 	double *x_ptr = x_values.ptrw();
-	for (int i = from; i < count; i++) {
+	for (int i = from; i < values.size(); i++) {
 		x_ptr[i] = first + (i - from);
 	}
 }

@@ -49,6 +49,14 @@ class ChartAxis : public Resource {
 	bool grid_visible = true;
 	bool labels_visible = true;
 
+	template <typename T>
+	void _change(T &r_setting, const T &p_value) {
+		if (r_setting != p_value) {
+			r_setting = p_value;
+			emit_changed();
+		}
+	}
+
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;

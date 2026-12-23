@@ -33,11 +33,7 @@
 #include "core/object/class_db.h"
 
 void ChartAxis::set_title(const String &p_title) {
-	if (title == p_title) {
-		return;
-	}
-	title = p_title;
-	emit_changed();
+	_change(title, p_title);
 }
 
 void ChartAxis::set_auto_min(bool p_auto_min) {
@@ -51,11 +47,7 @@ void ChartAxis::set_auto_min(bool p_auto_min) {
 
 void ChartAxis::set_min_value(double p_min_value) {
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_min_value), "The min_value of a ChartAxis must be a finite number.");
-	if (min_value == p_min_value) {
-		return;
-	}
-	min_value = p_min_value;
-	emit_changed();
+	_change(min_value, p_min_value);
 }
 
 void ChartAxis::set_auto_max(bool p_auto_max) {
@@ -69,60 +61,32 @@ void ChartAxis::set_auto_max(bool p_auto_max) {
 
 void ChartAxis::set_max_value(double p_max_value) {
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_max_value), "The max_value of a ChartAxis must be a finite number.");
-	if (max_value == p_max_value) {
-		return;
-	}
-	max_value = p_max_value;
-	emit_changed();
+	_change(max_value, p_max_value);
 }
 
 void ChartAxis::set_tick_step(double p_tick_step) {
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_tick_step) || p_tick_step < 0.0, "The tick_step of a ChartAxis must be 0 or a finite number above 0.");
-	if (tick_step == p_tick_step) {
-		return;
-	}
-	tick_step = p_tick_step;
-	emit_changed();
+	_change(tick_step, p_tick_step);
 }
 
 void ChartAxis::set_prefix(const String &p_prefix) {
-	if (prefix == p_prefix) {
-		return;
-	}
-	prefix = p_prefix;
-	emit_changed();
+	_change(prefix, p_prefix);
 }
 
 void ChartAxis::set_suffix(const String &p_suffix) {
-	if (suffix == p_suffix) {
-		return;
-	}
-	suffix = p_suffix;
-	emit_changed();
+	_change(suffix, p_suffix);
 }
 
 void ChartAxis::set_label_callback(const Callable &p_label_callback) {
-	if (label_callback == p_label_callback) {
-		return;
-	}
-	label_callback = p_label_callback;
-	emit_changed();
+	_change(label_callback, p_label_callback);
 }
 
 void ChartAxis::set_grid_visible(bool p_grid_visible) {
-	if (grid_visible == p_grid_visible) {
-		return;
-	}
-	grid_visible = p_grid_visible;
-	emit_changed();
+	_change(grid_visible, p_grid_visible);
 }
 
 void ChartAxis::set_labels_visible(bool p_labels_visible) {
-	if (labels_visible == p_labels_visible) {
-		return;
-	}
-	labels_visible = p_labels_visible;
-	emit_changed();
+	_change(labels_visible, p_labels_visible);
 }
 
 void ChartAxis::_validate_property(PropertyInfo &p_property) const {
