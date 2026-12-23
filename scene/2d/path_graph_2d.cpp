@@ -271,10 +271,11 @@ void PathGraph2D::_debug_draw() {
 		const bool closed = astar->is_point_disabled(connection.from_id) || astar->is_point_disabled(connection.to_id);
 		const Color color = closed ? TileMapPathGraphStyle::get_blocked_color() : TileMapPathGraphStyle::get_walkable_color();
 
-		draw_line(from, to, outline_color, LINE_WIDTH + 2 * OUTLINE_WIDTH);
 		if (closed) {
+			draw_dashed_line(from, to, outline_color, LINE_WIDTH + 2 * OUTLINE_WIDTH, DASH_LENGTH);
 			draw_dashed_line(from, to, color, LINE_WIDTH, DASH_LENGTH);
 		} else {
+			draw_line(from, to, outline_color, LINE_WIDTH + 2 * OUTLINE_WIDTH);
 			draw_line(from, to, color, LINE_WIDTH);
 		}
 
