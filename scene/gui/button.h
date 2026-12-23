@@ -117,7 +117,13 @@ protected:
 	virtual Ref<Texture2D> _get_used_icon() const { return icon; }
 
 	Size2 _fit_icon_size(const Size2 &p_size) const;
-	Ref<StyleBox> _get_current_stylebox() const;
+	// Fork: the box of the current state (#929).
+	virtual Ref<StyleBox> _get_current_stylebox() const;
+	// Fork: replaces the boxes that `align_to_largest_stylebox` compares, after `_update_theme_item_cache()` (#929).
+	void _set_largest_styleboxes(const Vector<Ref<StyleBox>> &p_styleboxes);
+	// Fork: the colors that are drawn, from those of the theme for the current state (#929).
+	virtual Color _get_used_font_color(const Color &p_theme_color) const { return p_theme_color; }
+	virtual Color _get_used_icon_color(const Color &p_theme_color) const { return p_theme_color; }
 	Size2 _get_largest_stylebox_size() const;
 	void _notification(int p_what);
 	static void _bind_methods();

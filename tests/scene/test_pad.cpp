@@ -41,11 +41,16 @@ TEST_FORCE_LINK(test_pad)
 #include "core/string/translation.h"
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
+#include "scene/gui/audio_stream_pad.h"
 #include "scene/gui/label.h"
 #include "scene/gui/pad.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/placeholder_textures.h"
+#include "scene/resources/style_box_flat.h"
+#include "scene/resources/style_box_line.h"
+#include "scene/resources/style_box_texture.h"
+#include "scene/resources/theme.h"
 #include "scene/scene_string_names.h"
 #include "tests/display_server_mock.h"
 
@@ -865,6 +870,357 @@ TEST_CASE("[SceneTree][Pad] REQ-34: A text of the file is translated as the pad 
 	memdelete(pad);
 	translation_server->get_main_domain()->remove_translation(german);
 	translation_server->set_locale(locale);
+}
+
+// Shows what a button of any kind draws.
+template <typename T>
+class LookProbe : public T {
+public:
+	using T::_get_current_stylebox;
+	using T::_get_largest_stylebox_size;
+	using T::_get_used_font_color;
+	using T::_get_used_icon_color;
+
+	Ref<StyleBoxFlat> get_flat_box() const { return _get_current_stylebox(); }
+	Color get_drawn_font_color() const { return _get_used_font_color(Color(0, 0, 1, 1)); } // Blue: the pad leaves it to the theme.
+	Color get_drawn_icon_color() const { return _get_used_icon_color(Color(0, 0, 1, 1)); }
+};
+using LookPad = LookProbe<Pad>;
+
+static const Color THEME_COLOR = Color(0, 0, 1, 1);
+static const Color BLACK = Color(0, 0, 0, 1);
+static const Color WHITE = Color(1, 1, 1, 1);
+static const BaseButton::DrawMode ALL_STATES[] = { BaseButton::DRAW_NORMAL, BaseButton::DRAW_HOVER, BaseButton::DRAW_PRESSED, BaseButton::DRAW_HOVER_PRESSED, BaseButton::DRAW_DISABLED };
+
+// Brings the pad at (0, 0) into the state.
+static void set_state(BaseButton *p_button, BaseButton::DrawMode p_state) {
+	const bool hover = p_state == BaseButton::DRAW_HOVER || p_state == BaseButton::DRAW_HOVER_PRESSED;
+	p_button->set_toggle_mode(true);
+	p_button->set_pressed_no_signal(p_state == BaseButton::DRAW_PRESSED || p_state == BaseButton::DRAW_HOVER_PRESSED);
+	p_button->set_disabled(p_state == BaseButton::DRAW_DISABLED);
+	SEND_GUI_MOUSE_MOTION_EVENT(hover ? Point2(50, 50) : Point2(500, 500), MouseButtonMask::NONE, Key::NONE);
+	REQUIRE(p_button->get_draw_mode() == p_state);
+}
+
+static Ref<StyleBoxFlat> make_box(const Color &p_color, int p_margin = 4) {
+	Ref<StyleBoxFlat> box;
+	box.instantiate();
+	box->set_bg_color(p_color);
+	box->set_border_color(p_color);
+	box->set_border_width_all(2);
+	box->set_content_margin_all(p_margin);
+	return box;
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-9, REQ-35: The box of the default theme shows every state in the color of the pad") {
+	LookPad *pad = make_pad<LookPad>();
+	const Color red(0.9, 0.3, 0.2);
+	pad->set_color(red);
+
+	set_state(pad, BaseButton::DRAW_NORMAL);
+	REQUIRE(pad->get_flat_box().is_valid());
+	CHECK(pad->get_flat_box()->get_border_width_min() == 2);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.495, 0.165, 0.11)));
+	CHECK(pad->get_flat_box()->get_border_color().is_equal_approx(Color(0.495, 0.165, 0.11)));
+
+	set_state(pad, BaseButton::DRAW_HOVER);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.648, 0.216, 0.144)));
+	CHECK(pad->get_flat_box()->get_border_color().is_equal_approx(Color(0.648, 0.216, 0.144)));
+
+	for (const BaseButton::DrawMode state : { BaseButton::DRAW_PRESSED, BaseButton::DRAW_HOVER_PRESSED }) {
+		set_state(pad, state);
+		CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(red));
+		CHECK(pad->get_flat_box()->get_border_color().is_equal_approx(Color(0.955, 0.685, 0.64)));
+	}
+
+	set_state(pad, BaseButton::DRAW_DISABLED);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.495, 0.165, 0.11, 0.4)));
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-35: The pad makes a new copy only when the box or the color changes") {
+	LookPad *pad = make_pad<LookPad>();
+	const Ref<StyleBoxFlat> round_box = make_box(Color(0.5, 0.5, 0.5));
+	pad->add_theme_style_override("panel", round_box);
+	pad->set_color(Color(1, 1, 1));
+
+	const Ref<StyleBox> first = pad->_get_current_stylebox();
+	set_state(pad, BaseButton::DRAW_PRESSED);
+	const Ref<StyleBox> pressed = pad->_get_current_stylebox();
+	CHECK(pressed != first);
+	set_state(pad, BaseButton::DRAW_NORMAL);
+	CHECK(pad->_get_current_stylebox() == first);
+
+	// The color of the pad.
+	pad->set_color(Color(1, 0, 0));
+	CHECK(pad->_get_current_stylebox() != first);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.275, 0, 0)));
+
+	// The color of a file, also when it changes inside.
+	Ref<PadConfig> config;
+	config.instantiate();
+	config->set_color(Color(0, 1, 0));
+	pad->set_pad_config(config);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0, 0.275, 0)));
+	config->set_color(Color(0, 0, 1));
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0, 0, 0.275)));
+	pad->set_pad_config(Ref<PadConfig>());
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.275, 0, 0)));
+
+	// The box, which itself keeps its color.
+	round_box->set_bg_color(Color(1, 1, 1));
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.55, 0, 0)));
+	CHECK(round_box->get_bg_color() == Color(1, 1, 1));
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-35: Every kind of box is tinted, except an empty and an own one") {
+	LookPad *pad = make_pad<LookPad>();
+	pad->set_color(Color(1, 0.5, 0));
+
+	SUBCASE("Picture") {
+		Ref<StyleBoxTexture> box;
+		box.instantiate();
+		box->set_texture(make_icon(16));
+		pad->add_theme_style_override("panel", box);
+		const Ref<StyleBoxTexture> drawn = pad->_get_current_stylebox();
+		REQUIRE(drawn.is_valid());
+		CHECK(drawn->get_modulate().is_equal_approx(Color(0.55, 0.275, 0)));
+		CHECK(drawn->get_texture() == box->get_texture());
+		CHECK(box->get_modulate() == Color(1, 1, 1));
+	}
+	SUBCASE("Line") {
+		Ref<StyleBoxLine> box;
+		box.instantiate();
+		box->set_color(Color(1, 1, 1));
+		pad->add_theme_style_override("panel", box);
+		set_state(pad, BaseButton::DRAW_PRESSED);
+		const Ref<StyleBoxLine> drawn = pad->_get_current_stylebox();
+		REQUIRE(drawn.is_valid());
+		CHECK(drawn->get_color().is_equal_approx(Color(1, 0.5, 0)));
+	}
+	SUBCASE("Empty") {
+		Ref<StyleBoxEmpty> box;
+		box.instantiate();
+		pad->add_theme_style_override("panel", box);
+		CHECK(pad->_get_current_stylebox() == box);
+	}
+	SUBCASE("With an own _draw()") {
+		Ref<StyleBox> box;
+		box.instantiate();
+		pad->add_theme_style_override("panel", box);
+		CHECK(pad->_get_current_stylebox() == box);
+	}
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-36: A box for one state wins there and keeps its color") {
+	const Ref<StyleBoxFlat> black = make_box(BLACK);
+	const Ref<StyleBoxFlat> gray = make_box(Color(0.5, 0.5, 0.5));
+	LookPad *pad = make_pad<LookPad>();
+
+	SUBCASE("On the pad") {
+		pad->add_theme_style_override("pressed", black);
+		for (const BaseButton::DrawMode state : ALL_STATES) {
+			set_state(pad, state);
+			const bool lit = state == BaseButton::DRAW_PRESSED || state == BaseButton::DRAW_HOVER_PRESSED;
+			CHECK((pad->_get_current_stylebox() == black) == lit);
+		}
+		pad->add_theme_style_override("hover_pressed", gray);
+		set_state(pad, BaseButton::DRAW_HOVER_PRESSED);
+		CHECK(pad->_get_current_stylebox() == gray);
+
+		pad->remove_theme_style_override("hover_pressed");
+		pad->remove_theme_style_override("pressed");
+		CHECK(pad->_get_current_stylebox() != black);
+	}
+	SUBCASE("In a theme for pads") {
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_stylebox("disabled", "Pad", black);
+		pad->set_theme(theme);
+		set_state(pad, BaseButton::DRAW_DISABLED);
+		CHECK(pad->_get_current_stylebox() == black);
+		set_state(pad, BaseButton::DRAW_HOVER);
+		CHECK(pad->_get_current_stylebox() != black);
+	}
+	SUBCASE("In a theme for a type variation of the pad") {
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_type_variation("BigPad", "Pad");
+		theme->set_stylebox("normal", "BigPad", black);
+		theme->set_stylebox("normal", "Pad", gray);
+		pad->set_theme(theme);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->_get_current_stylebox() == gray);
+		pad->set_theme_type_variation("BigPad");
+		CHECK(pad->_get_current_stylebox() == black);
+	}
+	SUBCASE("The mirrored box goes first in a right-to-left layout") {
+		pad->add_theme_style_override("normal", black);
+		pad->add_theme_style_override("normal_mirrored", gray);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->_get_current_stylebox() == black);
+		pad->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		CHECK(pad->_get_current_stylebox() == gray);
+		pad->remove_theme_style_override("normal_mirrored");
+		CHECK(pad->_get_current_stylebox() == black);
+	}
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-35, REQ-36: Pads and normal buttons do not change each other") {
+	const Ref<StyleBoxFlat> black = make_box(BLACK);
+	Ref<Theme> theme;
+	theme.instantiate();
+	for (const char *state : { "normal", "hover", "pressed", "hover_pressed", "disabled" }) {
+		theme->set_stylebox(state, "Button", black);
+	}
+	theme->set_stylebox("panel", "Button", black);
+	theme->set_color("font_color", "Button", Color(0, 1, 0));
+	const Ref<StyleBoxFlat> white = make_box(WHITE);
+	theme->set_stylebox("panel", "Pad", white);
+
+	LookPad *pad = make_pad<LookPad>();
+	pad->set_theme(theme);
+	pad->set_color(Color(1, 0, 0));
+	for (const BaseButton::DrawMode state : ALL_STATES) {
+		set_state(pad, state);
+		CHECK(pad->_get_current_stylebox() != black);
+		CHECK(pad->get_flat_box()->get_bg_color().r > 0.5);
+		CHECK(pad->get_drawn_font_color().is_equal_approx(Color(1, 1, 1, state == BaseButton::DRAW_DISABLED ? 0.4 : 1.0)));
+	}
+	memdelete(pad);
+
+	LookProbe<Button> *button = memnew(LookProbe<Button>);
+	button->set_size(Size2(100, 100));
+	SceneTree::get_singleton()->get_root()->add_child(button);
+	button->set_theme(theme);
+	for (const BaseButton::DrawMode state : ALL_STATES) {
+		set_state(button, state);
+		CHECK(button->_get_current_stylebox() == black);
+		CHECK(button->get_drawn_font_color() == THEME_COLOR);
+		CHECK(button->get_drawn_icon_color() == THEME_COLOR);
+	}
+	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-37: Every kind of pad gets its look from Pad") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_stylebox("panel", "Pad", make_box(Color(0.5, 0.5, 0.5)));
+	const Ref<StyleBoxFlat> black = make_box(BLACK);
+	theme->set_stylebox("pressed", "Pad", black);
+
+	LookProbe<AudioStreamPad> *pad = make_pad<LookProbe<AudioStreamPad>>();
+	pad->set_theme(theme);
+	pad->set_color(Color(1, 1, 0));
+	set_state(pad, BaseButton::DRAW_NORMAL);
+	CHECK(pad->get_flat_box()->get_bg_color().is_equal_approx(Color(0.275, 0.275, 0)));
+	set_state(pad, BaseButton::DRAW_PRESSED);
+	CHECK(pad->_get_current_stylebox() == black);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-8: Text and icon are black or white, whichever reads better") {
+	struct {
+		Color color;
+		Color at_rest;
+		Color hover;
+		Color pressed;
+	} const cases[] = {
+		{ Color(0.95, 0.35, 0.25), WHITE, WHITE, WHITE },
+		{ Color(0.95, 0.82, 0.25), WHITE, BLACK, BLACK },
+		{ Color(1, 1, 1), WHITE, BLACK, BLACK },
+		{ Color(0.45, 0.45, 0.5), WHITE, WHITE, WHITE },
+		{ Color(0.35, 0.73, 0.43), WHITE, WHITE, BLACK },
+	};
+	LookPad *pad = make_pad<LookPad>();
+	for (const auto &c : cases) {
+		CAPTURE(c.color);
+		pad->set_color(c.color);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_font_color() == c.at_rest);
+		CHECK(pad->get_drawn_icon_color() == c.at_rest);
+		set_state(pad, BaseButton::DRAW_HOVER);
+		CHECK(pad->get_drawn_font_color() == c.hover);
+		set_state(pad, BaseButton::DRAW_PRESSED);
+		CHECK(pad->get_drawn_font_color() == c.pressed);
+		CHECK(pad->get_drawn_icon_color() == c.pressed);
+		set_state(pad, BaseButton::DRAW_DISABLED);
+		CHECK(pad->get_drawn_font_color().is_equal_approx(Color(1, 1, 1, 0.4)));
+	}
+
+	// The color of the box counts too.
+	pad->set_color(Color(1, 1, 1));
+	set_state(pad, BaseButton::DRAW_PRESSED);
+	CHECK(pad->get_drawn_font_color() == BLACK);
+	pad->add_theme_style_override("panel", make_box(Color(0.3, 0.3, 0.3)));
+	CHECK(pad->get_drawn_font_color() == WHITE);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-8, REQ-36: An own font color wins, on other boxes the theme decides") {
+	const Color green(0, 1, 0);
+	LookPad *pad = make_pad<LookPad>();
+
+	SUBCASE("A color of the pad holds for its state") {
+		pad->add_theme_color_override("font_pressed_color", green);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_font_color() == WHITE);
+		set_state(pad, BaseButton::DRAW_PRESSED);
+		CHECK(pad->get_drawn_font_color() == green);
+		CHECK(pad->get_drawn_icon_color() == WHITE);
+		set_state(pad, BaseButton::DRAW_HOVER_PRESSED);
+		CHECK(pad->get_drawn_font_color() == green);
+	}
+	SUBCASE("A color for the text at rest stays in focus") {
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_color("font_color", "Pad", green);
+		pad->set_theme(theme);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_font_color() == green);
+		pad->grab_focus();
+		CHECK(pad->get_drawn_font_color() == green);
+		pad->add_theme_color_override("font_focus_color", BLACK);
+		CHECK(pad->get_drawn_font_color() == BLACK);
+	}
+	SUBCASE("Box of one state") {
+		pad->add_theme_style_override("pressed", make_box(BLACK));
+		set_state(pad, BaseButton::DRAW_PRESSED);
+		CHECK(pad->get_drawn_font_color() == THEME_COLOR);
+		CHECK(pad->get_drawn_icon_color() == THEME_COLOR);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_font_color() == WHITE);
+	}
+	SUBCASE("Empty box") {
+		Ref<StyleBoxEmpty> box;
+		box.instantiate();
+		pad->add_theme_style_override("panel", box);
+		CHECK(pad->get_drawn_font_color() == THEME_COLOR);
+	}
+	SUBCASE("Flat pad") {
+		pad->set_flat(true);
+		CHECK(pad->get_drawn_font_color() == THEME_COLOR);
+	}
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-35: The margins of the box that is drawn count") {
+	LookPad *pad = make_pad<LookPad>();
+	pad->add_theme_style_override("panel", make_box(WHITE, 10));
+	pad->add_theme_style_override("pressed", make_box(WHITE, 30));
+	set_state(pad, BaseButton::DRAW_NORMAL);
+	CHECK(pad->get_minimum_size().width == doctest::Approx(20));
+	set_state(pad, BaseButton::DRAW_PRESSED);
+	CHECK(pad->get_minimum_size().width == doctest::Approx(60));
+
+	pad->add_theme_constant_override("align_to_largest_stylebox", 1);
+	set_state(pad, BaseButton::DRAW_NORMAL);
+	CHECK(pad->_get_largest_stylebox_size() == Size2(60, 60));
+	CHECK(pad->get_minimum_size().width == doctest::Approx(60));
+	memdelete(pad);
 }
 
 } // namespace TestPad

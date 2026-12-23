@@ -9,6 +9,7 @@
 		- For a key or a gamepad button, set [member BaseButton.shortcut]. A held key presses once. If two pads have the same key, only one is pressed.
 		- For MIDI, set [member midi_note] and call [method OS.open_midi_inputs] once when the game starts. A pad never opens MIDI itself. All pads with the note are pressed. A note that ends does nothing.
 		- A key, a gamepad button, a MIDI note or [method BaseButton.press] lights the pad for a moment, if [member BaseButton.shortcut_feedback] is on. The time is [member ProjectSettings.gui/timers/button_shortcut_feedback_highlight_time].
+		- One box, [theme_item panel], is the look of all states, tinted with [member color]. Set it in a theme for all pads, or on one pad. Classes that extend [Pad] draw nothing themselves.
 		- A hidden or disabled pad does not react to keys and notes. Pages of pads can share them.
 		- If several pads share a look, or the same pad is on several boards, set [member pad_config]. Without it, a pad uses its own values.
 		[codeblocks]
@@ -61,7 +62,7 @@
 	<members>
 		<member name="action_mode" type="int" setter="set_action_mode" getter="get_action_mode" overrides="BaseButton" enum="BaseButton.ActionMode" default="0" />
 		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0.45, 0.45, 0.5, 1)">
-			The color of the pad. A color in [member pad_config] counts instead of this one.
+			The color of the pad. It tints the box [theme_item panel]: darker at rest, full while the pad is pressed or switched on. Text and icon are black or white, whichever reads better. With an alpha below [code]1.0[/code], the pad is see-through. A color in [member pad_config] counts instead of this one.
 		</member>
 		<member name="midi_channel" type="int" setter="set_midi_channel" getter="get_midi_channel" default="-1">
 			The channel of the note, from [code]0[/code] to [code]15[/code], or [constant MIDI_CHANNEL_ANY]. Most devices count from 1, so their channel 10 is [code]9[/code] here. A channel in [member pad_config] counts instead of this one. Any other number gives an error and the old value stays.
@@ -83,4 +84,13 @@
 			The pad does not listen to MIDI.
 		</constant>
 	</constants>
+	<theme_items>
+		<theme_item name="panel" data_type="style" type="StyleBox">
+			The box of the pad in every state, tinted with its color. By default a white [StyleBoxFlat] with a border of 2 pixels. If a theme sets it for the type [Pad], it holds for every kind of pad.
+			- At rest it has 55% of the color, under the mouse 72%, pressed or switched on the full color with a lighter border. A disabled pad looks as at rest, but only 40% opaque.
+			- The tint multiplies the colors of the box. Take white or light gray for a [StyleBoxFlat], and a light picture for a [StyleBoxTexture]. A [StyleBoxEmpty] shows only text and icon. A [StyleBox] with an own [method StyleBox._draw] is drawn without tint.
+			- A box for a single state, such as [theme_item Button.pressed], wins in this state and is drawn without tint. It must be set on the pad, or in a theme for [Pad], for a class that extends it or for the [member Control.theme_type_variation] of the pad. What a theme sets for [Button] does not count.
+			- On this box, text and icon are black or white, except if a font or icon color is set in one of the same places. On a box for a single state, on a [StyleBoxEmpty] and with [member Button.flat], they have the colors of the theme.
+		</theme_item>
+	</theme_items>
 </class>

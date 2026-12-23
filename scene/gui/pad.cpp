@@ -33,6 +33,11 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/resources/style_box_flat.h"
+#include "scene/resources/style_box_line.h"
+#include "scene/resources/style_box_texture.h"
+#include "scene/theme/theme_db.h"
+#include "scene/theme/theme_owner.h"
 
 void Pad::input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
@@ -157,6 +162,199 @@ int Pad::_get_used_midi_channel() const {
 	return midi_channel;
 }
 
+void Pad::_update_theme_item_cache() {
+	Button::_update_theme_item_cache();
+
+	// `Control` also finds what a theme sets for `Button`. That is for normal buttons, so the pad looks up its own types only.
+	ThemeOwner owner(this);
+	owner.set_owner_node(get_theme_owner_node());
+	ThemeContext *context = is_inside_tree() ? ThemeDB::get_singleton()->get_nearest_theme_context(this) : nullptr;
+	if (context) {
+		owner.set_owner_context(context, false);
+	}
+	Vector<StringName> all_types;
+	owner.get_theme_type_dependencies(this, StringName(), all_types);
+	Vector<StringName> types;
+	for (const StringName &type : all_types) {
+		if (type == get_class_static() || !ClassDB::is_parent_class(get_class_static(), type)) {
+			types.push_back(type);
+		}
+	}
+
+	const auto find_box = [&](const StringName &p_name) -> Ref<StyleBox> {
+		if (has_theme_stylebox_override(p_name)) {
+			return get_theme_stylebox(p_name);
+		}
+		if (owner.has_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types)) {
+			return owner.get_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types);
+		}
+		return Ref<StyleBox>();
+	};
+	const auto find_color = [&](const StringName &p_name, StateLook &r_look, LookColor p_which) {
+		r_look.has_color[p_which] = true;
+		if (has_theme_color_override(p_name)) {
+			r_look.colors[p_which] = get_theme_color(p_name);
+		} else if (owner.has_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types)) {
+			r_look.colors[p_which] = owner.get_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types);
+		} else {
+			r_look.has_color[p_which] = false;
+		}
+	};
+
+	const Ref<StyleBox> panel = find_box(SceneStringName(panel));
+	if (panel.is_valid()) {
+		theme_cache.panel = panel;
+	}
+	for (Ref<StyleBox> &tinted_panel : tinted_panels) {
+		tinted_panel.unref();
+	}
+
+	static const struct {
+		const char *box;
+		const char *box_mirrored;
+		const char *font_color;
+		const char *icon_color;
+	} items[LOOK_FOCUS + 1] = {
+		{ "normal", "normal_mirrored", "font_color", "icon_normal_color" },
+		{ "pressed", "pressed_mirrored", "font_pressed_color", "icon_pressed_color" },
+		{ "hover", "hover_mirrored", "font_hover_color", "icon_hover_color" },
+		{ "disabled", "disabled_mirrored", "font_disabled_color", "icon_disabled_color" },
+		{ "hover_pressed", "hover_pressed_mirrored", "font_hover_pressed_color", "icon_hover_pressed_color" },
+		{ nullptr, nullptr, "font_focus_color", "icon_focus_color" },
+	};
+	const bool rtl = is_layout_rtl();
+	for (int i = 0; i <= LOOK_FOCUS; i++) {
+		StateLook &look = looks[i];
+		look.box.unref();
+		if (items[i].box) {
+			if (rtl) {
+				look.box = find_box(items[i].box_mirrored);
+			}
+			if (look.box.is_null()) {
+				look.box = find_box(items[i].box);
+			}
+		}
+		find_color(items[i].font_color, look, LOOK_FONT);
+		find_color(items[i].icon_color, look, LOOK_ICON);
+	}
+
+	// A pressed pad under the mouse looks pressed, a pad in focus as at rest, if nothing else is set.
+	const auto fall_back = [&](int p_mode, int p_to) {
+		if (p_mode != LOOK_FOCUS && looks[p_mode].box.is_null()) {
+			looks[p_mode].box = looks[p_to].box;
+		}
+		for (int i = 0; i < LOOK_COLOR_MAX; i++) {
+			if (!looks[p_mode].has_color[i]) {
+				looks[p_mode].colors[i] = looks[p_to].colors[i];
+				looks[p_mode].has_color[i] = looks[p_to].has_color[i];
+			}
+		}
+	};
+	fall_back(DRAW_HOVER_PRESSED, DRAW_PRESSED);
+	fall_back(LOOK_FOCUS, DRAW_NORMAL);
+
+	Vector<Ref<StyleBox>> boxes;
+	for (int i = 0; i < LOOK_FOCUS; i++) {
+		boxes.push_back(looks[i].box.is_valid() ? looks[i].box : theme_cache.panel);
+	}
+	_set_largest_styleboxes(boxes);
+}
+
+Color Pad::_get_tint(DrawMode p_mode) const {
+	const Color used_color = _get_used_color();
+	float brightness = 1.0f;
+	float opacity = 1.0f;
+	switch (p_mode) {
+		case DRAW_NORMAL: {
+			brightness = 0.55f;
+		} break;
+		case DRAW_HOVER: {
+			brightness = 0.72f;
+		} break;
+		case DRAW_DISABLED: {
+			brightness = 0.55f;
+			opacity = 0.4f;
+		} break;
+		case DRAW_PRESSED:
+		case DRAW_HOVER_PRESSED: {
+		} break;
+	}
+	return Color(used_color.r * brightness, used_color.g * brightness, used_color.b * brightness, used_color.a * opacity);
+}
+
+Ref<StyleBox> Pad::_get_tinted_panel(DrawMode p_mode) const {
+	const Color used_color = _get_used_color();
+	if (tinted_color != used_color) {
+		for (Ref<StyleBox> &tinted_panel : tinted_panels) {
+			tinted_panel.unref();
+		}
+		tinted_color = used_color;
+	}
+
+	const DrawMode mode = p_mode == DRAW_HOVER_PRESSED ? DRAW_PRESSED : p_mode;
+	Ref<StyleBox> &tinted_panel = tinted_panels[mode];
+	if (tinted_panel.is_valid()) {
+		return tinted_panel;
+	}
+
+	const Color tint = _get_tint(mode);
+	const Ref<StyleBoxFlat> flat_box = theme_cache.panel;
+	const Ref<StyleBoxTexture> texture_box = theme_cache.panel;
+	const Ref<StyleBoxLine> line_box = theme_cache.panel;
+	if (flat_box.is_valid()) {
+		const Ref<StyleBoxFlat> copy = flat_box->duplicate();
+		copy->set_bg_color(flat_box->get_bg_color() * tint);
+		copy->set_shadow_color(flat_box->get_shadow_color() * tint);
+		// The border is lighter while the pad is lit, also for people who see colors badly.
+		const Color light(1, 1, 1, tint.a);
+		copy->set_border_color(flat_box->get_border_color() * (mode == DRAW_PRESSED ? tint.lerp(light, 0.55f) : tint));
+		tinted_panel = copy;
+	} else if (texture_box.is_valid()) {
+		const Ref<StyleBoxTexture> copy = texture_box->duplicate();
+		copy->set_modulate(texture_box->get_modulate() * tint);
+		tinted_panel = copy;
+	} else if (line_box.is_valid()) {
+		const Ref<StyleBoxLine> copy = line_box->duplicate();
+		copy->set_color(line_box->get_color() * tint);
+		tinted_panel = copy;
+	} else {
+		tinted_panel = theme_cache.panel; // An empty box, or one with an own `_draw()`.
+	}
+	return tinted_panel;
+}
+
+Ref<StyleBox> Pad::_get_current_stylebox() const {
+	const DrawMode mode = get_draw_mode();
+	return looks[mode].box.is_valid() ? looks[mode].box : _get_tinted_panel(mode);
+}
+
+Color Pad::_get_look_color(LookColor p_which, const Color &p_theme_color) const {
+	const DrawMode mode = get_draw_mode();
+	const StateLook &look = looks[mode == DRAW_NORMAL && has_focus(true) ? LOOK_FOCUS : (int)mode];
+	if (look.has_color[p_which]) {
+		return look.colors[p_which];
+	}
+	// The pad does not know how other boxes look.
+	if (is_flat() || looks[mode].box.is_valid() || Object::cast_to<StyleBoxEmpty>(*theme_cache.panel)) {
+		return p_theme_color;
+	}
+
+	const Ref<StyleBox> box = _get_tinted_panel(mode);
+	const Ref<StyleBoxFlat> flat_box = box;
+	const Ref<StyleBoxTexture> texture_box = box;
+	const Ref<StyleBoxLine> line_box = box;
+	Color back = _get_tint(mode);
+	if (flat_box.is_valid()) {
+		back = flat_box->get_bg_color();
+	} else if (texture_box.is_valid()) {
+		back = texture_box->get_modulate(); // The picture itself counts as white.
+	} else if (line_box.is_valid()) {
+		back = line_box->get_color();
+	}
+	const float shade = back.get_luminance() > 0.56f ? 0.0f : 1.0f;
+	return Color(shade, shade, shade, mode == DRAW_DISABLED ? 0.4f : 1.0f);
+}
+
 void Pad::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_color", "color"), &Pad::set_color);
 	ClassDB::bind_method(D_METHOD("get_color"), &Pad::get_color);
@@ -176,6 +374,8 @@ void Pad::_bind_methods() {
 
 	BIND_CONSTANT(MIDI_CHANNEL_ANY);
 	BIND_CONSTANT(MIDI_NOTE_NONE);
+
+	BIND_THEME_ITEM(Theme::DATA_TYPE_STYLEBOX, Pad, panel);
 }
 
 Pad::Pad() {

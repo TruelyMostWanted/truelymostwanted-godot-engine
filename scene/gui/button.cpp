@@ -96,6 +96,18 @@ void Button::_update_theme_item_cache() {
 	theme_cache.max_style_size = theme_cache.max_style_size.max(Vector2(theme_cache.style_margin_left + theme_cache.style_margin_right, theme_cache.style_margin_top + theme_cache.style_margin_bottom));
 }
 
+void Button::_set_largest_styleboxes(const Vector<Ref<StyleBox>> &p_styleboxes) {
+	theme_cache.max_style_size = Vector2();
+	theme_cache.style_margin_left = 0;
+	theme_cache.style_margin_right = 0;
+	theme_cache.style_margin_top = 0;
+	theme_cache.style_margin_bottom = 0;
+	for (const Ref<StyleBox> &stylebox : p_styleboxes) {
+		_update_style_margins(stylebox);
+	}
+	theme_cache.max_style_size = theme_cache.max_style_size.max(Vector2(theme_cache.style_margin_left + theme_cache.style_margin_right, theme_cache.style_margin_top + theme_cache.style_margin_bottom));
+}
+
 Size2 Button::_get_largest_stylebox_size() const {
 	return theme_cache.max_style_size;
 }
@@ -336,6 +348,8 @@ void Button::_notification(int p_what) {
 
 				} break;
 			}
+			font_color = _get_used_font_color(font_color);
+			icon_modulate_color = _get_used_icon_color(icon_modulate_color);
 
 			const bool is_clipped = clip_text || overrun_behavior != TextServer::OVERRUN_NO_TRIMMING || autowrap_mode != TextServer::AUTOWRAP_OFF;
 			const Size2 custom_element_size = drawable_size_remained;
