@@ -3,6 +3,7 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
+env.add_source_files(env.scene_sources, "placed_sprites.cpp")
 env.add_source_files(env.scene_sources, "sprite_set.cpp")
 env.add_source_files(env.scene_sources, "sprite_set_entry.cpp")
 env.add_source_files(env.scene_sources, "tile_set.cpp")
