@@ -242,7 +242,7 @@ void ColorTokens::rename_token(const StringName &p_old_name, const StringName &p
 		if (!_get_colors(appearance).has(old_name)) {
 			continue;
 		}
-		// Built again, so the name keeps its place in the saved file too.
+		// Built again, so the name keeps its place in the dictionary too. A .tres file sorts the names.
 		TypedDictionary<StringName, Color> colors;
 		for (const KeyValue<Variant, Variant> &kv : _get_colors(appearance)) {
 			const StringName token_name = kv.key;

@@ -424,7 +424,9 @@ TEST_CASE("[ColorTokens] The colors are saved as text and come back exactly (REQ
 
 	const Ref<ColorTokens> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	REQUIRE(loaded.is_valid());
-	CHECK(loaded->get_token_names() == tokens->get_token_names());
+	PackedStringArray sorted_names = tokens->get_token_names();
+	sorted_names.sort();
+	CHECK(loaded->get_token_names() == sorted_names); // Godot sorts the names when it saves a .tres file.
 	CHECK(loaded->get_light() == tokens->get_light());
 	CHECK(loaded->get_dark() == tokens->get_dark());
 	CHECK(loaded->get_high_contrast_light() == tokens->get_high_contrast_light());

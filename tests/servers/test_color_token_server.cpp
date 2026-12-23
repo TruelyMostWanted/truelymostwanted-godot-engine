@@ -107,6 +107,7 @@ class SystemDisplayServer : public DisplayServerMock {
 public:
 	String name = "mock";
 	bool supported = true;
+	bool has_preference = true;
 	bool dark = false;
 	bool focused = true;
 	Callable theme_callback;
@@ -114,6 +115,7 @@ public:
 	virtual String get_name() const override { return name; }
 	virtual bool is_dark_mode_supported() const override { return supported; }
 	virtual bool is_dark_mode() const override { return dark; }
+	virtual bool has_dark_mode_preference() const override { return supported && has_preference; }
 	virtual bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return focused; }
 	virtual void set_system_theme_change_callback(const Callable &p_callable) override { theme_callback = p_callable; }
 };
@@ -392,6 +394,27 @@ TEST_CASE("[ColorTokenServer] If the system says nothing, the project setting de
 		CHECK(server->get_mode() == ColorTokenServer::MODE_SYSTEM);
 		CHECK(server->get_appearance() == expected[i]);
 	}
+}
+
+TEST_CASE("[ColorTokenServer] A desktop without a choice counts as a system that says nothing (REQ-5, REQ-20)") {
+	SystemScope system;
+	system->has_preference = false;
+	const ColorTokens::Appearance expected[] = { ColorTokens::APPEARANCE_DARK, ColorTokens::APPEARANCE_LIGHT, ColorTokens::APPEARANCE_DARK };
+	for (int i = 0; i < ColorTokenServer::MODE_MAX; i++) {
+		CAPTURE(i);
+		SettingOverride setting(ColorTokenServer::SETTING_DEFAULT_MODE, i);
+		ServerScope server;
+		CHECK(server->get_appearance() == expected[i]);
+	}
+
+	// The player chooses light while the game runs.
+	ServerScope server;
+	server->start();
+	CHECK(server->is_dark());
+	REQUIRE(system->theme_callback.is_valid());
+	system->has_preference = true;
+	system->theme_callback.call();
+	CHECK_FALSE(server->is_dark());
 }
 
 TEST_CASE("[ColorTokenServer] At the start the mode is the one of the project setting (REQ-20)") {
