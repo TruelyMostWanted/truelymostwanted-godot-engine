@@ -12,8 +12,8 @@ upstream/master
       ├─► 195-feature-opus-audio, …        carried Godot PRs (upstream-prs.tsv), merge-chain.ps1
       ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
       └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
-                      ├─► <nn>-feature-…   feature branches (are kept)
-                      │    └─► <nn>-code-…  task branches (squash into the feature branch, are kept)
+                      ├─► <nn>-feature-…   feature branches (merge commit, are kept)
+                      │    └─► <nn>-code-…  task branches (squash into the feature branch, then deleted)
                       └──(fast-forward, release.ps1)──► truely-godot-engine-releases
                                                          approved states: CI → builds → release
 ```
@@ -120,7 +120,7 @@ Development and publishing are separate:
 
 [`release-notes.sh`](../.github/truely/release-notes.sh) writes them from the Git history.
 
-- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without merge and `[skip ci]` commits.
+- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without `[skip ci]` commits. Merge commits count only for features: a subject that ends with `(#N)` and does not start with "Merge", or the default merge subject of a `<N>-feature-<name>` branch. Syncs with Godot and branch updates stay out.
 - **Issue lookup:** the issue number `(#N)` at the end of the subject line is looked up with `gh`.
 - **Grouping:** by topic, in the order of Godot's interactive changelog (2D, 3D, Animation, Audio, ..., Core, Editor, ..., XR). Inside a topic the order is Feature, Enhancement, Bugfix (from the labels `type: feature`, `type: refactoring`, `type: bug`).
 - **Topic of an issue:** its row in [`changelog-categories.tsv`](../.github/truely/changelog-categories.tsv) (an issue number overrides), else the first label row it matches, else "Core". The category `-` leaves an issue out. `type: task` and `type: concept` appear only with an override there; `type: review` and `type: playtest` never appear.

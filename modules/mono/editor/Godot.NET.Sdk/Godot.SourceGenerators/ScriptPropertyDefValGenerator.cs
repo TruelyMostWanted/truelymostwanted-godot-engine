@@ -433,6 +433,12 @@ namespace Godot.SourceGenerators
             // Find non-static node in expression
             foreach (SyntaxNode descendant in expression.DescendantNodesAndSelf())
             {
+                // The name of a named argument is no value: `hours:` in `FromHours(hours: 4)`
+                if (descendant.Parent is NameColonSyntax)
+                {
+                    continue;
+                }
+
                 // Constant nodes are static
                 if (semanticModel.GetConstantValue(descendant).HasValue)
                 {
