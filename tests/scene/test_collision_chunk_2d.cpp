@@ -1806,6 +1806,31 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Empty, double and reserved names in the
 	CHECK(test.hit(2, 0) == test.chunk);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk2D] Each group has a fixed color by its place in the list") {
+	CHECK(CollisionChunk2D::get_group_color(-1) == Color::hex(0x4ade80ff));
+	const uint32_t colors[] = { 0xc084fcff, 0xfacc15ff, 0xf472b6ff, 0x818cf8ff, 0xf87171ff, 0xe5e7ebff };
+	for (int i = 0; i < 6; i++) {
+		CHECK(CollisionChunk2D::get_group_color(i) == Color::hex(colors[i]));
+		CHECK_MESSAGE(CollisionChunk2D::get_group_color(i + 6) == Color::hex(colors[i]), "They start again.");
+	}
+}
+
+#ifdef DEBUG_ENABLED
+TEST_CASE("[SceneTree][CollisionChunk2D] Only a click on the border of the area selects the chunk") {
+	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
+	chunk->set_size(Vector2(200, 100));
+	CHECK(chunk->_edit_is_selected_on_click(Vector2(100, 0), 4));
+	CHECK(chunk->_edit_is_selected_on_click(Vector2(-97, 20), 4));
+	CHECK(chunk->_edit_is_selected_on_click(Vector2(30, 53), 4));
+	CHECK(chunk->_edit_is_selected_on_click(Vector2(103, -53), 4));
+	CHECK_FALSE_MESSAGE(chunk->_edit_is_selected_on_click(Vector2(), 4), "The walls inside stay easy to click.");
+	CHECK_FALSE(chunk->_edit_is_selected_on_click(Vector2(94, 0), 4));
+	CHECK_FALSE(chunk->_edit_is_selected_on_click(Vector2(106, 0), 4));
+	CHECK_FALSE(chunk->_edit_is_selected_on_click(Vector2(100, 60), 4));
+	memdelete(chunk);
+}
+#endif // DEBUG_ENABLED
+
 } // namespace TestCollisionChunk2D
 
 #endif // PHYSICS_2D_DISABLED

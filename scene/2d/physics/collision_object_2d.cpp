@@ -594,6 +594,11 @@ void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed) {
 	}
 
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
+		CanvasItem *shape_node = ObjectDB::get_instance<CanvasItem>(E.value.owner_id);
+		if (shape_node) {
+			shape_node->queue_redraw(); // While they rest, the chunk draws them.
+		}
+
 		const bool server_disabled = E.value.disabled || resting;
 		for (int i = 0; i < E.value.shapes.size(); i++) {
 			if (area) {

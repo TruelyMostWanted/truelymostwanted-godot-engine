@@ -102,6 +102,10 @@ void CollisionShape2D::_notification(int p_what) {
 				break;
 			}
 
+			if (collision_object && collision_object->is_chunk_resting()) {
+				break; // The chunk draws the merged outline.
+			}
+
 			rect = Rect2();
 
 			Color draw_col = debug_color;

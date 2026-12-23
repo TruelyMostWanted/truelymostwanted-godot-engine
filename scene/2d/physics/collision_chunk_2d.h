@@ -94,6 +94,8 @@ private:
 		ObjectID collider; // The hidden node of a group. It owns `body` and `shapes` then.
 		RID body;
 		LocalVector<RID> shapes;
+		Vector<Vector<Vector2>> outlines; // Merged, with the holes, in the space of the parent. Only for the view.
+		int group_index = -1; // The place of the group in the list, for the color.
 		bool is_used = false; // By the current build.
 	};
 
@@ -120,6 +122,7 @@ private:
 	HashSet<ChunkBodyKey, ChunkBodyKey> changed_kinds; // They lost a wall and have to be built again.
 	LocalVector<ObjectID> late_bodies; // They changed during a physics callback and get their shapes back with the next build.
 	Transform2D parent_transform; // The colliders are in the space of the parent.
+	RID outline_item; // Draws the merged outlines, above the walls.
 
 	Vector2 size = Vector2(1024, 1024);
 	bool enabled = true;
@@ -145,12 +148,12 @@ private:
 
 	real_t _get_merge_scale() const;
 	Wall _get_wall(StaticBody2D *p_body) const;
-	static bool _merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes);
+	static bool _merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes, Vector<Vector<Vector2>> &r_outlines);
 	void _add_merged(const Wall &p_wall, const ChunkBodyKey &p_key);
 	void _build_kind(const ChunkBodyKey &p_key, const LocalVector<Wall> &p_walls);
 	void _create_body(ChunkBody &r_body);
 	void _create_collider(ChunkBody &r_body);
-	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const StaticBody2D *p_wall);
+	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const Vector<Vector<Vector2>> &p_outlines, const StaticBody2D *p_wall);
 	void _free_body(ChunkBody &p_body);
 	void _free_unused_bodies();
 	StaticBody2D *_get_collider(const ChunkBody &p_body) const;
@@ -168,11 +171,22 @@ private:
 	void _build_all();
 	void _build_changed_kinds();
 
+	void _update_outline_transform();
+	void _draw_outlines();
+	void _free_outline_item();
+
 protected:
 	static void _bind_methods();
 	void _notification(int p_what);
 
 public:
+#ifdef DEBUG_ENABLED
+	virtual bool _edit_is_selected_on_click(const Point2 &p_point, double p_tolerance) const override;
+#endif // DEBUG_ENABLED
+
+	// The color of a group in the 2D view and in the inspector, by its place in the list. -1 is "without a group".
+	static Color get_group_color(int p_index);
+
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;
 

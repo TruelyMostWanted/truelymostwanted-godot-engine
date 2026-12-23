@@ -49,6 +49,7 @@
 #include "scene/resources/physics_material.h"
 #include "scene/resources/world_2d.h"
 #include "servers/physics_2d/physics_server_2d.h"
+#include "servers/rendering/rendering_server.h"
 
 // All chunks of a scene tree. `SceneTree` keeps them in the order of the tree.
 static const char *COLLISION_CHUNKS_GROUP = "_collision_chunks_2d";
@@ -59,6 +60,13 @@ static const real_t MERGE_SCALE = 4.0;
 static const real_t MERGE_GRID = 0.01;
 static const real_t MERGE_GROW = 0.02;
 static const real_t MERGE_SIMPLIFY = 0.03;
+
+// The look of the merged outlines, in pixels.
+static const real_t OUTLINE_WIDTH = 3.0;
+static const real_t CUT_WIDTH = 1.0;
+static const real_t CUT_DASH = 4.0;
+static const float FILL_ALPHA = 0.35;
+static const float CUT_ALPHA = 0.7;
 
 static real_t _get_area(const Vector<Vector2> &p_polygon) {
 	real_t area = 0;
@@ -278,6 +286,29 @@ static Vector<Vector2> _get_corners(const Vector<Vector2> &p_polygon) {
 		}
 	}
 	return corners;
+}
+
+// Adds the points of a dashed line. The shapes at both sides of a cut have the same edge there. The dashes are counted from
+// a fixed place, so they lie on each other.
+static void _add_dashes(const Vector2 &p_from, const Vector2 &p_to, real_t p_dash, Vector<Vector2> &r_points) {
+	const bool is_turned = p_to < p_from;
+	const Vector2 &from = is_turned ? p_to : p_from;
+	const Vector2 &to = is_turned ? p_from : p_to;
+	const Vector2 direction = (to - from).normalized();
+	const real_t begin = direction.dot(from);
+	const real_t length = from.distance_to(to);
+	// A very long cut has longer dashes, not more of them.
+	const real_t period = MAX(p_dash * 2, length / 500);
+	const real_t start = Math::floor(begin / period) * period - begin;
+	const int count = int(Math::ceil(length / period)) + 1;
+	for (int i = 0; i < count; i++) {
+		const real_t dash_from = MAX(start + i * period, real_t(0));
+		const real_t dash_to = MIN(start + (i + real_t(0.5)) * period, length);
+		if (dash_from < dash_to) {
+			r_points.push_back(from + direction * dash_from);
+			r_points.push_back(from + direction * dash_to);
+		}
+	}
 }
 
 // The engine itself connects signals with `callable_mp()`, for example for a joint or the Scene dock.
@@ -710,7 +741,7 @@ CollisionChunk2D::Wall CollisionChunk2D::_get_wall(StaticBody2D *p_body) const {
 }
 
 // Returns `false` if the shapes do not cover the merged outlines.
-bool CollisionChunk2D::_merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes) {
+bool CollisionChunk2D::_merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes, Vector<Vector<Vector2>> &r_outlines) {
 	bool is_on_grid = true;
 	for (const Wall &wall : p_walls) {
 		for (const Vector<Vector2> &outline : wall.outlines) {
@@ -767,7 +798,10 @@ bool CollisionChunk2D::_merge_outlines(const LocalVector<Wall> &p_walls, Vector<
 	}
 
 	r_shapes.clear();
+	r_outlines.clear();
 	for (const Part &part : parts) {
+		r_outlines.push_back(part.outline);
+		r_outlines.append_array(part.holes);
 		real_t area = part.area;
 		for (const Vector<Vector2> &hole : part.holes) {
 			area -= _get_area(hole);
@@ -801,11 +835,12 @@ void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<
 	}
 
 	Vector<Vector<Vector2>> shapes;
-	if (_merge_outlines(p_walls, shapes) && shapes.size() < single_count) {
+	Vector<Vector<Vector2>> outlines;
+	if (_merge_outlines(p_walls, shapes, outlines) && shapes.size() < single_count) {
 		for (const Wall &wall : p_walls) {
 			_add_merged(wall, p_key);
 		}
-		_build_body(p_key, shapes, p_walls[0].body);
+		_build_body(p_key, shapes, outlines, p_walls[0].body);
 		return;
 	}
 
@@ -821,7 +856,7 @@ void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<
 	if (painted.is_empty()) {
 		return;
 	}
-	const bool is_merged = _merge_outlines(painted, shapes);
+	const bool is_merged = _merge_outlines(painted, shapes, outlines);
 	for (const Wall &wall : painted) {
 		if (is_merged) {
 			_add_merged(wall, p_key);
@@ -830,7 +865,7 @@ void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<
 		}
 	}
 	if (is_merged) {
-		_build_body(p_key, shapes, painted[0].body);
+		_build_body(p_key, shapes, outlines, painted[0].body);
 	}
 }
 
@@ -868,7 +903,7 @@ void CollisionChunk2D::_create_collider(ChunkBody &r_body) {
 }
 
 // `p_wall`: one of the merged walls. The hidden node of a group gets its material.
-void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const StaticBody2D *p_wall) {
+void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const Vector<Vector<Vector2>> &p_outlines, const StaticBody2D *p_wall) {
 	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
 
 	// The same body goes on, so an area does not report that it left and came back.
@@ -891,6 +926,11 @@ void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vecto
 		}
 	}
 	chunk_body->is_used = true;
+	// In the game, the group may be gone from a list that still waits for `bake()`. The color stays then.
+	const int group_index = p_key.group.is_empty() ? -1 : collider_groups.find(p_key.group);
+	if (group_index >= 0) {
+		chunk_body->group_index = group_index;
+	}
 
 	StaticBody2D *collider = _get_collider(*chunk_body);
 	uint32_t shape_owner = 0;
@@ -911,6 +951,12 @@ void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vecto
 	chunk_body->shapes.clear();
 
 	const real_t merge_scale = _get_merge_scale();
+	chunk_body->outlines = p_outlines;
+	for (Vector<Vector2> &outline : chunk_body->outlines) {
+		for (Vector2 &point : outline) {
+			point /= merge_scale;
+		}
+	}
 	for (const Vector<Vector2> &polygon : p_shapes) {
 		Vector<Vector2> points = polygon;
 		for (Vector2 &point : points) {
@@ -1148,6 +1194,7 @@ void CollisionChunk2D::_deferred_build() {
 	} else {
 		_build_changed_kinds();
 	}
+	queue_redraw();
 
 	emit_signal(SNAME("baked"));
 }
@@ -1228,6 +1275,66 @@ void CollisionChunk2D::_build_changed_kinds() {
 	_free_unused_bodies();
 }
 
+// The outlines follow the parent, not the chunk.
+void CollisionChunk2D::_update_outline_transform() {
+	const Transform2D transform_now = get_global_transform();
+	if (outline_item.is_valid() && !Math::is_zero_approx(transform_now.determinant())) {
+		RenderingServer::get_singleton()->canvas_item_set_transform(outline_item, transform_now.affine_inverse() * parent_transform);
+	}
+}
+
+void CollisionChunk2D::_draw_outlines() {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (outline_item.is_valid()) {
+		rs->canvas_item_clear(outline_item);
+	}
+	if (bodies.is_empty() || (!Engine::get_singleton()->is_editor_hint() && !PhysicsServer2D::get_singleton()->debug_is_enabled())) {
+		return;
+	}
+	if (outline_item.is_null()) {
+		outline_item = rs->canvas_item_create();
+		rs->canvas_item_set_parent(outline_item, get_canvas_item());
+		rs->canvas_item_set_z_index(outline_item, RSE::CANVAS_ITEM_Z_MAX - 1);
+	}
+	_update_outline_transform();
+
+	// The lines are as thick in a scaled parent.
+	const Vector2 parent_scale = parent_transform.get_scale().abs();
+	const real_t pixel = real_t(1.0) / MAX(MAX(parent_scale.x, parent_scale.y), real_t(CMP_EPSILON));
+	for (const ChunkBody &E : bodies) {
+		const Color color = get_group_color(E.group_index);
+		Vector<Vector2> dashes;
+		for (const RID &shape : E.shapes) {
+			const Vector<Vector2> points = PhysicsServer2D::get_singleton()->shape_get_data(shape);
+			if (points.size() < 3) {
+				continue;
+			}
+			rs->canvas_item_add_polygon(outline_item, points, { Color(color, FILL_ALPHA) });
+			for (int i = 0; i < points.size(); i++) {
+				_add_dashes(points[i], points[(i + 1) % points.size()], CUT_DASH * pixel, dashes);
+			}
+		}
+		if (!dashes.is_empty()) {
+			rs->canvas_item_add_multiline(outline_item, dashes, { Color(color, CUT_ALPHA) }, CUT_WIDTH * pixel);
+		}
+	}
+	// On top, so the dashes are only visible at the cuts.
+	for (const ChunkBody &E : bodies) {
+		for (const Vector<Vector2> &outline : E.outlines) {
+			Vector<Vector2> line = outline;
+			line.push_back(outline[0]);
+			rs->canvas_item_add_polyline(outline_item, line, { get_group_color(E.group_index) }, OUTLINE_WIDTH * pixel);
+		}
+	}
+}
+
+void CollisionChunk2D::_free_outline_item() {
+	if (outline_item.is_valid()) {
+		RenderingServer::get_singleton()->free_rid(outline_item);
+		outline_item = RID();
+	}
+}
+
 void CollisionChunk2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
@@ -1235,8 +1342,13 @@ void CollisionChunk2D::_notification(int p_what) {
 			bake();
 		} break;
 
+		case NOTIFICATION_DRAW: {
+			_draw_outlines();
+		} break;
+
 		case NOTIFICATION_TRANSFORM_CHANGED: {
 			_follow_parent();
+			_update_outline_transform();
 			if (Engine::get_singleton()->is_editor_hint()) {
 				bake();
 			}
@@ -1245,6 +1357,7 @@ void CollisionChunk2D::_notification(int p_what) {
 		case NOTIFICATION_EXIT_TREE: {
 			remove_from_group(COLLISION_CHUNKS_GROUP);
 			_release_all();
+			_free_outline_item();
 		} break;
 
 		case NOTIFICATION_WORLD_2D_CHANGED: {
@@ -1256,6 +1369,22 @@ void CollisionChunk2D::_notification(int p_what) {
 			}
 		} break;
 	}
+}
+
+#ifdef DEBUG_ENABLED
+// Only the border of the area, so the walls inside stay easy to click.
+bool CollisionChunk2D::_edit_is_selected_on_click(const Point2 &p_point, double p_tolerance) const {
+	const Vector2 distance = p_point.abs() - size * 0.5;
+	return Math::abs(MAX(distance.x, distance.y)) <= p_tolerance;
+}
+#endif // DEBUG_ENABLED
+
+Color CollisionChunk2D::get_group_color(int p_index) {
+	if (p_index < 0) {
+		return Color::hex(0x4ade80ff);
+	}
+	static constexpr uint32_t colors[] = { 0xc084fcff, 0xfacc15ff, 0xf472b6ff, 0x818cf8ff, 0xf87171ff, 0xe5e7ebff };
+	return Color::hex(colors[p_index % std_size(colors)]);
 }
 
 void CollisionChunk2D::set_enabled(bool p_enabled) {
