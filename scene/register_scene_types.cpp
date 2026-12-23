@@ -152,6 +152,7 @@
 #include "scene/main/node_records.h"
 #include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
@@ -462,6 +463,7 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimeServer *time_server = nullptr;
+static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 
@@ -1560,6 +1562,11 @@ void register_scene_types() {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/avoidance"), i + 1), "");
 	}
 
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/node_tags"), i + 1), "");
+	}
+	Node::update_node_tag_names();
+
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
 		ColorPickerShape::init_shaders();
@@ -1586,6 +1593,7 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	NodeRecords::unregister_hooks();
+	Node::clear_node_tag_names();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
@@ -1614,6 +1622,10 @@ void unregister_scene_types() {
 	if (time_server) {
 		memdelete(time_server);
 		time_server = nullptr;
+	}
+	if (scene_notification_server) {
+		memdelete(scene_notification_server);
+		scene_notification_server = nullptr;
 	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
@@ -1748,6 +1760,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(TimeServer);
 	time_server = memnew(TimeServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(SceneNotificationServer); // Fork: numbers for own notifications (#1116).
+	scene_notification_server = memnew(SceneNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SceneNotificationServer", SceneNotificationServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);

@@ -42,8 +42,17 @@ namespace TestUDPServer {
 
 const int PORT = 12345;
 const IPAddress LOCALHOST("127.0.0.1");
+// Reserved for documentation (RFC 5737), so no computer has it: bind() fails, but the port is free.
+const IPAddress FOREIGN_ADDRESS("192.0.2.1");
 const uint32_t SLEEP_DURATION = 1000;
 const uint64_t MAX_WAIT_USEC = 100000;
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 void wait_for_condition(std::function<bool()> f_test) {
 	const uint64_t time = OS::get_singleton()->get_ticks_usec();
@@ -215,6 +224,46 @@ TEST_CASE("[UDPServer] Should not accept new connections after stop") {
 
 	CHECK_FALSE(server->is_listening());
 	CHECK_FALSE(server->is_connection_available());
+}
+
+TEST_CASE("[UDPServer] A taken port has its own error") {
+	// Not a second UDPServer: on Linux two of them can share one port.
+	Ref<PacketPeerUDP> holder;
+	holder.instantiate();
+	REQUIRE_EQ(holder->bind(PORT, LOCALHOST), Error::OK);
+
+	Ref<UDPServer> server;
+	server.instantiate();
+	Ref<PacketPeerUDP> peer;
+	peer.instantiate();
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK_EQ(server->listen(PORT, LOCALHOST), Error::ERR_PORT_IN_USE);
+		CHECK_EQ(peer->bind(PORT, LOCALHOST), Error::ERR_PORT_IN_USE);
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK_EQ(server->listen(PORT, LOCALHOST), Error::ERR_UNAVAILABLE);
+		CHECK_EQ(peer->bind(PORT, LOCALHOST), Error::ERR_UNAVAILABLE);
+	}
+	CHECK_FALSE(server->is_listening());
+	CHECK_FALSE(peer->is_bound());
+
+	holder->close();
+	CHECK_EQ(server->listen(PORT, LOCALHOST), Error::OK);
+	server->stop();
+}
+
+TEST_CASE("[UDPServer] Another cause is not a taken port") {
+	SpecificErrors specific_errors(true);
+	Ref<UDPServer> server;
+	server.instantiate();
+	Ref<PacketPeerUDP> peer;
+	peer.instantiate();
+
+	CHECK_EQ(server->listen(PORT, FOREIGN_ADDRESS), Error::ERR_UNAVAILABLE);
+	CHECK_EQ(peer->bind(PORT, FOREIGN_ADDRESS), Error::ERR_UNAVAILABLE);
 }
 
 } // namespace TestUDPServer

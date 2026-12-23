@@ -34,9 +34,18 @@ TEST_FORCE_LINK(test_file_access)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
+#include "core/os/os.h"
 #include "tests/test_utils.h"
 
 namespace TestFileAccess {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 TEST_CASE("[FileAccess] CSV read") {
 	Ref<FileAccess> f = FileAccess::open(TestUtils::get_data_path("testdata.csv"), FileAccess::READ);
@@ -294,6 +303,173 @@ TEST_CASE("[FileAccess] Cursor positioning") {
 		f->seek(5);
 		f->seek_end(-len - 10); // seeking to a position below 0; ignored.
 		CHECK(f->get_position() == 5);
+	}
+}
+
+static Error get_open_error(const String &p_path, FileAccess::ModeFlags p_mode) {
+	Error err = OK;
+	FileAccess::open(p_path, p_mode, &err);
+	return err;
+}
+
+// Restores the safe save, also when a check stops the test case.
+struct BackupSave {
+	const bool before = FileAccess::is_backup_save_enabled();
+	BackupSave(bool p_enabled) { FileAccess::set_backup_save(p_enabled); }
+	~BackupSave() { FileAccess::set_backup_save(before); }
+};
+
+TEST_CASE("[FileAccess] Opening a folder names the cause") {
+	const String folder = TestUtils::get_temp_path("file_access_folder");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(folder) == OK);
+
+	for (const FileAccess::ModeFlags mode : { FileAccess::READ, FileAccess::WRITE, FileAccess::READ_WRITE }) {
+		{
+			SpecificErrors specific_errors(true);
+			CHECK(get_open_error(folder, mode) == ERR_FILE_IS_DIRECTORY);
+		}
+		SpecificErrors specific_errors(false);
+		CHECK(get_open_error(folder, mode) == ERR_FILE_CANT_OPEN);
+	}
+
+	// Unchanged by the setting.
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		CHECK(get_open_error(folder.path_join("missing.txt"), FileAccess::READ) == ERR_FILE_NOT_FOUND);
+	}
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[FileAccess] Opening a file without permission names the cause") {
+	const String path = TestUtils::get_temp_path("file_access_read_only.txt");
+	REQUIRE(get_open_error(path, FileAccess::WRITE) == OK);
+#ifdef WINDOWS_ENABLED
+	REQUIRE(FileAccess::set_read_only_attribute(path, true) == OK);
+#else
+	REQUIRE(FileAccess::set_unix_permissions(path, FileAccess::UNIX_READ_OWNER) == OK);
+#endif
+
+	if (get_open_error(path, FileAccess::READ_WRITE) == OK) {
+		MESSAGE("Skipped: this user may write to every file.");
+	} else {
+		{
+			SpecificErrors specific_errors(true);
+			CHECK(get_open_error(path, FileAccess::READ_WRITE) == ERR_FILE_NO_PERMISSION);
+		}
+		SpecificErrors specific_errors(false);
+		CHECK(get_open_error(path, FileAccess::READ_WRITE) == ERR_FILE_CANT_OPEN);
+	}
+
+#ifdef WINDOWS_ENABLED
+	FileAccess::set_read_only_attribute(path, false);
+#endif
+	DirAccess::remove_absolute(path);
+}
+
+#ifdef WINDOWS_ENABLED
+TEST_CASE("[FileAccess] Opening a file in use names the cause") {
+	const String path = TestUtils::get_temp_path("file_access_in_use.txt");
+	REQUIRE(get_open_error(path, FileAccess::WRITE) == OK);
+	{
+		Ref<FileAccess> holder;
+		{
+			BackupSave backup_save(true); // Opens for this handle alone.
+			holder = FileAccess::open(path, FileAccess::READ_WRITE);
+		}
+		REQUIRE(holder.is_valid());
+
+		BackupSave backup_save(false);
+		for (const FileAccess::ModeFlags mode : { FileAccess::READ, FileAccess::WRITE }) {
+			{
+				SpecificErrors specific_errors(true);
+				CHECK(get_open_error(path, mode) == ERR_FILE_ALREADY_IN_USE);
+			}
+			SpecificErrors specific_errors(false);
+			CHECK(get_open_error(path, mode) == ERR_FILE_CANT_OPEN);
+		}
+	}
+	DirAccess::remove_absolute(path);
+}
+#endif // WINDOWS_ENABLED
+
+TEST_CASE("[FileAccess] flush() without a failure keeps the error") {
+	const String path = TestUtils::get_temp_path("file_access_flush.txt");
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE_READ);
+		REQUIRE(f.is_valid());
+		CHECK(f->store_string("text"));
+		f->flush();
+		CHECK(f->get_error() == OK);
+		f->get_8();
+		CHECK(f->get_error() == ERR_FILE_EOF);
+		f->flush();
+		CHECK(f->get_error() == ERR_FILE_EOF);
+	}
+	DirAccess::remove_absolute(path);
+}
+
+// Needs a folder on a volume with less than 4 MiB of free space in the environment variable GODOT_TEST_FULL_DISK.
+TEST_CASE("[FileAccess] A full disk names the cause") {
+	const String folder = OS::get_singleton()->get_environment("GODOT_TEST_FULL_DISK");
+	if (folder.is_empty()) {
+		MESSAGE("Skipped: GODOT_TEST_FULL_DISK is not set.");
+		return;
+	}
+	const String path = folder.path_join("full_disk.bin");
+	PackedByteArray data;
+	data.resize_initialized(8 * 1024 * 1024);
+
+	SUBCASE("One large write") {
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			const Error expected = enabled ? ERR_FILE_DISK_FULL : ERR_FILE_CANT_WRITE;
+			Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(f.is_valid());
+			f->store_buffer(data);
+			f->flush();
+			CHECK(f->get_error() == expected);
+			f->store_8(1);
+			f->flush();
+			CHECK(f->get_error() == expected);
+		}
+	}
+
+	SUBCASE("Small writes that only a seek sends to the disk") {
+		SpecificErrors specific_errors(true);
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		for (int i = 0; i < 8192 && f->get_error() == OK; i++) {
+			f->store_buffer(data.ptr(), 1024);
+			f->seek_end();
+		}
+		CHECK(f->get_error() == ERR_FILE_DISK_FULL);
+		f->store_8(1);
+		f->seek(0);
+		f->flush();
+		CHECK(f->get_error() == ERR_FILE_DISK_FULL);
+	}
+
+	SUBCASE("Save a resource") {
+		Ref<Resource> resource;
+		resource.instantiate();
+		resource->set_meta("data", data);
+		for (const String extension : { "tres", "res" }) {
+			const String resource_path = folder.path_join("full_disk." + extension);
+			{
+				SpecificErrors specific_errors(true);
+				CHECK(ResourceSaver::save(resource, resource_path) == ERR_FILE_DISK_FULL);
+			}
+			{
+				SpecificErrors specific_errors(false);
+				CHECK(ResourceSaver::save(resource, resource_path) == ERR_CANT_CREATE);
+			}
+			DirAccess::remove_absolute(resource_path);
+		}
+	}
+
+	if (FileAccess::exists(path)) {
+		DirAccess::remove_absolute(path);
 	}
 }
 

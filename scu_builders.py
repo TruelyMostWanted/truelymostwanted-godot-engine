@@ -424,6 +424,7 @@ def generate_scu_files(max_includes_per_scu):
             "/core",
             "/core/config",
             "/core/crypto",
+            "/core/error",
             "/core/input",
             "/core/io",
             "/core/math",
@@ -434,6 +435,7 @@ def generate_scu_files(max_includes_per_scu):
             "/core/threads",
             "/core/variant",
             # Truely: test folders of the fork (pipeline lint P13).
+            "/editor",
             "/editor/audio",
             "/editor/data",
             "/editor/debugger",
