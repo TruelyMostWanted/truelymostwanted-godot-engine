@@ -41,6 +41,7 @@ static Vector<uint8_t> _compress(const Vector<uint8_t> &p_bytes) {
 	const int64_t size = Compression::compress(result.ptrw(), p_bytes.ptr(), p_bytes.size(), Compression::MODE_ZSTD);
 	ERR_FAIL_COND_V(size <= 0, Vector<uint8_t>());
 	result.resize(size);
+	result.shrink_to_fit(); // Otherwise the memory of a step is up to four times what is counted.
 	return result;
 }
 

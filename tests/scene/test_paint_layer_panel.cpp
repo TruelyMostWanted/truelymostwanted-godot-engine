@@ -51,6 +51,12 @@ TEST_FORCE_LINK(test_paint_layer_panel)
 
 namespace TestPaintLayerPanel {
 
+static Vector<Ref<PaintStep>> received_steps; // Emptied after each test, or the last steps would outlive the engine.
+
+static void _receive_step(const Ref<PaintStep> &p_step) {
+	received_steps.push_back(p_step);
+}
+
 // The panel next to a canvas with the picture of the guide: Shield, Star, Scratches.
 struct TestPanel {
 	Ref<PaintPicture> picture;
@@ -130,6 +136,7 @@ struct TestPanel {
 		if (canvas) {
 			memdelete(canvas);
 		}
+		received_steps.clear();
 	}
 };
 
@@ -208,12 +215,6 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-16: without a canvas, or after it wa
 	CHECK(test.get_rows() == "");
 }
 
-static Vector<Ref<PaintStep>> received_steps;
-
-static void _receive_step(const Ref<PaintStep> &p_step) {
-	received_steps.push_back(p_step);
-}
-
 // Undo and redo of the only step show the old and the new list again.
 static void _check_step(const TestPanel &p_test, const String &p_action_name, const String &p_rows_before, const String &p_rows_after) {
 	REQUIRE(received_steps.size() == 1);
@@ -286,6 +287,17 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-14: every button gives one s
 	SUBCASE("Eye with a key") {
 		test.list->grab_focus();
 		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(test.picture->get_layer(1)->is_visible());
+		CHECK(received_steps.size() == 1);
+	}
+	SUBCASE("Eye with a gamepad") {
+		test.list->grab_focus();
+		for (const bool pressed : { true, false }) {
+			Ref<InputEventJoypadButton> event = InputEventJoypadButton::create_reference(JoyButton::A);
+			event->set_pressed(pressed);
+			_SEND_DISPLAYSERVER_EVENT(event);
+			MessageQueue::get_singleton()->flush();
+		}
 		CHECK_FALSE(test.picture->get_layer(1)->is_visible());
 		CHECK(received_steps.size() == 1);
 	}

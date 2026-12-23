@@ -104,6 +104,8 @@ public:
 	bool is_own_size() const { return has_own_size; }
 	bool is_set_up_for_video() const { return set_up_for_video; }
 
+	Rect2i get_pending_region() const { return pending_region; } // Internal, for the tests: what the next frame sends.
+
 	// Internal, for the undo of the editor: how the texture was before it got its first picture.
 	struct StateBeforePicture {
 		int width = 0;

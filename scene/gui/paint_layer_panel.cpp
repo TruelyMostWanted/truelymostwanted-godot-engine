@@ -447,11 +447,14 @@ void PaintLayerPanel::_list_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 	const Ref<InputEventKey> key = p_event;
+	const Ref<InputEventJoypadButton> joy_button = p_event;
+	// By default, `ui_accept` has no button of a gamepad. If a game swaps A and B, its actions count.
+	const bool is_button_a = joy_button.is_valid() && joy_button->get_button_index() == JoyButton::A && !p_event->is_action("ui_cancel", true);
 	if (key.is_valid() && key->get_keycode() == Key::F2) {
 		_start_rename();
 	} else if (p_event->is_action("ui_menu", true)) {
 		_open_menu(list->get_item_rect(const_cast<TreeItem *>(item), COLUMN_NAME).get_center());
-	} else if (p_event->is_action("ui_accept", true)) {
+	} else if (p_event->is_action("ui_accept", true) || is_button_a) {
 		_toggle_visible(item->get_metadata(COLUMN_NAME)); // The eye has no focus of its own.
 	} else {
 		return;

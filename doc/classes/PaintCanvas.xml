@@ -38,7 +38,7 @@
 		<member name="active_layer" type="int" setter="set_active_layer" getter="get_active_layer" default="0">
 			The layer that is painted on, 0 is the lowest. If layers disappear, it goes to the nearest one left. A layer that does not exist gives an error in the console and changes nothing.
 		</member>
-		<member name="brush" type="PaintBrush" setter="set_brush" getter="get_brush">
+		<member name="brush" type="PaintBrush" setter="set_brush" getter="get_brush" default="null">
 			The brush for strokes, outlines and the eraser. Each canvas starts with its own. [code]null[/code] gives a new standard brush.
 		</member>
 		<member name="clip_contents" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />

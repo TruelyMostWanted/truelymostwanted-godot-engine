@@ -259,27 +259,6 @@ public:
 	}
 };
 
-// Stands in for a texture of the paint tool. Once DrawableTexture2D has its own `picture` (#940), use that one.
-class PaintedTexture : public DrawableTexture2D {
-	GDCLASS(PaintedTexture, DrawableTexture2D);
-
-	Ref<Resource> picture;
-
-protected:
-	static void _bind_methods() {
-		ClassDB::bind_method(D_METHOD("set_picture", "picture"), &PaintedTexture::set_picture);
-		ClassDB::bind_method(D_METHOD("get_picture"), &PaintedTexture::get_picture);
-		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "picture", PROPERTY_HINT_RESOURCE_TYPE, "Resource"), "set_picture", "get_picture");
-	}
-
-public:
-	void set_picture(const Ref<Resource> &p_picture) {
-		picture = p_picture;
-		emit_changed();
-	}
-	Ref<Resource> get_picture() const { return picture; }
-};
-
 struct ErrorCollector {
 	ErrorHandlerList handler;
 	Vector<String> messages;
@@ -669,11 +648,9 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] Mipmaps of the target texture c
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A painted texture is never overwritten") {
 	const String message = "\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D.";
-	Ref<PaintedTexture> target;
+	Ref<DrawableTexture2D> target;
 	target.instantiate();
-	Ref<Resource> picture;
-	picture.instantiate();
-	target->set_picture(picture);
+	target->set_picture(PaintPicture::create(Vector2i(64, 64)));
 	const Ref<FakeStream> film = create_film(Size2i(320, 180));
 	VideoStreamPlayer *player = add_player(film);
 
@@ -694,7 +671,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A painted texture is never over
 	REQUIRE(player->get_configuration_warnings().size() == 1);
 	CHECK(player->get_configuration_warnings()[0] == message);
 
-	target->set_picture(Ref<Resource>());
+	target->set_picture(Ref<PaintPicture>());
 	CHECK(target->get_size() == Size2(322, 180));
 	CHECK(player->get_minimum_size() == Size2());
 	CHECK(player->get_configuration_warnings().is_empty());

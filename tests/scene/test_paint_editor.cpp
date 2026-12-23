@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_paint_editor)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/display_server_mock.h"
+#include "tests/test_tools.h"
 
 namespace TestPaintEditor {
 
@@ -193,6 +194,37 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-15: the oldest steps go first, the last 
 		CHECK(undo_redo->get_history_count() == 1);
 		CHECK(undo_redo->get_current_action_name() == "Fill");
 	}
+}
+
+TEST_CASE("[SceneTree][PaintEditor] REQ-15: an undone step does not count for the limit") {
+	TestEditor test(Vector2i(128, 64));
+	UndoRedo *undo_redo = test.editor->get_undo_redo();
+	ErrorDetector errors;
+	test.paint(Rect2i(0, 0, 64, 64), Color(), true);
+	test.paint(Rect2i(64, 0, 8, 8), Color(1, 0, 0));
+	CHECK(undo_redo->undo());
+	const int64_t limit = 20 * 1024; // One step with noise and the small ones, but not two with noise.
+
+	SUBCASE("A new step") {
+		test.editor->set_undo_memory_limit(limit);
+		CHECK(undo_redo->get_history_count() == 2);
+		test.paint(Rect2i(64, 0, 64, 64), Color(), true);
+		CHECK_MESSAGE(undo_redo->get_history_count() == 1, "Two steps with noise are too much, the undone small step is gone.");
+		CHECK(undo_redo->undo());
+		CHECK_FALSE(undo_redo->has_undo());
+	}
+	SUBCASE("Then an action of the game") {
+		test.paint(Rect2i(64, 0, 64, 64), Color(), true);
+		undo_redo->create_action("Game");
+		test.editor->set_undo_memory_limit(1024 * 1024); // Waits for the end of the action.
+		undo_redo->commit_action();
+		test.paint(Rect2i(0, 0, 1, 1), Color(0, 1, 0));
+		CHECK(undo_redo->get_history_count() == 4);
+		test.editor->set_undo_memory_limit(0);
+		CHECK(undo_redo->get_history_count() == 1);
+		CHECK(undo_redo->get_current_action_name() == "Fill");
+	}
+	CHECK_FALSE(errors.has_error);
 }
 
 TEST_CASE("[SceneTree][PaintEditor] REQ-14, REQ-18: without a history the steps still arrive") {

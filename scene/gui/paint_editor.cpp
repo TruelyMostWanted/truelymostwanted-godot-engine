@@ -90,8 +90,8 @@ void PaintEditor::_step_finished(const Ref<PaintStep> &p_step) {
 void PaintEditor::_add_to_history(const Ref<PaintStep> &p_step) {
 	ERR_FAIL_COND_MSG(undo_redo->get_action_level() > 0, "The step cannot be undone, because an action of the game is still open. Call commit_action() first.");
 
+	steps.resize(undo_redo->get_current_action() + 1); // What can be redone goes now, and actions of the game have no step.
 	undo_redo->create_action(p_step->get_action_name());
-	steps.resize(undo_redo->get_history_count() - 1); // What could be redone is gone, and actions of the game have no step.
 	undo_redo->add_do_method(callable_mp(p_step.ptr(), &PaintStep::apply));
 	undo_redo->add_undo_method(callable_mp(p_step.ptr(), &PaintStep::revert));
 	undo_redo->commit_action(false); // The change is already done.
@@ -104,8 +104,11 @@ void PaintEditor::_add_to_history(const Ref<PaintStep> &p_step) {
 
 // Removes the oldest steps until the rest fits into the memory limit.
 void PaintEditor::_limit_history() {
+	if (undo_redo->get_action_level() > 0) {
+		return;
+	}
 	const int last = undo_redo->get_current_action();
-	if (last < 0 || undo_redo->get_action_level() > 0) {
+	if (last < 0) {
 		return;
 	}
 	steps.resize(undo_redo->get_history_count());

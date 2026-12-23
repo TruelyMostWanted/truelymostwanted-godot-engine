@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_paint_canvas)
 #include "core/input/input_map.h"
 #include "core/math/math_defs.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "scene/gui/paint_canvas.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -44,6 +45,7 @@ TEST_FORCE_LINK(test_paint_canvas)
 #include "scene/resources/style_box_flat.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 
 namespace TestPaintCanvas {
 
@@ -227,6 +229,11 @@ static void _receive_step(const Ref<PaintStep> &p_step) {
 	received_steps.push_back(p_step);
 }
 
+// Or the last steps would outlive the engine.
+static void _forget_steps() {
+	received_steps.clear();
+}
+
 // The middle of a pixel of a picture of 100 x 100 pixels in the canvas of _make_canvas().
 static Point2 _at(int p_x, int p_y) {
 	return Point2(p_x * 2 + 1, p_y * 2 + 1);
@@ -258,6 +265,7 @@ static PaintCanvas *_make_painting_canvas() {
 	canvas->set_color(Color(1, 0, 0));
 	canvas->get_brush()->set_size(1);
 	canvas->connect(SNAME("step_finished"), callable_mp_static(&_receive_step));
+	canvas->connect(SceneStringName(tree_exited), callable_mp_static(&_forget_steps));
 	received_steps.clear();
 	return canvas;
 }
@@ -743,6 +751,128 @@ TEST_CASE("[SceneTree][PaintCanvas] REQ-21: a gamepad paints, cancels, zooms and
 	CHECK_FALSE(canvas->has_focus());
 	memdelete(canvas);
 	memdelete(button);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-21: the actions of a game count more than the buttons A and B") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->grab_focus();
+	const Ref<InputEvent> button_a = InputEventJoypadButton::create_reference(JoyButton::A);
+	const Ref<InputEvent> button_b = InputEventJoypadButton::create_reference(JoyButton::B);
+	InputMap::get_singleton()->action_add_event("ui_accept", button_b);
+	InputMap::get_singleton()->action_add_event("ui_cancel", button_a);
+
+	_send_joy_button(JoyButton::B, true);
+	CHECK(canvas->is_painting());
+	_send_joy_button(JoyButton::B, false);
+	CHECK(received_steps.size() == 1);
+	CHECK(_get_pixel(canvas, 50, 50) == RED);
+	_send_joy_button(JoyButton::B, true);
+	_send_joy_button(JoyButton::A, true);
+	CHECK_FALSE(canvas->is_painting());
+	_send_joy_button(JoyButton::A, false);
+	_send_joy_button(JoyButton::B, false);
+	CHECK(received_steps.size() == 1);
+
+	InputMap::get_singleton()->action_erase_event("ui_accept", button_b);
+	InputMap::get_singleton()->action_erase_event("ui_cancel", button_a);
+	memdelete(canvas);
+}
+
+enum ListenerAction {
+	LISTENER_CANCELS,
+	LISTENER_LOCKS,
+	LISTENER_REMOVES_PICTURE,
+};
+
+static void _end_stroke(const Rect2i &p_region, uint64_t p_canvas_id, int p_action) {
+	PaintCanvas *canvas = ObjectDB::get_instance<PaintCanvas>(ObjectID(p_canvas_id));
+	switch (p_action) {
+		case LISTENER_CANCELS: {
+			canvas->cancel_stroke();
+		} break;
+		case LISTENER_LOCKS: {
+			canvas->set_editable(false);
+		} break;
+		case LISTENER_REMOVES_PICTURE: {
+			canvas->set_picture(Ref<PaintPicture>());
+		} break;
+	}
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-18, REQ-24: a listener of region_changed may end the stroke") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Ref<PaintPicture> picture = canvas->get_picture();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	ListenerAction action = LISTENER_CANCELS;
+	SUBCASE("It cancels") {
+		action = LISTENER_CANCELS;
+	}
+	SUBCASE("It locks the canvas") {
+		action = LISTENER_LOCKS;
+	}
+	SUBCASE("It removes the picture") {
+		action = LISTENER_REMOVES_PICTURE;
+	}
+	const Callable listener = callable_mp_static(&_end_stroke).bind(uint64_t(canvas->get_instance_id()), int(action));
+	ErrorDetector errors;
+	for (const PaintCanvas::Tool tool : { PaintCanvas::TOOL_BRUSH, PaintCanvas::TOOL_ERASER, PaintCanvas::TOOL_LINE, PaintCanvas::TOOL_ELLIPSE, PaintCanvas::TOOL_FILL }) {
+		for (const bool at_once : { true, false }) {
+			if (tool == PaintCanvas::TOOL_FILL && !at_once) {
+				continue; // The press is the whole stroke.
+			}
+			CAPTURE(int(tool));
+			CAPTURE(at_once);
+			canvas->set_picture(picture);
+			canvas->set_editable(true);
+			canvas->set_tool(tool);
+			if (at_once) {
+				picture->connect(SNAME("region_changed"), listener);
+			}
+			_press(_at(10, 10));
+			_move(_at(40, 30));
+			if (!at_once) {
+				CHECK(canvas->is_painting());
+				picture->connect(SNAME("region_changed"), listener);
+			}
+			_move(_at(60, 50));
+			CHECK_FALSE(canvas->is_painting());
+			_release(_at(60, 50));
+			picture->disconnect(SNAME("region_changed"), listener);
+			CHECK(picture->get_image()->get_data() == old_pixels);
+			CHECK(received_steps.is_empty());
+		}
+	}
+	CHECK_FALSE(errors.has_error);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-24: nothing is painted without a layer or without its pixels") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	SUBCASE("The picture was emptied") {
+		canvas->get_picture()->reset_state();
+	}
+	SUBCASE("The layer was emptied") {
+		canvas->get_picture()->get_layer(0)->reset_state();
+	}
+	ErrorDetector errors;
+	for (int i = 0; i < PaintCanvas::TOOL_MAX; i++) {
+		CAPTURE(i);
+		canvas->set_tool(PaintCanvas::Tool(i));
+		_drag(_at(10, 10), _at(20, 20));
+		CHECK_FALSE(canvas->is_painting());
+	}
+	CHECK(received_steps.is_empty());
+	CHECK_FALSE(errors.has_error);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] The brush of a new canvas is no shared default value") {
+	ErrorDetector errors;
+	bool is_valid = false;
+	const Variant default_brush = ClassDB::class_get_default_property_value("PaintCanvas", "brush", &is_valid);
+	CHECK(is_valid);
+	CHECK(default_brush.get_type() == Variant::NIL);
+	CHECK_MESSAGE(!errors.has_error, "An object as the default value gives a warning.");
 }
 
 } // namespace TestPaintCanvas
