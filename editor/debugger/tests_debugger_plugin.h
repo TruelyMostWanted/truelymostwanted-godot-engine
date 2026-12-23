@@ -161,8 +161,10 @@ class TestsDebuggerPlugin : public EditorDebuggerPlugin {
 	ObjectID panel_id; // The debugger owns the tab.
 
 public:
-	void set_panel(const TestsDebuggerPanel *p_panel); // Gets the messages of the run.
 	static bool result_from_dictionary(const Dictionary &p_dictionary, TestResult &r_result);
+	// Static, because this class needs an EditorDebuggerNode, which the engine tests do not have.
+	static bool is_tests_capture(const String &p_capture);
+	static bool handle_message(TestsDebuggerPanel *p_panel, const String &p_message, const Array &p_data, int p_session);
 
 	virtual void setup_session(int p_session) override;
 	virtual bool capture(const String &p_message, const Array &p_data, int p_session) override;

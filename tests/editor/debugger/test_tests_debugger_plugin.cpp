@@ -704,14 +704,11 @@ TEST_CASE("[TestsDebuggerPlugin] A result arrives as the run sent it") {
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPlugin] The messages of the run change the list") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
-	Ref<TestsDebuggerPlugin> plugin;
-	plugin.instantiate();
-	plugin->set_panel(tab.panel);
-	CHECK(plugin->has_capture("tests"));
-	CHECK_FALSE(plugin->has_capture("test"));
+	CHECK(TestsDebuggerPlugin::is_tests_capture("tests"));
+	CHECK_FALSE(TestsDebuggerPlugin::is_tests_capture("test"));
 
 	tab.panel->begin_run(Vector<String>());
-	CHECK(plugin->capture("tests:started", Array{ PLAYER, StringName("_test_armor") }, 0));
+	CHECK(TestsDebuggerPlugin::handle_message(tab.panel, "tests:started", Array{ PLAYER, StringName("_test_armor") }, 0));
 	CHECK(tab.has_icon(tab.test(0, 0), "PlayStart"));
 
 	TestResult result;
@@ -721,14 +718,14 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPlugin] The messages of the run chan
 	result.duration_usec = 14000;
 	Array data;
 	data.push_back(TestRunner::result_to_dictionary(result));
-	CHECK(plugin->capture("tests:finished", data, 0));
+	CHECK(TestsDebuggerPlugin::handle_message(tab.panel, "tests:finished", data, 0));
 	CHECK(tab.has_icon(tab.test(0, 0), "StatusSuccess"));
 	CHECK(tab.test(0, 0)->get_text(2) == "14 ms");
 
-	CHECK_FALSE(plugin->capture("tests:unknown", Array(), 0));
+	CHECK_FALSE(TestsDebuggerPlugin::handle_message(tab.panel, "tests:unknown", Array(), 0));
 	ERR_PRINT_OFF;
-	CHECK(plugin->capture("tests:started", Array(), 0));
-	CHECK(plugin->capture("tests:finished", Array(), 0));
+	CHECK(TestsDebuggerPlugin::handle_message(tab.panel, "tests:started", Array(), 0));
+	CHECK(TestsDebuggerPlugin::handle_message(tab.panel, "tests:finished", Array(), 0));
 	ERR_PRINT_ON;
 	CHECK(tab.has_icon(tab.test(0, 0), "StatusSuccess"));
 }
