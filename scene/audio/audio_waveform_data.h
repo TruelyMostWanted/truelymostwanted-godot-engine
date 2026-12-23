@@ -32,6 +32,7 @@
 
 #include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -60,6 +61,7 @@ class AudioWaveformData : public RefCounted {
 	SafeNumeric<uint32_t> peaks_published;
 	SafeFlag ready;
 	SafeFlag cancel;
+	Mutex task_id_mutex; // Held while create() stores `task_id`.
 	WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
 	bool slicing = false;
 
