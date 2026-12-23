@@ -52,10 +52,13 @@ class AudioBusSettingsServer : public RecordSettingsServer {
 	HashSet<String> warned_buses; // Buses missing in the layout that were reported once.
 	Array signaled_buses; // The bus records the typed signals last reported (or read from the engine).
 	Array layout_buses; // The values of the layout, read from AudioServer when the defaults were captured.
+	Array start_buses; // The values of buses without an applied record when they got their pending one.
 	Ref<AudioBusSettings> current_preset; // The preset of the last apply_preset().
 
 	uint32_t _get_stored_values() const;
 	Ref<AudioBusSetting> _get_layout_record(const String &p_bus) const;
+	// The layout values for a bus that gets its first record, remembered in start_buses.
+	Ref<AudioBusSetting> _make_first_record(const String &p_bus);
 	Array _make_layout_records() const;
 	void _on_loaded();
 	void _on_save_finished();
@@ -107,6 +110,8 @@ public:
 	float get_bus_volume_linear(const StringName &p_bus) const;
 	void set_bus_mute(const StringName &p_bus, bool p_mute);
 	bool is_bus_mute(const StringName &p_bus) const;
+	// If a mute of the bus waits for apply(). Another waiting value of the bus, like its volume, does not count.
+	bool is_bus_mute_waiting(const StringName &p_bus) const;
 	void set_bus_solo(const StringName &p_bus, bool p_solo);
 	bool is_bus_solo(const StringName &p_bus) const;
 

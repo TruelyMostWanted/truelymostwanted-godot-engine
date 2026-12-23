@@ -271,6 +271,11 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("h_separation", "MenuButton", Math::round(4 * scale));
 	theme->set_constant("outline_size", "MenuButton", 0);
 
+	// AudioBusMuteButton: the rest comes from Button.
+
+	theme->set_icon("muted", "AudioBusMuteButton", icons["mute_button_muted"]);
+	theme->set_icon("unmuted", "AudioBusMuteButton", icons["mute_button_unmuted"]);
+
 	// CheckBox
 
 	Ref<StyleBox> cbx_empty = memnew(StyleBoxEmpty);
@@ -619,6 +624,16 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("center_grabber", "VSlider", 0);
 	theme->set_constant("grabber_offset", "VSlider", 0);
 	theme->set_constant("tick_offset", "VSlider", 0);
+
+	// HRangeSlider, VRangeSlider (#1316): every other item comes from HSlider or VSlider.
+
+	const Ref<StyleBoxFlat> style_range_slider_focus = make_flat_stylebox(style_focus_color, 0, 0, 0, 0, 11, false, 2);
+	style_range_slider_focus->set_expand_margin_all(Math::round(3 * scale));
+
+	for (const char *type : { "HRangeSlider", "VRangeSlider" }) {
+		theme->set_stylebox("focus", type, style_range_slider_focus);
+		theme->set_constant("grab_area_size", type, Math::round(24 * scale));
+	}
 
 	// SpinBox
 
@@ -1037,6 +1052,63 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
 	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
+
+	// TimeSpanPicker (fork, #2103).
+
+	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(24 * scale));
+	theme->set_font_size("unit_font_size", "TimeSpanPicker", Math::round(13 * scale));
+	theme->set_stylebox("sign_pressed", "TimeSpanPicker", make_flat_stylebox(control_font_color));
+	theme->set_color("sign_pressed_font_color", "TimeSpanPicker", Color(0.1, 0.1, 0.1));
+
+	// The popups of TimeSpanPickerButton and DateTimePickerButton, with more room around the fields.
+
+	theme->set_type_variation("PickerPopupPanel", "PopupPanel");
+	theme->set_stylebox(SceneStringName(panel), "PickerPopupPanel", make_flat_stylebox(style_normal_color, 8, 8, 8, 8));
+
+	// DateTimePicker (fork, #2430).
+
+	theme->set_constant("buttons_height", "DateTimePicker", Math::round(24 * scale));
+	theme->set_constant("separation", "DateTimePicker", Math::round(8 * scale)); // Above the line with the limit.
+	theme->set_font_size("weekday_font_size", "DateTimePicker", Math::round(13 * scale));
+	theme->set_stylebox("day_picked", "DateTimePicker", make_flat_stylebox(control_font_color));
+	theme->set_color("day_picked_font_color", "DateTimePicker", Color(0.1, 0.1, 0.1));
+	const Ref<StyleBoxFlat> day_today = make_flat_stylebox(Color(0, 0, 0, 0), default_margin, default_margin, default_margin, default_margin, default_corner_radius, false, 1);
+	day_today->set_border_color(Color(1, 1, 1, 0.5));
+	theme->set_stylebox("day_today", "DateTimePicker", day_today);
+
+	// TimeSpanPickerButton (fork, #2109). Looks like an OptionButton.
+
+	theme->set_stylebox(CoreStringName(normal), "TimeSpanPickerButton", sb_optbutton_normal);
+	theme->set_stylebox(SceneStringName(hover), "TimeSpanPickerButton", sb_optbutton_hover);
+	theme->set_stylebox(SceneStringName(pressed), "TimeSpanPickerButton", sb_optbutton_pressed);
+	theme->set_stylebox("disabled", "TimeSpanPickerButton", sb_optbutton_disabled);
+	theme->set_icon("icon", "TimeSpanPickerButton", icons["option_button_arrow"]);
+
+	// DateTimePickerButton (fork, #2431). Looks like an OptionButton.
+
+	theme->set_stylebox(CoreStringName(normal), "DateTimePickerButton", sb_optbutton_normal);
+	theme->set_stylebox(SceneStringName(hover), "DateTimePickerButton", sb_optbutton_hover);
+	theme->set_stylebox(SceneStringName(pressed), "DateTimePickerButton", sb_optbutton_pressed);
+	theme->set_stylebox("disabled", "DateTimePickerButton", sb_optbutton_disabled);
+	theme->set_icon("icon", "DateTimePickerButton", icons["option_button_arrow"]);
+
+	// TimeSpanDialog (fork, #2112). The title bar is as high as `title_height` and has more room below.
+
+	theme->set_stylebox("embedded_border", "TimeSpanDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_stylebox("embedded_unfocused_border", "TimeSpanDialog", sb_expand(make_flat_stylebox(style_popup_hover_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_constant("close_h_offset", "TimeSpanDialog", Math::round(20 * scale));
+	theme->set_constant("close_v_offset", "TimeSpanDialog", Math::round(26 * scale));
+	theme->set_stylebox(SceneStringName(panel), "TimeSpanDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
+	theme->set_constant("buttons_min_width", "TimeSpanDialog", Math::round(72 * scale));
+
+	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
+
+	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_stylebox("embedded_unfocused_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_hover_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_constant("close_h_offset", "DateTimeDialog", Math::round(20 * scale));
+	theme->set_constant("close_v_offset", "DateTimeDialog", Math::round(26 * scale));
+	theme->set_stylebox(SceneStringName(panel), "DateTimeDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
+	theme->set_constant("buttons_min_width", "DateTimeDialog", Math::round(72 * scale));
 
 	// BitmaskEdit (fork, #946).
 

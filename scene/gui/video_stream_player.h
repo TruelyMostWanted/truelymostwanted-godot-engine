@@ -30,12 +30,37 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "scene/gui/control.h"
+#include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/video_stream.h"
 #include "servers/audio/audio_rb_resampler.h"
 
+class BlitMaterial;
+
 class VideoStreamPlayer : public Control {
 	GDCLASS(VideoStreamPlayer, Control);
+
+public:
+	enum OutputMode {
+		OUTPUT_MODE_AUTO,
+		OUTPUT_MODE_DIRECT_AND_TEXTURE,
+		OUTPUT_MODE_TEXTURE_ONLY,
+	};
+
+private:
+	enum TargetError {
+		TARGET_ERROR_NONE,
+		TARGET_ERROR_PAINTED,
+		TARGET_ERROR_FORMAT,
+		TARGET_ERROR_TOO_LARGE,
+	};
+
+	// The player that wrote last into a texture. While it plays, no other player writes.
+	struct VideoTargetWriter {
+		ObjectID texture;
+		ObjectID player;
+	};
 
 	Ref<VideoStreamPlayback> playback;
 	Ref<VideoStream> stream;
@@ -46,6 +71,7 @@ class VideoStreamPlayer : public Control {
 	Ref<Texture2D> texture;
 	Size2 texture_size;
 	void texture_changed(const Ref<Texture2D> &p_texture);
+	void _remove_texture();
 
 	AudioRBResampler resampler;
 	Vector<AudioFrame> mix_buffer;
@@ -68,6 +94,31 @@ class VideoStreamPlayer : public Control {
 	StringName bus;
 	String subtitle_path;
 
+	Ref<DrawableTexture2D> target_texture;
+	OutputMode output_mode = OUTPUT_MODE_AUTO;
+	TargetError target_error = TARGET_ERROR_NONE; // The last reported problem, so it is printed once.
+
+	static Mutex target_mutex; // Guards the three below.
+	static LocalVector<VideoTargetWriter> target_writers;
+	static Ref<BlitMaterial> target_material; // Freed with the last target.
+	static int target_count;
+
+	VideoStreamPlayer *_get_target_writer() const;
+	void _set_target_writer();
+	void _remove_target_writer();
+	void _link_target();
+	void _unlink_target();
+	void _target_changed();
+	void _update_target_error();
+	bool _has_picture() const;
+	bool _is_drawing_itself() const;
+	void _update_drawing_itself();
+	void _refresh_target();
+	void _write_new_picture();
+	void _write_unreported_picture();
+	void _write_target(bool p_setup);
+
+	void _play(bool p_new_start);
 	void _update_playing_state();
 	void _mix_audio();
 	static int _audio_mix_callback(void *p_udata, const float *p_data, int p_frames);
@@ -79,6 +130,8 @@ protected:
 
 public:
 	Size2 get_minimum_size() const override;
+	PackedStringArray get_configuration_warnings() const override;
+
 	void set_expand(bool p_expand);
 	bool has_expand() const;
 
@@ -126,5 +179,16 @@ public:
 	void set_bus(const StringName &p_bus);
 	StringName get_bus() const;
 
+	void set_target_texture(const Ref<DrawableTexture2D> &p_texture);
+	Ref<DrawableTexture2D> get_target_texture() const;
+
+	void set_output_mode(OutputMode p_mode);
+	OutputMode get_output_mode() const;
+
+	// Internal: where the whole video lies in a target texture. As large as possible, in the middle.
+	static Rect2i get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size);
+
 	~VideoStreamPlayer();
 };
+
+VARIANT_ENUM_CAST(VideoStreamPlayer::OutputMode);

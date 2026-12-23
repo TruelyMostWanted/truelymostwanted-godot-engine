@@ -741,9 +741,10 @@ Error AudioStreamWAV::save_to_wav(const String &p_path) {
 		file_path += ".wav";
 	}
 
-	Ref<FileAccess> file = FileAccess::open(file_path, FileAccess::WRITE); //Overrides existing file if present
+	Error err = OK;
+	Ref<FileAccess> file = FileAccess::open(file_path, FileAccess::WRITE, &err); //Overrides existing file if present
 
-	ERR_FAIL_COND_V(file.is_null(), ERR_FILE_CANT_WRITE);
+	ERR_FAIL_COND_V(file.is_null(), pick_file_error(err, ERR_FILE_CANT_WRITE));
 
 	// Create WAV Header
 	file->store_string("RIFF"); //ChunkID
@@ -820,7 +821,7 @@ Error AudioStreamWAV::save_to_wav(const String &p_path) {
 		}
 	}
 
-	return OK;
+	return file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 }
 
 Ref<AudioStreamPlayback> AudioStreamWAV::instantiate_playback() {

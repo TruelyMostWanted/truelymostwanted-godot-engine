@@ -686,6 +686,10 @@ namespace Godot
                         return VariantUtils.CreateFrom(callable);
                     case Signal signal:
                         return VariantUtils.CreateFrom(signal);
+                    case TimeSpan timeSpan:
+                        return VariantUtils.CreateFrom(timeSpan);
+                    case DateTime dateTime:
+                        return VariantUtils.CreateFrom(dateTime);
                     case string @string:
                         return VariantUtils.CreateFrom(@string);
                     case byte[] byteArray:
@@ -775,6 +779,8 @@ namespace Godot
                     [typeof(Plane)] = (in godot_variant variant) => VariantUtils.ConvertTo<Plane>(variant),
                     [typeof(Callable)] = (in godot_variant variant) => VariantUtils.ConvertTo<Callable>(variant),
                     [typeof(Signal)] = (in godot_variant variant) => VariantUtils.ConvertTo<Signal>(variant),
+                    [typeof(TimeSpan)] = (in godot_variant variant) => VariantUtils.ConvertTo<TimeSpan>(variant),
+                    [typeof(DateTime)] = (in godot_variant variant) => VariantUtils.ConvertTo<DateTime>(variant),
                     [typeof(string)] = (in godot_variant variant) => VariantUtils.ConvertTo<string>(variant),
                     [typeof(byte[])] = (in godot_variant variant) => VariantUtils.ConvertTo<byte[]>(variant),
                     [typeof(int[])] = (in godot_variant variant) => VariantUtils.ConvertTo<int[]>(variant),

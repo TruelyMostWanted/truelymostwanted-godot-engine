@@ -80,6 +80,7 @@ private:
 #endif // DISABLE_DEPRECATED
 	static Error _msg_clear_selection(const Array &p_args);
 	static Error _msg_suspend_changed(const Array &p_args);
+	static Error _msg_application_pause_changed(const Array &p_args);
 	static Error _msg_next_frame(const Array &p_args);
 	static Error _msg_speed_changed(const Array &p_args);
 	static Error _msg_debug_mute_audio(const Array &p_args);
