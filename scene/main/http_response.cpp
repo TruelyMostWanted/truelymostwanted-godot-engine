@@ -77,7 +77,7 @@ bool HTTPResponse::_is_text(const PackedByteArray &p_body) {
 }
 
 bool HTTPResponse::_check_header(const String &p_name, const String &p_value) {
-	ERR_FAIL_COND_V_MSG(p_name.is_empty(), false, "The name of a header must not be empty.");
+	ERR_FAIL_COND_V_MSG(p_name.strip_edges().is_empty(), false, "The name of a header must not be empty.");
 	ERR_FAIL_COND_V_MSG(p_name.contains_char(':') || p_name.contains_char('\r') || p_name.contains_char('\n'), false, vformat("The header name \"%s\" must not contain a colon or a line break.", p_name.c_escape()));
 	ERR_FAIL_COND_V_MSG(p_value.contains_char('\r') || p_value.contains_char('\n'), false, vformat("The value of the header \"%s\" must not contain a line break.", p_name));
 	return true;
@@ -129,10 +129,10 @@ int HTTPResponse::get_status_code() const {
 void HTTPResponse::set_headers(const Dictionary &p_headers) {
 	PackedStringArray lines;
 	for (const KeyValue<Variant, Variant> &kv : p_headers) {
-		const String header_name = String(kv.key).strip_edges();
+		const String header_name = String(kv.key);
 		const String header_value = String(kv.value);
 		if (_check_header(header_name, header_value)) {
-			lines.push_back(header_name + ": " + header_value);
+			lines.push_back(header_name.strip_edges() + ": " + header_value);
 		}
 	}
 	set_raw_headers(lines);
@@ -143,6 +143,9 @@ Dictionary HTTPResponse::get_headers() const {
 }
 
 void HTTPResponse::set_raw_headers(const PackedStringArray &p_raw_headers) {
+	if (raw_headers == p_raw_headers) {
+		return;
+	}
 	raw_headers = p_raw_headers;
 	headers = HTTPClient::parse_headers(raw_headers);
 	emit_changed();
@@ -153,6 +156,9 @@ PackedStringArray HTTPResponse::get_raw_headers() const {
 }
 
 void HTTPResponse::set_body(const PackedByteArray &p_body) {
+	if (body == p_body) {
+		return;
+	}
 	body = p_body;
 	const bool was_text = body_is_text;
 	body_is_text = _is_text(body);
@@ -179,12 +185,16 @@ String HTTPResponse::get_header(const String &p_name, const String &p_default) c
 }
 
 void HTTPResponse::set_header(const String &p_name, const String &p_value) {
-	const String header_name = p_name.strip_edges();
-	if (!_check_header(header_name, p_value)) {
+	// Checked before the spaces are removed: `strip_edges()` would hide a line break at the edge.
+	if (!_check_header(p_name, p_value)) {
 		return;
 	}
-	_erase_header_lines(header_name);
-	raw_headers.push_back(header_name + ": " + p_value);
+	const PackedStringArray old_raw_headers = raw_headers;
+	_erase_header_lines(p_name);
+	raw_headers.push_back(p_name.strip_edges() + ": " + p_value);
+	if (raw_headers == old_raw_headers) {
+		return;
+	}
 	headers = HTTPClient::parse_headers(raw_headers);
 	emit_changed();
 }
@@ -224,6 +234,16 @@ Variant HTTPResponse::get_json() const {
 
 bool HTTPResponse::is_success() const {
 	return result == HTTPRequest::RESULT_SUCCESS && status_code >= 200 && status_code < 300;
+}
+
+// A file holds no default values, so a cached response must not keep its old ones when it is loaded again.
+void HTTPResponse::reset_state() {
+	Resource::reset_state();
+	target.unref();
+	set_result(HTTPRequest::RESULT_SUCCESS);
+	set_status_code(200);
+	set_raw_headers(PackedStringArray());
+	set_body(PackedByteArray());
 }
 
 void HTTPResponse::_validate_property(PropertyInfo &p_property) const {

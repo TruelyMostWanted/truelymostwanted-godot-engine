@@ -79,4 +79,6 @@ public:
 	String get_text() const;
 	Variant get_json() const;
 	bool is_success() const;
+
+	virtual void reset_state() override;
 };
