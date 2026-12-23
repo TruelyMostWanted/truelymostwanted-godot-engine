@@ -1073,6 +1073,8 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("group_separation", "BarChart", Math::round(12 * scale));
 	theme->set_constant("bar_max_width", "BarChart", Math::round(64 * scale));
 
+	theme->set_constant("marker_opacity", "ScatterChart", 70);
+
 	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
 	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);

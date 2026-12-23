@@ -120,6 +120,7 @@
 #include "scene/gui/resolution_option_button.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/scatter_chart.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -773,6 +774,7 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
 	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
 	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
+	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
 	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).

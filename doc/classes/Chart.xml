@@ -7,7 +7,7 @@
 		[Chart] is what all kinds of charts share. You cannot add it to a scene, as with [Range]. Choose the kind by what you show:
 		- How something changes, such as money over time: [LineChart]
 		- Single things, such as what each item earned: [BarChart]
-		- How two numbers belong together, such as price and damage: [code]ScatterChart[/code]
+		- How two numbers belong together, such as price and damage: [ScatterChart]
 		- Parts of a whole, such as where the income came from: [code]PieChart[/code]
 		- Several abilities of a few things, such as two heroes: [code]RadarChart[/code]
 		[b]Data:[/b] each [ChartSeries] is one line, one row of bars, one group of points, one slice or one shape. The first one is drawn first.

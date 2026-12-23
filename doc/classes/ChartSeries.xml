@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Make one [ChartSeries] for each line, row of bars, group of points, slice or shape, and add it to a chart. Every chart that shows it follows each change. The same series can be a line in one chart and bars in another.
-		- [LineChart], [BarChart], [code]ScatterChart[/code]: each one is a point or a bar at its x
+		- [LineChart], [BarChart], [ScatterChart]: each one is a point or a bar at its x
 		- [code]PieChart[/code]: their sum is the size of the one slice
 		- [code]RadarChart[/code]: the first one is on the first axis, the second one on the second
 		[b]Points:[/b] [member values] is enough for data with even steps. The points are then at 0, 1, 2 and so on. For uneven steps, [member x_values] says where each one is.
@@ -103,7 +103,7 @@
 			How the line of a [LineChart] goes from one point to the next. Not used for a [member curve] and by other kinds. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="marker" type="int" enum="ChartSeries.Marker" setter="set_marker" getter="get_marker" default="0">
-			The sign at each point, inside each bar near its end, or inside a slice. Where points of a line are closer than a marker, only some of them get one. A bar or slice that is too small has none. A [code]ScatterChart[/code] draws every point. On invalid input: an unknown number gives an error in the console and changes nothing.
+			The sign at each point, inside each bar near its end, or inside a slice. Where points of a line are closer than a marker, only some of them get one. A bar or slice that is too small has none. A [ScatterChart] draws every point. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="max_point_count" type="int" setter="set_max_point_count" getter="get_max_point_count" default="0">
 			For live data: if there are more points, [method add_value] and [method add_point] remove those with the smallest x. [code]0[/code] means no limit. Lists you set yourself are not cut. On invalid input: a negative number gives an error in the console and changes nothing.
@@ -132,10 +132,10 @@
 			Number of shapes.
 		</constant>
 		<constant name="MARKER_AUTOMATIC" value="0" enum="Marker">
-			With one series no marker, in a [code]ScatterChart[/code] a circle. With several, the series get circle, square, triangle and diamond in turn.
+			With one series no marker, in a [ScatterChart] a circle. With several, the series get circle, square, triangle and diamond in turn.
 		</constant>
 		<constant name="MARKER_NONE" value="1" enum="Marker">
-			No marker, in a [code]ScatterChart[/code] a dot of 2 pixels. The series then differ only by color.
+			No marker, in a [ScatterChart] a dot of 2 pixels. The series then differ only by color.
 		</constant>
 		<constant name="MARKER_CIRCLE" value="2" enum="Marker">
 			A circle.
