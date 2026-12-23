@@ -89,6 +89,18 @@ static Ref<WaypointGraph2D> make_village() {
 	return village;
 }
 
+// Approximate, for ways of a node that is rotated or scaled.
+static bool is_way(const PackedVector2Array &p_way, const PackedVector2Array &p_expected) {
+	bool matches = p_way.size() == p_expected.size();
+	for (int64_t i = 0; matches && i < p_way.size(); i++) {
+		matches = p_way[i].is_equal_approx(p_expected[i]);
+	}
+	if (!matches) {
+		MESSAGE(vformat("The way is %s, expected is %s", p_way, p_expected));
+	}
+	return matches;
+}
+
 TEST_CASE("[SceneTree][PathGraph2D] get_astar() has the points and connections of the graph") {
 	PathGraph2D *roads = memnew(PathGraph2D);
 	Ref<WaypointGraph2D> village = make_village();
@@ -261,6 +273,8 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-18: a wrong call gives one error and cha
 		CHECK(roads->get_astar().is_valid());
 		roads->set_graph(Ref<WaypointGraph2D>());
 		CHECK(errors.count == 0);
+		CHECK(roads->get_global_path(Vector2(), Vector2(10, 10), true).is_empty());
+		CHECK(errors.take(message));
 		CHECK(roads->get_astar().is_null());
 		CHECK(errors.take(message));
 	}
@@ -276,6 +290,31 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-18: a wrong call gives one error and cha
 		CHECK(errors.take("The graph of \"/root/Village/Roads\" has no point 4294967300."));
 		CHECK_FALSE(roads->is_point_disabled(4));
 		CHECK_FALSE(roads->get_astar()->has_point(9));
+		CHECK(errors.count == 0);
+	}
+
+	SUBCASE("A position that is not finite") {
+		roads->set_graph(make_village());
+		const Vector2 shop = Vector2(672, 320);
+		for (const real_t number : { (real_t)Math::NaN, (real_t)Math::INF }) {
+			const Vector2 wrong = Vector2(number, 0);
+			CHECK(roads->get_global_path(wrong, shop).is_empty());
+			CHECK(errors.take(vformat("The node \"/root/Village/Roads\" cannot find a way from %s to %s, both positions must be finite.", wrong, shop)));
+			CHECK(roads->get_global_path(shop, wrong, true).is_empty());
+			CHECK(errors.take(vformat("The node \"/root/Village/Roads\" cannot find a way from %s to %s, both positions must be finite.", shop, wrong)));
+		}
+	}
+
+	SUBCASE("A node scaled to 0") {
+		roads->set_graph(make_village());
+		for (const Vector2 &scale : { Vector2(0, 0), Vector2(1, 0), Vector2(0, 1) }) {
+			roads->set_scale(scale);
+			CHECK(roads->get_global_path(Vector2(96, 320), Vector2(672, 320)).is_empty());
+			CHECK(errors.take("The node \"/root/Village/Roads\" is scaled to 0."));
+		}
+		// Small is not 0.
+		roads->set_scale(Vector2(0.001, 0.001));
+		CHECK_FALSE(roads->get_global_path(Vector2(), Vector2(1, 1)).is_empty());
 		CHECK(errors.count == 0);
 	}
 
@@ -303,6 +342,189 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-22: a node without a graph or with an em
 	CHECK(roads->get_configuration_warnings().size() == 1);
 
 	memdelete(roads);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-11, REQ-12: the way starts and ends at the nearest place of a road") {
+	PathGraph2D *roads = memnew(PathGraph2D);
+	Ref<WaypointGraph2D> village = make_village();
+	roads->set_graph(village);
+
+	SUBCASE("From the guard beside the road to the shop") {
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)), { Vector2(150, 320), Vector2(288, 320), Vector2(480, 320), Vector2(672, 320) }));
+	}
+
+	SUBCASE("Both on one connection, in both directions") {
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(250, 300)), { Vector2(150, 320), Vector2(250, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(250, 300), Vector2(150, 350)), { Vector2(250, 320), Vector2(150, 320) }));
+	}
+
+	SUBCASE("Two equal positions become one") {
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(150, 300)), { Vector2(150, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(288, 320), Vector2(288, 320)), { Vector2(288, 320) }));
+		// The bridge leads to the shop over a second point at the same position.
+		village->add_point(Vector2(672, 320));
+		village->disconnect_points(4, 5);
+		village->connect_points(4, 7);
+		village->connect_points(7, 5);
+		CHECK(roads->get_astar()->get_id_path(4, 5) == PackedInt64Array({ 4, 7, 5 }));
+		CHECK(is_way(roads->get_global_path(Vector2(480, 320), Vector2(672, 320)), { Vector2(480, 320), Vector2(672, 320) }));
+	}
+
+	SUBCASE("A one-way connection only in its direction") {
+		const Vector2 high = Vector2(384, 200);
+		const Vector2 low = Vector2(576, 280);
+		CHECK(is_way(roads->get_global_path(high, low), { high, low }));
+		CHECK(is_way(roads->get_global_path(low, high), { low, Vector2(672, 320), Vector2(480, 320), Vector2(288, 320), Vector2(288, 160), high }));
+	}
+
+	SUBCASE("A point without a connection is not a road") {
+		village->add_point(Vector2(150, 350));
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(96, 320)), { Vector2(150, 320), Vector2(96, 320) }));
+	}
+
+	SUBCASE("A moved point counts at the next call") {
+		village->set_point_position(1, Vector2(96, 400));
+		CHECK(is_way(roads->get_global_path(Vector2(90, 400), Vector2(288, 320)), { Vector2(96, 400), Vector2(288, 320) }));
+	}
+
+	memdelete(roads);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-6: a slow point is avoided when another way costs less") {
+	PathGraph2D *roads = memnew(PathGraph2D);
+	Ref<WaypointGraph2D> village = make_village();
+	roads->set_graph(village);
+
+	SUBCASE("A slow point on the way") {
+		village->set_point_weight_scale(4, 10.0);
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)), { Vector2(150, 320), Vector2(288, 320), Vector2(288, 160), Vector2(672, 320) }));
+	}
+
+	SUBCASE("The first piece counts the weight of the point it leads to") {
+		// Halfway to the ford: turning around is longer, but costs less.
+		CHECK(is_way(roads->get_global_path(Vector2(384, 400), Vector2(672, 320)), { Vector2(384, 400), Vector2(288, 320), Vector2(480, 320), Vector2(672, 320) }));
+		village->set_point_weight_scale(6, 1.0);
+		CHECK(is_way(roads->get_global_path(Vector2(384, 400), Vector2(672, 320)), { Vector2(384, 400), Vector2(480, 480), Vector2(672, 320) }));
+	}
+
+	memdelete(roads);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-7: no way leads through a closed point") {
+	PathGraph2D *roads = memnew(PathGraph2D);
+	Ref<WaypointGraph2D> village = make_village();
+	roads->set_graph(village);
+	roads->set_point_disabled(4);
+
+	SUBCASE("The way takes the cliff, then the ford") {
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)), { Vector2(150, 320), Vector2(288, 320), Vector2(288, 160), Vector2(672, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(672, 320), Vector2(96, 320)), { Vector2(672, 320), Vector2(480, 480), Vector2(288, 320), Vector2(96, 320) }));
+	}
+
+	SUBCASE("Off the closed bridge to each open side, but not across") {
+		CHECK(is_way(roads->get_global_path(Vector2(480, 320), Vector2(96, 320)), { Vector2(480, 320), Vector2(288, 320), Vector2(96, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(480, 320), Vector2(672, 320)), { Vector2(480, 320), Vector2(672, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(480, 320), Vector2(400, 320)), { Vector2(480, 320), Vector2(400, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(400, 320), Vector2(560, 320)), { Vector2(400, 320), Vector2(288, 320), Vector2(288, 160), Vector2(672, 320), Vector2(560, 320) }));
+	}
+
+	SUBCASE("A way ends at the closed bridge") {
+		CHECK(is_way(roads->get_global_path(Vector2(96, 320), Vector2(480, 320)), { Vector2(96, 320), Vector2(288, 320), Vector2(480, 320) }));
+	}
+
+	SUBCASE("A connection with both ends closed is not a road") {
+		roads->set_point_disabled(4, false);
+		roads->set_point_disabled(1);
+		roads->set_point_disabled(2);
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)), { Vector2(288, 320), Vector2(480, 320), Vector2(672, 320) }));
+	}
+
+	memdelete(roads);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-13: without a way the result is empty, or leads as far as possible") {
+	PathGraph2D *roads = memnew(PathGraph2D);
+	Ref<WaypointGraph2D> village = make_village();
+	roads->set_graph(village);
+	ErrorCounter errors;
+
+	SUBCASE("Bridge, cliff and ford closed") {
+		roads->set_point_disabled(3);
+		roads->set_point_disabled(4);
+		roads->set_point_disabled(6);
+		CHECK(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)).is_empty());
+		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320), true), { Vector2(150, 320), Vector2(288, 320) }));
+	}
+
+	SUBCASE("The nearest point is not always the last one of the road") {
+		roads->set_point_disabled(4);
+		roads->set_point_disabled(6);
+		// Nobody climbs up the cliff.
+		CHECK(roads->get_global_path(Vector2(672, 320), Vector2(96, 320)).is_empty());
+		CHECK(is_way(roads->get_global_path(Vector2(672, 320), Vector2(96, 320), true), { Vector2(672, 320) }));
+		CHECK(is_way(roads->get_global_path(Vector2(384, 200), Vector2(96, 320), true), { Vector2(384, 200), Vector2(672, 320) }));
+	}
+
+	SUBCASE("With a way, the partial path is the whole way") {
+		CHECK(roads->get_global_path(Vector2(150, 350), Vector2(672, 320), true) == roads->get_global_path(Vector2(150, 350), Vector2(672, 320)));
+	}
+
+	SUBCASE("No road at all") {
+		for (const int64_t id : village->get_point_ids()) {
+			roads->set_point_disabled(id);
+		}
+		CHECK(roads->get_global_path(Vector2(150, 350), Vector2(672, 320), true).is_empty());
+
+		Ref<WaypointGraph2D> path;
+		path.instantiate();
+		roads->set_graph(path);
+		CHECK(roads->get_global_path(Vector2(150, 350), Vector2(672, 320), true).is_empty());
+		path->add_point(Vector2(150, 350));
+		CHECK(roads->get_global_path(Vector2(150, 350), Vector2(672, 320), true).is_empty());
+	}
+
+	CHECK(errors.count == 0);
+	memdelete(roads);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-16: the way fits a node that is moved, rotated or scaled") {
+	Node2D *village_scene = memnew(Node2D);
+	PathGraph2D *roads = memnew(PathGraph2D);
+	village_scene->add_child(roads);
+	village_scene->set_position(Vector2(500, -200));
+
+	SUBCASE("The way of the guide, seen from the world") {
+		roads->set_graph(make_village());
+		roads->set_position(Vector2(40, 30));
+		roads->set_rotation(Math::deg_to_rad(30.0));
+		roads->set_scale(Vector2(2, 2));
+		PackedVector2Array expected;
+		for (const Vector2 &position : { Vector2(150, 320), Vector2(288, 320), Vector2(480, 320), Vector2(672, 320) }) {
+			expected.push_back(roads->to_global(position));
+		}
+		CHECK(is_way(roads->get_global_path(roads->to_global(Vector2(150, 350)), roads->to_global(Vector2(672, 320))), expected));
+
+		// The node moves on, the graph stays.
+		village_scene->set_position(Vector2());
+		CHECK(roads->get_global_path(roads->to_global(Vector2(150, 350)), roads->to_global(Vector2(672, 320)))[0].is_equal_approx(roads->to_global(Vector2(150, 320))));
+	}
+
+	SUBCASE("The nearest road is the nearest one in the world") {
+		Ref<WaypointGraph2D> path;
+		path.instantiate();
+		path->add_point(Vector2(0, 0));
+		path->add_point(Vector2(0, 100));
+		path->add_point(Vector2(1, 60));
+		path->add_point(Vector2(100, 60));
+		path->connect_points(1, 2);
+		path->connect_points(3, 4);
+		roads->set_graph(path);
+		roads->set_scale(Vector2(10, 1));
+		const Vector2 guard = roads->to_global(Vector2(5, 50));
+		CHECK(is_way(roads->get_global_path(guard, guard), { roads->to_global(Vector2(5, 60)) }));
+	}
+
+	memdelete(village_scene);
 }
 
 } // namespace TestPathGraph2D

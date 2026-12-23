@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="PathGraph2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Roads and other free paths in a 2D scene, drawn by hand.
+		Roads and other free paths in a 2D scene, drawn by hand, with the shortest way between two positions.
 	</brief_description>
 	<description>
 		[PathGraph2D] places a [WaypointGraph2D] in the scene. Use it for roads, patrols and world maps, where paths fork and meet again. For one single line, use [Path2D].
+		[method get_global_path] returns the way between two positions. It does not move anything, your script walks along the positions.
 		A script can close a point with [method set_point_disabled], for example a broken bridge. This counts for this node only, and the graph stays as drawn.
 		[codeblocks]
 		[gdscript]
@@ -12,14 +13,22 @@
 
 		func _on_bridge_broken() -&gt; void:
 			roads.set_point_disabled(4)
-			print(roads.get_astar().get_id_path(1, 5))
+			var way := roads.get_global_path($Guard.global_position, $Shop.global_position)
+			if way.is_empty():
+				print("The shop cannot be reached.")
 		[/gdscript]
 		[csharp]
 		private void OnBridgeBroken()
 		{
 			var roads = GetNode&lt;PathGraph2D&gt;(path: "Roads");
+			var guard = GetNode&lt;Node2D&gt;(path: "Guard");
+			var shop = GetNode&lt;Node2D&gt;(path: "Shop");
 			roads.SetPointDisabled(id: 4);
-			GD.Print(what: roads.GetAstar().GetIdPath(fromId: 1, toId: 5).Length);
+			Vector2[] way = roads.GetGlobalPath(from: guard.GlobalPosition, to: shop.GlobalPosition);
+			if (way.Length == 0)
+			{
+				GD.Print(what: "The shop cannot be reached.");
+			}
 		}
 		[/csharp]
 		[/codeblocks]
@@ -36,6 +45,18 @@
 				Only read from it. A change of the graph builds it again, so ask for it each time. Without a graph, an error is printed and [code]null[/code] is returned.
 			</description>
 		</method>
+		<method name="get_global_path" qualifiers="const">
+			<return type="PackedVector2Array" />
+			<param index="0" name="from" type="Vector2" />
+			<param index="1" name="to" type="Vector2" />
+			<param index="2" name="allow_partial_path" type="bool" default="false" />
+			<description>
+				Returns the cheapest way between two global positions, as global positions. The first is the nearest place of a road to [param from], the last the nearest one to [param to], also between two points. In between are the points of the graph. Two equal positions in a row become one.
+				The length of the way to a point is multiplied by its weight. No way leads through a closed point, but a connection to it can still be used from its open end. With both ends closed, a connection does not count.
+				If there is no way, the result is empty, without an error. With [param allow_partial_path], it leads to the reachable point that is nearest to [param to].
+				Without a graph, with a position that is not finite, or if the node is scaled to [code]0[/code], an error is printed and the result is empty.
+			</description>
+		</method>
 		<method name="is_point_disabled" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="id" type="int" />
@@ -48,7 +69,7 @@
 			<param index="0" name="id" type="int" />
 			<param index="1" name="disabled" type="bool" default="true" />
 			<description>
-				Closes or opens a point for this node, until the node is freed. This wins over the drawn state. It is not saved, and other nodes with the same graph do not notice. Without a graph, or with an unknown number, an error is printed and nothing changes.
+				Closes or opens a point for this node, until the node is freed. This wins over the drawn state. It is not saved, and other nodes with the same graph do not notice. Ways from earlier calls of [method get_global_path] stay as they are, so ask again. Without a graph, or with an unknown number, an error is printed and nothing changes.
 			</description>
 		</method>
 	</methods>
