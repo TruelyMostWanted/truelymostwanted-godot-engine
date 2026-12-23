@@ -262,4 +262,27 @@ TEST_CASE("[SceneTree][Audio][AudioBusSlider] mute_on_zero and toggle_mute") {
 	free_from_tree(slider);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioBusSlider] toggle_mute works when the settings and the bus disagree") {
+	TestSetup setup;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
+	CHECK_FALSE(server->is_bus_mute("Music")); // Also reads the buses before the script changes one.
+	AudioBusHSlider *slider = memnew(AudioBusHSlider);
+	slider->set_bus_name("Music");
+	add_to_tree(slider);
+	audio_server->set_bus_mute(1, true); // A script, past the settings.
+	slider->toggle_mute();
+	CHECK_FALSE(audio_server->is_bus_mute(1));
+
+	const SettingsServer::ApplyMode old_mode = server->get_apply_mode();
+	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+	slider->toggle_mute();
+	CHECK(server->is_bus_mute("Music"));
+	CHECK_FALSE(audio_server->is_bus_mute(1)); // Waits for apply().
+	slider->toggle_mute();
+	CHECK_FALSE(server->is_bus_mute("Music")); // Takes the waiting choice back.
+	server->set_apply_mode(old_mode);
+	free_from_tree(slider);
+}
+
 } // namespace TestAudioBusSlider
