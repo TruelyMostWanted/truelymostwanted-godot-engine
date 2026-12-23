@@ -231,6 +231,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### G
 
+**Global class search** (`GlobalClassScanner`, #950): reads the `class_name` of every script of a project without `EditorFileSystem`, only in editor builds; the editor uses it at its first search. Files: `editor/file_system/global_class_scanner.*`. Wiki: [Command-Line-Runs](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Command-Line-Runs).
+
 **Glue** (C# glue, #70): C# wrapper code generated from the built engine with `--generate-mono-glue modules/mono/glue`. Files: `modules/mono/`.
   Details: It must be regenerated after every change of bound classes, otherwise new classes are missing in C#. Singletons get a static `Foo` and an instance wrapper `FooInstance`. See `truely/FEATURE-WORKFLOW.md` (section 3)
 
