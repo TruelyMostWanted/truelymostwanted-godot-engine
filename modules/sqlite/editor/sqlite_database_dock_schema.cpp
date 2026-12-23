@@ -71,6 +71,8 @@ bool SQLiteDatabaseDockSchema::is_database_file(const String &p_path) {
 	return get_database_extensions().has(p_path.get_extension().to_lower());
 }
 
+static bool _dock_schema_is_one_value(const String &p_text);
+
 String SQLiteDatabaseDockSchema::default_text_to_sql(const String &p_text) {
 	const String text = p_text.strip_edges();
 	if (text.is_empty()) {
@@ -83,7 +85,7 @@ String SQLiteDatabaseDockSchema::default_text_to_sql(const String &p_text) {
 	if (text.is_valid_float()) {
 		return text;
 	}
-	if (text.length() >= 2 && ((text.begins_with("'") && text.ends_with("'")) || (text.begins_with("(") && text.ends_with(")")))) {
+	if (_dock_schema_is_one_value(text)) {
 		return text;
 	}
 	return "'" + text.replace("'", "''") + "'";
@@ -109,6 +111,11 @@ struct DockSchemaToken {
 	String word; // Upper case, only for WORD: a quoted name is never a keyword.
 };
 
+// The white space of SQLite. A no-break space, as copied from a web page, is part of a name there.
+static bool _dock_schema_is_space(char32_t p_char) {
+	return p_char == ' ' || p_char == '\t' || p_char == '\n' || p_char == '\f' || p_char == '\r';
+}
+
 static bool _dock_schema_is_name_char(char32_t p_char) {
 	return is_ascii_alphanumeric_char(p_char) || p_char == '_' || p_char == '$' || p_char >= 0x80;
 }
@@ -128,11 +135,12 @@ static LocalVector<DockSchemaToken> _dock_schema_tokenize(const String &p_sql) {
 	while (i < length) {
 		const char32_t c = p_sql[i];
 		const char32_t next = i + 1 < length ? p_sql[i + 1] : 0;
-		if (is_whitespace(c)) {
+		if (_dock_schema_is_space(c)) {
 			i++;
 			continue;
 		}
-		if ((c == '-' && next == '-') || (c == '/' && next == '*')) {
+		// As the last two characters `/*` is no comment for SQLite.
+		if ((c == '-' && next == '-') || (c == '/' && next == '*' && i + 2 < length)) {
 			const int end = c == '-' ? p_sql.find_char('\n', i) : p_sql.find("*/", i + 2);
 			i = end < 0 ? length : end + (c == '-' ? 1 : 2);
 			continue;
@@ -218,21 +226,106 @@ static int _dock_schema_find_column(const Vector<SQLiteDatabaseDockSchema::Colum
 	return -1;
 }
 
-// `PRIMARY KEY` or `REFERENCES ...` with its extra text: a name in front (`CONSTRAINT pk`), the rest behind. A key of two or
-// more columns has no AUTOINCREMENT and no order.
-static String _dock_schema_rule_sql(const String &p_rule, const String &p_extra, bool p_several_keys = false) {
+// Whether the text is one text in '...' or one closed pair of brackets, with nothing behind it.
+static bool _dock_schema_is_one_value(const String &p_text) {
+	if (p_text.length() < 2) {
+		return false;
+	}
+	if (p_text.begins_with("'") && p_text.ends_with("'")) {
+		return !p_text.substr(1, p_text.length() - 2).replace("''", "").contains_char('\'');
+	}
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_text);
+	if (tokens.is_empty() || tokens[0].kind != '(') {
+		return false;
+	}
+	int depth = 0;
+	for (const DockSchemaToken &token : tokens) {
+		depth += token.kind == '(' ? 1 : (token.kind == ')' ? -1 : 0);
+		if (depth == 0) {
+			return token.end == p_text.length();
+		}
+	}
+	return false;
+}
+
+// `PRIMARY KEY` or `REFERENCES ...` with its extra text: a name in front (`CONSTRAINT pk`), the rest behind.
+static String _dock_schema_rule_sql(const String &p_rule, const String &p_extra) {
 	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_extra);
-	const int name_end = tokens.size() >= 2 && tokens[0].word == "CONSTRAINT" ? 2 : 0;
-	String sql = name_end > 0 ? _dock_schema_text(p_extra, tokens, 0, name_end) + " " + p_rule : p_rule;
-	int from = name_end;
-	for (int i = name_end; i <= int(tokens.size()); i++) {
-		const bool dropped = i < int(tokens.size()) && p_several_keys && (tokens[i].word == "AUTOINCREMENT" || tokens[i].word == "ASC" || tokens[i].word == "DESC");
-		if (dropped || i == int(tokens.size())) {
-			sql += (i > from ? " " : "") + _dock_schema_text(p_extra, tokens, from, i);
+	const int count = tokens.size();
+	const int name_end = count >= 2 && tokens[0].word == "CONSTRAINT" ? 2 : 0;
+	const String name = name_end > 0 ? _dock_schema_text(p_extra, tokens, 0, name_end) + " " : String();
+	return name + p_rule + (count > name_end ? " " : "") + _dock_schema_text(p_extra, tokens, name_end, count);
+}
+
+// The extra text of a key in a key of two or more columns: that has no AUTOINCREMENT and no order.
+static String _dock_schema_shared_key_extra(const String &p_extra) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_extra);
+	const int count = tokens.size();
+	PackedStringArray parts;
+	int from = 0;
+	for (int i = count >= 2 && tokens[0].word == "CONSTRAINT" ? 2 : 0; i <= count; i++) {
+		if (i == count || tokens[i].word == "AUTOINCREMENT" || tokens[i].word == "ASC" || tokens[i].word == "DESC") {
+			if (i > from) {
+				parts.push_back(_dock_schema_text(p_extra, tokens, from, i));
+			}
 			from = i + 1;
 		}
 	}
-	return sql;
+	return String(" ").join(parts);
+}
+
+// The columns of the primary key by `key_order`, those without one last.
+static Vector<int> _dock_schema_get_keys(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+	Vector<int> keys;
+	auto order_of = [&](int p_index) {
+		const int order = p_columns[p_index].key_order;
+		return order > 0 ? order : INT_MAX;
+	};
+	for (int i = 0; i < p_columns.size(); i++) {
+		if (p_columns[i].is_primary()) {
+			int at = keys.size();
+			while (at > 0 && order_of(keys[at - 1]) > order_of(i)) {
+				at--;
+			}
+			keys.insert(at, i);
+		}
+	}
+	return keys;
+}
+
+void SQLiteDatabaseDockSchema::set_key(Vector<ColumnSpec> &r_columns, int p_column, Key p_key) {
+	ERR_FAIL_INDEX(p_column, r_columns.size());
+	Vector<int> keys = _dock_schema_get_keys(r_columns);
+	ColumnSpec *columns = r_columns.ptrw();
+	ColumnSpec &column = columns[p_column];
+	const bool was_primary = column.is_primary();
+	column.key = p_key;
+	if (column.is_primary() && !was_primary) {
+		keys.push_back(p_column);
+	} else if (!column.is_primary()) {
+		keys.erase(p_column);
+		if (was_primary && !keys.is_empty() && columns[keys[0]].key_extra.is_empty()) {
+			columns[keys[0]].key_extra = _dock_schema_shared_key_extra(column.key_extra);
+		}
+		column.key_extra = String();
+		column.key_order = 0;
+	}
+	for (int i = 0; i < keys.size(); i++) {
+		columns[keys[i]].key_order = i + 1;
+	}
+}
+
+PackedStringArray SQLiteDatabaseDockSchema::get_hidden_rules(const TableSpec &p_table, int p_column) {
+	PackedStringArray rules;
+	ERR_FAIL_INDEX_V(p_column, p_table.columns.size(), rules);
+	const ColumnSpec &column = p_table.columns[p_column];
+	const bool shared = _dock_schema_get_keys(p_table.columns).size() > 1;
+	for (const String &rule : { shared ? _dock_schema_shared_key_extra(column.key_extra) : column.key_extra, column.references_extra, column.extra_sql }) {
+		if (!rule.is_empty()) {
+			rules.push_back(rule);
+		}
+	}
+	return rules;
 }
 
 static String _dock_schema_column_sql(const SQLiteDatabaseDockSchema::ColumnSpec &p_column, bool p_inline_key) {
@@ -257,20 +350,7 @@ String SQLiteDatabaseDockSchema::build_create_sql(const TableSpec &p_table) {
 	if (!p_table.typed_sql.is_empty()) {
 		return p_table.typed_sql;
 	}
-	Vector<int> keys; // By `key_order`, those without one last.
-	auto order_of = [&](int p_index) {
-		const int order = p_table.columns[p_index].key_order;
-		return order > 0 ? order : INT_MAX;
-	};
-	for (int i = 0; i < p_table.columns.size(); i++) {
-		if (p_table.columns[i].is_primary()) {
-			int at = keys.size();
-			while (at > 0 && order_of(keys[at - 1]) > order_of(i)) {
-				at--;
-			}
-			keys.insert(at, i);
-		}
-	}
+	const Vector<int> keys = _dock_schema_get_keys(p_table.columns);
 	PackedStringArray parts;
 	for (int i = 0; i < p_table.columns.size(); i++) {
 		parts.push_back(_dock_schema_column_sql(p_table.columns[i], keys.size() == 1 && keys[0] == i));
@@ -280,9 +360,9 @@ String SQLiteDatabaseDockSchema::build_create_sql(const TableSpec &p_table) {
 		String extra;
 		for (const int key : keys) {
 			names.push_back(_dock_schema_write_name(p_table.columns[key].name));
-			extra = extra.is_empty() ? p_table.columns[key].key_extra : extra;
+			extra = extra.is_empty() ? _dock_schema_shared_key_extra(p_table.columns[key].key_extra) : extra;
 		}
-		parts.push_back(_dock_schema_rule_sql("PRIMARY KEY (" + String(", ").join(names) + ")", extra, true));
+		parts.push_back(_dock_schema_rule_sql("PRIMARY KEY (" + String(", ").join(names) + ")", extra));
 	}
 	parts.append_array(p_table.extra_sql);
 	return "CREATE TABLE " + _dock_schema_write_name(p_table.name) + " (\n    " + String(",\n    ").join(parts) + "\n)" + (p_table.options.is_empty() ? "" : " ") + p_table.options + ";";
@@ -444,6 +524,14 @@ static bool _dock_schema_read_table_rule(const String &p_sql, const LocalVector<
 		}
 	}
 	r_table.extra_sql.push_back(_dock_schema_text(p_sql, p_tokens, p_from, p_to));
+	// A comma between two rules may be missing: the list would not show a key in this text.
+	int depth = 0;
+	for (int at = i; at < p_to; at++) {
+		if (at > i && depth == 0 && (p_tokens[at].word == "PRIMARY" || p_tokens[at].word == "FOREIGN")) {
+			return false;
+		}
+		depth += p_tokens[at].kind == '(' ? 1 : (p_tokens[at].kind == ')' ? -1 : 0);
+	}
 	return true;
 }
 

@@ -51,7 +51,7 @@ public:
 		String default_sql; // SQL text as in `DEFAULT <default_sql>`; empty: none.
 		bool not_null = false;
 		Key key = Key::NONE;
-		int key_order = 0; // The place in the primary key, from 1. A primary key with 0 comes last.
+		int key_order = 0; // The place in the primary key, from 1; 0: not in it. set_key() keeps it right.
 		// Rules the list keeps but does not show. The first two start with `CONSTRAINT <name>` when the rule has a name.
 		String key_extra; // After PRIMARY KEY, for example `AUTOINCREMENT`; used only with a primary key.
 		String references_table;
@@ -100,8 +100,8 @@ public:
 	static PackedStringArray get_database_extensions();
 	static bool is_database_file(const String &p_path);
 
-	// A default typed in a cell as SQL: numbers, NULL, TRUE, FALSE, CURRENT_* and quoted text stay as they are, other text is
-	// quoted as a string. Empty text: no default.
+	// A default typed in a cell as SQL: numbers, NULL, TRUE, FALSE, CURRENT_*, one quoted text and one closed pair of brackets
+	// stay as they are, other text is quoted as a string. Empty text: no default.
 	static String default_text_to_sql(const String &p_text);
 	// The reverse for display: `'abc'` as `abc`.
 	static String default_sql_to_text(const String &p_sql);
@@ -112,6 +112,10 @@ public:
 	// Reads exactly one CREATE TABLE statement; SQLite checks it in an empty database in memory, no file is touched. On an
 	// error `r_table` stays as it was and `r_error_line` is the line of the error from 0, or -1 when it has none.
 	static Error read_create_sql(const String &p_sql, TableSpec &r_table, String &r_message, int *r_error_line = nullptr);
+	// Changes the key of a column. The name and ON CONFLICT of a key of several columns stay with the columns left in it.
+	static void set_key(Vector<ColumnSpec> &r_columns, int p_column, Key p_key);
+	// The rules of a column the list keeps but does not show, as they are in the SQL.
+	static PackedStringArray get_hidden_rules(const TableSpec &p_table, int p_column);
 	// Renames in a table that is not created yet: SQLite carries the new name into the rules. An error changes nothing.
 	static Error rename_table(TableSpec &r_table, const String &p_new_name, String &r_message);
 	static Error rename_column(TableSpec &r_table, int p_column, const String &p_new_name, String &r_message);

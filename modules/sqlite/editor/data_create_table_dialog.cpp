@@ -47,6 +47,8 @@
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 
+#include <sqlite3.h>
+
 // Shows new columns under the typed table name.
 void DataCreateTableDialog::_take_columns(int p_source, Vector<ColumnSpec> p_columns) {
 	source = p_source;
@@ -57,7 +59,7 @@ void DataCreateTableDialog::_take_columns(int p_source, Vector<ColumnSpec> p_col
 			const bool key = column.name == key_column;
 			column.not_null = key || (column.not_null && !column.is_primary());
 			column.key = key ? SQLiteDatabaseDockSchema::Key::PRIMARY : SQLiteDatabaseDockSchema::Key::NONE;
-			column.key_order = 0;
+			column.key_order = key ? 1 : 0;
 		}
 	}
 	TableSpec table;
@@ -83,6 +85,7 @@ void DataCreateTableDialog::_take_entries() {
 		column.type = get_sql_type(sample);
 		if (name == "id") {
 			column.key = SQLiteDatabaseDockSchema::Key::PRIMARY; // Preselected; the user can still pick another key.
+			column.key_order = 1;
 			column.not_null = true;
 		}
 		specs.push_back(column);
@@ -111,12 +114,17 @@ void DataCreateTableDialog::_update_fields() {
 	inherited_check->set_disabled(advanced);
 }
 
+// Tries to write beside a new database, so not on every change of the table: checking a statement touches no file (REQ-15).
+void DataCreateTableDialog::_check_path() {
+	path_problem = check_database_path(database_edit->get_text().strip_edges());
+}
+
 void DataCreateTableDialog::_update_problem() {
 	const String path = database_edit->get_text().strip_edges();
 	const String table = table_edit->get_text().strip_edges();
 	String problem = source_problem;
 	if (problem.is_empty()) {
-		problem = check_database_path(path);
+		problem = path_problem;
 	}
 	if (problem.is_empty() && table.is_empty()) {
 		problem = TTR("Enter a table name.");
@@ -145,11 +153,13 @@ void DataCreateTableDialog::_update_problem() {
 
 void DataCreateTableDialog::_database_changed() {
 	table_editor->set_database_path(database_edit->get_text().strip_edges());
+	_check_path();
 	_update_problem();
 }
 
 void DataCreateTableDialog::_table_name_edited(const String &p_name) {
 	table_editor->set_table_name(p_name);
+	_check_path(); // The file may be writable again.
 	_update_problem();
 }
 
@@ -215,9 +225,15 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 		return ERR_ALREADY_EXISTS;
 	}
 	PackedStringArray used;
+	PackedStringArray used_entries; // The entries `id` fill a column `Id`, as in every statement of SQLite.
 	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : p_table.columns) {
-		if (p_entry_columns.has(column.name)) {
+		int entry = p_entry_columns.find(column.name);
+		for (int i = 0; entry < 0 && i < p_entry_columns.size(); i++) {
+			entry = sqlite3_stricmp(p_entry_columns[i].utf8().get_data(), column.name.utf8().get_data()) == 0 ? i : -1;
+		}
+		if (entry >= 0) {
 			used.push_back(column.name);
+			used_entries.push_back(p_entry_columns[entry]);
 		}
 	}
 	// A database held by a data request, or in a transaction of its own, writes nothing (#869 Q7).
@@ -237,7 +253,7 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 		const String sql = "INSERT INTO " + quote_name(p_table.name) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
 		for (int i = 0; i < p_rows.size() && err == OK && !used.is_empty(); i++) {
 			Array params;
-			for (const String &name : used) {
+			for (const String &name : used_entries) {
 				params.push_back(to_sql_value(Dictionary(p_rows[i]).get(name, Variant())));
 			}
 			err = p_db->execute(sql, params);
@@ -262,25 +278,27 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 }
 
 void DataCreateTableDialog::_confirmed() {
+	_check_path(); // The database may have changed since the last edit.
+	_update_problem();
+	if (!table_editor->get_problem().is_empty()) {
+		return;
+	}
+	// An error stays in the open window: the typed SQL is still there.
 	String message;
 	Ref<SQLiteDatabase> db = _open_database(message);
 	if (db.is_null()) {
-		EditorNode::get_singleton()->show_warning(message);
+		table_editor->set_form_problem(message);
 		return;
 	}
 	const TableSpec table = table_editor->get_table();
 	int inserted = 0;
 	const Error err = create_and_insert(db, table, columns, rows, inserted, message);
-	if (err == ERR_ALREADY_EXISTS) {
-		db->close();
-		EditorNode::get_singleton()->show_warning(message);
-		return;
-	}
 	if (err != OK) {
 		db->close();
-		EditorNode::get_singleton()->show_warning(vformat(TTR("The table was not created: %s"), message));
+		table_editor->set_form_problem(err == ERR_ALREADY_EXISTS ? message : vformat(TTR("The table was not created: %s"), message));
 		return;
 	}
+	hide();
 	remember_database(database_edit->get_text().strip_edges());
 	db->close();
 	EditorToaster::get_singleton()->popup_str(vformat(TTR("Created the table \"%s\" with %d rows."), table.name, inserted));
@@ -301,6 +319,7 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 	source_choice->add_item(TTR("Empty"), SOURCE_EMPTY);
 	inherited_check->set_pressed_no_signal(true);
 	table_editor->set_database_path(database_edit->get_text().strip_edges());
+	_check_path();
 	_take_entries();
 	DataTransferStyle::popup_in_editor(this, Size2(800, 464) * EDSCALE);
 }
@@ -308,6 +327,7 @@ void DataCreateTableDialog::popup_for(const DataTransferRequest &p_request) {
 DataCreateTableDialog::DataCreateTableDialog() {
 	set_title(TTR(U"Save In SQLite Database · Create New Table"));
 	set_ok_button_text(TTR("Create and Insert"));
+	set_hide_on_ok(false);
 	connect(SceneStringName(confirmed), callable_mp(this, &DataCreateTableDialog::_confirmed));
 
 	VBoxContainer *root = memnew(VBoxContainer); // Long tables scroll inside the list.

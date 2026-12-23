@@ -69,8 +69,17 @@ SQLiteDatabaseDockSchema::TableSpec SQLiteTableEditor::_with_name(const TableSpe
 bool SQLiteTableEditor::_is_valid(const TableSpec &p_table, String &r_message) {
 	const TableSpec named = _with_name(p_table);
 	r_message = SQLiteDatabaseDockSchema::validate_table(Ref<SQLiteDatabase>(), named.name, named.columns);
-	TableSpec ignored;
-	return r_message.is_empty() && SQLiteDatabaseDockSchema::read_create_sql(SQLiteDatabaseDockSchema::build_create_sql(named), ignored, r_message) == OK;
+	TableSpec read;
+	if (!r_message.is_empty() || SQLiteDatabaseDockSchema::read_create_sql(SQLiteDatabaseDockSchema::build_create_sql(named), read, r_message) != OK) {
+		return false;
+	}
+	// The SQL makes the columns of the list, no other ones (REQ-10).
+	bool same = read.columns.size() == named.columns.size();
+	for (int i = 0; same && i < named.columns.size(); i++) {
+		same = read.columns[i].name == named.columns[i].name;
+	}
+	r_message = same ? String() : TTR("The SQL has other columns than the list.");
+	return same;
 }
 
 Ref<SQLiteDatabase> SQLiteTableEditor::_open_database() const {
@@ -229,13 +238,9 @@ bool SQLiteTableEditor::set_column_not_null(int p_index, bool p_not_null) {
 bool SQLiteTableEditor::set_column_key(int p_index, Key p_key) {
 	ERR_FAIL_INDEX_V(p_index, table.columns.size(), false);
 	TableSpec changed = table;
+	SQLiteDatabaseDockSchema::set_key(changed.columns, p_index, p_key);
 	ColumnSpec &column = changed.columns.write[p_index];
-	const bool was_primary = column.is_primary();
-	column.key = p_key;
-	if (!column.is_primary()) {
-		column.key_order = 0;
-		column.key_extra = String();
-	} else if (!was_primary) {
+	if (column.is_primary() && !table.columns[p_index].is_primary()) {
 		column.not_null = true; // As before #1616: a key is not empty.
 	}
 	if (!column.is_foreign()) {
@@ -264,6 +269,7 @@ bool SQLiteTableEditor::remove_column(int p_index) {
 		return false;
 	}
 	TableSpec changed = table;
+	SQLiteDatabaseDockSchema::set_key(changed.columns, p_index, Key::NONE); // The rules of the key stay with the others.
 	changed.columns.remove_at(p_index);
 	return _change(changed);
 }
@@ -366,6 +372,7 @@ bool SQLiteTableEditor::set_advanced_open(bool p_open) {
 			}
 			table = sql_table;
 			name_problem = String();
+			left_out_hint = String(); // It is no longer the table of the class.
 		}
 		advanced_open = false;
 		_changed();
@@ -545,12 +552,7 @@ void SQLiteTableEditor::_build_item(TreeItem *p_item, int p_index) {
 
 	p_item->set_text(TREE_COLUMN_NAME, column.name);
 	p_item->set_editable(TREE_COLUMN_NAME, editable);
-	PackedStringArray rules;
-	for (const String &rule : { column.key_extra, column.references_extra, column.extra_sql }) {
-		if (!rule.is_empty()) {
-			rules.push_back(rule);
-		}
-	}
+	const PackedStringArray rules = SQLiteDatabaseDockSchema::get_hidden_rules(table, p_index);
 	if (!rules.is_empty()) {
 		const String tooltip = vformat(TTR("More rules: %s"), String(", ").join(rules)) + "\n" + TTR("Kept as they are. Edit them in Advanced.");
 		p_item->add_button(TREE_COLUMN_NAME, get_editor_theme_icon(SNAME("NodeInfo")), 0, false, tooltip);
