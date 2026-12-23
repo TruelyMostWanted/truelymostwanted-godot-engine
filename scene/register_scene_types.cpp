@@ -135,6 +135,7 @@
 #include "scene/gui/time_span_dialog.h"
 #include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
+#include "scene/gui/toast_view.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
 #include "scene/gui/video_stream_player.h"
@@ -769,6 +770,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
 	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(ToastView); // Fork: shows the toasts of ToastServer (#2570).
+	GDREGISTER_INTERNAL_CLASS(ToastViewItem);
 	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);

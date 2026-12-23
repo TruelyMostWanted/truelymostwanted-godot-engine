@@ -1,0 +1,424 @@
+/**************************************************************************/
+/*  test_toast_view.cpp                                                   */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_toast_view)
+
+#ifndef ADVANCED_GUI_DISABLED
+
+#include "core/config/project_settings.h"
+#include "scene/gui/label.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/gui/toast_view.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/style_box_flat.h"
+#include "servers/settings/accessibility_settings_server.h"
+#include "tests/test_tools.h"
+
+namespace TestToastView {
+
+static const int64_t FRAME = 100'000; // The longest time that one frame counts, 0.1 seconds.
+
+// An empty queue, full motion, and views of 600 x 400 pixels in the root window.
+struct Stage {
+	ToastServer *server = ToastServer::get_singleton();
+	AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
+	Window *root = SceneTree::get_singleton()->get_root();
+	LocalVector<ToastView *> views;
+
+	ToastView *add_view(const Size2 &p_size = Size2(600, 400)) {
+		ToastView *view = memnew(ToastView);
+		view->set_anchors_preset(Control::PRESET_TOP_LEFT);
+		view->set_size(p_size);
+		root->add_child(view);
+		views.push_back(view);
+		MessageQueue::get_singleton()->flush();
+		return view;
+	}
+
+	Ref<ToastMessage> push(const String &p_text, ToastMessage::Kind p_kind = ToastMessage::KIND_INFO) {
+		return server->push_text(p_text, p_kind);
+	}
+
+	void frame() {
+		server->process(FRAME);
+		MessageQueue::get_singleton()->flush();
+	}
+
+	// The next frame, with every fade and slide at its end.
+	void settle() {
+		frame();
+		for (ToastView *view : views) {
+			view->advance_animations(1.0);
+		}
+		MessageQueue::get_singleton()->flush();
+		SceneTree::get_singleton()->process(0.0); // Frees what has gone.
+	}
+
+	void reset() {
+		server->set_default_duration(TimeSpan::from_seconds(4));
+		server->set_max_waiting_count(20);
+		server->set_paused(false);
+		server->finish();
+	}
+
+	Stage() {
+		reset();
+		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", false);
+		accessibility->set_reduce_motion(false);
+	}
+
+	~Stage() {
+		for (ToastView *view : views) {
+			memdelete(view);
+		}
+		accessibility->set_reduce_motion(false);
+		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
+		reset();
+	}
+};
+
+// The toasts on the screen, in the order of their places.
+static LocalVector<Control *> toasts_of(const ToastView *p_view) {
+	LocalVector<Control *> result;
+	for (int i = 0; i < p_view->get_child_count(true); i++) {
+		ToastViewItem *item = Object::cast_to<ToastViewItem>(p_view->get_child(i, true));
+		if (item && item->is_visible() && !item->is_queued_for_deletion()) {
+			result.push_back(item);
+		}
+	}
+	return result;
+}
+
+static LocalVector<Label *> labels_of(const Node *p_node) {
+	LocalVector<Label *> result;
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Label *label = Object::cast_to<Label>(p_node->get_child(i));
+		if (label && label->is_visible()) {
+			result.push_back(label);
+		}
+		for (Label *child : labels_of(p_node->get_child(i))) {
+			result.push_back(child);
+		}
+	}
+	return result;
+}
+
+static TextureRect *icon_of(const Control *p_toast) {
+	return Object::cast_to<TextureRect>(p_toast->get_child(0)->get_child(0)->get_child(0));
+}
+
+static Rect2 rect_of(const Control *p_toast) {
+	return Rect2(p_toast->get_position(), p_toast->get_size());
+}
+
+TEST_CASE("[SceneTree][ToastView] The start values, and invalid input changes nothing") {
+	Stage stage;
+	ToastView *view = memnew(ToastView);
+	CHECK(view->get_horizontal_alignment() == HORIZONTAL_ALIGNMENT_RIGHT);
+	CHECK(view->get_vertical_alignment() == VERTICAL_ALIGNMENT_TOP);
+	CHECK(view->get_max_visible_count() == 3);
+	CHECK(view->get_process_mode() == Node::PROCESS_MODE_ALWAYS);
+	CHECK(view->get_mouse_filter() == Control::MOUSE_FILTER_IGNORE);
+	CHECK(view->get_anchor(SIDE_RIGHT) == 1);
+	CHECK(view->get_anchor(SIDE_BOTTOM) == 1);
+
+	ERR_PRINT_OFF;
+	view->set_horizontal_alignment(HorizontalAlignment(4));
+	view->set_vertical_alignment(VerticalAlignment(-1));
+	view->set_max_visible_count(0);
+	ERR_PRINT_ON;
+	CHECK(view->get_horizontal_alignment() == HORIZONTAL_ALIGNMENT_RIGHT);
+	CHECK(view->get_vertical_alignment() == VERTICAL_ALIGNMENT_TOP);
+	CHECK(view->get_max_visible_count() == 3);
+	memdelete(view);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-16: the alignment gives the place, the oldest toast is next to the edge") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	stage.push("Rain tomorrow");
+	stage.push("Game saved");
+	stage.settle();
+
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 2);
+	CHECK(labels_of(toasts[0])[0]->get_text() == "Rain tomorrow");
+	CHECK(rect_of(toasts[0]) == Rect2(184, 16, 400, 40));
+	CHECK(rect_of(toasts[1]) == Rect2(184, 62, 400, 40));
+
+	view->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	CHECK(toasts[0]->get_position() == Point2(16, 16));
+	view->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+	CHECK(toasts[0]->get_position() == Point2(100, 16));
+	view->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_FILL);
+	CHECK(rect_of(toasts[0]) == Rect2(16, 16, 568, 40));
+
+	view->set_vertical_alignment(VERTICAL_ALIGNMENT_BOTTOM);
+	CHECK(toasts[0]->get_position() == Point2(16, 344));
+	CHECK(toasts[1]->get_position() == Point2(16, 298));
+	view->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+	CHECK(toasts[0]->get_position() == Point2(16, 157));
+	CHECK(toasts[1]->get_position() == Point2(16, 203));
+	view->set_vertical_alignment(VERTICAL_ALIGNMENT_FILL);
+	CHECK(toasts[0]->get_position() == Point2(16, 16));
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-16: a small room shows fewer toasts, at least one") {
+	Stage stage;
+	ToastView *view = stage.add_view(Size2(600, 118)); // Two toasts, one gap and the margins.
+	stage.push("One");
+	stage.push("Two");
+	stage.push("Three");
+	stage.settle();
+	CHECK(toasts_of(view).size() == 2);
+	CHECK(stage.server->get_waiting_toasts().size() == 1);
+
+	view->set_size(Size2(600, 117));
+	stage.settle();
+	CHECK(toasts_of(view).size() == 1);
+
+	view->set_size(Size2(600, 400));
+	stage.settle();
+	CHECK(toasts_of(view).size() == 3);
+	view->set_max_visible_count(1);
+	stage.settle();
+	CHECK(toasts_of(view).size() == 1);
+
+	view->set_size(Size2(40, 20));
+	stage.settle();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	CHECK(rect_of(toasts[0]) == Rect2(-120, 0, 160, 40));
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-14: the view that became visible last shows the toasts") {
+	Stage stage;
+	ToastView *first = stage.add_view();
+	stage.push("Rain tomorrow");
+	stage.settle();
+	CHECK(toasts_of(first).size() == 1);
+
+	ToastView *second = stage.add_view();
+	stage.settle();
+	CHECK(toasts_of(first).is_empty());
+	CHECK(toasts_of(second).size() == 1);
+
+	second->hide();
+	CHECK(toasts_of(second).is_empty());
+	stage.settle();
+	CHECK(toasts_of(first).size() == 1);
+
+	second->show();
+	stage.settle();
+	CHECK(toasts_of(first).is_empty());
+	CHECK(toasts_of(second).size() == 1);
+
+	stage.root->remove_child(second);
+	stage.settle();
+	CHECK(toasts_of(first).size() == 1);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-22: a toast fades in and slides 20 pixels, with less motion it only appears") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+
+	SUBCASE("Full motion") {
+		Ref<ToastMessage> toast = stage.push("Rain tomorrow");
+		stage.push("Game saved");
+		stage.frame();
+		LocalVector<Control *> toasts = toasts_of(view);
+		REQUIRE(toasts.size() == 2);
+		CHECK(toasts[0]->get_position() == Point2(184, 36));
+		CHECK(toasts[0]->get_modulate().a == 0);
+		view->advance_animations(0.1);
+		CHECK(toasts[0]->get_modulate().a == doctest::Approx(0.5));
+		CHECK(toasts[0]->get_position().y < 36);
+		CHECK(toasts[0]->get_position().y > 16);
+		view->advance_animations(0.1);
+		CHECK(toasts[0]->get_position() == Point2(184, 16));
+		CHECK(toasts[0]->get_modulate().a == 1);
+
+		// It fades out, the other one moves up.
+		stage.server->close_toast(toast);
+		stage.frame();
+		CHECK(toasts_of(view).size() == 2);
+		CHECK(toasts[1]->get_position() == Point2(184, 62));
+		view->advance_animations(0.2);
+		CHECK(toasts_of(view).size() == 1);
+		CHECK(toasts[1]->get_position() == Point2(184, 16));
+	}
+	SUBCASE("Less motion") {
+		stage.accessibility->set_reduce_motion(true);
+		Ref<ToastMessage> toast = stage.push("Rain tomorrow");
+		stage.push("Game saved");
+		stage.frame();
+		LocalVector<Control *> toasts = toasts_of(view);
+		REQUIRE(toasts.size() == 2);
+		CHECK(toasts[0]->get_position() == Point2(184, 16));
+		CHECK(toasts[0]->get_modulate().a == 1);
+		stage.server->close_toast(toast);
+		stage.frame();
+		CHECK(toasts_of(view).size() == 1);
+		CHECK(toasts[1]->get_position() == Point2(184, 16));
+	}
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-25: a long text wraps and ends after max_text_lines, the title and the counter show") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	const String long_text = String("The trader is back in the village. ").repeat(12);
+	Ref<ToastMessage> toast = stage.push(long_text);
+	stage.push(long_text);
+	stage.settle();
+
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	LocalVector<Label *> labels = labels_of(toasts[0]);
+	REQUIRE(labels.size() == 2);
+	CHECK(labels[0]->get_max_lines_visible() == 3);
+	CHECK(labels[0]->get_text_overrun_behavior() == TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+	CHECK(labels[1]->get_text() == "x2");
+	const real_t three_lines = toasts[0]->get_size().y;
+	CHECK(three_lines > 40);
+	CHECK(toasts[0]->get_size().x == 400);
+
+	view->add_theme_constant_override("max_text_lines", 0); // Counts as 1.
+	stage.settle();
+	CHECK(labels[0]->get_max_lines_visible() == 1);
+	CHECK(toasts[0]->get_size().y == 40);
+
+	toast->set_title("Market");
+	toast->set_text("Open");
+	stage.settle();
+	labels = labels_of(toasts[0]);
+	REQUIRE(labels.size() == 3);
+	CHECK(labels[0]->get_text() == "Market");
+	CHECK(labels[1]->get_text() == "Open");
+	CHECK(toasts[0]->get_size().y > 40);
+	CHECK(toasts[0]->get_size().y < three_lines);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-25: right to left mirrors the place and the content") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	stage.push("Game saved");
+	stage.settle();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	CHECK(icon_of(toasts[0])->get_global_position().x == 184 + 14); // The stripe and the margin.
+
+	view->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+	stage.settle();
+	CHECK(toasts[0]->get_position() == Point2(16, 16));
+	CHECK(icon_of(toasts[0])->get_global_position().x == 16 + 400 - 14 - 24);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-3: each kind has its icon and color, a toast can bring its own") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	view->set_max_visible_count(4);
+	const char *icons[] = { "info", "success", "warning", "error" };
+	const char *colors[] = { "info_color", "success_color", "warning_color", "error_color" };
+	LocalVector<Ref<ToastMessage>> messages;
+	for (int i = 0; i < 4; i++) {
+		messages.push_back(stage.push(icons[i], ToastMessage::Kind(i)));
+	}
+	stage.settle();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 4);
+	for (int i = 0; i < 4; i++) {
+		CHECK(icon_of(toasts[i])->get_texture().is_valid());
+		CHECK(icon_of(toasts[i])->get_texture() == view->get_theme_icon(icons[i]));
+		CHECK(icon_of(toasts[i])->get_self_modulate() == view->get_theme_color(colors[i]));
+		CHECK(toasts[i]->get_accessibility_live() == (i == 3 ? AccessibilityServerEnums::LIVE_ASSERTIVE : AccessibilityServerEnums::LIVE_POLITE));
+		CHECK(toasts[i]->get_accessibility_name() == icons[i]);
+	}
+
+	messages[0]->set_color(Color(1, 0, 1));
+	stage.settle();
+	CHECK(icon_of(toasts[0])->get_self_modulate() == Color(1, 0, 1));
+	Ref<ImageTexture> picture;
+	picture.instantiate();
+	messages[0]->set_icon(picture);
+	stage.settle();
+	CHECK(icon_of(toasts[0])->get_texture() == picture);
+	CHECK(icon_of(toasts[0])->get_self_modulate() == Color(1, 1, 1));
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-17: the look follows the theme") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	stage.push("Rain tomorrow");
+	stage.push("Game saved");
+	stage.settle();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 2);
+
+	view->add_theme_constant_override("max_width", 300);
+	view->add_theme_constant_override("margin", 10);
+	view->add_theme_constant_override("separation", 20);
+	CHECK(rect_of(toasts[0]) == Rect2(290, 10, 300, 40));
+	CHECK(toasts[1]->get_position() == Point2(290, 70));
+
+	view->add_theme_constant_override("max_width", 0);
+	view->add_theme_constant_override("margin", -5);
+	view->add_theme_constant_override("separation", -5);
+	CHECK(rect_of(toasts[0]) == Rect2(0, 0, 600, 40));
+	CHECK(toasts[1]->get_position() == Point2(0, 40));
+
+	view->add_theme_constant_override("icon_size", 48);
+	CHECK(toasts[0]->get_size().y == 64);
+	CHECK(icon_of(toasts[0])->get_custom_minimum_size() == Size2(48, 48));
+	view->add_theme_constant_override("stripe_width", 0);
+	stage.settle();
+	CHECK(icon_of(toasts[0])->get_global_position().x == 10);
+
+	view->add_theme_color_override("font_color", Color(1, 0, 0));
+	view->add_theme_font_size_override("font_size", 40);
+	CHECK(labels_of(toasts[0])[0]->get_theme_color("font_color") == Color(1, 0, 0));
+	CHECK(labels_of(toasts[0])[0]->get_theme_font_size("font_size") == 40);
+
+	Ref<StyleBoxFlat> style;
+	style.instantiate();
+	style->set_content_margin_all(50);
+	view->add_theme_style_override("panel", style);
+	CHECK(toasts[0]->get_size().y > 140);
+}
+
+} // namespace TestToastView
+
+#endif // ADVANCED_GUI_DISABLED
