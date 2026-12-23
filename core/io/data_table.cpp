@@ -167,7 +167,7 @@ static bool _data_table_convert(Variant::Type p_type, const Variant &p_value, Va
 }
 
 static bool _data_field_is_array_type(Variant::Type p_type) {
-	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX);
+	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type <= Variant::PACKED_VECTOR4_ARRAY);
 }
 
 String DataTable::value_to_text(const Variant &p_value) {

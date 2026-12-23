@@ -86,6 +86,9 @@ enum {
 	VARIANT_VECTOR4I = 51,
 	VARIANT_PROJECTION = 52,
 	VARIANT_PACKED_VECTOR4_ARRAY = 53,
+	// Own types of this fork count from 128, so they never meet a new number of Godot. `FORMAT_VERSION` stays the one of
+	// Godot: it stands in every file, a higher one would lock Godot out of files without these types too.
+	VARIANT_TIME_SPAN = 128,
 	OBJECT_EMPTY = 0,
 	OBJECT_EXTERNAL_RESOURCE = 1,
 	OBJECT_INTERNAL_RESOURCE = 2,
@@ -603,6 +606,9 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 
 			r_v = array;
 
+		} break;
+		case VARIANT_TIME_SPAN: {
+			r_v = TimeSpan::from_microseconds(int64_t(f->get_64()));
 		} break;
 		default: {
 			ERR_FAIL_V(ERR_FILE_CORRUPT);
@@ -1967,6 +1973,12 @@ void ResourceFormatSaverBinaryInstance::write_variant(Ref<FileAccess> r_file, co
 				r_file->store_real(r[i].z);
 				r_file->store_real(r[i].w);
 			}
+
+		} break;
+		case Variant::TIME_SPAN: {
+			r_file->store_32(VARIANT_TIME_SPAN);
+			const TimeSpan val = p_property;
+			r_file->store_64(uint64_t(val.total_microseconds));
 
 		} break;
 		default: {
