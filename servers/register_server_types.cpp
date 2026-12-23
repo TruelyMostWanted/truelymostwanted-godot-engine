@@ -61,6 +61,7 @@
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/native_menu.h"
+#include "servers/movie_writer/clip_writer_gif.h"
 #include "servers/movie_writer/movie_writer.h"
 #include "servers/movie_writer/movie_writer_pngwav.h"
 #ifdef RD_ENABLED
@@ -608,6 +609,7 @@ void register_server_types() {
 		writer_pngwav = memnew(MovieWriterPNGWAV);
 		MovieWriter::add_writer(writer_pngwav);
 	}
+	ClipWriter::add_format(ClipWriter::FORMAT_GIF, "gif", ClipWriterGIF::create_gif);
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Register Extensions");
 }
