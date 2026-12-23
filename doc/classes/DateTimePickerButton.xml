@@ -42,6 +42,7 @@
 		[/codeblocks]
 	</description>
 	<tutorials>
+		<link title="Dates and Times">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Dates-And-Times</link>
 	</tutorials>
 	<methods>
 		<method name="get_picker">
@@ -88,7 +89,7 @@
 			If [code]true[/code], a third field for the seconds is shown in the popup, see [member DateTimePicker.seconds_visible].
 		</member>
 		<member name="text_format" type="String" setter="set_text_format" getter="get_text_format" default="&quot;&quot;">
-			The format of the text on the button, with the letters of [method DateTime.format]. Empty means automatic: [code]24 December 2026, 18:30[/code], only the visible parts, and [code]6:30 PM[/code] with [member twelve_hour_clock]. A wrong format such as [code]HH:xx[/code] prints an error, and the button shows the fixed text of [method DateTime.to_text].
+			The format of the text on the button, with the letters of [method DateTime.format]. Empty means automatic: [code]24 December 2026, 18:30[/code], only the visible parts, and [code]6:30 PM[/code] with [member twelve_hour_clock]. A wrong format such as [code]HH:xx[/code] prints an error, and the button shows the fixed text of [method DateTime.to_text] in the zone of [member offset_minutes].
 		</member>
 		<member name="time_visible" type="bool" setter="set_time_visible" getter="is_time_visible" default="true">
 			If [code]true[/code], the fields for hour and minute are shown in the popup, see [member DateTimePicker.time_visible]. Hidden, a picked day closes the popup at once.

@@ -83,7 +83,9 @@ RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 # P30: a local, range-for variable or lambda parameter named like a field of its class or a base class (-Werror=shadow).
 CLASS_HEAD = re.compile(r"^class\s+(?:\w+\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+)", re.MULTILINE)
-FIELD = re.compile(r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(\w+)\s*(?:=[^;(]*|\{[^;]*\}|\[[^\]]*\])?;\s*$")
+FIELD = re.compile(
+    r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(?!operator\b)(\w+)\s*(?:=[^;]*|\{[^;]*\}|\[[^\]]*\])?;\s*$"
+)
 NESTED_FIELD = re.compile(r"^\s*\}\s*(\w+)\s*;")
 STATIC_MEMBER = re.compile(r"^\s+static\s+[^;(]*?\b(\w+)\s*\(")
 MEMBER_FUNCTION = re.compile(r"^[\w:<>\*&,\s]*?\b(\w+)::(~?\w+)\s*\(")
@@ -384,7 +386,7 @@ def _class_index() -> dict[str, tuple[str, set[str], set[str]]]:
                     stripped = line.strip()
                     if (
                         level == 0
-                        and "(" not in line
+                        and "(" not in re.split(r"[={]", line)[0]
                         and not stripped.startswith(("using", "typedef", "friend", "enum", "#"))
                     ):
                         field = FIELD.match(line)

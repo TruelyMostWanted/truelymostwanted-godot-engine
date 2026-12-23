@@ -368,7 +368,11 @@ TEST_CASE("[SceneTree][DateTimePickerButton] The text") {
 	ERR_PRINT_OFF;
 	test.button->set_text_format("HH:xx");
 	ERR_PRINT_ON;
-	CHECK(test.button->get_text() == test.button->get_value().to_text());
+	CHECK(test.button->get_text() == "2026-12-24T19:30:00+01:00");
+	ERR_PRINT_OFF;
+	test.button->set_offset_minutes(UTC); // The fixed text uses the zone of the button too.
+	ERR_PRINT_ON;
+	CHECK(test.button->get_text() == "2026-12-24T18:30:00Z");
 
 	test.button->set_text_format("");
 	test.button->set_text("Christmas");

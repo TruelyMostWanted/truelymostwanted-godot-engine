@@ -43,6 +43,11 @@ TEST_FORCE_LINK(test_date_time)
 #include "core/variant/variant_utility.h"
 #include "tests/test_tools.h"
 
+#ifdef UNIX_ENABLED
+#include <cstdlib>
+#include <ctime>
+#endif // UNIX_ENABLED
+
 namespace TestDateTime {
 
 // 24 December 2026, 18:30 in Berlin.
@@ -89,7 +94,8 @@ struct ZoneScope {
 };
 
 // The expression gives the expected value and prints an error.
-#define CHECK_ERROR(m_expression, m_expected) \
+// SCU builds join the tests of this folder in one unit, so each file needs its own names for macros.
+#define CHECK_DATE_ERROR(m_expression, m_expected) \
 	{ \
 		ErrorDetector detector; \
 		ERR_PRINT_OFF; \
@@ -193,9 +199,9 @@ TEST_CASE("[DateTime] REQ-4: UTC and fixed offsets") {
 
 	// The last one would be UTC as a 32-bit number.
 	for (const int64_t offset : { int64_t(1), int64_t(20), int64_t(855), int64_t(-855), int64_t(4294967296) }) {
-		CHECK_ERROR(DateTime::from_parts(2026, 12, 24, 17, 30, 0, offset), DateTime());
-		CHECK_ERROR(date.to_dictionary(offset).size(), 0);
-		CHECK_ERROR(date.start_of_day(offset), DateTime());
+		CHECK_DATE_ERROR(DateTime::from_parts(2026, 12, 24, 17, 30, 0, offset), DateTime());
+		CHECK_DATE_ERROR(date.to_dictionary(offset).size(), 0);
+		CHECK_DATE_ERROR(date.start_of_day(offset), DateTime());
 	}
 }
 
@@ -280,19 +286,19 @@ TEST_CASE("[DateTime] REQ-15: an empty date") {
 }
 
 TEST_CASE("[DateTime] REQ-16: a wrong date gives an error and no date") {
-	CHECK_ERROR(DateTime::from_parts(2026, 2, 30), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 2, 29), DateTime());
-	CHECK_ERROR(DateTime::from_parts(1900, 2, 29), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 4, 31), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 1, 0), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 0, 1), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 13, 1), DateTime());
-	CHECK_ERROR(DateTime::from_parts(0, 1, 1), DateTime());
-	CHECK_ERROR(DateTime::from_parts(10000, 1, 1), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 24), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, -1), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 0, 60), DateTime());
-	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 0, 0, 60), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 2, 30), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 2, 29), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(1900, 2, 29), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 4, 31), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 1, 0), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 0, 1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 13, 1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(0, 1, 1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(10000, 1, 1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 1, 1, 24), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 1, 1, -1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 1, 1, 0, 60), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_parts(2026, 1, 1, 0, 0, 60), DateTime());
 
 	ErrorDetector errors;
 	CHECK(DateTime::days_in_month(2028, 2) == 29);
@@ -302,23 +308,23 @@ TEST_CASE("[DateTime] REQ-16: a wrong date gives an error and no date") {
 	CHECK(DateTime::days_in_month(2026, 4) == 30);
 	CHECK(DateTime::days_in_month(2026, 12) == 31);
 	CHECK_FALSE(errors.has_error);
-	CHECK_ERROR(DateTime::days_in_month(2026, 0), 0);
-	CHECK_ERROR(DateTime::days_in_month(2026, 13), 0);
-	CHECK_ERROR(DateTime::days_in_month(0, 1), 0);
-	CHECK_ERROR(DateTime::days_in_month(10000, 1), 0);
+	CHECK_DATE_ERROR(DateTime::days_in_month(2026, 0), 0);
+	CHECK_DATE_ERROR(DateTime::days_in_month(2026, 13), 0);
+	CHECK_DATE_ERROR(DateTime::days_in_month(0, 1), 0);
+	CHECK_DATE_ERROR(DateTime::days_in_month(10000, 1), 0);
 }
 
 TEST_CASE("[DateTime] REQ-17: out of range stays at the limit") {
 	const DateTime earliest = DateTime::from_unix_microseconds(-62135596800000000);
 	const DateTime latest = DateTime::from_unix_microseconds(253402300799999999);
-	CHECK_ERROR(DateTime::from_unix_microseconds(-62135596800000001), earliest);
-	CHECK_ERROR(DateTime::from_unix_microseconds(253402300800000000), latest);
-	CHECK_ERROR(DateTime::from_unix_microseconds(INT64_MIN), earliest);
-	CHECK_ERROR(DateTime::from_unix_microseconds(INT64_MAX), latest);
-	CHECK_ERROR(DateTime::from_unix_time(-1e300), earliest);
-	CHECK_ERROR(DateTime::from_unix_time(Math::INF), latest);
-	CHECK_ERROR(DateTime::from_parts(1, 1, 1, 0, 0, 0, 60), earliest);
-	CHECK_ERROR(DateTime::from_parts(9999, 12, 31, 23, 59, 59, -60), latest);
+	CHECK_DATE_ERROR(DateTime::from_unix_microseconds(-62135596800000001), earliest);
+	CHECK_DATE_ERROR(DateTime::from_unix_microseconds(253402300800000000), latest);
+	CHECK_DATE_ERROR(DateTime::from_unix_microseconds(INT64_MIN), earliest);
+	CHECK_DATE_ERROR(DateTime::from_unix_microseconds(INT64_MAX), latest);
+	CHECK_DATE_ERROR(DateTime::from_unix_time(-1e300), earliest);
+	CHECK_DATE_ERROR(DateTime::from_unix_time(Math::INF), latest);
+	CHECK_DATE_ERROR(DateTime::from_parts(1, 1, 1, 0, 0, 0, 60), earliest);
+	CHECK_DATE_ERROR(DateTime::from_parts(9999, 12, 31, 23, 59, 59, -60), latest);
 
 	// Where local time would leave the range, the parts show UTC.
 	ErrorDetector errors;
@@ -382,7 +388,7 @@ TEST_CASE("[DateTime] REQ-20: Unix time") {
 	CHECK(before_1970.get_millisecond() == 750);
 	CHECK(DateTime::from_unix_microseconds(0).is_set);
 	CHECK_FALSE(errors.has_error);
-	CHECK_ERROR(DateTime::from_unix_time(Math::NaN), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_unix_time(Math::NaN), DateTime());
 }
 
 TEST_CASE("[DateTime] REQ-30: a birthday in UTC is the same day everywhere") {
@@ -435,8 +441,60 @@ TEST_CASE("[DateTime] REQ-31: the system knows the offset of each moment") {
 	CHECK_FALSE(errors.has_error);
 }
 
+#if defined(UNIX_ENABLED) && !defined(WEB_ENABLED)
+TEST_CASE("[DateTime] REQ-9: Linux and macOS know the summer time of Berlin") {
+	const char *old_zone = getenv("TZ");
+	const String saved_zone = old_zone ? String::utf8(old_zone) : String();
+	setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1); // The rule itself, so no time zone files are needed.
+	tzset();
+	const OS *os = OS::get_singleton();
+	CHECK(os->get_utc_offset_minutes(1782900000, false) == 120); // 1 July 2026, 10:00 UTC.
+	CHECK(os->get_utc_offset_minutes(EVENT, false) == 60);
+	CHECK(os->get_utc_offset_minutes(1782900000 + 120 * 60, true) == 120);
+	CHECK(os->get_utc_offset_minutes(EVENT + 60 * 60, true) == 60);
+	CHECK(DateTime::from_parts(2026, 7, 1, 12) == date_of(1782900000));
+	if (old_zone) {
+		setenv("TZ", saved_zone.utf8().get_data(), 1);
+	} else {
+		unsetenv("TZ");
+	}
+	tzset();
+}
+#endif // defined(UNIX_ENABLED) && !defined(WEB_ENABLED)
+
+TEST_CASE("[DateTime] REQ-31: a 32-bit system takes the rule of an earlier year") {
+	// What fits into 32 bits stays, a time before 1901 is the oldest one.
+	CHECK(OS::fit_32_bit_time(0) == 0);
+	CHECK(OS::fit_32_bit_time(EVENT) == EVENT);
+	CHECK(OS::fit_32_bit_time(2145916799) == 2145916799);
+	CHECK(OS::fit_32_bit_time(INT32_MIN) == INT32_MIN);
+	CHECK(OS::fit_32_bit_time(-62135596800) == INT32_MIN);
+	// 2038 begins on a Friday, as 2027 does.
+	CHECK(OS::fit_32_bit_time(2145916800) == 1798761600);
+
+	// No leap year, leap year, no leap year though 100 years are over, and the last year.
+	for (const int64_t year : { 2038, 2040, 2100, 9999 }) {
+		INFO(year);
+		for (const int64_t month : { 1, 2, 3, 12 }) {
+			const int64_t day = DateTime::days_in_month(year, month);
+			INFO(month);
+			const DateTime late = DateTime::from_parts(year, month, day, 23, 59, 59, DateTime::UTC);
+			const int64_t fitted = OS::fit_32_bit_time(late.get_unix_microseconds() / 1000000);
+			CHECK(fitted >= 0);
+			CHECK(fitted < 2145916800);
+			const Dictionary expected = late.to_dictionary(DateTime::UTC);
+			const Dictionary parts = date_of(fitted).to_dictionary(DateTime::UTC);
+			for (const char *part : { "month", "day", "weekday", "hour", "minute", "second" }) {
+				INFO(part);
+				CHECK(int64_t(parts[part]) == int64_t(expected[part]));
+			}
+			CHECK(DateTime::days_in_month(parts["year"], 2) == DateTime::days_in_month(year, 2));
+		}
+	}
+}
+
 // Changing the date gives the expected value and prints no error.
-#define CHECK_CHANGED(m_date, m_change, m_expected) \
+#define CHECK_DATE_CHANGED(m_date, m_change, m_expected) \
 	{ \
 		ErrorDetector detector; \
 		DateTime changed = m_date; \
@@ -446,7 +504,7 @@ TEST_CASE("[DateTime] REQ-31: the system knows the offset of each moment") {
 	}
 
 // Changing the date prints an error and gives the expected value.
-#define CHECK_CHANGE_ERROR(m_date, m_change, m_expected) \
+#define CHECK_DATE_CHANGE_ERROR(m_date, m_change, m_expected) \
 	{ \
 		ErrorDetector detector; \
 		DateTime changed = m_date; \
@@ -463,121 +521,121 @@ TEST_CASE("[DateTime] REQ-32: change one part") {
 	const int64_t rest = 12002400;
 	const auto with_rest = [&](const DateTime &p_date) { return DateTime::from_unix_microseconds(p_date.unix_microseconds + rest); };
 
-	CHECK_CHANGED(event, set_year(int64_t(2027)), with_rest(DateTime::from_parts(2027, 12, 24, 18, 30)));
-	CHECK_CHANGED(event, set_month(int64_t(3)), with_rest(DateTime::from_parts(2026, 3, 24, 18, 30)));
-	CHECK_CHANGED(event, set_day(int64_t(26)), with_rest(DateTime::from_parts(2026, 12, 26, 18, 30)));
-	CHECK_CHANGED(event, set_hour(int64_t(20)), with_rest(DateTime::from_parts(2026, 12, 24, 20, 30)));
-	CHECK_CHANGED(event, set_minute(int64_t(45)), with_rest(DateTime::from_parts(2026, 12, 24, 18, 45)));
-	CHECK_CHANGED(event, set_second(int64_t(0)), DateTime::from_unix_microseconds(EVENT * 1000000 + 2400));
-	CHECK_CHANGED(event, set_millisecond(int64_t(500)), DateTime::from_unix_microseconds(EVENT * 1000000 + 12500400));
-	CHECK_CHANGED(event, set_microsecond(int64_t(0)), DateTime::from_unix_microseconds(EVENT * 1000000 + 12002000));
+	CHECK_DATE_CHANGED(event, set_year(int64_t(2027)), with_rest(DateTime::from_parts(2027, 12, 24, 18, 30)));
+	CHECK_DATE_CHANGED(event, set_month(int64_t(3)), with_rest(DateTime::from_parts(2026, 3, 24, 18, 30)));
+	CHECK_DATE_CHANGED(event, set_day(int64_t(26)), with_rest(DateTime::from_parts(2026, 12, 26, 18, 30)));
+	CHECK_DATE_CHANGED(event, set_hour(int64_t(20)), with_rest(DateTime::from_parts(2026, 12, 24, 20, 30)));
+	CHECK_DATE_CHANGED(event, set_minute(int64_t(45)), with_rest(DateTime::from_parts(2026, 12, 24, 18, 45)));
+	CHECK_DATE_CHANGED(event, set_second(int64_t(0)), DateTime::from_unix_microseconds(EVENT * 1000000 + 2400));
+	CHECK_DATE_CHANGED(event, set_millisecond(int64_t(500)), DateTime::from_unix_microseconds(EVENT * 1000000 + 12500400));
+	CHECK_DATE_CHANGED(event, set_microsecond(int64_t(0)), DateTime::from_unix_microseconds(EVENT * 1000000 + 12002000));
 
 	// The last day of a short month.
-	CHECK_CHANGED(DateTime::from_parts(2026, 1, 31, 18, 30), set_month(int64_t(2)), DateTime::from_parts(2026, 2, 28, 18, 30));
-	CHECK_CHANGED(DateTime::from_parts(2028, 1, 31, 18, 30), set_month(int64_t(2)), DateTime::from_parts(2028, 2, 29, 18, 30));
-	CHECK_CHANGED(DateTime::from_parts(2028, 2, 29, 18, 30), set_year(int64_t(2027)), DateTime::from_parts(2027, 2, 28, 18, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 1, 31, 18, 30), set_month(int64_t(2)), DateTime::from_parts(2026, 2, 28, 18, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2028, 1, 31, 18, 30), set_month(int64_t(2)), DateTime::from_parts(2028, 2, 29, 18, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2028, 2, 29, 18, 30), set_year(int64_t(2027)), DateTime::from_parts(2027, 2, 28, 18, 30));
 
 	// The fraction is cut off.
-	CHECK_CHANGED(date_of(EVENT), set_hour(20.9), DateTime::from_parts(2026, 12, 24, 20, 30));
-	CHECK_CHANGED(date_of(EVENT), set_year(2027.5), DateTime::from_parts(2027, 12, 24, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), set_hour(20.9), DateTime::from_parts(2026, 12, 24, 20, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), set_year(2027.5), DateTime::from_parts(2027, 12, 24, 18, 30));
 
 	// Before 1970.
-	CHECK_CHANGED(date_of(-1), set_second(int64_t(0)), date_of(-60));
-	CHECK_CHANGED(DateTime::from_unix_microseconds(-1), set_microsecond(int64_t(0)), DateTime::from_unix_microseconds(-1000));
+	CHECK_DATE_CHANGED(date_of(-1), set_second(int64_t(0)), date_of(-60));
+	CHECK_DATE_CHANGED(DateTime::from_unix_microseconds(-1), set_microsecond(int64_t(0)), DateTime::from_unix_microseconds(-1000));
 }
 
 TEST_CASE("[DateTime] REQ-32: change one part when the clock changes") {
 	ZoneScope zone(&berlin_rule);
 	// 02:30 does not exist on 29 March 2026, it moves on to 03:30.
-	CHECK_CHANGED(DateTime::from_parts(2026, 3, 29, 1, 30), set_hour(int64_t(2)), DateTime::from_parts(2026, 3, 29, 1, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(DateTime::from_parts(2026, 3, 28, 2, 30), set_day(int64_t(29)), DateTime::from_parts(2026, 3, 29, 1, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 3, 29, 1, 30), set_hour(int64_t(2)), DateTime::from_parts(2026, 3, 29, 1, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 3, 28, 2, 30), set_day(int64_t(29)), DateTime::from_parts(2026, 3, 29, 1, 30, 0, DateTime::UTC));
 
 	// 02:30 comes twice on 25 October 2026, at 00:30 and 01:30 UTC. A date stays in its half.
 	const DateTime first = DateTime::from_parts(2026, 10, 25, 0, 30, 0, DateTime::UTC);
 	const DateTime second = DateTime::from_parts(2026, 10, 25, 1, 30, 0, DateTime::UTC);
-	CHECK_CHANGED(first, set_minute(int64_t(45)), DateTime::from_parts(2026, 10, 25, 0, 45, 0, DateTime::UTC));
-	CHECK_CHANGED(second, set_minute(int64_t(45)), DateTime::from_parts(2026, 10, 25, 1, 45, 0, DateTime::UTC));
-	CHECK_CHANGED(second, set_second(int64_t(5)), DateTime::from_parts(2026, 10, 25, 1, 30, 5, DateTime::UTC));
+	CHECK_DATE_CHANGED(first, set_minute(int64_t(45)), DateTime::from_parts(2026, 10, 25, 0, 45, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(second, set_minute(int64_t(45)), DateTime::from_parts(2026, 10, 25, 1, 45, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(second, set_second(int64_t(5)), DateTime::from_parts(2026, 10, 25, 1, 30, 5, DateTime::UTC));
 	// The number it already has changes nothing.
-	CHECK_CHANGED(second, set_year(int64_t(2026)), second);
-	CHECK_CHANGED(second, set_month(int64_t(10)), second);
-	CHECK_CHANGED(second, set_day(int64_t(25)), second);
-	CHECK_CHANGED(second, set_hour(int64_t(2)), second);
-	CHECK_CHANGED(second, set_minute(int64_t(30)), second);
-	CHECK_CHANGED(second, change_date(2026, 10, 25), second);
+	CHECK_DATE_CHANGED(second, set_year(int64_t(2026)), second);
+	CHECK_DATE_CHANGED(second, set_month(int64_t(10)), second);
+	CHECK_DATE_CHANGED(second, set_day(int64_t(25)), second);
+	CHECK_DATE_CHANGED(second, set_hour(int64_t(2)), second);
+	CHECK_DATE_CHANGED(second, set_minute(int64_t(30)), second);
+	CHECK_DATE_CHANGED(second, change_date(2026, 10, 25), second);
 	// Every other way there means the first one.
-	CHECK_CHANGED(DateTime::from_parts(2026, 10, 25, 4, 30), set_hour(int64_t(2)), first);
-	CHECK_CHANGED(DateTime::from_parts(2026, 10, 26, 2, 30), set_day(int64_t(25)), first);
-	CHECK_CHANGED(second, set_hour(int64_t(1)), DateTime::from_parts(2026, 10, 24, 23, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(second, set_day(int64_t(24)), DateTime::from_parts(2026, 10, 24, 0, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 10, 25, 4, 30), set_hour(int64_t(2)), first);
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 10, 26, 2, 30), set_day(int64_t(25)), first);
+	CHECK_DATE_CHANGED(second, set_hour(int64_t(1)), DateTime::from_parts(2026, 10, 24, 23, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(second, set_day(int64_t(24)), DateTime::from_parts(2026, 10, 24, 0, 30, 0, DateTime::UTC));
 }
 
 TEST_CASE("[DateTime] REQ-33: a part that does not exist changes nothing") {
 	ZoneScope zone(&berlin_rule);
 	const DateTime event = date_of(EVENT);
 	for (const int64_t number : { int64_t(-1), int64_t(10000), INT64_MIN, INT64_MAX }) {
-		CHECK_CHANGE_ERROR(event, set_year(number), event);
-		CHECK_CHANGE_ERROR(event, set_month(number), event);
-		CHECK_CHANGE_ERROR(event, set_day(number), event);
-		CHECK_CHANGE_ERROR(event, set_hour(number), event);
-		CHECK_CHANGE_ERROR(event, set_minute(number), event);
-		CHECK_CHANGE_ERROR(event, set_second(number), event);
-		CHECK_CHANGE_ERROR(event, set_millisecond(number), event);
-		CHECK_CHANGE_ERROR(event, set_microsecond(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_year(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_month(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_day(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_hour(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_minute(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_second(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_millisecond(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_microsecond(number), event);
 	}
 	for (const double number : { Math::NaN, Math::INF, -Math::INF, 1e300 }) {
-		CHECK_CHANGE_ERROR(event, set_year(number), event);
-		CHECK_CHANGE_ERROR(event, set_month(number), event);
-		CHECK_CHANGE_ERROR(event, set_day(number), event);
-		CHECK_CHANGE_ERROR(event, set_hour(number), event);
-		CHECK_CHANGE_ERROR(event, set_minute(number), event);
-		CHECK_CHANGE_ERROR(event, set_second(number), event);
-		CHECK_CHANGE_ERROR(event, set_millisecond(number), event);
-		CHECK_CHANGE_ERROR(event, set_microsecond(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_year(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_month(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_day(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_hour(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_minute(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_second(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_millisecond(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, set_microsecond(number), event);
 	}
-	CHECK_CHANGE_ERROR(event, set_year(int64_t(0)), event);
-	CHECK_CHANGE_ERROR(event, set_month(int64_t(0)), event);
-	CHECK_CHANGE_ERROR(event, set_month(int64_t(13)), event);
-	CHECK_CHANGE_ERROR(event, set_day(int64_t(0)), event);
-	CHECK_CHANGE_ERROR(event, set_day(int64_t(32)), event);
-	CHECK_CHANGE_ERROR(event, set_hour(int64_t(24)), event);
-	CHECK_CHANGE_ERROR(event, set_minute(int64_t(90)), event);
-	CHECK_CHANGE_ERROR(event, set_second(int64_t(60)), event);
-	CHECK_CHANGE_ERROR(event, set_millisecond(int64_t(1000)), event);
-	CHECK_CHANGE_ERROR(event, set_microsecond(int64_t(1000)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_year(int64_t(0)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_month(int64_t(0)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_month(int64_t(13)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_day(int64_t(0)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_day(int64_t(32)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_hour(int64_t(24)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_minute(int64_t(90)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_second(int64_t(60)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_millisecond(int64_t(1000)), event);
+	CHECK_DATE_CHANGE_ERROR(event, set_microsecond(int64_t(1000)), event);
 	const DateTime april = DateTime::from_parts(2026, 4, 1);
-	CHECK_CHANGE_ERROR(april, set_day(int64_t(31)), april);
+	CHECK_DATE_CHANGE_ERROR(april, set_day(int64_t(31)), april);
 
 	// Each part of an empty date.
-	CHECK_CHANGE_ERROR(DateTime(), set_year(int64_t(2026)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_month(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_day(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_hour(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_minute(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_second(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_millisecond(int64_t(1)), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), set_microsecond(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_year(int64_t(2026)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_month(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_day(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_hour(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_minute(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_second(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_millisecond(int64_t(1)), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), set_microsecond(int64_t(1)), DateTime());
 }
 
 TEST_CASE("[DateTime] REQ-34: change year, month and day in one step") {
 	ZoneScope zone(&berlin_rule);
 	const DateTime event = date_of(EVENT);
-	CHECK_CHANGED(event, change_date(2027, 3, 31), DateTime::from_parts(2027, 3, 31, 18, 30));
+	CHECK_DATE_CHANGED(event, change_date(2027, 3, 31), DateTime::from_parts(2027, 3, 31, 18, 30));
 	// From winter into summer time the clock stays, the distance to UTC changes.
-	CHECK_CHANGED(event, change_date(2027, 3, 31), DateTime::from_parts(2027, 3, 31, 16, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(DateTime::from_parts(2026, 2, 15, 18, 30), change_date(2026, 3, 31), DateTime::from_parts(2026, 3, 31, 18, 30));
+	CHECK_DATE_CHANGED(event, change_date(2027, 3, 31), DateTime::from_parts(2027, 3, 31, 16, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 2, 15, 18, 30), change_date(2026, 3, 31), DateTime::from_parts(2026, 3, 31, 18, 30));
 	// 02:30 in Tokyo is already the next day.
-	CHECK_CHANGED(event, change_date(2027, 1, 1, 540), DateTime::from_parts(2027, 1, 1, 2, 30, 0, 540));
-	CHECK_CHANGED(DateTime(), change_date(2026, 12, 24), DateTime::from_parts(2026, 12, 24));
-	CHECK_CHANGED(DateTime(), change_date(2026, 12, 24, DateTime::UTC), DateTime::from_parts(2026, 12, 24, 0, 0, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(event, change_date(2027, 1, 1, 540), DateTime::from_parts(2027, 1, 1, 2, 30, 0, 540));
+	CHECK_DATE_CHANGED(DateTime(), change_date(2026, 12, 24), DateTime::from_parts(2026, 12, 24));
+	CHECK_DATE_CHANGED(DateTime(), change_date(2026, 12, 24, DateTime::UTC), DateTime::from_parts(2026, 12, 24, 0, 0, 0, DateTime::UTC));
 
 	for (const DateTime &date : { event, DateTime() }) {
-		CHECK_CHANGE_ERROR(date, change_date(2026, 2, 30), date);
-		CHECK_CHANGE_ERROR(date, change_date(2026, 13, 1), date);
-		CHECK_CHANGE_ERROR(date, change_date(2026, 1, 0), date);
-		CHECK_CHANGE_ERROR(date, change_date(0, 1, 1), date);
-		CHECK_CHANGE_ERROR(date, change_date(10000, 1, 1), date);
-		CHECK_CHANGE_ERROR(date, change_date(2027, 3, 31, 1), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(2026, 2, 30), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(2026, 13, 1), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(2026, 1, 0), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(0, 1, 1), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(10000, 1, 1), date);
+		CHECK_DATE_CHANGE_ERROR(date, change_date(2027, 3, 31, 1), date);
 	}
 }
 
@@ -595,102 +653,102 @@ TEST_CASE("[DateTime] REQ-6: dates and durations") {
 	// 24 hours are 24 hours, also when the clock changes.
 	CHECK(DateTime::from_parts(2026, 3, 28, 18, 30) + TimeSpan::from_days(1) == DateTime::from_parts(2026, 3, 29, 19, 30));
 
-	CHECK_CHANGED(event, add_hours(2), date_of(EVENT + 7200));
-	CHECK_CHANGED(event, add_hours(0.5), date_of(EVENT + 1800));
-	CHECK_CHANGED(event, add_minutes(90), date_of(EVENT + 5400));
-	CHECK_CHANGED(event, add_seconds(30), date_of(EVENT + 30));
-	CHECK_CHANGED(event, add_milliseconds(2.4), DateTime::from_unix_microseconds(EVENT * 1000000 + 2400));
-	CHECK_CHANGED(event, add_microseconds(400), DateTime::from_unix_microseconds(EVENT * 1000000 + 400));
-	CHECK_CHANGED(event, subtract_hours(2), date_of(EVENT - 7200));
-	CHECK_CHANGED(event, subtract_minutes(45), date_of(EVENT - 2700));
-	CHECK_CHANGED(event, subtract_seconds(30), date_of(EVENT - 30));
-	CHECK_CHANGED(event, subtract_milliseconds(2.4), DateTime::from_unix_microseconds(EVENT * 1000000 - 2400));
-	CHECK_CHANGED(event, subtract_microseconds(400), DateTime::from_unix_microseconds(EVENT * 1000000 - 400));
-	CHECK_CHANGED(event, add_hours(0), event);
+	CHECK_DATE_CHANGED(event, add_hours(2), date_of(EVENT + 7200));
+	CHECK_DATE_CHANGED(event, add_hours(0.5), date_of(EVENT + 1800));
+	CHECK_DATE_CHANGED(event, add_minutes(90), date_of(EVENT + 5400));
+	CHECK_DATE_CHANGED(event, add_seconds(30), date_of(EVENT + 30));
+	CHECK_DATE_CHANGED(event, add_milliseconds(2.4), DateTime::from_unix_microseconds(EVENT * 1000000 + 2400));
+	CHECK_DATE_CHANGED(event, add_microseconds(400), DateTime::from_unix_microseconds(EVENT * 1000000 + 400));
+	CHECK_DATE_CHANGED(event, subtract_hours(2), date_of(EVENT - 7200));
+	CHECK_DATE_CHANGED(event, subtract_minutes(45), date_of(EVENT - 2700));
+	CHECK_DATE_CHANGED(event, subtract_seconds(30), date_of(EVENT - 30));
+	CHECK_DATE_CHANGED(event, subtract_milliseconds(2.4), DateTime::from_unix_microseconds(EVENT * 1000000 - 2400));
+	CHECK_DATE_CHANGED(event, subtract_microseconds(400), DateTime::from_unix_microseconds(EVENT * 1000000 - 400));
+	CHECK_DATE_CHANGED(event, add_hours(0), event);
 	CHECK_FALSE(errors.has_error);
 
-	CHECK_ERROR(DateTime() + TimeSpan::from_days(1), DateTime());
-	CHECK_ERROR(DateTime() - TimeSpan::from_days(1), DateTime());
-	CHECK_ERROR(DateTime() - event, TimeSpan());
-	CHECK_ERROR(event - DateTime(), TimeSpan());
-	CHECK_ERROR(DateTime() - DateTime(), TimeSpan());
+	CHECK_DATE_ERROR(DateTime() + TimeSpan::from_days(1), DateTime());
+	CHECK_DATE_ERROR(DateTime() - TimeSpan::from_days(1), DateTime());
+	CHECK_DATE_ERROR(DateTime() - event, TimeSpan());
+	CHECK_DATE_ERROR(event - DateTime(), TimeSpan());
+	CHECK_DATE_ERROR(DateTime() - DateTime(), TimeSpan());
 }
 
 TEST_CASE("[DateTime] REQ-6: a wrong number or no date changes nothing") {
 	ZoneScope zone(&berlin_rule);
 	const DateTime event = date_of(EVENT);
 	for (const int64_t number : { int64_t(-1), INT64_MIN }) {
-		CHECK_CHANGE_ERROR(event, add_years(number), event);
-		CHECK_CHANGE_ERROR(event, add_months(number), event);
-		CHECK_CHANGE_ERROR(event, add_days(number), event);
-		CHECK_CHANGE_ERROR(event, add_microseconds(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_years(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_months(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_days(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_microseconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_years(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_months(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_days(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_microseconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_years(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_months(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_days(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_microseconds(number), event);
 	}
 	for (const double number : { -1.0, -Math::INF, Math::NaN }) {
-		CHECK_CHANGE_ERROR(event, add_hours(number), event);
-		CHECK_CHANGE_ERROR(event, add_minutes(number), event);
-		CHECK_CHANGE_ERROR(event, add_seconds(number), event);
-		CHECK_CHANGE_ERROR(event, add_milliseconds(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_hours(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_minutes(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_seconds(number), event);
-		CHECK_CHANGE_ERROR(event, subtract_milliseconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_hours(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_minutes(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_seconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, add_milliseconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_hours(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_minutes(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_seconds(number), event);
+		CHECK_DATE_CHANGE_ERROR(event, subtract_milliseconds(number), event);
 	}
-	CHECK_CHANGE_ERROR(event, add_years(1, 1), event);
-	CHECK_CHANGE_ERROR(event, add_months(1, 1), event);
-	CHECK_CHANGE_ERROR(event, add_days(1, 1), event);
-	CHECK_CHANGE_ERROR(event, subtract_years(1, 1), event);
-	CHECK_CHANGE_ERROR(event, subtract_months(1, 1), event);
-	CHECK_CHANGE_ERROR(event, subtract_days(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, add_years(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, add_months(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, add_days(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, subtract_years(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, subtract_months(1, 1), event);
+	CHECK_DATE_CHANGE_ERROR(event, subtract_days(1, 1), event);
 
-	CHECK_CHANGE_ERROR(DateTime(), add_years(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), add_months(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), add_days(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), add_hours(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), add_microseconds(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), subtract_days(1), DateTime());
-	CHECK_CHANGE_ERROR(DateTime(), subtract_seconds(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), add_years(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), add_months(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), add_days(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), add_hours(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), add_microseconds(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), subtract_days(1), DateTime());
+	CHECK_DATE_CHANGE_ERROR(DateTime(), subtract_seconds(1), DateTime());
 }
 
 TEST_CASE("[DateTime] REQ-7: one day or one month later keeps the clock time") {
 	ZoneScope zone(&berlin_rule);
-	CHECK_CHANGED(date_of(EVENT), add_days(1), DateTime::from_parts(2026, 12, 25, 18, 30));
-	CHECK_CHANGED(date_of(EVENT), subtract_days(1), DateTime::from_parts(2026, 12, 23, 18, 30));
-	CHECK_CHANGED(date_of(EVENT), add_days(0), date_of(EVENT));
+	CHECK_DATE_CHANGED(date_of(EVENT), add_days(1), DateTime::from_parts(2026, 12, 25, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), subtract_days(1), DateTime::from_parts(2026, 12, 23, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), add_days(0), date_of(EVENT));
 	// The clock changes on 29 March and on 25 October 2026.
 	const DateTime spring = DateTime::from_parts(2026, 3, 28, 17, 30, 0, DateTime::UTC);
-	CHECK_CHANGED(spring, add_days(1), DateTime::from_parts(2026, 3, 29, 16, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(spring, add_months(1), DateTime::from_parts(2026, 4, 28, 16, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(spring, add_days(1, DateTime::UTC), DateTime::from_parts(2026, 3, 29, 17, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(DateTime::from_parts(2026, 10, 24, 16, 30, 0, DateTime::UTC), add_days(1), DateTime::from_parts(2026, 10, 25, 17, 30, 0, DateTime::UTC));
-	CHECK_CHANGED(DateTime::from_parts(2026, 4, 28, 18, 30), subtract_months(1), spring);
+	CHECK_DATE_CHANGED(spring, add_days(1), DateTime::from_parts(2026, 3, 29, 16, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(spring, add_months(1), DateTime::from_parts(2026, 4, 28, 16, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(spring, add_days(1, DateTime::UTC), DateTime::from_parts(2026, 3, 29, 17, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 10, 24, 16, 30, 0, DateTime::UTC), add_days(1), DateTime::from_parts(2026, 10, 25, 17, 30, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 4, 28, 18, 30), subtract_months(1), spring);
 	// Into a time that does not exist, and into one that comes twice.
-	CHECK_CHANGED(DateTime::from_parts(2026, 3, 28, 2, 30), add_days(1), DateTime::from_parts(2026, 3, 29, 3, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 3, 28, 2, 30), add_days(1), DateTime::from_parts(2026, 3, 29, 3, 30));
 	const DateTime first = DateTime::from_parts(2026, 10, 25, 0, 30, 0, DateTime::UTC);
 	const DateTime second = DateTime::from_parts(2026, 10, 25, 1, 30, 0, DateTime::UTC);
-	CHECK_CHANGED(DateTime::from_parts(2026, 10, 24, 2, 30), add_days(1), first);
-	CHECK_CHANGED(DateTime::from_parts(2026, 10, 26, 2, 30), subtract_days(1), first);
-	CHECK_CHANGED(second, add_days(0), second);
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 10, 24, 2, 30), add_days(1), first);
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 10, 26, 2, 30), subtract_days(1), first);
+	CHECK_DATE_CHANGED(second, add_days(0), second);
 }
 
 TEST_CASE("[DateTime] REQ-8: a month that is too short") {
 	ZoneScope zone(&berlin_rule);
 	const DateTime january = DateTime::from_parts(2026, 1, 31, 18, 30);
-	CHECK_CHANGED(january, add_months(1), DateTime::from_parts(2026, 2, 28, 18, 30));
-	CHECK_CHANGED(january, add_months(2), DateTime::from_parts(2026, 3, 31, 18, 30));
-	CHECK_CHANGED(DateTime::from_parts(2028, 1, 31), add_months(1), DateTime::from_parts(2028, 2, 29));
-	CHECK_CHANGED(DateTime::from_parts(2026, 3, 31), subtract_months(1), DateTime::from_parts(2026, 2, 28));
-	CHECK_CHANGED(DateTime::from_parts(2028, 2, 29), add_years(1), DateTime::from_parts(2029, 2, 28));
-	CHECK_CHANGED(DateTime::from_parts(2028, 2, 29), subtract_years(1), DateTime::from_parts(2027, 2, 28));
+	CHECK_DATE_CHANGED(january, add_months(1), DateTime::from_parts(2026, 2, 28, 18, 30));
+	CHECK_DATE_CHANGED(january, add_months(2), DateTime::from_parts(2026, 3, 31, 18, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2028, 1, 31), add_months(1), DateTime::from_parts(2028, 2, 29));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2026, 3, 31), subtract_months(1), DateTime::from_parts(2026, 2, 28));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2028, 2, 29), add_years(1), DateTime::from_parts(2029, 2, 28));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2028, 2, 29), subtract_years(1), DateTime::from_parts(2027, 2, 28));
 	// Over the end of the year.
-	CHECK_CHANGED(date_of(EVENT), add_months(1), DateTime::from_parts(2027, 1, 24, 18, 30));
-	CHECK_CHANGED(date_of(EVENT), add_months(12), DateTime::from_parts(2027, 12, 24, 18, 30));
-	CHECK_CHANGED(DateTime::from_parts(2027, 1, 24, 18, 30), subtract_months(13), DateTime::from_parts(2025, 12, 24, 18, 30));
-	CHECK_CHANGED(date_of(EVENT), add_years(1), DateTime::from_parts(2027, 12, 24, 18, 30));
-	CHECK_CHANGED(date_of(EVENT), subtract_years(1), DateTime::from_parts(2025, 12, 24, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), add_months(1), DateTime::from_parts(2027, 1, 24, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), add_months(12), DateTime::from_parts(2027, 12, 24, 18, 30));
+	CHECK_DATE_CHANGED(DateTime::from_parts(2027, 1, 24, 18, 30), subtract_months(13), DateTime::from_parts(2025, 12, 24, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), add_years(1), DateTime::from_parts(2027, 12, 24, 18, 30));
+	CHECK_DATE_CHANGED(date_of(EVENT), subtract_years(1), DateTime::from_parts(2025, 12, 24, 18, 30));
 }
 
 TEST_CASE("[DateTime] REQ-17: calculating out of range stays at the limit") {
@@ -698,29 +756,29 @@ TEST_CASE("[DateTime] REQ-17: calculating out of range stays at the limit") {
 	const DateTime earliest = DateTime::from_unix_microseconds(-62135596800000000);
 	const DateTime latest = DateTime::from_unix_microseconds(253402300799999999);
 	for (const DateTime &date : { earliest, date_of(EVENT), latest }) {
-		CHECK_CHANGE_ERROR(date, add_years(INT64_MAX), latest);
-		CHECK_CHANGE_ERROR(date, add_months(INT64_MAX), latest);
-		CHECK_CHANGE_ERROR(date, add_days(INT64_MAX), latest);
-		CHECK_CHANGE_ERROR(date, add_hours(Math::INF), latest);
-		CHECK_CHANGE_ERROR(date, add_microseconds(INT64_MAX), latest);
-		CHECK_CHANGE_ERROR(date, subtract_years(INT64_MAX), earliest);
-		CHECK_CHANGE_ERROR(date, subtract_months(INT64_MAX), earliest);
-		CHECK_CHANGE_ERROR(date, subtract_days(INT64_MAX), earliest);
-		CHECK_CHANGE_ERROR(date, subtract_hours(1e300), earliest);
-		CHECK_CHANGE_ERROR(date, subtract_microseconds(INT64_MAX), earliest);
-		CHECK_ERROR(date + TimeSpan::from_microseconds(INT64_MAX), latest);
-		CHECK_ERROR(date + TimeSpan::from_microseconds(INT64_MIN), earliest);
-		CHECK_ERROR(date - TimeSpan::from_microseconds(INT64_MAX), earliest);
-		CHECK_ERROR(date - TimeSpan::from_microseconds(INT64_MIN), latest);
+		CHECK_DATE_CHANGE_ERROR(date, add_years(INT64_MAX), latest);
+		CHECK_DATE_CHANGE_ERROR(date, add_months(INT64_MAX), latest);
+		CHECK_DATE_CHANGE_ERROR(date, add_days(INT64_MAX), latest);
+		CHECK_DATE_CHANGE_ERROR(date, add_hours(Math::INF), latest);
+		CHECK_DATE_CHANGE_ERROR(date, add_microseconds(INT64_MAX), latest);
+		CHECK_DATE_CHANGE_ERROR(date, subtract_years(INT64_MAX), earliest);
+		CHECK_DATE_CHANGE_ERROR(date, subtract_months(INT64_MAX), earliest);
+		CHECK_DATE_CHANGE_ERROR(date, subtract_days(INT64_MAX), earliest);
+		CHECK_DATE_CHANGE_ERROR(date, subtract_hours(1e300), earliest);
+		CHECK_DATE_CHANGE_ERROR(date, subtract_microseconds(INT64_MAX), earliest);
+		CHECK_DATE_ERROR(date + TimeSpan::from_microseconds(INT64_MAX), latest);
+		CHECK_DATE_ERROR(date + TimeSpan::from_microseconds(INT64_MIN), earliest);
+		CHECK_DATE_ERROR(date - TimeSpan::from_microseconds(INT64_MAX), earliest);
+		CHECK_DATE_ERROR(date - TimeSpan::from_microseconds(INT64_MIN), latest);
 	}
-	CHECK_CHANGE_ERROR(latest, add_microseconds(1), latest);
-	CHECK_CHANGE_ERROR(earliest, subtract_microseconds(1), earliest);
-	CHECK_CHANGE_ERROR(latest, add_days(1, DateTime::UTC), latest);
-	CHECK_CHANGE_ERROR(earliest, subtract_months(1, DateTime::UTC), earliest);
+	CHECK_DATE_CHANGE_ERROR(latest, add_microseconds(1), latest);
+	CHECK_DATE_CHANGE_ERROR(earliest, subtract_microseconds(1), earliest);
+	CHECK_DATE_CHANGE_ERROR(latest, add_days(1, DateTime::UTC), latest);
+	CHECK_DATE_CHANGE_ERROR(earliest, subtract_months(1, DateTime::UTC), earliest);
 	// The whole range is one duration.
-	CHECK_CHANGED(earliest, add_microseconds((latest - earliest).total_microseconds), latest);
-	CHECK_CHANGED(latest, subtract_microseconds((latest - earliest).total_microseconds), earliest);
-	CHECK_CHANGED(earliest, add_years(9998, DateTime::UTC), DateTime::from_parts(9999, 1, 1, 0, 0, 0, DateTime::UTC));
+	CHECK_DATE_CHANGED(earliest, add_microseconds((latest - earliest).total_microseconds), latest);
+	CHECK_DATE_CHANGED(latest, subtract_microseconds((latest - earliest).total_microseconds), earliest);
+	CHECK_DATE_CHANGED(earliest, add_years(9998, DateTime::UTC), DateTime::from_parts(9999, 1, 1, 0, 0, 0, DateTime::UTC));
 }
 
 TEST_CASE("[DateTime] REQ-11: the fixed text") {
@@ -752,8 +810,8 @@ TEST_CASE("[DateTime] REQ-11: the fixed text") {
 	CHECK_FALSE(errors.has_error);
 
 	ZoneScope zone(&berlin_rule);
-	CHECK_ERROR(event.to_text(1), "2026-12-24T18:30:00+01:00");
-	CHECK_ERROR(DateTime().to_text(1), "");
+	CHECK_DATE_ERROR(event.to_text(1), "2026-12-24T18:30:00+01:00");
+	CHECK_DATE_ERROR(DateTime().to_text(1), "");
 }
 
 TEST_CASE("[DateTime] REQ-12: read a text") {
@@ -789,12 +847,12 @@ TEST_CASE("[DateTime] REQ-12: read a text") {
 				 "2026-12-24T", "2026-12-24T18", "2026-12-24T24:00", "2026-12-24T18:60", "2026-12-24T18:30:60", "2026-12-24T18:30:00.", "2026-12-24T18:30.5",
 				 "2026-12-24T18:30:00+1", "2026-12-24T18:30:00+01:60", "2026-12-24T18:30:00+24:00", "2026-12-24T18:30:00Zx", "2026-12-24T18:30:00 Z", "2026-12-24Z" }) {
 		INFO(text);
-		CHECK_ERROR(DateTime::from_text(text), DateTime());
+		CHECK_DATE_ERROR(DateTime::from_text(text), DateTime());
 	}
-	CHECK_ERROR(DateTime::from_text("2026-12-24T18:30", 1), DateTime());
+	CHECK_DATE_ERROR(DateTime::from_text("2026-12-24T18:30", 1), DateTime());
 	// Out of range stays at the limit.
-	CHECK_ERROR(DateTime::from_text("0001-01-01T00:00:00+01:00"), DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS));
-	CHECK_ERROR(DateTime::from_text("9999-12-31T23:59:59-01:00"), DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS));
+	CHECK_DATE_ERROR(DateTime::from_text("0001-01-01T00:00:00+01:00"), DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS));
+	CHECK_DATE_ERROR(DateTime::from_text("9999-12-31T23:59:59-01:00"), DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS));
 }
 
 TEST_CASE("[DateTime] REQ-13: my own format") {
@@ -827,9 +885,12 @@ TEST_CASE("[DateTime] REQ-13: my own format") {
 	}
 	for (const char *format : { "HH:xx", "y", "yyy", "yyyyy", "MMMMM", "ddddd", "HHH", "hhh", "mmm", "sss", "t", "fffffff", "z", "zz", "HH 'Uhr" }) {
 		INFO(format);
-		CHECK_ERROR(event.format(format), fixed);
+		CHECK_DATE_ERROR(event.format(format), fixed);
 	}
-	CHECK_ERROR(event.format("HH:mm", 1), fixed);
+	CHECK_DATE_ERROR(event.format("HH:mm", 1), fixed);
+	// A wrong format keeps the zone.
+	CHECK_DATE_ERROR(event.format("HH:xx", DateTime::UTC), "2026-12-24T17:30:00Z");
+	CHECK_DATE_ERROR(event.format("HH 'Uhr", 540), "2026-12-25T02:30:00+09:00");
 }
 
 TEST_CASE("[DateTime] REQ-14: names in the language of the game") {
@@ -978,9 +1039,9 @@ TEST_CASE("[DateTime] Variant: REQ-2: constructors, static methods and constants
 	CHECK(Variant::get_constant_value(Variant::DATE_TIME, "UTC") == Variant(0));
 	CHECK_FALSE(errors.has_error);
 
-	CHECK_ERROR(construct_date({ 2026, 2, 30 }), Variant(DateTime()));
-	CHECK_ERROR(construct_date({ 2026, 12, 24, 25, 0, 0 }), Variant(DateTime()));
-	CHECK_ERROR(construct_date({ "24.12.2026" }), Variant(DateTime()));
+	CHECK_DATE_ERROR(construct_date({ 2026, 2, 30 }), Variant(DateTime()));
+	CHECK_DATE_ERROR(construct_date({ 2026, 12, 24, 25, 0, 0 }), Variant(DateTime()));
+	CHECK_DATE_ERROR(construct_date({ "24.12.2026" }), Variant(DateTime()));
 }
 
 TEST_CASE("[DateTime] Variant: methods and their arguments") {
@@ -1101,16 +1162,16 @@ TEST_CASE("[DateTime] Variant: REQ-32, REQ-33: set a part") {
 	CHECK(date == february);
 
 	CHECK_FALSE(set_part(date, "hour", "4"));
-	CHECK_ERROR(set_part(date, "month", 13), true);
-	CHECK_ERROR(set_part(date, "day", 31), true);
-	CHECK_ERROR(set_part(date, "hour", Math::NaN), true);
-	CHECK_ERROR(set_part(date, "hour", Math::INF), true);
+	CHECK_DATE_ERROR(set_part(date, "month", 13), true);
+	CHECK_DATE_ERROR(set_part(date, "day", 31), true);
+	CHECK_DATE_ERROR(set_part(date, "hour", Math::NaN), true);
+	CHECK_DATE_ERROR(set_part(date, "hour", Math::INF), true);
 	CHECK(date == february);
 
 	for (const char *member : { "weekday", "unix_time", "unix_microseconds" }) {
 		INFO(member);
 		const Variant number = Variant::get_member_type(Variant::DATE_TIME, member) == Variant::INT ? Variant(5) : Variant(5.0);
-		CHECK_ERROR(set_part(date, member, number), true);
+		CHECK_DATE_ERROR(set_part(date, member, number), true);
 		CHECK(date == february);
 	}
 	bool valid = false;
@@ -1151,7 +1212,7 @@ TEST_CASE("[DateTime] REQ-18: the text of a scene is the same moment in every ti
 	CHECK(VariantUtilityFunctions::str_to_var(VariantUtilityFunctions::var_to_str(dates)) == Variant(dates));
 
 	// A wrong text gives no date, the rest is still read.
-	CHECK_ERROR(VariantUtilityFunctions::str_to_var("[DateTime(\"2026-02-30\"), 5]"), Variant(Array({ DateTime(), 5 })));
+	CHECK_DATE_ERROR(VariantUtilityFunctions::str_to_var("[DateTime(\"2026-02-30\"), 5]"), Variant(Array({ DateTime(), 5 })));
 	ERR_PRINT_OFF;
 	CHECK(VariantUtilityFunctions::str_to_var("DateTime(5)") == Variant());
 	CHECK(VariantUtilityFunctions::str_to_var("DateTime(\"2026-12-24\", 5)") == Variant());

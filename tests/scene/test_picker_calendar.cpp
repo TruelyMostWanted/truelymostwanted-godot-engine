@@ -355,6 +355,26 @@ TEST_CASE("[SceneTree][PickerCalendar] First and last year") {
 	CHECK(test.enabled() == "28..31");
 }
 
+TEST_CASE("[SceneTree][PickerCalendar] First and last day outside of UTC") {
+	TestCalendar test;
+	ErrorDetector errors;
+	for (const int offset : { -300, 300 }) {
+		INFO(offset);
+		test.calendar->set_offset_minutes(offset);
+		test.calendar->show_month_of(DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS));
+		test.update();
+		test.click(test.cell(0));
+		// West of UTC the day begins at 05:00 UTC, east of it before the range.
+		CHECK(test.calendar->get_day() == DateTime::from_parts(1, 1, 1, offset < 0 ? 5 : 0, 0, 0, UTC));
+		test.calendar->show_month_of(DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS));
+		test.update();
+		CHECK(test.cell(32)->get_text() == "31");
+		test.click(test.cell(32));
+		CHECK(test.calendar->get_day() == DateTime::from_parts(9999, 12, 31, 0, 0, 0, offset));
+	}
+	CHECK_FALSE(errors.has_error);
+}
+
 TEST_CASE("[SceneTree][PickerCalendar] First day of the week and time zone") {
 	TestCalendar test;
 	test.calendar->set_first_weekday(0);

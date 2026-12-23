@@ -155,8 +155,8 @@ void PickerCalendar::_update_header() {
 		weekday->set_self_modulate(Color(1, 1, 1, editable ? 1.0 : 0.5)); // Label has no color for this.
 	}
 	for (int i = 0; i < COLUMNS; i++) {
-		static constexpr const char *WEEKDAYS[COLUMNS] = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
-		weekdays[i]->set_text(WEEKDAYS[(first_weekday + i) % COLUMNS]);
+		const String names[COLUMNS] = { ETR("Su"), ETR("Mo"), ETR("Tu"), ETR("We"), ETR("Th"), ETR("Fr"), ETR("Sa") };
+		weekdays[i]->set_text(names[(first_weekday + i) % COLUMNS]);
 	}
 }
 
@@ -350,7 +350,9 @@ void PickerCalendar::_day_pressed(int p_cell) {
 		return;
 	}
 	if (picked == FIRST_DAY) {
-		day = DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS); // East of UTC, 00:00 is before the range.
+		// East of UTC, 00:00 is before the range, so it comes from the second day.
+		const int64_t second_day = DateTime::from_parts(1, 1, 2, 0, 0, 0, offset_minutes).get_unix_microseconds();
+		day = DateTime::from_unix_microseconds(MAX(second_day - DAY, DateTime::MIN_UNIX_MICROSECONDS));
 	} else {
 		const Dictionary parts = DateTime::from_unix_microseconds(picked * DAY).to_dictionary(DateTime::UTC);
 		day = DateTime::from_parts(parts["year"], parts["month"], parts["day"], 0, 0, 0, offset_minutes);
@@ -473,24 +475,25 @@ PickerCalendar::PickerCalendar() {
 
 	previous = memnew(Button);
 	previous->set_name("Previous");
-	previous->set_tooltip_text("Previous month");
-	previous->set_accessibility_name("Previous month");
+	previous->set_tooltip_text(ETR("Previous month"));
+	previous->set_accessibility_name(ETR("Previous month"));
 	previous->connect(SceneStringName(pressed), callable_mp(this, &PickerCalendar::_turn_page).bind(-1));
 	header->add_child(previous);
 
 	month = memnew(OptionButton);
 	month->set_name("Month");
-	month->set_accessibility_name("Month");
+	month->set_accessibility_name(ETR("Month"));
 	month->set_h_size_flags(SIZE_EXPAND_FILL);
-	for (const char *name : { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }) {
-		month->add_item(name);
+	const String names[12] = { ETR("January"), ETR("February"), ETR("March"), ETR("April"), ETR("May"), ETR("June"), ETR("July"), ETR("August"), ETR("September"), ETR("October"), ETR("November"), ETR("December") };
+	for (const String &month_name : names) {
+		month->add_item(month_name);
 	}
 	month->connect(SceneStringName(item_selected), callable_mp(this, &PickerCalendar::_month_selected));
 	header->add_child(month);
 
 	year = memnew(SpinBox);
 	year->set_name("Year");
-	year->set_accessibility_name("Year");
+	year->set_accessibility_name(ETR("Year"));
 	year->set_localize_numeral_system(false);
 	year->set_select_all_on_focus(true);
 	year->connect(SceneStringName(value_changed), callable_mp(this, &PickerCalendar::_year_changed));
@@ -501,8 +504,8 @@ PickerCalendar::PickerCalendar() {
 
 	next = memnew(Button);
 	next->set_name("Next");
-	next->set_tooltip_text("Next month");
-	next->set_accessibility_name("Next month");
+	next->set_tooltip_text(ETR("Next month"));
+	next->set_accessibility_name(ETR("Next month"));
 	next->connect(SceneStringName(pressed), callable_mp(this, &PickerCalendar::_turn_page).bind(1));
 	header->add_child(next);
 

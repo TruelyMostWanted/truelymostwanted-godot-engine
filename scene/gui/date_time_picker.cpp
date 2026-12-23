@@ -45,12 +45,21 @@ int64_t DateTimePicker::_get_clock(const DateTime &p_date) const {
 	return DateTime::from_parts(parts["year"], parts["month"], parts["day"], parts["hour"], parts["minute"], parts["second"], DateTime::UTC).get_unix_microseconds();
 }
 
+// The moment may lie outside of the range, then _apply_limits() takes the first or the last one.
 int64_t DateTimePicker::_from_clock(int64_t p_clock) const {
 	if (p_clock > DateTime::MAX_UNIX_MICROSECONDS) {
 		return INT64_MAX;
 	}
-	const Dictionary parts = DateTime::from_unix_microseconds(p_clock).to_dictionary(DateTime::UTC);
-	return DateTime::from_parts(parts["year"], parts["month"], parts["day"], parts["hour"], parts["minute"], parts["second"], offset_minutes).get_unix_microseconds();
+	// On the first and the last day the zone can lead out of the range, that would print an error. Two days further inside
+	// it has the same offset.
+	int64_t shift = 0;
+	if (p_clock < DateTime::MIN_UNIX_MICROSECONDS + DAY) {
+		shift = 2 * DAY;
+	} else if (p_clock > DateTime::MAX_UNIX_MICROSECONDS - DAY) {
+		shift = -2 * DAY;
+	}
+	const Dictionary parts = DateTime::from_unix_microseconds(p_clock + shift).to_dictionary(DateTime::UTC);
+	return DateTime::from_parts(parts["year"], parts["month"], parts["day"], parts["hour"], parts["minute"], parts["second"], offset_minutes).get_unix_microseconds() - shift;
 }
 
 int64_t DateTimePicker::_get_shown_part(const DateTime &p_date) const {
@@ -253,14 +262,20 @@ void DateTimePicker::_change_value(int64_t p_wanted) {
 
 void DateTimePicker::_day_picked() {
 	const bool only_date = !time_visible;
-	DateTime wanted = calendar->get_day();
-	const bool confirmed = calendar->is_picked_by_accept() && !value.is_empty() && wanted == value.start_of_day(offset_minutes);
+	const DateTime day = calendar->get_day();
+	const bool confirmed = calendar->is_picked_by_accept() && !value.is_empty() && day == value.start_of_day(offset_minutes);
+	int64_t wanted = day.get_unix_microseconds();
 	if (time_visible && !value.is_empty()) {
-		const Dictionary parts = wanted.to_dictionary(offset_minutes);
-		wanted = DateTime::from_unix_microseconds(_get_base());
-		wanted.change_date(parts["year"], parts["month"], parts["day"], offset_minutes);
+		DateTime moved = DateTime::from_unix_microseconds(_get_base());
+		const int64_t day_clock = _get_clock(day);
+		wanted = _from_clock(day_clock - Math::posmod(day_clock, DAY) + Math::posmod(_get_clock(moved), DAY));
+		if (wanted >= DateTime::MIN_UNIX_MICROSECONDS && wanted <= DateTime::MAX_UNIX_MICROSECONDS) {
+			const Dictionary parts = day.to_dictionary(offset_minutes);
+			moved.change_date(parts["year"], parts["month"], parts["day"], offset_minutes);
+			wanted = moved.get_unix_microseconds();
+		}
 	}
-	_change_value(wanted.get_unix_microseconds());
+	_change_value(wanted);
 	if ((only_date || confirmed) && is_inside_tree()) {
 		_accepted();
 	}

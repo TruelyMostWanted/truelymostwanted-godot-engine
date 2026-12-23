@@ -45,6 +45,7 @@
 		[b]Note:[/b] Use [constant @GlobalScope.TYPE_DATE_TIME] by its name, not by its number. The number can change with a new Godot version.
 	</description>
 	<tutorials>
+		<link title="Dates and Times">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Dates-And-Times</link>
 	</tutorials>
 	<constructors>
 		<constructor name="DateTime">
@@ -199,7 +200,7 @@
 				- [code]zzz[/code]: offset, such as [code]+01:00[/code].
 				- [code]'Uhr'[/code] or [code]\U\h\r[/code]: text as it is, such as [code]"HH 'Uhr'"[/code] gives 18 Uhr.
 				[code]MM[/code] is the month and [code]mm[/code] the minute. [code]hh[/code] counts to 12, unlike in [TimeSpan]: 18:30 needs [code]"HH:mm"[/code]. Names and AM/PM go through the translations of the game, the keys are the English words. All other signs stay as they are. An empty date gives [code]""[/code].
-				On invalid input: an unknown letter such as in [code]"HH:xx"[/code], or an offset that no zone has, shows an error in the console and returns the fixed text of [method to_text].
+				On invalid input: an unknown letter such as in [code]"HH:xx"[/code] shows an error in the console and returns the fixed text of [method to_text] in the zone of [param offset_minutes]. An offset that no zone has shows an error too and returns the fixed text in local time.
 				In C#: [code]ToString(format: "d MMMM yyyy, HH:mm")[/code]. Unlike in .NET, a single letter such as [code]"d"[/code] is the day, not a whole format.
 			</description>
 		</method>
