@@ -929,6 +929,8 @@ Variant VariantUtilityFunctions::type_convert(const Variant &p_variant, const Va
 			return p_variant.operator PackedVector4Array();
 		case Variant::Type::TIME_SPAN:
 			return p_variant.operator TimeSpan();
+		case Variant::Type::DATE_TIME:
+			return p_variant.operator DateTime();
 		case Variant::Type::VARIANT_MAX:
 			ERR_PRINT("Invalid type argument p_to type_convert(), use the TYPE_* constants. Returning the unconverted Variant.");
 	}

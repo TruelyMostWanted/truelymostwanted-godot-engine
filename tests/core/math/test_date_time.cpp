@@ -33,11 +33,14 @@
 TEST_FORCE_LINK(test_date_time)
 
 #include "core/math/date_time.h"
+#include "core/math/math_fieldwise.h"
 #include "core/math/time_span.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
 #include "core/string/translation_server.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/variant_internal.h"
+#include "core/variant/variant_utility.h"
 #include "tests/test_tools.h"
 
 namespace TestDateTime {
@@ -868,6 +871,291 @@ TEST_CASE("[DateTime] REQ-30: a birthday in UTC is shown, saved and changed as t
 		birthday.add_years(1, DateTime::UTC);
 		CHECK(birthday.to_text(DateTime::UTC) == "2001-12-25T00:00:00Z");
 	}
+}
+
+static Variant construct_date(const Array &p_arguments) {
+	LocalVector<const Variant *> pointers;
+	for (int i = 0; i < p_arguments.size(); i++) {
+		pointers.push_back(&p_arguments[i]);
+	}
+	Variant result;
+	Callable::CallError error;
+	Variant::construct(Variant::DATE_TIME, result, pointers.ptr(), pointers.size(), error);
+	CHECK(error.error == Callable::CallError::CALL_OK);
+	return result;
+}
+
+static Variant call_static(const StringName &p_method, const Array &p_arguments) {
+	LocalVector<const Variant *> pointers;
+	for (int i = 0; i < p_arguments.size(); i++) {
+		pointers.push_back(&p_arguments[i]);
+	}
+	Variant result;
+	Callable::CallError error;
+	Variant::call_static(Variant::DATE_TIME, p_method, pointers.ptr(), pointers.size(), result, error);
+	CHECK(error.error == Callable::CallError::CALL_OK);
+	return result;
+}
+
+static bool set_part(Variant &r_date, const StringName &p_member, const Variant &p_value) {
+	bool valid = false;
+	r_date.set_named(p_member, p_value, valid);
+	return valid;
+}
+
+static Variant evaluate(Variant::Operator p_operator, const Variant &p_left, const Variant &p_right) {
+	Variant result;
+	bool valid = false;
+	Variant::evaluate(p_operator, p_left, p_right, result, valid);
+	CHECK(valid);
+	return result;
+}
+
+TEST_CASE("[DateTime] Variant: type, copy, text and hash") {
+	ZoneScope zone(&berlin_rule);
+	const Variant event = date_of(EVENT);
+	CHECK(event.get_type() == Variant::DATE_TIME);
+	CHECK(Variant::get_type_name(Variant::DATE_TIME) == "DateTime");
+	CHECK(Variant::get_type_by_name("DateTime") == Variant::DATE_TIME);
+	CHECK_FALSE(event.is_array());
+	CHECK(event.operator DateTime() == date_of(EVENT));
+	CHECK(Variant(5).operator DateTime() == DateTime());
+	CHECK(VariantInternal::get_opaque_pointer(&event) == VariantInternal::get_date_time(&event));
+
+	Variant copy;
+	copy = event; // From another type.
+	CHECK(copy == event);
+	copy = Variant(date_of(5)); // Over another DateTime.
+	CHECK(copy.operator DateTime() == date_of(5));
+	CHECK(event.operator DateTime() == date_of(EVENT));
+
+	CHECK(event.stringify() == "2026-12-24T18:30:00+01:00");
+	CHECK(Variant(DateTime()).stringify() == "");
+	CHECK(evaluate(Variant::OP_MODULE, "at %s", event) == Variant("at 2026-12-24T18:30:00+01:00"));
+
+	const Variant type = Variant::DATE_TIME;
+	const Variant *arguments[] = { &event, &type };
+	Variant result;
+	Callable::CallError error;
+	Variant::call_utility_function("type_convert", &result, arguments, 2, error);
+	CHECK(result == event);
+
+	CHECK(event.hash() == Variant(date_of(EVENT)).hash());
+	CHECK(event.hash() != Variant(date_of(EVENT + 1)).hash());
+	CHECK(Variant(DateTime()).hash() != Variant(date_of(0)).hash());
+	Dictionary names;
+	names[DateTime()] = "nobody";
+	names[date_of(0)] = "start";
+	names[date_of(EVENT)] = "event";
+	CHECK(names.size() == 3);
+	CHECK(names[event] == Variant("event"));
+	CHECK(evaluate(Variant::OP_IN, date_of(0), names) == Variant(true));
+	CHECK(evaluate(Variant::OP_IN, date_of(1), names) == Variant(false));
+}
+
+TEST_CASE("[DateTime] Variant: REQ-2: constructors, static methods and constants") {
+	ZoneScope zone(&berlin_rule);
+	ErrorDetector errors;
+	const Variant event = date_of(EVENT);
+	CHECK(Variant::get_constructor_count(Variant::DATE_TIME) == 5);
+	CHECK(construct_date(Array()) == Variant(DateTime()));
+	CHECK(construct_date({ date_of(EVENT) }) == event);
+	CHECK(construct_date({ "2026-12-24T17:30:00Z" }) == event);
+	CHECK(construct_date({ 2026, 12, 24 }) == Variant(date_of(EVENT - 18 * 3600 - 30 * 60)));
+	CHECK(construct_date({ 2026, 12, 24, 18, 30, 0 }) == event);
+
+	CHECK(call_static("from_parts", { 2026, 12, 24, 18, 30 }) == event);
+	CHECK(call_static("from_parts", { 2026, 12, 24, 17, 30, 0, 0 }) == event);
+	CHECK(call_static("from_text", { "2026-12-24 18:30" }) == event);
+	CHECK(call_static("from_unix_time", { EVENT }) == event);
+	CHECK(call_static("from_unix_microseconds", { EVENT * 1000000 }) == event);
+	CHECK(call_static("days_in_month", { 2028, 2 }) == Variant(29));
+	CHECK(call_static("now", Array()).booleanize());
+
+	CHECK(Variant::has_constant(Variant::DATE_TIME, "LOCAL_TIME"));
+	CHECK(Variant::get_constant_value(Variant::DATE_TIME, "LOCAL_TIME") == Variant(int64_t(-2147483648LL)));
+	CHECK(Variant::has_constant(Variant::DATE_TIME, "UTC"));
+	CHECK(Variant::get_constant_value(Variant::DATE_TIME, "UTC") == Variant(0));
+	CHECK_FALSE(errors.has_error);
+
+	CHECK_ERROR(construct_date({ 2026, 2, 30 }), Variant(DateTime()));
+	CHECK_ERROR(construct_date({ 2026, 12, 24, 25, 0, 0 }), Variant(DateTime()));
+	CHECK_ERROR(construct_date({ "24.12.2026" }), Variant(DateTime()));
+}
+
+TEST_CASE("[DateTime] Variant: methods and their arguments") {
+	ZoneScope zone(&berlin_rule);
+	Variant date = date_of(EVENT);
+	CHECK(date.call("to_text", DateTime::UTC) == Variant("2026-12-24T17:30:00Z"));
+	CHECK(date.call("format", "d MMMM yyyy, HH:mm") == Variant("24 December 2026, 18:30"));
+	CHECK(Dictionary(date.call("to_dictionary"))["hour"] == Variant(18));
+	CHECK(date.call("start_of_day").operator DateTime() == date_of(EVENT - 18 * 3600 - 30 * 60));
+	CHECK(date.call("is_empty") == Variant(false));
+
+	const struct {
+		const char *unit;
+		const char *later;
+		const char *earlier;
+	} steps[] = {
+		{ "years", "2028-12-24 18:30", "2024-12-24 18:30" },
+		{ "months", "2027-02-24 18:30", "2026-10-24 18:30" },
+		{ "days", "2026-12-26 18:30", "2026-12-22 18:30" },
+		{ "hours", "2026-12-24 20:30", "2026-12-24 16:30" },
+		{ "minutes", "2026-12-24 18:32", "2026-12-24 18:28" },
+		{ "seconds", "2026-12-24 18:30:02", "2026-12-24 18:29:58" },
+		{ "milliseconds", "2026-12-24 18:30:00.002", "2026-12-24 18:29:59.998" },
+		{ "microseconds", "2026-12-24 18:30:00.000002", "2026-12-24 18:29:59.999998" },
+	};
+	for (const auto &step : steps) {
+		INFO(step.unit);
+		for (const char *verb : { "add_", "subtract_" }) {
+			const String method = String(verb) + step.unit;
+			date = date_of(EVENT);
+			CHECK(date.call(method, 2) == Variant());
+			CHECK(date == Variant(DateTime::from_text(method.begins_with("add_") ? step.later : step.earlier)));
+			CHECK_FALSE(Variant::is_builtin_method_const(Variant::DATE_TIME, method));
+#ifdef DEBUG_ENABLED // Else every name is `arg1`.
+			CHECK(Variant::get_builtin_method_argument_name(Variant::DATE_TIME, method, 0) == step.unit);
+#endif // DEBUG_ENABLED
+		}
+	}
+	date = date_of(EVENT);
+	date.call("change_date", 2027, 3, 31);
+	CHECK(date == Variant(DateTime::from_parts(2027, 3, 31, 18, 30)));
+
+	for (const char *method : { "now", "from_parts", "from_text", "from_unix_time", "from_unix_microseconds", "days_in_month" }) {
+		INFO(method);
+		CHECK(Variant::is_builtin_method_static(Variant::DATE_TIME, method));
+	}
+	CHECK(Variant::get_builtin_method_count(Variant::DATE_TIME) == 28);
+	CHECK(Variant::get_member_count(Variant::DATE_TIME) == 11);
+}
+
+TEST_CASE("[DateTime] Variant: REQ-5, REQ-6: operators") {
+	const Variant event = date_of(EVENT);
+	const Variant later = date_of(EVENT + 3600);
+	const Variant hour = TimeSpan::from_hours(1);
+	CHECK(evaluate(Variant::OP_ADD, event, hour) == later);
+	CHECK(evaluate(Variant::OP_SUBTRACT, later, hour) == event);
+	CHECK(evaluate(Variant::OP_SUBTRACT, later, event) == hour);
+	CHECK(evaluate(Variant::OP_SUBTRACT, event, later) == Variant(TimeSpan::from_hours(-1)));
+	CHECK(evaluate(Variant::OP_EQUAL, event, date_of(EVENT)) == Variant(true));
+	CHECK(evaluate(Variant::OP_NOT_EQUAL, event, later) == Variant(true));
+	CHECK(evaluate(Variant::OP_LESS, event, later) == Variant(true));
+	CHECK(evaluate(Variant::OP_LESS_EQUAL, later, event) == Variant(false));
+	CHECK(evaluate(Variant::OP_GREATER, later, event) == Variant(true));
+	CHECK(evaluate(Variant::OP_GREATER_EQUAL, event, later) == Variant(false));
+	CHECK(evaluate(Variant::OP_EQUAL, event, Variant()) == Variant(false));
+	CHECK(evaluate(Variant::OP_NOT_EQUAL, Variant(), event) == Variant(true));
+
+	Array dates = { later, DateTime(), event };
+	CHECK(evaluate(Variant::OP_IN, event, dates) == Variant(true));
+	dates.sort();
+	CHECK(dates == Array({ DateTime(), event, later }));
+
+	// The result may be written over an operand: `date += hour`, and `date -= event` changes the type.
+	Variant date = event;
+	bool valid = false;
+	Variant::evaluate(Variant::OP_ADD, date, hour, date, valid);
+	CHECK(valid);
+	CHECK(date == later);
+	Variant::evaluate(Variant::OP_SUBTRACT, date, event, date, valid);
+	CHECK(valid);
+	CHECK(date == hour);
+
+	// Two dates have no sum, and a loose number has no unit.
+	Variant result;
+	Variant::evaluate(Variant::OP_ADD, event, later, result, valid);
+	CHECK_FALSE(valid);
+	Variant::evaluate(Variant::OP_ADD, event, 5, result, valid);
+	CHECK_FALSE(valid);
+}
+
+TEST_CASE("[DateTime] Variant: REQ-15: an empty date") {
+	Variant date = DateTime();
+	CHECK(date.is_zero());
+	CHECK_FALSE(date.booleanize());
+	CHECK(evaluate(Variant::OP_NOT, date, Variant()) == Variant(true));
+	CHECK(date.call("is_empty") == Variant(true));
+	bool valid = false;
+	CHECK(date.get_named("year", valid) == Variant(0));
+	CHECK(valid);
+	// The start of 1970 is a date.
+	date = date_of(0);
+	CHECK_FALSE(date.is_zero());
+	CHECK(date.booleanize());
+	date.zero();
+	CHECK(date.get_type() == Variant::DATE_TIME);
+	CHECK(date.is_zero());
+}
+
+TEST_CASE("[DateTime] Variant: REQ-32, REQ-33: set a part") {
+	ZoneScope zone(&berlin_rule);
+	Variant date = date_of(EVENT);
+	CHECK(set_part(date, "hour", 20));
+	CHECK(set_part(date, "minute", 45.9)); // The fraction is cut off.
+	CHECK(date == Variant(DateTime::from_parts(2026, 12, 24, 20, 45)));
+	date = DateTime::from_parts(2026, 1, 31, 18, 30);
+	CHECK(set_part(date, "month", 2));
+	const Variant february = DateTime::from_parts(2026, 2, 28, 18, 30);
+	CHECK(date == february);
+
+	CHECK_FALSE(set_part(date, "hour", "4"));
+	CHECK_ERROR(set_part(date, "month", 13), true);
+	CHECK_ERROR(set_part(date, "day", 31), true);
+	CHECK_ERROR(set_part(date, "hour", Math::NaN), true);
+	CHECK_ERROR(set_part(date, "hour", Math::INF), true);
+	CHECK(date == february);
+
+	for (const char *member : { "weekday", "unix_time", "unix_microseconds" }) {
+		INFO(member);
+		const Variant number = Variant::get_member_type(Variant::DATE_TIME, member) == Variant::INT ? Variant(5) : Variant(5.0);
+		CHECK_ERROR(set_part(date, member, number), true);
+		CHECK(date == february);
+	}
+	bool valid = false;
+	CHECK(date.get_named("weekday", valid) == Variant(6)); // Saturday.
+	CHECK(date_of(EVENT).get_unix_time() == double(Variant(date_of(EVENT)).get_named("unix_time", valid)));
+	CHECK(Variant(date_of(EVENT)).get_named("unix_microseconds", valid) == Variant(EVENT * 1000000));
+
+#ifdef DEBUG_ENABLED
+	// One part for several nodes in the inspector.
+	CHECK(fieldwise_assign(date_of(EVENT), february, "month") == Variant(DateTime::from_parts(2026, 2, 24, 18, 30)));
+	CHECK(fieldwise_assign(date_of(EVENT), DateTime(), "month") == Variant(date_of(EVENT)));
+#endif // DEBUG_ENABLED
+}
+
+TEST_CASE("[DateTime] REQ-18: the text of a scene is the same moment in every time zone") {
+	const struct {
+		DateTime date;
+		const char *text;
+	} saved_dates[] = {
+		{ DateTime(), "DateTime()" },
+		{ date_of(0), "DateTime(\"1970-01-01T00:00:00Z\")" },
+		{ date_of(EVENT), "DateTime(\"2026-12-24T17:30:00Z\")" },
+		{ DateTime::from_unix_microseconds(EVENT * 1000000 + 2400), "DateTime(\"2026-12-24T17:30:00.002400Z\")" },
+		{ DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS), "DateTime(\"0001-01-01T00:00:00Z\")" },
+		{ DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS), "DateTime(\"9999-12-31T23:59:59.999999Z\")" },
+	};
+	for (const auto &saved : saved_dates) {
+		INFO(saved.text);
+		{
+			ZoneScope zone(&berlin_rule);
+			CHECK(VariantUtilityFunctions::var_to_str(saved.date) == saved.text);
+		}
+		ZoneScope zone(&tokyo_rule);
+		CHECK(VariantUtilityFunctions::str_to_var(saved.text) == Variant(saved.date));
+	}
+
+	const Array dates = { date_of(EVENT), DateTime(), 5 };
+	CHECK(VariantUtilityFunctions::str_to_var(VariantUtilityFunctions::var_to_str(dates)) == Variant(dates));
+
+	// A wrong text gives no date, the rest is still read.
+	CHECK_ERROR(VariantUtilityFunctions::str_to_var("[DateTime(\"2026-02-30\"), 5]"), Variant(Array({ DateTime(), 5 })));
+	ERR_PRINT_OFF;
+	CHECK(VariantUtilityFunctions::str_to_var("DateTime(5)") == Variant());
+	CHECK(VariantUtilityFunctions::str_to_var("DateTime(\"2026-12-24\", 5)") == Variant());
+	ERR_PRINT_ON;
 }
 
 } // namespace TestDateTime

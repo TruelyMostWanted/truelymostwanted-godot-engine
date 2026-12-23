@@ -48,7 +48,8 @@ struct [[nodiscard]] DateTime {
 	static constexpr int64_t MAX_UNIX_MICROSECONDS = 253402300799999999;
 
 	// Microseconds since 1 January 1970, 00:00 UTC. 0 without a date.
-	int64_t unix_microseconds = 0;
+	// Aligned to 8 bytes, so the size is 16 on 32-bit Linux too.
+	alignas(8) int64_t unix_microseconds = 0;
 	bool is_set = false;
 
 	static DateTime from_parts(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour = 0, int64_t p_minute = 0, int64_t p_second = 0, int64_t p_offset_minutes = LOCAL_TIME);
@@ -141,3 +142,5 @@ struct [[nodiscard]] DateTime {
 
 	constexpr DateTime() = default;
 };
+
+static_assert(sizeof(DateTime) == 16, "GDExtension and C# rely on this size.");

@@ -1,0 +1,473 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DateTime" keywords="date, time, calendar, clock, birthday" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One moment, such as 24 December 2026 at 18:30, or no date yet.
+	</brief_description>
+	<description>
+		Use [DateTime] instead of the dictionaries of [Time]: an event starts on 24 December at 18:30, a player was here yesterday. It is a value like [Vector2]: every variable has its own copy. It is exact to one microsecond. It works the same on all platforms and on the web, and from any thread.
+		[codeblocks]
+		[gdscript]
+		@export var opens_at := DateTime(2026, 12, 24, 18, 30, 0)
+
+		func _ready():
+			print(opens_at) # Prints 2026-12-24T18:30:00+01:00
+			print(opens_at.format("d MMMM yyyy, HH:mm")) # Prints 24 December 2026, 18:30
+			if DateTime.now() &lt; opens_at:
+				var left := opens_at - DateTime.now() # A TimeSpan.
+				print("%d days" % left.days)
+		[/gdscript]
+		[csharp]
+		[Export] public Godot.DateTime OpensAt { get; set; } = new Godot.DateTime(year: 2026, month: 12, day: 24, hour: 18, minute: 30, second: 0);
+
+		public override void _Ready()
+		{
+			GD.Print(OpensAt); // Prints 2026-12-24T18:30:00+01:00
+			GD.Print(OpensAt.ToString(format: "d MMMM yyyy, HH:mm")); // Prints 24 December 2026, 18:30
+			if (Godot.DateTime.Now() &lt; OpensAt)
+			{
+				Godot.TimeSpan left = OpensAt - Godot.DateTime.Now();
+				GD.Print($"{left.Days} days");
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		- [b]One moment:[/b] inside it is UTC. The same event is 18:30 in Berlin and 12:30 in New York.
+		- [b]Local time:[/b] parts, text and the constructor with numbers use the time zone of the device. The summer time of that date counts, not the one of today.
+		- [b]Another zone:[/b] [code]offset_minutes[/code] is the distance to UTC: [constant UTC] or [code]60[/code] for +01:00. Possible are -840 to 840 in steps of 15, anything else is an offset that no zone has.
+		- [b]Clock changes:[/b] 02:30 in the night when the clock jumps from 02:00 to 03:00 becomes 03:30. A clock time that comes twice means the first one.
+		- [b]No date:[/b] a new [code skip-lint]DateTime()[/code] is empty, like a birthday nobody filled in. Its parts are 0, its text is [code]""[/code], and it comes before every other date.
+		- [b]Range:[/b] 1 January of year 1 to 31 December 9999 in UTC. A date out of range stays at the earliest or latest one, with an error. If local time would leave this range, the first and last day show UTC.
+		Every part from [member year] to [member microsecond] can be read and set: [code]opens_at.hour = 20[/code]. [member weekday], [member unix_time] and [member unix_microseconds] are read-only.
+		[method to_text] gives a fixed text, and [code]print()[/code] shows the same: [code]2026-12-24T18:30:00+01:00[/code].
+		The [code]add_[/code] and [code]subtract_[/code] methods and [method change_date] change the date itself. On a property of another object or an element of an array they change only a copy, as with [Vector2]. Use a variable and assign it back, or [code]+=[/code] with a [TimeSpan].
+		In C#, [code]Godot.DateTime[/code] converts from and to [code]System.DateTime[/code] by itself. To .NET it is always UTC. From .NET, [code]Local[/code] and [code]Unspecified[/code] count as local time. .NET counts in 100 ns, so a rest below 1 microsecond is lost.
+		[b]Note:[/b] In a boolean context, an empty date evaluates to [code]false[/code]. Every other date evaluates to [code]true[/code], also 1 January 1970.
+		[b]Note:[/b] Use [constant @GlobalScope.TYPE_DATE_TIME] by its name, not by its number. The number can change with a new Godot version.
+	</description>
+	<tutorials>
+	</tutorials>
+	<constructors>
+		<constructor name="DateTime">
+			<return type="DateTime" />
+			<description>
+				Constructs an empty date.
+			</description>
+		</constructor>
+		<constructor name="DateTime">
+			<return type="DateTime" />
+			<param index="0" name="from" type="DateTime" />
+			<description>
+				Constructs a [DateTime] as a copy of the given [DateTime].
+			</description>
+		</constructor>
+		<constructor name="DateTime">
+			<return type="DateTime" />
+			<param index="0" name="text" type="String" />
+			<description>
+				The same as [method from_text] with local time for a text without an offset. Scene files use it: [code]DateTime("2026-12-24T17:30:00Z")[/code].
+				On invalid input: an empty date, with an error.
+			</description>
+		</constructor>
+		<constructor name="DateTime">
+			<return type="DateTime" />
+			<param index="0" name="year" type="int" />
+			<param index="1" name="month" type="int" />
+			<param index="2" name="day" type="int" />
+			<description>
+				That day at 00:00 in local time.
+				On invalid input such as 30 February: an empty date, with an error.
+			</description>
+		</constructor>
+		<constructor name="DateTime">
+			<return type="DateTime" />
+			<param index="0" name="year" type="int" />
+			<param index="1" name="month" type="int" />
+			<param index="2" name="day" type="int" />
+			<param index="3" name="hour" type="int" />
+			<param index="4" name="minute" type="int" />
+			<param index="5" name="second" type="int" />
+			<description>
+				That moment in local time. In another zone: [method from_parts].
+				On invalid input such as hour 25: an empty date, with an error.
+			</description>
+		</constructor>
+	</constructors>
+	<methods>
+		<method name="add_days">
+			<return type="void" />
+			<param index="0" name="days" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Adds days to this date itself, only positive numbers. 18:30 today plus [code]add_days(1)[/code] is 18:30 tomorrow, also in the night when the clocks change. For exactly 24 hours, use [code]add_hours(24)[/code]. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_hours">
+			<return type="void" />
+			<param index="0" name="hours" type="float" />
+			<description>
+				Adds hours to this date itself, only positive numbers. 18:30 plus [code]add_hours(2)[/code] is 20:30.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_microseconds">
+			<return type="void" />
+			<param index="0" name="microseconds" type="int" />
+			<description>
+				Adds microseconds to this date itself, only positive numbers. [code]add_microseconds(400)[/code] is 400 µs later.
+				On invalid input: a negative number or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_milliseconds">
+			<return type="void" />
+			<param index="0" name="milliseconds" type="float" />
+			<description>
+				Adds milliseconds to this date itself, only positive numbers. [code]add_milliseconds(2.4)[/code] is 2.4 ms later.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_minutes">
+			<return type="void" />
+			<param index="0" name="minutes" type="float" />
+			<description>
+				Adds minutes to this date itself, only positive numbers. 18:30 plus [code]add_minutes(45)[/code] is 19:15.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_months">
+			<return type="void" />
+			<param index="0" name="months" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Adds months to this date itself, only positive numbers. 24 December plus [code]add_months(1)[/code] is 24 January. If the month is too short, the last day counts: 31 January gives 28 or 29 February. Use one call for several months: [code]add_months(2)[/code] on 31 January gives 31 March, two single steps give 28 March. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_seconds">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Adds seconds to this date itself, only positive numbers. 18:30:00 plus [code]add_seconds(30)[/code] is 18:30:30.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="add_years">
+			<return type="void" />
+			<param index="0" name="years" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Adds years to this date itself, only positive numbers. 24 December 2026 plus [code]add_years(1)[/code] is 24 December 2027. 29 February gives 28 February if the year has none. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the latest date, all with an error.
+			</description>
+		</method>
+		<method name="change_date">
+			<return type="void" />
+			<param index="0" name="year" type="int" />
+			<param index="1" name="month" type="int" />
+			<param index="2" name="day" type="int" />
+			<param index="3" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Changes the day of this date itself in one step, the clock time stays: 18:30 on 24 December and [code]change_date(2027, 3, 31)[/code] give 18:30 on 31 March 2027. The clock time stays the same in local time, or in the zone of [param offset_minutes]. An empty date becomes that day at 00:00.
+				On invalid input such as 30 February or an offset that no zone has: changes nothing, with an error.
+			</description>
+		</method>
+		<method name="days_in_month" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="year" type="int" />
+			<param index="1" name="month" type="int" />
+			<description>
+				How many days the month has: [code]days_in_month(2028, 2)[/code] gives 29.
+				On invalid input: a month outside 1 to 12 or a year outside 1 to 9999 gives 0, with an error.
+			</description>
+		</method>
+		<method name="format" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="String" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				The date as text in your own format, with the letters of C#: [code]"d MMMM yyyy, HH:mm"[/code] gives [code]24 December 2026, 18:30[/code].
+				- [code]yyyy[/code], [code]yy[/code]: year, such as [code]2026, 26[/code].
+				- [code]MMMM[/code], [code]MMM[/code], [code]MM[/code], [code]M[/code]: month, such as [code]December, Dec, 12, 12[/code].
+				- [code]dddd[/code], [code]ddd[/code]: weekday, such as [code]Thursday, Thu[/code].
+				- [code]dd[/code], [code]d[/code]: day, such as [code]24, 24[/code].
+				- [code]HH[/code], [code]H[/code]: hour, 0 to 23, such as [code]18, 18[/code].
+				- [code]hh[/code], [code]h[/code]: hour, 1 to 12, such as [code]06, 6[/code].
+				- [code]tt[/code]: half of the day, such as [code]PM[/code].
+				- [code]mm[/code], [code]m[/code]: minute, such as [code]30, 30[/code].
+				- [code]ss[/code], [code]s[/code]: second, such as [code]00, 0[/code].
+				- [code]f[/code] to [code]ffffff[/code]: fraction of a second, such as [code]5, 500000[/code].
+				- [code]zzz[/code]: offset, such as [code]+01:00[/code].
+				- [code]'Uhr'[/code] or [code]\U\h\r[/code]: text as it is, such as [code]"HH 'Uhr'"[/code] gives 18 Uhr.
+				[code]MM[/code] is the month and [code]mm[/code] the minute. [code]hh[/code] counts to 12, unlike in [TimeSpan]: 18:30 needs [code]"HH:mm"[/code]. Names and AM/PM go through the translations of the game, the keys are the English words. All other signs stay as they are. An empty date gives [code]""[/code].
+				On invalid input: an unknown letter such as in [code]"HH:xx"[/code], or an offset that no zone has, shows an error in the console and returns the fixed text of [method to_text].
+				In C#: [code]ToString(format: "d MMMM yyyy, HH:mm")[/code]. Unlike in .NET, a single letter such as [code]"d"[/code] is the day, not a whole format.
+			</description>
+		</method>
+		<method name="from_parts" qualifiers="static">
+			<return type="DateTime" />
+			<param index="0" name="year" type="int" />
+			<param index="1" name="month" type="int" />
+			<param index="2" name="day" type="int" />
+			<param index="3" name="hour" type="int" default="0" />
+			<param index="4" name="minute" type="int" default="0" />
+			<param index="5" name="second" type="int" default="0" />
+			<param index="6" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Creates a date from its parts in any zone: [code]from_parts(2026, 12, 31, 23, 0, 0, DateTime.UTC)[/code] is the same moment for all players. Without [param offset_minutes] it is the same as the constructor.
+				On invalid input such as 30 February, hour 25 or an offset that no zone has: an empty date, with an error.
+			</description>
+		</method>
+		<method name="from_text" qualifiers="static">
+			<return type="DateTime" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Creates a date from ISO 8601 text, as [method to_text] gives it. Use it for JSON files, tables and input fields.
+				- [code]"2026-12-24T18:30:00+01:00"[/code]: One moment, the same on every device.
+				- [code]"2026-12-24T17:30:00Z"[/code]: The same moment in UTC.
+				- [code]"2026-12-24T18:30"[/code] or [code]"2026-12-24 18:30:00.5"[/code]: No offset: local time, or the zone of [param offset_minutes].
+				- [code]"2026-12-24"[/code]: The same at 00:00.
+				- [code]""[/code]: An empty date, without an error.
+				The texts of [code]Time.get_datetime_string_from_system(true)[/code] are in UTC but do not say so: pass [constant UTC]. Digits after the sixth one of a second are cut.
+				On invalid input such as [code]"24.12.2026"[/code], [code]"2026-02-30"[/code] or an offset that no zone has in [param offset_minutes]: an error in the console, returns an empty date. A moment out of range gives the earliest or latest date, with an error.
+				In C#: [code]Parse(text: "2026-12-24T18:30:00+01:00")[/code].
+			</description>
+		</method>
+		<method name="from_unix_microseconds" qualifiers="static">
+			<return type="DateTime" />
+			<param index="0" name="unix_microseconds" type="int" />
+			<description>
+				Creates a date from microseconds since 1 January 1970, 00:00 UTC, the exact way back from [param unix_microseconds]. [code]0[/code] is 1 January 1970, not an empty date.
+				On invalid input: a value out of range gives the earliest or latest date, with an error.
+			</description>
+		</method>
+		<method name="from_unix_time" qualifiers="static">
+			<return type="DateTime" />
+			<param index="0" name="unix_time" type="float" />
+			<description>
+				Creates a date from seconds since 1 January 1970, 00:00 UTC, as [method FileAccess.get_modified_time] and most servers give them.
+				On invalid input: a value out of range gives the earliest or latest date, [code]NAN[/code] gives an empty date, both with an error.
+			</description>
+		</method>
+		<method name="is_empty" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if there is no date: a new [code skip-lint]DateTime()[/code], or the result of a wrong date. [code]if birthday:[/code] asks the same the other way round. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="now" qualifiers="static">
+			<return type="DateTime" />
+			<description>
+				The current date and time of the device. It is the same moment in every zone. The player can change the clock of the device, so ask a server when a reward depends on it. To measure code, use [method Time.get_ticks_usec]: this clock can jump. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="start_of_day" qualifiers="const">
+			<return type="DateTime" />
+			<param index="0" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				The first moment of the day, usually 00:00. [code]DateTime.now().start_of_day()[/code] is today. Compare two of them to find out if they are the same day. An empty date stays empty, without an error.
+				On invalid input: an offset that no zone has gives an empty date, with an error.
+			</description>
+		</method>
+		<method name="subtract_days">
+			<return type="void" />
+			<param index="0" name="days" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Subtracts days from this date itself, only positive numbers. 18:30 today and [code]subtract_days(1)[/code] give 18:30 yesterday. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_hours">
+			<return type="void" />
+			<param index="0" name="hours" type="float" />
+			<description>
+				Subtracts hours from this date itself, only positive numbers. 18:30 and [code]subtract_hours(2)[/code] give 16:30.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_microseconds">
+			<return type="void" />
+			<param index="0" name="microseconds" type="int" />
+			<description>
+				Subtracts microseconds from this date itself, only positive numbers. [code]subtract_microseconds(400)[/code] is 400 µs earlier.
+				On invalid input: a negative number or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_milliseconds">
+			<return type="void" />
+			<param index="0" name="milliseconds" type="float" />
+			<description>
+				Subtracts milliseconds from this date itself, only positive numbers. [code]subtract_milliseconds(2.4)[/code] is 2.4 ms earlier.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_minutes">
+			<return type="void" />
+			<param index="0" name="minutes" type="float" />
+			<description>
+				Subtracts minutes from this date itself, only positive numbers. 18:30 and [code]subtract_minutes(45)[/code] give 17:45.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_months">
+			<return type="void" />
+			<param index="0" name="months" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Subtracts months from this date itself, only positive numbers. 24 December and [code]subtract_months(1)[/code] give 24 November. 31 March gives 28 or 29 February. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_seconds">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Subtracts seconds from this date itself, only positive numbers. 18:30:30 and [code]subtract_seconds(30)[/code] give 18:30:00.
+				On invalid input: a negative number or [code]NAN[/code] or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="subtract_years">
+			<return type="void" />
+			<param index="0" name="years" type="int" />
+			<param index="1" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				Subtracts years from this date itself, only positive numbers. 24 December 2026 and [code]subtract_years(1)[/code] give 24 December 2025. The clock time stays the same in local time, or in the zone of [param offset_minutes].
+				On invalid input: a negative number, an offset that no zone has or an empty date changes nothing, a result out of range stays at the earliest date, all with an error.
+			</description>
+		</method>
+		<method name="to_dictionary" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				All parts at once, in local time or another zone: [code skip-lint]year[/code], [code skip-lint]month[/code], [code skip-lint]day[/code], [code skip-lint]weekday[/code], [code skip-lint]hour[/code], [code skip-lint]minute[/code], [code skip-lint]second[/code], [code skip-lint]millisecond[/code] and [code skip-lint]microsecond[/code]. The methods of [Time] take this dictionary. An empty date gives an empty dictionary.
+				On invalid input: an offset that no zone has also gives an empty dictionary, with an error.
+			</description>
+		</method>
+		<method name="to_text" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="offset_minutes" type="int" default="-2147483648" />
+			<description>
+				The date in the fixed format, ISO 8601 in local time with its offset: [code]2026-12-24T18:30:00+01:00[/code]. With [constant UTC]: [code]2026-12-24T17:30:00Z[/code]. Fractions of a second only when there are some: [code]18:30:00.002400[/code]. An empty date gives [code]""[/code]. [method from_text] reads it back on every device.
+				On invalid input: an offset that no zone has gives local time, with an error. For your own format, use [method format].
+				In C#: [code]ToString()[/code] and [code]ToString(offsetMinutes: Godot.DateTime.Utc)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="day" type="int" setter="" getter="" default="0">
+			The day of the month in local time, 1 to 31. 0 if the date is empty. In another zone: [code]to_dictionary(DateTime.UTC)["day"][/code].
+			Setting it replaces only this part: [code]day = 26[/code] makes 26 December of 24 December. On invalid input: a day the month does not have, such as 31 in April, [code]NAN[/code] or an empty date changes nothing, with an error. For a date kept in UTC, such as a birthday, use [method change_date] with [constant UTC].
+		</member>
+		<member name="hour" type="int" setter="" getter="" default="0">
+			The hour in local time, 0 to 23. 0 if the date is empty. In another zone: [code]to_dictionary(DateTime.UTC)["hour"][/code].
+			Setting it replaces only this part: [code]hour = 20[/code] makes 20:30 of 18:30. On invalid input: a number outside 0 to 23, [code]NAN[/code] or an empty date changes nothing, with an error.
+		</member>
+		<member name="microsecond" type="int" setter="" getter="" default="0">
+			The microseconds part, 0 to 999. For fractions of a second, read [member millisecond] first. 0 if the date is empty.
+			Setting it replaces only this part: [code]microsecond = 0[/code] drops the microseconds. On invalid input: a number outside 0 to 999, [code]NAN[/code] or an empty date changes nothing, with an error.
+		</member>
+		<member name="millisecond" type="int" setter="" getter="" default="0">
+			The milliseconds part, 0 to 999. 0 if the date is empty.
+			Setting it replaces only this part: [code]millisecond = 500[/code] is half a second. On invalid input: a number outside 0 to 999, [code]NAN[/code] or an empty date changes nothing, with an error.
+		</member>
+		<member name="minute" type="int" setter="" getter="" default="0">
+			The minute in local time, 0 to 59. 0 if the date is empty. In another zone: [code]to_dictionary(DateTime.UTC)["minute"][/code].
+			Setting it replaces only this part: [code]minute = 45[/code] makes 18:45 of 18:30. On invalid input: a number outside 0 to 59, [code]NAN[/code] or an empty date changes nothing, with an error. To go on by 90 minutes, use [code]add_minutes(90)[/code].
+		</member>
+		<member name="month" type="int" setter="" getter="" default="0">
+			The month in local time, 1 to 12, as in [enum Time.Month]: [constant Time.MONTH_DECEMBER] is 12. 0 if the date is empty. In another zone: [code]to_dictionary(DateTime.UTC)["month"][/code].
+			Setting it replaces only this part: [code]month = 3[/code] makes 24 March of 24 December. If the month is too short, the last day counts: 31 January with [code]month = 2[/code] gives 28 or 29 February. On invalid input: a number outside 1 to 12, [code]NAN[/code] or an empty date changes nothing, with an error. To go on by months, use [method add_months].
+		</member>
+		<member name="second" type="int" setter="" getter="" default="0">
+			The second, 0 to 59. Leap seconds do not exist here. 0 if the date is empty.
+			Setting it replaces only this part: [code]second = 0[/code] makes 18:30:00 of 18:30:12. On invalid input: a number outside 0 to 59, [code]NAN[/code] or an empty date changes nothing, with an error.
+		</member>
+		<member name="unix_microseconds" type="int" setter="" getter="" default="0">
+			The whole value: microseconds since 1 January 1970, 00:00 UTC, negative before that. This is the stored number, so it is exact. An empty date also gives [code]0[/code], ask [method is_empty] first. Read-only.
+		</member>
+		<member name="unix_time" type="float" setter="" getter="" default="0.0">
+			Seconds since 1 January 1970, 00:00 UTC, with fractions, as in [method Time.get_unix_time_from_system]. An empty date also gives [code]0.0[/code], ask [method is_empty] first. Read-only.
+		</member>
+		<member name="weekday" type="int" setter="" getter="" default="0">
+			The day of the week in local time, as in [enum Time.Weekday]: [constant Time.WEEKDAY_SUNDAY] is 0, [constant Time.WEEKDAY_THURSDAY] is 4. An empty date also gives 0, ask [method is_empty] first. Read-only. In another zone: [code]to_dictionary(DateTime.UTC)["weekday"][/code].
+		</member>
+		<member name="year" type="int" setter="" getter="" default="0">
+			The year in local time, 1 to 9999. 0 if the date is empty. In another zone: [code]to_dictionary(DateTime.UTC)["year"][/code].
+			Setting it replaces only this part: [code]year = 2027[/code] makes 24 December 2027 of 24 December 2026. 29 February gives 28 February if the year has none. On invalid input: a number outside 1 to 9999, [code]NAN[/code] or an empty date changes nothing, with an error.
+		</member>
+	</members>
+	<constants>
+		<constant name="LOCAL_TIME" value="-2147483648">
+			For [code]offset_minutes[/code]: the time zone of the device. In C#, use [code]LocalTime[/code].
+		</constant>
+		<constant name="UTC" value="0">
+			For [code]offset_minutes[/code]: UTC. In C#, use [code]Utc[/code].
+		</constant>
+	</constants>
+	<operators>
+		<operator name="operator !=">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if the moments differ, or only one is empty.
+			</description>
+		</operator>
+		<operator name="operator +">
+			<return type="DateTime" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				That much later, exact: 24 hours are 24 hours. Out of range: stays at the latest or earliest date, with an error. An empty date stays empty, with an error.
+			</description>
+		</operator>
+		<operator name="operator -">
+			<return type="TimeSpan" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				The duration between two dates, negative if this one is earlier. If one of them is empty: a duration of zero, with an error.
+			</description>
+		</operator>
+		<operator name="operator -">
+			<return type="DateTime" />
+			<param index="0" name="right" type="TimeSpan" />
+			<description>
+				That much earlier, exact. Out of range and empty: as with [code]+[/code].
+			</description>
+		</operator>
+		<operator name="operator &lt;">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if this date is earlier. An empty date is earlier than every other date, so arrays can be sorted.
+			</description>
+		</operator>
+		<operator name="operator &lt;=">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if this date is earlier or the same.
+			</description>
+		</operator>
+		<operator name="operator ==">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if both are the same moment, or both are empty.
+			</description>
+		</operator>
+		<operator name="operator &gt;">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if this date is later.
+			</description>
+		</operator>
+		<operator name="operator &gt;=">
+			<return type="bool" />
+			<param index="0" name="right" type="DateTime" />
+			<description>
+				Returns [code]true[/code] if this date is later or the same.
+			</description>
+		</operator>
+	</operators>
+</class>
