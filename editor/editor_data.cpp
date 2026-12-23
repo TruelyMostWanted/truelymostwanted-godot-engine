@@ -422,6 +422,22 @@ void EditorData::apply_changes_in_editors() {
 
 void EditorData::paste_object_params(Object *p_object) {
 	ERR_FAIL_NULL(p_object);
+
+	// truely-godot-engine (#786): several nodes. MultiNodeEdit makes an action for each property. They are nested in one
+	// action, so that one undo takes back the whole paste.
+	if (Object::cast_to<MultiNodeEdit>(p_object)) {
+		Node *scene = get_edited_scene_root();
+		if (!scene || clipboard.is_empty()) {
+			return;
+		}
+		undo_redo_manager->create_action(TTR("Paste Params"), UndoRedo::MERGE_DISABLE, scene);
+		for (const PropertyData &E : clipboard) {
+			p_object->set(E.name, E.value);
+		}
+		undo_redo_manager->commit_action();
+		return;
+	}
+
 	undo_redo_manager->create_action(TTR("Paste Params"));
 	for (const PropertyData &E : clipboard) {
 		String name = E.name;

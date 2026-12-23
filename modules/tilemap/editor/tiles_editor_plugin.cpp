@@ -469,8 +469,7 @@ bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const V
 	}
 	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_object);
 	if (!layer) {
-		// Several nodes are selected: no field. One value for all of them would replace the own cells of each layer, and
-		// MultiNodeEdit does not call the undo hook below.
+		// Several nodes are selected: no field. One value for all of them would replace the own cells of each layer.
 		return true;
 	}
 	EditorPropertyTileMapCells *editor = memnew(EditorPropertyTileMapCells);
