@@ -85,6 +85,33 @@ public:
 	}
 };
 
+// The highest possible tone, so a filter that makes the sound dull makes it quiet.
+class HighPlayback : public AudioStreamPlayback {
+	GDCLASS(HighPlayback, AudioStreamPlayback);
+
+	bool up = false;
+
+public:
+	virtual void start(double p_from_pos = 0.0) override {}
+	virtual void stop() override {}
+	virtual bool is_playing() const override { return true; }
+	virtual void tag_used_streams() override {}
+	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
+		for (int i = 0; i < p_frames; i++) {
+			up = !up;
+			p_buffer[i] = up ? AudioFrame(LOUDNESS, LOUDNESS) : AudioFrame(-LOUDNESS, -LOUDNESS);
+		}
+		return p_frames;
+	}
+};
+
+class HighStream : public AudioStream {
+	GDCLASS(HighStream, AudioStream);
+
+public:
+	virtual Ref<AudioStreamPlayback> instantiate_playback() override { return memnew(HighPlayback); }
+};
+
 inline Vector<AudioFrame> get_player_volumes(const AudioFrame &p_volume) {
 	Vector<AudioFrame> volumes;
 	volumes.resize(AuSC::MAX_CHANNELS_PER_BUS);
@@ -196,6 +223,20 @@ struct SpeakerMixer {
 			SceneTree::get_singleton()->physics_process(1.0 / 60.0);
 			mix_all_outputs();
 		}
+	}
+
+	// The highest value of every output, for sounds that are not constant.
+	Vector<float> get_peaks() {
+		const Vector<float> outputs = mix_all_outputs();
+		const int output_count = outputs.size() / BLOCK;
+		Vector<float> peaks;
+		peaks.resize(output_count);
+		peaks.fill(0);
+		for (int i = 0; i < outputs.size(); i++) {
+			float &peak = peaks.write[i % output_count];
+			peak = MAX(peak, Math::abs(outputs[i]) / LOUDNESS);
+		}
+		return peaks;
 	}
 
 	// How loud every output plays the constant sound, 1 is unchanged.

@@ -49,6 +49,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Audio fade** (`AudioFade`, #74, #362): one gain or volume fade over time with a curve (`AudioMixerServer.FadeCurve`), shared by `AudioMixerServer` and the `AudioStreamPlayer` nodes. Files: `scene/audio/audio_fade.h`.
   Details: Applied once per frame through the playback volume; `AudioServer` ramps it per mix block, so it does not click.
 
+**Audio speaker** (`AudioSpeaker`, `AudioSpeaker2D`, `AudioSpeaker3D`, #926, #1914, #1916, #1921): node that plays the finished mix of an audio bus: equally loud everywhere, at a place in 2D, or at a place in 3D. Files: `scene/audio/audio_speaker.*`, `scene/2d/audio_speaker_2d.*`, `scene/3d/audio_speaker_3d.*`, `scene/audio/audio_speaker_internal.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
+  Details: no play and no stop, the players do that. `AudioSpeakerInternal` (C++ only) holds what the three share: bus, volume, switch, the entry in the mixer (**Bus speaker**), the message and the warning for a missing bus. Its static functions turn an `AudioPlace2D` or `AudioPlace3D` into volumes; `AudioStreamPlayer2D` and `AudioStreamPlayer3D` use them too.
+
 **AudioBusSettings** (one **AudioBusSetting** per bus) / **AudioBusSettingsServer** (#16): settings domain that stores and applies volume and mute of the audio buses. Files: `servers/settings/audio_bus_settings_server.*`, `servers/settings/audio_settings.*`. Wiki: [Audio-Bus-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Bus-Settings).
 
 **AudioCommand** / **AudioCommands** (#75): data description of an audio action (and a collection of them) that can be stored, edited in the inspector and run later. Files: `scene/audio/audio_command.*`. Wiki: [Audio-Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Commands).

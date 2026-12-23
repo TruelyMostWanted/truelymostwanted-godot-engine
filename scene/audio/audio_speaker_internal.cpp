@@ -438,14 +438,13 @@ float AudioSpeakerInternal::calculate_volumes_3d(const AudioPlace3D &p_place, co
 	return Math::db_to_linear(db_att);
 }
 
-void AudioSpeakerInternal::apply_max_volumes(Vector<AudioFrame> &r_tgt_volume_vector, const ListenerVolumes &p_src_volume_vector) {
+void AudioSpeakerInternal::apply_max_volumes(AudioFrame *r_volumes, const ListenerVolumes &p_listener_volumes) {
 	// note: indexed loops with Vector are slow, so we use raw pointers on purpose here
-	AudioFrame *tgt_ptr = r_tgt_volume_vector.ptrw();
-	const AudioFrame *src_ptr = p_src_volume_vector.ptr();
+	const AudioFrame *listener_volumes = p_listener_volumes.ptr();
 
-	for (int64_t i = 0; i < r_tgt_volume_vector.size(); i++) {
-		tgt_ptr[i].left = MAX(src_ptr[i].left, tgt_ptr[i].left);
-		tgt_ptr[i].right = MAX(src_ptr[i].right, tgt_ptr[i].right);
+	for (int i = 0; i < AuSC::MAX_CHANNELS_PER_BUS; i++) {
+		r_volumes[i].left = MAX(listener_volumes[i].left, r_volumes[i].left);
+		r_volumes[i].right = MAX(listener_volumes[i].right, r_volumes[i].right);
 	}
 }
 #endif // _3D_DISABLED
