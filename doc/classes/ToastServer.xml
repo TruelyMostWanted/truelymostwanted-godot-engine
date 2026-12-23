@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ToastServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Queue of the short messages in the running game, such as "Game saved".
+	</brief_description>
+	<description>
+		A toast is a short message that goes away by itself. Send it from any script with [method push_text]. A [code]ToastView[/code] in your HUD shows it. The server has no node, so a change of the scene loses nothing.
+		- [b]Order:[/b] the more important toast comes first, then the older one. New toasts show at the end of the frame.
+		- [b]Full:[/b] [code]ToastView.max_visible_count[/code] toasts are on the screen, the others wait. If a waiting toast is more important than a visible one, the oldest of the least important visible toasts goes back to the queue. It returns later for the rest of its time.
+		- [b]Equal toasts:[/b] same title, text, kind, icon and color. The second one is not added. The first one counts up and starts its time again.
+		- [b]Too many:[/b] if more than [member max_waiting_count] wait, the oldest of the least important ones is dropped.
+		- [b]Time:[/b] real time, so a paused game and [member Engine.time_scale] change nothing. It runs only while a visible [code]ToastView[/code] is in the scene tree and [member paused] is off. One long frame counts as 0.1 seconds at most, so a loading hitch does not swallow a toast.
+		- [b]No view:[/b] toasts wait. After 3 seconds one warning in the console says that a [code]ToastView[/code] is missing.
+		- [b]In the editor[/b] nothing shows. A [code]@tool[/code] script uses [EditorToaster].
+		Every method can be called from any thread. Signals always come on the main thread, at the end of the frame. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		func save() -&gt; void:
+			ToastServer.push_text("Game saved", ToastMessage.KIND_SUCCESS)
+		[/gdscript]
+		[csharp]
+		public void Save()
+		{
+		    ToastServer.PushText(text: "Game saved", kind: ToastMessage.KindEnum.Success);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close_all_toasts">
+			<return type="void" />
+			<description>
+				Closes all visible and waiting toasts. Each gives [signal toast_closed] with [constant CLOSE_REASON_SCRIPT]. Use it when the player goes back to the main menu.
+			</description>
+		</method>
+		<method name="close_toast">
+			<return type="bool" />
+			<param index="0" name="toast" type="ToastMessage" />
+			<description>
+				Closes one toast, visible or waiting, also one that stays. Returns [code]true[/code] if it was in the queue. Returns [code]false[/code], without an error, for [code]null[/code] and for a toast that is already gone.
+			</description>
+		</method>
+		<method name="get_repeat_count" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="toast" type="ToastMessage" />
+			<description>
+				Returns how often the toast was sent, 1 at first. Returns 0, without an error, for [code]null[/code] and for a toast that is not in the queue.
+			</description>
+		</method>
+		<method name="get_shown_toasts" qualifiers="const">
+			<return type="ToastMessage[]" />
+			<description>
+				Returns the toasts on the screen, the oldest place first. While [member paused] is on, these are the ones that come back. The list is a copy.
+			</description>
+		</method>
+		<method name="get_waiting_toasts" qualifiers="const">
+			<return type="ToastMessage[]" />
+			<description>
+				Returns the waiting toasts, the next one first. The list is a copy.
+			</description>
+		</method>
+		<method name="push_text">
+			<return type="ToastMessage" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="kind" type="int" enum="ToastMessage.Kind" default="0" />
+			<description>
+				Sends a short text. Returns the new toast, so you can change it or close it later. If an equal one is in the queue, it returns that one.
+				An empty [param text] or an unknown [param kind] gives an error and [code]null[/code]. Nothing is shown.
+			</description>
+		</method>
+		<method name="push_toast">
+			<return type="ToastMessage" />
+			<param index="0" name="toast" type="ToastMessage" />
+			<description>
+				Sends a toast with title, icon, time and priority. Returns [param toast], or the equal one that is already in the queue. The same object again counts up too. The object is not copied: if you change it while it shows, the screen follows.
+				[code]null[/code], or a toast without text and title, gives an error and [code]null[/code]. Nothing is shown.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="default_duration" type="TimeSpan" setter="set_default_duration" getter="get_default_duration" default="TimeSpan(0, 0, 0, 4, 0)">
+			How long a toast stays if its own [member ToastMessage.duration] is 0. The start value is [member ProjectSettings.gui/toasts/default_duration]. A change counts for toasts that show later. Zero or a negative duration gives an error and changes nothing.
+		</member>
+		<member name="max_waiting_count" type="int" setter="set_max_waiting_count" getter="get_max_waiting_count" default="20">
+			So many toasts can wait. The visible ones do not count. With 0, a toast that finds no free place at the end of the frame is dropped. The start value is [member ProjectSettings.gui/toasts/max_waiting_count]. A smaller number drops at once what is too much. A negative number gives an error and changes nothing.
+		</member>
+		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
+			If [code]true[/code], no toast is on the screen and no time runs, for example during a cutscene. Sending still works. Afterwards the visible toasts come back for the rest of their time.
+		</member>
+	</members>
+	<signals>
+		<signal name="toast_closed">
+			<param index="0" name="toast" type="ToastMessage" />
+			<param index="1" name="reason" type="int" enum="ToastServer.CloseReason" />
+			<description>
+				Emitted when a toast leaves the queue for good, also when it never was on the screen. Keep the toasts here if your game has a list of old messages.
+			</description>
+		</signal>
+		<signal name="toast_repeated">
+			<param index="0" name="toast" type="ToastMessage" />
+			<param index="1" name="count" type="int" />
+			<description>
+				Emitted when an equal toast was sent. [param count] is the new number, at least 2. Several in one frame give one signal.
+			</description>
+		</signal>
+		<signal name="toast_shown">
+			<param index="0" name="toast" type="ToastMessage" />
+			<description>
+				Emitted when a toast appears on the screen, also when it returns after it made room. Play your sound here.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="CLOSE_REASON_EXPIRED" value="0" enum="CloseReason">
+			Its time was over.
+		</constant>
+		<constant name="CLOSE_REASON_PLAYER" value="1" enum="CloseReason">
+			The player clicked or tapped it.
+		</constant>
+		<constant name="CLOSE_REASON_SCRIPT" value="2" enum="CloseReason">
+			[method close_toast] or [method close_all_toasts].
+		</constant>
+		<constant name="CLOSE_REASON_DROPPED" value="3" enum="CloseReason">
+			Too many were waiting.
+		</constant>
+		<constant name="CLOSE_REASON_MAX" value="4" enum="CloseReason">
+			Number of values.
+		</constant>
+	</constants>
+</class>

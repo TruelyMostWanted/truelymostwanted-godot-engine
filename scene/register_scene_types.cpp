@@ -168,6 +168,7 @@
 #include "scene/main/subtitle_player.h"
 #include "scene/main/time_server.h"
 #include "scene/main/timer.h"
+#include "scene/main/toast_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
@@ -474,6 +475,7 @@ static TimeServer *time_server = nullptr;
 static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
+static ToastServer *toast_server = nullptr;
 static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
@@ -1646,6 +1648,10 @@ void unregister_scene_types() {
 		memdelete(scene_notification_server);
 		scene_notification_server = nullptr;
 	}
+	if (toast_server) {
+		memdelete(toast_server);
+		toast_server = nullptr;
+	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
 		achievements_server = nullptr;
@@ -1799,6 +1805,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
 	application_server = memnew(ApplicationServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ToastServer); // Fork: queue of the short messages in the game (#2569).
+	toast_server = memnew(ToastServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ToastServer", ToastServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }
