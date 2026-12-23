@@ -83,6 +83,7 @@ class PickerCalendar : public VBoxContainer {
 	int64_t first_cell = 0; // The day in the first cell.
 	int64_t cursor = 0; // The one day that Tab and the D-pad reach from outside.
 	bool updating = false;
+	bool by_accept = false; // The last input on a day was `ui_accept`, not a click.
 
 	static int64_t _get_page_of(int64_t p_day);
 	static int64_t _get_first_day(int64_t p_page);
@@ -126,6 +127,8 @@ public:
 	void show_month_of(const DateTime &p_date);
 	// The picked day, or today.
 	void focus_day();
+	// In `day_picked`: the player has used Enter or a gamepad.
+	bool is_picked_by_accept() const { return by_accept; }
 
 	PickerCalendar();
 };

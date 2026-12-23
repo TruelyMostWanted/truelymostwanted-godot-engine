@@ -254,13 +254,14 @@ void DateTimePicker::_change_value(int64_t p_wanted) {
 void DateTimePicker::_day_picked() {
 	const bool only_date = !time_visible;
 	DateTime wanted = calendar->get_day();
+	const bool confirmed = calendar->is_picked_by_accept() && !value.is_empty() && wanted == value.start_of_day(offset_minutes);
 	if (time_visible && !value.is_empty()) {
 		const Dictionary parts = wanted.to_dictionary(offset_minutes);
 		wanted = DateTime::from_unix_microseconds(_get_base());
 		wanted.change_date(parts["year"], parts["month"], parts["day"], offset_minutes);
 	}
 	_change_value(wanted.get_unix_microseconds());
-	if (only_date && is_inside_tree()) {
+	if ((only_date || confirmed) && is_inside_tree()) {
 		_accepted();
 	}
 }
@@ -579,6 +580,25 @@ void DateTimePicker::set_instant_keys(bool p_enabled) {
 	for (PickerNumberField *field : fields) {
 		field->set_instant_keys(p_enabled);
 	}
+}
+
+void DateTimePicker::update_layout() {
+	_update_layout();
+}
+
+Size2 DateTimePicker::get_fitting_size(const Size2 &p_available) const {
+	const Size2 calendar_size = date_visible ? calendar->get_combined_minimum_size() : Size2();
+	const Size2 time_size = time_box->is_visible() ? time_box->get_combined_minimum_size() : Size2();
+	const bool both = date_visible && time_box->is_visible();
+	Size2 upright(MAX(calendar_size.width, time_size.width), calendar_size.height + time_size.height + (both ? content->get_line_gap() : 0));
+	Size2 beside(calendar_size.width + time_size.width + (both ? content->get_gap() : 0), MAX(calendar_size.height, time_size.height));
+	if (limit_label->is_visible()) {
+		const Size2 line = limit_label->get_combined_minimum_size();
+		const int separation = get_theme_constant(SNAME("separation"));
+		upright = Size2(MAX(upright.width, line.width), upright.height + separation + line.height);
+		beside = Size2(MAX(beside.width, line.width), beside.height + separation + line.height);
+	}
+	return upright.height > p_available.height && beside.width <= p_available.width ? beside : upright;
 }
 
 void DateTimePicker::set_accept_callback(const Callable &p_callback) {

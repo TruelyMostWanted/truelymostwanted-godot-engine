@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DateTimePickerButton" inherits="Button" api_type="core" keywords="date, time, calendar, birthday, picker" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A button that shows a date and opens a [DateTimePicker] in a popup.
+	</brief_description>
+	<description>
+		Use [DateTimePickerButton] where a calendar takes too much room, such as one row in a menu. It relates to [DateTimePicker] as [ColorPickerButton] to [ColorPicker].
+		[b]Text:[/b] the button writes [member Button.text] itself each time [member value] changes, before [signal value_changed]. Choose the format with [member text_format]. [member Button.text] is therefore neither shown in the inspector nor saved.
+		[b]Popup:[/b] it opens below the button, or above it if there is no room. The picked day gets the focus. In a low window the time stands beside the calendar. If the window is still too small, the picker scrolls.
+		[b]Keep the date:[/b] a click outside closes the popup, and so does [kbd]Enter[/kbd] or [code]ui_accept[/code] of a gamepad on the picked day or in a time field. On another day they pick it first. With the time hidden, picking a day closes at once. After a jump to a limit, they leave the popup open once, so the player sees the line with the limit.
+		[b]Take it back:[/b] [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad closes the popup and brings back the date from before it opened.
+		[b]Gamepad:[/b] in the time fields, up and down change the number at once, left and right go to the next field, as in [TimeSpanPickerButton].
+		[b]Switch off:[/b] set [member BaseButton.disabled], as with every button.
+		[codeblocks]
+		[gdscript]
+		@onready var button = $DateTimePickerButton
+
+		func _ready():
+			button.min_value = DateTime.now()
+			button.text_format = "d MMM, HH:mm"
+			button.value = DateTime(2026, 12, 24, 18, 30, 0) # The button shows "24 Dec, 18:30".
+			button.value_changed.connect(_on_button_value_changed)
+
+		func _on_button_value_changed(value):
+			print(value)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var button = GetNode&lt;DateTimePickerButton&gt;(path: "DateTimePickerButton");
+			button.MinValue = Godot.DateTime.Now();
+			button.TextFormat = "d MMM, HH:mm";
+			button.Value = new Godot.DateTime(year: 2026, month: 12, day: 24, hour: 18, minute: 30, second: 0); // The button shows "24 Dec, 18:30".
+			button.ValueChanged += OnButtonValueChanged;
+		}
+
+		private void OnButtonValueChanged(Godot.DateTime value)
+		{
+			GD.Print(value);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_picker">
+			<return type="DateTimePicker" />
+			<description>
+				Returns the [DateTimePicker] in the popup, for example to set its theme. The button creates it on the first call or the first click. It belongs to the button: do not free it. Set the date, the limits and the visible parts on the button, not on the picker: the button overwrites them.
+			</description>
+		</method>
+		<method name="get_popup">
+			<return type="PopupPanel" />
+			<description>
+				Returns the popup, for example to close it with [method Window.hide], which keeps the date. It belongs to the button: do not free it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="alignment" type="int" setter="set_text_alignment" getter="get_text_alignment" overrides="Button" enum="HorizontalAlignment" default="0" />
+		<member name="clear_button_visible" type="bool" setter="set_clear_button_visible" getter="is_clear_button_visible" default="false">
+			If [code]true[/code], a Clear button is shown in the popup, with which the player goes back to no date, for example for a birthday, see [member DateTimePicker.clear_button_visible].
+		</member>
+		<member name="date_visible" type="bool" setter="set_date_visible" getter="is_date_visible" default="true">
+			If [code]true[/code], the calendar is shown in the popup, see [member DateTimePicker.date_visible].
+		</member>
+		<member name="first_weekday" type="int" setter="set_first_weekday" getter="get_first_weekday" enum="Time.Weekday" default="1">
+			The first column of the calendar, see [member DateTimePicker.first_weekday]. A number outside 0 to 6 changes nothing and prints an error.
+		</member>
+		<member name="icon_alignment" type="int" setter="set_icon_alignment" getter="get_icon_alignment" overrides="Button" enum="HorizontalAlignment" default="2" />
+		<member name="max_value" type="DateTime" setter="set_max_value" getter="get_max_value" default="DateTime()">
+			The latest date the player can pick, see [member DateTimePicker.max_value]. An empty date means no limit. A date before [member min_value] gives [member min_value], without an error.
+		</member>
+		<member name="min_value" type="DateTime" setter="set_min_value" getter="get_min_value" default="DateTime()">
+			The earliest date the player can pick, see [member DateTimePicker.min_value]. An empty date means no limit. A date after [member max_value] also raises [member max_value] to it, without an error.
+		</member>
+		<member name="now_button_visible" type="bool" setter="set_now_button_visible" getter="is_now_button_visible" default="true">
+			If [code]true[/code], the Now button is shown in the popup, which takes the current date and time, within the limits, see [member DateTimePicker.now_button_visible].
+		</member>
+		<member name="offset_minutes" type="int" setter="set_offset_minutes" getter="get_offset_minutes" default="-2147483648">
+			The time zone the player sees, as in [DateTime], see [member DateTimePicker.offset_minutes]. The text uses it too. An offset that no zone has changes nothing and prints an error.
+		</member>
+		<member name="placeholder_text" type="String" setter="set_placeholder_text" getter="get_placeholder_text" default="&quot;Pick a date&quot;">
+			The text while there is no date. It goes through the translations of the game.
+		</member>
+		<member name="seconds_visible" type="bool" setter="set_seconds_visible" getter="are_seconds_visible" default="false">
+			If [code]true[/code], a third field for the seconds is shown in the popup, see [member DateTimePicker.seconds_visible].
+		</member>
+		<member name="text_format" type="String" setter="set_text_format" getter="get_text_format" default="&quot;&quot;">
+			The format of the text on the button, with the letters of [method DateTime.format]. Empty means automatic: [code]24 December 2026, 18:30[/code], only the visible parts, and [code]6:30 PM[/code] with [member twelve_hour_clock]. A wrong format such as [code]HH:xx[/code] prints an error, and the button shows the fixed text of [method DateTime.to_text].
+		</member>
+		<member name="time_visible" type="bool" setter="set_time_visible" getter="is_time_visible" default="true">
+			If [code]true[/code], the fields for hour and minute are shown in the popup, see [member DateTimePicker.time_visible]. Hidden, a picked day closes the popup at once.
+		</member>
+		<member name="toggle_mode" type="bool" setter="set_toggle_mode" getter="is_toggle_mode" overrides="BaseButton" default="true" />
+		<member name="twelve_hour_clock" type="bool" setter="set_twelve_hour_clock" getter="is_twelve_hour_clock" default="false">
+			If [code]true[/code], the time is shown as 6:30 PM instead of 18:30, with a button for AM and PM, see [member DateTimePicker.twelve_hour_clock].
+		</member>
+		<member name="value" type="DateTime" setter="set_value" getter="get_value" default="DateTime()">
+			The date on the button, or an empty one. Setting it changes the text and does not emit [signal value_changed]. Set the limits first, then the value. If the popup is open, its calendar follows. [kbd]Esc[/kbd] still brings back the date from before the popup opened.
+			A date outside [member min_value] and [member max_value] jumps to the nearer limit, without an error.
+		</member>
+	</members>
+	<signals>
+		<signal name="popup_closed">
+			<description>
+				Emitted when the popup closes, whether the player kept the date or took it back. Use it to save once instead of on every step.
+			</description>
+		</signal>
+		<signal name="value_changed">
+			<param index="0" name="value" type="DateTime" />
+			<description>
+				Emitted each time the player changes the date in the popup, see [signal DateTimePicker.value_changed]. Also emitted when [kbd]Esc[/kbd] or [code]ui_cancel[/code] of a gamepad brings back another date, before [signal popup_closed]. Not emitted when a script sets a property.
+			</description>
+		</signal>
+	</signals>
+</class>

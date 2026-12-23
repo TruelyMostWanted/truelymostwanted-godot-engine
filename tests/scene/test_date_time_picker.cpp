@@ -551,6 +551,10 @@ TEST_CASE("[SceneTree][DateTimePicker] When a popup around it may close") {
 	test.picker->set_accept_callback(callable_mp_static(&TestPicker::_accept));
 	test.picker->set_instant_keys(true);
 	CHECK(test.play("d25") == "2026-12-25|18:30:00");
+	CHECK(test.play("d25") == ""); // The player still needs the clock.
+	CHECK(test.play("Enter") == "!"); // The focus is on the picked day.
+	CHECK(test.play("Right Enter") == "2026-12-26|18:30:00");
+	CHECK(test.play("Left Enter Enter") == "2026-12-25|18:30:00 !");
 	CHECK(test.play("m Enter") == "!");
 	test.picker->set_min_value(_utc(25, 18, 0));
 	CHECK(test.play("h 17 Enter") == "2026-12-25|18:00:00"); // The first Enter after a jump only confirms the line.
