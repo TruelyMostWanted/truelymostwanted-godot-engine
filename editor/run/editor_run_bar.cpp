@@ -365,7 +365,9 @@ void EditorRunBar::_run_scene(const String &p_scene_path, const Vector<String> &
 	Error error = editor_run.run(run_filename, write_movie_file, args);
 	if (error != OK) {
 		EditorDebuggerNode::get_singleton()->stop();
-		EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
+		if (error != ERR_FILE_BAD_PATH) { // The dialog about a wrong `user://` folder is open already.
+			EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
+		}
 		return;
 	}
 

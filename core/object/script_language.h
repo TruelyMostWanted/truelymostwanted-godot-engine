@@ -74,6 +74,8 @@ class ScriptServer {
 	static HashMap<StringName, Vector<StringName>> inheriters_cache;
 	static bool inheriters_cache_dirty;
 
+	static Array _make_global_class_list();
+
 public:
 	static void set_scripting_enabled(bool p_enabled);
 	static bool is_scripting_enabled();
@@ -104,6 +106,8 @@ public:
 	static void get_inheriters_list(const StringName &p_base_type, List<StringName> *r_classes);
 	static void get_indirect_inheriters_list(const StringName &p_base_type, List<StringName> *r_classes);
 	static void save_global_classes();
+	// Hands the classes to `ProjectSettings` like `save_global_classes()`, but only in memory: no file is written.
+	static void publish_global_classes();
 
 	static Vector<Ref<ScriptBacktrace>> capture_script_backtraces(bool p_include_variables = false);
 

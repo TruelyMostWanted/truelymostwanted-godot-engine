@@ -109,7 +109,11 @@ class EditorHint {
 	const bool before = Engine::get_singleton()->is_editor_hint();
 
 public:
-	EditorHint() { Engine::get_singleton()->set_editor_hint(true); }
+	EditorHint() {
+#ifdef TOOLS_ENABLED // Else the hint stays false.
+		Engine::get_singleton()->set_editor_hint(true);
+#endif // TOOLS_ENABLED
+	}
 	~EditorHint() { Engine::get_singleton()->set_editor_hint(before); }
 };
 

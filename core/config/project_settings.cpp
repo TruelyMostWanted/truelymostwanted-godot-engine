@@ -1471,17 +1471,29 @@ void ProjectSettings::refresh_global_class_list() {
 	// Reloading here would be wrong for the class list; instead we must merge
 	// the new class list into the old.
 
-	Ref<ConfigFile> cf;
-	cf.instantiate();
-	if (cf->load(get_global_class_list_path()) != OK) {
+	Array mounted_global_class_list;
+	bool use_run_list = false;
+	if (has_run_global_class_list) {
+		// Files of the project folder count as part of the pack "res://" once a pack was mounted.
+		const String provider = PackedData::get_singleton() ? PackedData::get_singleton()->get_pack_of(get_global_class_list_path()) : String();
+		use_run_list = provider.is_empty() || provider == "res://";
+	}
+	if (use_run_list) {
+		// The cache file is the one of the last import, or missing. The names read from the scripts are newer.
+		mounted_global_class_list = run_global_class_list;
+	} else {
+		Ref<ConfigFile> cf;
+		cf.instantiate();
+		if (cf->load(get_global_class_list_path()) != OK) {
 #ifndef TOOLS_ENABLED
-		// Script classes can't be recreated in exported project, so print an error.
-		ERR_PRINT("Could not load global script cache.");
+			// Script classes can't be recreated in exported project, so print an error.
+			ERR_PRINT("Could not load global script cache.");
 #endif
-		return;
+			return;
+		}
+		mounted_global_class_list = cf->get_value("", "list", Array());
 	}
 
-	Array mounted_global_class_list = cf->get_value("", "list", Array());
 	for (const Variant &new_entry_variant : mounted_global_class_list) {
 		Dictionary new_entry = new_entry_variant;
 		if (!new_entry.has("class") || !new_entry.has("language") || !new_entry.has("path") || !new_entry.has("base") || !new_entry.has("is_abstract") || !new_entry.has("is_tool")) {
@@ -1536,13 +1548,21 @@ String ProjectSettings::get_global_class_list_path() const {
 	return get_project_data_path().path_join("global_script_class_cache.cfg");
 }
 
+void ProjectSettings::set_global_class_list(const Array &p_classes, bool p_from_scripts) {
+	global_class_list = p_classes;
+	is_global_class_list_loaded = true;
+	// A copy: mounted packs change `global_class_list` in place.
+	run_global_class_list = p_from_scripts ? p_classes.duplicate() : Array();
+	has_run_global_class_list = p_from_scripts;
+}
+
 void ProjectSettings::store_global_class_list(const Array &p_classes) {
 	Ref<ConfigFile> cf;
 	cf.instantiate();
 	cf->set_value("", "list", p_classes);
 	cf->save(get_global_class_list_path());
 
-	global_class_list = p_classes;
+	set_global_class_list(p_classes);
 }
 
 bool ProjectSettings::has_custom_feature(const String &p_feature) const {
@@ -1773,6 +1793,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "application/packs/replaced_resources", PROPERTY_HINT_ENUM, "Keep,Reload,Evict"), 1);
 
 	GLOBAL_DEF("application/run/main_loop_type", "SceneTree");
+	// Off when missing, so an existing project keeps its errors. A new project switches it on.
+	GLOBAL_DEF_RST_BASIC("application/run/specific_errors", false);
 	GLOBAL_DEF("application/config/auto_accept_quit", true);
 	GLOBAL_DEF("application/config/quit_on_go_back", true);
 

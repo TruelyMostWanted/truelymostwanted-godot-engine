@@ -164,6 +164,22 @@
 		</constructor>
 	</constructors>
 	<methods>
+		<method name="add_back">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] at the end of the array. The same as [method push_back], [method enqueue] and [method push], with the name that fits [method remove_back].
+				If the array is read-only or [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
+			</description>
+		</method>
+		<method name="add_front">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] at the front of the array. The same as [method push_front] and as fast, with the name that fits [method remove_front].
+				If the array is read-only or [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
+			</description>
+		</method>
 		<method name="all" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="callable" type="Callable" />
@@ -239,7 +255,7 @@
 			<return type="void" />
 			<param index="0" name="value" type="Variant" />
 			<description>
-				Appends [param value] at the end of the array (alias of [method push_back]).
+				Appends [param value] at the end of the array (alias of [method push_back]). See also [method add_back], [method enqueue] and [method push].
 			</description>
 		</method>
 		<method name="append_array">
@@ -265,7 +281,7 @@
 		<method name="back" qualifiers="const">
 			<return type="Variant" />
 			<description>
-				Returns the last element of the array. If the array is empty, fails and returns [code]null[/code]. See also [method front].
+				Returns the last element of the array. If the array is empty, fails and returns [code]null[/code]. See also [method front], and [method peek_back], which generates no error.
 				[b]Note:[/b] Unlike with the [code][][/code] operator ([code]array[-1][/code]), an error is generated without stopping project execution.
 			</description>
 		</method>
@@ -348,6 +364,37 @@
 				To count how many elements in an array satisfy a condition, see [method reduce].
 			</description>
 		</method>
+		<method name="dequeue">
+			<return type="Variant" />
+			<description>
+				Removes the first element and returns it. The same as [method pop_front] and [method remove_front], with the name that fits [method enqueue]. The other elements are not moved, so a long line is as fast as a short one. Returns [code]null[/code] if the array is empty, without generating an error.
+				[codeblock]
+				var line: Array[String] = []
+				line.enqueue("Goblin")
+				line.enqueue("Orc")
+				print(line.dequeue()) # Prints "Goblin"
+				[/codeblock]
+				If the array is read-only, an error is generated and [code]null[/code] is returned.
+			</description>
+		</method>
+		<method name="dequeue_by_priority">
+			<return type="Variant" />
+			<description>
+				Removes the smallest element of the priority queue and returns it. Returns [code]null[/code] if the array is empty, without generating an error. Needs at most about [code]2 * log2(size)[/code] comparisons, which is 34 with 100,000 elements. Equal elements come out in no fixed order. See also [method enqueue_by_priority], [method peek_by_priority] and [method dequeue_by_priority_custom].
+				An empty array is a priority queue, and so is a sorted one. Call [method sort] once before you use any other array as one.
+				If elements cannot be compared, such as two objects, an error is generated and they count as equal. The first element is still removed and returned, so a loop over the priority queue ends. If the array is read-only, an error is generated and [code]null[/code] is returned.
+				[b]Note:[/b] If the array is not in priority order, an error is generated as soon as an element comes out in the wrong order, only in the editor and in debug builds. Call [method sort] once before the first [method dequeue_by_priority].
+			</description>
+		</method>
+		<method name="dequeue_by_priority_custom">
+			<return type="Variant" />
+			<param index="0" name="func" type="Callable" />
+			<description>
+				Removes the first element of the priority queue in the order of [param func] and returns it, like [method dequeue_by_priority]. [param func] receives two elements and returns [code]true[/code] if the first one comes out earlier, the same as with [method sort_custom]. Use the same function as in [method enqueue_by_priority_custom].
+				If [param func] cannot be called or does not return a [bool], an error is generated. The first element is still removed and returned. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison. If the array is read-only, an error is generated and [code]null[/code] is returned.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
+			</description>
+		</method>
 		<method name="duplicate" qualifiers="const">
 			<return type="Array" />
 			<param index="0" name="deep" type="bool" default="false" />
@@ -363,6 +410,48 @@
 			<description>
 				Duplicates this array, deeply, like [method duplicate] when passing [code]true[/code], with extra control over how subresources are handled.
 				[param deep_subresources_mode] must be one of the values from [enum Resource.DeepDuplicateMode]. By default, only internal resources will be duplicated (recursively).
+			</description>
+		</method>
+		<method name="enqueue">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] at the end of the line. The same as [method push_back], [method add_back] and [method push], with the name that fits [method dequeue].
+				If the array is read-only or [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
+			</description>
+		</method>
+		<method name="enqueue_by_priority">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] to the priority queue, so that the smallest element stays in front. Only the first element is sure to be the smallest, the rest looks mixed up. To show all elements in order, call [method sort]: the array stays a priority queue. Inside, this is a binary heap. Needs at most [code]log2(size)[/code] comparisons, which is 17 with 100,000 elements. Elements are compared with [code]&lt;[/code], like in [method sort]. For things without an order, put a number in front:
+				[codeblock]
+				var turns: Array[Array] = []
+				turns.enqueue_by_priority([15, "Orc"])
+				turns.enqueue_by_priority([12, "Goblin"])
+				print(turns.dequeue_by_priority()) # Prints [12, "Goblin"]
+				[/codeblock]
+				An empty array is a priority queue, and so is a sorted one. Call [method sort] once before you use any other array as one.
+				If [param value] cannot be compared, for example an object without a number in front, an error is generated and the array stays as it is. The first value of an empty array is always added. The array also stays as it is, with an error, if it is read-only or if [param value] has the wrong type for a typed array.
+				[b]Note:[/b] If whole and decimal numbers are mixed in front, such as [code][15, unit][/code] and [code][12.5, unit][/code], every whole number comes first, as with [method sort]. Use one kind of number.
+				For an own order, such as the largest element first, see also [method enqueue_by_priority_custom].
+			</description>
+		</method>
+		<method name="enqueue_by_priority_custom">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="func" type="Callable" />
+			<description>
+				Adds [param value] to the priority queue, like [method enqueue_by_priority], but [param func] decides the order. It receives two elements and returns [code]true[/code] if the first one comes out earlier. Equal elements must give [code]false[/code], so use [code]&gt;[/code] or [code]&lt;[/code], not [code]&gt;=[/code].
+				[codeblock]
+				var larger = func(a, b): return a &gt; b
+				var numbers = []
+				numbers.enqueue_by_priority_custom(3, larger)
+				numbers.enqueue_by_priority_custom(7, larger)
+				print(numbers.dequeue_by_priority_custom(larger)) # Prints 7
+				[/codeblock]
+				If [param func] cannot be called or does not return a [bool], if the array is read-only, or if [param value] has the wrong type for a typed array, an error is generated and the array stays as it is. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
 			</description>
 		</method>
 		<method name="erase">
@@ -455,7 +544,7 @@
 		<method name="front" qualifiers="const">
 			<return type="Variant" />
 			<description>
-				Returns the first element of the array. If the array is empty, fails and returns [code]null[/code]. See also [method back].
+				Returns the first element of the array. If the array is empty, fails and returns [code]null[/code]. See also [method back], and [method peek_front], which generates no error.
 				[b]Note:[/b] Unlike with the [code][][/code] operator ([code]array[0][/code]), an error is generated without stopping project execution.
 			</description>
 		</method>
@@ -470,8 +559,8 @@
 		<method name="get_capacity" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of elements the array can hold without reallocating. It is always at least [method size]. Use [method reserve] to grow it and [method trim_excess] to shrink it to [method size].
-				Appending past the capacity grows it by 1.5 times. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(Variant)[/code] (24 bytes per element on 64-bit platforms).
+				Returns the number of places in the memory of the array, including the free places at the front that [method pop_front] and [method push_front] leave there. It is always at least [method size]. Use [method reserve] to grow it and [method trim_excess] to shrink it to [method size].
+				Appending past the capacity grows it by 1.5 times. When the end is full, free places at the front are used again once there are at least half as many as elements. With fewer, the array grows although places are free. Removing elements can give a reserved capacity back: when fewer than a quarter of it is used, the array shrinks automatically. The capacity is not part of comparisons, hashing or serialization. Reserved memory costs [code]capacity * sizeof(Variant)[/code] (24 bytes per element on 64-bit platforms).
 			</description>
 		</method>
 		<method name="get_typed_builtin" qualifiers="const">
@@ -535,7 +624,35 @@
 			<description>
 				Inserts a new element ([param value]) at a given index ([param position]) in the array. [param position] should be between [code]0[/code] and the array's [method size]. If negative, [param position] is considered relative to the end of the array.
 				Returns [constant OK] on success, or one of the other [enum Error] constants if this method fails.
-				[b]Note:[/b] Every element's index after [param position] needs to be shifted forward, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] Every element's index after [param position] needs to be shifted forward, which may have a noticeable performance cost, especially on larger arrays. Inserting at index [code]0[/code] is fast, like [method push_front].
+			</description>
+		</method>
+		<method name="insert_sorted">
+			<return type="int" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Puts [param value] at its place in a sorted array and returns that place. It goes behind equal values. The place is found like in [method bsearch], so the array has to be sorted: on any other array the place is of no use, without an error.
+				[codeblock]
+				var scores: Array[int] = [100, 250, 400]
+				print(scores.insert_sorted(300)) # Prints 2
+				[/codeblock]
+				If the array is read-only, if [param value] has the wrong type for a typed array, or if it cannot be compared, an error is generated, the array stays as it is and [code]-1[/code] is returned.
+				For an own order, such as the best score first, see also [method insert_sorted_custom].
+			</description>
+		</method>
+		<method name="insert_sorted_custom">
+			<return type="int" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="func" type="Callable" />
+			<description>
+				Puts [param value] at its place in a sorted array and returns that place, like [method insert_sorted], but [param func] decides the order, the same one as in [method sort_custom].
+				[codeblock]
+				var better = func(a, b): return a &gt; b
+				var scores: Array[int] = [400, 250]
+				print(scores.insert_sorted_custom(300, better)) # Prints 1
+				[/codeblock]
+				In the error cases of [method insert_sorted], and if [param func] cannot be called or does not return a [bool], an error is generated, the array stays as it is and [code]-1[/code] is returned. [param func] is checked at the start, so a function that cannot be called is an error even if there is nothing to compare. A wrong return type is found at the first comparison.
+				[b]Note:[/b] The array is read-only until this method ends, so [param func] cannot change it or lock it with [method make_read_only].
 			</description>
 		</method>
 		<method name="is_empty" qualifiers="const">
@@ -608,6 +725,25 @@
 				Returns the minimum value contained in the array, if all elements can be compared. Otherwise, returns [code]null[/code]. See also [method max].
 			</description>
 		</method>
+		<method name="peek_back" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the last element and leaves it there: the one that [method pop] takes next. Unlike [method back], returns [code]null[/code] without generating an error if the array is empty. Also works on a read-only array. See also [method peek_front].
+			</description>
+		</method>
+		<method name="peek_by_priority" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the first element of the priority queue, which is the smallest, and leaves it there. Returns [code]null[/code] if the array is empty, without generating an error. Also works on a read-only array. See also [method dequeue_by_priority].
+				[b]Note:[/b] If the array is not in priority order, this method returns its first element, whatever that is.
+			</description>
+		</method>
+		<method name="peek_front" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns the first element and leaves it there: the one that [method dequeue] takes next. Unlike [method front], returns [code]null[/code] without generating an error if the array is empty. Also works on a read-only array. See also [method peek_back].
+			</description>
+		</method>
 		<method name="pick_random" qualifiers="const">
 			<return type="Variant" />
 			<description>
@@ -625,40 +761,61 @@
 				[b]Note:[/b] Like many similar functions in the engine (such as [method @GlobalScope.randi] or [method shuffle]), this method uses a common, global random seed. To get a predictable outcome from this method, see [method @GlobalScope.seed].
 			</description>
 		</method>
+		<method name="pop">
+			<return type="Variant" />
+			<description>
+				Removes the last element and returns it. The same as [method pop_back] and [method remove_back], with the name that fits [method push]. Returns [code]null[/code] if the array is empty, without generating an error.
+				If the array is read-only, an error is generated and [code]null[/code] is returned.
+			</description>
+		</method>
 		<method name="pop_at">
 			<return type="Variant" />
 			<param index="0" name="position" type="int" />
 			<description>
 				Removes and returns the element of the array at index [param position]. If negative, [param position] is considered relative to the end of the array. Returns [code]null[/code] if the array is empty. If [param position] is out of bounds, an error message is also generated.
-				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays. Removing the first element (index [code]0[/code]) is fast, like [method pop_front].
 			</description>
 		</method>
 		<method name="pop_back">
 			<return type="Variant" />
 			<description>
-				Removes and returns the last element of the array. Returns [code]null[/code] if the array is empty, without generating an error. See also [method pop_front].
+				Removes and returns the last element of the array. Returns [code]null[/code] if the array is empty, without generating an error. The same as [method remove_back] and [method pop]. See also [method pop_front].
 			</description>
 		</method>
 		<method name="pop_front">
 			<return type="Variant" />
 			<description>
-				Removes and returns the first element of the array. Returns [code]null[/code] if the array is empty, without generating an error. See also [method pop_back].
-				[b]Note:[/b] This method shifts every other element's index back, which may have a noticeable performance cost, especially on larger arrays.
+				Removes and returns the first element of the array. Returns [code]null[/code] if the array is empty, without generating an error. The same as [method remove_front] and [method dequeue]. See also [method pop_back].
+				[b]Note:[/b] This method is fast on arrays of any size: the other elements stay in place in memory, and the place of the removed element becomes free at the front. See also [method get_capacity].
+			</description>
+		</method>
+		<method name="push">
+			<return type="void" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Adds [param value] at the end of the array, on top of the stack. The same as [method push_back], [method add_back] and [method enqueue], with the name that fits [method pop].
+				[codeblock]
+				var undo: Array[String] = []
+				undo.push("walk")
+				undo.push("attack")
+				print(undo.pop()) # Prints "attack"
+				[/codeblock]
+				If the array is read-only or [param value] has the wrong type for a typed array, an error is generated and the array stays as it is.
 			</description>
 		</method>
 		<method name="push_back">
 			<return type="void" />
 			<param index="0" name="value" type="Variant" />
 			<description>
-				Appends an element at the end of the array. See also [method push_front].
+				Appends an element at the end of the array. The same as [method add_back], [method enqueue] and [method push]. See also [method push_front].
 			</description>
 		</method>
 		<method name="push_front">
 			<return type="void" />
 			<param index="0" name="value" type="Variant" />
 			<description>
-				Adds an element at the beginning of the array. See also [method push_back].
-				[b]Note:[/b] This method shifts every other element's index forward, which may have a noticeable performance cost, especially on larger arrays.
+				Adds an element at the beginning of the array. The same as [method add_front]. See also [method push_back].
+				[b]Note:[/b] This method is fast on arrays of any size, on average over many calls: it uses a free place at the front. If there is none, all elements move once to make room for many calls. See also [method get_capacity].
 			</description>
 		</method>
 		<method name="reduce" qualifiers="const">
@@ -710,7 +867,21 @@
 			<description>
 				Removes the element from the array at the given index ([param position]). If the index is out of bounds, this method fails. If the index is negative, [param position] is considered relative to the end of the array.
 				If you need to return the removed element, use [method pop_at]. To remove an element by value, use [method erase] instead.
-				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays.
+				[b]Note:[/b] This method shifts every element's index after [param position] back, which may have a noticeable performance cost, especially on larger arrays. Removing the first element (index [code]0[/code]) is fast, like [method pop_front].
+			</description>
+		</method>
+		<method name="remove_back">
+			<return type="Variant" />
+			<description>
+				Removes the last element and returns it, unlike [method remove_at], which returns nothing. The same as [method pop_back] and [method pop], with the name that fits [method add_back]. Returns [code]null[/code] if the array is empty, without generating an error.
+				If the array is read-only, an error is generated and [code]null[/code] is returned.
+			</description>
+		</method>
+		<method name="remove_front">
+			<return type="Variant" />
+			<description>
+				Removes the first element and returns it, unlike [method remove_at], which returns nothing. The same as [method pop_front] and [method dequeue] and as fast, with the name that fits [method add_front]. Returns [code]null[/code] if the array is empty, without generating an error.
+				If the array is read-only, an error is generated and [code]null[/code] is returned.
 			</description>
 		</method>
 		<method name="reserve">
@@ -720,6 +891,7 @@
 				Makes sure the array can hold at least [param capacity] elements without reallocating. Never shrinks the array and never changes its size. The array may reserve more than requested, as it grows by 1.5 times.
 				Returns [constant OK] on success, or one of the following [enum Error] constants: [constant ERR_LOCKED] if the array is read-only, [constant ERR_INVALID_PARAMETER] if [param capacity] is negative or larger than [code]2147483647[/code], or [constant ERR_OUT_OF_MEMORY] if the allocation fails.
 				[b]Note:[/b] Call this before appending many elements to avoid repeated reallocations.
+				[b]Note:[/b] This counts for adding at the end. Adding at the front with [method push_front] may still need more places. A waiting line with [method enqueue] and [method dequeue] leaves free places at the front and may grow too: reserve 1.5 times its longest length to avoid that.
 			</description>
 		</method>
 		<method name="resize">
@@ -859,7 +1031,7 @@
 			<return type="Array" />
 			<param index="0" name="capacity" type="int" />
 			<description>
-				Returns an empty array that can hold [param capacity] elements without reallocating. See [method get_capacity].
+				Returns an empty array that can hold [param capacity] elements without reallocating, as with [method reserve]. See [method get_capacity].
 				Prints an error and returns an empty array without reserved memory if [param capacity] is negative or greater than [code]2147483647[/code].
 				[codeblock]
 				var enemies = Array.with_capacity(1000)
@@ -875,7 +1047,7 @@
 			<param index="2" name="class_name" type="StringName" />
 			<param index="3" name="script" type="Variant" />
 			<description>
-				Returns an empty typed array that can hold [param capacity] elements without reallocating. [param type], [param class_name] and [param script] work like in the typed [Array] constructor. See [method get_capacity].
+				Returns an empty typed array that can hold [param capacity] elements without reallocating, as with [method reserve]. [param type], [param class_name] and [param script] work like in the typed [Array] constructor. See [method get_capacity].
 				Prints an error and returns the typed array without reserved memory if [param capacity] is negative or greater than [code]2147483647[/code].
 				[codeblock]
 				var scores: Array[int] = Array.with_capacity_typed(1000, TYPE_INT, &amp;"", null)

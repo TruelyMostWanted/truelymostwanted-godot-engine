@@ -1,5 +1,5 @@
 name: "Task: FILES"
-description: "Create the scenes and resources that use the finished classes."
+description: "Scenes, resources and scripts that use the finished classes. One pull request."
 title: "FILES 📁 Add "
 labels: ["type: files"]
 body:
@@ -7,84 +7,70 @@ body:
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "Which scenes and resources exist when this task is done, in one line."
+      description: "At most three bullets."
+      value: |
+        - <Which scenes and resources exist afterwards, in one or two lines.>
     validations:
       required: true
 
   - type: textarea
-    id: read
+    id: steps
     attributes:
-      label: "Step 1: Read and understand"
-      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
+      label: "Steps"
+      description: "In working order: folders, resources, scenes, scripts. The source is the guide."
       value: |
-        - [ ] Guide:
-        - [ ] DATAMODEL #:
-        - [ ] PATHS #:
-        - [ ] REQUIREMENTS #: REQ-
+        What they show: guide [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
+
+        - [ ] Create the folders
+        - [ ] Resources: `<file name>`, <what it is for> (REQ-<n>)
+        - [ ] Scenes: `<file name>`, <what it is for> (REQ-<n>)
+        - [ ] Scripts: `<file name>`, <what it is for> (REQ-<n>)
     validations:
       required: true
 
   - type: textarea
-    id: folders
+    id: files
     attributes:
-      label: "Step 2: Create the folders"
-      description: "From PATHS."
+      label: "Files"
+      description: "Every path from the repository root that this task adds, changes or removes."
       value: |
-        - [ ] Folder and name of every file
+        ```diff
+        + <path of a file this task creates>
+        ! <path of a file this task changes>
+        - <path of a file this task removes>
+        ```
+    validations:
+      required: true
 
   - type: textarea
-    id: resources
+    id: needs
     attributes:
-      label: "Step 3: Resources"
-      description: "With its REQ numbers and paths."
+      label: "Needs"
+      description: "The tasks that must be merged before."
       value: |
-        - [ ] `file name`: what it is for (REQ-1)
+        - <#N, or: nothing>
+    validations:
+      required: true
 
   - type: textarea
-    id: scenes
+    id: notes
     attributes:
-      label: "Step 4: Scenes"
-      description: "With its REQ numbers and paths."
-      value: |
-        - [ ] `file name`: what it is for (REQ-1)
+      label: "Notes"
+      description: "Only a decision or a trap that stands nowhere else."
 
   - type: textarea
-    id: scripts
+    id: acceptance
     attributes:
-      label: "Step 5: Scripts"
-      description: "With its REQ numbers and paths."
+      label: "Acceptance"
       value: |
-        - [ ] `file name`: what it is for (REQ-1)
-
-  - type: textarea
-    id: play
-    attributes:
-      label: "Step 6: Play through"
-      description: "As a user would."
-      value: |
-        - [ ] Every scene from start to end
-
-  - type: textarea
-    id: check
-    attributes:
-      label: "Step 7: Check and hand over"
-      value: |
-        - [ ] Every file loads and runs, no console errors
-        - [ ] Values as in the DATAMODEL
-        - [ ] License noted
-        - [ ] REVIEW TASK of the person
-        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] Every file loads and runs as the guide says
+        - [ ] Common build: compiles, all tests green, no console errors
         - [ ] MERGE into the feature branch
-
-  - type: textarea
-    id: rounds
-    attributes:
-      label: "Rounds"
-      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."
+    validations:
+      required: true

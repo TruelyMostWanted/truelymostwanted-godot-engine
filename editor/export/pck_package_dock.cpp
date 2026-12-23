@@ -42,6 +42,7 @@
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
@@ -616,7 +617,7 @@ void PCKPackageDock::_create_description(const String &p_path) {
 	description->set("removals", package->get("removals"));
 	const Error err = ResourceSaver::save(description, p_path);
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving the pack description \"%s\" failed: %s."), p_path, error_names[err]));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Saving the pack description \"%s\" failed: %s."), p_path, error_names[get_shown_resource_error(err, p_path)]));
 		return;
 	}
 	if (EditorFileSystem::get_singleton()) {

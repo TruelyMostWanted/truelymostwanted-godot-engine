@@ -45,6 +45,7 @@
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/theme_db.h"
 #include "tests/test_macros.h"
@@ -260,13 +261,25 @@ static void setup_global_classes(const String &p_dir) {
 	}
 }
 
+// Names which nodes offer as argument options. With `p_set` false they are removed again, other tests must not see them.
+static void setup_node_names(bool p_set) {
+	const char *tags[] = { "enemy", "flying", "burning", "boss" };
+	for (int i = 0; i < 4; i++) {
+		ProjectSettings::get_singleton()->set_setting(vformat("layer_names/node_tags/layer_%d", i + 1), p_set ? tags[i] : "");
+	}
+	Node::update_node_tag_names();
+	ProjectSettings::get_singleton()->set_setting("global_group/test_group", p_set ? Variant("") : Variant());
+}
+
 TEST_SUITE("[Modules][GDScript][Completion]") {
 	TEST_CASE("[Editor] Check suggestion list") {
 		init_language("modules/gdscript/tests/scripts");
+		setup_node_names(true);
 
 		setup_global_classes("modules/gdscript/tests/scripts/completion");
 		test_directory("modules/gdscript/tests/scripts/completion");
 
+		setup_node_names(false);
 		finish_language();
 	}
 }
