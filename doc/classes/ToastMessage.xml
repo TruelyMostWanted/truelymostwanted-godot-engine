@@ -57,7 +57,7 @@
 			Who comes first, see [ToastServer]. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
-			The message. It wraps and ends with dots after [code]max_text_lines[/code] lines. It can be empty if there is a [member title]. Without both, [method ToastServer.push_toast] gives an error. If both become empty while it shows, the toast is closed.
+			The message. It wraps and ends with dots after [theme_item ToastView.max_text_lines] lines. It can be empty if there is a [member title]. Without both, [method ToastServer.push_toast] gives an error. If both become empty while it shows, the toast is closed.
 		</member>
 		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
 			A line above the text, or empty. It does not wrap and ends with dots if it is too long.

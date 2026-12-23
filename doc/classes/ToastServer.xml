@@ -4,13 +4,13 @@
 		Queue of the short messages in the running game, such as "Game saved".
 	</brief_description>
 	<description>
-		A toast is a short message that goes away by itself. Send it from any script with [method push_text]. A [code]ToastView[/code] in your HUD shows it. The server has no node, so a change of the scene loses nothing.
+		A toast is a short message that goes away by itself. Send it from any script with [method push_text]. A [ToastView] in your HUD shows it. The server has no node, so a change of the scene loses nothing.
 		- [b]Order:[/b] the more important toast comes first, then the older one. New toasts show at the end of the frame.
-		- [b]Full:[/b] [code]ToastView.max_visible_count[/code] toasts are on the screen, the others wait. If a waiting toast is more important than a visible one, the oldest of the least important visible toasts goes back to the queue. It returns later for the rest of its time.
+		- [b]Full:[/b] [member ToastView.max_visible_count] toasts are on the screen, the others wait. If a waiting toast is more important than a visible one, the oldest of the least important visible toasts goes back to the queue. It returns later for the rest of its time.
 		- [b]Equal toasts:[/b] same title, text, kind, icon and color. The second one is not added. The first one counts up and starts its time again.
 		- [b]Too many:[/b] if more than [member max_waiting_count] wait, the oldest of the least important ones is dropped.
-		- [b]Time:[/b] real time, so a paused game and [member Engine.time_scale] change nothing. It runs only while a visible [code]ToastView[/code] is in the scene tree and [member paused] is off. One long frame counts as 0.1 seconds at most, so a loading hitch does not swallow a toast.
-		- [b]No view:[/b] toasts wait. After 3 seconds one warning in the console says that a [code]ToastView[/code] is missing.
+		- [b]Time:[/b] real time, so a paused game and [member Engine.time_scale] change nothing. It runs only while a visible [ToastView] is in the scene tree and [member paused] is off. One long frame counts as 0.1 seconds at most, so a loading hitch does not swallow a toast.
+		- [b]No view:[/b] toasts wait. After 3 seconds one warning in the console says that a [ToastView] is missing.
 		- [b]In the editor[/b] nothing shows. A [code]@tool[/code] script uses [EditorToaster].
 		Every method can be called from any thread. Signals always come on the main thread, at the end of the frame. It works the same on all platforms and on the web.
 		[codeblocks]
