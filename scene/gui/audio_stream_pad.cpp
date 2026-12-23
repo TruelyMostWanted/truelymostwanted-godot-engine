@@ -99,10 +99,10 @@ PackedStringArray AudioStreamPad::get_configuration_warnings() const {
 	}
 
 	const Dictionary sounds = sound_bank->get_sounds();
+	const String file = sound_bank->is_built_in() ? String() : sound_bank->get_path().get_file();
 	for (const String &sound_name : sound_names) {
 		const Variant *entry = sounds.getptr(StringName(sound_name));
 		if (!entry) {
-			const String file = sound_bank->is_built_in() ? String() : sound_bank->get_path().get_file();
 			if (file.is_empty()) {
 				warnings.push_back(vformat(RTR("The sound \"%s\" is not in the bank."), sound_name));
 			} else {
@@ -111,8 +111,16 @@ PackedStringArray AudioStreamPad::get_configuration_warnings() const {
 			continue;
 		}
 		const Ref<AudioStream> sound = *entry;
+		if (sound.is_null()) {
+			if (file.is_empty()) {
+				warnings.push_back(vformat(RTR("The name \"%s\" has no sound in the bank."), sound_name));
+			} else {
+				warnings.push_back(vformat(RTR("The name \"%s\" has no sound in the bank \"%s\"."), sound_name, file));
+			}
+			continue;
+		}
 		const Ref<AudioStreamWAV> wav = sound; // Does not tell its loop by `has_loop()`.
-		const bool loops = sound.is_valid() && (sound->has_loop() || (wav.is_valid() && wav->get_loop_mode() != AudioStreamWAV::LOOP_DISABLED));
+		const bool loops = sound->has_loop() || (wav.is_valid() && wav->get_loop_mode() != AudioStreamWAV::LOOP_DISABLED);
 		if (loops && !is_toggle_mode()) {
 			warnings.push_back(vformat(RTR("The sound \"%s\" loops and cannot be stopped with this pad. Turn on Toggle Mode."), sound_name));
 		}
