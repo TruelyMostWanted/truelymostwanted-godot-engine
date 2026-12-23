@@ -253,6 +253,12 @@ bool ColorTokenServer::flush() {
 		return false; // Changed and changed back.
 	}
 
+	// A listener that was freed in a thread could not remove itself.
+	for (uint32_t i = listeners.size(); i > 0; i--) {
+		if (!listeners[i - 1].is_valid()) {
+			listeners.remove_at(i - 1);
+		}
+	}
 	const LocalVector<Callable> callbacks(listeners); // A listener may remove itself.
 	for (const Callable &callback : callbacks) {
 		if (callback.is_valid()) {

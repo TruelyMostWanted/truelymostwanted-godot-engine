@@ -195,6 +195,7 @@
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/compressed_texture_resource_format.h"
@@ -1241,6 +1242,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
+	GDREGISTER_CLASS(ColorTokenTheme);
 	GDREGISTER_CLASS(InputIconTheme);
 	GDREGISTER_CLASS(ProgressBarStyle);
 	GDREGISTER_CLASS(LocalizedText);

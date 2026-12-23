@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ColorTokenTheme" inherits="Theme" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A theme whose colors come from color tokens and change with light, dark and high contrast.
+	</brief_description>
+	<description>
+		Takes the theme in [member source] and puts the colors of [ColorTokenServer] into its color items and style boxes. Without a [member source] it colors Godot's default theme. Set the file as [member ProjectSettings.gui/theme/custom], or use it wherever a [Theme] is taken.
+		A [b]link[/b] is the path of a theme item and the name of a token:
+		- [code]Label/colors/font_color[/code] is a color item.
+		- [code]Button/styles/normal:bg_color[/code] is a color of a style box: [code]bg_color[/code], [code]border_color[/code] and [code]shadow_color[/code] of [StyleBoxFlat], [code]color[/code] of [StyleBoxLine], [code]modulate_color[/code] of [StyleBoxTexture].
+		- [code]DangerButton/styles/normal:bg_color[/code] is the same for a type variation.
+		[b]Which color wins for an item:[/b] your link in [member color_links], then a color or style box that is set in [member source], then the link of the engine if [member built_in_links] is on, then Godot's default theme.
+		The items are built in memory, with copies of the style boxes. Only the three properties are saved, so another look changes no file. Edit the theme in [member source], it is taken over at once. Items that a script sets on this resource itself are lost with the next change.
+		[codeblocks]
+		[gdscript]
+		var theme = ColorTokenTheme.new()
+		theme.source = preload("res://theme/my_theme.tres")
+		theme.set_color_link("DangerButton/styles/normal:bg_color", &amp;"problem")
+		get_tree().root.theme = theme
+		[/gdscript]
+		[csharp]
+		var theme = new ColorTokenTheme();
+		theme.Source = GD.Load&lt;Theme&gt;(path: "res://theme/my_theme.tres");
+		theme.SetColorLink(path: "DangerButton/styles/normal:bg_color", token: "problem");
+		GetTree().Root.Theme = theme;
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Use this class on the main thread.
+	</description>
+	<tutorials>
+		<link title="Color Tokens">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Color-Tokens</link>
+	</tutorials>
+	<methods>
+		<method name="clear_color_link">
+			<return type="void" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Removes your link. The item then takes the next color of the list in the description. Without such a link nothing happens.
+			</description>
+		</method>
+		<method name="get_color_link" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the token that colors this item now: your link or the one of the engine. Returns an empty name if none does, for example because [member source] sets the item, or if the path is unknown.
+			</description>
+		</method>
+		<method name="set_color_link">
+			<return type="void" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="token" type="StringName" />
+			<description>
+				Links a theme item to a token, or changes the link.
+				- A [param path] in another form than the ones above gives an error and changes nothing.
+				- A style box that exists neither in [member source] nor in the default theme, for the type or its base type, gives an error when the theme is built. The link is kept, the rest of the theme works.
+				- A color item that no theme has gives a warning, because it may be a typo. It is created anyway.
+				- A style box without this color, for example [code]bg_color[/code] of a [StyleBoxEmpty], gives an error.
+				- An unknown [param token] gives magenta and one warning, see [method ColorTokenServer.get_color].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="built_in_links" type="bool" setter="set_built_in_links" getter="is_built_in_links" default="true">
+			If [code]true[/code], the controls of the engine use the common names of [ColorTokens]: panels [code]surface[/code], text [code]text[/code], pressed buttons [code]accent[/code] and so on. Items that [member source] sets are left alone. If [code]false[/code], only [member color_links] are used.
+		</member>
+		<member name="color_links" type="Dictionary[String, StringName]" setter="set_color_links" getter="get_color_links" default="{}">
+			Your links, path to token. The dictionary is read-only, use [method set_color_link], or assign a whole one. A path in the wrong form is left out, with an error.
+		</member>
+		<member name="source" type="Theme" setter="set_source" getter="get_source">
+			The theme with fonts, sizes, style boxes and your fixed colors. [code]null[/code] means only Godot's default theme. It may be a [ColorTokenTheme] itself. If that leads back to this theme, an error is printed and the old source stays.
+		</member>
+	</members>
+</class>
