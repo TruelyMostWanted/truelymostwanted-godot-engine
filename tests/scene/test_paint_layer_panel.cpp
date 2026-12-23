@@ -34,12 +34,20 @@ TEST_FORCE_LINK(test_paint_layer_panel)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/input/input_map.h"
+#include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
+#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/paint_layer_panel.h"
+#include "scene/gui/paint_toolbar.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/slider.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/paint_step.h"
+#include "tests/display_server_mock.h"
 
 namespace TestPaintLayerPanel {
 
@@ -65,9 +73,40 @@ struct TestPanel {
 	}
 
 	String get_size_text() const {
-		const Label *label = Object::cast_to<Label>(panel->get_child(panel->get_child_count() - 1));
+		const Label *label = nullptr;
+		for (int i = 1; i < panel->get_child_count(); i++) { // The first one is the title.
+			const Label *next_label = Object::cast_to<Label>(panel->get_child(i));
+			label = next_label ? next_label : label;
+		}
 		return label && label->is_visible() ? label->get_text() : String();
 	}
+
+	Button *get_button(const String &p_name) const {
+		const Node *box = panel->get_child(1);
+		for (int i = 0; i < box->get_child_count(); i++) {
+			Button *button = Object::cast_to<Button>(box->get_child(i));
+			if (button && button->get_tooltip_text() == p_name) {
+				return button;
+			}
+		}
+		return nullptr;
+	}
+
+	// The names of all buttons that are not gray.
+	String get_enabled_buttons() const {
+		PackedStringArray names;
+		const Node *box = panel->get_child(1);
+		for (int i = 0; i < box->get_child_count(); i++) {
+			const Button *button = Object::cast_to<Button>(box->get_child(i));
+			if (button && !button->is_disabled()) {
+				names.push_back(button->get_tooltip_text());
+			}
+		}
+		return String(",").join(names);
+	}
+
+	PopupMenu *get_menu() const { return Object::cast_to<PopupMenu>(panel->get_child(panel->get_child_count() - 1)); }
+	Slider *get_opacity_slider() const { return Object::cast_to<PaintSlider>(panel->get_child(2))->get_slider(); }
 
 	TestPanel(const Vector2i &p_size = Vector2i(512, 512)) {
 		picture = PaintPicture::create(p_size, Color(0, 0, 1));
@@ -167,6 +206,128 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-16: without a canvas, or after it wa
 	CHECK(test.get_size_text() == "");
 	test.picture->get_layer(0)->set_name("Sun"); // Nothing happens.
 	CHECK(test.get_rows() == "");
+}
+
+static Vector<Ref<PaintStep>> received_steps;
+
+static void _receive_step(const Ref<PaintStep> &p_step) {
+	received_steps.push_back(p_step);
+}
+
+// Undo and redo of the only step show the old and the new list again.
+static void _check_step(const TestPanel &p_test, const String &p_action_name, const String &p_rows_before, const String &p_rows_after) {
+	REQUIRE(received_steps.size() == 1);
+	CHECK(received_steps[0]->get_action_name() == p_action_name);
+	CHECK(p_test.get_rows() == p_rows_after);
+	received_steps.write[0]->revert();
+	CHECK(p_test.get_rows() == p_rows_before);
+	received_steps.write[0]->apply();
+	CHECK(p_test.get_rows() == p_rows_after);
+	CHECK_MESSAGE(received_steps.size() == 1, "Undo and redo are no steps.");
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-14: every button gives one step with undo and redo") {
+	TestPanel test(Vector2i(16, 16));
+	received_steps.clear();
+	test.panel->connect(SNAME("step_finished"), callable_mp_static(&_receive_step));
+	const String rows = "Scratches 75 %, Star 100 %, Shield 100 %";
+	test.canvas->set_active_layer(1);
+	CHECK_MESSAGE(received_steps.is_empty(), "Choosing a layer is no step.");
+
+	SUBCASE("Add") {
+		test.get_button("Add Layer")->emit_signal(SceneStringName(pressed));
+		CHECK(test.canvas->get_active_layer() == 2);
+		_check_step(test, "Add Layer", rows, "Scratches 75 %, Layer 4 100 %, Star 100 %, Shield 100 %");
+	}
+	SUBCASE("Duplicate") {
+		test.picture->get_layer(1)->fill_rectangle(Rect2i(0, 0, 4, 4), Color(1, 0, 0));
+		test.get_button("Duplicate Layer")->emit_signal(SceneStringName(pressed));
+		CHECK(test.canvas->get_active_layer() == 2);
+		CHECK(test.picture->get_layer(2)->get_image()->get_pixel(2, 2) == Color(1, 0, 0));
+		test.picture->get_layer(2)->fill_rectangle(Rect2i(0, 0, 4, 4), Color(0, 1, 0));
+		CHECK(test.picture->get_layer(1)->get_image()->get_pixel(2, 2) == Color(1, 0, 0));
+		_check_step(test, "Duplicate Layer", rows, "Scratches 75 %, Star Copy 100 %, Star 100 %, Shield 100 %");
+	}
+	SUBCASE("Remove") {
+		test.get_button("Remove Layer")->emit_signal(SceneStringName(pressed));
+		CHECK(test.canvas->get_active_layer() == 0);
+		_check_step(test, "Remove Layer", rows, "Scratches 75 %, Shield 100 %");
+	}
+	SUBCASE("Move up") {
+		test.get_button("Move Up")->emit_signal(SceneStringName(pressed));
+		CHECK(test.canvas->get_active_layer() == 2);
+		_check_step(test, "Move Layer", rows, "Star 100 %, Scratches 75 %, Shield 100 %");
+	}
+	SUBCASE("Move down") {
+		test.get_button("Move Down")->emit_signal(SceneStringName(pressed));
+		CHECK(test.canvas->get_active_layer() == 0);
+		_check_step(test, "Move Layer", rows, "Scratches 75 %, Shield 100 %, Star 100 %");
+	}
+	SUBCASE("Merge down") {
+		PopupMenu *menu = test.get_menu();
+		menu->emit_signal(SceneStringName(id_pressed), menu->get_item_id(0));
+		CHECK(test.canvas->get_active_layer() == 0);
+		_check_step(test, "Merge Down", rows, "Scratches 75 %, Shield 100 %");
+	}
+	SUBCASE("Merge all") {
+		PopupMenu *menu = test.get_menu();
+		menu->emit_signal(SceneStringName(id_pressed), menu->get_item_id(1));
+		CHECK(test.canvas->get_active_layer() == 0);
+		_check_step(test, "Merge All", rows, "Shield 100 %");
+	}
+	SUBCASE("Eye") {
+		test.list->emit_signal(SNAME("button_clicked"), test.get_row(1), 0, 0, MouseButton::LEFT);
+		CHECK_FALSE(test.picture->get_layer(1)->is_visible());
+		REQUIRE(received_steps.size() == 1);
+		CHECK(received_steps[0]->get_action_name() == "Hide Layer");
+		received_steps.write[0]->revert();
+		CHECK(test.picture->get_layer(1)->is_visible());
+	}
+	SUBCASE("Eye with a key") {
+		test.list->grab_focus();
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(test.picture->get_layer(1)->is_visible());
+		CHECK(received_steps.size() == 1);
+	}
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-14: dragging the opacity gives one step at the end") {
+	TestPanel test(Vector2i(16, 16));
+	received_steps.clear();
+	test.panel->connect(SNAME("step_finished"), callable_mp_static(&_receive_step));
+	test.canvas->set_active_layer(2);
+	Slider *slider = test.get_opacity_slider();
+	CHECK(slider->get_value() == doctest::Approx(0.75));
+
+	slider->emit_signal(SNAME("drag_started"));
+	slider->set_value(0.6);
+	slider->set_value(0.4);
+	CHECK(test.picture->get_layer(2)->get_opacity() == doctest::Approx(0.4));
+	CHECK(received_steps.is_empty());
+	slider->emit_signal(SNAME("drag_ended"), true);
+	_check_step(test, "Layer Opacity", "Scratches 75 %, Star 100 %, Shield 100 %", "Scratches 40 %, Star 100 %, Shield 100 %");
+	slider->set_value(0.5);
+	CHECK_MESSAGE(received_steps.size() == 2, "A key changes it without a drag.");
+	test.canvas->set_active_layer(0);
+	CHECK(slider->get_value() == doctest::Approx(1.0));
+	CHECK(received_steps.size() == 2);
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-25: buttons that cannot work are gray") {
+	TestPanel test(Vector2i(4, 4));
+	test.canvas->set_active_layer(1);
+	CHECK(test.get_enabled_buttons() == "Add Layer,Duplicate Layer,Remove Layer,Move Up,Move Down");
+	test.canvas->set_active_layer(2);
+	CHECK(test.get_enabled_buttons() == "Add Layer,Duplicate Layer,Remove Layer,Move Down");
+	while (test.picture->get_layer_count() < PaintPicture::MAX_LAYERS) {
+		test.picture->add_layer();
+	}
+	test.canvas->set_active_layer(0);
+	CHECK(test.get_enabled_buttons() == "Remove Layer,Move Up");
+	test.picture->merge_all_layers();
+	CHECK(test.get_enabled_buttons() == "Add Layer,Duplicate Layer");
+	test.panel->set_canvas(nullptr);
+	CHECK(test.get_enabled_buttons() == "");
 }
 
 } // namespace TestPaintLayerPanel
