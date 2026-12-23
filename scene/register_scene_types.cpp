@@ -113,6 +113,7 @@
 #include "scene/gui/range_slider.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
+#include "scene/gui/responsive_container.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/screen_option_button.h"
@@ -688,6 +689,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(PanelContainer);
 	GDREGISTER_CLASS(FlexContainer);
 	GDREGISTER_CLASS(ResponsiveRule);
+	GDREGISTER_CLASS(ResponsiveContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
