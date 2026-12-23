@@ -32,7 +32,15 @@
 
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
+#include "scene/gui/box_container.h"
 #include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
+
+class Button;
+class EditorFileDialog;
+class PopupMenu;
+class StyleBoxFlat;
+class VBoxContainer;
 
 // The picture of an `AudioStreamTransition` in the Inspector (#1871): the volume of the old stream (dashed) and of the
 // new stream (solid) over time. It only shows; the rows below change the values.
@@ -51,12 +59,76 @@ public:
 	AudioStreamTransitionPreview(const Ref<AudioStreamTransition> &p_transition);
 };
 
+// One side of a rule (#1875): the file of a stream or "Any stream", drawn like a resource row. It never loads the stream.
+class AudioStreamTransitionSide : public HBoxContainer {
+	GDCLASS(AudioStreamTransitionSide, HBoxContainer);
+
+	Button *file_button = nullptr;
+	Button *arrow_button = nullptr;
+	String path; // As in the rule, `uid://` or `res://`.
+
+protected:
+	void _notification(int p_what);
+
+public:
+	AudioStreamTransitionSide(const String &p_path, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop);
+};
+
+// Edits `rules` of an `AudioStreamTransitions` (#1875): one box per rule with both streams, the transition and what is wrong
+// with it, built like the list of a playlist. Every change is one undo step.
+class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
+	GDCLASS(EditorPropertyAudioStreamTransitionRules, EditorProperty);
+
+	enum {
+		MENU_ANY_STREAM,
+		MENU_LOAD,
+	};
+
+	VBoxContainer *rows = nullptr;
+	Button *add_button = nullptr;
+	Ref<StyleBoxFlat> row_style;
+
+	// Created when they are needed first. They change one side of the rule at `menu_index`.
+	PopupMenu *menu = nullptr;
+	EditorFileDialog *dialog = nullptr;
+	int menu_index = -1;
+	bool menu_is_to = false;
+
+	void _set_rules(const String &p_action, const Array &p_rules);
+	void _set_rule_property(int p_index, const StringName &p_property, const Variant &p_value, const String &p_action);
+	void _set_stream(int p_index, bool p_is_to, const String &p_file);
+	void _transition_changed(const Ref<Resource> &p_transition, int p_index);
+	void _transition_selected(const Ref<Resource> &p_transition, bool p_inspect);
+	bool _can_drop_stream(const Point2 &p_point, const Variant &p_data, int p_index, bool p_is_to) const;
+	void _drop_stream(const Point2 &p_point, const Variant &p_data, int p_index, bool p_is_to);
+	void _open_menu(Control *p_side, int p_index, bool p_is_to); // Binds of a bind come last, so the side is the first one.
+	void _menu_pressed(int p_id);
+	void _file_selected(const String &p_file);
+	void _move(int p_index, int p_offset);
+	void _remove(int p_index);
+	void _add();
+	void _add_row(const Ref<AudioStreamTransitionRule> &p_rule, int p_index, int p_count, const String &p_warning);
+
+protected:
+	void _notification(int p_what);
+	virtual void _set_read_only(bool p_read_only) override;
+
+public:
+	// One text per rule: why it is never used, or empty. Of several mistakes the first one counts.
+	static Vector<String> get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules);
+
+	virtual void update_property() override;
+
+	EditorPropertyAudioStreamTransitionRules();
+};
+
 class EditorInspectorPluginAudioStreamTransition : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginAudioStreamTransition, EditorInspectorPlugin);
 
 public:
 	virtual bool can_handle(Object *p_object) override;
 	virtual void parse_category(Object *p_object, const String &p_category) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 
 class AudioStreamTransitionEditorPlugin : public EditorPlugin {

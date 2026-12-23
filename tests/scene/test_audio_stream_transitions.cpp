@@ -36,11 +36,16 @@ TEST_FORCE_LINK(test_audio_stream_transitions)
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
 #include "scene/resources/audio/audio_stream_generator.h"
 #include "scene/resources/audio/audio_stream_transitions.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/audio_stream_transition_editor_plugin.h"
+#endif // TOOLS_ENABLED
 
 namespace TestAudioStreamTransitions {
 
@@ -541,5 +546,108 @@ TEST_CASE("[AudioStreamTransitions] The list is saved with its rules in order (R
 	REQUIRE(loaded->get_default_transition().is_valid());
 	CHECK(loaded->get_default_transition()->get_mode() == AudioStreamTransition::MODE_FADE_OUT_IN);
 }
+
+#ifdef TOOLS_ENABLED
+// Files that exist: only then a rule has no missing stream.
+struct SongFiles {
+	String calm = TestUtils::get_temp_path("audio_stream_transitions_calm.ogg");
+	String fight = TestUtils::get_temp_path("audio_stream_transitions_fight.ogg");
+	const String missing = TestUtils::get_temp_path("audio_stream_transitions_missing.ogg");
+
+	SongFiles() {
+		for (const String &path : { calm, fight }) {
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_8(0);
+		}
+	}
+
+	~SongFiles() {
+		DirAccess::remove_absolute(calm);
+		DirAccess::remove_absolute(fight);
+	}
+};
+
+static Vector<String> get_warnings(const Vector<Ref<AudioStreamTransitionRule>> &p_rules) {
+	TypedArray<AudioStreamTransitionRule> rules;
+	for (const Ref<AudioStreamTransitionRule> &rule : p_rules) {
+		rules.push_back(rule);
+	}
+	return EditorPropertyAudioStreamTransitionRules::get_warnings(rules);
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: a rule that is used has no yellow line (REQ-39)") {
+	const SongFiles songs;
+	const Vector<String> warnings = get_warnings({ make_rule(songs.calm, songs.fight), make_rule(songs.fight, ""), make_rule("", songs.fight), make_rule(songs.fight, songs.calm) });
+	CHECK(warnings == Vector<String>({ "", "", "", "" }));
+	CHECK(get_warnings({}).is_empty());
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: yellow line for a missing file (REQ-39)") {
+	const SongFiles songs;
+	const String text = "The file is missing: " + songs.missing;
+	CHECK(get_warnings({ make_rule(songs.missing, songs.fight) })[0] == text);
+	CHECK(get_warnings({ make_rule("", songs.missing) })[0] == text);
+
+	// By uid://, the line names the file. An unknown uid has only itself.
+	ResourceUID *uids = ResourceUID::get_singleton();
+	const ResourceUID::ID id = uids->create_id();
+	const String uid = uids->id_to_text(id);
+	CHECK(get_warnings({ make_rule(uid, songs.fight) })[0] == "The file is missing: " + uid);
+	uids->add_id(id, songs.missing);
+	CHECK(get_warnings({ make_rule(uid, songs.fight) })[0] == text);
+	uids->set_id(id, songs.calm);
+	CHECK(get_warnings({ make_rule(uid, songs.fight) })[0] == "");
+	uids->remove_id(id);
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: yellow line for two empty sides (REQ-39)") {
+	const String text = "Choose a stream, or use Default Transition.";
+	CHECK(get_warnings({ make_rule("", "") })[0] == text);
+	CHECK(get_warnings({ Ref<AudioStreamTransitionRule>() })[0] == text);
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: yellow line for the same stream on both sides (REQ-39)") {
+	const SongFiles songs;
+	const String text = "Never used. The same stream goes on.";
+	CHECK(get_warnings({ make_rule(songs.calm, songs.calm) })[0] == text);
+
+	ResourceUID *uids = ResourceUID::get_singleton();
+	const ResourceUID::ID id = uids->create_id();
+	uids->add_id(id, songs.calm);
+	CHECK(get_warnings({ make_rule(uids->id_to_text(id), songs.calm) })[0] == text);
+	uids->remove_id(id);
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: yellow line for a rule without a transition (REQ-39)") {
+	const SongFiles songs;
+	CHECK(get_warnings({ make_rule(songs.calm, songs.fight, false) })[0] == "No transition. This rule is skipped.");
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: yellow line for the same streams as an upper rule (REQ-39)") {
+	const SongFiles songs;
+	const Vector<String> warnings = get_warnings({
+			make_rule(songs.calm, songs.fight, false), // Not used itself, so it takes nothing away from the others.
+			make_rule("", songs.fight),
+			make_rule(songs.calm, songs.fight),
+			make_rule(songs.calm, songs.fight),
+			make_rule("", songs.fight),
+			make_rule(songs.calm, songs.fight),
+	});
+	CHECK(warnings[1] == "");
+	CHECK(warnings[2] == "");
+	CHECK(warnings[3] == "Never used. Rule 3 has the same streams.");
+	CHECK(warnings[4] == "Never used. Rule 2 has the same streams.");
+	CHECK(warnings[5] == "Never used. Rule 3 has the same streams.");
+}
+
+TEST_CASE("[AudioStreamTransitions] Inspector: of several mistakes in one rule the first one counts (REQ-39)") {
+	const SongFiles songs;
+	CHECK(get_warnings({ make_rule(songs.missing, songs.missing, false) })[0] == "The file is missing: " + songs.missing);
+	CHECK(get_warnings({ make_rule("", "", false) })[0] == "Choose a stream, or use Default Transition.");
+	CHECK(get_warnings({ make_rule(songs.calm, songs.calm, false) })[0] == "Never used. The same stream goes on.");
+	CHECK(get_warnings({ make_rule(songs.calm, songs.fight), make_rule(songs.calm, songs.fight, false) })[1] == "No transition. This rule is skipped.");
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestAudioStreamTransitions
