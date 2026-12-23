@@ -86,15 +86,28 @@
 			<param index="0" name="commands" type="AudioCommands" />
 			<description>
 				Runs all commands in order, see [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If [param commands] is [code]null[/code], it gives an error and returns [constant ERR_INVALID_PARAMETER].
+				The commands can come from a CSV file. [method CSVDeserializer.deserialize_from_file_into] reads the rows into a list:
 				[codeblocks]
 				[gdscript]
-				var sounds: AudioCommands = ResourceLoader.load("res://audio/cutscene.csv", "AudioCommands")
+				var sounds := AudioCommands.new()
+
+				func _ready():
+					var commands: Array[AudioCommand] = []
+					CSVDeserializer.deserialize_from_file_into("res://audio/cutscene.csv", commands)
+					sounds.commands = commands
 
 				func start():
 					AudioStreamPlayerServer.execute_commands(sounds)
 				[/gdscript]
 				[csharp]
-				private AudioCommands _sounds = ResourceLoader.Load&lt;AudioCommands&gt;(path: "res://audio/cutscene.csv", typeHint: "AudioCommands");
+				private AudioCommands _sounds = new AudioCommands();
+
+				public override void _Ready()
+				{
+					var commands = new Godot.Collections.Array&lt;AudioCommand&gt;();
+					CsvDeserializer.DeserializeFromFileInto(path: "res://audio/cutscene.csv", target: commands);
+					_sounds.Commands = commands;
+				}
 
 				public void Start()
 				{
