@@ -12,6 +12,7 @@ thirdparty_obj = []
 
 if not env["webm_vp8"]:
     env_webm.Append(CPPDEFINES=["LIBSIMPLEWEBM_DISABLE_VP8"])
+    env.Append(CPPDEFINES=["LIBSIMPLEWEBM_DISABLE_VP8"])  # For the tests: without VP8 they cannot play a clip.
 
 env_webm.Prepend(
     CPPPATH=[
