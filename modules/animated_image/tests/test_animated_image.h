@@ -40,6 +40,14 @@
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "../animated_image_texture.h"
+#include "../editor/resource_importer_animated_image_texture.h"
+
+#include "core/io/resource_loader.h"
+#include "editor/import/resource_importer_texture.h"
+#endif // TOOLS_ENABLED
+
 namespace TestAnimatedImage {
 
 // The pictures use code size 7: every LZW code is one byte, so the pixels can be read in the arrays.
@@ -1639,5 +1647,112 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17: Chunks that claim a giant length") {
 	}
 	DirAccess::remove_absolute(path);
 }
+
+#ifdef TOOLS_ENABLED
+static void store_file(const String &p_path, const PackedByteArray &p_bytes) {
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_buffer(p_bytes);
+}
+
+static HashMap<StringName, Variant> get_default_options(const Ref<ResourceImporter> &p_importer) {
+	List<ResourceImporter::ImportOption> options;
+	p_importer->get_import_options("res://fire.gif", &options);
+	HashMap<StringName, Variant> values;
+	for (const ResourceImporter::ImportOption &option : options) {
+		values[option.option.name] = option.default_value;
+	}
+	return values;
+}
+
+TEST_CASE("[AnimatedImage][Import] REQ-1, REQ-2, REQ-3: The importer that is picked for a file") {
+	// The editor adds them when it starts, so only this test has them here.
+	ResourceFormatImporter *formats = ResourceFormatImporter::get_singleton();
+	REQUIRE(formats);
+	Ref<ResourceImporterTexture> still_importer;
+	still_importer.instantiate();
+	Ref<ResourceImporterAnimatedImageTexture> importer;
+	importer.instantiate();
+	formats->add_importer(still_importer);
+	formats->add_importer(importer);
+
+	struct Sample {
+		const char *name;
+		PackedByteArray data;
+		const char *importer;
+	};
+	const Sample samples[] = {
+		{ "animated_image_2069.gif", gif_three_frames(), "animated_image_texture" },
+		{ "animated_image_2069.GIF", gif_three_frames(), "animated_image_texture" },
+		{ "animated_image_2069.apng", png_three_frames(), "animated_image_texture" },
+		{ "animated_image_2069.png", png_three_frames(), "animated_image_texture" },
+		{ "animated_image_2069.PNG", png_three_frames(), "animated_image_texture" },
+		{ "animated_image_2069_still.png", gif_join({ png_header(1, 1), png_data(1, { RED }), png_end() }), "texture" },
+		{ "animated_image_2069_empty.png", PackedByteArray(), "texture" },
+	};
+	for (const Sample &sample : samples) {
+		INFO(sample.name);
+		const String path = TestUtils::get_temp_path(sample.name);
+		store_file(path, sample.data);
+		const Ref<ResourceImporter> picked = formats->get_importer_by_file(path);
+		CHECK(picked.is_valid());
+		if (picked.is_valid()) {
+			CHECK(picked->get_importer_name() == sample.importer);
+		}
+		DirAccess::remove_absolute(path);
+	}
+
+	formats->remove_importer(importer);
+	formats->remove_importer(still_importer);
+}
+
+TEST_CASE("[AnimatedImage][Import] REQ-1: The options have the defaults of the class and arrive in the texture") {
+	Ref<ResourceImporterAnimatedImageTexture> importer;
+	importer.instantiate();
+	Ref<AnimatedImageTexture> defaults;
+	defaults.instantiate();
+	HashMap<StringName, Variant> options = get_default_options(importer);
+	CHECK(options.size() == 4);
+	for (const KeyValue<StringName, Variant> &option : options) {
+		INFO(option.key);
+		CHECK(option.value == defaults->get(option.key));
+	}
+
+	const String source_path = TestUtils::get_temp_path("animated_image_2069_options.gif");
+	const String save_path = TestUtils::get_temp_path("animated_image_2069_options");
+	store_file(source_path, gif_three_frames());
+	options["loop_mode"] = AnimatedImageTexture::LOOP_ONCE;
+	options["speed_scale"] = 0.5;
+	options["clock"] = StringName("always");
+	options["mipmaps"] = true;
+	REQUIRE(importer->import(ResourceUID::INVALID_ID, source_path, save_path, options, nullptr) == OK);
+
+	const Ref<AnimatedImageTexture> texture = ResourceLoader::load(save_path + ".res", "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(texture.is_valid());
+	REQUIRE(texture->get_animated_image().is_valid());
+	CHECK(texture->get_animated_image()->get_data() == gif_three_frames());
+	CHECK(texture->get_animated_image()->get_frame_count() == 3);
+	CHECK(texture->get_loop_mode() == AnimatedImageTexture::LOOP_ONCE);
+	CHECK(texture->get_speed_scale() == 0.5f);
+	CHECK(texture->get_clock() == StringName("always"));
+	CHECK(texture->has_mipmaps());
+	DirAccess::remove_absolute(save_path + ".res");
+	DirAccess::remove_absolute(source_path);
+}
+
+TEST_CASE("[AnimatedImage][Import] REQ-17: A broken file gives one error and saves nothing") {
+	Ref<ResourceImporterAnimatedImageTexture> importer;
+	importer.instantiate();
+	const String source_path = TestUtils::get_temp_path("animated_image_2069_broken.gif");
+	const String save_path = TestUtils::get_temp_path("animated_image_2069_broken");
+	store_file(source_path, gif_three_frames().slice(0, 20));
+
+	MessageRecorder messages;
+	CHECK(importer->import(ResourceUID::INVALID_ID, source_path, save_path, get_default_options(importer), nullptr) != OK);
+	CHECK(messages.errors.size() == 1);
+	CHECK_FALSE(FileAccess::exists(save_path + ".res"));
+	DirAccess::remove_absolute(source_path);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestAnimatedImage
