@@ -32,12 +32,18 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/truely_version.h"
+#include "scene/main/screenshot_overlay_box.h"
 #include "scene/main/screenshot_server.h"
+#include "scene/resources/font.h"
+#include "scene/theme/default_theme.h"
+#include "scene/theme/theme_db.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/text/text_server.h"
 
 static const char *SCREENSHOT_OVERLAY_DEFAULT_TEXT = "{project} {version}\n{engine}\n{cpu}\n{gpu}\n{ram}\n{year}-{month}-{day} {hour}:{minute}:{second}";
 
@@ -376,8 +382,52 @@ String ScreenshotOverlayServer::make_overlay_text() {
 	return String("\n").join(all_lines);
 }
 
+// The built-in font, then the one of the project. The text server asks the system for what both do not have.
+Ref<Font> ScreenshotOverlayServer::_get_font() {
+	const Ref<Font> project_font = ThemeDB::get_singleton() ? ThemeDB::get_singleton()->get_fallback_font() : Ref<Font>();
+	if (font.is_null()) {
+		font = make_built_in_font();
+		if (font.is_null()) {
+			return project_font;
+		}
+	}
+	TypedArray<Font> fallbacks;
+	if (project_font.is_valid()) {
+		fallbacks.push_back(project_font);
+	}
+	if (font->get_fallbacks() != fallbacks) {
+		font->set_fallbacks(fallbacks);
+	}
+	return font;
+}
+
+Error ScreenshotOverlayServer::draw_overlay(const Ref<Image> &p_image) {
+	return draw_overlay(p_image, OS::get_singleton()->get_unix_time());
+}
+
+Error ScreenshotOverlayServer::draw_overlay(const Ref<Image> &p_image, double p_unix_time) {
+	ERR_FAIL_COND_V_MSG(p_image.is_null() || p_image->is_empty(), ERR_INVALID_PARAMETER, "The screenshot overlay needs a picture. This one is null or empty.");
+	ERR_FAIL_COND_V_MSG(p_image->is_compressed(), ERR_UNAVAILABLE, "The screenshot overlay cannot be drawn on a compressed picture. Call Image.decompress() first.");
+	if (MIN(p_image->get_width(), p_image->get_height()) < ScreenshotOverlayBox::MIN_IMAGE_SIDE) {
+		WARN_PRINT(vformat("The picture is %d x %d pixels. The screenshot overlay needs at least %d x %d. The picture has no overlay.", p_image->get_width(), p_image->get_height(), ScreenshotOverlayBox::MIN_IMAGE_SIDE, ScreenshotOverlayBox::MIN_IMAGE_SIDE));
+		return ERR_UNAVAILABLE;
+	}
+	const TextServerManager *text_server_manager = TextServerManager::get_singleton();
+	const Ref<TextServer> text_server = text_server_manager ? text_server_manager->get_primary_interface() : Ref<TextServer>();
+	ERR_FAIL_COND_V_MSG(text_server.is_null() || !text_server->has_feature(TextServer::FEATURE_SIMPLE_LAYOUT), ERR_UNAVAILABLE, "The screenshot overlay needs a text server, and this engine was built without one. The picture has no overlay.");
+
+	const Values values = _collect_values(p_unix_time);
+	Vector<String> all_lines = fill_placeholders(text, values);
+	all_lines.append_array(make_game_lines(values));
+	if (!all_lines.is_empty()) {
+		ScreenshotOverlayBox::draw(p_image, all_lines, _get_font(), text_scale, layout == LAYOUT_LINE, corner);
+	}
+	return OK;
+}
+
 void ScreenshotOverlayServer::finish() {
 	lines.clear();
+	font.unref();
 	scene.unref();
 	scene_path = String();
 }
@@ -401,6 +451,7 @@ void ScreenshotOverlayServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("line_remove_all"), &ScreenshotOverlayServer::line_remove_all);
 	ClassDB::bind_method(D_METHOD("get_value", "name"), &ScreenshotOverlayServer::get_value);
 	ClassDB::bind_method(D_METHOD("make_overlay_text"), &ScreenshotOverlayServer::make_overlay_text);
+	ClassDB::bind_method(D_METHOD("draw_overlay", "image"), static_cast<Error (ScreenshotOverlayServer::*)(const Ref<Image> &)>(&ScreenshotOverlayServer::draw_overlay));
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "text", PROPERTY_HINT_MULTILINE_TEXT), "set_text", "get_text");

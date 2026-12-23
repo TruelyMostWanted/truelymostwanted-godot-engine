@@ -43,6 +43,9 @@ class ScreenshotServer : public Object {
 
 	static ScreenshotServer *singleton;
 
+	static String _fill_file_name(const String &p_pattern, const HashMap<String, String> &p_values);
+	static String _make_screenshot_path(double p_unix_time);
+
 protected:
 	static void _bind_methods();
 
@@ -55,6 +58,9 @@ public:
 	String take_screenshot(Viewport *p_viewport = nullptr);
 	String take_screen_screenshot(int p_screen);
 	String make_screenshot_path() const;
+
+	// Saves a picture that was taken at `p_unix_time`, with the lines of `ScreenshotOverlayServer` if they are switched on.
+	String save_taken_image(const Ref<Image> &p_image, double p_unix_time);
 
 	// The values of all placeholders of the file name, by name without braces. The second one reads them from one Unix time.
 	// `ScreenshotOverlayServer` uses the same ones.

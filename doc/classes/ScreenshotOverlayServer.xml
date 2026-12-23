@@ -1,25 +1,30 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="ScreenshotOverlayServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Collects info lines, such as version, graphics card and level, for saved pictures.
+		Writes info lines, such as version, graphics card and level, into a saved picture.
 	</brief_description>
 	<description>
-		Knows the values of the engine and the lines of your game, and gives them as text, for example for a bug form.
+		Switch it on with [member enabled] or in the project settings. From then on, every picture of [method ScreenshotServer.take_screenshot] and [method ScreenshotServer.take_screen_screenshot] has a dark box with white lines. The box is only in the picture, the player never sees it on the screen.
 		- Lines of the engine: [member text], with placeholders.
 		- Lines of the game: [method line_set], below the others, in the order in which they were added.
+		- Look: [member layout] is a box or one line from left to right, in one of four corners ([member corner]).
+		- Size: the letters are 16 pixels high if the shorter side of the picture has 720 pixels. They grow and shrink with it, but never below 8 pixels.
+		- Long text: a line that is too wide goes on in the next one. With one line from left to right, a new row starts between two values. The box covers at most two thirds of the height. What does not fit is left out, and the last line ends with dots.
+		- Font: the built-in font. Letters that it does not have come from the font of the project, then from the system. The web has no fonts of the system.
+		- Clean picture: [method ScreenshotServer.capture_viewport] and [method ScreenshotServer.save_screenshot] never add lines.
 		The project settings [code]display/screenshots/overlay/*[/code] are the start values. A script changes only the running game.
-		Call everything on the main thread, because a line can call a method of the game.
+		Call everything on the main thread, because a line can call a method of the game. [method draw_overlay] and [method make_overlay_text] also work without a window.
 		[codeblocks]
 		[gdscript]
 		func _ready():
+		    ScreenshotOverlayServer.enabled = true
 		    ScreenshotOverlayServer.line_set("Level", "Forest")
-		    print(ScreenshotOverlayServer.make_overlay_text())
 		[/gdscript]
 		[csharp]
 		public override void _Ready()
 		{
+		    ScreenshotOverlayServer.Enabled = true;
 		    ScreenshotOverlayServer.LineSet(name: "Level", value: "Forest");
-		    GD.Print(ScreenshotOverlayServer.MakeOverlayText());
 		}
 		[/csharp]
 		[/codeblocks]
@@ -27,6 +32,17 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="draw_overlay">
+			<return type="int" enum="Error" />
+			<param index="0" name="image" type="Image" />
+			<description>
+				Draws the lines on [param image] and changes it. It does not look at [member enabled], because you ask for it yourself. Calling it twice draws two boxes on top of each other. Returns [constant OK], also if there is no line to draw. Size and format of the image stay the same. If it has mipmaps, they are made again.
+				- [code]null[/code] or an empty image gives an error and returns [constant ERR_INVALID_PARAMETER].
+				- A compressed image gives an error and returns [constant ERR_UNAVAILABLE]. Call [method Image.decompress] first.
+				- An image with a side shorter than 96 pixels gives a warning and returns [constant ERR_UNAVAILABLE]. The image stays as it was.
+				- An engine that was built without a text server gives an error and returns [constant ERR_UNAVAILABLE].
+			</description>
+		</method>
 		<method name="get_value" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="name" type="String" />
@@ -77,13 +93,13 @@
 	</methods>
 	<members>
 		<member name="corner" type="int" setter="set_corner" getter="get_corner" enum="Corner" default="3">
-			The corner of the picture with the lines. An unknown number gives an error and changes nothing.
+			The corner of the picture with the box or the line. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
 			If [code]true[/code], [method ScreenshotServer.take_screenshot] and [method ScreenshotServer.take_screen_screenshot] draw the lines into the picture.
 		</member>
 		<member name="layout" type="int" setter="set_layout" getter="get_layout" enum="ScreenshotOverlayServer.Layout" default="0">
-			A box with one value per row, or one line from left to right. An unknown number gives an error and changes nothing.
+			A box with one value per row, or one line from left to right. A line that is too long for the picture goes on in the next row. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
 			A scene of your own that is drawn over the picture instead of box and line. [code]null[/code] brings the box back.
@@ -106,7 +122,7 @@
 			No placeholder gives the name of the player or the computer, the model of the device, or a folder. If the version of a system contains [code]@[/code] or [code]/[/code], only its name is shown.
 		</member>
 		<member name="text_scale" type="float" setter="set_text_scale" getter="get_text_scale" default="1.0">
-			Makes the letters larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Another number gives an error and changes nothing.
+			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Another number gives an error and changes nothing.
 		</member>
 	</members>
 	<constants>

@@ -34,10 +34,16 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/image.h"
+#include "core/math/random_pcg.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "scene/main/screenshot_overlay_box.h"
 #include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
+#include "scene/resources/font.h"
+#include "scene/theme/default_theme.h"
+#include "servers/text/text_server.h"
 #include "tests/test_tools.h"
 
 namespace TestScreenshotOverlayServer {
@@ -374,6 +380,282 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-17: A script switches the lines on and 
 	CHECK(bool(server->get("enabled")));
 	server->set("enabled", false);
 	CHECK_FALSE(server->is_enabled());
+}
+
+static Ref<Image> _make_picture(int p_width, int p_height, const Color &p_color) {
+	Ref<Image> image = Image::create_empty(p_width, p_height, false, Image::FORMAT_RGBA8);
+	image->fill(p_color);
+	return image;
+}
+
+static Ref<Image> _make_noise(int p_width, int p_height) {
+	Ref<Image> image = Image::create_empty(p_width, p_height, false, Image::FORMAT_RGBA8);
+	RandomPCG random(959);
+	uint8_t *pixels = image->ptrw();
+	for (int i = 0; i < p_width * p_height * 4; i++) {
+		pixels[i] = i % 4 == 3 ? 255 : random.rand() % 256;
+	}
+	return image;
+}
+
+// The part of an RGBA8 picture that is not the same any more.
+static Rect2i _get_changed_rect(const Ref<Image> &p_before, const Ref<Image> &p_after) {
+	const uint32_t *before = (const uint32_t *)p_before->ptr();
+	const uint32_t *after = (const uint32_t *)p_after->ptr();
+	const int width = p_before->get_width();
+	Point2i begin(width, p_before->get_height());
+	Point2i end;
+	for (int y = 0; y < p_before->get_height(); y++) {
+		for (int x = 0; x < width; x++) {
+			if (before[y * width + x] != after[y * width + x]) {
+				begin = begin.min(Point2i(x, y));
+				end = end.max(Point2i(x + 1, y + 1));
+			}
+		}
+	}
+	return end.x > begin.x ? Rect2i(begin, end - begin) : Rect2i();
+}
+
+static int _count_white_pixels(const Ref<Image> &p_image, const Rect2i &p_rect) {
+	int count = 0;
+	for (int y = p_rect.position.y; y < p_rect.get_end().y; y++) {
+		for (int x = p_rect.position.x; x < p_rect.get_end().x; x++) {
+			const Color color = p_image->get_pixel(x, y);
+			count += MIN(color.r, MIN(color.g, color.b)) > 0.9f;
+		}
+	}
+	return count;
+}
+
+static void _set_eight_lines(const OwnServer &p_server) {
+	p_server->set_text("Carrot Farm 1.4.2\nTruely 0.4.0, Godot 4.8-stable\nAMD Ryzen 7 7800X3D 8-Core Processor (16 threads)\nNVIDIA GeForce RTX 4070\n31.15 GiB memory\n2026-12-20 18:44:07");
+	p_server->line_set("Level", "Forest");
+	p_server->line_set("Seed", 48151623);
+}
+
+static Vector<String> _make_row_texts(const Vector<String> &p_lines, int p_font_size, bool p_one_line, const Size2 &p_max_size) {
+	Vector<String> texts;
+	const LocalVector<ScreenshotOverlayBox::Row> rows = ScreenshotOverlayBox::make_rows(p_lines, make_built_in_font(), p_font_size, p_one_line, p_max_size);
+	for (const ScreenshotOverlayBox::Row &row : rows) {
+		CHECK_MESSAGE(row.line->get_size().x <= p_max_size.x + 1.0f, row.text);
+		texts.push_back(row.text);
+	}
+	return texts;
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-9: The letters are readable on every background") {
+	OwnServer server;
+	_set_eight_lines(server);
+	for (const Ref<Image> &picture : { _make_picture(1280, 720, Color(1, 1, 1)), _make_picture(1280, 720, Color(0, 0, 0)), _make_noise(1280, 720) }) {
+		const Ref<Image> image = picture->duplicate();
+		REQUIRE(server->draw_overlay(image) == OK);
+
+		// The box is at the bottom left with a margin of 8 pixels. Its lowest rows have no letters.
+		const int y = 720 - 8 - 1;
+		float brightest = 0.0;
+		for (int x = 8; x < 100; x++) {
+			const Color color = image->get_pixel(x, y);
+			const Color before = picture->get_pixel(x, y);
+			CHECK(Math::abs(color.r - before.r * 0.25f) < 0.01f);
+			brightest = MAX(brightest, color.srgb_to_linear().get_luminance());
+		}
+		CHECK_MESSAGE(1.05f / (brightest + 0.05f) >= 7.0f, "The contrast of white letters.");
+		CHECK_MESSAGE(_count_white_pixels(image, Rect2i(16, 540, 300, 160)) > 100, "The letters are white.");
+	}
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-10: The letters follow the size of the picture") {
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(1280, 720), 1.0) == 16);
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(720, 1280), 1.0) == 16);
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(1920, 1080), 1.0) == 24);
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(3840, 2160), 1.0) == 48);
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(320, 180), 1.0) == 8);
+	CHECK(ScreenshotOverlayBox::get_font_size(Size2i(320, 180), 0.5) == 8);
+
+	OwnServer server;
+	_set_eight_lines(server);
+	for (const Size2i &size : { Size2i(320, 180), Size2i(180, 320), Size2i(1280, 720), Size2i(720, 1280), Size2i(3840, 2160), Size2i(96, 96), Size2i(4000, 96) }) {
+		const Ref<Image> before = _make_picture(size.x, size.y, Color(0.3, 0.5, 0.2));
+		const Ref<Image> image = before->duplicate();
+		CHECK(server->draw_overlay(image) == OK);
+		CHECK(image->get_size() == size);
+		const Rect2i rect = _get_changed_rect(before, image);
+		CHECK_MESSAGE(rect.has_area(), size);
+		CHECK_MESSAGE(rect.size.y <= size.y * 2 / 3, size);
+		CHECK_MESSAGE(_count_white_pixels(image, rect) > 10, size);
+	}
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-11: Four corners and the size of the letters") {
+	OwnServer server;
+	server->set_text("Farm\nForest");
+	const Ref<Image> before = _make_noise(640, 720);
+	Size2i size;
+	for (int i = 0; i < 4; i++) {
+		server->set_corner(Corner(i));
+		const Ref<Image> image = before->duplicate();
+		REQUIRE(server->draw_overlay(image) == OK);
+		const Rect2i rect = _get_changed_rect(before, image);
+		const int margin = 7; // 8 pixels for a shorter side of 720, here it is 640.
+		const bool is_right = i == CORNER_TOP_RIGHT || i == CORNER_BOTTOM_RIGHT;
+		const bool is_bottom = i == CORNER_BOTTOM_LEFT || i == CORNER_BOTTOM_RIGHT;
+		CHECK((is_right ? 640 - rect.get_end().x : rect.position.x) == margin);
+		CHECK((is_bottom ? 720 - rect.get_end().y : rect.position.y) == margin);
+		size = rect.size;
+	}
+	server->set_text_scale(2.0);
+	const Ref<Image> image = before->duplicate();
+	REQUIRE(server->draw_overlay(image) == OK);
+	const Rect2i rect = _get_changed_rect(before, image);
+	CHECK(rect.size.x > size.x * 3 / 2);
+	CHECK(rect.size.y > size.y * 3 / 2);
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-12: Long lines go on in the next row, too many end with dots") {
+	const Vector<String> eight_lines = { "Carrot Farm 1.4.2", "Truely 0.4.0, Godot 4.8-stable", "AMD Ryzen 7 7800X3D 8-Core Processor (16 threads)", "NVIDIA GeForce RTX 4070", "31.15 GiB memory", "2026-12-20 18:44:07", "Level: Forest", "Seed: 48151623" };
+	// The box of a picture of 320 x 180, without its margins.
+	CHECK_MESSAGE(_make_row_texts(eight_lines, 8, false, Size2(304, 112)) == eight_lines, "Eight lines fit into 320 x 180.");
+
+	const String quest = "Quest: Bring twelve carrots, three pumpkins and one bag of wheat to the trader";
+	const Vector<String> wrapped = _make_row_texts({ quest, "Seed: 7" }, 16, false, Size2(200, 400));
+	REQUIRE(wrapped.size() > 3);
+	CHECK(wrapped[wrapped.size() - 1] == "Seed: 7");
+	CHECK_MESSAGE(String(" ").join(wrapped) == quest + " Seed: 7", "No word is lost.");
+	const String long_word = String("m").repeat(100);
+	CHECK_MESSAGE(String("").join(_make_row_texts({ long_word }, 16, false, Size2(200, 4000))) == long_word, "A word without a space is broken, too.");
+	CHECK(_make_row_texts({ "Note: a\nb", "", "c" }, 16, false, Size2(200, 400)) == Vector<String>({ "Note: a", "b", "", "c" }));
+
+	Vector<String> many_lines;
+	for (int i = 0; i < 100; i++) {
+		many_lines.push_back("Chest " + itos(i));
+	}
+	const Vector<String> cut = _make_row_texts(many_lines, 16, false, Size2(200, 100));
+	REQUIRE(cut.size() >= 3);
+	CHECK(cut.size() <= 5);
+	CHECK(cut[0] == "Chest 0");
+	CHECK(cut[cut.size() - 1] == "Chest " + itos(cut.size() - 1) + " ...");
+	const Vector<String> cut_word = _make_row_texts({ long_word }, 16, false, Size2(200, 60));
+	CHECK_MESSAGE(cut_word[cut_word.size() - 1].ends_with("m ..."), "The dots fit into the row.");
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-14 and REQ-21: A script draws on any picture, without a window") {
+	OwnServer server;
+	_set_eight_lines(server);
+	CHECK_FALSE(server->is_enabled());
+	const Ref<Image> before = _make_noise(640, 360);
+	const Ref<Image> image = before->duplicate();
+	CHECK(Error(int(server->call("draw_overlay", image))) == OK);
+	CHECK(_get_changed_rect(before, image).has_area());
+
+	const Ref<Image> second = image->duplicate();
+	CHECK(server->draw_overlay(second) == OK);
+	CHECK_MESSAGE(_get_changed_rect(image, second).has_area(), "Two calls draw two boxes.");
+
+	server->line_remove_all();
+	server->set_text("");
+	const Ref<Image> clean = before->duplicate();
+	CHECK_MESSAGE(server->draw_overlay(clean) == OK, "No line is no error.");
+	CHECK_FALSE(_get_changed_rect(before, clean).has_area());
+
+	const Ref<Image> transparent = _make_picture(320, 180, Color(0, 0, 0, 0));
+	server->set_text("Farm");
+	CHECK(server->draw_overlay(transparent) == OK);
+	CHECK(Math::is_equal_approx(transparent->get_pixel(4, 180 - 4 - 1).a, 191.0f / 255.0f));
+	CHECK(transparent->get_pixel(300, 10).a == 0.0f);
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of other languages") {
+	OwnServer server;
+	const Ref<Image> before = _make_picture(640, 360, Color(0, 0, 0));
+	server->set_text("Grunberg");
+	const Ref<Image> plain = before->duplicate();
+	REQUIRE(server->draw_overlay(plain) == OK);
+	server->set_text(String::utf8("Grünberg"));
+	const Ref<Image> umlaut = before->duplicate();
+	REQUIRE(server->draw_overlay(umlaut) == OK);
+	CHECK(_get_changed_rect(plain, umlaut).has_area());
+
+	// Which of these letters are there depends on the fonts of this computer.
+	ErrorDetector detector;
+	server->set_text(String::utf8("緑の丘 😀 🥕 مزرعة الجزر"));
+	CHECK(server->draw_overlay(before->duplicate()) == OK);
+	CHECK_FALSE(detector.has_error);
+
+	if (TS->has_feature(TextServer::FEATURE_BIDI_LAYOUT)) {
+		const LocalVector<ScreenshotOverlayBox::Row> rows = ScreenshotOverlayBox::make_rows({ String::utf8("مزرعة Carrots Carrots Carrots Carrots") }, make_built_in_font(), 16, false, Size2(100, 400));
+		REQUIRE(rows.size() > 1);
+		CHECK_MESSAGE(rows[rows.size() - 1].line->get_inferred_direction() == TextServer::DIRECTION_RTL, "Every row has the direction of its line.");
+	}
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-19: Size, format, mipmaps and HDR colors stay") {
+	OwnServer server;
+	server->set_text("Farm");
+	for (const Image::Format format : { Image::FORMAT_L8, Image::FORMAT_RGB8, Image::FORMAT_RGBA8, Image::FORMAT_RGB565, Image::FORMAT_RGBAH, Image::FORMAT_RGBAF }) {
+		Ref<Image> image = Image::create_empty(320, 180, false, format);
+		image->fill(Color(1, 1, 1));
+		CHECK_MESSAGE(server->draw_overlay(image) == OK, Image::get_format_name(format));
+		CHECK_MESSAGE(image->get_format() == format, Image::get_format_name(format));
+		CHECK(image->get_size() == Size2i(320, 180));
+		CHECK_MESSAGE(image->get_pixel(4, 180 - 4 - 1).r < 0.3f, Image::get_format_name(format));
+	}
+
+	Ref<Image> bright = Image::create_empty(320, 180, false, Image::FORMAT_RGBAF);
+	bright->fill(Color(4, 4, 4));
+	REQUIRE(server->draw_overlay(bright) == OK);
+	CHECK_MESSAGE(bright->get_pixel(300, 10).r == 4.0f, "Only the pixels below the box lose what is brighter than white.");
+
+	Ref<Image> image = _make_picture(256, 256, Color(1, 1, 1));
+	image->generate_mipmaps();
+	const int mipmap_count = image->get_mipmap_count();
+	REQUIRE(server->draw_overlay(image) == OK);
+	CHECK(image->get_mipmap_count() == mipmap_count);
+	CHECK_MESSAGE(image->get_image_from_mipmap(1)->get_pixel(3, 128 - 4).r < 0.9f, "The mipmaps show the box, too.");
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-20: Wrong pictures give an error and stay as they were") {
+	OwnServer server;
+	server->set_text("Farm");
+	const Ref<Image> before = _make_noise(95, 300);
+	const Ref<Image> small = before->duplicate();
+	ERR_PRINT_OFF;
+	CHECK(server->draw_overlay(Ref<Image>()) == ERR_INVALID_PARAMETER);
+	CHECK(server->draw_overlay(memnew(Image)) == ERR_INVALID_PARAMETER);
+	CHECK(server->draw_overlay(Image::create_empty(128, 128, false, Image::FORMAT_DXT1)) == ERR_UNAVAILABLE);
+	CHECK(server->draw_overlay(small) == ERR_UNAVAILABLE);
+	ERR_PRINT_ON;
+	CHECK_FALSE(_get_changed_rect(before, small).has_area());
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-24: One line from left to right") {
+	const Vector<String> values = { "Carrot Farm 1.4.2", "", "NVIDIA GeForce RTX 4070", "2026-12-20 18:44:07", "Level: Forest" };
+	CHECK(_make_row_texts(values, 16, true, Size2(1248, 464)) == Vector<String>({ "Carrot Farm 1.4.2 | NVIDIA GeForce RTX 4070 | 2026-12-20 18:44:07 | Level: Forest" }));
+
+	const Vector<String> rows = _make_row_texts(values, 16, true, Size2(360, 464));
+	CHECK(rows.size() > 1);
+	CHECK_MESSAGE(String(" | ").join(rows) == "Carrot Farm 1.4.2 | NVIDIA GeForce RTX 4070 | 2026-12-20 18:44:07 | Level: Forest", "A new row starts between two values.");
+	CHECK_MESSAGE(_make_row_texts({ "One two three four five six" }, 16, true, Size2(100, 464)).size() > 1, "A value that is too long alone goes on in the next row.");
+
+	Vector<String> many_values;
+	for (int i = 0; i < 1000; i++) {
+		many_values.push_back("Chest " + itos(i));
+	}
+	const Vector<String> cut = _make_row_texts(many_values, 16, true, Size2(300, 100));
+	CHECK(cut.size() <= 5);
+	CHECK(cut[cut.size() - 1].ends_with(" ..."));
+
+	OwnServer server;
+	_set_eight_lines(server);
+	const Ref<Image> before = _make_noise(1280, 720);
+	const Ref<Image> box = before->duplicate();
+	const Ref<Image> line = before->duplicate();
+	REQUIRE(server->draw_overlay(box) == OK);
+	server->set_layout(ScreenshotOverlayServer::LAYOUT_LINE);
+	REQUIRE(server->draw_overlay(line) == OK);
+	const Rect2i box_rect = _get_changed_rect(before, box);
+	const Rect2i line_rect = _get_changed_rect(before, line);
+	CHECK(line_rect.size.x > box_rect.size.x);
+	CHECK(line_rect.size.y < box_rect.size.y);
 }
 
 } // namespace TestScreenshotOverlayServer

@@ -1547,6 +1547,18 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	default_style = make_flat_stylebox(Color(1, 0.365, 0.365), 4, 4, 4, 4, 0, false, 2);
 }
 
+Ref<Font> make_built_in_font() {
+	Ref<FontFile> font;
+#ifdef BROTLI_ENABLED
+	font.instantiate();
+	font->set_data_ptr(_font_OpenSans_SemiBold, _font_OpenSans_SemiBold_size);
+	font->set_subpixel_positioning(TextServer::SUBPIXEL_POSITIONING_AUTO);
+	font->set_hinting(TextServer::HINTING_LIGHT);
+	font->set_antialiasing(TextServer::FONT_ANTIALIASING_GRAY);
+#endif
+	return font;
+}
+
 void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPositioning p_font_subpixel, TextServer::Hinting p_font_hinting, TextServer::FontAntialiasing p_font_antialiasing, bool p_font_msdf, bool p_font_generate_mipmaps) {
 	Ref<Theme> t;
 	t.instantiate();
