@@ -182,6 +182,7 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 
 	String exec = OS::get_singleton()->get_executable_path();
 	int instance_count = RunInstancesDialog::get_singleton()->get_instance_count();
+	const String resource_path = ProjectSettings::get_singleton()->get_resource_path();
 
 	// Check every game before the first one starts.
 	for (int i = 0; i < instance_count; i++) {
