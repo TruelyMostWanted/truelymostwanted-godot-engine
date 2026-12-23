@@ -31,7 +31,6 @@
 #include "tile_map_path_graph_editor.h"
 
 #include "../tile_map_layer.h"
-#include "tile_map_path_graph_style.h"
 
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
@@ -42,6 +41,7 @@
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/2d/path_graph_style.h"
 #include "scene/gui/button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/font.h"

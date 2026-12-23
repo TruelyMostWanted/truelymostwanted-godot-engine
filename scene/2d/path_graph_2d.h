@@ -80,7 +80,12 @@ class PathGraph2D : public Node2D {
 	bool _find_cheapest_path(const LocalVector<PlaceLink> &p_from_links, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const;
 	int32_t _find_nearest_reachable_point(const Transform2D &p_transform, const LocalVector<PlaceLink> &p_from_links, const Vector2 &p_global_position) const;
 
+#ifdef DEBUG_ENABLED
+	void _debug_draw();
+#endif
+
 protected:
+	void _notification(int p_what);
 	static void _bind_methods();
 
 public:
