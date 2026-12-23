@@ -288,6 +288,15 @@ Error SceneDebugger::_msg_suspend_changed(const Array &p_args) {
 	return OK;
 }
 
+Error SceneDebugger::_msg_application_pause_changed(const Array &p_args) {
+	ERR_FAIL_COND_V(p_args.is_empty(), ERR_INVALID_DATA);
+	const bool paused = p_args[0];
+	const int what = paused ? MainLoop::NOTIFICATION_APPLICATION_PAUSED : MainLoop::NOTIFICATION_APPLICATION_RESUMED;
+	// Messages also arrive while the game stands at a breakpoint. Deferred, its signal handlers only run after that.
+	callable_mp((Object *)SceneTree::get_singleton(), &Object::notification).call_deferred(what, false);
+	return OK;
+}
+
 Error SceneDebugger::_msg_next_frame(const Array &p_args) {
 	_next_frame();
 	return OK;
@@ -721,6 +730,7 @@ void SceneDebugger::_init_message_handlers() {
 #endif // DISABLE_DEPRECATED
 	message_handlers["clear_selection"] = _msg_clear_selection;
 	message_handlers["suspend_changed"] = _msg_suspend_changed;
+	message_handlers["application_pause_changed"] = _msg_application_pause_changed;
 	message_handlers["next_frame"] = _msg_next_frame;
 	message_handlers["speed_changed"] = _msg_speed_changed;
 	message_handlers["debug_mute_audio"] = _msg_debug_mute_audio;

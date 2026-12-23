@@ -238,6 +238,10 @@ struct PtrToArg<PackedColorArray> : Internal::PtrToArgDirect<PackedColorArray> {
 template <>
 struct PtrToArg<PackedVector4Array> : Internal::PtrToArgDirect<PackedVector4Array> {};
 template <>
+struct PtrToArg<TimeSpan> : Internal::PtrToArgDirect<TimeSpan> {};
+template <>
+struct PtrToArg<DateTime> : Internal::PtrToArgDirect<DateTime> {};
+template <>
 struct PtrToArg<Variant> : Internal::PtrToArgByReference<Variant> {};
 
 template <typename T>

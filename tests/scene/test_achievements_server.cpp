@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_achievements_server)
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/main/achievements_server.h"
+#include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/window.h"
@@ -463,6 +464,118 @@ TEST_CASE("[AchievementsServer] start() and the auto saves need analytics/achiev
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_ON_UNLOCK);
 
 	ProjectSettings::get_singleton()->set_setting(AchievementsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
+static void add_kills(int p_amount) {
+	StatisticsServer::get_singleton()->add_value("kills", p_amount);
+}
+
+// Unlocks "first_blood" inside the signal and "killer" in a deferred call of it.
+static void unlock_on_leaving() {
+	add_kills(1);
+	callable_mp_static(&add_kills).call_deferred(100);
+}
+
+// The ids in the file, "no file" without one.
+static String get_saved_unlocks(const String &p_path) {
+	Ref<ConfigFile> file;
+	file.instantiate();
+	if (!FileAccess::exists(p_path) || file->load(p_path) != OK) {
+		return "no file";
+	}
+	Vector<String> ids = file->get_section_keys("achievements");
+	ids.sort();
+	return String(", ").join(ids);
+}
+
+TEST_CASE("[SceneTree][AchievementsServer] Saves after the signals of ApplicationServer") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	ApplicationServer *application = ApplicationServer::get_singleton();
+	SceneTree *tree = SceneTree::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_background.cfg");
+	DirAccess::remove_absolute(path);
+	server->set_save_path(path);
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, true);
+	// Not On Unlock: that mode would save before the signal is over.
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_INTERVAL);
+	server->start();
+	tree->get_root()->set_mode(Window::MODE_WINDOWED);
+	application->start();
+	const Callable on_leaving = callable_mp_static(&unlock_on_leaving);
+
+	SUBCASE("An unlock in the signal and in its deferred call") {
+		application->connect("background_entered", on_leaving);
+		tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(get_saved_unlocks(path) == "first_blood, killer");
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	SUBCASE("A report without a signal") {
+		add_kills(1);
+		tree->notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_ENTERED);
+		tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK_FALSE(application->is_application_in_background());
+		CHECK(get_saved_unlocks(path) == "first_blood");
+	}
+
+	SUBCASE("Without an unlock there is no file") {
+		tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(get_saved_unlocks(path) == "no file");
+	}
+
+	SUBCASE("Never stays never") {
+		settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_NEVER);
+		application->connect("background_entered", on_leaving);
+		tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+		CHECK(server->is_dirty());
+		CHECK(get_saved_unlocks(path) == "no file");
+		application->disconnect("background_entered", on_leaving);
+	}
+
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	application->start();
+	server->finish();
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_ON_UNLOCK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, false);
+	server->set_save_path(String());
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
+TEST_CASE("[SceneTree][AchievementsServer] Paused and focus lost after quit() still save") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	SceneTree *tree = SceneTree::get_singleton();
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_after_quit.cfg");
+	DirAccess::remove_absolute(path);
+	server->set_save_path(path);
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, true);
+	// Not On Unlock: that mode would save before the notification.
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_INTERVAL);
+	server->start();
+	tree->quit();
+
+	add_kills(1); // Unlocks "first_blood".
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_PAUSED);
+	CHECK(get_saved_unlocks(path) == "first_blood");
+	add_kills(100); // Unlocks "killer".
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
+	CHECK(get_saved_unlocks(path) == "first_blood, killer");
+
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+	tree->notification(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+	server->finish();
+	settings->set_setting(AchievementsServer::SETTING_AUTO_SAVE, AchievementsServer::AUTO_SAVE_ON_UNLOCK);
+	settings->set_setting(AchievementsServer::SETTING_ENABLED, false);
 	server->set_save_path(String());
 	DirAccess::remove_absolute(path);
 	clear_servers();

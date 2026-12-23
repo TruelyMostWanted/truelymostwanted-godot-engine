@@ -6,6 +6,10 @@ on:
         description: The build matrix as JSON, selected by the plan job of runner.yml.
         required: true
         type: string
+      test-filter:
+        description: Only these unit tests (`--test-case`), empty for the complete suite.
+        default: ""
+        type: string
 
 # Global Settings
 env:
@@ -21,7 +25,7 @@ jobs:
     # Windows 10 with latest image
     runs-on: windows-latest
     name: ${{ matrix.name }}
-    timeout-minutes: 120
+    timeout-minutes: 180 # Truely (#895): 99 min without a cache on 2026-12-18.
     strategy:
       fail-fast: false
       # Truely: the jobs come from .github/matrix/windows.yml (plan job of runner.yml, #805).
@@ -77,6 +81,7 @@ jobs:
           fi
 
       - name: Compilation
+        id: compile
         uses: ./.github/actions/godot-build
         with:
           scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} d3d12=${{ steps.d3d12-sdk.outputs.D3D12_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }} angle=${{ steps.angle-sdk.outputs.ANGLE_ENABLED }}
@@ -89,20 +94,41 @@ jobs:
           cache-name: ${{ matrix.cache-name }}
         continue-on-error: true
 
+      # Truely (#895): glue and assemblies for the .NET editor to download.
+      - name: Setup .NET SDK
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.build-mono }}
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Generate C# glue and build .NET assemblies
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.build-mono }}
+        shell: bash
+        run: |
+          ${{ matrix.bin }} --headless --generate-mono-glue ./modules/mono/glue
+          python ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=windows
+
       - name: Prepare artifact
-        if: matrix.compiler == 'msvc'
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.compiler == 'msvc' }}
         run: |
           Remove-Item bin/build_deps -Recurse -Force -ErrorAction SilentlyContinue
           Remove-Item bin/* -Include *.exp,*.lib,*.pdb -Force
 
       - name: Upload artifact
-        if: matrix.compiler == 'msvc'
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.compiler == 'msvc' }}
         uses: ./.github/actions/upload-artifact
         with:
           name: ${{ matrix.cache-name }}
 
       - name: Unit tests
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && !inputs.test-filter }}
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
           ${{ matrix.bin }} --test --force-colors
+
+      - name: Unit tests of the feature
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && inputs.test-filter }}
+        env:
+          TEST_FILTER: ${{ inputs.test-filter }}
+        run: python truely/ci_feature_tests.py ${{ matrix.bin }} ${{ matrix.tests-optional && '--allow-none' || '' }}

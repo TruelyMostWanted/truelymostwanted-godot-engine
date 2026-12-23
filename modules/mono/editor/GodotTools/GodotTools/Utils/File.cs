@@ -20,7 +20,7 @@ namespace GodotTools.Utils
             return System.IO.File.Exists(path.GlobalizePath());
         }
 
-        public static DateTime GetLastWriteTime(string path)
+        public static System.DateTime GetLastWriteTime(string path)
         {
             return System.IO.File.GetLastWriteTime(path.GlobalizePath());
         }

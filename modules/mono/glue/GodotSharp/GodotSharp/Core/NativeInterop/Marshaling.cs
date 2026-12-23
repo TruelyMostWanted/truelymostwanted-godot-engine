@@ -118,6 +118,12 @@ namespace Godot.NativeInterop
                     if (type == typeof(Signal))
                         return Variant.Type.Signal;
 
+                    if (type == typeof(TimeSpan))
+                        return Variant.Type.TimeSpan;
+
+                    if (type == typeof(DateTime))
+                        return Variant.Type.DateTime;
+
                     if (type.IsEnum)
                         return Variant.Type.Int;
 
