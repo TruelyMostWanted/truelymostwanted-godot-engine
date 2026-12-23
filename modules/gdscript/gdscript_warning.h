@@ -88,6 +88,7 @@ public:
 		CONFUSABLE_LOCAL_USAGE, // The identifier will be shadowed below in the block.
 		CONFUSABLE_CAPTURE_REASSIGNMENT, // Reassigning lambda capture does not modify the outer local variable.
 		CONFUSABLE_TEMPORARY_MODIFICATION, // Modifying a temporary value in a complex assignment chain or calling a non-`const` method.
+		CHANGED_VALUE_COPY, // Calling a method that changes a `TimeSpan` on a copy, so the property or element keeps its value.
 		INFERENCE_ON_VARIANT, // The declaration uses type inference but the value is typed as Variant.
 		NATIVE_METHOD_OVERRIDE, // The script method overrides a native one, this may not work as intended.
 		GET_NODE_DEFAULT_WITHOUT_ONREADY, // A class variable uses `get_node()` (or the `$` notation) as its default value, but does not use the @onready annotation.
@@ -148,6 +149,7 @@ public:
 		WARN, // CONFUSABLE_LOCAL_USAGE
 		WARN, // CONFUSABLE_CAPTURE_REASSIGNMENT
 		WARN, // CONFUSABLE_TEMPORARY_MODIFICATION
+		WARN, // CHANGED_VALUE_COPY
 		ERROR, // INFERENCE_ON_VARIANT // Most likely done by accident, usually inference is trying for a particular type.
 		ERROR, // NATIVE_METHOD_OVERRIDE // May not work as expected.
 		ERROR, // GET_NODE_DEFAULT_WITHOUT_ONREADY // May not work as expected.

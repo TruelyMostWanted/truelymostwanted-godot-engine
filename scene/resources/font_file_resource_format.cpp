@@ -222,10 +222,7 @@ Error ResourceFormatSaverFontFile::save(const Ref<Resource> &p_resource, const S
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot open font file for writing: %s.", p_path));
 
 	file->store_buffer(data.ptr(), data.size());
-	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-	return OK;
+	return file->get_write_error(ERR_CANT_CREATE);
 }
 
 void ResourceFormatSaverFontFile::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {

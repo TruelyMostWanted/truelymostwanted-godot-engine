@@ -53,6 +53,8 @@ class FileAccessWindows : public FileAccess {
 
 public:
 	static bool is_path_invalid(const String &p_path);
+	// Error of a failed open or replace: the cause if the system error names it, else `p_before`.
+	static Error get_open_failure(unsigned long p_system_error, Error p_before);
 
 	virtual String fix_path(const String &p_path) const override;
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override; ///< open a file

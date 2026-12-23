@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SceneNotificationServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Gives each notification of your own its own number and sends it to the nodes you choose.
+	</brief_description>
+	<description>
+		A notification is only a number that a node gets in [method Object._notification]. [SceneNotificationServer] gives every name, such as [code]village/night[/code], its own number, so your project and its addons never use the same number for two things. The number is the same in every script and also works with [method Node.propagate_notification] and [method SceneTree.notify_group]. These calls do not spread and do not emit [signal notification_sent].
+		Send a notification if many nodes should react to the same moment, such as nightfall. The nodes do not sign up:
+		- Only nodes whose script has [method Object._notification] and nodes whose class comes from a C++ extension are told. Other nodes cannot react and do not count.
+		- Parents are told before their children. Every node gets the notifications in the order in which you sent them, also while one is still being spread over several frames.
+		- The nodes are chosen at the call. A node that is freed or leaves the scene tree before its turn is skipped, also if it comes back, for example with [method Node.reparent]. A node that comes later does not get the notification, so let it ask for the state in [method Node._ready].
+		- In [method Object._notification] you may add, remove and free nodes, and send again. A notification that you send there runs at once.
+		- In a paused game, notifications arrive as usual and spreading goes on. Use [method Node.can_process] if a node should wait.
+		- In the editor, the scene tree of a [code]@tool[/code] script is the whole editor. Send to the subtree of the edited scene there.
+		Every method can be called from any thread. Nodes are always told on the main thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		# village_notifications.gd
+		class_name VillageNotifications
+
+		static var NIGHT := SceneNotificationServer.register_notification(&amp;"village/night")
+
+		# lamp.gd
+		extends PointLight2D
+
+		func _notification(what: int) -&gt; void:
+			if what == VillageNotifications.NIGHT:
+				enabled = true
+
+		# sky.gd
+		func sunset() -&gt; void:
+			SceneNotificationServer.send_to_all(VillageNotifications.NIGHT)
+		[/gdscript]
+		[csharp]
+		// VillageNotifications.cs
+		using Godot;
+
+		public static class VillageNotifications
+		{
+		    public static readonly int Night = SceneNotificationServer.RegisterNotification(name: "village/night");
+		}
+
+		// Lamp.cs
+		using Godot;
+
+		public partial class Lamp : PointLight2D
+		{
+		    public override void _Notification(int what)
+		    {
+		        if (what == VillageNotifications.Night)
+		            Enabled = true;
+		    }
+		}
+
+		// Sky.cs
+		public void Sunset()
+		{
+		    SceneNotificationServer.SendToAll(notification: VillageNotifications.Night);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_notification_name" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="notification" type="int" />
+			<description>
+				Returns the name of a number, for a log, a save file or a network message. Returns an empty name, without an error, for a number that [method register_notification] did not give out, also for Godot's own numbers.
+			</description>
+		</method>
+		<method name="has_notification" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if [method register_notification] was called with [param name].
+			</description>
+		</method>
+		<method name="register_notification">
+			<return type="int" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the number of [param name]. A new name gets the next free number, a known one the same number as before, so every script may call this method. In an addon, put its name in front, such as [code]weather/rain[/code]. A name cannot be taken back.
+				The number is valid until the game ends and can be another one in the next run. Save and send the name instead.
+				An empty name gives an error and [code]-1[/code].
+			</description>
+		</method>
+		<method name="send_to_all">
+			<return type="int" />
+			<param index="0" name="notification" type="int" />
+			<param index="1" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				Tells every node in the scene tree. Returns how many nodes were chosen.
+				With [param nodes_per_frame] at [code]0[/code], all are told before the call returns. With a larger value, the first ones are told at once and the next ones in each following frame. If another notification is still being spread, this one waits until that is done.
+				From another thread, the call returns [code]0[/code] at once. The nodes are chosen and told on the main thread at the end of the frame.
+				A number that does not come from [method register_notification], or a negative [param nodes_per_frame], gives an error and [code]0[/code]. Nothing is sent. The same happens if [constant MAX_SEND_DEPTH] is reached or the game runs without a [SceneTree]. After [constant MAX_SEND_DEPTH] was reached, every call returns [code]0[/code] without a further error, until the outermost call has returned. No node to tell gives [code]0[/code], without an error.
+			</description>
+		</method>
+		<method name="send_to_group">
+			<return type="int" />
+			<param index="0" name="group" type="StringName" />
+			<param index="1" name="notification" type="int" />
+			<param index="2" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				As [method send_to_all], but only the nodes in [param group], in the order of the scene tree. Their children are only told if they are in the group too.
+				An empty [param group] gives an error and [code]0[/code]. A group without nodes gives [code]0[/code], without an error.
+			</description>
+		</method>
+		<method name="send_to_subtree">
+			<return type="int" />
+			<param index="0" name="root" type="Node" />
+			<param index="1" name="notification" type="int" />
+			<param index="2" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				As [method send_to_all], but only [param root] and everything below it.
+				[code]null[/code] or a node outside the scene tree gives an error and [code]0[/code]. From another thread, nothing is sent if [param root] was freed before the end of the frame.
+			</description>
+		</method>
+		<method name="send_to_type">
+			<return type="int" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="notification" type="int" />
+			<param index="2" name="nodes_per_frame" type="int" default="0" />
+			<description>
+				As [method send_to_all], but only nodes of [param type] and of everything that extends it. [param type] is an engine class, a [code]class_name[/code], a C# class with [code][GlobalClass][/code] or the path of a script, as in [method Node.find_children].
+				An empty or unknown [param type] gives an error and [code]0[/code].
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="notification_sent">
+			<param index="0" name="notification" type="int" />
+			<param index="1" name="node_count" type="int" />
+			<description>
+				Emitted after the last node was told, for each call that chose nodes or found none. [param node_count] is the number of nodes that got the notification. It is smaller than the number that the call returned if nodes were freed or left the scene tree meanwhile. A call that gave an error or was refused because of [constant MAX_SEND_DEPTH] does not emit it.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="FIRST_NOTIFICATION" value="1000000000">
+			The first number that is given out. Godot's own numbers end at 10000. Do not write numbers from here on by hand.
+		</constant>
+		<constant name="MAX_SEND_DEPTH" value="64">
+			So many notifications can run inside each other, when nodes send again in [method Object._notification]. The next one is an error. From then on nothing more is sent until the outermost one has returned, so nodes that answer each other without end cannot stop the game.
+		</constant>
+	</constants>
+</class>

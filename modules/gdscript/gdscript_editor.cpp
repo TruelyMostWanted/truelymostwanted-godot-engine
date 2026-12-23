@@ -55,6 +55,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/main/node.h"
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -3290,6 +3291,17 @@ static void _list_call_arguments(GDScriptParser::CompletionContext &p_context, c
 						EditorLanguage::CompletionOption option = _calculate_string_insertion(existing_argument, "/root/" + name, Variant::NODE_PATH);
 						option.kind = EditorLanguage::CompletionKind::NODE_PATH;
 						r_result.insert(option.display, option);
+					}
+				}
+
+				if (p_argidx == 0 && ClassDB::is_parent_class(class_name, SNAME("Node")) && (method == SNAME("has_node_tag") || method == SNAME("set_node_tag"))) {
+					// Get the node tag names. A variable which has only a type has no object to ask for them.
+					for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+						const String name = GLOBAL_GET(vformat("layer_names/node_tags/layer_%d", i + 1));
+						if (!name.is_empty()) {
+							EditorLanguage::CompletionOption option = _calculate_string_insertion(existing_argument, name, Variant::STRING_NAME);
+							r_result.insert(option.display, option);
+						}
 					}
 				}
 
