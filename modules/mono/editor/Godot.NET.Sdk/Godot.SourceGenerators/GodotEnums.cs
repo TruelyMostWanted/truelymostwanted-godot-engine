@@ -46,7 +46,8 @@ namespace Godot.SourceGenerators
         PackedColorArray = 37,
         PackedVector4Array = 38,
         TimeSpan = 39,
-        Max = 40
+        DateTime = 40,
+        Max = 41
     }
 
     internal enum PropertyHint
@@ -91,7 +92,8 @@ namespace Godot.SourceGenerators
         LayersAvoidance = 37,
         DictionaryType = 38,
         ToolButton = 39,
-        Max = 40
+        LayersNodeTags = 46,
+        Max = 47
     }
 
     [Flags]

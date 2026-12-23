@@ -208,7 +208,7 @@ static Ref<DataResult> _check_arguments(const Ref<SQLiteDatabase> &p_db, const S
 		return _fail(ERR_INVALID_PARAMETER, vformat("\"%s\" is no table name: it is empty, holds a \".\" or starts with \"sqlite_\".", p_table));
 	}
 	if (p_write && (p_db->get_open_mode() == SQLiteDatabase::OPEN_MODE_READ_ONLY || sqlite3_db_readonly(p_db->get_handle(), "main") == 1)) {
-		return _fail(ERR_FILE_CANT_WRITE, "The database is read-only.");
+		return _fail(pick_specific_error(ERR_READ_ONLY, ERR_FILE_CANT_WRITE), "The database is read-only.");
 	}
 	return Ref<DataResult>();
 }

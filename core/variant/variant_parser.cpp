@@ -800,6 +800,25 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 				}
 			}
 			r_value = TimeSpan(units[0], units[1], units[2], units[3], args[4]);
+		} else if (id == "DateTime") {
+			get_token(p_stream, r_token, r_line, r_err_str);
+			if (r_token.type != TK_PARENTHESIS_OPEN) {
+				r_err_str = "Expected '('";
+				return ERR_PARSE_ERROR;
+			}
+
+			get_token(p_stream, r_token, r_line, r_err_str);
+			DateTime date;
+			if (r_token.type == TK_STRING) {
+				// A wrong text prints an error and gives no date, the rest of the file still loads.
+				date = DateTime::from_text(r_token.value);
+				get_token(p_stream, r_token, r_line, r_err_str);
+			}
+			if (r_token.type != TK_PARENTHESIS_CLOSE) {
+				r_err_str = "Expected one string or nothing as argument for DateTime()";
+				return ERR_PARSE_ERROR;
+			}
+			r_value = date;
 		} else if (id == "Transform2D" || id == "Matrix32") { //compatibility
 			Vector<real_t> args;
 			RETURN_IF_ERROR(_parse_construct<real_t>(p_stream, args, r_line, r_err_str));
@@ -1057,7 +1076,7 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 				Error err = p_res_parser->ext_func(p_res_parser->userdata, p_stream, res, r_line, r_err_str);
 				if (err) {
 					// If the file is missing, the error can be ignored.
-					if (err != ERR_FILE_NOT_FOUND && err != ERR_CANT_OPEN && err != ERR_FILE_CANT_OPEN) {
+					if (err != ERR_FILE_NOT_FOUND && err != ERR_CANT_OPEN && err != ERR_FILE_CANT_OPEN && !(is_specific_errors_enabled() && (err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE))) {
 						return err;
 					}
 				}
@@ -2373,6 +2392,11 @@ Error VariantWriter::write(const Variant &p_variant, StoreStringFunc p_store_str
 			// One division, so 2.4 ms are written as 2.4 and not as 2.4000000000000004.
 			const double milliseconds = double(span.get_milliseconds() * 1000 + span.get_microseconds()) / 1000.0;
 			p_store_string_func(p_store_string_ud, "TimeSpan(" + itos(span.get_days()) + ", " + itos(span.get_hours()) + ", " + itos(span.get_minutes()) + ", " + itos(span.get_seconds()) + ", " + rtos_fix(milliseconds, p_compat) + ")");
+		} break;
+		case Variant::DATE_TIME: {
+			// In UTC, so the file means the same moment in every time zone.
+			const DateTime date = p_variant;
+			p_store_string_func(p_store_string_ud, date.is_empty() ? String("DateTime()") : "DateTime(\"" + date.to_text(DateTime::UTC) + "\")");
 		} break;
 
 		default: {

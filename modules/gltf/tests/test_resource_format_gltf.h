@@ -40,19 +40,31 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/node_3d.h"
 #include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/material.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For jpg, webp.
+
 namespace TestResourceFormatGLTF {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 // A Node3D "Ship" with one MeshInstance3D "Hull" (BoxMesh), packed.
-static Ref<PackedScene> make_ship_scene() {
+static Ref<PackedScene> make_ship_scene(const Ref<Material> &p_material = Ref<Material>()) {
 	Node3D *ship = memnew(Node3D);
 	ship->set_name("Ship");
 
 	Ref<BoxMesh> box;
 	box.instantiate();
+	box->set_material(p_material);
 	MeshInstance3D *hull = memnew(MeshInstance3D);
 	hull->set_name("Hull");
 	hull->set_mesh(box);
@@ -180,6 +192,85 @@ TEST_CASE("[SceneTree][ResourceFormatGLTF] Saver rejects other resources and ext
 	saver->get_recognized_extensions(ship, &extensions);
 	CHECK(extensions.find("glb") != nullptr);
 	CHECK(extensions.find("gltf") != nullptr);
+}
+
+TEST_CASE("[SceneTree][ResourceFormatGLTF] A texture that cannot be written names the cause") {
+	const String folder = TestUtils::get_temp_path("resource_format_gltf_texture");
+	const String path = folder.path_join("ship.gltf");
+	const Ref<ImageTexture> texture = ImageTexture::create_from_image(Image::create_empty(4, 4, false, Image::FORMAT_RGBA8));
+	texture->set_name("paint"); // The name of the file in `textures`.
+	Ref<StandardMaterial3D> material;
+	material.instantiate();
+	material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, texture);
+	const Ref<PackedScene> ship = make_ship_scene(material);
+
+	struct Format {
+		const char *image;
+		const char *fallback;
+		const char *file;
+	};
+	const Format formats[] = {
+		{ "PNG", "None", "paint.png" },
+#ifdef MODULE_JPG_ENABLED
+		{ "JPEG", "None", "paint.jpg" },
+#endif
+#ifdef MODULE_WEBP_ENABLED
+		{ "Lossless WebP", "None", "paint.webp" },
+		{ "Lossy WebP", "None", "paint.webp" },
+		{ "Lossless WebP", "PNG", "paint_fallback.png" },
+#endif
+	};
+	for (const Format &format : formats) {
+		INFO(format.image, ", fallback ", format.fallback);
+		// One document for all exports: an old error must not stay.
+		Ref<GLTFDocument> document;
+		document.instantiate();
+		document->set_image_format(format.image);
+		document->set_fallback_image_format(format.fallback);
+		const auto write = [&]() {
+			Ref<GLTFState> state;
+			state.instantiate();
+			Node *root = ship->instantiate();
+			ERR_PRINT_OFF;
+			Error err = document->append_from_scene(root, state);
+			if (err == OK) {
+				err = document->write_to_filesystem(state, path);
+			}
+			ERR_PRINT_ON;
+			memdelete(root);
+			return err;
+		};
+		const String blocked = folder.path_join("textures").path_join(format.file);
+		REQUIRE(DirAccess::make_dir_recursive_absolute(blocked) == OK);
+		{
+			SpecificErrors specific_errors(true);
+			CHECK(write() == ERR_FILE_IS_DIRECTORY);
+			CHECK_MESSAGE(FileAccess::exists(path), "The rest of the export is written.");
+		}
+		{
+			SpecificErrors specific_errors(false);
+			CHECK(write() == OK);
+		}
+		REQUIRE(DirAccess::remove_absolute(blocked) == OK);
+		{
+			SpecificErrors specific_errors(true);
+			CHECK(write() == OK);
+			CHECK(FileAccess::exists(blocked));
+		}
+		DirAccess::remove_absolute(blocked);
+	}
+
+	// The same through the saver, which writes PNG files.
+	const String blocked = folder.path_join("textures/paint.png");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(blocked) == OK);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		ERR_PRINT_OFF;
+		const Error err = ResourceSaver::save(ship, path);
+		ERR_PRINT_ON;
+		CHECK(err == (enabled ? ERR_FILE_IS_DIRECTORY : OK));
+	}
+	DirAccess::remove_absolute(blocked);
 }
 
 TEST_CASE("[ResourceFormatGLTF] Project settings") {

@@ -99,6 +99,13 @@ public:
 		bool main_pack = false;
 	};
 
+	// What an export left of a file whose original is not in the pack.
+	enum ConvertedType {
+		CONVERTED_NONE,
+		CONVERTED_IMPORT, // An imported resource, `<file>.import` is there.
+		CONVERTED_REMAP, // A script, scene or resource, `<file>.remap` is there.
+	};
+
 private:
 	struct PackedDir {
 		PackedDir *parent = nullptr;
@@ -144,8 +151,9 @@ private:
 
 	void _free_packed_dirs(PackedDir *p_dir);
 	void _get_file_paths(PackedDir *p_dir, const String &p_parent_dir, HashSet<String> &r_paths) const;
+	String _find_other_spelling(const PackedDir *p_dir, const String &p_dir_path, const Vector<String> &p_names, int p_index, bool p_folder, bool p_same_dir) const;
 
-	_FORCE_INLINE_ PathMD5 _get_simplified_path(const String &p_path) {
+	_FORCE_INLINE_ PathMD5 _get_simplified_path(const String &p_path) const {
 		String simplified_path = p_path;
 		if (simplified_path.begins_with("uid://")) {
 			simplified_path = ResourceUID::uid_to_path(simplified_path);
@@ -173,6 +181,11 @@ public:
 	Error remove_pack(const String &p_path, PackChanges *r_changes = nullptr);
 	void mark_main_pack(const String &p_path);
 	const Vector<PackInfo> &get_packs() const { return packs; }
+	bool has_main_pack() const;
+	// The `res://` path that differs from `p_path` only in upper and lower case, or an empty string.
+	// A converted file counts under the name of its original.
+	String find_other_spelling(const String &p_path, bool p_folder) const;
+	ConvertedType get_converted_type(const String &p_path) const;
 	// The pack that provides `p_path` (as given to `add_pack()`), or an empty string.
 	String get_pack_of(const String &p_path);
 

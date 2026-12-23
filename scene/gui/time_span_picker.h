@@ -63,6 +63,9 @@ class TimeSpanPicker : public VBoxContainer {
 
 	struct ThemeCache {
 		int buttons_height = 0;
+		int unit_font_size = 0;
+		Ref<StyleBox> sign_pressed;
+		Color sign_pressed_font_color;
 	} theme_cache;
 
 	HBoxContainer *fields_box = nullptr;
@@ -75,6 +78,7 @@ class TimeSpanPicker : public VBoxContainer {
 	TimeSpan value;
 	TimeSpan min_value;
 	TimeSpan max_value = TimeSpan(999, 23, 59, 59, 999);
+	bool sign_dimmed = false; // The minus is on and cannot be switched off.
 	bool minus = false; // The sign of the numbers in the fields. At zero it waits for the next number.
 	bool editable = true;
 	bool changing_visibility = false; // A field that is hidden while the player types reports its number.
@@ -93,6 +97,7 @@ class TimeSpanPicker : public VBoxContainer {
 
 	void _update_minus();
 	void _update_sign();
+	void _update_sign_look();
 	void _update_sign_place();
 	void _update_fields();
 	void _update_max_numbers();
