@@ -31,12 +31,13 @@
 #pragma once
 
 #include "scene/gui/button.h"
+#include "scene/scene_string_names.h"
 
 // A Button that mutes one audio bus and shows if it is muted (#953): pressed = muted.
 class AudioBusMuteButton : public Button {
 	GDCLASS(AudioBusMuteButton, Button);
 
-	StringName bus_name = "Master";
+	StringName bus_name = SceneStringName(Master);
 	bool store = true;
 	bool icon_muted = false; // The state that `icon` shows.
 

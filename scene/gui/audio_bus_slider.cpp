@@ -67,28 +67,8 @@ bool AudioBusSliderImpl::_use_store(const StringName &p_bus_name, bool p_store, 
 	return p_mute ? server->is_storing_mute() : server->is_storing_volume();
 }
 
-bool AudioBusSliderImpl::_is_mute_waiting(const StringName &p_bus_name, int p_bus) {
-	const AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
-	if (server->get_apply_mode() == SettingsServer::APPLY_MODE_IMMEDIATE) {
-		return false;
-	}
-	const bool chosen = server->is_bus_mute(p_bus_name);
-	const Ref<AudioBusSettings> applied = server->get_applied_settings();
-	if (applied.is_valid()) {
-		const Array buses = applied->get_buses();
-		for (int i = 0; i < buses.size(); i++) {
-			const Ref<AudioBusSetting> bus = buses[i];
-			if (bus.is_valid() && StringName(bus->get_bus_name()) == p_bus_name) {
-				return bus->is_mute() != chosen;
-			}
-		}
-	}
-	// A bus without an applied record: added after the settings were read.
-	return AudioServer::get_singleton()->is_bus_mute(p_bus) != chosen;
-}
-
 bool AudioBusSliderImpl::read_bus_mute(const StringName &p_bus_name, int p_bus, bool p_store) {
-	if (_use_store(p_bus_name, p_store, true) && _is_mute_waiting(p_bus_name, p_bus)) {
+	if (_use_store(p_bus_name, p_store, true) && AudioBusSettingsServer::get_singleton()->is_bus_mute_waiting(p_bus_name)) {
 		return AudioBusSettingsServer::get_singleton()->is_bus_mute(p_bus_name);
 	}
 	return AudioServer::get_singleton()->is_bus_mute(p_bus);
@@ -97,7 +77,7 @@ bool AudioBusSliderImpl::read_bus_mute(const StringName &p_bus_name, int p_bus, 
 void AudioBusSliderImpl::write_bus_mute(const StringName &p_bus_name, int p_bus, bool p_mute, bool p_store) {
 	if (_use_store(p_bus_name, p_store, true)) {
 		AudioBusSettingsServer::get_singleton()->set_bus_mute(p_bus_name, p_mute);
-		if (_is_mute_waiting(p_bus_name, p_bus)) {
+		if (AudioBusSettingsServer::get_singleton()->is_bus_mute_waiting(p_bus_name)) {
 			return;
 		}
 	}

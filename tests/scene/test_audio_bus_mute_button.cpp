@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_audio_bus_mute_button)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/object/class_db.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/audio_bus_mute_button.h"
@@ -303,6 +304,40 @@ TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-7: a click works when a sc
 	free_from_tree(button);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-7: a waiting volume does not hide a mute from a script") {
+	TestSetup setup;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	setup.server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+	audio_server->add_bus(); // After the settings were read: a bus without an applied record.
+	audio_server->set_bus_name(2, "Effects");
+	AudioBusMuteButton *button = add_button("Effects");
+	AudioBusHSlider *slider = memnew(AudioBusHSlider);
+	slider->set_bus_name("Effects");
+	SceneTree::get_singleton()->get_root()->add_child(slider);
+	slider->set_value(50.0);
+	CHECK(setup.server->is_dirty()); // The volume waits for apply().
+	next_frame();
+	CHECK_FALSE(button->is_pressed());
+
+	audio_server->set_bus_mute(2, true);
+	next_frame();
+	CHECK(button->is_pressed());
+	button->press();
+	CHECK_FALSE(audio_server->is_bus_mute(2));
+	CHECK_FALSE(button->is_pressed());
+
+	button->press(); // This mute waits.
+	next_frame();
+	CHECK(button->is_pressed());
+	CHECK_FALSE(audio_server->is_bus_mute(2));
+	setup.server->revert();
+	next_frame();
+	CHECK_FALSE(button->is_pressed());
+
+	free_from_tree(slider);
+	free_from_tree(button);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-8: a missing bus warns, a click gives an error and mutes nothing") {
 	TestSetup setup;
 	AudioServer *audio_server = AudioServer::get_singleton();
@@ -340,6 +375,16 @@ TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-8: a missing bus warns, a 
 	warnings = button->get_configuration_warnings();
 	REQUIRE(warnings.size() == 1);
 	CHECK(warnings[0] == "No audio bus is set, so the button does nothing.");
+	{
+		ErrorCollector errors;
+		ERR_PRINT_OFF;
+		button->press();
+		ERR_PRINT_ON;
+		REQUIRE(errors.messages.size() == 1);
+		CHECK(errors.messages[0] == "There is no audio bus \"\", so the button \"Mute\" does nothing.");
+	}
+	CHECK_FALSE(button->is_pressed());
+	CHECK_FALSE(audio_server->is_bus_mute(0));
 	SIGNAL_UNWATCH(button, "toggled");
 	free_from_tree(button);
 }
@@ -349,18 +394,34 @@ TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-9: a scene saves no state 
 	AudioBusMuteButton *button = memnew(AudioBusMuteButton);
 	List<PropertyInfo> properties;
 	button->get_property_list(&properties);
+	int found = 0;
 	for (const PropertyInfo &property : properties) {
 		if (property.name == "button_pressed" || property.name == "icon") {
+			found++;
 			CHECK(property.usage == PROPERTY_USAGE_NONE);
 		} else if (property.name == "bus_name" || property.name == "store") {
+			found++;
 			CHECK((property.usage & PROPERTY_USAGE_DEFAULT) == PROPERTY_USAGE_DEFAULT);
 		}
 	}
+	CHECK(found == 4);
 	button->set_bus_name("Music");
 	button->set_pressed(true); // As a scene file written by hand could do.
 	CHECK_FALSE(AudioServer::get_singleton()->is_bus_mute(1));
 	memdelete(button);
 }
+
+#ifdef DEBUG_ENABLED
+// Release builds keep no argument names.
+TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] The setters name their argument as the class page does") {
+	for (const StringName &method : { StringName("set_bus_name"), StringName("set_store") }) {
+		MethodInfo info;
+		REQUIRE(ClassDB::get_method_info("AudioBusMuteButton", method, &info));
+		REQUIRE(info.arguments.size() == 1);
+		CHECK(info.arguments[0].name == "value");
+	}
+}
+#endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
 // An export template has no editor hint to set.
