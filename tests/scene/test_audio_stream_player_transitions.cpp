@@ -1509,6 +1509,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 	String path;
 	// Decided in #952: for a broken file the errors of the loader stay, because they name the broken line. Ours follows once.
 	bool loader_has_errors = false;
+	bool saved = false; // Only then there is a file to delete. Looking for the unknown uid would print an error of its own.
 
 	SUBCASE("Missing") {
 		path = "res://audio_stream_player_transitions/missing.tres";
@@ -1518,6 +1519,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 	}
 	SUBCASE("Another resource") {
 		path = save_list(crossfade(3.0f), "wrong");
+		saved = true;
 	}
 	SUBCASE("Broken") {
 		path = TestUtils::get_temp_path("audio_stream_player_transitions_broken.tres");
@@ -1525,6 +1527,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 		REQUIRE(file.is_valid());
 		file->store_string("[gd_resource type=\"AudioStreamTransitions\" format=3]\n\n[resource\n");
 		loader_has_errors = true;
+		saved = true;
 	}
 
 	{
@@ -1565,7 +1568,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 		memdelete(player);
 		memdelete(other);
 	}
-	if (FileAccess::exists(path)) {
+	if (saved) {
 		DirAccess::remove_absolute(path);
 	}
 }
