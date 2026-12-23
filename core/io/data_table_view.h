@@ -378,6 +378,12 @@ public:
 	// Every change of the columns, also a step of the undo history: `p_columns` are all columns in their new order. Cells stay
 	// with the id of their column. A value that does not fit the type is absent; it is back when the old type is.
 	Error set_changed_columns(const LocalVector<ChangedColumn> &p_columns);
+	// The columns of the file; empty until a column is changed.
+	const LocalVector<ChangedColumn> &get_source_columns() const { return source_columns; }
+	// The change of each cell for the undo history: null as in the file, `[]` erased, `[value]` another value.
+	Array get_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids) const;
+	// Sets them, all or none (ERR_INVALID_DATA: a value does not fit its column).
+	Error set_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids, const Array &p_changes);
 	// The id of a new column. Never given twice: the cells of a column that was undone keep theirs.
 	int32_t make_column_id();
 	// Between these two calls the view shows its pages, but takes no edit, sort or filter. `r_order`: the row ids to write.

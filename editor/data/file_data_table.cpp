@@ -1879,6 +1879,9 @@ PackedStringArray FileDataTable::get_cell_path(int p_row, int p_column) const {
 }
 
 bool FileDataTable::is_cell_read_only(int p_row, int p_column) const {
+	if (view.is_valid() && table->get_column_type(p_column) == Variant::PACKED_BYTE_ARRAY) {
+		return true; // Bytes of a Parquet file: the cell shows their size (#2230).
+	}
 	return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && DataTableRecords::is_tree_node(table->get_cell(p_row, p_column)));
 }
 
