@@ -65,6 +65,13 @@ class RangeSlider : public Interval {
 	bool pointer_inside = false;
 	int finger = -1; // The finger that drags, if touch does not arrive as mouse events.
 
+	bool focus_on_upper = false; // The handle that the keys move.
+	StringName held_action; // The direction held on a gamepad, which sends no echo events.
+	double held_delay = 0.0;
+	bool held_up = false;
+
+	RID accessibility_handles[2]; // The lower and the upper handle.
+
 	struct ThemeCache {
 		Ref<StyleBox> slider;
 		Ref<StyleBox> grabber_area;
@@ -111,7 +118,20 @@ class RangeSlider : public Interval {
 	void _drag_both(double p_along);
 	void _end_drag();
 	double _get_arrow_target(double p_value, bool p_up) const;
-	void _move_handle(bool p_upper, bool p_up);
+	void _set_handle(bool p_upper, double p_value, bool p_play_sound = true);
+	void _move_handle(bool p_upper, bool p_up, bool p_play_sound = true);
+	void _shift_both(double p_lower, double p_upper, double p_shift);
+	void _move_both(bool p_up);
+	void _set_focused_handle(bool p_upper);
+	void _switch_focused_handle(bool p_upper);
+	bool _handle_action(const Ref<InputEvent> &p_event);
+	void _repeat_held_action();
+
+	void _update_accessibility();
+	void _accessibility_action_focus(const Variant &p_data, bool p_upper);
+	void _accessibility_action_move(const Variant &p_data, bool p_upper, bool p_up);
+	void _accessibility_action_set_value(const Variant &p_data, bool p_upper);
+
 	void _draw_ticks();
 	void _draw_slider();
 
@@ -123,6 +143,7 @@ protected:
 
 public:
 	virtual Size2 get_minimum_size() const override;
+	virtual RID get_focused_accessibility_element() const override;
 
 	void set_custom_arrow_step(double p_step);
 	double get_custom_arrow_step() const;

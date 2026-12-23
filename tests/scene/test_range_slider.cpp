@@ -35,11 +35,13 @@ TEST_FORCE_LINK(test_range_slider)
 #include "core/input/input.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/string/translation_server.h"
 #include "scene/gui/range_slider.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/theme.h"
+#include "servers/display/accessibility_server_dummy.h"
 #include "tests/display_server_mock.h"
 
 namespace TestRangeSlider {
@@ -409,6 +411,382 @@ static void check_theme(const StringName &p_own_type, const StringName &p_slider
 TEST_CASE("[SceneTree][RangeSlider] REQ-25: Without own styling, the theme of the normal slider counts") {
 	check_theme<HRangeSlider>("HRangeSlider", "HSlider");
 	check_theme<VRangeSlider>("VRangeSlider", "VSlider");
+}
+
+static void key(Key p_key) {
+	SEND_GUI_KEY_EVENT(p_key);
+	SEND_GUI_KEY_UP_EVENT(p_key);
+}
+
+static void pad_button(JoyButton p_button, bool p_pressed) {
+	Ref<InputEventJoypadButton> event;
+	event.instantiate();
+	event->set_button_index(p_button);
+	event->set_pressed(p_pressed);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void pad_stick(JoyAxis p_axis, float p_value) {
+	Ref<InputEventJoypadMotion> event;
+	event.instantiate();
+	event->set_axis(p_axis);
+	event->set_axis_value(p_value);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+// The next control after the slider, below it.
+static Control *add_neighbor() {
+	Control *neighbor = memnew(Control);
+	neighbor->set_focus_mode(Control::FOCUS_ALL);
+	neighbor->set_position(Point2(0, 100));
+	neighbor->set_size(Size2(200, 20));
+	SceneTree::get_singleton()->get_root()->add_child(neighbor);
+	return neighbor;
+}
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-17: The keyboard moves each handle and the whole span") {
+	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	slider->set_values(20.0, 80.0);
+	slider->grab_focus();
+
+	SUBCASE("Arrows, Home and End move the handle with the focus") {
+		key(Key::RIGHT);
+		check_values(slider, 21.0, 80.0);
+		key(Key::END);
+		check_values(slider, 80.0, 80.0);
+		key(Key::HOME);
+		check_values(slider, 0.0, 80.0);
+		key(Key::TAB);
+		key(Key::LEFT);
+		check_values(slider, 0.0, 79.0);
+		key(Key::END);
+		check_values(slider, 0.0, 100.0);
+		key(Key::HOME);
+		check_values(slider, 0.0, 0.0);
+		CHECK_EQ(slider->take_log(), "");
+	}
+	SUBCASE("Shift and an arrow moves both, the span keeps its length") {
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		check_values(slider, 21.0, 81.0);
+		slider->set_custom_arrow_step(15.0);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		check_values(slider, 36.0, 96.0);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		check_values(slider, 40.0, 100.0);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		check_values(slider, 40.0, 100.0);
+	}
+	SUBCASE("Enter and Space switch the handle") {
+		key(Key::ENTER);
+		key(Key::RIGHT);
+		check_values(slider, 20.0, 81.0);
+		key(Key::SPACE);
+		key(Key::RIGHT);
+		check_values(slider, 21.0, 81.0);
+	}
+	SUBCASE("A pressed handle gets the focus") {
+		drag(slider->at(80.0), slider->at(70.0));
+		key(Key::LEFT);
+		check_values(slider, 20.0, 69.0);
+		wheel(slider->at(20.0), MouseButton::WHEEL_UP);
+		key(Key::RIGHT);
+		check_values(slider, 22.0, 69.0);
+		slider->set_values(50.0, 50.0);
+		drag(slider->at(50.0), slider->at(60.0));
+		key(Key::RIGHT);
+		check_values(slider, 50.0, 61.0);
+	}
+	SUBCASE("From right to left, a handle goes where the arrow points") {
+		slider->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+		key(Key::LEFT);
+		check_values(slider, 21.0, 80.0);
+	}
+	SUBCASE("Locked") {
+		slider->set_editable(false);
+		key(Key::RIGHT);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		key(Key::END);
+		check_values(slider, 20.0, 80.0);
+	}
+	memdelete(slider);
+}
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-17: A standing slider takes the arrows up and down") {
+	TestSlider<VRangeSlider> *slider = memnew(TestSlider<VRangeSlider>);
+	slider->set_values(20.0, 80.0);
+	slider->grab_focus();
+	key(Key::UP);
+	check_values(slider, 21.0, 80.0);
+	key(Key::DOWN | KeyModifierMask::SHIFT);
+	check_values(slider, 20.0, 79.0);
+	key(Key::RIGHT);
+	check_values(slider, 20.0, 79.0);
+	memdelete(slider);
+}
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-17: Tab stops at both handles and never gets stuck") {
+	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	slider->set_values(20.0, 80.0);
+	slider->grab_focus();
+
+	SUBCASE("On to the next control, and back") {
+		Control *neighbor = add_neighbor();
+		key(Key::TAB);
+		CHECK(slider->has_focus());
+		key(Key::TAB);
+		CHECK(neighbor->has_focus());
+
+		key(Key::TAB | KeyModifierMask::SHIFT);
+		CHECK(slider->has_focus());
+		key(Key::RIGHT);
+		check_values(slider, 20.0, 81.0);
+		key(Key::TAB | KeyModifierMask::SHIFT);
+		CHECK(slider->has_focus());
+		key(Key::RIGHT);
+		check_values(slider, 21.0, 81.0);
+		key(Key::TAB | KeyModifierMask::SHIFT);
+		CHECK(neighbor->has_focus());
+
+		// Tab always comes to the lower handle, whichever was used last.
+		slider->grab_focus();
+		key(Key::TAB);
+		key(Key::TAB);
+		CHECK(neighbor->has_focus());
+		key(Key::TAB);
+		key(Key::RIGHT);
+		check_values(slider, 22.0, 81.0);
+
+		key(Key::DOWN);
+		CHECK(neighbor->has_focus());
+		memdelete(neighbor);
+	}
+	SUBCASE("Without another control, it starts again") {
+		key(Key::TAB);
+		key(Key::TAB);
+		key(Key::RIGHT);
+		check_values(slider, 21.0, 80.0);
+	}
+	memdelete(slider);
+}
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both handles") {
+	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	slider->set_values(20.0, 80.0);
+	slider->grab_focus();
+
+	SUBCASE("D-pad and A") {
+		pad_button(JoyButton::DPAD_RIGHT, true);
+		pad_button(JoyButton::DPAD_RIGHT, false);
+		check_values(slider, 21.0, 80.0);
+		pad_button(JoyButton::A, true);
+		pad_button(JoyButton::A, false);
+		pad_button(JoyButton::DPAD_LEFT, true);
+		pad_button(JoyButton::DPAD_LEFT, false);
+		check_values(slider, 21.0, 79.0);
+	}
+	SUBCASE("A held stick counts once, and leaves across the slider") {
+		Control *neighbor = add_neighbor();
+		pad_stick(JoyAxis::LEFT_X, 0.9);
+		pad_stick(JoyAxis::LEFT_X, 1.0);
+		pad_stick(JoyAxis::LEFT_X, 0.0);
+		check_values(slider, 21.0, 80.0);
+		pad_stick(JoyAxis::LEFT_Y, 1.0);
+		pad_stick(JoyAxis::LEFT_Y, 0.0);
+		CHECK(neighbor->has_focus());
+		check_values(slider, 21.0, 80.0);
+		memdelete(neighbor);
+	}
+	SUBCASE("A held direction repeats") {
+		pad_button(JoyButton::DPAD_RIGHT, true);
+		SceneTree::get_singleton()->process(0.4);
+		check_values(slider, 21.0, 80.0);
+		SceneTree::get_singleton()->process(0.2);
+		check_values(slider, 22.0, 80.0);
+		SceneTree::get_singleton()->process(0.06);
+		check_values(slider, 23.0, 80.0);
+		pad_button(JoyButton::DPAD_RIGHT, false);
+		SceneTree::get_singleton()->process(1.0);
+		check_values(slider, 23.0, 80.0);
+	}
+	memdelete(slider);
+}
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-19: At most 100 key presses cross any range") {
+	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	slider->grab_focus();
+
+	SUBCASE("Presses") {
+		for (const bool uneven : { false, true }) {
+			for (const double maximum : { 7.0, 100.0, 12345.0, 1e9 }) {
+				CAPTURE(uneven);
+				CAPTURE(maximum);
+				slider->set_exp_edit(uneven);
+				slider->set_max_value(maximum);
+				slider->set_values(0.0, maximum);
+				int presses = 0;
+				while (slider->get_lower_value() < maximum && presses <= 100) {
+					key(Key::RIGHT);
+					presses++;
+				}
+				CHECK_LE(presses, 100);
+				CHECK_EQ(slider->get_lower_value(), maximum);
+			}
+		}
+	}
+	SUBCASE("As far as set") {
+		slider->set_max_value(100000.0);
+		slider->set_values(0.0, 100000.0);
+		key(Key::RIGHT);
+		check_values(slider, 1000.0, 100000.0);
+		slider->set_custom_arrow_step(100.0);
+		key(Key::RIGHT);
+		check_values(slider, 1100.0, 100000.0);
+	}
+	memdelete(slider);
+}
+
+// Writes down what a screen reader would get. Takes the place of the server while it exists.
+class ScreenReader : public AccessibilityServerDummy {
+	AccessibilityServer *server_before = nullptr;
+	uint64_t last_id = 0;
+
+public:
+	struct Element {
+		RID id;
+		String name;
+		double value = 0.0;
+		double minimum = 0.0;
+		double maximum = 0.0;
+		bool read_only = false;
+		HashMap<int, Callable> actions;
+	};
+	LocalVector<Element> handles;
+
+	virtual RID create_element(DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role) override {
+		return RID::from_uint64(++last_id);
+	}
+	virtual RID create_sub_element(const RID &p_parent_rid, AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos = -1) override {
+		CHECK_EQ(p_role, AccessibilityServerEnums::AccessibilityRole::ROLE_SLIDER);
+		Element element;
+		element.id = RID::from_uint64(++last_id);
+		handles.push_back(element);
+		return element.id;
+	}
+	virtual void update_set_name(const RID &p_id, const String &p_name) override {
+		if (Element *element = find(p_id)) {
+			element->name = p_name;
+		}
+	}
+	virtual void update_set_num_value(const RID &p_id, double p_position) override {
+		if (Element *element = find(p_id)) {
+			element->value = p_position;
+		}
+	}
+	virtual void update_set_num_range(const RID &p_id, double p_min, double p_max) override {
+		if (Element *element = find(p_id)) {
+			element->minimum = p_min;
+			element->maximum = p_max;
+		}
+	}
+	virtual void update_set_flag(const RID &p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value) override {
+		Element *element = find(p_id);
+		if (element && p_flag == AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY) {
+			element->read_only = p_value;
+		}
+	}
+	virtual void update_add_action(const RID &p_id, AccessibilityServerEnums::AccessibilityAction p_action, const Callable &p_callable) override {
+		if (Element *element = find(p_id)) {
+			element->actions[int(p_action)] = p_callable;
+		}
+	}
+
+	Element *find(const RID &p_id) {
+		for (Element &element : handles) {
+			if (element.id == p_id) {
+				return &element;
+			}
+		}
+		return nullptr;
+	}
+	void act(int p_handle, AccessibilityServerEnums::AccessibilityAction p_action, const Variant &p_data = Variant()) {
+		const Callable *action = handles[p_handle].actions.getptr(int(p_action));
+		REQUIRE(action);
+		action->call(p_data);
+	}
+	void check(int p_handle, const String &p_name, double p_value, double p_minimum, double p_maximum) const {
+		const Element &element = handles[p_handle];
+		CHECK_EQ(element.name, p_name);
+		CHECK_EQ(element.value, p_value);
+		CHECK_EQ(element.minimum, p_minimum);
+		CHECK_EQ(element.maximum, p_maximum);
+	}
+
+	static ScreenReader *start() {
+		AccessibilityServer *before = singleton;
+		ScreenReader *reader = memnew(ScreenReader);
+		reader->server_before = before;
+		return reader;
+	}
+	void stop() {
+		AccessibilityServer *before = server_before;
+		memdelete(this);
+		singleton = before;
+	}
+};
+
+TEST_CASE("[SceneTree][RangeSlider] REQ-26: A screen reader reads and changes each handle") {
+	ScreenReader *reader = ScreenReader::start();
+	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	slider->set_min_distance(10.0);
+	slider->set_values(20.0, 80.0);
+	slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
+	REQUIRE_EQ(reader->handles.size(), 2u);
+
+	SUBCASE("Name, value and limits") {
+		reader->check(0, "Lower value", 20.0, 0.0, 70.0);
+		reader->check(1, "Upper value", 80.0, 30.0, 100.0);
+	}
+	SUBCASE("The names are translated by the game") {
+		Ref<Translation> translation;
+		translation.instantiate();
+		translation->set_locale(TranslationServer::get_singleton()->get_locale());
+		translation->add_message("Lower value", "Von");
+		TranslationServer::get_singleton()->get_or_add_domain("test_range_slider")->add_translation(translation);
+		slider->set_translation_domain("test_range_slider");
+		slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
+		CHECK_EQ(reader->handles[0].name, "Von");
+		TranslationServer::get_singleton()->remove_domain("test_range_slider");
+	}
+	SUBCASE("Changes") {
+		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT);
+		reader->act(1, AccessibilityServerEnums::AccessibilityAction::ACTION_DECREMENT);
+		check_values(slider, 21.0, 79.0);
+		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 40.0);
+		reader->act(1, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 500.0);
+		check_values(slider, 40.0, 100.0);
+		slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
+		CHECK_EQ(reader->handles.size(), 2u);
+		reader->check(0, "Lower value", 40.0, 0.0, 90.0);
+	}
+	SUBCASE("The focus goes to a handle") {
+		reader->act(1, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS);
+		CHECK(slider->has_focus());
+		CHECK_EQ(slider->get_focused_accessibility_element(), reader->handles[1].id);
+		key(Key::ENTER);
+		CHECK_EQ(slider->get_focused_accessibility_element(), reader->handles[0].id);
+	}
+	SUBCASE("Locked") {
+		slider->set_editable(false);
+		slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
+		CHECK(reader->handles[0].read_only);
+		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT);
+		reader->act(1, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 50.0);
+		check_values(slider, 20.0, 80.0);
+	}
+	memdelete(slider);
+	reader->stop();
 }
 
 TEST_CASE("[SceneTree][RangeSlider] Wrong input") {

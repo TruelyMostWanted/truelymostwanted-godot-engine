@@ -32,11 +32,17 @@
 
 #include "core/config/engine.h"
 #include "core/input/input.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/accessibility_server.h"
 
 // While the handles overlap, this many pixels decide which one is taken.
 static constexpr double DECIDE_DISTANCE = 4.0;
+
+// A held direction of a gamepad repeats as fast as in `Slider`, in seconds.
+static constexpr double HELD_DELAY = 0.5;
+static constexpr double HELD_REPEAT_DELAY = 0.05;
 
 static Size2 _fit_icon_size(const Size2 &p_size, int p_max_size) {
 	const double largest = MAX(p_size.width, p_size.height);
@@ -169,6 +175,9 @@ void RangeSlider::_press(const Point2 &p_position) {
 	drag.upper_before = get_upper_value();
 	drag.part = part;
 	drag.active = true;
+	if (part == PART_LOWER || part == PART_UPPER) {
+		_set_focused_handle(part == PART_UPPER);
+	}
 	queue_redraw();
 
 	play_theme_sound(theme_cache.drag_started_sound);
@@ -194,6 +203,7 @@ void RangeSlider::_drag_to(const Point2 &p_position) {
 		const bool upper_at_end = get_upper_value() >= get_max_value();
 		const bool upper = lower_at_end == upper_at_end ? motion > 0.0 : lower_at_end;
 		drag.part = upper ? PART_UPPER : PART_LOWER;
+		_set_focused_handle(upper);
 		queue_redraw();
 	}
 
@@ -211,21 +221,26 @@ void RangeSlider::_drag_to(const Point2 &p_position) {
 	}
 }
 
-// The distance of the values stays, not the one on the screen. The two differ on the uneven scale.
 void RangeSlider::_drag_both(double p_along) {
 	const double ratio_before = _get_ratio(drag.pointer_before);
 	const double ratio = _get_ratio(p_along);
+	const double shift = is_exp_edit() ? ratio_to_value(ratio) - ratio_to_value(ratio_before) : (ratio - ratio_before) * (get_max_value() - get_min_value());
+	_shift_both(drag.lower_before, drag.upper_before, shift);
+}
+
+// The distance of the values stays, not the one on the screen. The two differ on the uneven scale.
+void RangeSlider::_shift_both(double p_lower, double p_upper, double p_shift) {
 	const double step_size = get_step();
-	double down = drag.lower_before - get_min_value();
-	double up = get_max_value() - drag.upper_before;
-	double shift = is_exp_edit() ? ratio_to_value(ratio) - ratio_to_value(ratio_before) : (ratio - ratio_before) * (get_max_value() - get_min_value());
+	double down = p_lower - get_min_value();
+	double up = get_max_value() - p_upper;
+	double shift = p_shift;
 	if (step_size > 0.0) {
 		shift = Math::round(shift / step_size) * step_size;
 		down = Math::floor(down / step_size + 1e-6) * step_size;
 		up = Math::floor(up / step_size + 1e-6) * step_size;
 	}
 	shift = CLAMP(shift, -down, up);
-	set_values(drag.lower_before + shift, drag.upper_before + shift);
+	set_values(p_lower + shift, p_upper + shift);
 }
 
 void RangeSlider::_end_drag() {
@@ -274,16 +289,194 @@ double RangeSlider::_get_arrow_target(double p_value, bool p_up) const {
 	return (end - target) * sign < range * 1e-9 ? end : target;
 }
 
-void RangeSlider::_move_handle(bool p_upper, bool p_up) {
+void RangeSlider::_set_handle(bool p_upper, double p_value, bool p_play_sound) {
 	const double before = p_upper ? get_upper_value() : get_lower_value();
-	const double target = _get_arrow_target(before, p_up);
 	if (p_upper) {
-		set_upper_value(target);
+		set_upper_value(p_value);
 	} else {
-		set_lower_value(target);
+		set_lower_value(p_value);
 	}
-	const bool changed = (p_upper ? get_upper_value() : get_lower_value()) != before;
+	if (p_play_sound) {
+		const bool changed = (p_upper ? get_upper_value() : get_lower_value()) != before;
+		play_theme_sound(changed ? theme_cache.value_changed_sound : theme_cache.value_change_rejected_sound);
+	}
+}
+
+void RangeSlider::_move_handle(bool p_upper, bool p_up, bool p_play_sound) {
+	_set_handle(p_upper, _get_arrow_target(p_upper ? get_upper_value() : get_lower_value(), p_up), p_play_sound);
+}
+
+// As far as the arrow alone would move the handle with the focus.
+void RangeSlider::_move_both(bool p_up) {
+	const double lower_before = get_lower_value();
+	const double upper_before = get_upper_value();
+	const double value = focus_on_upper ? upper_before : lower_before;
+	const double step_size = get_step();
+	double distance = Math::abs(_get_arrow_target(value, p_up) - value);
+	if (step_size > 0.0) {
+		distance = MAX(Math::ceil(distance / step_size - 1e-6), 1.0) * step_size;
+	}
+	_shift_both(lower_before, upper_before, p_up ? distance : -distance);
+	const bool changed = get_lower_value() != lower_before || get_upper_value() != upper_before;
 	play_theme_sound(changed ? theme_cache.value_changed_sound : theme_cache.value_change_rejected_sound);
+}
+
+void RangeSlider::_set_focused_handle(bool p_upper) {
+	if (focus_on_upper == p_upper) {
+		return;
+	}
+	focus_on_upper = p_upper;
+	queue_accessibility_update();
+	queue_redraw();
+}
+
+// By a key, so the frame is shown from now on, even if the focus came from the mouse.
+void RangeSlider::_switch_focused_handle(bool p_upper) {
+	grab_focus();
+	_set_focused_handle(p_upper);
+	play_theme_sound(theme_cache.focus_sound);
+}
+
+// Keys and gamepad. Returns `false` for what the slider does not use, so the viewport can move the focus on.
+bool RangeSlider::_handle_action(const Ref<InputEvent> &p_event) {
+	const Input *input = Input::get_singleton();
+	const Ref<InputEventJoypadButton> joypad_button = p_event;
+	const Ref<InputEventJoypadMotion> joypad_motion = p_event;
+	const bool from_joypad = joypad_button.is_valid() || joypad_motion.is_valid();
+	// A stick sends many events while it is held. Only the first one counts.
+	const auto is_pressed = [&](const StringName &p_action, bool p_allow_echo, bool p_exact) {
+		return p_event->is_action_pressed(p_action, p_allow_echo, p_exact) && (!from_joypad || input->is_action_just_pressed_by_event(p_action, p_event, true));
+	};
+
+	// Shift+Tab is also an inexact match for Tab.
+	const bool next = is_pressed(SNAME("ui_focus_next"), true, true);
+	if (next || is_pressed(SNAME("ui_focus_prev"), true, true)) {
+		if (focus_on_upper == next) {
+			// On the last handle, the next control follows. Without another one, it starts again at the first handle.
+			const Control *following = next ? find_next_valid_focus() : find_prev_valid_focus();
+			if (following && following != this) {
+				return false;
+			}
+		}
+		_switch_focused_handle(!focus_on_upper);
+		return true;
+	}
+
+	// By default, `ui_accept` has no button of a gamepad.
+	const bool is_button_a = joypad_button.is_valid() && joypad_button->is_pressed() && joypad_button->get_button_index() == JoyButton::A;
+	if (is_button_a || is_pressed(SNAME("ui_accept"), false, true)) {
+		if (!drag.active) {
+			_switch_focused_handle(!focus_on_upper);
+		}
+		return true;
+	}
+
+	if (!editable) {
+		return false;
+	}
+
+	for (const bool up : { false, true }) {
+		StringName action;
+		if (orientation == VERTICAL) {
+			action = up ? SNAME("ui_up") : SNAME("ui_down");
+		} else {
+			action = up != is_layout_rtl() ? SNAME("ui_right") : SNAME("ui_left");
+		}
+		if (is_pressed(action, true, false)) {
+			if (drag.active) {
+				return true;
+			}
+			grab_focus();
+			if (from_joypad) {
+				held_action = action;
+				held_delay = HELD_DELAY;
+				held_up = up;
+				set_process_internal(true);
+			}
+			const Ref<InputEventWithModifiers> with_modifiers = p_event;
+			if (with_modifiers.is_valid() && with_modifiers->is_shift_pressed()) {
+				_move_both(up);
+			} else {
+				_move_handle(focus_on_upper, up);
+			}
+			return true;
+		}
+		if (is_pressed(up ? SNAME("ui_end") : SNAME("ui_home"), true, false)) {
+			if (!drag.active) {
+				grab_focus();
+				_set_handle(focus_on_upper, up ? get_max_value() : get_min_value());
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void RangeSlider::_repeat_held_action() {
+	if (!editable || !has_focus() || !Input::get_singleton()->is_action_pressed(held_action)) {
+		set_process_internal(false);
+		return;
+	}
+	held_delay -= get_process_delta_time();
+	if (held_delay <= 0.0 && !drag.active) {
+		held_delay = MAX(held_delay + HELD_REPEAT_DELAY, 0.0);
+		_move_handle(focus_on_upper, held_up, false);
+	}
+}
+
+// A slider element for each handle. The slider itself is the group around them, with the name that the game gives it.
+void RangeSlider::_update_accessibility() {
+	AccessibilityServer *server = AccessibilityServer::get_singleton();
+	const RID group = get_accessibility_element();
+	ERR_FAIL_COND(group.is_null());
+	server->update_set_role(group, AccessibilityServerEnums::AccessibilityRole::ROLE_CONTAINER);
+
+	for (const bool upper : { false, true }) {
+		RID &handle = accessibility_handles[upper];
+		if (handle.is_null()) {
+			handle = server->create_sub_element(group, AccessibilityServerEnums::AccessibilityRole::ROLE_SLIDER);
+		}
+		const double value = upper ? get_upper_value() : get_lower_value();
+		server->update_set_name(handle, upper ? atr("Upper value") : atr("Lower value"));
+		server->update_set_bounds(handle, _get_grab_rect(value));
+		server->update_set_num_value(handle, value);
+		// The other handle is a limit too.
+		if (upper) {
+			server->update_set_num_range(handle, MIN(get_lower_value() + get_min_distance(), value), get_max_value());
+		} else {
+			server->update_set_num_range(handle, get_min_value(), MAX(get_upper_value() - get_min_distance(), value));
+		}
+		server->update_set_num_step(handle, get_step() > 0.0 ? get_step() : 1.0);
+		server->update_set_flag(handle, AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY, !editable);
+
+		if (_is_focusable()) {
+			server->update_add_action(handle, AccessibilityServerEnums::AccessibilityAction::ACTION_FOCUS, callable_mp(this, &RangeSlider::_accessibility_action_focus).bind(upper));
+		}
+		if (editable) {
+			server->update_add_action(handle, AccessibilityServerEnums::AccessibilityAction::ACTION_DECREMENT, callable_mp(this, &RangeSlider::_accessibility_action_move).bind(upper, false));
+			server->update_add_action(handle, AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT, callable_mp(this, &RangeSlider::_accessibility_action_move).bind(upper, true));
+			server->update_add_action(handle, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, callable_mp(this, &RangeSlider::_accessibility_action_set_value).bind(upper));
+		}
+	}
+}
+
+void RangeSlider::_accessibility_action_focus(const Variant &p_data, bool p_upper) {
+	if (_is_focusable()) {
+		grab_focus();
+		_set_focused_handle(p_upper);
+	}
+}
+
+void RangeSlider::_accessibility_action_move(const Variant &p_data, bool p_upper, bool p_up) {
+	if (editable) {
+		_move_handle(p_upper, p_up);
+	}
+}
+
+void RangeSlider::_accessibility_action_set_value(const Variant &p_data, bool p_upper) {
+	if (editable) {
+		_set_handle(p_upper, p_data);
+	}
 }
 
 void RangeSlider::gui_input(const Ref<InputEvent> &p_event) {
@@ -292,6 +485,9 @@ void RangeSlider::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouse> mouse = p_event;
 	if (mouse.is_valid()) {
 		_set_pointer(mouse->get_position());
+	} else if (_handle_action(p_event)) {
+		accept_event();
+		return;
 	}
 	if (!editable) {
 		return;
@@ -312,7 +508,9 @@ void RangeSlider::gui_input(const Ref<InputEvent> &p_event) {
 					grab_focus(true);
 				}
 				const bool up = button == MouseButton::WHEEL_UP;
-				_move_handle(_is_upper_nearer(_along(mb->get_position()), up), up);
+				const bool upper = _is_upper_nearer(_along(mb->get_position()), up);
+				_set_focused_handle(upper);
+				_move_handle(upper, up);
 			}
 			accept_event();
 		}
@@ -405,9 +603,15 @@ void RangeSlider::_draw_slider() {
 
 	_draw_ticks();
 
-	// The bright handle is on top.
-	for (const Part part : { bright == PART_LOWER ? PART_UPPER : PART_LOWER, bright == PART_LOWER ? PART_LOWER : PART_UPPER }) {
-		const bool highlighted = bright == part || bright == PART_BOTH || bright == PART_UNDECIDED;
+	// The handle that is taken is on top, else the one with the focus.
+	const bool focus_visible = has_focus(true);
+	const Part focused = focus_on_upper ? PART_UPPER : PART_LOWER;
+	Part top = focus_visible ? focused : PART_UPPER;
+	if (bright == PART_LOWER || bright == PART_UPPER) {
+		top = bright;
+	}
+	for (const Part part : { top == PART_LOWER ? PART_UPPER : PART_LOWER, top }) {
+		const bool highlighted = bright == part || bright == PART_BOTH || bright == PART_UNDECIDED || (focus_visible && focused == part);
 		Ref<Texture2D> icon = theme_cache.grabber_disabled;
 		if (editable) {
 			icon = highlighted ? theme_cache.grabber_highlight : theme_cache.grabber;
@@ -416,6 +620,9 @@ void RangeSlider::_draw_slider() {
 		const Size2 icon_size = _fit_icon_size(icon->get_size(), theme_cache.grabber_max_size);
 		icon->draw_rect(ci, Rect2((handle.position + (handle.size - icon_size) / 2.0).floor(), icon_size));
 	}
+	if (focus_visible) {
+		theme_cache.focus->draw(ci, _get_handle_rect(focus_on_upper ? get_upper_value() : get_lower_value()));
+	}
 }
 
 void RangeSlider::_notification(int p_what) {
@@ -423,6 +630,29 @@ void RangeSlider::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			update_minimum_size();
 			queue_redraw();
+		} break;
+
+		case NOTIFICATION_FOCUS_ENTER: {
+			// Tab comes to the first handle, Shift+Tab to the last one. Any other way keeps the handle.
+			const Input *input = Input::get_singleton();
+			if (input->is_action_pressed(SNAME("ui_focus_prev"), true)) {
+				_set_focused_handle(true);
+			} else if (input->is_action_pressed(SNAME("ui_focus_next"), true)) {
+				_set_focused_handle(false);
+			}
+		} break;
+
+		case NOTIFICATION_INTERNAL_PROCESS: {
+			_repeat_held_action();
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_INVALIDATE: {
+			accessibility_handles[0] = RID();
+			accessibility_handles[1] = RID();
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
+			_update_accessibility();
 		} break;
 
 		case NOTIFICATION_MOUSE_ENTER:
@@ -442,6 +672,10 @@ void RangeSlider::_notification(int p_what) {
 		case NOTIFICATION_PAUSED:
 		case NOTIFICATION_DISABLED:
 		case NOTIFICATION_EXIT_TREE: {
+			if (p_what == NOTIFICATION_EXIT_TREE) {
+				accessibility_handles[0] = RID();
+				accessibility_handles[1] = RID();
+			}
 			pointer_inside = false;
 			_end_drag();
 		} break;
@@ -464,6 +698,11 @@ Size2 RangeSlider::get_minimum_size() const {
 	return orientation == VERTICAL ? Size2(thickness, track.height) : Size2(track.width, thickness);
 }
 
+RID RangeSlider::get_focused_accessibility_element() const {
+	const RID &handle = accessibility_handles[focus_on_upper];
+	return handle.is_valid() ? handle : get_accessibility_element();
+}
+
 void RangeSlider::set_custom_arrow_step(double p_step) {
 	custom_arrow_step = p_step > 0.0 ? p_step : 0.0;
 }
@@ -477,6 +716,7 @@ void RangeSlider::set_editable(bool p_editable) {
 		return;
 	}
 	editable = p_editable;
+	queue_accessibility_update();
 	queue_redraw();
 	if (!editable) {
 		_end_drag();
