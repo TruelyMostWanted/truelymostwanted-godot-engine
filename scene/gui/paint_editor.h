@@ -98,6 +98,8 @@ public:
 	PaintCanvas *get_canvas() const { return canvas; }
 	UndoRedo *get_undo_redo() const { return undo_redo; }
 
+	BoxContainer *get_top_box() const { return top_box; } // For the paint window of the editor, which adds its own undo buttons. Not bound.
+
 	PaintEditor();
 	~PaintEditor();
 };
