@@ -137,7 +137,8 @@ struct [[nodiscard]] DateTime {
 	constexpr bool operator>(const DateTime &p_right) const { return p_right < *this; }
 	constexpr bool operator>=(const DateTime &p_right) const { return !(*this < p_right); }
 
-	// For tests: replaces the time zone of the device by a rule that gives the offset of each moment. `nullptr` ends it.
+	// Only exists in builds with tests, see TESTS_ENABLED in `core/math/SCsub`: replaces the time zone of the device by a rule
+	// that gives the offset of each moment. `nullptr` ends it.
 	static void set_test_offset_rule(int (*p_utc_rule)(int64_t p_unix_time));
 
 	constexpr DateTime() = default;

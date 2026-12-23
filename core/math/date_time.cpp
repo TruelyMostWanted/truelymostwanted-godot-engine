@@ -51,7 +51,9 @@ static constexpr int64_t DATE_TIME_RANGE = DateTime::MAX_UNIX_MICROSECONDS - Dat
 
 static constexpr const char *DATE_TIME_OFFSET_ERROR = "No time zone has this offset. Use DateTime.LOCAL_TIME, DateTime.UTC or -840 to 840 minutes in steps of 15.";
 
+#ifdef TESTS_ENABLED
 static int (*_date_time_test_rule)(int64_t p_unix_time) = nullptr;
+#endif // TESTS_ENABLED
 
 // The calendar of `Time`, for the years 1 to 9999. Days count from 1 January of year 1, a Monday.
 
@@ -140,13 +142,12 @@ static int64_t _date_time_offset(int64_t p_microseconds, int64_t p_offset_minute
 	}
 	// Whole seconds, rounded down also before 1970.
 	const int64_t seconds = (p_microseconds - DateTime::MIN_UNIX_MICROSECONDS) / DATE_TIME_SECOND + DateTime::MIN_UNIX_MICROSECONDS / DATE_TIME_SECOND;
-	int minutes = 0;
+#ifdef TESTS_ENABLED
 	if (_date_time_test_rule) {
-		minutes = p_time_is_local ? OS::find_local_offset_minutes(seconds, _date_time_test_rule) : _date_time_test_rule(seconds);
-	} else {
-		minutes = OS::get_singleton()->get_utc_offset_minutes(seconds, p_time_is_local);
+		return int64_t(p_time_is_local ? OS::find_local_offset_minutes(seconds, _date_time_test_rule) : _date_time_test_rule(seconds)) * DATE_TIME_MINUTE;
 	}
-	return int64_t(minutes) * DATE_TIME_MINUTE;
+#endif // TESTS_ENABLED
+	return int64_t(OS::get_singleton()->get_utc_offset_minutes(seconds, p_time_is_local)) * DATE_TIME_MINUTE;
 }
 
 // The clock of the zone at that moment. Where it would leave the range the zone becomes UTC.
@@ -716,7 +717,7 @@ String DateTime::format(const String &p_format, int64_t p_offset_minutes) const 
 
 		if (character == '\'' || character == '"') {
 			const int end = p_format.find_char(character, position + 1);
-			ERR_FAIL_COND_V_MSG(end < 0, to_text(), vformat("The DateTime format \"%s\" has an open quote, the fixed text is used.", p_format));
+			ERR_FAIL_COND_V_MSG(end < 0, to_text(p_offset_minutes), vformat("The DateTime format \"%s\" has an open quote, the fixed text is used.", p_format));
 			text += p_format.substr(position + 1, end - position - 1);
 			position = end + 1;
 			continue;
@@ -791,7 +792,7 @@ String DateTime::format(const String &p_format, int64_t p_offset_minutes) const 
 			default:
 				break;
 		}
-		ERR_FAIL_COND_V_MSG(!known, to_text(), vformat("The DateTime format \"%s\" has an unknown letter or a wrong number of \"%s\", the fixed text is used.", p_format, String::chr(character)));
+		ERR_FAIL_COND_V_MSG(!known, to_text(p_offset_minutes), vformat("The DateTime format \"%s\" has an unknown letter or a wrong number of \"%s\", the fixed text is used.", p_format, String::chr(character)));
 	}
 	return text;
 }
@@ -811,6 +812,8 @@ TimeSpan DateTime::operator-(const DateTime &p_right) const {
 	return TimeSpan::from_microseconds(unix_microseconds - p_right.unix_microseconds);
 }
 
+#ifdef TESTS_ENABLED
 void DateTime::set_test_offset_rule(int (*p_utc_rule)(int64_t p_unix_time)) {
 	_date_time_test_rule = p_utc_rule;
 }
+#endif // TESTS_ENABLED

@@ -210,6 +210,16 @@ namespace Godot
         }
 
         /// <summary>
+        /// Constructs a date from ISO 8601 text, the same as <see cref="Parse"/>. A text without an offset is in local time.
+        /// An empty text gives an empty date. Invalid input such as <c>24.12.2026</c> too, with an error.
+        /// </summary>
+        /// <param name="text">The text to read, such as <c>2026-12-24T17:30:00Z</c>.</param>
+        public DateTime(string text)
+        {
+            this = Parse(text);
+        }
+
+        /// <summary>
         /// Creates a date from its parts in any zone. With <see cref="Utc"/> it is the same moment for all players.
         /// A clock time that the clocks skip moves on: 02:30 becomes 03:30. One that comes twice means the first one.
         /// Invalid input such as 30 February, hour 25 or an offset that no zone has gives an empty date, with an error.
@@ -1176,8 +1186,9 @@ namespace Godot
         /// <summary>
         /// Converts this date to text in your own <paramref name="format"/>, with the letters of C#:
         /// <c>d MMMM yyyy, HH:mm</c> gives <c>24 December 2026, 18:30</c>. An empty date gives an empty text.
-        /// A wrong format, such as <c>HH:xx</c> or an open quote, or an offset that no zone has gives an error and
-        /// the fixed text of <see cref="ToString()"/>, never an exception.
+        /// A wrong format, such as <c>HH:xx</c> or an open quote, gives an error and the fixed text of
+        /// <see cref="ToString(long)"/> in the same zone. An offset that no zone has gives an error and the fixed text
+        /// in local time. Never an exception.
         /// </summary>
         /// <remarks>
         /// The letters are <c>yyyy</c>, <c>yy</c>, <c>M</c> to <c>MMMM</c>, <c>d</c> to <c>dddd</c>, <c>H</c>, <c>h</c>,
@@ -1212,7 +1223,7 @@ namespace Godot
                     if (end < 0)
                     {
                         GD.PushError($"The DateTime format \"{format}\" has an open quote, the fixed text is used.");
-                        return ToString();
+                        return ToString(offsetMinutes);
                     }
 
                     text.Append(format, position + 1, end - position - 1);
@@ -1245,7 +1256,7 @@ namespace Godot
                 if (part == null)
                 {
                     GD.PushError($"The DateTime format \"{format}\" has an unknown letter or a wrong number of \"{letter}\", the fixed text is used.");
-                    return ToString();
+                    return ToString(offsetMinutes);
                 }
 
                 text.Append(part);

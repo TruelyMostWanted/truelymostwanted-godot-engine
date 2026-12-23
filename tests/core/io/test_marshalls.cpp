@@ -595,6 +595,8 @@ TEST_CASE("[Marshalls] REQ-18: a remote call sends a DateTime as one byte for th
 		REQUIRE(length == 9);
 		uint8_t bytes[9] = {};
 		REQUIRE(MultiplayerAPI::encode_and_compress_variant(saved.date, bytes, length, false) == OK);
+		// The number of the engine, 129 does not fit into the 6 bits of this byte.
+		CHECK(int(bytes[0]) == int(Variant::DATE_TIME));
 		Variant result;
 		int read = 0;
 		CHECK(MultiplayerAPI::decode_and_decompress_variant(result, bytes, length, &read, false) == OK);

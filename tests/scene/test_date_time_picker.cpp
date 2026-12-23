@@ -401,6 +401,34 @@ TEST_CASE("[SceneTree][DateTimePicker] The last and the first year") {
 	CHECK(test.get_arrows() == "xx ..");
 }
 
+TEST_CASE("[SceneTree][DateTimePicker] The last and the first day outside of UTC") {
+	TestPicker test;
+	ErrorDetector errors;
+	test.picker->set_offset_minutes(-300); // West: the last hours of the last day are after the range.
+	test.picker->set_value(DateTime::from_parts(9999, 12, 31, 12, 0, 0, -300));
+	CHECK(test.play("h 23 Enter") == "9999-12-31|23:59:59");
+	CHECK(test.get_line() == "Latest: 31 December 9999, 18:59");
+	test.picker->set_value(DateTime::from_parts(9999, 12, 30, 23, 0, 0, -300));
+	CHECK(test.play("d32") == "9999-12-31|23:59:59");
+	CHECK(test.get_line() == "Latest: 31 December 9999, 18:59");
+	test.picker->set_value(DateTime::from_parts(1, 1, 1, 12, 0, 0, -300));
+	CHECK(test.play("h 1 Enter") == "0001-01-01|06:00:00");
+	CHECK(test.get_line() == "");
+
+	test.picker->set_offset_minutes(300); // East: the first hours of the first day are before the range.
+	test.picker->set_value(DateTime::from_parts(9999, 12, 31, 12, 0, 0, 300));
+	CHECK(test.play("h 23 Enter") == "9999-12-31|18:00:00");
+	CHECK(test.get_line() == "");
+	test.picker->set_value(DateTime::from_parts(1, 1, 2, 2, 0, 0, 300));
+	CHECK(test.play("d0") == "0001-01-01|00:00:00");
+	CHECK(test.get_line() == "Earliest: 1 January 0001, 05:00");
+	test.picker->set_twelve_hour_clock(true);
+	test.picker->set_value(DateTime::from_parts(1, 1, 1, 13, 0, 0, 300));
+	test.update();
+	CHECK(test.play("ampm") == "0001-01-01|00:00:00");
+	CHECK_FALSE(errors.has_error);
+}
+
 // Berlin in 2026.
 static int _berlin_rule(int64_t p_unix_time) {
 	return p_unix_time >= 1774746000 && p_unix_time < 1792890000 ? 120 : 60;
@@ -575,12 +603,22 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	german->add_message("December", "Dezember"); // codespell:ignore dezember
 	german->add_message("Earliest: %s", String::utf8("Frühestens: %s"));
 	german->add_message("Now", "Jetzt");
+	german->add_message("Hour", "Stunde");
+	german->add_message("Th", "Do");
 	translation_server->add_translation(german);
 	translation_server->set_locale("de");
 	test.picker->set_min_value(_utc(24, 18, 0));
 	test.play("h 17 Enter");
 	CHECK(test.get_line() == String::utf8("Frühestens: 24 Dezember 2026, 18:00")); // codespell:ignore dezember
-	CHECK(test.get_now()->atr("Now") == "Jetzt");
+	const Label *unit = Object::cast_to<Label>(test.get_field(0)->get_node(NodePath("Unit")));
+	const Label *weekday = Object::cast_to<Label>(test.get_calendar()->get_child(1)->get_child(3));
+	CHECK(test.get_now()->get_text() == "Now"); // The key, the button itself translates it.
+	CHECK(test.get_now()->can_auto_translate());
+	CHECK(test.get_now()->atr(test.get_now()->get_text()) == "Jetzt");
+	CHECK(unit->can_auto_translate());
+	CHECK(unit->atr(unit->get_text()) == "Stunde");
+	CHECK(weekday->can_auto_translate());
+	CHECK(weekday->atr(weekday->get_text()) == "Do");
 	CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
 
 	translation_server->set_locale("ar");

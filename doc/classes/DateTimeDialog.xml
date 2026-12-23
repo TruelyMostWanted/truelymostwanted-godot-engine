@@ -32,6 +32,7 @@
 		[/codeblocks]
 	</description>
 	<tutorials>
+		<link title="Dates and Times">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Dates-And-Times</link>
 	</tutorials>
 	<methods>
 		<method name="get_picker" qualifiers="const">

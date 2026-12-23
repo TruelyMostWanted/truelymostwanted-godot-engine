@@ -93,20 +93,20 @@ void DateTimeDialog::_update_scroll() {
 		available = Size2(1e6, 1e6); // No screen is known.
 	}
 
-	Size2 size = picker->get_fitting_size(available);
-	bool narrow = size.width > available.width;
+	Size2 fitting_size = picker->get_fitting_size(available);
+	bool narrow = fitting_size.width > available.width;
 	if (narrow) {
-		size.height += scroll->get_h_scroll_bar()->get_combined_minimum_size().height;
+		fitting_size.height += scroll->get_h_scroll_bar()->get_combined_minimum_size().height;
 	}
-	const bool low = size.height > available.height;
+	const bool low = fitting_size.height > available.height;
 	if (low) {
-		size.width += scroll->get_v_scroll_bar()->get_combined_minimum_size().width;
-		narrow = size.width > available.width;
+		fitting_size.width += scroll->get_v_scroll_bar()->get_combined_minimum_size().width;
+		narrow = fitting_size.width > available.width;
 	}
 	// Never SCROLL_MODE_DISABLED: the picker gets its final height only after it has its width.
 	scroll->set_horizontal_scroll_mode(narrow ? ScrollContainer::SCROLL_MODE_SHOW_ALWAYS : ScrollContainer::SCROLL_MODE_SHOW_NEVER);
 	scroll->set_vertical_scroll_mode(low ? ScrollContainer::SCROLL_MODE_SHOW_ALWAYS : ScrollContainer::SCROLL_MODE_SHOW_NEVER);
-	scroll->set_custom_minimum_size(size.min(available));
+	scroll->set_custom_minimum_size(fitting_size.min(available));
 	scroll->set_clip_contents(narrow || low); // The focus ring of the outer buttons reaches into the margin of the dialog.
 }
 
