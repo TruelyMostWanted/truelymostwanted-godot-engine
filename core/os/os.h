@@ -280,6 +280,21 @@ public:
 
 	virtual DateTime get_datetime(bool p_utc = false) const = 0;
 	virtual TimeZoneInfo get_time_zone_info() const = 0;
+	// The distance of the time zone of the device to UTC at that moment, summer time included. With `p_time_is_local` the
+	// time is a clock time: one that does not exist moves on, one that comes twice is the first.
+	virtual int get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const { return get_time_zone_info().bias; }
+
+	// The offset of a clock time, from a rule that knows the offset of each moment.
+	static int find_local_offset_minutes(int64_t p_local_time, int (*p_utc_rule)(int64_t p_unix_time)) {
+		// No zone is a whole day away from UTC, so these two are before and after a change close to that time.
+		const int before = p_utc_rule(p_local_time - 24 * 60 * 60);
+		const int after = p_utc_rule(p_local_time + 24 * 60 * 60);
+		if (before == after || p_utc_rule(p_local_time - int64_t(before) * 60) == before) {
+			return before;
+		}
+		// If the later offset does not fit either, the clock jumped over that time.
+		return p_utc_rule(p_local_time - int64_t(after) * 60) == after ? after : before;
+	}
 	virtual double get_unix_time() const;
 
 	virtual void delay_usec(uint32_t p_usec) const = 0;
