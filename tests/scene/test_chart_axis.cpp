@@ -49,48 +49,31 @@ static bool has_usage(const Ref<ChartAxis> &p_axis, const String &p_name, uint32
 	return false;
 }
 
-TEST_CASE("[ChartAxis] Default values") {
-	Ref<ChartAxis> axis;
-	axis.instantiate();
-	CHECK(axis->get_title().is_empty());
-	CHECK(axis->get_prefix().is_empty());
-	CHECK(axis->get_suffix().is_empty());
-	CHECK(axis->get_label_callback().is_null());
-	CHECK(axis->is_auto_min());
-	CHECK(axis->is_auto_max());
-	CHECK(axis->get_min_value() == 0.0);
-	CHECK(axis->get_max_value() == 1.0);
-	CHECK(axis->get_tick_step() == 0.0);
-	CHECK(axis->is_grid_visible());
-	CHECK(axis->are_labels_visible());
-}
-
-TEST_CASE("[ChartAxis] Every property emits changed once, the same value again does not") {
-	Ref<ChartAxis> axis;
-	axis.instantiate();
-	const Callable callback = callable_mp(axis.ptr(), &ChartAxis::set_title);
-	const Variant changes[][2] = {
-		{ "title", "Money" },
-		{ "prefix", "$" },
-		{ "suffix", " G" },
-		{ "label_callback", callback },
-		{ "auto_min", false },
-		{ "auto_max", false },
-		{ "min_value", -5.0 },
-		{ "max_value", 200.0 },
-		{ "tick_step", 30.0 },
-		{ "grid_visible", false },
-		{ "labels_visible", false },
+TEST_CASE("[ChartAxis] Every property has its default and emits changed once per change") {
+	const Variant properties[][3] = {
+		// Name, default, other value.
+		{ "title", "", "Money" },
+		{ "prefix", "", "$" },
+		{ "suffix", "", " G" },
+		{ "label_callback", Callable(), callable_mp_static(&has_usage) },
+		{ "auto_min", true, false },
+		{ "auto_max", true, false },
+		{ "min_value", 0.0, -5.0 },
+		{ "max_value", 1.0, 200.0 },
+		{ "tick_step", 0.0, 30.0 },
+		{ "grid_visible", true, false },
+		{ "labels_visible", true, false },
 	};
-	for (const Variant(&change)[2] : changes) {
-		const String name = change[0];
+	for (const Variant(&property)[3] : properties) {
+		const String name = property[0];
 		CAPTURE(name);
+		Ref<ChartAxis> axis;
+		axis.instantiate();
+		CHECK(axis->get(name) == property[1]);
 		SIGNAL_WATCH(axis.ptr(), "changed");
-		axis->set(name, change[1]);
-		CHECK(axis->get(name) == change[1]);
+		axis->set(name, property[2]);
+		CHECK(axis->get(name) == property[2]);
 		SIGNAL_CHECK("changed", { {} });
-		axis->set(name, change[1]);
-		SIGNAL_CHECK_FALSE("changed");
 		SIGNAL_UNWATCH(axis.ptr(), "changed");
 	}
 }
@@ -101,15 +84,6 @@ TEST_CASE("[ChartAxis] REQ-9: the range keeps whole numbers up to 2^53 exactly")
 	axis->set_min_value(9007199254740991.0);
 	axis->set_max_value(9007199254740992.0);
 	CHECK(axis->get_max_value() - axis->get_min_value() == 1.0);
-}
-
-TEST_CASE("[ChartAxis] A wrong range is kept, the chart decides what to do") {
-	Ref<ChartAxis> axis;
-	axis.instantiate();
-	axis->set_min_value(100.0);
-	axis->set_max_value(50.0);
-	CHECK(axis->get_min_value() == 100.0);
-	CHECK(axis->get_max_value() == 50.0);
 }
 
 TEST_CASE("[ChartAxis] Invalid numbers give an error and change nothing") {

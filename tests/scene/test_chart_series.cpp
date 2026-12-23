@@ -64,22 +64,6 @@ static bool is_shown(const Ref<ChartSeries> &p_series, const String &p_name) {
 	return false;
 }
 
-TEST_CASE("[ChartSeries] Default values") {
-	Ref<ChartSeries> series;
-	series.instantiate();
-	CHECK(series->get_title().is_empty());
-	CHECK(series->get_values().is_empty());
-	CHECK(series->get_x_values().is_empty());
-	CHECK(series->get_curve().is_null());
-	CHECK(series->get_color() == Color(1, 1, 1, 1));
-	CHECK(series->is_automatic_color());
-	CHECK(series->get_line_shape() == ChartSeries::LINE_SHAPE_LINEAR);
-	CHECK(series->get_marker() == ChartSeries::MARKER_AUTOMATIC);
-	CHECK(series->get_max_point_count() == 0);
-	CHECK(series->get_point_count() == 0);
-	CHECK(Math::is_nan(series->sample(0.0)));
-}
-
 TEST_CASE("[ChartSeries] The example of the class page") {
 	Ref<ChartSeries> anna = make_series({ 100, 120, 90, 160 });
 	anna->add_value(150);
@@ -88,42 +72,47 @@ TEST_CASE("[ChartSeries] The example of the class page") {
 	CHECK(anna->sample(5.5) == doctest::Approx(180.0));
 }
 
-TEST_CASE("[ChartSeries] Every change emits changed once") {
+TEST_CASE("[ChartSeries] Every property has its default and emits changed once per change") {
+	const Variant properties[][3] = {
+		// Name, default, other value.
+		{ "title", "", "Anna" },
+		{ "values", PackedFloat64Array(), PackedFloat64Array({ 3, 4 }) },
+		{ "x_values", PackedFloat64Array(), PackedFloat64Array({ 0, 5 }) },
+		{ "line_shape", 0, 2 },
+		{ "marker", 0, 5 },
+		{ "color", Color(1, 1, 1, 1), Color(1, 0, 0) },
+		{ "automatic_color", true, false },
+		{ "max_point_count", 0, 5 },
+	};
+	for (const Variant(&property)[3] : properties) {
+		const String name = property[0];
+		CAPTURE(name);
+		Ref<ChartSeries> series;
+		series.instantiate();
+		CHECK(series->get(name) == property[1]);
+		SIGNAL_WATCH(series.ptr(), "changed");
+		series->set(name, property[2]);
+		CHECK(series->get(name) == property[2]);
+		SIGNAL_CHECK("changed", { {} });
+		SIGNAL_UNWATCH(series.ptr(), "changed");
+	}
+}
+
+TEST_CASE("[ChartSeries] Every method that changes points emits changed once") {
 	Ref<ChartSeries> series = make_series({ 1, 2 });
 	SIGNAL_WATCH(series.ptr(), "changed");
-
-	SUBCASE("Properties") {
-		series->set_title("Anna");
-		SIGNAL_CHECK("changed", { {} });
-		series->set_values({ 3, 4 });
-		SIGNAL_CHECK("changed", { {} });
-		series->set_x_values({ 0, 5 });
-		SIGNAL_CHECK("changed", { {} });
-		series->set_line_shape(ChartSeries::LINE_SHAPE_STEPS);
-		SIGNAL_CHECK("changed", { {} });
-		series->set_marker(ChartSeries::MARKER_DIAMOND);
-		SIGNAL_CHECK("changed", { {} });
-		series->set_color(Color(1, 0, 0));
-		SIGNAL_CHECK("changed", { {} });
-		series->set_automatic_color(true);
-		SIGNAL_CHECK("changed", { {} });
-		series->set_max_point_count(5);
-		SIGNAL_CHECK("changed", { {} });
-	}
-
-	SUBCASE("Points") {
-		series->add_value(3);
-		SIGNAL_CHECK("changed", { {} });
-		series->add_point(0.5, 3);
-		SIGNAL_CHECK("changed", { {} });
-		series->set_point(0, 0, 9);
-		SIGNAL_CHECK("changed", { {} });
-		series->remove_point(0);
-		SIGNAL_CHECK("changed", { {} });
-		series->clear_points();
-		SIGNAL_CHECK("changed", { {} });
-	}
+	series->add_value(3);
+	SIGNAL_CHECK("changed", { {} });
+	series->add_point(0.5, 3);
+	SIGNAL_CHECK("changed", { {} });
+	series->set_point(0, 0, 9);
+	SIGNAL_CHECK("changed", { {} });
+	series->remove_point(0);
+	SIGNAL_CHECK("changed", { {} });
+	series->clear_points();
+	SIGNAL_CHECK("changed", { {} });
 	SIGNAL_UNWATCH(series.ptr(), "changed");
+	CHECK(Math::is_nan(series->sample(0.0)));
 }
 
 TEST_CASE("[ChartSeries] REQ-2: a curve replaces the points, and its changes are followed") {
