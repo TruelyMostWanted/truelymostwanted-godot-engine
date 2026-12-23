@@ -50,6 +50,7 @@ class PathGraph2DEditor : public HBoxContainer {
 		MODE_ADD,
 		MODE_DELETE,
 		MODE_DIRECTION,
+		MODE_PREVIEW,
 		MODE_MAX,
 	};
 
@@ -91,6 +92,11 @@ class PathGraph2DEditor : public HBoxContainer {
 	bool add_preview = false;
 	Vector2 mouse_position;
 
+	// The way to try, as global positions: 0 no click yet, 1 the start, 2 also the end.
+	int path_clicks = 0;
+	Vector2 path_start;
+	Vector2 path_end;
+
 	Button *_add_mode_button(Mode p_mode, const String &p_tooltip);
 	void _mode_selected(int p_mode);
 	void _create_graph();
@@ -117,6 +123,7 @@ class PathGraph2DEditor : public HBoxContainer {
 	bool _drag_input(const Ref<InputEvent> &p_event);
 	void _cancel_drag();
 	void _add_at(const Vector2 &p_screen_position);
+	void _preview_path_at(const Vector2 &p_screen_position);
 	bool _delete_at(const Vector2 &p_screen_position);
 	void _change_direction_at(const Vector2 &p_screen_position);
 	void _commit_change(const String &p_name, const Dictionary &p_before, UndoRedo::MergeMode p_merge_mode = UndoRedo::MERGE_DISABLE);
@@ -124,6 +131,8 @@ class PathGraph2DEditor : public HBoxContainer {
 	void _draw_ring(Control *p_overlay, int64_t p_id) const;
 	void _draw_dashed_ring(Control *p_overlay, const Vector2 &p_position) const;
 	void _draw_add_preview(Control *p_overlay) const;
+	void _draw_path_end(Control *p_overlay, const Vector2 &p_center, const Color &p_color, const String &p_text) const;
+	void _draw_path_preview(Control *p_overlay) const;
 
 protected:
 	void _notification(int p_what);

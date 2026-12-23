@@ -30,9 +30,11 @@
 
 #include "path_graph_2d_editor_plugin.h"
 
+#include "core/config/project_settings.h"
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
@@ -46,6 +48,7 @@
 #include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "scene/resources/font.h"
 
 // The ring around a point, in the space of the node, where the point has a radius of 9.5.
 static constexpr real_t RING_RADIUS = 14;
@@ -57,6 +60,7 @@ void PathGraph2DEditor::_notification(int p_what) {
 			mode_buttons[MODE_ADD]->set_button_icon(get_editor_theme_icon(SNAME("CurveCreate")));
 			mode_buttons[MODE_DELETE]->set_button_icon(get_editor_theme_icon(SNAME("CurveDelete")));
 			mode_buttons[MODE_DIRECTION]->set_button_icon(get_editor_theme_icon(SNAME("MirrorX")));
+			mode_buttons[MODE_PREVIEW]->set_button_icon(get_editor_theme_icon(SNAME("Line2D")));
 			clear_button->set_button_icon(get_editor_theme_icon(SNAME("Clear")));
 			create_graph_button->set_button_icon(get_editor_theme_icon(SNAME("PathGraph2D")));
 		} break;
@@ -87,6 +91,9 @@ Button *PathGraph2DEditor::_add_mode_button(Mode p_mode, const String &p_tooltip
 void PathGraph2DEditor::_mode_selected(int p_mode) {
 	_cancel_drag();
 	add_preview = false;
+	if (p_mode != mode) {
+		path_clicks = 0;
+	}
 	mode = Mode(p_mode);
 	for (int i = 0; i < MODE_MAX; i++) {
 		mode_buttons[i]->set_pressed_no_signal(i == p_mode);
@@ -371,6 +378,19 @@ void PathGraph2DEditor::_add_at(const Vector2 &p_screen_position) {
 	_select_point(new_id);
 }
 
+// The first click is the start, the second one the end, the third one a new start.
+void PathGraph2DEditor::_preview_path_at(const Vector2 &p_screen_position) {
+	const Vector2 global_position = node->get_global_transform().xform(_get_screen_xform().affine_inverse().xform(p_screen_position));
+	if (path_clicks == 1) {
+		path_end = global_position;
+		path_clicks = 2;
+	} else {
+		path_start = global_position;
+		path_clicks = 1;
+	}
+	CanvasItemEditor::get_singleton()->update_viewport();
+}
+
 // False if there is nothing to delete.
 bool PathGraph2DEditor::_delete_at(const Vector2 &p_screen_position) {
 	const Ref<WaypointGraph2D> graph = node->get_graph();
@@ -466,6 +486,10 @@ bool PathGraph2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) {
 		return false;
 	}
 
+	if (mode == MODE_PREVIEW || mb->is_alt_pressed()) {
+		_preview_path_at(mb->get_position());
+		return true;
+	}
 	if (mode == MODE_ADD || mb->is_command_or_control_pressed()) {
 		_add_at(mb->get_position());
 		return true;
@@ -529,9 +553,49 @@ void PathGraph2DEditor::_draw_add_preview(Control *p_overlay) const {
 	}
 }
 
+void PathGraph2DEditor::_draw_path_end(Control *p_overlay, const Vector2 &p_center, const Color &p_color, const String &p_text) const {
+	p_overlay->draw_circle(p_center, 6 * EDSCALE, Color(0, 0, 0), false, 4 * EDSCALE, true);
+	p_overlay->draw_circle(p_center, 6 * EDSCALE, p_color, false, 2 * EDSCALE, true);
+
+	const Ref<Font> font = get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	const int font_size = get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts));
+	const Vector2 text_position = p_center + Vector2(10, 5) * EDSCALE;
+	p_overlay->draw_string_outline(font, text_position, p_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Math::round(5 * EDSCALE), Color(0, 0, 0));
+	p_overlay->draw_string(font, text_position, p_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1));
+}
+
+void PathGraph2DEditor::_draw_path_preview(Control *p_overlay) const {
+	// The color of the debug settings lets the picture below shine through. Over the green lines it has to be solid.
+	Color color = GLOBAL_GET("debug/shapes/paths/geometry_color");
+	color.a = 1;
+	const Transform2D global_to_screen = _get_screen_xform() * node->get_global_transform().affine_inverse();
+
+	if (path_clicks == 2) {
+		const PackedVector2Array way = global_to_screen.xform(node->get_global_path(path_start, path_end));
+		const real_t drawing_scale = _get_drawing_scale();
+		if (way.size() > 1) {
+			p_overlay->draw_polyline(way, Color(0, 0, 0), 7 * drawing_scale, true);
+			p_overlay->draw_polyline(way, color, 4 * drawing_scale, true);
+		}
+		for (const Vector2 &place : way) {
+			p_overlay->draw_circle(place, 5 * drawing_scale, Color(0, 0, 0), true, -1, true);
+			p_overlay->draw_circle(place, 4 * drawing_scale, color, true, -1, true);
+		}
+		if (way.is_empty()) {
+			_draw_path_end(p_overlay, global_to_screen.xform(path_end), Color(1, 0.7, 0.28), TTR("No path"));
+		} else {
+			_draw_path_end(p_overlay, global_to_screen.xform(path_end), color, TTR("End"));
+		}
+	}
+	_draw_path_end(p_overlay, global_to_screen.xform(path_start), color, TTR("Start"));
+}
+
 void PathGraph2DEditor::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	if (!_is_editable()) {
 		return;
+	}
+	if (path_clicks != 0) {
+		_draw_path_preview(p_overlay);
 	}
 	if (selected_id != 0 && node->get_graph()->has_point(selected_id)) {
 		_draw_ring(p_overlay, selected_id);
@@ -553,6 +617,7 @@ void PathGraph2DEditor::edit(PathGraph2D *p_node) {
 	node = p_node;
 	selected_id = 0;
 	add_preview = false;
+	path_clicks = 0;
 	if (node) {
 		node->connect(SceneStringName(visibility_changed), visibility_changed);
 	}
@@ -567,6 +632,7 @@ PathGraph2DEditor::PathGraph2DEditor() {
 	_add_mode_button(MODE_ADD, TTRC("Add Points"));
 	_add_mode_button(MODE_DELETE, TTRC("Delete Points and Connections"));
 	_add_mode_button(MODE_DIRECTION, TTRC("Change Direction"));
+	_add_mode_button(MODE_PREVIEW, TTRC("Preview Path"));
 	toolbar->add_child(memnew(VSeparator));
 
 	clear_button = memnew(Button);
