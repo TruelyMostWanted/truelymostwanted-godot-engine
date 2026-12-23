@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_transition_screen)
 #include "core/io/preloads.h"
 #include "core/io/resource_database.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/color_rect.h"
@@ -57,6 +58,13 @@ TEST_FORCE_LINK(test_transition_screen)
 #include "tests/test_utils.h"
 
 namespace TestTransitionScreen {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 static String _scene_dir() {
 	const String dir = OS::get_singleton()->get_user_data_dir().path_join("test_transition_screen");
@@ -308,6 +316,10 @@ TEST_CASE("[SceneTree][TransitionScreen] Free the current scene before loading; 
 	CHECK(tree->get_current_scene() == nullptr);
 }
 
+static void _add_message(void *p_messages, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+	static_cast<PackedStringArray *>(p_messages)->push_back(String::utf8(p_message && p_message[0] ? p_message : p_error));
+}
+
 TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition()") {
 	SceneTree *tree = SceneTree::get_singleton();
 	const String path = _save_scene("next_tree.tscn", "TreeNext");
@@ -324,6 +336,16 @@ TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition(
 	memdelete(not_a_screen);
 	CHECK(tree->change_scene_with_transition(path, wrong) == ERR_INVALID_PARAMETER);
 	CHECK(tree->change_scene_with_transition(_scene_dir().path_join("missing.tscn"), Ref<PackedScene>()) == ERR_CANT_OPEN);
+	Ref<PackedScene> empty;
+	empty.instantiate();
+	PackedStringArray messages;
+	ErrorHandlerList handler;
+	handler.errfunc = _add_message;
+	handler.userdata = &messages;
+	add_error_handler(&handler);
+	CHECK(tree->change_scene_with_transition(path, empty) == ERR_CANT_CREATE);
+	remove_error_handler(&handler);
+	CHECK(messages.has("The transition scene can't be instantiated."));
 	ERR_PRINT_ON;
 
 	// Null transition scene: built-in black fade. A second transition is rejected while it runs.
@@ -340,6 +362,41 @@ TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition(
 	_run_until_freed(screen->get_instance_id());
 	REQUIRE(tree->get_current_scene() != nullptr);
 	CHECK(tree->get_current_scene()->get_name() == StringName("TreeNext"));
+	tree->unload_current_scene();
+}
+
+static int covered_calls = 0;
+
+static void _count_covered_call() {
+	covered_calls++;
+}
+
+TEST_CASE("[SceneTree][TransitionScreen] Started without a path the scene always stays") {
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *old_scene = memnew(Node);
+	old_scene->set_name("KeptScene");
+	tree->add_current_scene(old_scene);
+
+	// A splash without a next scene would change to the main scene, and this one would free the current scene first.
+	SplashScreen *splash = memnew(SplashScreen);
+	splash->set_name("Splash");
+	splash->set_next_scene(_save_scene("next_ignored.tscn", "IgnoredNext"));
+	splash->set_free_current_scene_before_loading(true);
+	splash->set_min_duration(0.0);
+	splash->set_fade_out_duration(0.1);
+	Ref<PackedScene> packed;
+	packed.instantiate();
+	packed->pack(splash);
+	memdelete(splash);
+
+	covered_calls = 0;
+	Error err = FAILED;
+	TransitionScreen *screen = TransitionScreen::start_transition(tree, String(), packed, callable_mp_static(&_count_covered_call), true, err);
+	REQUIRE(screen != nullptr);
+	CHECK(err == OK);
+	_run_until_freed(screen->get_instance_id());
+	CHECK(covered_calls == 1);
+	CHECK(tree->get_current_scene() == old_scene);
 	tree->unload_current_scene();
 }
 
@@ -470,6 +527,12 @@ TEST_CASE("[SceneTree][TransitionScreen] A missing preload asset does not stop t
 }
 
 TEST_CASE("[SceneTree][TransitionScreen] A request canceled by a script is not restarted") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	SceneTree *tree = SceneTree::get_singleton();
 	Node *old_scene = memnew(Node);
 	old_scene->set_name("KeptScene");
@@ -491,10 +554,47 @@ TEST_CASE("[SceneTree][TransitionScreen] A request canceled by a script is not r
 	ERR_PRINT_ON;
 	CHECK_FALSE(_is_alive(id));
 	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
-	// Never started (ERR_SKIP below); canceled with the request when the screen is freed.
+	// The step never ran, but its request was canceled: that is the cause below. The step follows when the screen is freed.
 	CHECK(request->get_step(SNAME("scene"))->get_state() == LoadRequest::STATE_CANCELED);
 	Array failed;
-	failed.push_back(Array({ int(ERR_SKIP) }));
+	failed.push_back(Array({ int(enabled ? ERR_CANCELED : ERR_SKIP) }));
+	SIGNAL_CHECK("load_failed", failed);
+	CHECK(tree->get_current_scene() == old_scene);
+	tree->unload_current_scene();
+}
+
+TEST_CASE("[SceneTree][TransitionScreen] A request that ended before the screen opened never starts the scene") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *old_scene = memnew(Node);
+	old_scene->set_name("KeptScene");
+	tree->add_current_scene(old_scene);
+
+	TransitionScreen *screen = memnew(TransitionScreen);
+	screen->set_next_scene(_save_scene("next_not_started.tscn", "NotStartedNext"));
+	screen->set_fade_in_duration(0.0);
+	screen->set_fade_out_duration(0.0);
+	const Ref<LoadRequest> request = screen->get_load_progress();
+	const Ref<LoadRequest> server = request->add_custom(SNAME("server"));
+	request->start();
+	server->finish();
+	_run_until([&request]() { return request->get_state() == LoadRequest::STATE_FINISHED; });
+	REQUIRE(request->get_state() == LoadRequest::STATE_FINISHED);
+	const ObjectID id = screen->get_instance_id();
+	SIGNAL_WATCH(screen, "load_failed");
+	tree->get_root()->add_child(screen);
+
+	ERR_PRINT_OFF;
+	_run_until_freed(id);
+	ERR_PRINT_ON;
+	CHECK_FALSE(_is_alive(id));
+	Array failed;
+	failed.push_back(Array({ int(enabled ? ERR_NOT_STARTED : ERR_SKIP) }));
 	SIGNAL_CHECK("load_failed", failed);
 	CHECK(tree->get_current_scene() == old_scene);
 	tree->unload_current_scene();

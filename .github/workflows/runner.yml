@@ -1,34 +1,73 @@
 name: 🔗 GHA
-# truely-godot-engine: the full CI runs only after merges into truely-godot-engine (one run per batch,
-# older runs are cancelled by the concurrency group), on pushes to the release branch
-# truely-godot-engine-releases (a green run there starts the release workflow) and on demand.
-# Feature branches are tested locally.
+# truely-godot-engine: four kinds of runs, all with the same workflows and .github/matrix/*.yml.
+#   - Full CI: a push to the release branch truely-godot-engine-releases (a green run there starts the release
+#     workflow), or by hand without an input.
+#   - Development pipeline (#895): by hand with `development`, after every batch of merged features, on
+#     truely-godot-engine. Every compiler and platform, plus the .NET builds to download (kept for 5 days). It never
+#     releases, and one red job stops no other. Start, watch and download: truely/dev-pipeline.py.
+#   - Tests of one feature (#895): by hand with `feature-tests`. Three builds, only the unit tests of the filter.
+#   - Pre-release subset (#805): by hand with `pre-release`.
 on:
   push:
     branches: [truely-godot-engine-releases] # truely-godot-engine and feature branches: by hand (workflow_dispatch)
+  # Switched off (#895): the run of one feature for each pull request into truely-godot-engine. It takes the filter from
+  # the line "Unit tests: `*[Tag]*`" of the pull request. To switch it on, remove the comment signs.
+  # pull_request:
+  #   branches: [truely-godot-engine]
   workflow_dispatch:
     inputs:
+      name:
+        description: >-
+          What this run tests, for example #944. Empty: the branch. truely/dev-pipeline.py fills in the whole name
+        type: string
+        default: ""
       pre-release:
         description: >-
           Pre-release subset only: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with
           sanitizers, Windows Template w/ GCC (the jobs that failed the release CI most often, #805)
         type: boolean
         default: false
+      development:
+        description: >-
+          Development pipeline (#895): all compilers and platforms, .NET editors for Windows, Linux and macOS
+          and .NET templates for Windows to download. Never releases
+        type: boolean
+        default: false
+      feature-tests:
+        description: >-
+          Tests of one feature (#895): three builds and only the unit tests of this filter, for example
+          *[EventServer]*. Several filters are separated by commas, each one must match
+        type: string
+        default: ""
 
-# A pre-release run is named so that truely_release.yml does not release after it.
-run-name: ${{ inputs.pre-release && '🔗 GHA (pre-release subset)' || '🔗 GHA' }}
+# The name says what is tested: Truely<version>-<kind> (<what>), see truely/PIPELINE-CONVENTIONS.md, section 6. The version
+# is the one of truely/version.txt (lint P34). truely_release.yml releases only after a run named "...-FullCI (...)".
+# A typed name can never make another kind of run look like one: it only counts as the whole name with the right start.
+run-name: >-
+  ${{ inputs.development && startsWith(inputs.name, 'Truely0.4.0-Dev') && inputs.name
+  || inputs.development && format('Truely0.4.0-Dev ({0})', inputs.name || github.ref_name)
+  || inputs.feature-tests && startsWith(inputs.name, 'Truely0.4.0-Tests (') && inputs.name
+  || inputs.feature-tests && format('Truely0.4.0-Tests ({0} {1})', inputs.name || github.ref_name, inputs.feature-tests)
+  || github.event_name == 'pull_request' && format('Truely0.4.0-Tests (#{0} {1})', github.event.number, github.event.pull_request.title)
+  || inputs.pre-release && format('Truely0.4.0-PreRelease ({0})', inputs.name || github.ref_name)
+  || format('Truely0.4.0-FullCI ({0})', inputs.name || github.ref_name) }}
 
 # Truely (#805): the cache save step deletes superseded caches (gh cache delete).
 permissions:
   contents: read
   actions: write
 
+# Each kind of run and each filter of feature-tests has its own group, so none cancels another one. A development run is
+# never cancelled: the next one of the same branch waits until it is done.
 concurrency:
-  group: ${{ github.workflow }}|${{ github.ref_name }}|${{ inputs.pre-release }} # A pre-release run does not cancel a full run.
-  cancel-in-progress: true
+  group: >-
+    ${{ github.workflow }}|${{ github.ref_name }}|${{ inputs.development && 'development'
+    || inputs.feature-tests && format('feature-tests {0}', inputs.feature-tests) || inputs.pre-release && 'pre-release' || 'full' }}
+  cancel-in-progress: ${{ !inputs.development }}
 
 jobs:
-  # First stage: Only static checks, fast and prevent expensive builds from running.
+  # First stage: Only static checks, fast and prevent expensive builds from running (not in the development
+  # pipeline: it shows all errors in one run).
 
   static-checks:
     if: ${{ !vars.DISABLE_GODOT_CI || github.run_attempt > 1 || github.event_name == 'workflow_dispatch' }}
@@ -41,17 +80,23 @@ jobs:
   syntax-check:
     name: 🔎 Syntax check
     needs: static-checks
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    if: >-
+      ${{ !cancelled() && (needs.static-checks.result == 'success' || inputs.development)
+      && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
     uses: ./.github/workflows/syntax_check.yml
 
   plan:
     name: 📋 Plan
-    needs: static-checks
+    needs: [static-checks, syntax-check]
+    if: >-
+      ${{ !cancelled() && (inputs.development || (needs.static-checks.result == 'success' && needs.syntax-check.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       linux: ${{ steps.matrix.outputs.linux }}
       windows: ${{ steps.matrix.outputs.windows }}
+      all-platforms: ${{ steps.matrix.outputs.all-platforms }}
+      test-filter: ${{ steps.matrix.outputs.test-filter }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -61,54 +106,85 @@ jobs:
           python-version: 3.x
       - name: Select the build matrices
         id: matrix
+        env:
+          # Text from outside only as environment variables, never inside the script.
+          SUBSET: >-
+            ${{ inputs.development && 'development' || (inputs.feature-tests || github.event_name == 'pull_request') && 'feature'
+            || inputs.pre-release && 'pre-release' || '' }}
+          FEATURE_TESTS: ${{ inputs.feature-tests }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python -m pip install pyyaml
-          flag=""
-          if [ "${{ inputs.pre-release }}" == "true" ]; then flag="--pre-release"; fi
-          echo "linux=$(python truely/ci_matrix.py .github/matrix/linux.yml $flag)" >> "$GITHUB_OUTPUT"
-          echo "windows=$(python truely/ci_matrix.py .github/matrix/windows.yml $flag)" >> "$GITHUB_OUTPUT"
+          filter=""
+          if [ "$SUBSET" == "feature" ]; then
+            filter="$FEATURE_TESTS"
+            if [ -z "$filter" ]; then
+              # shellcheck disable=SC2016 # The backticks are part of the text.
+              filter="$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^[-* ]*Unit tests: `\([^`]*\)`.*/\1/p' | head -n 1)"
+            fi
+            allowed='^[][A-Za-z0-9_*?,:. -]+$'
+            if ! [[ "$filter" =~ $allowed ]]; then
+              echo "::error::No usable filter for the unit tests of the feature. Example: *[EventServer]*"
+              exit 1
+            fi
+          fi
+          linux="$(python truely/ci_matrix.py .github/matrix/linux.yml --subset "$SUBSET")"
+          windows="$(python truely/ci_matrix.py .github/matrix/windows.yml --subset "$SUBSET")"
+          all=true
+          if [ "$SUBSET" == "feature" ] || [ "$SUBSET" == "pre-release" ]; then all=false; fi
+          {
+            echo "linux=$linux"
+            echo "windows=$windows"
+            echo "all-platforms=$all"
+            echo "test-filter=$filter"
+          } >> "$GITHUB_OUTPUT"
 
-  # Second stage: Run all the builds and some of the tests.
+  # Second stage: Run all the builds and some of the tests. `!cancelled()`: the plan decides, a red stage before it
+  # does not skip the builds of the development pipeline.
 
   android-build:
     name: 🤖 Android
-    needs: [static-checks, syntax-check]
-    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all-platforms == 'true' }}
     uses: ./.github/workflows/android_builds.yml
     secrets:
       SERVICE_ACCOUNT_KEY: ${{ secrets.SERVICE_ACCOUNT_KEY }}
 
   ios-build:
     name: 🍏 iOS
-    needs: [static-checks, syntax-check]
-    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all-platforms == 'true' }}
     uses: ./.github/workflows/ios_builds.yml
 
   linux-build:
     name: 🐧 Linux
-    needs: [static-checks, syntax-check, plan]
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: [static-checks, plan]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     uses: ./.github/workflows/linux_builds.yml
     with:
       matrix: ${{ needs.plan.outputs.linux }}
       changed-files: ${{ needs.static-checks.outputs.changed-files }}
+      test-filter: ${{ needs.plan.outputs.test-filter }}
 
   macos-build:
     name: 🍎 macOS
-    needs: [static-checks, syntax-check]
-    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all-platforms == 'true' }}
     uses: ./.github/workflows/macos_builds.yml
+    with:
+      development: ${{ inputs.development || false }}
 
   windows-build:
     name: 🏁 Windows
-    needs: [static-checks, syntax-check, plan]
-    if: needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request'
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     uses: ./.github/workflows/windows_builds.yml
     with:
       matrix: ${{ needs.plan.outputs.windows }}
+      test-filter: ${{ needs.plan.outputs.test-filter }}
 
   web-build:
     name: 🌐 Web
-    needs: [static-checks, syntax-check]
-    if: ${{ !inputs.pre-release && (needs.static-checks.outputs.sources-changed == 'true' || github.event_name != 'pull_request') }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.all-platforms == 'true' }}
     uses: ./.github/workflows/web_builds.yml

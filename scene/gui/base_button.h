@@ -82,8 +82,6 @@ private:
 	void _pressed();
 	void _toggled(bool p_pressed, bool p_repeated = false);
 
-	void on_action_event(Ref<InputEvent> p_event);
-
 	Timer *shortcut_feedback_timer = nullptr;
 	bool in_shortcut_feedback = false;
 	void _shortcut_feedback_timeout();
@@ -108,6 +106,7 @@ protected:
 	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
 	virtual bool _has_press_sound() const { return true; }
 
+	void on_action_event(Ref<InputEvent> p_event);
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);
 

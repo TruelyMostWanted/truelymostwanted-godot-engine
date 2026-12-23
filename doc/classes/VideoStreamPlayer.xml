@@ -72,6 +72,10 @@
 		<member name="loop" type="bool" setter="set_loop" getter="has_loop" default="false">
 			If [code]true[/code], the video restarts when it reaches its end.
 		</member>
+		<member name="output_mode" type="int" setter="set_output_mode" getter="get_output_mode" enum="VideoStreamPlayer.OutputMode" default="0">
+			Whether the player also draws itself, or only into the [member target_texture]. It can be changed while a video plays.
+			A player that does not draw itself has a minimum size of [code]0[/code], so it takes no space in a container. The sound does not depend on this property.
+		</member>
 		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
 			If [code]true[/code], the video is paused.
 		</member>
@@ -86,6 +90,14 @@
 		</member>
 		<member name="subtitle_path" type="String" setter="set_subtitle_path" getter="get_subtitle_path" default="&quot;&quot;">
 			Overrides [member VideoStream.subtitle_path] of the [member stream] for a [SubtitlePlayer] that syncs with this player. If empty, the [SubtitlePlayer] uses the subtitle of the stream. This is only a path: nothing is loaded until a [SubtitlePlayer] uses it.
+		</member>
+		<member name="target_texture" type="DrawableTexture2D" setter="set_target_texture" getter="get_target_texture">
+			The texture that gets the picture of the video. Any number of controls, sprites and materials can use it, and it stays the same for every [member stream]. The video is decoded once.
+			For every new picture of the video, the whole texture becomes transparent first, then the video is drawn on top without blending. If the texture uses mipmaps, they are calculated again.
+			Without a call to [method DrawableTexture2D.setup], the texture becomes as large as the video, or 64×64 pixels if there is no video yet. After [method DrawableTexture2D.setup], it keeps its size, and the whole video is shown in the middle with its own aspect ratio.
+			If several players use the same texture, the one that was started last with [method play] writes into it. When that player stops, the next one with a new picture takes over.
+			If this property or [member stream] is set to [code]null[/code], the last picture stays in the texture. The picture is never saved with the scene.
+			[b]Note:[/b] A painted texture, a format other than [constant DrawableTexture2D.DRAWABLE_FORMAT_RGBA8], or a video with more than 16383 pixels per side gives an error. The texture is then not changed, and the video goes on.
 		</member>
 		<member name="volume" type="float" setter="set_volume" getter="get_volume">
 			Audio volume as a linear value.
@@ -113,4 +125,15 @@
 			</description>
 		</signal>
 	</signals>
+	<constants>
+		<constant name="OUTPUT_MODE_AUTO" value="0" enum="OutputMode">
+			The player draws itself until it has a [member target_texture]. Then it draws only into the texture.
+		</constant>
+		<constant name="OUTPUT_MODE_DIRECT_AND_TEXTURE" value="1" enum="OutputMode">
+			The player draws itself and into the [member target_texture].
+		</constant>
+		<constant name="OUTPUT_MODE_TEXTURE_ONLY" value="2" enum="OutputMode">
+			The player never draws itself. Without a [member target_texture], the video is heard but not seen.
+		</constant>
+	</constants>
 </class>

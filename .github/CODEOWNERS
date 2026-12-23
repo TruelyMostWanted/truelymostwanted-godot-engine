@@ -263,6 +263,7 @@
 /modules/websocket/**/*.py                    @godotengine/network @godotengine/buildsystem
 /modules/websocket/**/SCsub                   @godotengine/network @godotengine/buildsystem
 /modules/websocket/doc_classes/               @godotengine/network @godotengine/documentation
+/modules/websocket/tests/                     @godotengine/network @godotengine/tests
 /modules/websocket/editor/                    @godotengine/network @godotengine/editor
 
 ## Physics
@@ -611,3 +612,7 @@
 /modules/binary_layout/doc_classes/          @TruelyMostWanted @godotengine/documentation
 /modules/binary_layout/editor/               @TruelyMostWanted @godotengine/editor
 /modules/binary_layout/tests/                @TruelyMostWanted @godotengine/tests
+
+# Truely
+
+/truely/**/SConstruct                         @godotengine/buildsystem

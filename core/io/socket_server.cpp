@@ -48,7 +48,7 @@ Error SocketServer::_listen(const NetSocket::Address &p_addr) {
 
 	if (err != OK) {
 		_sock->close();
-		return ERR_ALREADY_IN_USE;
+		return err == ERR_PORT_IN_USE ? ERR_PORT_IN_USE : ERR_ALREADY_IN_USE;
 	}
 
 	err = _sock->listen(MAX_PENDING_CONNECTIONS);

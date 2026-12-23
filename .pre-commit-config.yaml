@@ -236,7 +236,7 @@ repos:
         name: truely-pipeline-lint
         language: python
         entry: python truely/pipeline_lint.py
-        files: \.(cpp|h|hpp|inc)$
+        files: (\.(cpp|h|hpp|inc)$|^\.github/workflows/.*\.ya?ml$|^truely/version\.txt$)
         exclude: ^thirdparty/
 
       # Truely: compiles the changed C++ files with the MinGW GCC/Clang flags of the CI (truely/ci_local.py).

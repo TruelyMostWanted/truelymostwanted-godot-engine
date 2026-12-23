@@ -72,6 +72,8 @@ public partial struct Variant : IDisposable
             case Type.Quaternion:
             case Type.Color:
             case Type.Rid:
+            case Type.TimeSpan:
+            case Type.DateTime:
                 _disposer = null;
                 break;
             default:
@@ -151,6 +153,8 @@ public partial struct Variant : IDisposable
             Type.PackedVector3Array => AsVector3Array(),
             Type.PackedVector4Array => AsVector4Array(),
             Type.PackedColorArray => AsColorArray(),
+            Type.TimeSpan => AsTimeSpan(),
+            Type.DateTime => AsDateTime(),
             Type.Nil => null,
             Type.Max or _ =>
                 throw new InvalidOperationException($"Invalid Variant type: {NativeVar.DangerousSelfRef.Type}"),
@@ -287,6 +291,14 @@ public partial struct Variant : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Signal AsSignal() =>
         VariantUtils.ConvertToSignal((godot_variant)NativeVar);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public TimeSpan AsTimeSpan() =>
+        VariantUtils.ConvertToTimeSpan((godot_variant)NativeVar);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public DateTime AsDateTime() =>
+        VariantUtils.ConvertToDateTime((godot_variant)NativeVar);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public byte[] AsByteArray() =>
@@ -500,6 +512,12 @@ public partial struct Variant : IDisposable
     public static explicit operator Signal(Variant from) => from.AsSignal();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static explicit operator TimeSpan(Variant from) => from.AsTimeSpan();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static explicit operator DateTime(Variant from) => from.AsDateTime();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static explicit operator byte[](Variant from) => from.AsByteArray();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -651,6 +669,12 @@ public partial struct Variant : IDisposable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Variant CreateFrom(Signal from) => from;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Variant CreateFrom(TimeSpan from) => from;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Variant CreateFrom(DateTime from) => from;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Variant CreateFrom(Span<byte> from) => from;
@@ -845,6 +869,14 @@ public partial struct Variant : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator Variant(Signal from) =>
         CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromSignal(from));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static implicit operator Variant(TimeSpan from) =>
+        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromTimeSpan(from));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static implicit operator Variant(DateTime from) =>
+        CreateTakingOwnershipOfDisposableValue(VariantUtils.CreateFromDateTime(from));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static implicit operator Variant(byte[] from) =>

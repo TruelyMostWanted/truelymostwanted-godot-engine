@@ -54,6 +54,7 @@
 #include "core/os/thread_safe.h"
 #include "core/profiling/profiling.h"
 #include "main/main.h"
+#include "scene/main/application_server.h"
 #include "servers/audio/audio_server.h"
 #include "servers/camera/camera_server.h"
 #include "servers/display/accessibility_server.h"
@@ -824,6 +825,17 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureMod
 		} else {
 			os_android->get_main_loop()->notification(MainLoop::NOTIFICATION_APPLICATION_PIP_MODE_EXITED);
 		}
+	}
+}
+
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_setPictureInPicture(JNIEnv *env, jclass clazz, jboolean p_enabled) {
+	if (step.get() <= STEP_SETUP) {
+		return;
+	}
+
+	ApplicationServer *application_server = ApplicationServer::get_singleton();
+	if (application_server) {
+		application_server->set_picture_in_picture(p_enabled);
 	}
 }
 }

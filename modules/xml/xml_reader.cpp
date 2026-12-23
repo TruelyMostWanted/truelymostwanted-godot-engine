@@ -59,7 +59,7 @@ Ref<XMLReader> XMLReader::open(const String &p_path, const Ref<XMLOptions> &p_op
 	const Error err = reader->source.open_file(p_path);
 	if (err != OK) {
 		reader->opened = false;
-		reader->_fail(err, vformat("Cannot open \"%s\": %s", p_path, error_names[err]));
+		reader->_fail(err, vformat("Cannot open \"%s\": %s", p_path, error_names[err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE ? pick_specific_error(ERR_FILE_CANT_OPEN, err) : err]));
 		reader->error_line = 0;
 	}
 	return reader;

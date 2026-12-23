@@ -314,10 +314,10 @@ Error save_exr(const String &p_path, const Ref<Image> &p_img, bool p_grayscale, 
 		print_error(String("Saving EXR failed."));
 		return ERR_FILE_CANT_WRITE;
 	} else {
-		Ref<FileAccess> ref = FileAccess::open(p_path, FileAccess::WRITE);
-		ERR_FAIL_COND_V(ref.is_null(), ERR_FILE_CANT_WRITE);
+		Error err = OK;
+		Ref<FileAccess> ref = FileAccess::open(p_path, FileAccess::WRITE, &err);
+		ERR_FAIL_COND_V(ref.is_null(), pick_file_error(err, ERR_FILE_CANT_WRITE));
 		ref->store_buffer(buffer.ptr(), buffer.size());
+		return ref->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 	}
-
-	return OK;
 }
