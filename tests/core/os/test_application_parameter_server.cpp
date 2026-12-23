@@ -647,7 +647,7 @@ TEST_CASE("[ApplicationParameterServer] REQ-24: The two lists of OS stay the sam
 
 	// Main::setup() hands its list to the server first and fills the two of OS from the same list afterwards. It must come back untouched.
 	const List<String> expected = { " --verbose ", "--name=Red%20Fox", "--scene", "main.tscn", "++", " --level=2 ", "" };
-	List<String> handed = expected;
+	List<String> handed(expected);
 	start.server->set_start(handed, "/games");
 	CHECK(start->get_value("name") == Variant("Red Fox"));
 	CHECK(join_words(handed) == join_words(expected));
