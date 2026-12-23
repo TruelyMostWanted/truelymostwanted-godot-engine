@@ -35,13 +35,30 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/editor_node.h"
+#include "editor/resource_importer_animated_image_texture.h"
+
+static void _editor_init() {
+	Ref<ResourceImporterAnimatedImageTexture> texture_importer;
+	texture_importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(texture_importer);
+}
+#endif // TOOLS_ENABLED
+
 void initialize_animated_image_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(AnimatedImage);
+		GDREGISTER_CLASS(AnimatedImageTexture);
 	}
 
-	GDREGISTER_CLASS(AnimatedImage);
-	GDREGISTER_CLASS(AnimatedImageTexture);
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(ResourceImporterAnimatedImageTexture);
+
+		EditorNode::add_init_callback(_editor_init);
+	}
+#endif // TOOLS_ENABLED
 }
 
 void uninitialize_animated_image_module(ModuleInitializationLevel p_level) {
