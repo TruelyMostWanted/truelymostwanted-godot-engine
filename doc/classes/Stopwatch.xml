@@ -61,6 +61,7 @@
 			<return type="Stopwatch" />
 			<description>
 				Creates a stopwatch and starts it. The same as [code]Stopwatch.new()[/code] and [method start], in one line. Takes no input, so nothing can be invalid.
+				In C#: [code]Stopwatch.StartNew()[/code].
 			</description>
 		</method>
 		<method name="stop">
