@@ -22,8 +22,8 @@
 		[b]Common names:[/b] 24 names always have a color, also if the resource does not contain them. In high contrast they take a color of the built-in scheme of [AccessibilityColorScheme]:
 		- [code]text[/code], [code]text_muted[/code] (hints, disabled text), [code]accent_text[/code] (text on [code]accent[/code]) and [code]info[/code] (neutral message): scheme color [code]text[/code].
 		- [code]background[/code] (behind everything) and [code]surface[/code] (panels, buttons, menus): scheme color [code]surface[/code].
-		- [code]accent[/code] (pressed, selected and filled parts) and [code]surface_hover[/code] (a button or row under the mouse): scheme color [code]accent[/code].
-		- [code]field_text[/code], [code]border[/code], [code]accent_border[/code], [code]selection[/code], [code]focus[/code], [code]ok[/code], [code]caution[/code] and [code]problem[/code]: the scheme color of the same name.
+		- [code]accent[/code] (pressed and selected parts, the filled part of a [Slider]) and [code]surface_hover[/code] (a button or row under the mouse): scheme color [code]accent[/code].
+		- [code]field_text[/code], [code]border[/code], [code]accent_border[/code], [code]selection[/code] (behind selected text, the filled part of a [ProgressBar]), [code]focus[/code], [code]ok[/code], [code]caution[/code] and [code]problem[/code]: the scheme color of the same name.
 		- [code]series_1[/code] to [code]series_8[/code] (lines of a chart): no scheme color.
 		[b]Missing colors:[/b] if a look has no color for a name, [method get_color] returns the first that exists:
 		- Light: own color for light, common color for light, own color for dark.

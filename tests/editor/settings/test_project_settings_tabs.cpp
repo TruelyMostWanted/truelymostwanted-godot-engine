@@ -36,10 +36,21 @@ TEST_FORCE_LINK(test_project_settings_tabs)
 
 #include "core/config/project_settings.h"
 #include "core/io/files_manifest.h"
+#include "core/io/resource_saver.h"
+#include "core/object/message_queue.h"
 #include "core/string/localization_server.h"
 #include "editor/settings/color_tokens_editor.h"
 #include "editor/settings/localization_settings_editor.h"
 #include "editor/settings/preloads_settings_editor.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/placeholder_textures.h"
+#include "scene/resources/theme.h"
+#include "scene/scene_string_names.h"
+#include "servers/color_tokens/color_token_server.h"
+#include "tests/test_utils.h"
 
 namespace TestProjectSettingsTabs {
 
@@ -78,6 +89,64 @@ TEST_CASE("[ColorTokensEditor] Undo brings a removed name back to its place") {
 	CHECK(tokens->get_token_names() == names);
 	CHECK(tokens->get_color("ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK) == Color(1, 1, 1));
 	CHECK_FALSE(tokens->has_token("paper"));
+}
+
+TEST_CASE("[Editor][ColorTokensEditor] The message about a wrong new name goes when the text changes (#2882)") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	ColorTokenServer *server = ColorTokenServer::get_singleton();
+	const Variant path_before = settings->get_setting(ColorTokenServer::SETTING_TOKENS);
+	const Ref<ColorTokens> tokens_before = server->get_tokens();
+	const Ref<ColorTokens> tokens = ColorTokens::create_default();
+	const String path = TestUtils::get_temp_path("color_tokens_tab.tres");
+	REQUIRE(ResourceSaver::save(tokens, path) == OK);
+	settings->set_setting(ColorTokenServer::SETTING_TOKENS, path);
+
+	ColorTokensEditor *editor = memnew(ColorTokensEditor);
+	Ref<PlaceholderTexture2D> icon;
+	icon.instantiate();
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_icon("Remove", "EditorIcons", icon); // The table needs it for its rows.
+	editor->set_theme(theme);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	MessageQueue::get_singleton()->flush();
+
+	LineEdit *name_edit = nullptr;
+	for (const Variant &node : editor->find_children("*", "LineEdit", true, false)) {
+		LineEdit *edit = Object::cast_to<LineEdit>(node);
+		if (edit->get_placeholder() == "New name") {
+			name_edit = edit;
+		}
+	}
+	REQUIRE(name_edit);
+	const String error = ColorTokensEditor::get_name_error(tokens, "2nd");
+	const auto is_error_shown = [&]() {
+		for (const Variant &node : editor->find_children("*", "Label", true, false)) {
+			const Label *label = Object::cast_to<Label>(node);
+			if (label->get_text() == error && label->get_parent_control()->is_visible()) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	CHECK_FALSE(is_error_shown());
+	name_edit->set_text("2nd");
+	name_edit->emit_signal(SceneStringName(text_submitted), "2nd");
+	CHECK(is_error_shown());
+	CHECK(name_edit->has_theme_stylebox_override("normal"));
+	CHECK(name_edit->has_theme_stylebox_override("focus"));
+
+	name_edit->clear();
+	CHECK_FALSE(is_error_shown());
+	CHECK_FALSE(name_edit->has_theme_stylebox_override("normal"));
+	CHECK_FALSE(name_edit->has_theme_stylebox_override("focus"));
+
+	memdelete(editor);
+	settings->set_setting(ColorTokenServer::SETTING_TOKENS, path_before);
+	server->set_tokens(tokens_before);
+	server->flush();
+	MessageQueue::get_singleton()->flush();
 }
 
 TEST_CASE("[PreloadsSettingsEditor] Preloads files move like autoloads") {

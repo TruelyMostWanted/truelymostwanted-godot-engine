@@ -564,6 +564,11 @@ void ColorTokensEditor::_set_error_border(LineEdit *p_edit, bool p_enabled) {
 	p_edit->add_theme_style_override("focus", with_border);
 }
 
+void ColorTokensEditor::_clear_new_name_error() {
+	_set_error(new_name_error, String());
+	_set_error_border(new_name_edit, false);
+}
+
 void ColorTokensEditor::_update_look() {
 	const bool is_missing = tokens.is_null() && !tokens_path.is_empty();
 	if (path_edit->get_text() != tokens_path) {
@@ -587,8 +592,7 @@ void ColorTokensEditor::_update_look() {
 		preview_buttons[uint32_t(server->get_preview() + 1)]->set_pressed_no_signal(true);
 	}
 	if (tokens.is_null()) {
-		_set_error(new_name_error, String());
-		_set_error_border(new_name_edit, false);
+		_clear_new_name_error();
 	}
 }
 
@@ -642,15 +646,16 @@ void ColorTokensEditor::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			// Undo, the General tab and moved files change the path, and a deleted file can come back.
 			ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &ColorTokensEditor::update_tokens));
-			EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &ColorTokensEditor::update_tokens));
+			if (EditorFileSystem::get_singleton()) { // Not in the unit tests.
+				EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &ColorTokensEditor::update_tokens));
+			}
 			update_tokens();
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
 			browse_button->set_button_icon(get_editor_theme_icon(SNAME("Folder")));
 			create_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 			add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
-			_set_error(new_name_error, String());
-			_set_error_border(new_name_edit, false);
+			_clear_new_name_error();
 			_update_look();
 			_queue_update_table();
 		} break;
@@ -751,7 +756,9 @@ ColorTokensEditor::ColorTokensEditor() {
 	picker->connect("color_changed", callable_mp(this, &ColorTokensEditor::_color_picked));
 	picker->connect(SceneStringName(minimum_size_changed), callable_mp((Window *)picker_popup, &Window::reset_size));
 	picker_popup->add_child(picker);
-	picker_popup->connect("about_to_popup", callable_mp(EditorNode::get_singleton(), &EditorNode::setup_color_picker).bind(picker));
+	if (EditorNode::get_singleton()) { // Not in the unit tests.
+		picker_popup->connect("about_to_popup", callable_mp(EditorNode::get_singleton(), &EditorNode::setup_color_picker).bind(picker));
+	}
 
 	cell_menu = memnew(PopupMenu);
 	cell_menu->add_item(TTRC("Clear"));
@@ -776,6 +783,7 @@ ColorTokensEditor::ColorTokensEditor() {
 	new_name_edit->set_accessibility_name(TTRC("New name"));
 	new_name_edit->set_keep_editing_on_text_submit(true);
 	new_name_edit->connect(SceneStringName(text_submitted), callable_mp(this, &ColorTokensEditor::_add_token).unbind(1));
+	new_name_edit->connect(SceneStringName(text_changed), callable_mp(this, &ColorTokensEditor::_clear_new_name_error).unbind(1));
 	new_name_row->add_child(new_name_edit);
 	add_button = memnew(Button(TTRC("Add")));
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &ColorTokensEditor::_add_token));

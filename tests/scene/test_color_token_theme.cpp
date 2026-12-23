@@ -52,6 +52,7 @@ TEST_FORCE_LINK(test_color_token_theme)
 
 #ifdef TOOLS_ENABLED
 #include "editor/inspector/color_token_theme_editor_plugin.h"
+#include "scene/gui/option_button.h"
 #endif // TOOLS_ENABLED
 
 namespace TestColorTokenTheme {
@@ -554,6 +555,39 @@ TEST_CASE("[SceneTree][ColorTokenTheme] The inspector names a wrong path and a w
 	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "DangerButon/styles/normal:bg_color", "problem") == PackedStringArray({ wrong_item }));
 	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "MapLabel/colors/font_color", "inc") == PackedStringArray({ wrong_token }));
 	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "DangerButon/styles/normal:bg_color", "inc") == PackedStringArray({ wrong_item, wrong_token }));
+}
+
+TEST_CASE("[Editor][ColorTokenTheme] The inspector shows the token of a link, also one that does not exist (#2882)") {
+	ColorsScope colors;
+	const String path = "MapLabel/colors/font_color";
+	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
+	MessageRecorder messages; // The theme warns about the unknown token.
+	theme->set_color_link(path, "inc");
+	EditorPropertyColorLinks *property = memnew(EditorPropertyColorLinks(theme));
+	SceneTree::get_singleton()->get_root()->add_child(property);
+	property->update_property();
+
+	const TypedArray<Node> buttons = property->find_children("*", "OptionButton", true, false);
+	REQUIRE(buttons.size() == 1);
+	const OptionButton *button = Object::cast_to<OptionButton>(buttons[0]);
+	CHECK(button->get_text() == "inc");
+	CHECK(button->get_item_text(button->get_selected()) == "inc");
+	CHECK(button->is_item_disabled(button->get_selected()));
+	const Ref<DPITexture> swatch = button->get_button_icon();
+	REQUIRE(swatch.is_valid());
+	CHECK(swatch->get_source().contains("fill=\"#ff00ff\""));
+
+	theme->set_color_link(path, "ink");
+	property->update_property();
+	CHECK(button->get_text() == "ink");
+	CHECK_FALSE(button->is_item_disabled(button->get_selected()));
+
+	theme->set_color_link(path, "inc");
+	property->update_property();
+	CHECK(button->get_text() == "inc");
+
+	memdelete(property);
+	CHECK(messages.errors.is_empty());
 }
 
 TEST_CASE("[SceneTree][ColorTokenTheme] The inspector plugin takes only a ColorTokenTheme") {

@@ -61,7 +61,7 @@
 	</methods>
 	<members>
 		<member name="built_in_links" type="bool" setter="set_built_in_links" getter="is_built_in_links" default="true">
-			If [code]true[/code], the controls of the engine use the common names of [ColorTokens]: panels [code]surface[/code], text [code]text[/code], pressed buttons [code]accent[/code] and so on. Items that [member source] sets are left alone. If [code]false[/code], only [member color_links] are used.
+			If [code]true[/code], the controls of the engine use the common names of [ColorTokens]: panels [code]surface[/code], text [code]text[/code], pressed buttons [code]accent[/code] and so on. A box without a border gets one, an input field keeps its line below. Items that [member source] sets are left alone. If [code]false[/code], only [member color_links] are used.
 		</member>
 		<member name="color_links" type="Dictionary[String, StringName]" setter="set_color_links" getter="get_color_links" default="{}">
 			Your links, path to token. The dictionary is read-only, use [method set_color_link], or assign a whole one. A path in the wrong form is left out, with an error.

@@ -109,6 +109,7 @@ private:
 	static HBoxContainer *_create_error_row();
 	static void _set_error(HBoxContainer *p_row, const String &p_text);
 	static void _set_error_border(LineEdit *p_edit, bool p_enabled);
+	void _clear_new_name_error();
 
 	void _popup_file_dialog(bool p_create);
 	void _file_selected(const String &p_path);

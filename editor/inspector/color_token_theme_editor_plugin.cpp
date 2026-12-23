@@ -106,14 +106,15 @@ void EditorPropertyColorLinks::_update_rows() {
 		if (!tokens.has(linked_token)) {
 			row.token_button->add_icon_item(create_swatch(Color(1, 0, 1), line_color), linked_token);
 			row.token_button->set_item_disabled(0, true); // Only to show what is wrong.
-			row.token_button->select(0);
 		}
+		int linked_index = 0;
 		for (int i = 0; i < tokens.size(); i++) {
 			row.token_button->add_icon_item(swatches[i], tokens[i]);
 			if (tokens[i] == linked_token) {
-				row.token_button->select(row.token_button->get_item_count() - 1);
+				linked_index = row.token_button->get_item_count() - 1;
 			}
 		}
+		row.token_button->select(linked_index); // After all items: the button selects the first one that is not disabled itself.
 		row.token_button->set_tooltip_text(linked_token);
 		row.token_button->set_disabled(is_read_only());
 		row.remove_button->set_button_icon(get_editor_theme_icon(SNAME("Remove")));
