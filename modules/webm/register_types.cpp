@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "clip_writer_webm.h"
 #include "video_stream_webm.h"
 #include "video_stream_webm_resource_format.h"
 
@@ -45,6 +46,9 @@ void initialize_webm_module(ModuleInitializationLevel p_level) {
 		ResourceLoader::add_resource_format_loader(resource_loader_webm, true);
 		GDREGISTER_CLASS(VideoStreamWebm);
 		ResourceOwnFormats::add_class("VideoStreamWebm", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
+#ifdef WEBM_ENCODER_ENABLED
+		ClipWriter::add_format(ClipWriter::FORMAT_WEBM, "webm", ClipWriterWebM::create_webm);
+#endif
 	}
 }
 
