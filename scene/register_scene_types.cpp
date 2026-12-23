@@ -193,6 +193,8 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/chart_axis.h"
+#include "scene/resources/chart_series.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
 #include "scene/resources/compositor.h"
@@ -1229,6 +1231,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ColorPalette);
 
 	GDREGISTER_CLASS(Curve);
+	GDREGISTER_CLASS(ChartAxis);
+	GDREGISTER_CLASS(ChartSeries);
 
 	GDREGISTER_CLASS(LabelSettings);
 
