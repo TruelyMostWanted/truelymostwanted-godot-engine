@@ -51,9 +51,10 @@ TEST_FORCE_LINK(test_audio_bus_mute_button)
 // One test per requirement of #1355 that a unit test can prove.
 namespace TestAudioBusMuteButton {
 
-// The bus "Music" at index 1, and the settings server, which is not part of the test environment.
+// The bus "Music" at index 1, and the settings server of the test program. All tests share that server, so each
+// test starts without the records of the one before, and gives the options back that it changed.
 struct TestSetup {
-	AudioBusSettingsServer *server = nullptr;
+	AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
 
 	TestSetup() {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", false);
@@ -62,16 +63,17 @@ struct TestSetup {
 		audio_server->add_bus();
 		audio_server->set_bus_name(1, "Music");
 		audio_server->set_bus_volume_db(1, -6.0);
-		REQUIRE(AudioBusSettingsServer::get_singleton() == nullptr);
-		start_server();
+		REQUIRE(server != nullptr);
+		server->clear_records(); // Reading keeps the records of buses that are gone.
+		server->read_from_engine();
+		REQUIRE_FALSE(server->is_bus_mute("Music"));
+		REQUIRE_FALSE(server->is_dirty());
 	}
 	~TestSetup() {
-		memdelete(server);
+		server->set_apply_mode(SettingsServer::APPLY_MODE_IMMEDIATE);
+		server->set_store_mute(true);
+		server->set_file_path(String());
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
-	}
-	void start_server() {
-		server = memnew(AudioBusSettingsServer);
-		server->get_bus_names(); // Reads the buses now, before a test changes them.
 	}
 };
 
@@ -240,17 +242,17 @@ TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-5: the choice is back afte
 	CHECK(setup.server->is_bus_mute("Music"));
 	CHECK(setup.server->save() == OK);
 
-	// The restart: the layout is not muted, then the file is read.
-	memdelete(setup.server);
+	// The restart: the layout is not muted, then a new server reads the file, as at the start of a game.
 	audio_server->set_bus_mute(1, false);
-	setup.start_server();
-	setup.server->set_file_path(path);
+	AudioBusSettingsServer *restarted = memnew(AudioBusSettingsServer);
+	restarted->set_file_path(path);
 	next_frame();
 	CHECK_FALSE(button->is_pressed());
-	setup.server->startup();
+	restarted->startup();
 	next_frame();
 	CHECK(audio_server->is_bus_mute(1));
 	CHECK(button->is_pressed());
+	memdelete(restarted);
 
 	// A bus that the project does not save works all the same.
 	setup.server->set_store_mute(false);
