@@ -49,6 +49,10 @@ on:
         description: What this run releases, for the name of the run. Empty is `ref` or the selected branch
         type: string
         default: ""
+      stage:
+        description: Stage that the engine shows - Stable, Beta<N> or RC<N>. Beta and RC only with `dry_run`
+        type: string
+        default: Stable
 
 # Truely<version>-<kind> (<what>), see truely/PIPELINE-CONVENTIONS.md, section 6. After a run of "🔗 GHA" the brackets hold
 # the name of that run; "ReleaseSkipped" builds nothing (same condition as the job `setup`). This file comes from
@@ -76,6 +80,8 @@ env:
   # The commit to release: the one the CI run tested, else `ref`, else the selected commit.
   REF: ${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
   BUILD_NAME: truely
+  # Truely (#2719): the engine shows it, for example Truely0.4.0-Stable. A release after "🔗 GHA" is always Stable.
+  TRUELY_STAGE: ${{ inputs.stage || 'Stable' }}
   SCONS_FLAGS: production=yes debug_symbols=no
   PYTHONIOENCODING: utf8
   DOTNET_NOLOGO: true
@@ -100,6 +106,20 @@ jobs:
       tag: ${{ steps.names.outputs.tag }}
       title: ${{ steps.names.outputs.title }}
     steps:
+      # Tag and title of a release have no stage, so a published beta would take the tag of the stable release.
+      - name: Check the stage
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if ! [[ "$TRUELY_STAGE" =~ ^(Stable|(Beta|RC)[1-9][0-9]*)$ ]]; then
+            echo "::error::The stage must be Stable, Beta<N> or RC<N>."
+            exit 1
+          fi
+          if [ "$TRUELY_STAGE" != "Stable" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "::error::Beta and RC have no tag of their own yet. Use them only with dry_run."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -758,6 +778,12 @@ jobs:
           actual="$(./artifacts/godot.linuxbsd.editor.x86_64 --truely-version | tail -n 1)"
           echo "expected Truely $TRUELY, got $actual"
           [ "$actual" = "$TRUELY" ]
+          # An older `ref` shows no stage.
+          if [ -f core/truely_version.cpp ]; then
+            actual="$(./artifacts/godot.linuxbsd.editor.x86_64 --headless --quit 2>&1 || true)"
+            echo "expected Truely$TRUELY-$TRUELY_STAGE and ${SHA:0:9}, got $actual"
+            [[ "$actual" == *"Truely$TRUELY-$TRUELY_STAGE (Godot "*") [${SHA:0:9}]"* ]]
+          fi
 
       - name: Package
         run: |

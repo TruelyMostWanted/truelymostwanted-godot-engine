@@ -163,12 +163,24 @@ python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, down
 
 ### Truely version
 
+The engine shows its version like Godot does, with the stage and the commit: `Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [837078339]`. Without .NET there is no `-dotnet`, without git no commit.
+
+| Stage | Shown | Set by |
+|---|---|---|
+| Development | `Truely0.4.0-Dev4` | the name of the development run |
+| Beta | `Truely0.4.0-Beta1` | input `stage` of `truely_release.yml`, only with `dry_run` |
+| Release candidate | `Truely0.4.0-RC1` | input `stage` of `truely_release.yml`, only with `dry_run` |
+| Stable (release) | `Truely0.4.0-Stable` | `truely_release.yml` |
+| None: local build, any other run | `Truely0.4.0` | |
+
+The stage reaches the build as `TRUELY_STAGE`. SCons takes it only on GitHub Actions and stops on an unknown value.
+
 - **File:** [`version.txt`](version.txt), SemVer `MAJOR.MINOR.PATCH`, start `0.1.0`. Raise it with `python truely/pipeline_lint.py --set-version <x.y.z>`, which also writes the names of the CI runs.
 - **MINOR** for new features. **PATCH** only for bug fixes. **MAJOR** when the Godot base moves to a new major/minor (4.8 → 4.9) or for incompatible API changes.
 - **Raised once per release,** when the first change after a release is merged (rule in `FEATURE-WORKFLOW.md`, 2.5). If the tag already exists on another commit, `release.ps1` and the workflow stop with "Raise truely/version.txt".
-- **In the build:** it reads the file into `core/truely_version.gen.h` (`core/truely_version_builders.py`).
-- **In the engine:** `Engine.get_version_info()` (`truely_major`, `truely_minor`, `truely_patch`, `truely_hex`, `truely_version`), the editor (About dialog, bottom bar, project manager, window title), the startup line and `--truely-version`.
-- `--version` stays Godot's one-line output, because tools parse it.
+- **In the build:** it reads the file into `core/truely_version.gen.h` and the stage into `core/truely_version_stage.gen.h` (`core/truely_version_builders.py`). `truely_version_label()` puts the parts together.
+- **In the engine:** `Engine.get_version_info()` (`truely_major`, `truely_minor`, `truely_patch`, `truely_hex`, `truely_version`), the editor (About dialog, bottom bar, project manager, window title, Output panel, Copy System Info), crash reports, the startup line and `--truely-version`.
+- `--version` stays Godot's one-line output, because tools parse it. Scripts find the complete version in the first line of `--headless --quit`.
 
 ### Godot base status
 

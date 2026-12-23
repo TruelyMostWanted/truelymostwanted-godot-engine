@@ -37,27 +37,18 @@
 #include "servers/display/display_server.h"
 
 String _get_version_string(EditorVersionButton::VersionFormat p_format) {
-	String main;
 	switch (p_format) {
-		// The Truely version comes first, the Godot base version follows in parentheses,
-		// e.g. "Truely 0.3.3 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
-		case EditorVersionButton::FORMAT_BASIC: {
-			return truely_version_label();
-		} break;
+		// Truely: every format is the complete version with the commit,
+		// e.g. "Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
+		case EditorVersionButton::FORMAT_BASIC:
 		case EditorVersionButton::FORMAT_WITH_BUILD:
 		case EditorVersionButton::FORMAT_WITH_NAME_AND_BUILD: {
-			main = truely_version_label();
+			return truely_version_label();
 		} break;
 		default: {
 			ERR_FAIL_V_MSG(GODOT_VERSION_FULL_NAME, "Unexpected format: " + itos(p_format));
 		} break;
 	}
-
-	String hash = GODOT_VERSION_HASH;
-	if (!hash.is_empty()) {
-		hash = vformat(" [%s]", hash.left(9));
-	}
-	return main + hash;
 }
 
 void EditorVersionButton::_notification(int p_what) {

@@ -412,11 +412,8 @@ void finalize_theme_db() {
 #endif
 
 void Main::print_header(bool p_rich) {
-	// Truely: the version label first, e.g. "Truely 0.3.3 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
+	// Truely: the version label first, e.g. "Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
 	String header = truely_version_label();
-	if (!String(GODOT_VERSION_HASH).is_empty()) {
-		header += " [" + String(GODOT_VERSION_HASH).left(9) + "]";
-	}
 	if (GODOT_VERSION_TIMESTAMP > 0) {
 		// Version timestamp available.
 		header += " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC)";
