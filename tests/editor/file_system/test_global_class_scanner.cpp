@@ -202,6 +202,7 @@ TEST_CASE("[Editor][GlobalClassScanner] A script with errors in its code still c
 // `res://` is the temporary project while this lives.
 class TemporaryRun : public TemporaryProject {
 	const String old_resource_path = TestProjectSettingsInternalsAccessor::resource_path();
+	const String old_data_dir_name = TestProjectSettingsInternalsAccessor::project_data_dir_name();
 	const Array old_class_list = ProjectSettings::get_singleton()->get_global_class_list();
 
 public:
@@ -216,7 +217,8 @@ public:
 	Dictionary find(const String &p_class) {
 		const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
 		for (const Dictionary known : classes) {
-			if (known["class"] == p_class) {
+			// A `Variant` with a StringName never equals one with a String.
+			if (known["class"].to<StringName>() == StringName(p_class)) {
 				return known;
 			}
 		}
@@ -229,11 +231,14 @@ public:
 
 	TemporaryRun() {
 		TestProjectSettingsInternalsAccessor::resource_path() = root;
+		// Only set when a project is loaded, so it is empty in the unit tests and the cache file would not be found.
+		TestProjectSettingsInternalsAccessor::project_data_dir_name() = ".godot";
 		write("project.godot", "");
 	}
 
 	~TemporaryRun() {
 		TestProjectSettingsInternalsAccessor::resource_path() = old_resource_path;
+		TestProjectSettingsInternalsAccessor::project_data_dir_name() = old_data_dir_name;
 		ProjectSettings::get_singleton()->set_global_class_list(old_class_list);
 	}
 };
@@ -291,6 +296,13 @@ TEST_CASE("[Editor][GlobalClassScanner] A pack mounted during a run does not bri
 		REQUIRE(packer.flush() == OK);
 	}
 
+	// The first pack that a run mounts also adds the project folder, as the pack "res://".
+	packed_data->add_pack_source(memnew(PackedSourceDirectory));
+	CHECK(packed_data->add_pack("res://", false, 0) == OK);
+	CHECK(packed_data->get_pack_of("res://project.godot") == "res://");
+	CHECK(packed_data->get_pack_of("res://units/new_place.gd") == "res://");
+	CHECK(packed_data->get_pack_of("res://" + run.cache_file) == "res://");
+
 	// A pack without a cache file changes nothing.
 	CHECK(packed_data->add_pack(plain_pack, true, 0) == OK);
 	ProjectSettings::get_singleton()->refresh_global_class_list();
@@ -318,6 +330,7 @@ TEST_CASE("[Editor][GlobalClassScanner] A pack mounted during a run does not bri
 	CHECK_FALSE(ScriptServer::is_global_class("ScanOldName"));
 
 	CHECK(packed_data->remove_pack(plain_pack) == OK);
+	CHECK(packed_data->remove_pack("res://") == OK);
 	DirAccess::remove_absolute(plain_pack);
 	DirAccess::remove_absolute(class_pack);
 }
@@ -361,7 +374,7 @@ TEST_CASE("[Editor][GlobalClassScanner] The classes of a C# project that is not 
 	SUBCASE("Not built") {
 		GlobalClassScanner::update_classes_for_run(true);
 		CHECK(run.find("ScanTank")["path"] == "res://ScanTank.cs");
-		CHECK(run.find("ScanTank")["language"] == "C#");
+		CHECK(run.find("ScanTank")["language"].to<StringName>() == StringName("C#"));
 		CHECK_FALSE(ScriptServer::is_global_class("ScanGone"));
 	}
 
