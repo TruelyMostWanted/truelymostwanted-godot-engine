@@ -45,7 +45,7 @@
 
 // Called for every change of canvas, picture or layers. It compares first, so a stroke does not build the list again.
 void PaintLayerPanel::_update_state() {
-	const PaintCanvas *canvas = get_canvas();
+	const PaintCanvas *canvas = get_paint_canvas();
 	const Ref<PaintPicture> new_picture = canvas ? canvas->get_picture() : Ref<PaintPicture>();
 	if (picture != new_picture) {
 		const Callable update = callable_mp(this, &PaintLayerPanel::_update_state);
@@ -226,7 +226,7 @@ String PaintLayerPanel::_get_layer_name(int p_layer) const {
 }
 
 void PaintLayerPanel::_item_selected() {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	const TreeItem *item = list->get_selected();
 	if (!updating && canvas && item) {
 		canvas->set_active_layer(item->get_metadata(COLUMN_NAME));
@@ -234,7 +234,7 @@ void PaintLayerPanel::_item_selected() {
 }
 
 bool PaintLayerPanel::_is_action_possible(LayerAction p_action) const {
-	const PaintCanvas *canvas = get_canvas();
+	const PaintCanvas *canvas = get_paint_canvas();
 	const int count = layers.size();
 	if (!canvas || count == 0) {
 		return false;
@@ -275,7 +275,7 @@ void PaintLayerPanel::_action_pressed(int p_action) {
 	if (!_is_action_possible(action)) {
 		return;
 	}
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	canvas->cancel_stroke(); // It may be on a layer that disappears.
 	const Ref<PaintPicture> changed_picture = picture;
 	const Vector<Ref<PaintLayer>> layers_before = layers;
@@ -326,7 +326,7 @@ void PaintLayerPanel::_action_pressed(int p_action) {
 			return;
 	}
 	const Ref<PaintStep> step = PaintStep::create_from_layers(changed_picture, action_name, layers_before);
-	canvas = get_canvas(); // A listener may have freed it or given it another picture.
+	canvas = get_paint_canvas(); // A listener may have freed it or given it another picture.
 	if (canvas && canvas->get_picture() == changed_picture && new_active_layer < changed_picture->get_layer_count()) {
 		canvas->set_active_layer(new_active_layer);
 	}
@@ -359,7 +359,7 @@ void PaintLayerPanel::_opacity_drag_started() {
 }
 
 void PaintLayerPanel::_opacity_changed(double p_opacity) {
-	const PaintCanvas *canvas = get_canvas();
+	const PaintCanvas *canvas = get_paint_canvas();
 	if (!canvas || layers.is_empty()) {
 		return;
 	}
@@ -518,7 +518,7 @@ void PaintLayerPanel::_notification(int p_what) {
 }
 
 void PaintLayerPanel::set_canvas(PaintCanvas *p_canvas) {
-	PaintCanvas *old_canvas = get_canvas();
+	PaintCanvas *old_canvas = get_paint_canvas();
 	if (old_canvas == p_canvas && p_canvas) {
 		return;
 	}
@@ -535,15 +535,15 @@ void PaintLayerPanel::set_canvas(PaintCanvas *p_canvas) {
 	_update_state();
 }
 
-PaintCanvas *PaintLayerPanel::get_canvas() const {
+PaintCanvas *PaintLayerPanel::get_paint_canvas() const {
 	return ObjectDB::get_instance<PaintCanvas>(canvas_id);
 }
 
 void PaintLayerPanel::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_canvas", "value"), &PaintLayerPanel::set_canvas);
-	ClassDB::bind_method(D_METHOD("get_canvas"), &PaintLayerPanel::get_canvas);
+	ClassDB::bind_method(D_METHOD("get_paint_canvas"), &PaintLayerPanel::get_paint_canvas);
 
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "canvas", PROPERTY_HINT_NODE_TYPE, PaintCanvas::get_class_static()), "set_canvas", "get_canvas");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "canvas", PROPERTY_HINT_NODE_TYPE, PaintCanvas::get_class_static()), "set_canvas", "get_paint_canvas");
 
 	ADD_SIGNAL(MethodInfo("step_finished", PropertyInfo(Variant::OBJECT, "step", PROPERTY_HINT_RESOURCE_TYPE, PaintStep::get_class_static())));
 

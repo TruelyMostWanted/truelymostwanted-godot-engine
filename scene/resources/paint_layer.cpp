@@ -361,6 +361,14 @@ Rect2i PaintLayer::_find_changed_region(const Ref<Image> &p_new_image) const {
 	return Rect2i(left, top, right - left + 1, bottom - top + 1);
 }
 
+void PaintLayer::reset_state() {
+	Resource::reset_state();
+	// A file holds only what is not the default. Quiet, because the new values follow at once.
+	image.unref();
+	visible = true;
+	opacity = 1.0f;
+}
+
 void PaintLayer::set_image(const Ref<Image> &p_image) {
 	if (p_image.is_null() && image.is_null()) {
 		return; // The default value, for example when an empty layer is duplicated.

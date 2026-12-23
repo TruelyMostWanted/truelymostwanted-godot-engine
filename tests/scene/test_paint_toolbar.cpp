@@ -185,7 +185,7 @@ TEST_CASE("[SceneTree][PaintToolbar] REQ-16: without a canvas, or after it was f
 		test.canvas = nullptr;
 		MessageQueue::get_singleton()->flush();
 	}
-	CHECK(test.toolbar->get_canvas() == nullptr);
+	CHECK(test.toolbar->get_paint_canvas() == nullptr);
 	CHECK(test.get_tool_button("Brush")->is_disabled());
 	CHECK_FALSE(test.get_tool_button("Brush")->is_pressed());
 	CHECK(test.get_tool_button("Color")->is_disabled());

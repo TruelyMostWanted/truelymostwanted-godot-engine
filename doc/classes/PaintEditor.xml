@@ -13,7 +13,7 @@
 		func open(picture: PaintPicture) -&gt; void:
 			editor.picture = picture.duplicate(true)
 			show()
-			editor.get_canvas().grab_focus()
+			editor.get_paint_canvas().grab_focus()
 		[/gdscript]
 		[csharp]
 		public void Open(PaintPicture picture)
@@ -21,7 +21,7 @@
 			var editor = GetNode&lt;PaintEditor&gt;(path: "Editor");
 			editor.Picture = (PaintPicture)picture.Duplicate(deep: true);
 			Show();
-			editor.GetCanvas().GrabFocus();
+			editor.GetPaintCanvas().GrabFocus();
 		}
 		[/csharp]
 		[/codeblocks]
@@ -29,7 +29,7 @@
 	<tutorials>
 	</tutorials>
 	<methods>
-		<method name="get_canvas" qualifiers="const">
+		<method name="get_paint_canvas" qualifiers="const">
 			<return type="PaintCanvas" />
 			<description>
 				Returns the canvas inside, to set tool, brush or color. Do not free it.

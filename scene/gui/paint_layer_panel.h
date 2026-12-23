@@ -132,7 +132,7 @@ protected:
 
 public:
 	void set_canvas(PaintCanvas *p_canvas);
-	PaintCanvas *get_canvas() const;
+	PaintCanvas *get_paint_canvas() const;
 
 	static String get_memory_text(const Vector2i &p_size, int p_layer_count); // Also for the editor, not bound.
 

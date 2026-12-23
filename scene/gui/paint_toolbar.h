@@ -108,7 +108,7 @@ protected:
 
 public:
 	void set_canvas(PaintCanvas *p_canvas);
-	PaintCanvas *get_canvas() const;
+	PaintCanvas *get_paint_canvas() const;
 
 	PaintToolbar();
 };
