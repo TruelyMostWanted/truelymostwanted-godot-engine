@@ -75,6 +75,7 @@ class GDScriptLambdaSelfCallable : public CallableCustom {
 	GDScript::UpdatableFuncPtr function;
 	Ref<RefCounted> reference; // For objects that are RefCounted, keep a reference.
 	Object *object = nullptr; // For non RefCounted objects, use a direct pointer.
+	ObjectID object_id; // The pointer may dangle, the ID tells whether the object still exists.
 	uint32_t h;
 
 	Vector<Variant> captures;

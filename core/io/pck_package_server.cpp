@@ -205,7 +205,7 @@ Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_
 		if (DirAccess::rename_absolute(write_path, p_destination_path) != OK) {
 			// Some platforms don't replace an existing file on rename.
 			DirAccess::remove_absolute(p_destination_path);
-			err = DirAccess::rename_absolute(write_path, p_destination_path);
+			err = FileAccess::get_replace_error(p_destination_path, DirAccess::rename_absolute(write_path, p_destination_path));
 			ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't replace pack \"%s\" with the new pack \"%s\".", p_destination_path, write_path));
 		}
 		if (same_file) {

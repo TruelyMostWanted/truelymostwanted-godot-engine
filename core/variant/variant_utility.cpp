@@ -927,6 +927,8 @@ Variant VariantUtilityFunctions::type_convert(const Variant &p_variant, const Va
 			return p_variant.operator PackedColorArray();
 		case Variant::Type::PACKED_VECTOR4_ARRAY:
 			return p_variant.operator PackedVector4Array();
+		case Variant::Type::TIME_SPAN:
+			return p_variant.operator TimeSpan();
 		case Variant::Type::VARIANT_MAX:
 			ERR_PRINT("Invalid type argument p_to type_convert(), use the TYPE_* constants. Returning the unconverted Variant.");
 	}
@@ -945,12 +947,13 @@ String VariantUtilityFunctions::str(const Variant **p_args, int p_arg_count, Cal
 	return join_string(p_args, p_arg_count);
 }
 
-String VariantUtilityFunctions::error_string(Error p_error) {
-	if (p_error < 0 || p_error >= ERR_MAX) {
-		return String("(invalid error code)");
-	}
+String VariantUtilityFunctions::error_string(int64_t p_error) {
+	// A larger number must not be cut to one that is an error.
+	return String(error_names[p_error == int32_t(p_error) ? int(p_error) : -1]);
+}
 
-	return String(error_names[p_error]);
+int64_t VariantUtilityFunctions::error_base(int64_t p_error) {
+	return ::error_base(p_error);
 }
 
 String VariantUtilityFunctions::type_string(Variant::Type p_type) {
@@ -1749,6 +1752,7 @@ void Variant::_register_variant_utility_functions() {
 	FUNCBINDR(_typeof, sarray("variable"), Variant::UTILITY_FUNC_TYPE_GENERAL);
 	FUNCBINDR(type_convert, sarray("variant", "type"), Variant::UTILITY_FUNC_TYPE_GENERAL);
 	FUNCBINDVARARGS(str, sarray(), Variant::UTILITY_FUNC_TYPE_GENERAL);
+	FUNCBINDR(error_base, sarray("error"), Variant::UTILITY_FUNC_TYPE_GENERAL);
 	FUNCBINDR(error_string, sarray("error"), Variant::UTILITY_FUNC_TYPE_GENERAL);
 	FUNCBINDR(type_string, sarray("type"), Variant::UTILITY_FUNC_TYPE_GENERAL);
 	FUNCBINDVARARGV(print, sarray(), Variant::UTILITY_FUNC_TYPE_GENERAL);

@@ -381,6 +381,21 @@
 				See also [method smoothstep]. If you need to perform more advanced transitions, use [method Tween.interpolate_value].
 			</description>
 		</method>
+		<method name="error_base">
+			<return type="int" />
+			<param index="0" name="error" type="int" />
+			<description>
+				Returns the general error of [param error]. A general error returns itself, [constant OK] returns [constant OK]. It works the same with [member ProjectSettings.application/run/specific_errors] on and off. It tells what kind of error it is, not what a function returned before.
+				A number that is no error returns [constant FAILED], without a message. It never returns [constant OK] for anything but [constant OK]. A specific error that this engine does not know yet returns its general error.
+				[codeblock]
+				print(error_base(ERR_FILE_DISK_FULL) == ERR_FILE_CANT_WRITE) # Prints true
+				print(error_base(ERR_CANCELED) == ERR_SKIP)                  # Prints true
+				print(error_base(ERR_FULL) == FAILED)                        # Prints true
+				print(error_base(ERR_BUSY) == ERR_BUSY)                      # Prints true
+				print(error_base(-5) == FAILED)                              # Prints true
+				[/codeblock]
+			</description>
+		</method>
 		<method name="error_string">
 			<return type="String" />
 			<param index="0" name="error" type="int" />
@@ -603,7 +618,7 @@
 				is_same(arr_a, arr_a)  # true
 				is_same(arr_a, arr_b)  # false
 				[/codeblock]
-				These are [Variant] value types: [code]null[/code], [bool], [int], [float], [String], [StringName], [Vector2], [Vector2i], [Vector3], [Vector3i], [Vector4], [Vector4i], [Rect2], [Rect2i], [Transform2D], [Transform3D], [Plane], [Quaternion], [AABB], [Basis], [Projection], [Color], [NodePath], [RID], [Callable] and [Signal].
+				These are [Variant] value types: [code]null[/code], [bool], [int], [float], [String], [StringName], [Vector2], [Vector2i], [Vector3], [Vector3i], [Vector4], [Vector4i], [Rect2], [Rect2i], [Transform2D], [Transform3D], [Plane], [Quaternion], [AABB], [Basis], [Projection], [Color], [NodePath], [RID], [TimeSpan], [Callable] and [Signal].
 				These are [Variant] reference types: [Object], [Dictionary], [Array], [PackedByteArray], [PackedInt32Array], [PackedInt64Array], [PackedFloat32Array], [PackedFloat64Array], [PackedStringArray], [PackedVector2Array], [PackedVector3Array], [PackedVector4Array], and [PackedColorArray].
 			</description>
 		</method>
@@ -1603,6 +1618,9 @@
 		<member name="EngineSettingsServer" type="EngineSettingsServer" setter="" getter="">
 			The [EngineSettingsServer] singleton.
 		</member>
+		<member name="EventServer" type="EventServer" setter="" getter="">
+			The [EventServer] singleton.
+		</member>
 		<member name="FilesManifestServer" type="FilesManifestServer" setter="" getter="">
 			The [FilesManifestServer] singleton.
 		</member>
@@ -1728,6 +1746,9 @@
 		</member>
 		<member name="ResourceUID" type="ResourceUID" setter="" getter="">
 			The [ResourceUID] singleton.
+		</member>
+		<member name="SceneNotificationServer" type="SceneNotificationServer" setter="" getter="">
+			The [SceneNotificationServer] singleton.
 		</member>
 		<member name="ScreenshotServer" type="ScreenshotServer" setter="" getter="">
 			The [ScreenshotServer] singleton.
@@ -2930,6 +2951,181 @@
 		<constant name="ERR_PRINTER_ON_FIRE" value="48" enum="Error">
 			Printer on fire error (this is an easter egg, no built-in methods return this error code).
 		</constant>
+		<constant name="ERR_NOT_READY" value="258" enum="Error">
+			It will work soon without any help, for example while a level still loads.
+			Unlike [constant ERR_NOT_STARTED] or [constant ERR_UNCONFIGURED], nothing has to be done: just wait.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_NOT_STARTED" value="514" enum="Error">
+			It must be started first, for example a quest or a timer.
+			Unlike [constant ERR_NOT_READY], it does not come by itself.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_ALREADY_RUNNING" value="300" enum="Error">
+			The same thing was started before and still runs.
+			Use [constant ERR_BUSY] if it does something else.
+			The general error is [constant ERR_BUSY], see [method error_base].
+		</constant>
+		<constant name="ERR_ALREADY_DONE" value="513" enum="Error">
+			It can happen only once and has happened, for example a reward that was picked up.
+			Use [constant ERR_ALREADY_RUNNING] while it still runs.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_INVALID_STATE" value="769" enum="Error">
+			The call does not fit to what is going on, for example attacking while dead.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_DISABLED" value="770" enum="Error">
+			Somebody switched it off. It can be switched on again.
+			Use [constant ERR_NOT_SUPPORTED] if it never works here.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_CLOSED" value="1026" enum="Error">
+			It was open and is not any more, for example a shop, a file or a connection.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_CANCELED" value="301" enum="Error">
+			The player or the code stopped it on purpose.
+			Unlike [constant ERR_SKIP], it was not just left out to go on with the next one. If something from outside stopped it, use [constant ERR_INTERRUPTED].
+			The general error is [constant ERR_SKIP], see [method error_base].
+		</constant>
+		<constant name="ERR_INTERRUPTED" value="1025" enum="Error">
+			Something from outside stopped it, for example a hit while casting.
+			Use [constant ERR_CANCELED] if it was stopped on purpose.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_REJECTED" value="1281" enum="Error">
+			The other side said no, for example to a trade.
+			If it was stopped on purpose, use [constant ERR_CANCELED]. If something from outside stopped it, use [constant ERR_INTERRUPTED].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_CONFLICT" value="1537" enum="Error">
+			Two things are fine alone, but not together, for example two changes to the same entry.
+			Use [constant ERR_DUPLICATE] if one entry is there twice.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_INCOMPLETE" value="286" enum="Error">
+			A part is not there yet, for example an empty field in a form.
+			What is there is fine, unlike with [constant ERR_INVALID_DATA].
+			The general error is [constant ERR_INVALID_DATA], see [method error_base].
+		</constant>
+		<constant name="ERR_BROKEN" value="1793" enum="Error">
+			A thing does not work any more until it is repaired, for example a sword.
+			Use [constant ERR_FILE_CORRUPT] for the damaged content of a file.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_EMPTY" value="2049" enum="Error">
+			The container is there, but nothing is in it.
+			Use [constant ERR_NOT_ENOUGH] if there is too little of something.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_MISSING" value="289" enum="Error">
+			Something that is needed is not there, for example the key for a door.
+			Use [constant ERR_DOES_NOT_EXIST] if what was asked for exists nowhere.
+			The general error is [constant ERR_DOES_NOT_EXIST], see [method error_base].
+		</constant>
+		<constant name="ERR_EXPIRED" value="1282" enum="Error">
+			Its time is over, for example an offer or a login.
+			Use [constant ERR_TIMEOUT] if you waited too long for an answer.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_OUTDATED" value="2305" enum="Error">
+			It is too old, for example a client that needs an update.
+			If its own time is over, use [constant ERR_EXPIRED]. If it is newer than this game knows, use [constant ERR_TOO_NEW]. If it does not fit, whatever the age, use [constant ERR_INCOMPATIBLE].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_TOO_NEW" value="2561" enum="Error">
+			It was made with a newer version and cannot be read by this one. It is not broken.
+			If it is too old, use [constant ERR_OUTDATED]. If it does not fit, whatever the age, use [constant ERR_INCOMPATIBLE].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_DUPLICATE" value="288" enum="Error">
+			The same entry is there twice, for example a card in a deck.
+			Use [constant ERR_ALREADY_EXISTS] if a new thing would get a name that is taken.
+			The general error is [constant ERR_ALREADY_EXISTS], see [method error_base].
+		</constant>
+		<constant name="ERR_FULL" value="2817" enum="Error">
+			There is no room left, for example in the inventory.
+			For the memory of the computer use [constant ERR_OUT_OF_MEMORY], for the disk [constant ERR_FILE_DISK_FULL].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_LIMIT_REACHED" value="3073" enum="Error">
+			A rule allows no more, for example three towers per player.
+			Use [constant ERR_FULL] if there is no room.
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_NOT_ENOUGH" value="3329" enum="Error">
+			There is too little of it, also if it is zero, for example gold or material.
+			If a container has nothing in it, use [constant ERR_EMPTY]. If a needed thing is absent, use [constant ERR_MISSING].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_TOO_SMALL" value="261" enum="Error">
+			A size, number or text is below the minimum.
+			If it is above the maximum, use [constant ERR_TOO_LARGE].
+			The general error is [constant ERR_PARAMETER_RANGE_ERROR], see [method error_base].
+		</constant>
+		<constant name="ERR_TOO_LARGE" value="517" enum="Error">
+			A size, number or text is above the maximum.
+			If it is below the minimum, use [constant ERR_TOO_SMALL].
+			The general error is [constant ERR_PARAMETER_RANGE_ERROR], see [method error_base].
+		</constant>
+		<constant name="ERR_FORBIDDEN" value="260" enum="Error">
+			It is known who asks, but this one may not do it.
+			Use [constant ERR_UNAUTHORIZED] if a login is needed first.
+			The general error is [constant ERR_UNAUTHORIZED], see [method error_base].
+		</constant>
+		<constant name="ERR_READ_ONLY" value="279" enum="Error">
+			It can be read, but not changed.
+			Use [constant ERR_LOCKED] if it is locked for now and can be unlocked.
+			The general error is [constant ERR_LOCKED], see [method error_base].
+		</constant>
+		<constant name="ERR_NOT_SUPPORTED" value="1538" enum="Error">
+			It can never work here, for example on this platform or device.
+			Use [constant ERR_UNAVAILABLE] if you cannot say more.
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_NOT_IMPLEMENTED" value="1794" enum="Error">
+			The code for it is not written yet.
+			If it never works here, use [constant ERR_NOT_SUPPORTED]. If you cannot say more, use [constant ERR_UNAVAILABLE].
+			The general error is [constant ERR_UNAVAILABLE], see [method error_base].
+		</constant>
+		<constant name="ERR_INCOMPATIBLE" value="3585" enum="Error">
+			Two things do not fit to each other, for example a mod and the game.
+			If it is too old, use [constant ERR_OUTDATED]. If it is newer than this game knows, use [constant ERR_TOO_NEW].
+			The general error is [constant FAILED], see [method error_base].
+		</constant>
+		<constant name="ERR_WRONG_TYPE" value="287" enum="Error">
+			The value is of another type, for example a text in place of a number.
+			If the type is right but it is written in another way, use [constant ERR_WRONG_FORMAT]. If it is wrong in another way, use [constant ERR_INVALID_PARAMETER].
+			The general error is [constant ERR_INVALID_PARAMETER], see [method error_base].
+		</constant>
+		<constant name="ERR_WRONG_FORMAT" value="543" enum="Error">
+			The type is right, but it is written in another way, for example a date.
+			If the type is wrong, use [constant ERR_WRONG_TYPE]. If it is wrong in another way, use [constant ERR_INVALID_PARAMETER].
+			The general error is [constant ERR_INVALID_PARAMETER], see [method error_base].
+		</constant>
+		<constant name="ERR_DIRECTORY_NOT_EMPTY" value="257" enum="Error">
+			The folder cannot be deleted because it has content.
+			Its general error is not [constant ERR_EMPTY].
+			The general error is [constant FAILED], see [method error_base].
+			Engine functions return it only if [member ProjectSettings.application/run/specific_errors] is on. Your own functions can always return it.
+		</constant>
+		<constant name="ERR_FILE_IS_DIRECTORY" value="268" enum="Error">
+			The path leads to a folder, not to a file.
+			The general error is [constant ERR_FILE_CANT_OPEN], see [method error_base].
+			Engine functions return it only if [member ProjectSettings.application/run/specific_errors] is on. Your own functions can always return it.
+		</constant>
+		<constant name="ERR_FILE_DISK_FULL" value="269" enum="Error">
+			There is no space left on the disk, or the quota of the user is used up.
+			Its general error is not [constant ERR_FULL].
+			The general error is [constant ERR_FILE_CANT_WRITE], see [method error_base].
+			Engine functions return it only if [member ProjectSettings.application/run/specific_errors] is on. Your own functions can always return it.
+		</constant>
+		<constant name="ERR_PORT_IN_USE" value="278" enum="Error">
+			Another program, or another server of this game, uses the port.
+			The general error is [constant ERR_ALREADY_IN_USE], see [method error_base].
+			Engine functions return it only if [member ProjectSettings.application/run/specific_errors] is on. Your own functions can always return it.
+		</constant>
 		<constant name="PROPERTY_HINT_NONE" value="0" enum="PropertyHint">
 			The property has no hint for the editor. However, the hint string is still read, which can be used to specify a suffix for a property that has no range limit (see [constant PROPERTY_HINT_RANGE]'s description).
 		</constant>
@@ -3137,7 +3333,10 @@
 		<constant name="PROPERTY_HINT_AUDIO_BUS" value="45" enum="PropertyHint">
 			Hints that a [String] or [StringName] property is the name of an audio bus. This allows the selection of predefined bus names registered with the audio server.
 		</constant>
-		<constant name="PROPERTY_HINT_MAX" value="46" enum="PropertyHint">
+		<constant name="PROPERTY_HINT_LAYERS_NODE_TAGS" value="46" enum="PropertyHint">
+			Hints that an [int] property is a bitmask using the optionally named node tags. See [member Node.node_tags].
+		</constant>
+		<constant name="PROPERTY_HINT_MAX" value="47" enum="PropertyHint">
 			Represents the size of the [enum PropertyHint] enum.
 		</constant>
 		<constant name="PROPERTY_USAGE_NONE" value="0" enum="PropertyUsageFlags" is_bitfield="true">
@@ -3419,7 +3618,10 @@
 		<constant name="TYPE_PACKED_VECTOR4_ARRAY" value="38" enum="Variant.Type">
 			Variable is of type [PackedVector4Array].
 		</constant>
-		<constant name="TYPE_MAX" value="39" enum="Variant.Type">
+		<constant name="TYPE_TIME_SPAN" value="39" enum="Variant.Type">
+			Variable is of type [TimeSpan].
+		</constant>
+		<constant name="TYPE_MAX" value="40" enum="Variant.Type">
 			Represents the size of the [enum Variant.Type] enum.
 		</constant>
 		<constant name="OP_EQUAL" value="0" enum="Variant.Operator">

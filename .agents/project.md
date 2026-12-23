@@ -5,23 +5,23 @@ The scripts read this file; agents do not open it. `KEY='value'`, no `;` in valu
 ```ini
 PROFILE='engine'
 REPO_PARAMETER='TruelyMostWanted/truelymostwanted-godot-engine'
-APPROVAL='Autonomous'
-MAX_ISSUE_AGENTS='5'
+MAX_ISSUE_AGENTS='15'
 MAX_PLAYTESTS='4'
-USE_CAVEMAN='true'
-AGENTS='Opus,Sonnet,Haiku'
-ROLE_EXECUTION_MODE='AsTasks'
+AGENTS='Fable,Opus,Sonnet,Haiku'
 CHAT_LANGUAGE='de'
 ISSUE_LANGUAGE='en'
-LOAD_MAX_PERCENT='75'
-WEEKLY_LIMIT='off'
+LOAD_MAX_PERCENT='80'
+GPU_LIMIT_IGNORE='true'
+WEEKLY_LIMIT='on'
 WEEKLY_STOP_PERCENT='95'
-REVIEW_MODE='AllPlaytests'
+FIVE_HOUR_STOP_PERCENT='90'
 LOCAL_CI_MODE='Full'
-INTEGRATION='Batched'
-BATCH_SIZE='6'
-CONTEXT_HANDOVER_PERCENT='40'
-HUMAN='Person'
+BATCH_SIZE='5'
+CONTEXT_HANDOVER_PERCENT='60'
+ORCA_IDE='on'
+R46_EMERGENCY_HANDOVER='off'
+FEATURE_BATCH_SIZE='5'
+WORKFLOW='FullAgentic'
 ```
 ## Derived
 ```ini
@@ -41,6 +41,7 @@ PROJECT_ID='PVT_kwHOArNCm84Bsymv'
 STATUS_FIELD_ID='PVTSSF_lAHOArNCm84Bsymvzhq_C1Q'
 OPT_BACKLOG='f26ba37e'
 OPT_PLANNING='60aa0e0c'
+OPT_TODO='98f1c512'
 OPT_NEEDS_BUGFIX='d5b733fb'
 OPT_WORK_IN_PROGRESS='c87261e6'
 OPT_REVIEW='dba19b8b'
@@ -66,24 +67,19 @@ BATCH_CHECKS_COMMAND='cd <testproject> && powershell.exe -NoProfile -ExecutionPo
 ```
 ## State
 ```ini
-LAST_INTEGRATED_COMMIT='5cd754f4b4'
+LAST_INTEGRATED_COMMIT='8270855db97'
+TRACKER_ISSUE='895'
 ```
 - Notes per issue: P:/wt/issues/<N>/{knowledge.md,wiki/,brief-*.md}; OpenCode research output in .agents/reports/oc-*.md.
 
 ## Rules
-Only what the skill rules (R1-R51), AGENTS.md and Parameters do not already say. Older wording: `.agents/state/history.md`.
-- 2026-12-04: load limit 75 %, 3 agents (skill defaults); GPU load from my games is ignored, RAM and CPU gate; never stop other software.
-- Concept + concept review + iteration before every feature; I freeze it.
-- 2026-12-09: 0.3.2 feature by feature, one agent at a time, in order (#785, #533, #788, #789, #790); wiki completeness and screenshots first: everything visible without the engine.
-- 2026-12-11: a DATAMODEL issue closes when its CODE issue is merged. Benchmarks later: first it works, then it gets fast.
-- 2026-12-11: UI playtests: up to 4 playtesters in parallel (MAX_PLAYTESTS=4), windowed editor, each on its own copy of the runner and of the built exe (`P:/wt/pt/bin-<pr>`), so a rebuild never hits a running editor.
-- 2026-12-09: every playtest also reads the editor Output tab and Debugger > Errors and classifies each line as relevant or not relevant (brief block `P:/wt/issues/common/playtest-output-tab.md`).
-- Own features may break (no aliases); Godot APIs additive only. Tracker: #470.
-- Test-project worktrees from `origin/main`.
-- Playtests: own scenario, `--check-only` first, `run.ps1 -Fresh`, never edit `plugin.gd`, one retry.
-- Upstream-PR concepts stay ignored, except #405 Mask2D. No issues left: new ones from research #601; nothing left: end without successor.
+Only what the skill rules, AGENTS.md and Parameters do not already say. Older rules: `.agents/state/history.md`.
+- 2026-12-23: every feature runs as FullAgentic. I only do APPROVE FEATURE, the AI does the rest. No APPROVE TASKS, REVIEW TASK, REVIEW FEATURE or PATHS issues. The task list stands in `## Tasks` of the FEATURE.
+- 2026-12-23: tasks are planned from the approved plan only, short, as few as the size limit allows. Issues removed from a feature also leave its sub-issues.
+- A task makes no engine build. One common build for about five features runs all unit tests, the test projects and the playtests in GDScript and C#. Everything green, nothing skipped or loosened.
+- Own features may break (no aliases); Godot APIs additive only. Never stop other software, GPU load from my games is ignored.
+- Test-project worktrees start from `origin/main`; never work in the checkout of the local clone.
+- Playtests: up to 4 at the same time, each on its own copy of the runner and the exe; also read the editor Output tab and Debugger > Errors (`P:/wt/issues/common/playtest-output-tab.md`); own scenario, `--check-only` first, `run.ps1 -Fresh`, never edit `plugin.gd`.
+- `wiki/push.sh` checks embeds against a clean `origin/main` worktree of the test project: use a project.md copy with `TEST_PROJECT` pointing there.
+- Upstream-PR concepts stay ignored, except #405 Mask2D.
 - Releases: `Truely_Godot<ver>-<status>_<hash>_<platform>`, public pre-release after green CI, notes by topic, one entry per feature.
-- 2026-12-04: handover at 30 % context (all models). Agents on Opus or lower, no Fable. Features without UI: unit tests + test-project checks replace the scripted playtest.
-- 2026-12-04: test project = `guides/` (one sample project) + `unit-tests/<feature>/` (one Godot project per feature), see #695/#696; until merged, new folders go into the old `godot-project/` layout.
-- 2026-12-04: feature branches run only their own engine test cases (`--test-case`); the full `--test` suite runs before every release and after every 5th merge (#695 comment).
-- 2026-12-04: `wiki/push.sh` must embed-check against a clean `origin/main` worktree of the test project (the local clone is behind and has a local change): use a project.md copy with `TEST_PROJECT` pointing there.

@@ -1,5 +1,5 @@
 name: "Task: CODE"
-description: "One module of code: a class, an API, logic, a data container, or the tests of the plan."
+description: "Classes with their unit tests. One pull request."
 title: "CODE 💻 Add "
 labels: ["type: code"]
 body:
@@ -7,90 +7,70 @@ body:
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "What exists when this task is done, in one line. Then Size and what it needs. A step this task does not need falls away, the rest is numbered on."
+      description: "At most three bullets."
+      value: |
+        - <What this task adds, in one or two lines.>
     validations:
       required: true
 
   - type: textarea
-    id: read
+    id: steps
     attributes:
-      label: "Step 1: Read and understand"
-      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
+      label: "Steps"
+      description: "In working order. Link the class page once, then only name the members."
       value: |
-        - [ ] Guide:
-        - [ ] ClassRef:
-        - [ ] CONTRACT #:
-        - [ ] DATAMODEL #:
-        - [ ] PATHS #:
-        - [ ] REQUIREMENTS #: REQ-
+        Names, signatures and behavior: ClassRef [<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
+
+        - [ ] <Create or change ...>
+        - [ ] Add `<member>`, `<method>()`
+        - [ ] Write one unit test per requirement of #<feature>: REQ-<n>, REQ-<n>
+        - [ ] Update the class reference and `GLOSSARY.md`
     validations:
       required: true
 
   - type: textarea
-    id: create
+    id: files
     attributes:
-      label: "Step 2: Create the class"
-      description: "With its REQ numbers and paths."
+      label: "Files"
+      description: "Every path from the repository root that this task adds, changes or removes."
       value: |
-        - [ ] Header: variables (DATAMODEL), functions (CONTRACT) (REQ-1)
-        - [ ] Empty functions, bound
-        - [ ] Register it, compile
+        ```diff
+        + <path of a file this task creates>
+        ! <path of a file this task changes>
+        - <path of a file this task removes>
+        ```
+    validations:
+      required: true
 
   - type: textarea
-    id: implement
+    id: needs
     attributes:
-      label: "Step 3: Implement"
-      description: "One box per function, in the order of use, with its REQ numbers. A gap goes back to phase 1."
+      label: "Needs"
+      description: "The tasks that must be merged before."
       value: |
-        - [ ] `function()`: what it does (REQ-1)
+        - <#N, or: nothing>
+    validations:
+      required: true
 
   - type: textarea
-    id: tests
+    id: notes
     attributes:
-      label: "Step 4: Write the unit tests"
-      description: "Expected values from the CONTRACT, never from the code."
-      value: |
-        - [ ] One test per REQ with proof "unit", in the order of Step 3
+      label: "Notes"
+      description: "Only a decision or a trap that stands nowhere else."
 
   - type: textarea
-    id: document
+    id: acceptance
     attributes:
-      label: "Step 5: Document it"
-      description: "With its REQ numbers and paths."
+      label: "Acceptance"
       value: |
-        - [ ] Class reference, glossary
-        - [ ] Icon
-
-  - type: textarea
-    id: try
-    attributes:
-      label: "Step 6: Try it in the test project repository"
-      description: "C# and measurements run in phase 5."
-      value: |
-        - [ ] GDScript checks
-        - [ ] C# checks
-
-  - type: textarea
-    id: check
-    attributes:
-      label: "Step 7: Check and hand over"
-      value: |
-        - [ ] Compiles, all tests green, no console errors
-        - [ ] Same names and signatures as the CONTRACT
-        - [ ] Class reference and glossary
-        - [ ] REVIEW TASK of the person
-        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] Same names and signatures as the ClassRef
+        - [ ] Common build: compiles, all tests green, no console errors
         - [ ] MERGE into the feature branch
-
-  - type: textarea
-    id: rounds
-    attributes:
-      label: "Rounds"
-      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."
+    validations:
+      required: true

@@ -158,6 +158,7 @@
 			<param index="0" name="error" type="int" enum="Error" />
 			<description>
 				Emitted instead of [signal loaded] when [member next_scene] cannot be loaded or built (the step [code]scene[/code] of [method get_load_progress] failed or was canceled), or after [signal loaded] when the scene cannot be changed. The scene does not change and the screen fades out over the current scene. With [member free_current_scene_before_loading] the old scene is already freed, so no scene is left: connect to this signal to change to a fallback scene. See [method get_load_error].
+				If the scene was canceled or its loading never started, [param error] is [constant ERR_SKIP]. If [member ProjectSettings.application/run/specific_errors] is on, it is [constant ERR_CANCELED] or [constant ERR_NOT_STARTED].
 			</description>
 		</signal>
 		<signal name="loaded">

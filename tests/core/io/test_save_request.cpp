@@ -45,6 +45,13 @@ TEST_FORCE_LINK(test_save_request)
 
 namespace TestSaveRequest {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 static String make_root(const String &p_name) {
 	const String root = TestUtils::get_temp_path(p_name);
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -214,20 +221,61 @@ TEST_CASE("[SaveRequest] Null resource and empty path fail") {
 }
 
 TEST_CASE("[SaveRequest] Write error: <path>.tmp is a folder") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_write_error");
 	const String path = root.path_join("a.res");
 	REQUIRE(DirAccess::make_dir_recursive_absolute(path + ".tmp") == OK);
 	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(1), path);
 	wait_not_running(request);
 	CHECK(request->get_state() == SaveRequest::STATE_FAILED);
-	CHECK(request->get_result()->get_error() != OK);
+	CHECK(request->get_result()->get_error() == (enabled ? ERR_FILE_IS_DIRECTORY : ERR_FILE_CANT_OPEN));
 	CHECK_FALSE(request->get_result()->get_error_message().is_empty());
 	CHECK_FALSE(FileAccess::exists(path));
 	CHECK(DirAccess::dir_exists_absolute(path + ".tmp"));
 	remove_root(root);
 }
 
+// Needs a folder on a volume with less than 4 MiB of free space in the environment variable GODOT_TEST_FULL_DISK.
+TEST_CASE("[SaveRequest] A full disk names the cause") {
+	const String folder = OS::get_singleton()->get_environment("GODOT_TEST_FULL_DISK");
+	if (folder.is_empty()) {
+		MESSAGE("Skipped: GODOT_TEST_FULL_DISK is not set.");
+		return;
+	}
+	const String path = folder.path_join("full_disk_request.res");
+	const Ref<Resource> resource = make_resource(1, 8 * 1024 * 1024, true); // Random bytes stay large when compressed.
+	for (const uint32_t flags : { uint32_t(ResourceSaver::FLAG_NONE), uint32_t(ResourceSaver::FLAG_COMPRESS) }) {
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			Ref<SaveRequest> request = ResourceSaver::save_threaded_request(resource, path, flags);
+			wait_not_running(request);
+			CHECK(request->get_state() == SaveRequest::STATE_FAILED);
+			CHECK(request->get_result()->get_error() == (enabled ? ERR_FILE_DISK_FULL : ERR_FILE_CANT_WRITE));
+			CHECK_FALSE(request->get_result()->get_error_message().is_empty());
+			CHECK_FALSE(FileAccess::exists(path));
+			CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		}
+	}
+}
+
+#ifdef WINDOWS_ENABLED
+static constexpr Error REPLACE_ERROR = ERR_FILE_CANT_WRITE;
+#else
+static constexpr Error REPLACE_ERROR = FAILED;
+#endif
+
 TEST_CASE("[SaveRequest] Failed replace keeps the temp file and names it") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_replace_fail");
 	const String path = root.path_join("a.res");
 	REQUIRE(DirAccess::make_dir_recursive_absolute(path) == OK);
@@ -235,7 +283,7 @@ TEST_CASE("[SaveRequest] Failed replace keeps the temp file and names it") {
 	SIGNAL_WATCH(*request, "failed");
 	wait_not_running(request);
 	CHECK(request->get_state() == SaveRequest::STATE_FAILED);
-	CHECK(request->get_result()->get_error() != OK);
+	CHECK(request->get_result()->get_error() == (enabled ? ERR_FILE_IS_DIRECTORY : REPLACE_ERROR));
 	CHECK(request->get_result()->get_error_message().contains(path + ".tmp"));
 	CHECK(FileAccess::exists(path + ".tmp"));
 	CHECK(DirAccess::dir_exists_absolute(path));
@@ -243,7 +291,85 @@ TEST_CASE("[SaveRequest] Failed replace keeps the temp file and names it") {
 	remove_root(root);
 }
 
+#ifdef WINDOWS_ENABLED
+// Elsewhere rename() replaces a protected or open file.
+static void check_blocked_replace(const String &p_path, Error p_expected) {
+	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(2), p_path);
+	wait_not_running(request);
+	CHECK(request->get_state() == SaveRequest::STATE_FAILED);
+	CHECK(request->get_result()->get_error() == p_expected);
+	CHECK(request->get_result()->get_error_message().contains(p_path + ".tmp"));
+	CHECK(FileAccess::exists(p_path + ".tmp"));
+}
+
+TEST_CASE("[SaveRequest] A protected target names the cause and stays as it was") {
+	const String root = make_root("save_request_replace_protected");
+	const String path = root.path_join("a.res");
+	REQUIRE(ResourceSaver::save(make_resource(1), path) == OK);
+	REQUIRE(FileAccess::set_read_only_attribute(path, true) == OK);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		check_blocked_replace(path, enabled ? ERR_FILE_NO_PERMISSION : REPLACE_ERROR);
+	}
+	FileAccess::set_read_only_attribute(path, false);
+	CHECK(loaded_value(path) == 1);
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] A target in use names the cause") {
+	bool alone = false;
+	SUBCASE("Opened for one handle alone") {
+		alone = true;
+	}
+	// The file can still be opened, only the replace fails.
+	SUBCASE("Opened for reading and writing by others too") {}
+	const String root = make_root("save_request_replace_in_use");
+	const String path = root.path_join("a.res");
+	REQUIRE(ResourceSaver::save(make_resource(1), path) == OK);
+	{
+		const bool backup_save = FileAccess::is_backup_save_enabled();
+		FileAccess::set_backup_save(alone);
+		Ref<FileAccess> holder = FileAccess::open(path, FileAccess::READ_WRITE);
+		FileAccess::set_backup_save(backup_save);
+		REQUIRE(holder.is_valid());
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			check_blocked_replace(path, enabled ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
+		}
+		if (!alone) {
+			SpecificErrors specific_errors(true);
+			CHECK(loaded_value(path) == 1);
+			CHECK(ResourceSaver::save(make_resource(3), path) == OK); // Writes into the file, without a replace.
+		}
+	}
+	CHECK(loaded_value(path) == (alone ? 1 : 3));
+	remove_root(root);
+}
+
+TEST_CASE("[SaveRequest] A failed replace does not create a missing target") {
+	const String root = make_root("save_request_replace_missing");
+	const String path = root.path_join("a.res");
+	{
+		// An open temp file can be written, but not moved.
+		Ref<FileAccess> holder = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+		REQUIRE(holder.is_valid());
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			check_blocked_replace(path, enabled ? ERR_FILE_ALREADY_IN_USE : REPLACE_ERROR);
+			CHECK_FALSE(FileAccess::exists(path));
+		}
+	}
+	remove_root(root);
+}
+#endif // WINDOWS_ENABLED
+
 TEST_CASE("[SaveRequest] Cancel before the write: a pending request ends CANCELED at once") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_cancel_pending");
 	const String path = root.path_join("a.res");
 	Ref<SaveRequest> first = ResourceSaver::save_threaded_request(make_resource(1), path);
@@ -254,7 +380,7 @@ TEST_CASE("[SaveRequest] Cancel before the write: a pending request ends CANCELE
 	SIGNAL_WATCH(*second, "failed");
 	second->cancel();
 	CHECK(second->get_state() == SaveRequest::STATE_CANCELED);
-	CHECK(second->get_result()->get_error() == ERR_SKIP);
+	CHECK(second->get_result()->get_error() == (enabled ? ERR_CANCELED : ERR_SKIP));
 	wait_not_running(first);
 	MessageQueue::get_singleton()->flush();
 	SIGNAL_CHECK_FALSE("finished");
@@ -268,6 +394,12 @@ TEST_CASE("[SaveRequest] Cancel before the write: a pending request ends CANCELE
 }
 
 TEST_CASE("[SaveRequest] Cancel right after the call: CANCELED or already FINISHED, never half-written") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_cancel_early");
 	const String path = root.path_join("a.res");
 	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(3, 4 * 1024 * 1024, true), path);
@@ -277,7 +409,7 @@ TEST_CASE("[SaveRequest] Cancel right after the call: CANCELED or already FINISH
 	wait_not_running(request);
 	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 	if (request->get_state() == SaveRequest::STATE_CANCELED) {
-		CHECK(request->get_result()->get_error() == ERR_SKIP);
+		CHECK(request->get_result()->get_error() == (enabled ? ERR_CANCELED : ERR_SKIP));
 		CHECK_FALSE(FileAccess::exists(path));
 		SIGNAL_CHECK_FALSE("finished");
 		SIGNAL_CHECK_FALSE("failed");
@@ -291,6 +423,12 @@ TEST_CASE("[SaveRequest] Cancel right after the call: CANCELED or already FINISH
 }
 
 TEST_CASE("[SaveRequest] Cancel between chunks leaves no temp file and no target") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_cancel_chunks");
 	const String path = root.path_join("a.res");
 	Ref<SaveRequest> request = ResourceSaver::save_threaded_request(make_resource(4, 48 * 1024 * 1024, true), path);
@@ -304,6 +442,7 @@ TEST_CASE("[SaveRequest] Cancel between chunks leaves no temp file and no target
 	wait_not_running(request);
 	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 	if (request->get_state() == SaveRequest::STATE_CANCELED) {
+		CHECK(request->get_result()->get_error() == (enabled ? ERR_CANCELED : ERR_SKIP));
 		CHECK_FALSE(FileAccess::exists(path));
 		SIGNAL_CHECK_FALSE("finished");
 	} else {
@@ -338,6 +477,12 @@ TEST_CASE("[SaveRequest] Cancel after the replace began does nothing") {
 }
 
 TEST_CASE("[SaveRequest] Two saves to one path: the newer pending one wins, in order") {
+	bool enabled = false;
+	SUBCASE("Exact causes off") {}
+	SUBCASE("Exact causes on") {
+		enabled = true;
+	}
+	SpecificErrors specific_errors(enabled);
 	const String root = make_root("save_request_two_saves");
 	const String path = root.path_join("a.res");
 	Ref<SaveRequest> r1 = ResourceSaver::save_threaded_request(make_resource(1), path);
@@ -348,6 +493,7 @@ TEST_CASE("[SaveRequest] Two saves to one path: the newer pending one wins, in o
 	wait_not_running(r1);
 	CHECK(r1->get_state() == SaveRequest::STATE_FINISHED);
 	CHECK(r2->get_state() == SaveRequest::STATE_CANCELED);
+	CHECK(r2->get_result()->get_error() == (enabled ? ERR_CANCELED : ERR_SKIP));
 	CHECK(r3->get_state() == SaveRequest::STATE_FINISHED);
 	SIGNAL_CHECK_FALSE("finished");
 	SIGNAL_UNWATCH(*r2, "finished");
