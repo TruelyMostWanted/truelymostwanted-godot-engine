@@ -35,7 +35,10 @@ TEST_FORCE_LINK(test_collision_chunk_2d)
 #ifndef PHYSICS_2D_DISABLED
 
 #include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
+#include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/area_2d.h"
+#include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
 #include "scene/main/scene_tree.h"
@@ -405,6 +408,207 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Without a chunk, bodies and areas work 
 
 	memdelete(wall);
 	memdelete(area);
+}
+
+static int baked_calls = 0;
+
+static void _on_baked() {
+	baked_calls++;
+}
+
+// Runs the queued builds as before a physics step.
+static void _flush() {
+	SceneTree::get_singleton()->flush_transform_notifications();
+	MessageQueue::get_singleton()->flush();
+}
+
+static StaticBody2D *_add_wall(Node *p_parent, const Vector2 &p_position) {
+	StaticBody2D *wall = memnew(StaticBody2D);
+	_add_box(wall, Vector2());
+	wall->set_position(p_position);
+	p_parent->add_child(wall);
+	return wall;
+}
+
+static CollisionChunk2D *_add_chunk(Node *p_parent, const Vector2 &p_position, const Vector2 &p_size) {
+	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
+	chunk->set_position(p_position);
+	chunk->set_size(p_size);
+	p_parent->add_child(chunk);
+	return chunk;
+}
+
+static Node2D *_add_level() {
+	Node2D *level = memnew(Node2D);
+	SceneTree::get_singleton()->get_root()->add_child(level);
+	return level;
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Properties of the node") {
+	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
+	CHECK(chunk->is_enabled());
+	CHECK(chunk->get_size() == Vector2(1024, 1024));
+
+	chunk->set_size(Vector2(64, 32));
+	ERR_PRINT_OFF;
+	chunk->set_size(Vector2(-1, 32));
+	CHECK(chunk->get_size() == Vector2(64, 32));
+	chunk->set_size(Vector2(64, -1));
+	CHECK(chunk->get_size() == Vector2(64, 32));
+	CHECK(chunk->get_skip_reason(nullptr) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	ERR_PRINT_ON;
+
+	chunk->bake(); // Outside the tree it does nothing.
+	CHECK(chunk->get_skipped_bodies().is_empty());
+
+	memdelete(chunk);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Only static bodies below the parent of the chunk belong to it") {
+	Node2D *level = _add_level();
+	Node2D *walls = memnew(Node2D);
+	level->add_child(walls);
+	StaticBody2D *first = _add_wall(walls, Vector2(0, 0));
+	StaticBody2D *second = _add_wall(walls, Vector2(20, 0));
+	AnimatableBody2D *lift = memnew(AnimatableBody2D);
+	_add_box(lift, Vector2());
+	walls->add_child(lift);
+	Node2D *other_level = _add_level();
+	StaticBody2D *foreign = _add_wall(other_level, Vector2(0, 0));
+
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(100, 100));
+	CHECK_MESSAGE(chunk->get_skip_reason(first) == CollisionChunk2D::SKIP_REASON_OUTSIDE, "Nothing is merged before the first build.");
+	_flush();
+	CHECK(chunk->get_skip_reason(first) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(second) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(lift) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK(chunk->get_skip_reason(foreign) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK(chunk->get_skipped_bodies().is_empty());
+
+	memdelete(level);
+	memdelete(other_level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] The center of the outline in the turned and scaled area decides") {
+	Node2D *level = _add_level();
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(100, 0), Vector2(100, 20));
+	chunk->set_rotation(Math::PI * 0.5);
+	chunk->set_scale(Vector2(2, 1));
+
+	// The area now reaches from (90, -100) to (110, 100).
+	StaticBody2D *inside_a = _add_wall(level, Vector2(100, 70));
+	StaticBody2D *inside_b = _add_wall(level, Vector2(100, 90));
+	StaticBody2D *beside = _add_wall(level, Vector2(130, 0));
+	StaticBody2D *below = _add_wall(level, Vector2(100, 105));
+	// The position is in the area, the shape is not.
+	StaticBody2D *shifted = memnew(StaticBody2D);
+	_add_box(shifted, Vector2(40, 0));
+	shifted->set_position(Vector2(100, 0));
+	level->add_child(shifted);
+
+	_flush();
+	CHECK(chunk->get_skip_reason(inside_a) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(inside_b) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(beside) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK_MESSAGE(chunk->get_skip_reason(below) == CollisionChunk2D::SKIP_REASON_OUTSIDE, "A wall is never cut.");
+	CHECK(chunk->get_skip_reason(shifted) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall in two areas belongs to the first chunk in the tree") {
+	Node2D *level = _add_level();
+	CollisionChunk2D *first = _add_chunk(level, Vector2(0, 0), Vector2(100, 100));
+	CollisionChunk2D *second = _add_chunk(level, Vector2(50, 0), Vector2(100, 100));
+	StaticBody2D *shared_a = _add_wall(level, Vector2(10, 0));
+	StaticBody2D *shared_b = _add_wall(level, Vector2(30, 0));
+	StaticBody2D *right_a = _add_wall(level, Vector2(65, 0));
+	StaticBody2D *right_b = _add_wall(level, Vector2(85, 0));
+
+	_flush();
+	CHECK(first->get_skip_reason(shared_a) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(first->get_skip_reason(shared_b) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(second->get_skip_reason(shared_a) == CollisionChunk2D::SKIP_REASON_OTHER_CHUNK);
+	CHECK(second->get_skip_reason(shared_b) == CollisionChunk2D::SKIP_REASON_OTHER_CHUNK);
+	CHECK(first->get_skip_reason(right_a) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK(second->get_skip_reason(right_a) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(second->get_skip_reason(right_b) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(second->get_skipped_bodies().size() == 2);
+
+	// The order of the tree decides, also when the second one is built first.
+	level->move_child(second, 0);
+	first->bake();
+	second->bake();
+	_flush();
+	CHECK(first->get_skip_reason(shared_a) == CollisionChunk2D::SKIP_REASON_OTHER_CHUNK);
+	CHECK(second->get_skip_reason(shared_a) == CollisionChunk2D::SKIP_REASON_NONE);
+
+	// A chunk that is switched off takes no wall.
+	second->set_enabled(false);
+	first->bake();
+	_flush();
+	CHECK(first->get_skip_reason(shared_a) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(second->get_skipped_bodies().is_empty());
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Several calls of bake() build once and take in new walls") {
+	Node2D *level = _add_level();
+	_add_wall(level, Vector2(0, 0));
+	_add_wall(level, Vector2(20, 0));
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(200, 200));
+	chunk->connect("baked", callable_mp_static(&_on_baked));
+
+	baked_calls = 0;
+	chunk->bake();
+	chunk->bake();
+	CHECK(baked_calls == 0);
+	_flush();
+	CHECK_MESSAGE(baked_calls == 1, "The start and both calls build once.");
+
+	StaticBody2D *added = _add_wall(level, Vector2(40, 0));
+	_flush();
+	CHECK(baked_calls == 1);
+	CHECK(chunk->get_skip_reason(added) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	chunk->bake();
+	_flush();
+	CHECK(baked_calls == 2);
+	CHECK(chunk->get_skip_reason(added) == CollisionChunk2D::SKIP_REASON_NONE);
+
+	// A new size waits for the next call.
+	chunk->set_size(Vector2(60, 60));
+	_flush();
+	CHECK(baked_calls == 2);
+	CHECK(chunk->get_skip_reason(added) == CollisionChunk2D::SKIP_REASON_NONE);
+	chunk->bake();
+	_flush();
+	CHECK(chunk->get_skip_reason(added) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] An empty area is no error") {
+	Node2D *level = _add_level();
+	StaticBody2D *wall = _add_wall(level, Vector2(0, 0));
+	_add_wall(level, Vector2(20, 0));
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(0, 100));
+	chunk->connect("baked", callable_mp_static(&_on_baked));
+	baked_calls = 0;
+
+	_flush();
+	CHECK_MESSAGE(baked_calls == 1, "The signal also comes when nothing was merged.");
+	CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK(chunk->get_skipped_bodies().is_empty());
+
+	chunk->set_size(Vector2(10, 10));
+	chunk->set_position(Vector2(500, 500));
+	chunk->bake();
+	_flush();
+	CHECK(baked_calls == 2);
+	CHECK(chunk->get_skipped_bodies().is_empty());
+
+	memdelete(level);
 }
 
 } // namespace TestCollisionChunk2D
