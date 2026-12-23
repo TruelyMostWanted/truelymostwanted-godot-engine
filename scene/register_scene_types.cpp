@@ -56,6 +56,7 @@
 #include "scene/gui/achievement_progress_bar.h"
 #include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_bus_mute_button.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
@@ -682,6 +683,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioWaveform);
 	GDREGISTER_CLASS(AudioBusHSlider);
 	GDREGISTER_CLASS(AudioBusVSlider);
+	GDREGISTER_CLASS(AudioBusMuteButton);
 	GDREGISTER_CLASS(ItemList);
 
 	GDREGISTER_CLASS(LineEdit);

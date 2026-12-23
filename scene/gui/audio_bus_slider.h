@@ -55,8 +55,8 @@ private:
 	bool applying = false;
 	bool connected = false;
 
-	bool _use_store(bool p_mute) const;
-	void _set_bus_mute(int p_bus, bool p_mute);
+	static bool _use_store(const StringName &p_bus_name, bool p_store, bool p_mute);
+	static bool _is_mute_waiting(const StringName &p_bus_name, int p_bus);
 
 public:
 	void setup(Slider *p_slider, const Callable &p_refresh);
@@ -78,6 +78,11 @@ public:
 	bool is_mute_on_zero() const { return mute_on_zero; }
 	void toggle_mute();
 	PackedStringArray get_warnings() const;
+
+	// The mute of one bus, shared with AudioBusMuteButton (#953). The bus must exist.
+	// Reads the choice that waits for SettingsServer::apply(), otherwise the state of the bus.
+	static bool read_bus_mute(const StringName &p_bus_name, int p_bus, bool p_store);
+	static void write_bus_mute(const StringName &p_bus_name, int p_bus, bool p_mute, bool p_store);
 
 	// Mapping of the slider value (see DisplayMode) and decibel.
 	static double value_to_db(DisplayMode p_mode, double p_value);
