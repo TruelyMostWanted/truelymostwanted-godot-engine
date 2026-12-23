@@ -338,16 +338,27 @@ void PaintWindow::shortcut_input(const Ref<InputEvent> &p_event) {
 	}
 }
 
+String PaintWindow::get_not_paintable_reason(const Ref<DrawableTexture2D> &p_texture) {
+	const DrawableTexture2D::DrawableFormat format = p_texture->get_drawable_format();
+	if (format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH || format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAF) {
+		const String format_name = format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH ? "RGBAH" : "RGBAF";
+		return vformat(TTR("This texture has float colors (%s). The paint tool works with 8 bits per color, so bright colors would be lost. The texture was not changed."), format_name);
+	}
+	if (MAX(p_texture->get_width(), p_texture->get_height()) > PaintPicture::MAX_SIZE) {
+		return vformat(TTR("This texture is too large (%d x %d px). The paint tool works with up to %d px per side. The texture was not changed."), p_texture->get_width(), p_texture->get_height(), PaintPicture::MAX_SIZE);
+	}
+	return String();
+}
+
 void PaintWindow::edit(const Ref<DrawableTexture2D> &p_texture) {
 	ERR_FAIL_COND(p_texture.is_null());
 	if (p_texture->get_picture().is_valid()) {
 		_open(p_texture, p_texture->get_picture());
 		return;
 	}
-	const DrawableTexture2D::DrawableFormat format = p_texture->get_drawable_format();
-	if (format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH || format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAF) {
-		const String format_name = format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH ? "RGBAH" : "RGBAF";
-		EditorNode::get_singleton()->show_warning(vformat(TTR("This texture has float colors (%s). The paint tool works with 8 bits per color, so bright colors would be lost. The texture was not changed."), format_name));
+	const String not_paintable_reason = get_not_paintable_reason(p_texture);
+	if (!not_paintable_reason.is_empty()) {
+		EditorNode::get_singleton()->show_warning(not_paintable_reason);
 		return;
 	}
 	if (is_visible() && texture_id == p_texture->get_instance_id()) {
