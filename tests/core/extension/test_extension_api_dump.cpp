@@ -186,7 +186,7 @@ TEST_CASE("[ExtensionAPIDump] Holds only the builtin types that godot-cpp knows"
 	const Dictionary api = GDExtensionAPIDump::generate_extension_api();
 
 	const Array builtin_classes = api["builtin_classes"];
-	CHECK(builtin_classes.size() == std::size(GODOT_CPP_TYPES));
+	CHECK(builtin_classes.size() == int(std_size(GODOT_CPP_TYPES)));
 	for (const Variant &entry : builtin_classes) {
 		const String name = Dictionary(entry)["name"];
 		CHECK_MESSAGE(is_known_type(name), vformat("builtin_classes: %s", name));
@@ -197,7 +197,7 @@ TEST_CASE("[ExtensionAPIDump] Holds only the builtin types that godot-cpp knows"
 	for (const Variant &configuration : sizes) {
 		const Array types = Dictionary(configuration)["sizes"];
 		// `Object` and `Variant` have a size, but no entry in `builtin_classes`.
-		CHECK(types.size() == std::size(GODOT_CPP_TYPES) + 2);
+		CHECK(types.size() == int(std_size(GODOT_CPP_TYPES)) + 2);
 		for (const Variant &entry : types) {
 			const String name = Dictionary(entry)["name"];
 			CHECK_MESSAGE((is_known_type(name) || name == "Object" || name == "Variant"), vformat("builtin_class_sizes: %s", name));
