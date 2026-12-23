@@ -46,7 +46,8 @@ namespace Godot.SourceGenerators
         PackedColorArray = 37,
         PackedVector4Array = 38,
         TimeSpan = 39,
-        Max = 40
+        DateTime = 40,
+        Max = 41
     }
 
     internal enum PropertyHint

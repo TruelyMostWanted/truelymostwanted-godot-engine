@@ -36,6 +36,7 @@
 #include "core/math/aabb.h"
 #include "core/math/basis.h"
 #include "core/math/color.h"
+#include "core/math/date_time.h"
 #include "core/math/face3.h"
 #include "core/math/plane.h"
 #include "core/math/projection.h"
@@ -144,8 +145,9 @@ public:
 		PACKED_COLOR_ARRAY,
 		PACKED_VECTOR4_ARRAY,
 
-		// Stays last, new Godot types come before it. Checks for a packed array end at PACKED_VECTOR4_ARRAY.
+		// These stay last, new Godot types come before it. Checks for a packed array end at PACKED_VECTOR4_ARRAY.
 		TIME_SPAN,
+		DATE_TIME,
 
 		VARIANT_MAX
 	};
@@ -320,6 +322,7 @@ private:
 		true, //PACKED_VECTOR4_ARRAY,
 
 		false, //TIME_SPAN,
+		false, //DATE_TIME,
 	};
 
 	_FORCE_INLINE_ void clear() {
@@ -482,6 +485,7 @@ public:
 	operator PackedVector4Array() const;
 
 	operator TimeSpan() const;
+	operator DateTime() const;
 
 	operator Vector<::RID>() const;
 	operator Vector<Plane>() const;
@@ -556,6 +560,7 @@ public:
 	Variant(const PackedVector4Array &p_vector4_array);
 
 	Variant(const TimeSpan &p_time_span);
+	Variant(const DateTime &p_date_time);
 
 	Variant(const Vector<::RID> &p_array); // helper
 	Variant(const Vector<Plane> &p_array); // helper

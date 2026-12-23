@@ -161,6 +161,18 @@ void register_named_setters_getters() {
 	REGISTER_MEMBER(TimeSpan, total_seconds);
 	REGISTER_MEMBER(TimeSpan, total_milliseconds);
 	REGISTER_MEMBER(TimeSpan, total_microseconds);
+
+	REGISTER_MEMBER(DateTime, year);
+	REGISTER_MEMBER(DateTime, month);
+	REGISTER_MEMBER(DateTime, day);
+	REGISTER_MEMBER(DateTime, hour);
+	REGISTER_MEMBER(DateTime, minute);
+	REGISTER_MEMBER(DateTime, second);
+	REGISTER_MEMBER(DateTime, millisecond);
+	REGISTER_MEMBER(DateTime, microsecond);
+	REGISTER_MEMBER(DateTime, weekday);
+	REGISTER_MEMBER(DateTime, unix_time);
+	REGISTER_MEMBER(DateTime, unix_microseconds);
 }
 
 void unregister_named_setters_getters() {

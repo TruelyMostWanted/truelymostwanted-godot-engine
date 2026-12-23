@@ -122,6 +122,32 @@ func _init():
 	CHECK(ref_counted->get_meta("minus_inf", Variant()) == Variant(TimeSpan::from_microseconds(INT64_MIN)));
 }
 
+TEST_CASE("[Modules][GDScript] A part of a DateTime takes a constant float as it is") {
+	GDScriptLanguage::get_singleton()->init();
+	Ref<GDScript> gdscript = memnew(GDScript);
+	gdscript->set_source_code(R"(
+extends RefCounted
+
+func _init():
+	var event := DateTime(2026, 12, 24, 18, 30, 0)
+	event.minute = NAN
+	set_meta("nan", event)
+	event.minute = INF
+	set_meta("inf", event)
+	event.minute = 20.9
+	set_meta("fraction", event)
+)");
+	ERR_PRINT_OFF; // See above, and the setter reports `NAN` and `INF`.
+	const Error error = gdscript->reload();
+	Ref<RefCounted> ref_counted = memnew(RefCounted);
+	ref_counted->set_script(gdscript);
+	ERR_PRINT_ON;
+	CHECK(error == OK);
+	CHECK(ref_counted->get_meta("nan", Variant()) == Variant(DateTime::from_parts(2026, 12, 24, 18, 30)));
+	CHECK(ref_counted->get_meta("inf", Variant()) == Variant(DateTime::from_parts(2026, 12, 24, 18, 30)));
+	CHECK(ref_counted->get_meta("fraction", Variant()) == Variant(DateTime::from_parts(2026, 12, 24, 18, 20)));
+}
+
 #ifdef TOOLS_ENABLED
 TEST_CASE("[Modules][GDScript] The inspector gets the default value of a static call with constant arguments") {
 	GDScriptLanguage::get_singleton()->init();
@@ -135,6 +161,9 @@ extends RefCounted
 @export var color := Color.from_hsv(0.0, 1.0, 1.0)
 var minutes := 5
 @export var not_constant := TimeSpan.from_minutes(minutes)
+@export var opens_at := DateTime.from_parts(2026, 12, 24, 17, 30, 0, DateTime.UTC)
+@export var closes_at := DateTime("2026-12-24T17:30:00Z") + TimeSpan.from_hours(2)
+@export var started_at := DateTime.now()
 )");
 	ERR_PRINT_OFF; // See above.
 	const Error error = gdscript->reload();
@@ -154,6 +183,9 @@ var minutes := 5
 	CHECK(waits[0] == Variant(TimeSpan(0, 0, 5, 0, 0)));
 	CHECK(get_default("color") == Variant(Color(1, 0, 0)));
 	CHECK(get_default("not_constant") == Variant());
+	CHECK(get_default("opens_at") == Variant(DateTime::from_parts(2026, 12, 24, 17, 30, 0, DateTime::UTC)));
+	CHECK(get_default("closes_at") == Variant(DateTime::from_parts(2026, 12, 24, 19, 30, 0, DateTime::UTC)));
+	CHECK(get_default("started_at") == Variant()); // Another value each time, so it is no default.
 
 	// A constant takes only the constructor, as before.
 	Ref<GDScript> constant = memnew(GDScript);
