@@ -70,6 +70,7 @@
 		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
 			Holds the current frame. [code]false[/code] goes on from there.
 		</member>
+		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="false" />
 		<member name="speed_scale" type="float" setter="set_speed_scale" getter="get_speed_scale" default="1.0">
 			How fast it plays: [code]2.0[/code] is twice as fast, [code]0.0[/code] stands still. The screen shows at most one new frame per game frame. A negative number or [constant @GDScript.NAN] prints an error, and nothing changes.
 		</member>

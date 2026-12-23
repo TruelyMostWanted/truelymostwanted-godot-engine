@@ -204,9 +204,10 @@ static void _gif_unpack_codes(const uint8_t *p_data, int64_t p_end, const Animat
 					prefix[next_code] = uint16_t(previous_code);
 					suffix[next_code] = first_pixel;
 					next_code++;
-					if (next_code == (1 << code_bits) && code_bits < GIF_MAX_CODE_BITS) {
-						code_bits++;
-					}
+				}
+				// The next code can be as large as `next_code`. With 2 colors that needs a third bit right after the first code.
+				if (next_code >= (1 << code_bits) && code_bits < GIF_MAX_CODE_BITS) {
+					code_bits++;
 				}
 				previous_code = code;
 

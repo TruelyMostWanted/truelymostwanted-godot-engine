@@ -107,7 +107,7 @@ public:
 	LoopMode get_loop_mode() const;
 
 	void set_mipmaps(bool p_mipmaps);
-	bool has_mipmaps() const;
+	virtual bool has_mipmaps() const override;
 
 	void set_paused(bool p_paused);
 	bool is_paused() const;
@@ -124,7 +124,10 @@ public:
 	virtual int get_width() const override;
 	virtual int get_height() const override;
 	virtual RID get_rid() const override;
+	virtual Image::Format get_format() const override;
+	virtual int get_mipmap_count() const override;
 	virtual bool has_alpha() const override;
+	virtual bool is_pixel_opaque(int p_x, int p_y) const override;
 	virtual Ref<Image> get_image() const override;
 
 	~AnimatedImageTexture();

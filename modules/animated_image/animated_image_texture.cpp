@@ -429,8 +429,28 @@ RID AnimatedImageTexture::get_rid() const {
 	return rid;
 }
 
+Image::Format AnimatedImageTexture::get_format() const {
+	return get_width() > 0 ? Image::FORMAT_RGBA8 : Image::FORMAT_MAX; // Without an image there is no format, as in Texture2D.
+}
+
+int AnimatedImageTexture::get_mipmap_count() const {
+	return mipmaps && get_width() > 0 ? Image::get_image_required_mipmaps(get_width(), get_height(), Image::FORMAT_RGBA8) : 0;
+}
+
 bool AnimatedImageTexture::has_alpha() const {
 	return true; // Every frame is RGBA8.
+}
+
+// Looks at the shown frame. A frame that cannot be read is transparent. Drawing it prints the error, so this does not.
+bool AnimatedImageTexture::is_pixel_opaque(int p_x, int p_y) const {
+	MutexLock lock(mutex);
+	if (canvas.is_null() && _read_canvas(current_frame) != OK) {
+		return false;
+	}
+	if (canvas.is_null() || p_x < 0 || p_y < 0 || p_x >= canvas->get_width() || p_y >= canvas->get_height()) {
+		return false;
+	}
+	return canvas->get_pixel(p_x, p_y).a > 0.1f; // The same limit as in ImageTexture.
 }
 
 Ref<Image> AnimatedImageTexture::get_image() const {
@@ -462,7 +482,6 @@ void AnimatedImageTexture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_loop_mode", "value"), &AnimatedImageTexture::set_loop_mode);
 	ClassDB::bind_method(D_METHOD("get_loop_mode"), &AnimatedImageTexture::get_loop_mode);
 	ClassDB::bind_method(D_METHOD("set_mipmaps", "value"), &AnimatedImageTexture::set_mipmaps);
-	ClassDB::bind_method(D_METHOD("has_mipmaps"), &AnimatedImageTexture::has_mipmaps);
 	ClassDB::bind_method(D_METHOD("set_paused", "value"), &AnimatedImageTexture::set_paused);
 	ClassDB::bind_method(D_METHOD("is_paused"), &AnimatedImageTexture::is_paused);
 	ClassDB::bind_method(D_METHOD("set_speed_scale", "value"), &AnimatedImageTexture::set_speed_scale);
@@ -478,7 +497,7 @@ void AnimatedImageTexture::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater,hide_control"), "set_speed_scale", "get_speed_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "clock"), "set_clock", "get_clock");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "mipmaps"), "set_mipmaps", "has_mipmaps");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "mipmaps"), "set_mipmaps", "has_mipmaps"); // Texture2D binds the getter.
 
 	ADD_SIGNAL(MethodInfo("finished"));
 

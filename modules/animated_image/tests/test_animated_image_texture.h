@@ -104,6 +104,8 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] Defaults and an empty texture") {
 	CHECK(texture->get_speed_scale() == 1.0f);
 
 	CHECK(texture->get_size() == Size2(0, 0));
+	CHECK(texture->get_format() == Image::FORMAT_MAX);
+	CHECK_FALSE(texture->is_pixel_opaque(0, 0));
 	CHECK(texture->get_image().is_null());
 	CHECK(texture->get_rid().is_valid());
 	texture->restart();
@@ -144,6 +146,8 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-4: It is a texture with the pic
 	CHECK(texture->get_width() == 2);
 	CHECK(texture->get_height() == 1);
 	CHECK(texture->has_alpha());
+	CHECK(texture->get_format() == Image::FORMAT_RGBA8);
+	CHECK(texture->get_mipmap_count() == 0);
 
 	const Ref<Image> picture = texture->get_image();
 	REQUIRE(picture.is_valid());
@@ -155,6 +159,38 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-4: It is a texture with the pic
 	const RID rid = texture->get_rid();
 	CHECK(rid.is_valid());
 	CHECK(texture->get_rid() == rid);
+}
+
+TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-4: A click finds the visible pixels of the shown frame") {
+	const Rect2i rect(0, 0, 4, 1);
+	const Ref<AnimatedImageTexture> texture = AnimatedImageTexture::create_from_animated_image(AnimatedImage::load_from_buffer(gif_join({
+			png_header(4, 1),
+			png_animation(2),
+			png_control(0, rect),
+			png_data(4, { RED, TRANSPARENT_PIXEL, 0xFF000019, 0xFF00001A }), // Alpha 25 is below 10 %, 26 is above.
+			png_control(1, rect),
+			png_frame_data(2, 4, { TRANSPARENT_PIXEL, GREEN, GREEN, TRANSPARENT_PIXEL }),
+			png_end(),
+	})));
+	REQUIRE(texture.is_valid());
+	MessageRecorder messages;
+	CHECK(texture->is_pixel_opaque(0, 0));
+	CHECK_FALSE(texture->is_pixel_opaque(1, 0));
+	CHECK_FALSE(texture->is_pixel_opaque(2, 0));
+	CHECK(texture->is_pixel_opaque(3, 0));
+
+	texture->set_current_frame(1);
+	CHECK_FALSE(texture->is_pixel_opaque(0, 0));
+	CHECK(texture->is_pixel_opaque(1, 0));
+	CHECK(texture->is_pixel_opaque(2, 0));
+	CHECK_FALSE(texture->is_pixel_opaque(3, 0));
+
+	// Outside of the picture.
+	CHECK_FALSE(texture->is_pixel_opaque(-1, 0));
+	CHECK_FALSE(texture->is_pixel_opaque(4, 0));
+	CHECK_FALSE(texture->is_pixel_opaque(1, -1));
+	CHECK_FALSE(texture->is_pixel_opaque(1, 1));
+	CHECK(messages.errors.is_empty());
 }
 
 TEST_CASE("[SceneTree][AnimatedImageTexture] REQ-4: Every frame stays for its time") {
@@ -661,6 +697,9 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] Mipmaps on and off while it plays")
 
 	texture->set_mipmaps(true);
 	CHECK(texture->has_mipmaps());
+	CHECK(bool(texture->get("mipmaps"))); // The property uses the getter of Texture2D.
+	CHECK(Ref<Texture2D>(texture)->has_mipmaps());
+	CHECK(texture->get_mipmap_count() == 6); // 32, 16, 8, 4, 2 and 1 px.
 	CHECK(texture->get_rid() == rid);
 	check_shows(texture, 1, GREEN); // The same frame.
 	CHECK(texture->get_image()->has_mipmaps());
@@ -676,6 +715,7 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] Mipmaps on and off while it plays")
 
 	texture->set_mipmaps(false);
 	CHECK_FALSE(texture->has_mipmaps());
+	CHECK(texture->get_mipmap_count() == 0);
 	check_shows(texture, 4, GREEN);
 	CHECK(texture->get_image()->get_data_size() == LARGE_CANVAS_BYTES);
 	pass_time(texture, 0.11);
@@ -686,6 +726,7 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] Mipmaps on and off while it plays")
 	Ref<AnimatedImageTexture> empty;
 	empty.instantiate();
 	empty->set_mipmaps(true);
+	CHECK(empty->get_mipmap_count() == 0);
 	CHECK(empty->get_rid().is_valid());
 	CHECK(empty->get_image().is_null());
 	empty->set_animated_image(make_still());

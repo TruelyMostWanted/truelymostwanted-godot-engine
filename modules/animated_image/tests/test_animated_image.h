@@ -316,6 +316,12 @@ TEST_CASE("[AnimatedImage][GIF] REQ-5: Pixels of a frame") {
 		const PackedByteArray packed = { 0x2C, 0, 0, 0, 0, 6, 0, 1, 0, 0, 2, 2, 0x8C, 0x5F, 0 };
 		gif_check_pixels(gif_join({ gif_header(6, 1), packed, gif_end() }), 0, { GREEN, GREEN, GREEN, GREEN, GREEN, GREEN });
 	}
+
+	SUBCASE("Code size 1 for two colors") {
+		// Start and 1 with 2 bits, 4 (1 1), 5 (1 1 1), 0 and 1 with 3 bits, 1 and the end with 4 bits. Chrome and FFmpeg read it the same way.
+		const PackedByteArray packed = { 0x2C, 0, 0, 0, 0, 9, 0, 1, 0, 0, 1, 3, 0xC6, 0x22, 0x31, 0 };
+		gif_check_pixels(gif_join({ gif_header(9, 1), packed, gif_end() }), 0, { GREEN, GREEN, GREEN, GREEN, GREEN, GREEN, RED, GREEN, GREEN });
+	}
 }
 
 TEST_CASE("[AnimatedImage][GIF] REQ-5: Codes grow to 12 bits and the table fills up") {
