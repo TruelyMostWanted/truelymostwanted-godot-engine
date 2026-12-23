@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_transition_rule.h"
@@ -62,6 +63,10 @@ public:
 	Ref<AudioStreamTransitionRule> find_rule(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_to) const;
 	// Not bound. Closeness: 3 both streams, 2 only the old one, 1 only the new one, 0 no rule.
 	Ref<AudioStreamTransitionRule> find_closest_rule(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_to, int &r_closeness) const;
+
+	// Not bound. The same for all pairs of tracks at once: old track * number of tracks + new track. Only fills
+	// pairs without a transition. Looks up each path once, so that a long playlist starts without a delay.
+	void find_track_transitions(const Vector<Ref<AudioStream>> &p_tracks, LocalVector<const AudioStreamTransition *> &r_transitions) const;
 
 	// Not bound. The list of the project setting "audio/transitions/default_list", or null. It is loaded
 	// at the first call and again for another file. A file that cannot be loaded gives one error.

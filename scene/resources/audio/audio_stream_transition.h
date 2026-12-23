@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "core/templates/local_vector.h"
 #include "scene/audio/audio_mixer_server.h"
 
 // Describes how an audio player changes from one stream to the next. It knows neither the
@@ -71,3 +72,21 @@ public:
 };
 
 VARIANT_ENUM_CAST(AudioStreamTransition::Mode);
+
+// The values of a transition between two tracks. They are copied, so the audio thread reads no resource.
+struct TrackTransition {
+	AudioStreamTransition::Mode mode = AudioStreamTransition::MODE_CUT;
+	AudioMixerServer::FadeCurve curve = AudioMixerServer::FADE_CURVE_LINEAR;
+	float fade_out_duration = 0.0f; // Both are at most half of the shorter track.
+	float fade_in_duration = 0.0f;
+
+	bool operator==(const TrackTransition &p_other) const {
+		return mode == p_other.mode && curve == p_other.curve && fade_out_duration == p_other.fade_out_duration && fade_in_duration == p_other.fade_in_duration;
+	}
+};
+
+// The transitions between all tracks of one playback.
+struct TrackTransitions {
+	LocalVector<TrackTransition> transitions;
+	LocalVector<uint16_t> pairs; // Old track * number of tracks + new track: index in `transitions` + 1, 0 if nothing was found.
+};

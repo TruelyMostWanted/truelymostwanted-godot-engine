@@ -232,6 +232,7 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 	for (const KeyValue<StringName, ParameterData> &K : playback_parameters) {
 		stream_playback->set_parameter(K.value.path, K.value.value);
 	}
+	_set_track_transitions(stream_playback);
 
 	// Sample handling.
 	if (_is_sample()) {
@@ -652,6 +653,63 @@ Ref<AudioStreamTransition> AudioStreamPlayerInternal::find_transition(const Ref<
 		found = project_list->get_default_transition();
 	}
 	return found;
+}
+
+// The order of find_transition() for all pairs of tracks. Without a table the tracks follow each other as before.
+void AudioStreamPlayerInternal::_set_track_transitions(const Ref<AudioStreamPlayback> &p_playback) const {
+	const Vector<Ref<AudioStream>> tracks = p_playback->get_track_streams();
+	const uint32_t count = tracks.size();
+	if (count < 2) {
+		return;
+	}
+	const Ref<AudioStreamTransitions> project_list = AudioStreamTransitions::get_project_list();
+	if (transitions.is_null() && project_list.is_null()) {
+		return;
+	}
+
+	LocalVector<const AudioStreamTransition *> found;
+	found.resize_initialized(count * count);
+	Ref<AudioStreamTransition> general;
+	for (const Ref<AudioStreamTransitions> &list : { transitions, project_list }) {
+		if (list.is_valid()) {
+			list->find_track_transitions(tracks, found);
+			if (general.is_null()) {
+				general = list->get_default_transition();
+			}
+		}
+	}
+
+	TrackTransitions table;
+	table.pairs.resize_initialized(count * count);
+	for (uint32_t from = 0; from < count; from++) {
+		for (uint32_t to = 0; to < count; to++) {
+			const uint32_t pair = from * count + to;
+			const AudioStreamTransition *transition = found[pair] ? found[pair] : general.ptr();
+			if (!transition || tracks[from].is_null() || tracks[to].is_null() || tracks[from] == tracks[to]) {
+				continue; // The same track again goes on as before.
+			}
+			const float longest = 0.5 * MIN(p_playback->get_track_length(from), p_playback->get_track_length(to));
+			if (longest <= 0.0f) {
+				continue; // Without a known length nobody knows when to start.
+			}
+			TrackTransition values;
+			values.mode = transition->get_mode();
+			if (values.mode != AudioStreamTransition::MODE_CUT) {
+				values.curve = transition->get_curve();
+				values.fade_out_duration = MIN(transition->get_fade_out_duration(), longest);
+				values.fade_in_duration = MIN(transition->get_fade_in_duration(), longest);
+			}
+			int64_t index = table.transitions.find(values);
+			if (index < 0) {
+				index = table.transitions.size();
+				table.transitions.push_back(values);
+			}
+			table.pairs[pair] = index + 1;
+		}
+	}
+	if (!table.transitions.is_empty()) {
+		p_playback->set_track_transitions(table);
+	}
 }
 
 bool AudioStreamPlayerInternal::_can_start_waiting() const {

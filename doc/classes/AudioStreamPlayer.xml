@@ -201,7 +201,7 @@
 			Overrides [member AudioStream.subtitle_path] of the [member stream] for a [SubtitlePlayer] that syncs with this player. If empty, the [SubtitlePlayer] uses the subtitle of the stream. This is only a path: nothing is loaded until a [SubtitlePlayer] uses it.
 		</member>
 		<member name="transitions" type="AudioStreamTransitions" setter="set_transitions" getter="get_transitions">
-			The own list of this player for [method transition_to]. It is asked before the list of [member ProjectSettings.audio/transitions/default_list]. A new list counts for the next change. If [code]null[/code], only the list of the project is asked. [method play] uses no list.
+			The own list of this player for [method transition_to]. It is asked before the list of [member ProjectSettings.audio/transitions/default_list]. A new list counts for the next change. If [code]null[/code], only the list of the project is asked. [method play] starts the stream without a transition, but the tracks of an [AudioStreamPlaylist] use both lists between them, as they are when the playlist starts.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
 			Volume of sound, in decibels. This is an offset of the [member stream]'s volume.

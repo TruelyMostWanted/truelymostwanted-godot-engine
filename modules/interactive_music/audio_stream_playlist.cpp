@@ -316,16 +316,48 @@ void AudioStreamPlaybackPlaylist::stop() {
 	}
 }
 
-void AudioStreamPlaybackPlaylist::_update_order() {
+void AudioStreamPlaybackPlaylist::_update_order(int *r_order) {
 	for (int i = 0; i < playlist->stream_count; i++) {
-		play_order[i] = i;
+		r_order[i] = i;
 	}
 
 	if (playlist->shuffle) {
 		for (int i = 0; i < playlist->stream_count; i++) {
 			int swap_with = Math::rand() % uint32_t(playlist->stream_count);
-			SWAP(play_order[i], play_order[swap_with]);
+			SWAP(r_order[i], r_order[swap_with]);
 		}
+	}
+}
+
+// Runs when a track starts, because a crossfade starts the next one before this one ends.
+void AudioStreamPlaybackPlaylist::_find_next_transition() {
+	const int count = playlist->stream_count;
+	int next = -1;
+	for (int i = play_index + 1; i < count && next == -1; i++) {
+		if (playback[play_order[i]].is_valid()) {
+			next = play_order[i];
+		}
+	}
+	next_starts_over = next == -1;
+	if (next_starts_over) {
+		_update_order(next_order);
+		next_order_count = count;
+		for (int i = 0; i < count && next == -1; i++) {
+			if (playback[next_order[i]].is_valid()) {
+				next = next_order[i];
+			}
+		}
+	}
+
+	has_next_transition = false;
+	const int current = play_order[play_index];
+	if (next == -1 || current >= transitions_track_count || next >= transitions_track_count) {
+		return;
+	}
+	const uint16_t transition = track_transitions.pairs[current * transitions_track_count + next];
+	if (transition > 0) {
+		next_transition = track_transitions.transitions[transition - 1];
+		has_next_transition = true;
 	}
 }
 
@@ -344,7 +376,7 @@ void AudioStreamPlaybackPlaylist::start(double p_from_pos) {
 		p_from_pos = Math::fmod((float)p_from_pos, (float)pl_length);
 	}
 
-	_update_order();
+	_update_order(play_order);
 
 	play_index = -1;
 
@@ -377,12 +409,17 @@ void AudioStreamPlaybackPlaylist::start(double p_from_pos) {
 
 	playback[play_order[play_index]]->start(play_ofs);
 	fade_index = -1;
+	old_track_fade.active = false;
+	track_fade.active = false;
+	track_gain = 1.0f;
+	fading_to_next = false;
 	loop_count = 0;
 	offset = p_from_pos;
 
 	active = true;
 	track_started = true;
 	_update_track_start();
+	_find_next_transition();
 	_publish_track();
 }
 
@@ -412,18 +449,36 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 		offset += time_dec * to_mix;
 
 		for (int i = 0; i < to_mix; i++) {
-			*p_buffer = mix_buffer[i];
+			*p_buffer = mix_buffer[i] * track_gain;
+			track_fade.advance(time_dec, track_gain);
 			stream_todo -= time_dec;
-			if (stream_todo < 0) {
+
+			// The last track of a playlist without a loop has no next one.
+			const bool in_transition = has_next_transition && (!next_starts_over || playlist->loop);
+			bool start_next = stream_todo < 0;
+			if (in_transition && !start_next && stream_todo < next_transition.fade_out_duration) {
+				if (next_transition.mode == AudioStreamTransition::MODE_CROSSFADE) {
+					start_next = true;
+				} else if (!fading_to_next) {
+					// After a seek, the fade takes the time that is left.
+					fading_to_next = true;
+					track_fade.start(track_gain, 0.0f, stream_todo, next_transition.curve);
+				}
+			}
+
+			if (start_next) {
 				//find next stream.
 				int prev = play_order[play_index];
+				const double overlap = MAX(0.0, stream_todo);
+				bool started_over = false;
 
 				for (int j = 0; j < playlist->stream_count; j++) {
 					play_index++;
 					if (play_index >= playlist->stream_count) {
 						// No loop, exit.
 						if (!playlist->loop) {
-							for (int k = i; k < todo - i; k++) {
+							// `p_buffer` stands at the last frame of the last track.
+							for (int k = 1; k < todo - i; k++) {
 								p_buffer[k] = AudioFrame(0, 0);
 							}
 							todo = to_mix;
@@ -431,10 +486,15 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 							break;
 						}
 
-						_update_order();
+						if (next_order_count == playlist->stream_count) {
+							memcpy(play_order, next_order, sizeof(play_order));
+						} else {
+							_update_order(play_order); // The number of tracks changed since the last track started.
+						}
 						play_index = 0;
 						loop_count++;
 						offset = time_dec * (to_mix - i);
+						started_over = true;
 					}
 					if (playback[play_order[play_index]].is_valid()) {
 						break;
@@ -451,6 +511,12 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 					break;
 				}
 
+				if (!started_over) {
+					offset += overlap; // The next track is early.
+				}
+
+				track_fade.active = false;
+				float next_gain = 1.0f;
 				bool restart = true;
 				if (prev == play_order[play_index]) {
 					// Went back to the same one, continue loop (if it loops) or restart if it does not.
@@ -466,9 +532,27 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 						fade_buffer[j] = mix_buffer[j];
 					}
 
+					if (in_transition && fade_index != -1 && fade_index != prev) {
+						playback[fade_index]->stop(); // Never three tracks at once.
+					}
 					fade_index = prev;
-					fade_volume = 1.0;
+					fade_volume = track_gain;
+					old_track_fade.active = false;
+					if (in_transition) {
+						// Silent exactly at its end. If it has ended already, nothing of it is left.
+						old_track_fade.start(track_gain, 0.0f, overlap, next_transition.curve);
+						if (!old_track_fade.active) {
+							playback[prev]->stop();
+							fade_index = -1;
+						}
+						if (next_transition.fade_in_duration > 0.0f) {
+							next_gain = 0.0f;
+							track_fade.start(0.0f, 1.0f, next_transition.fade_in_duration, next_transition.curve);
+						}
+					}
 				}
+				track_gain = next_gain;
+				fading_to_next = false;
 
 				int idx = play_order[play_index];
 
@@ -489,11 +573,18 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 				track_length = stream_todo;
 				track_started = true;
 				_update_track_start();
+				_find_next_transition();
 			}
 
 			if (fade_index != -1) {
 				*p_buffer += fade_buffer[i] * fade_volume;
-				fade_volume -= fade_dec;
+				if (old_track_fade.active) {
+					float gain = 0.0f;
+					old_track_fade.advance(time_dec, gain);
+					fade_volume = gain;
+				} else {
+					fade_volume -= fade_dec;
+				}
 				if (fade_volume <= 0.0) {
 					playback[fade_index]->stop();
 					fade_index = -1;
@@ -579,6 +670,21 @@ bool AudioStreamPlaybackPlaylist::get_track_info(TrackInfo &r_info) const {
 	return true;
 }
 
+Vector<Ref<AudioStream>> AudioStreamPlaybackPlaylist::get_track_streams() const {
+	return playlist.is_valid() ? playlist->_get_list() : Vector<Ref<AudioStream>>();
+}
+
+double AudioStreamPlaybackPlaylist::get_track_length(int p_index) const {
+	return playlist.is_valid() ? playlist->get_stream_length(p_index) : 0.0;
+}
+
+void AudioStreamPlaybackPlaylist::set_track_transitions(const TrackTransitions &p_transitions) {
+	ERR_FAIL_COND(playlist.is_null() || active);
+	ERR_FAIL_COND(p_transitions.pairs.size() != uint32_t(playlist->stream_count * playlist->stream_count));
+	track_transitions = p_transitions;
+	transitions_track_count = playlist->stream_count;
+}
+
 void AudioStreamPlaybackPlaylist::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_index"), &AudioStreamPlaybackPlaylist::get_current_index);
 	ClassDB::bind_method(D_METHOD("get_current_stream"), &AudioStreamPlaybackPlaylist::get_current_stream);
@@ -588,6 +694,7 @@ void AudioStreamPlaybackPlaylist::_bind_methods() {
 
 void AudioStreamPlaybackPlaylist::_update_playback_instances() {
 	stop();
+	transitions_track_count = 0; // The table belongs to the tracks before.
 
 	for (int i = 0; i < playlist->stream_count; i++) {
 		if (playlist->audio_streams[i].is_valid()) {

@@ -31,7 +31,9 @@
 #pragma once
 
 #include "core/templates/safe_refcount.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 
 class AudioStreamPlaybackPlaylist;
 
@@ -110,10 +112,23 @@ private:
 	Ref<AudioStreamPlayback> playback[AudioStreamPlaylist::MAX_STREAMS];
 
 	int play_order[AudioStreamPlaylist::MAX_STREAMS] = {};
+	int next_order[AudioStreamPlaylist::MAX_STREAMS] = {}; // The next round, drawn when the last track starts.
+	int next_order_count = 0;
+
+	// Transitions between the tracks, handed over before start(). mix() only reads them.
+	TrackTransitions track_transitions;
+	int transitions_track_count = 0;
+	TrackTransition next_transition; // From the current track to the next one.
+	bool has_next_transition = false;
+	bool next_starts_over = false; // The next track belongs to the next round.
+	bool fading_to_next = false; // The current track fades out before its end.
 
 	double stream_todo = 0.0;
 	int fade_index = -1;
 	double fade_volume = 1.0;
+	AudioFade old_track_fade; // The track at `fade_index` in a crossfade. Not active: `fade_time` counts.
+	AudioFade track_fade; // The current track, from or to silence.
+	float track_gain = 1.0f;
 	int play_index = 0;
 	double offset = 0.0;
 
@@ -132,7 +147,8 @@ private:
 	void _update_track_start();
 	void _publish_track();
 
-	void _update_order();
+	void _update_order(int *r_order);
+	void _find_next_transition();
 
 	void _update_playback_instances();
 
@@ -155,6 +171,9 @@ public:
 	double get_position_in_stream() const;
 	double get_position_in_playlist() const;
 	virtual bool get_track_info(TrackInfo &r_info) const override;
+	virtual Vector<Ref<AudioStream>> get_track_streams() const override;
+	virtual double get_track_length(int p_index) const override;
+	virtual void set_track_transitions(const TrackTransitions &p_transitions) override;
 
 	~AudioStreamPlaybackPlaylist();
 };

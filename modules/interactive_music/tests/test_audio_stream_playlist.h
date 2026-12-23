@@ -32,6 +32,8 @@
 
 #include "../audio_stream_playlist.h"
 
+#include "core/io/marshalls.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_server.h"
 #include "tests/test_macros.h"
@@ -264,6 +266,323 @@ TEST_CASE("[Audio][AudioStreamPlaylist] The track serial changes once per track,
 	CHECK(changes[0] == 0);
 	CHECK(changes[1] == 1);
 	CHECK(changes[2] == 0);
+}
+
+// Transitions between the tracks. Each track has its own channel, so the mixed sound says how loud each one is.
+
+static constexpr float LEVEL = 0.5f;
+
+static Ref<AudioStreamWAV> make_loud_track(double p_seconds, bool p_left, bool p_right) {
+	// The track loops, so that its sound would go on after its end if nothing stops it.
+	const int frames = p_seconds * 44100.0;
+	Vector<uint8_t> data;
+	data.resize(frames * 4);
+	uint8_t *data_ptr = data.ptrw();
+	for (int i = 0; i < frames; i++) {
+		encode_uint16(p_left ? uint16_t(LEVEL * 32768.0f) : 0, data_ptr + i * 4);
+		encode_uint16(p_right ? uint16_t(LEVEL * 32768.0f) : 0, data_ptr + i * 4 + 2);
+	}
+	Ref<AudioStreamWAV> wav;
+	wav.instantiate();
+	wav->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	wav->set_mix_rate(44100);
+	wav->set_stereo(true);
+	wav->set_data(data);
+	wav->set_loop_mode(AudioStreamWAV::LOOP_FORWARD);
+	wav->set_loop_begin(0);
+	wav->set_loop_end(frames);
+	return wav;
+}
+
+static Ref<AudioStreamPlaylist> make_loud_playlist(double p_seconds, bool p_loop) {
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	playlist->set_loop(p_loop);
+	playlist->add_stream(make_loud_track(p_seconds, true, false));
+	playlist->add_stream(make_loud_track(p_seconds, false, true));
+	return playlist;
+}
+
+static TrackTransition make_track_transition(AudioStreamTransition::Mode p_mode, float p_fade_out, float p_fade_in, AudioMixerServer::FadeCurve p_curve = AudioMixerServer::FADE_CURVE_LINEAR) {
+	TrackTransition transition;
+	transition.mode = p_mode;
+	transition.curve = p_curve;
+	transition.fade_out_duration = p_fade_out;
+	transition.fade_in_duration = p_fade_in;
+	return transition;
+}
+
+// What a player hands over: the same transition between all different tracks.
+static TrackTransitions make_table(int p_tracks, const TrackTransition &p_transition) {
+	TrackTransitions table;
+	table.transitions.push_back(p_transition);
+	for (int from = 0; from < p_tracks; from++) {
+		for (int to = 0; to < p_tracks; to++) {
+			table.pairs.push_back(from == to ? 0 : 1);
+		}
+	}
+	return table;
+}
+
+static Vector<AudioFrame> mix_seconds(const Ref<AudioStreamPlayback> &p_playback, double p_seconds, int p_block = 512) {
+	const int total = p_seconds * AudioServer::get_singleton()->get_mix_rate();
+	Vector<AudioFrame> frames;
+	frames.resize_initialized(total);
+	for (int done = 0; done < total; done += p_block) {
+		p_playback->mix(frames.ptrw() + done, 1.0f, MIN(p_block, total - done));
+	}
+	return frames;
+}
+
+// How loud the left and the right track are at a time, from 0 to 1.
+static bool is_loud(const Vector<AudioFrame> &p_frames, double p_time, double p_left, double p_right) {
+	const AudioFrame frame = p_frames[int(p_time * AudioServer::get_singleton()->get_mix_rate())] / LEVEL;
+	const bool as_expected = Math::abs(frame.left - p_left) < 0.02 && Math::abs(frame.right - p_right) < 0.02;
+	if (!as_expected) {
+		MESSAGE("At ", p_time, " s: left ", frame.left, ", right ", frame.right);
+	}
+	return as_expected;
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: a crossfade starts the next track early (REQ-34, REQ-36, case 1)") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(1.0, false);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+
+	SUBCASE("Linear, with two different times") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.2f)));
+		playback->start();
+		const Vector<AudioFrame> frames = mix_seconds(playback, 1.7);
+		CHECK(is_loud(frames, 0.3, 1.0, 0.0));
+		CHECK(is_loud(frames, 0.59, 1.0, 0.0));
+		CHECK(is_loud(frames, 0.7, 0.75, 0.5));
+		CHECK(is_loud(frames, 0.8, 0.5, 1.0));
+		CHECK(is_loud(frames, 0.99, 0.025, 1.0));
+		CHECK(is_loud(frames, 1.01, 0.0, 1.0)); // The old track is silent exactly at its end.
+		CHECK(is_loud(frames, 1.59, 0.0, 1.0)); // The last track just ends.
+		CHECK(is_loud(frames, 1.61, 0.0, 0.0));
+		CHECK_FALSE(playback->is_playing());
+	}
+
+	SUBCASE("Equal power") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.4f, AudioMixerServer::FADE_CURVE_EQUAL_POWER)));
+		playback->start();
+		const Vector<AudioFrame> frames = mix_seconds(playback, 1.1);
+		CHECK(is_loud(frames, 0.8, Math::SQRT12, Math::SQRT12));
+		CHECK(is_loud(frames, 1.01, 0.0, 1.0));
+	}
+
+	SUBCASE("The track information changes with the first sound of the next track") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.4f)));
+		playback->start();
+		AudioStreamPlayback::TrackInfo info;
+		playback->get_track_info(info);
+		const uint32_t serial = info.serial;
+		mix_seconds(playback, 0.59);
+		CHECK(playback->get_current_index() == 0);
+		mix_seconds(playback, 0.06);
+		CHECK(playback->get_current_index() == 1);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(0.05).epsilon(0.05));
+		// The start times have no overlap, so the position jumps forward.
+		CHECK(playback->get_position_in_playlist() == doctest::Approx(1.05).epsilon(0.01));
+		CHECK(playback->get_playback_position() == doctest::Approx(1.05).epsilon(0.01));
+		playback->get_track_info(info);
+		CHECK(info.serial == serial + 1);
+	}
+
+	SUBCASE("A mix that stops and goes on, in blocks of another size (case 6)") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.4f)));
+		playback->start();
+		mix_seconds(playback, 0.7, 64);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.4, 333);
+		CHECK(is_loud(frames, 0.0, 0.75, 0.25));
+		CHECK(is_loud(frames, 0.2, 0.25, 0.75));
+		CHECK(is_loud(frames, 0.31, 0.0, 1.0));
+	}
+
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: fade out and in never plays both tracks (REQ-33, case 2)") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = make_loud_playlist(1.0, false)->instantiate_playback();
+	playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 0.4f, 0.2f)));
+	playback->start();
+	const Vector<AudioFrame> frames = mix_seconds(playback, 2.1);
+	CHECK(is_loud(frames, 0.59, 1.0, 0.0));
+	CHECK(is_loud(frames, 0.8, 0.5, 0.0));
+	CHECK(is_loud(frames, 0.99, 0.025, 0.0));
+	CHECK(is_loud(frames, 1.1, 0.0, 0.5));
+	CHECK(is_loud(frames, 1.21, 0.0, 1.0));
+	CHECK(is_loud(frames, 1.99, 0.0, 1.0)); // The last track does not fade out.
+	CHECK(is_loud(frames, 2.01, 0.0, 0.0));
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: a cut leaves nothing of the old track (REQ-33, case 3)") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.5, false);
+	playlist->set_fade_time(0.3f); // Not used.
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CUT, 0.0f, 0.0f)));
+	playback->start();
+	const Vector<AudioFrame> frames = mix_seconds(playback, 0.7);
+	CHECK(is_loud(frames, 0.49, 1.0, 0.0));
+	CHECK(is_loud(frames, 0.51, 0.0, 1.0));
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: without one, the playlist sounds as before (REQ-32, case 4)") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.5, true);
+	playlist->set_fade_time(0.2f);
+	const Ref<AudioStreamPlaybackPlaylist> without_table = playlist->instantiate_playback();
+	without_table->start();
+	const Vector<AudioFrame> expected = mix_seconds(without_table, 1.3);
+	CHECK(is_loud(expected, 0.49, 1.0, 0.0));
+	CHECK(is_loud(expected, 0.6, 0.5, 1.0)); // `fade_time` after the end of the old track.
+	CHECK(is_loud(expected, 0.75, 0.0, 1.0));
+
+	// A table with a transition, but not for these two tracks.
+	TrackTransitions table = make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f));
+	table.pairs[1] = 0;
+	table.pairs[2] = 0;
+	const Ref<AudioStreamPlaybackPlaylist> nothing_found = playlist->instantiate_playback();
+	nothing_found->set_track_transitions(table);
+	nothing_found->start();
+	const Vector<AudioFrame> frames = mix_seconds(nothing_found, 1.3);
+	int different = 0;
+	for (int i = 0; i < frames.size(); i++) {
+		different += frames[i].left != expected[i].left || frames[i].right != expected[i].right ? 1 : 0;
+	}
+	CHECK(different == 0);
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: never more than two tracks at once (REQ-35)") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.4, false);
+	playlist->add_stream(make_loud_track(0.4, true, true));
+	playlist->set_fade_time(1.0f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	TrackTransitions table = make_table(3, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f));
+	table.pairs[1] = 0; // From the first to the second track: a long `fade_time`.
+	playback->set_track_transitions(table);
+	playback->start();
+	const Vector<AudioFrame> frames = mix_seconds(playback, 0.75);
+	CHECK(is_loud(frames, 0.59, 0.81, 1.0)); // The first track gets quiet for one second ...
+	CHECK(is_loud(frames, 0.7, 0.5, 1.0)); // ... but the third one starts, so it stops. Left is only the third one.
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: from the last to the first track (REQ-33)") {
+	SUBCASE("With a loop") {
+		const Ref<AudioStreamPlaybackPlaylist> playback = make_loud_playlist(0.5, true)->instantiate_playback();
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f)));
+		playback->start();
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.85);
+		CHECK(is_loud(frames, 0.4, 0.5, 0.5));
+		CHECK(is_loud(frames, 0.55, 0.0, 1.0));
+		CHECK(is_loud(frames, 0.7, 0.5, 0.5)); // The second track started at 0.3 s and fades out from 0.6 s on.
+		CHECK(is_loud(frames, 0.82, 1.0, 0.0));
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_loop_count() == 1);
+		CHECK(playback->get_position_in_playlist() == doctest::Approx(0.25).epsilon(0.02));
+		playback->stop();
+	}
+
+	SUBCASE("The loop is switched off while the last track plays") {
+		const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.5, true);
+		const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f)));
+		playback->start();
+		mix_seconds(playback, 0.55);
+		playlist->set_loop(false);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.3);
+		CHECK(is_loud(frames, 0.2, 0.0, 1.0));
+		CHECK(is_loud(frames, 0.27, 0.0, 0.0));
+		CHECK_FALSE(playback->is_playing());
+	}
+
+	SUBCASE("Shuffled: every round has all tracks, and the change between two rounds is early too") {
+		const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.2, true);
+		playlist->add_stream(make_loud_track(0.2, true, true));
+		playlist->set_shuffle(true);
+		const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+		playback->set_track_transitions(make_table(3, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.1f, 0.1f)));
+		playback->start();
+
+		Vector<int> tracks;
+		Vector<double> times;
+		uint32_t serial = 0;
+		for (int block = 0; block < 400; block++) { // 4 seconds, about 13 rounds.
+			AudioStreamPlayback::TrackInfo info;
+			playback->get_track_info(info);
+			if (tracks.is_empty() || info.serial != serial) {
+				serial = info.serial;
+				tracks.push_back(info.index);
+				times.push_back(block * 0.01);
+			}
+			mix_seconds(playback, 0.01);
+		}
+		playback->stop();
+
+		REQUIRE(tracks.size() >= 20);
+		bool rounds_complete = true;
+		bool changes_in_time = true;
+		for (int i = 0; i + 2 < tracks.size(); i += 3) {
+			rounds_complete = rounds_complete && tracks[i] != tracks[i + 1] && tracks[i] != tracks[i + 2] && tracks[i + 1] != tracks[i + 2];
+		}
+		for (int i = 0; i + 1 < tracks.size(); i++) {
+			// The same track again goes on without a transition.
+			const double expected = tracks[i] == tracks[i + 1] ? 0.2 : 0.1;
+			changes_in_time = changes_in_time && Math::abs(times[i + 1] - times[i] - expected) < 0.025;
+		}
+		CHECK(rounds_complete);
+		CHECK(changes_in_time);
+	}
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: a start in the last seconds of a track (REQ-34)") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = make_loud_playlist(1.0, false)->instantiate_playback();
+
+	SUBCASE("The crossfade takes the time that is left") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.4f)));
+		playback->start(0.8);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+		CHECK(is_loud(frames, 0.1, 0.5, 0.25));
+		CHECK(is_loud(frames, 0.21, 0.0, 0.525));
+		CHECK(is_loud(frames, 0.41, 0.0, 1.0));
+	}
+
+	SUBCASE("So does the fade out") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 0.4f, 0.4f)));
+		playback->start(0.8);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+		CHECK(is_loud(frames, 0.1, 0.5, 0.0));
+		CHECK(is_loud(frames, 0.4, 0.0, 0.5));
+	}
+
+	SUBCASE("A start ends the change that runs") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.4f)));
+		playback->start();
+		mix_seconds(playback, 0.8);
+		playback->start(0.1);
+		CHECK(is_loud(mix_seconds(playback, 0.1), 0.05, 1.0, 0.0));
+	}
+
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: other tracks in the list drop the table") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.5, false);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	const TrackTransitions table = make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f));
+	playback->set_track_transitions(table);
+	playback->start();
+	playlist->add_stream(make_loud_track(0.5, true, true));
+	CHECK_FALSE(playback->is_playing());
+	playback->start();
+	CHECK(is_loud(mix_seconds(playback, 0.45), 0.4, 1.0, 0.0));
+	playback->stop();
+
+	ERR_PRINT_OFF;
+	playback->set_track_transitions(table); // For two tracks, but the list has three.
+	ERR_PRINT_ON;
+	playback->start();
+	CHECK(is_loud(mix_seconds(playback, 0.45), 0.4, 1.0, 0.0));
+	playback->stop();
 }
 
 } // namespace TestAudioStreamPlaylist
