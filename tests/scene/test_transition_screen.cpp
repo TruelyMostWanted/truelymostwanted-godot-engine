@@ -309,6 +309,10 @@ TEST_CASE("[SceneTree][TransitionScreen] Free the current scene before loading; 
 	CHECK(tree->get_current_scene() == nullptr);
 }
 
+static void _add_message(void *p_messages, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+	static_cast<PackedStringArray *>(p_messages)->push_back(String::utf8(p_message && p_message[0] ? p_message : p_error));
+}
+
 TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition()") {
 	SceneTree *tree = SceneTree::get_singleton();
 	const String path = _save_scene("next_tree.tscn", "TreeNext");
@@ -325,6 +329,16 @@ TEST_CASE("[SceneTree][TransitionScreen] SceneTree.change_scene_with_transition(
 	memdelete(not_a_screen);
 	CHECK(tree->change_scene_with_transition(path, wrong) == ERR_INVALID_PARAMETER);
 	CHECK(tree->change_scene_with_transition(_scene_dir().path_join("missing.tscn"), Ref<PackedScene>()) == ERR_CANT_OPEN);
+	Ref<PackedScene> empty;
+	empty.instantiate();
+	PackedStringArray messages;
+	ErrorHandlerList handler;
+	handler.errfunc = _add_message;
+	handler.userdata = &messages;
+	add_error_handler(&handler);
+	CHECK(tree->change_scene_with_transition(path, empty) == ERR_CANT_CREATE);
+	remove_error_handler(&handler);
+	CHECK(messages.has("The transition scene can't be instantiated."));
 	ERR_PRINT_ON;
 
 	// Null transition scene: built-in black fade. A second transition is rejected while it runs.

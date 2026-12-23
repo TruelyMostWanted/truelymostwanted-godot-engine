@@ -632,7 +632,8 @@
 				[/csharp]
 				[/codeblocks]
 				The path and the screen are checked when the step starts. If nothing exists at [param path], another transition is running, the screen scene is not valid, or the tween runs in the editor, an error is printed and the step is skipped. If the scene cannot be loaded, the old scene stays and the picture comes back. The tween goes on in all these cases, and [method TransitionScreenTweener.get_error] tells what went wrong.
-				[b]Note:[/b] A tween made with [method Node.create_tween] ends when the scene of its node is left. Use [method SceneTree.create_tween] when steps follow the scene change.
+				If [param path] is empty and there is nothing else to do behind the screen, a warning is printed and the screen still runs. If the tween has ended already, an error is printed and [code]null[/code] is returned.
+				[b]Note:[/b] A tween made with [method Node.create_tween] ends when the scene of its node is left. If more steps follow, a warning is printed, the scene changes and the later steps do not run. Use [method SceneTree.create_tween] when steps follow the scene change.
 				[b]Note:[/b] The screen has its own durations and animations. The speed, transition type and easing of the tween do not change them.
 			</description>
 		</method>
