@@ -36,17 +36,15 @@
 #include "core/io/data_layout.h"
 #include "scene/gui/dialogs.h"
 
+class CheckBox;
 class EditorFileDialog;
-class Label;
 class LineEdit;
 class OptionButton;
-class Tree;
-class TreeItem;
+class SQLiteTableEditor;
 
-// The New Table dialog (#877, mock-up `sqlite-new-table.png`): the database, the table name, where the columns come
-// from (Empty, a DataLayout file, a Class, Entries), and the columns with type, key, not empty and default. Creates the
-// table, and the database file when it does not exist. A database in res:// is refused with a hint: its files are read-only
-// in the engine. Also used by Save In SQLite Database (#868), which sets the Entries.
+// The New Table dialog (#877, #1616): the database, the table name, where the columns come from (Empty, a DataLayout file, a
+// Class, Entries), and the table itself in a SQLiteTableEditor, as a list or as SQL. Creates the table, and the database file
+// when it does not exist. A database that cannot be written is refused with a hint.
 class SQLiteNewTableDialog : public ConfirmationDialog {
 	GDCLASS(SQLiteNewTableDialog, ConfirmationDialog);
 
@@ -59,42 +57,36 @@ public:
 	};
 
 private:
-	enum TreeColumn {
-		TREE_COLUMN_NAME,
-		TREE_COLUMN_TYPE,
-		TREE_COLUMN_KEY,
-		TREE_COLUMN_NOT_NULL,
-		TREE_COLUMN_DEFAULT,
-		TREE_COLUMN_MAX,
-	};
-
-	SQLiteDatabaseDockStyle style;
-	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns;
 	Ref<DataLayout> entries_layout;
+	int source = COLUMNS_FROM_EMPTY; // Where the shown columns come from.
+	int pending_from = COLUMNS_FROM_EMPTY;
+	String class_path;
+	String source_problem; // Why the chosen file gave no columns; a change of the table clears it.
 
 	LineEdit *database_edit = nullptr;
 	LineEdit *table_edit = nullptr;
 	OptionButton *from_option = nullptr;
-	Label *from_hint = nullptr;
-	Tree *column_tree = nullptr;
-	Button *add_button = nullptr;
-	Button *delete_button = nullptr;
-	Label *message_label = nullptr;
+	LineEdit *class_edit = nullptr;
+	CheckBox *inherited_check = nullptr;
+	SQLiteTableEditor *table_editor = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
-	int pending_from = COLUMNS_FROM_EMPTY;
 
 	void _apply_style();
-	void _rebuild_tree();
-	void _validate();
-	void _item_edited();
-	void _item_mouse_selected(const Vector2 &p_position, MouseButton p_button);
-	void _add_column();
-	void _delete_column();
+	void _update_problem();
+	void _update_fields();
+	void _database_edited();
+	void _table_name_edited(const String &p_name);
+	void _table_changed();
+	void _advanced_toggled(bool p_open);
 	void _from_selected(int p_index);
 	void _file_selected(const String &p_path);
-	void _set_columns_from_layout(const Ref<DataLayout> &p_layout);
+	void _file_canceled();
+	void _class_path_entered();
+	void _take_columns(int p_source, const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns);
+	void _take_class();
 	void _confirmed();
 	String _get_database_path() const;
+	String _get_form_problem() const;
 
 protected:
 	void _notification(int p_what);
@@ -105,8 +97,6 @@ public:
 	void popup_for(const String &p_database_path, const String &p_table_name = String());
 	// Entries of Save In SQLite Database: offered as "Entries" in Columns from, and taken at once when p_select is true.
 	void set_entries_layout(const Ref<DataLayout> &p_layout, bool p_select = false);
-	Vector<SQLiteDatabaseDockSchema::ColumnSpec> get_columns() const { return columns; }
-	String get_table_name() const;
 	// The reason the dialog cannot create the table now, empty when it can.
 	String get_problem() const;
 	// A SQL declared type for a layout column: INTEGER, REAL, TEXT or BLOB.

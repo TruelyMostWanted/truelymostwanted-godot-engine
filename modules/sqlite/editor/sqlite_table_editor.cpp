@@ -340,6 +340,7 @@ bool SQLiteTableEditor::set_advanced_open(bool p_open) {
 	}
 	if (p_open) {
 		list_error = String();
+		name_problem = String(); // The windows show the name of the table again.
 		advanced_open = true;
 		opened_sql = table.columns.is_empty() ? String() : SQLiteDatabaseDockSchema::build_create_sql(_with_name(table));
 		sql_table = _with_name(table);

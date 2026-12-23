@@ -31,6 +31,7 @@
 #include "sqlite_new_table_dialog.h"
 
 #include "data_save_in_sqlite_database_dialog.h"
+#include "sqlite_table_editor.h"
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -42,11 +43,11 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
-#include "scene/gui/tree.h"
 #include "scene/scene_string_names.h"
 
 void SQLiteNewTableDialog::_bind_methods() {
@@ -71,11 +72,15 @@ String SQLiteNewTableDialog::_get_database_path() const {
 	return database_edit->get_text().strip_edges();
 }
 
-String SQLiteNewTableDialog::get_table_name() const {
-	return table_edit->get_text().strip_edges();
+String SQLiteNewTableDialog::get_problem() const {
+	return table_editor->get_problem();
 }
 
-String SQLiteNewTableDialog::get_problem() const {
+// What is wrong with the fields above the table.
+String SQLiteNewTableDialog::_get_form_problem() const {
+	if (!source_problem.is_empty()) {
+		return source_problem;
+	}
 	const String path = _get_database_path();
 	if (path.is_empty()) {
 		return TTR("Enter the path of the database.");
@@ -87,133 +92,62 @@ String SQLiteNewTableDialog::get_problem() const {
 	if (!write_problem.is_empty()) {
 		return write_problem;
 	}
-	Ref<SQLiteDatabase> database;
-	if (FileAccess::exists(path)) {
-		database.instantiate();
-		if (database->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) != OK) {
-			database.unref();
-		}
+	const String name = table_edit->get_text().strip_edges();
+	if (name.is_empty()) {
+		return TTR("Enter a table name.");
 	}
-	const String problem = SQLiteDatabaseDockSchema::validate_table(database, get_table_name(), columns);
-	if (database.is_valid()) {
+	bool exists = false;
+	if (FileAccess::exists(path)) {
+		Ref<SQLiteDatabase> database;
+		database.instantiate();
+		exists = database->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK && database->has_table(name);
 		database->close();
 	}
-	return problem;
+	return exists ? vformat(TTR("The database has a table named %s already."), name) : String();
 }
 
-void SQLiteNewTableDialog::_validate() {
-	const String problem = get_problem();
-	message_label->set_text(problem);
-	message_label->set_visible(!problem.is_empty());
-	get_ok_button()->set_disabled(!problem.is_empty());
+void SQLiteNewTableDialog::_update_problem() {
+	table_editor->set_form_problem(_get_form_problem());
+	get_ok_button()->set_disabled(!table_editor->get_problem().is_empty());
 }
 
-void SQLiteNewTableDialog::_rebuild_tree() {
-	column_tree->clear();
-	TreeItem *root = column_tree->create_item();
-	const PackedStringArray types = SQLiteDatabaseDockSchema::get_type_names();
-	const String type_list = String(",").join(types);
-	for (int i = 0; i < columns.size(); i++) {
-		const SQLiteDatabaseDockSchema::ColumnSpec &column = columns[i];
-		TreeItem *item = column_tree->create_item(root);
-		item->set_metadata(0, i);
-		item->set_text(TREE_COLUMN_NAME, column.name);
-		item->set_editable(TREE_COLUMN_NAME, true);
-		item->set_cell_mode(TREE_COLUMN_TYPE, TreeItem::CELL_MODE_RANGE);
-		item->set_text(TREE_COLUMN_TYPE, type_list);
-		item->set_range(TREE_COLUMN_TYPE, MAX(0, types.find(column.type.to_upper())));
-		item->set_editable(TREE_COLUMN_TYPE, true);
-		item->set_text(TREE_COLUMN_KEY, column.is_primary() ? U"●" : U"○");
-		item->set_text(TREE_COLUMN_NOT_NULL, column.not_null ? U"✓" : String());
-		item->set_text(TREE_COLUMN_DEFAULT, SQLiteDatabaseDockSchema::default_sql_to_text(column.default_sql));
-		item->set_editable(TREE_COLUMN_DEFAULT, true);
-		item->set_custom_color(TREE_COLUMN_KEY, style.text);
-	}
-	// The row to type a new column in.
-	TreeItem *placeholder = column_tree->create_item(root);
-	placeholder->set_metadata(0, columns.size());
-	placeholder->set_text(TREE_COLUMN_NAME, TTR("new column..."));
-	placeholder->set_editable(TREE_COLUMN_NAME, true);
-	placeholder->set_custom_color(TREE_COLUMN_NAME, style.text_faint);
-	placeholder->set_tooltip_text(TREE_COLUMN_NAME, TTR("Type a name to add a column."));
-	delete_button->set_disabled(columns.is_empty());
-	_validate();
+// Advanced has the name in its text, and a statement the list cannot rebuild has it only there.
+void SQLiteNewTableDialog::_update_fields() {
+	const bool advanced = table_editor->is_advanced_open();
+	const bool list_locked = !advanced && table_editor->get_table().list_locked;
+	table_edit->set_editable(!advanced && !list_locked);
+	table_edit->set_tooltip_text(advanced ? TTR("Edit this in Column List.") : (list_locked ? TTR("This table can only be edited in Advanced.") : String()));
+	from_option->set_disabled(advanced);
+	from_option->set_tooltip_text(advanced ? TTR("Edit this in Column List.") : String());
+	class_edit->set_visible(source == COLUMNS_FROM_CLASS);
+	class_edit->set_editable(!advanced);
+	class_edit->set_tooltip_text(advanced ? TTR("Edit this in Column List.") : TTR("The script with the class."));
+	inherited_check->set_visible(source == COLUMNS_FROM_CLASS);
+	inherited_check->set_disabled(advanced);
 }
 
-void SQLiteNewTableDialog::_item_edited() {
-	TreeItem *item = column_tree->get_edited();
-	const int column = column_tree->get_edited_column();
-	ERR_FAIL_NULL(item);
-	const int index = item->get_metadata(0);
-	if (index >= columns.size()) {
-		// The placeholder: a name makes a column.
-		const String name = item->get_text(TREE_COLUMN_NAME).strip_edges();
-		if (!name.is_empty() && name != TTR("new column...")) {
-			SQLiteDatabaseDockSchema::ColumnSpec spec;
-			spec.name = name;
-			spec.type = "TEXT";
-			columns.push_back(spec);
-		}
-	} else if (column == TREE_COLUMN_NAME) {
-		columns.write[index].name = item->get_text(TREE_COLUMN_NAME).strip_edges();
-	} else if (column == TREE_COLUMN_TYPE) {
-		columns.write[index].type = SQLiteDatabaseDockSchema::get_type_names()[item->get_range(TREE_COLUMN_TYPE)];
-	} else if (column == TREE_COLUMN_DEFAULT) {
-		columns.write[index].default_sql = SQLiteDatabaseDockSchema::default_text_to_sql(item->get_text(TREE_COLUMN_DEFAULT));
-	}
-	// The tree changes inside its own signal: rebuilt after it.
-	callable_mp(this, &SQLiteNewTableDialog::_rebuild_tree).call_deferred();
+void SQLiteNewTableDialog::_database_edited() {
+	table_editor->set_database_path(_get_database_path());
+	_update_problem();
 }
 
-void SQLiteNewTableDialog::_item_mouse_selected(const Vector2 &p_position, MouseButton p_button) {
-	if (p_button != MouseButton::LEFT) {
-		return;
-	}
-	TreeItem *item = column_tree->get_item_at_position(p_position);
-	const int column = column_tree->get_column_at_position(p_position);
-	if (!item) {
-		return;
-	}
-	const int index = item->get_metadata(0);
-	if (index >= columns.size()) {
-		return;
-	}
-	if (column == TREE_COLUMN_KEY) {
-		columns.write[index].key = columns[index].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY;
-		columns.write[index].not_null = columns[index].is_primary() || columns[index].not_null;
-		callable_mp(this, &SQLiteNewTableDialog::_rebuild_tree).call_deferred();
-	} else if (column == TREE_COLUMN_NOT_NULL && !columns[index].is_primary()) {
-		columns.write[index].not_null = !columns[index].not_null;
-		callable_mp(this, &SQLiteNewTableDialog::_rebuild_tree).call_deferred();
-	}
+void SQLiteNewTableDialog::_table_name_edited(const String &p_name) {
+	table_editor->set_table_name(p_name);
+	_update_problem();
 }
 
-void SQLiteNewTableDialog::_add_column() {
-	SQLiteDatabaseDockSchema::ColumnSpec spec;
-	spec.type = "TEXT";
-	int number = columns.size() + 1;
-	bool taken = true;
-	while (taken) {
-		spec.name = vformat("column_%d", number++);
-		taken = false;
-		for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
-			taken = taken || column.name == spec.name;
-		}
+void SQLiteNewTableDialog::_table_changed() {
+	source_problem = String();
+	if (table_editor->is_advanced_open()) {
+		table_edit->set_text(table_editor->get_table().name);
 	}
-	columns.push_back(spec);
-	_rebuild_tree();
+	_update_problem();
 }
 
-void SQLiteNewTableDialog::_delete_column() {
-	TreeItem *item = column_tree->get_selected();
-	if (!item) {
-		return;
-	}
-	const int index = item->get_metadata(0);
-	if (index < columns.size()) {
-		columns.remove_at(index);
-		_rebuild_tree();
-	}
+void SQLiteNewTableDialog::_advanced_toggled(bool p_open) {
+	table_edit->set_text(table_editor->get_table().name);
+	_update_fields();
+	_update_problem();
 }
 
 Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteNewTableDialog::columns_from_layout(const Ref<DataLayout> &p_layout) {
@@ -234,22 +168,29 @@ Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteNewTableDialog::columns_from_
 	return result;
 }
 
-void SQLiteNewTableDialog::_set_columns_from_layout(const Ref<DataLayout> &p_layout) {
-	columns = columns_from_layout(p_layout);
-	_rebuild_tree();
+// Shows new columns under the typed table name.
+void SQLiteNewTableDialog::_take_columns(int p_source, const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+	source = p_source;
+	from_option->select(source);
+	SQLiteDatabaseDockSchema::TableSpec table;
+	table.name = table_edit->get_text().strip_edges();
+	table.columns = p_columns;
+	table_editor->set_left_out_names(PackedStringArray(), String());
+	table_editor->set_table(table);
+	_update_fields();
+	_update_problem();
 }
 
 void SQLiteNewTableDialog::_from_selected(int p_index) {
 	switch (p_index) {
 		case COLUMNS_FROM_EMPTY: {
-			columns.clear();
-			SQLiteDatabaseDockSchema::ColumnSpec spec;
-			spec.name = "id";
-			spec.type = "TEXT";
-			spec.key = SQLiteDatabaseDockSchema::Key::PRIMARY;
-			spec.not_null = true;
-			columns.push_back(spec);
-			_rebuild_tree();
+			SQLiteDatabaseDockSchema::ColumnSpec column;
+			column.name = "id";
+			column.type = "TEXT";
+			column.key = SQLiteDatabaseDockSchema::Key::PRIMARY;
+			column.not_null = true;
+			source_problem = String();
+			_take_columns(p_index, { column });
 		} break;
 		case COLUMNS_FROM_LAYOUT_FILE:
 		case COLUMNS_FROM_CLASS: {
@@ -265,39 +206,64 @@ void SQLiteNewTableDialog::_from_selected(int p_index) {
 			file_dialog->popup_file_dialog();
 		} break;
 		case COLUMNS_FROM_ENTRIES: {
-			_set_columns_from_layout(entries_layout);
+			source_problem = String();
+			_take_columns(p_index, columns_from_layout(entries_layout));
 		} break;
 	}
 }
 
 void SQLiteNewTableDialog::_file_selected(const String &p_path) {
-	Ref<DataLayout> layout;
-	if (pending_from == COLUMNS_FROM_LAYOUT_FILE) {
-		layout = ResourceLoader::load(p_path);
-	} else {
-		// A script gives its class; a saved resource (`.tres`) the class of its script or its native class (bug 30).
-		const Ref<Resource> resource = ResourceLoader::load(p_path);
-		const Ref<Script> script = resource;
-		if (script.is_valid()) {
-			layout = DataLayout::create_from_class(script);
-		} else if (resource.is_valid()) {
-			const Ref<Script> resource_script = resource->get_script();
-			layout = DataLayout::create_from_class(resource_script.is_valid() ? Variant(resource_script) : Variant(String(resource->get_class())));
-		}
-	}
-	if (layout.is_null()) {
-		message_label->set_text(vformat(TTR("%s has no columns to take."), p_path.get_file()));
-		message_label->show();
+	if (pending_from == COLUMNS_FROM_CLASS) {
+		class_path = p_path;
+		_take_class();
 		return;
 	}
-	_set_columns_from_layout(layout);
+	const Ref<DataLayout> layout = ResourceLoader::load(p_path);
+	source_problem = layout.is_null() ? vformat(TTR("%s has no columns to take."), p_path.get_file()) : String();
+	_take_columns(COLUMNS_FROM_LAYOUT_FILE, columns_from_layout(layout));
+}
+
+// No file: the shown columns stay, and so does their source.
+void SQLiteNewTableDialog::_file_canceled() {
+	from_option->select(source);
+}
+
+void SQLiteNewTableDialog::_class_path_entered() {
+	const String path = class_edit->get_text().strip_edges();
+	if (source == COLUMNS_FROM_CLASS && path != class_path) {
+		class_path = path;
+		_take_class();
+	}
+}
+
+void SQLiteNewTableDialog::_take_class() {
+	class_edit->set_text(class_path);
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns;
+	PackedStringArray left_out;
+	String class_title;
+	source_problem = vformat(TTR("%s has no columns to take."), class_path.get_file());
+	// A path typed by hand may name no file: not an error of the engine.
+	const Ref<Resource> resource = ResourceLoader::exists(class_path) ? ResourceLoader::load(class_path) : Ref<Resource>();
+	if (resource.is_valid()) {
+		// A script gives its class; a saved resource (`.tres`) the class of its script or its native class (bug 30).
+		Ref<Script> script = resource;
+		if (script.is_null()) {
+			script = resource->get_script();
+		}
+		class_title = script.is_null() ? resource->get_class() : String(script->get_global_name());
+		if (class_title.is_empty()) {
+			class_title = script->get_path().get_file().get_basename();
+		}
+		SQLiteDatabaseDockSchema::get_class_columns(script.is_valid() ? Variant(script) : Variant(class_title), inherited_check->is_pressed(), columns, left_out, source_problem);
+	}
+	_take_columns(COLUMNS_FROM_CLASS, columns);
+	table_editor->set_left_out_names(left_out, class_title);
 }
 
 void SQLiteNewTableDialog::set_entries_layout(const Ref<DataLayout> &p_layout, bool p_select) {
 	entries_layout = p_layout;
 	from_option->set_item_disabled(COLUMNS_FROM_ENTRIES, entries_layout.is_null());
 	if (p_select && entries_layout.is_valid()) {
-		from_option->select(COLUMNS_FROM_ENTRIES);
 		_from_selected(COLUMNS_FROM_ENTRIES);
 	}
 }
@@ -305,53 +271,49 @@ void SQLiteNewTableDialog::set_entries_layout(const Ref<DataLayout> &p_layout, b
 void SQLiteNewTableDialog::popup_for(const String &p_database_path, const String &p_table_name) {
 	database_edit->set_text(p_database_path);
 	table_edit->set_text(p_table_name);
-	from_option->select(COLUMNS_FROM_EMPTY);
+	class_path = String();
+	inherited_check->set_pressed_no_signal(true);
+	table_editor->set_database_path(_get_database_path());
 	_from_selected(COLUMNS_FROM_EMPTY);
-	DataTransferStyle::popup_in_editor(this, Size2(570, 0) * EDSCALE);
+	DataTransferStyle::popup_in_editor(this, Size2(740, 464) * EDSCALE);
 	table_edit->grab_focus();
 }
 
 void SQLiteNewTableDialog::_confirmed() {
+	_update_problem(); // The database may have changed since the last edit.
 	if (!get_problem().is_empty()) {
-		_validate();
 		return;
 	}
+	const SQLiteDatabaseDockSchema::TableSpec table = table_editor->get_table();
 	const String path = _get_database_path();
 	Ref<SQLiteDatabase> database;
 	database.instantiate();
 	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 	Error err = database->open(path, FileAccess::exists(path) ? SQLiteDatabase::OPEN_MODE_READ_WRITE : SQLiteDatabase::OPEN_MODE_CREATE);
-	String message = database->get_last_error_message();
 	if (err == OK) {
-		err = SQLiteDatabaseDockSchema::create_table(database, get_table_name(), columns, message);
-		database->close();
+		err = database->execute(SQLiteDatabaseDockSchema::build_create_sql(table));
 	}
+	const String message = database->get_last_error_message();
+	database->close();
 	if (err != OK) {
-		message_label->set_text(message);
-		message_label->show();
+		table_editor->set_form_problem(message);
 		return;
 	}
 	hide();
-	emit_signal(SNAME("table_created"), path, get_table_name());
+	emit_signal(SNAME("table_created"), path, table.name);
 }
 
 void SQLiteNewTableDialog::_apply_style() {
-	style = SQLiteDatabaseDockStyle::make(this);
 	SQLiteDatabaseDockStyle::style_line_edit(database_edit);
 	SQLiteDatabaseDockStyle::style_line_edit(table_edit);
+	SQLiteDatabaseDockStyle::style_line_edit(class_edit);
 	SQLiteDatabaseDockStyle::style_option_button(from_option);
-	SQLiteDatabaseDockStyle::style_tree(column_tree, false);
-	SQLiteDatabaseDockStyle::style_button(add_button);
-	SQLiteDatabaseDockStyle::style_button(delete_button);
-	SQLiteDatabaseDockStyle::style_label(from_hint, SNAME("FileDataFaintLabel"));
-	SQLiteDatabaseDockStyle::style_label(message_label, SNAME("FileDataWarningLabel"));
 }
 
 void SQLiteNewTableDialog::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_apply_style();
-			_rebuild_tree();
 		} break;
 	}
 }
@@ -376,13 +338,13 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	grid->add_child(label);
 	database_edit = memnew(LineEdit);
 	database_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	database_edit->connect(SceneStringName(text_changed), callable_mp(this, &SQLiteNewTableDialog::_validate).unbind(1));
+	database_edit->connect(SceneStringName(text_changed), callable_mp(this, &SQLiteNewTableDialog::_database_edited).unbind(1));
 	grid->add_child(database_edit);
 
 	grid->add_child(memnew(Label(TTR("Table name"))));
 	table_edit = memnew(LineEdit);
 	table_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	table_edit->connect(SceneStringName(text_changed), callable_mp(this, &SQLiteNewTableDialog::_validate).unbind(1));
+	table_edit->connect(SceneStringName(text_changed), callable_mp(this, &SQLiteNewTableDialog::_table_name_edited));
 	grid->add_child(table_edit);
 
 	grid->add_child(memnew(Label(TTR("Columns from"))));
@@ -390,6 +352,8 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	from_box->set_theme_type_variation(SNAME("FileDataFieldRow"));
 	grid->add_child(from_box);
 	from_option = memnew(OptionButton);
+	from_option->set_custom_minimum_size(Size2(132, 0) * EDSCALE);
+	from_option->set_allow_reselect(true); // Class again picks another class.
 	from_option->add_item(TTR("Empty"), COLUMNS_FROM_EMPTY);
 	from_option->add_item(TTR("DataLayout file"), COLUMNS_FROM_LAYOUT_FILE);
 	from_option->add_item(TTR("Class"), COLUMNS_FROM_CLASS);
@@ -397,52 +361,22 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	from_option->set_item_disabled(COLUMNS_FROM_ENTRIES, true);
 	from_option->connect(SceneStringName(item_selected), callable_mp(this, &SQLiteNewTableDialog::_from_selected));
 	from_box->add_child(from_option);
-	from_hint = memnew(Label(TTR(U"(Empty · DataLayout file · Class · Entries)")));
-	from_box->add_child(from_hint);
+	class_edit = memnew(LineEdit);
+	class_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	class_edit->connect(SceneStringName(text_submitted), callable_mp(this, &SQLiteNewTableDialog::_class_path_entered).unbind(1));
+	class_edit->connect(SceneStringName(focus_exited), callable_mp(this, &SQLiteNewTableDialog::_class_path_entered));
+	from_box->add_child(class_edit);
+	inherited_check = memnew(CheckBox(TTR("Include Inherited Properties")));
+	inherited_check->set_pressed(true);
+	inherited_check->set_tooltip_text(TTR("On: also the properties of the base classes. Off: only those of the chosen class."));
+	inherited_check->connect(SceneStringName(toggled), callable_mp(this, &SQLiteNewTableDialog::_take_class).unbind(1));
+	from_box->add_child(inherited_check);
 
-	column_tree = memnew(Tree);
-	column_tree->set_columns(TREE_COLUMN_MAX);
-	column_tree->set_hide_root(true);
-	column_tree->set_column_titles_visible(true);
-	column_tree->set_column_title(TREE_COLUMN_NAME, TTR("Name"));
-	column_tree->set_column_title(TREE_COLUMN_TYPE, TTR("Type"));
-	column_tree->set_column_title(TREE_COLUMN_KEY, TTR("Key"));
-	column_tree->set_column_title(TREE_COLUMN_NOT_NULL, TTR("Not empty"));
-	column_tree->set_column_title(TREE_COLUMN_DEFAULT, TTR("Default"));
-	column_tree->set_column_expand(TREE_COLUMN_NAME, true);
-	column_tree->set_column_custom_minimum_width(TREE_COLUMN_NAME, 140 * EDSCALE);
-	column_tree->set_column_expand(TREE_COLUMN_TYPE, true);
-	column_tree->set_column_custom_minimum_width(TREE_COLUMN_TYPE, 120 * EDSCALE);
-	column_tree->set_column_expand(TREE_COLUMN_KEY, false);
-	column_tree->set_column_custom_minimum_width(TREE_COLUMN_KEY, 60 * EDSCALE);
-	column_tree->set_column_expand(TREE_COLUMN_NOT_NULL, false);
-	column_tree->set_column_custom_minimum_width(TREE_COLUMN_NOT_NULL, 110 * EDSCALE);
-	column_tree->set_column_expand(TREE_COLUMN_DEFAULT, true);
-	column_tree->set_column_custom_minimum_width(TREE_COLUMN_DEFAULT, 90 * EDSCALE);
-	// As tall as its rows (`sqlite-new-table.png`): the dialog keeps its content size.
-	column_tree->set_v_scroll_enabled(false);
-	for (int i = 0; i < TREE_COLUMN_MAX; i++) {
-		column_tree->set_column_title_alignment(i, HORIZONTAL_ALIGNMENT_LEFT);
-	}
-	column_tree->connect("item_edited", callable_mp(this, &SQLiteNewTableDialog::_item_edited));
-	column_tree->connect("item_mouse_selected", callable_mp(this, &SQLiteNewTableDialog::_item_mouse_selected));
-	vbox->add_child(column_tree);
-
-	HBoxContainer *buttons = memnew(HBoxContainer);
-	buttons->set_theme_type_variation(SNAME("FileDataTightRow"));
-	vbox->add_child(buttons);
-	add_button = memnew(Button(String(U"+ ") + TTR("Column")));
-	add_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteNewTableDialog::_add_column));
-	buttons->add_child(add_button);
-	delete_button = memnew(Button(TTR("Delete")));
-	delete_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteNewTableDialog::_delete_column));
-	buttons->add_child(delete_button);
-
-	message_label = memnew(Label);
-	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	message_label->set_custom_minimum_size(Size2(300, 0) * EDSCALE);
-	message_label->hide();
-	vbox->add_child(message_label);
+	table_editor = memnew(SQLiteTableEditor);
+	table_editor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	table_editor->connect("table_changed", callable_mp(this, &SQLiteNewTableDialog::_table_changed));
+	table_editor->connect("advanced_toggled", callable_mp(this, &SQLiteNewTableDialog::_advanced_toggled));
+	vbox->add_child(table_editor);
 
 	// Footer as drawn: [Cancel] [Create Table] right.
 	DataTransferStyle::arrange_footer(this);
@@ -450,5 +384,6 @@ SQLiteNewTableDialog::SQLiteNewTableDialog() {
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
 	file_dialog->connect("file_selected", callable_mp(this, &SQLiteNewTableDialog::_file_selected));
+	file_dialog->connect("canceled", callable_mp(this, &SQLiteNewTableDialog::_file_canceled));
 	add_child(file_dialog);
 }
