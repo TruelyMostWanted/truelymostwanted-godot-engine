@@ -1116,7 +1116,7 @@ void EditorPropertyLayersGrid::_rename_operation_confirm() {
 	}
 
 	names.set(renamed_layer_index, new_name);
-	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, Value %d"), renamed_layer_index, 1u << renamed_layer_index));
+	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, value %d"), renamed_layer_index, uint64_t(1) << renamed_layer_index));
 	emit_signal(SNAME("rename_confirmed"), renamed_layer_index, new_name);
 }
 
@@ -1144,6 +1144,9 @@ Size2 EditorPropertyLayersGrid::get_grid_size() const {
 
 void EditorPropertyLayersGrid::set_read_only(bool p_read_only) {
 	read_only = p_read_only;
+	if (read_only) {
+		_on_hover_exit();
+	}
 }
 
 Size2 EditorPropertyLayersGrid::get_minimum_size() const {
@@ -1176,7 +1179,8 @@ void EditorPropertyLayersGrid::_update_hovered(const Vector2 &p_position) {
 		queue_redraw();
 	}
 
-	if (!expand_hovered) {
+	// A read-only grid has no hovered square, so no input can change or rename one. Its arrow still works.
+	if (!expand_hovered && !read_only) {
 		for (int i = 0; i < flag_rects.size(); i++) {
 			if (flag_rects[i].has_point(p_position)) {
 				// Used to highlight the hovered flag in the layers grid.
@@ -1215,15 +1219,15 @@ void EditorPropertyLayersGrid::_update_flag(bool p_replace) {
 		if (p_replace) {
 			// Replace all flags with the hovered flag ("solo mode"),
 			// instead of toggling the hovered flags while preserving other flags' state.
-			if (value == 1u << hovered_index) {
+			if (value == uint64_t(1) << hovered_index) {
 				// If the flag is already enabled, enable all other items and disable the current flag.
 				// This allows for quicker toggling.
-				value = ~value;
+				value = layer_count > 32 ? ~value : uint32_t(~value);
 			} else {
-				value = 1u << hovered_index;
+				value = uint64_t(1) << hovered_index;
 			}
 		} else {
-			value ^= 1u << hovered_index;
+			value ^= uint64_t(1) << hovered_index;
 		}
 
 		emit_signal(SNAME("flag_changed"), value);
@@ -1236,14 +1240,11 @@ void EditorPropertyLayersGrid::_update_flag(bool p_replace) {
 }
 
 void EditorPropertyLayersGrid::gui_input(const Ref<InputEvent> &p_ev) {
-	if (read_only) {
-		return;
-	}
 	const Ref<InputEventMouseMotion> mm = p_ev;
 	if (mm.is_valid()) {
 		_update_hovered(mm->get_position());
-		if (dragging && hovered_index != HOVERED_INDEX_NONE && dragging_value_to_set != bool(value & (1u << hovered_index))) {
-			value ^= 1u << hovered_index;
+		if (dragging && hovered_index != HOVERED_INDEX_NONE && dragging_value_to_set != bool(value & (uint64_t(1) << hovered_index))) {
+			value ^= uint64_t(1) << hovered_index;
 			emit_signal(SNAME("flag_changed"), value);
 			queue_redraw();
 		}
@@ -1257,7 +1258,7 @@ void EditorPropertyLayersGrid::gui_input(const Ref<InputEvent> &p_ev) {
 		_update_flag(replace_mode);
 		if (!replace_mode && hovered_index != HOVERED_INDEX_NONE) {
 			dragging = true;
-			dragging_value_to_set = bool(value & (1u << hovered_index));
+			dragging_value_to_set = bool(value & (uint64_t(1) << hovered_index));
 		}
 	}
 	if (mb.is_valid() && mb->get_button_index() == MouseButton::LEFT && !mb->is_pressed()) {
@@ -1308,7 +1309,7 @@ void EditorPropertyLayersGrid::_notification(int p_what) {
 
 				for (int i = 0; i < 2; i++) {
 					for (int j = 0; j < layer_group_size; j++) {
-						const bool on = value & (1u << layer_index);
+						const bool on = value & (uint64_t(1) << layer_index);
 						Rect2 rect2 = Rect2(ofs, Size2(bsize, bsize));
 
 						color.a = on ? 0.6 : 0.2;
@@ -1401,8 +1402,8 @@ void EditorPropertyLayersGrid::_notification(int p_what) {
 	}
 }
 
-void EditorPropertyLayersGrid::set_flag(uint32_t p_flag) {
-	value = p_flag;
+void EditorPropertyLayersGrid::set_flag(uint64_t p_flag) {
+	value = layer_count > 32 ? p_flag : uint32_t(p_flag);
 	queue_redraw();
 }
 
@@ -1426,12 +1427,12 @@ void EditorPropertyLayers::_set_read_only(bool p_read_only) {
 	grid->set_read_only(p_read_only);
 }
 
-void EditorPropertyLayers::_grid_changed(uint32_t p_grid) {
+void EditorPropertyLayers::_grid_changed(uint64_t p_grid) {
 	emit_changed(get_edited_property(), p_grid);
 }
 
 void EditorPropertyLayers::update_property() {
-	uint32_t value = get_edited_property_value();
+	uint64_t value = get_edited_property_value();
 
 	grid->set_flag(value);
 }
@@ -1482,6 +1483,12 @@ void EditorPropertyLayers::setup(LayerType p_layer_type) {
 			layer_group_size = 4;
 			layer_count = 32;
 		} break;
+
+		case LAYER_NODE_TAGS: {
+			basename = "layer_names/node_tags";
+			layer_group_size = 4;
+			layer_count = Node::MAX_NODE_TAGS;
+		} break;
 	}
 
 	Vector<String> names;
@@ -1498,7 +1505,7 @@ void EditorPropertyLayers::setup(LayerType p_layer_type) {
 		}
 
 		names.push_back(name);
-		tooltips.push_back(name + "\n" + vformat(TTR("Bit %d, value %d"), i, 1u << i));
+		tooltips.push_back(name + "\n" + vformat(TTR("Bit %d, value %d"), i, uint64_t(1) << i));
 	}
 
 	grid->names = names;
@@ -1533,7 +1540,7 @@ void EditorPropertyLayers::_button_pressed() {
 		}
 		layers->add_check_item(name, i);
 		int idx = layers->get_item_index(i);
-		layers->set_item_checked(idx, grid->value & (1u << i));
+		layers->set_item_checked(idx, grid->value & (uint64_t(1) << i));
 	}
 
 	if (layers->get_item_count() == 0) {
@@ -1555,9 +1562,9 @@ void EditorPropertyLayers::_menu_pressed(int p_menu) {
 		ProjectSettingsEditor::get_singleton()->popup_project_settings(true);
 		ProjectSettingsEditor::get_singleton()->set_general_page(basename);
 	} else {
-		grid->value ^= 1u << p_menu;
+		grid->value ^= uint64_t(1) << p_menu;
 		grid->queue_redraw();
-		layers->set_item_checked(layers->get_item_index(p_menu), grid->value & (1u << p_menu));
+		layers->set_item_checked(layers->get_item_index(p_menu), grid->value & (uint64_t(1) << p_menu));
 		_grid_changed(grid->value);
 	}
 }
@@ -4255,7 +4262,8 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 					p_hint == PROPERTY_HINT_LAYERS_3D_PHYSICS ||
 					p_hint == PROPERTY_HINT_LAYERS_3D_RENDER ||
 					p_hint == PROPERTY_HINT_LAYERS_3D_NAVIGATION ||
-					p_hint == PROPERTY_HINT_LAYERS_AVOIDANCE) {
+					p_hint == PROPERTY_HINT_LAYERS_AVOIDANCE ||
+					p_hint == PROPERTY_HINT_LAYERS_NODE_TAGS) {
 				EditorPropertyLayers::LayerType lt = EditorPropertyLayers::LAYER_RENDER_2D;
 				switch (p_hint) {
 					case PROPERTY_HINT_LAYERS_2D_RENDER:
@@ -4278,6 +4286,9 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 						break;
 					case PROPERTY_HINT_LAYERS_AVOIDANCE:
 						lt = EditorPropertyLayers::LAYER_AVOIDANCE;
+						break;
+					case PROPERTY_HINT_LAYERS_NODE_TAGS:
+						lt = EditorPropertyLayers::LAYER_NODE_TAGS;
 						break;
 					default: {
 					} //compiler could be smarter here and realize this can't happen

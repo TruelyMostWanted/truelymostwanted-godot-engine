@@ -281,13 +281,13 @@ Error DirAccessJAndroid::remove(String p_name) {
 
 		String path = get_absolute_path(p_name);
 		jstring j_name = env->NewStringUTF(path.utf8().get_data());
-		bool result = env->CallBooleanMethod(dir_access_handler, _remove, get_access_type(), j_name);
+		const Error result = static_cast<Error>(env->CallIntMethod(dir_access_handler, _remove, get_access_type(), j_name));
 		env->DeleteLocalRef(j_name);
-		if (result) {
-			return OK;
-		} else {
-			return FAILED;
+		if (is_specific_errors_enabled()) {
+			return result;
 		}
+		// Removing something that is not there is no error without specific errors.
+		return result == OK || result == ERR_FILE_NOT_FOUND ? OK : FAILED;
 	} else {
 		return ERR_UNCONFIGURED;
 	}
@@ -321,7 +321,7 @@ void DirAccessJAndroid::setup(jobject p_dir_access_handler) {
 	_make_dir = env->GetMethodID(cls, "makeDir", "(ILjava/lang/String;)Z");
 	_get_space_left = env->GetMethodID(cls, "getSpaceLeft", "(I)J");
 	_rename = env->GetMethodID(cls, "rename", "(ILjava/lang/String;Ljava/lang/String;)Z");
-	_remove = env->GetMethodID(cls, "remove", "(ILjava/lang/String;)Z");
+	_remove = env->GetMethodID(cls, "remove", "(ILjava/lang/String;)I");
 	_current_is_hidden = env->GetMethodID(cls, "isCurrentHidden", "(I)Z");
 }
 

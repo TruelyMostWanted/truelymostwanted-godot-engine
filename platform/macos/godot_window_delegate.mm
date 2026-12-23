@@ -283,6 +283,11 @@
 	if (wd.rect_changed_callback.is_valid()) {
 		wd.rect_changed_callback.call(Rect2i(ds->window_get_position(window_id), ds->window_get_size(window_id)));
 	}
+
+	// The callback might have deleted the window. During the fullscreen animation the size does not tell the mode.
+	if (ds->has_window(window_id) && !ds->get_window(window_id).fs_transition) {
+		ds->send_window_event(ds->get_window(window_id), DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
+	}
 }
 
 - (void)windowDidChangeScreen:(NSNotification *)notification {
@@ -303,6 +308,11 @@
 
 	if (wd.rect_changed_callback.is_valid()) {
 		wd.rect_changed_callback.call(Rect2i(ds->window_get_position(window_id), ds->window_get_size(window_id)));
+	}
+
+	// Dragging a maximized window away changes its mode without a resize.
+	if (ds->has_window(window_id) && !ds->get_window(window_id).fs_transition) {
+		ds->send_window_event(ds->get_window(window_id), DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
 	}
 }
 
@@ -376,6 +386,9 @@
 	AccessibilityServer::get_singleton()->set_window_focused(window_id, false);
 
 	ds->send_window_event(wd, DisplayServerEnums::WINDOW_EVENT_FOCUS_OUT);
+	if (ds->has_window(window_id)) { // The focus signals might have deleted the window.
+		ds->send_window_event(ds->get_window(window_id), DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
+	}
 }
 
 - (void)windowDidDeminiaturize:(NSNotification *)notification {
@@ -391,6 +404,9 @@
 		AccessibilityServer::get_singleton()->set_window_focused(window_id, true);
 
 		ds->send_window_event(wd, DisplayServerEnums::WINDOW_EVENT_FOCUS_IN);
+	}
+	if (ds->has_window(window_id)) { // The focus signals might have deleted the window.
+		ds->send_window_event(ds->get_window(window_id), DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
 	}
 }
 

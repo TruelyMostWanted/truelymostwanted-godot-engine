@@ -302,7 +302,12 @@ void TransitionScreen::_check_loading() {
 	if (scene_step.is_valid()) {
 		const LoadRequest::State scene_state = scene_step->get_state();
 		if (scene_state == LoadRequest::STATE_FAILED || scene_state == LoadRequest::STATE_CANCELED || (scene_state == LoadRequest::STATE_IDLE && request_state != LoadRequest::STATE_RUNNING)) {
-			_fail_loading(scene_step->get_error() != OK ? scene_step->get_error() : ERR_SKIP);
+			Error err = scene_step->get_error();
+			if (err == OK) {
+				const bool canceled = scene_state == LoadRequest::STATE_CANCELED || request_state == LoadRequest::STATE_CANCELED;
+				err = pick_specific_error(canceled ? ERR_CANCELED : ERR_NOT_STARTED, ERR_SKIP);
+			}
+			_fail_loading(err);
 			return;
 		}
 	}

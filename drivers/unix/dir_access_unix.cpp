@@ -430,6 +430,20 @@ Error DirAccessUnix::rename(String p_path, String p_new_path) {
 	}
 }
 
+// Error of a failed remove(): the cause if the system names it, else FAILED.
+static Error get_remove_failure(int p_system_error) {
+	if (p_system_error == ENOENT) {
+		return pick_specific_error(ERR_FILE_NOT_FOUND, FAILED);
+	}
+	if (p_system_error == ENOTEMPTY || p_system_error == EEXIST) {
+		return pick_specific_error(ERR_DIRECTORY_NOT_EMPTY, FAILED);
+	}
+	if (p_system_error == EACCES || p_system_error == EPERM) {
+		return pick_specific_error(ERR_FILE_NO_PERMISSION, FAILED);
+	}
+	return FAILED;
+}
+
 Error DirAccessUnix::remove(String p_path) {
 	if (p_path.is_relative_path()) {
 		p_path = get_current_dir().path_join(p_path);
@@ -440,19 +454,20 @@ Error DirAccessUnix::remove(String p_path) {
 		p_path = p_path.left(-1);
 	}
 
+	const CharString path_utf8 = p_path.utf8();
 	struct stat flags = {};
-	if (lstat(p_path.utf8().get_data(), &flags) != 0) {
-		return FAILED;
+	if (lstat(path_utf8.get_data(), &flags) != 0) {
+		return get_remove_failure(errno);
 	}
 
 	int err;
 	if (S_ISDIR(flags.st_mode) && !is_link(p_path)) {
-		err = ::rmdir(p_path.utf8().get_data());
+		err = ::rmdir(path_utf8.get_data());
 	} else {
-		err = ::unlink(p_path.utf8().get_data());
+		err = ::unlink(path_utf8.get_data());
 	}
 	if (err != 0) {
-		return FAILED;
+		return get_remove_failure(errno);
 	}
 	if (remove_notification_func != nullptr) {
 		remove_notification_func(p_path);

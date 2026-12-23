@@ -190,10 +190,7 @@ Error TextFile::save(const String &p_path) {
 		file->store_8(0xBF);
 	}
 	file->store_string(get_text());
-	if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-	return OK;
+	return file->get_write_error(ERR_CANT_CREATE);
 }
 
 void TextFile::_bind_methods() {

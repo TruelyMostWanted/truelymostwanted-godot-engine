@@ -33,6 +33,8 @@ package org.godotengine.godot.io.file
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Log
 import androidx.core.net.toUri
 import org.godotengine.godot.error.Error
@@ -190,9 +192,44 @@ internal abstract class DataAccess {
 				StorageScope.UNKNOWN -> false
 			}
 		}
+
+		/**
+		 * Returns true if [exception] or one of its causes is a system error with one of [errnos].
+		 */
+		fun hasErrno(exception: Throwable, vararg errnos: Int): Boolean {
+			return generateSequence(exception) { it.cause }.any { it is ErrnoException && it.errno in errnos }
+		}
+
+		// File channels only pass the text of the system error, without its number.
+		private val DISK_FULL_TEXTS = arrayOf("ENOSPC", "No space left on device", "EDQUOT", "quota exceeded")
+
+		private fun isDiskFull(exception: Throwable): Boolean {
+			return hasErrno(exception, OsConstants.ENOSPC, OsConstants.EDQUOT)
+				|| generateSequence(exception) { it.cause }.any { cause ->
+					DISK_FULL_TEXTS.any { cause.message?.contains(it, ignoreCase = true) == true }
+				}
+		}
 	}
 
 	internal var endOfFile = false
+
+	/**
+	 * Error of the failed writes and flushes, [Error.OK] if there was none. Kept until the file is closed.
+	 */
+	internal var lastError = Error.OK
+		private set
+
+	/**
+	 * Keeps the error of a failed write or flush. A full disk is never replaced by the general error.
+	 */
+	protected fun setWriteError(exception: IOException? = null) {
+		if (exception != null && isDiskFull(exception)) {
+			lastError = Error.ERR_FILE_DISK_FULL
+		} else if (lastError != Error.ERR_FILE_DISK_FULL) {
+			lastError = Error.ERR_FILE_CANT_WRITE
+		}
+	}
+
 	abstract fun close()
 	abstract fun flush()
 	abstract fun seek(position: Long)
@@ -225,6 +262,7 @@ internal abstract class DataAccess {
 				fileChannel.force(false)
 			} catch (e: IOException) {
 				Log.w(TAG, "Exception when flushing file $filePath.", e)
+				setWriteError(e)
 			}
 		}
 
@@ -288,13 +326,19 @@ internal abstract class DataAccess {
 
 		override fun write(buffer: ByteBuffer): Boolean {
 			try {
-				val writtenBytes = fileChannel.write(buffer)
-				if (writtenBytes > 0) {
+				// On a full disk, a write may store only a part of the data. The next one throws the cause.
+				while (buffer.hasRemaining()) {
+					if (fileChannel.write(buffer) <= 0) {
+						Log.w(TAG, "Unable to write all data to file $filePath.")
+						setWriteError()
+						return false
+					}
 					endOfFile = false
 				}
 				return true
 			} catch (e: IOException) {
 				Log.w(TAG, "Exception while writing to file $filePath.", e)
+				setWriteError(e)
 				return false
 			}
 		}

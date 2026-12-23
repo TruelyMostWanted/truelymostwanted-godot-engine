@@ -48,6 +48,13 @@
 // The records of #862 on SQLite (#863): column types, round trips, keys, matching tables, errors, the busy rule.
 namespace TestSQLiteModule {
 
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
+
 // An object inside a record, spread into `reward.gold`. RefCounted: an engine Resource class would be stored as its path.
 class SQLiteTestReward : public RefCounted {
 	GDCLASS(SQLiteTestReward, RefCounted);
@@ -584,7 +591,20 @@ TEST_CASE("[SQLiteSerializer] Errors: database, table name, generated names, mis
 	const String path = db->get_database_path();
 	db->close();
 	REQUIRE(db->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK);
-	CHECK(SQLiteSerializer::try_serialize_to_table(db, "items", _items())->get_error() == ERR_FILE_CANT_WRITE);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		const Error expected = enabled ? ERR_READ_ONLY : ERR_FILE_CANT_WRITE;
+		CHECK(SQLiteSerializer::try_serialize_to_table(db, "items", _items())->get_error() == expected);
+		const Ref<LoadRequest> request = SQLiteSerializer::request_serialize_to_table(db, "items", _items());
+		REQUIRE(request.is_valid());
+		const uint64_t start = OS::get_singleton()->get_ticks_msec();
+		while (request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 5000) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(1000);
+		}
+		CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+		CHECK(request->get_error() == expected);
+	}
 	_close(db);
 }
 
