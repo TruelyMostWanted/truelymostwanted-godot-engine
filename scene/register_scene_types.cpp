@@ -151,6 +151,7 @@
 #include "scene/main/node_records.h"
 #include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
@@ -461,6 +462,7 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimeServer *time_server = nullptr;
+static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 
@@ -1619,6 +1621,10 @@ void unregister_scene_types() {
 		memdelete(time_server);
 		time_server = nullptr;
 	}
+	if (scene_notification_server) {
+		memdelete(scene_notification_server);
+		scene_notification_server = nullptr;
+	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
 		achievements_server = nullptr;
@@ -1752,6 +1758,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(TimeServer);
 	time_server = memnew(TimeServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(SceneNotificationServer); // Fork: numbers for own notifications (#1116).
+	scene_notification_server = memnew(SceneNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SceneNotificationServer", SceneNotificationServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);

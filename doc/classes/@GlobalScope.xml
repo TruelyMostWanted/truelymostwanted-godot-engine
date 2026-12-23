@@ -1747,6 +1747,9 @@
 		<member name="ResourceUID" type="ResourceUID" setter="" getter="">
 			The [ResourceUID] singleton.
 		</member>
+		<member name="SceneNotificationServer" type="SceneNotificationServer" setter="" getter="">
+			The [SceneNotificationServer] singleton.
+		</member>
 		<member name="ScreenshotServer" type="ScreenshotServer" setter="" getter="">
 			The [ScreenshotServer] singleton.
 		</member>
