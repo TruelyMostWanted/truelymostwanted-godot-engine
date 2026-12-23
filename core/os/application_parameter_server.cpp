@@ -39,6 +39,7 @@ enum ValueRule {
 	VALUE_NONE,
 	VALUE_ALWAYS, // The engine takes the next word, whatever it is.
 	VALUE_UNLESS_DASH, // The engine takes the next word if it does not start with a dash.
+	VALUE_UNLESS_KNOWN, // The engine takes the next word, also with a dash. Its own parameters are used up before.
 	VALUE_AFTER_EQUALS, // The engine only knows the form with `=`.
 };
 
@@ -91,9 +92,9 @@ const EngineParameter ENGINE_PARAMETERS[] = {
 	{ "remote-fs-password", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS, true },
 	{ "path", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS },
 	{ "main-pack", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS },
-	{ "scene", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "script", "s", ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "main-loop", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
+	{ "scene", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "script", "s", ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "main-loop", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
 	{ "check-only" },
 	{ "quit" },
 	{ "quit-after", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS },
@@ -148,11 +149,11 @@ const EngineParameter ENGINE_PARAMETERS[] = {
 	{ "single-threaded-scene" },
 	{ "build-solutions" },
 	{ "import" },
-	{ "export-release", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "export-debug", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "export-pack", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "export-patch", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
-	{ "export-pack-description", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_DASH },
+	{ "export-release", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "export-debug", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "export-pack", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "export-patch", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
+	{ "export-pack-description", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_UNLESS_KNOWN },
 	{ "patches", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS },
 	{ "install-android-build-template" },
 	{ "run-upgrade-tool" },
@@ -201,6 +202,28 @@ const EngineParameter *_find_engine_parameter(const String &p_typed_name) {
 bool _is_separator(const String &p_word) {
 	return p_word == "--" || p_word == "++";
 }
+
+#ifdef WINDOWS_ENABLED
+// cmd.exe does not know `\"`: for it, every double quote starts or ends a quoted part. Its own signs outside of one need a `^`.
+String _escape_line(const String &p_line) {
+	String result;
+	bool is_quoted = false;
+	for (int i = 0; i < p_line.length(); i++) {
+		const char32_t character = p_line[i];
+		if (character == '"') {
+			is_quoted = !is_quoted;
+		} else if (!is_quoted && String("&|<>^()").contains_char(character)) {
+			result += '^';
+		}
+		result += character;
+	}
+	return result;
+}
+#else
+String _escape_line(const String &p_line) {
+	return p_line;
+}
+#endif
 
 // The engine turns `%20` into a space in every word.
 String _unescape(const String &p_word) {
@@ -281,13 +304,19 @@ void ApplicationParameterServer::parse(const List<String> &p_words, LocalVector<
 
 				if (known->value_rule != VALUE_NONE && E->next()) {
 					const String next = _unescape(E->next()->get().strip_edges());
-					if (known->value_rule == VALUE_ALWAYS || (!next.begins_with("-") && !_is_separator(next))) {
+					bool is_value = true;
+					if (known->value_rule == VALUE_UNLESS_DASH) {
+						is_value = !next.begins_with("-") && !_is_separator(next);
+					} else if (known->value_rule == VALUE_UNLESS_KNOWN) {
+						is_value = !_find_engine_parameter(next) && !_is_separator(next);
+					}
+					if (is_value) {
 						_set_value(parameter, next, ApplicationParameter::VALUE_FORM_NEXT_WORD);
 						E = E->next();
 					}
 				}
 
-				if (parameter->name == "scene") {
+				if (parameter->name == "scene" && parameter->has_value()) {
 					is_first_word = false; // The engine has its scene, a file is none any more.
 				} else if (parameter->name == "export-pack-description" && parameter->has_value() && E->next()) {
 					// The only one with two values: the preset and the file with the description.
@@ -541,6 +570,11 @@ PackedStringArray ApplicationParameterServer::_format(const LocalVector<Ref<Appl
 				value = folder.path_join(value).simplify_path();
 			}
 			folder = value; // The engine goes there at once, a second `--path` starts from it.
+		} else if (parameter->kind == ApplicationParameter::KIND_ENGINE && parameter->name.is_empty() && value.ends_with("project.godot") && !folder.is_empty()) {
+			if (value.is_relative_path()) {
+				value = folder.path_join(value).simplify_path();
+			}
+			folder = value.get_base_dir(); // The engine goes there too, as with `--path`.
 		}
 
 		const bool is_hidden = p_is_line && parameter->has_value() && _is_hidden(parameter, p_hidden_names);
@@ -569,7 +603,15 @@ PackedStringArray ApplicationParameterServer::format_arguments(const LocalVector
 }
 
 String ApplicationParameterServer::format_command_line(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const PackedStringArray &p_hidden_names, const String &p_start_folder) {
-	return String(" ").join(_format(p_parameters, p_kinds, p_start_folder, true, p_hidden_names));
+	return _escape_line(String(" ").join(_format(p_parameters, p_kinds, p_start_folder, true, p_hidden_names)));
+}
+
+String ApplicationParameterServer::join_command_line(const PackedStringArray &p_words) {
+	PackedStringArray quoted_words;
+	for (const String &word : p_words) {
+		quoted_words.push_back(quote_word(word));
+	}
+	return _escape_line(String(" ").join(quoted_words));
 }
 
 PackedStringArray ApplicationParameterServer::to_arguments(BitField<ApplicationParameter::ParameterKind> p_kinds) const {

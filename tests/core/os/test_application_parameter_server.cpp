@@ -39,6 +39,10 @@ TEST_FORCE_LINK(test_application_parameter_server)
 
 #include <initializer_list>
 
+#ifdef TOOLS_ENABLED
+#include "editor/run/run_instances_dialog.h"
+#endif
+
 #ifdef WINDOWS_ENABLED
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -107,13 +111,42 @@ struct MessageRecorder {
 	}
 };
 
-// Splits a line into words, as the system does it before a program starts.
+// A list as one text, to compare it.
+String join_words(const List<String> &p_words) {
+	String text;
+	for (const String &word : p_words) {
+		text += "[" + word + "]";
+	}
+	return text;
+}
+
+#ifdef WINDOWS_ENABLED
+// What cmd.exe hands to the program. A sign of its own outside of quotes would cut the line, so it must have a `^`.
+String pass_through_cmd(const String &p_line) {
+	String result;
+	bool is_quoted = false;
+	for (int i = 0; i < p_line.length(); i++) {
+		if (p_line[i] == '"') {
+			is_quoted = !is_quoted;
+		} else if (!is_quoted && p_line[i] == '^') {
+			i++;
+			REQUIRE(i < p_line.length());
+		} else if (!is_quoted) {
+			CHECK_FALSE_MESSAGE(String("&|<>").contains_char(p_line[i]), "cmd.exe would cut the line here: ", p_line.substr(i));
+		}
+		result += p_line[i];
+	}
+	return result;
+}
+#endif
+
+// Splits a line into words, as the shell and the system do it before a program starts.
 PackedStringArray split_line(const String &p_line) {
 	PackedStringArray words;
 #ifdef WINDOWS_ENABLED
 	int count = 0;
 	// The first word is the program, it has other rules.
-	LPWSTR *system_words = CommandLineToArgvW((LPCWSTR)("game " + p_line).utf16().get_data(), &count);
+	LPWSTR *system_words = CommandLineToArgvW((LPCWSTR)("game " + pass_through_cmd(p_line)).utf16().get_data(), &count);
 	REQUIRE(system_words);
 	for (int i = 1; i < count; i++) {
 		words.push_back(String::utf16((const char16_t *)system_words[i]));
@@ -319,7 +352,13 @@ TEST_CASE("[ApplicationParameterServer] REQ-10: What the engine uses is never a 
 	CHECK(after_separator.describe() == "custom=foo.tscn:1");
 
 	const Start dash = { "--scene", "--level", "--log-file", "--odd" };
-	CHECK_MESSAGE(dash.describe() == "scene:2, level:1, log-file=--odd:2", "As the engine reads them.");
+	CHECK_MESSAGE(dash.describe() == "scene=--level:2, log-file=--odd:2", "As the engine reads them.");
+	const Start dash_script = { "-s", "--level", "--main-loop", "--odd" };
+	CHECK(dash_script.describe() == "script=--level:2, main-loop=--odd:2");
+	const Start used_before = { "--scene", "--verbose", "foo.tscn" };
+	CHECK_MESSAGE(used_before.describe() == "scene:2, verbose:2, =foo.tscn:2", "The engine uses --verbose first, then it starts foo.tscn.");
+	const Start missing_scene = { "--scene", "--", "foo.tscn" };
+	CHECK(missing_scene.describe() == "scene:2, =foo.tscn:1");
 	const Start equals = { "--max-fps=30" };
 	CHECK_MESSAGE(equals.describe() == "max-fps=30:1", "The engine does not use this form.");
 
@@ -331,7 +370,36 @@ TEST_CASE("[ApplicationParameterServer] REQ-10: What the engine uses is never a 
 #ifdef TOOLS_ENABLED
 	const Start exported = { "--export-release", "Web", "out/index.html" };
 	CHECK(exported.describe() == "export-release=Web:2, =out/index.html:2");
+	const Start described = { "--export-pack-description", "Web", "description.json", "out/game.pck", "hero.png" };
+	CHECK_MESSAGE(described.describe() == "export-pack-description=Web:2, =description.json:2, =out/game.pck:2, =hero.png:1", "The only one with two values.");
+	CHECK(described->to_arguments() == PackedStringArray({ "--export-pack-description", "Web", "description.json", "out/game.pck", "hero.png" }));
 #endif
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-10: Special forms of the engine") {
+	const Start help = { "/?", "--level", "2" };
+	CHECK(help.describe() == "help:2, level=2:1");
+	CHECK(help->has_parameter("h"));
+	CHECK(help->to_arguments() == PackedStringArray({ "/?", "--level", "2" }));
+	const Start help_of_game = { "--", "/?" };
+	CHECK(help_of_game.describe() == "=/?:1");
+
+	const Start process_number = { "-psn_0_12345", "hero.png" };
+#ifdef MACOS_ENABLED
+	CHECK_MESSAGE(process_number.describe() == "psn_0_12345:2, =hero.png:1", "The system adds it, the engine ignores it.");
+#else
+	CHECK_MESSAGE(process_number.describe() == "psn_0_12345=hero.png:1", "Only macOS adds it.");
+#endif
+
+	const Start streaming = { "--custom", "--streaming-assets-path=my assets" };
+#ifdef DEBUG_ENABLED
+	CHECK(streaming.describe() == "custom:1, streaming-assets-path=my assets:2");
+#else
+	CHECK_MESSAGE(streaming.describe() == "custom:1, streaming-assets-path=my assets:1", "Only a debug build reads it.");
+#endif
+	CHECK(streaming->to_arguments() == PackedStringArray({ "--custom", "--streaming-assets-path=my assets" }));
+	const Start streaming_space = { "--streaming-assets-path", "assets" };
+	CHECK_MESSAGE(streaming_space.describe() == "streaming-assets-path=assets:1", "The engine only reads the form with `=`.");
 }
 
 TEST_CASE("[ApplicationParameterServer] REQ-11: The filter gives game, engine and editor") {
@@ -373,6 +441,20 @@ TEST_CASE("[ApplicationParameterServer] REQ-12: A relative path becomes a full o
 	CHECK(twice->to_arguments() == PackedStringArray({ "--path", "/games/a", "--path", "/games/a/b" }));
 }
 
+TEST_CASE("[ApplicationParameterServer] REQ-12: A relative project.godot becomes a full one") {
+	const Start relative = { "sub/project.godot", "--", "sub/project.godot" };
+	CHECK(relative->to_arguments() == PackedStringArray({ "/games/sub/project.godot", "--", "sub/project.godot" }));
+	const Start same_folder = { "project.godot" };
+	CHECK(same_folder->to_arguments() == PackedStringArray({ "/games/project.godot" }));
+	const Start full = { "/home/me/project.godot", "--path", "b" };
+	CHECK_MESSAGE(full->to_arguments() == PackedStringArray({ "/home/me/project.godot", "--path", "/home/me/b" }), "The engine goes into the folder of the project file.");
+	const Start after_path = { "--path", "a", "../project.godot" };
+	CHECK(after_path->to_arguments() == PackedStringArray({ "--path", "/games/a", "/games/project.godot" }));
+
+	const Start again(relative->to_arguments());
+	CHECK_MESSAGE(again->to_arguments() == relative->to_arguments(), "The next start changes nothing more.");
+}
+
 TEST_CASE("[ApplicationParameterServer] REQ-13: The line gives the same words") {
 	const Start start = { "--max-fps", "30", "--", "--level=2", "--name", "Red Fox", "--hardcore" };
 #ifdef WINDOWS_ENABLED
@@ -395,6 +477,21 @@ TEST_CASE("[ApplicationParameterServer] REQ-13: The line gives the same words") 
 
 	const Start empty = {};
 	CHECK(empty->to_command_line() == "");
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-13: The signs of the shell do not cut the line") {
+	// The quote in the first word turns the quoted parts around for cmd.exe, also in the words after it.
+	const Start start = { "--", "--x=a\"b&c", "--y=d&e", "--z=\"|\" < > ^ (1)", "--plain=f|g", "^", "last" };
+	CHECK(split_line(start->to_command_line()) == start->to_arguments());
+
+	const PackedStringArray words = { "godot", "--x=a\"b&c", "--y=d&e", "--level=2" };
+#ifdef WINDOWS_ENABLED
+	CHECK(ApplicationParameterServer::join_command_line(words) == "godot \"--x=a\\\"b^&c\" \"--y=d^&e\" --level=2");
+	CHECK_MESSAGE(ApplicationParameterServer::quote_word("a\"b&c") == "\"a\\\"b&c\"", "Without cmd.exe in between, a ^ would reach the game.");
+#else
+	CHECK(ApplicationParameterServer::join_command_line(words) == "godot '--x=a\"b&c' '--y=d&e' --level=2");
+#endif
+	CHECK(split_line(ApplicationParameterServer::join_command_line(words)) == words);
 }
 
 TEST_CASE("[ApplicationParameterServer] REQ-14: The connection to the editor is left out") {
@@ -461,14 +558,85 @@ TEST_CASE("[ApplicationParameterServer] REQ-16: No message shows a value") {
 
 TEST_CASE("[ApplicationParameterServer] REQ-16: Values can be hidden in the line") {
 	const Start start = { "-l", "de", "--", "--name", "Red Fox", "--token=secret", "--name=Wolf", "--hardcore", "hero.png" };
-	CHECK(start->to_command_line(Parameter::KIND_ALL, { "name", "--token", "hardcore", "missing" }) == "-l de -- --name *** --token=*** --name=*** --hardcore hero.png");
+	CHECK(start->to_command_line(Parameter::KIND_ALL, { "name", "--token", "hardcore", "missing" }) == "-l de -- --name *** --token=*** --name=*** --hardcore ***");
+	const Start hidden_switch = { "--", "hero.png", "--hardcore" };
+	CHECK_MESSAGE(hidden_switch->to_command_line(Parameter::KIND_ALL, { "hardcore" }) == "-- hero.png --hardcore", "There is no value to hide.");
 	CHECK(start->to_command_line(Parameter::KIND_ENGINE, { "language" }) == "-l ***");
+	CHECK_MESSAGE(start->to_command_line(Parameter::KIND_ENGINE, { "l" }) == "-l ***", "The short name hides it too.");
+	CHECK(start->to_command_line(Parameter::KIND_ENGINE, { "-l" }) == "-l ***");
 	CHECK(start->to_command_line(Parameter::KIND_ENGINE, { "name" }) == "-l de");
 
 	const Start password = { "--remote-fs-password", "secret", "--remote-fs-password=secret", "--", "--remote-fs-password", "secret" };
 	CHECK(password->to_command_line() == "--remote-fs-password *** --remote-fs-password=*** -- --remote-fs-password ***");
 	CHECK_MESSAGE(password->to_arguments().has("secret"), "The next start needs the real value.");
+	CHECK_MESSAGE(ApplicationParameterServer::join_command_line({ "--remote-fs-password", "secret" }) == "--remote-fs-password secret", "The line of Run Instances hides nothing.");
 }
+
+#ifdef WINDOWS_ENABLED
+// The other systems never print more than the program.
+TEST_CASE("[ApplicationParameterServer] REQ-16: A start that fails prints no parameter") {
+	const List<String> words = { "--remote-fs-password", "secret" };
+	MessageRecorder recorder;
+	CHECK(OS::get_singleton()->create_process("truely_missing_program", words) != OK);
+	CHECK(OS::get_singleton()->create_process_exact("truely_missing_program", words) != OK);
+	REQUIRE(recorder.messages.size() == 2);
+	for (const String &message : recorder.messages) {
+		CHECK(message.contains("truely_missing_program"));
+		CHECK_FALSE(message.contains("secret"));
+	}
+}
+#endif
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[ApplicationParameterServer] REQ-20: Quotes around a typed word are removed") {
+	CHECK(RunInstancesDialog::remove_quotes("plain") == "plain");
+	CHECK(RunInstancesDialog::remove_quotes("\"Red Fox\"") == "Red Fox");
+	CHECK(RunInstancesDialog::remove_quotes("--name='Red Fox'") == "--name=Red Fox");
+	CHECK(RunInstancesDialog::remove_quotes("'say \"hi\"'") == "say \"hi\"");
+	CHECK(RunInstancesDialog::remove_quotes("\\\"Fox\\\"") == "\"Fox\"");
+	CHECK(RunInstancesDialog::remove_quotes("\"\"") == "");
+	CHECK_MESSAGE(RunInstancesDialog::remove_quotes("\"Red Fox") == "Red Fox", "A missing closing quote.");
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-20, REQ-22: The typed text becomes the words of the game") {
+	List<String> words;
+	Vector<String> program;
+	int missing_quote = -1;
+
+	SUBCASE("Without a program") {
+		words.push_back("--headless");
+		RunInstancesDialog::add_typed_arguments("--level=2  --name \"Red Fox\" --empty \"\"", words, &program, &missing_quote);
+		CHECK(join_words(words) == join_words({ "--headless", "--level=2", "--name", "Red%20Fox", "--empty", "" }));
+		CHECK(program.is_empty());
+		CHECK(missing_quote == -1);
+	}
+
+	SUBCASE("With a program in front") {
+		words.push_back("--headless");
+		RunInstancesDialog::add_typed_arguments("prime-run --card \"my card\" %command% --level=2 --name \"Red Fox\"", words, &program, &missing_quote);
+		CHECK(program == Vector<String>({ "prime-run", "--card", "my card" }));
+		CHECK_MESSAGE(join_words(words) == join_words({ "--headless", "--level=2", "--name", "Red%20Fox" }), "Neither the program nor the path of the engine.");
+		CHECK(missing_quote == -1);
+	}
+
+	SUBCASE("Nothing in front of the placeholder") {
+		RunInstancesDialog::add_typed_arguments("%command% --level=2", words, &program, &missing_quote);
+		CHECK(program.is_empty());
+		CHECK(join_words(words) == join_words({ "--level=2" }));
+	}
+
+	SUBCASE("The place of a missing quote") {
+		RunInstancesDialog::add_typed_arguments("--a \"b\" --name \"Red Fox --level=2", words, &program, &missing_quote);
+		CHECK(missing_quote == 15);
+		CHECK(join_words(words) == join_words({ "--a", "b", "--name", "Red%20Fox%20--level=2" }));
+
+		RunInstancesDialog::add_typed_arguments("run %command% 'x", words, &program, &missing_quote);
+		CHECK(missing_quote == 14);
+		RunInstancesDialog::add_typed_arguments("'run %command% x", words, &program, &missing_quote);
+		CHECK(missing_quote == 0);
+	}
+}
+#endif
 
 TEST_CASE("[ApplicationParameterServer] REQ-24: The two lists of OS stay the same") {
 	const List<String> arguments = OS::get_singleton()->get_cmdline_args();
@@ -476,6 +644,13 @@ TEST_CASE("[ApplicationParameterServer] REQ-24: The two lists of OS stay the sam
 
 	const Start start = { "--verbose", "--", "--level=2" };
 	CHECK(start.describe() == "verbose:2, level=2:1");
+
+	// Main::setup() hands its list to the server first and fills the two of OS from the same list afterwards. It must come back untouched.
+	const List<String> expected = { " --verbose ", "--name=Red%20Fox", "--scene", "main.tscn", "++", " --level=2 ", "" };
+	List<String> handed = expected;
+	start.server->set_start(handed, "/games");
+	CHECK(start->get_value("name") == Variant("Red Fox"));
+	CHECK(join_words(handed) == join_words(expected));
 
 	const List<String> arguments_after = OS::get_singleton()->get_cmdline_args();
 	const List<String> user_arguments_after = OS::get_singleton()->get_cmdline_user_args();

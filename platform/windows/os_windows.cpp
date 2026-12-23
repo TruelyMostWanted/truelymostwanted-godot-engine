@@ -1609,13 +1609,16 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 }
 
 Error OS_Windows::create_instance(const List<String> &p_arguments, ProcessID *r_child_id) {
+	return create_process_exact(get_executable_path(), p_arguments, r_child_id);
+}
+
+Error OS_Windows::create_process_exact(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id) {
 	// Unlike `create_process()`, it keeps a `"`, an empty value and a `\` at the end. Projects rely on the quotes there.
-	const String path = get_executable_path();
-	String command = _quote_command_line_argument(path.is_absolute_path() ? fix_path(path) : path);
+	String command = _quote_command_line_argument(p_path.is_absolute_path() ? fix_path(p_path) : p_path);
 	for (const String &argument : p_arguments) {
 		command += " " + ApplicationParameterServer::quote_word(argument);
 	}
-	return _start_process(path, command, r_child_id, false);
+	return _start_process(p_path, command, r_child_id, false);
 }
 
 Error OS_Windows::_start_process(const String &p_path, const String &p_command, ProcessID *r_child_id, bool p_open_console) {
@@ -1655,7 +1658,7 @@ Error OS_Windows::_start_process(const String &p_path, const String &p_command, 
 	}
 
 	int ret = CreateProcessW(nullptr, (LPWSTR)(p_command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
-	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + p_command);
+	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + p_path); // Without the parameters, they may hold a password.
 
 	ProcessID pid = pi.pi.dwProcessId;
 	if (r_child_id) {
