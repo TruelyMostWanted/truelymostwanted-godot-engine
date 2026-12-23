@@ -41,6 +41,21 @@
 class SceneTree;
 class Viewport;
 
+// Records a WebM of the whole game with a recorder of the platform, such as that of the browser, instead of a `ClipWriter`.
+// Lets `scene/` use it without a header of the platform. All calls on the main thread, one clip at a time.
+class ClipPlatformRecorder {
+public:
+	virtual String get_extension() const = 0; // Of the files it writes, without a dot. Empty if it cannot record.
+	// The size in the settings is that of the window.
+	virtual Error start(const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length) = 0;
+	virtual void stop() = 0; // The rest of the file still arrives.
+	virtual bool is_done() const = 0; // Everything has arrived, or an error ended the clip.
+	virtual Error finish() = 0; // Saves what has arrived. An error removes the file.
+	virtual void cancel() = 0;
+
+	virtual ~ClipPlatformRecorder() {}
+};
+
 // Records the main window or one viewport as a clip, one at a time. The main thread asks for pictures, a thread of its
 // own writes them. The game never waits for the writer: if too many pictures wait, the next one is left out.
 // The audio thread only copies the sound for the writer.
@@ -54,6 +69,10 @@ public:
 		STATE_SAVING,
 		STATE_MAX,
 	};
+
+	typedef ClipPlatformRecorder *(*CreatePlatformRecorderFunc)();
+
+	static CreatePlatformRecorderFunc create_platform_recorder; // Set it before the engine registers its types.
 
 	static constexpr uint32_t MAX_WAITING_PICTURES = 4;
 	static constexpr uint32_t MAX_WAITING_SOUND_BLOCKS = 128; // 1.4 seconds at 48 kHz.
@@ -80,6 +99,7 @@ private:
 		uint32_t dropped_picture_count = 0;
 		Error error = OK;
 		State state = STATE_IDLE;
+		bool uses_platform = false; // `platform_recorder` writes it: no pictures, no sound and no thread here.
 		bool ending = false; // The writer thread writes what waits and closes the file.
 		bool canceled = false;
 		bool written = false; // The writer thread is done, `error` is final.
@@ -115,6 +135,7 @@ private:
 	Thread writer_thread;
 	ClipWriter *writer = nullptr; // Belongs to the writer thread while that runs.
 	ClipSound sound;
+	ClipPlatformRecorder *platform_recorder = nullptr; // Only on a platform that has one.
 
 	// A small view that draws the recorded one in clip size, so that only few pixels are read.
 	RID view;
@@ -127,6 +148,10 @@ private:
 	uint64_t _get_running_usec() const;
 	void _set_state(State p_state);
 	void _watch_tree(SceneTree *p_tree);
+	bool _uses_platform(ClipRecordingOptions::Format p_format) const;
+	String _get_extension(ClipRecordingOptions::Format p_format) const;
+	void _reset_clip(const String &p_path, int p_frames_per_second, double p_max_length);
+	Error _start_platform_clip(const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, SceneTree *p_tree);
 
 	void _create_view(Viewport *p_viewport);
 	void _free_view();
@@ -143,8 +168,12 @@ private:
 	Error _write_sound(uint64_t p_filled_frame, uint64_t p_end_frame);
 
 	static void _writer_thread_func(void *p_server);
+	bool _has_work() const;
 	bool _write_next(Error &r_error);
 	void _write_clip();
+	void _close_clip(Error p_error);
+	void _write_between_frames();
+	void _free_writer();
 	void _finish_clip();
 
 protected:

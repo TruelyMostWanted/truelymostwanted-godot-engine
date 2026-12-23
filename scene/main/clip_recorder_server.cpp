@@ -51,12 +51,21 @@ static_assert(int(ClipWriter::FORMAT_GIF) == int(ClipRecordingOptions::FORMAT_GI
 static_assert(int(ClipWriter::FORMAT_MAX) == int(ClipRecordingOptions::FORMAT_MAX));
 
 ClipRecorderServer *ClipRecorderServer::singleton = nullptr;
+ClipRecorderServer::CreatePlatformRecorderFunc ClipRecorderServer::create_platform_recorder = nullptr;
 
 // By `ClipRecordingOptions::Format`, also for a format that this build cannot write.
 static constexpr const char *CLIP_EXTENSIONS[] = { "webm", "gif" };
 static_assert(std_size(CLIP_EXTENSIONS) == ClipRecordingOptions::FORMAT_MAX);
 
 static constexpr int MAX_GIF_FRAMES_PER_SECOND = 50; // Browsers slow down pictures shorter than 0.02 s.
+#ifdef WEB_ENABLED
+// Smaller, because the game itself writes it, between two frames.
+static constexpr int GIF_FRAMES_PER_SECOND = 10;
+static constexpr int GIF_MAX_HEIGHT = 270;
+#else
+static constexpr int GIF_FRAMES_PER_SECOND = 15;
+static constexpr int GIF_MAX_HEIGHT = 480;
+#endif
 
 // A view with HDR 2D holds linear colors, a clip needs those of the screen.
 static constexpr const char *CLIP_VIEW_SHADER = R"(
@@ -80,7 +89,7 @@ static ClipRecordingOptions::Format find_clip_format(const String &p_path) {
 
 static int get_clip_frames_per_second(ClipRecordingOptions::Format p_format, int p_wanted) {
 	if (p_format == ClipRecordingOptions::FORMAT_GIF) {
-		return p_wanted == 0 ? 15 : MIN(p_wanted, MAX_GIF_FRAMES_PER_SECOND);
+		return p_wanted == 0 ? GIF_FRAMES_PER_SECOND : MIN(p_wanted, MAX_GIF_FRAMES_PER_SECOND);
 	}
 	return p_wanted == 0 ? 30 : p_wanted;
 }
@@ -95,10 +104,26 @@ static Size2i get_clip_source_size(const Viewport *p_viewport) {
 
 // Even numbers, never larger than the view.
 static Size2i get_clip_size(const Size2i &p_source, ClipRecordingOptions::Format p_format, int p_max_height) {
-	const int max_height = p_max_height > 0 ? p_max_height : (p_format == ClipRecordingOptions::FORMAT_GIF ? 480 : 720);
+	const int max_height = p_max_height > 0 ? p_max_height : (p_format == ClipRecordingOptions::FORMAT_GIF ? GIF_MAX_HEIGHT : 720);
 	const int height = MIN(p_source.height, max_height);
 	const int width = Math::round(double(p_source.width) * height / p_source.height);
 	return Size2i(width & ~1, height & ~1).maxi(2);
+}
+
+static void make_clip_folder(const String &p_path) {
+	const String directory = p_path.get_base_dir();
+	if (!directory.is_empty() && !DirAccess::exists(directory)) {
+		DirAccess::make_dir_recursive_absolute(directory);
+	}
+}
+
+// Forward+ and Mobile. The web has only Compatibility.
+static bool has_rendering_device() {
+#ifdef RD_ENABLED
+	return RenderingServer::get_singleton()->get_rendering_device() != nullptr;
+#else
+	return false;
+#endif
 }
 
 ClipRecorderServer *ClipRecorderServer::get_singleton() {
@@ -131,6 +156,15 @@ void ClipRecorderServer::_watch_tree(SceneTree *p_tree) {
 	}
 }
 
+bool ClipRecorderServer::_uses_platform(ClipRecordingOptions::Format p_format) const {
+	return platform_recorder && p_format == ClipRecordingOptions::FORMAT_WEBM;
+}
+
+String ClipRecorderServer::_get_extension(ClipRecordingOptions::Format p_format) const {
+	const String extension = _uses_platform(p_format) ? platform_recorder->get_extension() : String();
+	return extension.is_empty() ? String(CLIP_EXTENSIONS[p_format]) : extension;
+}
+
 void ClipRecorderServer::_create_view(Viewport *p_viewport) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 	view = rs->viewport_create();
@@ -144,7 +178,7 @@ void ClipRecorderServer::_create_view(Viewport *p_viewport) {
 	rs->canvas_item_set_parent(view_item, view_canvas);
 	rs->canvas_item_set_default_texture_filter(view_item, RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR);
 	// In Compatibility the colors are those of the screen, also with HDR 2D.
-	if (p_viewport->is_using_hdr_2d() && rs->get_rendering_device()) {
+	if (p_viewport->is_using_hdr_2d() && has_rendering_device()) {
 		view_shader = rs->shader_create_from_code(CLIP_VIEW_SHADER);
 		view_material = rs->material_create();
 		rs->material_set_shader(view_material, view_shader);
@@ -215,7 +249,7 @@ void ClipRecorderServer::_view_drawn(uint32_t p_clip_id, bool p_read) {
 	const uint64_t time_usec = _get_running_usec();
 	RenderingServer *rs = RenderingServer::get_singleton();
 	const RID texture = rs->viewport_get_texture(view);
-	if (rs->get_rendering_device()) {
+	if (has_rendering_device()) {
 		rs->call_on_render_thread(callable_mp_static(&ClipRecorderServer::_read_on_render_thread).bind(texture, clip.size, clip.id, time_usec));
 		return;
 	}
@@ -227,8 +261,10 @@ void ClipRecorderServer::_view_drawn(uint32_t p_clip_id, bool p_read) {
 }
 
 void ClipRecorderServer::_read_on_render_thread(RID p_texture, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec) {
+#ifdef RD_ENABLED
 	const RID texture = RenderingServer::get_singleton()->texture_get_rd_texture(p_texture);
 	RenderingDevice::get_singleton()->texture_get_data_async(texture, 0, callable_mp_static(&ClipRecorderServer::_picture_read).bind(p_size, p_clip_id, p_time_usec));
+#endif
 }
 
 // Comes some frames later, on the render thread. Static, because at the end of the game it may come after the server.
@@ -358,6 +394,11 @@ Error ClipRecorderServer::_write_sound(uint64_t p_filled_frame, uint64_t p_end_f
 	return _write_silence(p_filled_frame);
 }
 
+// Under the lock.
+bool ClipRecorderServer::_has_work() const {
+	return clip.waiting_count > 0 || clip.ending || sound.get_waiting_count() >= MAX_WAITING_SOUND_BLOCKS / 4;
+}
+
 void ClipRecorderServer::_writer_thread_func(void *p_server) {
 	static_cast<ClipRecorderServer *>(p_server)->_write_clip();
 }
@@ -368,7 +409,7 @@ bool ClipRecorderServer::_write_next(Error &r_error) {
 	uint64_t end_frame = UINT64_MAX;
 	{
 		MutexLock lock(mutex);
-		while (clip.waiting_count == 0 && !clip.ending && sound.get_waiting_count() < MAX_WAITING_SOUND_BLOCKS / 4) {
+		while (!_has_work()) {
 			writer_wakeup.wait(lock);
 		}
 		if (clip.canceled || (clip.waiting_count == 0 && clip.ending)) {
@@ -398,7 +439,11 @@ void ClipRecorderServer::_write_clip() {
 	Error error = OK;
 	while (_write_next(error)) {
 	}
+	_close_clip(error);
+}
 
+void ClipRecorderServer::_close_clip(Error p_error) {
+	Error error = p_error;
 	bool canceled;
 	uint64_t length_usec;
 	{
@@ -422,13 +467,38 @@ void ClipRecorderServer::_write_clip() {
 	clip.written = true;
 }
 
-// Waits for the writer thread, then tells how it went.
-void ClipRecorderServer::_finish_clip() {
-	_stop_sound();
+// Without threads, the game writes one picture per frame.
+void ClipRecorderServer::_write_between_frames() {
+#ifndef THREADS_ENABLED
+	Error error = OK;
+	if (writer && !clip.written && _has_work() && !_write_next(error)) {
+		_close_clip(error);
+	}
+#endif
+}
+
+// Waits until everything is written.
+void ClipRecorderServer::_free_writer() {
+#ifdef THREADS_ENABLED
 	writer_thread.wait_to_finish();
+#else
+	if (!clip.written) {
+		_write_clip();
+	}
+#endif
 	memdelete(writer);
 	writer = nullptr;
 	sound.blocks.reset();
+}
+
+// Waits for the writer, then tells how it went.
+void ClipRecorderServer::_finish_clip() {
+	_stop_sound();
+	if (clip.uses_platform) {
+		clip.error = platform_recorder->finish();
+	} else {
+		_free_writer();
+	}
 	if (clip.state == STATE_RECORDING) {
 		clip.length_usec = _get_running_usec(); // An error ended it.
 	}
@@ -450,31 +520,43 @@ void ClipRecorderServer::_finish_clip() {
 	}
 }
 
+void ClipRecorderServer::_reset_clip(const String &p_path, int p_frames_per_second, double p_max_length) {
+	MutexLock lock(mutex);
+	const uint32_t id = clip.id + 1;
+	clip = ClipRecording();
+	clip.id = id;
+	clip.path = p_path;
+	clip.start_usec = Time::get_singleton()->get_ticks_usec();
+	clip.max_length_usec = uint64_t(p_max_length * 1000000.0);
+	clip.picture_interval_usec = 1000000 / MAX(p_frames_per_second, 1);
+}
+
+Error ClipRecorderServer::_start_platform_clip(const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, SceneTree *p_tree) {
+	make_clip_folder(p_path);
+	const Error error = platform_recorder->start(p_path, p_settings, p_frames_per_second, p_max_length);
+	ERR_FAIL_COND_V_MSG(error == ERR_UNAVAILABLE, error, "Cannot record a clip: the recorder of the platform did not start.");
+	ERR_FAIL_COND_V_MSG(error != OK, ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\" (%s).", p_path, error_names[error]));
+
+	_reset_clip(p_path, p_frames_per_second, p_max_length);
+	clip.uses_platform = true;
+	_watch_tree(p_tree);
+	_set_state(STATE_RECORDING);
+	return OK;
+}
+
 Error ClipRecorderServer::start_clip(ClipWriter *p_writer, const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, Viewport *p_viewport) {
 	ERR_FAIL_NULL_V(p_writer, ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V(clip.state != STATE_IDLE, ERR_BUSY);
 
-	const String directory = p_path.get_base_dir();
-	if (!directory.is_empty() && !DirAccess::exists(directory)) {
-		DirAccess::make_dir_recursive_absolute(directory);
-	}
+	make_clip_folder(p_path);
 	const Error error = p_writer->open(p_path, p_settings);
 	if (error != OK) {
 		memdelete(p_writer);
 		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\" (%s).", p_path, error_names[error]));
 	}
 
-	{
-		MutexLock lock(mutex);
-		const uint32_t id = clip.id + 1;
-		clip = ClipRecording();
-		clip.id = id;
-		clip.path = p_path;
-		clip.size = p_settings.size;
-		clip.start_usec = Time::get_singleton()->get_ticks_usec();
-		clip.max_length_usec = uint64_t(p_max_length * 1000000.0);
-		clip.picture_interval_usec = 1000000 / MAX(p_frames_per_second, 1);
-	}
+	_reset_clip(p_path, p_frames_per_second, p_max_length);
+	clip.size = p_settings.size;
 	if (p_viewport) {
 		_create_view(p_viewport);
 		_watch_tree(p_viewport->get_tree());
@@ -503,12 +585,24 @@ Error ClipRecorderServer::start_recording(Viewport *p_viewport, const Ref<ClipRe
 	ERR_FAIL_COND_V_MSG(!viewport || !viewport->is_inside_tree(), ERR_UNAVAILABLE, "Cannot record a viewport that is not in the scene tree.");
 	ERR_FAIL_COND_V_MSG(DisplayServer::get_singleton()->get_name() == "headless", ERR_UNAVAILABLE, "Cannot record a clip: the headless display server renders no picture.");
 
+	const bool uses_platform = _uses_platform(format);
+	Window *main_window = viewport->get_tree()->get_root();
+	ERR_FAIL_COND_V_MSG(uses_platform && viewport != main_window, ERR_UNAVAILABLE, "Cannot record a SubViewport as WebM on this platform: its recorder takes the whole game. Record the main window, or use .gif.");
+
 	ClipWriter::Settings settings;
-	settings.size = get_clip_size(get_clip_source_size(viewport), format, options->get_max_height());
+	settings.size = uses_platform ? main_window->get_size() : get_clip_size(get_clip_source_size(viewport), format, options->get_max_height());
 	settings.quality = options->get_quality();
 	settings.mix_rate = get_sound_mix_rate(format, options->is_record_audio());
-	const String path = p_path.is_empty() ? make_recording_path(format) : p_path;
-	return start_clip(ClipWriter::create(ClipWriter::Format(format)), path, settings, get_clip_frames_per_second(format, options->get_frames_per_second()), options->get_max_length(), viewport);
+	const int frames_per_second = get_clip_frames_per_second(format, options->get_frames_per_second());
+	String path = p_path.is_empty() ? make_recording_path(format) : p_path;
+	if (uses_platform) {
+		const String extension = _get_extension(format);
+		if (path.get_extension().to_lower() != extension) {
+			path = path.get_basename() + "." + extension;
+		}
+		return _start_platform_clip(path, settings, frames_per_second, options->get_max_length(), viewport->get_tree());
+	}
+	return start_clip(ClipWriter::create(ClipWriter::Format(format)), path, settings, frames_per_second, options->get_max_length(), viewport);
 }
 
 void ClipRecorderServer::stop_recording() {
@@ -523,6 +617,9 @@ void ClipRecorderServer::stop_recording() {
 		clip.ending = true;
 	}
 	writer_wakeup.notify_one();
+	if (clip.uses_platform) {
+		platform_recorder->stop();
+	}
 	_set_state(STATE_SAVING);
 }
 
@@ -541,12 +638,13 @@ void ClipRecorderServer::cancel_recording() {
 		clip.canceled = true;
 	}
 	writer_wakeup.notify_one();
-	writer_thread.wait_to_finish();
-	memdelete(writer);
-	writer = nullptr;
-	sound.blocks.reset();
-	if (clip.error == OK) {
-		DirAccess::remove_absolute(clip.path); // It was saved a moment ago.
+	if (clip.uses_platform) {
+		platform_recorder->cancel();
+	} else {
+		_free_writer();
+		if (clip.error == OK) {
+			DirAccess::remove_absolute(clip.path); // It was saved a moment ago.
+		}
 	}
 	_set_state(STATE_IDLE);
 }
@@ -555,10 +653,17 @@ void ClipRecorderServer::process() {
 	if (clip.state == STATE_IDLE) {
 		return;
 	}
+	_write_between_frames();
 	bool written;
 	{
 		MutexLock lock(mutex);
 		written = clip.written;
+	}
+	if (clip.uses_platform) {
+		if (clip.state == STATE_RECORDING && _get_running_usec() >= clip.max_length_usec) {
+			stop_recording(); // First, because the recorder may have stopped by itself.
+		}
+		written = clip.uses_platform && platform_recorder->is_done();
 	}
 	if (written) {
 		_finish_clip();
@@ -597,17 +702,16 @@ int ClipRecorderServer::get_dropped_frame_count() const {
 }
 
 bool ClipRecorderServer::is_format_supported(ClipRecordingOptions::Format p_format) const {
-#ifdef THREADS_ENABLED
-	return int(p_format) >= 0 && p_format < ClipRecordingOptions::FORMAT_MAX && ClipWriter::has_format(ClipWriter::Format(p_format));
-#else
-	return false; // The pictures are written by a thread.
-#endif
+	if (int(p_format) < 0 || p_format >= ClipRecordingOptions::FORMAT_MAX) {
+		return false;
+	}
+	return _uses_platform(p_format) ? !platform_recorder->get_extension().is_empty() : ClipWriter::has_format(ClipWriter::Format(p_format));
 }
 
 String ClipRecorderServer::make_recording_path(ClipRecordingOptions::Format p_format) const {
 	ERR_FAIL_INDEX_V_MSG(int(p_format), int(ClipRecordingOptions::FORMAT_MAX), String(), "The format of a clip must be FORMAT_WEBM or FORMAT_GIF.");
 	const String pattern = GLOBAL_GET("display/clips/file_name");
-	return ScreenshotServer::make_file_path(pattern.strip_edges().is_empty() ? String("Clip") : pattern, CLIP_EXTENSIONS[p_format]);
+	return ScreenshotServer::make_file_path(pattern.strip_edges().is_empty() ? String("Clip") : pattern, _get_extension(p_format));
 }
 
 void ClipRecorderServer::_bind_methods() {
@@ -633,9 +737,15 @@ void ClipRecorderServer::_bind_methods() {
 
 ClipRecorderServer::ClipRecorderServer() {
 	singleton = this;
+	if (create_platform_recorder) {
+		platform_recorder = create_platform_recorder();
+	}
 }
 
 ClipRecorderServer::~ClipRecorderServer() {
 	finish();
+	if (platform_recorder) {
+		memdelete(platform_recorder);
+	}
 	singleton = nullptr;
 }
