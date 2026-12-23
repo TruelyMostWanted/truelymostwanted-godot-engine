@@ -37,6 +37,9 @@
 #include "core/variant/binder_common.h"
 #include "scene/resources/packed_scene.h"
 
+class Font;
+class Image;
+
 // Info lines for saved pictures (#959), such as version, graphics card and level. The start values are the project
 // settings `display/screenshots/overlay/*`. Main thread only, because a line can call a method of the game.
 class ScreenshotOverlayServer : public Object {
@@ -73,11 +76,13 @@ private:
 
 	String scene_path; // From the project settings, until the scene is loaded for the first picture.
 	HashMap<String, String> system_values; // Read once: system, processor, graphics card, memory.
+	Ref<Font> font; // The built-in one, from the first picture on.
 	bool collecting = false; // A method of the game runs for a line.
 
 	int _find_line(const String &p_name) const;
 	void _read_system_values();
 	String _call_line(const String &p_name, const Callable &p_callable, bool &r_is_gone) const;
+	Ref<Font> _get_font();
 	Values _collect_values(double p_unix_time, const String &p_only = String());
 
 protected:
@@ -105,6 +110,9 @@ public:
 
 	String get_value(const String &p_name) const;
 	String make_overlay_text();
+	Error draw_overlay(const Ref<Image> &p_image);
+	// With the time of the file name, so that picture and name show the same second.
+	Error draw_overlay(const Ref<Image> &p_image, double p_unix_time);
 
 	// The version of the system without what can name a person: the build of Android, and every version with `@` or `/`.
 	static String make_system_name(const String &p_system, const String &p_version, const String &p_session);
@@ -114,7 +122,7 @@ public:
 	// The lines of the game as "name: value", without the empty ones.
 	static Vector<String> make_game_lines(const Values &p_values);
 
-	// Releases methods and scene of the game while the script languages still exist.
+	// Releases font, methods and scene of the game while the script languages still exist.
 	void finish();
 
 	ScreenshotOverlayServer();
