@@ -138,6 +138,7 @@ struct CreateOnThread {
 	}
 };
 
+// The checks pass with and without `task_id_mutex`: only a run with the thread sanitizer (TSAN) can show a race here.
 TEST_CASE("[Audio][AudioWaveformData] create() on another thread while the main thread runs the queue") {
 	const Ref<AudioStreamWAV> stream = _make_short_stream();
 	for (int i = 0; i < 100; i++) {
