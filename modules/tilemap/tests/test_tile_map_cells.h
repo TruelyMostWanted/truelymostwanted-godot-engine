@@ -43,6 +43,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "core/os/thread.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -975,6 +976,25 @@ TEST_CASE("[TileMapCells][Editor] Several selected layers have no Shared Cells f
 	CHECK_FALSE(plugin->parse_property(selection.ptr(), Variant::OBJECT, "tile_set", PROPERTY_HINT_RESOURCE_TYPE, "TileSet", PROPERTY_USAGE_DEFAULT));
 	CHECK_FALSE(plugin->parse_property(selection.ptr(), Variant::BOOL, "enabled", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT));
 	CHECK(plugin->added_editors.is_empty());
+}
+
+TEST_CASE("[TileMapCells][Editor] The preview of a pattern whose cells have no tile is skipped") {
+	Ref<TileSet> tile_set;
+	tile_set.instantiate();
+	Ref<TileMapPattern> pattern;
+	pattern.instantiate();
+	pattern->set_cell(Vector2i(0, 0), 0, Vector2i(0, 0)); // The default alternative tile is -1: no tile.
+	REQUIRE_FALSE(pattern->is_empty());
+
+	// The preview thread crashed here. It gives the pattern back when it is done.
+	TilesEditorUtils *utils = memnew(TilesEditorUtils);
+	utils->queue_pattern_preview(tile_set, pattern, Callable());
+	for (int i = 0; i < 500 && pattern->get_reference_count() > 1; i++) {
+		OS::get_singleton()->delay_usec(10000);
+	}
+	CHECK(pattern->get_reference_count() == 1);
+	memdelete(utils);
+	SceneTree::get_singleton()->process(0); // Frees the nodes of the skipped preview.
 }
 #endif // TOOLS_ENABLED
 

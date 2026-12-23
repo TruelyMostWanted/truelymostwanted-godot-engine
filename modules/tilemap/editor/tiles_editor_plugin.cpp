@@ -105,6 +105,12 @@ void TilesEditorUtils::_thread() {
 				tile_map_layer->set_pattern(Vector2(), item.pattern);
 				viewport->add_child(tile_map_layer);
 
+				// The layer drops cells without a tile, for example with the default alternative tile of TileMapPattern::set_cell().
+				if (tile_map_layer->get_tile_map_layer_data().is_empty()) {
+					viewport->queue_free();
+					continue;
+				}
+
 				Rect2 encompassing_rect;
 				encompassing_rect.set_position(tile_map_layer->map_to_local(tile_map_layer->get_tile_map_layer_data().begin()->key));
 				for (KeyValue<Vector2i, CellData> kv : tile_map_layer->get_tile_map_layer_data()) {
