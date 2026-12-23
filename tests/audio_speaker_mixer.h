@@ -222,4 +222,22 @@ inline bool are_levels_equal(const Vector<float> &p_levels, const Vector<float> 
 	return true;
 }
 
+struct WarningRecorder {
+	ErrorHandlerList handler;
+	Vector<String> warnings;
+
+	static void _record(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		if (p_type == ERR_HANDLER_WARNING) {
+			static_cast<WarningRecorder *>(p_self)->warnings.push_back(String::utf8(p_error));
+		}
+	}
+
+	WarningRecorder() {
+		handler.errfunc = _record;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningRecorder() { remove_error_handler(&handler); }
+};
+
 } // namespace TestAudioSpeakerMixer
