@@ -50,6 +50,7 @@ class BitmaskEdit : public Control {
 	String names_setting;
 	PackedStringArray bit_names;
 
+	int32_t first_bit_number = 1; // Above 1 only in the inspector, see set_first_bit_number().
 	int32_t bit_count = 32;
 	int32_t columns = 8;
 	bool names_visible = false;
@@ -174,6 +175,10 @@ public:
 	// Not bound. The parts of a name cell, from its rectangle.
 	Rect2 get_icon_rect(const Rect2 &p_cell_rect) const;
 	Rect2 get_name_rect(const Rect2 &p_cell_rect) const;
+
+	// Not bound. The first bit that has a cell: the inspector shows high_value from 65 on.
+	void set_first_bit_number(int p_bit_number);
+	int get_first_bit_number() const;
 
 	void set_bit_count(int p_bit_count);
 	int get_bit_count() const;

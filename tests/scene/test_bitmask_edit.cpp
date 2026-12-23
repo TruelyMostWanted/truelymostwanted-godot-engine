@@ -56,6 +56,10 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/bitmask_edit_editor_plugin.h"
+#endif
+
 namespace TestBitmaskEdit {
 
 // Changes a project setting and brings the old value back at the end of the test.
@@ -1428,5 +1432,184 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-12: the game hears a bit above 64 too") 
 	heard.clear();
 	memdelete(edit);
 }
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-22: the inspector starts with the bits, then their count") {
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	List<PropertyInfo> properties;
+	edit->get_property_list(&properties);
+	PackedStringArray names;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "value" || property.name == "high_value" || property.name == "bit_count" || property.name == "columns") {
+			names.push_back(property.name);
+		}
+	}
+	CHECK(names == PackedStringArray({ "value", "high_value", "bit_count", "columns" }));
+	memdelete(edit);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-22: cells that count from 65") {
+	BitmaskEdit *edit = add_edit(96);
+	CHECK(edit->get_first_bit_number() == 1);
+	edit->set_first_bit_number(65);
+	MessageQueue::get_singleton()->flush();
+	CHECK(edit->get_first_bit_number() == 65);
+
+	SUBCASE("Only bits 65 to 96 have a cell") {
+		CHECK(edit->get_cell_rect(64) == Rect2());
+		CHECK(edit->get_cell_rect(65).position == Point2());
+		CHECK(edit->get_cell_rect(72).position.y == 0);
+		CHECK(edit->get_cell_rect(73).position.x == 0);
+		CHECK(edit->get_cell_rect(73).position.y > 0);
+		CHECK(edit->get_cell_rect(96).has_area());
+		CHECK(edit->get_minimum_size() == edit->get_cell_rect(96).get_end());
+	}
+
+	SUBCASE("A click switches the bit of the cell, the others stay") {
+		edit->set_value(5);
+		click(edit, 65);
+		CHECK(edit->get_high_value() == 1);
+		CHECK(edit->get_value() == 5);
+		CHECK(heard == PackedStringArray({ "bit 65 on, value is 5", "value 5" }));
+		click(edit, 96);
+		CHECK(edit->get_high_value() == (int64_t(1) << 31) + 1);
+		click(edit, 65);
+		CHECK(edit->get_high_value() == (int64_t(1) << 31));
+	}
+
+	SUBCASE("The frame starts at 65") {
+		CHECK(edit->get_current_bit() == 65);
+	}
+
+	SUBCASE("Names keep the number of their bit") {
+		PackedStringArray names;
+		names.resize(66);
+		names.set(0, "Walkers");
+		names.set(65, "Flyers");
+		edit->set_bit_names(names);
+		CHECK(edit->get_bit_name(66) == "Flyers");
+		CHECK(edit->get_tooltip(edit->get_cell_rect(65).get_center()) == "");
+		CHECK(edit->get_tooltip(edit->get_cell_rect(66).get_center()) == "Flyers");
+	}
+
+	SUBCASE("A wrong first number changes nothing") {
+		ERR_PRINT_OFF;
+		edit->set_first_bit_number(0);
+		edit->set_first_bit_number(129);
+		ERR_PRINT_ON;
+		CHECK(edit->get_first_bit_number() == 65);
+	}
+	memdelete(edit);
+}
+
+#ifdef TOOLS_ENABLED
+static void on_property_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing) {
+	heard.push_back(vformat("%s = %d", p_property, p_value));
+}
+
+// A row of the inspector for one number of a BitmaskEdit.
+static EditorPropertyBitmaskEdit *add_row(BitmaskEdit *p_edited, const StringName &p_property) {
+	EditorPropertyBitmaskEdit *row = memnew(EditorPropertyBitmaskEdit(p_property == StringName("high_value")));
+	row->set_label(p_property);
+	row->set_object_and_property(p_edited, p_property);
+	row->connect("property_changed", callable_mp_static(&on_property_changed));
+	SceneTree::get_singleton()->get_root()->add_child(row);
+	row->update_property();
+	MessageQueue::get_singleton()->flush();
+	heard.clear();
+	return row;
+}
+
+TEST_CASE("[Editor][BitmaskEdit] REQ-22: a click in the inspector gives the exact number") {
+	BitmaskEdit *edited = memnew(BitmaskEdit);
+	edited->set_bit_count(96);
+
+	SUBCASE("Value has bits 1 to 64") {
+		// A number field would lose bit 1 here.
+		edited->set_value((int64_t(1) << 53) + 1);
+		EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+		CHECK(row->get_edit()->get_bit_count() == 64);
+		CHECK(row->get_edit()->get_cell_rect(1).has_area());
+		CHECK(row->get_edit()->get_cell_rect(65) == Rect2());
+		click(row->get_edit(), 2);
+		CHECK(heard == PackedStringArray({ "value = 9007199254740995" }));
+		memdelete(row);
+	}
+
+	SUBCASE("Value shows no more cells than bit_count") {
+		edited->set_bit_count(10);
+		EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+		CHECK(row->get_edit()->get_bit_count() == 10);
+		memdelete(row);
+	}
+
+	SUBCASE("High Value has bits 65 to 96") {
+		edited->set_value(5);
+		edited->set_high_value(2);
+		EditorPropertyBitmaskEdit *row = add_row(edited, "high_value");
+		CHECK(row->get_edit()->get_bit_value(66));
+		CHECK(row->get_edit()->get_cell_rect(64) == Rect2());
+		CHECK(row->get_edit()->get_cell_rect(96).has_area());
+		CHECK(row->get_edit()->get_cell_rect(97) == Rect2());
+		click(row->get_edit(), 65);
+		CHECK(heard == PackedStringArray({ "high_value = 3" }));
+		memdelete(row);
+	}
+
+	SUBCASE("Undo and reset show the number of the control again") {
+		EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+		click(row->get_edit(), 1);
+		edited->set_value(8);
+		row->update_property();
+		CHECK(row->get_edit()->get_value() == 8);
+		CHECK(heard == PackedStringArray({ "value = 1" }));
+		memdelete(row);
+	}
+
+	SUBCASE("A read-only row takes no click") {
+		EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+		row->set_read_only(true);
+		click(row->get_edit(), 1);
+		CHECK(heard.is_empty());
+		memdelete(row);
+	}
+	memdelete(edited);
+}
+
+TEST_CASE("[Editor][BitmaskEdit] REQ-19: 16 cells in a row, 8 in a narrow inspector") {
+	BitmaskEdit *edited = memnew(BitmaskEdit);
+	EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+	const BitmaskEdit *edit = row->get_edit();
+	const Size2 cell_size = edit->get_cell_rect(1).size;
+
+	row->set_size(Size2(cell_size.width * 20, 0));
+	MessageQueue::get_singleton()->flush();
+	CHECK(edit->get_columns() == 16);
+
+	row->set_size(Size2(cell_size.width * 12, 0));
+	MessageQueue::get_singleton()->flush();
+	CHECK(edit->get_columns() == 8);
+	CHECK(row->get_size().width == cell_size.width * 12);
+	// Four rows of cells are inside of the row.
+	CHECK(row->get_size().height > cell_size.height * 4);
+
+	row->set_size(Size2(cell_size.width * 20, 0));
+	MessageQueue::get_singleton()->flush();
+	CHECK(edit->get_columns() == 16);
+	memdelete(row);
+	memdelete(edited);
+}
+
+TEST_CASE("[Editor][BitmaskEdit] REQ-22: the inspector plugin takes only a BitmaskEdit") {
+	Ref<EditorInspectorPluginBitmaskEdit> plugin;
+	plugin.instantiate();
+	BitmaskEdit *edit = memnew(BitmaskEdit);
+	Control *control = memnew(Control);
+	CHECK(plugin->can_handle(edit));
+	CHECK_FALSE(plugin->can_handle(control));
+	CHECK_FALSE(plugin->can_handle(nullptr)); // Values in arrays and dictionaries ask with null.
+	memdelete(control);
+	memdelete(edit);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestBitmaskEdit

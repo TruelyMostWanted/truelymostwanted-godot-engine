@@ -121,7 +121,7 @@
 			If [code]false[/code], bits without a name have no cell, and the others close the gap. They keep their state. If no bit has a name, the control is empty and the scene dock shows a warning.
 		</member>
 		<member name="value" type="int" setter="set_value" getter="get_value" default="0">
-			Bits 1 to 64 as one number. Setting it emits no signal and ends the mixed state of these bits. All bits are kept, also those above [member bit_count]. A negative number has bit 64 on.
+			Bits 1 to 64 as one number. Setting it emits no signal and ends the mixed state of these bits. All bits are kept, also those above [member bit_count]. The inspector shows cells instead of a number. A negative number has bit 64 on.
 		</member>
 	</members>
 	<signals>
