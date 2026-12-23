@@ -856,7 +856,7 @@ void CollisionChunk2D::_create_collider(ChunkBody &r_body) {
 	collider->set_collision_mask(r_body.key.collision_mask);
 	collider->set_collision_priority(r_body.key.collision_priority);
 	// The colliders without a group do not depend on the process mode either.
-	collider->set_disable_mode(DISABLE_MODE_KEEP_ACTIVE);
+	collider->set_disable_mode(StaticBody2D::DISABLE_MODE_KEEP_ACTIVE);
 	collider->add_to_group(r_body.key.group);
 	// It follows the parent of the chunk, not the chunk.
 	collider->set_as_top_level(true);
