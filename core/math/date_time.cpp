@@ -32,6 +32,7 @@
 
 #include "core/error/error_macros.h"
 #include "core/math/math_funcs.h"
+#include "core/math/time_span.h"
 #include "core/os/os.h"
 #include "core/os/time_enums.h"
 #include "core/variant/dictionary.h"
@@ -42,6 +43,9 @@ static constexpr int64_t DATE_TIME_SECOND = 1000 * DATE_TIME_MILLISECOND;
 static constexpr int64_t DATE_TIME_MINUTE = 60 * DATE_TIME_SECOND;
 static constexpr int64_t DATE_TIME_HOUR = 60 * DATE_TIME_MINUTE;
 static constexpr int64_t DATE_TIME_DAY = 24 * DATE_TIME_HOUR;
+
+// From every date a step of this size leaves the range, and the sum still fits into 64 bits.
+static constexpr int64_t DATE_TIME_RANGE = DateTime::MAX_UNIX_MICROSECONDS - DateTime::MIN_UNIX_MICROSECONDS + 1;
 
 static constexpr const char *DATE_TIME_OFFSET_ERROR = "No time zone has this offset. Use DateTime.LOCAL_TIME, DateTime.UTC or -840 to 840 minutes in steps of 15.";
 
@@ -198,6 +202,57 @@ static bool _date_time_to_whole(double p_number, int64_t &r_whole) {
 	ERR_FAIL_COND_V_MSG(Math::is_nan(p_number), false, "Cannot set a part of a DateTime to NAN, it is unchanged.");
 	r_whole = int64_t(CLAMP(p_number, -1e12, 1e12));
 	return true;
+}
+
+static bool _date_time_can_calculate(const DateTime &p_date, bool p_is_number_valid) {
+	ERR_FAIL_COND_V_MSG(p_date.is_empty(), false, "Cannot calculate with an empty DateTime, it stays empty.");
+	ERR_FAIL_COND_V_MSG(!p_is_number_valid, false, "Only a positive number can be added to a DateTime or subtracted from it, it is unchanged.");
+	return true;
+}
+
+// For the steps below `p_sign` is 1 or -1. Numbers are limited before they are added, so nothing overflows.
+
+static void _date_time_step_months(DateTime &r_date, int64_t p_count, int64_t p_unit, int64_t p_sign, int64_t p_offset_minutes) {
+	if (!_date_time_can_calculate(r_date, p_count >= 0)) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(!_date_time_is_offset_valid(p_offset_minutes), DATE_TIME_OFFSET_ERROR);
+	constexpr int64_t ALL_MONTHS = 9999 * 12;
+	int64_t zone = p_offset_minutes;
+	const DateTimeCivil civil = _date_time_civil_from_days(_date_time_days(_date_time_to_clock(r_date.unix_microseconds, zone)));
+	const int64_t month = (civil.year - 1) * 12 + civil.month - 1 + p_sign * MIN(p_count, ALL_MONTHS) * p_unit;
+	if (month < 0 || month >= ALL_MONTHS) {
+		r_date.unix_microseconds = _date_time_limit(p_sign > 0 ? INT64_MAX : INT64_MIN);
+		return;
+	}
+	r_date.unix_microseconds = _date_time_move_date(r_date.unix_microseconds, month / 12 + 1, month % 12 + 1, civil.day, p_offset_minutes);
+}
+
+static void _date_time_step_days(DateTime &r_date, int64_t p_days, int64_t p_sign, int64_t p_offset_minutes) {
+	if (!_date_time_can_calculate(r_date, p_days >= 0)) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(!_date_time_is_offset_valid(p_offset_minutes), DATE_TIME_OFFSET_ERROR);
+	int64_t zone = p_offset_minutes;
+	const int64_t clock = _date_time_to_clock(r_date.unix_microseconds, zone) + p_sign * MIN(p_days, DATE_TIME_RANGE / DATE_TIME_DAY) * DATE_TIME_DAY;
+	if (!_date_time_is_in_range(clock)) {
+		r_date.unix_microseconds = _date_time_limit(p_sign > 0 ? INT64_MAX : INT64_MIN);
+		return;
+	}
+	r_date.unix_microseconds = _date_time_move_clock(r_date.unix_microseconds, clock, p_offset_minutes);
+}
+
+static void _date_time_step(DateTime &r_date, int64_t p_microseconds, int64_t p_sign) {
+	if (_date_time_can_calculate(r_date, p_microseconds >= 0)) {
+		r_date.unix_microseconds = _date_time_limit(r_date.unix_microseconds + p_sign * MIN(p_microseconds, DATE_TIME_RANGE));
+	}
+}
+
+static void _date_time_step(DateTime &r_date, double p_number, int64_t p_unit, int64_t p_sign) {
+	// NaN is not 0 or more either.
+	if (_date_time_can_calculate(r_date, p_number >= 0.0)) {
+		_date_time_step(r_date, int64_t(MIN(Math::round(p_number * double(p_unit)), double(DATE_TIME_RANGE))), p_sign);
+	}
 }
 
 DateTime DateTime::from_parts(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_minute, int64_t p_second, int64_t p_offset_minutes) {
@@ -400,6 +455,70 @@ void DateTime::change_date(int64_t p_year, int64_t p_month, int64_t p_day, int64
 	}
 }
 
+void DateTime::add_years(int64_t p_years, int64_t p_offset_minutes) {
+	_date_time_step_months(*this, p_years, 12, 1, p_offset_minutes);
+}
+
+void DateTime::add_months(int64_t p_months, int64_t p_offset_minutes) {
+	_date_time_step_months(*this, p_months, 1, 1, p_offset_minutes);
+}
+
+void DateTime::add_days(int64_t p_days, int64_t p_offset_minutes) {
+	_date_time_step_days(*this, p_days, 1, p_offset_minutes);
+}
+
+void DateTime::add_hours(double p_hours) {
+	_date_time_step(*this, p_hours, DATE_TIME_HOUR, 1);
+}
+
+void DateTime::add_minutes(double p_minutes) {
+	_date_time_step(*this, p_minutes, DATE_TIME_MINUTE, 1);
+}
+
+void DateTime::add_seconds(double p_seconds) {
+	_date_time_step(*this, p_seconds, DATE_TIME_SECOND, 1);
+}
+
+void DateTime::add_milliseconds(double p_milliseconds) {
+	_date_time_step(*this, p_milliseconds, DATE_TIME_MILLISECOND, 1);
+}
+
+void DateTime::add_microseconds(int64_t p_microseconds) {
+	_date_time_step(*this, p_microseconds, 1);
+}
+
+void DateTime::subtract_years(int64_t p_years, int64_t p_offset_minutes) {
+	_date_time_step_months(*this, p_years, 12, -1, p_offset_minutes);
+}
+
+void DateTime::subtract_months(int64_t p_months, int64_t p_offset_minutes) {
+	_date_time_step_months(*this, p_months, 1, -1, p_offset_minutes);
+}
+
+void DateTime::subtract_days(int64_t p_days, int64_t p_offset_minutes) {
+	_date_time_step_days(*this, p_days, -1, p_offset_minutes);
+}
+
+void DateTime::subtract_hours(double p_hours) {
+	_date_time_step(*this, p_hours, DATE_TIME_HOUR, -1);
+}
+
+void DateTime::subtract_minutes(double p_minutes) {
+	_date_time_step(*this, p_minutes, DATE_TIME_MINUTE, -1);
+}
+
+void DateTime::subtract_seconds(double p_seconds) {
+	_date_time_step(*this, p_seconds, DATE_TIME_SECOND, -1);
+}
+
+void DateTime::subtract_milliseconds(double p_milliseconds) {
+	_date_time_step(*this, p_milliseconds, DATE_TIME_MILLISECOND, -1);
+}
+
+void DateTime::subtract_microseconds(int64_t p_microseconds) {
+	_date_time_step(*this, p_microseconds, -1);
+}
+
 double DateTime::get_unix_time() const {
 	return double(unix_microseconds) / double(DATE_TIME_SECOND);
 }
@@ -435,6 +554,21 @@ DateTime DateTime::start_of_day(int64_t p_offset_minutes) const {
 	const int64_t start = _date_time_from_clock(_date_time_join(_date_time_days(clock), 0), p_offset_minutes);
 	// East of UTC the first day begins before the range.
 	return from_unix_microseconds(MAX(start, MIN_UNIX_MICROSECONDS));
+}
+
+DateTime DateTime::operator+(const TimeSpan &p_right) const {
+	ERR_FAIL_COND_V_MSG(!is_set, DateTime(), "Cannot add a TimeSpan to an empty DateTime, it stays empty.");
+	return from_unix_microseconds(unix_microseconds + CLAMP(p_right.total_microseconds, -DATE_TIME_RANGE, DATE_TIME_RANGE));
+}
+
+DateTime DateTime::operator-(const TimeSpan &p_right) const {
+	ERR_FAIL_COND_V_MSG(!is_set, DateTime(), "Cannot subtract a TimeSpan from an empty DateTime, it stays empty.");
+	return from_unix_microseconds(unix_microseconds - CLAMP(p_right.total_microseconds, -DATE_TIME_RANGE, DATE_TIME_RANGE));
+}
+
+TimeSpan DateTime::operator-(const DateTime &p_right) const {
+	ERR_FAIL_COND_V_MSG(!is_set || !p_right.is_set, TimeSpan(), "There is no duration to an empty DateTime, it is zero.");
+	return TimeSpan::from_microseconds(unix_microseconds - p_right.unix_microseconds);
 }
 
 void DateTime::set_test_offset_rule(int (*p_utc_rule)(int64_t p_unix_time)) {

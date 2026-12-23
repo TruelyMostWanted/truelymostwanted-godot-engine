@@ -33,6 +33,7 @@
 #include "core/typedefs.h"
 
 class Dictionary;
+struct TimeSpan;
 
 // One moment, exact to one microsecond, or no date. Inside it is UTC. A moment out of range stays at the earliest or latest
 // one and prints an error. `OS::DateTime` is another type: inside of `OS` write `::DateTime` for this one.
@@ -90,11 +91,35 @@ struct [[nodiscard]] DateTime {
 	// Replaces the day, the clock time stays. No date becomes that day at 00:00.
 	void change_date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_offset_minutes = LOCAL_TIME);
 
+	// Change this date itself. Years, months and days keep the clock time of the zone, the others are exact. A negative number,
+	// NaN and no date change nothing and print an error.
+	void add_years(int64_t p_years, int64_t p_offset_minutes = LOCAL_TIME);
+	void add_months(int64_t p_months, int64_t p_offset_minutes = LOCAL_TIME);
+	void add_days(int64_t p_days, int64_t p_offset_minutes = LOCAL_TIME);
+	void add_hours(double p_hours);
+	void add_minutes(double p_minutes);
+	void add_seconds(double p_seconds);
+	void add_milliseconds(double p_milliseconds);
+	void add_microseconds(int64_t p_microseconds);
+	void subtract_years(int64_t p_years, int64_t p_offset_minutes = LOCAL_TIME);
+	void subtract_months(int64_t p_months, int64_t p_offset_minutes = LOCAL_TIME);
+	void subtract_days(int64_t p_days, int64_t p_offset_minutes = LOCAL_TIME);
+	void subtract_hours(double p_hours);
+	void subtract_minutes(double p_minutes);
+	void subtract_seconds(double p_seconds);
+	void subtract_milliseconds(double p_milliseconds);
+	void subtract_microseconds(int64_t p_microseconds);
+
 	double get_unix_time() const;
 	constexpr int64_t get_unix_microseconds() const { return unix_microseconds; }
 
 	Dictionary to_dictionary(int64_t p_offset_minutes = LOCAL_TIME) const;
 	DateTime start_of_day(int64_t p_offset_minutes = LOCAL_TIME) const;
+
+	// Exact durations, 24 hours are 24 hours. No date stays no date or gives a duration of zero, both with an error.
+	DateTime operator+(const TimeSpan &p_right) const;
+	DateTime operator-(const TimeSpan &p_right) const;
+	TimeSpan operator-(const DateTime &p_right) const;
 
 	// No date is earlier than every other date.
 	constexpr bool operator==(const DateTime &p_right) const { return is_set == p_right.is_set && unix_microseconds == p_right.unix_microseconds; }
