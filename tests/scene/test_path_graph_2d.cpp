@@ -32,9 +32,11 @@
 
 TEST_FORCE_LINK(test_path_graph_2d)
 
+#include "core/object/message_queue.h"
 #include "scene/2d/path_graph_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/signal_watcher.h"
 
 namespace TestPathGraph2D {
 
@@ -525,6 +527,67 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-16: the way fits a node that is moved, r
 	}
 
 	memdelete(village_scene);
+}
+
+TEST_CASE("[SceneTree][PathGraph2D] REQ-21: the node is drawn again after every change") {
+	ErrorCounter errors;
+	SceneTree *tree = SceneTree::get_singleton();
+	const bool paths_hint = tree->is_debugging_paths_hint();
+	tree->set_debug_paths_hint(true);
+
+	Ref<WaypointGraph2D> village = make_village();
+	PathGraph2D *roads = memnew(PathGraph2D);
+	tree->get_root()->add_child(roads);
+	MessageQueue::get_singleton()->flush();
+
+	SIGNAL_WATCH(roads, "draw");
+	Array once;
+	once.push_back(Array());
+
+	roads->set_graph(village);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK("draw", once);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK_FALSE("draw");
+
+	SUBCASE("A point is closed and opened") {
+		roads->set_point_disabled(4);
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+		roads->set_point_disabled(4, false);
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+	}
+
+	SUBCASE("The graph changes") {
+		village->set_point_position(6, Vector2(480, 400));
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+		village->set_point_disabled(4);
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+		// A one-way connection without a length has no arrow.
+		village->set_point_position(3, village->get_point_position(5));
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+		village->clear();
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+	}
+
+	SUBCASE("The graph is taken away, and its changes no longer count") {
+		roads->set_graph(Ref<WaypointGraph2D>());
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK("draw", once);
+		village->set_point_disabled(4);
+		MessageQueue::get_singleton()->flush();
+		SIGNAL_CHECK_FALSE("draw");
+	}
+
+	CHECK(errors.count == 0);
+	SIGNAL_UNWATCH(roads, "draw");
+	memdelete(roads);
+	tree->set_debug_paths_hint(paths_hint);
 }
 
 } // namespace TestPathGraph2D

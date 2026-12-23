@@ -30,10 +30,15 @@
 
 #include "path_graph_2d.h"
 
+#include "core/config/engine.h"
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
+#include "scene/2d/path_graph_style.h"
+#include "scene/main/scene_tree.h"
+#include "scene/resources/font.h"
+#include "scene/theme/theme_db.h"
 
 void PathGraph2D::_graph_changed() {
 	dirty = true;
@@ -50,6 +55,7 @@ void PathGraph2D::_graph_changed() {
 	}
 
 	update_configuration_warnings();
+	queue_redraw();
 }
 
 void PathGraph2D::_update_astar() const {
@@ -238,6 +244,93 @@ int32_t PathGraph2D::_find_nearest_reachable_point(const Transform2D &p_transfor
 	return nearest_id;
 }
 
+#ifdef DEBUG_ENABLED
+void PathGraph2D::_debug_draw() {
+	if (graph.is_null()) {
+		return;
+	}
+	_update_astar();
+
+	// Sizes in the space of the node, as Path2D has them.
+	constexpr real_t LINE_WIDTH = 4;
+	constexpr real_t DASH_LENGTH = 8;
+	constexpr real_t ARROW_LENGTH = 16;
+	constexpr real_t ARROW_HALF_WIDTH = 8;
+	constexpr real_t POINT_RADIUS = 8;
+	constexpr real_t CROSS_HALF_SIZE = 3.5;
+	constexpr real_t CROSS_WIDTH = 2;
+	constexpr real_t OUTLINE_WIDTH = 1.5;
+	constexpr int NUMBER_SIZE = 14;
+	constexpr int NUMBER_OUTLINE_SIZE = 6;
+	const Vector2 number_offset = Vector2(11, -11);
+	const Color outline_color = TileMapPathGraphStyle::get_outline_color();
+
+	for (const Connection &connection : connections) {
+		const Vector2 &from = connection.from_position;
+		const Vector2 &to = connection.to_position;
+		const bool closed = astar->is_point_disabled(connection.from_id) || astar->is_point_disabled(connection.to_id);
+		const Color color = closed ? TileMapPathGraphStyle::get_blocked_color() : TileMapPathGraphStyle::get_walkable_color();
+
+		if (closed) {
+			draw_dashed_line(from, to, outline_color, LINE_WIDTH + 2 * OUTLINE_WIDTH, DASH_LENGTH);
+			draw_dashed_line(from, to, color, LINE_WIDTH, DASH_LENGTH);
+		} else {
+			draw_line(from, to, outline_color, LINE_WIDTH + 2 * OUTLINE_WIDTH);
+			draw_line(from, to, color, LINE_WIDTH);
+		}
+
+		if (!connection.bidirectional && !from.is_equal_approx(to)) {
+			const Vector2 direction = from.direction_to(to);
+			const Vector2 middle = (from + to) / 2;
+			const Vector2 tip = middle + direction * (ARROW_LENGTH / 2);
+			const Vector2 back = middle - direction * (ARROW_LENGTH / 2);
+			const Vector2 side = direction.orthogonal() * ARROW_HALF_WIDTH;
+			const Vector<Vector2> arrow = { tip, back + side, back - side };
+			draw_primitive(arrow, { color, color, color }, Vector<Vector2>());
+			draw_polyline({ tip, back + side, back - side, tip }, outline_color, OUTLINE_WIDTH);
+		}
+	}
+
+	const Ref<Font> font = ThemeDB::get_singleton()->get_fallback_font();
+	for (const int64_t id : astar->get_point_ids()) {
+		const Vector2 point_position = astar->get_point_position(id);
+		const bool closed = astar->is_point_disabled(id);
+		Color color = TileMapPathGraphStyle::get_walkable_color();
+		if (closed) {
+			color = TileMapPathGraphStyle::get_blocked_color();
+		} else if (astar->get_point_weight_scale(id) > 1) {
+			color = TileMapPathGraphStyle::get_slow_color();
+		}
+
+		draw_circle(point_position, POINT_RADIUS + OUTLINE_WIDTH, outline_color);
+		draw_circle(point_position, POINT_RADIUS, color);
+		if (closed) {
+			const Vector2 falling = Vector2(CROSS_HALF_SIZE, CROSS_HALF_SIZE);
+			const Vector2 rising = Vector2(CROSS_HALF_SIZE, -CROSS_HALF_SIZE);
+			draw_line(point_position - falling, point_position + falling, Color(1, 1, 1), CROSS_WIDTH);
+			draw_line(point_position - rising, point_position + rising, Color(1, 1, 1), CROSS_WIDTH);
+		}
+		if (font.is_valid()) {
+			const String number = itos(id);
+			draw_string_outline(font, point_position + number_offset, number, HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, NUMBER_OUTLINE_SIZE, outline_color);
+			draw_string(font, point_position + number_offset, number, HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE);
+		}
+	}
+}
+#endif // DEBUG_ENABLED
+
+void PathGraph2D::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_DRAW: {
+#ifdef DEBUG_ENABLED
+			if (Engine::get_singleton()->is_editor_hint() || get_tree()->is_debugging_paths_hint()) {
+				_debug_draw();
+			}
+#endif
+		} break;
+	}
+}
+
 void PathGraph2D::set_graph(const Ref<WaypointGraph2D> &p_graph) {
 	if (graph == p_graph) {
 		return;
@@ -252,6 +345,7 @@ void PathGraph2D::set_graph(const Ref<WaypointGraph2D> &p_graph) {
 		graph->connect_changed(callable_mp(this, &PathGraph2D::_graph_changed));
 	}
 	update_configuration_warnings();
+	queue_redraw();
 }
 
 Ref<WaypointGraph2D> PathGraph2D::get_graph() const {
@@ -324,6 +418,7 @@ void PathGraph2D::set_point_disabled(int64_t p_id, bool p_disabled) {
 	if (!dirty) {
 		astar->set_point_disabled(p_id, p_disabled);
 	}
+	queue_redraw();
 }
 
 bool PathGraph2D::is_point_disabled(int64_t p_id) const {
