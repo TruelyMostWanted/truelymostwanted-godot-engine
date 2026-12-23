@@ -343,7 +343,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	uint32_t value = 0;
+	uint64_t value = 0;
 	int layer_group_size = 0;
 	uint32_t layer_count = 0;
 	Vector<String> names;
@@ -353,7 +353,7 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	void gui_input(const Ref<InputEvent> &p_ev) override;
-	void set_flag(uint32_t p_flag);
+	void set_flag(uint64_t p_flag);
 	EditorPropertyLayersGrid();
 };
 
@@ -369,11 +369,12 @@ public:
 		LAYER_RENDER_3D,
 		LAYER_NAVIGATION_3D,
 		LAYER_AVOIDANCE,
+		LAYER_NODE_TAGS,
 	};
 
 private:
 	EditorPropertyLayersGrid *grid = nullptr;
-	void _grid_changed(uint32_t p_grid);
+	void _grid_changed(uint64_t p_grid);
 	String basename;
 	LayerType layer_type;
 	PopupMenu *layers = nullptr;
@@ -534,6 +535,31 @@ public:
 	virtual void update_property() override;
 	void setup(const EditorPropertyRangeHint &p_range_hint);
 	EditorPropertyRect2i(bool p_force_wide = false);
+};
+
+class EditorPropertyTimeSpan : public EditorProperty {
+	GDCLASS(EditorPropertyTimeSpan, EditorProperty);
+
+	static constexpr int PART_COUNT = 5;
+	EditorSpinSlider *spin[PART_COUNT];
+	bool has_text_field[PART_COUNT] = {}; // Asking the spin slider for its text field would create one.
+	TimeSpan shown;
+	bool own_change = false;
+	bool below_each_other = false;
+
+	void _show_value(const TimeSpan &p_value, bool p_update_text);
+	void _value_changed(double p_val, int p_part);
+	void _text_field_opened(int p_part);
+	void _update_text_field_color(int p_part);
+	void _update_colors(); // In dark themes, this row has its own colors.
+
+protected:
+	virtual void _set_read_only(bool p_read_only) override;
+	void _notification(int p_what);
+
+public:
+	virtual void update_property() override;
+	EditorPropertyTimeSpan();
 };
 
 class EditorPropertyPlane : public EditorProperty {

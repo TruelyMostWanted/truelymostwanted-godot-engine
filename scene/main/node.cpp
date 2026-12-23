@@ -45,6 +45,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, Engine);
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/rw_lock.h"
 #include "core/string/print_string.h"
 #include "scene/animation/tween.h"
 #include "scene/main/instance_placeholder.h"
@@ -357,6 +358,9 @@ void Node::_propagate_enter_tree() {
 	for (KeyValue<StringName, GroupData> &E : data.grouped) {
 		E.value.group = data.tree->add_to_group(E.key, this);
 	}
+	if (data.node_tags) {
+		data.tree->add_tagged_node(this);
+	}
 
 	notification(NOTIFICATION_ENTER_TREE);
 
@@ -445,11 +449,18 @@ void Node::_propagate_exit_tree() {
 		data.tree->remove_from_group(E.key, this);
 		E.value.group = nullptr;
 	}
+	if (data.tree && data.node_tags) {
+		data.tree->remove_tagged_node(this);
+	}
 
 	data.viewport = nullptr;
 
 	if (data.tree) {
 		data.tree->tree_changed();
+		// A receiver of the last signal may have set a tag, which puts the node back into the list.
+		if (data.node_tags) {
+			data.tree->remove_tagged_node(this);
+		}
 	}
 
 	data.ready_notified = false;
@@ -595,6 +606,9 @@ void Node::_propagate_groups_dirty() {
 		if (E.value.group) {
 			E.value.group->changed = true;
 		}
+	}
+	if (data.tree && data.node_tags) {
+		data.tree->tagged_nodes_changed = true;
 	}
 
 	for (KeyValue<StringName, Node *> &K : data.children) {
@@ -2630,6 +2644,135 @@ int Node::get_persistent_group_count() const {
 	return count;
 }
 
+static RWLock node_tag_names_lock;
+static StringName node_tag_names[Node::MAX_NODE_TAGS];
+
+// Returns the bit of the tag, or 0 if there is no such name. The lowest layer wins.
+static uint64_t _find_node_tag(const StringName &p_name) {
+	if (p_name.is_empty()) {
+		return 0;
+	}
+	RWLockRead lock(node_tag_names_lock);
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		if (node_tag_names[i] == p_name) {
+			return uint64_t(1) << i;
+		}
+	}
+	return 0;
+}
+
+static String _get_unknown_node_tag_message(const String &p_name) {
+	return vformat("Node tag \"%s\" does not exist. Add it in Project Settings > Layer Names > Node Tags.", p_name);
+}
+
+void Node::update_node_tag_names() {
+	StringName names[MAX_NODE_TAGS];
+	for (int i = 0; i < MAX_NODE_TAGS; i++) {
+		names[i] = GLOBAL_GET(vformat("layer_names/node_tags/layer_%d", i + 1));
+	}
+
+	{
+		RWLockWrite lock(node_tag_names_lock);
+		for (int i = 0; i < MAX_NODE_TAGS; i++) {
+			node_tag_names[i] = names[i];
+		}
+	}
+
+	for (int i = 1; i < MAX_NODE_TAGS; i++) {
+		for (int j = 0; j < i && !names[i].is_empty(); j++) {
+			if (names[j] == names[i]) {
+				WARN_PRINT(vformat("Node tag \"%s\" exists twice. Layer %d counts.", names[i], j + 1));
+				break;
+			}
+		}
+	}
+}
+
+void Node::clear_node_tag_names() {
+	RWLockWrite lock(node_tag_names_lock);
+	for (StringName &name : node_tag_names) {
+		name = StringName();
+	}
+}
+
+uint64_t Node::get_node_tag_mask(const PackedStringArray &p_names) {
+	uint64_t mask = 0;
+	for (const String &name : p_names) {
+		const uint64_t tag = _find_node_tag(name);
+		ERR_FAIL_COND_V_MSG(tag == 0, 0, _get_unknown_node_tag_message(name));
+		mask |= tag;
+	}
+	return mask;
+}
+
+PackedStringArray Node::get_node_tag_names(uint64_t p_mask) {
+	PackedStringArray names;
+	uint64_t nameless = 0;
+	{
+		RWLockRead lock(node_tag_names_lock);
+		for (int i = 0; i < MAX_NODE_TAGS; i++) {
+			const uint64_t tag = uint64_t(1) << i;
+			if (!(p_mask & tag)) {
+				continue;
+			}
+			if (node_tag_names[i].is_empty()) {
+				nameless |= tag;
+			} else {
+				names.push_back(node_tag_names[i]);
+			}
+		}
+	}
+
+	for (int i = 0; nameless; i++, nameless >>= 1) {
+		if (nameless & 1) {
+			WARN_PRINT(vformat("Node tag %d has no name.", i + 1));
+		}
+	}
+	return names;
+}
+
+void Node::set_node_tags(uint64_t p_tags) {
+	ERR_THREAD_GUARD
+	if (data.node_tags == p_tags) {
+		return;
+	}
+	if (data.tree) {
+		data.tree->change_node_tags(this, p_tags);
+	} else {
+		data.node_tags = p_tags;
+	}
+	_emit_editor_state_changed();
+}
+
+uint64_t Node::get_node_tags() const {
+	ERR_THREAD_GUARD_V(0);
+	return data.node_tags;
+}
+
+void Node::set_node_tag(const StringName &p_name, bool p_enabled) {
+	ERR_THREAD_GUARD
+	const uint64_t tag = _find_node_tag(p_name);
+	ERR_FAIL_COND_MSG(tag == 0, _get_unknown_node_tag_message(p_name));
+	set_node_tags(p_enabled ? (data.node_tags | tag) : (data.node_tags & ~tag));
+}
+
+bool Node::has_node_tag(const StringName &p_name) const {
+	ERR_THREAD_GUARD_V(false);
+	const uint64_t tag = _find_node_tag(p_name);
+	ERR_FAIL_COND_V_MSG(tag == 0, false, _get_unknown_node_tag_message(p_name));
+	return data.node_tags & tag;
+}
+
+bool Node::has_any_node_tag(uint64_t p_mask) const {
+	ERR_THREAD_GUARD_V(false);
+	return data.node_tags & p_mask;
+}
+
+bool Node::has_all_node_tags(uint64_t p_mask) const {
+	ERR_THREAD_GUARD_V(false);
+	return p_mask && (data.node_tags & p_mask) == p_mask;
+}
+
 void Node::print_tree_pretty() {
 	print_line(_get_tree_string_pretty("", true));
 }
@@ -3896,6 +4039,14 @@ void Node::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_to_group", "group", "persistent"), &Node::add_to_group, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("remove_from_group", "group"), &Node::remove_from_group);
 	ClassDB::bind_method(D_METHOD("is_in_group", "group"), &Node::is_in_group);
+	ClassDB::bind_method(D_METHOD("set_node_tags", "value"), &Node::set_node_tags);
+	ClassDB::bind_method(D_METHOD("get_node_tags"), &Node::get_node_tags);
+	ClassDB::bind_method(D_METHOD("set_node_tag", "name", "enabled"), &Node::set_node_tag);
+	ClassDB::bind_method(D_METHOD("has_node_tag", "name"), &Node::has_node_tag);
+	ClassDB::bind_method(D_METHOD("has_any_node_tag", "mask"), &Node::has_any_node_tag);
+	ClassDB::bind_method(D_METHOD("has_all_node_tags", "mask"), &Node::has_all_node_tags);
+	ClassDB::bind_static_method("Node", D_METHOD("get_node_tag_mask", "names"), &Node::get_node_tag_mask);
+	ClassDB::bind_static_method("Node", D_METHOD("get_node_tag_names", "mask"), &Node::get_node_tag_names);
 	ClassDB::bind_method(D_METHOD("move_child", "child_node", "to_index"), &Node::move_child);
 	ClassDB::bind_method(D_METHOD("get_groups"), &Node::_get_groups);
 	ClassDB::bind_method(D_METHOD("set_owner", "owner"), &Node::set_owner);
@@ -4150,6 +4301,9 @@ void Node::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "scene_file_path", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_scene_file_path", "get_scene_file_path");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "owner", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "set_owner", "get_owner");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "multiplayer", PROPERTY_HINT_RESOURCE_TYPE, MultiplayerAPI::get_class_static(), PROPERTY_USAGE_NONE), "", "get_multiplayer");
+
+	ADD_GROUP("Tags", ""); // No prefix, or the field would be called "Tags".
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "node_tags", PROPERTY_HINT_LAYERS_NODE_TAGS), "set_node_tags", "get_node_tags");
 
 	ADD_GROUP("Process", "process_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "process_mode", PROPERTY_HINT_ENUM, "Inherit,Pausable,When Paused,Always,Disabled"), "set_process_mode", "get_process_mode");

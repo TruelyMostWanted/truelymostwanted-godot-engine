@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_resource_format_pck)
 
 #include "core/io/file_access.h"
+#include "core/io/file_access_pack.h"
 #include "core/io/pck_package_server.h"
 #include "core/io/pck_packer.h"
 #include "core/io/resource_loader.h"
@@ -40,6 +41,13 @@ TEST_FORCE_LINK(test_resource_format_pck)
 #include "tests/test_utils.h"
 
 namespace TestResourceFormatPck {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 static const String KEY_A = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -236,6 +244,38 @@ TEST_CASE("[ResourceFormatPck] Missing sources are reported by build") {
 	Ref<PCKPackage> built = server->open(target_path);
 	REQUIRE(built.is_valid());
 	CHECK(_text(server->read_file(built, "res://a.txt")) == "Now here");
+}
+
+TEST_CASE("[ResourceFormatPck] A pack with a newer format is too new") {
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	REQUIRE(server);
+	const String pack_path = TestUtils::get_temp_path("resource_format_pck_newer.pck");
+	Dictionary files;
+	files["a.txt"] = "Alpha";
+	_write_pack(pack_path, files);
+
+	const auto get_error = [&](uint32_t p_version) {
+		{
+			Ref<FileAccess> f = FileAccess::open(pack_path, FileAccess::READ_WRITE);
+			REQUIRE(f.is_valid());
+			f->seek(4); // After the magic.
+			f->store_32(p_version);
+		}
+		Error err = OK;
+		ERR_PRINT_OFF;
+		ResourceLoader::load(pack_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE, &err);
+		ERR_PRINT_ON;
+		return err;
+	};
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK(get_error(PACK_FORMAT_VERSION + 1) == ERR_TOO_NEW);
+		CHECK(get_error(1) == ERR_FILE_UNRECOGNIZED); // Too old is not too new.
+	}
+	SpecificErrors specific_errors(false);
+	CHECK(get_error(PACK_FORMAT_VERSION + 1) == ERR_FILE_UNRECOGNIZED);
+	CHECK(get_error(1) == ERR_FILE_UNRECOGNIZED);
 }
 
 } // namespace TestResourceFormatPck

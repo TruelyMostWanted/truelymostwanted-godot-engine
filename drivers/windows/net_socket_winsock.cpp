@@ -285,10 +285,12 @@ Error NetSocketWinSock::bind(Address p_addr) {
 	size_t addr_size = _set_addr_storage(&addr, p_addr.ip(), p_addr.port(), _ip_type);
 
 	if (::bind(_sock, (struct sockaddr *)&addr, addr_size) != 0) {
+		// Read first: the calls below can change the error of the system.
+		const bool port_in_use = WSAGetLastError() == WSAEADDRINUSE;
 		NetError err = _get_socket_error();
 		print_verbose("Failed to bind socket. Error: " + itos(err) + ".");
 		close();
-		return ERR_UNAVAILABLE;
+		return port_in_use ? pick_specific_error(ERR_PORT_IN_USE, ERR_UNAVAILABLE) : ERR_UNAVAILABLE;
 	}
 
 	return OK;

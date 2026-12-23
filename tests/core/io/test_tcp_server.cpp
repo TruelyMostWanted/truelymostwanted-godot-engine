@@ -43,8 +43,17 @@ namespace TestTCPServer {
 
 const int PORT = 12345;
 const IPAddress LOCALHOST("127.0.0.1");
+// Reserved for documentation (RFC 5737), so no computer has it: bind() fails, but the port is free.
+const IPAddress FOREIGN_ADDRESS("192.0.2.1");
 const uint32_t SLEEP_DURATION = 1000;
 const uint64_t MAX_WAIT_USEC = 2000000;
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 void wait_for_condition(std::function<bool()> f_test) {
 	const uint64_t time = OS::get_singleton()->get_ticks_usec();
@@ -250,6 +259,36 @@ TEST_CASE("[TCPServer] Should disconnect client") {
 	CHECK_EQ(client->get_string(), String());
 	CHECK_EQ(client_from_server->get_string(), String());
 	ERR_PRINT_ON;
+}
+
+TEST_CASE("[TCPServer] A taken port has its own error") {
+	Ref<TCPServer> server = create_server(LOCALHOST, PORT);
+	Ref<TCPServer> second;
+	second.instantiate();
+
+	{
+		SpecificErrors specific_errors(true);
+		CHECK_EQ(second->listen(PORT, LOCALHOST), Error::ERR_PORT_IN_USE);
+		CHECK_FALSE(second->is_listening());
+	}
+	{
+		SpecificErrors specific_errors(false);
+		CHECK_EQ(second->listen(PORT, LOCALHOST), Error::ERR_ALREADY_IN_USE);
+		CHECK_FALSE(second->is_listening());
+	}
+
+	server->stop();
+	CHECK_EQ(second->listen(PORT, LOCALHOST), Error::OK);
+	second->stop();
+}
+
+TEST_CASE("[TCPServer] Another cause is not a taken port") {
+	SpecificErrors specific_errors(true);
+	Ref<TCPServer> server;
+	server.instantiate();
+
+	CHECK_EQ(server->listen(PORT, FOREIGN_ADDRESS), Error::ERR_ALREADY_IN_USE);
+	CHECK_FALSE(server->is_listening());
 }
 
 } // namespace TestTCPServer
