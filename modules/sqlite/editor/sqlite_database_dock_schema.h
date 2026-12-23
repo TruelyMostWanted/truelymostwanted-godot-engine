@@ -73,6 +73,13 @@ public:
 		bool list_locked = false; // The list cannot rebuild this statement and is read-only.
 	};
 
+	// A column a foreign key can point to.
+	struct ReferenceTarget {
+		String table;
+		String column;
+		bool primary = false; // Else UNIQUE.
+	};
+
 	// How many values a type change cannot convert, and some of them as text ("n/a" quoted).
 	struct ConversionReport {
 		int64_t total = 0;
@@ -111,6 +118,10 @@ public:
 	// The columns saving needs for objects of a class (a Script or a class name), with `id` as the primary key. Without
 	// `p_inherited` only the properties of the class itself, `r_left_out` names the others.
 	static Error get_class_columns(const Variant &p_class, bool p_inherited, Vector<ColumnSpec> &r_columns, PackedStringArray &r_left_out, String &r_message);
+	// The single primary keys and UNIQUE columns of the database (may be null), then those of the new table.
+	static Vector<ReferenceTarget> get_reference_targets(const Ref<SQLiteDatabase> &p_database, const TableSpec &p_table);
+	// An error when a foreign key has no target. OK with a message is a warning: a target is missing in the database (may be null).
+	static Error check_references(const Ref<SQLiteDatabase> &p_database, const TableSpec &p_table, String &r_message);
 	static Vector<ColumnSpec> get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table);
 	// A reason a table name or the columns cannot be created, empty when they can.
 	static String validate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns);

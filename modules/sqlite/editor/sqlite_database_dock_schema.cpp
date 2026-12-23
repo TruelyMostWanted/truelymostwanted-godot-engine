@@ -748,6 +748,85 @@ Error SQLiteDatabaseDockSchema::get_class_columns(const Variant &p_class, bool p
 	return OK;
 }
 
+// The single-column primary key and the UNIQUE columns of one table. A partial index, an index on an expression and one with
+// another collation than its column cannot be the target of a foreign key.
+static void _dock_schema_add_targets(const Ref<SQLiteDatabase> &p_database, const String &p_table, Vector<SQLiteDatabaseDockSchema::ReferenceTarget> &r_targets) {
+	HashSet<String> unique;
+	const TypedArray<Dictionary> indexes = p_database->query("SELECT min(ix.name) AS name, min(ix.coll) AS coll FROM pragma_index_list(?) AS il, pragma_index_xinfo(il.name) AS ix WHERE il.\"unique\" = 1 AND il.partial = 0 AND ix.key = 1 GROUP BY il.name HAVING count(*) = 1 AND min(ix.cid) >= 0;", varray(p_table));
+	for (int i = 0; i < indexes.size(); i++) {
+		const Dictionary index = indexes[i];
+		const String column = index["name"];
+		const char *collation = nullptr;
+		sqlite3_table_column_metadata(p_database->get_handle(), "main", p_table.utf8().get_data(), column.utf8().get_data(), nullptr, &collation, nullptr, nullptr, nullptr);
+		if (String(index["coll"]).nocasecmp_to(String::utf8(collation)) == 0) {
+			unique.insert(column);
+		}
+	}
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = SQLiteDatabaseDockSchema::get_columns(p_database, p_table);
+	int keys = 0;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
+		keys += column.is_primary() ? 1 : 0;
+	}
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
+		SQLiteDatabaseDockSchema::ReferenceTarget target;
+		target.table = p_table;
+		target.column = column.name;
+		target.primary = keys == 1 && column.is_primary();
+		if (target.primary || unique.has(column.name)) {
+			r_targets.push_back(target);
+		}
+	}
+}
+
+Vector<SQLiteDatabaseDockSchema::ReferenceTarget> SQLiteDatabaseDockSchema::get_reference_targets(const Ref<SQLiteDatabase> &p_database, const TableSpec &p_table) {
+	Vector<ReferenceTarget> targets;
+	if (p_database.is_valid() && p_database->is_open()) {
+		for (const String &table : p_database->get_table_names()) {
+			_dock_schema_add_targets(p_database, table, targets);
+		}
+	}
+	String ignored;
+	const Ref<SQLiteDatabase> own = _dock_schema_create_in_memory(build_create_sql(p_table), ignored);
+	if (own.is_valid()) {
+		_dock_schema_add_targets(own, p_table.name, targets);
+	}
+	return targets;
+}
+
+Error SQLiteDatabaseDockSchema::check_references(const Ref<SQLiteDatabase> &p_database, const TableSpec &p_table, String &r_message) {
+	r_message = String();
+	for (const ColumnSpec &column : p_table.columns) {
+		if (column.is_foreign() && column.references_table.is_empty()) {
+			r_message = vformat(TTR("Pick what %s references."), column.name);
+			return ERR_INVALID_DATA;
+		}
+	}
+	String ignored;
+	const Ref<SQLiteDatabase> own = _dock_schema_create_in_memory(build_create_sql(p_table), ignored);
+	if (own.is_null()) {
+		return OK; // SQLite says what is wrong when the statement is read or run.
+	}
+	// SQLite lists the foreign keys, also those of several columns.
+	PackedStringArray warnings;
+	const TypedArray<Dictionary> keys = own->query("SELECT \"table\" AS target, \"to\" AS cell FROM pragma_foreign_key_list(?) ORDER BY id DESC, seq;", varray(p_table.name));
+	for (int i = 0; i < keys.size(); i++) {
+		const Dictionary key = keys[i];
+		const String target = key["target"];
+		const bool self = target.nocasecmp_to(p_table.name) == 0;
+		String warning;
+		if (!self && (p_database.is_null() || !p_database->has_table(target))) {
+			warning = vformat(TTR("The database has no table %s yet. Create it before you add rows."), target);
+		} else if (key["cell"].get_type() != Variant::NIL && _dock_schema_find_column(self ? p_table.columns : get_columns(p_database, target), key["cell"]) < 0) {
+			warning = vformat(TTR("The table %s has no column %s yet. Add it before you add rows."), target, String(key["cell"]));
+		}
+		if (!warning.is_empty() && !warnings.has(warning)) {
+			warnings.push_back(warning);
+		}
+	}
+	r_message = String("\n").join(warnings);
+	return OK;
+}
+
 Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteDatabaseDockSchema::get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
 	Vector<ColumnSpec> specs;
 	ERR_FAIL_COND_V(p_database.is_null(), specs);
