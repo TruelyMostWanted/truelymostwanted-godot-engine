@@ -1831,6 +1831,26 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Only a click on the border of the area 
 }
 #endif // DEBUG_ENABLED
 
+TEST_CASE("[SceneTree][CollisionChunk2D] All chunks of a tree can be built again at once") {
+	Node2D *level = _add_level();
+	CollisionChunk2D *first = _add_chunk(level, Vector2(), Vector2(100, 100));
+	CollisionChunk2D *second = _add_chunk(level, Vector2(200, 0), Vector2(100, 100));
+	_flush();
+	for (int i = 0; i < 2; i++) {
+		_add_wall(level, Vector2(i * 20, 0));
+		_add_wall(level, Vector2(200 + i * 20, 0));
+	}
+	_flush();
+	CHECK(first->get_merged_bodies().is_empty());
+
+	CollisionChunk2D::bake_all(SceneTree::get_singleton());
+	_flush();
+	CHECK(first->get_merged_bodies().size() == 2);
+	CHECK(second->get_merged_bodies().size() == 2);
+
+	memdelete(level);
+}
+
 } // namespace TestCollisionChunk2D
 
 #endif // PHYSICS_2D_DISABLED

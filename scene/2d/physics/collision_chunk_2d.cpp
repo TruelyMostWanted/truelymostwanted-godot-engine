@@ -1452,6 +1452,15 @@ void CollisionChunk2D::bake() {
 	}
 }
 
+void CollisionChunk2D::bake_all(SceneTree *p_tree) {
+	for (Node *node : p_tree->get_nodes_in_group(COLLISION_CHUNKS_GROUP)) {
+		CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
+		if (chunk) {
+			chunk->bake();
+		}
+	}
+}
+
 TypedArray<StaticBody2D> CollisionChunk2D::get_merged_bodies() const {
 	TypedArray<StaticBody2D> merged_bodies;
 	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
