@@ -33,7 +33,6 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "core/os/os.h"
 #include "scene/gui/label.h"
 #include "scene/main/timer.h"
 #include "scene/theme/theme_db.h"
@@ -534,26 +533,12 @@ Ref<Shortcut> BaseButton::get_shortcut() const {
 }
 
 void BaseButton::_shortcut_feedback_timeout() {
-	if (shortcut_feedback_end != 0) {
-		const uint64_t now = OS::get_singleton()->get_ticks_usec();
-		if (now < shortcut_feedback_end) {
-			shortcut_feedback_timer->start((shortcut_feedback_end - now) / 1000000.0);
-			return;
-		}
-		shortcut_feedback_end = 0;
-		shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
-	}
 	in_shortcut_feedback = false;
 	queue_redraw();
 }
 
 void BaseButton::_start_press_feedback() {
 	if (shortcut_feedback && is_inside_tree()) {
-		if (in_shortcut_feedback) {
-			// The timer runs. It gets the new end when it is over, a restart on each press of a quick roll costs more.
-			shortcut_feedback_end = OS::get_singleton()->get_ticks_usec() + uint64_t(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time") * 1000000.0);
-			return;
-		}
 		if (shortcut_feedback_timer == nullptr) {
 			shortcut_feedback_timer = memnew(Timer);
 			shortcut_feedback_timer->set_one_shot(true);
@@ -563,9 +548,6 @@ void BaseButton::_start_press_feedback() {
 			shortcut_feedback_timer->connect("timeout", callable_mp(this, &BaseButton::_shortcut_feedback_timeout));
 		}
 
-		if (!shortcut_feedback_timer->is_inside_tree()) {
-			return; // The button is just entering the tree. Without the timer it would stay lit.
-		}
 		in_shortcut_feedback = true;
 		shortcut_feedback_timer->start();
 	}

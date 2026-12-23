@@ -338,6 +338,15 @@ TEST_CASE("[SceneTree][Pad] Other buttons light up by their shortcut only, as be
 	CHECK(button->get_draw_mode() == BaseButton::DRAW_NORMAL);
 	send_key(Key::K, true);
 	CHECK(button->get_draw_mode() == BaseButton::DRAW_HOVER_PRESSED);
+
+	// Pressed again, its timer starts again and ends the light. Only a pad keeps the end itself.
+	Timer *timer = get_light_timer(button);
+	REQUIRE(timer != nullptr);
+	timer->stop();
+	send_key(Key::K, true);
+	CHECK_FALSE(timer->is_stopped());
+	timer->emit_signal(SNAME("timeout"));
+	CHECK(button->get_draw_mode() == BaseButton::DRAW_NORMAL);
 	memdelete(button);
 }
 

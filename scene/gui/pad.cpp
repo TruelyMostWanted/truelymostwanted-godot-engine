@@ -31,8 +31,11 @@
 #include "pad.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "scene/main/timer.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_line.h"
 #include "scene/resources/style_box_texture.h"
@@ -67,6 +70,34 @@ void Pad::input(const Ref<InputEvent> &p_event) {
 void Pad::_press_begins() {
 	press_velocity = next_velocity;
 	next_velocity = 1.0f;
+}
+
+void Pad::_start_press_feedback() {
+	if (is_shortcut_feedback() && is_inside_tree() && in_shortcut_feedback) {
+		// The timer runs. It gets the new end when it is over, a restart on each press of a quick roll costs more.
+		light_end = OS::get_singleton()->get_ticks_usec() + uint64_t(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time") * 1000000.0);
+		return;
+	}
+	if (shortcut_feedback_timer && !shortcut_feedback_timer->is_inside_tree()) {
+		return; // The pad is just entering the tree. Without the timer it would stay lit.
+	}
+	Button::_start_press_feedback();
+	if (shortcut_feedback_timer && !shortcut_feedback_timer->is_inside_tree()) {
+		in_shortcut_feedback = false; // The timer could not be added: a child pressed the pad while both enter the tree.
+	}
+}
+
+void Pad::_shortcut_feedback_timeout() {
+	if (light_end != 0) {
+		const uint64_t now = OS::get_singleton()->get_ticks_usec();
+		if (now < light_end) {
+			shortcut_feedback_timer->start((light_end - now) / 1000000.0);
+			return;
+		}
+		light_end = 0;
+		shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
+	}
+	Button::_shortcut_feedback_timeout();
 }
 
 void Pad::press() {

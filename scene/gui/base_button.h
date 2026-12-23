@@ -82,12 +82,10 @@ private:
 	void _pressed();
 	void _toggled(bool p_pressed, bool p_repeated = false);
 
-	Timer *shortcut_feedback_timer = nullptr;
-	uint64_t shortcut_feedback_end = 0; // In microseconds, only set if the button was pressed again while it is lit.
-	bool in_shortcut_feedback = false;
-	void _shortcut_feedback_timeout();
-
 protected:
+	Timer *shortcut_feedback_timer = nullptr;
+	bool in_shortcut_feedback = false;
+
 	virtual void pressed();
 	virtual void toggled(bool p_pressed);
 	static void _bind_methods();
@@ -97,7 +95,8 @@ protected:
 
 	// Fork: runs before `_toggled()` and `_pressed()` of every press, not for `set_pressed()` (#929).
 	virtual void _press_begins() {}
-	void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	virtual void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	virtual void _shortcut_feedback_timeout();
 	// Fork: the shortcut that presses the button, also shown in the tooltip and told to the screen reader (#929).
 	virtual Ref<Shortcut> _get_used_shortcut() const { return shortcut; }
 	// Fork: true inside of `toggled()` if a lit button of a group was pressed again and stays lit (#929).

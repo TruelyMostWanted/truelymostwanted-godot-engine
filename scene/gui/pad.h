@@ -74,6 +74,8 @@ private:
 	mutable Ref<StyleBox> tinted_panels[DRAW_HOVER_PRESSED];
 	mutable Color tinted_color;
 
+	uint64_t light_end = 0; // In microseconds, only set if the pad was pressed again while it is lit.
+
 	PackedStringArray config_fields; // The properties that `pad_config` sets, gray in the inspector.
 
 	PackedStringArray _get_config_fields() const;
@@ -87,6 +89,8 @@ protected:
 	void _validate_property(PropertyInfo &p_property) const;
 	virtual void input(const Ref<InputEvent> &p_event) override;
 	virtual void _press_begins() override;
+	virtual void _start_press_feedback() override;
+	virtual void _shortcut_feedback_timeout() override;
 	virtual bool _takes_shortcut_if_disabled() const override { return false; } // Another page of pads can have the same key.
 	virtual String _get_translated_text(const String &p_text) const override;
 	virtual Ref<Texture2D> _get_used_icon() const override;
