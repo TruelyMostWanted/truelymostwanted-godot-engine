@@ -140,6 +140,7 @@ private:
 	List<PropertyData> clipboard;
 	EditorUndoRedoManager *undo_redo_manager;
 	Vector<Callable> undo_redo_callbacks;
+	Vector<Callable> property_undo_callbacks; // truely-godot-engine (#786).
 	HashMap<StringName, Callable> move_element_functions;
 
 	Vector<EditedScene> edited_scene;
@@ -184,6 +185,10 @@ public:
 	void add_undo_redo_inspector_hook_callback(Callable p_callable); // Callbacks should have this signature: void (Object* undo_redo, Object *modified_object, String property, Variant new_value)
 	void remove_undo_redo_inspector_hook_callback(Callable p_callable);
 	const Vector<Callable> get_undo_redo_inspector_hook_callback();
+
+	// truely-godot-engine: for properties that change more than their own value. Called where the editor sets a property without the inspector: a file dropped on a node in the scene tree, "Paste Properties" (#786).
+	void add_property_undo_callback(const Callable &p_callable); // Same signature as add_undo_redo_inspector_hook_callback().
+	void call_property_undo_callbacks(Object *p_object, const String &p_property, const Variant &p_new_value); // Within an action, after its undo property.
 
 	void add_move_array_element_function(const StringName &p_class, Callable p_callable); // Function should have this signature: void (Object* undo_redo, Object *modified_object, String array_prefix, int element_index, int new_position)
 	void remove_move_array_element_function(const StringName &p_class);

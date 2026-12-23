@@ -30,6 +30,7 @@
 
 #include "tile_map_path_graph.h"
 
+#include "tile_map_cells.h"
 #include "tile_map_layer.h"
 
 #include "core/config/project_settings.h"
@@ -254,6 +255,15 @@ bool TileMapPathGraph::is_following_layer() const {
 	return options.is_valid() && options->is_auto_update() && (astar_grid.is_valid() || astar.is_valid());
 }
 
+Dictionary TileMapPathGraph::get_painted_neighbors(const TileMapLayer *p_layer) {
+	const Ref<TileMapCells> cells = p_layer->get_shared_cells();
+	if (cells.is_valid()) {
+		return cells->get_path_graph_neighbors();
+	}
+	const Variant meta = p_layer->get_meta(PAINTED_NEIGHBORS_META, Dictionary());
+	return meta.get_type() == Variant::DICTIONARY ? Dictionary(meta) : Dictionary();
+}
+
 void TileMapPathGraph::notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells) {
 	if (p_cells.is_empty() || !is_following_layer()) {
 		return;
@@ -442,8 +452,7 @@ Error TileMapPathGraph::update_all() {
 		}
 	}
 
-	const Variant painted_meta = layer->get_meta(PAINTED_NEIGHBORS_META, Dictionary());
-	const Dictionary painted = painted_meta.get_type() == Variant::DICTIONARY ? Dictionary(painted_meta) : Dictionary();
+	const Dictionary painted = get_painted_neighbors(layer);
 	for (int y = region.position.y; y < end.y; y++) {
 		for (int x = region.position.x; x < end.x; x++) {
 			const Vector2i cell(x, y);
@@ -468,8 +477,7 @@ void TileMapPathGraph::update_cells(const TypedArray<Vector2i> &p_cells) {
 		return;
 	}
 
-	const Variant painted_meta = layer->get_meta(PAINTED_NEIGHBORS_META, Dictionary());
-	const Dictionary painted = painted_meta.get_type() == Variant::DICTIONARY ? Dictionary(painted_meta) : Dictionary();
+	const Dictionary painted = get_painted_neighbors(layer);
 	for (int i = 0; i < p_cells.size(); i++) {
 		const Vector2i cell = p_cells[i];
 		if (!region.has_point(cell)) {
