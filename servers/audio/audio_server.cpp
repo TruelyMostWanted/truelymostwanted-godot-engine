@@ -1101,8 +1101,12 @@ void AudioServer::set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode) {
 
 	MARK_EDITED
 
-	// No `bus_layout_changed`: it would reset the values of AudioBusSettings and rebuild the audio panel.
+	if (buses[p_bus]->output.output_mode == p_mode) {
+		return;
+	}
 	buses[p_bus]->output.output_mode = p_mode;
+	// No `bus_layout_changed`: it would reset the values of AudioBusSettings and rebuild the audio panel.
+	emit_signal(SNAME("bus_output_mode_changed"), p_bus, p_mode);
 }
 
 AuSE::BusOutputMode AudioServer::get_bus_output_mode(int p_bus) const {
@@ -2398,6 +2402,7 @@ void AudioServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "playback_speed_scale"), "set_playback_speed_scale", "get_playback_speed_scale");
 
 	ADD_SIGNAL(MethodInfo("bus_layout_changed"));
+	ADD_SIGNAL(MethodInfo("bus_output_mode_changed", PropertyInfo(Variant::INT, "bus_index"), PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "AudioServer.BusOutputMode")));
 	ADD_SIGNAL(MethodInfo("bus_renamed", PropertyInfo(Variant::INT, "bus_index"), PropertyInfo(Variant::STRING_NAME, "old_name"), PropertyInfo(Variant::STRING_NAME, "new_name")));
 
 	BIND_ENUM_CONSTANT(AuSE::SPEAKER_MODE_STEREO);

@@ -323,7 +323,7 @@
 			<param index="1" name="mode" type="int" enum="AudioServer.BusOutputMode" />
 			<description>
 				Sets how the bus at index [param bus_idx] is heard: directly, through speakers, or both. The change is spread over one mix step, so it makes no click. The [code]Master[/code] bus is allowed too. If there is no bus with this index, or [param mode] is unknown, an error is printed and nothing changes.
-				The mode is saved in the [AudioBusLayout], but only if it is not [constant BUS_OUTPUT_MODE_AUTO]. [signal bus_layout_changed] is not emitted.
+				The mode is saved in the [AudioBusLayout], but only if it is not [constant BUS_OUTPUT_MODE_AUTO]. A new mode emits [signal bus_output_mode_changed], but not [signal bus_layout_changed].
 				[b]Note:[/b] In the editor, the mode is saved, but every bus is heard directly.
 			</description>
 		</method>
@@ -411,6 +411,13 @@
 		<signal name="bus_layout_changed">
 			<description>
 				Emitted when an audio bus is added, deleted, or moved, and when the whole layout is replaced with [method set_bus_layout].
+			</description>
+		</signal>
+		<signal name="bus_output_mode_changed">
+			<param index="0" name="bus_index" type="int" />
+			<param index="1" name="mode" type="int" enum="AudioServer.BusOutputMode" />
+			<description>
+				Emitted when [method set_bus_output_mode] gives the audio bus at [param bus_index] another mode. [param mode] is the new one. It is not emitted if the bus already has this mode. When a whole layout is loaded, only [signal bus_layout_changed] is emitted.
 			</description>
 		</signal>
 		<signal name="bus_renamed">

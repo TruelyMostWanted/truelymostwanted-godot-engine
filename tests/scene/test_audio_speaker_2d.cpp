@@ -34,11 +34,13 @@ TEST_FORCE_LINK(test_audio_speaker_2d)
 
 #ifndef _2D_DISABLED
 
+#include "core/config/engine.h"
 #include "scene/2d/audio_listener_2d.h"
 #include "scene/2d/audio_speaker_2d.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/main/window.h"
 #include "tests/audio_speaker_mixer.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 
 namespace TestAudioSpeaker2D {
@@ -249,6 +251,36 @@ TEST_CASE("[SceneTree][Audio][AudioSpeaker2D] REQ-17, REQ-18: Message and warnin
 	scene.audio->set_bus_output_mode(0, AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
 	CHECK(scene.speaker->get_configuration_warnings().is_empty());
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SceneTree][Audio][AudioSpeaker2D] REQ-18: In the editor a new output mode updates the warning, without a look in every frame") {
+	SpeakerScene scene;
+	SceneTree *tree = SceneTree::get_singleton();
+	Window *root = tree->get_root();
+	root->remove_child(scene.speaker);
+	Engine::get_singleton()->set_editor_hint(true);
+	scene.speaker->set_bus("Master");
+	root->add_child(scene.speaker);
+	tree->set_edited_scene_root(scene.speaker);
+	CHECK_FALSE(scene.speaker->is_processing_internal());
+
+	Array expected;
+	expected.push_back(Array({ scene.speaker }));
+	SIGNAL_WATCH(tree, "node_configuration_warning_changed");
+	scene.audio->set_bus_output_mode(0, AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	SIGNAL_CHECK("node_configuration_warning_changed", expected);
+	CHECK(scene.speaker->get_configuration_warnings().is_empty());
+	scene.audio->set_bus_output_mode(scene.mixer.dj, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY); // Not the bus of the speaker.
+	SIGNAL_CHECK_FALSE("node_configuration_warning_changed");
+	scene.audio->set_bus_output_mode(0, AuSE::BUS_OUTPUT_MODE_AUTO);
+	SIGNAL_CHECK("node_configuration_warning_changed", expected);
+	CHECK(scene.speaker->get_configuration_warnings().size() == 1);
+
+	SIGNAL_UNWATCH(tree, "node_configuration_warning_changed");
+	tree->set_edited_scene_root(nullptr);
+	Engine::get_singleton()->set_editor_hint(false);
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][Audio][AudioSpeaker2D] REQ-19: A wrong number gives an error and changes nothing") {
 	AudioSpeaker2D *speaker = memnew(AudioSpeaker2D);

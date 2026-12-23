@@ -124,6 +124,28 @@ TEST_CASE("[Audio][AudioServer] REQ-8: The output mode is set per bus and saved 
 	CHECK(audio->get_bus_output_mode(mixer.dj) == AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
 }
 
+TEST_CASE("[Audio][AudioServer] REQ-8: A new output mode of a bus emits a signal") {
+	SpeakerMixer mixer;
+	AudioServer *audio = AudioServer::get_singleton();
+	SIGNAL_WATCH(audio, "bus_output_mode_changed");
+	audio->set_bus_output_mode(mixer.dj, AuSE::BUS_OUTPUT_MODE_AUTO); // It has this mode already.
+	SIGNAL_CHECK_FALSE("bus_output_mode_changed");
+	audio->set_bus_output_mode(mixer.dj, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
+	Array expected;
+	expected.push_back(Array({ mixer.dj, 2 }));
+	SIGNAL_CHECK("bus_output_mode_changed", expected);
+	audio->set_bus_output_mode(0, AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	expected.clear();
+	expected.push_back(Array({ 0, 1 }));
+	SIGNAL_CHECK("bus_output_mode_changed", expected);
+
+	ERR_PRINT_OFF;
+	audio->set_bus_output_mode(2, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY); // There is no such bus.
+	ERR_PRINT_ON;
+	SIGNAL_CHECK_FALSE("bus_output_mode_changed");
+	SIGNAL_UNWATCH(audio, "bus_output_mode_changed");
+}
+
 TEST_CASE("[Audio][AudioServer] REQ-11: Without speakers only a bus with speakers only is silent") {
 	SpeakerMixer mixer;
 	AudioServer *audio = AudioServer::get_singleton();
@@ -947,24 +969,32 @@ TEST_CASE("[Audio][AudioServer] REQ-26: On the web a polyphonic sample on a bus 
 	WarningRecorder recorder;
 	ERR_PRINT_OFF;
 	driver.set_web(true);
-	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
+	LocalVector<AudioStreamPlaybackPolyphonic::ID> sounds;
+	sounds.push_back(playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE));
 	CHECK(recorder.warnings.is_empty()); // No speaker yet.
 
 	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
 	driver.set_web(false);
-	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
+	sounds.push_back(playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE));
 	CHECK(recorder.warnings.is_empty()); // Not on the web.
 
 	driver.set_web(true);
-	playback->play_stream(wav);
+	sounds.push_back(playback->play_stream(wav));
 	CHECK(recorder.warnings.is_empty()); // "Default" goes on as a stream.
 	CHECK(driver.started == 2);
-	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
-	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE, "DJ");
+	sounds.push_back(playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE));
+	sounds.push_back(playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE, "DJ"));
 	ERR_PRINT_ON;
 	CHECK(driver.started == 4); // They stay samples.
 	REQUIRE(recorder.warnings.size() == 1);
 	CHECK(recorder.warnings[0].contains("AudioStreamPolyphonic"));
+
+	// A sample and its playback hold each other until the sample stops. This driver never ends one by itself.
+	for (const AudioStreamPlaybackPolyphonic::ID sound : sounds) {
+		playback->stop_stream(sound);
+	}
+	mixer.mix_block();
+	CHECK(driver.stopped == 4);
 }
 
 #ifdef TOOLS_ENABLED

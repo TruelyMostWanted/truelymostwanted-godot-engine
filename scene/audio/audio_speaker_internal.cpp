@@ -84,37 +84,22 @@ void AudioSpeakerInternal::_buses_changed() {
 	node->update_configuration_warnings();
 }
 
-AuSE::BusOutputMode AudioSpeakerInternal::_get_output_mode() const {
-	const int index = AudioServer::get_singleton()->get_bus_index(bus);
-	return index >= 0 ? AudioServer::get_singleton()->get_bus_output_mode(index) : AuSE::BUS_OUTPUT_MODE_AUTO;
+void AudioSpeakerInternal::_bus_output_mode_changed(int p_bus, AuSE::BusOutputMode p_mode) {
+	// The warning for `Master` depends on it.
+	if (positioned && p_bus == AudioServer::get_singleton()->get_bus_index(bus)) {
+		node->update_configuration_warnings();
+	}
 }
 
 void AudioSpeakerInternal::notification(int p_what) {
 	switch (p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
 			_start();
-#ifdef TOOLS_ENABLED
-			if (positioned && Engine::get_singleton()->is_editor_hint()) {
-				last_output_mode = _get_output_mode();
-				node->set_process_internal(true);
-			}
-#endif // TOOLS_ENABLED
 		} break;
 
 		case Node::NOTIFICATION_EXIT_TREE: {
 			_stop();
 		} break;
-
-#ifdef TOOLS_ENABLED
-		case Node::NOTIFICATION_INTERNAL_PROCESS: {
-			// A new output mode has no signal, and the warning for `Master` depends on it.
-			const AuSE::BusOutputMode output_mode = _get_output_mode();
-			if (output_mode != last_output_mode) {
-				last_output_mode = output_mode;
-				node->update_configuration_warnings();
-			}
-		} break;
-#endif // TOOLS_ENABLED
 
 		case Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			const uint64_t mix_count = AudioServer::get_singleton()->get_mix_count();
@@ -142,9 +127,10 @@ void AudioSpeakerInternal::update_volumes() {
 }
 
 void AudioSpeakerInternal::get_configuration_warnings(PackedStringArray &r_warnings) const {
-	if (AudioServer::get_singleton()->get_bus_index(bus) < 0) {
+	const int index = AudioServer::get_singleton()->get_bus_index(bus);
+	if (index < 0) {
 		r_warnings.push_back(vformat(RTR("The bus \"%s\" does not exist. This speaker is silent."), bus));
-	} else if (positioned && bus == SceneStringName(Master) && _get_output_mode() == AuSE::BUS_OUTPUT_MODE_AUTO) {
+	} else if (positioned && bus == SceneStringName(Master) && AudioServer::get_singleton()->get_bus_output_mode(index) == AuSE::BUS_OUTPUT_MODE_AUTO) {
 		r_warnings.push_back(RTR("This speaker plays the bus \"Master\", so all sounds of the game come from this place. Choose another bus, or set an output mode for \"Master\" in the Audio panel."));
 	}
 }
@@ -457,4 +443,5 @@ AudioSpeakerInternal::AudioSpeakerInternal(Node *p_node, VolumesCallback p_volum
 
 	AudioServer::get_singleton()->connect("bus_layout_changed", callable_mp(this, &AudioSpeakerInternal::_buses_changed));
 	AudioServer::get_singleton()->connect("bus_renamed", callable_mp(this, &AudioSpeakerInternal::_buses_changed).unbind(3));
+	AudioServer::get_singleton()->connect("bus_output_mode_changed", callable_mp(this, &AudioSpeakerInternal::_bus_output_mode_changed));
 }
