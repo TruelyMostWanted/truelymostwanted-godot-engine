@@ -114,6 +114,7 @@ protected:
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 
 public:
+	static String get_not_paintable_reason(const Ref<DrawableTexture2D> &p_texture); // For the user. Empty when the texture can be painted.
 	void edit(const Ref<DrawableTexture2D> &p_texture);
 	NewPictureDialog *get_new_picture_dialog() const { return new_picture_dialog; }
 
