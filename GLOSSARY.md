@@ -626,6 +626,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### W
 
+**WebM encoder** (`webm_encoder`, `WEBM_ENCODER_ENABLED`, #958): build option, on by default, that adds the VP8 encoder of libvpx and the WebM file writer `mkvmuxer`; C++ code checks the define. Files: `modules/webm/config.py`, `modules/webm/libvpx/SCsub`, `thirdparty/libvpx/vpx_config.h`. Tests: `modules/webm/tests/test_vp8_encoder.h`.
+  Details: Only the live mode of the encoder, plain C. `thirdparty/README.md` says how the function tables are made again.
+
 **Wiki**: public documentation of all features: a guide per feature and `Class-<Class>` per class, with a numbered table of contents (`python truely/wiki-toc.py <wiki-folder>`) and examples in GDScript, C# and C++ (GDExtension).
   Details: Mandatory for every issue.
 
