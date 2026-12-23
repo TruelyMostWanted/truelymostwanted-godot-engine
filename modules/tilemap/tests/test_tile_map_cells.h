@@ -56,6 +56,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/inspector/multi_node_edit.h"
+#include "servers/rendering/rendering_server.h"
 #endif
 
 namespace TestTileMapCells {
@@ -992,6 +993,7 @@ TEST_CASE("[TileMapCells][Editor] The preview of a pattern whose cells have no t
 	utils->queue_pattern_preview(tile_set, pattern, Callable());
 	for (int i = 0; i < 500 && pattern->get_reference_count() > 1; i++) {
 		OS::get_singleton()->delay_usec(10000);
+		RenderingServer::get_singleton()->sync(); // The thread waits for the main thread when it creates the viewport.
 	}
 	CHECK(pattern->get_reference_count() == 1);
 	memdelete(utils);
