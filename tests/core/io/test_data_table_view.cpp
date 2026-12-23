@@ -42,7 +42,11 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For csv, json.
+#include "modules/modules_enabled.gen.h" // For csv, json, parquet.
+
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/parquet_serializer.h"
+#endif
 
 namespace TestDataTableView {
 
@@ -507,6 +511,42 @@ TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save")
 	CHECK(reopened->get_row_count() == 120);
 	CHECK(int(reopened->get_table()->get_cell(33, reopened->get_table()->find_column("x"))) == 4242);
 }
+
+#ifdef MODULE_PARQUET_ENABLED
+TEST_CASE("[DataTableView] Pages, sorts and filters a Parquet file, read-only (REQ-19)") {
+	const String path = TestUtils::get_temp_path("view_rows.parquet");
+	const Ref<DataTable> source = make_table(700);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	CHECK(DataTableView::is_pageable(path));
+	for (const bool threaded : { false, true }) {
+		Ref<DataTableView> view = open_view(path, threaded, 100);
+		CHECK(view->is_read_only());
+		CHECK(view->get_row_count() == 700);
+		CHECK(view->get_table()->get_column_types() == source->get_column_types());
+		view->set_page(3);
+		CHECK(view->get_table()->get_row(5) == source->get_row(305));
+		CHECK_FALSE(view->get_table()->has_cell(4, 2)); // Row 304 has no score.
+
+		CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
+		wait_ready(view, threaded);
+		Vector<int> sorted_ids;
+		for (const int32_t row : source->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)) {
+			sorted_ids.push_back(row);
+		}
+		CHECK(collect_ids(view) == sorted_ids);
+		CHECK(view->filter("mango", 1) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_row_count() == source->find_rows(1, "mango").size());
+
+		ERR_PRINT_OFF;
+		CHECK(view->set_cell(0, 0, 5) == ERR_UNAVAILABLE);
+		CHECK(view->save() == ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+		view->close();
+	}
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_PARQUET_ENABLED
 
 #if defined(MODULE_CSV_ENABLED) && defined(MODULE_JSON_ENABLED)
 TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is not") {

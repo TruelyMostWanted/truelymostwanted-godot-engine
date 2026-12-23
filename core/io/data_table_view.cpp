@@ -580,6 +580,7 @@ void DataTableViewScan::_finish_reading() {
 
 Error DataTableViewScan::_open_reader() {
 	reader.instantiate();
+	reader->set_warnings_enabled(false); // The view has printed them.
 	return reader->open(path, layout);
 }
 
@@ -718,7 +719,7 @@ int64_t DataTableView::estimate_table_bytes(const String &p_path) {
 
 bool DataTableView::is_pageable(const String &p_path) {
 	const String extension = p_path.get_extension().to_lower();
-	if (extension == "csv" || extension == "tsv" || extension == "json") {
+	if (extension == "csv" || extension == "tsv" || extension == "json" || extension == "parquet") {
 		return DataTable::get_row_cursor_opener(p_path) != nullptr;
 	}
 	if (DataTable::get_format_from_path(p_path) == DataTable::FORMAT_BINARY) {
@@ -779,6 +780,7 @@ float DataTableView::get_progress() const {
 
 Error DataTableView::_open_reader() {
 	reader.instantiate();
+	reader->set_warnings_enabled(state == STATE_CLOSED);
 	const Error err = reader->open(path, layout);
 	if (err != OK) {
 		reader.unref();
@@ -1507,6 +1509,7 @@ class DataTableViewSaveSource : public DataTableRowSource {
 		current_id = -1;
 		if (reader.is_null() || p_id < next_row) {
 			reader.instantiate();
+			reader->set_warnings_enabled(false);
 			if (reader->open(path, layout) != OK) {
 				reader.unref();
 				return;

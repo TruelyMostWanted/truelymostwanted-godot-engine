@@ -84,6 +84,8 @@ class ParquetReader : public RefCounted {
 	uint32_t _find_group(int64_t p_record) const;
 	Error _open_part(ParquetPageReader &r_pages, uint32_t p_column, uint32_t p_group, String &r_message) const;
 	Error _fill(Cursor &r_cursor, int64_t p_record, String &r_message);
+	// The page of every column for the next record. False at the end or after an error.
+	bool _load_record();
 
 	// Prints why these records of a column cannot be read, also the error that stopped the reader. `r_count` becomes the number of records that are there.
 	bool _check_range(const String &p_column, int64_t p_first, int64_t &r_count, uint32_t &r_column) const;
@@ -101,6 +103,13 @@ public:
 	static Ref<ParquetReader> open(const String &p_path, const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>());
 	// C++ only: the same reader over bytes.
 	static Ref<ParquetReader> open_bytes(const PackedByteArray &p_bytes, const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>());
+
+	// C++ only, for a table that is looked at (#2225): a column that cannot be read is left out, it does not stop reading.
+	void leave_out_unreadable_columns();
+	// Why a column of get_columns() cannot be read, as `column "tags" holds nested values.`; empty = it can be read.
+	String get_column_issue(int p_column) const;
+	// read_record() without a Dictionary: one value per column of get_columns(), null = missing or not read.
+	bool read_cells(LocalVector<Variant> &r_cells);
 
 	bool is_open() const { return opened; }
 	TypedArray<DataLayoutColumn> get_columns() const;

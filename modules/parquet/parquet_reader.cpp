@@ -220,30 +220,39 @@ Error ParquetReader::seek_record(int64_t p_index) {
 	return OK;
 }
 
-Variant ParquetReader::read_record() {
+bool ParquetReader::_load_record() {
 	if (!opened || error != OK) {
-		return Variant();
+		return false;
 	}
 	// Before the end is checked: a table without records must not lose a column without a word.
 	for (const Cursor &cursor : cursors) {
 		if (footer.columns[cursor.column].value_type == Variant::NIL) {
 			_fail_column(ERR_UNAVAILABLE, cursor.column, footer.unreadable[cursor.column], -1);
-			return Variant();
+			return false;
 		}
 	}
 	if (record_index >= footer.record_count) {
-		return Variant();
+		return false;
 	}
-	Dictionary record;
 	for (Cursor &cursor : cursors) {
 		if (record_index < cursor.first_record || record_index >= cursor.first_record + cursor.record_count) {
 			String reason;
 			const Error fill_error = _fill(cursor, record_index, reason);
 			if (fill_error != OK) {
 				_fail_column(fill_error, cursor.column, reason, record_index);
-				return Variant();
+				return false;
 			}
 		}
+	}
+	return true;
+}
+
+Variant ParquetReader::read_record() {
+	if (!_load_record()) {
+		return Variant();
+	}
+	Dictionary record;
+	for (const Cursor &cursor : cursors) {
 		const Variant value = cursor.values.get_value(uint32_t(record_index - cursor.first_record));
 		if (value.get_type() != Variant::NIL) {
 			record[String(footer.columns[cursor.column].name)] = value;
@@ -251,6 +260,32 @@ Variant ParquetReader::read_record() {
 	}
 	record_index++;
 	return record;
+}
+
+bool ParquetReader::read_cells(LocalVector<Variant> &r_cells) {
+	if (!_load_record()) {
+		return false;
+	}
+	r_cells.resize(footer.columns.size());
+	for (const Cursor &cursor : cursors) {
+		r_cells[cursor.column] = cursor.values.get_value(uint32_t(record_index - cursor.first_record));
+	}
+	record_index++;
+	return true;
+}
+
+void ParquetReader::leave_out_unreadable_columns() {
+	for (uint32_t i = cursors.size(); i > 0; i--) {
+		if (footer.columns[cursors[i - 1].column].value_type == Variant::NIL) {
+			cursors.remove_at(i - 1);
+		}
+	}
+}
+
+String ParquetReader::get_column_issue(int p_column) const {
+	ERR_FAIL_INDEX_V(p_column, int(footer.columns.size()), String());
+	const uint32_t column = uint32_t(p_column);
+	return footer.columns[column].value_type == Variant::NIL ? _get_column_reason(ERR_UNAVAILABLE, column, footer.unreadable[column]) : String();
 }
 
 Array ParquetReader::read_records(int64_t p_count) {

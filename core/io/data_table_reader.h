@@ -108,7 +108,7 @@ struct DataTableRowBatch {
 	int rows = 0;
 };
 
-// Reads a table file row by row. BINARY, CSV and SQLite stream from the file (memory bounded by a row and the read
+// Reads a table file row by row. BINARY, CSV, SQLite and Parquet stream from the file (memory bounded by a row and the read
 // buffer); the other formats are parsed once and iterated. Not a Resource.
 class DataTableReader : public RefCounted {
 	GDCLASS(DataTableReader, RefCounted);
@@ -121,6 +121,7 @@ class DataTableReader : public RefCounted {
 	// The conversion of the read cells (the codec flags, like DataTable::load()).
 	bool text_cells = false;
 	bool float_numbers = false;
+	bool warnings_enabled = true;
 	int64_t row_index = 0;
 	// The columns so far; a cursor may add columns while reading. Their names, as the keys of the row dictionaries, and
 	// the types the cells convert to (the layout, else what the file declares).
@@ -171,6 +172,8 @@ protected:
 
 public:
 	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
+	// C++ only: false when the same file was opened before, so open() does not print the same warning again.
+	void set_warnings_enabled(bool p_enabled) { warnings_enabled = p_enabled; }
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;

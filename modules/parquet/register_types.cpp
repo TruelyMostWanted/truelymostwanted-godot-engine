@@ -34,6 +34,7 @@
 #include "parquet_options.h"
 #include "parquet_reader.h"
 #include "parquet_request.h"
+#include "parquet_row_cursor.h"
 #include "parquet_serializer.h"
 #include "parquet_writer.h"
 
@@ -50,12 +51,14 @@ void initialize_parquet_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ParquetSerializer);
 	GDREGISTER_CLASS(ParquetWriter);
 	ParquetOptions::register_default_watch();
+	register_parquet_row_cursor();
 }
 
 void uninitialize_parquet_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	unregister_parquet_row_cursor();
 	ParquetRequest::finish_all();
 	ParquetOptions::unregister_default_watch();
 }
