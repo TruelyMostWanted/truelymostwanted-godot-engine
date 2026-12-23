@@ -42,6 +42,7 @@ class PlacedSprites : public Resource {
 
 public:
 	static constexpr uint16_t ANIMATION_OF_ENTRY = UINT16_MAX;
+	static constexpr uint16_t DATA_FORMAT = 1; // The first number in `sprite_data`.
 
 	enum Flag : uint8_t {
 		FLAG_FLIP_H = 1 << 0,
@@ -91,6 +92,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	void set_sprite_data(const PackedByteArray &p_value);
+	PackedByteArray get_sprite_data() const;
+
 	int add_sprite(const Vector2 &p_position, int p_entry, const StringName &p_animation = StringName(), double p_start_time = 0.0);
 	PackedInt32Array add_sprites(const PackedVector2Array &p_positions, int p_entry);
 	void remove_sprite(int p_sprite);
@@ -132,4 +136,6 @@ public:
 	const LocalVector<Sprite> &get_sprites() const { return sprites; }
 	const Sprite *find_sprite(int p_sprite) const;
 	StringName get_animation_name(uint16_t p_index) const;
+
+	PlacedSprites();
 };
