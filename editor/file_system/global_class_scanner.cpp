@@ -35,6 +35,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
 
 GlobalClassScanner::ScannedDirectory::~ScannedDirectory() {
 	for (ScannedDirectory *dir : subdirs) {
@@ -216,4 +217,49 @@ bool GlobalClassScanner::remove_missing_classes(const HashSet<String> &p_existin
 		}
 	}
 	return removed;
+}
+
+void GlobalClassScanner::update_classes_for_run(bool p_keep_csharp_classes) {
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+
+	struct CSharpClass {
+		StringName name;
+		StringName base;
+		String path;
+		bool is_abstract = false;
+		bool is_tool = false;
+	};
+	LocalVector<CSharpClass> csharp_classes;
+	const StringName csharp = "C#";
+	if (p_keep_csharp_classes) {
+		LocalVector<StringName> known_classes;
+		ScriptServer::get_global_class_list(known_classes);
+		for (const StringName &name : known_classes) {
+			const String path = ScriptServer::get_global_class_path(name);
+			if (ScriptServer::get_global_class_language(name) == csharp && FileAccess::exists(path)) {
+				csharp_classes.push_back({ name, ScriptServer::get_global_class_base(name), path, ScriptServer::is_global_class_abstract(name), ScriptServer::is_global_class_tool(name) });
+			}
+		}
+	}
+
+	// Start with an empty list: an old entry could look like cyclic inheritance next to a new one.
+	ScriptServer::global_classes_clear();
+
+	ScannedDirectory root;
+	root.full_path = "res://";
+	scan_directory(&root, DirAccess::create(DirAccess::ACCESS_RESOURCES), false);
+
+	HashSet<String> class_names;
+	LocalVector<FoundClass> found;
+	const int script_count = register_classes(&root, class_names, found);
+
+	for (const CSharpClass &known : csharp_classes) {
+		if (!ScriptServer::is_global_class(known.name)) {
+			ScriptServer::add_global_class(known.name, known.base, csharp, known.path, known.is_abstract, known.is_tool);
+		}
+	}
+
+	ScriptServer::publish_global_classes();
+
+	print_verbose(vformat("Global classes: %d in %d scripts, read in %d ms.", class_names.size(), script_count, OS::get_singleton()->get_ticks_msec() - start));
 }

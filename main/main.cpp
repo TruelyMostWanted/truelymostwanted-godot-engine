@@ -145,6 +145,7 @@
 #include "editor/export/pck_package_exporter.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/file_system/global_class_scanner.h"
 #include "editor/gui/progress_dialog.h"
 #include "editor/project_manager/project_manager.h"
 #include "editor/register_editor_types.h"
@@ -168,6 +169,7 @@
 
 #if defined(MODULE_MONO_ENABLED) && defined(TOOLS_ENABLED)
 #include "modules/mono/editor/bindings_generator.h"
+#include "modules/mono/mono_gd/gd_mono.h"
 #endif
 
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -4020,6 +4022,16 @@ Error Main::setup2(bool p_show_boot_logo) {
 	// when opening a project without a UID cache file or with an invalid cache.
 	if (editor) {
 		ResourceUID::scan_for_uid_on_startup = EditorFileSystem::scan_for_uid;
+	}
+
+	// Truely (#950): only the editor keeps the cache file of the global classes fresh. A project folder started without it
+	// reads the names itself, before the first script is loaded. Games started by the editor and packs have a complete list.
+	if (!editor && !project_manager && !cmdline_tool && editor_pid == 0 && !ProjectSettings::get_singleton()->is_using_datapack() && FileAccess::exists("res://project.godot")) {
+		bool is_csharp_built = false;
+#ifdef MODULE_MONO_ENABLED
+		is_csharp_built = GDMono::get_singleton() && !GDMono::get_singleton()->get_project_assembly_path().is_empty();
+#endif
+		GlobalClassScanner::update_classes_for_run(!is_csharp_built);
 	}
 
 #endif
