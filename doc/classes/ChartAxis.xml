@@ -39,7 +39,7 @@
 			If [code]true[/code], the upper end follows the data, and the inspector hides [member max_value]. No input is invalid.
 		</member>
 		<member name="auto_min" type="bool" setter="set_auto_min" getter="is_auto_min" default="true">
-			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [code]BarChart[/code], a filled [LineChart] and a [code]RadarChart[/code], 0 is always part of an automatic range. No input is invalid.
+			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [BarChart], a filled [LineChart] and a [code]RadarChart[/code], 0 is always part of an automatic range. No input is invalid.
 		</member>
 		<member name="grid_visible" type="bool" setter="set_grid_visible" getter="is_grid_visible" default="true">
 			Shows the grid lines of this axis. No input is invalid.
@@ -63,7 +63,7 @@
 			Text after every number, such as [code]" G"[/code]. Write the space yourself. No input is invalid.
 		</member>
 		<member name="tick_step" type="float" setter="set_tick_step" getter="get_tick_step" default="0.0">
-			Distance between two labels, such as [code]30[/code] for half minutes. [code]0[/code] finds a round step, or takes the places of the bars in a [code]BarChart[/code]. If the labels do not fit, only every second, fifth or tenth one is shown. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
+			Distance between two labels, such as [code]30[/code] for half minutes. [code]0[/code] finds a round step, or takes the places of the bars in a [BarChart]. If the labels do not fit, only every second, fifth or tenth one is shown. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
 		</member>
 		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
 			Name of the axis, such as [code]Money[/code]. Empty shows none and needs no room. A [code]RadarChart[/code] does not show it. No input is invalid.

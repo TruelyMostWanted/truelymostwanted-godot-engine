@@ -61,6 +61,7 @@
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
 #include "scene/gui/axis_chart.h"
+#include "scene/gui/bar_chart.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
@@ -771,6 +772,7 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
 	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
 	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
+	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
 	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).

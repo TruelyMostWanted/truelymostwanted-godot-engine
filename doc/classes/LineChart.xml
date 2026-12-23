@@ -48,7 +48,7 @@
 	</tutorials>
 	<members>
 		<member name="filled" type="bool" setter="set_filled" getter="is_filled" default="false">
-			If [code]true[/code], the area between each line and 0 is filled, also below 0. From a [member AxisChart.coordinate_anchor] at the top, it goes up to 0. An automatic range then always has 0 in it. With a fixed range without 0, the area goes to the edge. Areas are not added up: for a sum, use a stacked [code]BarChart[/code]. No input is invalid.
+			If [code]true[/code], the area between each line and 0 is filled, also below 0. From a [member AxisChart.coordinate_anchor] at the top, it goes up to 0. An automatic range then always has 0 in it. With a fixed range without 0, the area goes to the edge. Areas are not added up: for a sum, use a stacked [BarChart]. No input is invalid.
 		</member>
 	</members>
 	<theme_items>

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Make one [ChartSeries] for each line, row of bars, group of points, slice or shape, and add it to a chart. Every chart that shows it follows each change. The same series can be a line in one chart and bars in another.
-		- [LineChart], [code]BarChart[/code], [code]ScatterChart[/code]: each one is a point or a bar at its x
+		- [LineChart], [BarChart], [code]ScatterChart[/code]: each one is a point or a bar at its x
 		- [code]PieChart[/code]: their sum is the size of the one slice
 		- [code]RadarChart[/code]: the first one is on the first axis, the second one on the second
 		[b]Points:[/b] [member values] is enough for data with even steps. The points are then at 0, 1, 2 and so on. For uneven steps, [member x_values] says where each one is.
