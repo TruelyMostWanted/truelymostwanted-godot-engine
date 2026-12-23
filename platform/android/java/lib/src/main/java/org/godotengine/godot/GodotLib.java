@@ -344,4 +344,9 @@ public class GodotLib {
 	static native boolean hasFeature(String feature);
 
 	static native void onPictureInPictureModeChanged(boolean isInPictureInPictureMode);
+
+	/**
+	 * Tells the ApplicationServer whether the game is in picture-in-picture. Call on the render thread.
+	 */
+	static native void setPictureInPicture(boolean enabled);
 }

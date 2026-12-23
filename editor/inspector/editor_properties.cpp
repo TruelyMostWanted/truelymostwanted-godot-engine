@@ -2227,10 +2227,28 @@ EditorPropertyRect2i::EditorPropertyRect2i(bool p_force_wide) {
 
 ///////////////////// TIME SPAN /////////////////////////
 
+// In one row, all fields are equally wide as long as each number has enough room. The desired size gives the wider numbers more.
+class EditorPropertyTimeSpanField : public EditorSpinSlider {
+	int needed_width = 0;
+
+public:
+	void set_needed_width(int p_width) {
+		if (needed_width != p_width) {
+			needed_width = p_width;
+			update_desired_size();
+		}
+	}
+
+	virtual Size2 get_desired_size() const override {
+		return get_minimum_size().max(Size2(needed_width, 0));
+	}
+};
+
 void EditorPropertyTimeSpan::_set_read_only(bool p_read_only) {
 	for (EditorSpinSlider *part : spin) {
 		part->set_read_only(p_read_only);
 	}
+	_update_arrangement();
 }
 
 void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_text) {
@@ -2259,6 +2277,14 @@ void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_
 				text_field->select_all();
 			}
 		}
+	}
+
+	const int new_day_digits = itos(Math::abs(p_value.get_days())).length();
+	const bool new_negative = p_value < TimeSpan();
+	if (new_day_digits != day_digits || new_negative != negative) {
+		day_digits = new_day_digits;
+		negative = new_negative;
+		_update_arrangement();
 	}
 }
 
@@ -2300,6 +2326,99 @@ void EditorPropertyTimeSpan::_update_text_field_color(int p_part) {
 		text_field->add_theme_color_override(SceneStringName(font_color), spin[p_part]->get_theme_color(SceneStringName(font_color)));
 	} else {
 		text_field->remove_theme_color_override(SceneStringName(font_color));
+	}
+}
+
+void EditorPropertyTimeSpan::_update_text_field_margins() {
+	// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
+	for (EditorSpinSlider *part : spin) {
+		const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+		const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
+		part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
+	}
+}
+
+void EditorPropertyTimeSpan::_update_digit_width() {
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	digit_width = 0;
+	for (int i = 0; i < 10; i++) {
+		const String digit = TranslationServer::get_singleton()->format_number(itos(i), _get_locale());
+		digit_width = MAX(digit_width, font->get_string_size(digit, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
+	}
+}
+
+// The width with which the spin slider shows its number whole and beside the arrows. It counts all digits a number can
+// have, only the days count as they are. So a running time does not change the arrangement.
+int EditorPropertyTimeSpan::_get_needed_width(int p_part, bool p_below_each_other) const {
+	const EditorSpinSlider *part = spin[p_part];
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	const Ref<StyleBox> field = get_theme_stylebox(part->is_read_only() ? SNAME("read_only") : CoreStringName(normal), SNAME("LineEdit"));
+
+	const int digits = p_part == 0 ? day_digits : (p_part == PART_COUNT - 1 ? 6 : 2);
+	float number_width = digits * digit_width;
+	if (p_part == PART_COUNT - 1) {
+		const String point = TranslationServer::get_singleton()->format_number(".", _get_locale());
+		number_width += font->get_string_size(point, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+	}
+	// The spin slider ends each number with a thin space.
+	number_width += font->get_string_size(negative ? U"-\u2009" : U"\u2009", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+
+	const int inset = part->get_label_box_inset();
+	float label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+	if (p_below_each_other) {
+		label_width = MAX(label_width, 36 * EDSCALE + inset - field->get_offset().x * 2);
+	}
+
+	// The same distances as in EditorSpinSlider::_draw_spin_slider().
+	float width = field->get_minimum_size().width + label_width + inset / 2 + 4 * EDSCALE + field->get_offset().x + number_width;
+	if (part->get_control_state() != EditorSpinSlider::CONTROL_STATE_HIDE) {
+		width += get_theme_icon(SNAME("updown"), SNAME("EditorSpinSlider"))->get_width() + 2 * EDSCALE;
+	}
+	return Math::ceil(width) + 1; // The spin slider rounds the start of the number.
+}
+
+void EditorPropertyTimeSpan::_set_below_each_other(bool p_below_each_other) {
+	below_each_other = p_below_each_other;
+	if (below_each_other) {
+		fields->add_theme_constant_override("separation", 0);
+	} else {
+		fields->remove_theme_constant_override("separation");
+	}
+	fields->set_vertical(below_each_other);
+	set_bottom_editor(below_each_other ? nullptr : fields);
+	set_label_reference(below_each_other ? spin[0] : nullptr); // Show text and buttons around this.
+	update_minimum_size();
+	queue_sort();
+}
+
+// The width of this row does not depend on the arrangement, except for a scroll bar that makes the taller one narrower.
+// So the arrangement cannot switch back and forth.
+void EditorPropertyTimeSpan::_update_arrangement() {
+	if (!is_inside_tree() || get_size().width <= 0) {
+		return; // Without a layout, there is no width to decide with.
+	}
+
+	int row_width = get_theme_constant(SNAME("separation"), SNAME("BoxContainer")) * (PART_COUNT - 1);
+	for (int i = 0; i < PART_COUNT; i++) {
+		const int needed_width = _get_needed_width(i, false);
+		static_cast<EditorPropertyTimeSpanField *>(spin[i])->set_needed_width(needed_width);
+		row_width += needed_width;
+	}
+
+	const bool new_below_each_other = always_below_each_other || get_size().width < row_width;
+	if (new_below_each_other != below_each_other) {
+		_set_below_each_other(new_below_each_other);
+		_update_colors();
+		_update_text_field_margins();
+	}
+	for (int i = 0; i < PART_COUNT; i++) {
+		// Below each other, the name of the property gives way to the numbers. In one row, a minimum would keep the row from getting narrower.
+		spin[i]->set_custom_minimum_size(Size2(below_each_other ? _get_needed_width(i, true) : 0, 0));
 	}
 }
 
@@ -2361,19 +2480,22 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 					_update_text_field_color(i);
 				}
 			}
-			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
-			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
-			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
-			const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
-			for (EditorSpinSlider *part : spin) {
-				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
-				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
-				part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
-			}
+			_update_text_field_margins();
+			_update_digit_width();
+			_update_arrangement();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_update_digit_width();
+			_update_arrangement();
 		} break;
 
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
 			_update_colors();
+		} break;
+
+		case NOTIFICATION_RESIZED: {
+			_update_arrangement();
 		} break;
 
 		case NOTIFICATION_SORT_CHILDREN: {
@@ -2388,25 +2510,14 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 }
 
 EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
-	const bool horizontal = EDITOR_GET("interface/inspector/horizontal_vector_types_editing");
-	BoxContainer *bc;
-	if (horizontal) {
-		bc = memnew(HBoxContainer);
-	} else {
-		bc = memnew(VBoxContainer);
-		bc->add_theme_constant_override("separation", 0);
-	}
-	add_child(bc);
-	if (horizontal) {
-		set_bottom_editor(bc);
-	}
-
-	below_each_other = !horizontal;
+	always_below_each_other = !bool(EDITOR_GET("interface/inspector/horizontal_vector_types_editing"));
+	fields = memnew(BoxContainer);
+	add_child(fields);
 
 	static const char *labels[PART_COUNT] = { "d", "h", "m", "s", "ms" };
 	static const char *accessibility_names[PART_COUNT] = { TTRC("Days"), TTRC("Hours"), TTRC("Minutes"), TTRC("Seconds"), TTRC("Milliseconds") };
 	for (int i = 0; i < PART_COUNT; i++) {
-		spin[i] = memnew(EditorSpinSlider);
+		spin[i] = memnew(EditorPropertyTimeSpanField);
 		spin[i]->set_flat(true);
 		spin[i]->set_label(labels[i]);
 		spin[i]->set_accessibility_name(accessibility_names[i]);
@@ -2422,18 +2533,14 @@ EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
 		}
 		// While dragging, each step beyond 59 minutes would add one more hour.
 		spin[i]->set_deferred_drag_mode_enabled(true);
-		if (horizontal) {
-			spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
-		}
-		bc->add_child(spin[i]);
+		spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
+		fields->add_child(spin[i]);
 		add_focusable(spin[i]);
 		spin[i]->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyTimeSpan::_value_changed).bind(i));
 		spin[i]->connect("value_focus_entered", callable_mp(this, &EditorPropertyTimeSpan::_text_field_opened).bind(i));
 	}
 
-	if (!horizontal) {
-		set_label_reference(spin[0]); // Show text and buttons around this.
-	}
+	_set_below_each_other(always_below_each_other);
 }
 
 ///////////////////// PLANE /////////////////////////
