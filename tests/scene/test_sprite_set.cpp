@@ -148,6 +148,16 @@ TEST_CASE("[SceneTree][SpriteSet] Changes of an entry, its image and its animati
 
 	frames->add_frame("default", image);
 	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
+	frames->set_animation_speed("default", 12.0);
+	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
+	frames->set_animation_loop_mode("default", SpriteFrames::LOOP_NONE);
+	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
+	frames->add_animation("walk");
+	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
+	frames->rename_animation("walk", "run");
+	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
+	frames->remove_animation("run");
+	SIGNAL_CHECK(CoreStringName(changed), emissions(3));
 
 	// A removed number is let go, the other one still follows.
 	set->remove_entry(second_id);

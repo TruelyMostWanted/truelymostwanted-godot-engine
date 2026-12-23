@@ -23,7 +23,7 @@
 		soldier.OriginRatio = new Vector2(0.5f, 0.9f); // 10 % shadow below the feet.
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] [signal Resource.changed] is emitted when a value changes, also inside the image or the frames of the animations.
+		[b]Note:[/b] [signal Resource.changed] is emitted when a value changes, also inside the image or the animations.
 	</description>
 	<tutorials>
 		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
