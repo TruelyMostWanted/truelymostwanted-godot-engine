@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioBusMuteButton" inherits="Button" api_type="core" keywords="audio, bus, mute, sound, volume" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A button that mutes and unmutes one audio bus and shows if it is muted.
+	</brief_description>
+	<description>
+		[AudioBusMuteButton] mutes the audio bus [member bus_name] with a click, without script. Put it next to an [AudioBusHSlider], or alone into a corner of the game. Without any setting it mutes "Master", so all sound. The volume never changes: unmuted, the bus is as loud as before.
+		The button is pressed while the bus is muted, so [member BaseButton.button_pressed] is [code]true[/code]. It looks at the bus once per frame, also while the game is paused, and follows a slider, a second button, a script and a new bus layout.
+		[signal BaseButton.toggled] is emitted for a click and when a script sets [member BaseButton.button_pressed], which mutes the bus like a click while the button is in the scene tree. A change from outside emits nothing. To hear every saved change, use [signal AudioBusSettingsServer.bus_mute_changed]. [method BaseButton.set_pressed_no_signal] changes only the picture, and the next frame takes it back.
+		With [constant SettingsServer.APPLY_MODE_MANUAL] in [AudioBusSettingsServer], the button shows the new choice at once, and the sound changes with [method SettingsServer.apply]. After [method SettingsServer.revert], the button shows the old state.
+		If the bus does not exist, or was renamed, the node shows a configuration warning. In the game, a click then gives an error and mutes nothing, and the button goes back to sound on. [signal BaseButton.toggled] is emitted all the same. If the bus comes back, the button works again.
+		A screen reader reads the text, else the tooltip, else "Mute" and the name of the bus, and if the button is on. [member Control.accessibility_name] changes it. All of it goes through the translations of the game, the default name with the message [code]Mute %s[/code].
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			var mute = AudioBusMuteButton.new()
+			mute.bus_name = "Music"
+			mute.toggled.connect(_on_mute_toggled)
+			add_child(mute)
+
+		func _on_mute_toggled(muted):
+			print(muted) # true after the first click.
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var mute = new AudioBusMuteButton();
+			mute.BusName = "Music";
+			mute.Toggled += OnMuteToggled;
+			AddChild(mute);
+		}
+
+		private void OnMuteToggled(bool muted)
+		{
+			GD.Print(muted); // True after the first click.
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] The button sets [member Button.icon] by itself. To use own pictures, set the theme icons [theme_item muted] and [theme_item unmuted]. With [member Button.expand_icon], they grow with the button.
+		[b]Note:[/b] Leave [member BaseButton.toggle_mode] on. Off, it unmutes the bus once, and after that the button neither mutes nor shows the state. Leave [member BaseButton.button_group] empty, the other buttons of a group would unmute the bus.
+		[b]Note:[/b] In the editor ([method Engine.is_editor_hint]), the button changes no bus and always shows sound on. The pressed state is not in the Inspector and not in the scene file.
+	</description>
+	<tutorials>
+		<link title="Audio bus mute button">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Bus-Mute-Button</link>
+	</tutorials>
+	<members>
+		<member name="bus_name" type="StringName" setter="set_bus_name" getter="get_bus_name" default="&amp;&quot;Master&quot;">
+			The bus that the button mutes. The Inspector offers the buses of the project. A new name does not change the old bus, and the button shows the state of the new one. An empty name, or a bus that does not exist, gives a configuration warning, and a click gives an error and mutes nothing.
+		</member>
+		<member name="store" type="bool" setter="set_store" getter="is_store" default="true">
+			If [code]true[/code], the choice of the player goes through [AudioBusSettingsServer] and is back after a restart. If [code]false[/code], only [AudioServer] changes and nothing is saved. For a bus that is not a player bus, or with [member ProjectSettings.settings/audio_bus/store_mute] off, [code]true[/code] works like [code]false[/code].
+		</member>
+		<member name="toggle_mode" type="bool" setter="set_toggle_mode" getter="is_toggle_mode" overrides="BaseButton" default="true" />
+	</members>
+	<theme_items>
+		<theme_item name="muted" data_type="icon" type="Texture2D">
+			The picture while the bus is muted: a speaker with a cross.
+		</theme_item>
+		<theme_item name="unmuted" data_type="icon" type="Texture2D">
+			The picture while the bus is not muted: a speaker with waves.
+		</theme_item>
+	</theme_items>
+</class>

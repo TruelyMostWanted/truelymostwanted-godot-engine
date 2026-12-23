@@ -43,10 +43,9 @@ TEST_FORCE_LINK(test_audio_bus_slider)
 namespace TestAudioBusSlider {
 
 // "[SceneTree][Audio]" in the name: the test runner creates a SceneTree and an AudioServer with the dummy
-// driver (bus "Master") per test case. The settings server is not part of the test environment: created here.
+// driver (bus "Master") per test case. The settings server is the one of the test program, shared by all
+// tests: each test starts without the records of the one before.
 struct TestSetup {
-	AudioBusSettingsServer *server = nullptr;
-
 	TestSetup() {
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", false);
 		AudioServer *audio_server = AudioServer::get_singleton();
@@ -54,14 +53,12 @@ struct TestSetup {
 		audio_server->add_bus();
 		audio_server->set_bus_name(1, "Music");
 		audio_server->set_bus_volume_db(1, -6.0);
-		if (AudioBusSettingsServer::get_singleton() == nullptr) {
-			server = memnew(AudioBusSettingsServer);
-		}
+		AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
+		REQUIRE(server != nullptr);
+		server->clear_records(); // Reading keeps the records of buses that are gone.
+		server->read_from_engine();
 	}
 	~TestSetup() {
-		if (server != nullptr) {
-			memdelete(server);
-		}
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
 	}
 };
@@ -259,6 +256,29 @@ TEST_CASE("[SceneTree][Audio][AudioBusSlider] mute_on_zero and toggle_mute") {
 	CHECK(audio_server->is_bus_mute(1));
 	slider->toggle_mute();
 	CHECK_FALSE(audio_server->is_bus_mute(1));
+	free_from_tree(slider);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioBusSlider] toggle_mute works when the settings and the bus disagree") {
+	TestSetup setup;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
+	CHECK_FALSE(server->is_bus_mute("Music")); // Also reads the buses before the script changes one.
+	AudioBusHSlider *slider = memnew(AudioBusHSlider);
+	slider->set_bus_name("Music");
+	add_to_tree(slider);
+	audio_server->set_bus_mute(1, true); // A script, past the settings.
+	slider->toggle_mute();
+	CHECK_FALSE(audio_server->is_bus_mute(1));
+
+	const SettingsServer::ApplyMode old_mode = server->get_apply_mode();
+	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+	slider->toggle_mute();
+	CHECK(server->is_bus_mute("Music"));
+	CHECK_FALSE(audio_server->is_bus_mute(1)); // Waits for apply().
+	slider->toggle_mute();
+	CHECK_FALSE(server->is_bus_mute("Music")); // Takes the waiting choice back.
+	server->set_apply_mode(old_mode);
 	free_from_tree(slider);
 }
 

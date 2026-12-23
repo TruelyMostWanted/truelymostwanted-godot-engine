@@ -737,6 +737,12 @@ class Godot private constructor(val context: Context) {
 		}
 	}
 
+	internal fun setPictureInPicture(enabled: Boolean) {
+		runOnRenderThread {
+			GodotLib.setPictureInPicture(enabled)
+		}
+	}
+
 	fun onPause(host: GodotHost) {
 		Log.v(TAG, "OnPause: $host")
 		resumed = false

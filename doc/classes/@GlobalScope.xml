@@ -1573,6 +1573,9 @@
 		<member name="ApplicationParameterServer" type="ApplicationParameterServer" setter="" getter="">
 			The [ApplicationParameterServer] singleton.
 		</member>
+		<member name="ApplicationServer" type="ApplicationServer" setter="" getter="">
+			The [ApplicationServer] singleton.
+		</member>
 		<member name="AudioBusSettingsServer" type="AudioBusSettingsServer" setter="" getter="">
 			The [AudioBusSettingsServer] singleton.
 		</member>

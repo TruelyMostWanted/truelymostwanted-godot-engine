@@ -61,6 +61,16 @@ void DisplayServerMock::_send_window_event(DisplayServerEnums::WindowEvent p_eve
 	}
 }
 
+DisplayServerEnums::WindowID DisplayServerMock::create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i &p_rect, bool p_exclusive, DisplayServerEnums::WindowID p_transient_parent) {
+	window_mode = p_mode;
+	return DisplayServerHeadless::create_sub_window(p_mode, p_vsync_mode, p_flags, p_rect, p_exclusive, p_transient_parent);
+}
+
+void DisplayServerMock::window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window) {
+	window_mode = p_mode;
+	_send_window_event(DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
+}
+
 bool DisplayServerMock::has_feature(DisplayServerEnums::Feature p_feature) const {
 	switch (p_feature) {
 		case DisplayServerEnums::FEATURE_MOUSE:

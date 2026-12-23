@@ -134,6 +134,19 @@ Ref<AudioBusSetting> AudioBusSettingsServer::_get_layout_record(const String &p_
 	return bus >= 0 ? _make_record_from_engine(bus) : Ref<AudioBusSetting>();
 }
 
+Ref<AudioBusSetting> AudioBusSettingsServer::_make_first_record(const String &p_bus) {
+	const Ref<AudioBusSetting> record = _get_layout_record(p_bus);
+	if (record.is_valid()) {
+		const int index = _find_bus_record(start_buses, p_bus);
+		if (index >= 0) {
+			start_buses[index] = copy_value(record);
+		} else {
+			start_buses.push_back(copy_value(record));
+		}
+	}
+	return record;
+}
+
 Array AudioBusSettingsServer::_make_layout_records() const {
 	TypedArray<AudioBusSetting> records;
 	const AudioServer *audio_server = AudioServer::get_singleton();
@@ -310,6 +323,8 @@ void AudioBusSettingsServer::_on_loaded() {
 		default_settings->set(property, copy_value(layout));
 	}
 
+	start_buses = layout;
+
 	// One record per player bus of the layout, in layout order. A file from an older game version has no records for
 	// buses added since: they keep their layout values. Records of player buses the layout does not have follow.
 	const uint32_t stored = _get_stored_values();
@@ -459,7 +474,7 @@ void AudioBusSettingsServer::_set_bus_value(const StringName &p_bus, const Strin
 		return;
 	}
 	// A player bus of the layout without an record yet (a layout set by the game): the record starts from the layout values.
-	const Ref<AudioBusSetting> record = _get_layout_record(p_bus);
+	const Ref<AudioBusSetting> record = _make_first_record(p_bus);
 	ERR_FAIL_COND_MSG(record.is_null(), vformat("Audio bus settings: there is no bus \"%s\".", p_bus));
 	record->set(p_name, p_value);
 	add_record(record);
@@ -514,6 +529,38 @@ bool AudioBusSettingsServer::is_bus_mute(const StringName &p_bus) const {
 	return value.get_type() != Variant::NIL && bool(value);
 }
 
+bool AudioBusSettingsServer::is_bus_mute_waiting(const StringName &p_bus) const {
+	if (get_apply_mode() == APPLY_MODE_IMMEDIATE) {
+		return false;
+	}
+	// AudioBusMuteButton asks once per frame: the lists are shared, not copied, and the names are compared as String.
+	const Ref<AudioBusSettings> pending_settings = get_pending_settings();
+	const Ref<AudioBusSettings> applied_settings = get_applied_settings();
+	if (pending_settings.is_null() || applied_settings.is_null()) {
+		return false;
+	}
+	const String bus_name = p_bus;
+	const Array pending_buses = pending_settings->get_buses();
+	const int pending_index = _find_bus_record(pending_buses, bus_name);
+	if (pending_index < 0) {
+		return false;
+	}
+	const bool chosen = Ref<AudioBusSetting>(pending_buses[pending_index])->is_mute();
+	const Array applied_buses = applied_settings->get_buses();
+	const int applied_index = _find_bus_record(applied_buses, bus_name);
+	if (applied_index >= 0) {
+		return Ref<AudioBusSetting>(applied_buses[applied_index])->is_mute() != chosen;
+	}
+	// A bus added after the settings were read. AudioServer cannot answer: a script may have muted the bus since.
+	const int start_index = _find_bus_record(start_buses, bus_name);
+	if (start_index >= 0) {
+		return Ref<AudioBusSetting>(start_buses[start_index])->is_mute() != chosen;
+	}
+	const AudioServer *audio_server = AudioServer::get_singleton();
+	const int bus = audio_server != nullptr ? audio_server->get_bus_index(p_bus) : -1;
+	return bus >= 0 && audio_server->is_bus_mute(bus) != chosen;
+}
+
 void AudioBusSettingsServer::set_bus_solo(const StringName &p_bus, bool p_solo) {
 	if (!_check_settable(p_bus, store_solo, "solo")) {
 		return;
@@ -542,7 +589,7 @@ Error AudioBusSettingsServer::apply_preset(const Ref<AudioBusSettings> &p_preset
 		}
 		int index = _find_bus_record(list, preset_record->get_bus_name());
 		if (index < 0) {
-			const Ref<AudioBusSetting> layout_record = _get_layout_record(preset_record->get_bus_name());
+			const Ref<AudioBusSetting> layout_record = _make_first_record(preset_record->get_bus_name());
 			if (layout_record.is_null()) {
 				continue; // Neither stored nor in the layout.
 			}

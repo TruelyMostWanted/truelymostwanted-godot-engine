@@ -102,6 +102,9 @@ private:
 	bool restart_on_exit = false;
 	List<String> restart_commandline;
 
+	// Full path chosen with `--user-dir`, empty if the project settings decide.
+	String user_dir_override;
+
 	String _current_rendering_driver_name;
 	RenderingSource _current_rendering_driver_name_source = RENDERING_SOURCE_DEFAULT;
 	String _current_rendering_method;
@@ -338,6 +341,16 @@ public:
 
 	virtual String get_user_data_dir(const String &p_user_dir) const;
 	virtual String get_user_data_dir() const;
+	// The `user://` folder of the project settings, also when another one was chosen with `--user-dir`.
+	String get_default_user_data_dir() const;
+
+	// Searches `--user-dir` from this argument on, up to `--`. The last folder counts, an empty one means that it is missing.
+	static bool find_user_dir(const List<String>::Element *p_first, String &r_path);
+	// Builds the full path of a chosen `user://` folder, creates the folder and tests write access.
+	static Error check_user_dir(const String &p_path, const String &p_base_dir, String &r_full_path, String &r_error);
+	void set_user_dir_override(const String &p_full_path);
+	String get_user_dir_override() const;
+
 	virtual String get_resource_dir() const;
 
 	enum SystemDir {
