@@ -1,0 +1,143 @@
+/**************************************************************************/
+/*  clip_recorder_server.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/object.h"
+#include "core/os/condition_variable.h"
+#include "core/os/mutex.h"
+#include "core/os/thread.h"
+#include "scene/resources/clip_recording_options.h"
+#include "servers/movie_writer/clip_writer.h"
+
+class SceneTree;
+class Viewport;
+
+// Records the main window or one viewport as a clip, one at a time. The main thread asks for pictures, a thread of its
+// own writes them. The game never waits for the writer: if too many pictures wait, the next one is left out.
+class ClipRecorderServer : public Object {
+	GDCLASS(ClipRecorderServer, Object);
+
+public:
+	enum State : uint8_t {
+		STATE_IDLE,
+		STATE_RECORDING,
+		STATE_SAVING,
+		STATE_MAX,
+	};
+
+	static constexpr uint32_t MAX_WAITING_PICTURES = 4;
+
+private:
+	// The running clip, or the last one. All times are real time in microseconds, never the time of the game.
+	struct ClipRecording {
+		String path;
+		ObjectID viewport; // Null if the pictures come from `add_picture()`.
+		uint64_t start_usec = 0;
+		uint64_t length_usec = 0; // Set at the end.
+		uint64_t max_length_usec = 0;
+		uint64_t picture_interval_usec = 0;
+		uint64_t next_picture_usec = 0; // Since the start.
+		ClipPicture waiting_pictures[MAX_WAITING_PICTURES]; // A ring that starts at `first_waiting`.
+		uint32_t first_waiting = 0;
+		uint32_t waiting_count = 0;
+		Size2i size;
+		uint32_t id = 0; // A picture that arrives late does not get into the next clip.
+		uint32_t picture_count = 0; // With those left out.
+		uint32_t dropped_picture_count = 0;
+		Error error = OK;
+		State state = STATE_IDLE;
+		bool ending = false; // The writer thread writes what waits and closes the file.
+		bool canceled = false;
+		bool written = false; // The writer thread is done, `error` is final.
+	};
+
+	static ClipRecorderServer *singleton;
+
+	// The writer thread and the render thread see `clip` only under this lock. Only the main thread changes the state.
+	BinaryMutex mutex;
+	ConditionVariable writer_wakeup;
+	ClipRecording clip;
+	Thread writer_thread;
+	ClipWriter *writer = nullptr; // Belongs to the writer thread while that runs.
+
+	// A small view that draws the recorded one in clip size, so that only few pixels are read.
+	RID view;
+	RID view_canvas;
+	RID view_item;
+	RID view_shader;
+	RID view_material;
+	bool is_view_busy = false; // A picture is asked for, but not drawn yet.
+
+	uint64_t _get_running_usec() const;
+	void _set_state(State p_state);
+	void _watch_tree(SceneTree *p_tree);
+
+	void _create_view(Viewport *p_viewport);
+	void _free_view();
+	void _request_picture(uint64_t p_time_usec);
+	void _view_drawn(uint32_t p_clip_id, bool p_read);
+	static void _read_on_render_thread(RID p_texture, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);
+	static void _picture_read(const PackedByteArray &p_data, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);
+	void _add_picture(uint32_t p_clip_id, const ClipPicture &p_picture);
+
+	static void _writer_thread_func(void *p_server);
+	bool _write_next(Error &r_error);
+	void _write_clip();
+	void _finish_clip();
+
+protected:
+	static void _bind_methods();
+
+public:
+	static ClipRecorderServer *get_singleton();
+
+	Error start_recording(Viewport *p_viewport = nullptr, const Ref<ClipRecordingOptions> &p_options = Ref<ClipRecordingOptions>(), const String &p_path = String());
+	void stop_recording();
+	void cancel_recording();
+
+	State get_state() const;
+	bool is_recording() const;
+	double get_recording_length() const;
+	int get_dropped_frame_count() const;
+	bool is_format_supported(ClipRecordingOptions::Format p_format) const;
+	String make_recording_path(ClipRecordingOptions::Format p_format) const;
+
+	// Starts a clip with a writer, which it frees at the end. Without a viewport the pictures come from `add_picture()`.
+	Error start_clip(ClipWriter *p_writer, const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, Viewport *p_viewport = nullptr);
+	void add_picture(const ClipPicture &p_picture); // From any thread. Leaves the picture out if too many wait.
+	void process(); // Once per frame.
+	void finish(); // Saves the clip and waits for it, at the end of the game.
+
+	ClipRecorderServer();
+	~ClipRecorderServer();
+};
+
+VARIANT_ENUM_CAST(ClipRecorderServer::State);

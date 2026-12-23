@@ -60,6 +60,8 @@ public:
 	static String format_file_name(const String &p_pattern, const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project);
 	// `p_path`, or `p_path` with " (2)", " (3)", … before the extension when the file exists.
 	static String make_unique_path(const String &p_path);
+	// A free path in the folder of the screenshots, named by `p_pattern` with the current time. Also used for clips.
+	static String make_file_path(const String &p_pattern, const String &p_extension);
 
 	ScreenshotServer();
 	~ScreenshotServer();

@@ -110,6 +110,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Clip** / **ClipRecordingOptions** (#958, #2594): a short recording of the running game, saved as WebM or GIF. The resource holds format, pictures per second, height, longest time, quality and sound; the project settings `display/clips/*` hold the same for clips without options. Files: `scene/resources/clip_recording_options.*`. Wiki: [Record-Clips](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Record-Clips).
   Details: 0 pictures per second or 0 pixels fit the format. C++ only: `ClipRecordingOptions::create_from_project_settings()`. Not a movie of Movie Maker (`MovieWriter`): that one makes the game wait.
 
+**Clip recorder** (`ClipRecorderServer`, #958, #2598): singleton that records the main window or one viewport as a clip while the game plays on, one clip at a time. Files: `scene/main/clip_recorder_server.*`. Tests: `tests/scene/test_clip_recorder_server.cpp`. Wiki: [Class-ClipRecorderServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-ClipRecorderServer).
+  Details: A small view draws the recorded one in clip size, Forward+ and Mobile read it without waiting. At most four pictures wait for the writer thread, the next one is left out. The names come from `ScreenshotServer::make_file_path()`. C++ only: `start_clip()` with an own `ClipWriter`, and `add_picture()`.
+
 **Clip writer** (`ClipWriter`, `ClipWriterGIF`, `ClipWriterWebM`, `ClipPicture`, #958): writes the pictures of a clip with their times, and the sound, to a file. C++ only. Files: `servers/movie_writer/clip_writer*.*`, `modules/webm/clip_writer_webm.*`. Tests: `tests/servers/test_clip_writer_gif.cpp`, `modules/webm/tests/test_clip_writer_webm.h`.
   Details: `ClipWriter::add_format()` puts a writer into the list by format, so a module can add its own. The data goes to `<path>.part`, only `close()` replaces the target. A GIF stores 256 colors per picture and only the changed part. A WebM has VP8 pictures and Opus sound at 48 kHz.
 
@@ -624,6 +627,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
 ### W
+
+**WebM encoder** (`webm_encoder`, `WEBM_ENCODER_ENABLED`, #958): build option, on by default, that adds the VP8 encoder of libvpx and the WebM file writer `mkvmuxer`; C++ code checks the define. Files: `modules/webm/config.py`, `modules/webm/libvpx/SCsub`, `thirdparty/libvpx/vpx_config.h`. Tests: `modules/webm/tests/test_vp8_encoder.h`.
+  Details: Only the live mode of the encoder, plain C. `thirdparty/README.md` says how the function tables are made again.
 
 **WebM encoder** (`webm_encoder`, `WEBM_ENCODER_ENABLED`, #958): build option, on by default, that adds the VP8 encoder of libvpx and the WebM file writer `mkvmuxer`; C++ code checks the define. Files: `modules/webm/config.py`, `modules/webm/libvpx/SCsub`, `thirdparty/libvpx/vpx_config.h`. Tests: `modules/webm/tests/test_vp8_encoder.h`.
   Details: Only the live mode of the encoder, plain C. `thirdparty/README.md` says how the function tables are made again.
