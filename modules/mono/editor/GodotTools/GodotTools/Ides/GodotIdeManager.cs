@@ -138,7 +138,7 @@ namespace GodotTools.Ides
                         {
                             // After launch we wait up to 30 seconds for the IDE to connect to our messaging server.
                             var waitAfterLaunch = System.TimeSpan.FromSeconds(30);
-                            var timeSinceLaunch = DateTime.Now - instance.LaunchTime;
+                            var timeSinceLaunch = System.DateTime.Now - instance.LaunchTime;
                             if (timeSinceLaunch > waitAfterLaunch)
                             {
                                 instance.Dispose();
