@@ -4736,10 +4736,11 @@ void TileMapLayerEditor::_update_layer_selector_layout(bool p_is_vertical) {
 		layer_selection_hbox->set_vertical(p_is_vertical);
 	}
 
-	// The note stays left of the layer list. A vertical toolbar is too narrow for its text.
+	// The note stays left of the layer list. A vertical toolbar is too narrow for its text, so the note is above the tiles there.
+	// Not in the wide toolbar: the vertical toolbar below it would lose height, wrap into one more column and widen the dock.
 	if (p_is_vertical) {
-		shared_cells_note->reparent(tile_map_wide_toolbar);
-		tile_map_wide_toolbar->move_child(shared_cells_note, 1);
+		shared_cells_note->reparent(content_container);
+		content_container->move_child(shared_cells_note, 0);
 	} else {
 		shared_cells_note->reparent(tile_map_toolbar);
 		tile_map_toolbar->move_child(shared_cells_note, -7);
@@ -5054,6 +5055,11 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	advanced_menu_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileMapLayerEditor::_advanced_menu_button_id_pressed));
 	tile_map_toolbar->add_child(advanced_menu_button);
 
+	content_container = memnew(VBoxContainer);
+	content_container->set_h_size_flags(SIZE_EXPAND_FILL);
+	content_container->set_v_size_flags(SIZE_EXPAND_FILL);
+	main_box_container->add_child(content_container);
+
 	// A label for editing errors.
 	cant_edit_label = memnew(Label);
 	cant_edit_label->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
@@ -5064,10 +5070,10 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	cant_edit_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	cant_edit_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	cant_edit_label->hide();
-	main_box_container->add_child(cant_edit_label);
+	content_container->add_child(cant_edit_label);
 
 	for (unsigned int tab_index = 0; tab_index < tabs_data.size(); tab_index++) {
-		main_box_container->add_child(tabs_data[tab_index].panel);
+		content_container->add_child(tabs_data[tab_index].panel);
 		tabs_data[tab_index].panel->set_v_size_flags(SIZE_EXPAND_FILL);
 		tabs_data[tab_index].panel->set_visible(tab_index == 0);
 		tabs_data[tab_index].panel->set_h_size_flags(SIZE_EXPAND_FILL);

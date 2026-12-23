@@ -426,6 +426,7 @@ private:
 	GridContainer *main_box_container = nullptr;
 	VBoxContainer *tile_map_wide_toolbar = nullptr;
 	FlowContainer *tile_map_toolbar = nullptr;
+	VBoxContainer *content_container = nullptr; // truely-godot-engine: the panel of the tab, below the shared cells note in a vertical dock.
 	Control *padding_control = nullptr;
 	SwitchSeparator *layer_selector_separator = nullptr;
 
