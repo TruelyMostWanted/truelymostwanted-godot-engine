@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/animated_image_editor_plugin.h"
 #include "editor/editor_node.h"
 #include "editor/resource_importer_animated_image_texture.h"
 #include "editor/resource_importer_animated_sprite_frames.h"
@@ -48,6 +49,10 @@ static void _editor_init() {
 	Ref<ResourceImporterAnimatedSpriteFrames> sprite_frames_importer;
 	sprite_frames_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(sprite_frames_importer);
+
+	Ref<EditorInspectorPluginAnimatedImage> inspector_plugin;
+	inspector_plugin.instantiate();
+	EditorInspector::add_inspector_plugin(inspector_plugin);
 }
 #endif // TOOLS_ENABLED
 

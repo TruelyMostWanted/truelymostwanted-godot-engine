@@ -44,6 +44,7 @@
 
 #ifdef TOOLS_ENABLED
 #include "../animated_image_texture.h"
+#include "../editor/animated_image_editor_plugin.h"
 #include "../editor/resource_importer_animated_image_texture.h"
 #include "../editor/resource_importer_animated_sprite_frames.h"
 
@@ -1770,6 +1771,22 @@ static HashMap<StringName, Variant> get_default_options(const Ref<ResourceImport
 		values[option.option.name] = option.default_value;
 	}
 	return values;
+}
+
+TEST_CASE("[AnimatedImage][Editor] REQ-23: The text of the preview") {
+	const Ref<AnimatedImage> gif = AnimatedImage::load_from_buffer(gif_three_frames());
+	const Ref<AnimatedImage> png = AnimatedImage::load_from_buffer(gif_join({ png_header(2, 1), png_data(2, { RED, BLUE }), png_end() }));
+	REQUIRE(gif.is_valid());
+	REQUIRE(png.is_valid());
+	CHECK(gif->get_format() == AnimatedImage::FORMAT_GIF);
+	CHECK(png->get_format() == AnimatedImage::FORMAT_PNG);
+	CHECK(AnimatedImagePreview::get_info_text(gif) == "1x1 GIF\n3 frames, 0.6 s");
+	CHECK(AnimatedImagePreview::get_info_text(png).begins_with("2x1 PNG\n1 frame, "));
+
+	Ref<AnimatedImage> empty;
+	empty.instantiate();
+	CHECK(AnimatedImagePreview::get_info_text(empty).is_empty());
+	CHECK(AnimatedImagePreview::get_info_text(Ref<AnimatedImage>()).is_empty());
 }
 
 TEST_CASE("[AnimatedImage][Import] REQ-1, REQ-2, REQ-3: The importer that is picked for a file") {

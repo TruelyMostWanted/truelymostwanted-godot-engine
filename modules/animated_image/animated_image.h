@@ -78,13 +78,13 @@ public:
 		Ref<Image> restore_canvas; // The picture before a frame that is taken away again.
 	};
 
-private:
 	enum Format : uint8_t {
 		FORMAT_NONE,
 		FORMAT_GIF,
 		FORMAT_PNG,
 	};
 
+private:
 	PackedByteArray data;
 	LocalVector<AnimatedImageFrame> frames;
 	Vector2i size;
@@ -115,6 +115,8 @@ public:
 	int get_loop_count() const;
 	Ref<Image> get_frame_image(int p_frame) const;
 	Ref<SpriteFrames> create_sprite_frames() const;
+
+	Format get_format() const { return format; } // Only for C++, for the Inspector.
 
 	// Draws the next frame into the canvas of the cursor. After the last frame it starts again. It prints nothing.
 	// If it fails, the cursor stays as it is.
