@@ -488,6 +488,19 @@ void WinRTUtils::destroy_wd(WinRTWindowData *p_data) {
 	}
 }
 
+bool WinRTUtils::is_toast_notification_supported() {
+	return notifier.Get() != nullptr;
+}
+
+bool WinRTUtils::is_toast_notification_enabled() {
+	if (!notifier) {
+		return false;
+	}
+	// The call fails until Windows knows the program, that is before the first message: nothing is switched off then.
+	int32_t setting = 0; // NotificationSetting.Enabled
+	return FAILED(notifier->get_Setting(&setting)) || setting == 0;
+}
+
 DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) {
 	if (!notifier) {
 		return DisplayServerEnums::INVALID_NOTIFICATION_ID;

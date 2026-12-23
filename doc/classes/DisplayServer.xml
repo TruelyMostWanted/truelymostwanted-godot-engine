@@ -1913,7 +1913,8 @@
 			<param index="3" name="callback" type="Callable" />
 			<description>
 				Displays a toast notification with [param title], [param text], and optionally [param image]. [param image] should be square, have a maximum edge length of 512 pixels, and should not exceed 4 MB when encoded as PNG. [param callback] should accept two arguments: [int] (notification ID) and [enum NotificationStatus]. Returns the notification ID or [constant INVALID_NOTIFICATION_ID] if it failed.
-				[b]Note:[/b] This method is only implemented on Windows.
+				Windows shows a message only for a program with an entry in the start menu. This method creates the entry with the name of the project, and corrects it if it belongs to another version or program, for example after an update of the game or a run from the editor.
+				[b]Note:[/b] This method is only implemented on Windows. For messages with a name, on phones too, see [DeviceNotificationServer].
 			</description>
 		</method>
 		<method name="set_hardware_keyboard_connection_change_callback">
