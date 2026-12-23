@@ -79,4 +79,9 @@ public:
 	static int register_classes(const ScannedDirectory *p_dir, HashSet<String> &r_class_names, LocalVector<FoundClass> &r_found);
 	// Returns true if a class was removed.
 	static bool remove_missing_classes(const HashSet<String> &p_existing_class_names);
+
+	// For a run without the editor: replaces the classes of the cache file with those that the scripts of `res://` have now.
+	// Only in memory, no file is written. `p_keep_csharp_classes`: the C# project is not built and cannot name its classes,
+	// so those of the cache file stay as long as their files exist.
+	static void update_classes_for_run(bool p_keep_csharp_classes);
 };

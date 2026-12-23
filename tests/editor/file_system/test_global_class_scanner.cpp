@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_global_class_scanner)
 
 #if defined(TOOLS_ENABLED) && defined(MODULE_GDSCRIPT_ENABLED)
 
+#include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/script_language.h"
@@ -181,6 +182,119 @@ TEST_CASE("[Editor][GlobalClassScanner] Classes that were not found leave the li
 	CHECK(ScriptServer::is_global_class("ScanNew"));
 	CHECK_FALSE(ScriptServer::is_global_class("ScanOld"));
 	CHECK_FALSE(GlobalClassScanner::remove_missing_classes(names));
+}
+
+// `res://` is the temporary project while this lives.
+class TemporaryRun : public TemporaryProject {
+	const String old_resource_path = TestProjectSettingsInternalsAccessor::resource_path();
+	const Array old_class_list = ProjectSettings::get_singleton()->get_global_class_list();
+
+public:
+	const String cache_file = ".godot/global_script_class_cache.cfg";
+
+	// Makes the classes of the cache file the known ones, as at the start of a run.
+	void load_cache_file() {
+		ProjectSettings::get_singleton()->set_global_class_list(Array());
+		ProjectSettings::get_singleton()->refresh_global_class_list();
+	}
+
+	Dictionary find(const String &p_class) {
+		const Array classes = ProjectSettings::get_singleton()->get_global_class_list();
+		for (const Dictionary known : classes) {
+			if (known["class"] == p_class) {
+				return known;
+			}
+		}
+		return Dictionary();
+	}
+
+	static String entry(const String &p_class, const String &p_language, const String &p_path, const String &p_icon = "") {
+		return vformat("{\"base\": &\"Node\", \"class\": &\"%s\", \"icon\": \"%s\", \"is_abstract\": false, \"is_tool\": false, \"language\": &\"%s\", \"path\": \"%s\"}", p_class, p_icon, p_language, p_path);
+	}
+
+	TemporaryRun() {
+		TestProjectSettingsInternalsAccessor::resource_path() = root;
+		write("project.godot", "");
+	}
+
+	~TemporaryRun() {
+		TestProjectSettingsInternalsAccessor::resource_path() = old_resource_path;
+		ProjectSettings::get_singleton()->set_global_class_list(old_class_list);
+	}
+};
+
+TEST_CASE("[Editor][GlobalClassScanner] A run replaces the list in memory and writes no file (REQ-3, REQ-4, REQ-5, REQ-11)") {
+	TemporaryRun run;
+	const String cache = "list=[" + run.entry("ScanMoved", "GDScript", "res://old_place.gd", "res://moved.svg") + ", " + run.entry("ScanOldName", "GDScript", "res://renamed.gd") + ", " + run.entry("ScanDeleted", "GDScript", "res://deleted.gd") + "]\n";
+	run.write(run.cache_file, cache);
+	run.write("units/new_place.gd", "class_name ScanMoved\nextends Node\n");
+	run.write("renamed.gd", "class_name ScanNewName\nextends Node\n");
+	run.load_cache_file();
+	REQUIRE(ScriptServer::is_global_class("ScanDeleted"));
+
+	GlobalClassScanner::update_classes_for_run(true);
+
+	CHECK(ProjectSettings::get_singleton()->get_global_class_list().size() == 2);
+	CHECK(run.find("ScanMoved")["path"] == "res://units/new_place.gd");
+	CHECK(ScriptServer::get_global_class_path("ScanMoved") == "res://units/new_place.gd");
+	CHECK(run.find("ScanNewName")["path"] == "res://renamed.gd");
+	CHECK_FALSE(ScriptServer::is_global_class("ScanOldName"));
+	CHECK_FALSE(ScriptServer::is_global_class("ScanDeleted"));
+
+	// The icon is the one of the cache file, and empty for a class that the file does not know.
+	CHECK(run.find("ScanMoved")["icon"] == "res://moved.svg");
+	CHECK(run.find("ScanNewName")["icon"] == "");
+
+	CHECK(FileAccess::get_file_as_string(run.root.path_join(run.cache_file)) == cache);
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] Two classes that swap their inheritance are no error in a run") {
+	TemporaryRun run;
+	run.write("a.gd", "class_name ScanA\nextends ScanB\n");
+	run.write("b.gd", "class_name ScanB\nextends Node\n");
+	ScriptServer::add_global_class("ScanA", "Node", "GDScript", "res://a.gd", false, false);
+	ScriptServer::add_global_class("ScanB", "ScanA", "GDScript", "res://b.gd", false, false);
+
+	GlobalClassScanner::update_classes_for_run(true);
+
+	REQUIRE(ScriptServer::is_global_class("ScanA"));
+	CHECK(ScriptServer::get_global_class_base("ScanA") == StringName("ScanB"));
+	CHECK(ScriptServer::get_global_class_base("ScanB") == StringName("Node"));
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] A damaged cache file does not stop a run (REQ-13)") {
+	TemporaryRun run;
+	const String cache = "list=[{\"base\": &\"Node\", \"cla";
+	run.write(run.cache_file, cache);
+	run.write("player.gd", "class_name ScanPlayer\nextends Node\n");
+	ERR_PRINT_OFF;
+	run.load_cache_file();
+	ERR_PRINT_ON;
+
+	GlobalClassScanner::update_classes_for_run(true);
+
+	CHECK(ProjectSettings::get_singleton()->get_global_class_list().size() == 1);
+	CHECK(run.find("ScanPlayer")["path"] == "res://player.gd");
+	CHECK(FileAccess::get_file_as_string(run.root.path_join(run.cache_file)) == cache);
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] The classes of a C# project that is not built stay as long as their files exist (REQ-14)") {
+	TemporaryRun run;
+	run.write(run.cache_file, "list=[" + run.entry("ScanTank", "C#", "res://ScanTank.cs") + ", " + run.entry("ScanGone", "C#", "res://ScanGone.cs") + "]\n");
+	run.write("ScanTank.cs", "// Not built.\n");
+	run.load_cache_file();
+
+	SUBCASE("Not built") {
+		GlobalClassScanner::update_classes_for_run(true);
+		CHECK(run.find("ScanTank")["path"] == "res://ScanTank.cs");
+		CHECK(run.find("ScanTank")["language"] == "C#");
+		CHECK_FALSE(ScriptServer::is_global_class("ScanGone"));
+	}
+
+	SUBCASE("Built, and the build does not know the class") {
+		GlobalClassScanner::update_classes_for_run(false);
+		CHECK(ProjectSettings::get_singleton()->get_global_class_list().is_empty());
+	}
 }
 
 } // namespace TestGlobalClassScanner
