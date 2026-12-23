@@ -49,6 +49,7 @@ class AudioStreamPad : public Pad {
 
 	Ref<SoundBank> sound_bank;
 	PackedStringArray sound_names;
+	String offered_names; // The list of the inspector for `sound_names`, from the bank.
 	StringName bus = "Master";
 	LocalVector<PadVoice> voices;
 	float volume_db = 0.0f;
@@ -56,6 +57,8 @@ class AudioStreamPad : public Pad {
 	uint32_t last_hit = 0;
 	bool velocity_sensitive = true;
 
+	String _get_offered_names() const;
+	void _sound_bank_changed();
 	uint32_t _get_free_voice(const String &p_name);
 	void _play_sounds();
 	void _stop_hit(uint32_t p_hit);
@@ -66,15 +69,18 @@ class AudioStreamPad : public Pad {
 protected:
 	static void _bind_methods();
 	void _notification(int p_what);
+	void _validate_property(PropertyInfo &p_property) const;
 	virtual void pressed() override;
 	virtual void toggled(bool p_pressed) override;
 	virtual void _pressed_cleared() override;
 	virtual bool _has_press_sound() const override { return false; }
 
 public:
+	virtual PackedStringArray get_configuration_warnings() const override;
+
 	void set_sound_bank(const Ref<SoundBank> &p_sound_bank);
 	Ref<SoundBank> get_sound_bank() const { return sound_bank; }
-	void set_sound_names(const PackedStringArray &p_sound_names) { sound_names = p_sound_names; }
+	void set_sound_names(const PackedStringArray &p_sound_names);
 	PackedStringArray get_sound_names() const { return sound_names; }
 	void set_bus(const StringName &p_bus);
 	StringName get_bus() const { return bus; }

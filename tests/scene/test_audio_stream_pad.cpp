@@ -636,4 +636,91 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] Silent and without errors outside 
 	memdelete(outside);
 }
 
+static String get_names_hint(const AudioStreamPad *p_pad) {
+	List<PropertyInfo> properties;
+	p_pad->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "sound_names") {
+			CHECK(property.hint == PROPERTY_HINT_TYPE_STRING);
+			return property.hint_string;
+		}
+	}
+	return String();
+}
+
+static int list_changes = 0;
+static void _on_property_list_changed() {
+	list_changes++;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-21: The inspector offers the names of the bank") {
+	const String prefix = vformat("%d/%d:", Variant::STRING, PROPERTY_HINT_ENUM_SUGGESTION);
+	const Ref<SoundBank> bank = make_bank();
+	AudioStreamPad *pad = make_pad(Ref<SoundBank>(), PackedStringArray());
+	CHECK(get_names_hint(pad) == prefix);
+
+	pad->set_sound_bank(bank);
+	CHECK(get_names_hint(pad) == prefix + "drum_1,drum_2,rain,crash");
+
+	pad->connect(CoreStringName(property_list_changed), callable_mp_static(&_on_property_list_changed));
+	list_changes = 0;
+	bank->set_sounds(bank->get_sounds()); // The same names: the inspector stays as it is.
+	CHECK(list_changes == 0);
+
+	TypedDictionary<StringName, AudioStream> sounds;
+	sounds.set(StringName("hihat"), Variant());
+	sounds.set(StringName(), Variant()); // Neither an empty name nor one with a comma fits into the list.
+	sounds.set(StringName("a,b"), Variant());
+	bank->set_sounds(sounds);
+	CHECK(list_changes == 1);
+	CHECK(get_names_hint(pad) == prefix + "hihat");
+
+	pad->set_sound_bank(Ref<SoundBank>());
+	CHECK(list_changes == 2);
+	bank->set_sounds(TypedDictionary<StringName, AudioStream>()); // The pad let go of the old bank.
+	CHECK(list_changes == 2);
+	CHECK(get_names_hint(pad) == prefix);
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-19: The editor warns about pads that are silent, wrong or never stop") {
+	const String silent = "This pad is silent. Set Sound Bank and add a name to Sound Names.";
+	const Ref<SoundBank> bank = make_bank();
+	AudioStreamPad *pad = make_pad(bank, PackedStringArray({ "drum_1", "crash" }));
+	CHECK(pad->get_configuration_warnings().is_empty());
+
+	SUBCASE("Silent") {
+		pad->set_sound_names(PackedStringArray());
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ silent }));
+		pad->set_sound_names(PackedStringArray({ "" })); // A new entry in the inspector.
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ silent }));
+		pad->set_sound_names(PackedStringArray({ "drum_1" }));
+		pad->set_sound_bank(Ref<SoundBank>());
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ silent }));
+	}
+	SUBCASE("Wrong name") {
+		pad->set_sound_names(PackedStringArray({ "drum_1", "drum2" }));
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The sound \"drum2\" is not in the bank." }));
+		bank->set_path("res://audio/pad_warning_drums.tres");
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The sound \"drum2\" is not in the bank \"pad_warning_drums.tres\"." }));
+
+		// A change of the bank counts at once.
+		TypedDictionary<StringName, AudioStream> sounds = bank->get_sounds();
+		sounds.set(StringName("drum2"), make_sound());
+		bank->set_sounds(sounds);
+		CHECK(pad->get_configuration_warnings().is_empty());
+	}
+	SUBCASE("Loop without toggle_mode") {
+		pad->set_sound_names(PackedStringArray({ "rain" }));
+		CHECK(pad->get_configuration_warnings().is_empty());
+		const Ref<AudioStreamWAV> rain = Variant(bank->get_sounds()[StringName("rain")]);
+		REQUIRE(rain.is_valid());
+		rain->set_loop_mode(AudioStreamWAV::LOOP_FORWARD);
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The sound \"rain\" loops and cannot be stopped with this pad. Turn on Toggle Mode." }));
+		pad->set_toggle_mode(true);
+		CHECK(pad->get_configuration_warnings().is_empty());
+	}
+	memdelete(pad);
+}
+
 } // namespace TestAudioStreamPad

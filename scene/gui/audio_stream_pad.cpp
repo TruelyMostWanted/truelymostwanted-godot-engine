@@ -34,6 +34,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 
 void AudioStreamPad::_notification(int p_what) {
 	switch (p_what) {
@@ -54,6 +55,69 @@ void AudioStreamPad::_notification(int p_what) {
 			_update_voices(false);
 		} break;
 	}
+}
+
+String AudioStreamPad::_get_offered_names() const {
+	String names;
+	if (sound_bank.is_valid()) {
+		for (const KeyValue<Variant, Variant> &sound : sound_bank->get_sounds()) {
+			const String sound_name = sound.key;
+			if (sound_name.is_empty() || sound_name.contains_char(',')) {
+				continue; // The list is separated by commas. Such a name can be typed.
+			}
+			names += names.is_empty() ? sound_name : "," + sound_name;
+		}
+	}
+	return names;
+}
+
+void AudioStreamPad::_validate_property(PropertyInfo &p_property) const {
+	if (p_property.name == "sound_names") {
+		p_property.hint_string = vformat("%d/%d:%s", Variant::STRING, PROPERTY_HINT_ENUM_SUGGESTION, _get_offered_names());
+	}
+}
+
+void AudioStreamPad::_sound_bank_changed() {
+	update_configuration_warnings();
+	const String names = _get_offered_names();
+	if (names != offered_names) { // Not for each new sound, the inspector is built again.
+		offered_names = names;
+		notify_property_list_changed();
+	}
+}
+
+PackedStringArray AudioStreamPad::get_configuration_warnings() const {
+	PackedStringArray warnings = Pad::get_configuration_warnings();
+
+	bool has_name = false;
+	for (const String &sound_name : sound_names) {
+		has_name = has_name || !sound_name.is_empty();
+	}
+	if (sound_bank.is_null() || !has_name) {
+		warnings.push_back(RTR("This pad is silent. Set Sound Bank and add a name to Sound Names."));
+		return warnings;
+	}
+
+	const Dictionary sounds = sound_bank->get_sounds();
+	for (const String &sound_name : sound_names) {
+		const Variant *entry = sounds.getptr(StringName(sound_name));
+		if (!entry) {
+			const String file = sound_bank->is_built_in() ? String() : sound_bank->get_path().get_file();
+			if (file.is_empty()) {
+				warnings.push_back(vformat(RTR("The sound \"%s\" is not in the bank."), sound_name));
+			} else {
+				warnings.push_back(vformat(RTR("The sound \"%s\" is not in the bank \"%s\"."), sound_name, file));
+			}
+			continue;
+		}
+		const Ref<AudioStream> sound = *entry;
+		const Ref<AudioStreamWAV> wav = sound; // Does not tell its loop by `has_loop()`.
+		const bool loops = sound.is_valid() && (sound->has_loop() || (wav.is_valid() && wav->get_loop_mode() != AudioStreamWAV::LOOP_DISABLED));
+		if (loops && !is_toggle_mode()) {
+			warnings.push_back(vformat(RTR("The sound \"%s\" loops and cannot be stopped with this pad. Turn on Toggle Mode."), sound_name));
+		}
+	}
+	return warnings;
 }
 
 void AudioStreamPad::pressed() {
@@ -195,8 +259,20 @@ void AudioStreamPad::set_sound_bank(const Ref<SoundBank> &p_sound_bank) {
 	if (sound_bank == p_sound_bank) {
 		return;
 	}
+	if (sound_bank.is_valid()) {
+		sound_bank->disconnect_changed(callable_mp(this, &AudioStreamPad::_sound_bank_changed));
+	}
 	sound_bank = p_sound_bank;
+	if (sound_bank.is_valid()) {
+		sound_bank->connect_changed(callable_mp(this, &AudioStreamPad::_sound_bank_changed));
+	}
 	stop();
+	_sound_bank_changed();
+}
+
+void AudioStreamPad::set_sound_names(const PackedStringArray &p_sound_names) {
+	sound_names = p_sound_names;
+	update_configuration_warnings();
 }
 
 void AudioStreamPad::set_bus(const StringName &p_bus) {
@@ -254,7 +330,7 @@ void AudioStreamPad::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_playing"), &AudioStreamPad::is_playing);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "sound_bank", PROPERTY_HINT_RESOURCE_TYPE, SoundBank::get_class_static()), "set_sound_bank", "get_sound_bank");
-	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "sound_names"), "set_sound_names", "get_sound_names");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "sound_names", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:", Variant::STRING, PROPERTY_HINT_ENUM_SUGGESTION)), "set_sound_names", "get_sound_names");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,or_greater,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_polyphony", PROPERTY_HINT_RANGE, "1,32,1,or_greater"), "set_max_polyphony", "get_max_polyphony");

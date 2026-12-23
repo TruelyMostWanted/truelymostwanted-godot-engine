@@ -1223,4 +1223,74 @@ TEST_CASE("[SceneTree][Pad] REQ-35: The margins of the box that is drawn count")
 	memdelete(pad);
 }
 
+static PropertyInfo get_property_info(const Object *p_object, const StringName &p_name) {
+	List<PropertyInfo> properties;
+	p_object->get_property_list(&properties);
+	for (const PropertyInfo &property : properties) {
+		if (property.name == p_name) {
+			return property;
+		}
+	}
+	FAIL("No such property.");
+	return PropertyInfo();
+}
+
+// The settings of the pad that are gray in the inspector.
+static PackedStringArray get_gray_fields(const Pad *p_pad) {
+	PackedStringArray fields;
+	for (const char *field : { "text", "icon", "shortcut", "color", "midi_note", "midi_channel", "toggle_mode", "pad_config" }) {
+		if (get_property_info(p_pad, field).usage & PROPERTY_USAGE_READ_ONLY) {
+			fields.push_back(field);
+		}
+	}
+	return fields;
+}
+
+static int list_changes = 0;
+static void _on_property_list_changed() {
+	list_changes++;
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-21: The inspector lists notes and channels, empty is None and Any") {
+	Pad *pad = make_pad();
+	const PropertyInfo note = get_property_info(pad, "midi_note");
+	CHECK(note.hint == PROPERTY_HINT_ENUM);
+	CHECK(note.hint_string.begins_with("None:-1,0 (C-1),"));
+	const PropertyInfo channel = get_property_info(pad, "midi_channel");
+	CHECK(channel.hint == PROPERTY_HINT_ENUM);
+	CHECK(channel.hint_string.begins_with("Any:-1,0,1,"));
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-30: What the file sets is gray on the pad and free again without it") {
+	Pad *pad = make_pad();
+	CHECK(get_gray_fields(pad).is_empty());
+
+	Ref<PadConfig> config;
+	config.instantiate();
+	pad->set_pad_config(config);
+	CHECK(get_gray_fields(pad).is_empty());
+
+	pad->connect(CoreStringName(property_list_changed), callable_mp_static(&_on_property_list_changed));
+	list_changes = 0;
+	config->set_text("Rain");
+	config->set_midi_note(39);
+	CHECK(get_gray_fields(pad) == PackedStringArray({ "text", "midi_note" }));
+	CHECK(list_changes == 2);
+	config->set_text("Snow"); // The same fields: the inspector stays as it is.
+	CHECK(list_changes == 2);
+	config->set_text("");
+	CHECK(get_gray_fields(pad) == PackedStringArray({ "midi_note" }));
+
+	// Gray fields are still saved with the own value.
+	CHECK((get_property_info(pad, "midi_note").usage & PROPERTY_USAGE_STORAGE) != 0);
+	CHECK(pad->get_midi_note() == -1);
+
+	pad->set_pad_config(make_full_config());
+	CHECK(get_gray_fields(pad) == PackedStringArray({ "text", "icon", "shortcut", "color", "midi_note", "midi_channel" }));
+	pad->set_pad_config(Ref<PadConfig>());
+	CHECK(get_gray_fields(pad).is_empty());
+	memdelete(pad);
+}
+
 } // namespace TestPad

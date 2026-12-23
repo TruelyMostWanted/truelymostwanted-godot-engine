@@ -105,6 +105,23 @@ TypedArray<PackedStringArray> PadConfig::get_translatable_strings() const {
 	return result;
 }
 
+String PadConfig::get_midi_note_hint(const String &p_empty) {
+	static const char *note_names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+	String hint = p_empty + ":-1";
+	for (int i = 0; i < 128; i++) {
+		hint += vformat(",%d (%s%d)", i, note_names[i % 12], i / 12 - 1); // 60 is C4.
+	}
+	return hint;
+}
+
+String PadConfig::get_midi_channel_hint(const String &p_empty) {
+	String hint = p_empty + ":-1";
+	for (int i = 0; i < 16; i++) {
+		hint += "," + itos(i);
+	}
+	return hint;
+}
+
 void PadConfig::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_text", "text"), &PadConfig::set_text);
 	ClassDB::bind_method(D_METHOD("get_text"), &PadConfig::get_text);
@@ -125,6 +142,6 @@ void PadConfig::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "icon", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_icon", "get_icon");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "shortcut", PROPERTY_HINT_RESOURCE_TYPE, Shortcut::get_class_static()), "set_shortcut", "get_shortcut");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_note", PROPERTY_HINT_RANGE, "-1,127,1"), "set_midi_note", "get_midi_note");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_channel", PROPERTY_HINT_RANGE, "-1,15,1"), "set_midi_channel", "get_midi_channel");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_note", PROPERTY_HINT_ENUM, get_midi_note_hint("From Pad")), "set_midi_note", "get_midi_note");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "midi_channel", PROPERTY_HINT_ENUM, get_midi_channel_hint("From Pad")), "set_midi_channel", "get_midi_channel");
 }
