@@ -36,9 +36,11 @@ TEST_FORCE_LINK(test_range_slider)
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
+#include "scene/audio/audio_stream_player.h"
 #include "scene/gui/range_slider.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/theme.h"
 #include "servers/display/accessibility_server_dummy.h"
@@ -53,10 +55,10 @@ static bool is_standing(const Object *p_slider) {
 // A slider at the corner of the window, on which one value of 0 to 100 is 2 pixels long. Writes down its signals.
 template <typename T>
 class TestSlider : public T {
+public:
 	void _started() { log += this->is_dragging() ? "started " : "started-too-early "; }
 	void _ended(bool p_changed) { log += String(this->is_dragging() ? "ended-too-early" : "ended") + (p_changed ? "=changed " : "=same "); }
 
-public:
 	String log;
 
 	String take_log() {
@@ -72,16 +74,20 @@ public:
 		const double along = half + 2.0 * (vertical || this->is_layout_rtl() ? 100.0 - p_value : p_value);
 		return vertical ? Point2(this->get_size().x / 2.0, along) : Point2(along, this->get_size().y / 2.0);
 	}
-
-	TestSlider() {
-		SceneTree::get_singleton()->get_root()->add_child(this);
-		const double length = 200.0 + this->get_theme_icon("grabber", "HSlider")->get_width();
-		this->set_size(Size2(length, length).min(is_standing(this) ? Size2(0, length) : Size2(length, 0)));
-		this->connect("drag_started", callable_mp(this, &TestSlider::_started));
-		this->connect("drag_ended", callable_mp(this, &TestSlider::_ended));
-		MessageQueue::get_singleton()->flush();
-	}
 };
+
+// Not in the constructor: there, the theme cannot be read yet.
+template <typename T>
+static TestSlider<T> *make_slider() {
+	TestSlider<T> *slider = memnew(TestSlider<T>);
+	SceneTree::get_singleton()->get_root()->add_child(slider);
+	const double length = 200.0 + slider->get_theme_icon("grabber", "HSlider")->get_width();
+	slider->set_size(Size2(length, length).min(is_standing(slider) ? Size2(0, length) : Size2(length, 0)));
+	slider->connect("drag_started", callable_mp(slider, &TestSlider<T>::_started));
+	slider->connect("drag_ended", callable_mp(slider, &TestSlider<T>::_ended));
+	MessageQueue::get_singleton()->flush();
+	return slider;
+}
 
 static void check_values(const Interval *p_slider, double p_lower, double p_upper) {
 	CHECK_EQ(p_slider->get_lower_value(), p_lower);
@@ -131,9 +137,14 @@ static void touch_move(const Point2 &p_position, int p_finger) {
 	MessageQueue::get_singleton()->flush();
 }
 
+static void key(Key p_key) {
+	SEND_GUI_KEY_EVENT(p_key);
+	SEND_GUI_KEY_UP_EVENT(p_key);
+}
+
 template <typename T>
 static void check_both_handles() {
-	TestSlider<T> *slider = memnew(TestSlider<T>);
+	TestSlider<T> *slider = make_slider<T>();
 	slider->set_values(20.0, 80.0);
 	drag(slider->at(20.0), slider->at(30.0));
 	check_values(slider, 30.0, 80.0);
@@ -153,7 +164,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-1: Two handles on one range, lying or st
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-6: The part between moves both, the span keeps its length") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 60.0);
 
 	SUBCASE("Even scale") {
@@ -169,6 +180,21 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-6: The part between moves both, the span
 		slider->set_values(0.0, 60.0);
 		drag(slider->at(30.0), slider->at(100.0));
 		check_values(slider, 30.0, 90.0);
+	}
+	SUBCASE("Leaving an end beside the steps, the span may get shorter") {
+		slider->set_step(30.0);
+		slider->set_values(60.0, 100.0);
+		drag(slider->at(80.0), slider->at(50.0));
+		check_values(slider, 30.0, 60.0);
+		drag(slider->at(45.0), slider->at(100.0));
+		check_values(slider, 60.0, 90.0);
+
+		slider->set_values(60.0, 100.0);
+		slider->grab_focus();
+		key(Key::LEFT | KeyModifierMask::SHIFT);
+		check_values(slider, 30.0, 60.0);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		check_values(slider, 60.0, 90.0);
 	}
 	SUBCASE("Uneven scale: the distance of the values stays") {
 		slider->set_exp_edit(true);
@@ -186,7 +212,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-6: The part between moves both, the span
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-7: A press beside the span brings the nearest handle") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(40.0, 60.0);
 	press(slider->at(10.0));
 	check_values(slider, 10.0, 60.0);
@@ -209,7 +235,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-7: A press beside the span brings the ne
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-8: Handles on one spot can always be pulled apart") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 
 	SUBCASE("In the middle, the first movement of 4 pixels decides") {
 		slider->set_values(50.0, 50.0);
@@ -241,7 +267,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-8: Handles on one spot can always be pul
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-10: Every start of a drag gets its end") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 
 	drag(slider->at(20.0), slider->at(20.0));
@@ -259,6 +285,14 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-10: Every start of a drag gets its end")
 	SUBCASE("Locked") {
 		slider->set_editable(false);
 	}
+	SUBCASE("The game pauses") {
+		SceneTree::get_singleton()->set_pause(true);
+		CHECK_FALSE(slider->is_dragging());
+		SceneTree::get_singleton()->set_pause(false);
+	}
+	SUBCASE("Disabled") {
+		slider->set_process_mode(Node::PROCESS_MODE_DISABLED);
+	}
 	SUBCASE("Removed from the scene") {
 		SceneTree::get_singleton()->get_root()->remove_child(slider);
 	}
@@ -275,7 +309,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-10: Every start of a drag gets its end")
 }
 
 TEST_CASE("[SceneTree][RangeSlider] A locked slider ignores the player") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	slider->set_editable(false);
 	drag(slider->at(20.0), slider->at(40.0));
@@ -286,7 +320,7 @@ TEST_CASE("[SceneTree][RangeSlider] A locked slider ignores the player") {
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-20: The wheel moves the nearest handle") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 
 	SUBCASE("One hundredth, or as set") {
@@ -322,7 +356,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-20: The wheel moves the nearest handle")
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-21: A larger area for touch, and a second finger changes nothing") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	const bool emulating = Input::get_singleton()->is_emulating_mouse_from_touch();
 
@@ -359,7 +393,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-21: A larger area for touch, and a secon
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-23: Mirrored from right to left, the small value at the bottom") {
-	TestSlider<HRangeSlider> *lying = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *lying = make_slider<HRangeSlider>();
 	lying->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
 	lying->set_values(20.0, 80.0);
 	drag(Point2(lying->get_size().x - 1, lying->at(0.0).y), lying->at(10.0));
@@ -369,7 +403,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-23: Mirrored from right to left, the sma
 	check_values(lying, 50.0, 60.0);
 	memdelete(lying);
 
-	TestSlider<VRangeSlider> *standing = memnew(TestSlider<VRangeSlider>);
+	TestSlider<VRangeSlider> *standing = make_slider<VRangeSlider>();
 	standing->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
 	standing->set_values(50.0, 50.0);
 	drag(standing->at(50.0), standing->at(50.0) - Point2(0, 20));
@@ -413,11 +447,6 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-25: Without own styling, the theme of th
 	check_theme<VRangeSlider>("VRangeSlider", "VSlider");
 }
 
-static void key(Key p_key) {
-	SEND_GUI_KEY_EVENT(p_key);
-	SEND_GUI_KEY_UP_EVENT(p_key);
-}
-
 static void pad_button(JoyButton p_button, bool p_pressed) {
 	Ref<InputEventJoypadButton> event;
 	event.instantiate();
@@ -447,7 +476,7 @@ static Control *add_neighbor() {
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-17: The keyboard moves each handle and the whole span") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 
@@ -503,6 +532,33 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: The keyboard moves each handle and t
 		key(Key::LEFT);
 		check_values(slider, 21.0, 80.0);
 	}
+	SUBCASE("During a drag, keys do not move the handles") {
+		press(slider->at(20.0));
+		move(slider->at(30.0));
+		key(Key::RIGHT);
+		key(Key::RIGHT | KeyModifierMask::SHIFT);
+		key(Key::END);
+		key(Key::ENTER);
+		CHECK(slider->is_dragging());
+		check_values(slider, 30.0, 80.0);
+		release(slider->at(30.0));
+		CHECK_EQ(slider->take_log(), "started ended=changed");
+		key(Key::RIGHT);
+		check_values(slider, 31.0, 80.0);
+	}
+	SUBCASE("Locked, Tab and Enter still switch the handle") {
+		slider->set_editable(false);
+		key(Key::TAB);
+		CHECK(slider->has_focus());
+		slider->set_editable(true);
+		key(Key::RIGHT);
+		check_values(slider, 20.0, 81.0);
+		slider->set_editable(false);
+		key(Key::ENTER);
+		slider->set_editable(true);
+		key(Key::RIGHT);
+		check_values(slider, 21.0, 81.0);
+	}
 	SUBCASE("Locked") {
 		slider->set_editable(false);
 		key(Key::RIGHT);
@@ -514,7 +570,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: The keyboard moves each handle and t
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-17: A standing slider takes the arrows up and down") {
-	TestSlider<VRangeSlider> *slider = memnew(TestSlider<VRangeSlider>);
+	TestSlider<VRangeSlider> *slider = make_slider<VRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 	key(Key::UP);
@@ -527,7 +583,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: A standing slider takes the arrows u
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-17: Tab stops at both handles and never gets stuck") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 
@@ -572,7 +628,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: Tab stops at both handles and never 
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both handles") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 
@@ -614,7 +670,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both han
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-19: At most 100 key presses cross any range") {
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->grab_focus();
 
 	SUBCASE("Presses") {
@@ -647,6 +703,39 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-19: At most 100 key presses cross any ra
 	memdelete(slider);
 }
 
+TEST_CASE("[SceneTree][Audio][RangeSlider] REQ-25: The focus sound of the normal slider also comes from another control") {
+	Ref<AudioStreamWAV> sound;
+	sound.instantiate();
+	Vector<uint8_t> silence;
+	silence.resize_initialized(1000);
+	sound->set_data(silence);
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_theme_item(Theme::DATA_TYPE_SOUND, "focus_sound", "HSlider", sound);
+
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
+	slider->set_theme(theme);
+	MessageQueue::get_singleton()->flush();
+	Control *neighbor = add_neighbor();
+	neighbor->grab_focus();
+	key(Key::TAB);
+	CHECK(slider->has_focus());
+
+	int sounds = 0;
+	Window *root = SceneTree::get_singleton()->get_root();
+	for (int i = root->get_child_count() - 1; i >= 0; i--) {
+		AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(root->get_child(i));
+		if (player) {
+			CHECK(player->get_stream() == sound);
+			sounds++;
+			memdelete(player);
+		}
+	}
+	CHECK_EQ(sounds, 1);
+	memdelete(neighbor);
+	memdelete(slider);
+}
+
 // Writes down what a screen reader would get. Takes the place of the server while it exists.
 class ScreenReader : public AccessibilityServerDummy {
 	AccessibilityServer *server_before = nullptr;
@@ -659,6 +748,7 @@ public:
 		double value = 0.0;
 		double minimum = 0.0;
 		double maximum = 0.0;
+		double step = 0.0;
 		bool read_only = false;
 		HashMap<int, Callable> actions;
 	};
@@ -690,6 +780,11 @@ public:
 			element->maximum = p_max;
 		}
 	}
+	virtual void update_set_num_step(const RID &p_id, double p_step) override {
+		if (Element *element = find(p_id)) {
+			element->step = p_step;
+		}
+	}
 	virtual void update_set_flag(const RID &p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value) override {
 		Element *element = find(p_id);
 		if (element && p_flag == AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY) {
@@ -709,6 +804,13 @@ public:
 			}
 		}
 		return nullptr;
+	}
+	// Each update names the actions again.
+	void update(Control *p_control) {
+		for (Element &element : handles) {
+			element.actions.clear();
+		}
+		p_control->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
 	}
 	void act(int p_handle, AccessibilityServerEnums::AccessibilityAction p_action, const Variant &p_data = Variant()) {
 		const Callable *action = handles[p_handle].actions.getptr(int(p_action));
@@ -738,7 +840,7 @@ public:
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-26: A screen reader reads and changes each handle") {
 	ScreenReader *reader = ScreenReader::start();
-	TestSlider<HRangeSlider> *slider = memnew(TestSlider<HRangeSlider>);
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
 	slider->set_min_distance(10.0);
 	slider->set_values(20.0, 80.0);
 	slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
@@ -747,6 +849,48 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-26: A screen reader reads and changes ea
 	SUBCASE("Name, value and limits") {
 		reader->check(0, "Lower value", 20.0, 0.0, 70.0);
 		reader->check(1, "Upper value", 80.0, 30.0, 100.0);
+	}
+	SUBCASE("A distance beside the steps counts as the next larger step") {
+		slider->set_step(10.0);
+		slider->set_min_distance(12.0);
+		reader->update(slider);
+		reader->check(0, "Lower value", 20.0, 0.0, 60.0);
+		reader->check(1, "Upper value", 80.0, 40.0, 100.0);
+		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 68.0);
+		check_values(slider, 60.0, 80.0);
+	}
+	SUBCASE("The end beside the steps") {
+		slider->set_step(30.0);
+		slider->set_min_distance(30.0);
+		slider->set_values(30.0, 100.0);
+		reader->update(slider);
+		reader->check(0, "Lower value", 30.0, 0.0, 60.0);
+		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 100.0);
+		check_values(slider, 60.0, 100.0);
+	}
+	SUBCASE("The step is the distance of one arrow press") {
+		slider->set_min_distance(0.0);
+		slider->grab_focus();
+		const auto check_step = [&](double p_expected) {
+			reader->update(slider);
+			CHECK_EQ(reader->handles[0].step, doctest::Approx(p_expected));
+			const double before = slider->get_lower_value();
+			key(Key::RIGHT);
+			CHECK_EQ(slider->get_lower_value() - before, doctest::Approx(p_expected));
+		};
+		check_step(1.0);
+		slider->set_max_value(100000.0);
+		slider->set_values(0.0, 100000.0);
+		check_step(1000.0);
+		slider->set_custom_arrow_step(250.0);
+		check_step(250.0);
+		slider->set_custom_arrow_step(0.0);
+		slider->set_step(0.0);
+		slider->set_max_value(1.0);
+		slider->set_values(0.0, 1.0);
+		check_step(0.01);
+		// At the end, the way back counts.
+		CHECK_EQ(reader->handles[1].step, doctest::Approx(0.01));
 	}
 	SUBCASE("The names are translated by the game") {
 		Ref<Translation> translation;
@@ -779,11 +923,18 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-26: A screen reader reads and changes ea
 	}
 	SUBCASE("Locked") {
 		slider->set_editable(false);
-		slider->notification(Node::NOTIFICATION_ACCESSIBILITY_UPDATE);
-		CHECK(reader->handles[0].read_only);
+		// Requests that were already on their way change nothing.
 		reader->act(0, AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT);
 		reader->act(1, AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE, 50.0);
 		check_values(slider, 20.0, 80.0);
+
+		reader->update(slider);
+		for (const ScreenReader::Element &handle : reader->handles) {
+			CHECK(handle.read_only);
+			CHECK_FALSE(handle.actions.has(int(AccessibilityServerEnums::AccessibilityAction::ACTION_DECREMENT)));
+			CHECK_FALSE(handle.actions.has(int(AccessibilityServerEnums::AccessibilityAction::ACTION_INCREMENT)));
+			CHECK_FALSE(handle.actions.has(int(AccessibilityServerEnums::AccessibilityAction::ACTION_SET_VALUE)));
+		}
 	}
 	memdelete(slider);
 	reader->stop();

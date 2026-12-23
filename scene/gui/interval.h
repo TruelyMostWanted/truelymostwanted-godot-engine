@@ -65,6 +65,7 @@ class Interval : public Control {
 
 protected:
 	virtual void _values_changed(double p_lower, double p_upper);
+	double _get_inner_limit(bool p_upper) const;
 	void _notification(int p_what);
 	static void _bind_methods();
 

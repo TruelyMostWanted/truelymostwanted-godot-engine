@@ -388,7 +388,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### R
 
-**RangeSlider** / **HRangeSlider** / **VRangeSlider** (#2461): slider with two handles on an `Interval`, lying or standing. Mouse, touch and wheel move one handle or the whole span; `drag_started`, `drag_ended`, `is_dragging()`. A theme item that no theme sets for it comes from `HSlider` or `VSlider`; own are `focus` and `grab_area_size`. Files: `scene/gui/range_slider.*`. Wiki: [Class-RangeSlider](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-RangeSlider).
+**RangeSlider** / **HRangeSlider** / **VRangeSlider** (#2461): slider with two handles on an `Interval`, lying or standing. Mouse, touch, wheel, keys and gamepad move one handle or the whole span, a screen reader reads and changes each handle; `drag_started`, `drag_ended`, `is_dragging()`. A theme item that no theme sets for it comes from `HSlider` or `VSlider`; own are `focus` and `grab_area_size`. Files: `scene/gui/range_slider.*`. Wiki: [Class-RangeSlider](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-RangeSlider).
 
 **Record** (#537): one entry of a table file as a `Dictionary` of the present cells: a CSV row, an INI section, a JSON/YAML/TOML list entry, a child element of the XML root. Files: `modules/*/*_reader.*`, `modules/*/*_writer.*`.
   Details: the reader of a format module (`JSONReader`, ...) reads them, its writer writes them.

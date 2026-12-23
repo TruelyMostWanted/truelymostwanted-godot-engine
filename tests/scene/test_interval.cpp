@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_interval)
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/templates/pair.h"
 #include "scene/gui/interval.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -111,6 +112,24 @@ TEST_CASE("[SceneTree][Interval] REQ-2: Range, step and both values can be set")
 	CHECK_EQ(double(interval->get("lower_value")), 20.0);
 	CHECK_EQ(double(interval->get("upper_value")), 150.0);
 	memdelete(interval);
+}
+
+TEST_CASE("[Interval] The defaults are known, although the class cannot be instantiated") {
+	const Pair<StringName, Variant> defaults[] = {
+		{ "min_value", 0.0 },
+		{ "max_value", 100.0 },
+		{ "step", 1.0 },
+		{ "exp_edit", false },
+		{ "min_distance", 0.0 },
+		{ "lower_value", 0.0 },
+		{ "upper_value", 100.0 },
+	};
+	for (const Pair<StringName, Variant> &expected : defaults) {
+		CAPTURE(expected.first);
+		bool valid = false;
+		CHECK_EQ(ClassDB::class_get_default_property_value("Interval", expected.first, &valid), expected.second);
+		CHECK(valid);
+	}
 }
 
 TEST_CASE("[SceneTree][Interval] REQ-3: The price filter survives saving and loading the scene") {
