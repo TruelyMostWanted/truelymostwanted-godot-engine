@@ -34,7 +34,8 @@ TEST_FORCE_LINK(test_test_runner)
 
 #include "modules/modules_enabled.gen.h" // For gdscript.
 
-#ifdef MODULE_GDSCRIPT_ENABLED
+// A release template has no tests, and in its scripts `assert` and `breakpoint` do nothing.
+#if defined(MODULE_GDSCRIPT_ENABLED) && defined(DEBUG_ENABLED)
 
 #include "core/config/project_settings.h"
 #include "core/debugger/engine_debugger.h"
@@ -164,13 +165,26 @@ public:
 	Vector<String> names;
 	Vector<Array> data;
 	uint32_t break_usec = 0;
+	bool is_error_break = false;
+	int full_checks = 0; // So often the queue is still full, after every message.
+	int full_checks_left = 0;
+	int dropped_count = 0;
 
+	virtual bool can_send_message() override {
+		return full_checks_left == 0 || --full_checks_left == 0;
+	}
 	virtual void send_message(const String &p_message, const Array &p_data) override {
+		if (full_checks_left > 0) {
+			dropped_count += p_message.begins_with("tests:");
+			return;
+		}
 		names.push_back(p_message);
 		data.push_back(p_data);
+		full_checks_left = full_checks;
 	}
 	virtual void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
 	virtual void debug(bool p_can_continue, bool p_is_error_breakpoint) override {
+		is_error_break = p_is_error_breakpoint;
 		OS::get_singleton()->delay_usec(break_usec);
 	}
 
@@ -400,6 +414,13 @@ TEST_CASE("[SceneTree][TestRunner] The time limit ends a waiting test (REQ-6)") 
 		CHECK((double)GLOBAL_GET("debug/tests/timeout") == 10.0);
 	}
 
+	SUBCASE("The text shows decimals only if there are some") {
+		CHECK(TestRunner::get_timeout_text(10.0) == "Waited longer than 10 seconds.");
+		CHECK(TestRunner::get_timeout_text(100.0) == "Waited longer than 100 seconds.");
+		CHECK(TestRunner::get_timeout_text(1.5) == "Waited longer than 1.5 seconds.");
+		CHECK(TestRunner::get_timeout_text(10.05) == "Waited longer than 10.05 seconds.");
+	}
+
 	SUBCASE("The test fails and the next one starts") {
 		project.set_time_limit(0.05);
 		project.write("slow.gd", R"(extends Node
@@ -501,25 +522,30 @@ func _wait() -> bool:
 
 TEST_CASE("[SceneTree][TestRunner] Every test gets a new object (REQ-7)") {
 	TestProject project;
+	// The IDs are kept in the tree: a static variable would keep its script in memory until the end of the engine.
 	const String source = R"(extends %s
 
-static var ids: Array[int] = []
 var count := 0
+
+static func _get_ids() -> Array:
+	return Engine.get_main_loop().get_meta("ids")
 
 @test
 func _first() -> bool:
-	ids.push_back(get_instance_id())
+	Engine.get_main_loop().set_meta("ids", [get_instance_id()])
 	count += 1
 	return count == 1
 
 @test
 func _second() -> bool:
+	var ids := _get_ids()
 	ids.push_back(get_instance_id())
 	count += 1
 	return count == 1 and not is_instance_id_valid(ids[0])
 
 @test
 static func _third() -> bool:
+	var ids := _get_ids()
 	return not is_instance_id_valid(ids[0]) and not is_instance_id_valid(ids[1])
 )";
 	project.write("a_node.gd", source.replace("%s", "Node"));
@@ -543,6 +569,7 @@ func _frees_itself() -> bool:
 )");
 	const int child_count = SceneTree::get_singleton()->get_root()->get_child_count();
 	project.run();
+	SceneTree::get_singleton()->remove_meta("ids");
 
 	REQUIRE(project.get_results().size() == 11);
 	for (const TestResult &result : project.get_results()) {
@@ -692,6 +719,39 @@ func _full() -> bool:
 	memdelete(debugger);
 }
 
+TEST_CASE("[SceneTree][TestRunner] A full queue of the debugger loses no result (REQ-14)") {
+	TestDebugger *debugger = memnew(TestDebugger);
+	debugger->full_checks = 3;
+	{
+		TestProject project;
+		project.write("bag.gd", "extends RefCounted\n\n@test\nfunc _a() -> bool:\n\treturn true\n\n@test\nfunc _b() -> bool:\n\treturn true\n");
+		project.run();
+
+		CHECK(debugger->dropped_count == 0);
+		CHECK(debugger->names.count("tests:started") == 2);
+		CHECK(debugger->names.count("tests:finished") == 2);
+	}
+	memdelete(debugger);
+}
+
+TEST_CASE("[TestRunner] Only a test run stops at `breakpoint` when error breaks are ignored (REQ-17)") {
+	TestDebugger *debugger = memnew(TestDebugger);
+	GDScriptLanguage *language = GDScriptLanguage::get_singleton();
+
+	// As in Godot: a normal game counts the keyword as an error break, so it can be ignored.
+	language->debug_break("Breakpoint Statement", true);
+	CHECK(debugger->is_error_break);
+	language->debug_break("Breakpoint", true);
+	CHECK_FALSE(debugger->is_error_break);
+
+	EngineDebugger::get_script_debugger()->set_test_run(true);
+	language->debug_break("Breakpoint Statement", true);
+	CHECK_FALSE(debugger->is_error_break);
+	language->debug_break("Invalid call.", true);
+	CHECK(debugger->is_error_break);
+	memdelete(debugger);
+}
+
 TEST_CASE("[SceneTree][TestRunner] A filter runs a part of the tests (REQ-18)") {
 	TestProject project;
 	project.write("player.gd", R"(extends RefCounted
@@ -808,4 +868,4 @@ TEST_CASE("[SceneTree][TestRunner] The exit code is 0 only if a test ran and all
 
 } // namespace TestTestRunner
 
-#endif // MODULE_GDSCRIPT_ENABLED
+#endif // MODULE_GDSCRIPT_ENABLED && DEBUG_ENABLED

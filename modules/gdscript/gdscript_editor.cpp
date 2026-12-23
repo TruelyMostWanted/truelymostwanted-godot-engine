@@ -319,7 +319,7 @@ bool GDScriptLanguage::debug_break(const String &p_error, bool p_allow_continue)
 		_debug_parse_err_line = -1;
 		_debug_parse_err_file = "";
 		_debug_error = p_error;
-		bool is_error_breakpoint = p_error != "Breakpoint" && p_error != "Breakpoint Statement";
+		bool is_error_breakpoint = p_error != "Breakpoint" && !(p_error == "Breakpoint Statement" && EngineDebugger::get_script_debugger()->is_test_run());
 		EngineDebugger::get_script_debugger()->debug(this, p_allow_continue, is_error_breakpoint);
 		// Because this is thread local, clear the memory afterwards.
 		_debug_parse_err_file = String();

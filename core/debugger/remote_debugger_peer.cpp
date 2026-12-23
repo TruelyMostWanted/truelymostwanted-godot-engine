@@ -55,6 +55,11 @@ Array RemoteDebuggerPeerTCP::get_message() {
 	return out;
 }
 
+bool RemoteDebuggerPeerTCP::can_put_message() {
+	MutexLock lock(mutex);
+	return out_queue.size() < max_queued_messages;
+}
+
 Error RemoteDebuggerPeerTCP::put_message(const Array &p_arr) {
 	MutexLock lock(mutex);
 	if (out_queue.size() >= max_queued_messages) {
@@ -73,6 +78,7 @@ void RemoteDebuggerPeerTCP::close() {
 	running = false;
 	if (thread.is_started()) {
 		thread.wait_to_finish();
+		_send_rest();
 	}
 	tcp_client->disconnect_from_host();
 	out_buf.clear();
@@ -123,6 +129,18 @@ void RemoteDebuggerPeerTCP::_write_out() {
 		tcp_client->put_partial_data(buf + out_pos, out_left, sent);
 		out_left -= sent;
 		out_pos += sent;
+	}
+}
+
+// The thread has ended, but messages of the last moment may still wait, for example the result of the last unit test.
+void RemoteDebuggerPeerTCP::_send_rest() {
+	const uint64_t max_wait_usec = 1000000; // The other side may have stopped reading.
+	const uint64_t begin_usec = OS::get_singleton()->get_ticks_usec();
+	while (connected && (out_left > 0 || !out_queue.is_empty()) && OS::get_singleton()->get_ticks_usec() - begin_usec < max_wait_usec) {
+		_poll();
+		if (out_left > 0 || !out_queue.is_empty()) {
+			OS::get_singleton()->delay_usec(1000);
+		}
 	}
 }
 

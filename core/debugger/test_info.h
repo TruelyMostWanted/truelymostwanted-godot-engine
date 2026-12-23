@@ -41,6 +41,9 @@ struct TestInfo {
 	String name; // The text of the mark, or the function name.
 	int32_t line = 0;
 	bool is_static = false;
+	String file; // Only set if `line` is not in `path`: a C# class can have several files.
+
+	const String &get_file() const { return file.is_empty() ? path : file; }
 };
 
 struct TestMessage {
