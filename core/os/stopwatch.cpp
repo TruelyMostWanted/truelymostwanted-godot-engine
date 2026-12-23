@@ -88,6 +88,6 @@ void Stopwatch::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_running"), &Stopwatch::is_running);
 	ClassDB::bind_method(D_METHOD("get_elapsed"), &Stopwatch::get_elapsed);
 
-	// Visible in the debugger, never stored, no setter.
-	ADD_PROPERTY(PropertyInfo(Variant::TIME_SPAN, "elapsed", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR), "", "get_elapsed");
+	// Visible in the debugger, never stored, no setter. The inspector grays out a row only with `PROPERTY_USAGE_READ_ONLY`.
+	ADD_PROPERTY(PropertyInfo(Variant::TIME_SPAN, "elapsed", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR | PROPERTY_USAGE_READ_ONLY), "", "get_elapsed");
 }
