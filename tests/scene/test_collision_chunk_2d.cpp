@@ -65,10 +65,12 @@ namespace TestCollisionChunk2D {
 
 static int hook_calls = 0;
 static Object *hook_body = nullptr;
+static int hook_change = 0;
 
-static void _on_wall_changed(Object *p_body) {
+static void _on_wall_changed(Object *p_body, int p_change) {
 	hook_calls++;
 	hook_body = p_body;
+	hook_change = p_change;
 }
 
 static Callable _make_hook() {
@@ -239,6 +241,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Every change of a resting wall calls th
 		wall->set_collision_layer(4);
 		CHECK(_take_calls() == 1);
 		CHECK(hook_body == wall);
+		CHECK(hook_change == CollisionObject2D::CHUNK_CHANGE_PROPERTY);
 		wall->set_collision_layer(4);
 		CHECK(_take_calls() == 0);
 
@@ -315,6 +318,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Every change of a resting wall calls th
 
 		level->set_position(Vector2(0, 50));
 		CHECK(_take_calls() == 1);
+		CHECK(hook_change == CollisionObject2D::CHUNK_CHANGE_TRANSFORM);
 		level->set_position(Vector2(0, 50));
 		CHECK(_take_calls() == 0);
 	}
@@ -699,7 +703,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall that a script may know stays sin
 	SUBCASE("Connected signal") {
 		test.wall->connect("tree_exiting", callable_mp_static(&_on_baked));
 		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Connections of the engine do not count.");
-		test.wall->connect("renamed", callable_mp_static(&_on_wall_changed).bind(test.wall));
+		test.wall->connect("renamed", callable_mp_static(&_on_wall_changed).bind(test.wall, 0));
 		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Also not with a bound value.");
 		test.wall->connect("visibility_changed", Callable(test.level, "queue_redraw"));
 		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
@@ -1285,6 +1289,238 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Painted polygons become solid on reques
 		CHECK(chunk->get_skip_reason(lonely) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
 		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_NONE);
 		CHECK(_is_hit(Vector2(140, 40)));
+	}
+
+	memdelete(level);
+}
+
+// Five walls in a row, all merged.
+struct ChangeLevel {
+	Node2D *level = nullptr;
+	StaticBody2D *walls[5] = {};
+	CollisionChunk2D *chunk = nullptr;
+
+	// Returns the hit object at the place of a wall.
+	Object *hit(int p_wall) const {
+		SceneTree::get_singleton()->flush_transform_notifications();
+		PhysicsServer2D::get_singleton()->step(0.01);
+		return _get_hit(level->to_global(Vector2(p_wall * 20 + 1, 1))).get_collider();
+	}
+
+	int count_reason(CollisionChunk2D::SkipReason p_reason) const {
+		int count = 0;
+		for (const Variant &body : chunk->get_skipped_bodies()) {
+			count += chunk->get_skip_reason(Object::cast_to<StaticBody2D>(body)) == p_reason ? 1 : 0;
+		}
+		return count;
+	}
+
+	ChangeLevel() {
+		level = _add_level();
+		for (int i = 0; i < 5; i++) {
+			walls[i] = _add_wall(level, Vector2(i * 20, 0));
+		}
+		chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+		_flush();
+		CHECK(chunk->get_shape_count() == 1);
+		chunk->connect("baked", callable_mp_static(&_on_baked));
+		baked_calls = 0;
+	}
+
+	~ChangeLevel() {
+		memdelete(level);
+	}
+};
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall that changes gets its own collider back and leaves nothing behind") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+
+	SUBCASE("Moved") {
+		test.walls[2]->set_position(Vector2(40, 100));
+		SceneTree::get_singleton()->flush_transform_notifications();
+		CHECK_MESSAGE(_is_hit(Vector2(41, 101)), "It is solid at once.");
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.hit(3) == test.chunk);
+		CHECK(test.chunk->get_shape_count() == 2);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+		CHECK(test.chunk->get_skip_reason(test.walls[2]) == CollisionChunk2D::SKIP_REASON_CHANGED);
+
+		// It stays out until the next call, also back at its place.
+		test.walls[2]->set_position(Vector2(40, 0));
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(test.hit(2) == test.walls[2]);
+		test.chunk->bake();
+		_flush();
+		CHECK(test.hit(2) == test.chunk);
+		CHECK(test.chunk->get_shape_count() == 1);
+		CHECK(test.chunk->get_skipped_bodies().is_empty());
+	}
+
+	SUBCASE("Other layer") {
+		test.walls[4]->set_collision_layer(2);
+		CHECK_FALSE(test.walls[4]->is_chunk_resting());
+		_flush();
+		CHECK(test.hit(4) == test.walls[4]);
+		CHECK(test.hit(3) == test.chunk);
+		CHECK(test.count_reason(CollisionChunk2D::SKIP_REASON_CHANGED) == 1);
+	}
+
+	SUBCASE("Switched off shape") {
+		Object::cast_to<CollisionShape2D>(test.walls[0]->get_child(0))->set_disabled(true);
+		_flush();
+		CHECK(test.hit(0) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+	}
+
+	SUBCASE("Deleted") {
+		memdelete(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+		CHECK_MESSAGE(test.chunk->get_skipped_bodies().is_empty(), "Freed bodies are not in the list.");
+	}
+
+	SUBCASE("Taken out of the tree and put back") {
+		test.level->remove_child(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.chunk->get_skipped_bodies().is_empty());
+		test.level->add_child(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == test.walls[2]);
+		CHECK(baked_calls == 1);
+	}
+
+	SUBCASE("Several walls in one frame cause one build") {
+		memdelete(test.walls[0]);
+		memdelete(test.walls[4]);
+		test.walls[2]->set_collision_mask(3);
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK_MESSAGE(test.chunk->get_shape_count() == 0, "The two walls left do not touch.");
+		CHECK(test.count_reason(CollisionChunk2D::SKIP_REASON_NO_GAIN) == 2);
+		CHECK(test.hit(1) == test.walls[1]);
+		CHECK(test.hit(2) == test.walls[2]);
+		CHECK(test.hit(3) == test.walls[3]);
+	}
+
+	SUBCASE("A build after a change takes in no new wall and no new size") {
+		StaticBody2D *added = _add_wall(test.level, Vector2(100, 0));
+		test.chunk->set_size(Vector2(10, 10));
+		test.walls[0]->set_collision_layer(2);
+		_flush();
+		CHECK(test.chunk->get_skip_reason(added) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall that moves in every frame causes one build") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	for (int i = 1; i <= 10; i++) {
+		test.walls[4]->set_position(Vector2(80, i * 3));
+		_flush();
+		CHECK(_is_hit(Vector2(81, i * 3 + 1)));
+	}
+	CHECK(baked_calls == 1);
+	CHECK(test.chunk->get_merged_bodies().size() == 4);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A level that moves as a whole builds nothing again") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	for (int i = 1; i <= 10; i++) {
+		test.level->set_position(Vector2(i * 1234.567, i * -7.3));
+		test.level->set_rotation(i * 0.37);
+		_flush();
+		CHECK(test.hit(0) == test.chunk);
+		CHECK(test.hit(4) == test.chunk);
+	}
+	CHECK(baked_calls == 0);
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+
+	// One wall moves in the same frame as the level.
+	test.level->set_position(Vector2(100, 100));
+	test.walls[4]->set_position(Vector2(80, 50));
+	_flush();
+	CHECK(baked_calls == 1);
+	CHECK(test.chunk->get_skip_reason(test.walls[4]) == CollisionChunk2D::SKIP_REASON_CHANGED);
+	CHECK(test.chunk->get_merged_bodies().size() == 4);
+	CHECK(test.hit(4) == nullptr);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A painted polygon that changes leaves no invisible wall") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	StaticBody2D *wall = memnew(StaticBody2D);
+	Polygon2D *painted = memnew(Polygon2D);
+	painted->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(-10, 10) });
+	wall->add_child(painted);
+	level->add_child(wall);
+	StaticBody2D *left = _add_wall(level, Vector2(-40, 0));
+	_add_wall(level, Vector2(-20, 0));
+	// Grass in front of a wall without `bake_polygons`.
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(200, 200));
+	chunk->connect("baked", callable_mp_static(&_on_baked));
+
+	SUBCASE("Only painted ones that count") {
+		Polygon2D *grass = memnew(Polygon2D);
+		grass->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10) });
+		left->add_child(grass);
+		_flush();
+		baked_calls = 0;
+		grass->set_offset(Vector2(3, 0));
+		grass->hide();
+		_flush();
+		CHECK(baked_calls == 0);
+		CHECK(chunk->get_skip_reason(left) == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+
+	SUBCASE("Solid ones") {
+		chunk->set_bake_polygons(true);
+		_flush();
+		CHECK(_is_hit(Vector2(1, 1)));
+		baked_calls = 0;
+		level->hide();
+		painted->set_offset(Vector2());
+		painted->set_color(Color(1, 0, 0));
+		_flush();
+		CHECK_MESSAGE(baked_calls == 0, "The outline is still the same.");
+
+		SUBCASE("Moved") {
+			painted->set_position(Vector2(0, 50));
+		}
+		SUBCASE("Other outline") {
+			painted->set_offset(Vector2(0, 50));
+		}
+		SUBCASE("Hidden") {
+			painted->hide();
+		}
+		SUBCASE("Deleted") {
+			memdelete(painted);
+		}
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK_FALSE(_is_hit(Vector2(1, 1)));
+		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_CHANGED);
 	}
 
 	memdelete(level);

@@ -93,6 +93,13 @@ private:
 		bool is_used = false; // By the current build.
 	};
 
+	// A merged wall, as it was during the build.
+	struct MergedWall {
+		ChunkBodyKey key;
+		Transform2D place; // Against the parent of the chunk.
+		uint32_t painted_hash = 0; // Of the painted outlines.
+	};
+
 	// A wall during a build.
 	struct Wall {
 		StaticBody2D *body = nullptr;
@@ -104,14 +111,18 @@ private:
 	using WallKinds = HashMap<ChunkBodyKey, LocalVector<Wall>, ChunkBodyKey>;
 
 	LocalVector<ChunkBody> bodies;
-	HashMap<ObjectID, ChunkBodyKey> merged;
+	HashMap<ObjectID, MergedWall> merged;
 	HashMap<ObjectID, Skip> skipped;
+	HashSet<ChunkBodyKey, ChunkBodyKey> changed_kinds; // They lost a wall and have to be built again.
+	LocalVector<ObjectID> late_bodies; // They changed during a physics callback and get their shapes back with the next build.
 	Transform2D parent_transform; // The colliders are in the space of the parent.
 
 	Vector2 size = Vector2(1024, 1024);
 	bool enabled = true;
 	bool bake_polygons = false;
-	bool dirty = false; // A build is queued.
+	bool painted_baked = false; // `bake_polygons` during the last full build.
+	bool dirty = false; // All walls have to be looked at again.
+	bool is_build_queued = false;
 
 	static Vector2 _get_body_center(StaticBody2D *p_body, bool p_with_painted);
 
@@ -129,6 +140,7 @@ private:
 	real_t _get_merge_scale() const;
 	Wall _get_wall(StaticBody2D *p_body) const;
 	static bool _merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes);
+	void _add_merged(const Wall &p_wall, const ChunkBodyKey &p_key);
 	void _build_kind(const ChunkBodyKey &p_key, const LocalVector<Wall> &p_walls);
 	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes);
 	void _free_body(ChunkBody &p_body);
@@ -136,10 +148,15 @@ private:
 	void _follow_parent();
 
 	void _take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks);
-	void _drop_body(ObjectID p_body);
+	void _drop_body(ObjectID p_body, SkipReason p_reason);
+	void _release_late_bodies();
 	void _release_all();
-	void _on_body_changed(Object *p_body);
-	void _deferred_bake();
+	bool _is_in_place(const StaticBody2D *p_body, const Transform2D &p_place) const;
+	void _on_body_changed(Object *p_body, int p_change);
+	void _queue_build();
+	void _deferred_build();
+	void _build_all();
+	void _build_changed_kinds();
 
 protected:
 	static void _bind_methods();

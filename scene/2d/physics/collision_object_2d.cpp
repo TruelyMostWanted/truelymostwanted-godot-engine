@@ -94,7 +94,7 @@ void CollisionObject2D::_notification(int p_what) {
 
 			if (is_chunk_resting() && chunk_transform != gl_transform) {
 				chunk_transform = gl_transform;
-				notify_chunk();
+				notify_chunk(CHUNK_CHANGE_TRANSFORM);
 			}
 		} break;
 
@@ -610,14 +610,14 @@ bool CollisionObject2D::is_chunk_resting() const {
 	return !chunk_hook.is_null();
 }
 
-void CollisionObject2D::notify_chunk() {
+void CollisionObject2D::notify_chunk(ChunkChange p_change) {
 	if (!chunk_hook.is_valid()) {
 		return;
 	}
 
 	// The called function may replace the hook.
 	const Callable hook = chunk_hook;
-	hook.call(this);
+	hook.call(this, int(p_change));
 }
 
 void CollisionObject2D::set_pickable(bool p_enabled) {

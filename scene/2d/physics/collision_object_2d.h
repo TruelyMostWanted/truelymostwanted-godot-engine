@@ -172,11 +172,17 @@ public:
 
 	uint32_t shape_find_owner(int p_shape_index) const;
 
+	enum ChunkChange {
+		CHUNK_CHANGE_PROPERTY, // Also a shape, or leaving the tree.
+		CHUNK_CHANGE_TRANSFORM, // Of this object or a parent.
+		CHUNK_CHANGE_PAINTED, // Of a `Polygon2D` directly below this object.
+	};
+
 	// Internal, not exposed to scripts. A valid callable lets all shapes rest in the physics server and is called
-	// with this object after every change. An empty one gives the shapes back. No property changes.
+	// with this object and the `ChunkChange` after every change. An empty one gives the shapes back. No property changes.
 	void set_chunk_hook(const Callable &p_on_changed);
 	bool is_chunk_resting() const;
-	void notify_chunk();
+	void notify_chunk(ChunkChange p_change = CHUNK_CHANGE_PROPERTY);
 
 	void set_pickable(bool p_enabled);
 	bool is_pickable() const;
