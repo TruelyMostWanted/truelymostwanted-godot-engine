@@ -626,26 +626,144 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Adds <paramref name="value"/> to the heap, so that the smallest element stays in front.
-        /// Call <see cref="Sort()"/> once before you use an array as a heap that is neither
-        /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
-        /// For an own order, see also <see cref="HeapPushCustom"/>.
+        /// Adds <paramref name="value"/> at the end.
+        /// This is the same as <see cref="Add"/>, with the name that fits <see cref="RemoveBack"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
         /// </exception>
         /// <param name="value">The value to add.</param>
-        public void HeapPush(Variant value)
+        public void AddBack(Variant value)
+        {
+            Add(value);
+        }
+
+        /// <summary>
+        /// Adds <paramref name="value"/> at the front. This is fast on arrays of any size.
+        /// This is the same as <see cref="Insert"/> at index 0, with the name that fits <see cref="RemoveFront"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        public void AddFront(Variant value)
+        {
+            Insert(0, value);
+        }
+
+        /// <summary>
+        /// Adds <paramref name="value"/> at the end, on top of the stack.
+        /// This is the same as <see cref="Add"/>, with the name that fits <see cref="Pop"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        public void Push(Variant value)
+        {
+            Add(value);
+        }
+
+        /// <summary>
+        /// Removes the first element and returns it. The other elements are not moved.
+        /// This is the same as <see cref="Dequeue"/>, with the name that fits <see cref="AddFront"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The first element.
+        /// Returns <see langword="null"/> if the array is empty.
+        /// </returns>
+        public Variant RemoveFront()
+        {
+            return Dequeue();
+        }
+
+        /// <summary>
+        /// Removes the last element and returns it.
+        /// This is the same as <see cref="Pop"/>, with the name that fits <see cref="AddBack"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The last element.
+        /// Returns <see langword="null"/> if the array is empty.
+        /// </returns>
+        public Variant RemoveBack()
+        {
+            ThrowIfReadOnly();
+
+            var self = (godot_array)NativeValue;
+            godot_variant resVariant;
+            NativeFuncs.godotsharp_array_pop_back(ref self, out resVariant);
+            return Variant.CreateTakingOwnershipOfDisposableValue(resVariant);
+        }
+
+        /// <summary>
+        /// Removes the last element and returns it, the top of the stack.
+        /// This is the same as <see cref="RemoveBack"/>, with the name that fits <see cref="Push"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The last element.
+        /// Returns <see langword="null"/> if the array is empty.
+        /// </returns>
+        public Variant Pop()
+        {
+            return RemoveBack();
+        }
+
+        /// <summary>
+        /// Returns the first element and leaves it there: the one that <see cref="Dequeue"/> takes next.
+        /// It also works on a read-only array.
+        /// </summary>
+        /// <returns>
+        /// The first element.
+        /// Returns <see langword="null"/> if the array is empty.
+        /// </returns>
+        public Variant PeekFront()
+        {
+            return Count == 0 ? default : this[0];
+        }
+
+        /// <summary>
+        /// Returns the last element and leaves it there: the one that <see cref="Pop"/> takes next.
+        /// It also works on a read-only array.
+        /// </summary>
+        /// <returns>
+        /// The last element.
+        /// Returns <see langword="null"/> if the array is empty.
+        /// </returns>
+        public Variant PeekBack()
+        {
+            return Count == 0 ? default : this[Count - 1];
+        }
+
+        /// <summary>
+        /// Adds <paramref name="value"/> by priority, so that the smallest element stays in front.
+        /// Call <see cref="Sort()"/> once before you use an array as a priority queue that is neither
+        /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="EnqueueByPriorityCustom"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        public void EnqueueByPriority(Variant value)
         {
             ThrowIfReadOnly();
 
             godot_variant variantValue = (godot_variant)value.NativeVar;
             var self = (godot_array)NativeValue;
-            NativeFuncs.godotsharp_array_heap_push(ref self, variantValue);
+            NativeFuncs.godotsharp_array_enqueue_by_priority(ref self, variantValue);
         }
 
         /// <summary>
-        /// As <see cref="HeapPush"/>, but <paramref name="func"/> decides the order.
+        /// As <see cref="EnqueueByPriority"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
         /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
@@ -656,18 +774,18 @@ namespace Godot.Collections
         /// </exception>
         /// <param name="value">The value to add.</param>
         /// <param name="func">Returns <see langword="true"/> if its first element comes out earlier.</param>
-        public void HeapPushCustom(Variant value, Callable func)
+        public void EnqueueByPriorityCustom(Variant value, Callable func)
         {
             ThrowIfReadOnly();
 
             godot_variant variantValue = (godot_variant)value.NativeVar;
             using godot_callable callable = Marshaling.ConvertCallableToNative(func);
             var self = (godot_array)NativeValue;
-            NativeFuncs.godotsharp_array_heap_push_custom(ref self, variantValue, callable);
+            NativeFuncs.godotsharp_array_enqueue_by_priority_custom(ref self, variantValue, callable);
         }
 
         /// <summary>
-        /// Removes the smallest element of the heap and returns it.
+        /// Removes the smallest element of the priority queue and returns it.
         /// Elements that cannot be compared are an error, the first one is still removed.
         /// </summary>
         /// <exception cref="InvalidOperationException">
@@ -677,18 +795,18 @@ namespace Godot.Collections
         /// The smallest element.
         /// Returns <see langword="null"/> if the array is empty.
         /// </returns>
-        public Variant HeapPop()
+        public Variant DequeueByPriority()
         {
             ThrowIfReadOnly();
 
             var self = (godot_array)NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_pop(ref self, out resVariant);
+            NativeFuncs.godotsharp_array_dequeue_by_priority(ref self, out resVariant);
             return Variant.CreateTakingOwnershipOfDisposableValue(resVariant);
         }
 
         /// <summary>
-        /// As <see cref="HeapPop"/>, but <paramref name="func"/> decides the order.
+        /// As <see cref="DequeueByPriority"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error, the first element
         /// is still removed.
@@ -703,31 +821,31 @@ namespace Godot.Collections
         /// The element that comes out first.
         /// Returns <see langword="null"/> if the array is empty.
         /// </returns>
-        public Variant HeapPopCustom(Callable func)
+        public Variant DequeueByPriorityCustom(Callable func)
         {
             ThrowIfReadOnly();
 
             using godot_callable callable = Marshaling.ConvertCallableToNative(func);
             var self = (godot_array)NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_pop_custom(ref self, callable, out resVariant);
+            NativeFuncs.godotsharp_array_dequeue_by_priority_custom(ref self, callable, out resVariant);
             return Variant.CreateTakingOwnershipOfDisposableValue(resVariant);
         }
 
         /// <summary>
-        /// Returns the first element of the heap, which is the smallest, and leaves it there.
-        /// It also works on a read-only array. An array that is no heap gives its first
+        /// Returns the first element of the priority queue, which is the smallest, and leaves it there.
+        /// It also works on a read-only array. An array that is not in priority order gives its first
         /// element, whatever that is.
         /// </summary>
         /// <returns>
         /// The first element.
         /// Returns <see langword="null"/> if the array is empty.
         /// </returns>
-        public Variant HeapPeek()
+        public Variant PeekByPriority()
         {
             var self = (godot_array)NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_peek(ref self, out resVariant);
+            NativeFuncs.godotsharp_array_peek_by_priority(ref self, out resVariant);
             return Variant.CreateTakingOwnershipOfDisposableValue(resVariant);
         }
 
@@ -1833,59 +1951,74 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Adds <paramref name="value"/> to the heap, so that the smallest element stays in front.
-        /// Call <see cref="Sort()"/> once before you use an array as a heap that is neither
-        /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
-        /// For an own order, see also <see cref="HeapPushCustom"/>.
+        /// Adds <paramref name="value"/> at the end.
+        /// This is the same as <see cref="Add"/>, with the name that fits <see cref="RemoveBack"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
         /// </exception>
         /// <param name="value">The value to add.</param>
-        public void HeapPush(T value)
+        public void AddBack(T value)
         {
-            ThrowIfReadOnly();
-
-            using var variantValue = VariantUtils.CreateFrom(value);
-            var self = (godot_array)_underlyingArray.NativeValue;
-            NativeFuncs.godotsharp_array_heap_push(ref self, variantValue);
+            Add(value);
         }
 
         /// <summary>
-        /// As <see cref="HeapPush"/>, but <paramref name="func"/> decides the order.
-        /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
-        /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
-        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
-        /// A wrong return type is found at the first comparison.
+        /// Adds <paramref name="value"/> at the front. This is fast on arrays of any size.
+        /// This is the same as <see cref="Insert"/> at index 0, with the name that fits <see cref="RemoveFront"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
         /// </exception>
         /// <param name="value">The value to add.</param>
-        /// <param name="func">Returns <see langword="true"/> if its first element comes out earlier.</param>
-        public void HeapPushCustom(T value, Callable func)
+        public void AddFront(T value)
         {
-            ThrowIfReadOnly();
-
-            using var variantValue = VariantUtils.CreateFrom(value);
-            using godot_callable callable = Marshaling.ConvertCallableToNative(func);
-            var self = (godot_array)_underlyingArray.NativeValue;
-            NativeFuncs.godotsharp_array_heap_push_custom(ref self, variantValue, callable);
+            Insert(0, value);
         }
 
         /// <summary>
-        /// Removes the smallest element of the heap and returns it.
-        /// Elements that cannot be compared are an error, the first one is still removed.
+        /// Adds <paramref name="value"/> at the end, on top of the stack.
+        /// This is the same as <see cref="Add"/>, with the name that fits <see cref="Pop"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        public void Push(T value)
+        {
+            Add(value);
+        }
+
+        /// <summary>
+        /// Removes the first element and returns it. The other elements are not moved.
+        /// This is the same as <see cref="Dequeue"/>, with the name that fits <see cref="AddFront"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The array is read-only.
         /// </exception>
         /// <returns>
-        /// The smallest element.
+        /// The first element.
         /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
         /// so check <c>Count</c> first.
         /// </returns>
-        public T HeapPop()
+        public T RemoveFront()
+        {
+            return Dequeue();
+        }
+
+        /// <summary>
+        /// Removes the last element and returns it.
+        /// This is the same as <see cref="Pop"/>, with the name that fits <see cref="AddBack"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The last element.
+        /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
+        /// so check <c>Count</c> first.
+        /// </returns>
+        public T RemoveBack()
         {
             ThrowIfReadOnly();
 
@@ -1896,7 +2029,7 @@ namespace Godot.Collections
 
             var self = (godot_array)_underlyingArray.NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_pop(ref self, out resVariant);
+            NativeFuncs.godotsharp_array_pop_back(ref self, out resVariant);
             using (resVariant)
             {
                 return VariantUtils.ConvertTo<T>(resVariant);
@@ -1904,7 +2037,123 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// As <see cref="HeapPop"/>, but <paramref name="func"/> decides the order.
+        /// Removes the last element and returns it, the top of the stack.
+        /// This is the same as <see cref="RemoveBack"/>, with the name that fits <see cref="Push"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The last element.
+        /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
+        /// so check <c>Count</c> first.
+        /// </returns>
+        public T Pop()
+        {
+            return RemoveBack();
+        }
+
+        /// <summary>
+        /// Returns the first element and leaves it there: the one that <see cref="Dequeue"/> takes next.
+        /// It also works on a read-only array.
+        /// </summary>
+        /// <returns>
+        /// The first element.
+        /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
+        /// so check <c>Count</c> first.
+        /// </returns>
+        public T PeekFront()
+        {
+            return Count == 0 ? default! : this[0];
+        }
+
+        /// <summary>
+        /// Returns the last element and leaves it there: the one that <see cref="Pop"/> takes next.
+        /// It also works on a read-only array.
+        /// </summary>
+        /// <returns>
+        /// The last element.
+        /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
+        /// so check <c>Count</c> first.
+        /// </returns>
+        public T PeekBack()
+        {
+            return Count == 0 ? default! : this[Count - 1];
+        }
+
+        /// <summary>
+        /// Adds <paramref name="value"/> by priority, so that the smallest element stays in front.
+        /// Call <see cref="Sort()"/> once before you use an array as a priority queue that is neither
+        /// empty nor sorted. A value that cannot be compared is an error, nothing is added.
+        /// For an own order, see also <see cref="EnqueueByPriorityCustom"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        public void EnqueueByPriority(T value)
+        {
+            ThrowIfReadOnly();
+
+            using var variantValue = VariantUtils.CreateFrom(value);
+            var self = (godot_array)_underlyingArray.NativeValue;
+            NativeFuncs.godotsharp_array_enqueue_by_priority(ref self, variantValue);
+        }
+
+        /// <summary>
+        /// As <see cref="EnqueueByPriority"/>, but <paramref name="func"/> decides the order.
+        /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
+        /// or does not return a <see cref="bool"/>, that is an error and nothing is added.
+        /// <paramref name="func"/> is checked at the start, even if there is nothing to compare.
+        /// A wrong return type is found at the first comparison.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <param name="value">The value to add.</param>
+        /// <param name="func">Returns <see langword="true"/> if its first element comes out earlier.</param>
+        public void EnqueueByPriorityCustom(T value, Callable func)
+        {
+            ThrowIfReadOnly();
+
+            using var variantValue = VariantUtils.CreateFrom(value);
+            using godot_callable callable = Marshaling.ConvertCallableToNative(func);
+            var self = (godot_array)_underlyingArray.NativeValue;
+            NativeFuncs.godotsharp_array_enqueue_by_priority_custom(ref self, variantValue, callable);
+        }
+
+        /// <summary>
+        /// Removes the smallest element of the priority queue and returns it.
+        /// Elements that cannot be compared are an error, the first one is still removed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// The array is read-only.
+        /// </exception>
+        /// <returns>
+        /// The smallest element.
+        /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
+        /// so check <c>Count</c> first.
+        /// </returns>
+        public T DequeueByPriority()
+        {
+            ThrowIfReadOnly();
+
+            if (Count == 0)
+            {
+                return default!;
+            }
+
+            var self = (godot_array)_underlyingArray.NativeValue;
+            godot_variant resVariant;
+            NativeFuncs.godotsharp_array_dequeue_by_priority(ref self, out resVariant);
+            using (resVariant)
+            {
+                return VariantUtils.ConvertTo<T>(resVariant);
+            }
+        }
+
+        /// <summary>
+        /// As <see cref="DequeueByPriority"/>, but <paramref name="func"/> decides the order.
         /// While <paramref name="func"/> runs, the array is read-only. If it cannot be called
         /// or does not return a <see cref="bool"/>, that is an error, the first element
         /// is still removed.
@@ -1920,7 +2169,7 @@ namespace Godot.Collections
         /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
         /// so check <c>Count</c> first.
         /// </returns>
-        public T HeapPopCustom(Callable func)
+        public T DequeueByPriorityCustom(Callable func)
         {
             ThrowIfReadOnly();
 
@@ -1929,7 +2178,7 @@ namespace Godot.Collections
             using godot_callable callable = Marshaling.ConvertCallableToNative(func);
             var self = (godot_array)_underlyingArray.NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_pop_custom(ref self, callable, out resVariant);
+            NativeFuncs.godotsharp_array_dequeue_by_priority_custom(ref self, callable, out resVariant);
             using (resVariant)
             {
                 return isEmpty ? default! : VariantUtils.ConvertTo<T>(resVariant);
@@ -1937,8 +2186,8 @@ namespace Godot.Collections
         }
 
         /// <summary>
-        /// Returns the first element of the heap, which is the smallest, and leaves it there.
-        /// It also works on a read-only array. An array that is no heap gives its first
+        /// Returns the first element of the priority queue, which is the smallest, and leaves it there.
+        /// It also works on a read-only array. An array that is not in priority order gives its first
         /// element, whatever that is.
         /// </summary>
         /// <returns>
@@ -1946,7 +2195,7 @@ namespace Godot.Collections
         /// An empty array gives <see langword="default"/>, for <see cref="int"/> that is 0,
         /// so check <c>Count</c> first.
         /// </returns>
-        public T HeapPeek()
+        public T PeekByPriority()
         {
             if (Count == 0)
             {
@@ -1955,7 +2204,7 @@ namespace Godot.Collections
 
             var self = (godot_array)_underlyingArray.NativeValue;
             godot_variant resVariant;
-            NativeFuncs.godotsharp_array_heap_peek(ref self, out resVariant);
+            NativeFuncs.godotsharp_array_peek_by_priority(ref self, out resVariant);
             using (resVariant)
             {
                 return VariantUtils.ConvertTo<T>(resVariant);

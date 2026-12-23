@@ -11,8 +11,8 @@ func test():
 	var native: Callable = JSON.parse_string
 	print(native.is_valid())
 	var empty: Array = []
-	print(empty.heap_pop_custom(native))
-	empty.heap_push_custom(7, native)
+	print(empty.dequeue_by_priority_custom(native))
+	empty.enqueue_by_priority_custom(7, native)
 	print(empty)
 	empty.clear()
 	print(empty.insert_sorted_custom(7, native))
@@ -22,9 +22,9 @@ func test():
 	var inherited := Callable(derived, &"smaller")
 	print(inherited.is_valid())
 	var array: Array = [1, 3]
-	array.heap_push_custom(2, inherited)
+	array.enqueue_by_priority_custom(2, inherited)
 	print(array)
-	print(array.heap_pop_custom(inherited))
+	print(array.dequeue_by_priority_custom(inherited))
 	print(array)
 	print(array.insert_sorted_custom(4, inherited))
 	print(array)
