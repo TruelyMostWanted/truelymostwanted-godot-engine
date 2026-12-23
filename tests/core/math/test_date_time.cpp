@@ -1,0 +1,433 @@
+/**************************************************************************/
+/*  test_date_time.cpp                                                    */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "tests/test_macros.h"
+
+TEST_FORCE_LINK(test_date_time)
+
+#include "core/math/date_time.h"
+#include "core/os/os.h"
+#include "core/os/time.h"
+#include "core/variant/dictionary.h"
+#include "tests/test_tools.h"
+
+namespace TestDateTime {
+
+// 24 December 2026, 18:30 in Berlin.
+static constexpr int64_t EVENT = 1798133400;
+
+static DateTime date_of(int64_t p_unix_time) {
+	return DateTime::from_unix_microseconds(p_unix_time * 1000000);
+}
+
+// 01:00 UTC on the last Sunday of March or October, calculated with `Time`.
+static int64_t last_sunday(int64_t p_year, int p_month) {
+	Dictionary day;
+	day["year"] = p_year;
+	day["month"] = p_month;
+	day["day"] = 31;
+	day["hour"] = 1;
+	const int64_t last_day = Time::get_singleton()->get_unix_time_from_datetime_dict(day);
+	const int64_t weekday = Time::get_singleton()->get_datetime_dict_from_unix_time(last_day)["weekday"];
+	return last_day - weekday * 24 * 60 * 60;
+}
+
+static int berlin_rule(int64_t p_unix_time) {
+	const int64_t year = Time::get_singleton()->get_datetime_dict_from_unix_time(p_unix_time)["year"];
+	return p_unix_time >= last_sunday(year, 3) && p_unix_time < last_sunday(year, 10) ? 120 : 60;
+}
+
+static int new_york_winter_rule(int64_t p_unix_time) {
+	return -300;
+}
+
+static int tokyo_rule(int64_t p_unix_time) {
+	return 540;
+}
+
+// The clock jumps from 00:00 to 01:00 on 29 March 2026.
+static int midnight_jump_rule(int64_t p_unix_time) {
+	return p_unix_time < 1774742400 ? 0 : 60;
+}
+
+// Replaces the time zone of this machine until the end of the scope.
+struct ZoneScope {
+	ZoneScope(int (*p_rule)(int64_t)) { DateTime::set_test_offset_rule(p_rule); }
+	~ZoneScope() { DateTime::set_test_offset_rule(nullptr); }
+};
+
+// The expression gives the expected value and prints an error.
+#define CHECK_ERROR(m_expression, m_expected) \
+	{ \
+		ErrorDetector detector; \
+		ERR_PRINT_OFF; \
+		const auto result = m_expression; \
+		ERR_PRINT_ON; \
+		CHECK(result == m_expected); \
+		CHECK(detector.has_error); \
+	}
+
+TEST_CASE("[DateTime] REQ-1: the current date and time") {
+	ErrorDetector errors;
+	const double before = OS::get_singleton()->get_unix_time();
+	const DateTime now = DateTime::now();
+	const double after = OS::get_singleton()->get_unix_time();
+	CHECK_FALSE(now.is_empty());
+	CHECK(now >= DateTime::from_unix_time(before));
+	CHECK(now <= DateTime::from_unix_time(after));
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-2: create from parts") {
+	ZoneScope zone(&berlin_rule);
+	ErrorDetector errors;
+	CHECK(DateTime::from_parts(2026, 12, 24, 18, 30, 0) == date_of(EVENT));
+	CHECK(DateTime::from_parts(2026, 12, 24, 18, 30, 12) == date_of(EVENT + 12));
+	// Without a time it is 00:00.
+	CHECK(DateTime::from_parts(2026, 12, 24) == date_of(EVENT - 18 * 3600 - 30 * 60));
+	CHECK(DateTime::from_parts(1970, 1, 1, 0, 0, 0, DateTime::UTC) == date_of(0));
+	CHECK(DateTime::from_parts(1, 1, 1, 0, 0, 0, DateTime::UTC) == date_of(-62135596800));
+	CHECK(DateTime::from_parts(9999, 12, 31, 23, 59, 59, DateTime::UTC) == date_of(253402300799));
+	CHECK(DateTime::from_parts(2028, 2, 29, 0, 0, 0, DateTime::UTC).is_set);
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-3: read the parts in local time") {
+	ZoneScope zone(&berlin_rule);
+	const DateTime date = DateTime::from_unix_microseconds(EVENT * 1000000 + 12002400);
+	CHECK(date.get_year() == 2026);
+	CHECK(date.get_month() == 12);
+	CHECK(date.get_day() == 24);
+	CHECK(date.get_hour() == 18);
+	CHECK(date.get_minute() == 30);
+	CHECK(date.get_second() == 12);
+	CHECK(date.get_millisecond() == 2);
+	CHECK(date.get_microsecond() == 400);
+	CHECK(date.get_weekday() == 4);
+
+	const Dictionary parts = date.to_dictionary();
+	CHECK(parts.size() == 9);
+	CHECK(int64_t(parts["year"]) == 2026);
+	CHECK(int64_t(parts["month"]) == 12);
+	CHECK(int64_t(parts["day"]) == 24);
+	CHECK(int64_t(parts["weekday"]) == 4);
+	CHECK(int64_t(parts["hour"]) == 18);
+	CHECK(int64_t(parts["minute"]) == 30);
+	CHECK(int64_t(parts["second"]) == 12);
+	CHECK(int64_t(parts["millisecond"]) == 2);
+	CHECK(int64_t(parts["microsecond"]) == 400);
+}
+
+TEST_CASE("[DateTime] REQ-3: the calendar is the one of Time") {
+	bool same = true;
+	for (int64_t time = -62135596800; time <= 253402300799; time += 997 * 86400 + 3661) {
+		const Dictionary parts = date_of(time).to_dictionary(DateTime::UTC);
+		const Dictionary expected = Time::get_singleton()->get_datetime_dict_from_unix_time(time);
+		for (const char *part : { "year", "month", "day", "weekday", "hour", "minute", "second" }) {
+			same = same && int64_t(parts[part]) == int64_t(expected[part]);
+		}
+		same = same && Time::get_singleton()->get_unix_time_from_datetime_dict(parts) == time;
+	}
+	CHECK(same);
+
+	// The change of each year, there and back.
+	bool years_fit = true;
+	for (int64_t year = 1; year < 9999; year++) {
+		const DateTime last = DateTime::from_parts(year, 12, 31, 0, 0, 0, DateTime::UTC);
+		const DateTime first = DateTime::from_parts(year + 1, 1, 1, 0, 0, 0, DateTime::UTC);
+		years_fit = years_fit && first.unix_microseconds - last.unix_microseconds == 86400000000;
+		years_fit = years_fit && int64_t(last.to_dictionary(DateTime::UTC)["year"]) == year;
+		years_fit = years_fit && int64_t(first.to_dictionary(DateTime::UTC)["year"]) == year + 1;
+	}
+	CHECK(years_fit);
+}
+
+TEST_CASE("[DateTime] REQ-4: UTC and fixed offsets") {
+	ZoneScope zone(&berlin_rule);
+	ErrorDetector errors;
+	const DateTime date = date_of(EVENT);
+	CHECK(int64_t(date.to_dictionary(DateTime::UTC)["hour"]) == 17);
+	CHECK(int64_t(date.to_dictionary(60)["hour"]) == 18);
+	CHECK(int64_t(date.to_dictionary(540)["hour"]) == 2);
+	CHECK(int64_t(date.to_dictionary(540)["day"]) == 25);
+	CHECK(int64_t(date.to_dictionary(540)["weekday"]) == 5);
+	CHECK(int64_t(date.to_dictionary(-210)["hour"]) == 14);
+	CHECK(int64_t(date.to_dictionary(-210)["minute"]) == 0);
+	CHECK(DateTime::from_parts(2026, 12, 24, 17, 30, 0, DateTime::UTC) == date);
+	CHECK(DateTime::from_parts(2026, 12, 25, 2, 30, 0, 540) == date);
+	CHECK(DateTime::from_parts(2026, 12, 24, 3, 30, 0, -840) == date);
+	CHECK(DateTime::from_parts(2026, 12, 25, 7, 30, 0, 840) == date);
+	CHECK_FALSE(errors.has_error);
+
+	// The last one would be UTC as a 32-bit number.
+	for (const int64_t offset : { int64_t(1), int64_t(20), int64_t(855), int64_t(-855), int64_t(4294967296) }) {
+		CHECK_ERROR(DateTime::from_parts(2026, 12, 24, 17, 30, 0, offset), DateTime());
+		CHECK_ERROR(date.to_dictionary(offset).size(), 0);
+		CHECK_ERROR(date.start_of_day(offset), DateTime());
+	}
+}
+
+TEST_CASE("[DateTime] REQ-5: compare") {
+	const DateTime early = date_of(EVENT);
+	const DateTime late = DateTime::from_unix_microseconds(EVENT * 1000000 + 1);
+	CHECK(early == date_of(EVENT));
+	CHECK_FALSE(early == late);
+	CHECK(early != late);
+	CHECK_FALSE(early != date_of(EVENT));
+	CHECK(early < late);
+	CHECK_FALSE(late < early);
+	CHECK_FALSE(early < date_of(EVENT));
+	CHECK(early <= late);
+	CHECK(early <= date_of(EVENT));
+	CHECK_FALSE(late <= early);
+	CHECK(late > early);
+	CHECK_FALSE(early > date_of(EVENT));
+	CHECK(late >= early);
+	CHECK(early >= date_of(EVENT));
+	CHECK_FALSE(early >= late);
+}
+
+TEST_CASE("[DateTime] REQ-9: the summer time of that date counts") {
+	ZoneScope zone(&berlin_rule);
+	CHECK(date_of(1782900000).get_hour() == 12); // 1 July 2026, 10:00 UTC.
+	CHECK(date_of(EVENT).get_hour() == 18); // 24 December 2026, 17:30 UTC.
+	CHECK(DateTime::from_parts(2026, 7, 1, 12) == date_of(1782900000));
+}
+
+TEST_CASE("[DateTime] REQ-10: clock times that do not exist or come twice") {
+	ZoneScope zone(&berlin_rule);
+	ErrorDetector errors;
+	// The clock jumps from 02:00 to 03:00 at 01:00 UTC.
+	const int64_t spring = 1774746000;
+	const DateTime moved = DateTime::from_parts(2026, 3, 29, 2, 30);
+	CHECK(moved == date_of(spring + 30 * 60));
+	CHECK(moved.get_hour() == 3);
+	CHECK(moved.get_minute() == 30);
+	CHECK(DateTime::from_parts(2026, 3, 29, 1, 59) == date_of(spring - 60));
+	CHECK(DateTime::from_parts(2026, 3, 29, 2, 0) == date_of(spring));
+	CHECK(DateTime::from_parts(2026, 3, 29, 3, 0) == date_of(spring));
+	CHECK(DateTime::from_parts(2026, 3, 29, 3, 30) == date_of(spring + 30 * 60));
+	// The clock goes back from 03:00 to 02:00 at 01:00 UTC.
+	const int64_t autumn = 1792890000;
+	CHECK(DateTime::from_parts(2026, 10, 25, 1, 59) == date_of(autumn - 61 * 60));
+	CHECK(DateTime::from_parts(2026, 10, 25, 2, 0) == date_of(autumn - 60 * 60));
+	CHECK(DateTime::from_parts(2026, 10, 25, 2, 30) == date_of(autumn - 30 * 60));
+	CHECK(DateTime::from_parts(2026, 10, 25, 3, 0) == date_of(autumn + 60 * 60));
+	CHECK(date_of(autumn + 30 * 60).get_hour() == 2);
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-15: an empty date") {
+	ZoneScope zone(&berlin_rule);
+	ErrorDetector errors;
+	const DateTime empty;
+	CHECK(empty.is_empty());
+	CHECK_FALSE(date_of(0).is_empty());
+	CHECK(empty.get_year() == 0);
+	CHECK(empty.get_month() == 0);
+	CHECK(empty.get_day() == 0);
+	CHECK(empty.get_hour() == 0);
+	CHECK(empty.get_minute() == 0);
+	CHECK(empty.get_second() == 0);
+	CHECK(empty.get_millisecond() == 0);
+	CHECK(empty.get_microsecond() == 0);
+	CHECK(empty.get_weekday() == 0);
+	CHECK(empty.get_unix_time() == 0.0);
+	CHECK(empty.get_unix_microseconds() == 0);
+	CHECK(empty.to_dictionary().is_empty());
+	CHECK(empty.start_of_day().is_empty());
+	// Before every other date, also the earliest one.
+	CHECK(empty == DateTime());
+	CHECK(empty != date_of(0));
+	CHECK(empty < DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS));
+	CHECK(date_of(-1) > empty);
+	CHECK_FALSE(date_of(-1) < empty);
+	CHECK_FALSE(empty < DateTime());
+	CHECK(empty <= DateTime());
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-16: a wrong date gives an error and no date") {
+	CHECK_ERROR(DateTime::from_parts(2026, 2, 30), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 2, 29), DateTime());
+	CHECK_ERROR(DateTime::from_parts(1900, 2, 29), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 4, 31), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 1, 0), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 0, 1), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 13, 1), DateTime());
+	CHECK_ERROR(DateTime::from_parts(0, 1, 1), DateTime());
+	CHECK_ERROR(DateTime::from_parts(10000, 1, 1), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 24), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, -1), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 0, 60), DateTime());
+	CHECK_ERROR(DateTime::from_parts(2026, 1, 1, 0, 0, 60), DateTime());
+
+	ErrorDetector errors;
+	CHECK(DateTime::days_in_month(2028, 2) == 29);
+	CHECK(DateTime::days_in_month(2026, 2) == 28);
+	CHECK(DateTime::days_in_month(1900, 2) == 28);
+	CHECK(DateTime::days_in_month(2000, 2) == 29);
+	CHECK(DateTime::days_in_month(2026, 4) == 30);
+	CHECK(DateTime::days_in_month(2026, 12) == 31);
+	CHECK_FALSE(errors.has_error);
+	CHECK_ERROR(DateTime::days_in_month(2026, 0), 0);
+	CHECK_ERROR(DateTime::days_in_month(2026, 13), 0);
+	CHECK_ERROR(DateTime::days_in_month(0, 1), 0);
+	CHECK_ERROR(DateTime::days_in_month(10000, 1), 0);
+}
+
+TEST_CASE("[DateTime] REQ-17: out of range stays at the limit") {
+	const DateTime earliest = DateTime::from_unix_microseconds(-62135596800000000);
+	const DateTime latest = DateTime::from_unix_microseconds(253402300799999999);
+	CHECK_ERROR(DateTime::from_unix_microseconds(-62135596800000001), earliest);
+	CHECK_ERROR(DateTime::from_unix_microseconds(253402300800000000), latest);
+	CHECK_ERROR(DateTime::from_unix_microseconds(INT64_MIN), earliest);
+	CHECK_ERROR(DateTime::from_unix_microseconds(INT64_MAX), latest);
+	CHECK_ERROR(DateTime::from_unix_time(-1e300), earliest);
+	CHECK_ERROR(DateTime::from_unix_time(Math::INF), latest);
+	CHECK_ERROR(DateTime::from_parts(1, 1, 1, 0, 0, 0, 60), earliest);
+	CHECK_ERROR(DateTime::from_parts(9999, 12, 31, 23, 59, 59, -60), latest);
+
+	// Where local time would leave the range, the parts show UTC.
+	ErrorDetector errors;
+	{
+		ZoneScope zone(&new_york_winter_rule);
+		CHECK(earliest.get_year() == 1);
+		CHECK(earliest.get_day() == 1);
+		CHECK(earliest.get_hour() == 0);
+		CHECK(latest.get_hour() == 18);
+	}
+	{
+		ZoneScope zone(&tokyo_rule);
+		CHECK(latest.get_year() == 9999);
+		CHECK(latest.get_day() == 31);
+		CHECK(latest.get_hour() == 23);
+		CHECK(earliest.get_hour() == 9);
+		// The day begins before the range.
+		CHECK(earliest.start_of_day() == earliest);
+	}
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-19: the same day") {
+	ErrorDetector errors;
+	{
+		ZoneScope zone(&berlin_rule);
+		// 23:30 and 00:30 in Berlin are one day in UTC.
+		const DateTime evening = DateTime::from_parts(2026, 7, 1, 23, 30);
+		const DateTime night = DateTime::from_parts(2026, 7, 2, 0, 30);
+		CHECK(evening.start_of_day() == DateTime::from_parts(2026, 7, 1));
+		CHECK(evening.start_of_day() != night.start_of_day());
+		CHECK(evening.start_of_day(DateTime::UTC) == night.start_of_day(DateTime::UTC));
+		CHECK(evening.start_of_day(DateTime::UTC) == DateTime::from_parts(2026, 7, 1, 0, 0, 0, DateTime::UTC));
+		// The day the clock changes has 23 hours.
+		CHECK(DateTime::from_parts(2026, 3, 29, 12).start_of_day() == DateTime::from_parts(2026, 3, 28, 23, 0, 0, DateTime::UTC));
+		// Before 1970 too.
+		CHECK(DateTime::from_unix_microseconds(-1).start_of_day(DateTime::UTC) == date_of(-86400));
+	}
+	{
+		// This day has no 00:00, it begins at 01:00.
+		ZoneScope zone(&midnight_jump_rule);
+		const DateTime start = DateTime::from_parts(2026, 3, 29, 12).start_of_day();
+		CHECK(start == date_of(1774742400));
+		CHECK(start.get_hour() == 1);
+		CHECK(start.get_day() == 29);
+	}
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DateTime] REQ-20: Unix time") {
+	ErrorDetector errors;
+	CHECK(DateTime::from_unix_time(double(EVENT)) == date_of(EVENT));
+	CHECK(date_of(EVENT).get_unix_time() == 1798133400.0);
+	CHECK(date_of(EVENT).get_unix_microseconds() == 1798133400000000);
+	CHECK(DateTime::from_unix_time(0.0024).get_unix_microseconds() == 2400);
+	CHECK(DateTime::from_unix_time(1798133400.5).get_unix_microseconds() == 1798133400500000);
+	CHECK(DateTime::from_unix_microseconds(1798133400500000).get_unix_time() == 1798133400.5);
+	const DateTime before_1970 = DateTime::from_unix_time(-0.25);
+	CHECK(before_1970.get_unix_microseconds() == -250000);
+	CHECK(before_1970.get_second() == 59);
+	CHECK(before_1970.get_millisecond() == 750);
+	CHECK(DateTime::from_unix_microseconds(0).is_set);
+	CHECK_FALSE(errors.has_error);
+	CHECK_ERROR(DateTime::from_unix_time(Math::NaN), DateTime());
+}
+
+TEST_CASE("[DateTime] REQ-30: a birthday in UTC is the same day everywhere") {
+	const DateTime birthday = DateTime::from_parts(2000, 12, 24, 0, 0, 0, DateTime::UTC);
+	CHECK(birthday == date_of(977616000));
+	for (int (*rule)(int64_t) : { &berlin_rule, &new_york_winter_rule, &tokyo_rule }) {
+		ZoneScope zone(rule);
+		CHECK(DateTime::from_parts(2000, 12, 24, 0, 0, 0, DateTime::UTC) == birthday);
+		CHECK(int64_t(birthday.to_dictionary(DateTime::UTC)["day"]) == 24);
+		CHECK(int64_t(birthday.to_dictionary(DateTime::UTC)["month"]) == 12);
+	}
+	ZoneScope zone(&new_york_winter_rule);
+	CHECK(birthday.get_day() == 23);
+}
+
+TEST_CASE("[DateTime] REQ-31: the system knows the offset of each moment") {
+	const OS *os = OS::get_singleton();
+	// The clock of this machine shows UTC plus the offset.
+	const int64_t before = int64_t(Math::floor(os->get_unix_time()));
+	const int64_t clock = Time::get_singleton()->get_unix_time_from_datetime_dict(Time::get_singleton()->get_datetime_dict_from_system(false));
+	const int64_t after = int64_t(Math::floor(os->get_unix_time()));
+	const int64_t offset = int64_t(os->get_utc_offset_minutes(before, false)) * 60;
+	CHECK(clock >= before + offset);
+	CHECK(clock <= after + offset);
+
+	// Every zone: a clock time leads back to its moment, or to the first of two.
+	bool leads_back = true;
+	for (int64_t time = 0; time < 4102444800; time += 6 * 86400 + 3600) {
+		const int64_t local = time + int64_t(os->get_utc_offset_minutes(time, false)) * 60;
+		const int local_offset = os->get_utc_offset_minutes(local, true);
+		const int64_t back = local - int64_t(local_offset) * 60;
+		leads_back = leads_back && back <= time && os->get_utc_offset_minutes(back, false) == local_offset;
+	}
+	CHECK(leads_back);
+
+	// No zone was ever 16 hours away from UTC, also at both ends of the range.
+	for (const int64_t time : { int64_t(-62135596800), int64_t(-11644473600), int64_t(-5000000000), int64_t(253402300799) }) {
+		CHECK(Math::abs(os->get_utc_offset_minutes(time, false)) < 16 * 60);
+		CHECK(Math::abs(os->get_utc_offset_minutes(time, true)) < 16 * 60);
+	}
+
+	ErrorDetector errors;
+	const DateTime date = DateTime::from_parts(2026, 12, 24, 18, 30, 12);
+	CHECK(date.get_year() == 2026);
+	CHECK(date.get_month() == 12);
+	CHECK(date.get_day() == 24);
+	CHECK(date.get_hour() == 18);
+	CHECK(date.get_minute() == 30);
+	CHECK(date.get_second() == 12);
+	CHECK_FALSE(errors.has_error);
+}
+
+} // namespace TestDateTime
