@@ -253,13 +253,15 @@ void GlobalClassScanner::update_classes_for_run(bool p_keep_csharp_classes) {
 	LocalVector<FoundClass> found;
 	const int script_count = register_classes(&root, class_names, found);
 
+	int class_count = class_names.size();
 	for (const CSharpClass &known : csharp_classes) {
 		if (!ScriptServer::is_global_class(known.name)) {
 			ScriptServer::add_global_class(known.name, known.base, csharp, known.path, known.is_abstract, known.is_tool);
+			class_count++;
 		}
 	}
 
 	ScriptServer::publish_global_classes();
 
-	print_verbose(vformat("Global classes: %d in %d scripts, read in %d ms.", class_names.size(), script_count, OS::get_singleton()->get_ticks_msec() - start));
+	print_verbose(vformat("Global classes: %d in %d scripts, read in %d ms.", class_count, script_count, OS::get_singleton()->get_ticks_msec() - start));
 }

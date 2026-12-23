@@ -39,6 +39,8 @@ TEST_FORCE_LINK(test_global_class_scanner)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/file_access_pack.h"
+#include "core/io/pck_packer.h"
 #include "core/object/script_language.h"
 #include "editor/file_system/global_class_scanner.h"
 #include "tests/test_utils.h"
@@ -184,6 +186,19 @@ TEST_CASE("[Editor][GlobalClassScanner] Classes that were not found leave the li
 	CHECK_FALSE(GlobalClassScanner::remove_missing_classes(names));
 }
 
+TEST_CASE("[Editor][GlobalClassScanner] A script with errors in its code still counts") {
+	TemporaryProject project;
+	project.write("broken.gd", "class_name ScanBroken\nextends Node2D\n\nfunc attack() -> void:\n\tvar damage: int = = 5\n\tif (\n");
+
+	HashSet<String> names;
+	LocalVector<GlobalClassScanner::FoundClass> found;
+	CHECK(project.scan(names, found) == 1);
+	CHECK(names.has("ScanBroken"));
+	REQUIRE(ScriptServer::is_global_class("ScanBroken"));
+	CHECK(ScriptServer::get_global_class_path("ScanBroken") == project.root.path_join("broken.gd"));
+	CHECK(ScriptServer::get_global_class_base("ScanBroken") == StringName("Node2D"));
+}
+
 // `res://` is the temporary project while this lives.
 class TemporaryRun : public TemporaryProject {
 	const String old_resource_path = TestProjectSettingsInternalsAccessor::resource_path();
@@ -246,6 +261,65 @@ TEST_CASE("[Editor][GlobalClassScanner] A run replaces the list in memory and wr
 	CHECK(run.find("ScanNewName")["icon"] == "");
 
 	CHECK(FileAccess::get_file_as_string(run.root.path_join(run.cache_file)) == cache);
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] A pack mounted during a run does not bring the old cache file back (REQ-3, REQ-4, REQ-10)") {
+	TemporaryRun run;
+	run.write(run.cache_file, "list=[" + run.entry("ScanMoved", "GDScript", "res://old_place.gd") + ", " + run.entry("ScanOldName", "GDScript", "res://renamed.gd") + "]\n");
+	run.write("units/new_place.gd", "class_name ScanMoved\nextends Node\n");
+	run.write("renamed.gd", "class_name ScanNewName\nextends Node\n");
+	run.load_cache_file();
+	GlobalClassScanner::update_classes_for_run(true);
+	REQUIRE(run.find("ScanMoved")["path"] == "res://units/new_place.gd");
+
+	// Added to `PackedData` directly: the settings of the unit tests are not a loaded project, so mounting would not refresh the list.
+	PackedData *packed_data = PackedData::get_singleton();
+	REQUIRE(packed_data);
+	const String plain_pack = TestUtils::get_temp_path("global_class_scanner_plain.pck");
+	const String class_pack = TestUtils::get_temp_path("global_class_scanner_classes.pck");
+	{
+		PCKPacker packer;
+		REQUIRE(packer.pck_start(plain_pack) == OK);
+		REQUIRE(packer.add_file_from_buffer("res://extra.txt", String("Extra").to_utf8_buffer()) == OK);
+		REQUIRE(packer.flush() == OK);
+	}
+	{
+		const String cache = "list=[" + run.entry("ScanMoved", "GDScript", "res://extra/moved.gd") + ", " + run.entry("ScanExtra", "GDScript", "res://extra/extra.gd") + "]\n";
+		PCKPacker packer;
+		REQUIRE(packer.pck_start(class_pack) == OK);
+		REQUIRE(packer.add_file_from_buffer("res://" + run.cache_file, cache.to_utf8_buffer()) == OK);
+		REQUIRE(packer.flush() == OK);
+	}
+
+	// A pack without a cache file changes nothing.
+	CHECK(packed_data->add_pack(plain_pack, true, 0) == OK);
+	ProjectSettings::get_singleton()->refresh_global_class_list();
+	CHECK(ProjectSettings::get_singleton()->get_global_class_list().size() == 2);
+	CHECK(run.find("ScanMoved")["path"] == "res://units/new_place.gd");
+	CHECK(ScriptServer::get_global_class_path("ScanMoved") == "res://units/new_place.gd");
+	CHECK_FALSE(ScriptServer::is_global_class("ScanOldName"));
+
+	// The cache file of a pack is merged as before.
+	CHECK(packed_data->add_pack(class_pack, true, 0) == OK);
+	ERR_PRINT_OFF; // The pack moves a class.
+	ProjectSettings::get_singleton()->refresh_global_class_list();
+	ERR_PRINT_ON;
+	CHECK(run.find("ScanExtra")["path"] == "res://extra/extra.gd");
+	CHECK(run.find("ScanMoved")["path"] == "res://extra/moved.gd");
+	CHECK_FALSE(ScriptServer::is_global_class("ScanOldName"));
+
+	// Without the pack, the class is at the place that the run has read, not at that of the last import.
+	CHECK(packed_data->remove_pack(class_pack) == OK);
+	ERR_PRINT_OFF;
+	ProjectSettings::get_singleton()->refresh_global_class_list();
+	ERR_PRINT_ON;
+	CHECK(run.find("ScanMoved")["path"] == "res://units/new_place.gd");
+	CHECK(ScriptServer::get_global_class_path("ScanMoved") == "res://units/new_place.gd");
+	CHECK_FALSE(ScriptServer::is_global_class("ScanOldName"));
+
+	CHECK(packed_data->remove_pack(plain_pack) == OK);
+	DirAccess::remove_absolute(plain_pack);
+	DirAccess::remove_absolute(class_pack);
 }
 
 TEST_CASE("[Editor][GlobalClassScanner] Two classes that swap their inheritance are no error in a run") {

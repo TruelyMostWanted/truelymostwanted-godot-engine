@@ -567,7 +567,7 @@ void ScriptServer::save_global_classes() {
 }
 
 void ScriptServer::publish_global_classes() {
-	ProjectSettings::get_singleton()->set_global_class_list(_make_global_class_list());
+	ProjectSettings::get_singleton()->set_global_class_list(_make_global_class_list(), true);
 }
 
 Vector<Ref<ScriptBacktrace>> ScriptServer::capture_script_backtraces(bool p_include_variables) {
