@@ -920,6 +920,9 @@ void Window::_event_callback(DisplayServerEnums::WindowEvent p_event) {
 				WARN_PRINT_ONCE("Entering a window while a window is hovered should never happen in DisplayServer.");
 #endif // DEV_ENABLED
 				root->gui.windowmanager_window_over->_event_callback(DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+				if (!is_inside_tree() || window_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+					return; // A receiver of the exit closed this window.
+				}
 			}
 			root->gui.windowmanager_window_over = this;
 			mouse_in_window = true;
