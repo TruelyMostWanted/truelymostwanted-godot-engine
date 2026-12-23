@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_collision_chunk_2d)
 #include "scene/2d/physics/joints/pin_joint_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
+#include "scene/2d/polygon_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/2d/circle_shape_2d.h"
@@ -453,6 +454,7 @@ static Node2D *_add_level() {
 TEST_CASE("[SceneTree][CollisionChunk2D] Properties of the node") {
 	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
 	CHECK(chunk->is_enabled());
+	CHECK_FALSE(chunk->is_baking_polygons());
 	CHECK(chunk->get_size() == Vector2(1024, 1024));
 
 	chunk->set_size(Vector2(64, 32));
@@ -822,7 +824,9 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Round shapes, lines and broken polygons
 	SUBCASE("Convex shape with a dent") {
 		Ref<ConvexPolygonShape2D> convex;
 		convex.instantiate();
+		ERR_PRINT_OFF; // The shape itself warns about the dent.
 		convex->set_points({ Vector2(-10, -10), Vector2(10, -10), Vector2(0, 0), Vector2(10, 10), Vector2(-10, 10) });
+		ERR_PRINT_ON;
 		test.set_shape(convex);
 		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
 		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_BROKEN);
@@ -874,6 +878,416 @@ TEST_CASE("[SceneTree][CollisionChunk2D] One-way, disabled and moving surfaces s
 		test.wall->set_meta("damage", 3);
 		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
 	}
+}
+
+// The body at a point, without a collider if nothing is there.
+static PS2DT::ShapeResult _get_hit(const Vector2 &p_point) {
+	PS2DT::PointParameters parameters;
+	parameters.position = p_point;
+	PS2DT::ShapeResult result;
+	SceneTree::get_singleton()->get_root()->get_world_2d()->get_direct_space_state()->intersect_point(parameters, &result, 1);
+	return result;
+}
+
+// Which points of a raster are solid, one character per point.
+static String _get_solid_points(const Rect2 &p_rect, real_t p_step) {
+	SceneTree::get_singleton()->flush_transform_notifications();
+	PhysicsServer2D::get_singleton()->step(0.01);
+	String solid;
+	for (real_t y = p_rect.position.y; y < p_rect.get_end().y; y += p_step) {
+		for (real_t x = p_rect.position.x; x < p_rect.get_end().x; x += p_step) {
+			solid += _get_hit(Vector2(x, y)).get_collider() ? "#" : ".";
+		}
+	}
+	return solid;
+}
+
+static CollisionPolygon2D *_add_polygon(Node *p_body, const Vector<Vector2> &p_points) {
+	CollisionPolygon2D *polygon = memnew(CollisionPolygon2D);
+	polygon->set_polygon(p_points);
+	p_body->add_child(polygon);
+	return polygon;
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Walls side by side become one collider with fewer shapes") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	Vector<StaticBody2D *> walls;
+	for (int i = 0; i < 5; i++) {
+		walls.push_back(_add_wall(level, Vector2(i * 20, 0)));
+	}
+	const Rect2 rect(-20.5, -20.5, 130, 41);
+	const String before = _get_solid_points(rect, 3.0);
+	CHECK(before.contains("#"));
+	CHECK(before.contains("."));
+
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	CHECK(chunk->get_merged_bodies().is_empty());
+	CHECK(chunk->get_shape_count() == 0);
+	_flush();
+	CHECK(chunk->get_merged_bodies().size() == 5);
+	CHECK(chunk->get_shape_count() == 1);
+	CHECK(_get_solid_points(rect, 3.0) == before);
+	CHECK(_get_hit(Vector2(41, 1)).get_collider() == chunk);
+	for (StaticBody2D *wall : walls) {
+		CHECK(wall->is_chunk_resting());
+		CHECK_FALSE(wall->is_shape_owner_disabled(0));
+	}
+
+	SUBCASE("Switched off, every wall has its own collider again") {
+		chunk->set_enabled(false);
+		CHECK_MESSAGE(_get_solid_points(rect, 3.0) == before, "Nothing is missing before the build.");
+		_flush();
+		CHECK(chunk->get_merged_bodies().is_empty());
+		CHECK(chunk->get_shape_count() == 0);
+		CHECK(_get_solid_points(rect, 3.0) == before);
+		CHECK(_get_hit(Vector2(41, 1)).get_collider() == walls[2]);
+
+		chunk->set_enabled(true);
+		_flush();
+		CHECK(chunk->get_shape_count() == 1);
+		CHECK(_get_hit(Vector2(41, 1)).get_collider() == chunk);
+	}
+
+	SUBCASE("The same with the chunk deleted") {
+		memdelete(chunk);
+		CHECK(_get_solid_points(rect, 3.0) == before);
+		CHECK(_get_hit(Vector2(41, 1)).get_collider() == walls[2]);
+	}
+
+	SUBCASE("The same with the chunk out of the tree") {
+		level->remove_child(chunk);
+		CHECK(chunk->get_merged_bodies().is_empty());
+		CHECK(_get_hit(Vector2(41, 1)).get_collider() == walls[2]);
+		level->add_child(chunk);
+		_flush();
+		CHECK(_get_hit(Vector2(41, 1)).get_collider() == chunk);
+	}
+
+	SUBCASE("The collider follows the parent") {
+		level->set_position(Vector2(300, 100));
+		_flush();
+		CHECK(_get_solid_points(Rect2(rect.position + Vector2(300, 100), rect.size), 3.0) == before);
+		CHECK_FALSE(_get_solid_points(rect, 3.0).contains("#"));
+		CHECK(chunk->get_shape_count() == 1);
+	}
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Turned, scaled and mirrored walls keep their outline") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	Node2D *walls = memnew(Node2D);
+	level->add_child(walls);
+	int expected_shapes = 1;
+
+	SUBCASE("Turned row") {
+		walls->set_rotation(0.3);
+		for (int i = 0; i < 6; i++) {
+			_add_wall(walls, Vector2(i * 20 - 50, 0));
+		}
+	}
+
+	SUBCASE("Turned row in a scaled level") {
+		level->set_scale(Vector2(3, 3));
+		walls->set_scale(Vector2(0.3, 0.3));
+		walls->set_rotation(-1.1);
+		for (int i = 0; i < 6; i++) {
+			_add_wall(walls, Vector2(i * 20 - 50, 0));
+		}
+	}
+
+	SUBCASE("Mirrored next to a wall that is not") {
+		_add_wall(walls, Vector2(-20, 0));
+		StaticBody2D *mirrored = _add_wall(walls, Vector2(0, 0));
+		mirrored->set_scale(Vector2(-1, 1));
+		StaticBody2D *wide = _add_wall(walls, Vector2(30, 0));
+		wide->set_scale(Vector2(2, -1));
+	}
+
+	SUBCASE("Polygons") {
+		for (int i = 0; i < 3; i++) {
+			StaticBody2D *slope = memnew(StaticBody2D);
+			// Two shapes: a corner with a dent.
+			_add_polygon(slope, { Vector2(-10, -10), Vector2(10, -10), Vector2(10, 0), Vector2(0, 0), Vector2(0, 10), Vector2(-10, 10) });
+			slope->set_position(Vector2(i * 20 - 20, 0));
+			slope->set_scale(Vector2(1, i == 1 ? -1 : 1));
+			walls->add_child(slope);
+			_add_wall(walls, Vector2(i * 20 - 20, -20));
+			_add_wall(walls, Vector2(i * 20 - 20, -40));
+		}
+		expected_shapes = 11; // Of twelve.
+	}
+
+	// No point of the raster is closer than 0.05 px to an edge.
+	const Rect2 rect(-71.3, -73.8, 143, 143);
+	const String before = _get_solid_points(rect, 4.7);
+	CHECK(before.contains("#"));
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(chunk->get_skipped_bodies().is_empty());
+	CHECK(chunk->get_shape_count() <= expected_shapes);
+	CHECK(_get_solid_points(rect, 4.7) == before);
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] The merged outline is at most 0.05 px off") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	const Transform2D turn(0.4, Vector2(3.337, 7.771));
+	for (int i = 0; i < 4; i++) {
+		StaticBody2D *wall = _add_wall(level, turn.xform(Vector2(i * 20, 0)));
+		wall->set_rotation(0.4);
+	}
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(chunk->get_shape_count() == 1);
+
+	PhysicsServer2D::get_singleton()->step(0.01);
+	for (real_t x = -9.5; x < 70.0; x += 1.7) {
+		CAPTURE(x);
+		CHECK(_get_hit(turn.xform(Vector2(x, 9.95))).get_collider() == chunk);
+		CHECK(_get_hit(turn.xform(Vector2(x, 10.05))).get_collider() == nullptr);
+		CHECK(_get_hit(turn.xform(Vector2(x, -9.95))).get_collider() == chunk);
+		CHECK(_get_hit(turn.xform(Vector2(x, -10.05))).get_collider() == nullptr);
+	}
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A closed ring stays hollow, also with an island inside") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	// Two rings, one in the other, and one wall in the middle.
+	for (int y = -4; y <= 4; y++) {
+		for (int x = -4; x <= 4; x++) {
+			const int ring = MAX(Math::abs(x), Math::abs(y));
+			if (ring == 4 || ring == 2 || ring == 0) {
+				_add_wall(level, Vector2(x * 20, y * 20));
+			}
+		}
+	}
+	const Rect2 rect(-95.5, -95.5, 191, 191);
+	const String before = _get_solid_points(rect, 5.0);
+
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(chunk->get_merged_bodies().size() == 49);
+	CHECK(chunk->get_shape_count() < 20);
+	CHECK(_get_solid_points(rect, 5.0) == before);
+	CHECK(_get_hit(Vector2(61, 1)).get_collider() == nullptr);
+	CHECK(_get_hit(Vector2(21, 1)).get_collider() == nullptr);
+	CHECK(_get_hit(Vector2(1, 1)).get_collider() == chunk);
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Walls of different kinds do not mix and keep their values") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+	Node2D *level = _add_level();
+	// Six rows of three walls, all touching.
+	Ref<PhysicsMaterial> ice;
+	ice.instantiate();
+	ice->set_friction(0.1);
+	ice->set_rough(true);
+	Ref<PhysicsMaterial> rubber;
+	rubber.instantiate();
+	rubber->set_bounce(0.75);
+	for (int row = 0; row < 6; row++) {
+		for (int i = 0; i < 3; i++) {
+			StaticBody2D *wall = _add_wall(level, Vector2(i * 20, row * 20));
+			switch (row) {
+				case 1: {
+					wall->set_collision_layer(6);
+				} break;
+				case 2: {
+					wall->set_collision_mask(5);
+				} break;
+				case 3: {
+					wall->set_collision_priority(2.0);
+				} break;
+				case 4: {
+					wall->set_physics_material_override(ice);
+				} break;
+				case 5: {
+					wall->set_physics_material_override(rubber);
+				} break;
+			}
+		}
+	}
+
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(chunk->get_shape_count() == 6);
+	ps->step(0.01);
+
+	RID rows[6];
+	for (int row = 0; row < 6; row++) {
+		rows[row] = _get_hit(Vector2(1, row * 20 + 1)).rid;
+		CHECK(_get_hit(Vector2(41, row * 20 + 1)).rid == rows[row]);
+		CHECK(ps->body_get_collision_layer(rows[row]) == (row == 1 ? 6u : 1u));
+		CHECK(ps->body_get_collision_mask(rows[row]) == (row == 2 ? 5u : 1u));
+		CHECK(ps->body_get_collision_priority(rows[row]) == doctest::Approx(row == 3 ? 2.0 : 1.0));
+		CHECK(double(ps->body_get_param(rows[row], PS2DE::BODY_PARAM_FRICTION)) == doctest::Approx(row == 4 ? -0.1 : 1.0));
+		CHECK(double(ps->body_get_param(rows[row], PS2DE::BODY_PARAM_BOUNCE)) == doctest::Approx(row == 5 ? 0.75 : 0.0));
+	}
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Where merging saves no shape, the walls stay single") {
+	Node2D *level = _add_level();
+	StaticBody2D *left = _add_wall(level, Vector2(-100, 0));
+	StaticBody2D *right = _add_wall(level, Vector2(100, 0));
+	StaticBody2D *lonely = _add_wall(level, Vector2(0, 0));
+	lonely->set_collision_layer(2);
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+
+	_flush();
+	CHECK(chunk->get_skip_reason(left) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
+	CHECK(chunk->get_skip_reason(right) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
+	CHECK(chunk->get_skip_reason(lonely) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
+	CHECK(chunk->get_shape_count() == 0);
+	CHECK(chunk->get_merged_bodies().is_empty());
+	CHECK_FALSE(left->is_chunk_resting());
+
+	// A neighbor is a gain for its kind only.
+	_add_wall(level, Vector2(-80, 0));
+	chunk->bake();
+	_flush();
+	CHECK(chunk->get_skip_reason(left) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(right) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_skip_reason(lonely) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
+	CHECK(chunk->get_shape_count() == 2);
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Another chunk takes over a wall without a gap") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	for (int i = 0; i < 4; i++) {
+		_add_wall(level, Vector2(i * 20, 0));
+	}
+	CollisionChunk2D *late = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(late->get_merged_bodies().size() == 4);
+
+	CollisionChunk2D *early = _add_chunk(level, Vector2(), Vector2(60, 60));
+	level->move_child(early, 0);
+	_flush();
+	CHECK(early->get_merged_bodies().size() == 2);
+	CHECK(late->get_merged_bodies().size() == 2);
+	CHECK(late->get_skipped_bodies().size() == 2);
+	PhysicsServer2D::get_singleton()->step(0.01);
+	CHECK(_get_hit(Vector2(1, 1)).get_collider() == early);
+	CHECK(_get_hit(Vector2(61, 1)).get_collider() == late);
+
+	memdelete(early);
+	CHECK(_is_hit(Vector2(1, 1)));
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Painted polygons become solid on request") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	StaticBody2D *wall = memnew(StaticBody2D);
+	Polygon2D *painted = memnew(Polygon2D);
+	painted->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(-10, 10) });
+	painted->set_offset(Vector2(5, 0));
+	painted->set_position(Vector2(100, 0));
+	wall->add_child(painted);
+	level->add_child(wall);
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(100, 0), Vector2(100, 100));
+
+	chunk->bake();
+	_flush();
+	CHECK_FALSE(chunk->is_baking_polygons());
+	CHECK_FALSE(_is_hit(Vector2(100, 0)));
+
+	// The center of the painted outline counts, and one shape is enough.
+	chunk->set_bake_polygons(true);
+	chunk->bake();
+	_flush();
+	CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(chunk->get_shape_count() == 1);
+	CHECK(_is_hit(Vector2(114, 0)));
+	CHECK_FALSE(_is_hit(Vector2(94, 0)));
+
+	SUBCASE("Hidden") {
+		painted->hide();
+		chunk->bake();
+		_flush();
+		CHECK_FALSE(_is_hit(Vector2(100, 0)));
+	}
+
+	SUBCASE("Fewer than three points") {
+		painted->set_polygon({ Vector2(-10, -10), Vector2(10, -10) });
+		wall->set_position(Vector2(100, 0));
+		chunk->bake();
+		_flush();
+		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(chunk->get_shape_count() == 0);
+	}
+
+	SUBCASE("In a group") {
+		painted->add_to_group("wood");
+		chunk->bake();
+		_flush();
+		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK_FALSE(_is_hit(Vector2(100, 0)));
+	}
+
+	SUBCASE("Inner points and single parts") {
+		painted->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(-10, 10), Vector2(0, 5) });
+		painted->set_internal_vertex_count(1);
+		chunk->bake();
+		_flush();
+		CHECK(chunk->get_shape_count() == 1);
+		CHECK_MESSAGE(_is_hit(Vector2(105, 9)), "An inner point is no corner.");
+
+		painted->set_polygons({ PackedInt32Array({ 0, 1, 4 }) });
+		chunk->bake();
+		_flush();
+		CHECK(_is_hit(Vector2(105, -5)));
+		CHECK_FALSE(_is_hit(Vector2(105, 9)));
+	}
+
+	SUBCASE("A wall that needs no merging stays single next to it") {
+		StaticBody2D *lonely = _add_wall(level, Vector2(140, 40));
+		chunk->bake();
+		_flush();
+		CHECK(chunk->get_skip_reason(lonely) == CollisionChunk2D::SKIP_REASON_NO_GAIN);
+		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_NONE);
+		CHECK(_is_hit(Vector2(140, 40)));
+	}
+
+	memdelete(level);
 }
 
 } // namespace TestCollisionChunk2D
