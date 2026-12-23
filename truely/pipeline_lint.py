@@ -83,7 +83,7 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 STATIC_TEST_HELPER = re.compile(
     r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
 )
-# P35: a std name without its own include; MSVC headers bring many of them along, GCC and Clang do not.
+# P35: a std name without its own include; on Windows (MSVC, MinGW) other headers bring many along, on Linux they do not.
 STD_RANGE_ACCESS = re.compile(r"\bstd::(size|ssize|data|empty|c?r?begin|c?r?end)\s*\(")
 STD_INCLUDES = {
     "algorithm": "sort|stable_sort|min|max|minmax|clamp|find|find_if|fill|copy|count|reverse|lower_bound|upper_bound"
@@ -491,7 +491,7 @@ def _std_include_findings(path: Path, code: str) -> list[str]:
         if "iterator" not in includes:
             for m in STD_RANGE_ACCESS.finditer(line):
                 findings.append(
-                    f"{path}:{number}: P35 `std::{m.group(1)}()` without `#include <iterator>` (only MSVC brings it along);"
+                    f"{path}:{number}: P35 `std::{m.group(1)}()` without `#include <iterator>` (only Windows builds get it from other headers);"
                     " the size of an array is `std_size()` of core/typedefs.h"
                 )
         if line.strip() not in added:
@@ -500,7 +500,7 @@ def _std_include_findings(path: Path, code: str) -> list[str]:
             if STD_HEADERS[m.group(1)] not in includes:
                 findings.append(
                     f"{path}:{number}: P35 `std::{m.group(1)}` without `#include <{STD_HEADERS[m.group(1)]}>` in the file"
-                    " or its own header (only MSVC brings it along); use the engine's own type or add the include"
+                    " or its own header (only Windows builds may get it from others); use the engine's own type or add the include"
                 )
     return findings
 
