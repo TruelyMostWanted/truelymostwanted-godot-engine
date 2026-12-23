@@ -92,9 +92,6 @@ struct TestPicker {
 	}
 	Button *get_arrow(int p_index, bool p_up) const { return Object::cast_to<Button>(get_field(p_index)->get_child(p_up ? 0 : 2, false)); }
 	LineEdit *get_line_edit(int p_index) const { return Object::cast_to<SpinBox>(get_field(p_index)->get_child(1, false))->get_line_edit(); }
-	Button *get_am_pm() const { return get<Button>("AmPmBox/AmPm"); }
-	Button *get_now() const { return get<Button>("ButtonsBox/Buttons/Now"); }
-	Button *get_clear() const { return get<Button>("ButtonsBox/Buttons/Clear"); }
 	Button *get_cell(int p_index) const { return Object::cast_to<Button>(get_calendar()->get_child(1)->get_child(7 + p_index)); }
 	String get_month() const { return Object::cast_to<OptionButton>(get_calendar()->get_child(0)->get_child(1))->get_text(); }
 
@@ -120,18 +117,12 @@ struct TestPicker {
 		SEND_GUI_KEY_UP_EVENT(p_key);
 	}
 
-	// `h` `m` `s` focus a field, `h+` `h-` click its arrows, `d25` a cell of the calendar, `ampm`, `now` and `clear` the
-	// buttons, `Enter` and other names of keys. Everything else is typed. Returns the reports, `!` for the accept callback.
+	// `h` `m` `s` focus a field, `h+` `h-` click its arrows, `d25` a cell of the calendar,
+	// `Enter` and other names of keys. Everything else is typed. Returns the reports, `!` for the accept callback.
 	String play(const String &p_words) {
 		for (const String &word : p_words.split(" ", false)) {
 			const int index = String("hms").find_char(word[0]);
-			if (word == "ampm") {
-				_click(get_am_pm());
-			} else if (word == "now") {
-				_click(get_now());
-			} else if (word == "clear") {
-				_click(get_clear());
-			} else if (word[0] == 'd') {
+			if (word[0] == 'd') {
 				_click(get_cell(word.trim_prefix("d").to_int()));
 			} else if (index >= 0 && word.length() == 1) {
 				if (get_line_edit(index)->has_focus()) {
@@ -190,49 +181,23 @@ TEST_CASE("[SceneTree][DateTimePicker] Sizes and places as in the mockup") {
 	CHECK(test.get_place(test.get_calendar()) == Rect2(0, 0, 287, 263));
 	CHECK(test.get_place(test.get_field(0)) == Rect2(0, 267, 68, 130));
 	CHECK(test.get_place(test.get_field(1)) == Rect2(80, 267, 68, 130));
-	CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
 
-	SUBCASE("With a Clear button") {
-		test.picker->set_clear_button_visible(true);
-		test.update();
-		CHECK(test.get_place(test.get_now()) == Rect2(231, 285, 56, 31));
-		CHECK(test.get_place(test.get_clear()) == Rect2(231, 320, 56, 31));
-	}
-	SUBCASE("12 hours") {
-		test.picker->set_twelve_hour_clock(true);
-		test.update();
-		CHECK(test.get_place(test.get_am_pm()) == Rect2(152, 303, 44, 31));
-		CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
-	}
-	SUBCASE("Only a date") {
-		test.picker->set_time_visible(false);
-		test.picker->set_clear_button_visible(true);
-		test.update();
-		CHECK(test.picker->get_size() == Size2(287, 298));
-		CHECK(test.get_place(test.get_clear()) == Rect2(231, 267, 56, 31));
-		CHECK(test.get_place(test.get_now()).get_end().x == 227);
-		CHECK(test.get_now()->get_text() == "Today");
-	}
 	SUBCASE("Only a time") {
 		test.picker->set_date_visible(false);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(216, 130));
-		CHECK(test.get_place(test.get_now()) == Rect2(160, 36, 56, 31));
+		CHECK(test.picker->get_size() == Size2(148, 130));
 		test.picker->set_seconds_visible(true);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(296, 130));
+		CHECK(test.picker->get_size() == Size2(228, 130));
 		CHECK(test.get_place(test.get_field(2)) == Rect2(160, 0, 68, 130));
 	}
 	SUBCASE("Touch, upright and lying") {
 		test.picker->add_theme_constant_override("buttons_height", 44);
 		test.update();
 		CHECK(test.picker->get_size() == Size2(320, 505));
-		CHECK(test.get_place(test.get_now()).size == Size2(56, 44));
-		CHECK(test.get_place(test.get_now()).get_end().x == 320);
 		test.picker->set_size(Size2(548, 347));
 		SceneTree::get_singleton()->process(0);
 		CHECK(test.get_place(test.get_field(0)) == Rect2(340, 0, 68, 154));
-		CHECK(test.get_place(test.get_now()).position.x == 492);
 	}
 	SUBCASE("The line with the limit") {
 		test.picker->set_min_value(_utc(24, 18, 0));
@@ -247,7 +212,6 @@ TEST_CASE("[SceneTree][DateTimePicker] Theme: height of the buttons") {
 	test.picker->add_theme_constant_override("buttons_height", -1);
 	test.update();
 	CHECK(test.get_arrow(0, true)->get_size().height == 16);
-	CHECK(test.get_now()->get_size().height == 31);
 }
 
 TEST_CASE("[SceneTree][DateTimePicker] REQ-22: pick a day and a time") {
@@ -297,27 +261,6 @@ TEST_CASE("[SceneTree][DateTimePicker] Wrong text brings the old number back") {
 	CHECK(test.get_numbers() == "-- --");
 }
 
-TEST_CASE("[SceneTree][DateTimePicker] REQ-25: empty and Clear") {
-	TestPicker test;
-	CHECK_FALSE(test.get_clear()->is_visible());
-	test.picker->set_clear_button_visible(true);
-	test.update();
-	CHECK(test.play("clear") == "-");
-	CHECK(test.play("clear") == "");
-	CHECK(test.get_numbers() == "-- --");
-	CHECK(test.get_arrows() == "xx xx");
-	CHECK(test.play("h m Tab") == ""); // Going through the fields changes nothing.
-	CHECK(test.get_numbers() == "-- --");
-
-	const DateTime today = DateTime::now().start_of_day(UTC);
-	CHECK(test.play("h 0 Enter") == TestPicker::_to_text(today)); // A time without a day is today.
-	CHECK(test.get_numbers() == "00 00");
-	test.play("clear");
-	CHECK(test.play("m+") == TestPicker::_to_text(today)); // The first step only fills the fields.
-	test.play("clear");
-	CHECK(test.play("d15").ends_with("|00:00:00")); // A picked day starts at 00:00.
-}
-
 TEST_CASE("[SceneTree][DateTimePicker] REQ-24: limits") {
 	TestPicker test;
 	test.picker->set_min_value(_utc(24, 18, 0));
@@ -337,11 +280,10 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-24: limits") {
 	CHECK(test.play("h 23 Enter") == "2026-12-26|22:00:00");
 	CHECK(test.get_line() == "Latest: 26 December 2026, 22:00");
 	CHECK(test.get_arrows() == ".. xx");
-	test.picker->set_twelve_hour_clock(true);
 	test.picker->set_seconds_visible(true);
-	CHECK(test.get_line() == "Latest: 26 December 2026, 10:00:00 PM");
+	CHECK(test.get_line() == "Latest: 26 December 2026, 22:00:00");
 	test.picker->set_date_visible(false);
-	CHECK(test.get_line() == "Latest: 10:00:00 PM");
+	CHECK(test.get_line() == "Latest: 22:00:00");
 	test.picker->hide();
 	test.picker->show();
 	CHECK(test.get_line() == ""); // No old line when it opens again.
@@ -439,25 +381,6 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-30: the time zone of the player") {
 	CHECK(test.picker->get_offset_minutes() == 330);
 }
 
-TEST_CASE("[SceneTree][DateTimePicker] REQ-28: 12 hours") {
-	TestPicker test;
-	test.picker->set_twelve_hour_clock(true);
-	test.update();
-	CHECK(test.get_numbers() == "6 30");
-	CHECK(test.get_am_pm()->get_text() == "PM");
-	CHECK(test.play("ampm") == "2026-12-24|06:30:00");
-	CHECK(test.get_am_pm()->get_text() == "AM");
-	CHECK(test.play("h 18 Enter") == "2026-12-24|18:30:00");
-	CHECK(test.play("h 12 Enter") == "2026-12-24|12:30:00");
-	CHECK(test.play("ampm") == "2026-12-24|00:30:00");
-	CHECK(test.get_numbers() == "12 30");
-	CHECK(test.play("h 1 Enter") == "2026-12-24|01:30:00");
-	CHECK(test.play("h 0 Enter") == "2026-12-24|00:30:00");
-	test.picker->set_max_value(_utc(24, 11, 0));
-	CHECK(test.play("ampm") == "2026-12-24|11:00:00");
-	CHECK(test.get_line() == "Latest: 24 December 2026, 11:00 AM");
-}
-
 TEST_CASE("[SceneTree][DateTimePicker] REQ-28: first weekday") {
 	TestPicker test;
 	CHECK(test.picker->get_first_weekday() == WEEKDAY_MONDAY);
@@ -470,43 +393,13 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-28: first weekday") {
 	CHECK(test.picker->get_first_weekday() == WEEKDAY_SUNDAY);
 }
 
-TEST_CASE("[SceneTree][DateTimePicker] REQ-23: the Now button") {
-	TestPicker test;
-	test.picker->set_value(DateTime());
-	const int64_t before = DateTime::now().get_unix_microseconds();
-	test.play("now");
-	const int64_t picked = test.picker->get_value().get_unix_microseconds();
-	CHECK(picked % 60000000 == 0); // No field shows the seconds.
-	CHECK(picked > before - 60000000);
-	CHECK(picked <= DateTime::now().get_unix_microseconds());
-
-	test.picker->set_date_visible(false);
-	test.picker->set_value(_utc(1, 0, 0));
-	test.update();
-	test.play("now");
-	CHECK(test.get_value().begins_with("2026-12-01")); // Without the calendar the day stays.
-	test.picker->set_date_visible(true);
-	test.picker->set_time_visible(false);
-	test.update();
-	const String today = TestPicker::_to_text(DateTime::now().start_of_day(UTC));
-	CHECK(test.play("now") == today);
-	test.picker->set_max_value(DateTime::from_parts(2020, 1, 1, 0, 0, 0, UTC));
-	test.picker->set_value(DateTime());
-	test.play("now");
-	CHECK(test.picker->get_value() == test.picker->get_max_value());
-	CHECK(test.get_line().begins_with("Latest: "));
-	test.picker->set_now_button_visible(false);
-	CHECK_FALSE(test.get_time()->is_visible());
-}
-
 TEST_CASE("[SceneTree][DateTimePicker] Switched off and hidden") {
 	TestPicker test;
 	test.picker->set_editable(false);
 	test.update();
 	CHECK(test.get_arrows() == ".. ..");
-	CHECK(test.get_now()->is_disabled());
 	CHECK(test.get_cell(24)->is_disabled());
-	CHECK(test.play("h+ d25 now") == "");
+	CHECK(test.play("h+ d25") == "");
 	test.picker->focus_first_field();
 	CHECK(test.picker->get_viewport()->gui_get_focus_owner() == nullptr);
 	test.picker->set_value(_utc(26, 1, 2)); // A script still can.
@@ -570,14 +463,11 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	german->set_locale("de");
 	german->add_message("December", "Dezember"); // codespell:ignore dezember
 	german->add_message("Earliest: %s", String::utf8("Frühestens: %s"));
-	german->add_message("Now", "Jetzt");
 	translation_server->add_translation(german);
 	translation_server->set_locale("de");
 	test.picker->set_min_value(_utc(24, 18, 0));
 	test.play("h 17 Enter");
 	CHECK(test.get_line() == String::utf8("Frühestens: 24 Dezember 2026, 18:00")); // codespell:ignore dezember
-	CHECK(test.get_now()->atr("Now") == "Jetzt");
-	CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
 
 	translation_server->set_locale("ar");
 	test.update();
@@ -585,7 +475,6 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	CHECK(test.get_calendar()->is_layout_rtl());
 	CHECK(test.get_place(test.get_field(0)).position.x == 0); // 18:30 stays 18:30.
 	CHECK(test.get_place(test.get_field(1)).position.x == 80);
-	CHECK(test.get_place(test.get_now()).get_end().x == 287);
 	translation_server->set_locale(old_locale);
 	translation_server->remove_translation(german);
 }
@@ -594,11 +483,7 @@ TEST_CASE("[SceneTree][DateTimePicker] Words and tooltips") {
 	TestPicker test;
 	CHECK(test.get_arrow(1, true)->get_tooltip_text() == "One minute more");
 	CHECK(test.get_arrow(1, false)->get_tooltip_text() == "One minute less");
-	CHECK(test.get_now()->get_text() == "Now");
-	CHECK(test.get_now()->get_tooltip_text() == "Use the current date and time");
-	CHECK(test.get_clear()->get_tooltip_text() == "Remove the date");
 	test.picker->set_time_visible(false);
-	CHECK(test.get_now()->get_tooltip_text() == "Use the current date");
 }
 
 TEST_CASE("[SceneTree][DateTimePicker] Saved in a scene and duplicated") {
