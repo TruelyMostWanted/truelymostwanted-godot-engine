@@ -31,6 +31,7 @@
 #include "drawable_texture_2d_editor_plugin.h"
 
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -38,10 +39,116 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/color_picker.h"
+#include "scene/gui/grid_container.h"
+#include "scene/gui/label.h"
+#include "scene/gui/option_button.h"
 #include "scene/gui/paint_editor.h"
 #include "scene/gui/paint_layer_panel.h"
 #include "scene/gui/paint_toolbar.h"
 #include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
+
+void FirstPaintStep::setup(const Ref<DrawableTexture2D> &p_texture, const Ref<PaintPicture> &p_picture) {
+	texture = p_texture;
+	picture = p_picture;
+	state_before = p_texture->get_state_before_picture();
+}
+
+void FirstPaintStep::apply() {
+	texture->set_picture(picture);
+	texture->set_edited(true);
+}
+
+void FirstPaintStep::revert() {
+	// The texture can have lost the picture in the meantime, for example when a script set it up again.
+	if (texture->get_picture() == picture) {
+		texture->take_back_picture(state_before);
+		texture->set_edited(true);
+	}
+}
+
+void FirstPaintStep::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("apply"), &FirstPaintStep::apply);
+	ClassDB::bind_method(D_METHOD("revert"), &FirstPaintStep::revert);
+}
+
+///////////////////////
+
+void NewPictureDialog::_update_state() {
+	const bool has_color = background_button->get_selected() == BACKGROUND_COLOR;
+	color_label->set_visible(has_color);
+	color_button->set_visible(has_color);
+	const Vector2i picture_size = Vector2i(width_spin_box->get_value(), height_spin_box->get_value());
+	memory_label->set_text(vformat(TTR("One layer needs %s."), PaintLayerPanel::get_memory_text(picture_size, 1)));
+	reset_size();
+}
+
+void NewPictureDialog::ask() {
+	width_spin_box->set_value(512);
+	height_spin_box->set_value(512);
+	background_button->select(BACKGROUND_TRANSPARENT);
+	_update_state();
+	popup_centered();
+	width_spin_box->get_line_edit()->grab_focus();
+}
+
+Ref<PaintPicture> NewPictureDialog::create_picture() const {
+	Color color = Color(1, 1, 1, 0);
+	if (background_button->get_selected() == BACKGROUND_WHITE) {
+		color = Color(1, 1, 1);
+	} else if (background_button->get_selected() == BACKGROUND_COLOR) {
+		color = color_button->get_pick_color();
+	}
+	return PaintPicture::create(Vector2i(width_spin_box->get_value(), height_spin_box->get_value()), color);
+}
+
+NewPictureDialog::NewPictureDialog() {
+	set_title(TTRC("New Picture"));
+	set_ok_button_text(TTRC("Create"));
+
+	VBoxContainer *main_box = memnew(VBoxContainer);
+	add_child(main_box);
+	GridContainer *grid = memnew(GridContainer);
+	grid->set_columns(2);
+	main_box->add_child(grid);
+
+	const String names[] = { TTRC("Width"), TTRC("Height"), TTRC("Background"), TTRC("Color") };
+	width_spin_box = memnew(SpinBox);
+	height_spin_box = memnew(SpinBox);
+	for (SpinBox *spin_box : { width_spin_box, height_spin_box }) {
+		spin_box->set_min(1);
+		spin_box->set_max(PaintPicture::MAX_SIZE);
+		spin_box->set_suffix("px");
+		spin_box->set_select_all_on_focus(true);
+		spin_box->connect(SceneStringName(value_changed), callable_mp(this, &NewPictureDialog::_update_state).unbind(1));
+		register_text_enter(spin_box->get_line_edit());
+	}
+	background_button = memnew(OptionButton);
+	background_button->add_item(TTRC("Transparent"), BACKGROUND_TRANSPARENT);
+	background_button->add_item(TTRC("White"), BACKGROUND_WHITE);
+	background_button->add_item(TTRC("Custom Color"), BACKGROUND_COLOR);
+	background_button->connect(SceneStringName(item_selected), callable_mp(this, &NewPictureDialog::_update_state).unbind(1));
+	color_button = memnew(ColorPickerButton);
+	color_button->set_pick_color(Color(1, 1, 1));
+
+	Control *controls[] = { width_spin_box, height_spin_box, background_button, color_button };
+	for (int i = 0; i < 4; i++) {
+		color_label = memnew(Label(names[i])); // The last one stays in the variable.
+		color_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+		grid->add_child(color_label);
+		controls[i]->set_custom_minimum_size(Size2(188 * EDSCALE, 0));
+		controls[i]->set_accessibility_name(names[i]);
+		grid->add_child(controls[i]);
+	}
+
+	memory_label = memnew(Label);
+	memory_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	memory_label->set_self_modulate(Color(1, 1, 1, 0.6));
+	main_box->add_child(memory_label);
+}
+
+///////////////////////
 
 Ref<DrawableTexture2D> PaintWindow::_get_texture() const {
 	return Ref<DrawableTexture2D>(ObjectDB::get_instance<DrawableTexture2D>(texture_id));
@@ -150,11 +257,21 @@ void PaintWindow::_step_finished(const Ref<PaintStep> &p_step) {
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(TTR(p_step->get_action_name()), UndoRedo::MERGE_DISABLE, texture.ptr());
+	Ref<FirstPaintStep> first_step;
+	if (texture->get_picture() != picture) {
+		first_step.instantiate();
+		first_step->setup(texture, picture);
+		undo_redo->add_do_method(first_step.ptr(), "apply");
+	}
 	undo_redo->add_do_method(p_step.ptr(), "apply");
 	undo_redo->add_undo_method(p_step.ptr(), "revert");
 	// A step is no resource. This marks the picture as changed, so it is saved with the scene, also as a file of its own.
 	undo_redo->add_do_method(picture.ptr(), "emit_changed");
 	undo_redo->add_undo_method(picture.ptr(), "emit_changed");
+	if (first_step.is_valid()) {
+		undo_redo->add_undo_method(first_step.ptr(), "revert"); // After the step, so the picture has its first pixels again.
+		first_step->apply();
+	}
 	undo_redo->commit_action(false); // The change is already done.
 	picture->set_edited(true);
 }
@@ -224,6 +341,34 @@ void PaintWindow::edit(const Ref<DrawableTexture2D> &p_texture) {
 	ERR_FAIL_COND(p_texture.is_null());
 	if (p_texture->get_picture().is_valid()) {
 		_open(p_texture, p_texture->get_picture());
+		return;
+	}
+	const DrawableTexture2D::DrawableFormat format = p_texture->get_drawable_format();
+	if (format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH || format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAF) {
+		const String format_name = format == DrawableTexture2D::DRAWABLE_FORMAT_RGBAH ? "RGBAH" : "RGBAF";
+		EditorNode::get_singleton()->show_warning(vformat(TTR("This texture has float colors (%s). The paint tool works with 8 bits per color, so bright colors would be lost. The texture was not changed."), format_name));
+		return;
+	}
+	if (is_visible() && texture_id == p_texture->get_instance_id()) {
+		_open(p_texture, paint_editor->get_picture()); // Open already, but nothing was painted yet.
+		return;
+	}
+	if (p_texture->is_drawn_on()) {
+		const Ref<PaintPicture> picture = PaintPicture::create_from_image(p_texture->get_image());
+		if (picture.is_valid()) {
+			_open(p_texture, picture); // The texture gets it with the first step.
+		}
+		return;
+	}
+	new_texture_id = p_texture->get_instance_id();
+	new_picture_dialog->ask();
+}
+
+void PaintWindow::_new_picture_confirmed() {
+	const Ref<DrawableTexture2D> texture = Ref<DrawableTexture2D>(ObjectDB::get_instance<DrawableTexture2D>(new_texture_id));
+	const Ref<PaintPicture> picture = new_picture_dialog->create_picture();
+	if (texture.is_valid() && picture.is_valid()) {
+		_open(texture, picture);
 	}
 }
 
@@ -232,6 +377,9 @@ PaintWindow::PaintWindow() {
 	set_transient(true);
 	set_process_shortcut_input(true);
 	set_min_size(Size2(480, 320) * EDSCALE);
+
+	new_picture_dialog = memnew(NewPictureDialog); // No child, because it is shown while this window is hidden.
+	new_picture_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PaintWindow::_new_picture_confirmed));
 
 	paint_editor = memnew(PaintEditor);
 	paint_editor->set_history_enabled(false);
@@ -285,6 +433,7 @@ bool EditorInspectorPluginDrawableTexture2D::parse_property(Object *p_object, co
 EditorInspectorPluginDrawableTexture2D::EditorInspectorPluginDrawableTexture2D() {
 	paint_window = memnew(PaintWindow);
 	EditorNode::get_singleton()->get_gui_base()->add_child(paint_window);
+	EditorNode::get_singleton()->get_gui_base()->add_child(paint_window->get_new_picture_dialog());
 }
 
 DrawableTexture2DEditorPlugin::DrawableTexture2DEditorPlugin() {

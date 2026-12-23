@@ -165,6 +165,39 @@ void DrawableTexture2D::_emit_video_setup() {
 	emit_changed();
 }
 
+DrawableTexture2D::StateBeforePicture DrawableTexture2D::get_state_before_picture() const {
+	StateBeforePicture state;
+	state.width = width;
+	state.height = height;
+	state.format = format;
+	state.has_own_size = has_own_size;
+	state.set_up_for_video = set_up_for_video;
+	state.has_pixels = has_pixels;
+	return state;
+}
+
+void DrawableTexture2D::take_back_picture(const StateBeforePicture &p_state) {
+	ERR_FAIL_COND(picture.is_null());
+	width = p_state.width;
+	height = p_state.height;
+	format = p_state.format;
+	has_own_size = p_state.has_own_size;
+	set_up_for_video = p_state.set_up_for_video;
+	if (p_state.has_pixels) {
+		_initialize();
+		pending_region = Rect2i(Point2i(), picture->get_size());
+		_send_pending_region();
+	} else {
+		RS::get_singleton()->texture_replace(texture, RS::get_singleton()->texture_2d_placeholder_create()); // As in get_rid().
+		has_pixels = false;
+	}
+	picture->disconnect(SNAME("region_changed"), callable_mp(this, &DrawableTexture2D::_picture_region_changed));
+	picture.unref();
+	pending_region = Rect2i();
+	notify_property_list_changed();
+	emit_changed();
+}
+
 int DrawableTexture2D::get_width() const {
 	return width;
 }

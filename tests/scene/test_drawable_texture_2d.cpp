@@ -249,6 +249,35 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-2: the picture and the mipmap sett
 	}
 }
 
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-4, REQ-14: the editor can take back the first picture") {
+	Ref<DrawableTexture2D> texture;
+	texture.instantiate();
+	CHECK_FALSE(texture->is_drawn_on());
+
+	SUBCASE("Not drawn on") {
+		const DrawableTexture2D::StateBeforePicture state = texture->get_state_before_picture();
+		texture->set_picture(PaintPicture::create(Vector2i(8, 4)));
+		CHECK(texture->is_drawn_on());
+		texture->take_back_picture(state);
+		CHECK_FALSE(texture->is_drawn_on());
+		CHECK(texture->get_picture().is_null());
+		CHECK(texture->get_size() == Size2(64, 64));
+	}
+	SUBCASE("Drawn by code") {
+		texture->setup(16, 8, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8_SRGB, Color(1, 0, 0));
+		const DrawableTexture2D::StateBeforePicture state = texture->get_state_before_picture();
+		const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(16, 8), Color(1, 0, 0));
+		texture->set_picture(picture);
+		CHECK(texture->get_drawable_format() == DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+		texture->take_back_picture(state);
+		CHECK(texture->is_drawn_on());
+		CHECK(texture->get_picture().is_null());
+		CHECK(texture->get_size() == Size2(16, 8));
+		CHECK(texture->get_drawable_format() == DrawableTexture2D::DRAWABLE_FORMAT_RGBA8_SRGB);
+		picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 2, 2), Color(0, 1, 0)); // Nothing happens to the texture.
+	}
+}
+
 TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: a video covers the picture, but does not take it away") {
 	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(5, 3), Color(0, 0, 1));
 	Ref<DrawableTexture2D> texture = _make_texture(picture);
