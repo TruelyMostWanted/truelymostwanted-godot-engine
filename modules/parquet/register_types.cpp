@@ -32,6 +32,7 @@
 
 #include "parquet_options.h"
 #include "parquet_reader.h"
+#include "parquet_request.h"
 #include "parquet_writer.h"
 
 #include "core/object/class_db.h"
@@ -51,5 +52,6 @@ void uninitialize_parquet_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	ParquetRequest::finish_all();
 	ParquetOptions::unregister_default_watch();
 }
