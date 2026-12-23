@@ -967,7 +967,7 @@ void BitmaskEdit::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "bit_count", PROPERTY_HINT_RANGE, "1,128,1"), "set_bit_count", "get_bit_count");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "columns", PROPERTY_HINT_RANGE, "1,128,1"), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "bit_names"), "set_bit_names", "get_bit_names");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "names_setting", PROPERTY_HINT_ENUM_SUGGESTION, "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance"), "set_names_setting", "get_names_setting");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "names_setting", PROPERTY_HINT_ENUM_SUGGESTION, "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance,layer_names/node_tags"), "set_names_setting", "get_names_setting");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "names_visible"), "set_names_visible", "are_names_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "unnamed_bits_visible"), "set_unnamed_bits_visible", "are_unnamed_bits_visible");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "editable"), "set_editable", "is_editable");

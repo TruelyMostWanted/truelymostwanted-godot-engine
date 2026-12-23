@@ -112,7 +112,7 @@
 		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="1" />
 		<member name="names_setting" type="String" setter="set_names_setting" getter="get_names_setting" default="&quot;&quot;">
 			Path in the [ProjectSettings] that holds the names. Two forms work:
-			- A group with one setting per bit: [code]layer_names/2d_physics[/code] reads [code]layer_names/2d_physics/layer_1[/code], [code]layer_2[/code] and so on. The inspector suggests these groups.
+			- A group with one setting per bit: [code]layer_names/2d_physics[/code] reads [code]layer_names/2d_physics/layer_1[/code], [code]layer_2[/code] and so on. The inspector suggests these groups, also [code]layer_names/node_tags[/code] for [member Node.node_tags].
 			- One setting with a list of texts ([PackedStringArray] or [Array]), such as [code]game/targets[/code].
 			If the setting changes, the names change at once. If the path does not exist or holds something else, the bits have no names from there. There is no error, but the scene dock shows a warning.
 		</member>

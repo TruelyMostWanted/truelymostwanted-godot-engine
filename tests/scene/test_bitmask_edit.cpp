@@ -184,6 +184,17 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-2: names from the project settings") {
 		CHECK(edit->get_bit_name(1) == "Enemy");
 	}
 
+	SUBCASE("The group of the node tags has 64 names") {
+		TemporarySetting layer_1("layer_names/node_tags/layer_1", "Boss");
+		TemporarySetting layer_64("layer_names/node_tags/layer_64", "Burning");
+		edit->set_bit_count(128);
+		edit->set_names_setting("layer_names/node_tags");
+		CHECK(edit->get_bit_name(1) == "Boss");
+		CHECK(edit->get_bit_name(2) == "");
+		CHECK(edit->get_bit_name(64) == "Burning");
+		CHECK(edit->get_bit_name(65) == "");
+	}
+
 	SUBCASE("A wrong path or another type gives no names and no error") {
 		TemporarySetting targets("game/targets", 5);
 		ErrorDetector error_detector;
@@ -204,7 +215,7 @@ TEST_CASE("[SceneTree][BitmaskEdit] The inspector suggests the layer groups") {
 		if (property.name == "names_setting") {
 			found = true;
 			CHECK(property.hint == PROPERTY_HINT_ENUM_SUGGESTION);
-			CHECK(property.hint_string == "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance");
+			CHECK(property.hint_string == "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance,layer_names/node_tags");
 		}
 	}
 	CHECK(found);
