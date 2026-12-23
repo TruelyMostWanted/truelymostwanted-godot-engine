@@ -51,9 +51,30 @@ public:
 		SKIP_REASON_GROUP,
 	};
 
+	// What exactly the reason is, for the texts of the editor. Not exposed to scripts.
+	enum SkipDetail {
+		SKIP_DETAIL_NONE,
+		SKIP_DETAIL_SCRIPT,
+		SKIP_DETAIL_METADATA,
+		SKIP_DETAIL_NODE_TAG,
+		SKIP_DETAIL_SIGNAL,
+		SKIP_DETAIL_EXCEPTION,
+		SKIP_DETAIL_SHAPE_IN_GROUP,
+		SKIP_DETAIL_PICKABLE,
+		SKIP_DETAIL_ROUND,
+		SKIP_DETAIL_LINE,
+		SKIP_DETAIL_BROKEN,
+		SKIP_DETAIL_NO_SHAPE,
+	};
+
 private:
+	struct Skip {
+		SkipReason reason = SKIP_REASON_NONE;
+		SkipDetail detail = SKIP_DETAIL_NONE;
+	};
+
 	HashSet<ObjectID> merged;
-	HashMap<ObjectID, SkipReason> skipped;
+	HashMap<ObjectID, Skip> skipped;
 
 	Vector2 size = Vector2(1024, 1024);
 	bool enabled = true;
@@ -64,7 +85,11 @@ private:
 	bool _is_area_empty() const;
 	bool _has_body(const StaticBody2D *p_body, const Vector2 &p_center) const;
 	bool _is_taken_before(const StaticBody2D *p_body, const Vector2 &p_center, const Vector<Node *> &p_chunks) const;
-	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks);
+	Node *_get_scene_root() const;
+	static SkipDetail _find_tag(const Node *p_node);
+	static SkipDetail _check_shapes(StaticBody2D *p_body, uint32_t p_owner, int &r_shape_count);
+	static Skip _check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions);
+	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions);
 	void _deferred_bake();
 
 protected:
@@ -81,6 +106,7 @@ public:
 	void bake();
 
 	SkipReason get_skip_reason(const StaticBody2D *p_body) const;
+	SkipDetail get_skip_detail(const StaticBody2D *p_body) const;
 	TypedArray<StaticBody2D> get_skipped_bodies() const;
 
 	CollisionChunk2D();

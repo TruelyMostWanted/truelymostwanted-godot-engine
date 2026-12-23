@@ -39,11 +39,17 @@ TEST_FORCE_LINK(test_collision_chunk_2d)
 #include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/collision_chunk_2d.h"
+#include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/joints/pin_joint_2d.h"
+#include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/2d/circle_shape_2d.h"
+#include "scene/resources/2d/convex_polygon_shape_2d.h"
 #include "scene/resources/2d/rectangle_shape_2d.h"
+#include "scene/resources/2d/segment_shape_2d.h"
 #include "scene/resources/physics_material.h"
 #include "scene/resources/world_2d.h"
 #include "servers/physics_2d/physics_server_2d.h"
@@ -609,6 +615,265 @@ TEST_CASE("[SceneTree][CollisionChunk2D] An empty area is no error") {
 	CHECK(chunk->get_skipped_bodies().is_empty());
 
 	memdelete(level);
+}
+
+// A chunk over walls that all fit. The changed one has to stay single, the others are merged.
+struct SkipLevel {
+	Node2D *level = nullptr;
+	StaticBody2D *left = nullptr;
+	StaticBody2D *wall = nullptr;
+	StaticBody2D *right = nullptr;
+	CollisionShape2D *box = nullptr;
+	CollisionChunk2D *chunk = nullptr;
+
+	CollisionChunk2D::SkipReason bake() {
+		chunk->bake();
+		_flush();
+		CHECK(chunk->get_skip_reason(left) == CollisionChunk2D::SKIP_REASON_NONE);
+		CHECK(chunk->get_skip_reason(right) == CollisionChunk2D::SKIP_REASON_NONE);
+		const CollisionChunk2D::SkipReason reason = chunk->get_skip_reason(wall);
+		CHECK(chunk->get_skipped_bodies().size() == (reason == CollisionChunk2D::SKIP_REASON_NONE ? 0 : 1));
+		return reason;
+	}
+
+	CollisionChunk2D::SkipDetail detail() const {
+		return chunk->get_skip_detail(wall);
+	}
+
+	void set_shape(const Ref<Shape2D> &p_shape) {
+		box->set_shape(p_shape);
+	}
+
+	CollisionPolygon2D *replace_with_polygon(const Vector<Vector2> &p_polygon) {
+		memdelete(box);
+		box = nullptr;
+		CollisionPolygon2D *polygon = memnew(CollisionPolygon2D);
+		polygon->set_polygon(p_polygon);
+		wall->add_child(polygon);
+		return polygon;
+	}
+
+	SkipLevel() {
+		level = _add_level();
+		left = _add_wall(level, Vector2(-40, 0));
+		_add_box(left, Vector2(20, 0));
+		wall = _add_wall(level, Vector2(0, 0));
+		box = Object::cast_to<CollisionShape2D>(wall->get_child(0));
+		right = _add_wall(level, Vector2(20, 0));
+		_add_box(right, Vector2(20, 0));
+		chunk = _add_chunk(level, Vector2(), Vector2(200, 200));
+	}
+
+	~SkipLevel() {
+		memdelete(level);
+	}
+};
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall that a script may know stays single") {
+	SkipLevel test;
+	CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+
+	SUBCASE("Metadata") {
+		test.wall->set_meta("_edit_lock_", true);
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Metadata of the editor does not count.");
+		test.wall->set_meta("damage", 3);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_METADATA);
+		test.wall->remove_meta("damage");
+		test.box->set_meta("damage", 3);
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED, "Also at a shape.");
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_METADATA);
+	}
+
+	SUBCASE("Node tag") {
+		test.wall->set_node_tags(1);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_NODE_TAG);
+		test.wall->set_node_tags(0);
+		test.box->set_node_tags(4);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+	}
+
+	SUBCASE("Connected signal") {
+		test.wall->connect("tree_exiting", callable_mp_static(&_on_baked));
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Connections of the engine do not count.");
+		test.wall->connect("renamed", callable_mp_static(&_on_wall_changed).bind(test.wall));
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Also not with a bound value.");
+		test.wall->connect("visibility_changed", Callable(test.level, "queue_redraw"));
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_SIGNAL);
+		test.wall->disconnect("visibility_changed", Callable(test.level, "queue_redraw"));
+		test.box->connect("visibility_changed", Callable(test.level, "set_visible").bind(true));
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_SIGNAL);
+	}
+
+	SUBCASE("Shape in a group") {
+		test.box->add_to_group("_engine");
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "Groups of the engine do not count.");
+		test.box->add_to_group("wood");
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_SHAPE_IN_GROUP);
+	}
+
+	SUBCASE("Picked with the mouse") {
+		test.wall->set_pickable(true);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_PICKABLE);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall with a collision exception stays single, whoever asked for it") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	SkipLevel test;
+	// Outside the level, the exception still counts.
+	Node2D *other_level = _add_level();
+	StaticBody2D *other = _add_wall(other_level, Vector2(500, 0));
+
+	SUBCASE("The wall asked") {
+		test.wall->add_collision_exception_with(other);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_EXCEPTION);
+		test.wall->remove_collision_exception_with(other);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+
+	SUBCASE("The other body asked") {
+		other->add_collision_exception_with(test.wall);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_EXCEPTION);
+	}
+
+	SUBCASE("A joint") {
+		PinJoint2D *joint = memnew(PinJoint2D);
+		RigidBody2D *lamp = memnew(RigidBody2D);
+		_add_box(lamp, Vector2());
+		lamp->set_position(Vector2(0, 40));
+		other_level->add_child(lamp);
+		other_level->add_child(joint);
+		joint->set_node_a(joint->get_path_to(test.wall));
+		joint->set_node_b(joint->get_path_to(lamp));
+		_flush();
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_EXCEPTION);
+		joint->set_exclude_nodes_from_collision(false);
+		_flush();
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_NONE, "The joint alone is no reason.");
+	}
+
+	memdelete(other_level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Round shapes, lines and broken polygons stay single, the others go on") {
+	SkipLevel test;
+
+	SUBCASE("Round") {
+		Ref<CircleShape2D> circle;
+		circle.instantiate();
+		test.set_shape(circle);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_ROUND);
+	}
+
+	SUBCASE("Line") {
+		Ref<SegmentShape2D> segment;
+		segment.instantiate();
+		test.set_shape(segment);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_LINE);
+	}
+
+	SUBCASE("Polygon of segments") {
+		CollisionPolygon2D *polygon = test.replace_with_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10) });
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+		polygon->set_build_mode(CollisionPolygon2D::BUILD_SEGMENTS);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_LINE);
+	}
+
+	SUBCASE("No shape") {
+		test.set_shape(Ref<Shape2D>());
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_NO_SHAPE);
+	}
+
+	SUBCASE("Polygon with two points") {
+		test.replace_with_polygon({ Vector2(-10, 0), Vector2(10, 0) });
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_NO_SHAPE);
+	}
+
+	SUBCASE("Polygon that crosses itself") {
+		ERR_PRINT_OFF;
+		test.replace_with_polygon({ Vector2(-10, -10), Vector2(10, 10), Vector2(10, -10), Vector2(-10, 10) });
+		ERR_PRINT_ON;
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_BROKEN);
+	}
+
+	SUBCASE("A hollow polygon that does not cross itself is not broken") {
+		test.replace_with_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(5, 10), Vector2(5, -5), Vector2(-10, -5) });
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+
+	SUBCASE("Convex shape with a dent") {
+		Ref<ConvexPolygonShape2D> convex;
+		convex.instantiate();
+		convex->set_points({ Vector2(-10, -10), Vector2(10, -10), Vector2(0, 0), Vector2(10, 10), Vector2(-10, 10) });
+		test.set_shape(convex);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_BROKEN);
+		convex->set_points({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(-10, 10) });
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] One-way, disabled and moving surfaces stay single") {
+	SkipLevel test;
+
+	SUBCASE("One-way") {
+		test.box->set_one_way_collision(true);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_ONE_WAY);
+	}
+
+	SUBCASE("Disabled shape") {
+		test.box->set_disabled(true);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_DISABLED);
+		test.box->set_disabled(false);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+
+	SUBCASE("Body taken out of the physics by its process mode") {
+		test.wall->set_process_mode(Node::PROCESS_MODE_DISABLED);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_DISABLED);
+		test.wall->set_disable_mode(CollisionObject2D::DISABLE_MODE_KEEP_ACTIVE);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+	}
+
+	SUBCASE("Conveyor belt") {
+		test.wall->set_constant_linear_velocity(Vector2(10, 0));
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SURFACE_VELOCITY);
+		test.wall->set_constant_linear_velocity(Vector2());
+		test.wall->set_constant_angular_velocity(1.0);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SURFACE_VELOCITY);
+	}
+
+	SUBCASE("The first reason in the order of the enum counts") {
+		test.wall->set_constant_linear_velocity(Vector2(10, 0));
+		test.box->set_disabled(true);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_DISABLED);
+		test.box->set_one_way_collision(true);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_ONE_WAY);
+		Ref<CircleShape2D> circle;
+		circle.instantiate();
+		test.set_shape(circle);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_SHAPE);
+		test.wall->set_meta("damage", 3);
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+	}
 }
 
 } // namespace TestCollisionChunk2D
