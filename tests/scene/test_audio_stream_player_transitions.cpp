@@ -38,7 +38,6 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
-#include "core/os/os.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/audio/audio_stream_player.h"
@@ -48,6 +47,7 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 #include "scene/resources/audio/audio_stream_transitions.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_server.h"
+#include "tests/audio_speaker_mixer.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -59,19 +59,20 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 
 #ifndef _3D_DISABLED
 #include "scene/3d/audio_stream_player_3d.h"
+#include "scene/3d/camera_3d.h"
 #endif // _3D_DISABLED
 
 namespace TestAudioStreamPlayerTransitions {
 
-// Counts the errors and keeps the text of the last one while it lives. The console stays quiet.
+using TestAudioSpeakerMixer::SpeakerMixer;
+
+// Keeps the texts of all errors while it lives. The console stays quiet.
 struct ErrorText {
 	ErrorHandlerList handler;
-	String text;
-	int count = 0;
+	Vector<String> texts;
 
 	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
-		static_cast<ErrorText *>(p_self)->text = String::utf8(p_message);
-		static_cast<ErrorText *>(p_self)->count++;
+		static_cast<ErrorText *>(p_self)->texts.push_back(String::utf8(p_message));
 	}
 
 	ErrorText() {
@@ -131,10 +132,10 @@ static bool is_paused(const Ref<AudioStreamPlayback> &p_playback) {
 	return AudioServer::get_singleton()->is_playback_paused(p_playback);
 }
 
-// The dummy driver mixes in real time on its own thread.
-static bool wait_for_end(const Ref<AudioStreamPlayback> &p_playback) {
-	for (int i = 0; i < 500 && is_active(p_playback); i++) {
-		OS::get_singleton()->delay_usec(10000);
+// Mixes on the test thread, so no test waits for real time.
+static bool mix_to_end(SpeakerMixer &r_mixer, const Ref<AudioStreamPlayback> &p_playback) {
+	for (int i = 0; i < 100 && is_active(p_playback); i++) {
+		r_mixer.mix_block();
 	}
 	return !is_active(p_playback);
 }
@@ -498,6 +499,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: turned around, a
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a pause holds both streams and the change (REQ-12, REQ-37, moment 4)") {
+	SpeakerMixer mixer;
 	Ref<AudioStreamWAV> calm = make_wav(60.0);
 	Ref<AudioStreamWAV> fight = make_wav(60.0);
 	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
@@ -510,13 +512,18 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a pause holds bo
 		player->transition_to(fight, linear);
 		const Ref<AudioStreamPlayback> fight_playback = player->get_stream_playback();
 		frame(0.5);
+		mixer.mix_block();
 		SceneTree::get_singleton()->set_pause(true);
 		CHECK(is_paused(calm_playback));
 		CHECK(is_paused(fight_playback));
-		OS::get_singleton()->delay_usec(400000); // The last block before the pause is mixed.
+		mixer.mix_block(); // The last block fades out.
 		const double calm_position = calm_playback->get_playback_position();
 		const double fight_position = fight_playback->get_playback_position();
-		OS::get_singleton()->delay_usec(300000);
+		CHECK(calm_position > 0.0);
+		CHECK(fight_position > 0.0);
+		for (int i = 0; i < 10; i++) {
+			mixer.mix_block();
+		}
 		frame(5.0);
 		CHECK(calm_playback->get_playback_position() == doctest::Approx(calm_position));
 		CHECK(fight_playback->get_playback_position() == doctest::Approx(fight_position));
@@ -703,6 +710,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: other calls end 
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream ends early, the new one starts at once (REQ-14, REQ-25, moment 6)") {
+	SpeakerMixer mixer;
 	Ref<AudioStreamWAV> calm = make_wav(0.05);
 	Ref<AudioStreamWAV> fight = make_wav(10.0);
 	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
@@ -713,7 +721,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream e
 	SIGNAL_WATCH(player, "stream_changed");
 
 	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 100.0f, 1.0f));
-	REQUIRE(wait_for_end(calm_playback));
+	REQUIRE(mix_to_end(mixer, calm_playback));
 	CHECK(player->is_playing()); // Also before the player has seen the end.
 	frame(0.1);
 	CHECK(player->get_stream() == fight);
@@ -732,6 +740,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream e
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a new stream shorter than its fade in ends as always, and the old one stops too (REQ-10, REQ-16)") {
+	SpeakerMixer mixer;
 	Ref<AudioStreamWAV> calm = make_wav(10.0);
 	Ref<AudioStreamWAV> fight = make_wav(0.05);
 	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
@@ -740,7 +749,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a new stream sho
 	SIGNAL_WATCH(player, "finished");
 
 	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_CROSSFADE, 100.0f, 100.0f));
-	REQUIRE(wait_for_end(player->get_stream_playback()));
+	REQUIRE(mix_to_end(mixer, player->get_stream_playback()));
 	frame(0.1);
 	CHECK_FALSE(is_active(calm_playback));
 	CHECK_FALSE(player->is_playing());
@@ -805,7 +814,8 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: errors change no
 	{
 		ErrorText error;
 		player->transition_to(Ref<AudioStream>());
-		CHECK(error.text == "Cannot change to a null stream; use fade_out() to fade to silence.");
+		REQUIRE_FALSE(error.texts.is_empty());
+		CHECK(error.texts[error.texts.size() - 1] == "Cannot change to a null stream; use fade_out() to fade to silence.");
 	}
 	CHECK(player->get_stream_playback() == calm_playback);
 	CHECK(player->is_playing());
@@ -828,7 +838,8 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: errors change no
 	{
 		ErrorText error;
 		outside->transition_to(fight);
-		CHECK(error.text == "Cannot change the stream outside the scene tree.");
+		REQUIRE_FALSE(error.texts.is_empty());
+		CHECK(error.texts[error.texts.size() - 1] == "Cannot change the stream outside the scene tree.");
 	}
 	CHECK(outside->get_stream() == calm);
 	CHECK_FALSE(outside->is_fading());
@@ -952,6 +963,45 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer2D] transition_to: works at a pla
 #ifndef _3D_DISABLED
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] transition_to: works at a place (REQ-17)") {
 	check_player_at_a_place<AudioStreamPlayer3D>();
+}
+
+// How loud the highest tone is after the player has moved away. The filter of the distance makes it quieter still.
+static Vector<float> get_peaks_far_away(bool p_transition) {
+	SpeakerMixer mixer;
+	Camera3D *camera = memnew(Camera3D);
+	SceneTree::get_singleton()->get_root()->add_child(camera);
+	camera->make_current();
+	AudioStreamPlayer3D *player = memnew(AudioStreamPlayer3D);
+	player->set_stream(memnew(TestAudioSpeakerMixer::HighStream));
+	player->set_unit_size(2);
+	player->set_attenuation_filter_db(-6);
+	player->set_position(Vector3(0, 0, -2));
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	player->play();
+	mixer.settle();
+	if (p_transition) {
+		// So slow that the old stream stays at full volume here. The new one is silence.
+		player->transition_to(make_wav(60.0), make_transition(AudioStreamTransition::MODE_CROSSFADE, 1000.0f, 1000.0f));
+		mixer.settle();
+	}
+	player->set_position(Vector3(0, 0, -20));
+	mixer.settle();
+	mixer.settle();
+	const Vector<float> peaks = mixer.get_peaks();
+	memdelete(player);
+	memdelete(camera);
+	return peaks;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] transition_to: the old stream gets as dull as its place (REQ-17)") {
+	const Vector<float> expected = get_peaks_far_away(false);
+	const Vector<float> peaks = get_peaks_far_away(true);
+	REQUIRE(expected.size() == peaks.size());
+	for (int i = 0; i < expected.size(); i++) {
+		CAPTURE(i);
+		CHECK(expected[i] > 0.001f);
+		CHECK(peaks[i] == doctest::Approx(expected[i]).epsilon(0.02));
+	}
 }
 #endif // _3D_DISABLED
 
@@ -1425,7 +1475,14 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: the list of the project 
 		player->set_transitions(Ref<AudioStreamTransitions>());
 		CHECK_SECONDS(seconds_from(player, calm, fight), 3.0);
 		CHECK(ResourceCache::has(first));
-		CHECK(AudioStreamTransitions::get_project_list() == AudioStreamTransitions::get_project_list());
+		{
+			// Loaded once: another list that takes its place in the cache is not seen.
+			const Ref<AudioStreamTransitions> loaded = AudioStreamTransitions::get_project_list();
+			const Ref<AudioStreamTransitions> other = make_list(9.0f);
+			other->set_path(first, true);
+			CHECK(AudioStreamTransitions::get_project_list() == loaded);
+			CHECK_SECONDS(seconds_from(player, calm, fight), 3.0);
+		}
 
 		setting.set(second);
 		CHECK_SECONDS(seconds_from(player, calm, fight), 4.0);
@@ -1450,7 +1507,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 	const Ref<AudioStreamWAV> calm = make_song(CALM);
 	const Ref<AudioStreamWAV> fight = make_song(FIGHT);
 	String path;
-	// Decided: for a broken file the errors of the loader stay, because they name the broken place. Ours comes once.
+	// Decided in #952: for a broken file the errors of the loader stay, because they name the broken line. Ours follows once.
 	bool loader_has_errors = false;
 
 	SUBCASE("Missing") {
@@ -1477,23 +1534,26 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] Lists: a missing or broken list
 		double first = 0.0;
 		double again = 0.0;
 		double at_other = 0.0;
-		String text;
-		int first_count = 0;
-		int count = 0;
+		Vector<String> first_texts;
+		Vector<String> texts;
 		{
 			ErrorText error;
 			first = seconds_from(player, calm, fight);
-			text = error.text;
-			first_count = error.count;
+			first_texts = error.texts;
 			again = seconds_from(player, calm, fight);
 			at_other = seconds_from(other, calm, fight);
-			count = error.count;
+			texts = error.texts;
 		}
-		CHECK(text == vformat("Cannot load the audio stream transitions \"%s\" (project setting \"audio/transitions/default_list\").", path));
-		if (!loader_has_errors) {
-			CHECK(first_count == 1);
+		const String expected = vformat("Cannot load the audio stream transitions \"%s\" (project setting \"audio/transitions/default_list\").", path);
+		REQUIRE_FALSE(first_texts.is_empty());
+		CHECK(first_texts[first_texts.size() - 1] == expected);
+		CHECK(first_texts.count(expected) == 1);
+		if (loader_has_errors) {
+			CHECK(first_texts.size() > 1);
+		} else {
+			CHECK(first_texts.size() == 1);
 		}
-		CHECK(count == first_count);
+		CHECK(texts.size() == first_texts.size()); // Nothing more for the next changes.
 		CHECK_SECONDS(first, NOTHING_FOUND);
 		CHECK_SECONDS(again, NOTHING_FOUND);
 		CHECK_SECONDS(at_other, NOTHING_FOUND);

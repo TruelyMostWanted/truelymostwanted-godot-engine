@@ -331,6 +331,12 @@ void AudioStreamPlaybackPlaylist::_update_order(int *r_order) {
 
 // Runs when a track starts, because a crossfade starts the next one before this one ends.
 void AudioStreamPlaybackPlaylist::_find_next_transition() {
+	has_next_transition = false;
+	next_order_count = 0;
+	if (transitions_track_count == 0) {
+		return; // Without transitions the next round is drawn when it starts, as before.
+	}
+
 	const int count = playlist->stream_count;
 	int next = -1;
 	for (int i = play_index + 1; i < count && next == -1; i++) {
@@ -349,7 +355,6 @@ void AudioStreamPlaybackPlaylist::_find_next_transition() {
 		}
 	}
 
-	has_next_transition = false;
 	const int current = play_order[play_index];
 	if (next == -1 || current >= transitions_track_count || next >= transitions_track_count) {
 		return;
@@ -489,7 +494,7 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 						if (next_order_count == playlist->stream_count) {
 							memcpy(play_order, next_order, sizeof(play_order));
 						} else {
-							_update_order(play_order); // The number of tracks changed since the last track started.
+							_update_order(play_order); // Not drawn yet, or the number of tracks has changed since.
 						}
 						play_index = 0;
 						loop_count++;

@@ -1624,11 +1624,10 @@ void unregister_scene_types() {
 
 	NodeRecords::unregister_hooks();
 	Node::clear_node_tag_names();
+	AudioStreamTransitions::clear_project_list();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
-
-	AudioStreamTransitions::clear_project_list();
 
 	if (screenshot_server) {
 		memdelete(screenshot_server);

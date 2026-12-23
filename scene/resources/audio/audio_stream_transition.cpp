@@ -45,7 +45,7 @@ AudioStreamTransition::Mode AudioStreamTransition::get_mode() const {
 }
 
 void AudioStreamTransition::set_fade_out_duration(float p_duration) {
-	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade out cannot take a negative time: %s s. Nothing changed.", String::num(p_duration, 6)));
+	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade out cannot take a negative time: %s s. Nothing changed.", String::num_real(p_duration, false)));
 	fade_out_duration = p_duration;
 	emit_changed();
 }
@@ -55,7 +55,7 @@ float AudioStreamTransition::get_fade_out_duration() const {
 }
 
 void AudioStreamTransition::set_fade_in_duration(float p_duration) {
-	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade in cannot take a negative time: %s s. Nothing changed.", String::num(p_duration, 6)));
+	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade in cannot take a negative time: %s s. Nothing changed.", String::num_real(p_duration, false)));
 	fade_in_duration = p_duration;
 	emit_changed();
 }

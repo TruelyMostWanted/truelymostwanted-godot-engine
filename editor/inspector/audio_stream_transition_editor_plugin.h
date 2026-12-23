@@ -89,7 +89,7 @@ class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
 	Ref<StyleBoxFlat> row_style;
 
 	// Created when they are needed first. They change one side of the rule at `menu_index`.
-	PopupMenu *menu = nullptr;
+	PopupMenu *side_menu = nullptr;
 	EditorFileDialog *dialog = nullptr;
 	int menu_index = -1;
 	bool menu_is_to = false;

@@ -75,6 +75,7 @@ private:
 		Ref<AudioStream> stream; // Finds a stream that comes back while it fades out.
 		AudioFade fade;
 		float gain = 1.0f;
+		float pitch_scale = 1.0f; // Of the player when it started to fade out.
 	};
 	LocalVector<FadingPlayback> fading_out;
 
@@ -168,6 +169,8 @@ public:
 	Ref<AudioStreamTransition> find_transition(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) const;
 	bool is_fading() const;
 	void apply_bus_volumes(const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes);
+	// For players at a place: streams that transition_to() fades out follow it too. `p_doppler` multiplies their pitch.
+	void update_place_of_fading_out(float p_highshelf_gain, float p_attenuation_cutoff_hz, float p_doppler);
 	Vector<AudioFrame> get_faded_volumes(const Vector<AudioFrame> &p_volumes) const;
 
 	// Track info: playlists report their current track, single streams index 0.
