@@ -64,6 +64,11 @@ static constexpr float ADD_WIDTH = 40;
 static constexpr float TILE_GAP = 6;
 static const Rect2 PICTURE_RECT = Rect2(12, 8, 68, 66);
 
+// First values of the tools, in pixels.
+static constexpr int SNAP_STEP = 16;
+static constexpr int SCATTER_RADIUS = 96;
+static constexpr int SCATTER_DISTANCE = 24;
+
 static Ref<StyleBoxFlat> _make_tile_style(const Color &p_color) {
 	Ref<StyleBoxFlat> style;
 	style.instantiate();
@@ -247,22 +252,37 @@ String SpriteLayerDock::get_foreign_scene(const String &p_resource_path, const S
 	return file != p_edited_scene_path && ResourceLoader::get_resource_type(file) == "PackedScene" ? file : String();
 }
 
-int SpriteLayerDock::get_frame_at(const Ref<SpriteFrames> &p_frames, const StringName &p_animation, double p_time) {
+static int _count_steps(const Ref<SpriteFrames> &p_frames, const StringName &p_animation) {
+	const int count = p_frames->get_frame_count(p_animation);
+	// On the way back, the first and the last frame are not shown a second time.
+	return count > 1 && p_frames->get_animation_loop_mode(p_animation) == SpriteFrames::LOOP_PINGPONG ? 2 * count - 2 : count;
+}
+
+double SpriteLayerDock::get_animation_length(const Ref<SpriteFrames> &p_frames, const StringName &p_animation) {
+	if (p_frames.is_null() || !p_frames->has_animation(p_animation)) {
+		return 0;
+	}
 	const int count = p_frames->get_frame_count(p_animation);
 	const double fps = p_frames->get_animation_speed(p_animation);
 	if (count < 2 || fps <= 0) {
 		return 0;
 	}
-	// On the way back, the first and the last frame are not shown a second time.
-	const int steps = p_frames->get_animation_loop_mode(p_animation) == SpriteFrames::LOOP_PINGPONG ? 2 * count - 2 : count;
+	const int steps = _count_steps(p_frames, p_animation);
 	double length = 0;
 	for (int i = 0; i < steps; i++) {
 		length += p_frames->get_frame_duration(p_animation, i < count ? i : steps - i);
 	}
+	return length / fps;
+}
+
+int SpriteLayerDock::get_frame_at(const Ref<SpriteFrames> &p_frames, const StringName &p_animation, double p_time) {
+	const double length = get_animation_length(p_frames, p_animation);
 	if (length <= 0) {
 		return 0;
 	}
-	double left = Math::fposmod(p_time * fps, length);
+	const int count = p_frames->get_frame_count(p_animation);
+	const int steps = _count_steps(p_frames, p_animation);
+	double left = Math::fposmod(p_time, length) * p_frames->get_animation_speed(p_animation);
 	for (int i = 0; i < steps; i++) {
 		const int frame = i < count ? i : steps - i;
 		left -= p_frames->get_frame_duration(p_animation, frame);
@@ -372,6 +392,8 @@ void SpriteLayerDock::_update() {
 void SpriteLayerDock::_update_tool_settings() {
 	const Button *place_button = tool_buttons[TOOL_PLACE];
 	snap_settings->set_visible(place_button->is_pressed() && !place_button->is_disabled());
+	const Button *scatter_button = tool_buttons[TOOL_SCATTER];
+	scatter_settings->set_visible(scatter_button->is_pressed() && !scatter_button->is_disabled());
 	_update_view();
 }
 
@@ -411,6 +433,18 @@ real_t SpriteLayerDock::get_snap() const {
 	return snap_button->is_pressed() ? snap_step->get_value() : 0;
 }
 
+real_t SpriteLayerDock::get_scatter_radius() const {
+	return scatter_radius->get_value();
+}
+
+real_t SpriteLayerDock::get_scatter_distance() const {
+	return scatter_distance->get_value();
+}
+
+bool SpriteLayerDock::is_quadrant_grid_shown() const {
+	return grid_button->is_pressed();
+}
+
 int32_t SpriteLayerDock::get_chosen_entry() const {
 	return selected_entries.is_empty() ? -1 : selected_entries[selected_entries.size() - 1];
 }
@@ -440,6 +474,8 @@ Dictionary SpriteLayerDock::get_tool_state() const {
 	state["tool"] = get_tool();
 	state["snap"] = snap_button->is_pressed();
 	state["snap_step"] = snap_step->get_value();
+	state["scatter_radius"] = scatter_radius->get_value();
+	state["scatter_distance"] = scatter_distance->get_value();
 	return state;
 }
 
@@ -447,7 +483,9 @@ void SpriteLayerDock::set_tool_state(const Dictionary &p_state) {
 	const int tool = p_state.get("tool", TOOL_PLACE);
 	tool_buttons[tool >= 0 && tool < TOOL_MAX ? tool : TOOL_PLACE]->set_pressed(true);
 	snap_button->set_pressed(p_state.get("snap", false));
-	snap_step->set_value(p_state.get("snap_step", 16));
+	snap_step->set_value(p_state.get("snap_step", SNAP_STEP));
+	scatter_radius->set_value(p_state.get("scatter_radius", SCATTER_RADIUS));
+	scatter_distance->set_value(p_state.get("scatter_distance", SCATTER_DISTANCE));
 }
 
 void SpriteLayerDock::_update_note(const String &p_foreign_scene) {
@@ -776,11 +814,14 @@ void SpriteLayerDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			// Also covers what no list reports: a layer that is copied, or gets a list of its own in the Inspector.
+			// The first signal comes with undo and redo, the second one with a new step.
 			EditorUndoRedoManager::get_singleton()->connect("version_changed", callable_mp(this, &SpriteLayerDock::_queue_update));
+			EditorUndoRedoManager::get_singleton()->connect("history_changed", callable_mp(this, &SpriteLayerDock::_queue_update));
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			EditorUndoRedoManager::get_singleton()->disconnect("version_changed", callable_mp(this, &SpriteLayerDock::_queue_update));
+			EditorUndoRedoManager::get_singleton()->disconnect("history_changed", callable_mp(this, &SpriteLayerDock::_queue_update));
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {
@@ -814,6 +855,31 @@ Button *SpriteLayerDock::_add_toolbar_button(Container *p_parent, const String &
 	button->set_shortcut(p_shortcut);
 	p_parent->add_child(button);
 	return button;
+}
+
+HBoxContainer *SpriteLayerDock::_add_tool_settings(Container *p_parent) {
+	HBoxContainer *settings = memnew(HBoxContainer);
+	settings->add_child(memnew(VSeparator));
+	p_parent->add_child(settings);
+	return settings;
+}
+
+EditorSpinSlider *SpriteLayerDock::_add_pixel_setting(HBoxContainer *p_settings, const String &p_name, int p_value) {
+	p_settings->add_child(memnew(Label(p_name)));
+	EditorSpinSlider *slider = memnew(EditorSpinSlider);
+	slider->set_min(1);
+	slider->set_max(1024);
+	slider->set_step(1);
+	slider->set_allow_greater(true);
+	slider->set_editing_integer(true);
+	slider->set_control_state(EditorSpinSlider::CONTROL_STATE_HIDE);
+	slider->set_suffix("px");
+	slider->set_value(p_value);
+	slider->set_custom_minimum_size(Size2(70, 0) * EDSCALE);
+	slider->set_accessibility_name(p_name);
+	slider->connect(SceneStringName(value_changed), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
+	p_settings->add_child(slider);
+	return slider;
 }
 
 SpriteLayerDock::SpriteLayerDock() {
@@ -856,23 +922,13 @@ SpriteLayerDock::SpriteLayerDock() {
 		button->connect(SceneStringName(toggled), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
 	}
 
-	snap_settings = memnew(HBoxContainer);
-	toolbar->add_child(snap_settings);
-	snap_settings->add_child(memnew(VSeparator));
-	snap_settings->add_child(memnew(Label(TTRC("Snap"))));
-	snap_step = memnew(EditorSpinSlider);
-	snap_step->set_min(1);
-	snap_step->set_max(1024);
-	snap_step->set_step(1);
-	snap_step->set_allow_greater(true);
-	snap_step->set_editing_integer(true);
-	snap_step->set_control_state(EditorSpinSlider::CONTROL_STATE_HIDE);
-	snap_step->set_suffix("px");
-	snap_step->set_value(16);
-	snap_step->set_custom_minimum_size(Size2(70, 0) * EDSCALE);
-	snap_step->set_accessibility_name(TTRC("Snap"));
-	snap_step->connect(SceneStringName(value_changed), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
-	snap_settings->add_child(snap_step);
+	snap_settings = _add_tool_settings(toolbar);
+	snap_step = _add_pixel_setting(snap_settings, TTRC("Snap"), SNAP_STEP);
+	scatter_settings = _add_tool_settings(toolbar);
+	scatter_radius = _add_pixel_setting(scatter_settings, TTRC("Radius"), SCATTER_RADIUS);
+	scatter_radius->set_tooltip_text(TTRC("Radius of the brush."));
+	scatter_distance = _add_pixel_setting(scatter_settings, TTRC("Distance"), SCATTER_DISTANCE);
+	scatter_distance->set_tooltip_text(TTRC("Least space between two sprites of one stroke."));
 
 	Control *spacer = memnew(Control);
 	spacer->set_h_size_flags(SIZE_EXPAND_FILL);
@@ -892,6 +948,7 @@ SpriteLayerDock::SpriteLayerDock() {
 	note->add_child(note_label);
 
 	grid_button = _add_toolbar_button(toolbar, TTRC("Show Quadrant Grid"));
+	grid_button->connect(SceneStringName(toggled), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
 
 	// Entries and animations.
 	content = memnew(BoxContainer);
