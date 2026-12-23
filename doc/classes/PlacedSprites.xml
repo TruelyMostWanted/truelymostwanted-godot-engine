@@ -6,6 +6,7 @@
 	<description>
 		Every sprite has a number, which [method add_sprite] returns. Keep it to move, change or remove the sprite later. A number is never given to a second sprite of the same list.
 		All changes of one frame reach the layers together. For many sprites, use the calls with lists: [method add_sprites] and [method set_sprite_positions].
+		Each time a scene starts, it gets its own copy. So a felled tree stands again when the level starts again. Switch [member Resource.resource_local_to_scene] off when two running scenes must show the same sprites.
 		[codeblocks]
 		[gdscript]
 		var forest: PlacedSprites = $Trees.placed_sprites
@@ -214,4 +215,10 @@
 			</description>
 		</method>
 	</methods>
+	<members>
+		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="true" />
+		<member name="sprite_data" type="PackedByteArray" setter="set_sprite_data" getter="get_sprite_data" default="PackedByteArray()">
+			All sprites as bytes, for files and save games. Assigning it replaces all sprites. An empty array removes them all. Cut off data or an unknown format changes nothing, with an error.
+		</member>
+	</members>
 </class>
