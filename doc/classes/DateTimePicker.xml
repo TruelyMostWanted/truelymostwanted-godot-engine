@@ -80,6 +80,7 @@
 		<member name="seconds_visible" type="bool" setter="set_seconds_visible" getter="are_seconds_visible" default="false">
 			If [code]true[/code], a third field for the seconds is shown. Has no effect while [member time_visible] is [code]false[/code].
 		</member>
+		<member name="separation" type="int" setter="set_separation" getter="get_separation" overrides="BoxContainer" default="8" />
 		<member name="time_visible" type="bool" setter="set_time_visible" getter="is_time_visible" default="true">
 			If [code]true[/code], the fields for hour and minute are shown. Hidden, the player picks only a day, and the time becomes 00:00. Date and time hidden: see [member date_visible].
 		</member>
@@ -106,7 +107,7 @@
 		<theme_item name="buttons_height" data_type="constant" type="int" default="24">
 			The minimum height of the days, the arrows and the buttons of the month in pixels. Use 44 for touch, this also makes the buttons AM/PM, Now and Clear higher. A negative number counts as 0, the buttons are then as high as their text or icon needs.
 		</theme_item>
-		<theme_item name="weekday_font_size" data_type="font_size" type="int" default="13">
+		<theme_item name="weekday_font_size" data_type="font_size" type="int">
 			The font size of the weekdays above the days.
 		</theme_item>
 		<theme_item name="day_picked" data_type="style" type="StyleBox">
