@@ -80,9 +80,8 @@ class DateTimePickerButton : public Button {
 	void _picker_resized();
 	void _picker_value_changed(const DateTime &p_value);
 
-	virtual void pressed() override;
-
 protected:
+	virtual void pressed() override;
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	void _notification(int p_what);
 	void _validate_property(PropertyInfo &p_property) const;

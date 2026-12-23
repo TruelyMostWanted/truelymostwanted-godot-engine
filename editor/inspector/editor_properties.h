@@ -36,6 +36,7 @@ class CheckBox;
 class ColorPickerButton;
 class ConfirmationDialog;
 class CreateDialog;
+class DateTimePickerButton;
 class EditorFileDialog;
 class EditorLocaleDialog;
 class EditorResourcePicker;
@@ -559,6 +560,25 @@ protected:
 public:
 	virtual void update_property() override;
 	EditorPropertyTimeSpan();
+};
+
+class EditorPropertyDateTime : public EditorProperty {
+	GDCLASS(EditorPropertyDateTime, EditorProperty);
+
+	DateTimePickerButton *button = nullptr;
+	DateTime shown; // While the popup is open, still the date from before.
+
+	void _popup_closed();
+	void _update_colors(); // In dark themes, this row has its own colors, as EditorPropertyTimeSpan.
+
+protected:
+	virtual void _set_read_only(bool p_read_only) override;
+	void _notification(int p_what);
+
+public:
+	virtual void update_property() override;
+	virtual Control *make_custom_tooltip(const String &p_text) const override;
+	EditorPropertyDateTime();
 };
 
 class EditorPropertyPlane : public EditorProperty {
