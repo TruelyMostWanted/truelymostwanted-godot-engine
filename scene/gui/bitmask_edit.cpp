@@ -151,7 +151,7 @@ String BitmaskEdit::_get_name(int p_bit_number) const {
 
 LocalVector<int> BitmaskEdit::_get_shown_bits() const {
 	LocalVector<int> shown_bits;
-	for (int i = 1; i <= bit_count; i++) {
+	for (int i = first_bit_number; i <= bit_count; i++) {
 		if (unnamed_bits_visible || !_get_name(i).is_empty()) {
 			shown_bits.push_back(i);
 		}
@@ -729,6 +729,19 @@ Rect2 BitmaskEdit::get_name_rect(const Rect2 &p_cell_rect) const {
 	return rect;
 }
 
+void BitmaskEdit::set_first_bit_number(int p_bit_number) {
+	ERR_FAIL_COND_MSG(p_bit_number < 1 || p_bit_number > MAX_BIT_COUNT, vformat("The first bit number must be between 1 and %d inclusive, but is %d.", MAX_BIT_COUNT, p_bit_number));
+	if (first_bit_number == p_bit_number) {
+		return;
+	}
+	first_bit_number = p_bit_number;
+	_cells_changed();
+}
+
+int BitmaskEdit::get_first_bit_number() const {
+	return first_bit_number;
+}
+
 void BitmaskEdit::set_bit_count(int p_bit_count) {
 	ERR_FAIL_COND_MSG(p_bit_count < 1 || p_bit_count > MAX_BIT_COUNT, vformat("Bit count must be between 1 and %d inclusive, but is %d.", MAX_BIT_COUNT, p_bit_count));
 	if (bit_count == p_bit_count) {
@@ -949,9 +962,9 @@ void BitmaskEdit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_bit_mixed", "bit_number"), &BitmaskEdit::is_bit_mixed);
 	ClassDB::bind_method(D_METHOD("show_values", "values"), &BitmaskEdit::show_values);
 
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "bit_count", PROPERTY_HINT_RANGE, "1,128,1"), "set_bit_count", "get_bit_count");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "value"), "set_value", "get_value");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "high_value"), "set_high_value", "get_high_value");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "bit_count", PROPERTY_HINT_RANGE, "1,128,1"), "set_bit_count", "get_bit_count");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "columns", PROPERTY_HINT_RANGE, "1,128,1"), "set_columns", "get_columns");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "bit_names"), "set_bit_names", "get_bit_names");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "names_setting", PROPERTY_HINT_ENUM_SUGGESTION, "layer_names/2d_render,layer_names/2d_physics,layer_names/2d_navigation,layer_names/3d_render,layer_names/3d_physics,layer_names/3d_navigation,layer_names/avoidance"), "set_names_setting", "get_names_setting");
