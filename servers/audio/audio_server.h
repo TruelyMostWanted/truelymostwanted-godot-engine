@@ -216,7 +216,7 @@ private:
 		LocalVector<ObjectID> playbacks;
 	};
 
-	// Changed on the main thread under `lock()`, which the audio thread holds while it mixes.
+	// Used under `lock()`, which the audio thread holds while it mixes.
 	LocalVector<TapSource> tap_sources;
 
 	TapSource *_find_tap_source(const AudioTap *p_tap);
@@ -358,7 +358,7 @@ public:
 	void remove_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void set_mix_callback_state(AudioCallback p_callback, void *p_userdata, bool p_is_playing);
 
-	// Buffers for live samples, C++ only. Call these on the main thread. The caller owns the buffer.
+	// Buffers for live samples, C++ only. The caller owns the buffer.
 	void add_tap(AudioTap *p_tap);
 	// After this call the buffer is never written again.
 	void remove_tap(AudioTap *p_tap);
@@ -366,6 +366,8 @@ public:
 	void set_tap_bus(AudioTap *p_tap, const StringName &p_bus);
 	// Copies the sum of the playbacks before their volume.
 	void set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks);
+	// True while a sound of the source is played as a sample, by the driver itself: it never reaches the buffer. Main thread only.
+	bool is_source_sampled(const AudioTap *p_tap);
 
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;
