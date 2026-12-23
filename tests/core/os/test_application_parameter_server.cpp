@@ -406,7 +406,7 @@ TEST_CASE("[ApplicationParameterServer] REQ-10: Special forms of the engine") {
 TEST_CASE("[ApplicationParameterServer] REQ-10: The folder for user:// belongs to the engine") {
 	const Start start = { "--user-dir", "saves", "--level", "2" };
 	CHECK(start.describe() == "user-dir=saves:2, level=2:1");
-	CHECK(start->get_value("user-dir", Variant(), Parameter::KIND_GAME) == Variant());
+	CHECK(start->get_value("user-dir", Variant(), Parameter::KIND_GAME) == Variant(String())); // The empty text without a default.
 	CHECK(start->get_value("user-dir", Variant(), Parameter::KIND_ENGINE) == Variant("saves"));
 }
 #endif
