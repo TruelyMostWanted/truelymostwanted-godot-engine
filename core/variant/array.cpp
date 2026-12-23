@@ -702,7 +702,7 @@ static bool _is_comparing(const ArrayPrivate *p_array) {
 	return false;
 }
 
-void Array::_heap_push(const Variant &p_value, const char *p_method, const Callable *p_func) {
+void Array::_enqueue_by_priority(const Variant &p_value, const char *p_method, const Callable *p_func) {
 	if (_p->read_only) {
 		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
 		return;
@@ -740,7 +740,7 @@ void Array::_heap_push(const Variant &p_value, const char *p_method, const Calla
 	SWAP(data[place], value);
 }
 
-Variant Array::_heap_pop(const char *p_method, const Callable *p_func) {
+Variant Array::_dequeue_by_priority(const char *p_method, const Callable *p_func) {
 	if (_p->read_only) {
 		_err_print_error(p_method, __FILE__, __LINE__, "Array is in read-only state.");
 		return Variant();
@@ -794,7 +794,7 @@ Variant Array::_heap_pop(const char *p_method, const Callable *p_func) {
 		}
 #ifdef DEBUG_ENABLED
 		if (error.is_empty() && wrong_order) {
-			error = "The array is not a heap in this order. Call sort() once before the first heap_pop(), or sort_custom() with the same function.";
+			error = "The array is not in priority order. Call sort() once before the first dequeue_by_priority(), or sort_custom() with the same function.";
 		}
 #endif
 	}
@@ -860,26 +860,47 @@ Variant Array::dequeue() {
 	return pop_front();
 }
 
-void Array::heap_push(const Variant &p_value) {
-	_heap_push(p_value, "heap_push");
+Variant Array::pop() {
+	return pop_back();
 }
 
-void Array::heap_push_custom(const Variant &p_value, const Callable &p_func) {
-	const Callable func = p_func;
-	_heap_push(p_value, "heap_push_custom", &func);
+Variant Array::remove_back() {
+	return pop_back();
 }
 
-Variant Array::heap_pop() {
-	return _heap_pop("heap_pop");
+Variant Array::remove_front() {
+	return pop_front();
 }
 
-Variant Array::heap_pop_custom(const Callable &p_func) {
-	const Callable func = p_func;
-	return _heap_pop("heap_pop_custom", &func);
+// Unlike `back()` and `front()`, an empty array is no error.
+Variant Array::peek_back() const {
+	return _p->array.is_empty() ? Variant() : _p->array[_p->array.size() - 1];
 }
 
-Variant Array::heap_peek() const {
+Variant Array::peek_front() const {
 	return _p->array.is_empty() ? Variant() : _p->array[0];
+}
+
+void Array::enqueue_by_priority(const Variant &p_value) {
+	_enqueue_by_priority(p_value, "enqueue_by_priority");
+}
+
+void Array::enqueue_by_priority_custom(const Variant &p_value, const Callable &p_func) {
+	const Callable func = p_func;
+	_enqueue_by_priority(p_value, "enqueue_by_priority_custom", &func);
+}
+
+Variant Array::dequeue_by_priority() {
+	return _dequeue_by_priority("dequeue_by_priority");
+}
+
+Variant Array::dequeue_by_priority_custom(const Callable &p_func) {
+	const Callable func = p_func;
+	return _dequeue_by_priority("dequeue_by_priority_custom", &func);
+}
+
+Variant Array::peek_by_priority() const {
+	return peek_front();
 }
 
 int Array::insert_sorted(const Variant &p_value) {

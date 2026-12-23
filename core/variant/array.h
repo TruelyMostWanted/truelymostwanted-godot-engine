@@ -55,8 +55,8 @@ class _WARN_UNUSED_ Array {
 	void _ref(const Array &p_from) const;
 	void _unref() const;
 
-	void _heap_push(const Variant &p_value, const char *p_method, const Callable *p_func = nullptr);
-	Variant _heap_pop(const char *p_method, const Callable *p_func = nullptr);
+	void _enqueue_by_priority(const Variant &p_value, const char *p_method, const Callable *p_func = nullptr);
+	Variant _dequeue_by_priority(const char *p_method, const Callable *p_func = nullptr);
 	int _insert_sorted(const Variant &p_value, const char *p_method, const Callable *p_func = nullptr);
 
 public:
@@ -169,14 +169,22 @@ public:
 	Variant pop_front();
 	Variant pop_at(int p_pos);
 
+	_FORCE_INLINE_ void add_back(const Variant &p_value) { push_back(p_value); }
+	_FORCE_INLINE_ void add_front(const Variant &p_value) { push_front(p_value); }
 	_FORCE_INLINE_ void enqueue(const Variant &p_value) { push_back(p_value); }
+	_FORCE_INLINE_ void push(const Variant &p_value) { push_back(p_value); }
 	Variant dequeue();
+	Variant pop();
+	Variant remove_back();
+	Variant remove_front();
+	Variant peek_back() const;
+	Variant peek_front() const;
 
-	void heap_push(const Variant &p_value);
-	void heap_push_custom(const Variant &p_value, const Callable &p_func);
-	Variant heap_pop();
-	Variant heap_pop_custom(const Callable &p_func);
-	Variant heap_peek() const;
+	void enqueue_by_priority(const Variant &p_value);
+	void enqueue_by_priority_custom(const Variant &p_value, const Callable &p_func);
+	Variant dequeue_by_priority();
+	Variant dequeue_by_priority_custom(const Callable &p_func);
+	Variant peek_by_priority() const;
 
 	int insert_sorted(const Variant &p_value);
 	int insert_sorted_custom(const Variant &p_value, const Callable &p_func);

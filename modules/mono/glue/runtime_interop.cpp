@@ -1198,24 +1198,28 @@ void godotsharp_array_dequeue(Array *p_self, Variant *r_value) {
 	memnew_placement(r_value, Variant(p_self->dequeue()));
 }
 
-void godotsharp_array_heap_push(Array *p_self, const Variant *p_value) {
-	p_self->heap_push(*p_value);
+void godotsharp_array_pop_back(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->pop_back()));
 }
 
-void godotsharp_array_heap_push_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
-	p_self->heap_push_custom(*p_value, *p_func);
+void godotsharp_array_enqueue_by_priority(Array *p_self, const Variant *p_value) {
+	p_self->enqueue_by_priority(*p_value);
 }
 
-void godotsharp_array_heap_pop(Array *p_self, Variant *r_value) {
-	memnew_placement(r_value, Variant(p_self->heap_pop()));
+void godotsharp_array_enqueue_by_priority_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
+	p_self->enqueue_by_priority_custom(*p_value, *p_func);
 }
 
-void godotsharp_array_heap_pop_custom(Array *p_self, const Callable *p_func, Variant *r_value) {
-	memnew_placement(r_value, Variant(p_self->heap_pop_custom(*p_func)));
+void godotsharp_array_dequeue_by_priority(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue_by_priority()));
 }
 
-void godotsharp_array_heap_peek(const Array *p_self, Variant *r_value) {
-	memnew_placement(r_value, Variant(p_self->heap_peek()));
+void godotsharp_array_dequeue_by_priority_custom(Array *p_self, const Callable *p_func, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue_by_priority_custom(*p_func)));
+}
+
+void godotsharp_array_peek_by_priority(const Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->peek_by_priority()));
 }
 
 int32_t godotsharp_array_insert_sorted(Array *p_self, const Variant *p_value) {
@@ -1801,11 +1805,12 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_array_to_string,
 	(void *)godotsharp_array_enqueue,
 	(void *)godotsharp_array_dequeue,
-	(void *)godotsharp_array_heap_push,
-	(void *)godotsharp_array_heap_push_custom,
-	(void *)godotsharp_array_heap_pop,
-	(void *)godotsharp_array_heap_pop_custom,
-	(void *)godotsharp_array_heap_peek,
+	(void *)godotsharp_array_pop_back,
+	(void *)godotsharp_array_enqueue_by_priority,
+	(void *)godotsharp_array_enqueue_by_priority_custom,
+	(void *)godotsharp_array_dequeue_by_priority,
+	(void *)godotsharp_array_dequeue_by_priority_custom,
+	(void *)godotsharp_array_peek_by_priority,
 	(void *)godotsharp_array_insert_sorted,
 	(void *)godotsharp_array_insert_sorted_custom,
 	(void *)godotsharp_packed_byte_array_compress,
