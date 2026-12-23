@@ -199,6 +199,55 @@ TEST_CASE("[Editor][GlobalClassScanner] A script with errors in its code still c
 	CHECK(ScriptServer::get_global_class_base("ScanBroken") == StringName("Node2D"));
 }
 
+TEST_CASE("[Editor][GlobalClassScanner] Only a real class_name line gives a class") {
+	TemporaryProject project;
+	project.write("comment.gd", "# class_name ScanComment\nextends Node\n");
+	project.write("text.gd", "extends Node\n\nvar text: String = \"class_name ScanText\"\n");
+	project.write("multiline_text.gd", "extends Node\n\nvar text: String = \"\"\"\nclass_name ScanMultiline\n\"\"\"\n");
+	project.write("similar.gd", "extends Node\n\nvar my_class_names: int = 1\nvar class_nam: int = 2\n");
+	project.write("empty.gd", "");
+	project.write("only_keyword.gd", "class_name");
+
+	HashSet<String> names;
+	LocalVector<GlobalClassScanner::FoundClass> found;
+	CHECK(project.scan(names, found) == 6);
+	CHECK(names.is_empty());
+	CHECK(found.is_empty());
+	LocalVector<StringName> known;
+	ScriptServer::get_global_class_list(known);
+	CHECK(known.is_empty());
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] A class_name line is found wherever it may stand") {
+	TemporaryProject project;
+	project.write("no_newline.gd", "class_name ScanNoNewline");
+	project.write("after_extends.gd", "extends Node\nclass_name ScanAfterExtends\n");
+	project.write("windows_lines.gd", "@tool\r\nclass_name ScanWindowsLines\r\nextends Node\r\n");
+	project.write("long_comment.gd", String("# A_long_comment before the class.\n").repeat(1000) + "class_name ScanLongComment\nextends Node\n");
+
+	HashSet<String> names;
+	LocalVector<GlobalClassScanner::FoundClass> found;
+	CHECK(project.scan(names, found) == 4);
+	CHECK(names.size() == 4);
+	CHECK(found.size() == 4);
+	CHECK(ScriptServer::is_global_class("ScanNoNewline"));
+	CHECK(ScriptServer::is_global_class("ScanAfterExtends"));
+	CHECK(ScriptServer::is_global_class("ScanWindowsLines"));
+	CHECK(ScriptServer::is_global_class("ScanLongComment"));
+}
+
+TEST_CASE("[Editor][GlobalClassScanner] A script that lost its class_name line loses its class") {
+	TemporaryProject project;
+	project.write("lost.gd", "extends Node\n");
+	ScriptServer::add_global_class("ScanLost", "Node", "GDScript", project.root.path_join("lost.gd"), false, false);
+
+	HashSet<String> names;
+	LocalVector<GlobalClassScanner::FoundClass> found;
+	CHECK(project.scan(names, found) == 1);
+	CHECK(names.is_empty());
+	CHECK_FALSE(ScriptServer::is_global_class("ScanLost"));
+}
+
 // `res://` is the temporary project while this lives.
 class TemporaryRun : public TemporaryProject {
 	const String old_resource_path = TestProjectSettingsInternalsAccessor::resource_path();
