@@ -701,7 +701,7 @@ One table per feature area; the first column is the term to search for.
 | Cheat codes | `CheatCode`, `CheatStep`, `CheatCodesSettingsEditor` | `core/input/cheat_code.*`, `core/object/command_server_cheats.cpp`, `editor/settings/cheat_codes_settings_editor.*` | `tests/scene/test_cheat_codes.cpp` |
 | Statistics | `Statistic`, `Statistics`, `StatisticsServer`, `StatisticLabel`, `StatisticsView` | `scene/resources/statistic.*`, `scene/resources/statistics.*`, `scene/main/statistics_server.*`, `scene/gui/statistic_label.*`, `scene/gui/statistics_view.*` | `tests/scene/test_statistics_server.cpp` |
 | Achievements | `Achievement`, `AchievementCondition`, `Achievements`, `AchievementState`, `AchievementsServer`, `AchievementItem`, `AchievementView`, `AchievementProgressBar`, `AchievementPopup` | `scene/resources/achievement*.*`, `scene/main/achievements_server.*`, `scene/gui/achievement_*.*` | `tests/scene/test_achievements_server.cpp` |
-| Durations | `TimeSpan`, `EditorPropertyTimeSpan` | `core/math/time_span.*`, `editor/inspector/editor_properties.*`, `core/variant/variant*.*`, `modules/mono/glue/GodotSharp/GodotSharp/Core/TimeSpan.cs` | `tests/core/math/test_time_span.cpp`, `tests/editor/inspector/test_editor_property_time_span.cpp` |
+| Durations | `TimeSpan`, `EditorPropertyTimeSpan` | `core/math/time_span.*`, `editor/inspector/editor_properties.*`, `core/variant/variant*.*`, `modules/mono/glue/GodotSharp/GodotSharp/Core/TimeSpan.cs` | `tests/core/math/test_time_span.cpp` |
 | Random | `SeedServer` | `core/math/seed_server.*` | `tests/core/math/test_seed_server.cpp` |
 
 ### Performance and C#
