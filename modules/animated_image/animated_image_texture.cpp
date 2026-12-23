@@ -33,54 +33,101 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "core/os/thread.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
 #include "servers/rendering/rendering_server.h"
 
-// Brings the canvas to this frame. Needs the lock and prints nothing.
-Error AnimatedImageTexture::_read_frame(int p_frame) const {
-	if (p_frame < cursor.frame) {
-		cursor.frame = -1;
+// Draws the smaller versions of the picture anew, or takes them away.
+static void apply_mipmaps(const Ref<Image> &p_picture, bool p_mipmaps) {
+	if (p_mipmaps) {
+		p_picture->generate_mipmaps();
+	} else {
+		p_picture->clear_mipmaps();
 	}
-	while (cursor.frame < p_frame) {
-		const int32_t next_frame = cursor.frame + 1;
-		const Error error = animated_image->read_next_frame(cursor);
+}
+
+// Brings the next canvas to this frame. Needs the lock or runs in the task, and prints nothing.
+Error AnimatedImageTexture::_read_frame(int p_frame) const {
+	if (next_cursor.frame == p_frame) {
+		return OK;
+	}
+	if (p_frame < next_cursor.frame) {
+		next_cursor.frame = -1;
+	}
+	while (next_cursor.frame < p_frame) {
+		const int32_t next_frame = next_cursor.frame + 1;
+		const Error error = animated_image->read_next_frame(next_cursor);
 		if (error != OK) {
 			return error;
 		}
-		if (cursor.frame != next_frame) {
+		if (next_cursor.frame != next_frame) {
 			return ERR_INVALID_DATA; // The image got other data in the meantime.
 		}
 	}
+	apply_mipmaps(next_cursor.canvas, mipmaps);
 	return OK;
 }
 
-// The picture of the current frame, null without an image. Needs the lock and prints nothing.
-Ref<Image> AnimatedImageTexture::_get_picture(Error &r_error) const {
-	r_error = OK;
+// Makes this frame the shown canvas. Without an image there is none. Needs the lock, no task may run, and prints nothing.
+Error AnimatedImageTexture::_read_canvas(int p_frame) const {
 	if (animated_image.is_null() || animated_image->get_frame_count() == 0) {
-		return Ref<Image>();
+		return OK;
 	}
-	r_error = _read_frame(current_frame);
-	if (r_error != OK) {
-		return Ref<Image>();
+	const Error error = _read_frame(p_frame);
+	if (error != OK) {
+		return error;
 	}
-
-	// The pixels are shared until the next frame is drawn, so a render thread can still read them.
-	Ref<Image> picture;
-	picture.instantiate();
-	picture->copy_internals_from(cursor.canvas);
-	return picture;
+	// The pixels are shared until the next frame is drawn, so there are never more than two canvases.
+	canvas.instantiate();
+	canvas->copy_internals_from(next_cursor.canvas);
+	return OK;
 }
 
 // Without a picture it is one transparent pixel, so that nothing is seen.
 RID AnimatedImageTexture::_create_texture(Error &r_error) const {
-	Ref<Image> picture = _get_picture(r_error);
-	if (picture.is_null()) {
-		picture = Image::create_empty(1, 1, false, Image::FORMAT_RGBA8);
+	if (canvas.is_null()) {
+		r_error = _read_canvas(current_frame);
 	}
-	return RenderingServer::get_singleton()->texture_2d_create(picture);
+	return RenderingServer::get_singleton()->texture_2d_create(canvas.is_valid() ? canvas : Image::create_empty(1, 1, false, Image::FORMAT_RGBA8));
+}
+
+// The task of the worker thread.
+void AnimatedImageTexture::_read_ahead(int p_frame) {
+	read_error = _read_frame(p_frame);
+}
+
+// After it `next_cursor` can be used. Needs the lock.
+void AnimatedImageTexture::_wait_for_task() {
+	if (read_task == WorkerThreadPool::INVALID_TASK_ID) {
+		return;
+	}
+	// A thread of the pool must not wait for an older task, it can only look again.
+	while (WorkerThreadPool::get_singleton()->wait_for_task_completion(read_task) == ERR_BUSY) {
+		OS::get_singleton()->delay_usec(100);
+	}
+	read_task = WorkerThreadPool::INVALID_TASK_ID;
+}
+
+// Never waits: if the frame is not there yet, a task reads it. Also true if it cannot be read, see `read_error`.
+bool AnimatedImageTexture::_is_frame_ready(int p_frame) {
+	MutexLock lock(mutex);
+	if (read_task == WorkerThreadPool::INVALID_TASK_ID) {
+		if (canvas.is_null()) {
+			return true; // Not even the shown frame could be read.
+		}
+		if (next_cursor.frame == p_frame || read_error != OK) {
+			return true;
+		}
+		// Without threads, as on the web, this reads the frame at once.
+		read_task = WorkerThreadPool::get_singleton()->add_template_task(this, &AnimatedImageTexture::_read_ahead, p_frame, true, "AnimatedImageTexture");
+	}
+	if (!WorkerThreadPool::get_singleton()->is_task_completed(read_task)) {
+		return false;
+	}
+	_wait_for_task();
+	return true;
 }
 
 // If the frame cannot be read, it prints an error and the old one stays.
@@ -88,14 +135,17 @@ bool AnimatedImageTexture::_show_frame(int p_frame) {
 	Error error = OK;
 	{
 		MutexLock lock(mutex);
-		const int32_t old_frame = current_frame;
-		current_frame = p_frame;
-		const Ref<Image> picture = _get_picture(error);
-		if (picture.is_null()) {
-			current_frame = old_frame;
-		} else if (texture.is_valid()) {
-			RenderingServer::get_singleton()->texture_2d_update(texture, picture);
+		_wait_for_task();
+		if (p_frame != current_frame || canvas.is_null()) {
+			error = _read_canvas(p_frame);
+			if (error == OK) {
+				current_frame = p_frame;
+				if (texture.is_valid()) {
+					RenderingServer::get_singleton()->texture_2d_update(texture, canvas);
+				}
+			}
 		}
+		read_error = OK;
 	}
 	ERR_FAIL_COND_V_MSG(error != OK, false, vformat("AnimatedImageTexture: frame %d cannot be read.", p_frame));
 	return true;
@@ -137,11 +187,23 @@ void AnimatedImageTexture::_update_processing() {
 	}
 }
 
+// Whether the animation ends after the shown frame.
+bool AnimatedImageTexture::_is_last_frame() const {
+	if (current_frame + 1 < animated_image->get_frame_count() || loop_mode == LOOP_FOREVER) {
+		return false;
+	}
+	const uint32_t plays = loop_mode == LOOP_ONCE ? 1 : uint32_t(animated_image->get_loop_count());
+	return plays > 0 && plays_done + 1 >= plays;
+}
+
 void AnimatedImageTexture::_process_frame() {
 	const TimeServer *server = TimeServer::get_singleton();
 	if (server == nullptr || !is_playing()) {
 		return;
 	}
+	const bool last_frame = _is_last_frame();
+	const int next_frame = (current_frame + 1) % animated_image->get_frame_count();
+	const bool ready = last_frame || _is_frame_ready(next_frame);
 	if (used_clock.is_empty() || !server->has_clock(used_clock)) {
 		_start_clock(); // Another clock, or the old one was removed.
 		return;
@@ -155,36 +217,36 @@ void AnimatedImageTexture::_process_frame() {
 	}
 	time_in_frame += step;
 	const double duration = animated_image->get_frame_duration(current_frame);
-	if (time_in_frame < duration) {
+	if (time_in_frame < duration || !ready) {
+		return; // A frame that is not ready yet comes later, the game does not wait for it.
+	}
+
+	if (last_frame) {
+		const Ref<AnimatedImageTexture> self(this); // The signal can drop the last reference.
+		plays_done++;
+		ended = true;
+		_update_processing();
+		emit_signal(SNAME("finished"));
 		return;
 	}
-
-	int next_frame = current_frame + 1;
-	if (next_frame >= animated_image->get_frame_count()) {
-		next_frame = 0;
-		plays_done++;
-		uint32_t plays = 0; // Forever.
-		if (loop_mode == LOOP_ONCE) {
-			plays = 1;
-		} else if (loop_mode == LOOP_FROM_FILE) {
-			plays = uint32_t(animated_image->get_loop_count());
-		}
-		if (plays > 0 && plays_done >= plays) {
-			const Ref<AnimatedImageTexture> self(this); // The signal can drop the last reference.
-			ended = true;
-			_update_processing();
-			emit_signal(SNAME("finished"));
-			return;
-		}
-	}
-
-	if (!_show_frame(next_frame)) {
+	if (read_error != OK) {
 		ended = true; // One error, not one per game frame.
+		_update_processing();
+		ERR_FAIL_MSG(vformat("AnimatedImageTexture: frame %d cannot be read.", next_frame));
+	}
+	if (!_show_frame(next_frame)) {
+		ended = true;
 		_update_processing();
 		return;
 	}
+	if (next_frame == 0) {
+		plays_done++;
+	}
 	// At most one new frame per game frame. The time left counts for it, but a slow device never has to catch up.
 	time_in_frame = MIN(time_in_frame - duration, double(animated_image->get_frame_duration(next_frame)));
+	if (!_is_last_frame()) {
+		_is_frame_ready((next_frame + 1) % animated_image->get_frame_count()); // Starts to read the one after it.
+	}
 }
 
 // Another image, or other data in the same one.
@@ -192,7 +254,10 @@ void AnimatedImageTexture::_image_changed() {
 	Error error = OK;
 	{
 		MutexLock lock(mutex);
-		cursor = AnimatedImage::Cursor();
+		_wait_for_task();
+		next_cursor = AnimatedImage::Cursor();
+		read_error = OK;
+		canvas.unref();
 		current_frame = 0;
 		time_in_frame = 0.0;
 		plays_done = 0;
@@ -225,6 +290,7 @@ void AnimatedImageTexture::set_animated_image(const Ref<AnimatedImage> &p_animat
 	}
 	{
 		MutexLock lock(mutex);
+		_wait_for_task();
 		animated_image = p_animated_image;
 	}
 	if (animated_image.is_valid()) {
@@ -270,6 +336,31 @@ AnimatedImageTexture::LoopMode AnimatedImageTexture::get_loop_mode() const {
 	return LoopMode(loop_mode);
 }
 
+void AnimatedImageTexture::set_mipmaps(bool p_mipmaps) {
+	if (mipmaps == p_mipmaps) {
+		return;
+	}
+	MutexLock lock(mutex);
+	_wait_for_task();
+	mipmaps = p_mipmaps;
+	if (canvas.is_null()) {
+		return; // Nothing was read yet.
+	}
+
+	apply_mipmaps(next_cursor.canvas, mipmaps);
+	const Ref<Image> old_canvas = canvas;
+	canvas.instantiate();
+	canvas->copy_internals_from(old_canvas);
+	apply_mipmaps(canvas, mipmaps);
+	if (texture.is_valid()) {
+		RenderingServer::get_singleton()->texture_replace(texture, RenderingServer::get_singleton()->texture_2d_create(canvas));
+	}
+}
+
+bool AnimatedImageTexture::has_mipmaps() const {
+	return mipmaps;
+}
+
 void AnimatedImageTexture::set_paused(bool p_paused) {
 	paused = p_paused;
 	_update_processing();
@@ -300,6 +391,11 @@ void AnimatedImageTexture::restart() {
 	plays_done = 0;
 	ended = false;
 	_update_processing();
+}
+
+void AnimatedImageTexture::wait_for_next_frame() {
+	MutexLock lock(mutex);
+	_wait_for_task();
 }
 
 int AnimatedImageTexture::get_width() const {
@@ -342,7 +438,13 @@ Ref<Image> AnimatedImageTexture::get_image() const {
 	Ref<Image> picture;
 	{
 		MutexLock lock(mutex);
-		picture = _get_picture(error);
+		if (canvas.is_null()) {
+			error = _read_canvas(current_frame);
+		}
+		if (canvas.is_valid()) {
+			picture.instantiate(); // An own one, so nobody can change the canvas.
+			picture->copy_internals_from(canvas);
+		}
 	}
 	ERR_FAIL_COND_V_MSG(error != OK, Ref<Image>(), vformat("AnimatedImageTexture: frame %d cannot be read.", current_frame));
 	return picture;
@@ -359,6 +461,8 @@ void AnimatedImageTexture::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_frame"), &AnimatedImageTexture::get_current_frame);
 	ClassDB::bind_method(D_METHOD("set_loop_mode", "value"), &AnimatedImageTexture::set_loop_mode);
 	ClassDB::bind_method(D_METHOD("get_loop_mode"), &AnimatedImageTexture::get_loop_mode);
+	ClassDB::bind_method(D_METHOD("set_mipmaps", "value"), &AnimatedImageTexture::set_mipmaps);
+	ClassDB::bind_method(D_METHOD("has_mipmaps"), &AnimatedImageTexture::has_mipmaps);
 	ClassDB::bind_method(D_METHOD("set_paused", "value"), &AnimatedImageTexture::set_paused);
 	ClassDB::bind_method(D_METHOD("is_paused"), &AnimatedImageTexture::is_paused);
 	ClassDB::bind_method(D_METHOD("set_speed_scale", "value"), &AnimatedImageTexture::set_speed_scale);
@@ -374,6 +478,7 @@ void AnimatedImageTexture::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater,hide_control"), "set_speed_scale", "get_speed_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "clock"), "set_clock", "get_clock");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "mipmaps"), "set_mipmaps", "has_mipmaps");
 
 	ADD_SIGNAL(MethodInfo("finished"));
 
@@ -383,6 +488,7 @@ void AnimatedImageTexture::_bind_methods() {
 }
 
 AnimatedImageTexture::~AnimatedImageTexture() {
+	_wait_for_task();
 	if (texture.is_valid()) {
 		ERR_FAIL_NULL(RenderingServer::get_singleton());
 		RenderingServer::get_singleton()->free_rid(texture);

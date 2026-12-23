@@ -7,9 +7,9 @@
 		Use it like any other texture: on a [TextureRect], a [Sprite2D], a [Sprite3D], a button, in a theme or in a material.
 		It starts by itself when it is used for the first time. All nodes with the same texture show the same frame. For an own time, make a copy with [method Resource.duplicate]. The copy starts at frame 0, and the file is in memory only once.
 		It stops while the game is paused and follows [member Engine.time_scale]. Choose another [member clock] to change that.
-		Frames are unpacked while it plays, so a long animation needs as much memory as a short one. Reading a frame costs time instead. If a device is too slow, the animation gets slower. It also plays while nobody sees it, so set [member paused] for many hidden ones. Above about 480 x 270 px on the web, use a WebM video.
+		Only the current and the next frame are unpacked, so a long animation needs as much memory as a short one. Reading a frame costs time instead. If a device is too slow, the animation gets slower and the game does not wait. It also plays while nobody sees it, so set [member paused] for many hidden ones. Above about 480 x 270 px on the web, use a WebM video.
 		[method Texture2D.get_image] gives the current frame. Lights, decals and the mouse cursor keep the frame of the moment you set them.
-		Use it on the main thread.
+		Use it on the main thread. Without threads, as on the web, frames are read on the main thread too.
 		[codeblocks]
 		[gdscript]
 		var fire: AnimatedImageTexture = load("res://fire.gif")
@@ -63,6 +63,9 @@
 		</member>
 		<member name="loop_mode" type="int" setter="set_loop_mode" getter="get_loop_mode" enum="AnimatedImageTexture.LoopMode" default="0">
 			How often it plays. Change it at any time, it counts from the next end. Any other number prints an error, and nothing changes.
+		</member>
+		<member name="mipmaps" type="bool" setter="set_mipmaps" getter="has_mipmaps" default="false">
+			Makes smaller versions of every frame, so the picture does not flicker when it is far away in 3D or shown much smaller. Costs a third more memory and some time per frame.
 		</member>
 		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
 			Holds the current frame. [code]false[/code] goes on from there.

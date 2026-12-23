@@ -32,11 +32,13 @@
 
 #include "animated_image.h"
 
+#include "core/object/worker_thread_pool.h"
 #include "core/variant/binder_common.h"
 #include "scene/resources/texture.h"
 
-// Plays an `AnimatedImage` on one texture. Only the shown frame is unpacked. The time comes from a clock of `TimeServer`
-// and is looked up once per game frame, and only while the frames go on.
+// Plays an `AnimatedImage` on one texture. Only the shown and the next frame are unpacked, a worker thread reads the
+// next one ahead of time. The time comes from a clock of `TimeServer` and is looked up once per game frame, and only
+// while the frames go on.
 class AnimatedImageTexture : public Texture2D {
 	GDCLASS(AnimatedImageTexture, Texture2D);
 
@@ -59,16 +61,27 @@ private:
 	float speed_scale = 1.0f;
 	uint8_t loop_mode = LOOP_FROM_FILE;
 	bool paused = false;
+	bool mipmaps = false;
 	bool ended = false;
 	mutable bool used = false; // Somebody asked for the texture, so it can start.
 
-	mutable Mutex mutex; // For the cursor and the texture: thumbnails ask for the picture on a thread.
-	mutable AnimatedImage::Cursor cursor; // The canvas.
+	mutable Mutex mutex; // For the canvas and the texture: thumbnails ask for the picture on a thread.
+	mutable Ref<Image> canvas; // The shown picture. It is never changed, only replaced: the render thread can still read it.
 	mutable RID texture;
 
+	// `next_cursor.canvas` is the picture of the next frame. While the task runs, only the task uses `next_cursor` and
+	// `read_error`, and it does not take the lock. It only runs when there is a canvas.
+	mutable AnimatedImage::Cursor next_cursor;
+	mutable Error read_error = OK;
+	WorkerThreadPool::TaskID read_task = WorkerThreadPool::INVALID_TASK_ID;
+
 	Error _read_frame(int p_frame) const;
-	Ref<Image> _get_picture(Error &r_error) const;
+	Error _read_canvas(int p_frame) const;
 	RID _create_texture(Error &r_error) const;
+	void _read_ahead(int p_frame);
+	void _wait_for_task();
+	bool _is_frame_ready(int p_frame);
+	bool _is_last_frame() const;
 	bool _show_frame(int p_frame);
 	void _start_clock();
 	void _update_processing();
@@ -93,6 +106,9 @@ public:
 	void set_loop_mode(LoopMode p_loop_mode);
 	LoopMode get_loop_mode() const;
 
+	void set_mipmaps(bool p_mipmaps);
+	bool has_mipmaps() const;
+
 	void set_paused(bool p_paused);
 	bool is_paused() const;
 
@@ -101,6 +117,9 @@ public:
 
 	bool is_playing() const;
 	void restart();
+
+	// Only for C++, for example for tests: waits until the worker thread has read the next frame.
+	void wait_for_next_frame();
 
 	virtual int get_width() const override;
 	virtual int get_height() const override;
