@@ -136,9 +136,10 @@ void RunInstancesDialog::_save_arguments() {
 	EditorSettings::get_singleton()->set_project_metadata("debug_options", "run_instance_count", instance_count->get_value());
 }
 
-Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_string, bool *r_missing_quote) const {
+Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_string, int *r_missing_quote) {
 	Vector<String> split_args;
 	int arg_start = 0;
+	int quote_start = 0;
 	bool is_quoted = false;
 	char32_t quote_char = '-';
 	char32_t arg_char;
@@ -154,6 +155,7 @@ Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_strin
 					}
 				} else {
 					is_quoted = true;
+					quote_start = i;
 					quote_char = arg_char;
 				}
 			}
@@ -170,12 +172,12 @@ Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_strin
 		split_args.push_back(p_arg_string.substr(arg_start, arg_length));
 	}
 	if (r_missing_quote && is_quoted) {
-		*r_missing_quote = true;
+		*r_missing_quote = quote_start;
 	}
 	return split_args;
 }
 
-String RunInstancesDialog::_remove_quotes(const String &p_word) {
+String RunInstancesDialog::remove_quotes(const String &p_word) {
 	// Knows the same quotes as `_split_cmdline_args()`. They only hold a word together, the game must not get them.
 	String result;
 	char32_t quote_char = 0;
@@ -264,58 +266,43 @@ String RunInstancesDialog::_get_typed_arguments(int p_idx, const String *p_row_t
 	}
 }
 
-void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> &r_list) const {
-	_add_typed_arguments(_get_typed_arguments(p_idx), r_list);
+void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> &r_list, Vector<String> *r_program) const {
+	add_typed_arguments(_get_typed_arguments(p_idx), r_list, r_program);
 }
 
-void RunInstancesDialog::_add_typed_arguments(const String &p_typed, List<String> &r_list, Vector<String> *r_program, bool *r_missing_quote) const {
-	const String &raw_custom_args = p_typed;
+void RunInstancesDialog::add_typed_arguments(const String &p_typed, List<String> &r_list, Vector<String> *r_program, int *r_missing_quote) {
+	// Allow the user to specify a command to run, similar to Steam's launch options.
+	// In this case, Godot will no longer be run directly; it's up to the underlying command
+	// to run it. For instance, this can be used on Linux to force a running project
+	// to use Optimus using `prime-run` or similar.
+	// Example: `prime-run %command% --time-scale 0.5`
+	const int placeholder_pos = p_typed.find("%command%");
+	int args_start = 0;
+	int missing_quote = -1;
 
-	if (!raw_custom_args.is_empty()) {
-		// Allow the user to specify a command to run, similar to Steam's launch options.
-		// In this case, Godot will no longer be run directly; it's up to the underlying command
-		// to run it. For instance, this can be used on Linux to force a running project
-		// to use Optimus using `prime-run` or similar.
-		// Example: `prime-run %command% --time-scale 0.5`
-		const int placeholder_pos = raw_custom_args.find("%command%");
-
-		Vector<String> custom_args;
-
-		if (placeholder_pos != -1) {
-			// Prepend executable-specific custom arguments.
-			// If nothing is placed before `%command%`, behave as if no placeholder was specified.
-			Vector<String> exec_args = _split_cmdline_args(raw_custom_args.substr(0, placeholder_pos), r_missing_quote);
-			for (String &exec_arg : exec_args) {
-				exec_arg = _remove_quotes(exec_arg);
-			}
-			if (r_program) {
-				*r_program = exec_args;
-			}
-			if (exec_args.size() > 0) {
-				exec_args.remove_at(0);
-
-				// Append the Godot executable name before we append executable arguments
-				// (since the order is reversed when using `push_front()`).
-				r_list.push_front(OS::get_singleton()->get_executable_path());
-			}
-
-			for (int i = exec_args.size() - 1; i >= 0; i--) {
-				// Iterate backwards as we're pushing items in the reverse order.
-				r_list.push_front(exec_args[i].replace(" ", "%20"));
-			}
-
-			// Append Godot-specific custom arguments.
-			custom_args = _split_cmdline_args(raw_custom_args.substr(placeholder_pos + String("%command%").size()), r_missing_quote);
-			for (int i = 0; i < custom_args.size(); i++) {
-				r_list.push_back(_remove_quotes(custom_args[i]).replace(" ", "%20"));
-			}
-		} else {
-			// Append Godot-specific custom arguments.
-			custom_args = _split_cmdline_args(raw_custom_args, r_missing_quote);
-			for (int i = 0; i < custom_args.size(); i++) {
-				r_list.push_back(_remove_quotes(custom_args[i]).replace(" ", "%20"));
-			}
+	if (placeholder_pos != -1) {
+		// If nothing is placed before `%command%`, behave as if no placeholder was specified.
+		Vector<String> program = _split_cmdline_args(p_typed.substr(0, placeholder_pos), &missing_quote);
+		for (String &word : program) {
+			word = remove_quotes(word);
 		}
+		if (r_program) {
+			*r_program = program;
+		}
+		args_start = placeholder_pos + String("%command%").size();
+	}
+
+	// Append Godot-specific custom arguments. Only the engine turns `%20` back into a space, not the program in front.
+	int args_missing_quote = -1;
+	for (const String &word : _split_cmdline_args(p_typed.substr(args_start), &args_missing_quote)) {
+		r_list.push_back(remove_quotes(word).replace(" ", "%20"));
+	}
+
+	if (missing_quote < 0 && args_missing_quote >= 0) {
+		missing_quote = args_start + args_missing_quote;
+	}
+	if (r_missing_quote && missing_quote >= 0) {
+		*r_missing_quote = missing_quote;
 	}
 }
 
@@ -345,10 +332,28 @@ void RunInstancesDialog::apply_custom_features(int p_instance_idx) {
 	OS::get_singleton()->set_environment("GODOT_EDITOR_CUSTOM_FEATURES", String(",").join(stripped_features));
 }
 
+RunInstancesDialog::MissingQuote RunInstancesDialog::_create_missing_quote(Control *p_parent) {
+	MissingQuote missing_quote;
+	missing_quote.hb = memnew(HBoxContainer);
+	missing_quote.hb->hide();
+	p_parent->add_child(missing_quote.hb);
+
+	missing_quote.icon = memnew(TextureRect);
+	missing_quote.icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	missing_quote.hb->add_child(missing_quote.icon);
+
+	missing_quote.label = memnew(Label);
+	missing_quote.label->set_text(TTRC("Missing closing quote."));
+	missing_quote.hb->add_child(missing_quote.label);
+	return missing_quote;
+}
+
 void RunInstancesDialog::_update_theme() {
 	const Color warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-	missing_quote_icon->set_texture(get_editor_theme_icon(SNAME("StatusWarning")));
-	missing_quote_label->add_theme_color_override(SceneStringName(font_color), warning_color);
+	for (const MissingQuote &missing_quote : { main_missing_quote, row_missing_quote }) {
+		missing_quote.icon->set_texture(get_editor_theme_icon(SNAME("StatusWarning")));
+		missing_quote.label->add_theme_color_override(SceneStringName(font_color), warning_color);
+	}
 	copy_button->set_button_icon(get_editor_theme_icon(SNAME("ActionCopy")));
 
 	// Read only, but as easy to read as the fields above.
@@ -429,14 +434,15 @@ void RunInstancesDialog::_show_parameters(const String *p_row_text) {
 	const uint32_t editor_count = parameters.size();
 
 	Vector<String> program;
-	bool is_quote_missing = false;
-	_add_typed_arguments(_get_typed_arguments(index, p_row_text), words, &program, &is_quote_missing);
-	for (int i = 0; i < program.size(); i++) {
-		words.pop_front(); // The program in front is no parameter of the game.
-	}
+	int missing_quote = -1;
+	add_typed_arguments(_get_typed_arguments(index, p_row_text), words, &program, &missing_quote);
 	ApplicationParameterServer::parse(words, parameters);
 
-	missing_quote_hb->set_visible(is_quote_missing);
+	// The text of the row follows the one of the field, unless it replaces it.
+	const bool is_main_used = !use_multiple_instances || !instances_data[index].overrides_run_args();
+	const bool is_missing_in_main = is_main_used && missing_quote < main_args_edit->get_text().length();
+	main_missing_quote.hb->set_visible(missing_quote >= 0 && is_missing_in_main);
+	row_missing_quote.hb->set_visible(missing_quote >= 0 && !is_missing_in_main);
 	parameters_title->set_text(use_multiple_instances ? vformat(TTR("Parameters of Instance %d"), index + 1) : TTR("Parameters"));
 
 	parameter_tree->clear();
@@ -492,10 +498,10 @@ void RunInstancesDialog::_show_parameters(const String *p_row_text) {
 			} break;
 		}
 
-		// What Ctrl+C copies: the parameter as it stands in the line.
+		// What Ctrl+C copies: the parameter as it stands in the line, with its real value.
 		LocalVector<Ref<ApplicationParameter>> single;
 		single.push_back(parameter);
-		item->set_metadata(PARAMETER_COLUMN_NAME, ApplicationParameterServer::format_command_line(single, ApplicationParameter::KIND_ALL).trim_prefix("-- "));
+		item->set_metadata(PARAMETER_COLUMN_NAME, ApplicationParameterServer::join_command_line(ApplicationParameterServer::format_arguments(single, ApplicationParameter::KIND_ALL)).trim_prefix("-- "));
 
 		if (is_from_editor) {
 			for (int j = 0; j < PARAMETER_COLUMN_MAX; j++) {
@@ -507,13 +513,11 @@ void RunInstancesDialog::_show_parameters(const String *p_row_text) {
 		editor_group->set_collapsed(editor_parameters_folded);
 	}
 
-	String line;
-	for (const String &word : program) {
-		line += ApplicationParameterServer::quote_word(word) + " ";
-	}
-	line += ApplicationParameterServer::quote_word(OS::get_singleton()->get_executable_path());
-	line += " " + ApplicationParameterServer::format_command_line(parameters, ApplicationParameter::KIND_ALL);
-	command_line_edit->set_text(line);
+	// Nothing is hidden here: the copied line starts the same game.
+	PackedStringArray line_words = program;
+	line_words.push_back(OS::get_singleton()->get_executable_path());
+	line_words.append_array(ApplicationParameterServer::format_arguments(parameters, ApplicationParameter::KIND_ALL));
+	command_line_edit->set_text(ApplicationParameterServer::join_command_line(line_words));
 }
 
 void RunInstancesDialog::_parameter_group_folded(TreeItem *p_item) {
@@ -596,6 +600,8 @@ RunInstancesDialog::RunInstancesDialog() {
 	main_gc->add_child(main_features_edit);
 	main_features_edit->connect(SceneStringName(text_changed), callable_mp(this, &RunInstancesDialog::_start_main_timer).unbind(1));
 
+	main_missing_quote = _create_missing_quote(main_gc);
+
 	main_vb->add_child(memnew(HSeparator));
 
 	HBoxContainer *instance_hb = memnew(HBoxContainer);
@@ -662,6 +668,7 @@ RunInstancesDialog::RunInstancesDialog() {
 	mc->add_child(instance_tree);
 
 	// The Tree has no signal for the text while it is typed, so ask the field inside its popup.
+	bool is_row_edit_found = false;
 	const TypedArray<Node> line_edits = instance_tree->find_children("*", "LineEdit", true, false);
 	for (const Variant &variant : line_edits) {
 		LineEdit *line_edit = Object::cast_to<LineEdit>(variant);
@@ -672,20 +679,14 @@ RunInstancesDialog::RunInstancesDialog() {
 		if (popup_node != instance_tree && !Object::cast_to<PopupMenu>(popup_node)) {
 			line_edit->connect(SceneStringName(text_changed), callable_mp(this, &RunInstancesDialog::_row_text_changed));
 			popup_node->connect("popup_hide", callable_mp(this, &RunInstancesDialog::_update_parameters)); // Also after Escape.
+			is_row_edit_found = true;
 		}
 	}
+	if (!is_row_edit_found) {
+		ERR_PRINT("Run Instances: the Tree has no LineEdit in a popup any more. The parameters of a row only change after Enter, not while typing.");
+	}
 
-	missing_quote_hb = memnew(HBoxContainer);
-	missing_quote_hb->hide();
-	main_vb->add_child(missing_quote_hb);
-
-	missing_quote_icon = memnew(TextureRect);
-	missing_quote_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
-	missing_quote_hb->add_child(missing_quote_icon);
-
-	missing_quote_label = memnew(Label);
-	missing_quote_label->set_text(TTRC("Missing closing quote."));
-	missing_quote_hb->add_child(missing_quote_label);
+	row_missing_quote = _create_missing_quote(main_vb);
 
 	parameters_title = memnew(Label);
 	main_vb->add_child(parameters_title);
@@ -729,7 +730,7 @@ RunInstancesDialog::RunInstancesDialog() {
 	command_line_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	command_line_edit->set_editable(false);
 	command_line_edit->set_select_all_on_focus(true);
-	command_line_edit->set_tooltip_text(TTRC("\"Run Current Scene\" adds --scene. The Game tab adds its window."));
+	command_line_edit->set_tooltip_text(TTRC("\"Run Project\" and \"Run Current Scene\" add --scene. The Game tab adds its window."));
 	command_line_edit->set_accessibility_name(TTRC("Command Line"));
 	command_line_hb->add_child(command_line_edit);
 

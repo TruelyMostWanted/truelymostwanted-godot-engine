@@ -44,7 +44,7 @@ class ApplicationParameterServer : public Object {
 
 	// Filled once in Main::setup(), before any script or thread can ask. Read only from then on, so it needs no lock.
 	LocalVector<Ref<ApplicationParameter>> parameters;
-	String start_folder; // For a relative `--path`.
+	String start_folder; // For a relative `--path` or `project.godot`.
 
 	static Ref<ApplicationParameter> _create_parameter(const String &p_name, const String &p_typed_name, ApplicationParameter::ParameterKind p_kind, bool p_after_separator);
 	static void _set_value(const Ref<ApplicationParameter> &p_parameter, const String &p_value, ApplicationParameter::ValueForm p_form);
@@ -63,10 +63,12 @@ public:
 
 	// Splits the words of a command line into parameters, in their order. It has no state: the editor calls it for a game that does not run yet.
 	static void parse(const List<String> &p_words, LocalVector<Ref<ApplicationParameter>> &r_parameters);
-	// The opposite of `parse()`. With `p_start_folder`, a relative `--path` becomes a full one.
+	// The opposite of `parse()`. With `p_start_folder`, a relative `--path` or `project.godot` becomes a full one.
 	static PackedStringArray format_arguments(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const String &p_start_folder = String());
 	static String format_command_line(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const PackedStringArray &p_hidden_names = PackedStringArray(), const String &p_start_folder = String());
-	// Puts quotes around a word if the command line of this system needs them.
+	// One line for the shell of this system. It shows every word, also the secret ones that `format_command_line()` hides.
+	static String join_command_line(const PackedStringArray &p_words);
+	// Puts quotes around a word if a program needs them to get it back as one. A whole line for cmd.exe needs more: `join_command_line()`.
 	static String quote_word(const String &p_word);
 	// Takes the words of this start as the system passed them, without the program.
 	void set_start(const List<String> &p_words, const String &p_start_folder);

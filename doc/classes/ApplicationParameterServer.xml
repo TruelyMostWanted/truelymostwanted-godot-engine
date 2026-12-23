@@ -22,7 +22,7 @@
 		[/codeblocks]
 		[b]Names:[/b] [code]level[/code], [code]-level[/code] and [code]--level[/code] ask for the same. Upper and lower case differ. The short and the long name of an engine parameter are the same: [code]v[/code] and [code]verbose[/code]. An empty name stands for words without a name, such as a file dropped on the game.
 		[b]Values:[/b] [code]--level=2[/code] and [code]--level 2[/code] both give [code]2[/code]. Only the first [code]=[/code] counts. The next word is the value if it does not start with a dash. Negative numbers are fine. To be sure, write [code]=[/code]. [code]%20[/code] always arrives as a space.
-		[b]Engine:[/b] the engine itself only knows the form with a space. [code]--max-fps=30[/code] is not used by it, so it is a parameter of the game. What the engine uses is never the value of another parameter: in [code]--custom foo.tscn[/code] before [code]--[/code], the engine starts that scene.
+		[b]Engine:[/b] the engine itself reads the form with a space. [code]--max-fps=30[/code] is not used by it, so it is a parameter of the game. The only exception is [code]--streaming-assets-path=...[/code] in debug builds, there the engine only reads the form with [code]=[/code]. What the engine uses is never the value of another parameter: in [code]--custom foo.tscn[/code] before [code]--[/code], the engine starts that scene.
 		The list is complete before the first script runs and never changes. Every thread can ask.
 		[b]Note:[/b] Nothing here prints a value on its own. Still, do not pass passwords this way: other programs on the same computer can read the parameters of a game.
 		[b]Note:[/b] On Web, the parameters come from [code]args[/code] of the page. On Android, [code]--background_color[/code], [code]--debug_opengl[/code], [code]--disable_godot_splash[/code], [code]--edge_to_edge[/code] and [code]--xr_mode_...[/code] never reach the engine, so they are missing here. On iOS, [code]godot_cmdline[/code] of the Info.plist is there too. On macOS, files opened with the app come last.
@@ -80,7 +80,7 @@
 			<param index="0" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="3" />
 			<description>
 				Returns the parameters as a list for [method OS.create_instance] and [method OS.set_restart_on_exit]. The new game gets the same parameters. [code]--[/code] is added where it is needed. A filter that matches nothing gives an empty list.
-				A relative [code]--path[/code] becomes the full path, because the game already stands in that folder. The connection to the editor is left out, unless [param kinds] contains [constant ApplicationParameter.KIND_EDITOR]. Otherwise the second game would also connect to the debugger and the Game tab.
+				A relative [code]--path[/code] or [code]project.godot[/code] becomes the full path, because the game already stands in that folder. The connection to the editor is left out, unless [param kinds] contains [constant ApplicationParameter.KIND_EDITOR]. Otherwise the second game would also connect to the debugger and the Game tab.
 				[codeblocks]
 				[gdscript]
 				OS.set_restart_on_exit(true, ApplicationParameterServer.to_arguments())
@@ -92,6 +92,7 @@
 				[/csharp]
 				[/codeblocks]
 				[b]Note:[/b] The list contains all values, also secret ones.
+				[b]Note:[/b] With [constant ApplicationParameter.KIND_GAME] alone, the parameters of the engine are missing. If the list then starts with a scene file of the game, such as [code]save.tscn[/code], the engine starts that scene. Put [code]--[/code] in front of such a list.
 				[b]Note:[/b] On Windows, [method OS.create_process] and [method OS.execute] lose a [code]"[/code], an empty value and a [code]\[/code] at the end. The two methods above keep them.
 			</description>
 		</method>
@@ -103,6 +104,7 @@
 				Returns the same list as [method to_arguments] as one line of text, without the program. The quotes fit the current system: double ones for the command prompt of Windows, single ones for the shell of Linux, macOS and the others.
 				The value of every parameter in [param hidden_names] is shown as [code]***[/code]. A name that was not passed is ignored. The password of [code]--remote-fs-password[/code] is always hidden.
 				[b]Note:[/b] The line is for people, such as in a bug report. To start a game, use [method to_arguments].
+				[b]Note:[/b] The command prompt of Windows replaces [code]%NAME%[/code] in a line, also between quotes. No quotes can prevent that.
 			</description>
 		</method>
 	</methods>
