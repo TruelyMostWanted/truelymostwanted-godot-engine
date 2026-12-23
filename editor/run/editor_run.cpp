@@ -277,6 +277,11 @@ Error EditorRun::run_tests(const Vector<String> &p_filters, const Vector<String>
 	args.push_back("--headless");
 	args.push_back("--user-dir");
 	args.push_back(".godot/test_user"); // The real `user://` folder stays as it is.
+	String user_dir_error;
+	if (!_check_user_dir(args, ProjectSettings::get_singleton()->get_resource_path(), user_dir_error)) {
+		EditorNode::get_singleton()->show_warning(TTR("Can't run the tests.") + "\n" + user_dir_error);
+		return ERR_FILE_BAD_PATH;
+	}
 	args.push_back("--run-tests");
 	for (const String &filter : p_filters) {
 		args.push_back("--test-filter");

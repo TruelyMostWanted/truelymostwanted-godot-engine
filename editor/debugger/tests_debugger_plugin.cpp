@@ -346,7 +346,7 @@ void TestsDebuggerPanel::_rebuild_list() {
 		} else {
 			test.item = list->create_item(group);
 			test.item->set_text(COLUMN_NAME, test.info.name);
-			test.item->set_text(COLUMN_PLACE, _get_place_text(test.info.path, test.info.line));
+			test.item->set_text(COLUMN_PLACE, _get_place_text(test.info.get_file(), test.info.line));
 			test.item->set_metadata(DATA_TEST, i);
 			test.item->set_metadata(DATA_MESSAGE, -1);
 			test.item->set_metadata(DATA_KEY, _get_place(test.info));
@@ -650,7 +650,7 @@ void TestsDebuggerPanel::end_run() {
 		ListedTest &test = tests.write[i];
 		if (test.result.state == TestResult::STATE_RUNNING) {
 			test.result.state = TestResult::STATE_FAILED;
-			test.result.messages = { { TTR("The run ended during this test."), test.info.path, test.info.line, true } };
+			test.result.messages = { { TTR("The run ended during this test."), test.info.get_file(), test.info.line, true } };
 			_update_test(i); // Unfolds it, and the new list keeps that.
 		}
 	}
@@ -751,7 +751,7 @@ void TestsDebuggerPanel::get_place(TreeItem *p_item, String &r_path, int &r_line
 		return;
 	}
 	const ListedTest &test = tests[test_data];
-	r_path = test.info.path;
+	r_path = test.info.get_file();
 	r_line = test.info.line;
 	const int message_index = p_item->get_metadata(DATA_MESSAGE);
 	if (message_index >= 0 && test.result.messages[message_index].path.is_resource_file()) {
@@ -956,7 +956,7 @@ TestsDebuggerPanel::TestsDebuggerPanel() {
 		is_list_outdated = true;
 	}
 	set_process(true);
-	_update_toolbar();
+	// The colors, icons and texts follow with NOTIFICATION_THEME_CHANGED, there is no theme yet.
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -985,6 +985,10 @@ bool TestsDebuggerPlugin::result_from_dictionary(const Dictionary &p_dictionary,
 	return true;
 }
 
+void TestsDebuggerPlugin::set_panel(const TestsDebuggerPanel *p_panel) {
+	panel_id = p_panel->get_instance_id();
+}
+
 void TestsDebuggerPlugin::setup_session(int p_session) {
 	Ref<EditorDebuggerSession> session = get_session(p_session);
 	ERR_FAIL_COND(session.is_null());
@@ -992,7 +996,7 @@ void TestsDebuggerPlugin::setup_session(int p_session) {
 	TestsDebuggerPanel *panel = ObjectDB::get_instance<TestsDebuggerPanel>(panel_id);
 	if (panel == nullptr) {
 		panel = memnew(TestsDebuggerPanel);
-		panel_id = panel->get_instance_id();
+		set_panel(panel);
 		session->add_session_tab(panel);
 		TabContainer *tabs = Object::cast_to<TabContainer>(panel->get_parent());
 		ERR_FAIL_NULL(tabs);

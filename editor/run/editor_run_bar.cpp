@@ -497,9 +497,12 @@ void EditorRunBar::run_tests(const Vector<String> &p_filters, const Vector<Strin
 		uri = "tcp://";
 	}
 	EditorDebuggerNode::get_singleton()->start(uri);
-	if (editor_run.run_tests(p_filters, p_places) != OK) {
+	const Error error = editor_run.run_tests(p_filters, p_places);
+	if (error != OK) {
 		EditorDebuggerNode::get_singleton()->stop();
-		EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
+		if (error != ERR_FILE_BAD_PATH) { // The dialog about a wrong `user://` folder is open already.
+			EditorNode::get_singleton()->show_warning(TTR("Could not start subprocess(es)!"));
+		}
 		return;
 	}
 

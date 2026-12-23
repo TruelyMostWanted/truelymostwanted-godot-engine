@@ -58,6 +58,7 @@
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
 #include "core/debugger/test_info.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/mutex.h"
@@ -3002,13 +3003,10 @@ int CSharpScript::get_member_line(const StringName &p_member) const {
 	return -1;
 }
 
-// Finds the line of every function without parameters in a `.cs` file.
+// Finds the line of every function without parameters in the text of a `.cs` file.
 // The build does not store the lines, so this reads the text: `Name()` followed by `{` or `=>`.
-static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
+static HashMap<StringName, int32_t> _get_function_lines(const String &p_source) {
 	HashMap<StringName, int32_t> lines;
-	if (!FileAccess::exists(p_path)) {
-		return lines;
-	}
 
 	enum {
 		NOTHING,
@@ -3017,9 +3015,8 @@ static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
 		NAME_CLOSED,
 	} found = NOTHING;
 
-	const String source = FileAccess::get_file_as_string(p_path);
-	const char32_t *code = source.get_data(); // Ends with a null character, so reading one ahead is safe.
-	const int length = source.length();
+	const char32_t *code = p_source.get_data(); // Ends with a null character, so reading one ahead is safe.
+	const int length = p_source.length();
 	int32_t line = 1;
 	int32_t name_line = 0;
 	String name;
@@ -3035,7 +3032,7 @@ static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
 				end++;
 			}
 		} else if (c == '/' && code[i + 1] == '*') {
-			end = source.find("*/", i + 2);
+			end = p_source.find("*/", i + 2);
 			end = end == -1 ? length : end + 2;
 		} else if (c == '"') {
 			found = NOTHING;
@@ -3051,7 +3048,7 @@ static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
 				}
 				end++;
 			} else if (quotes >= 3) {
-				end = source.find(String("\"").repeat(quotes), i + quotes);
+				end = p_source.find(String("\"").repeat(quotes), i + quotes);
 				end = end == -1 ? length : end + quotes;
 			} else {
 				while (end < length && code[end] != '"' && code[end] != '\n') {
@@ -3069,7 +3066,7 @@ static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
 			while (end < length && is_unicode_identifier_continue(code[end])) {
 				end++;
 			}
-			name = source.substr(i, end - i);
+			name = p_source.substr(i, end - i);
 			name_line = line;
 			found = NAME;
 		} else if (c == '(' && found == NAME) {
@@ -3094,21 +3091,99 @@ static HashMap<StringName, int32_t> _get_function_lines(const String &p_path) {
 	return lines;
 }
 
+struct FunctionPlace {
+	String path;
+	int32_t line = 0;
+};
+
+static void _find_functions_in_file(const String &p_source, const String &p_path, Vector<StringName> &r_missing, HashMap<StringName, FunctionPlace> &r_places) {
+	const HashMap<StringName, int32_t> lines = _get_function_lines(p_source);
+	for (int i = r_missing.size() - 1; i >= 0; i--) {
+		const int32_t *line = lines.getptr(r_missing[i]);
+		if (line != nullptr) {
+			r_places[r_missing[i]] = { p_path, *line };
+			r_missing.remove_at(i);
+		}
+	}
+}
+
+#ifdef TOOLS_ENABLED
+static bool _has_partial_class(const String &p_source, const String &p_class_name) {
+	for (int from = p_source.find(p_class_name); from != -1; from = p_source.find(p_class_name, from + 1)) {
+		const String before = p_source.substr(0, from);
+		const String words = before.strip_edges(false, true);
+		if (words.length() < before.length() && words.ends_with("class") && !is_unicode_identifier_continue(p_source[from + p_class_name.length()]) && words.trim_suffix("class").strip_edges(false, true).ends_with("partial")) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _find_functions_in_folder(const String &p_folder, bool p_recursive, const String &p_script_path, Vector<StringName> &r_missing, HashMap<StringName, FunctionPlace> &r_places) {
+	Ref<DirAccess> dir = DirAccess::open(p_folder);
+	if (dir.is_null() || dir->file_exists(".gdignore")) {
+		return;
+	}
+	const String script_file = p_script_path.get_file();
+	for (const String &file : dir->get_files()) {
+		// A file with the same name is the script of another class.
+		if (r_missing.is_empty() || file.get_extension() != "cs" || file == script_file) {
+			continue;
+		}
+		const String path = p_folder.path_join(file);
+		const String source = FileAccess::get_file_as_string(path);
+		if (_has_partial_class(source, script_file.get_basename())) {
+			_find_functions_in_file(source, path, r_missing, r_places);
+		}
+	}
+	if (p_recursive) {
+		for (const String &folder : dir->get_directories()) {
+			if (!r_missing.is_empty() && !folder.begins_with(".")) {
+				_find_functions_in_folder(p_folder.path_join(folder), true, p_script_path, r_missing, r_places);
+			}
+		}
+	}
+}
+#endif // TOOLS_ENABLED
+
+// Functions that are not found are missing in the result.
+static HashMap<StringName, FunctionPlace> _find_functions(const String &p_script_path, const Vector<StringName> &p_functions) {
+	HashMap<StringName, FunctionPlace> places;
+	if (!FileAccess::exists(p_script_path)) {
+		return places;
+	}
+	Vector<StringName> missing = p_functions;
+	_find_functions_in_file(FileAccess::get_file_as_string(p_script_path), p_script_path, missing, places);
+#ifdef TOOLS_ENABLED
+	// The rest of a partial class is mostly next to the script. An export has no source code.
+	if (!missing.is_empty()) {
+		_find_functions_in_folder(p_script_path.get_base_dir(), false, p_script_path, missing, places);
+	}
+	if (!missing.is_empty()) {
+		_find_functions_in_folder("res://", true, p_script_path, missing, places);
+	}
+#endif
+	return places;
+}
+
 void CSharpScript::get_test_list(Vector<TestInfo> *r_tests) const {
 	if (!valid || !GDMonoCache::godot_api_cache_updated) {
 		return;
 	}
 
-	// TODO: Use GDExtension godot_array
 	Array tests;
-	tests.~Array();
+	tests.~Array(); // The managed side creates it anew.
 	GDMonoCache::managed_callbacks.ScriptManagerBridge_GetTestList(this, &tests);
 	if (tests.is_empty()) {
 		return;
 	}
 
 	const String script_path = get_path();
-	const HashMap<StringName, int32_t> lines = _get_function_lines(script_path);
+	Vector<StringName> functions;
+	for (int i = 0; i < tests.size(); i++) {
+		functions.push_back(Dictionary(tests[i])["function"]);
+	}
+	const HashMap<StringName, FunctionPlace> places = _find_functions(script_path, functions);
 
 	for (int i = 0; i < tests.size(); i++) {
 		const Dictionary test = tests[i];
@@ -3117,8 +3192,13 @@ void CSharpScript::get_test_list(Vector<TestInfo> *r_tests) const {
 		info.function = test["function"];
 		info.name = test["name"];
 		info.is_static = test["is_static"];
-		const int32_t *line = lines.getptr(info.function);
-		info.line = line ? *line : 0;
+		const FunctionPlace *place = places.getptr(info.function);
+		if (place != nullptr) {
+			info.line = place->line;
+			if (place->path != script_path) {
+				info.file = place->path;
+			}
+		}
 		r_tests->push_back(info);
 	}
 }
@@ -3187,9 +3267,13 @@ void GD_CLR_STDCALL CSharpScript::_finish_test_callback(uint64_t p_state_id, con
 		if (p_file->is_empty()) {
 			// Built without debug symbols, or no line of the project is involved.
 			file = state->script->get_path();
-			const HashMap<StringName, int32_t> lines = _get_function_lines(file);
-			const int32_t *function_line = lines.getptr(state->function);
-			line = function_line ? *function_line : 0;
+			line = 0;
+			const HashMap<StringName, FunctionPlace> places = _find_functions(file, { state->function });
+			const FunctionPlace *place = places.getptr(state->function);
+			if (place != nullptr) {
+				file = place->path;
+				line = place->line;
+			}
 		} else {
 			file = ProjectSettings::get_singleton()->localize_path(p_file->simplify_path());
 		}

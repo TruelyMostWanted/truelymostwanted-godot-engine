@@ -35,6 +35,7 @@
 #include "core/core_globals.h"
 #include "core/crypto/crypto.h"
 #include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
 #include "core/extension/extension_api_dump.h"
 #include "core/extension/gdextension_interface_dump.gen.h"
 #include "core/extension/gdextension_interface_header_generator.h"
@@ -2486,6 +2487,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 #endif
 	});
+	if (EngineDebugger::is_active()) {
+		EngineDebugger::get_script_debugger()->set_test_run(run_tests);
+	}
 #if MACOS_ENABLED
 	if (display_driver == EMBEDDED_DISPLAY_DRIVER && !EngineDebugger::get_singleton()) {
 		OS::get_singleton()->print("Error: Connection to debug server failed. Aborting.\n");

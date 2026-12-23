@@ -30,6 +30,8 @@
 
 #pragma once
 
+#ifdef DEBUG_ENABLED // A release export has no tests.
+
 #include "core/debugger/test_info.h"
 #include "core/error/error_macros.h"
 #include "core/object/script_language.h"
@@ -60,6 +62,7 @@ private:
 	Vector<TestResult> results;
 	bool is_started = false;
 	bool is_done = false;
+	bool is_editor_stuck = false; // It does not read the messages of the run.
 	int exit_code = EXIT_FAILURE;
 	int passed_count = 0;
 	int failed_count = 0;
@@ -99,6 +102,7 @@ private:
 	void _fail_test(const String &p_text);
 	void _finish_test();
 	void _print_result(const TestResult &p_result) const;
+	void _send_message(const String &p_message, const Array &p_data);
 
 protected:
 	void _notification(int p_what);
@@ -112,6 +116,8 @@ public:
 	static bool matches_places(const TestInfo &p_test, const Vector<String> &p_places);
 	// "14 ms", from one second on "10.01 s".
 	static String get_time_text(uint64_t p_usec);
+	// "Waited longer than 10 seconds.", with decimals only if there are some.
+	static String get_timeout_text(double p_seconds);
 	static Dictionary result_to_dictionary(const TestResult &p_result);
 
 	const Vector<TestResult> &get_results() const { return results; }
@@ -120,3 +126,5 @@ public:
 	// The list is a file of the editor with one place per line. Then only these tests run.
 	explicit TestRunner(const Vector<String> &p_filters = Vector<String>(), const String &p_folder = "res://", const String &p_list_path = String());
 };
+
+#endif // DEBUG_ENABLED

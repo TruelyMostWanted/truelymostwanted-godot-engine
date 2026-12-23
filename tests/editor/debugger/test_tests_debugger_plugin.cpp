@@ -172,6 +172,29 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] No tests yet") {
 	CHECK_FALSE(hint->is_visible());
 }
 
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The tab is created without a theme") {
+	// The warning of `Control` comes only once per run, maybe for another control. So look at what the tab has read.
+	TestsDebuggerPanel *panel = memnew(TestsDebuggerPanel);
+	const Label *summary = Object::cast_to<Label>(panel->get_node(NodePath("Toolbar/SummaryMargin/SummaryBox/Summary")));
+	CHECK_FALSE_MESSAGE(summary->has_theme_color_override("font_color"), "No color was read before the theme is there.");
+	memdelete(panel);
+}
+
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A test in the second file of a C# class") {
+	Tab tab;
+	TestInfo info = { "res://Bag.cs", "Full", "A full bag", 12, false };
+	info.file = "res://Bag.More.cs";
+	tab.panel->set_tests({ info });
+
+	CHECK(tab.group(0)->get_text(0) == "res://Bag.cs");
+	CHECK(tab.test(0, 0)->get_text(1) == "Bag.More.cs:12");
+	String path;
+	int line = 0;
+	tab.panel->get_place(tab.test(0, 0), path, line);
+	CHECK(path == "res://Bag.More.cs");
+	CHECK(line == 12);
+}
+
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The list before a run") {
 	Tab tab;
 	tab.panel->set_tests(all_tests());
@@ -582,8 +605,8 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] What is chosen or folded surv
 	Tab tab;
 	tab.panel->set_tests(all_tests());
 	run_all(tab);
+	tab.group(0)->set_collapsed(true); // First, because it moves the cursor from a folded test to its script.
 	tab.test(0, 1)->select(0);
-	tab.group(0)->set_collapsed(true);
 	tab.test(1, 0)->set_collapsed(true);
 
 	tab.panel->set_tests(all_tests());
@@ -676,6 +699,38 @@ TEST_CASE("[TestsDebuggerPlugin] A result arrives as the run sent it") {
 	Dictionary incomplete = TestRunner::result_to_dictionary(sent);
 	incomplete.erase("state");
 	CHECK_FALSE(TestsDebuggerPlugin::result_from_dictionary(incomplete, result));
+}
+
+TEST_CASE("[SceneTree][Editor][TestsDebuggerPlugin] The messages of the run change the list") {
+	Tab tab;
+	tab.panel->set_tests(all_tests());
+	Ref<TestsDebuggerPlugin> plugin;
+	plugin.instantiate();
+	plugin->set_panel(tab.panel);
+	CHECK(plugin->has_capture("tests"));
+	CHECK_FALSE(plugin->has_capture("test"));
+
+	tab.panel->begin_run(Vector<String>());
+	CHECK(plugin->capture("tests:started", Array{ PLAYER, StringName("_test_armor") }, 0));
+	CHECK(tab.has_icon(tab.test(0, 0), "PlayStart"));
+
+	TestResult result;
+	result.path = PLAYER;
+	result.function = "_test_armor";
+	result.state = TestResult::STATE_PASSED;
+	result.duration_usec = 14000;
+	Array data;
+	data.push_back(TestRunner::result_to_dictionary(result));
+	CHECK(plugin->capture("tests:finished", data, 0));
+	CHECK(tab.has_icon(tab.test(0, 0), "StatusSuccess"));
+	CHECK(tab.test(0, 0)->get_text(2) == "14 ms");
+
+	CHECK_FALSE(plugin->capture("tests:unknown", Array(), 0));
+	ERR_PRINT_OFF;
+	CHECK(plugin->capture("tests:started", Array(), 0));
+	CHECK(plugin->capture("tests:finished", Array(), 0));
+	ERR_PRINT_ON;
+	CHECK(tab.has_icon(tab.test(0, 0), "StatusSuccess"));
 }
 
 } // namespace TestTestsDebuggerPlugin

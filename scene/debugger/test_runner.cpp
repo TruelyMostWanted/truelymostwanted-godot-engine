@@ -30,6 +30,8 @@
 
 #include "test_runner.h"
 
+#ifdef DEBUG_ENABLED
+
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/debugger/engine_debugger.h"
@@ -46,6 +48,9 @@
 static constexpr uint64_t FRAME_BUDGET_USEC = 50000;
 // The debugger of a C# IDE stops the whole process unseen. With a debugger, a longer frame counts only this much as waiting.
 static constexpr uint64_t MAX_DEBUG_FRAME_USEC = 100000;
+
+// The editor reads all the time. If it does not for this long, the run goes on without it.
+static constexpr uint64_t MAX_SEND_WAIT_USEC = 5000000;
 
 // Time at breakpoints so far. Known limit: a break on another thread lasts several frames, but only the last one is left out.
 static uint64_t _get_break_usec() {
@@ -175,6 +180,10 @@ String TestRunner::get_time_text(uint64_t p_usec) {
 	return vformat("%.2f s", p_usec / 1000000.0);
 }
 
+String TestRunner::get_timeout_text(double p_seconds) {
+	return vformat("Waited longer than %s seconds.", String::num(p_seconds).trim_suffix(".0"));
+}
+
 static String _get_error_name(int64_t p_error) {
 	HashMap<StringName, int64_t> errors;
 	CoreConstants::get_enum_values("Error", &errors);
@@ -281,7 +290,7 @@ void TestRunner::_process_frame() {
 			if (time_limit == 0.0 || waited_usec <= time_limit * 1000000.0) {
 				return;
 			}
-			_fail_test(vformat("Waited longer than %s seconds.", String::num(time_limit)));
+			_fail_test(get_timeout_text(time_limit));
 		}
 		_finish_test();
 	}
@@ -326,6 +335,7 @@ void TestRunner::_finish_run() {
 void TestRunner::_start_test(int p_index) {
 	const FoundTest &test = tests[p_index];
 	current = p_index;
+	_send_message("tests:started", Array{ test.info.path, test.info.function }); // May wait, so before the time of the test.
 	waited_usec = 0;
 	started_usec = OS::get_singleton()->get_ticks_usec();
 	{
@@ -335,10 +345,6 @@ void TestRunner::_start_test(int p_index) {
 		finished_usec = 0;
 		value = Variant();
 		messages.clear();
-	}
-
-	if (EngineDebugger::is_active()) {
-		EngineDebugger::get_singleton()->send_message("tests:started", Array{ test.info.path, test.info.function });
 	}
 
 	if (test.script.is_null()) {
@@ -417,7 +423,7 @@ void TestRunner::_on_test_finished(const Variant &p_value, int p_index) {
 void TestRunner::_fail_test(const String &p_text) {
 	const TestInfo &info = tests[current].info;
 	MutexLock lock(mutex);
-	messages.insert(0, { p_text, info.path, info.line, true });
+	messages.insert(0, { p_text, info.get_file(), info.line, true });
 	is_test_finished = true;
 	finished_usec = OS::get_singleton()->get_ticks_usec();
 }
@@ -451,7 +457,7 @@ void TestRunner::_finish_test() {
 	if (!failed && !passed) {
 		failed = true;
 		const String text = is_error ? _get_error_name(returned) : returned.stringify();
-		result.messages.push_back({ vformat("Returned %s.", text), info.path, info.line, true });
+		result.messages.push_back({ vformat("Returned %s.", text), info.get_file(), info.line, true });
 	}
 
 	result.state = failed ? TestResult::STATE_FAILED : TestResult::STATE_PASSED;
@@ -464,9 +470,30 @@ void TestRunner::_finish_test() {
 	_print_result(result);
 	results.push_back(result);
 
-	if (EngineDebugger::is_active()) {
-		EngineDebugger::get_singleton()->send_message("tests:finished", Array{ result_to_dictionary(result) });
+	_send_message("tests:finished", Array{ result_to_dictionary(result) });
+}
+
+void TestRunner::_send_message(const String &p_message, const Array &p_data) {
+	if (!EngineDebugger::is_active()) {
+		return;
 	}
+	// A full queue drops the message, and the editor would show a wrong result. So wait until there is room.
+	EngineDebugger *debugger = EngineDebugger::get_singleton();
+	const uint64_t begin_usec = OS::get_singleton()->get_ticks_usec();
+	bool can_send = debugger->can_send_message();
+	while (!can_send && !is_editor_stuck) {
+		if (OS::get_singleton()->get_ticks_usec() - begin_usec > MAX_SEND_WAIT_USEC) {
+			is_editor_stuck = true;
+			WARN_PRINT("The editor does not read the results of the tests, some will be missing there.");
+			break;
+		}
+		OS::get_singleton()->delay_usec(1000);
+		can_send = debugger->can_send_message();
+	}
+	if (can_send) {
+		is_editor_stuck = false;
+	}
+	debugger->send_message(p_message, p_data);
 }
 
 void TestRunner::_print_result(const TestResult &p_result) const {
@@ -553,3 +580,5 @@ TestRunner::TestRunner(const Vector<String> &p_filters, const String &p_folder, 
 	set_process_mode(PROCESS_MODE_ALWAYS); // A test may pause the tree.
 	set_process_internal(true);
 }
+
+#endif // DEBUG_ENABLED

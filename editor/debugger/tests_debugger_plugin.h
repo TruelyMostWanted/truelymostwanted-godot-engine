@@ -161,6 +161,7 @@ class TestsDebuggerPlugin : public EditorDebuggerPlugin {
 	ObjectID panel_id; // The debugger owns the tab.
 
 public:
+	void set_panel(const TestsDebuggerPanel *p_panel); // Gets the messages of the run.
 	static bool result_from_dictionary(const Dictionary &p_dictionary, TestResult &r_result);
 
 	virtual void setup_session(int p_session) override;
