@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResourceImporterAnimatedSpriteFrames" inherits="ResourceImporter" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Imports a GIF or an animated PNG as [SpriteFrames].
+	</brief_description>
+	<description>
+		For [AnimatedSprite2D] and [AnimatedSprite3D], for example for many sprites that start at different times. It is never the default: choose [b]SpriteFrames[/b] under [b]Import As[/b] in the Import dock.
+		There are no options, the times and frames come from the file. All frames are unpacked, so use it for small pictures. See [method AnimatedImage.create_sprite_frames] and [ResourceImporterAnimatedImageTexture].
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

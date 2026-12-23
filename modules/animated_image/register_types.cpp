@@ -38,11 +38,16 @@
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
 #include "editor/resource_importer_animated_image_texture.h"
+#include "editor/resource_importer_animated_sprite_frames.h"
 
 static void _editor_init() {
 	Ref<ResourceImporterAnimatedImageTexture> texture_importer;
 	texture_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(texture_importer);
+
+	Ref<ResourceImporterAnimatedSpriteFrames> sprite_frames_importer;
+	sprite_frames_importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(sprite_frames_importer);
 }
 #endif // TOOLS_ENABLED
 
@@ -55,6 +60,7 @@ void initialize_animated_image_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(ResourceImporterAnimatedImageTexture);
+		GDREGISTER_CLASS(ResourceImporterAnimatedSpriteFrames);
 
 		EditorNode::add_init_callback(_editor_init);
 	}

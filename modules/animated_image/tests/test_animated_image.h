@@ -36,6 +36,8 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "scene/resources/atlas_texture.h"
+#include "scene/resources/sprite_frames.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -43,6 +45,7 @@
 #ifdef TOOLS_ENABLED
 #include "../animated_image_texture.h"
 #include "../editor/resource_importer_animated_image_texture.h"
+#include "../editor/resource_importer_animated_sprite_frames.h"
 
 #include "core/io/resource_loader.h"
 #include "editor/import/resource_importer_texture.h"
@@ -1648,6 +1651,110 @@ TEST_CASE("[AnimatedImage][PNG] REQ-17: Chunks that claim a giant length") {
 	DirAccess::remove_absolute(path);
 }
 
+// Checks the frames of the animation `default`: their number, their times and their first pixels.
+static void check_sprite_frames(const Ref<SpriteFrames> &p_sprite_frames, const Vector<float> &p_durations, const Vector<uint32_t> &p_colors) {
+	REQUIRE(p_sprite_frames.is_valid());
+	CHECK(p_sprite_frames->get_animation_names().size() == 1);
+	REQUIRE(p_sprite_frames->has_animation("default"));
+	CHECK(p_sprite_frames->get_animation_speed("default") == 1.0);
+	REQUIRE(p_sprite_frames->get_frame_count("default") == p_durations.size());
+	for (int i = 0; i < p_durations.size(); i++) {
+		INFO("Frame ", i);
+		CHECK(p_sprite_frames->get_frame_duration("default", i) == doctest::Approx(p_durations[i]));
+		const Ref<Texture2D> texture = p_sprite_frames->get_frame_texture("default", i);
+		REQUIRE(texture.is_valid());
+		CHECK(gif_get_pixel(texture->get_image()->get_data(), 0) == p_colors[i]);
+	}
+}
+
+static Ref<AnimatedImage> make_wide(const Vector2i &p_size, int p_frames) {
+	const PackedByteArray control = gif_control(10);
+	Vector<PackedByteArray> parts = { gif_header(p_size.x, p_size.y) };
+	for (int i = 0; i < p_frames; i++) {
+		parts.push_back(control);
+		parts.push_back(gif_image(Rect2i(0, 0, 1, 1), { uint8_t(i % 3) }));
+	}
+	parts.push_back(gif_end());
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join(parts));
+	REQUIRE(animated_image.is_valid());
+	REQUIRE(animated_image->get_frame_count() == p_frames);
+	return animated_image;
+}
+
+TEST_CASE("[SceneTree][AnimatedImage] REQ-16: Sprite frames have the frames and times of the file") {
+	const PackedByteArray files[] = { gif_three_frames(), png_three_frames() };
+	for (const PackedByteArray &data : files) {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(data);
+		REQUIRE(animated_image.is_valid());
+		check_sprite_frames(animated_image->create_sprite_frames(), { 0.1f, 0.2f, 0.3f }, { RED, GREEN, BLUE });
+	}
+}
+
+TEST_CASE("[SceneTree][AnimatedImage] REQ-16: Sprite frames loop unless the file plays once") {
+	const PackedByteArray image = gif_image(Rect2i(0, 0, 1, 1), { 0 });
+	struct Sample {
+		PackedByteArray loop;
+		int plays;
+		bool loops;
+	};
+	const Sample samples[] = {
+		{ PackedByteArray(), 1, false },
+		{ gif_loop(1), 2, true },
+		{ gif_loop(0), 0, true },
+	};
+	for (const Sample &sample : samples) {
+		const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({ gif_header(1, 1), sample.loop, image, image, gif_end() }));
+		REQUIRE(animated_image.is_valid());
+		REQUIRE(animated_image->get_loop_count() == sample.plays);
+		const Ref<SpriteFrames> sprite_frames = animated_image->create_sprite_frames();
+		REQUIRE(sprite_frames.is_valid());
+		CHECK(sprite_frames->get_animation_loop("default") == sample.loops);
+	}
+}
+
+TEST_CASE("[SceneTree][AnimatedImage] REQ-16: Sprite frames lie in sheets of at most 4096 x 4096 px") {
+	SUBCASE("Row by row") {
+		const Ref<SpriteFrames> sprite_frames = make_wide(Vector2i(2048, 1), 3)->create_sprite_frames();
+		check_sprite_frames(sprite_frames, { 0.1f, 0.1f, 0.1f }, { RED, GREEN, BLUE });
+		const Rect2 regions[] = { Rect2(0, 0, 2048, 1), Rect2(2048, 0, 2048, 1), Rect2(0, 1, 2048, 1) };
+		const Ref<AtlasTexture> first = sprite_frames->get_frame_texture("default", 0);
+		REQUIRE(first.is_valid());
+		CHECK(first->get_atlas()->get_size() == Size2(4096, 2));
+		for (int i = 0; i < 3; i++) {
+			const Ref<AtlasTexture> frame = sprite_frames->get_frame_texture("default", i);
+			REQUIRE(frame.is_valid());
+			CHECK(frame->get_region() == regions[i]);
+			CHECK(frame->get_atlas() == first->get_atlas());
+		}
+	}
+
+	SUBCASE("The next sheet") {
+		const Ref<SpriteFrames> sprite_frames = make_wide(Vector2i(4096, 2048), 3)->create_sprite_frames();
+		REQUIRE(sprite_frames.is_valid());
+		REQUIRE(sprite_frames->get_frame_count("default") == 3);
+		const Size2 sheet_sizes[] = { Size2(4096, 4096), Size2(4096, 4096), Size2(4096, 2048) };
+		for (int i = 0; i < 3; i++) {
+			const Ref<AtlasTexture> frame = sprite_frames->get_frame_texture("default", i);
+			REQUIRE(frame.is_valid());
+			CHECK(frame->get_size() == Size2(4096, 2048));
+			CHECK(frame->get_atlas()->get_size() == sheet_sizes[i]);
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][AnimatedImage] REQ-17: No sprite frames of an empty object or of more than 512 MiB") {
+	Ref<AnimatedImage> empty;
+	empty.instantiate();
+	// 9 frames with 64 MiB each.
+	const Ref<AnimatedImage> large = make_wide(Vector2i(4096, 4096), 9);
+	MessageRecorder messages;
+	CHECK(empty->create_sprite_frames().is_null());
+	CHECK(messages.errors.size() == 1);
+	CHECK(large->create_sprite_frames().is_null());
+	REQUIRE(messages.errors.size() == 2);
+	CHECK(messages.errors[1].contains("9 frames of 4096 x 4096 px"));
+}
+
 #ifdef TOOLS_ENABLED
 static void store_file(const String &p_path, const PackedByteArray &p_bytes) {
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
@@ -1673,6 +1780,9 @@ TEST_CASE("[AnimatedImage][Import] REQ-1, REQ-2, REQ-3: The importer that is pic
 	still_importer.instantiate();
 	Ref<ResourceImporterAnimatedImageTexture> importer;
 	importer.instantiate();
+	Ref<ResourceImporterAnimatedSpriteFrames> sprite_frames_importer; // Never picked by itself.
+	sprite_frames_importer.instantiate();
+	formats->add_importer(sprite_frames_importer);
 	formats->add_importer(still_importer);
 	formats->add_importer(importer);
 
@@ -1704,6 +1814,7 @@ TEST_CASE("[AnimatedImage][Import] REQ-1, REQ-2, REQ-3: The importer that is pic
 
 	formats->remove_importer(importer);
 	formats->remove_importer(still_importer);
+	formats->remove_importer(sprite_frames_importer);
 }
 
 TEST_CASE("[AnimatedImage][Import] REQ-1: The options have the defaults of the class and arrive in the texture") {
@@ -1749,6 +1860,27 @@ TEST_CASE("[AnimatedImage][Import] REQ-17: A broken file gives one error and sav
 
 	MessageRecorder messages;
 	CHECK(importer->import(ResourceUID::INVALID_ID, source_path, save_path, get_default_options(importer), nullptr) != OK);
+	CHECK(messages.errors.size() == 1);
+	CHECK_FALSE(FileAccess::exists(save_path + ".res"));
+	DirAccess::remove_absolute(source_path);
+}
+
+TEST_CASE("[SceneTree][AnimatedImage][Import] REQ-16: The importer saves sprite frames") {
+	Ref<ResourceImporterAnimatedSpriteFrames> importer;
+	importer.instantiate();
+	CHECK(get_default_options(importer).is_empty());
+	const String source_path = TestUtils::get_temp_path("animated_image_2072.gif");
+	const String save_path = TestUtils::get_temp_path("animated_image_2072");
+	store_file(source_path, gif_three_frames());
+	REQUIRE(importer->import(ResourceUID::INVALID_ID, source_path, save_path, HashMap<StringName, Variant>(), nullptr) == OK);
+	const Ref<SpriteFrames> sprite_frames = ResourceLoader::load(save_path + ".res", "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	check_sprite_frames(sprite_frames, { 0.1f, 0.2f, 0.3f }, { RED, GREEN, BLUE });
+	CHECK_FALSE(sprite_frames->get_animation_loop("default"));
+	DirAccess::remove_absolute(save_path + ".res");
+
+	store_file(source_path, { 'h', 'e', 'l', 'l', 'o' });
+	MessageRecorder messages;
+	CHECK(importer->import(ResourceUID::INVALID_ID, source_path, save_path, HashMap<StringName, Variant>(), nullptr) != OK);
 	CHECK(messages.errors.size() == 1);
 	CHECK_FALSE(FileAccess::exists(save_path + ".res"));
 	DirAccess::remove_absolute(source_path);

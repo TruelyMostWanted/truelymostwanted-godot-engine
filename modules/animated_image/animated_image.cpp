@@ -35,6 +35,9 @@
 
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "scene/resources/atlas_texture.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/sprite_frames.h"
 
 #include <cstring>
 
@@ -153,6 +156,47 @@ Ref<Image> AnimatedImage::get_frame_image(int p_frame) const {
 	return image;
 }
 
+Ref<SpriteFrames> AnimatedImage::create_sprite_frames() const {
+	const int frame_count = get_frame_count();
+	ERR_FAIL_COND_V_MSG(frame_count == 0, Ref<SpriteFrames>(), "AnimatedImage: an empty object has no sprite frames.");
+	const int64_t byte_count = int64_t(size.x) * size.y * 4 * frame_count;
+	ERR_FAIL_COND_V_MSG(byte_count > MAX_SPRITE_FRAMES_BYTES, Ref<SpriteFrames>(), vformat("AnimatedImage: %d frames of %d x %d px need %s. Sprite frames can have at most %s.", frame_count, size.x, size.y, String::humanize_size(uint64_t(byte_count)), String::humanize_size(uint64_t(MAX_SPRITE_FRAMES_BYTES))));
+
+	const StringName animation = "default";
+	Ref<SpriteFrames> sprite_frames;
+	sprite_frames.instantiate(); // It has this animation already.
+	sprite_frames->set_animation_speed(animation, 1.0); // So the duration of a frame is its time in seconds.
+	sprite_frames->set_animation_loop(animation, loop_count != 1);
+
+	const Vector2i most_cells = Vector2i(AnimatedImageFrame::MAX_SIDE, AnimatedImageFrame::MAX_SIDE) / size;
+	Cursor cursor;
+	int frame = 0;
+	while (frame < frame_count) {
+		// One sheet, filled row by row.
+		const int sheet_frames = MIN(frame_count - frame, most_cells.x * most_cells.y);
+		const int columns = MIN(sheet_frames, most_cells.x);
+		const int rows = Math::division_round_up(sheet_frames, columns);
+		const Ref<Image> sheet = Image::create_empty(columns * size.x, rows * size.y, false, Image::FORMAT_RGBA8);
+		ERR_FAIL_COND_V(sheet.is_null() || sheet->is_empty(), Ref<SpriteFrames>());
+		for (int i = 0; i < sheet_frames; i++) {
+			const Error error = read_next_frame(cursor);
+			ERR_FAIL_COND_V_MSG(error != OK, Ref<SpriteFrames>(), vformat("AnimatedImage: frame %d cannot be read.", frame + i));
+			sheet->blit_rect(cursor.canvas, Rect2i(Point2i(), size), Point2i(i % columns, i / columns) * size);
+		}
+
+		const Ref<ImageTexture> sheet_texture = ImageTexture::create_from_image(sheet);
+		for (int i = 0; i < sheet_frames; i++, frame++) {
+			Ref<AtlasTexture> frame_texture;
+			frame_texture.instantiate();
+			frame_texture->set_atlas(sheet_texture);
+			frame_texture->set_region(Rect2(Point2i(i % columns, i / columns) * size, size));
+			frame_texture->set_filter_clip(true); // Nothing of the frame beside it at the edges.
+			sprite_frames->add_frame(animation, frame_texture, frames[frame].duration);
+		}
+	}
+	return sprite_frames;
+}
+
 Error AnimatedImage::read_next_frame(Cursor &r_cursor) const {
 	PackedByteArray file_data;
 	AnimatedImageFrame previous_frame;
@@ -260,6 +304,7 @@ void AnimatedImage::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_length"), &AnimatedImage::get_length);
 	ClassDB::bind_method(D_METHOD("get_loop_count"), &AnimatedImage::get_loop_count);
 	ClassDB::bind_method(D_METHOD("get_frame_image", "frame"), &AnimatedImage::get_frame_image);
+	ClassDB::bind_method(D_METHOD("create_sprite_frames"), &AnimatedImage::create_sprite_frames);
 
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "data", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_data", "get_data");
 }
