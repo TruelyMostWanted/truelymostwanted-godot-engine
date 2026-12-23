@@ -1,9 +1,10 @@
 # Feature workflow of the Truely engine
 
-How a feature gets into this engine fork: from the issue through branch, build and test to the merge.
-Read it before you start any feature or refactoring issue. Branches and remotes are described in [`README.md`](README.md).
+How a feature gets into this engine fork: from the approved plan through branch, build and test to the merge.
+Read it before you start any feature or task. Branches and remotes are described in [`README.md`](README.md).
 
-> This document should later become a Claude skill. That is why it is written as fixed steps and checklists.
+> The workflow is **Full Agentic**: the person approves the plan of a feature (`APPROVE FEATURE`), the AI does the rest and reports at the end.
+> Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no `APPROVE TASKS`, `REVIEW TASK`, `REVIEW FEATURE` or `PATHS` issues.
 
 ---
 
@@ -14,32 +15,32 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 - Each part of a feature has the right class kind (Resource, Playback, Node, Server, Registry, Editor), bound in `_bind_methods()`. See [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - C# gets the API through the generated glue: `TTSServer` (static) and `TTSServerInstance`.
 - Each feature has a class reference, a wiki page and checks in GDScript and C# (Mono build).
-- Issues are in English, from a template, in Godot proposal style (problem, proposal, implementation plan; `CONVENTIONS.md` 3), with the five acceptance checks.
+- Issues are in English, from the form of their type (`CONVENTIONS.md` 3).
 
 ---
 
-## 2. Steps per issue
+## 2. Steps per feature
 
 ```
-Issue (English, template)
-  └─► Feature branch from truely-godot-engine
-        ├─► Implement + commit as often as you like
-        ├─► Mono build (editor + glue + assemblies)
-        ├─► Test project: folder res://<feature>/ with GDScript and C# test
-        ├─► Push (WIP or done)  ──►  wait for GitHub Actions
-        └─► green? ──► merge into truely-godot-engine  (the feature branch stays!)
+FEATURE with its plan (requirements, concept, mockup, docs)
+  └─► APPROVE FEATURE  (the person, the only approval)
+        └─► Tasks (CODE, ART, UI/UX, FILES), listed in "## Tasks" of the FEATURE
+              ├─► Feature branch from truely-godot-engine
+              ├─► Per task: branch from the feature branch, code + tests, trial compile, PR, squash into the feature branch
+              ├─► Common build of about five features: Mono, glue, all tests, playtest
+              └─► green? ──► merge commit into truely-godot-engine, report  (the feature branch stays!)
 ```
 
-A feature with tasks has one more level:
+The branches of a feature:
 
 ```
 truely-godot-engine
-  └─► 1616-feature-create-table-window          merge commit into truely-godot-engine, after REVIEW FEATURE
-        ├─► 1627-code-table-spec                squash into the feature branch = 1 commit
-        └─► 1630-ui-table-editor                squash into the feature branch = 1 commit
+  └─► 1616-feature-create-table-window          merge commit into truely-godot-engine, after the green common build
+        ├─► 1627-code-table-spec                squash into the feature branch = 1 commit, branch deleted
+        └─► 1630-ui-table-editor                squash into the feature branch = 1 commit, branch deleted
 ```
 
-Graph and reasons: [How the branches work](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Agentic-AI-Workflow#how-the-branches-work).
+Graph and reasons: [GitHub Rules](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Workflow-GitHub-Rules).
 
 ### 2.1 Feature branch
 
@@ -49,8 +50,8 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **One branch per issue,** branched off `truely-godot-engine`. The branch of a task starts from its feature branch: `<issue-number>-code-…`, `-art-…`, `-ui-…`, `-files-…`.
-- **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For refactorings and bugs use `…-refactoring-…` and `…-bug-…`.
+- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **One branch per task,** `<task-number>-<kind>-<short-name>`, branched off the feature branch and deleted after its merge.
+- **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a bug that belongs to no feature use `…-bug-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
 ### 2.2 Committing
@@ -61,7 +62,7 @@ git switch -c 03-feature-path-prefix-server
 
 ### 2.3 Check locally and push
 
-- Before the merge everything must be green locally: Windows/Mono build without errors and warnings, unit tests, checks in GDScript and C# in the test project.
+- A task makes no engine build: trial compile, hooks and lint only. Before the feature is merged everything must be green in the common build: Windows/Mono build without errors and warnings, unit tests, checks in GDScript and C# in the test project.
 - Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
 ### 2.4 CI in batches
@@ -74,31 +75,24 @@ git switch -c 03-feature-path-prefix-server
 - **Before pushing `truely-godot-engine-releases`,** run `python truely/ci_local.py --full` on `truely-godot-engine` (MinGW GCC/Clang builds, minimal template, `precision=double`, each with its unit tests, and the C# assemblies with `--werror`; see [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 1). All builds and tests must be PASS. The quick variant runs as the pre-commit hook `truely-ci-local` on every commit.
 - **Before a batch,** run `--doctool --headless` locally on `truely-godot-engine`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
-  - one fix commit (`... (#N)`) on `<nn>-feature-…`,
-  - check locally,
-  - merge the same branch into `truely-godot-engine` again (Git takes only the new commit),
-  - comment in the issue of the feature.
-- **Fewer fixes:** to make this rare, the orchestrator also checks **before** the merge of a feature, on its branch, what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, unit tests.
+  - a BUGFIX task at the end of its task list describes it, its branch is squashed into `<nn>-feature-…`,
+  - prove it in the common build,
+  - merge the same branch into `truely-godot-engine` again.
+- **Fewer fixes:** to make this rare, the common build also checks **before** the merge of a feature what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, unit tests.
 - **Own bug issue with own branch** only for bugs that belong to no feature (e.g. CI, tools). `truely-godot-engine` is never reset.
 
 ### 2.5 Merging
 
-When everything is green locally:
+A task is **squashed** into its feature branch, one commit per task. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The CI runs only at release on `truely-godot-engine-releases` (2.4).
 
-| What | Merged into | How | Result |
-|---|---|---|---|
-| Task of a feature | its feature branch | squash | one commit per task |
-| Feature with tasks | `truely-godot-engine` | merge commit, after REVIEW FEATURE | the task commits stay |
-| Issue without tasks, for example a bug | `truely-godot-engine` | squash | one commit |
+- **An issue without tasks,** for example a bug that belongs to no feature, is squashed directly into `truely-godot-engine`.
+- **`Closes #N`** works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
 
-`Closes #N` works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
- The CI runs only at release on `truely-godot-engine-releases` (2.4).
-
-**Direction:** feature branches contain only their own changes, like a PR. A feature with tasks merges `truely-godot-engine` in once, before the full build and the playtest, a long one more often.
+**Direction:** feature branches contain only their own changes, like a PR. A feature branch merges `truely-godot-engine` in once, before the common build, a long one more often.
 
 ```powershell
 gh pr create --base truely-godot-engine --head 03-feature-path-prefix-server --fill
-gh pr merge --merge               # feature with tasks; --squash without tasks. WITHOUT --delete-branch
+gh pr merge --merge               # feature; an issue without tasks: --squash. WITHOUT --delete-branch
 ```
 
 The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) (layout from `CONVENTIONS.md` 3.3).
@@ -116,8 +110,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 - **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.
 - `release.ps1` and the release workflow stop if the tag of the version already exists.
 
-> **Continuing on a merged feature branch:** after a squash merge, `truely-godot-engine` does not know the single commits.
-> First run `git merge truely-godot-engine` in the feature branch, then continue. Otherwise old changes come twice or conflict.
+> **Continuing on a merged feature branch:** first run `git merge truely-godot-engine` in the feature branch, then continue.
 
 ---
 
@@ -189,10 +182,10 @@ If an issue changes an existing feature, example and test go into the existing g
 
 ### 4.4 Test code first, merge to `main` only with a finished engine build
 
-- **Write first:** for each feature, write the test code **first** in the test project, on a feature branch with the same name as in the engine, even if the engine is not built yet. The checks call the API as the issue defines it (GDScript and C#). This way engine work and test code run in parallel.
+- **Write first:** for each feature, write the test code **first** in the test project, on a feature branch with the same name as in the engine, even if the engine is not built yet. The checks call the API as the class pages in the wiki define it (GDScript and C#). This way engine work and test code run in parallel.
 - **Push:** push the test project branch as soon as the test code is done. It contains only the guide folder `res://<guide>/`.
 - **Merge to `main`:** the test code goes to `main` of the test project only when the feature is merged into `truely-godot-engine` and the engine is built (glue and NuGet packages). Otherwise the C# project on `main` does not build.
-- **Then** run the checks on `main`. Post the result as a comment in the issue.
+- **Then** run the checks on `main`. The result goes into the report of the feature.
 
 ### 4.5 Tests
 
@@ -212,7 +205,7 @@ If an issue changes an existing feature, example and test go into the existing g
 ```
 
 - `run-checks.ps1` builds and imports only the projects of the feature (its unit-test project and the guides), runs tests and examples (`-Only test|example`, time limit per scene) and prints a table.
-- Post the results (passed, failed, findings) as a comment in the engine issue.
+- The results (passed, failed, findings) go into the report of the feature.
 
 ---
 
@@ -243,17 +236,18 @@ Code examples always show **GDScript, C# and GDExtension (C++, godot-cpp)** one 
 
 ### 5.2 Guide: one page per feature
 
-Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/contributing/development/core_and_modules/custom_resource_format_loaders.html). Page name like the feature branch, for example `03-feature-path-prefix-server`.
+Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/contributing/development/core_and_modules/custom_resource_format_loaders.html). Page name = the topic, not the branch, for example `Path-Prefixes`.
 
 | Section | Content |
 |---|---|
 | Title + Introduction | what the feature does and which problem it solves |
 | References | links to the class reference pages, to the issue and to the feature folder in truelymostwanted-godot-engine-testing |
-| What is not covered | what the feature deliberately cannot do (from "Out of scope") |
+| What is not covered | what the feature deliberately cannot do (out of scope in the FEATURE) |
 | Steps | one heading per step of use (e.g. "Registering a prefix", "Loading a resource"), each with GDScript, C# and C++ (GDExtension) |
-| Limitations | what does not work, platform differences (from the "Implementation plan") |
+| Limitations | what does not work, platform differences (from the CONCEPT) |
 
-- **Wiki pages are always required,** for every implemented issue, also for refactorings without a new API (guide page and class reference of each affected class). Decisions from concept issues go on the page `Design-Decisions`.
+- **Class pages and guide are written before the code.** They are part of the plan and the contract: the code follows them. FINALIZE checks them against the code.
+- **Wiki pages are always required,** also for a refactoring without a new API (guide page and class reference of each affected class).
 - **Table of contents:** every page has a numbered table of contents (1, 1.1, 1.2, …) with anchors to the headings, below the title block. It is generated, not written by hand: run `python truely/wiki-toc.py <wiki-folder>` before every wiki push (it replaces an existing table between `<!-- toc -->` and `<!-- /toc -->`).
 - The page `Home` lists all features with status. `_Sidebar` links guides and class references.
 - The wiki is its own Git repository: `https://github.com/TruelyMostWanted/truelymostwanted-godot-engine.wiki.git`.
@@ -262,7 +256,7 @@ Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/cont
 
 ## 6. Acceptance (definition of done)
 
-Every feature and refactoring issue ends with these five checks:
+Every feature ends with these five checks:
 
 - [ ] C++ data structures and API created
 - [ ] C#/GDScript bindings created and registered
@@ -270,18 +264,4 @@ Every feature and refactoring issue ends with these five checks:
 - [ ] Test build on the current platform done (no errors or warnings)
 - [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
 
-After that: green locally → merge (2.5) → CI on `truely-godot-engine` (in a batch) → feature branch stays.
-
----
-
-## 7. Later: Claude skill
-
-Planned skill, for example `truely-engine-feature`, with these steps:
-
-1. Read the issue, create the feature branch.
-2. Implement following section 1, commit as often as you like.
-3. Mono build following section 3.
-4. Create the feature folder in the test project following section 4, write and run the GDScript and C# checks.
-5. Write the wiki page following section 5.
-6. Tick the acceptance checks from section 6.
-7. Push, merge (2.5), keep the branch.
+After that: green common build → merge commit → report → feature branch stays. CI runs at the release (2.4).

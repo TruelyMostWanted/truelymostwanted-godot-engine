@@ -25,7 +25,7 @@
 	</tutorials>
 	<members>
 		<member name="error" type="int" setter="" getter="get_error" enum="Error" default="3">
-			[constant OK] if the save succeeded. Otherwise the code of the saver, for example [constant ERR_CANT_CREATE] or [constant ERR_FILE_CANT_WRITE] for a path that cannot be written, [constant ERR_FILE_UNRECOGNIZED] if no saver handles the resource or the extension, or [constant ERR_INVALID_PARAMETER] for a [code]null[/code] resource or an empty path.
+			[constant OK] if the save succeeded. Otherwise the code of the saver, for example [constant ERR_CANT_CREATE] or [constant ERR_FILE_CANT_WRITE] for a path that cannot be written, [constant ERR_FILE_UNRECOGNIZED] if no saver handles the resource or the extension, or [constant ERR_INVALID_PARAMETER] for a [code]null[/code] resource or an empty path. If [member ProjectSettings.application/run/specific_errors] is on, the exact cause: [constant ERR_FILE_DISK_FULL], [constant ERR_FILE_IS_DIRECTORY], [constant ERR_FILE_NO_PERMISSION] or [constant ERR_FILE_ALREADY_IN_USE].
 		</member>
 		<member name="error_message" type="String" setter="" getter="get_error_message" default="&quot;&quot;">
 			Empty if the save succeeded. Otherwise the errors printed while saving, one per line and oldest first (at most 16 lines). If nothing was printed, it is the name of [member error] followed by the path.

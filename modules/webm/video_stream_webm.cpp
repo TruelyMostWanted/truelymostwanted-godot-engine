@@ -454,7 +454,11 @@ void VideoStreamPlaybackWebm::update(double p_delta) {
 	}
 
 	if (video_frames_pos == 0 && reached_eos) {
+		// The film ended: reset the decoder, but keep the last picture. stop() empties a texture that nobody sees.
+		const Ref<ImageTexture> last_picture = texture;
+		texture.instantiate();
 		stop();
+		texture = last_picture;
 	}
 }
 

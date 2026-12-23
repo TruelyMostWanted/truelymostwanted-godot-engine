@@ -56,6 +56,7 @@
 #include "scene/gui/achievement_progress_bar.h"
 #include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_bus_mute_button.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
@@ -101,6 +102,7 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/picker_number_field.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/reference_rect.h"
@@ -124,6 +126,8 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/time_span_dialog.h"
+#include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
@@ -149,6 +153,7 @@
 #include "scene/main/node_records.h"
 #include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
@@ -459,6 +464,7 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimeServer *time_server = nullptr;
+static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 static ApplicationServer *application_server = nullptr;
@@ -681,6 +687,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioWaveform);
 	GDREGISTER_CLASS(AudioBusHSlider);
 	GDREGISTER_CLASS(AudioBusVSlider);
+	GDREGISTER_CLASS(AudioBusMuteButton);
 	GDREGISTER_CLASS(ItemList);
 
 	GDREGISTER_CLASS(LineEdit);
@@ -726,6 +733,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(InputActionOptionButton);
 	GDREGISTER_CLASS(TTSVoiceOptionButton);
 	GDREGISTER_CLASS(SpinBox);
+	GDREGISTER_INTERNAL_CLASS(PickerNumberField); // Fork: number with arrows and unit, a part of TimeSpanPicker (#2100).
+	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
+	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
+	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
@@ -1553,6 +1564,11 @@ void register_scene_types() {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/avoidance"), i + 1), "");
 	}
 
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/node_tags"), i + 1), "");
+	}
+	Node::update_node_tag_names();
+
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
 		ColorPickerShape::init_shaders();
@@ -1579,6 +1595,7 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	NodeRecords::unregister_hooks();
+	Node::clear_node_tag_names();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
@@ -1607,6 +1624,10 @@ void unregister_scene_types() {
 	if (time_server) {
 		memdelete(time_server);
 		time_server = nullptr;
+	}
+	if (scene_notification_server) {
+		memdelete(scene_notification_server);
+		scene_notification_server = nullptr;
 	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
@@ -1745,6 +1766,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(TimeServer);
 	time_server = memnew(TimeServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(SceneNotificationServer); // Fork: numbers for own notifications (#1116).
+	scene_notification_server = memnew(SceneNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SceneNotificationServer", SceneNotificationServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);

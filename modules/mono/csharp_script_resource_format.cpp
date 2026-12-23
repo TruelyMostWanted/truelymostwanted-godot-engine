@@ -135,9 +135,7 @@ Error ResourceFormatSaverCSharpScript::save(const Ref<Resource> &p_resource, con
 
 		file->store_string(source);
 
-		if (file->get_error() != OK && file->get_error() != ERR_FILE_EOF) {
-			return ERR_CANT_CREATE;
-		}
+		RETURN_IF_ERROR(file->get_write_error(ERR_CANT_CREATE));
 	}
 
 #ifdef TOOLS_ENABLED

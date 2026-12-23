@@ -41,6 +41,7 @@ private:
 	friend class DisplayServer;
 
 	Vector2i max_window_size; // Zero: no limit.
+	Rect2i screen_usable_rect; // Empty: no screen, as in the headless display server.
 	DisplayServerEnums::WindowMode window_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 	Point2i mouse_position = Point2i(-1, -1); // Outside of Window.
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CursorShape::CURSOR_ARROW;
@@ -86,6 +87,11 @@ public:
 
 	// Simulates a display server that limits the size of its windows, like an OS clamping a window to the desktop.
 	void set_max_window_size(const Size2i &p_size) { max_window_size = p_size; }
+
+	virtual Rect2i screen_get_usable_rect(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { return screen_usable_rect; }
+
+	// Without a screen, every popup is cut to its minimum size.
+	void set_screen_usable_rect(const Rect2i &p_rect) { screen_usable_rect = p_rect; }
 
 	virtual DisplayServerEnums::WindowID create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i &p_rect = Rect2i(), bool p_exclusive = false, DisplayServerEnums::WindowID p_transient_parent = DisplayServerEnums::INVALID_WINDOW_ID) override;
 

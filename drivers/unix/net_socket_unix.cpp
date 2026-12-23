@@ -374,10 +374,12 @@ Error NetSocketUnix::_inet_bind(IPAddress p_addr, uint16_t p_port) {
 	size_t addr_size = _set_addr_storage(&addr, p_addr, p_port, _ip_type);
 
 	if (::bind(_sock, (struct sockaddr *)&addr, addr_size) != 0) {
+		// Read first: the calls below can change the error of the system.
+		const bool port_in_use = errno == EADDRINUSE;
 		NetError err = _get_socket_error();
 		print_verbose("Failed to bind socket. Error: " + itos(err) + ".");
 		close();
-		return ERR_UNAVAILABLE;
+		return port_in_use ? pick_specific_error(ERR_PORT_IN_USE, ERR_UNAVAILABLE) : ERR_UNAVAILABLE;
 	}
 
 	return OK;

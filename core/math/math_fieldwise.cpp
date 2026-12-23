@@ -129,6 +129,38 @@ Variant fieldwise_assign(const Variant &p_target, const Variant &p_source, const
 			return target;
 		}
 
+		case Variant::TIME_SPAN: {
+			// Too large a number carries over into the next part, so the field holds the typed number: "minutes=90".
+			TimeSpan target = p_target;
+			const String part = p_field.get_slicec('=', 0);
+			const String number_text = p_field.get_slicec('=', 1);
+			if (!number_text.is_valid_float()) {
+				return target;
+			}
+			const double number = number_text.to_float();
+
+			// First without the old part, then one step to the result, so only the result is limited.
+			if (part == "days") {
+				target = target - TimeSpan::from_days(target.get_days());
+				number < 0 ? target.subtract_days(-number) : target.add_days(number);
+			} else if (part == "hours") {
+				target = target - TimeSpan::from_hours(target.get_hours());
+				number < 0 ? target.subtract_hours(-number) : target.add_hours(number);
+			} else if (part == "minutes") {
+				target = target - TimeSpan::from_minutes(target.get_minutes());
+				number < 0 ? target.subtract_minutes(-number) : target.add_minutes(number);
+			} else if (part == "seconds") {
+				target = target - TimeSpan::from_seconds(target.get_seconds());
+				number < 0 ? target.subtract_seconds(-number) : target.add_seconds(number);
+			} else if (part == "milliseconds") {
+				const TimeSpan old_part = TimeSpan::from_microseconds(target.get_milliseconds() * 1000 + target.get_microseconds());
+				target = target - old_part;
+				number < 0 ? target.subtract_milliseconds(-number) : target.add_milliseconds(number);
+			}
+
+			return target;
+		}
+
 		case Variant::PLANE: {
 			SETUP_TYPE(Plane)
 

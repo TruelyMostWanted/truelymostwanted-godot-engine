@@ -54,6 +54,7 @@
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
 #include "core/object/command_server.h"
+#include "core/object/event_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -564,6 +565,8 @@ void Main::print_help(const char *p_binary) {
 #ifdef DEBUG_ENABLED
 	print_help_option("--remote-fs <address>", "Remote filesystem (<host/IP>[:<port>] address).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--remote-fs-password <password>", "Password for remote filesystem.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("--user-dir <path>", "Use this folder for user:// instead of the one of the project settings.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("", "<path> is absolute or relative to the project folder. It is created if missing.\n");
 #endif // DEBUG_ENABLED
 
 	print_help_option("--audio-driver <driver>", "Audio driver [");
@@ -901,6 +904,9 @@ void Main::test_cleanup() {
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
 	}
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
+	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
 	}
@@ -1142,6 +1148,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #ifdef DEBUG_ENABLED
 	String remotefs;
 	String remotefs_pass;
+	String user_dir;
 #endif
 
 	bool delta_smoothing_override = false;
@@ -1549,6 +1556,19 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing log file path argument, aborting.\n");
 				goto error;
 			}
+		} else if (arg == "--user-dir") { // folder for user://
+#ifdef DEBUG_ENABLED
+			OS::find_user_dir(I, user_dir);
+			if (!user_dir.is_empty()) { // Then the next argument is a folder.
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Error: Missing folder after --user-dir.\n");
+				goto error;
+			}
+#else
+			OS::get_singleton()->print("Error: --user-dir is not available in a release export.\n");
+			goto error;
+#endif // DEBUG_ENABLED
 		} else if (arg == "--profiling") { // enable profiling
 #ifdef DEBUG_ENABLED
 			use_debug_profiler = true;
@@ -2162,6 +2182,20 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	}
 #endif // DEBUG_ENABLED
 
+#ifdef DEBUG_ENABLED
+	if (!user_dir.is_empty()) {
+#if defined(WEB_ENABLED) || defined(ANDROID_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
+		if (user_dir.is_relative_path()) {
+			// The storage of the app.
+			user_dir = OS::get_singleton()->get_user_data_dir(String()).path_join(user_dir);
+		}
+#endif
+		// The settings may load an override from `user://`: it must not come from the normal folder.
+		// The folder is checked, and replaced by its full path, once the project is known.
+		OS::get_singleton()->set_user_dir_override(user_dir);
+	}
+#endif // DEBUG_ENABLED
+
 	OS::get_singleton()->_in_editor = editor;
 	// Settings can name a `.tres` resource (catalog manifests): the text loader must exist while project.godot is parsed.
 	register_text_resource_loader();
@@ -2195,6 +2229,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		goto error;
 #endif
 	}
+
+	set_specific_errors_enabled(GLOBAL_GET("application/run/specific_errors"));
 
 	if (clear_shader_cache && !project_path.is_empty()) {
 		const String cache_path = project_path.path_join(".godot").path_join("shader_cache");
@@ -2285,6 +2321,35 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		goto error;
 	}
 #endif
+
+#ifdef DEBUG_ENABLED
+	// Must be done before anything is written to `user://`.
+	if (!user_dir.is_empty()) {
+		if (project_manager) {
+			OS::get_singleton()->print("Error: --user-dir needs a project. Add --path <folder>.\n");
+			goto error;
+		}
+
+		String base_dir = globals->get_resource_path();
+		if (base_dir.is_empty()) { // A pack.
+			base_dir = OS::get_singleton()->get_executable_path().get_base_dir();
+		}
+		String full_path;
+		String user_dir_error;
+		if (OS::check_user_dir(user_dir, base_dir, full_path, user_dir_error) != OK) {
+			OS::get_singleton()->print("Error: %s\n", user_dir_error.utf8().get_data());
+			goto error;
+		}
+		OS::get_singleton()->set_user_dir_override(full_path);
+#ifdef TOOLS_ENABLED
+		// Both the restarted editor and the games started from it use the same folder.
+		for (const CLIScope scope : { CLI_SCOPE_TOOL, CLI_SCOPE_PROJECT }) {
+			forwardable_cli_arguments[scope].push_back("--user-dir");
+			forwardable_cli_arguments[scope].push_back(full_path);
+		}
+#endif
+	}
+#endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
 	if (editor) {
@@ -2452,6 +2517,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (quiet_stdout) {
 		CoreGlobals::print_line_enabled = false;
 	}
+
+#ifdef DEBUG_ENABLED
+	if (!user_dir.is_empty()) {
+		// The debugger runs already, so the editor shows the line too.
+		print_line("user:// folder: " + OS::get_singleton()->get_user_data_dir());
+	}
+#endif
 
 	Logger::set_flush_stdout_on_print(GLOBAL_GET("application/run/flush_stdout_on_print"));
 
@@ -5371,6 +5443,12 @@ bool Main::iteration() {
 	if (UserValuesServer::get_singleton()) {
 		UserValuesServer::get_singleton()->process();
 	}
+#ifdef DEBUG_ENABLED
+	// Truely (#2195): sends the recorded events of this frame, before the debugger sends its packets.
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->flush_records();
+	}
+#endif
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5540,6 +5618,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
