@@ -31,11 +31,13 @@
 #include "collision_chunk_2d.h"
 
 #include "core/config/engine.h"
+#include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/variant/typed_array.h"
 #include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
+#include "scene/2d/polygon_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/2d/concave_polygon_shape_2d.h"
@@ -44,11 +46,19 @@
 #include "scene/resources/2d/segment_shape_2d.h"
 #include "scene/resources/2d/separation_ray_shape_2d.h"
 #include "scene/resources/2d/world_boundary_shape_2d.h"
+#include "scene/resources/physics_material.h"
 #include "scene/resources/world_2d.h"
 #include "servers/physics_2d/physics_server_2d.h"
 
 // All chunks of a scene tree. `SceneTree` keeps them in the order of the tree.
 static const char *COLLISION_CHUNKS_GROUP = "_collision_chunks_2d";
+
+// `Geometry2D::merge_many_polygons()` rounds to 0.01. The outlines are bigger during the merge, so the result is at most
+// 0.03 px off.
+static const real_t MERGE_SCALE = 4.0;
+static const real_t MERGE_GRID = 0.01;
+static const real_t MERGE_GROW = 0.02;
+static const real_t MERGE_SIMPLIFY = 0.03;
 
 static real_t _get_area(const Vector<Vector2> &p_polygon) {
 	real_t area = 0;
@@ -96,6 +106,162 @@ static bool _is_convex(const Vector<Vector2> &p_polygon) {
 	return side != 0 && !_is_crossing_itself(p_polygon);
 }
 
+// Adds an outline without double points, wound in the same way as all others.
+static void _add_outline(const Vector<Vector2> &p_polygon, const Transform2D &p_transform, Vector<Vector<Vector2>> &r_outlines) {
+	Vector<Vector2> outline;
+	for (const Vector2 &point : p_polygon) {
+		const Vector2 moved = p_transform.xform(point);
+		if (outline.is_empty() || !outline[outline.size() - 1].is_equal_approx(moved)) {
+			outline.push_back(moved);
+		}
+	}
+	while (outline.size() > 1 && outline[0].is_equal_approx(outline[outline.size() - 1])) {
+		outline.resize(outline.size() - 1);
+	}
+	if (outline.size() < 3) {
+		return;
+	}
+	if (Geometry2D::is_polygon_clockwise(outline)) {
+		outline.reverse();
+	}
+	r_outlines.push_back(outline);
+}
+
+// The visible painted polygons directly below a body.
+static void _get_painted_polygons(const Node *p_body, Vector<const Polygon2D *> &r_painted) {
+	for (int i = 0; i < p_body->get_child_count(); i++) {
+		const Polygon2D *painted = Object::cast_to<Polygon2D>(p_body->get_child(i));
+		if (painted && painted->is_visible() && !painted->get_invert()) {
+			r_painted.push_back(painted);
+		}
+	}
+}
+
+// The outlines of a painted polygon, in its own space. Fewer than three points are no outline.
+static Vector<Vector<Vector2>> _get_painted_outlines(const Polygon2D *p_painted) {
+	Vector<Vector2> points = p_painted->get_polygon();
+	for (Vector2 &point : points) {
+		point += p_painted->get_offset();
+	}
+
+	Vector<Vector<Vector2>> outlines;
+	const Array parts = p_painted->get_polygons();
+	if (parts.is_empty()) {
+		points.resize(MAX(0, points.size() - p_painted->get_internal_vertex_count()));
+		if (points.size() >= 3) {
+			outlines.push_back(points);
+		}
+		return outlines;
+	}
+	for (const Variant &part : parts) {
+		Vector<Vector2> outline;
+		for (const int index : PackedInt32Array(part)) {
+			if (index >= 0 && index < points.size()) {
+				outline.push_back(points[index]);
+			}
+		}
+		if (outline.size() >= 3) {
+			outlines.push_back(outline);
+		}
+	}
+	return outlines;
+}
+
+static bool _is_on_grid(const Vector<Vector2> &p_outline) {
+	for (const Vector2 &point : p_outline) {
+		const Vector2 cell = point / MERGE_GRID;
+		const Vector2 distance = (cell - cell.round()).abs();
+		if (distance.x > real_t(0.1) || distance.y > real_t(0.1)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Moves every edge out a little, so that walls side by side still touch after the points are rounded.
+static Vector<Vector2> _grow_outline(const Vector<Vector2> &p_outline) {
+	const int size = p_outline.size();
+	Vector<Vector2> grown;
+	grown.resize(size);
+	Vector2 *grown_ptr = grown.ptrw();
+	for (int i = 0; i < size; i++) {
+		const Vector2 &point = p_outline[i];
+		const Vector2 before = (point - p_outline[(i + size - 1) % size]).normalized();
+		const Vector2 after = (p_outline[(i + 1) % size] - point).normalized();
+		// The inside is left of each edge, in the sense of `Geometry2D::is_polygon_clockwise()`.
+		const Vector2 normal_before = Vector2(before.y, -before.x);
+		const Vector2 normal_after = Vector2(after.y, -after.x);
+		const real_t factor = MAX(real_t(1.0) + normal_before.dot(normal_after), real_t(CMP_EPSILON));
+		grown_ptr[i] = point + ((normal_before + normal_after) / factor).limit_length(3.0) * MERGE_GROW;
+	}
+	return grown;
+}
+
+// Takes out the points that rounding leaves on a straight edge. Every one of them would cost a shape.
+static Vector<Vector2> _simplify_outline(const Vector<Vector2> &p_outline) {
+	const int size = p_outline.size();
+	if (size < 4) {
+		return p_outline;
+	}
+	// The point that is farthest away from another one is a real corner.
+	int start = 0;
+	for (int i = 1; i < size; i++) {
+		if (p_outline[i].distance_squared_to(p_outline[0]) > p_outline[start].distance_squared_to(p_outline[0])) {
+			start = i;
+		}
+	}
+
+	Vector<Vector2> simplified;
+	simplified.push_back(p_outline[start]);
+	int kept = 0; // Counted from `start`, as `next`.
+	for (int next = 2; next <= size; next++) {
+		const Vector2 &from = p_outline[(start + kept) % size];
+		const Vector2 &to = p_outline[(start + next) % size];
+		for (int i = kept + 1; i < next; i++) {
+			const Vector2 &point = p_outline[(start + i) % size];
+			if (Geometry2D::get_distance_to_segment(point, from, to) > MERGE_SIMPLIFY) {
+				kept = next - 1;
+				simplified.push_back(p_outline[(start + kept) % size]);
+				break;
+			}
+		}
+	}
+	return simplified;
+}
+
+static Rect2 _get_rect(const Vector<Vector2> &p_polygon) {
+	Rect2 rect(p_polygon[0], Vector2());
+	for (const Vector2 &point : p_polygon) {
+		rect.expand_to(point);
+	}
+	return rect;
+}
+
+// A hole may touch its outline, so most of its points decide.
+static bool _is_hole_of(const Vector<Vector2> &p_hole, const Vector<Vector2> &p_outline) {
+	int inside = 0;
+	for (const Vector2 &point : p_hole) {
+		if (Geometry2D::is_point_in_polygon(point, p_outline)) {
+			inside++;
+		}
+	}
+	return inside * 2 > p_hole.size();
+}
+
+// Points on a straight edge are no corners.
+static Vector<Vector2> _get_corners(const Vector<Vector2> &p_polygon) {
+	const int size = p_polygon.size();
+	Vector<Vector2> corners;
+	for (int i = 0; i < size; i++) {
+		const Vector2 before = (p_polygon[i] - p_polygon[(i + size - 1) % size]).normalized();
+		const Vector2 after = (p_polygon[(i + 1) % size] - p_polygon[i]).normalized();
+		if (Math::abs(before.cross(after)) > real_t(CMP_EPSILON)) {
+			corners.push_back(p_polygon[i]);
+		}
+	}
+	return corners;
+}
+
 // The engine itself connects signals with `callable_mp()`, for example for a joint or the Scene dock.
 static bool _is_engine_callable(const Callable &p_callable) {
 	const Callable *callable = &p_callable;
@@ -127,7 +293,20 @@ static void _find_exceptions(const Node *p_node, HashSet<RID> &r_exceptions) {
 	}
 }
 
-Vector2 CollisionChunk2D::_get_body_center(const StaticBody2D *p_body) {
+uint32_t CollisionChunk2D::ChunkBodyKey::hash(const ChunkBodyKey &p_key) {
+	uint32_t h = hash_murmur3_one_32(p_key.collision_layer);
+	h = hash_murmur3_one_32(p_key.collision_mask, h);
+	h = hash_murmur3_one_real(p_key.collision_priority, h);
+	h = hash_murmur3_one_real(p_key.friction, h);
+	h = hash_murmur3_one_real(p_key.bounce, h);
+	return hash_fmix32(h);
+}
+
+bool CollisionChunk2D::ChunkBodyKey::operator==(const ChunkBodyKey &p_key) const {
+	return collision_layer == p_key.collision_layer && collision_mask == p_key.collision_mask && collision_priority == p_key.collision_priority && friction == p_key.friction && bounce == p_key.bounce;
+}
+
+Vector2 CollisionChunk2D::_get_body_center(StaticBody2D *p_body, bool p_with_painted) {
 	Rect2 rect;
 	bool is_first = true;
 	const auto expand = [&](const Vector2 &p_point) {
@@ -140,7 +319,7 @@ Vector2 CollisionChunk2D::_get_body_center(const StaticBody2D *p_body) {
 	};
 
 	List<uint32_t> owners;
-	const_cast<StaticBody2D *>(p_body)->get_shape_owners(&owners);
+	p_body->get_shape_owners(&owners);
 	for (const uint32_t owner : owners) {
 		const Transform2D transform = p_body->shape_owner_get_transform(owner);
 
@@ -162,6 +341,18 @@ Vector2 CollisionChunk2D::_get_body_center(const StaticBody2D *p_body) {
 		}
 	}
 
+	if (p_with_painted) {
+		Vector<const Polygon2D *> painted;
+		_get_painted_polygons(p_body, painted);
+		for (const Polygon2D *polygon : painted) {
+			for (const Vector<Vector2> &outline : _get_painted_outlines(polygon)) {
+				for (const Vector2 &point : outline) {
+					expand(polygon->get_transform().xform(point));
+				}
+			}
+		}
+	}
+
 	return p_body->get_global_transform().xform(rect.get_center());
 }
 
@@ -169,7 +360,8 @@ bool CollisionChunk2D::_is_area_empty() const {
 	return size.x <= 0 || size.y <= 0 || Math::is_zero_approx(get_global_transform().determinant());
 }
 
-bool CollisionChunk2D::_has_body(const StaticBody2D *p_body, const Vector2 &p_center) const {
+// `p_centers`: the center without and with painted polygons.
+bool CollisionChunk2D::_has_body(const StaticBody2D *p_body, const Vector2 *p_centers) const {
 	if (!enabled || !is_inside_tree() || _is_area_empty()) {
 		return false;
 	}
@@ -181,16 +373,16 @@ bool CollisionChunk2D::_has_body(const StaticBody2D *p_body, const Vector2 &p_ce
 	if (p_body->get_world_2d() != get_world_2d() || p_body->get_canvas_layer_instance_id() != get_canvas_layer_instance_id()) {
 		return false;
 	}
-	return Rect2(size * -0.5, size).has_point(get_global_transform().affine_inverse().xform(p_center));
+	return Rect2(size * -0.5, size).has_point(get_global_transform().affine_inverse().xform(p_centers[bake_polygons ? 1 : 0]));
 }
 
-bool CollisionChunk2D::_is_taken_before(const StaticBody2D *p_body, const Vector2 &p_center, const Vector<Node *> &p_chunks) const {
+bool CollisionChunk2D::_is_taken_before(const StaticBody2D *p_body, const Vector2 *p_centers, const Vector<Node *> &p_chunks) const {
 	for (const Node *node : p_chunks) {
 		if (node == this) {
 			return false;
 		}
 		const CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
-		if (chunk && chunk->_has_body(p_body, p_center)) {
+		if (chunk && chunk->_has_body(p_body, p_centers)) {
 			return true;
 		}
 	}
@@ -207,7 +399,12 @@ Node *CollisionChunk2D::_get_scene_root() const {
 	return get_tree()->get_root();
 }
 
-CollisionChunk2D::SkipDetail CollisionChunk2D::_find_tag(const Node *p_node) {
+Transform2D CollisionChunk2D::_get_parent_transform() const {
+	const CanvasItem *parent = Object::cast_to<CanvasItem>(get_parent());
+	return parent ? parent->get_global_transform() : Transform2D();
+}
+
+CollisionChunk2D::SkipDetail CollisionChunk2D::_find_tag(const Node *p_node, bool p_with_groups) {
 	if (!p_node->get_script().is_null()) {
 		return SKIP_DETAIL_SCRIPT;
 	}
@@ -229,6 +426,16 @@ CollisionChunk2D::SkipDetail CollisionChunk2D::_find_tag(const Node *p_node) {
 	for (const Connection &connection : connections) {
 		if (!_is_engine_callable(connection.callable)) {
 			return SKIP_DETAIL_SIGNAL;
+		}
+	}
+
+	if (p_with_groups) {
+		List<Node::GroupInfo> groups;
+		p_node->get_groups(&groups);
+		for (const Node::GroupInfo &group : groups) {
+			if (!String(group.name).begins_with("_")) {
+				return SKIP_DETAIL_SHAPE_IN_GROUP;
+			}
 		}
 	}
 
@@ -290,8 +497,8 @@ CollisionChunk2D::SkipDetail CollisionChunk2D::_check_shapes(StaticBody2D *p_bod
 }
 
 // The first reason in the order of `SkipReason` counts.
-CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions) {
-	SkipDetail detail = _find_tag(p_body);
+CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions) const {
+	SkipDetail detail = _find_tag(p_body, false);
 	if (detail != SKIP_DETAIL_NONE) {
 		return { SKIP_REASON_TAGGED, detail };
 	}
@@ -310,16 +517,20 @@ CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const
 		if (!node || node == p_body) {
 			continue;
 		}
-		detail = _find_tag(node);
+		detail = _find_tag(node, true);
 		if (detail != SKIP_DETAIL_NONE) {
 			return { SKIP_REASON_TAGGED, detail };
 		}
-		List<Node::GroupInfo> groups;
-		node->get_groups(&groups);
-		for (const Node::GroupInfo &group : groups) {
-			if (!String(group.name).begins_with("_")) {
-				return { SKIP_REASON_TAGGED, SKIP_DETAIL_SHAPE_IN_GROUP };
-			}
+	}
+
+	Vector<const Polygon2D *> painted;
+	if (bake_polygons) {
+		_get_painted_polygons(p_body, painted);
+	}
+	for (const Polygon2D *polygon : painted) {
+		detail = _find_tag(polygon, true);
+		if (detail != SKIP_DETAIL_NONE) {
+			return { SKIP_REASON_TAGGED, detail };
 		}
 	}
 
@@ -333,6 +544,15 @@ CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const
 		}
 		is_one_way = is_one_way || p_body->is_shape_owner_one_way_collision_enabled(owner);
 		is_disabled = is_disabled || p_body->is_shape_owner_disabled(owner);
+	}
+	for (const Polygon2D *polygon : painted) {
+		const bool is_flat = Math::is_zero_approx(polygon->get_global_transform().determinant());
+		for (const Vector<Vector2> &outline : _get_painted_outlines(polygon)) {
+			if (is_flat || Math::is_zero_approx(_get_area(outline)) || _is_crossing_itself(outline)) {
+				return { SKIP_REASON_SHAPE, SKIP_DETAIL_BROKEN };
+			}
+			shape_count++;
+		}
 	}
 	if (shape_count == 0) {
 		return { SKIP_REASON_SHAPE, SKIP_DETAIL_NO_SHAPE };
@@ -349,10 +569,10 @@ CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const
 	return Skip();
 }
 
-void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions) {
+void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, WallKinds &r_kinds) {
 	for (int i = 0; i < p_parent->get_child_count(); i++) {
 		Node *child = p_parent->get_child(i);
-		_find_bodies(child, p_chunks, p_exceptions);
+		_find_bodies(child, p_chunks, p_exceptions, r_kinds);
 
 		StaticBody2D *body = Object::cast_to<StaticBody2D>(child);
 		if (!body || Object::cast_to<AnimatableBody2D>(body)) {
@@ -361,11 +581,11 @@ void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chun
 		if (body->get_internal_mode() != INTERNAL_MODE_DISABLED && Object::cast_to<CollisionChunk2D>(p_parent)) {
 			continue; // The collider of a group.
 		}
-		const Vector2 center = _get_body_center(body);
-		if (!_has_body(body, center)) {
+		const Vector2 centers[2] = { _get_body_center(body, false), _get_body_center(body, true) };
+		if (!_has_body(body, centers)) {
 			continue;
 		}
-		if (_is_taken_before(body, center, p_chunks)) {
+		if (_is_taken_before(body, centers, p_chunks)) {
 			skipped.insert(body->get_instance_id(), { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
 			continue;
 		}
@@ -374,8 +594,310 @@ void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chun
 			skipped.insert(body->get_instance_id(), skip);
 			continue;
 		}
-		merged.insert(body->get_instance_id());
+		if (Math::is_zero_approx(parent_transform.determinant())) {
+			skipped.insert(body->get_instance_id(), { SKIP_REASON_SHAPE, SKIP_DETAIL_BROKEN });
+			continue;
+		}
+
+		ChunkBodyKey key;
+		key.collision_layer = body->get_collision_layer();
+		key.collision_mask = body->get_collision_mask();
+		key.collision_priority = body->get_collision_priority();
+		const Ref<PhysicsMaterial> physics_material = body->get_physics_material_override();
+		key.friction = physics_material.is_valid() ? physics_material->computed_friction() : real_t(1.0);
+		key.bounce = physics_material.is_valid() ? physics_material->computed_bounce() : real_t(0.0);
+		r_kinds[key].push_back(_get_wall(body));
 	}
+}
+
+// The error of the merge must stay small on the screen, also in a big parent.
+real_t CollisionChunk2D::_get_merge_scale() const {
+	const Vector2 parent_scale = parent_transform.get_scale().abs();
+	return MERGE_SCALE * MAX(real_t(1.0), MAX(parent_scale.x, parent_scale.y));
+}
+
+CollisionChunk2D::Wall CollisionChunk2D::_get_wall(StaticBody2D *p_body) const {
+	const real_t merge_scale = _get_merge_scale();
+	const Transform2D to_merge = Transform2D().scaled(Vector2(merge_scale, merge_scale)) * parent_transform.affine_inverse() * p_body->get_global_transform();
+
+	Wall wall;
+	wall.body = p_body;
+
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	for (const uint32_t owner : owners) {
+		const Transform2D shape_transform = to_merge * p_body->shape_owner_get_transform(owner);
+		const int count = p_body->shape_owner_get_shape_count(owner);
+
+		const CollisionPolygon2D *polygon = Object::cast_to<CollisionPolygon2D>(p_body->shape_owner_get_owner(owner));
+		if (polygon) {
+			_add_outline(polygon->get_polygon(), shape_transform, wall.outlines);
+			wall.shape_count += count;
+			continue;
+		}
+
+		for (int i = 0; i < count; i++) {
+			const Ref<Shape2D> shape = p_body->shape_owner_get_shape(owner, i);
+			const RectangleShape2D *rectangle = Object::cast_to<RectangleShape2D>(shape.ptr());
+			const ConvexPolygonShape2D *convex = Object::cast_to<ConvexPolygonShape2D>(shape.ptr());
+			if (rectangle) {
+				const Vector2 half = rectangle->get_size() * real_t(0.5);
+				_add_outline({ -half, Vector2(half.x, -half.y), half, Vector2(-half.x, half.y) }, shape_transform, wall.outlines);
+				wall.shape_count++;
+			} else if (convex && convex->get_points().size() >= 3) {
+				_add_outline(convex->get_points(), shape_transform, wall.outlines);
+				wall.shape_count++;
+			}
+		}
+	}
+
+	if (bake_polygons) {
+		Vector<const Polygon2D *> painted;
+		_get_painted_polygons(p_body, painted);
+		for (const Polygon2D *polygon : painted) {
+			for (const Vector<Vector2> &outline : _get_painted_outlines(polygon)) {
+				_add_outline(outline, to_merge * polygon->get_transform(), wall.outlines);
+				wall.is_painted = true;
+			}
+		}
+	}
+	return wall;
+}
+
+// Returns `false` if the shapes do not cover the merged outlines.
+bool CollisionChunk2D::_merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes) {
+	bool is_on_grid = true;
+	for (const Wall &wall : p_walls) {
+		for (const Vector<Vector2> &outline : wall.outlines) {
+			is_on_grid = is_on_grid && _is_on_grid(outline);
+		}
+	}
+
+	Vector<Vector<Vector2>> outlines;
+	for (const Wall &wall : p_walls) {
+		for (const Vector<Vector2> &outline : wall.outlines) {
+			outlines.push_back(is_on_grid ? outline : _grow_outline(outline));
+		}
+	}
+
+	Vector<Vector<Vector2>> outer;
+	Vector<Vector<Vector2>> holes;
+	Geometry2D::merge_many_polygons(outlines, outer, holes);
+
+	// Each outline is cut into shapes on its own, with its own holes.
+	struct Part {
+		Vector<Vector2> outline;
+		Vector<Vector<Vector2>> holes;
+		Rect2 rect;
+		real_t area = 0;
+	};
+	LocalVector<Part> parts;
+	for (const Vector<Vector2> &polygon : outer) {
+		Part part;
+		part.outline = _simplify_outline(polygon);
+		part.area = _get_area(part.outline);
+		if (part.outline.size() < 3 || Math::is_zero_approx(part.area)) {
+			continue;
+		}
+		part.rect = _get_rect(part.outline);
+		parts.push_back(part);
+	}
+	for (const Vector<Vector2> &polygon : holes) {
+		const Vector<Vector2> hole = _simplify_outline(polygon);
+		if (hole.size() < 3 || Math::is_zero_approx(_get_area(hole))) {
+			continue;
+		}
+		// An island in a hole can have holes too, so the smallest outline around it counts.
+		const Rect2 rect = _get_rect(hole).grow(-MERGE_SIMPLIFY);
+		Part *owner = nullptr;
+		for (Part &part : parts) {
+			if ((!owner || part.area < owner->area) && part.rect.encloses(rect) && _is_hole_of(hole, part.outline)) {
+				owner = &part;
+			}
+		}
+		if (!owner) {
+			return false;
+		}
+		owner->holes.push_back(hole);
+	}
+
+	r_shapes.clear();
+	for (const Part &part : parts) {
+		real_t area = part.area;
+		for (const Vector<Vector2> &hole : part.holes) {
+			area -= _get_area(hole);
+		}
+		for (const Vector<Vector2> &convex : Geometry2D::decompose_many_polygons_in_convex({ part.outline }, part.holes)) {
+			area -= _get_area(convex);
+			const Vector<Vector2> corners = _get_corners(convex);
+			if (corners.size() >= 3) {
+				r_shapes.push_back(corners);
+			}
+		}
+		if (Math::abs(area) > MAX(part.area * real_t(0.001), real_t(0.01))) {
+			return false;
+		}
+	}
+	return !r_shapes.is_empty();
+}
+
+void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<Wall> &p_walls) {
+	int single_count = 0;
+	for (const Wall &wall : p_walls) {
+		single_count += wall.shape_count;
+	}
+
+	Vector<Vector<Vector2>> shapes;
+	if (_merge_outlines(p_walls, shapes) && shapes.size() < single_count) {
+		for (const Wall &wall : p_walls) {
+			merged.insert(wall.body->get_instance_id(), p_key);
+		}
+		_build_body(p_key, shapes);
+		return;
+	}
+
+	// Without a gain, only the painted walls need a collider of the chunk.
+	LocalVector<Wall> painted;
+	for (const Wall &wall : p_walls) {
+		if (wall.is_painted) {
+			painted.push_back(wall);
+		} else {
+			skipped.insert(wall.body->get_instance_id(), { SKIP_REASON_NO_GAIN, SKIP_DETAIL_NONE });
+		}
+	}
+	if (painted.is_empty()) {
+		return;
+	}
+	const bool is_merged = _merge_outlines(painted, shapes);
+	for (const Wall &wall : painted) {
+		if (is_merged) {
+			merged.insert(wall.body->get_instance_id(), p_key);
+		} else {
+			skipped.insert(wall.body->get_instance_id(), { SKIP_REASON_SHAPE, SKIP_DETAIL_BROKEN });
+		}
+	}
+	if (is_merged) {
+		_build_body(p_key, shapes);
+	}
+}
+
+void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes) {
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+
+	// The same body goes on, so an area does not report that it left and came back.
+	ChunkBody *chunk_body = nullptr;
+	for (ChunkBody &E : bodies) {
+		if (E.key == p_key) {
+			chunk_body = &E;
+			break;
+		}
+	}
+	if (!chunk_body) {
+		bodies.push_back(ChunkBody());
+		chunk_body = &bodies[bodies.size() - 1];
+		chunk_body->key = p_key;
+		chunk_body->body = ps->body_create();
+		ps->body_set_mode(chunk_body->body, PS2DE::BODY_MODE_STATIC);
+		ps->body_set_state(chunk_body->body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
+		ps->body_attach_object_instance_id(chunk_body->body, get_instance_id());
+		ps->body_set_collision_layer(chunk_body->body, p_key.collision_layer);
+		ps->body_set_collision_mask(chunk_body->body, p_key.collision_mask);
+		ps->body_set_collision_priority(chunk_body->body, p_key.collision_priority);
+		ps->body_set_param(chunk_body->body, PS2DE::BODY_PARAM_FRICTION, p_key.friction);
+		ps->body_set_param(chunk_body->body, PS2DE::BODY_PARAM_BOUNCE, p_key.bounce);
+		ps->body_set_pickable(chunk_body->body, false);
+		ps->body_set_space(chunk_body->body, get_world_2d()->get_space());
+	}
+	chunk_body->is_used = true;
+
+	ps->body_clear_shapes(chunk_body->body);
+	for (const RID &shape : chunk_body->shapes) {
+		ps->free_rid(shape);
+	}
+	chunk_body->shapes.clear();
+
+	const real_t merge_scale = _get_merge_scale();
+	for (const Vector<Vector2> &polygon : p_shapes) {
+		Vector<Vector2> points = polygon;
+		for (Vector2 &point : points) {
+			point /= merge_scale;
+		}
+		// As `ConvexPolygonShape2D` does it.
+		if (Geometry2D::is_polygon_clockwise(points)) {
+			points.reverse();
+		}
+		const RID shape = ps->convex_polygon_shape_create();
+		ps->shape_set_data(shape, points);
+		ps->body_add_shape(chunk_body->body, shape);
+		chunk_body->shapes.push_back(shape);
+	}
+}
+
+void CollisionChunk2D::_free_body(ChunkBody &p_body) {
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+	ps->free_rid(p_body.body);
+	for (const RID &shape : p_body.shapes) {
+		ps->free_rid(shape);
+	}
+}
+
+void CollisionChunk2D::_free_unused_bodies() {
+	for (uint32_t i = bodies.size(); i > 0; i--) {
+		if (!bodies[i - 1].is_used) {
+			_free_body(bodies[i - 1]);
+			bodies.remove_at(i - 1);
+		}
+	}
+}
+
+void CollisionChunk2D::_follow_parent() {
+	const Transform2D new_transform = _get_parent_transform();
+	if (parent_transform == new_transform) {
+		return;
+	}
+	parent_transform = new_transform;
+	for (const ChunkBody &E : bodies) {
+		PhysicsServer2D::get_singleton()->body_set_state(E.body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
+	}
+}
+
+// The shapes of a merged body rest. Another chunk that had it gives it up.
+void CollisionChunk2D::_take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks) {
+	if (p_body->is_chunk_resting()) {
+		for (Node *node : p_chunks) {
+			CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
+			if (chunk && chunk != this) {
+				chunk->_drop_body(p_body->get_instance_id());
+			}
+		}
+	}
+	p_body->set_chunk_hook(callable_mp(this, &CollisionChunk2D::_on_body_changed));
+}
+
+void CollisionChunk2D::_drop_body(ObjectID p_body) {
+	if (merged.erase(p_body)) {
+		skipped.insert(p_body, { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
+		bake();
+	}
+}
+
+void CollisionChunk2D::_release_all() {
+	for (ChunkBody &E : bodies) {
+		_free_body(E);
+	}
+	bodies.clear();
+	for (const KeyValue<ObjectID, ChunkBodyKey> &E : merged) {
+		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (body) {
+			body->set_chunk_hook(Callable());
+		}
+	}
+	merged.clear();
+	skipped.clear();
+}
+
+void CollisionChunk2D::_on_body_changed(Object *p_body) {
+	bake();
 }
 
 void CollisionChunk2D::_deferred_bake() {
@@ -384,12 +906,37 @@ void CollisionChunk2D::_deferred_bake() {
 	}
 	dirty = false;
 
+	const HashMap<ObjectID, ChunkBodyKey> old_merged(merged);
 	merged.clear();
 	skipped.clear();
+	for (ChunkBody &E : bodies) {
+		E.is_used = false;
+	}
+	_follow_parent();
+
+	const Vector<Node *> chunks = get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP);
 	if (enabled && !_is_area_empty() && get_parent()) {
 		HashSet<RID> exceptions;
 		_find_exceptions(_get_scene_root(), exceptions);
-		_find_bodies(get_parent(), get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP), exceptions);
+		WallKinds kinds;
+		_find_bodies(get_parent(), chunks, exceptions, kinds);
+		for (const KeyValue<ChunkBodyKey, LocalVector<Wall>> &E : kinds) {
+			_build_kind(E.key, E.value);
+		}
+	}
+	_free_unused_bodies();
+
+	// In the same step in which the chunk takes over, so no wall is ever missing.
+	for (const KeyValue<ObjectID, ChunkBodyKey> &E : merged) {
+		if (!old_merged.has(E.key)) {
+			_take_body(ObjectDB::get_instance<StaticBody2D>(E.key), chunks);
+		}
+	}
+	for (const KeyValue<ObjectID, ChunkBodyKey> &E : old_merged) {
+		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (body) {
+			body->set_chunk_hook(Callable());
+		}
 	}
 
 	emit_signal(SNAME("baked"));
@@ -403,6 +950,7 @@ void CollisionChunk2D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
+			_follow_parent();
 			if (Engine::get_singleton()->is_editor_hint()) {
 				bake();
 			}
@@ -410,9 +958,15 @@ void CollisionChunk2D::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			remove_from_group(COLLISION_CHUNKS_GROUP);
-			merged.clear();
-			skipped.clear();
+			_release_all();
 			dirty = false;
+		} break;
+
+		case NOTIFICATION_WORLD_2D_CHANGED: {
+			const RID space = get_world_2d()->get_space();
+			for (const ChunkBody &E : bodies) {
+				PhysicsServer2D::get_singleton()->body_set_space(E.body, space);
+			}
 		} break;
 	}
 }
@@ -427,6 +981,21 @@ void CollisionChunk2D::set_enabled(bool p_enabled) {
 
 bool CollisionChunk2D::is_enabled() const {
 	return enabled;
+}
+
+void CollisionChunk2D::set_bake_polygons(bool p_enabled) {
+	if (bake_polygons == p_enabled) {
+		return;
+	}
+	bake_polygons = p_enabled;
+	// In the game, it waits for `bake()`, as a new size.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		bake();
+	}
+}
+
+bool CollisionChunk2D::is_baking_polygons() const {
+	return bake_polygons;
 }
 
 void CollisionChunk2D::set_size(const Vector2 &p_size) {
@@ -452,6 +1021,25 @@ void CollisionChunk2D::bake() {
 	dirty = true;
 	// The deferred calls run before the next physics step.
 	callable_mp(this, &CollisionChunk2D::_deferred_bake).call_deferred();
+}
+
+TypedArray<StaticBody2D> CollisionChunk2D::get_merged_bodies() const {
+	TypedArray<StaticBody2D> merged_bodies;
+	for (const KeyValue<ObjectID, ChunkBodyKey> &E : merged) {
+		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (body) {
+			merged_bodies.push_back(body);
+		}
+	}
+	return merged_bodies;
+}
+
+int CollisionChunk2D::get_shape_count() const {
+	int count = 0;
+	for (const ChunkBody &E : bodies) {
+		count += E.shapes.size();
+	}
+	return count;
 }
 
 CollisionChunk2D::SkipReason CollisionChunk2D::get_skip_reason(const StaticBody2D *p_body) const {
@@ -483,15 +1071,21 @@ TypedArray<StaticBody2D> CollisionChunk2D::get_skipped_bodies() const {
 void CollisionChunk2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &CollisionChunk2D::set_enabled);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &CollisionChunk2D::is_enabled);
+	ClassDB::bind_method(D_METHOD("set_bake_polygons", "enabled"), &CollisionChunk2D::set_bake_polygons);
+	ClassDB::bind_method(D_METHOD("is_baking_polygons"), &CollisionChunk2D::is_baking_polygons);
 	ClassDB::bind_method(D_METHOD("set_size", "size"), &CollisionChunk2D::set_size);
 	ClassDB::bind_method(D_METHOD("get_size"), &CollisionChunk2D::get_size);
 
 	ClassDB::bind_method(D_METHOD("bake"), &CollisionChunk2D::bake);
+	ClassDB::bind_method(D_METHOD("get_merged_bodies"), &CollisionChunk2D::get_merged_bodies);
+	ClassDB::bind_method(D_METHOD("get_shape_count"), &CollisionChunk2D::get_shape_count);
 	ClassDB::bind_method(D_METHOD("get_skip_reason", "body"), &CollisionChunk2D::get_skip_reason);
 	ClassDB::bind_method(D_METHOD("get_skipped_bodies"), &CollisionChunk2D::get_skipped_bodies);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "size", PROPERTY_HINT_NONE, "suffix:px"), "set_size", "get_size");
+
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "bake_polygons"), "set_bake_polygons", "is_baking_polygons");
 
 	ADD_SIGNAL(MethodInfo("baked"));
 

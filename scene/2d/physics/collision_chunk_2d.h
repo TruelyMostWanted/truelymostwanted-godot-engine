@@ -73,23 +73,72 @@ private:
 		SkipDetail detail = SKIP_DETAIL_NONE;
 	};
 
-	HashSet<ObjectID> merged;
+	// Only walls with the same key are merged.
+	struct ChunkBodyKey {
+		uint32_t collision_layer = 0;
+		uint32_t collision_mask = 0;
+		real_t collision_priority = 0;
+		real_t friction = 0; // As the physics server gets it, with "Rough" in the sign.
+		real_t bounce = 0; // The same with "Absorbent".
+
+		static uint32_t hash(const ChunkBodyKey &p_key);
+		bool operator==(const ChunkBodyKey &p_key) const;
+	};
+
+	// The collider of all walls with one key.
+	struct ChunkBody {
+		ChunkBodyKey key;
+		RID body;
+		LocalVector<RID> shapes;
+		bool is_used = false; // By the current build.
+	};
+
+	// A wall during a build.
+	struct Wall {
+		StaticBody2D *body = nullptr;
+		Vector<Vector<Vector2>> outlines; // In the space of the parent, times `_get_merge_scale()`, all wound the same.
+		int shape_count = 0;
+		bool is_painted = false; // At least one outline comes from a `Polygon2D`.
+	};
+
+	using WallKinds = HashMap<ChunkBodyKey, LocalVector<Wall>, ChunkBodyKey>;
+
+	LocalVector<ChunkBody> bodies;
+	HashMap<ObjectID, ChunkBodyKey> merged;
 	HashMap<ObjectID, Skip> skipped;
+	Transform2D parent_transform; // The colliders are in the space of the parent.
 
 	Vector2 size = Vector2(1024, 1024);
 	bool enabled = true;
+	bool bake_polygons = false;
 	bool dirty = false; // A build is queued.
 
-	static Vector2 _get_body_center(const StaticBody2D *p_body);
+	static Vector2 _get_body_center(StaticBody2D *p_body, bool p_with_painted);
 
 	bool _is_area_empty() const;
-	bool _has_body(const StaticBody2D *p_body, const Vector2 &p_center) const;
-	bool _is_taken_before(const StaticBody2D *p_body, const Vector2 &p_center, const Vector<Node *> &p_chunks) const;
+	bool _has_body(const StaticBody2D *p_body, const Vector2 *p_centers) const;
+	bool _is_taken_before(const StaticBody2D *p_body, const Vector2 *p_centers, const Vector<Node *> &p_chunks) const;
 	Node *_get_scene_root() const;
-	static SkipDetail _find_tag(const Node *p_node);
+	Transform2D _get_parent_transform() const;
+
+	static SkipDetail _find_tag(const Node *p_node, bool p_with_groups);
 	static SkipDetail _check_shapes(StaticBody2D *p_body, uint32_t p_owner, int &r_shape_count);
-	static Skip _check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions);
-	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions);
+	Skip _check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions) const;
+	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, WallKinds &r_kinds);
+
+	real_t _get_merge_scale() const;
+	Wall _get_wall(StaticBody2D *p_body) const;
+	static bool _merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes);
+	void _build_kind(const ChunkBodyKey &p_key, const LocalVector<Wall> &p_walls);
+	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes);
+	void _free_body(ChunkBody &p_body);
+	void _free_unused_bodies();
+	void _follow_parent();
+
+	void _take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks);
+	void _drop_body(ObjectID p_body);
+	void _release_all();
+	void _on_body_changed(Object *p_body);
 	void _deferred_bake();
 
 protected:
@@ -100,10 +149,16 @@ public:
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;
 
+	void set_bake_polygons(bool p_enabled);
+	bool is_baking_polygons() const;
+
 	void set_size(const Vector2 &p_size);
 	Vector2 get_size() const;
 
 	void bake();
+
+	TypedArray<StaticBody2D> get_merged_bodies() const;
+	int get_shape_count() const;
 
 	SkipReason get_skip_reason(const StaticBody2D *p_body) const;
 	SkipDetail get_skip_detail(const StaticBody2D *p_body) const;
