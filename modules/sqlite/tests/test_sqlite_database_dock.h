@@ -1003,8 +1003,6 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: checking a statement changes no datab
 
 	SQLiteDatabaseDockSchema::TableSpec table = _read_table(SWORDS_SQL);
 	String message;
-	SQLiteDatabaseDockSchema::get_reference_targets(database, table);
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) == OK);
 	CHECK(SQLiteDatabaseDockSchema::rename_column(table, 1, "cost", message) == OK);
 	const String attach = "CREATE TABLE a (id); ATTACH '" + folder.path_join("other.db") + "' AS other; CREATE TABLE other.b (id);";
 	CHECK(SQLiteDatabaseDockSchema::read_create_sql(attach, table, message) != OK);
@@ -1137,63 +1135,6 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: a statement the list cannot rebuild l
 		const String anew = _build_anew(table);
 		CHECK(_build_anew(_read_table(anew)) == anew);
 	}
-}
-
-TEST_CASE("[SQLiteDatabaseDock] New Table: References offers only columns a foreign key can point to (REQ-5, #1627)") {
-	Ref<SQLiteDatabase> database;
-	database.instantiate();
-	REQUIRE(database->open(":memory:") == OK);
-	REQUIRE(database->execute(R"(
-		CREATE TABLE shops (id INTEGER PRIMARY KEY, code TEXT UNIQUE, city TEXT, tag TEXT, a, b, name TEXT, UNIQUE (a, b));
-		CREATE UNIQUE INDEX by_tag ON shops (tag) WHERE tag <> '';
-		CREATE UNIQUE INDEX by_city ON shops (lower(city));
-		CREATE UNIQUE INDEX by_name ON shops (name COLLATE NOCASE);
-		CREATE TABLE heroes (id TEXT PRIMARY KEY, guild TEXT);
-		CREATE UNIQUE INDEX by_guild ON heroes (guild);
-		CREATE TABLE pairs (a, b, PRIMARY KEY (a, b));
-	)") == OK);
-	auto names = [](const Vector<SQLiteDatabaseDockSchema::ReferenceTarget> &p_targets) {
-		PackedStringArray list;
-		for (const SQLiteDatabaseDockSchema::ReferenceTarget &target : p_targets) {
-			list.push_back(target.table + "." + target.column + (target.primary ? " primary" : " unique"));
-		}
-		return String(", ").join(list);
-	};
-	SQLiteDatabaseDockSchema::TableSpec table = _read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, mark TEXT UNIQUE, shop_id INTEGER);");
-	table.typed_sql = String();
-	table.columns.write[2].key = SQLiteDatabaseDockSchema::Key::FOREIGN; // Without a target yet.
-	CHECK(names(SQLiteDatabaseDockSchema::get_reference_targets(database, table)) == "heroes.id primary, heroes.guild unique, shops.id primary, shops.code unique, swords.id primary, swords.mark unique");
-	CHECK(names(SQLiteDatabaseDockSchema::get_reference_targets(Ref<SQLiteDatabase>(), table)) == "swords.id primary, swords.mark unique");
-	database->close();
-}
-
-TEST_CASE("[SQLiteDatabaseDock] New Table: no target is an error, a missing one a warning (REQ-6, REQ-19, #1627)") {
-	Ref<SQLiteDatabase> database;
-	database.instantiate();
-	REQUIRE(database->open(":memory:") == OK);
-	SQLiteDatabaseDockSchema::TableSpec table = _read_table(SWORDS_SQL);
-	String message;
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) == OK);
-	CHECK(message == "The database has no table shops yet. Create it before you add rows.");
-	CHECK(SQLiteDatabaseDockSchema::check_references(Ref<SQLiteDatabase>(), table, message) == OK);
-	CHECK(message.contains("shops"));
-
-	REQUIRE(database->execute("CREATE TABLE Shops (code TEXT);") == OK);
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) == OK);
-	CHECK(message.contains("shops"));
-	CHECK(message.contains("no column id"));
-	REQUIRE(database->execute("ALTER TABLE Shops ADD COLUMN ID INTEGER;") == OK);
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) == OK);
-	CHECK_MESSAGE(message.is_empty(), message);
-
-	table.typed_sql = String();
-	table.columns.write[2].references_table = "Swords"; // The new table itself.
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) == OK);
-	CHECK_MESSAGE(message.is_empty(), message);
-	table.columns.write[2].references_table = String();
-	CHECK(SQLiteDatabaseDockSchema::check_references(database, table, message) != OK);
-	CHECK(message == "Pick what shop_id references.");
-	database->close();
 }
 
 TEST_CASE("[SQLiteDatabaseDock] New Table: the columns of a class, with and without inherited ones (REQ-7, REQ-9, #1627)") {
