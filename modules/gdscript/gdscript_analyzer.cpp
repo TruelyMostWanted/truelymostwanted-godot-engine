@@ -3017,7 +3017,15 @@ void GDScriptAnalyzer::reduce_assignment(GDScriptParser::AssignmentNode *p_assig
 				assignee_type.get_container_element_type_or_variant(0), assignee_type.get_container_element_type_or_variant(1));
 	}
 
-	if (p_assignment->operation == GDScriptParser::AssignmentNode::OP_NONE && assignee_type.is_hard_type() && p_assignment->assigned_value->is_constant) {
+	// A part of a `TimeSpan` takes a float as it is: its setter handles `NAN`, `INF` and numbers too large for an `int`.
+	bool is_time_span_part = false;
+	if (p_assignment->assignee->type == GDScriptParser::Node::SUBSCRIPT) {
+		const GDScriptParser::DataType &base_type = static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee)->base->type_constraint;
+		is_time_span_part = base_type.kind == GDScriptParser::DataType::BUILTIN && base_type.builtin_type == Variant::TIME_SPAN;
+	}
+	const bool keeps_float = is_time_span_part && p_assignment->assigned_value->is_constant && p_assignment->assigned_value->reduced_value.get_type() == Variant::FLOAT;
+
+	if (p_assignment->operation == GDScriptParser::AssignmentNode::OP_NONE && assignee_type.is_hard_type() && p_assignment->assigned_value->is_constant && !keeps_float) {
 		update_const_expression_builtin_type(p_assignment->assigned_value, assignee_type, "assign");
 	}
 
@@ -3296,6 +3304,62 @@ const char *check_for_renamed_identifier(String identifier, GDScriptParser::Node
 	}
 }
 #endif // SUGGEST_GODOT4_RENAMES
+
+#ifdef DEBUG_ENABLED
+// A method called on `p_base` changes only a copy if `GDScriptCompiler::_parse_expression()` reads `p_base` into a temporary.
+// Returns the name of the property, or of the container of the element, that keeps its value. Empty if the original changes.
+static StringName get_name_of_copied_value(const GDScriptParser::ExpressionNode *p_base, const GDScriptParser::FunctionNode *p_current_function) {
+	const GDScriptParser::ExpressionNode *source = p_base;
+	bool is_element = false;
+	while (source->type == GDScriptParser::Node::SUBSCRIPT && !static_cast<const GDScriptParser::SubscriptNode *>(source)->is_attribute) {
+		source = static_cast<const GDScriptParser::SubscriptNode *>(source)->base;
+		is_element = true;
+	}
+
+	const GDScriptParser::IdentifierNode *identifier = nullptr;
+	bool is_own = false; // Read from the current instance, not from another object.
+	if (source->type == GDScriptParser::Node::IDENTIFIER) {
+		identifier = static_cast<const GDScriptParser::IdentifierNode *>(source);
+		is_own = true;
+	} else if (source->type == GDScriptParser::Node::SUBSCRIPT) {
+		const GDScriptParser::SubscriptNode *subscript = static_cast<const GDScriptParser::SubscriptNode *>(source);
+		identifier = subscript->attribute;
+		is_own = subscript->base->type == GDScriptParser::Node::SELF;
+	}
+
+	if (identifier == nullptr) {
+		return StringName();
+	}
+	if (is_element || !is_own) {
+		return identifier->name;
+	}
+
+	switch (identifier->source) {
+		case GDScriptParser::IdentifierNode::STATIC_VARIABLE:
+		case GDScriptParser::IdentifierNode::INHERITED_VARIABLE: // A native property.
+			return identifier->name;
+		case GDScriptParser::IdentifierNode::MEMBER_VARIABLE: {
+			const GDScriptParser::VariableNode *variable = identifier->variable_source;
+			if (variable == nullptr) {
+				return identifier->name;
+			}
+			const GDScriptParser::IdentifierNode *getter = nullptr;
+			if (variable->property == GDScriptParser::VariableNode::PROP_INLINE && variable->getter != nullptr) {
+				getter = variable->getter->identifier;
+			} else if (variable->property == GDScriptParser::VariableNode::PROP_SETGET) {
+				getter = variable->getter_pointer;
+			}
+			// Without a getter, and inside of the getter itself, the variable is used directly.
+			if (getter == nullptr || (p_current_function && p_current_function->identifier && p_current_function->identifier->name == getter->name)) {
+				return StringName();
+			}
+			return identifier->name;
+		}
+		default:
+			return StringName(); // A local variable.
+	}
+}
+#endif // DEBUG_ENABLED
 
 void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_await, bool p_is_root) {
 	bool all_is_constant = true;
@@ -3741,6 +3805,23 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
 			push_error(vformat(R"*(Cannot call non-static function "%s()" on the class "%s" directly. Make an instance instead.)*", p_call->function_name, base_type.to_string()), p_call);
 		} else if (is_self && !p_call->is_static) {
 			mark_lambda_use_self();
+		}
+
+		if (callee_type == GDScriptParser::Node::SUBSCRIPT && !p_call->is_static) {
+			const GDScriptParser::ExpressionNode *base = static_cast<GDScriptParser::SubscriptNode *>(p_call->callee)->base;
+			const GDScriptParser::DataType &value_type = base->type_constraint;
+			if (value_type.kind == GDScriptParser::DataType::BUILTIN && value_type.builtin_type == Variant::TIME_SPAN && !value_type.is_meta_type && !Variant::is_builtin_method_const(Variant::TIME_SPAN, p_call->function_name)) {
+				if (base->is_constant) {
+					push_error("Cannot assign a new value to a constant.", p_call->callee);
+#ifdef DEBUG_ENABLED
+				} else {
+					const StringName copied_name = get_name_of_copied_value(base, parser->current_function);
+					if (copied_name != StringName()) {
+						parser->push_warning(p_call, GDScriptWarning::CHANGED_VALUE_COPY, p_call->function_name, copied_name);
+					}
+#endif // DEBUG_ENABLED
+				}
+			}
 		}
 
 		if (!p_is_root && !p_is_await && return_type.is_hard_type() && return_type.kind == GDScriptParser::DataType::BUILTIN && return_type.builtin_type == Variant::NIL) {
@@ -5032,6 +5113,7 @@ void GDScriptAnalyzer::reduce_subscript(GDScriptParser::SubscriptNode *p_subscri
 							case Variant::QUATERNION:
 							case Variant::AABB:
 							case Variant::OBJECT:
+							case Variant::TIME_SPAN:
 								error = index_type.builtin_type != Variant::STRING && index_type.builtin_type != Variant::STRING_NAME;
 								break;
 							// Expect String or number.
@@ -5188,6 +5270,7 @@ void GDScriptAnalyzer::reduce_subscript(GDScriptParser::SubscriptNode *p_subscri
 					case Variant::PLANE:
 					case Variant::COLOR:
 					case Variant::OBJECT:
+					case Variant::TIME_SPAN:
 						result_type.kind = GDScriptParser::DataType::VARIANT;
 						result_type.type_source = GDScriptParser::DataType::UNDETECTED;
 						break;
@@ -5471,10 +5554,26 @@ Variant GDScriptAnalyzer::make_subscript_reduced_value(GDScriptParser::Subscript
 	}
 }
 
+// The type of a call such as `TimeSpan.from_hours(4)`, or `VARIANT_MAX`. Without `Array`, whose methods may take much memory.
+static Variant::Type get_static_call_base(const GDScriptParser::CallNode *p_call) {
+	if (!p_call->is_static || p_call->get_callee_type() != GDScriptParser::Node::SUBSCRIPT) {
+		return Variant::VARIANT_MAX;
+	}
+	const GDScriptParser::ExpressionNode *base = static_cast<const GDScriptParser::SubscriptNode *>(p_call->callee)->base;
+	if (base == nullptr || base->type != GDScriptParser::Node::IDENTIFIER) {
+		return Variant::VARIANT_MAX;
+	}
+	const Variant::Type type = GDScriptParser::get_builtin_type(static_cast<const GDScriptParser::IdentifierNode *>(base)->name);
+	return type < Variant::VARIANT_MAX && !Variant::is_type_shared(type) ? type : Variant::VARIANT_MAX;
+}
+
 Variant GDScriptAnalyzer::make_call_reduced_value(GDScriptParser::CallNode *p_call, bool &r_is_reduced) {
-	if (p_call->get_callee_type() == GDScriptParser::Node::IDENTIFIER) {
+	const Variant::Type static_base = static_calls_reducible ? get_static_call_base(p_call) : Variant::VARIANT_MAX;
+	if (p_call->get_callee_type() == GDScriptParser::Node::IDENTIFIER || static_base != Variant::VARIANT_MAX) {
 		Variant::Type type = Variant::NIL;
-		if (p_call->function_name == SNAME("Array")) {
+		if (static_base != Variant::VARIANT_MAX) {
+			type = static_base;
+		} else if (p_call->function_name == SNAME("Array")) {
 			type = Variant::ARRAY;
 		} else if (p_call->function_name == SNAME("Dictionary")) {
 			type = Variant::DICTIONARY;
@@ -5497,7 +5596,11 @@ Variant GDScriptAnalyzer::make_call_reduced_value(GDScriptParser::CallNode *p_ca
 
 		Variant result;
 		Callable::CallError ce;
-		Variant::construct(type, result, argptrs, args.size(), ce);
+		if (static_base != Variant::VARIANT_MAX) {
+			Variant::call_static(static_base, p_call->function_name, argptrs, args.size(), result, ce);
+		} else {
+			Variant::construct(type, result, argptrs, args.size(), ce);
+		}
 		if (ce.error) {
 			return Variant();
 		}
@@ -5721,7 +5824,9 @@ Variant GDScriptAnalyzer::make_variable_default_value(GDScriptParser::VariableNo
 
 	if (p_variable->initializer) {
 		bool is_initializer_value_reduced = false;
+		static_calls_reducible = true;
 		Variant initializer_value = make_expression_reduced_value(p_variable->initializer, is_initializer_value_reduced);
+		static_calls_reducible = false;
 		if (is_initializer_value_reduced) {
 			result = initializer_value;
 		}

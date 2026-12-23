@@ -5835,7 +5835,7 @@ Quaternion Animation::interpolate_via_rest(const Quaternion &p_from, const Quate
 // Helper math functions for Variant.
 bool Animation::is_variant_interpolatable(const Variant p_value) {
 	Variant::Type type = p_value.get_type();
-	return (type >= Variant::BOOL && type <= Variant::STRING_NAME) || type == Variant::ARRAY || type >= Variant::PACKED_INT32_ARRAY; // PackedByteArray is unsigned, so it would be better to ignore since blending uses float.
+	return (type >= Variant::BOOL && type <= Variant::STRING_NAME) || type == Variant::ARRAY || (type >= Variant::PACKED_INT32_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY); // PackedByteArray is unsigned, so it would be better to ignore since blending uses float.
 }
 
 bool Animation::needs_type_cast(const Variant &p_from, const Variant &p_to) {

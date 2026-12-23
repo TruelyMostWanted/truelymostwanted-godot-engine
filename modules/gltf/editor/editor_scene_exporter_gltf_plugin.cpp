@@ -34,6 +34,7 @@
 
 #include "core/object/callable_mp.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/import/3d/scene_import_settings.h"
@@ -121,7 +122,7 @@ void SceneExporterGLTFPlugin::_export_scene_as_gltf() {
 	}
 	err = _gltf_document->write_to_filesystem(state, export_path);
 	if (err != OK) {
-		ERR_PRINT(vformat("glTF2 save scene error %s.", itos(err)));
+		ERR_PRINT(vformat("glTF2 save scene error %s.", itos(get_shown_resource_error(err, export_path))));
 	}
 	EditorFileSystem::get_singleton()->scan_changes();
 }

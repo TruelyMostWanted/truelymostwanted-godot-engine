@@ -39,6 +39,7 @@
 #include "core/string/translation_server.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/resources/style_box.h"
 #include "scene/theme/theme_db.h"
 
 String EditorSpinSlider::get_tooltip(const Point2 &p_pos) const {
@@ -332,6 +333,16 @@ void EditorSpinSlider::_update_value_input_stylebox() {
 	int margin = get_label().is_empty() ? theme_cache.line_edit_margin_empty : theme_cache.line_edit_margin;
 	stylebox->set_content_margin(is_layout_rtl() ? SIDE_RIGHT : SIDE_LEFT, margin);
 
+	if (label_visible_while_typing) {
+		// The text field covers the label, so it gets the same margins without a background.
+		Ref<StyleBoxEmpty> transparent;
+		transparent.instantiate();
+		for (int i = 0; i < 4; i++) {
+			transparent->set_content_margin(Side(i), stylebox->get_margin(Side(i)));
+		}
+		stylebox = transparent;
+	}
+
 	value_input->add_theme_style_override(CoreStringName(normal), stylebox);
 }
 
@@ -352,38 +363,54 @@ void EditorSpinSlider::_draw_spin_slider() {
 	int sep = sep_base + sb->get_offset().x; //make it have the same margin on both sides, looks better
 
 	int label_width = font->get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
-	int number_width = size.width - sb->get_minimum_size().width - label_width - sep;
+	// What the box behind the label is wider than its text needs.
+	const int label_extra = MAX(0, label_box_min_width - int(sb->get_offset().x * 2 + label_width));
+	// The label stays centered in its box, and the number keeps its distance.
+	const int label_shift = label_box_inset / 2;
+	int number_width = size.width - sb->get_minimum_size().width - label_width - label_extra - label_shift - sep;
 
 	String numstr = get_text_value();
 
 	int vofs = (size.height - font->get_height(font_size)) / 2 + font->get_ascent(font_size);
 
 	Color fc = read_only ? theme_cache.font_uneditable_color : theme_cache.font_color;
+	// The cached colors are the ones of LineEdit, which knows no overrides of this control.
+	const StringName font_color_name = read_only ? SNAME("font_uneditable_color") : SceneStringName(font_color);
+	if (has_theme_color_override(font_color_name)) {
+		fc = get_theme_color(font_color_name);
+	}
 	Color lc = read_only ? theme_cache.read_only_label_color : theme_cache.label_color;
 
 	if (flat && !label.is_empty()) {
+		const Vector2 label_box_size(sb->get_offset().x * 2 + label_width + label_extra - label_box_inset, size.height - label_box_inset * 2);
 		if (rtl) {
-			draw_style_box(theme_cache.label_bg, Rect2(Vector2(size.width - (sb->get_offset().x * 2 + label_width), 0), Vector2(sb->get_offset().x * 2 + label_width, size.height)));
+			draw_style_box(theme_cache.label_bg, Rect2(Vector2(size.width - label_box_inset - label_box_size.width, label_box_inset), label_box_size));
 		} else {
-			draw_style_box(theme_cache.label_bg, Rect2(Vector2(), Vector2(sb->get_offset().x * 2 + label_width, size.height)));
+			draw_style_box(theme_cache.label_bg, Rect2(Vector2(label_box_inset, label_box_inset), label_box_size));
 		}
 	}
 
-	if (has_focus(true)) {
+	const bool typing = label_visible_while_typing && value_input && value_input->is_visible();
+	// After a mouse click, the text field has the focus, but does not draw it.
+	if (has_focus(true) || (typing && !value_input->has_focus(true))) {
 		draw_style_box(theme_cache.focus, Rect2(Vector2(), size));
 	}
 
 	if (rtl) {
-		draw_string(font, Vector2(Math::round(size.width - sb->get_offset().x - label_width), vofs), label, HORIZONTAL_ALIGNMENT_RIGHT, -1, font_size, lc * Color(1, 1, 1, 0.5));
+		draw_string(font, Vector2(Math::round(size.width - sb->get_offset().x - label_width - label_extra / 2 - label_shift), vofs), label, HORIZONTAL_ALIGNMENT_RIGHT, -1, font_size, lc * Color(1, 1, 1, 0.5));
 	} else {
-		draw_string(font, Vector2(Math::round(sb->get_offset().x), vofs), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, lc * Color(1, 1, 1, 0.5));
+		draw_string(font, Vector2(Math::round(sb->get_offset().x + label_extra / 2 + label_shift), vofs), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, lc * Color(1, 1, 1, 0.5));
+	}
+
+	if (typing) {
+		return; // The text field shows the number.
 	}
 
 	int suffix_start = numstr.length();
 	RID num_rid = TS->create_shaped_text();
 	TS->shaped_text_add_string(num_rid, numstr + U"\u2009" + suffix, font->get_rids(), font_size, font->get_opentype_features());
 
-	float text_start = rtl ? Math::round(sb->get_offset().x) : Math::round(sb->get_offset().x + label_width + sep);
+	float text_start = rtl ? Math::round(sb->get_offset().x) : Math::round(sb->get_offset().x + label_width + label_extra + label_shift + sep);
 	Vector2 text_ofs = rtl ? Vector2(text_start + (number_width - TS->shaped_text_get_width(num_rid)), vofs) : Vector2(text_start, vofs);
 	int v_size = TS->shaped_text_get_glyph_count(num_rid);
 	const Glyph *glyphs = TS->shaped_text_get_glyphs(num_rid);
@@ -415,6 +442,9 @@ void EditorSpinSlider::_draw_spin_slider() {
 				updown_offset = size.width - sb->get_margin(SIDE_RIGHT) - updown2->get_width();
 			}
 			Color c(1, 1, 1);
+			if (read_only && has_theme_color_override(SNAME("updown_disabled_modulate"))) {
+				c = get_theme_color(SNAME("updown_disabled_modulate"));
+			}
 			if (hover_updown) {
 				c *= Color(1.2, 1.2, 1.2);
 			}
@@ -585,6 +615,30 @@ void EditorSpinSlider::set_label(const String &p_label) {
 
 String EditorSpinSlider::get_label() const {
 	return label;
+}
+
+void EditorSpinSlider::set_label_box_min_width(int p_width) {
+	label_box_min_width = p_width;
+	queue_redraw();
+}
+
+int EditorSpinSlider::get_label_box_min_width() const {
+	return label_box_min_width;
+}
+
+void EditorSpinSlider::set_label_box_inset(int p_inset) {
+	label_box_inset = p_inset;
+	queue_redraw();
+}
+
+int EditorSpinSlider::get_label_box_inset() const {
+	return label_box_inset;
+}
+
+void EditorSpinSlider::set_label_visible_while_typing(bool p_visible) {
+	label_visible_while_typing = p_visible;
+	_update_value_input_stylebox();
+	queue_redraw();
 }
 
 void EditorSpinSlider::set_suffix(const String &p_suffix) {
@@ -814,6 +868,9 @@ void EditorSpinSlider::_ensure_value_input() {
 	add_child(value_input);
 	value_input->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
 	value_input->connect(SceneStringName(hidden), callable_mp(this, &EditorSpinSlider::_value_input_hidden));
+	if (label_visible_while_typing) {
+		value_input->connect(SceneStringName(visibility_changed), callable_mp((CanvasItem *)this, &CanvasItem::queue_redraw));
+	}
 	value_input->connect(SceneStringName(text_submitted), callable_mp(this, &EditorSpinSlider::_value_input_submitted));
 	value_input->connect(SceneStringName(focus_exited), callable_mp(this, &EditorSpinSlider::_value_focus_exited));
 	value_input->connect(SceneStringName(gui_input), callable_mp(this, &EditorSpinSlider::_value_input_gui_input));

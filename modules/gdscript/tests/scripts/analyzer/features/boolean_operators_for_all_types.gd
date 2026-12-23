@@ -354,3 +354,21 @@ func test():
 	prints(x and true)
 	prints(x or false)
 	prints(x or true)
+
+	# TYPE_TIME_SPAN
+	x = TimeSpan(0, 4, 0, 0, 0)
+	prints("TYPE_TIME_SPAN")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)
+
+	# TYPE_TIME_SPAN, a duration of zero counts as false.
+	x = TimeSpan()
+	prints("TYPE_TIME_SPAN zero")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)

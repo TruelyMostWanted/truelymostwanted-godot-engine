@@ -147,6 +147,20 @@ void register_named_setters_getters() {
 	REGISTER_MEMBER(Color, ok_hsl_h);
 	REGISTER_MEMBER(Color, ok_hsl_s);
 	REGISTER_MEMBER(Color, ok_hsl_l);
+
+	REGISTER_MEMBER(TimeSpan, days);
+	REGISTER_MEMBER(TimeSpan, hours);
+	REGISTER_MEMBER(TimeSpan, minutes);
+	REGISTER_MEMBER(TimeSpan, seconds);
+	REGISTER_MEMBER(TimeSpan, milliseconds);
+	REGISTER_MEMBER(TimeSpan, microseconds);
+
+	REGISTER_MEMBER(TimeSpan, total_days);
+	REGISTER_MEMBER(TimeSpan, total_hours);
+	REGISTER_MEMBER(TimeSpan, total_minutes);
+	REGISTER_MEMBER(TimeSpan, total_seconds);
+	REGISTER_MEMBER(TimeSpan, total_milliseconds);
+	REGISTER_MEMBER(TimeSpan, total_microseconds);
 }
 
 void unregister_named_setters_getters() {

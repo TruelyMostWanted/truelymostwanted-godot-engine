@@ -276,6 +276,34 @@
 		} \
 	};
 
+// Setting the member prints an error and changes nothing.
+#define SETGET_STRUCT_READ_ONLY(m_base_type, m_member_type, m_member, m_getter) \
+	struct VariantSetGet_##m_base_type##_##m_member { \
+		static void get(const Variant *p_base, Variant *r_member) { \
+			VariantTypeAdjust<m_member_type>::adjust(r_member); \
+			VariantInternalAccessor<m_member_type>::get(r_member) = VariantInternalAccessor<m_base_type>::get(p_base).m_getter; \
+		} \
+		static inline void validated_get(const Variant *p_base, Variant *r_member) { \
+			VariantInternalAccessor<m_member_type>::get(r_member) = VariantInternalAccessor<m_base_type>::get(p_base).m_getter; \
+		} \
+		static void ptr_get(const void *p_base, void *r_member) { \
+			PtrToArg<m_member_type>::encode(PtrToArg<m_base_type>::convert(p_base).m_getter, r_member); \
+		} \
+		static void set(Variant *r_base, const Variant *p_value, bool &r_valid) { \
+			validated_set(r_base, p_value); \
+			r_valid = true; \
+		} \
+		static inline void validated_set(Variant *r_base, const Variant *p_value) { \
+			ERR_PRINT("\"" #m_member "\" of " #m_base_type " is read-only, the value is unchanged."); \
+		} \
+		static void ptr_set(void *r_base, const void *p_member) { \
+			validated_set(nullptr, nullptr); \
+		} \
+		static Variant::Type get_type() { \
+			return GetTypeInfo<m_member_type>::VARIANT_TYPE; \
+		} \
+	};
+
 SETGET_NUMBER_STRUCT(Vector2, double, x)
 SETGET_NUMBER_STRUCT(Vector2, double, y)
 
@@ -356,3 +384,17 @@ SETGET_NUMBER_STRUCT_FUNC(Color, double, v, set_v, get_v)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_h, set_ok_hsl_h, get_ok_hsl_h)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_s, set_ok_hsl_s, get_ok_hsl_s)
 SETGET_NUMBER_STRUCT_FUNC(Color, double, ok_hsl_l, set_ok_hsl_l, get_ok_hsl_l)
+
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, days, set_days, get_days)
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, hours, set_hours, get_hours)
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, minutes, set_minutes, get_minutes)
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, seconds, set_seconds, get_seconds)
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, milliseconds, set_milliseconds, get_milliseconds)
+SETGET_NUMBER_STRUCT_FUNC(TimeSpan, int64_t, microseconds, set_microseconds, get_microseconds)
+
+SETGET_STRUCT_READ_ONLY(TimeSpan, double, total_days, get_total_days())
+SETGET_STRUCT_READ_ONLY(TimeSpan, double, total_hours, get_total_hours())
+SETGET_STRUCT_READ_ONLY(TimeSpan, double, total_minutes, get_total_minutes())
+SETGET_STRUCT_READ_ONLY(TimeSpan, double, total_seconds, get_total_seconds())
+SETGET_STRUCT_READ_ONLY(TimeSpan, double, total_milliseconds, get_total_milliseconds())
+SETGET_STRUCT_READ_ONLY(TimeSpan, int64_t, total_microseconds, total_microseconds)

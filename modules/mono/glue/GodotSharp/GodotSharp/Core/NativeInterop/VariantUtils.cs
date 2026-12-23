@@ -61,6 +61,9 @@ namespace Godot.NativeInterop
         public static godot_variant CreateFromPlane(Plane from)
             => new() { Type = Variant.Type.Plane, Plane = from };
 
+        public static godot_variant CreateFromTimeSpan(TimeSpan from)
+            => new() { Type = Variant.Type.TimeSpan, TimeSpan = from };
+
         public static godot_variant CreateFromTransform2D(Transform2D from)
         {
             NativeFuncs.godotsharp_variant_new_transform2d(out godot_variant ret, from);
@@ -484,6 +487,11 @@ namespace Godot.NativeInterop
             => p_var.Type == Variant.Type.Plane ?
                 p_var.Plane :
                 NativeFuncs.godotsharp_variant_as_plane(p_var);
+
+        public static TimeSpan ConvertToTimeSpan(in godot_variant p_var)
+            => p_var.Type == Variant.Type.TimeSpan ?
+                p_var.TimeSpan :
+                NativeFuncs.godotsharp_variant_as_time_span(p_var);
 
         public static Rid ConvertToRid(in godot_variant p_var)
             => p_var.Type == Variant.Type.Rid ?

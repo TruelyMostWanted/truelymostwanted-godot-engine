@@ -1274,6 +1274,21 @@ bool SceneTreeEditor::_node_matches_class_term(const Node *p_item_node, const St
 	return false;
 }
 
+static bool _node_matches_tag_term(const Node *p_node, const String &p_term) {
+	const uint64_t tags = p_node->get_node_tags();
+	if (p_term.is_empty()) {
+		// When the term is empty, match all Nodes with any tag.
+		return tags != 0;
+	}
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		// Not `Node::get_node_tag_names()`, it warns about tags without a name.
+		if ((tags & (uint64_t(1) << i)) && String(GLOBAL_GET(vformat("layer_names/node_tags/layer_%d", i + 1))).to_lower().contains(p_term)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool SceneTreeEditor::_item_matches_all_terms(TreeItem *p_item, const PackedStringArray &p_terms) {
 	if (p_terms.is_empty()) {
 		return true;
@@ -1319,6 +1334,11 @@ bool SceneTreeEditor::_item_matches_all_terms(TreeItem *p_item, const PackedStri
 					if (!term_in_groups) {
 						return false;
 					}
+				}
+			} else if (parameter == "tag") {
+				// Filter by Tag.
+				if (!_node_matches_tag_term(_get_node(p_item->get_metadata(0)), argument)) {
+					return false;
 				}
 			} else if (filter_term_warning.is_empty()) {
 				filter_term_warning = vformat(TTR("\"%s\" is not a known filter."), parameter);
