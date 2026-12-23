@@ -33,6 +33,7 @@
 #include "core/typedefs.h"
 
 class Dictionary;
+class String;
 struct TimeSpan;
 
 // One moment, exact to one microsecond, or no date. Inside it is UTC. A moment out of range stays at the earliest or latest
@@ -53,6 +54,8 @@ struct [[nodiscard]] DateTime {
 	static DateTime from_parts(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour = 0, int64_t p_minute = 0, int64_t p_second = 0, int64_t p_offset_minutes = LOCAL_TIME);
 	static DateTime from_unix_time(double p_unix_time);
 	static DateTime from_unix_microseconds(int64_t p_unix_microseconds);
+	// Reads ISO 8601 text. `p_offset_minutes` counts only for a text without an offset.
+	static DateTime from_text(const String &p_text, int64_t p_offset_minutes = LOCAL_TIME);
 	static DateTime now();
 	static int64_t days_in_month(int64_t p_year, int64_t p_month);
 
@@ -115,6 +118,10 @@ struct [[nodiscard]] DateTime {
 
 	Dictionary to_dictionary(int64_t p_offset_minutes = LOCAL_TIME) const;
 	DateTime start_of_day(int64_t p_offset_minutes = LOCAL_TIME) const;
+
+	// ISO 8601 text, or a text in the letters of C#, with names in the language of the game. "" without a date.
+	String to_text(int64_t p_offset_minutes = LOCAL_TIME) const;
+	String format(const String &p_format, int64_t p_offset_minutes = LOCAL_TIME) const;
 
 	// Exact durations, 24 hours are 24 hours. No date stays no date or gives a duration of zero, both with an error.
 	DateTime operator+(const TimeSpan &p_right) const;

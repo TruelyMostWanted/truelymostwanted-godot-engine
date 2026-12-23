@@ -35,6 +35,8 @@
 #include "core/math/time_span.h"
 #include "core/os/os.h"
 #include "core/os/time_enums.h"
+#include "core/string/char_utils.h"
+#include "core/string/translation_server.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
@@ -284,6 +286,100 @@ DateTime DateTime::from_unix_microseconds(int64_t p_unix_microseconds) {
 	date.unix_microseconds = _date_time_limit(p_unix_microseconds);
 	date.is_set = true;
 	return date;
+}
+
+static bool _date_time_read_character(const String &p_text, int &r_position, char32_t p_character) {
+	if (r_position >= p_text.length() || p_text[r_position] != p_character) {
+		return false;
+	}
+	r_position++;
+	return true;
+}
+
+// Reads exactly that many digits.
+static bool _date_time_read_number(const String &p_text, int &r_position, int p_digits, int64_t &r_number) {
+	r_number = 0;
+	for (int i = 0; i < p_digits; i++) {
+		if (r_position >= p_text.length() || !is_digit(p_text[r_position])) {
+			return false;
+		}
+		r_number = r_number * 10 + int64_t(p_text[r_position] - '0');
+		r_position++;
+	}
+	return true;
+}
+
+// Reads `year-month-day[Thours:minutes[:seconds[.fraction]][offset]]`. The offset of the text replaces the given one.
+static bool _date_time_parse(const String &p_text, int64_t &r_clock, int64_t &r_offset_minutes) {
+	int position = 0;
+	DateTimeCivil civil;
+	if (!_date_time_read_number(p_text, position, 4, civil.year) || !_date_time_read_character(p_text, position, '-') ||
+			!_date_time_read_number(p_text, position, 2, civil.month) || !_date_time_read_character(p_text, position, '-') ||
+			!_date_time_read_number(p_text, position, 2, civil.day)) {
+		return false;
+	}
+	if (civil.year < 1 || civil.month < 1 || civil.month > 12 || civil.day < 1 || civil.day > _date_time_month_days(civil.year, civil.month)) {
+		return false;
+	}
+	r_clock = _date_time_join(_date_time_days_from_civil(civil.year, civil.month, civil.day), 0);
+	if (position == p_text.length()) {
+		return true;
+	}
+
+	int64_t hours = 0;
+	int64_t minutes = 0;
+	if ((!_date_time_read_character(p_text, position, 'T') && !_date_time_read_character(p_text, position, ' ')) ||
+			!_date_time_read_number(p_text, position, 2, hours) || !_date_time_read_character(p_text, position, ':') ||
+			!_date_time_read_number(p_text, position, 2, minutes) || hours > 23 || minutes > 59) {
+		return false;
+	}
+	r_clock += hours * DATE_TIME_HOUR + minutes * DATE_TIME_MINUTE;
+	if (_date_time_read_character(p_text, position, ':')) {
+		int64_t seconds = 0;
+		if (!_date_time_read_number(p_text, position, 2, seconds) || seconds > 59) {
+			return false;
+		}
+		r_clock += seconds * DATE_TIME_SECOND;
+		if (_date_time_read_character(p_text, position, '.')) {
+			const int start = position;
+			// Digits after the sixth one are worth nothing.
+			int64_t worth = DATE_TIME_SECOND / 10;
+			while (position < p_text.length() && is_digit(p_text[position])) {
+				r_clock += int64_t(p_text[position] - '0') * worth;
+				worth /= 10;
+				position++;
+			}
+			if (position == start) {
+				return false;
+			}
+		}
+	}
+
+	if (_date_time_read_character(p_text, position, 'Z')) {
+		r_offset_minutes = DateTime::UTC;
+	} else if (position < p_text.length()) {
+		// Every offset of a clock, because local time long ago was not a multiple of 15 minutes away from UTC.
+		const bool negative = _date_time_read_character(p_text, position, '-');
+		if ((!negative && !_date_time_read_character(p_text, position, '+')) ||
+				!_date_time_read_number(p_text, position, 2, hours) || !_date_time_read_character(p_text, position, ':') ||
+				!_date_time_read_number(p_text, position, 2, minutes) || hours > 23 || minutes > 59) {
+			return false;
+		}
+		r_offset_minutes = (negative ? -1 : 1) * (hours * 60 + minutes);
+	}
+	return position == p_text.length();
+}
+
+DateTime DateTime::from_text(const String &p_text, int64_t p_offset_minutes) {
+	ERR_FAIL_COND_V_MSG(!_date_time_is_offset_valid(p_offset_minutes), DateTime(), DATE_TIME_OFFSET_ERROR);
+	const String text = p_text.strip_edges();
+	if (text.is_empty()) {
+		return DateTime();
+	}
+	int64_t clock = 0;
+	int64_t offset_minutes = p_offset_minutes;
+	ERR_FAIL_COND_V_MSG(!_date_time_parse(text, clock, offset_minutes), DateTime(), vformat("Cannot read \"%s\" as a DateTime, it is empty. The form is 2026-12-24T18:30:00+01:00.", p_text));
+	return from_unix_microseconds(_date_time_from_clock(clock, offset_minutes));
 }
 
 DateTime DateTime::now() {
@@ -554,6 +650,150 @@ DateTime DateTime::start_of_day(int64_t p_offset_minutes) const {
 	const int64_t start = _date_time_from_clock(_date_time_join(_date_time_days(clock), 0), p_offset_minutes);
 	// East of UTC the first day begins before the range.
 	return from_unix_microseconds(MAX(start, MIN_UNIX_MICROSECONDS));
+}
+
+static String _date_time_digits(int64_t p_number, int p_digits) {
+	return String::num_int64(p_number).pad_zeros(p_digits);
+}
+
+static String _date_time_offset_text(int64_t p_offset_microseconds) {
+	const int64_t minutes = Math::abs(p_offset_microseconds) / DATE_TIME_MINUTE;
+	return (p_offset_microseconds < 0 ? "-" : "+") + _date_time_digits(minutes / 60, 2) + ":" + _date_time_digits(minutes % 60, 2);
+}
+
+String DateTime::to_text(int64_t p_offset_minutes) const {
+	ERR_FAIL_COND_V_MSG(!_date_time_is_offset_valid(p_offset_minutes), to_text(), DATE_TIME_OFFSET_ERROR);
+	if (!is_set) {
+		return String();
+	}
+	const int64_t clock = _date_time_to_clock(unix_microseconds, p_offset_minutes);
+	const int64_t time_of_day = _date_time_time_of_day(clock);
+	const DateTimeCivil civil = _date_time_civil_from_days(_date_time_days(clock));
+	const int64_t fraction = time_of_day % DATE_TIME_SECOND;
+
+	String text = _date_time_digits(civil.year, 4) + "-" + _date_time_digits(civil.month, 2) + "-" + _date_time_digits(civil.day, 2);
+	text += "T" + _date_time_digits(time_of_day / DATE_TIME_HOUR, 2);
+	text += ":" + _date_time_digits(time_of_day / DATE_TIME_MINUTE % 60, 2);
+	text += ":" + _date_time_digits(time_of_day / DATE_TIME_SECOND % 60, 2);
+	if (fraction > 0) {
+		text += "." + _date_time_digits(fraction, 6);
+	}
+	// Local time that is 0 minutes away from UTC is still local time: +00:00.
+	return text + (p_offset_minutes == UTC ? String("Z") : _date_time_offset_text(clock - unix_microseconds));
+}
+
+// In the language of the game. Without a translation the English word stays.
+static String _date_time_translate(const char *p_word) {
+	return TranslationServer::get_singleton()->translate(p_word);
+}
+
+static bool _date_time_is_letter(char32_t p_character) {
+	return p_character != '_' && is_unicode_identifier_start(p_character);
+}
+
+String DateTime::format(const String &p_format, int64_t p_offset_minutes) const {
+	static constexpr const char *MONTHS[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+	static constexpr const char *SHORT_MONTHS[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	static constexpr const char *WEEKDAYS[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+	static constexpr const char *SHORT_WEEKDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+
+	ERR_FAIL_COND_V_MSG(!_date_time_is_offset_valid(p_offset_minutes), to_text(), DATE_TIME_OFFSET_ERROR);
+	if (!is_set || p_format.is_empty()) {
+		return to_text(p_offset_minutes);
+	}
+
+	const int64_t clock = _date_time_to_clock(unix_microseconds, p_offset_minutes);
+	const int64_t days = _date_time_days(clock);
+	const int64_t time_of_day = _date_time_time_of_day(clock);
+	const DateTimeCivil civil = _date_time_civil_from_days(days);
+	const int64_t hour = time_of_day / DATE_TIME_HOUR;
+
+	const int length = p_format.length();
+	String text;
+	int position = 0;
+	while (position < length) {
+		const char32_t character = p_format[position];
+
+		if (character == '\'' || character == '"') {
+			const int end = p_format.find_char(character, position + 1);
+			ERR_FAIL_COND_V_MSG(end < 0, to_text(), vformat("The DateTime format \"%s\" has an open quote, the fixed text is used.", p_format));
+			text += p_format.substr(position + 1, end - position - 1);
+			position = end + 1;
+			continue;
+		}
+		if (character == '\\' && position + 1 < length) {
+			text += p_format[position + 1];
+			position += 2;
+			continue;
+		}
+		if (!_date_time_is_letter(character)) {
+			text += character;
+			position++;
+			continue;
+		}
+
+		int count = 1;
+		while (position + count < length && p_format[position + count] == character) {
+			count++;
+		}
+		position += count;
+
+		bool known = false;
+		switch (character) {
+			case 'y': {
+				known = count == 2 || count == 4;
+				text += _date_time_digits(count == 2 ? civil.year % 100 : civil.year, count);
+			} break;
+			case 'M': {
+				known = count <= 4;
+				if (count <= 2) {
+					text += _date_time_digits(civil.month, count);
+				} else {
+					text += _date_time_translate(count == 3 ? SHORT_MONTHS[civil.month - 1] : MONTHS[civil.month - 1]);
+				}
+			} break;
+			case 'd': {
+				known = count <= 4;
+				if (count <= 2) {
+					text += _date_time_digits(civil.day, count);
+				} else {
+					text += _date_time_translate(count == 3 ? SHORT_WEEKDAYS[_date_time_weekday(days)] : WEEKDAYS[_date_time_weekday(days)]);
+				}
+			} break;
+			case 'H': {
+				known = count <= 2;
+				text += _date_time_digits(hour, count);
+			} break;
+			case 'h': {
+				known = count <= 2;
+				text += _date_time_digits((hour + 11) % 12 + 1, count);
+			} break;
+			case 't': {
+				known = count == 2;
+				text += _date_time_translate(hour < 12 ? "AM" : "PM");
+			} break;
+			case 'm': {
+				known = count <= 2;
+				text += _date_time_digits(time_of_day / DATE_TIME_MINUTE % 60, count);
+			} break;
+			case 's': {
+				known = count <= 2;
+				text += _date_time_digits(time_of_day / DATE_TIME_SECOND % 60, count);
+			} break;
+			case 'f': {
+				known = count <= 6;
+				text += _date_time_digits(time_of_day % DATE_TIME_SECOND, 6).left(count);
+			} break;
+			case 'z': {
+				known = count == 3;
+				text += _date_time_offset_text(clock - unix_microseconds);
+			} break;
+			default:
+				break;
+		}
+		ERR_FAIL_COND_V_MSG(!known, to_text(), vformat("The DateTime format \"%s\" has an unknown letter or a wrong number of \"%s\", the fixed text is used.", p_format, String::chr(character)));
+	}
+	return text;
 }
 
 DateTime DateTime::operator+(const TimeSpan &p_right) const {

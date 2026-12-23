@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_date_time)
 #include "core/math/time_span.h"
 #include "core/os/os.h"
 #include "core/os/time.h"
+#include "core/string/translation_server.h"
 #include "core/variant/dictionary.h"
 #include "tests/test_tools.h"
 
@@ -717,6 +718,156 @@ TEST_CASE("[DateTime] REQ-17: calculating out of range stays at the limit") {
 	CHECK_CHANGED(earliest, add_microseconds((latest - earliest).total_microseconds), latest);
 	CHECK_CHANGED(latest, subtract_microseconds((latest - earliest).total_microseconds), earliest);
 	CHECK_CHANGED(earliest, add_years(9998, DateTime::UTC), DateTime::from_parts(9999, 1, 1, 0, 0, 0, DateTime::UTC));
+}
+
+TEST_CASE("[DateTime] REQ-11: the fixed text") {
+	ErrorDetector errors;
+	const DateTime event = date_of(EVENT);
+	{
+		ZoneScope zone(&berlin_rule);
+		CHECK(event.to_text() == "2026-12-24T18:30:00+01:00");
+		CHECK(DateTime::from_parts(2026, 7, 1, 12).to_text() == "2026-07-01T12:00:00+02:00");
+		CHECK(DateTime::from_unix_microseconds(EVENT * 1000000 + 2400).to_text() == "2026-12-24T18:30:00.002400+01:00");
+		// Exactly 24 hours and one day, as in the class reference.
+		DateTime daily = DateTime::from_parts(2026, 3, 28, 18, 30);
+		CHECK((daily + TimeSpan::from_days(1)).to_text() == "2026-03-29T19:30:00+02:00");
+		daily.add_days(1);
+		CHECK(daily.to_text() == "2026-03-29T18:30:00+02:00");
+		CHECK(DateTime().to_text() == "");
+		CHECK(DateTime().to_text(DateTime::UTC) == "");
+	}
+	{
+		ZoneScope zone(&new_york_winter_rule);
+		CHECK(event.to_text() == "2026-12-24T12:30:00-05:00");
+		// The first day shows UTC where local time would leave the range.
+		CHECK(DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS).to_text() == "0001-01-01T00:00:00Z");
+	}
+	CHECK(event.to_text(DateTime::UTC) == "2026-12-24T17:30:00Z");
+	CHECK(event.to_text(-210) == "2026-12-24T14:00:00-03:30");
+	CHECK(DateTime::from_unix_microseconds(-1).to_text(DateTime::UTC) == "1969-12-31T23:59:59.999999Z");
+	CHECK(DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS).to_text(DateTime::UTC) == "9999-12-31T23:59:59.999999Z");
+	CHECK_FALSE(errors.has_error);
+
+	ZoneScope zone(&berlin_rule);
+	CHECK_ERROR(event.to_text(1), "2026-12-24T18:30:00+01:00");
+	CHECK_ERROR(DateTime().to_text(1), "");
+}
+
+TEST_CASE("[DateTime] REQ-12: read a text") {
+	ZoneScope zone(&berlin_rule);
+	{
+		ErrorDetector errors;
+		const DateTime event = date_of(EVENT);
+		CHECK(DateTime::from_text("2026-12-24T18:30:00+01:00") == event);
+		CHECK(DateTime::from_text("2026-12-24T17:30:00Z") == event);
+		CHECK(DateTime::from_text("2026-12-24T14:00:00-03:30") == event);
+		CHECK(DateTime::from_text("2026-12-24T18:30+01:00") == event);
+		CHECK(DateTime::from_text("2026-12-24T18:30") == event);
+		CHECK(DateTime::from_text("2026-12-24 18:30:00.5") == DateTime::from_unix_microseconds(EVENT * 1000000 + 500000));
+		CHECK(DateTime::from_text("2026-12-24T18:30:00.0024009") == DateTime::from_unix_microseconds(EVENT * 1000000 + 2400));
+		CHECK(DateTime::from_text("2026-12-24") == DateTime::from_parts(2026, 12, 24));
+		CHECK(DateTime::from_text("").is_empty());
+		// The offset counts only without one in the text.
+		CHECK(DateTime::from_text("2026-12-24T17:30:00", DateTime::UTC) == event);
+		CHECK(DateTime::from_text("2026-12-25 02:30", 540) == event);
+		CHECK(DateTime::from_text("2026-12-24T18:30:00+01:00", DateTime::UTC) == event);
+		CHECK(DateTime::from_text("2026-12-24", DateTime::UTC) == DateTime::from_parts(2026, 12, 24, 0, 0, 0, DateTime::UTC));
+
+		// There and back, also for both halves of a night and for both ends.
+		for (const int64_t time : { int64_t(1792890000 - 1800), int64_t(1792890000 + 1800), int64_t(0), int64_t(-62135596800), int64_t(253402300799) }) {
+			const DateTime date = date_of(time);
+			CHECK(DateTime::from_text(date.to_text()) == date);
+			CHECK(DateTime::from_text(date.to_text(DateTime::UTC)) == date);
+		}
+		CHECK_FALSE(errors.has_error);
+	}
+
+	for (const char *text : { "24.12.2026", "2026-02-30", "2026-13-01", "2026-00-01", "2026-01-00", "0000-01-01", "2026-1-5", "2026-12", "tomorrow",
+				 "2026-12-24T", "2026-12-24T18", "2026-12-24T24:00", "2026-12-24T18:60", "2026-12-24T18:30:60", "2026-12-24T18:30:00.", "2026-12-24T18:30.5",
+				 "2026-12-24T18:30:00+1", "2026-12-24T18:30:00+01:60", "2026-12-24T18:30:00+24:00", "2026-12-24T18:30:00Zx", "2026-12-24T18:30:00 Z", "2026-12-24Z" }) {
+		INFO(text);
+		CHECK_ERROR(DateTime::from_text(text), DateTime());
+	}
+	CHECK_ERROR(DateTime::from_text("2026-12-24T18:30", 1), DateTime());
+	// Out of range stays at the limit.
+	CHECK_ERROR(DateTime::from_text("0001-01-01T00:00:00+01:00"), DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS));
+	CHECK_ERROR(DateTime::from_text("9999-12-31T23:59:59-01:00"), DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS));
+}
+
+TEST_CASE("[DateTime] REQ-13: my own format") {
+	ZoneScope zone(&berlin_rule);
+	const DateTime event = date_of(EVENT);
+	const String fixed = "2026-12-24T18:30:00+01:00";
+	{
+		ErrorDetector errors;
+		CHECK(event.format("d MMMM yyyy, HH:mm") == "24 December 2026, 18:30");
+		CHECK(event.format("dddd, h:mm tt") == "Thursday, 6:30 PM");
+		CHECK(event.format("d.M.yyyy, HH 'Uhr'") == "24.12.2026, 18 Uhr");
+		CHECK(event.format("HH \\U\\h\\r") == "18 Uhr");
+		CHECK(event.format("yy MMM MM ddd dd hh ss s zzz") == "26 Dec 12 Thu 24 06 00 0 +01:00");
+		CHECK(event.format("d") == "24");
+		CHECK(event.format("HH:mm", DateTime::UTC) == "17:30");
+		CHECK(event.format("d HH:mm zzz", 540) == "25 02:30 +09:00");
+
+		const DateTime early = DateTime::from_unix_microseconds(DateTime::from_parts(2026, 3, 4, 5, 6, 7).unix_microseconds + 512345);
+		CHECK(early.format("d dd M MM H HH h hh m mm s ss") == "4 04 3 03 5 05 5 05 6 06 7 07");
+		CHECK(early.format("f ff fff ffff fffff ffffff") == "5 51 512 5123 51234 512345");
+		CHECK(DateTime::from_parts(5, 1, 1, 0, 0, 0, DateTime::UTC).format("yyyy yy", DateTime::UTC) == "0005 05");
+		// Midnight and noon on a clock with 12 hours.
+		CHECK(DateTime::from_parts(2026, 1, 1, 0).format("h tt") == "12 AM");
+		CHECK(DateTime::from_parts(2026, 1, 1, 11).format("h tt") == "11 AM");
+		CHECK(DateTime::from_parts(2026, 1, 1, 12).format("h tt") == "12 PM");
+		CHECK(DateTime::from_parts(2026, 1, 1, 13).format("h tt") == "1 PM");
+
+		CHECK(DateTime().format("yyyy") == "");
+		CHECK_FALSE(errors.has_error);
+	}
+	for (const char *format : { "HH:xx", "y", "yyy", "yyyyy", "MMMMM", "ddddd", "HHH", "hhh", "mmm", "sss", "t", "fffffff", "z", "zz", "HH 'Uhr" }) {
+		INFO(format);
+		CHECK_ERROR(event.format(format), fixed);
+	}
+	CHECK_ERROR(event.format("HH:mm", 1), fixed);
+}
+
+TEST_CASE("[DateTime] REQ-14: names in the language of the game") {
+	TranslationServer *server = TranslationServer::get_singleton();
+	const String old_locale = server->get_locale();
+	Ref<Translation> spanish;
+	spanish.instantiate();
+	spanish->set_locale("es");
+	spanish->add_message("December", "diciembre");
+	spanish->add_message("Dec", "dic");
+	spanish->add_message("Thursday", "jueves");
+	spanish->add_message("Thu", "jue");
+	spanish->add_message("PM", "p. m.");
+	server->add_translation(spanish);
+	server->set_locale("es");
+
+	const DateTime event = date_of(EVENT);
+	CHECK(event.format("dddd, d MMMM", DateTime::UTC) == "jueves, 24 diciembre");
+	CHECK(event.format("ddd MMM h tt", DateTime::UTC) == "jue dic 5 p. m.");
+	// Without a translation the English word stays.
+	CHECK(DateTime::from_parts(2026, 1, 2, 0, 0, 0, DateTime::UTC).format("dddd MMMM tt", DateTime::UTC) == "Friday January AM");
+	// The fixed text and quoted words are never translated.
+	CHECK(event.format("'December'", DateTime::UTC) == "December");
+
+	server->remove_translation(spanish);
+	server->set_locale(old_locale);
+	CHECK(event.format("MMMM", DateTime::UTC) == "December");
+}
+
+TEST_CASE("[DateTime] REQ-30: a birthday in UTC is shown, saved and changed as the same day") {
+	for (int (*rule)(int64_t) : { &berlin_rule, &new_york_winter_rule, &tokyo_rule }) {
+		ZoneScope zone(rule);
+		DateTime birthday = DateTime::from_parts(2000, 12, 24, 0, 0, 0, DateTime::UTC);
+		CHECK(birthday.format("d MMMM", DateTime::UTC) == "24 December");
+		CHECK(birthday.to_text(DateTime::UTC) == "2000-12-24T00:00:00Z");
+		CHECK(DateTime::from_text("2000-12-24", DateTime::UTC) == birthday);
+		birthday.change_date(2000, 12, 25, DateTime::UTC);
+		CHECK(birthday == date_of(977616000 + 86400));
+		birthday.add_years(1, DateTime::UTC);
+		CHECK(birthday.to_text(DateTime::UTC) == "2001-12-25T00:00:00Z");
+	}
 }
 
 } // namespace TestDateTime
