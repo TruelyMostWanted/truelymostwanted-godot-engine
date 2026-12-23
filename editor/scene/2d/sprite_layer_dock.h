@@ -36,12 +36,15 @@
 class BoxContainer;
 class Button;
 class ButtonGroup;
+class EditorFileDialog;
 class EditorSpinSlider;
 class FlowContainer;
 class HBoxContainer;
+class ItemList;
 class Label;
 class PanelContainer;
 class ScrollContainer;
+class TextureRect;
 
 // One entry of the set in the Sprite Layer dock: picture, name and number. Also stands for a number that the set lacks.
 class SpriteSetEntryTile : public Control {
@@ -49,6 +52,7 @@ class SpriteSetEntryTile : public Control {
 
 	int32_t id = -1;
 	Ref<SpriteSetEntry> entry; // Empty if the set has no entry with this number.
+	StringName animation; // Empty = the one of the entry.
 	Ref<Texture2D> picture;
 	bool selected = false;
 
@@ -65,8 +69,10 @@ public:
 	Ref<SpriteSetEntry> get_entry() const { return entry; }
 
 	void setup(int32_t p_id, const Ref<SpriteSetEntry> &p_entry, int p_sprite_count);
+	void set_animation(const StringName &p_animation);
 	void set_selected(bool p_selected);
 	bool is_animated() const;
+	void show_time(double p_time);
 
 	SpriteSetEntryTile();
 };
@@ -97,7 +103,10 @@ private:
 	ObjectID layer_id;
 	Ref<SpriteSet> sprite_set;
 	Ref<PlacedSprites> placed_sprites;
+	bool sprites_locked = false; // The sprites are saved in another scene.
+	bool set_locked = false; // The set cannot be changed from the edited scene.
 	bool update_queued = false;
+	double time = 0.0;
 
 	Ref<ButtonGroup> tool_group;
 	Button *tool_buttons[TOOL_MAX] = {};
@@ -106,6 +115,9 @@ private:
 	Button *snap_button = nullptr;
 	HBoxContainer *snap_settings = nullptr;
 	EditorSpinSlider *snap_step = nullptr;
+	HBoxContainer *note = nullptr;
+	TextureRect *note_icon = nullptr;
+	Label *note_label = nullptr;
 	Button *grid_button = nullptr;
 
 	BoxContainer *content = nullptr;
@@ -113,6 +125,11 @@ private:
 	Label *hint_label = nullptr;
 	ScrollContainer *entry_scroll = nullptr;
 	FlowContainer *entry_flow = nullptr;
+	Button *add_button = nullptr;
+	PanelContainer *animation_panel = nullptr;
+	Label *animation_title = nullptr;
+	ItemList *animation_list = nullptr;
+	EditorFileDialog *file_dialog = nullptr;
 
 	LocalVector<TileData> tile_data;
 	LocalVector<SpriteSetEntryTile *> tiles;
@@ -125,17 +142,40 @@ private:
 	void _update();
 	void _update_theme();
 	void _update_tool_settings();
+	void _update_note(const String &p_foreign_scene);
 	void _update_tiles();
 	void _update_selection();
+	void _update_animations();
+	void _update_processing();
 
 	void _tile_input(const Ref<InputEvent> &p_event, SpriteSetEntryTile *p_tile);
 	void _select_entry(SpriteSetEntryTile *p_tile, bool p_add);
+	void _animation_selected(int p_index);
+	void _add_pressed();
+	void _files_selected(const PackedStringArray &p_paths);
+	void _add_entries(const Vector<Ref<Resource>> &p_resources);
+	void _delete_selected_entries();
+
+	static Vector<Ref<Resource>> _load_files(const PackedStringArray &p_paths);
 
 protected:
 	void _notification(int p_what);
 
 public:
 	void edit(SpriteLayer *p_layer);
+
+	bool can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const;
+	void drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from);
+
+	virtual void update_layout(DockLayout p_layout, int p_slot) override;
+
+	// An image and SpriteFrames give one entry, a SpriteSheet one per region.
+	static Vector<Ref<SpriteSetEntry>> create_entries(const Ref<Resource> &p_resource);
+	// The scene file that the resource is saved in, empty if that is the edited scene or no scene at all.
+	static String get_foreign_scene(const String &p_resource_path, const String &p_edited_scene_path);
+	// The palette shows every animation as a loop, also one that plays once.
+	static int get_frame_at(const Ref<SpriteFrames> &p_frames, const StringName &p_animation, double p_time);
+	static int count_layers(const Node *p_node, const Ref<PlacedSprites> &p_placed_sprites);
 
 	SpriteLayerDock();
 };
