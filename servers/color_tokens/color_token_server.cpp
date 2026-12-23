@@ -136,7 +136,7 @@ void ColorTokenServer::_load_project_tokens() {
 	set_tokens(project_tokens);
 }
 
-void ColorTokenServer::_update_shader_parameters() {
+void ColorTokenServer::update_shader_parameters() {
 	shader_parameters_queued = false;
 	RenderingServer *rendering_server = RenderingServer::get_singleton();
 	const DisplayServer *display_server = DisplayServer::get_singleton();
@@ -265,7 +265,7 @@ void ColorTokenServer::start() {
 		}
 	}
 	update_colors();
-	_update_shader_parameters(); // The shaders of the first scene compile before the first flush().
+	update_shader_parameters(); // The shaders of the first scene compile before the first flush().
 }
 
 bool ColorTokenServer::flush() {
@@ -279,7 +279,7 @@ bool ColorTokenServer::flush() {
 	}
 
 	if (shader_parameters_queued) {
-		_update_shader_parameters();
+		update_shader_parameters();
 	}
 	if (!change_queued) {
 		return false;
@@ -287,10 +287,9 @@ bool ColorTokenServer::flush() {
 	change_queued = false;
 	const bool is_same = _has_same_colors(current_colors, previous_colors);
 	previous_colors.clear();
-	if (is_same) {
-		return false; // Changed and changed back.
-	}
+	flush_count++;
 
+	// Also if the colors changed and changed back: a theme that was built in between has the others.
 	// A listener that was freed in a thread could not remove itself.
 	for (uint32_t i = listeners.size(); i > 0; i--) {
 		if (!listeners[i - 1].is_valid()) {
@@ -302,6 +301,9 @@ bool ColorTokenServer::flush() {
 		if (callback.is_valid()) {
 			callback.call();
 		}
+	}
+	if (is_same) {
+		return false;
 	}
 	emit_signal(SNAME("tokens_changed"));
 	return true;

@@ -541,6 +541,15 @@ TEST_CASE("[SceneTree][AccessibilitySettingsServer] A wider focus outline keeps 
 	REQUIRE(focus.is_valid());
 	CHECK(focus->get_border_color() == Color(1, 0, 0));
 	CHECK(focus->get_border_width_min() == 5);
+	// They take the box of Button from the project theme, before their own one of the default theme.
+	for (const char *type : { "OptionButton", "CheckBox", "MenuButton" }) {
+		focus = scope.server->get_overlay_theme()->get_stylebox("focus", type);
+		REQUIRE_MESSAGE(focus.is_valid(), type);
+		CHECK_MESSAGE(focus->get_border_color() == line, type);
+	}
+	focus = scope.server->get_overlay_theme()->get_stylebox("focus", "LineEdit");
+	REQUIRE(focus.is_valid());
+	CHECK(focus->get_border_color() != line);
 
 	// The project theme changes from light to dark: the outline follows.
 	project_theme->set_stylebox("focus", "Button", create_focus_box(Color(0.5, 0.75, 1)));

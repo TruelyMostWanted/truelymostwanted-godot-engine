@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_color_token_theme)
 #include "core/io/resource_saver.h"
 #include "core/object/message_queue.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/color_token_theme.h"
@@ -319,6 +320,52 @@ TEST_CASE("[SceneTree][ColorTokenTheme] A ColorTokenTheme can be the source, a c
 	CHECK(theme->get_source() == base);
 }
 
+TEST_CASE("[SceneTree][ColorTokenTheme] A theme with a ColorTokenTheme as source gives one signal per look (REQ-21)") {
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(Ref<Theme>());
+	theme->set_color_link("Button/colors/font_color", "problem");
+	colors.end_frame(); // It listens before its source does.
+	const Ref<ColorTokenTheme> base = create_token_theme(create_my_theme());
+	SUBCASE("The source has a link") {
+		base->set_color_link("Label/colors/font_color", "ink");
+	}
+	SUBCASE("The source has nothing to color") {
+		// Then it gives no signal, and the theme has to do it alone.
+	}
+	theme->set_source(base);
+	colors.end_frame();
+
+	SIGNAL_WATCH(theme.ptr(), "changed");
+	const Array once = { {} };
+	for (const ColorTokenServer::Mode mode : { ColorTokenServer::MODE_DARK, ColorTokenServer::MODE_LIGHT }) {
+		const bool is_dark = mode == ColorTokenServer::MODE_DARK;
+		colors->set_mode(mode);
+		colors.end_frame();
+		SIGNAL_CHECK("changed", once);
+		CHECK(theme->get_color("font_color", "Button") == (is_dark ? problem_dark : problem_light));
+		if (!base->get_color_links().is_empty()) {
+			CHECK(theme->get_color("font_color", "Label") == (is_dark ? ink_dark : ink_light));
+		}
+	}
+	SIGNAL_UNWATCH(theme.ptr(), "changed");
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] A theme built between two changes of one frame ends in the look of now (REQ-5)") {
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
+	theme->set_color_link("Label/colors/font_color", "ink");
+	colors.end_frame();
+
+	colors->set_mode(ColorTokenServer::MODE_DARK);
+	theme->set_color_link("Button/styles/normal:bg_color", "problem");
+	theme->update();
+	CHECK(theme->get_color("font_color", "Label") == ink_dark);
+	colors->set_mode(ColorTokenServer::MODE_LIGHT);
+	CHECK_FALSE(colors->flush());
+	CHECK(theme->get_color("font_color", "Label") == ink_light);
+	CHECK(get_flat_color(theme, "Button", "normal", "bg_color") == problem_light);
+}
+
 TEST_CASE("[SceneTree][ColorTokenTheme] get_color_link() gives the token, or an empty name (REQ-10)") {
 	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
 	theme->set_color_link("DangerButton/styles/normal:bg_color", "problem");
@@ -539,6 +586,7 @@ TEST_CASE("[SceneTree][ColorTokenTheme] Another look changes no file (REQ-11)") 
 	const String theme_path = TestUtils::get_temp_path("color_token_game_theme.tres");
 	const Ref<Theme> my_theme = create_my_theme();
 	REQUIRE(ResourceSaver::save(my_theme, source_path, ResourceSaver::FLAG_CHANGE_PATH) == OK);
+	my_theme->set_path(source_path, true); // Saving puts the old, empty path back, and a theme without a path is saved inside of the other one.
 	const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
 	theme->set_color_link("DangerButton/styles/normal:bg_color", "problem");
 	theme->set_color_link("MapLabel/colors/font_color", "ink");
@@ -597,10 +645,13 @@ TEST_CASE("[SceneTree][ColorTokenTheme] A copy has the same links and items") {
 
 TEST_CASE("[SceneTree][ColorTokenTheme] A freed theme no longer listens") {
 	ColorsScope colors;
+	const uint32_t listener_count = colors->get_listener_count();
 	{
 		const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
 		theme->update();
+		CHECK(colors->get_listener_count() == listener_count + 1);
 	}
+	CHECK(colors->get_listener_count() == listener_count);
 	MessageRecorder messages;
 	colors->set_mode(ColorTokenServer::MODE_DARK);
 	colors.end_frame();
@@ -665,6 +716,127 @@ TEST_CASE("[SceneTree][ColorTokenTheme] A type variation keeps the links of the 
 	CHECK(get_flat_color(theme, "Button", "normal", "bg_color") == colors->get_color("surface"));
 }
 
+TEST_CASE("[SceneTree][ColorTokenTheme] The order of the links does not count (REQ-10)") {
+	ColorsScope colors;
+	const Ref<Theme> my_theme = create_my_theme();
+	for (const bool is_base_first : { false, true }) {
+		CAPTURE(is_base_first);
+		const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
+		if (is_base_first) {
+			theme->set_color_link("Button/styles/normal:border_color", "ink");
+		}
+		theme->set_color_link("DangerButton/styles/normal:bg_color", "problem");
+		if (!is_base_first) {
+			theme->set_color_link("Button/styles/normal:border_color", "ink");
+		}
+		colors.end_frame();
+		CHECK(get_flat_color(theme, "DangerButton", "normal", "bg_color") == problem_light);
+		CHECK(get_flat_color(theme, "DangerButton", "normal", "border_color") == ink_light);
+		CHECK(get_flat_color(theme, "Button", "normal", "bg_color") == fixed);
+	}
+}
+
+// The box that a control of this type draws: each theme is asked for all types, as in ThemeOwner.
+static Ref<StyleBox> find_drawn_box(const Ref<Theme> &p_theme, const StringName &p_type, const StringName &p_item) {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	Vector<StringName> types;
+	StringName base = p_type;
+	while (!default_theme->get_type_variation_base(base).is_empty()) {
+		types.push_back(base);
+		base = default_theme->get_type_variation_base(base);
+	}
+	ThemeDB::get_singleton()->get_native_type_dependencies(base, types);
+	for (const Ref<Theme> &theme : { p_theme, default_theme }) {
+		for (const StringName &type : types) {
+			if (theme->has_stylebox(p_item, type)) {
+				return theme->get_stylebox(p_item, type);
+			}
+		}
+	}
+	return Ref<StyleBox>();
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] Controls without a box of their own color keep it (REQ-9, REQ-18)") {
+	ColorsScope colors;
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	const Ref<ColorTokenTheme> theme = create_token_theme(Ref<Theme>());
+	theme->set_built_in_links(true);
+	colors.end_frame();
+
+	int empty_count = 0;
+	List<StringName> types;
+	default_theme->get_stylebox_type_list(&types);
+	for (const StringName &type : types) {
+		List<StringName> items;
+		default_theme->get_stylebox_list(type, &items);
+		for (const StringName &item : items) {
+			const String path = vformat("%s/%s", type, item);
+			const Ref<StyleBox> default_box = default_theme->get_stylebox(item, type);
+			const Ref<StyleBox> box = find_drawn_box(theme, type, item);
+			REQUIRE_MESSAGE(box.is_valid(), path);
+			CHECK_MESSAGE(box->get_minimum_size() == default_box->get_minimum_size(), path);
+			CHECK_MESSAGE(box->get_class() == default_box->get_class(), path);
+			if (default_box->get_class() == "StyleBoxEmpty") {
+				CHECK_MESSAGE(box == default_box, path);
+				empty_count++;
+			}
+		}
+	}
+	CHECK(empty_count >= 14); // Those of the four types below are among them.
+
+	for (const char *type : { "CheckBox", "CheckButton", "FlatButton", "FlatMenuButton" }) {
+		for (const char *item : { "normal", "hover", "disabled" }) {
+			const String path = vformat("%s/%s", type, item);
+			CHECK_MESSAGE(find_drawn_box(theme, type, item) == default_theme->get_stylebox(item, type), path);
+		}
+	}
+
+	// The controls themselves.
+	CheckBox *check_box = memnew(CheckBox);
+	check_box->set_theme(theme);
+	Button *flat_button = memnew(Button);
+	flat_button->set_theme(theme);
+	flat_button->set_theme_type_variation("FlatButton");
+	SceneTree::get_singleton()->get_root()->add_child(check_box);
+	SceneTree::get_singleton()->get_root()->add_child(flat_button);
+	CHECK(check_box->get_theme_stylebox("normal") == default_theme->get_stylebox("normal", "CheckBox"));
+	CHECK(check_box->get_theme_stylebox("pressed") == default_theme->get_stylebox("pressed", "CheckBox"));
+	CHECK(flat_button->get_theme_stylebox("normal") == default_theme->get_stylebox("normal", "FlatButton"));
+	memdelete(check_box);
+	memdelete(flat_button);
+
+	// A box of the source counts for them too, as in every theme.
+	const Ref<Theme> my_theme = create_my_theme(); // Sets "Button/styles/normal".
+	theme->set_source(my_theme);
+	colors.end_frame();
+	CHECK_FALSE(theme->has_stylebox("normal", "CheckBox"));
+	CHECK(theme->has_stylebox("pressed", "CheckBox"));
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] A set bit of a BitmaskEdit has another box than an empty one (REQ-9)") {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	if (!default_theme->has_stylebox("on", "BitmaskEdit")) {
+		MESSAGE("Skipped: this build has no BitmaskEdit (#946).");
+		return;
+	}
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(Ref<Theme>());
+	theme->set_built_in_links(true);
+	for (const ColorTokenServer::Mode mode : { ColorTokenServer::MODE_LIGHT, ColorTokenServer::MODE_DARK }) {
+		colors->set_mode(mode);
+		colors.end_frame();
+		CHECK(get_flat_color(theme, "BitmaskEdit", "off", "bg_color") == colors->get_color("surface"));
+		CHECK(get_flat_color(theme, "BitmaskEdit", "disabled", "bg_color") == colors->get_color("surface"));
+		CHECK(get_flat_color(theme, "BitmaskEdit", "on", "bg_color") == colors->get_color("accent"));
+		CHECK(get_flat_color(theme, "BitmaskEdit", "on_disabled", "bg_color") == colors->get_color("accent"));
+		CHECK(theme->get_color("font_on_color", "BitmaskEdit") == colors->get_color("accent_text"));
+		for (const char *item : { "off", "on", "on_disabled", "disabled" }) {
+			const Ref<StyleBoxFlat> box = theme->get_stylebox(item, "BitmaskEdit");
+			CHECK_MESSAGE(box->get_border_width_min() > 0, item);
+		}
+	}
+}
+
 TEST_CASE("[SceneTree][ColorTokenTheme] Another look keeps shapes, margins and a larger font (REQ-9)") {
 	ColorsScope colors;
 	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
@@ -722,7 +894,11 @@ TEST_CASE("[SceneTree][ColorTokenTheme] Icons with one color follow the text, al
 	// The box and its check mark, and what shows a color of the user.
 	CHECK_FALSE(theme->has_icon("checked", "CheckBox"));
 	CHECK(theme->has_icon("unchecked", "CheckBox"));
+	// The checkerboard behind a transparent color.
 	CHECK_FALSE(theme->has_icon("sample_bg", "ColorPicker"));
+	CHECK_FALSE(theme->has_icon("bg", "ColorPickerButton"));
+	CHECK_FALSE(theme->has_icon("preset_bg", "ColorPresetButton"));
+	CHECK_FALSE(theme->has_icon("completion_color_bg", "CodeEdit"));
 	CHECK_FALSE(theme->has_icon("picker_cursor", "ColorPicker"));
 }
 
@@ -775,6 +951,12 @@ TEST_CASE("[SceneTree][ColorTokenTheme] Only these items of the default theme ha
 	HashSet<String> expected;
 	for (const char *item : kept_items) {
 		expected.insert(item);
+	}
+	// The checkerboard behind a picture, in a build with PaintCanvas (#940).
+	for (const char *item : { "checker_dark_color", "checker_light_color" }) {
+		if (default_theme->has_color(item, "PaintCanvas")) {
+			expected.insert(String("PaintCanvas/") + item);
+		}
 	}
 	List<StringName> types;
 	default_theme->get_color_type_list(&types);
