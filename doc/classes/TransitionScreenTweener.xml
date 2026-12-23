@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TransitionScreenTweener" inherits="Tweener" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Runs one scene transition as a step of a [Tween].
+	</brief_description>
+	<description>
+		[TransitionScreenTweener] starts a [TransitionScreen] when its turn comes, and lets the tween wait until the picture is back. See [method Tween.tween_transition_screen] for more usage information.
+		A started transition always runs to its end, so the picture comes back even if the tween is killed or paused, the game is paused, the node of the tween is freed, or another script changes the scene. If a script frees the screen, the step ends at once and the tween goes on. With an [member Engine.time_scale] of [code]0.0[/code], the transition waits until time runs again.
+		If [member TransitionScreen.auto_finish] is [code]false[/code], the tween waits until [method TransitionScreen.finish] is called. In a loop, every round starts a new transition.
+		The [signal Tweener.finished] signal is emitted when the picture is back, or when the step was skipped.
+		[b]Note:[/b] [method Tween.tween_transition_screen] is the only correct way to create [TransitionScreenTweener]. Any [TransitionScreenTweener] created manually will not function correctly.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_error" qualifiers="const">
+			<return type="int" enum="Error" />
+			<description>
+				Returns what went wrong in the last run of this step. It is [constant OK] before the start, while the step runs and after a good end.
+				- [constant ERR_CANT_OPEN]: Nothing exists at the path.
+				- [constant ERR_BUSY]: Another transition was running.
+				- [constant ERR_CANT_CREATE]: The screen scene cannot be instantiated.
+				- [constant ERR_INVALID_PARAMETER]: The root of the screen scene is not a [TransitionScreen].
+				- [constant ERR_UNAVAILABLE]: The step ran in the editor.
+				- [constant ERR_SKIP]: A script freed the screen before its end.
+				Any other error means that the scene could not be loaded, see [method TransitionScreen.get_load_error].
+			</description>
+		</method>
+		<method name="set_covered_callback">
+			<return type="TransitionScreenTweener" />
+			<param index="0" name="callback" type="Callable" />
+			<description>
+				Calls [param callback] once, without arguments, while nothing of the scene can be seen. The picture comes back in the next frame; an [code]await[/code] inside the callback is not waited for.
+				With a path, it is called after the next scene is loaded, right before the old scene is left. The new scene is not in the tree yet. Without a path, it is called as soon as the screen covers everything. It is not called if loading failed or the step was skipped.
+				If this method is called more than once, the last callback counts. An empty [Callable] removes it. A change after the start of the step counts for the next round of a loop.
+				[codeblocks]
+				[gdscript]
+				var tween = create_tween()
+				tween.tween_transition_screen().set_covered_callback(move_player_upstairs)
+				[/gdscript]
+				[csharp]
+				Tween tween = CreateTween();
+				tween.TweenTransitionScreen().SetCoveredCallback(Callable.From(MovePlayerUpstairs));
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] A smooth camera or physics interpolation still slides after a jump. Call [method Camera2D.reset_smoothing] and [method Node.reset_physics_interpolation] in the callback.
+			</description>
+		</method>
+	</methods>
+</class>
