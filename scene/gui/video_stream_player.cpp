@@ -99,10 +99,8 @@ void VideoStreamPlayer::_mix_audios(void *p_self) {
 
 // Called from audio thread
 void VideoStreamPlayer::_mix_audio() {
-	if (stream.is_null()) {
-		return;
-	}
-	if (playback.is_null() || !playback->is_playing() || playback->is_paused()) {
+	// Not the playback itself: the main thread changes it without a lock.
+	if (!mixing.is_set()) {
 		return;
 	}
 
@@ -143,6 +141,17 @@ void VideoStreamPlayer::_mix_audio() {
 	}
 }
 
+// Tells the audio thread whether there is sound to mix. To be called after each change of the playback.
+void VideoStreamPlayer::_update_mixing() {
+	mixing.set_to(playback.is_valid() && playback->is_playing() && !playback->is_paused());
+}
+
+void VideoStreamPlayer::_flush_sound() {
+	AudioServer::get_singleton()->lock();
+	resampler.flush();
+	AudioServer::get_singleton()->unlock();
+}
+
 void VideoStreamPlayer::_notification(int p_notification) {
 	switch (p_notification) {
 		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
@@ -162,11 +171,19 @@ void VideoStreamPlayer::_notification(int p_notification) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			stop();
+			// After this lock, the audio thread does not use the player any more, so it can be freed.
+			AudioServer::get_singleton()->lock();
 			AudioServer::get_singleton()->remove_mix_callback(_mix_audios, this);
+			AudioServer::get_singleton()->unlock();
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			bus_index = AudioServer::get_singleton()->thread_find_bus_index(bus);
+			const int new_bus_index = MAX(AudioServer::get_singleton()->get_bus_index(bus), 0);
+			if (bus_index != new_bus_index) {
+				AudioServer::get_singleton()->lock();
+				bus_index = new_bus_index;
+				AudioServer::get_singleton()->unlock();
+			}
 
 			if (stream.is_null() || paused || playback.is_null() || !playback->is_playing()) {
 				return;
@@ -175,13 +192,19 @@ void VideoStreamPlayer::_notification(int p_notification) {
 			double delta = first_frame ? 0 : get_process_delta_time();
 			first_frame = false;
 
-			resampler.set_playback_speed(Engine::get_singleton()->get_effective_time_scale() * speed_scale);
+			const double playback_speed = Engine::get_singleton()->get_effective_time_scale() * speed_scale;
+			if (resampler.get_playback_speed() != playback_speed) {
+				AudioServer::get_singleton()->lock();
+				resampler.set_playback_speed(playback_speed);
+				AudioServer::get_singleton()->unlock();
+			}
 
 			playback->update(delta * speed_scale); // playback->is_playing() returns false in the last video frame
+			_update_mixing();
 			_write_unreported_picture();
 
 			if (!playback->is_playing()) {
-				resampler.flush();
+				_flush_sound();
 				if (loop) {
 					_play(false); // Not a new start: another player with the same target stays visible.
 					return;
@@ -209,6 +232,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 				paused_from_tree = true;
 				if (playback.is_valid()) {
 					playback->set_paused(true);
+					_update_mixing();
 					set_process_internal(false);
 				}
 			}
@@ -226,6 +250,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 				paused_from_tree = false;
 				if (playback.is_valid()) {
 					playback->set_paused(false);
+					_update_mixing();
 					set_process_internal(true);
 				}
 			}
@@ -306,6 +331,7 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	}
 
 	AudioServer::get_singleton()->lock();
+	mixing.clear(); // Until the resampler is ready for the new film.
 	mix_buffer.resize(AudioServer::get_singleton()->thread_get_mix_buffer_size());
 	stream = p_stream;
 	if (stream.is_valid()) {
@@ -342,6 +368,7 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 		if (channels > 0) {
 			playback->set_mix_callback(_audio_mix_callback, this);
 		}
+		_update_mixing();
 
 	} else {
 		texture.unref();
@@ -395,6 +422,7 @@ void VideoStreamPlayer::_play(bool p_new_start) {
 	}
 	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, true);
 	playback->play();
+	_update_mixing();
 	set_process_internal(true);
 	first_frame = true;
 
@@ -423,7 +451,8 @@ void VideoStreamPlayer::stop() {
 
 	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, false);
 	playback->stop();
-	resampler.flush();
+	_update_mixing();
+	_flush_sound();
 	set_process_internal(false);
 	_write_unreported_picture();
 	_update_playing_state();
@@ -454,6 +483,7 @@ void VideoStreamPlayer::set_paused(bool p_paused) {
 
 	if (playback.is_valid()) {
 		playback->set_paused(p_paused);
+		_update_mixing();
 		set_process_internal(!p_paused);
 	}
 }
@@ -485,7 +515,12 @@ int VideoStreamPlayer::get_audio_track() const {
 }
 
 void VideoStreamPlayer::set_volume(float p_vol) {
+	if (volume == p_vol) {
+		return;
+	}
+	AudioServer::get_singleton()->lock();
 	volume = p_vol;
+	AudioServer::get_singleton()->unlock();
 }
 
 float VideoStreamPlayer::get_volume() const {
@@ -540,8 +575,9 @@ double VideoStreamPlayer::get_stream_position() const {
 
 void VideoStreamPlayer::set_stream_position(double p_position) {
 	if (playback.is_valid()) {
-		resampler.flush();
+		_flush_sound();
 		playback->seek(p_position);
+		_update_mixing();
 		first_frame = true;
 		_write_unreported_picture();
 	}
