@@ -200,6 +200,7 @@ public:
 	Vector2 get_size() const;
 
 	void bake();
+	static void bake_all(SceneTree *p_tree); // For the editor.
 
 	TypedArray<StaticBody2D> get_merged_bodies() const;
 	int get_shape_count() const;
