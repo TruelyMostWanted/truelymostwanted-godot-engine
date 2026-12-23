@@ -30,12 +30,14 @@
 
 #include "path_graph_2d_editor_plugin.h"
 
+#include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/2d/path_graph_style.h"
 #include "scene/gui/button.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -47,6 +49,7 @@ void PathGraph2DEditor::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			mode_buttons[MODE_SELECT]->set_button_icon(get_editor_theme_icon(SNAME("CurveEdit")));
+			mode_buttons[MODE_ADD]->set_button_icon(get_editor_theme_icon(SNAME("CurveCreate")));
 			create_graph_button->set_button_icon(get_editor_theme_icon(SNAME("PathGraph2D")));
 		} break;
 
@@ -54,6 +57,7 @@ void PathGraph2DEditor::_notification(int p_what) {
 			get_tree()->connect("node_removed", callable_mp(this, &PathGraph2DEditor::_node_removed));
 			// The node emits it after every change of its graph.
 			get_tree()->connect(SceneStringName(node_configuration_warning_changed), callable_mp(this, &PathGraph2DEditor::_node_changed));
+			CanvasItemEditor::get_singleton()->get_viewport_control()->connect(SceneStringName(mouse_exited), callable_mp(this, &PathGraph2DEditor::_mouse_exited));
 		} break;
 	}
 }
@@ -74,6 +78,7 @@ Button *PathGraph2DEditor::_add_mode_button(Mode p_mode, const String &p_tooltip
 
 void PathGraph2DEditor::_mode_selected(int p_mode) {
 	_cancel_drag();
+	add_preview = false;
 	mode = Mode(p_mode);
 	for (int i = 0; i < MODE_MAX; i++) {
 		mode_buttons[i]->set_pressed_no_signal(i == p_mode);
@@ -124,6 +129,13 @@ void PathGraph2DEditor::_node_visibility_changed() {
 	CanvasItemEditor::get_singleton()->update_viewport();
 }
 
+void PathGraph2DEditor::_mouse_exited() {
+	if (add_preview) {
+		add_preview = false;
+		CanvasItemEditor::get_singleton()->update_viewport();
+	}
+}
+
 bool PathGraph2DEditor::_is_editable() const {
 	if (!node || !node->is_visible_in_tree() || node->get_graph().is_null()) {
 		return false;
@@ -164,6 +176,53 @@ int64_t PathGraph2DEditor::_find_point_at(const Vector2 &p_screen_position) cons
 		}
 	}
 	return nearest_id;
+}
+
+// The nearest connection in reach, with its nearest place.
+bool PathGraph2DEditor::_find_connection_at(const Vector2 &p_screen_position, Place &r_place) const {
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	const Transform2D screen_xform = _get_screen_xform();
+	real_t nearest_distance = EDITOR_GET("editors/polygon_editor/point_grab_radius");
+	Vector2 nearest_place;
+	bool found = false;
+	for (const int64_t id : graph->get_point_ids()) {
+		const Vector2 from = screen_xform.xform(graph->get_point_position(id));
+		for (const int64_t to_id : graph->get_point_connections(id)) {
+			const Vector2 place = Geometry2D::get_closest_point_to_segment(p_screen_position, from, screen_xform.xform(graph->get_point_position(to_id)));
+			const real_t distance = place.distance_to(p_screen_position);
+			if (distance < nearest_distance) {
+				nearest_distance = distance;
+				nearest_place = place;
+				r_place.from_id = id;
+				r_place.to_id = to_id;
+				found = true;
+			}
+		}
+	}
+	if (found) {
+		r_place.position = screen_xform.affine_inverse().xform(nearest_place);
+	}
+	return found;
+}
+
+PathGraph2DEditor::Place PathGraph2DEditor::_find_place_to_add(const Vector2 &p_screen_position) const {
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	Place place;
+	place.point_id = _find_point_at(p_screen_position);
+	if (place.point_id == 0 && !_find_connection_at(p_screen_position, place)) {
+		place.position = _get_snapped_position(p_screen_position);
+		// The grid can lead to a point that is out of reach. A second one at the same place would be hidden.
+		for (const int64_t id : graph->get_point_ids()) {
+			if (graph->get_point_position(id).is_equal_approx(place.position)) {
+				place.point_id = id;
+				break;
+			}
+		}
+	}
+	if (place.point_id != 0) {
+		place.position = graph->get_point_position(place.point_id);
+	}
+	return place;
 }
 
 void PathGraph2DEditor::_select_point(int64_t p_id) {
@@ -219,6 +278,47 @@ void PathGraph2DEditor::_cancel_drag() {
 	}
 }
 
+void PathGraph2DEditor::_add_at(const Vector2 &p_screen_position) {
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	const Dictionary before = graph->get("_data");
+	const Place place = _find_place_to_add(p_screen_position);
+
+	if (place.point_id != 0) {
+		if (place.point_id == selected_id) {
+			_select_point(0); // The end of a road.
+			return;
+		}
+		if (selected_id != 0) {
+			graph->connect_points(selected_id, place.point_id);
+			_commit_change(TTR("Connect Path Graph Points"), before);
+		}
+		_select_point(place.point_id);
+		return;
+	}
+
+	const int64_t new_id = graph->add_point(place.position);
+	if (place.from_id != 0) {
+		const bool forward = graph->are_points_connected(place.from_id, place.to_id, false);
+		const bool backward = graph->are_points_connected(place.to_id, place.from_id, false);
+		graph->disconnect_points(place.from_id, place.to_id);
+		if (forward) {
+			graph->connect_points(place.from_id, new_id, false);
+			graph->connect_points(new_id, place.to_id, false);
+		}
+		if (backward) {
+			graph->connect_points(place.to_id, new_id, false);
+			graph->connect_points(new_id, place.from_id, false);
+		}
+		_commit_change(TTR("Split Path Graph Connection"), before);
+	} else {
+		if (selected_id != 0) {
+			graph->connect_points(selected_id, new_id);
+		}
+		_commit_change(TTR("Add Path Graph Point"), before);
+	}
+	_select_point(new_id);
+}
+
 // One undo step for what already happened to the graph. The whole graph comes back, so a deleted point has its number
 // and its connections again.
 void PathGraph2DEditor::_commit_change(const String &p_name, const Dictionary &p_before) {
@@ -244,9 +344,30 @@ bool PathGraph2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) {
 		return _drag_input(p_event);
 	}
 
+	const Ref<InputEventMouseMotion> mm = p_event;
+	if (mm.is_valid()) {
+		const bool had_preview = add_preview;
+		add_preview = mode == MODE_ADD || mm->is_command_or_control_pressed();
+		mouse_position = mm->get_position();
+		if (add_preview || had_preview) {
+			CanvasItemEditor::get_singleton()->update_viewport();
+		}
+		return false;
+	}
+
+	if (mode == MODE_ADD && selected_id != 0 && ED_IS_SHORTCUT("canvas_item_editor/cancel_transform", p_event)) {
+		_select_point(0); // The end of a road.
+		return true;
+	}
+
 	const Ref<InputEventMouseButton> mb = p_event;
 	if (mb.is_null() || !mb->is_pressed() || mb->get_button_index() != MouseButton::LEFT) {
 		return false;
+	}
+
+	if (mode == MODE_ADD || mb->is_command_or_control_pressed()) {
+		_add_at(mb->get_position());
+		return true;
 	}
 
 	const int64_t id = _find_point_at(mb->get_position());
@@ -267,12 +388,46 @@ void PathGraph2DEditor::_draw_ring(Control *p_overlay, int64_t p_id) const {
 	p_overlay->draw_circle(center, radius, Color(1, 1, 1), false, 2 * EDSCALE, true);
 }
 
+void PathGraph2DEditor::_draw_dashed_ring(Control *p_overlay, const Vector2 &p_position) const {
+	const Vector2 center = _get_screen_xform().xform(p_position);
+	const real_t radius = RING_RADIUS * _get_drawing_scale();
+	constexpr int DASHES = 10;
+	for (int i = 0; i < DASHES; i++) {
+		const real_t angle = i * real_t(Math::TAU) / DASHES;
+		p_overlay->draw_arc(center, radius, angle, angle + real_t(Math::TAU) / DASHES * 0.6f, 6, Color(1, 1, 1), 2 * EDSCALE, true);
+	}
+}
+
+void PathGraph2DEditor::_draw_add_preview(Control *p_overlay) const {
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	const Place place = _find_place_to_add(mouse_position);
+	const Transform2D screen_xform = _get_screen_xform();
+	const real_t drawing_scale = _get_drawing_scale();
+	const Vector2 center = screen_xform.xform(place.position);
+	Color color = TileMapPathGraphStyle::get_walkable_color();
+	color.a = 0.6;
+
+	const bool on_connection = place.point_id == 0 && place.from_id != 0;
+	if (selected_id != 0 && selected_id != place.point_id && !on_connection && graph->has_point(selected_id)) {
+		p_overlay->draw_dashed_line(screen_xform.xform(graph->get_point_position(selected_id)), center, color, 3 * drawing_scale, 5 * drawing_scale);
+	}
+	if (place.point_id == 0) {
+		p_overlay->draw_circle(center, 9 * drawing_scale, color, true, -1, true);
+	}
+	if (on_connection || (place.point_id != 0 && place.point_id != selected_id)) {
+		_draw_dashed_ring(p_overlay, place.position);
+	}
+}
+
 void PathGraph2DEditor::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	if (!_is_editable()) {
 		return;
 	}
 	if (selected_id != 0 && node->get_graph()->has_point(selected_id)) {
 		_draw_ring(p_overlay, selected_id);
+	}
+	if (add_preview && !pressed) {
+		_draw_add_preview(p_overlay);
 	}
 }
 
@@ -287,6 +442,7 @@ void PathGraph2DEditor::edit(PathGraph2D *p_node) {
 	}
 	node = p_node;
 	selected_id = 0;
+	add_preview = false;
 	if (node) {
 		node->connect(SceneStringName(visibility_changed), visibility_changed);
 	}
@@ -298,6 +454,7 @@ PathGraph2DEditor::PathGraph2DEditor() {
 	toolbar = memnew(HBoxContainer);
 	add_child(toolbar);
 	_add_mode_button(MODE_SELECT, TTRC("Select Points"));
+	_add_mode_button(MODE_ADD, TTRC("Add Points"));
 
 	create_graph_button = memnew(Button);
 	create_graph_button->set_text(TTRC("Create Graph"));

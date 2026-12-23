@@ -42,7 +42,17 @@ class PathGraph2DEditor : public HBoxContainer {
 
 	enum Mode {
 		MODE_SELECT,
+		MODE_ADD,
 		MODE_MAX,
+	};
+
+	// What is under the mouse: a point, else a connection, else an empty place.
+	struct Place {
+		int64_t point_id = 0;
+		int64_t from_id = 0;
+		int64_t to_id = 0;
+		// In the space of the node.
+		Vector2 position;
 	};
 
 	PathGraph2D *node = nullptr;
@@ -62,6 +72,10 @@ class PathGraph2DEditor : public HBoxContainer {
 	Vector2 drag_from;
 	Dictionary drag_data;
 
+	// Shows what a click would add, while the mouse is over the view.
+	bool add_preview = false;
+	Vector2 mouse_position;
+
 	Button *_add_mode_button(Mode p_mode, const String &p_tooltip);
 	void _mode_selected(int p_mode);
 	void _create_graph();
@@ -70,19 +84,25 @@ class PathGraph2DEditor : public HBoxContainer {
 	void _node_changed(Node *p_node);
 	void _node_removed(Node *p_node);
 	void _node_visibility_changed();
+	void _mouse_exited();
 
 	bool _is_editable() const;
 	Transform2D _get_screen_xform() const;
 	real_t _get_drawing_scale() const;
 	Vector2 _get_snapped_position(const Vector2 &p_screen_position) const;
 	int64_t _find_point_at(const Vector2 &p_screen_position) const;
+	bool _find_connection_at(const Vector2 &p_screen_position, Place &r_place) const;
+	Place _find_place_to_add(const Vector2 &p_screen_position) const;
 
 	void _select_point(int64_t p_id);
 	bool _drag_input(const Ref<InputEvent> &p_event);
 	void _cancel_drag();
+	void _add_at(const Vector2 &p_screen_position);
 	void _commit_change(const String &p_name, const Dictionary &p_before);
 
 	void _draw_ring(Control *p_overlay, int64_t p_id) const;
+	void _draw_dashed_ring(Control *p_overlay, const Vector2 &p_position) const;
+	void _draw_add_preview(Control *p_overlay) const;
 
 protected:
 	void _notification(int p_what);
