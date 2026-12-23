@@ -389,6 +389,7 @@ TEST_CASE("[AnimatedImage][GIF] REQ-17: Empty and broken files have no frame") {
 		{ 'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd', '!', '!', '!' },
 		gif_header(1, 1),
 		gif_join({ gif_header(1, 1), gif_end() }),
+		gif_join({ gif_header(0, 0), gif_image(Rect2i(0, 0, 1, 1), { 0 }), gif_end() }), // The size does not come from the first frame.
 		gif_join({ gif_header(0, 1), gif_image(Rect2i(0, 0, 1, 1), { 0 }), gif_end() }),
 		gif_join({ gif_header(1, 1), { 0x55 }, gif_image(Rect2i(0, 0, 1, 1), { 0 }), gif_end() }),
 	};
@@ -745,6 +746,17 @@ TEST_CASE("[AnimatedImage] REQ-5: Partial frames") {
 	check_frame_image(animated_image, 0, { TRANSPARENT_PIXEL, TRANSPARENT_PIXEL, TRANSPARENT_PIXEL, RED });
 	check_frame_image(animated_image, 1, { TRANSPARENT_PIXEL, GREEN, TRANSPARENT_PIXEL, BLUE });
 	check_frame_image(animated_image, 2, { TRANSPARENT_PIXEL, GREEN, TRANSPARENT_PIXEL, BLUE });
+}
+
+TEST_CASE("[AnimatedImage] REQ-5: A first frame larger than the picture is cut") {
+	const Ref<AnimatedImage> animated_image = AnimatedImage::load_from_buffer(gif_join({
+			gif_header(2, 1),
+			gif_image(Rect2i(0, 0, 3, 2), { 0, 1, 2, 2, 2, 2 }),
+			gif_end(),
+	}));
+	REQUIRE(animated_image.is_valid());
+	CHECK(animated_image->get_size() == Vector2i(2, 1));
+	check_frame_image(animated_image, 0, { RED, GREEN });
 }
 
 TEST_CASE("[AnimatedImage] REQ-5: Replace and draw over") {

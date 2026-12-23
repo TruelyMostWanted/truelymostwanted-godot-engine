@@ -8,6 +8,7 @@
 		Files in your project are imported for you. There you get an [AnimatedImageTexture], and this class is in its property [member AnimatedImageTexture.animated_image].
 		The file stays packed in memory, and a frame is read when you ask for it. The format is found by the first bytes, not by the ending of the name. A file with a single picture works too and has one frame.
 		A frame time of 10 ms or less becomes 100 ms, as in web browsers. The picture may have at most 4096 x 4096 px.
+		A GIF with a width or height of 0 is not loaded. What a frame of a GIF has outside of the picture is cut off, also when the first frame is larger than the picture.
 		If the file is broken after the first frame, the good frames stay and a warning is printed. If not even the first frame can be read, loading fails.
 		You can load and read frames on a thread. Do not use one object from two threads at the same time. On the web, files can be loaded from [code]user://[/code] and from the exported game.
 		[codeblocks]
