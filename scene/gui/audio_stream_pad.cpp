@@ -140,45 +140,73 @@ void AudioStreamPad::_pressed_cleared() {
 	_stop_voices();
 }
 
-uint32_t AudioStreamPad::_get_free_voice(const String &p_name) {
-	// A player keeps its name: the first one has the name of the sound, those that overlap are "name #2", "name #3".
-	for (int number = 1;; number++) {
-		const String player_name = number == 1 ? p_name : vformat("%s #%d", p_name, number);
-		const Node *child = get_node_or_null(NodePath(player_name));
-		if (!child) {
-			PadVoice voice;
-			voice.player = memnew(AudioStreamPlayer);
-			voice.player->set_name(player_name);
-			voice.player->connect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
-			voices.push_back(voice);
-			return voices.size() - 1;
+AudioStreamPlayer *AudioStreamPad::_get_free_player(const StringName &p_player_name) {
+	for (const PadVoice &voice : voices) {
+		if (voice.player_name == p_player_name && !voice.player->has_stream_playback()) {
+			return voice.player;
 		}
-		for (uint32_t i = 0; i < voices.size(); i++) {
-			if (voices[i].player == child && !voices[i].player->has_stream_playback()) {
-				return i;
-			}
+	}
+
+	// The first player has the name of the sound, those that overlap are "name #2", "name #3".
+	String node_name = p_player_name;
+	for (int number = 2; has_node(NodePath(node_name)); number++) {
+		node_name = vformat("%s #%d", p_player_name, number);
+	}
+	PadVoice voice;
+	voice.player = memnew(AudioStreamPlayer);
+	voice.player_name = p_player_name;
+	voice.player->set_name(node_name);
+	voice.player->set_bus(bus);
+	voices.push_back(voice);
+	add_child(voice.player, true, INTERNAL_MODE_BACK);
+	if (!voice.player->get_parent()) { // A child of the pad pressed it while the children enter the tree.
+		voices.resize(voices.size() - 1);
+		memdelete(voice.player);
+		return nullptr;
+	}
+	voice.player->connect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
+	return voice.player;
+}
+
+AudioStreamPad::PadVoice *AudioStreamPad::_find_voice(const Node *p_player) {
+	for (PadVoice &voice : voices) {
+		if (voice.player == p_player) {
+			return &voice;
 		}
+	}
+	return nullptr;
+}
+
+void AudioStreamPad::remove_child_notify(Node *p_child) {
+	Pad::remove_child_notify(p_child);
+
+	// A script took or freed a player. It does not belong to the pad anymore.
+	const PadVoice *voice = _find_voice(p_child);
+	if (!voice) {
+		return;
+	}
+	voice->player->disconnect(SNAME("playing_changed"), callable_mp(this, &AudioStreamPad::_update_voices));
+	const bool was_playing = voice->hit != 0;
+	voices.remove_at(uint32_t(voice - voices.ptr()));
+	if (was_playing) {
+		callable_mp(this, &AudioStreamPad::_go_out_if_silent).call_deferred();
 	}
 }
 
-void AudioStreamPad::_play_sounds() {
-	if (!is_inside_tree() || Engine::get_singleton()->is_editor_hint() || sound_bank.is_null()) {
-		return;
-	}
-
+void AudioStreamPad::_start_hit() {
 	const Dictionary sounds = sound_bank->get_sounds();
 	const float strength_db = velocity_sensitive ? Math::linear_to_db(get_press_velocity()) : 0.0f;
 	uint32_t hit = 0;
-	for (const String &sound_name : PackedStringArray(sound_names)) {
+	for (const PadSound &pad_sound : Vector<PadSound>(pad_sounds)) { // A handler may set other names.
 		// The errors name the press, not this helper.
-		const Variant *entry = sound_name.is_empty() ? nullptr : sounds.getptr(StringName(sound_name));
+		const Variant *entry = pad_sound.name.is_empty() ? nullptr : sounds.getptr(pad_sound.name);
 		if (!entry) {
-			_err_print_error("pressed", __FILE__, __LINE__, vformat("The pad \"%s\" cannot play \"%s\": the bank \"%s\" has no such name.", String(get_path()), sound_name, sound_bank->get_path()));
+			_err_print_error("pressed", __FILE__, __LINE__, vformat("The pad \"%s\" cannot play \"%s\": the bank \"%s\" has no such name.", String(get_path()), pad_sound.name, sound_bank->get_path()));
 			continue;
 		}
 		const Ref<AudioStream> sound = *entry;
 		if (sound.is_null()) {
-			_err_print_error("pressed", __FILE__, __LINE__, vformat("The pad \"%s\" cannot play \"%s\": the name has no sound in the bank \"%s\".", String(get_path()), sound_name, sound_bank->get_path()));
+			_err_print_error("pressed", __FILE__, __LINE__, vformat("The pad \"%s\" cannot play \"%s\": the name has no sound in the bank \"%s\".", String(get_path()), pad_sound.name, sound_bank->get_path()));
 			continue;
 		}
 
@@ -189,26 +217,44 @@ void AudioStreamPad::_play_sounds() {
 			hit = ++last_hit;
 		}
 
-		const uint32_t index = _get_free_voice(sound_name.validate_node_name());
-		AudioStreamPlayer *player = voices[index].player;
-		voices[index].hit = 0;
-		voices[index].strength_db = strength_db;
-
-		if (!player->get_parent()) {
-			add_child(player, true, INTERNAL_MODE_BACK);
-			if (!player->get_parent()) { // A child of the pad pressed it while the children enter the tree.
-				voices.remove_at(index);
-				memdelete(player);
-				return;
-			}
+		AudioStreamPlayer *player = _get_free_player(pad_sound.player_name);
+		if (!player) {
+			return;
 		}
+		// Bus and volume cost as much as the start itself, so only what is new is set. The bus is always the one of the pad.
 		if (player->get_stream() != sound) {
 			player->set_stream(sound);
 		}
-		player->set_bus(bus);
-		player->set_volume_db(volume_db + strength_db);
+		const float player_volume_db = volume_db + strength_db;
+		if (player->get_volume_db() != player_volume_db) {
+			player->set_volume_db(player_volume_db);
+		}
+		PadVoice *voice = _find_voice(player);
+		if (!voice) {
+			continue; // A handler took the player away.
+		}
+		voice->strength_db = strength_db;
+		voice->hit = hit;
 		player->play();
-		voices[index].hit = hit;
+	}
+}
+
+void AudioStreamPad::_play_sounds() {
+	if (!is_inside_tree() || Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	if (sound_bank.is_valid()) {
+		_start_hit();
+	}
+	if (is_toggle_mode() && !is_playing()) {
+		// Nothing to play, so the pad is not lit. Later, because `toggled(true)` is sent after this.
+		callable_mp(this, &AudioStreamPad::_go_out_if_silent).call_deferred();
+	}
+}
+
+void AudioStreamPad::_go_out_if_silent() {
+	if (is_inside_tree() && is_pressed() && !is_playing()) {
+		set_pressed(false);
 	}
 }
 
@@ -272,6 +318,10 @@ void AudioStreamPad::set_sound_bank(const Ref<SoundBank> &p_sound_bank) {
 
 void AudioStreamPad::set_sound_names(const PackedStringArray &p_sound_names) {
 	sound_names = p_sound_names;
+	pad_sounds.clear();
+	for (const String &sound_name : sound_names) {
+		pad_sounds.push_back({ sound_name, sound_name.validate_node_name() });
+	}
 	update_configuration_warnings();
 }
 

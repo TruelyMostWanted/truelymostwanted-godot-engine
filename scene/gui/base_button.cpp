@@ -564,6 +564,9 @@ void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 			// This is not needed for the non-disabled press sound.
 			play_theme_sound(theme_cache.pressed_disabled_sound);
 		}
+		if (is_disabled() && !_takes_shortcut_if_disabled()) {
+			return;
+		}
 
 		press();
 		accept_event();

@@ -38,6 +38,8 @@ TEST_FORCE_LINK(test_pad)
 #include "core/input/shortcut.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/midi_driver.h"
+#include "core/os/os.h"
 #include "core/string/translation.h"
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
@@ -45,6 +47,7 @@ TEST_FORCE_LINK(test_pad)
 #include "scene/gui/label.h"
 #include "scene/gui/pad.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/style_box_flat.h"
@@ -145,6 +148,23 @@ static Ref<Shortcut> make_shortcut() {
 	shortcut.instantiate();
 	shortcut->set_events(events);
 	return shortcut;
+}
+
+// Stands in for the driver of the system and counts how often something opens the MIDI devices.
+// It stays the driver until the end of the run, because a driver cannot be set back.
+class CountingMIDIDriver : public MIDIDriver {
+public:
+	int open_count = 0;
+
+	virtual Error open() override {
+		open_count++;
+		return OK;
+	}
+	virtual void close() override {}
+};
+static CountingMIDIDriver &get_midi_driver() {
+	static CountingMIDIDriver driver;
+	return driver;
 }
 
 struct ErrorRecorder {
@@ -268,6 +288,46 @@ TEST_CASE("[SceneTree][Pad] REQ-3: Key, MIDI note and press() light the pad for 
 	memdelete(pad);
 }
 
+static Timer *get_light_timer(const BaseButton *p_button) {
+	for (int i = 0; i < p_button->get_child_count(true); i++) {
+		Timer *timer = Object::cast_to<Timer>(p_button->get_child(i, true));
+		if (timer) {
+			return timer;
+		}
+	}
+	return nullptr;
+}
+
+TEST_CASE("[SceneTree][Pad] REQ-3: A pad that is pressed again stays lit for the full time after the last press") {
+	Pad *pad = make_pad(Point2(200, 200));
+	pad->press();
+	Timer *timer = get_light_timer(pad);
+	REQUIRE(timer != nullptr);
+	const double full_time = timer->get_wait_time();
+
+	SUBCASE("Pressed once") {
+		timer->emit_signal(SNAME("timeout"));
+		CHECK(pad->get_draw_mode() == BaseButton::DRAW_NORMAL);
+	}
+	SUBCASE("Pressed again") {
+		OS::get_singleton()->delay_usec(20000);
+		pad->press();
+		timer->emit_signal(SNAME("timeout")); // The time of the first press is over.
+		CHECK(pad->get_draw_mode() == BaseButton::DRAW_HOVER_PRESSED);
+		CHECK_FALSE(timer->is_stopped());
+		CHECK(timer->get_wait_time() <= full_time); // Only what is left.
+
+		OS::get_singleton()->delay_usec(uint32_t(full_time * 1000000.0) + 1000);
+		timer->emit_signal(SNAME("timeout"));
+		CHECK(pad->get_draw_mode() == BaseButton::DRAW_NORMAL);
+		CHECK(timer->get_wait_time() == doctest::Approx(full_time));
+
+		pad->press();
+		CHECK(pad->get_draw_mode() == BaseButton::DRAW_HOVER_PRESSED);
+	}
+	memdelete(pad);
+}
+
 TEST_CASE("[SceneTree][Pad] Other buttons light up by their shortcut only, as before") {
 	Button *button = memnew(Button);
 	button->set_position(Point2(200, 200));
@@ -278,10 +338,21 @@ TEST_CASE("[SceneTree][Pad] Other buttons light up by their shortcut only, as be
 	CHECK(button->get_draw_mode() == BaseButton::DRAW_NORMAL);
 	send_key(Key::K, true);
 	CHECK(button->get_draw_mode() == BaseButton::DRAW_HOVER_PRESSED);
+
+	// Pressed again, its timer starts again and ends the light. Only a pad keeps the end itself.
+	Timer *timer = get_light_timer(button);
+	REQUIRE(timer != nullptr);
+	timer->stop();
+	send_key(Key::K, true);
+	CHECK_FALSE(timer->is_stopped());
+	timer->emit_signal(SNAME("timeout"));
+	CHECK(button->get_draw_mode() == BaseButton::DRAW_NORMAL);
 	memdelete(button);
 }
 
 TEST_CASE("[SceneTree][Pad] REQ-4, REQ-26: A MIDI note presses every pad that has it, no MIDI device is open") {
+	CountingMIDIDriver &driver = get_midi_driver();
+	driver.open_count = 0;
 	Pad *any = make_pad();
 	Pad *tenth = make_pad(Point2(200, 0));
 	Pad *silent = make_pad(Point2(400, 0));
@@ -316,6 +387,11 @@ TEST_CASE("[SceneTree][Pad] REQ-4, REQ-26: A MIDI note presses every pad that ha
 	any->set_midi_note(Pad::MIDI_NOTE_NONE);
 	send_midi(0, 100);
 	CHECK(hits.is_empty());
+
+	// Only the game opens the devices.
+	CHECK(driver.open_count == 0);
+	OS::get_singleton()->open_midi_inputs();
+	CHECK(driver.open_count == 1);
 
 	memdelete(any);
 	memdelete(tenth);
@@ -444,15 +520,72 @@ TEST_CASE("[SceneTree][Pad] REQ-7: A hidden or disabled pad does not react to ke
 	memdelete(second);
 }
 
+TEST_CASE("[SceneTree][Pad] REQ-7: A second page of pads can use the same keys, whichever page is first in the tree") {
+	Pad *first = make_pad();
+	Pad *last = make_pad(Point2(200, 0));
+	first->set_shortcut(make_shortcut());
+	last->set_shortcut(make_shortcut());
+
+	for (int i = 0; i < 2; i++) {
+		Pad *on = i == 0 ? first : last;
+		Pad *off = i == 0 ? last : first;
+		CAPTURE(i);
+
+		off->set_disabled(true);
+		hits.clear();
+		send_key(Key::K, true);
+		send_joypad_button(JoyButton::X, true);
+		REQUIRE(hits.size() == 2);
+		CHECK(hits[0].pad == on);
+		CHECK(hits[1].pad == on);
+		CHECK(off->get_draw_mode() == BaseButton::DRAW_DISABLED);
+		off->set_disabled(false);
+
+		off->hide();
+		hits.clear();
+		send_key(Key::K, true);
+		REQUIRE(hits.size() == 1);
+		CHECK(hits[0].pad == on);
+		off->show();
+	}
+
+	// With both on, only one is pressed.
+	hits.clear();
+	send_key(Key::K, true);
+	CHECK(hits.size() == 1);
+	memdelete(first);
+	memdelete(last);
+}
+
+TEST_CASE("[SceneTree][Pad] A disabled normal button still takes its shortcut, as before") {
+	Pad *pad = make_pad();
+	Button *button = memnew(Button);
+	SceneTree::get_singleton()->get_root()->add_child(button); // Gets the key first.
+	pad->set_shortcut(make_shortcut());
+	button->set_shortcut(make_shortcut());
+	button->set_disabled(true);
+
+	send_key(Key::K, true);
+	CHECK(hits.is_empty());
+	memdelete(pad);
+	memdelete(button);
+}
+
 #ifdef TOOLS_ENABLED
 TEST_CASE("[SceneTree][Pad] REQ-22: In the editor a pad does not react to MIDI") {
 	Pad *pad = make_pad();
 	pad->set_midi_note(36);
 
+	CountingMIDIDriver &driver = get_midi_driver();
+	driver.open_count = 0;
 	Engine::get_singleton()->set_editor_hint(true);
+	Pad *new_pad = make_pad<AudioStreamPad>();
+	new_pad->set_midi_note(36);
 	send_midi(36, 100);
 	Engine::get_singleton()->set_editor_hint(false);
 	CHECK(hits.is_empty());
+	CHECK(driver.open_count == 0);
+	memdelete(new_pad);
 
 	send_midi(36, 100);
 	CHECK(hits.size() == 1);
@@ -1160,6 +1293,37 @@ TEST_CASE("[SceneTree][Pad] REQ-8: Text and icon are black or white, whichever r
 	memdelete(pad);
 }
 
+TEST_CASE("[SceneTree][Pad] REQ-8: Text and icon are readable on a picture and on a line too") {
+	LookPad *pad = make_pad<LookPad>();
+	Ref<StyleBoxTexture> picture;
+	picture.instantiate();
+	picture->set_texture(make_icon(16));
+	Ref<StyleBoxLine> line;
+	line.instantiate();
+	line->set_color(Color(1, 1, 1));
+
+	for (const Ref<StyleBox> &box : { Ref<StyleBox>(picture), Ref<StyleBox>(line) }) {
+		CAPTURE(box->get_class());
+		pad->add_theme_style_override("panel", box);
+		pad->set_color(Color(0.95, 0.82, 0.25)); // Dark at rest, bright while it is pressed.
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_font_color() == WHITE);
+		CHECK(pad->get_drawn_icon_color() == WHITE);
+		set_state(pad, BaseButton::DRAW_PRESSED);
+		CHECK(pad->get_drawn_font_color() == BLACK);
+		CHECK(pad->get_drawn_icon_color() == BLACK);
+	}
+
+	// The tint of the box itself counts, the picture counts as white.
+	picture->set_modulate(Color(0.3, 0.3, 0.3));
+	pad->add_theme_style_override("panel", picture);
+	CHECK(pad->get_drawn_font_color() == WHITE);
+	line->set_color(Color(0.3, 0.3, 0.3));
+	pad->add_theme_style_override("panel", line);
+	CHECK(pad->get_drawn_font_color() == WHITE);
+	memdelete(pad);
+}
+
 TEST_CASE("[SceneTree][Pad] REQ-8, REQ-36: An own font color wins, on other boxes the theme decides") {
 	const Color green(0, 1, 0);
 	LookPad *pad = make_pad<LookPad>();
@@ -1173,6 +1337,19 @@ TEST_CASE("[SceneTree][Pad] REQ-8, REQ-36: An own font color wins, on other boxe
 		CHECK(pad->get_drawn_icon_color() == WHITE);
 		set_state(pad, BaseButton::DRAW_HOVER_PRESSED);
 		CHECK(pad->get_drawn_font_color() == green);
+	}
+	SUBCASE("A color for the icon holds for its state, the text stays") {
+		pad->add_theme_color_override("icon_pressed_color", green);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_icon_color() == WHITE);
+		for (const BaseButton::DrawMode state : { BaseButton::DRAW_PRESSED, BaseButton::DRAW_HOVER_PRESSED }) {
+			set_state(pad, state);
+			CHECK(pad->get_drawn_icon_color() == green);
+			CHECK(pad->get_drawn_font_color() == WHITE);
+		}
+		pad->add_theme_color_override("icon_normal_color", BLACK);
+		set_state(pad, BaseButton::DRAW_NORMAL);
+		CHECK(pad->get_drawn_icon_color() == BLACK);
 	}
 	SUBCASE("A color for the text at rest stays in focus") {
 		Ref<Theme> theme;

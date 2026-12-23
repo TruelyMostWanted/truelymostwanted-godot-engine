@@ -82,11 +82,10 @@ private:
 	void _pressed();
 	void _toggled(bool p_pressed, bool p_repeated = false);
 
+protected:
 	Timer *shortcut_feedback_timer = nullptr;
 	bool in_shortcut_feedback = false;
-	void _shortcut_feedback_timeout();
 
-protected:
 	virtual void pressed();
 	virtual void toggled(bool p_pressed);
 	static void _bind_methods();
@@ -96,7 +95,8 @@ protected:
 
 	// Fork: runs before `_toggled()` and `_pressed()` of every press, not for `set_pressed()` (#929).
 	virtual void _press_begins() {}
-	void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	virtual void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	virtual void _shortcut_feedback_timeout();
 	// Fork: the shortcut that presses the button, also shown in the tooltip and told to the screen reader (#929).
 	virtual Ref<Shortcut> _get_used_shortcut() const { return shortcut; }
 	// Fork: true inside of `toggled()` if a lit button of a group was pressed again and stays lit (#929).
@@ -105,6 +105,8 @@ protected:
 	virtual void _pressed_cleared() {}
 	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
 	virtual bool _has_press_sound() const { return true; }
+	// Fork: false leaves the event of the shortcut to other nodes while the button is disabled (#929).
+	virtual bool _takes_shortcut_if_disabled() const { return true; }
 
 	void on_action_event(Ref<InputEvent> p_event);
 	bool _was_pressed_by_mouse() const;
