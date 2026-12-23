@@ -129,6 +129,9 @@ public partial class VariantUtils
         if (typeof(T) == typeof(Signal))
             return CreateFromSignal(UnsafeAs<Signal>(from));
 
+        if (typeof(T) == typeof(TimeSpan))
+            return CreateFromTimeSpan(UnsafeAs<TimeSpan>(from));
+
         if (typeof(T) == typeof(string))
             return CreateFromString(UnsafeAs<string>(from));
 
@@ -329,6 +332,9 @@ public partial class VariantUtils
 
         if (typeof(T) == typeof(Signal))
             return UnsafeAsT(ConvertToSignal(variant));
+
+        if (typeof(T) == typeof(TimeSpan))
+            return UnsafeAsT(ConvertToTimeSpan(variant));
 
         if (typeof(T) == typeof(string))
             return UnsafeAsT(ConvertToString(variant));

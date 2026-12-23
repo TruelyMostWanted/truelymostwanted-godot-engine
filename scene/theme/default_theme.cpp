@@ -271,6 +271,11 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("h_separation", "MenuButton", Math::round(4 * scale));
 	theme->set_constant("outline_size", "MenuButton", 0);
 
+	// AudioBusMuteButton: the rest comes from Button.
+
+	theme->set_icon("muted", "AudioBusMuteButton", icons["mute_button_muted"]);
+	theme->set_icon("unmuted", "AudioBusMuteButton", icons["mute_button_unmuted"]);
+
 	// CheckBox
 
 	Ref<StyleBox> cbx_empty = memnew(StyleBoxEmpty);
@@ -1037,6 +1042,27 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));
 	theme->set_constant("list_minimum_size", "LocalePicker", Math::round(160 * scale));
+
+	// TimeSpanPicker (fork, #2103).
+
+	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(32 * scale));
+
+	// TimeSpanPickerButton (fork, #2109). Looks like an OptionButton.
+
+	theme->set_stylebox(CoreStringName(normal), "TimeSpanPickerButton", sb_optbutton_normal);
+	theme->set_stylebox(SceneStringName(hover), "TimeSpanPickerButton", sb_optbutton_hover);
+	theme->set_stylebox(SceneStringName(pressed), "TimeSpanPickerButton", sb_optbutton_pressed);
+	theme->set_stylebox("disabled", "TimeSpanPickerButton", sb_optbutton_disabled);
+	theme->set_icon("icon", "TimeSpanPickerButton", icons["option_button_arrow"]);
+
+	// TimeSpanDialog (fork, #2112). The title bar is as high as `title_height` and has more room below.
+
+	theme->set_stylebox("embedded_border", "TimeSpanDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_stylebox("embedded_unfocused_border", "TimeSpanDialog", sb_expand(make_flat_stylebox(style_popup_hover_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_constant("close_h_offset", "TimeSpanDialog", Math::round(20 * scale));
+	theme->set_constant("close_v_offset", "TimeSpanDialog", Math::round(26 * scale));
+	theme->set_stylebox(SceneStringName(panel), "TimeSpanDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
+	theme->set_constant("buttons_min_width", "TimeSpanDialog", Math::round(72 * scale));
 
 	// ItemList
 

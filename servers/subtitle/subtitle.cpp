@@ -642,7 +642,7 @@ Error Subtitle::save_to_file(const String &p_path) const {
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot write subtitle file '%s'.", p_path));
 	file->store_string(to_text(format));
-	return file->get_error() == OK ? OK : ERR_FILE_CANT_WRITE;
+	return file->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 // "Name:value" items of a segment enum, in the order of its values: "KIND_ON_SCREEN_TEXT" is "On Screen Text".

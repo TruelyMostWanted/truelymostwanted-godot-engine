@@ -1,0 +1,51 @@
+name: Released godot-cpp and probe extension
+description: Check that an unmodified godot-cpp release compiles against the API dump and that an extension built with it runs.
+
+inputs:
+  bin:
+    description: Path to the Godot editor binary (Linux x86_64).
+    required: true
+    type: string
+  godot-cpp-tag:
+    description: The godot-cpp release.
+    required: true
+    type: string
+
+runs:
+  using: composite
+  steps:
+    # All files stay outside the checkout: the class reference check looks for new files there. The short path also
+    # keeps the `ar` command of godot-cpp below the argument limit (see godot-cpp-build).
+    - name: Dump the API and check it against the API of the release
+      shell: bash
+      run: |
+        godot="$(realpath "${{ inputs.bin }}")"
+        rm -rf /tmp/probe && mkdir -p /tmp/probe/api
+        cp -r truely/godot-cpp-probe /tmp/probe/project
+        git clone --quiet --depth 1 --branch "${{ inputs.godot-cpp-tag }}" https://github.com/godotengine/godot-cpp.git /tmp/probe/godot-cpp
+        cd /tmp/probe/api
+        "$godot" --headless --dump-extension-api
+        "$godot" --headless --dump-gdextension-interface-json
+        level="$(python -c 'import runpy; v = runpy.run_path("'"$GITHUB_WORKSPACE"'/version.py"); print(v["major"], v["minor"], sep="-")')"
+        python ../project/check_dump.py extension_api.json "../godot-cpp/gdextension/extension_api-$level.json"
+
+    # Also after a red check of the dump: the compiler shows what an extension author would see.
+    - name: Build the probe extension
+      id: build
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        cd /tmp/probe/project
+        if grep -q GDEXTENSION_VARIANT_TYPE_DATE_TIME ../api/gdextension_interface.json; then export PROBE_DATE_TIME=1; fi
+        scons platform=linux arch=x86_64 target=template_debug gdextension_dir=/tmp/probe/api
+
+    - name: Run the probe extension
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      shell: bash
+      run: |
+        godot="$(realpath "${{ inputs.bin }}")"
+        cd /tmp/probe/project
+        mkdir -p .godot && echo "res://probe.gdextension" > .godot/extension_list.cfg
+        timeout 120 "$godot" --headless --path . --script res://main.gd 2>&1 | tee ../run.txt
+        grep -q "SCRIPT PASS" ../run.txt
+        if grep -E "FAIL|ERROR|WARNING" ../run.txt; then exit 1; fi
