@@ -109,6 +109,83 @@ public:
 		event_callback = p_callable;
 	}
 
+	// Plays a device for DeviceNotificationServer: a phone, or a desktop that only shows. Without a mode, nothing is supported.
+	enum NotificationDevice {
+		NOTIFICATION_DEVICE_NONE,
+		NOTIFICATION_DEVICE_DESKTOP,
+		NOTIFICATION_DEVICE_PHONE,
+	};
+	NotificationDevice notification_device = NOTIFICATION_DEVICE_NONE;
+	DeviceNotificationServer::PermissionState notification_permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
+	int notification_questions = 0;
+	LocalVector<DeviceNotification> phone_shown;
+	LocalVector<DeviceNotification> phone_scheduled;
+
+	struct DesktopToast {
+		int number = 0;
+		String title;
+		String text;
+		Callable callback;
+	};
+	LocalVector<DesktopToast> desktop_toasts; // The ones that are still shown.
+	int next_toast_number = 0;
+
+	static bool erase_notification(LocalVector<DeviceNotification> &r_list, const String &p_id) {
+		for (uint32_t i = 0; i < r_list.size(); i++) {
+			if (r_list[i].id == p_id) {
+				r_list.remove_at(i);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	virtual DisplayServerEnums::NotificationID send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) override {
+		if (notification_device != NOTIFICATION_DEVICE_DESKTOP) {
+			return DisplayServerEnums::INVALID_NOTIFICATION_ID;
+		}
+		DesktopToast toast;
+		toast.number = next_toast_number++;
+		toast.title = p_title;
+		toast.text = p_text;
+		toast.callback = p_callback;
+		desktop_toasts.push_back(toast);
+		return toast.number;
+	}
+	virtual void hide_toast_notification(DisplayServerEnums::NotificationID p_id) override {
+		for (uint32_t i = 0; i < desktop_toasts.size(); i++) {
+			if (desktop_toasts[i].number == p_id) {
+				desktop_toasts.remove_at(i);
+				return;
+			}
+		}
+	}
+
+	virtual bool device_notification_is_supported() const override { return notification_device != NOTIFICATION_DEVICE_NONE; }
+	virtual bool device_notification_is_scheduling_supported() const override { return notification_device == NOTIFICATION_DEVICE_PHONE; }
+	virtual Error device_notification_show(const DeviceNotification &p_notification) override {
+		erase_notification(phone_scheduled, p_notification.id);
+		erase_notification(phone_shown, p_notification.id);
+		phone_shown.push_back(p_notification);
+		return OK;
+	}
+	virtual Error device_notification_schedule(const DeviceNotification &p_notification) override {
+		erase_notification(phone_scheduled, p_notification.id);
+		phone_scheduled.push_back(p_notification);
+		return OK;
+	}
+	virtual bool device_notification_cancel(const String &p_id) override {
+		erase_notification(phone_shown, p_id);
+		return erase_notification(phone_scheduled, p_id);
+	}
+	virtual void device_notification_cancel_all() override {
+		phone_shown.clear();
+		phone_scheduled.clear();
+	}
+	virtual LocalVector<DeviceNotification> device_notification_get_scheduled() const override { return LocalVector<DeviceNotification>(phone_scheduled); }
+	virtual DeviceNotificationServer::PermissionState device_notification_get_permission_state() const override { return notification_permission; }
+	virtual void device_notification_request_permission() override { notification_questions++; }
+
 	static void register_mock_driver() {
 		register_create_function("mock", create_func, get_rendering_drivers_func);
 	}

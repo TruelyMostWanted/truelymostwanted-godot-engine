@@ -556,6 +556,8 @@
 /.agents/                                     @TruelyMostWanted
 /servers/subtitle/                            @TruelyMostWanted
 /servers/subtitle/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
+/servers/device_notification/                 @TruelyMostWanted
+/servers/device_notification/**/SCsub         @TruelyMostWanted @godotengine/buildsystem
 /servers/tts/                                 @TruelyMostWanted
 /servers/tts/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
 /modules/toml/                                @TruelyMostWanted
