@@ -66,6 +66,8 @@ protected:
 	virtual Ref<Resource> _duplicate(const DuplicateParams &p_params) const override;
 
 public:
+	virtual void reset_state() override; // Before the resource is loaded again in place.
+
 	static Ref<PaintPicture> create(const Vector2i &p_size, const Color &p_background_color = Color(0, 0, 0, 0));
 	static Ref<PaintPicture> create_from_image(const Ref<Image> &p_image);
 

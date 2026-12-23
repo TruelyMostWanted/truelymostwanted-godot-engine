@@ -53,6 +53,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	virtual void reset_state() override; // Before the resource is loaded again in place.
+
 	void set_image(const Ref<Image> &p_image);
 	Ref<Image> get_image() const;
 

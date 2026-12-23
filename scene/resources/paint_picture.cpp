@@ -167,6 +167,16 @@ void PaintPicture::_set_layers(const TypedArray<PaintLayer> &p_layers) {
 	set_layers(new_layers);
 }
 
+void PaintPicture::reset_state() {
+	Resource::reset_state();
+	// Quiet, because the new layers follow at once.
+	for (const Ref<PaintLayer> &layer : layers) {
+		_disconnect_layer(layer);
+	}
+	layers.clear();
+	size = Vector2i();
+}
+
 void PaintPicture::set_layers(const Vector<Ref<PaintLayer>> &p_layers) {
 	if (p_layers == layers) {
 		return;

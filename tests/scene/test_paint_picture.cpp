@@ -283,6 +283,38 @@ TEST_CASE("[SceneTree][PaintPicture] REQ-2, REQ-22: saved and loaded with all la
 	}
 }
 
+TEST_CASE("[SceneTree][PaintPicture] REQ-2: a file with another size is loaded in place") {
+	const String paths[] = { TestUtils::get_temp_path("paint_picture_replaced.tres"), TestUtils::get_temp_path("paint_picture_replaced.res") };
+	for (const String &path : paths) {
+		// The same ids, so the loader uses the old layer objects again.
+		Ref<PaintPicture> old_picture = PaintPicture::create(Vector2i(8, 8), Color(1, 0, 0));
+		old_picture->get_layer(0)->set_scene_unique_id("lower");
+		old_picture->get_layer(0)->set_opacity(0.5);
+		old_picture->add_layer()->set_scene_unique_id("upper");
+		REQUIRE(ResourceSaver::save(old_picture, path) == OK);
+		const Ref<PaintPicture> loaded = ResourceLoader::load(path);
+		REQUIRE(loaded.is_valid());
+		REQUIRE(loaded->get_size() == Vector2i(8, 8));
+		const Ref<PaintLayer> old_upper_layer = loaded->get_layer(1);
+
+		Ref<PaintPicture> new_picture = PaintPicture::create(Vector2i(4, 2), Color(0, 1, 0));
+		new_picture->get_layer(0)->set_scene_unique_id("lower");
+		REQUIRE(ResourceSaver::save(new_picture, path) == OK);
+		const Ref<PaintPicture> loaded_again = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
+		CHECK(loaded_again == loaded);
+		CHECK(loaded->get_size() == Vector2i(4, 2));
+		REQUIRE(loaded->get_layer_count() == 1);
+		CHECK_MESSAGE(loaded->get_layer(0)->get_opacity() == 1.0f, "The default value does not stand in the file.");
+		CHECK(loaded->get_image()->get_size() == Size2i(4, 2));
+		CHECK(loaded->get_image()->get_pixel(3, 1) == Color(0, 1, 0));
+
+		SIGNAL_WATCH(loaded.ptr(), "layers_changed");
+		old_upper_layer->set_visible(false);
+		SIGNAL_CHECK_FALSE("layers_changed");
+		SIGNAL_UNWATCH(loaded.ptr(), "layers_changed");
+	}
+}
+
 TEST_CASE("[SceneTree][PaintPicture] REQ-24: damaged layers of a file are left out") {
 	const String path = TestUtils::get_temp_path("paint_picture_damaged.tres");
 	{
