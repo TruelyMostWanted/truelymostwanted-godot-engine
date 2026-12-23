@@ -831,6 +831,38 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-5: own cells and exits of an inherited 
 	}
 }
 
+TEST_CASE("[SceneTree][TileMapCells] REQ-8: own cells of one layer in an inherited scene stay in this layer") {
+	const String base_path = TestUtils::get_temp_path("tile_map_cells_unique_base.tscn");
+	const String level_path = TestUtils::get_temp_path("tile_map_cells_unique_level.tscn");
+	Node2D *base = make_level();
+	CHECK_FALSE(save_scene(base, base_path).is_empty());
+	memdelete(base);
+	const String header = "[gd_scene format=3]\n\n[ext_resource type=\"PackedScene\" path=\"" + base_path + "\" id=\"1\"]\n\n[sub_resource type=\"TileMapCells\" id=\"2\"]\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAA=\")\n\n[node name=\"Level\" instance=ExtResource(\"1\")]\n"; // A wall at (0, 0).
+	const String own_walls = "\n[node name=\"Walls\" parent=\".\" index=\"1\"]\nshared_cells = SubResource(\"2\")\n";
+	const String own_shadow = "\n[node name=\"WallShadow\" parent=\".\" index=\"0\"]\nshared_cells = SubResource(\"2\")\n";
+
+	for (const bool both : { false, true }) {
+		const Ref<FileAccess> file = FileAccess::open(level_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(header + (both ? own_shadow : String()) + own_walls);
+		file->close();
+
+		Node *level = load_scene(level_path);
+		const Ref<TileMapCells> walls_cells = get_layer(level, "Walls")->get_shared_cells();
+		const Ref<TileMapCells> shadow_cells = get_layer(level, "WallShadow")->get_shared_cells();
+		REQUIRE(walls_cells.is_valid());
+		REQUIRE(shadow_cells.is_valid());
+		CHECK(walls_cells->get_used_cells().size() == 1);
+		CHECK(get_layer(level, "Walls")->get_cell_atlas_coords(Vector2i(0, 0)) == WALL);
+		CHECK((walls_cells == shadow_cells) == both);
+		if (!both) {
+			check_walls(shadow_cells);
+			CHECK(get_layer(level, "WallShadow")->get_cell_atlas_coords(Vector2i(1, 0)) == WALL);
+		}
+		memdelete(level);
+	}
+}
+
 TEST_CASE("[SceneTree][TileMapCells] REQ-18: one conversion moves shared cells and exits once") {
 	Node2D *level = make_level();
 	TileMapLayer *walls = get_layer(level, "Walls");

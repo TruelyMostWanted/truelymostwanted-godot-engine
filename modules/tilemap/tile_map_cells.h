@@ -67,6 +67,8 @@ public:
 	void set_path_graph_neighbors(const Dictionary &p_value);
 	Dictionary get_path_graph_neighbors() const;
 
+	virtual bool can_reuse_for_local_scene() const override { return layers.size() <= 1; } // Other layers keep the cells of the base scene.
+
 	// Not exposed to users.
 	static bool is_tile_map_data_valid(const Vector<uint8_t> &p_data); // Prints an error if not.
 	const HashMap<Vector2i, TileMapCell> &get_cells() const { return cells; }

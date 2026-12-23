@@ -2237,6 +2237,14 @@ void TileMapLayer::_physics_interpolated_changed() {
 	}
 }
 
+static void _append_exit_cells(const Dictionary &p_exits, TypedArray<Vector2i> &r_cells) {
+	for (const KeyValue<Variant, Variant> &E : p_exits) {
+		if (E.key.get_type() == Variant::VECTOR2I) {
+			r_cells.push_back(E.key);
+		}
+	}
+}
+
 void TileMapLayer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_POSTINITIALIZE: {
@@ -2249,6 +2257,10 @@ void TileMapLayer::_notification(int p_what) {
 				const Variant own_exits = get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
 				set_shared_cells(Ref<TileMapCells>());
 				set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, own_exits);
+				// set_shared_cells() reported only the shared exits: a graph built before this reads the own ones too.
+				TypedArray<Vector2i> exit_cells;
+				_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
+				notify_shared_exits_changed(exit_cells);
 				WARN_PRINT(vformat("The TileMapLayer \"%s\" has its own \"%s\" metadata, so it no longer shares its cells.", get_name(), TileMapPathGraph::PAINTED_NEIGHBORS_META));
 			}
 			_update_notify_local_transform();
@@ -3451,14 +3463,6 @@ void TileMapLayer::notify_shared_exits_changed(const TypedArray<Vector2i> &p_cel
 	}
 	changed_exit_cells.append_array(p_cells);
 	_queue_internal_update();
-}
-
-static void _append_exit_cells(const Dictionary &p_exits, TypedArray<Vector2i> &r_cells) {
-	for (const KeyValue<Variant, Variant> &E : p_exits) {
-		if (E.key.get_type() == Variant::VECTOR2I) {
-			r_cells.push_back(E.key);
-		}
-	}
 }
 
 void TileMapLayer::set_shared_cells(const Ref<TileMapCells> &p_value) {

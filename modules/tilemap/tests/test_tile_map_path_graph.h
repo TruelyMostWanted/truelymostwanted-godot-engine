@@ -980,6 +980,30 @@ TEST_CASE("[SceneTree][TileMapPathGraph] auto_update follows the exits of other 
 	memdelete(layer);
 }
 
+TEST_CASE("[SceneTree][TileMapPathGraph] auto_update reads the own exits of a layer that stops sharing in the scene tree") {
+	const Vector2i top(1, 0);
+	const Ref<TileMapCells> cells = make_floor_cells();
+	cells->erase_cell(top); // Without a tile the cell is only in the exits, so no changed tile updates it by chance.
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_tile_set(make_tile_set(TileSet::TILE_SHAPE_SQUARE, TileSet::TILE_LAYOUT_STACKED));
+	layer->set_shared_cells(cells);
+	// Like a scene that inherits: its own exits come after the shared cells of the base.
+	layer->set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, make_closed_bottom_exit());
+	const Ref<TileMapPathGraphOptions> options = make_options();
+	options->set_auto_update(true);
+	const Ref<TileMapPathGraph> graph = TileMapPathGraph::create(layer, options);
+	CHECK(int64_t(graph->get_cell_neighbors(top)) == TileMapPathGraph::NEIGHBORS_ALL);
+
+	ERR_PRINT_OFF; // The layer warns that it no longer shares its cells.
+	SceneTree::get_singleton()->get_root()->add_child(layer);
+	ERR_PRINT_ON;
+	layer->update_internals();
+	CHECK(layer->get_shared_cells().is_null());
+	CHECK(int64_t(graph->get_cell_neighbors(top)) == 11);
+
+	memdelete(layer);
+}
+
 static void measure_update(TileSet::TileShape p_shape, TileSet::TileLayout p_layout, const char *p_label) {
 	const int size = 400;
 	const Ref<TileSet> tile_set = make_tile_set(p_shape, p_layout);
