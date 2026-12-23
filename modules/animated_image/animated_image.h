@@ -37,6 +37,8 @@
 #include "core/templates/local_vector.h"
 #include "core/typedefs.h"
 
+class SpriteFrames;
+
 // One frame of a GIF or an animated PNG. The pixels stay packed in the file.
 struct AnimatedImageFrame {
 	// The largest side of a picture, in pixels. Larger textures do not work on every device.
@@ -92,6 +94,8 @@ private:
 	mutable Mutex mutex; // For `data` and `frames`: a thread can read a frame while the data is set.
 	mutable Cursor image_cursor; // For get_frame_image().
 
+	static constexpr int64_t MAX_SPRITE_FRAMES_BYTES = int64_t(512) * 1024 * 1024; // All frames unpacked.
+
 	Error _read_data(const PackedByteArray &p_data, const String &p_name);
 
 protected:
@@ -110,6 +114,7 @@ public:
 	float get_length() const;
 	int get_loop_count() const;
 	Ref<Image> get_frame_image(int p_frame) const;
+	Ref<SpriteFrames> create_sprite_frames() const;
 
 	// Draws the next frame into the canvas of the cursor. After the last frame it starts again. It prints nothing.
 	// If it fails, the cursor stays as it is.

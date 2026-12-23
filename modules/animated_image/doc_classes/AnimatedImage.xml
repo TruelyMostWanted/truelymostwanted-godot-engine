@@ -32,6 +32,14 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="create_sprite_frames" qualifiers="const">
+			<return type="SpriteFrames" />
+			<description>
+				Returns a [SpriteFrames] with one animation named [code]default[/code], for [AnimatedSprite2D] and [AnimatedSprite3D]. Every frame keeps its time. All frames are unpacked into sheets of at most 4096 x 4096 px, so this needs much more memory than the texture.
+				An animation that plays once does not loop. Any other number of plays loops forever, because [SpriteFrames] does not know a number.
+				An empty object, or frames that need more than 512 MiB, print an error and give [code]null[/code].
+			</description>
+		</method>
 		<method name="get_frame_count" qualifiers="const">
 			<return type="int" />
 			<description>
