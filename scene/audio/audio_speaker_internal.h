@@ -100,15 +100,12 @@ private:
 	AudioServer::SpeakerVolumes volumes;
 	uint64_t last_mix_count = 0;
 	HashSet<StringName> missing_buses; // One message for each of them.
-#ifdef TOOLS_ENABLED
-	AuSE::BusOutputMode last_output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
-#endif // TOOLS_ENABLED
 
 	void _start();
 	void _stop();
 	void _warn_missing_bus();
 	void _buses_changed();
-	AuSE::BusOutputMode _get_output_mode() const;
+	void _bus_output_mode_changed(int p_bus, AuSE::BusOutputMode p_mode);
 
 public:
 	using ListenerVolumes = FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS>;
