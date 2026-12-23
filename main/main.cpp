@@ -81,6 +81,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/time_server.h"
+#include "scene/main/toast_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
@@ -5452,6 +5453,10 @@ bool Main::iteration() {
 	if (AchievementsServer::get_singleton()) {
 		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
 	}
+	// Truely (#2569): places the toasts and emits their signals. Real time: a paused game and the time scale change nothing.
+	if (ToastServer::get_singleton()) {
+		ToastServer::get_singleton()->process(ticks_elapsed);
+	}
 	// Truely (#759): saves changed user values at the end of the frame.
 	if (UserValuesServer::get_singleton()) {
 		UserValuesServer::get_singleton()->process();
@@ -5594,6 +5599,9 @@ void Main::cleanup(bool p_force) {
 
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
+	}
+	if (ToastServer::get_singleton()) {
+		ToastServer::get_singleton()->finish(); // Truely (#2569): frees the toasts before the script languages go.
 	}
 	if (AchievementsServer::get_singleton()) {
 		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.

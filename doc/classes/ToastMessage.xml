@@ -4,7 +4,7 @@
 		One short message for the player: text, look, time and priority.
 	</brief_description>
 	<description>
-		Use it if a toast needs more than one line of text. For a plain text, [code]ToastServer.push_text()[/code] creates it for you.
+		Use it if a toast needs more than one line of text. For a plain text, [method ToastServer.push_text] creates it for you.
 		[b]As a file:[/b] save it as [code].tres[/code] and send it from several scripts. All of them use the same object, so call [method Resource.duplicate] before you change one.
 		[b]While it shows:[/b] a change of text, title, icon, color or kind is visible at once. A new [member duration] or [member persistent] starts its time again. A new [member priority] changes its place in the queue.
 		[b]Translation:[/b] [member title] and [member text] go through the translations of the game when they are shown, like the text of a [Label]. For a text with numbers, use [method Object.tr] yourself.
@@ -42,7 +42,7 @@
 			Color of the stripe and of the icon of the kind. A transparent color means the color of the kind in the theme. High contrast colors of the player win over it.
 		</member>
 		<member name="duration" type="TimeSpan" setter="set_duration" getter="get_duration" default="TimeSpan(0, 0, 0, 0, 0)">
-			How long the toast is on the screen. 0 means [code]ToastServer.default_duration[/code]. A negative duration gives an error and changes nothing.
+			How long the toast is on the screen. 0 means [member ToastServer.default_duration]. A negative duration gives an error and changes nothing.
 		</member>
 		<member name="icon" type="Texture2D" setter="set_icon" getter="get_icon">
 			Picture in front of the text. It keeps its own colors. With [code]null[/code], the theme gives the icon of the kind.
@@ -54,10 +54,10 @@
 			If [code]true[/code], the toast stays until a script or the player closes it. [member duration] does not count then. It takes a place all the time, so use it for one state such as "Connection lost".
 		</member>
 		<member name="priority" type="int" setter="set_priority" getter="get_priority" enum="ToastMessage.Priority" default="1">
-			Who comes first, see [code]ToastServer[/code]. An unknown number gives an error and changes nothing.
+			Who comes first, see [ToastServer]. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
-			The message. It wraps and ends with dots after [code]max_text_lines[/code] lines. It can be empty if there is a [member title]. Without both, [code]ToastServer.push_toast()[/code] gives an error. If both become empty while it shows, the toast is closed.
+			The message. It wraps and ends with dots after [code]max_text_lines[/code] lines. It can be empty if there is a [member title]. Without both, [method ToastServer.push_toast] gives an error. If both become empty while it shows, the toast is closed.
 		</member>
 		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
 			A line above the text, or empty. It does not wrap and ends with dots if it is too long.
