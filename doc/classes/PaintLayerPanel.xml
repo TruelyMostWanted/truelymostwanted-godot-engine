@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		Put it next to a [PaintCanvas] when you want your own layout. The highest layer is at the top of the list. Every row has an eye, a small preview, the name and the opacity. A click or the arrow keys choose [member PaintCanvas.active_layer].
+		The buttons add, duplicate, remove and move the active layer. They are gray when they cannot work, for example with 16 layers. A click on the eye, or Enter, hides a layer. A double click or F2 renames it. A right click, a long press or the menu key opens a menu with "Merge Down" and "Merge All".
 		Below the list stand the size and the memory of the picture.
 	</description>
 	<tutorials>
@@ -14,12 +15,38 @@
 			The canvas whose picture is shown, and whose active layer is chosen here. [code]null[/code] shows an empty list, also after the canvas was freed.
 		</member>
 	</members>
+	<signals>
+		<signal name="step_finished">
+			<param index="0" name="step" type="PaintStep" />
+			<description>
+				Emitted when the player has changed the layers: add, remove, duplicate, move, rename, hide, opacity, merge. Dragging the opacity slider gives one step when it is let go. Choosing another layer is no step.
+			</description>
+		</signal>
+	</signals>
 	<theme_items>
+		<theme_item name="button_size" data_type="constant" type="int" default="34">
+			The smallest width and height of a button in pixels. Use 44 for touch. A negative number counts as 0.
+		</theme_item>
 		<theme_item name="row_height" data_type="constant" type="int" default="40">
 			The height of a layer in pixels. Use 48 for touch. A negative number counts as 0.
 		</theme_item>
+		<theme_item name="add" data_type="icon" type="Texture2D">
+			The icon of the button that adds a layer.
+		</theme_item>
+		<theme_item name="duplicate" data_type="icon" type="Texture2D">
+			The icon of the button that duplicates the active layer.
+		</theme_item>
 		<theme_item name="hidden" data_type="icon" type="Texture2D">
 			The closed eye of a hidden layer.
+		</theme_item>
+		<theme_item name="move_down" data_type="icon" type="Texture2D">
+			The icon of the button that moves the active layer down.
+		</theme_item>
+		<theme_item name="move_up" data_type="icon" type="Texture2D">
+			The icon of the button that moves the active layer up.
+		</theme_item>
+		<theme_item name="remove" data_type="icon" type="Texture2D">
+			The icon of the button that removes the active layer.
 		</theme_item>
 		<theme_item name="visible" data_type="icon" type="Texture2D">
 			The open eye of a visible layer.

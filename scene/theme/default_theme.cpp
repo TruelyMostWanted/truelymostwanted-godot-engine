@@ -1125,7 +1125,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	// PaintLayerPanel (fork, #2121).
 
+	theme->set_constant("button_size", "PaintLayerPanel", Math::round(34 * scale));
 	theme->set_constant("row_height", "PaintLayerPanel", Math::round(40 * scale));
+	theme->set_icon("add", "PaintLayerPanel", icons["add"]);
+	theme->set_icon("duplicate", "PaintLayerPanel", icons["duplicate"]);
+	theme->set_icon("remove", "PaintLayerPanel", icons["remove"]);
+	theme->set_icon("move_up", "PaintLayerPanel", icons["move_up"]);
+	theme->set_icon("move_down", "PaintLayerPanel", icons["move_down"]);
 	theme->set_icon("visible", "PaintLayerPanel", icons["visibility_visible"]);
 	theme->set_icon("hidden", "PaintLayerPanel", icons["visibility_hidden"]);
 
