@@ -737,19 +737,107 @@ StringName ColorTokenTheme::get_color_link(const String &p_path) const {
 	return engine_link && !_is_set_in_source(engine_link->link, _get_type_chain(engine_link->link.type)) ? engine_link->token : StringName();
 }
 
-void ColorTokenTheme::_get_property_list(List<PropertyInfo> *p_list) const {
-	// The list has the items of Theme already. They are built from the links and never saved.
-	List<PropertyInfo>::Element *E = p_list->front();
-	while (E) {
-		List<PropertyInfo>::Element *next = E->next();
-		const PropertyInfo &info = E->get();
-		const bool is_item = info.name.get_slice_count("/") > 1;
-		const bool is_type_group = info.usage == PROPERTY_USAGE_GROUP && info.hint_string.ends_with("/");
-		if (is_item || is_type_group) {
-			p_list->erase(E);
-		}
-		E = next;
+bool ColorTokenTheme::has_linked_item(const String &p_path) const {
+	Link link;
+	if (!_parse_path(p_path, link)) {
+		return false;
 	}
+	if (link.property.is_empty()) {
+		return _is_known_color(link);
+	}
+	const Ref<StyleBox> style = _find_style(link, HashMap<String, Ref<StyleBox>>());
+	bool has_property = false;
+	if (style.is_valid()) {
+		style->get(link.property, &has_property);
+	}
+	return has_property;
+}
+
+StringName ColorTokenTheme::get_suggested_token(const String &p_path) const {
+	Link link;
+	ERR_FAIL_COND_V(!_parse_path(p_path, link), StringName());
+	const String item_path = p_path.substr(p_path.find_char('/'));
+	for (const StringName &type : _get_type_chain(link.type)) {
+		const EngineLink *engine_link = _get_engine_links().getptr(String(type) + item_path);
+		if (engine_link) {
+			return engine_link->token;
+		}
+	}
+	if (link.property.is_empty()) {
+		return SNAME("text");
+	}
+	return link.property == SNAME("border_color") ? SNAME("border") : SNAME("surface");
+}
+
+LocalVector<ColorTokenTheme::LinkableItem> ColorTokenTheme::get_linkable_items(const StringName &p_type) const {
+	const Vector<StringName> type_chain = _get_type_chain(p_type);
+	const Ref<Theme> themes[] = { source, ThemeDB::get_singleton()->get_default_theme() };
+	LocalVector<LinkableItem> result;
+	HashSet<StringName> known_colors;
+	HashSet<StringName> known_styles;
+
+	for (const StringName &type : type_chain) {
+		for (const Ref<Theme> &theme : themes) {
+			List<StringName> items;
+			if (theme.is_valid()) {
+				theme->get_color_list(type, &items);
+			}
+			for (const StringName &item : items) {
+				if (!known_colors.has(item)) {
+					known_colors.insert(item);
+					result.push_back({ item, Vector<StringName>() });
+				}
+			}
+		}
+	}
+	for (const StringName &type : type_chain) {
+		for (const Ref<Theme> &theme : themes) {
+			List<StringName> items;
+			if (theme.is_valid()) {
+				theme->get_stylebox_list(type, &items);
+			}
+			for (const StringName &item : items) {
+				if (known_styles.has(item) || !theme->has_stylebox(item, type)) {
+					continue;
+				}
+				known_styles.insert(item); // The first one is the one that a link colors, also if it has no color.
+				const Ref<StyleBox> style = theme->get_stylebox(item, type);
+				LinkableItem linkable_item = { item, Vector<StringName>() };
+				for (const char *property : STYLE_PROPERTIES) {
+					bool has_property = false;
+					style->get(property, &has_property);
+					if (has_property) {
+						linkable_item.properties.push_back(property);
+					}
+				}
+				if (!linkable_item.properties.is_empty()) {
+					result.push_back(linkable_item);
+				}
+			}
+		}
+	}
+	return result;
+}
+
+PackedStringArray ColorTokenTheme::get_linkable_types() const {
+	HashSet<StringName> types;
+	for (const Ref<Theme> &theme : { source, ThemeDB::get_singleton()->get_default_theme() }) {
+		List<StringName> theme_types;
+		if (theme.is_valid()) {
+			theme->get_type_list(&theme_types);
+		}
+		for (const StringName &type : theme_types) {
+			types.insert(type);
+		}
+	}
+	PackedStringArray result;
+	for (const StringName &type : types) {
+		if (!type.is_empty() && !get_linkable_items(type).is_empty()) {
+			result.push_back(type);
+		}
+	}
+	result.sort();
+	return result;
 }
 
 void ColorTokenTheme::_validate_property(PropertyInfo &p_property) const {
