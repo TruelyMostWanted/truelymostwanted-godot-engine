@@ -36,8 +36,9 @@
 
 class DrawableTexture2D;
 class ImageTexture;
+class PaintStroke;
 
-// Shows a picture at any zoom and knows with what the player paints. It has no buttons and keeps no undo.
+// Shows a picture at any zoom and turns input into painting. It has no buttons and keeps no undo.
 class PaintCanvas : public Control {
 	GDCLASS(PaintCanvas, Control);
 
@@ -77,6 +78,22 @@ private:
 	RID picture_item; // An own item, because only the picture is sharp or smooth, whatever the control has.
 	RID overlay_item; // Everything above the picture.
 
+	// What the player is painting. It keeps the tool and the layer it began with.
+	bool painting = false;
+	Tool stroke_tool = TOOL_BRUSH;
+	bool stroke_straight = false; // Drawn again as a whole with every move: all shapes, and a brush with Shift.
+	bool stroke_even = false;
+	Vector2 stroke_start; // In pixels of the picture, as `stroke_end`.
+	Vector2 stroke_end;
+	Ref<PaintLayer> stroke_layer;
+	Ref<Image> stroke_image_before;
+	Rect2i stroke_region; // Everything that has changed since the beginning.
+	PaintStroke *growing_stroke = nullptr;
+
+	Point2 pointer_position;
+	bool pointer_inside = false;
+	double hidden_message_time = 0.0; // Seconds until it disappears.
+
 	struct ThemeCache {
 		Ref<StyleBox> panel_style;
 		Ref<StyleBox> focus_style;
@@ -93,10 +110,23 @@ private:
 	void _texture_changed();
 	void _update_checker_texture();
 	void _set_view(float p_zoom, const Point2 &p_offset);
+	Vector2 _get_picture_point(const Vector2 &p_canvas_position) const;
+
+	void _begin_stroke(const Vector2 &p_point, bool p_shift);
+	void _move_stroke(const Vector2 &p_point, bool p_shift);
+	void _finish_stroke();
+	void _clear_stroke();
+	void _update_straight_stroke();
+	void _stroke_region_changed(const Rect2i &p_region);
+	void _pick_color(const Vector2 &p_point);
+	void _set_hidden_message_time(double p_time);
+
 	void _draw_message(const String &p_text, bool p_box);
+	void _draw_ring(const Point2 &p_center, float p_radius);
 	void _draw_overlay();
 
 protected:
+	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	void _notification(int p_what);
 	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
@@ -123,6 +153,8 @@ public:
 
 	Vector2i get_picture_position(const Vector2 &p_canvas_position) const;
 	void show_whole_picture();
+	void cancel_stroke();
+	bool is_painting() const { return painting; } // For PaintEditor, not bound.
 
 	virtual Size2 get_minimum_size() const override;
 
