@@ -66,7 +66,7 @@ Ref<EditorDataFormat> FileDataTreeModel::get_format_of(const Ref<Resource> &p_re
 	}
 	const Ref<EditorDataFormat> format = formats->get_format_for_file(EditorDataDocument::get_path_of(p_resource.ptr()));
 	// A table format (CSV) is the Tables dock's; Markdown has no edits, so the Tree dock does not open it by itself.
-	if (format.is_null() || format->get_layout_class() != StringName() || format->get_format_name() == "CSV" || format->get_format_name() == "Markdown") {
+	if (format.is_null() || !format->has_text() || format->get_format_name() == "CSV" || format->get_format_name() == "Markdown") {
 		return Ref<EditorDataFormat>();
 	}
 	return format;
