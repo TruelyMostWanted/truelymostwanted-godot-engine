@@ -35,11 +35,15 @@
 #include "servers/color_tokens/color_tokens.h"
 
 class Button;
+class ColorPicker;
 class EditorFileDialog;
 class InputEvent;
 class Label;
 class LineEdit;
 class Popup;
+class PopupMenu;
+class PopupPanel;
+class StyleBoxFlat;
 class Tree;
 class TreeItem;
 
@@ -56,6 +60,11 @@ public:
 	// Replaces all colors. The names get the order of a loaded file, so an undo brings a row back to its place.
 	static void set_token_colors(const Ref<ColorTokens> &p_tokens, const Array &p_colors);
 
+	// Why a cell without its own color has the color it has, as text for its tooltip.
+	static String get_automatic_reason(const Ref<ColorTokens> &p_tokens, const StringName &p_token, ColorTokens::Appearance p_appearance);
+	// False for an own name that has only colors for high contrast: get_color() would print an error.
+	static bool has_automatic_color(const Ref<ColorTokens> &p_tokens, const StringName &p_token, ColorTokens::Appearance p_appearance);
+
 private:
 	enum TreeButton {
 		BUTTON_REMOVE,
@@ -69,11 +78,22 @@ private:
 	Button *browse_button = nullptr;
 	HBoxContainer *missing_row = nullptr;
 
+	HBoxContainer *preview_row = nullptr;
+	LocalVector<Button *> preview_buttons; // As the Game, then one for each look.
+
 	Tree *table = nullptr;
 	TreeItem *rename_error_item = nullptr; // The message below the name that is edited.
 	Popup *rename_popup = nullptr;
 	LineEdit *rename_edit = nullptr;
 	StringName renamed_token; // Empty if no name is edited.
+
+	PopupPanel *picker_popup = nullptr;
+	ColorPicker *picker = nullptr;
+	StringName picked_token; // Empty if no color is chosen.
+	ColorTokens::Appearance picked_appearance = ColorTokens::APPEARANCE_LIGHT;
+	Array colors_before_pick;
+	PopupMenu *cell_menu = nullptr;
+	Ref<StyleBoxFlat> cell_style; // Reused for every cell while drawing.
 
 	HBoxContainer *new_name_row = nullptr;
 	LineEdit *new_name_edit = nullptr;
@@ -95,6 +115,7 @@ private:
 	void _choose_path(const String &p_path);
 	void _commit_path(const String &p_path, const String &p_action);
 	void _commit_tokens(const Ref<ColorTokens> &p_changed, const String &p_action);
+	void _commit_colors(const Array &p_before, const Array &p_after, const String &p_action);
 	void _apply_token_colors(const Ref<ColorTokens> &p_tokens, const Array &p_colors);
 
 	void _add_token();
@@ -102,6 +123,14 @@ private:
 	void _cell_selected();
 	void _item_activated();
 	void _table_gui_input(const Ref<InputEvent> &p_event);
+
+	void _preview_pressed(int p_appearance);
+	void _cell_mouse_selected(const Vector2 &p_position, MouseButton p_button);
+	void _draw_cell(Object *p_item, const Rect2 &p_rect, int p_column);
+	void _open_picker();
+	void _color_picked(const Color &p_color);
+	void _picker_hidden();
+	void _clear_selected_color();
 
 	void _start_rename(TreeItem *p_item);
 	void _place_rename_popup();

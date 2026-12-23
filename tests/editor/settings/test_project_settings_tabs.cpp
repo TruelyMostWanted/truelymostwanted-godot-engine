@@ -52,6 +52,20 @@ TEST_CASE("[ColorTokensEditor] A wrong or used name is refused with a message") 
 	}
 }
 
+TEST_CASE("[ColorTokensEditor] A cell without its own color says where the color comes from") {
+	Ref<ColorTokens> tokens;
+	tokens.instantiate();
+	tokens->set_color("ink", ColorTokens::APPEARANCE_LIGHT, Color(1, 0, 0));
+	tokens->set_color("edge", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 1));
+
+	CHECK(ColorTokensEditor::get_automatic_reason(tokens, "ink", ColorTokens::APPEARANCE_DARK).contains("Light"));
+	CHECK(ColorTokensEditor::get_automatic_reason(tokens, "ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT).contains("Light"));
+	CHECK(ColorTokensEditor::get_automatic_reason(tokens, "text", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK).contains("high contrast"));
+	CHECK(ColorTokensEditor::get_automatic_reason(tokens, "text", ColorTokens::APPEARANCE_DARK).contains("default"));
+	CHECK(ColorTokensEditor::has_automatic_color(tokens, "series_1", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK));
+	CHECK_FALSE(ColorTokensEditor::has_automatic_color(tokens, "edge", ColorTokens::APPEARANCE_LIGHT));
+}
+
 TEST_CASE("[ColorTokensEditor] Undo brings a removed name back to its place") {
 	const Ref<ColorTokens> tokens = ColorTokens::create_default();
 	tokens->set_color("ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 1));
