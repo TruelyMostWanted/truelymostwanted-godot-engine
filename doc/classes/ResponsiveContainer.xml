@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResponsiveContainer" inherits="FlexContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A container that chooses the layout of its children by the room it has: a row on a desktop, a column on a phone.
+	</brief_description>
+	<description>
+		Set its own values, such as [member FlexContainer.direction], for the smallest screen. Then add [member rules] for larger ones. The same children stand in a row, a column or several lines, without a script.
+		A rule applies if both of its limits are reached and its content fits. Of several, the one with the largest [member ResponsiveRule.min_width] wins, then the one with the largest [member ResponsiveRule.min_aspect_ratio], then the upper one in the list. If no rule applies, the values of the container itself count. A rule never changes them.
+		The width is the own width of the container, so it also works in a narrow sidebar of a large window. The aspect ratio is the one of the window, or of the [SubViewport] the container is in. In the 2D editor it is the one of the window size in the project settings.
+		The layout changes at once and without animation, at the end of the frame. The children stay the same nodes and keep the focus. If a scroll bar makes the width swing around a limit, the narrower layout stays until the container gets a third width.
+		The container can always get as narrow as its narrowest layout, also while a wide one is used. Its height follows the layout in use. One container can stand inside another, also together with [FlexContainer]. Each one measures its own width.
+		[codeblocks]
+		[gdscript]
+		@onready var menu: ResponsiveContainer = $Menu
+
+		func _ready() -&gt; void:
+			menu.rule_changed.connect(_on_rule_changed)
+
+		func _on_rule_changed(rule: ResponsiveRule) -&gt; void:
+			$Logo.visible = rule != null
+		[/gdscript]
+		[csharp]
+		private ResponsiveContainer _menu;
+
+		public override void _Ready()
+		{
+			_menu = GetNode&lt;ResponsiveContainer&gt;(path: "Menu");
+			_menu.RuleChanged += OnRuleChanged;
+		}
+
+		public override void _ExitTree()
+		{
+			_menu.RuleChanged -= OnRuleChanged;
+		}
+
+		private void OnRuleChanged(ResponsiveRule rule)
+		{
+			GetNode&lt;Control&gt;(path: "Logo").Visible = rule != null;
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] The container needs room to grow. In another container, leave its horizontal size on [constant Control.SIZE_FILL]. In a row it needs [constant Control.SIZE_EXPAND] too, or it only gets the width of its narrowest layout.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="find_rule" qualifiers="const">
+			<return type="ResponsiveRule" />
+			<param index="0" name="width" type="int" />
+			<param index="1" name="aspect_ratio" type="float" />
+			<description>
+				Returns the rule that would apply to this [param width] of the container and this [param aspect_ratio] of the window, and [code]null[/code] if none does. Nothing changes on the screen. Use it in tests, for screens you do not have.
+				A negative width, or a ratio that is negative, [constant @GDScript.NAN] or [constant @GDScript.INF], gives an error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="get_active_rule" qualifiers="const">
+			<return type="ResponsiveRule" />
+			<description>
+				Returns the rule that applies now, and [code]null[/code] if the own values of the container count. In [method Node._ready] it is still [code]null[/code], because the container has no size before the end of the frame. Use [signal rule_changed] there.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="rules" type="ResponsiveRule[]" setter="set_rules" getter="get_rules" default="[]">
+			The layouts to choose from. Without rules it is a normal [FlexContainer]. You get a copy, so set the list again after a change. A change inside a rule counts at once. An empty entry is skipped.
+		</member>
+	</members>
+	<signals>
+		<signal name="rule_changed">
+			<param index="0" name="rule" type="ResponsiveRule" />
+			<description>
+				Emitted when another rule applies, after the children have their new places. [param rule] is [code]null[/code] when the own values of the container count again. It also comes when a rule applies for the first time, and not while the container is hidden.
+				If your script changes children here, the container checks its rules again, at most once.
+			</description>
+		</signal>
+	</signals>
+</class>
