@@ -63,7 +63,7 @@
 		</member>
 		<member name="sound_names" type="PackedStringArray" setter="set_sound_names" getter="get_sound_names" default="PackedStringArray()">
 			Names in the bank. All play at once. For another sound on each press, put an [AudioStreamRandomizer] behind one name. The inspector offers the names of the bank. A change counts from the next press on.
-			A name that is not in the bank, or has no sound, gives an error on each press. The other names still play. An empty list plays nothing and gives no error, but the editor shows a warning at the node.
+			A name that is not in the bank, or has no sound, gives an error on each press. The other names still play. An empty list plays nothing and gives no error. The editor shows a warning at the node in all three cases.
 		</member>
 		<member name="velocity_sensitive" type="bool" setter="set_velocity_sensitive" getter="is_velocity_sensitive" default="true">
 			If [code]true[/code], a soft MIDI hit is quieter: half the strength is 6 dB less, see [method Pad.get_press_velocity]. A hit that still rings keeps its volume. If [code]false[/code], every hit has the same volume.

@@ -799,7 +799,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-21: The inspector offers the n
 TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-19: The editor warns about pads that are silent, wrong or never stop") {
 	const String silent = "This pad is silent. Set Sound Bank and add a name to Sound Names.";
 	const Ref<SoundBank> bank = make_bank();
-	AudioStreamPad *pad = make_pad(bank, PackedStringArray({ "drum_1", "crash" }));
+	AudioStreamPad *pad = make_pad(bank, PackedStringArray({ "drum_1", "drum_2" }));
 	CHECK(pad->get_configuration_warnings().is_empty());
 
 	SUBCASE("Silent") {
@@ -820,6 +820,21 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-19: The editor warns about pad
 		// A change of the bank counts at once.
 		TypedDictionary<StringName, AudioStream> sounds = bank->get_sounds();
 		sounds.set(StringName("drum2"), make_sound());
+		bank->set_sounds(sounds);
+		CHECK(pad->get_configuration_warnings().is_empty());
+	}
+	SUBCASE("Name without a sound") {
+		pad->set_sound_names(PackedStringArray({ "drum_1", "crash", "drum2" }));
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The name \"crash\" has no sound in the bank.", "The sound \"drum2\" is not in the bank." }));
+		pad->set_sound_names(PackedStringArray({ "drum_1", "crash" }));
+		bank->set_path("res://audio/pad_warning_empty.tres");
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The name \"crash\" has no sound in the bank \"pad_warning_empty.tres\"." }));
+		pad->set_toggle_mode(true); // Not only for hits.
+		CHECK(pad->get_configuration_warnings().size() == 1);
+
+		// The warning goes as soon as the entry has a sound.
+		TypedDictionary<StringName, AudioStream> sounds = bank->get_sounds();
+		sounds.set(StringName("crash"), make_sound());
 		bank->set_sounds(sounds);
 		CHECK(pad->get_configuration_warnings().is_empty());
 	}
