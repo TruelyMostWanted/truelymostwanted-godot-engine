@@ -112,7 +112,7 @@ private:
 	Ref<AudioStreamPlayback> playback[AudioStreamPlaylist::MAX_STREAMS];
 
 	int play_order[AudioStreamPlaylist::MAX_STREAMS] = {};
-	int next_order[AudioStreamPlaylist::MAX_STREAMS] = {}; // The next round, drawn when the last track starts.
+	int next_order[AudioStreamPlaylist::MAX_STREAMS] = {}; // The next round, drawn when the last track starts. Only with transitions.
 	int next_order_count = 0;
 
 	// Transitions between the tracks, handed over before start(). mix() only reads them.

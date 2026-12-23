@@ -375,6 +375,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 		AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
 	}
+	internal->update_place_of_fading_out(linear_attenuation, attenuation_filter_cutoff_hz, actual_pitch_scale / internal->pitch_scale);
 
 	bus_volumes.clear();
 	if (has_any_listener_in_range) {

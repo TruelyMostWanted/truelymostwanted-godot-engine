@@ -32,6 +32,7 @@
 
 #include "core/io/resource.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/binder_common.h"
 #include "scene/audio/audio_mixer_server.h"
 
 // Describes how an audio player changes from one stream to the next. It knows neither the

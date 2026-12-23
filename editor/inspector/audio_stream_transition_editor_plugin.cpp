@@ -380,19 +380,19 @@ void EditorPropertyAudioStreamTransitionRules::_drop_stream(const Point2 &p_poin
 void EditorPropertyAudioStreamTransitionRules::_open_menu(Control *p_side, int p_index, bool p_is_to) {
 	menu_index = p_index;
 	menu_is_to = p_is_to;
-	if (!menu) {
-		menu = memnew(PopupMenu);
-		menu->add_item(TTRC("Any stream"), MENU_ANY_STREAM);
-		menu->add_item(TTRC("Load..."), MENU_LOAD);
-		menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_menu_pressed));
-		add_child(menu, false, INTERNAL_MODE_BACK);
+	if (!side_menu) {
+		side_menu = memnew(PopupMenu);
+		side_menu->add_item(TTRC("Any stream"), MENU_ANY_STREAM);
+		side_menu->add_item(TTRC("Load..."), MENU_LOAD);
+		side_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_menu_pressed));
+		add_child(side_menu, false, INTERNAL_MODE_BACK);
 	}
-	menu->set_item_icon(MENU_LOAD, get_editor_theme_icon(SNAME("Load")));
+	side_menu->set_item_icon(MENU_LOAD, get_editor_theme_icon(SNAME("Load")));
 	const Rect2 side = p_side->get_screen_rect();
-	menu->set_min_size(Size2(side.size.x, 0));
-	menu->reset_size();
-	menu->set_position(side.position + Vector2(0, side.size.y));
-	menu->popup();
+	side_menu->set_min_size(Size2(side.size.x, 0));
+	side_menu->reset_size();
+	side_menu->set_position(side.position + Vector2(0, side.size.y));
+	side_menu->popup();
 }
 
 void EditorPropertyAudioStreamTransitionRules::_menu_pressed(int p_id) {

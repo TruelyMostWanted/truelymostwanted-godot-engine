@@ -437,6 +437,22 @@ TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: without one, the playlist s
 	CHECK(is_loud(expected, 0.6, 0.5, 1.0)); // `fade_time` after the end of the old track.
 	CHECK(is_loud(expected, 0.75, 0.0, 1.0));
 
+	// Every frame against the rule of the playlist: a track starts when the one before ends, and that one gets quiet in a line for `fade_time`.
+	const double rate = AudioServer::get_singleton()->get_mix_rate();
+	int wrong = 0;
+	for (int i = 0; i < expected.size(); i++) {
+		const double time = i / rate;
+		const double track_time = Math::fmod(time, 0.5);
+		if (track_time < 0.002 || track_time > 0.498) {
+			continue; // The change itself may be a frame early or late.
+		}
+		const bool left_plays = int(time / 0.5) % 2 == 0;
+		const float old_gain = time < 0.5 ? 0.0f : MAX(0.0f, 1.0f - float(track_time) / 0.2f);
+		const AudioFrame frame = expected[i] / LEVEL;
+		wrong += Math::abs(frame.left - (left_plays ? 1.0f : old_gain)) > 0.02f || Math::abs(frame.right - (left_plays ? old_gain : 1.0f)) > 0.02f ? 1 : 0;
+	}
+	CHECK(wrong == 0);
+
 	// A table with a transition, but not for these two tracks.
 	TrackTransitions table = make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.2f, 0.2f));
 	table.pairs[1] = 0;
@@ -450,6 +466,43 @@ TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: without one, the playlist s
 		different += frames[i].left != expected[i].left || frames[i].right != expected[i].right ? 1 : 0;
 	}
 	CHECK(different == 0);
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] Without transitions, the next round is shuffled when it starts (REQ-23, REQ-32)") {
+	constexpr int TRACKS = 8;
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	playlist->set_loop(true);
+	playlist->set_shuffle(true);
+	for (int i = 0; i < TRACKS; i++) {
+		playlist->add_stream(make_track(0.05));
+	}
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	playback->start();
+	mix_seconds(playback, 0.05 * TRACKS - 0.025); // Into the last track of the first round.
+	REQUIRE(playback->get_loop_count() == 0);
+	playlist->set_shuffle(false);
+	for (int i = 0; i < TRACKS; i++) {
+		mix_seconds(playback, 0.05);
+		CHECK(playback->get_loop_count() == 1);
+		CHECK(playback->get_current_index() == i);
+	}
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] After the last track the rest of the block is silent (REQ-23)") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = make_loud_playlist(0.05, false)->instantiate_playback();
+	playback->start();
+	const int end = 0.1 * AudioServer::get_singleton()->get_mix_rate();
+	Vector<AudioFrame> frames;
+	frames.resize(end + 1000);
+	frames.fill(AudioFrame(1, 1)); // What another sound has left in the buffer.
+	playback->mix(frames.ptrw(), 1.0f, frames.size());
+	int loud = 0;
+	for (int i = end + 3; i < frames.size(); i++) {
+		loud += frames[i].left != 0.0f || frames[i].right != 0.0f ? 1 : 0;
+	}
+	CHECK(loud == 0);
 }
 
 TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: never more than two tracks at once (REQ-35)") {

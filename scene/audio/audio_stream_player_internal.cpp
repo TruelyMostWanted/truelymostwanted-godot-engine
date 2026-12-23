@@ -426,6 +426,7 @@ void AudioStreamPlayerInternal::_move_to_fading_out(float p_duration, int p_curv
 		fading.playback = playback;
 		fading.stream = stream;
 		fading.gain = fade_gain;
+		fading.pitch_scale = pitch_scale;
 		fading.fade.start(fade_gain, 0.0f, p_duration, p_curve);
 		fading.fade.active = true;
 		fading_out.push_back(fading);
@@ -812,6 +813,16 @@ void AudioStreamPlayerInternal::apply_bus_volumes(const HashMap<StringName, Vect
 	}
 	for (const FadingPlayback &fading : fading_out) {
 		audio_server->set_playback_bus_volumes_linear(fading.playback, _scale_bus_volumes(p_bus_volumes, fading.gain));
+	}
+}
+
+void AudioStreamPlayerInternal::update_place_of_fading_out(float p_highshelf_gain, float p_attenuation_cutoff_hz, float p_doppler) {
+	if (!transitioning) {
+		return; // The old stream of crossfade_to() keeps its values, as before.
+	}
+	for (const FadingPlayback &fading : fading_out) {
+		AudioServer::get_singleton()->set_playback_highshelf_params(fading.playback, p_highshelf_gain, p_attenuation_cutoff_hz);
+		AudioServer::get_singleton()->set_playback_pitch_scale(fading.playback, fading.pitch_scale * p_doppler);
 	}
 }
 
