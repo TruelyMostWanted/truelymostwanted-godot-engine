@@ -5,15 +5,13 @@
 	</brief_description>
 	<description>
 		Add it to your HUD, best in a [CanvasLayer]. Set its rectangle with anchors or a container, like every control. It fills its parent at first, works in a paused game and lets clicks through where no toast is.
-		- [b]Room:[/b] toasts are as wide as the rectangle, at most [theme_item max_width]. If fewer fit than [member max_visible_count], fewer show and the others wait. One always shows, also in a room that is too small. A warning in the scene dock says so.
+		- [b]Room:[/b] toasts are as wide as the rectangle, at most [theme_item max_width]. If fewer fit than [member max_visible_count], fewer show and the others wait. One always shows, also in a room that is too small.
 		- [b]Order:[/b] the oldest toast is next to the edge, a new one comes at the other end. If one goes, the others move up to the edge.
-		- [b]Notch:[/b] toasts stay in the safe area of the screen on Android, iOS and macOS. On the web the browser does not report a notch, so leave room there.
 		- [b]Several views:[/b] the one that became visible last shows the toasts. If it goes or hides, the one before takes over.
-		- [b]Mouse and touch:[/b] see [member closable]. Toasts never take the focus of keyboard or gamepad.
+		- [b]Focus:[/b] toasts never take the focus of keyboard or gamepad.
 		- [b]Less motion:[/b] with [member AccessibilitySettings.reduce_motion], toasts appear without sliding.
 		- [b]Reading aloud:[/b] a screen reader says every new toast, an error at once.
 		- [b]Right to left:[/b] in such a language, icon, stripe and [member horizontal_alignment] are mirrored.
-		In the editor it shows sample toasts. They are not saved and never in the game.
 		[codeblocks]
 		[gdscript]
 		@onready var toasts: ToastView = $HUD/Toasts
@@ -34,56 +32,9 @@
 	</description>
 	<tutorials>
 	</tutorials>
-	<methods>
-		<method name="_create_toast_control" qualifiers="virtual">
-			<return type="Control" />
-			<param index="0" name="toast" type="ToastMessage" />
-			<description>
-				Override it to show a toast with a scene of your own. It is called each time a toast appears. [ToastView] adds the control, moves it, lets the player close it and frees it. Return [code]null[/code] for the usual look, for example for all kinds but one.
-				Your control updates itself: connect [signal Resource.changed] of the toast for a new text, and [signal ToastServer.toast_repeated] for the counter.
-				A control that already has a parent gives an error, and the usual look is taken.
-				[codeblocks]
-				[gdscript]
-				extends ToastView
-
-				const CARROT_TOAST = preload("res://ui/carrot_toast.tscn")
-
-				func _create_toast_control(toast):
-					if toast.kind != ToastMessage.KIND_INFO:
-						return null
-					var control = CARROT_TOAST.instantiate()
-					control.get_node("Text").text = toast.text
-					return control
-				[/gdscript]
-				[csharp]
-				using Godot;
-
-				public partial class FarmToasts : ToastView
-				{
-					private static readonly PackedScene CarrotToast = GD.Load&lt;PackedScene&gt;(path: "res://ui/carrot_toast.tscn");
-
-					public override Control _CreateToastControl(ToastMessage toast)
-					{
-						if (toast.Kind != ToastMessage.KindEnum.Info)
-						{
-							return null;
-						}
-						var control = CarrotToast.Instantiate&lt;Control&gt;();
-						control.GetNode&lt;Label&gt;(path: "Text").Text = toast.Text;
-						return control;
-					}
-				}
-				[/csharp]
-				[/codeblocks]
-			</description>
-		</method>
-	</methods>
 	<members>
 		<member name="anchor_bottom" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
 		<member name="anchor_right" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
-		<member name="closable" type="bool" setter="set_closable" getter="is_closable" default="true">
-			If [code]true[/code], a click or tap closes a toast, and no time runs while the mouse rests on one. If [code]false[/code], toasts ignore mouse and touch, so the click reaches the game behind them.
-		</member>
 		<member name="horizontal_alignment" type="int" setter="set_horizontal_alignment" getter="get_horizontal_alignment" enum="HorizontalAlignment" default="2">
 			Where the stack stands: left, center or right. [constant HORIZONTAL_ALIGNMENT_FILL] makes toasts as wide as the control, also above [theme_item max_width]. An unknown number gives an error and changes nothing.
 		</member>

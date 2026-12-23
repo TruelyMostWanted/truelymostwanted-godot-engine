@@ -31,33 +31,21 @@
 #include "toast_view.h"
 
 #include "core/config/engine.h"
-#include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/texture_rect.h"
-#include "scene/main/viewport.h"
 #include "scene/resources/style_box.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/accessibility_server.h"
-#include "servers/display/display_server.h"
 #include "servers/settings/accessibility_settings_server.h"
 
 static bool _is_motion_reduced() {
 	const AccessibilitySettingsServer *server = AccessibilitySettingsServer::get_singleton();
 	return server && server->is_reducing_motion();
-}
-
-// Only these systems report a notch. Elsewhere the safe area is the screen without the task bar.
-static bool _has_safe_area() {
-#if defined(ANDROID_ENABLED) || defined(IOS_ENABLED) || defined(MACOS_ENABLED)
-	return DisplayServer::get_singleton() != nullptr;
-#else
-	return false;
-#endif
 }
 
 ////////////////// ToastViewItem
@@ -89,49 +77,10 @@ void ToastViewItem::_draw_stripe() {
 
 void ToastViewItem::_notification(int p_what) {
 	switch (p_what) {
-		case NOTIFICATION_MOUSE_ENTER: {
-			view->_update_hover(this, true);
-		} break;
-
-		case NOTIFICATION_MOUSE_EXIT: {
-			view->_update_hover(this, false);
-		} break;
-
 		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
 			// A plain container is skipped by screen readers.
 			AccessibilityServer::get_singleton()->update_set_role(get_accessibility_element(), AccessibilityServerEnums::AccessibilityRole::ROLE_STATIC_TEXT);
 		} break;
-	}
-}
-
-void ToastViewItem::gui_input(const Ref<InputEvent> &p_event) {
-	// Closes on the release, so that the game behind the toast gets no half of the click.
-	bool press = false;
-	bool canceled = false;
-	Point2 position;
-	const Ref<InputEventMouseButton> button = p_event;
-	const Ref<InputEventScreenTouch> touch = p_event;
-	if (button.is_valid() && button->get_button_index() == MouseButton::LEFT) {
-		press = button->is_pressed();
-		canceled = button->is_canceled();
-		position = button->get_position();
-	} else if (touch.is_valid()) {
-		press = touch->is_pressed();
-		canceled = touch->is_canceled();
-		position = touch->get_position();
-	} else {
-		return;
-	}
-
-	accept_event();
-	if (press) {
-		pressed = true;
-		return;
-	}
-	const bool clicked = pressed && !canceled && Rect2(Point2(), get_size()).has_point(position);
-	pressed = false;
-	if (clicked && ToastServer::get_singleton()) {
-		ToastServer::get_singleton()->close_toast_by_player(toast);
 	}
 }
 
@@ -192,26 +141,10 @@ ToastViewItem *ToastView::_find_item(const Ref<ToastMessage> &p_toast) const {
 	return nullptr;
 }
 
-// Can be null: the script of an own look could hide this view.
 ToastViewItem *ToastView::_get_or_create_item(const Ref<ToastMessage> &p_toast) {
 	ToastViewItem *item = _find_item(p_toast);
 	if (item) {
 		return item;
-	}
-
-	Control *look = nullptr;
-	if (!Engine::get_singleton()->is_editor_hint()) {
-		GDVIRTUAL_CALL(_create_toast_control, p_toast, look);
-		if (look && look->get_parent()) {
-			ERR_PRINT("The control of _create_toast_control() already has a parent. The usual look is taken.");
-			look = nullptr;
-		}
-		if (!active) {
-			if (look) {
-				look->queue_free();
-			}
-			return nullptr;
-		}
 	}
 
 	item = memnew(ToastViewItem);
@@ -219,22 +152,11 @@ ToastViewItem *ToastView::_get_or_create_item(const Ref<ToastMessage> &p_toast) 
 	item->toast = p_toast;
 	item->hide();
 	item->set_focus_behavior_recursive(FOCUS_BEHAVIOR_DISABLED);
-	_update_mouse(item);
-	if (Engine::get_singleton()->is_editor_hint()) {
-		item->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // The samples are no texts of the project.
-	}
-	if (look) {
-		item->add_child(look);
-		look->set_anchors_preset(PRESET_TOP_LEFT);
-		look->connect(SceneStringName(minimum_size_changed), callable_mp(this, &ToastView::_own_look_resized));
-	} else {
-		_build_look(item);
-		look = item->panel;
-	}
-	look->set_mouse_behavior_recursive(MOUSE_BEHAVIOR_DISABLED);
+	item->set_mouse_behavior_recursive(MOUSE_BEHAVIOR_DISABLED);
+	_build_look(item);
 	measured_items.push_back(item);
-	add_child(item, false, INTERNAL_MODE_BACK); // Runs the scripts of an own look.
-	return _find_item(p_toast);
+	add_child(item, false, INTERNAL_MODE_BACK);
+	return item;
 }
 
 void ToastView::_build_look(ToastViewItem *p_item) {
@@ -281,9 +203,6 @@ void ToastView::_build_look(ToastViewItem *p_item) {
 }
 
 void ToastView::_update_look(ToastViewItem *p_item) {
-	if (!p_item->panel) {
-		return; // An own control updates itself.
-	}
 	const Ref<ToastMessage> &toast = p_item->toast;
 	const Color color = toast->get_color().a > 0 ? toast->get_color() : _get_kind_color(toast->get_kind());
 
@@ -329,21 +248,8 @@ void ToastView::_update_look(ToastViewItem *p_item) {
 
 ////////////////// ToastView: room and places
 
-Rect2 ToastView::get_safe_part(const Rect2 &p_rect, const Transform2D &p_to_screen, const Rect2 &p_safe_area) {
-	if (!p_safe_area.has_area() || Math::is_zero_approx(p_to_screen.determinant())) {
-		return p_rect;
-	}
-	const Rect2 safe = p_rect.intersection(p_to_screen.affine_inverse().xform(p_safe_area));
-	return safe.has_area() ? safe : p_rect;
-}
-
 Rect2 ToastView::_get_room() const {
-	const Rect2 rect(Point2(), get_size());
-	if (!_has_safe_area() || !is_inside_tree() || Engine::get_singleton()->is_editor_hint()) {
-		return rect;
-	}
-	const Transform2D to_screen = get_viewport()->get_screen_transform_internal(true) * get_global_transform_with_canvas();
-	return get_safe_part(rect, to_screen, DisplayServer::get_singleton()->get_display_safe_area());
+	return Rect2(Point2(), get_size());
 }
 
 real_t ToastView::_get_column_width(const Rect2 &p_room) const {
@@ -358,16 +264,6 @@ real_t ToastView::_get_column_width(const Rect2 &p_room) const {
 }
 
 Size2 ToastView::_measure_item(ToastViewItem *p_item, real_t p_width) const {
-	if (!p_item->panel) {
-		Control *look = p_item->_get_look();
-		if (!look) {
-			return Size2(p_width, 0); // The script freed it.
-		}
-		look->set_size(Size2(p_width, look->get_size().y)); // A text in it wraps at this width.
-		const Size2 min_size = look->get_combined_minimum_size();
-		return Size2(MAX(p_width, min_size.x), min_size.y).ceil();
-	}
-
 	// The containers sort their children later, the server needs the height now.
 	const Size2 style_size = p_item->panel->get_theme_stylebox(SceneStringName(panel))->get_minimum_size();
 	const real_t gap = _get_content_separation();
@@ -403,9 +299,6 @@ bool ToastView::_do_toasts_fit(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 	real_t height = MAX(theme_cache.margin, 0) * 2 - separation;
 	for (const Ref<ToastMessage> &toast : p_toasts) {
 		ToastViewItem *item = _get_or_create_item(toast);
-		if (!item) {
-			return false;
-		}
 		_update_look(item);
 		height += _measure_item(item, width).y + separation;
 	}
@@ -418,10 +311,6 @@ bool ToastView::can_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) 
 }
 
 void ToastView::_layout(bool p_animate) {
-	if (laying_out) {
-		return;
-	}
-	laying_out = true;
 	const bool animate = p_animate && !_is_motion_reduced();
 	const Rect2 room = _get_room();
 	const real_t width = _get_column_width(room);
@@ -466,10 +355,7 @@ void ToastView::_layout(bool p_animate) {
 		y += from_bottom ? -(toast_size.y + separation) : toast_size.y + separation;
 
 		item->set_size(toast_size);
-		if (Control *look = item->_get_look()) {
-			look->set_position(Point2());
-			look->set_size(toast_size);
-		}
+		item->panel->set_size(toast_size);
 
 		const bool is_new = !item->is_visible();
 		if (is_new) {
@@ -490,7 +376,6 @@ void ToastView::_layout(bool p_animate) {
 			set_process_internal(true);
 		}
 	}
-	laying_out = false;
 }
 
 ////////////////// ToastView: motion
@@ -526,8 +411,6 @@ void ToastView::advance_animations(double p_seconds) {
 }
 
 void ToastView::_remove_item(ToastViewItem *p_item, bool p_animate) {
-	_update_hover(p_item, false);
-	p_item->set_mouse_behavior_recursive(MOUSE_BEHAVIOR_DISABLED);
 	if (p_animate && p_item->is_visible() && !_is_motion_reduced()) {
 		p_item->from = p_item->get_position();
 		p_item->target = p_item->from;
@@ -556,15 +439,6 @@ void ToastView::_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 	LocalVector<ToastViewItem *> next;
 	for (const Ref<ToastMessage> &toast : p_toasts) {
 		ToastViewItem *item = _get_or_create_item(toast);
-		if (!item) {
-			return; // Hidden in the meantime, everything is cleared.
-		}
-	}
-	for (const Ref<ToastMessage> &toast : p_toasts) {
-		ToastViewItem *item = _find_item(toast);
-		if (!item) {
-			return;
-		}
 		measured_items.erase(item);
 		next.push_back(item);
 	}
@@ -611,7 +485,6 @@ void ToastView::_update_active(bool p_in_tree) {
 		return;
 	}
 	active = now_active;
-	set_process_input(active);
 	if (active) {
 		server->add_view(this);
 	} else {
@@ -623,14 +496,6 @@ void ToastView::_update_active(bool p_in_tree) {
 }
 
 void ToastView::_room_changed() {
-	if (!is_inside_tree()) {
-		return;
-	}
-	if (Engine::get_singleton()->is_editor_hint()) {
-		_update_samples();
-		update_configuration_warnings();
-		return;
-	}
 	if (!active) {
 		return;
 	}
@@ -641,87 +506,12 @@ void ToastView::_room_changed() {
 	ToastServer::get_singleton()->update_view(this);
 }
 
-void ToastView::_own_look_resized() {
-	if (active && !laying_out) {
-		_layout(true);
-		ToastServer::get_singleton()->update_view(this);
-	}
-}
-
-void ToastView::_update_samples() {
-	struct Sample {
-		const char *title;
-		const char *text;
-		ToastMessage::Kind kind;
-	};
-	static const Sample samples[] = {
-		{ "", "Sample information", ToastMessage::KIND_INFO },
-		{ "", "Sample success", ToastMessage::KIND_SUCCESS },
-		{ "Sample title", "A longer text goes over two lines in this room.", ToastMessage::KIND_WARNING },
-	};
-
-	LocalVector<Ref<ToastMessage>> toasts;
-	const int count = MIN(max_visible_count, MAX_SAMPLE_COUNT);
-	for (int i = 0; i < count; i++) {
-		if (uint32_t(i) < items.size()) {
-			toasts.push_back(items[i]->toast);
-		} else {
-			const Sample &sample = samples[i % std_size(samples)];
-			Ref<ToastMessage> toast;
-			toast.instantiate();
-			toast->set_title(sample.title);
-			toast->set_text(sample.text);
-			toast->set_kind(sample.kind);
-			toasts.push_back(toast);
-		}
-		if (toasts.size() > 1 && !_do_toasts_fit(toasts)) {
-			toasts.resize(toasts.size() - 1);
-			break;
-		}
-	}
-	_show_toasts(toasts);
-	_layout(false);
-}
-
-////////////////// ToastView: mouse and touch
-
-void ToastView::_update_mouse(ToastViewItem *p_item) const {
-	p_item->set_mouse_behavior_recursive(closable ? MOUSE_BEHAVIOR_INHERITED : MOUSE_BEHAVIOR_DISABLED);
-}
-
-void ToastView::_update_hover(ToastViewItem *p_item, bool p_hovered) {
-	if (p_hovered) {
-		hovered_item = p_item;
-	} else if (hovered_item == p_item) {
-		hovered_item = nullptr;
-	}
-	if (active) {
-		ToastServer::get_singleton()->set_view_hovered(this, hovered_item && closable && !pointer_is_touch);
-	}
-}
-
-void ToastView::input(const Ref<InputEvent> &p_event) {
-	const Ref<InputEventMouse> mouse = p_event;
-	if (mouse.is_null()) {
-		return;
-	}
-	const bool touch = mouse->get_device() == InputEvent::DEVICE_ID_EMULATION;
-	if (touch != pointer_is_touch) {
-		pointer_is_touch = touch;
-		_update_hover(hovered_item, hovered_item != nullptr);
-	}
-}
-
 ////////////////// ToastView: node
 
 void ToastView::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-			set_notify_transform(_has_safe_area() && !Engine::get_singleton()->is_editor_hint());
 			_update_active(true);
-			if (Engine::get_singleton()->is_editor_hint()) {
-				_room_changed();
-			}
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
@@ -733,7 +523,6 @@ void ToastView::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_RESIZED:
-		case NOTIFICATION_TRANSFORM_CHANGED:
 		case NOTIFICATION_THEME_CHANGED: {
 			_room_changed();
 		} break;
@@ -749,15 +538,6 @@ void ToastView::_notification(int p_what) {
 			advance_animations(MIN(Engine::get_singleton()->get_process_step(), MAX_ANIMATION_STEP));
 		} break;
 	}
-}
-
-PackedStringArray ToastView::get_configuration_warnings() const {
-	PackedStringArray warnings = Control::get_configuration_warnings();
-	const Size2 min_size = _get_min_toast_size();
-	if (get_size().x < min_size.x || get_size().y < min_size.y) {
-		warnings.push_back(vformat(RTR("The control is %d x %d. A toast needs at least %d x %d. Make it larger, or set its anchors to \"Full Rect\"."), int(get_size().x), int(get_size().y), int(min_size.x), int(min_size.y)));
-	}
-	return warnings;
 }
 
 void ToastView::set_horizontal_alignment(HorizontalAlignment p_alignment) {
@@ -784,17 +564,6 @@ void ToastView::set_max_visible_count(int p_count) {
 	}
 }
 
-void ToastView::set_closable(bool p_closable) {
-	closable = p_closable;
-	for (ToastViewItem *item : items) {
-		_update_mouse(item);
-	}
-	for (ToastViewItem *item : measured_items) {
-		_update_mouse(item);
-	}
-	_update_hover(hovered_item, closable && hovered_item);
-}
-
 void ToastView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_horizontal_alignment", "value"), &ToastView::set_horizontal_alignment);
 	ClassDB::bind_method(D_METHOD("get_horizontal_alignment"), &ToastView::get_horizontal_alignment);
@@ -802,15 +571,10 @@ void ToastView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_vertical_alignment"), &ToastView::get_vertical_alignment);
 	ClassDB::bind_method(D_METHOD("set_max_visible_count", "value"), &ToastView::set_max_visible_count);
 	ClassDB::bind_method(D_METHOD("get_max_visible_count"), &ToastView::get_max_visible_count);
-	ClassDB::bind_method(D_METHOD("set_closable", "value"), &ToastView::set_closable);
-	ClassDB::bind_method(D_METHOD("is_closable"), &ToastView::is_closable);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "horizontal_alignment", PROPERTY_HINT_ENUM, "Left,Center,Right,Fill"), "set_horizontal_alignment", "get_horizontal_alignment");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "vertical_alignment", PROPERTY_HINT_ENUM, "Top,Center,Bottom,Fill"), "set_vertical_alignment", "get_vertical_alignment");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_visible_count", PROPERTY_HINT_RANGE, "1,10,1,or_greater"), "set_max_visible_count", "get_max_visible_count");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "closable"), "set_closable", "is_closable");
-
-	GDVIRTUAL_BIND(_create_toast_control, "toast");
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, ToastView, info_color);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, ToastView, success_color);

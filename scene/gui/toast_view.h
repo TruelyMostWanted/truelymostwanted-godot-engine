@@ -40,8 +40,7 @@ class StyleBox;
 class TextureRect;
 class ToastView;
 
-// One toast of a ToastView: the child that is moved, faded and clicked. Its only child is the look: the usual one or a
-// control of _create_toast_control(). The mouse and the focus never reach the look, so the whole toast is one button.
+// One toast of a ToastView: the child that is moved and faded.
 class ToastViewItem : public Control {
 	GDCLASS(ToastViewItem, Control);
 
@@ -50,7 +49,7 @@ class ToastViewItem : public Control {
 	ToastView *view = nullptr;
 	Ref<ToastMessage> toast;
 
-	// The usual look, all null with an own control.
+	// The look, `panel` is the only child.
 	PanelContainer *panel = nullptr;
 	BoxContainer *row = nullptr;
 	TextureRect *icon = nullptr;
@@ -63,16 +62,11 @@ class ToastViewItem : public Control {
 	Point2 target;
 	double fade = 0.0; // 0 to 1, how much of it is visible.
 	double move = 1.0; // 0 to 1, the way between `from` and `target`.
-	bool pressed = false;
 
-	Control *_get_look() const { return get_child_count() > 0 ? Object::cast_to<Control>(get_child(0)) : nullptr; }
 	void _draw_stripe();
 
 protected:
 	void _notification(int p_what);
-
-public:
-	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 };
 
 // Shows the toasts of ToastServer as a stack inside its rectangle (#2570). It holds no queue: the server asks how many
@@ -87,20 +81,15 @@ class ToastView : public Control, public ToastServer::View {
 	static constexpr int SLIDE_DISTANCE = 20;
 	static constexpr int MIN_TOAST_WIDTH = 160;
 	static constexpr int CONTENT_SEPARATION = 10; // Between icon, text and counter.
-	static constexpr int MAX_SAMPLE_COUNT = 20;
 
 	HorizontalAlignment horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT;
 	VerticalAlignment vertical_alignment = VERTICAL_ALIGNMENT_TOP;
 	int max_visible_count = 3;
-	bool closable = true;
 
 	LocalVector<ToastViewItem *> items; // On the screen, in the order of their places.
 	LocalVector<ToastViewItem *> measured_items; // Hidden: the server asked whether they fit.
 	LocalVector<ToastViewItem *> leaving_items; // They fade out.
-	ToastViewItem *hovered_item = nullptr;
-	bool pointer_is_touch = false; // A finger that left the screen does not rest on a toast.
 	bool active = false; // Added to the server.
-	bool laying_out = false;
 
 	struct ThemeCache {
 		Color info_color;
@@ -146,22 +135,13 @@ class ToastView : public Control, public ToastServer::View {
 	void _remove_item(ToastViewItem *p_item, bool p_animate);
 	void _clear();
 	void _room_changed();
-	void _own_look_resized();
-	void _update_samples();
 	void _update_active(bool p_in_tree);
-	void _update_hover(ToastViewItem *p_item, bool p_hovered);
-	void _update_mouse(ToastViewItem *p_item) const;
 
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
 
-	GDVIRTUAL1R(Control *, _create_toast_control, Ref<ToastMessage>)
-
 public:
-	virtual void input(const Ref<InputEvent> &p_event) override;
-	virtual PackedStringArray get_configuration_warnings() const override;
-
 	virtual bool can_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) const override;
 	virtual void update_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) override;
 
@@ -171,12 +151,7 @@ public:
 	VerticalAlignment get_vertical_alignment() const { return vertical_alignment; }
 	void set_max_visible_count(int p_count);
 	int get_max_visible_count() const { return max_visible_count; }
-	void set_closable(bool p_closable);
-	bool is_closable() const { return closable; }
 
-	// C++ only. The part of a rectangle outside the notch; all of it if nothing would be left. `p_to_screen` maps the
-	// rectangle to the screen.
-	static Rect2 get_safe_part(const Rect2 &p_rect, const Transform2D &p_to_screen, const Rect2 &p_safe_area);
 	// C++ only: moves and fades the toasts on. Called every frame while something moves, with the real time.
 	void advance_animations(double p_seconds);
 
