@@ -3017,13 +3017,13 @@ void GDScriptAnalyzer::reduce_assignment(GDScriptParser::AssignmentNode *p_assig
 				assignee_type.get_container_element_type_or_variant(0), assignee_type.get_container_element_type_or_variant(1));
 	}
 
-	// A part of a `TimeSpan` takes a float as it is: its setter handles `NAN`, `INF` and numbers too large for an `int`.
-	bool is_time_span_part = false;
+	// A part of a `TimeSpan` or a `DateTime` takes a float as it is: its setter handles `NAN`, `INF` and numbers too large for an `int`.
+	bool is_time_part = false;
 	if (p_assignment->assignee->type == GDScriptParser::Node::SUBSCRIPT) {
 		const GDScriptParser::DataType &base_type = static_cast<GDScriptParser::SubscriptNode *>(p_assignment->assignee)->base->type_constraint;
-		is_time_span_part = base_type.kind == GDScriptParser::DataType::BUILTIN && base_type.builtin_type == Variant::TIME_SPAN;
+		is_time_part = base_type.kind == GDScriptParser::DataType::BUILTIN && (base_type.builtin_type == Variant::TIME_SPAN || base_type.builtin_type == Variant::DATE_TIME);
 	}
-	const bool keeps_float = is_time_span_part && p_assignment->assigned_value->is_constant && p_assignment->assigned_value->reduced_value.get_type() == Variant::FLOAT;
+	const bool keeps_float = is_time_part && p_assignment->assigned_value->is_constant && p_assignment->assigned_value->reduced_value.get_type() == Variant::FLOAT;
 
 	if (p_assignment->operation == GDScriptParser::AssignmentNode::OP_NONE && assignee_type.is_hard_type() && p_assignment->assigned_value->is_constant && !keeps_float) {
 		update_const_expression_builtin_type(p_assignment->assigned_value, assignee_type, "assign");
@@ -3358,6 +3358,12 @@ static StringName get_name_of_copied_value(const GDScriptParser::ExpressionNode 
 		default:
 			return StringName(); // A local variable.
 	}
+}
+
+// Days, months and years of a `DateTime` are no fixed duration, so no `TimeSpan` does the same with `+=`.
+static bool changes_calendar(const StringName &p_date_time_method) {
+	const String method = p_date_time_method;
+	return method == "change_date" || method.ends_with("_years") || method.ends_with("_months") || method.ends_with("_days");
 }
 #endif // DEBUG_ENABLED
 
@@ -3810,14 +3816,15 @@ void GDScriptAnalyzer::reduce_call(GDScriptParser::CallNode *p_call, bool p_is_a
 		if (callee_type == GDScriptParser::Node::SUBSCRIPT && !p_call->is_static) {
 			const GDScriptParser::ExpressionNode *base = static_cast<GDScriptParser::SubscriptNode *>(p_call->callee)->base;
 			const GDScriptParser::DataType &value_type = base->type_constraint;
-			if (value_type.kind == GDScriptParser::DataType::BUILTIN && value_type.builtin_type == Variant::TIME_SPAN && !value_type.is_meta_type && !Variant::is_builtin_method_const(Variant::TIME_SPAN, p_call->function_name)) {
+			if (value_type.kind == GDScriptParser::DataType::BUILTIN && (value_type.builtin_type == Variant::TIME_SPAN || value_type.builtin_type == Variant::DATE_TIME) && !value_type.is_meta_type && !Variant::is_builtin_method_const(value_type.builtin_type, p_call->function_name)) {
 				if (base->is_constant) {
 					push_error("Cannot assign a new value to a constant.", p_call->callee);
 #ifdef DEBUG_ENABLED
 				} else {
 					const StringName copied_name = get_name_of_copied_value(base, parser->current_function);
 					if (copied_name != StringName()) {
-						parser->push_warning(p_call, GDScriptWarning::CHANGED_VALUE_COPY, p_call->function_name, copied_name);
+						const char *solution = value_type.builtin_type == Variant::DATE_TIME && changes_calendar(p_call->function_name) ? "Change a variable and assign it back" : R"(Use "+=" or "-=")";
+						parser->push_warning(p_call, GDScriptWarning::CHANGED_VALUE_COPY, p_call->function_name, copied_name, solution);
 					}
 #endif // DEBUG_ENABLED
 				}
@@ -5114,6 +5121,7 @@ void GDScriptAnalyzer::reduce_subscript(GDScriptParser::SubscriptNode *p_subscri
 							case Variant::AABB:
 							case Variant::OBJECT:
 							case Variant::TIME_SPAN:
+							case Variant::DATE_TIME:
 								error = index_type.builtin_type != Variant::STRING && index_type.builtin_type != Variant::STRING_NAME;
 								break;
 							// Expect String or number.
@@ -5271,6 +5279,7 @@ void GDScriptAnalyzer::reduce_subscript(GDScriptParser::SubscriptNode *p_subscri
 					case Variant::COLOR:
 					case Variant::OBJECT:
 					case Variant::TIME_SPAN:
+					case Variant::DATE_TIME:
 						result_type.kind = GDScriptParser::DataType::VARIANT;
 						result_type.type_source = GDScriptParser::DataType::UNDETECTED;
 						break;
@@ -5554,7 +5563,8 @@ Variant GDScriptAnalyzer::make_subscript_reduced_value(GDScriptParser::Subscript
 	}
 }
 
-// The type of a call such as `TimeSpan.from_hours(4)`, or `VARIANT_MAX`. Without `Array`, whose methods may take much memory.
+// The type of a call such as `TimeSpan.from_hours(4)`, or `VARIANT_MAX`. Without `Array`, whose methods may take much memory,
+// and without `DateTime.now()`, which is another value each time.
 static Variant::Type get_static_call_base(const GDScriptParser::CallNode *p_call) {
 	if (!p_call->is_static || p_call->get_callee_type() != GDScriptParser::Node::SUBSCRIPT) {
 		return Variant::VARIANT_MAX;
@@ -5564,6 +5574,9 @@ static Variant::Type get_static_call_base(const GDScriptParser::CallNode *p_call
 		return Variant::VARIANT_MAX;
 	}
 	const Variant::Type type = GDScriptParser::get_builtin_type(static_cast<const GDScriptParser::IdentifierNode *>(base)->name);
+	if (type == Variant::DATE_TIME && p_call->function_name == SNAME("now")) {
+		return Variant::VARIANT_MAX;
+	}
 	return type < Variant::VARIANT_MAX && !Variant::is_type_shared(type) ? type : Variant::VARIANT_MAX;
 }
 

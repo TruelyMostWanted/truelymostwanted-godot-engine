@@ -95,6 +95,7 @@ public:
 	void hdr_output_request_state();
 
 	void set_suspend(bool p_enabled);
+	void set_application_paused(bool p_paused);
 	void next_frame();
 
 	void set_time_scale(double p_scale);
@@ -209,6 +210,7 @@ class GameView : public VBoxContainer {
 
 	Button *suspend_button = nullptr;
 	Button *next_frame_button = nullptr;
+	Button *simulate_background_button = nullptr;
 
 	Ref<ButtonGroup> node_group;
 	Ref<ButtonGroup> ci_group;
@@ -258,6 +260,8 @@ class GameView : public VBoxContainer {
 	void _update_debugger_buttons();
 
 	void _suspend_button_toggled(bool p_pressed);
+	void _simulate_background_button_toggled(bool p_pressed);
+	void _update_simulate_background_button_style();
 
 	void _node_type_pressed(int p_option);
 	void _game_embed_mode_pressed(int p_option);

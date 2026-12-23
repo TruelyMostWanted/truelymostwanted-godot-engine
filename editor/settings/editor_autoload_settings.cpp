@@ -38,6 +38,7 @@
 #include "core/object/class_db.h"
 #include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
+#include "editor/editor_shown_error.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_validation_panel.h"
@@ -436,7 +437,7 @@ void EditorAutoloadSettings::_scene_created() {
 
 	Error err = ResourceSaver::save(ps, scene_create_dialog->get_scene_path());
 	if (err != OK) {
-		EditorNode::get_singleton()->show_warning(vformat(TTR("Failed to create scene. Error: %d."), err));
+		EditorNode::get_singleton()->show_warning(vformat(TTR("Failed to create scene. Error: %d."), get_shown_resource_error(err, scene_create_dialog->get_scene_path())));
 		return;
 	}
 

@@ -1,5 +1,5 @@
 name: "Task: ART"
-description: "Create or source one asset set: images, music, sfx, 3D models."
+description: "One kind of asset: 2D, 3D or audio. One pull request."
 title: "ART 🧱 Add "
 labels: ["type: asset"]
 body:
@@ -7,76 +7,70 @@ body:
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "Which assets exist when this task is done, in one line."
+      description: "At most three bullets."
+      value: |
+        - <Which assets exist afterwards, in one or two lines.>
     validations:
       required: true
 
   - type: textarea
-    id: read
+    id: steps
     attributes:
-      label: "Step 1: Read and understand"
-      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
+      label: "Steps"
+      description: "In working order: model, make, import. One box per asset."
       value: |
-        - [ ] MOCKUP #:
-        - [ ] PATHS #:
-        - [ ] Guide:
-        - [ ] REQUIREMENTS #: REQ-
+        What they must fit to: MOCKUP #<N>
+
+        - [ ] Look at the model: <similar asset of the project>
+        - [ ] Make `<file name>`: <what it shows, format, size>
+        - [ ] Import it and look at it where it is used, light and dark theme
     validations:
       required: true
 
   - type: textarea
-    id: model
+    id: files
     attributes:
-      label: "Step 2: Look at the model"
-      description: "What it must fit to."
+      label: "Files"
+      description: "Every path from the repository root that this task adds, changes or removes."
       value: |
-        - [ ] MOCKUP and similar assets of the project
+        ```diff
+        + <path of a file this task creates>
+        ! <path of a file this task changes>
+        - <path of a file this task removes>
+        ```
+    validations:
+      required: true
 
   - type: textarea
-    id: make
+    id: needs
     attributes:
-      label: "Step 3: Make"
-      description: "One box per asset, with its REQ numbers."
+      label: "Needs"
+      description: "The tasks that must be merged before."
       value: |
-        - [ ] `file name`: what it shows, format, size (REQ-1)
+        - <#N, or: nothing>
+    validations:
+      required: true
 
   - type: textarea
-    id: import
+    id: notes
     attributes:
-      label: "Step 4: Import"
-      description: "With its REQ numbers and paths."
-      value: |
-        - [ ] Import settings
+      label: "Notes"
+      description: "Only a decision or a trap that stands nowhere else."
 
   - type: textarea
-    id: try
+    id: acceptance
     attributes:
-      label: "Step 5: Look at it in the editor"
-      description: "Light and dark theme, real size."
+      label: "Acceptance"
       value: |
-        - [ ] Every asset where it is used
-
-  - type: textarea
-    id: check
-    attributes:
-      label: "Step 6: Check and hand over"
-      value: |
-        - [ ] Imported without errors or warnings
-        - [ ] Looks as in the MOCKUP
-        - [ ] License noted
-        - [ ] REVIEW TASK of the person
-        - [ ] REVIEW MERGE-REQUEST of the person
+        - [ ] Looks or sounds as planned
+        - [ ] Source and license of everything not made here are noted
+        - [ ] Common build: compiles, all tests green, no console errors
         - [ ] MERGE into the feature branch
-
-  - type: textarea
-    id: rounds
-    attributes:
-      label: "Rounds"
-      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."
+    validations:
+      required: true

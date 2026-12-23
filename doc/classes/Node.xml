@@ -504,6 +504,30 @@
 				[b]Note:[/b] This method only returns the RPC configuration assigned via [method rpc_config]. See [method Script.get_rpc_config] to retrieve the RPCs defined by the [Script].
 			</description>
 		</method>
+		<method name="get_node_tag_mask" qualifiers="static">
+			<return type="int" />
+			<param index="0" name="names" type="PackedStringArray" />
+			<description>
+				Turns tag names into one number for [method has_any_node_tag], [method has_all_node_tags] and [method SceneTree.get_nodes_with_any_tag]. An empty array gives [code]0[/code].
+				If one name does not exist, an error names it and the result is [code]0[/code]. The other names do not count either. This method can be called from any thread.
+				[codeblocks]
+				[gdscript]
+				var targets = Node.get_node_tag_mask(["flying", "burning"]) # 2 + 4 = 6
+				[/gdscript]
+				[csharp]
+				ulong targets = Node.GetNodeTagMask(names: new[] { "flying", "burning" }); // 2 + 4 = 6
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="get_node_tag_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Turns a number back into tag names, in the order of the project settings. [code]0[/code] gives an empty array. Useful for save games, because JSON rounds very large numbers.
+				A tag without a name is left out, with a warning. This method can be called from any thread.
+			</description>
+		</method>
 		<method name="get_orphan_node_ids" qualifiers="static">
 			<return type="int[]" />
 			<description>
@@ -644,6 +668,20 @@
 				Returns the [Window] that contains this node. If the node is in the main window, this is equivalent to getting the root node ([code]get_tree().get_root()[/code]).
 			</description>
 		</method>
+		<method name="has_all_node_tags" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Returns [code]true[/code] if the node has every tag in [param mask]. It may have more. With [code]0[/code] the result is [code]false[/code]. See also [method get_node_tag_mask].
+			</description>
+		</method>
+		<method name="has_any_node_tag" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="mask" type="int" />
+			<description>
+				Returns [code]true[/code] if the node has at least one tag in [param mask]. With [code]0[/code] the result is [code]false[/code]. See also [method get_node_tag_mask].
+			</description>
+		</method>
 		<method name="has_node" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="path" type="NodePath" />
@@ -656,6 +694,14 @@
 			<param index="0" name="path" type="NodePath" />
 			<description>
 				Returns [code]true[/code] if [param path] points to a valid node and its subnames point to a valid [Resource], e.g. [code]Area2D/CollisionShape2D:shape[/code]. Properties that are not [Resource] types (such as nodes or other [Variant] types) are not considered. See also [method get_node_and_resource].
+			</description>
+		</method>
+		<method name="has_node_tag" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the node has the tag [param name]. The name is case-sensitive and must exist in the project settings, see [member ProjectSettings.layer_names/node_tags/layer_1].
+				[b]Note:[/b] An unknown or empty name gives an error and [code]false[/code].
 			</description>
 		</method>
 		<method name="is_ancestor_of" qualifiers="const">
@@ -986,6 +1032,15 @@
 				[b]Warning:[/b] This does [b]not[/b] automatically replicate the new authority to other peers. It is the developer's responsibility to do so. You may replicate the new authority's information using [member MultiplayerSpawner.spawn_function], an RPC, or a [MultiplayerSynchronizer]. Furthermore, the parent's authority does [b]not[/b] propagate to newly added children.
 			</description>
 		</method>
+		<method name="set_node_tag">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Adds the tag [param name], or removes it if [param enabled] is [code]false[/code]. The other tags stay.
+				[b]Note:[/b] An unknown or empty name gives an error and changes nothing.
+			</description>
+		</method>
 		<method name="set_physics_process">
 			<return type="void" />
 			<param index="0" name="enable" type="bool" />
@@ -1095,6 +1150,12 @@
 		<member name="name" type="StringName" setter="set_name" getter="get_name">
 			The name of the node. This name must be unique among the siblings (other child nodes from the same parent). When set to an existing sibling's name, the node is automatically renamed.
 			[b]Note:[/b] When changing the name, the following characters will be replaced with an underscore: ([code].[/code] [code]:[/code] [code]@[/code] [code]/[/code] [code]"[/code] [code]%[/code]). In particular, the [code]@[/code] character is reserved for auto-generated names. See also [method String.validate_node_name].
+		</member>
+		<member name="node_tags" type="int" setter="set_node_tags" getter="get_node_tags" default="0">
+			All tags of this node as one number. Tag 1 is the value 1, tag 2 is 2, tag 3 is 4 and so on up to tag 64. The names are defined in [member ProjectSettings.layer_names/node_tags/layer_1]. Children do not get the tags of their parent.
+			[b]Note:[/b] The names are read when the game starts. In the editor, a new name counts at once. If two tags have the same name, the lower one counts, with a warning.
+			[b]Note:[/b] With tag 64 the number is negative. All checks still work.
+			[b]Note:[/b] A scene that inherits and changes one tag saves the whole number.
 		</member>
 		<member name="owner" type="Node" setter="set_owner" getter="get_owner">
 			The owner of this node. The owner must be an ancestor of this node. When packing the owner node in a [PackedScene], all the nodes it owns are also saved with it. See also [member unique_name_in_owner].
@@ -1353,11 +1414,11 @@
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_RESUMED" value="2014">
 			Notification received from the OS when the application is resumed.
-			Specific to the Android and iOS platforms.
+			Implemented on the Android, iOS, and Web platforms. On the web, it is sent when the browser tab is visible again.
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_PAUSED" value="2015">
 			Notification received from the OS when the application is paused.
-			Specific to the Android and iOS platforms.
+			Implemented on the Android, iOS, and Web platforms. On the web, it is sent when the browser tab is hidden or closed, or the browser is minimized.
 			[b]Note:[/b] On iOS, you only have approximately 5 seconds to finish a task started by this signal. If you go over this allotment, iOS will kill the app instead of pausing it.
 		</constant>
 		<constant name="NOTIFICATION_APPLICATION_FOCUS_IN" value="2016">

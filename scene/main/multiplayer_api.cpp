@@ -64,7 +64,7 @@ Ref<MultiplayerAPI> MultiplayerAPI::create_default_interface() {
 #define ENCODE_32 2 << 6
 #define ENCODE_64 3 << 6
 Error MultiplayerAPI::encode_and_compress_variant(const Variant &p_variant, uint8_t *r_buffer, int &r_len, bool p_allow_object_decoding) {
-	// Unreachable because `VARIANT_MAX` == 40 and `ENCODE_VARIANT_MASK` == 77
+	// Unreachable because `VARIANT_MAX` == 41 and `ENCODE_VARIANT_MASK` == 77
 	CRASH_COND(p_variant.get_type() > VARIANT_META_TYPE_MASK);
 
 	uint8_t *buf = r_buffer;
@@ -127,6 +127,15 @@ Error MultiplayerAPI::encode_and_compress_variant(const Variant &p_variant, uint
 			if (buf) {
 				buf[0] = p_variant.get_type();
 				encode_uint64(uint64_t(p_variant.operator TimeSpan().total_microseconds), buf + 1);
+			}
+			r_len += 9;
+		} break;
+		case Variant::DATE_TIME: {
+			// As above.
+			if (buf) {
+				const DateTime date = p_variant;
+				buf[0] = p_variant.get_type();
+				encode_uint64(uint64_t(date.is_empty() ? INT64_MIN : date.unix_microseconds), buf + 1);
 			}
 			r_len += 9;
 		} break;
@@ -204,6 +213,14 @@ Error MultiplayerAPI::decode_and_decompress_variant(Variant &r_variant, const ui
 		case Variant::TIME_SPAN: {
 			ERR_FAIL_COND_V(len < 9, ERR_INVALID_DATA);
 			r_variant = TimeSpan::from_microseconds(int64_t(decode_uint64(buf + 1)));
+			if (r_len) {
+				*r_len = 9;
+			}
+		} break;
+		case Variant::DATE_TIME: {
+			ERR_FAIL_COND_V(len < 9, ERR_INVALID_DATA);
+			const int64_t stored = int64_t(decode_uint64(buf + 1));
+			r_variant = stored == INT64_MIN ? DateTime() : DateTime::from_unix_microseconds(stored); // The smallest number is no date.
 			if (r_len) {
 				*r_len = 9;
 			}

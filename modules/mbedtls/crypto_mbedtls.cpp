@@ -95,8 +95,9 @@ Error CryptoKeyMbedTLS::load(const String &p_path, bool p_public_only) {
 
 Error CryptoKeyMbedTLS::save(const String &p_path, bool p_public_only) {
 	ERR_FAIL_COND_V_MSG(public_only && !p_public_only, ERR_INVALID_PARAMETER, "The key only has the public part. Cannot save as a private key.");
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, "Cannot save CryptoKeyMbedTLS file '" + p_path + "'.");
+	Error err = OK;
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(f.is_null(), pick_file_error(err, ERR_FILE_CANT_OPEN), "Cannot save CryptoKeyMbedTLS file '" + p_path + "'.");
 
 	mbedtls_pk_context ctx;
 	mbedtls_pk_init(&ctx);
@@ -128,7 +129,7 @@ Error CryptoKeyMbedTLS::save(const String &p_path, bool p_public_only) {
 	size_t len = strlen((char *)w);
 	f->store_buffer(w, len);
 	mbedtls_platform_zeroize(w, sizeof(w)); // Zeroize temporary buffer.
-	return OK;
+	return f->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 }
 
 Error CryptoKeyMbedTLS::load_from_string(const String &p_string_key, bool p_public_only) {
@@ -280,8 +281,9 @@ Error X509CertificateMbedTLS::load_from_memory(const uint8_t *p_buffer, int p_le
 }
 
 Error X509CertificateMbedTLS::save(const String &p_path) {
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, vformat("Cannot save X509CertificateMbedTLS file '%s'.", p_path));
+	Error err = OK;
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE, &err);
+	ERR_FAIL_COND_V_MSG(f.is_null(), pick_file_error(err, ERR_FILE_CANT_OPEN), vformat("Cannot save X509CertificateMbedTLS file '%s'.", p_path));
 
 	mbedtls_x509_crt *crt = &cert;
 	while (crt) {
@@ -295,7 +297,7 @@ Error X509CertificateMbedTLS::save(const String &p_path) {
 		f->store_buffer(w, wrote - 1); // don't write the string terminator
 		crt = crt->next;
 	}
-	return OK;
+	return f->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 }
 
 String X509CertificateMbedTLS::save_to_string() {

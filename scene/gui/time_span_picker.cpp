@@ -37,6 +37,7 @@
 #include "scene/gui/popup.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
@@ -104,10 +105,45 @@ void TimeSpanPicker::_update_sign() {
 	sign->set_disabled(!can_switch);
 	sign->set_focus_mode(can_switch ? FOCUS_ALL : FOCUS_NONE);
 	sign->set_pressed_no_signal(minus); // A click has already switched the button itself.
+	if (sign_dimmed != (minus && !can_switch)) {
+		sign_dimmed = !sign_dimmed;
+		_update_sign_look();
+	}
+}
+
+// A minus that is on is as clear as a checked box. Button has no style for "on and disabled", that one is half transparent.
+void TimeSpanPicker::_update_sign_look() {
+	if (theme_cache.sign_pressed.is_null()) {
+		return; // Before the first theme.
+	}
+	sign->begin_bulk_theme_override();
+	for (const char *state : { "pressed", "hover_pressed", "pressed_mirrored", "hover_pressed_mirrored" }) {
+		sign->add_theme_style_override(state, theme_cache.sign_pressed);
+	}
+	for (const char *color : { "font_pressed_color", "font_hover_pressed_color" }) {
+		sign->add_theme_color_override(color, theme_cache.sign_pressed_font_color);
+	}
+	for (const char *state : { "disabled", "disabled_mirrored" }) {
+		sign->remove_theme_style_override(state);
+	}
+	sign->remove_theme_color_override("font_disabled_color");
+	if (sign_dimmed) {
+		const Ref<StyleBox> style = theme_cache.sign_pressed->duplicate();
+		const Ref<StyleBoxFlat> flat = style;
+		if (flat.is_valid()) {
+			flat->set_bg_color(flat->get_bg_color() * Color(1, 1, 1, 0.5));
+		}
+		for (const char *state : { "disabled", "disabled_mirrored" }) {
+			sign->add_theme_style_override(state, style);
+		}
+		sign->add_theme_color_override("font_disabled_color", theme_cache.sign_pressed_font_color * Color(1, 1, 1, 0.54));
+	}
+	sign->end_bulk_theme_override();
 }
 
 void TimeSpanPicker::_update_sign_place() {
 	sign_space->set_custom_minimum_size(Size2(0, fields[0]->get_buttons_height()));
+	sign->set_custom_minimum_size(Size2(Math::round(28 * get_theme_default_base_scale()), fields[0]->get_number_height()));
 }
 
 void TimeSpanPicker::_update_fields() {
@@ -239,7 +275,9 @@ void TimeSpanPicker::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			for (PickerNumberField *field : fields) {
 				field->set_buttons_height(theme_cache.buttons_height);
+				field->set_unit_font_size(theme_cache.unit_font_size);
 			}
+			_update_sign_look();
 			callable_mp(this, &TimeSpanPicker::_update_sign_place).call_deferred(); // The arrows get their theme after this node.
 		} break;
 
@@ -295,6 +333,9 @@ void TimeSpanPicker::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("value_changed", PropertyInfo(Variant::TIME_SPAN, "value")));
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, TimeSpanPicker, buttons_height);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, TimeSpanPicker, unit_font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_STYLEBOX, TimeSpanPicker, sign_pressed);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, TimeSpanPicker, sign_pressed_font_color);
 }
 
 void TimeSpanPicker::set_value(const TimeSpan &p_value) {
@@ -435,6 +476,7 @@ TimeSpanPicker::TimeSpanPicker() {
 
 	sign_box = memnew(VBoxContainer);
 	sign_box->set_name("SignBox");
+	sign_box->add_theme_constant_override("separation", 0); // As in the fields.
 	fields_box->add_child(sign_box);
 	sign_space = memnew(Control);
 	sign_space->set_name("Space");
@@ -444,7 +486,6 @@ TimeSpanPicker::TimeSpanPicker() {
 	sign->set_name("Sign");
 	sign->set_text(String::utf8("\xE2\x88\x92")); // The minus sign, wider than a hyphen.
 	sign->set_toggle_mode(true);
-	sign->set_custom_minimum_size(Size2(32, 0));
 	sign->set_tooltip_text(ETR("Make the duration negative"));
 	sign->set_accessibility_name(ETR("Make the duration negative"));
 	sign->connect(SceneStringName(pressed), callable_mp(this, &TimeSpanPicker::_sign_pressed));
@@ -490,6 +531,7 @@ void TimeSpanPickerButton::_create_popup() {
 	}
 	popup = memnew(PopupPanel);
 	popup->set_name("Popup");
+	popup->set_theme_type_variation("PickerPopupPanel");
 	scroll = memnew(ScrollContainer);
 	scroll->set_name("Scroll");
 	scroll->set_vertical_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);

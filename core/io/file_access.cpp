@@ -33,6 +33,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access_compressed.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h"
@@ -747,6 +748,26 @@ BitField<FileAccess::UnixPermissionFlags> FileAccess::get_unix_permissions(const
 	ERR_FAIL_COND_V_MSG(fa.is_null(), 0, vformat("Cannot create FileAccess for path '%s'.", p_file));
 
 	return fa->_get_unix_permissions(p_file);
+}
+
+Error FileAccess::get_write_error(Error p_before) {
+	if (is_specific_errors_enabled()) {
+		flush(); // A full disk shows only now.
+	}
+	const Error err = get_error();
+	return err == OK || err == ERR_FILE_EOF ? OK : pick_file_error(err, p_before);
+}
+
+Error FileAccess::get_replace_error(const String &p_target, Error p_before) {
+	if (!is_specific_errors_enabled() || (p_before != ERR_FILE_CANT_WRITE && p_before != FAILED)) {
+		return p_before;
+	}
+	if (!exists(p_target) && !DirAccess::dir_exists_absolute(p_target)) {
+		return p_before; // On Android, READ_WRITE can create a missing file.
+	}
+	Error open_error = OK;
+	open(p_target, READ_WRITE, &open_error); // Does not empty the file.
+	return pick_file_error(open_error, p_before);
 }
 
 Error FileAccess::set_unix_permissions(const String &p_file, BitField<FileAccess::UnixPermissionFlags> p_permissions) {

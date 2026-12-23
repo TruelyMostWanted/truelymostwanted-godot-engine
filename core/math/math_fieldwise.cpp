@@ -161,6 +161,24 @@ Variant fieldwise_assign(const Variant &p_target, const Variant &p_source, const
 			return target;
 		}
 
+		case Variant::DATE_TIME: {
+			SETUP_TYPE(DateTime)
+			if (source.is_empty() || target.is_empty()) {
+				return target; // No date has no parts.
+			}
+
+			/**/ if (p_field == "year") { target.set_year(source.get_year()); }
+			else if (p_field == "month") { target.set_month(source.get_month()); }
+			else if (p_field == "day") { target.set_day(source.get_day()); }
+			else if (p_field == "hour") { target.set_hour(source.get_hour()); }
+			else if (p_field == "minute") { target.set_minute(source.get_minute()); }
+			else if (p_field == "second") { target.set_second(source.get_second()); }
+			else if (p_field == "millisecond") { target.set_millisecond(source.get_millisecond()); }
+			else if (p_field == "microsecond") { target.set_microsecond(source.get_microsecond()); }
+
+			return target;
+		}
+
 		case Variant::PLANE: {
 			SETUP_TYPE(Plane)
 

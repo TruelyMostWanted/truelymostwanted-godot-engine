@@ -56,5 +56,31 @@ func change_variables(parameter: TimeSpan, waits: Array[TimeSpan], untyped_chest
 	@warning_ignore("unsafe_method_access")
 	untyped_chest.wait_time.add_minutes(5) # The type is not known.
 
+class Door:
+	var opens_at: DateTime
+	var dates: Array[DateTime]
+
+	func change_own() -> void:
+		opens_at.add_days(1)
+		self.opens_at.change_date(2026, 12, 24)
+		dates[0].add_hours(2) # Warn.
+
+func change_dates(door: Door, index: int) -> void:
+	door.opens_at.add_days(1) # Warn, `+=` has no days.
+	door.opens_at.subtract_days(1) # Warn.
+	door.opens_at.add_months(1) # Warn.
+	door.opens_at.subtract_years(1) # Warn.
+	door.opens_at.change_date(2026, 12, 24) # Warn.
+	door.opens_at.subtract_minutes(5) # Warn.
+	door.dates[index].add_seconds(5) # Warn.
+
+	door.opens_at.hour = 20
+	door.opens_at += TimeSpan.from_hours(2)
+	print(door.opens_at.to_text())
+	print(door.opens_at.start_of_day())
+	var opens_at := door.opens_at
+	opens_at.add_days(1)
+	door.opens_at = opens_at
+
 func test():
 	pass

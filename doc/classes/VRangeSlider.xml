@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VRangeSlider" inherits="RangeSlider" api_type="core" keywords="range, span, two handles, filter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A vertical slider with two handles that goes from bottom to top.
+	</brief_description>
+	<description>
+		[member Interval.lower_value] is at the bottom, also in languages written from right to left. The up and down arrow keys move a handle, left and right leave the slider. Its width stays as small as the handles need it, its height comes from your layout. For that, [member Control.size_flags_horizontal] is [constant Control.SIZE_SHRINK_BEGIN] from the start, as in [VSlider].
+		Properties, methods, signals and invalid input are on the pages of [RangeSlider] (input, look, ticks) and [Interval] (range and values). Use it only on the main thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var level: VRangeSlider = %LevelSlider
+
+		func _ready():
+			level.max_value = 60
+			level.set_values(10, 30)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    var level = GetNode&lt;VRangeSlider&gt;(path: "%LevelSlider");
+		    level.MaxValue = 60;
+		    level.SetValues(lower: 10, upper: 30);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="size_flags_horizontal" type="int" setter="set_h_size_flags" getter="get_h_size_flags" overrides="Control" enum="Control.SizeFlags" is_bitfield="true" default="0" />
+		<member name="size_flags_vertical" type="int" setter="set_v_size_flags" getter="get_v_size_flags" overrides="Control" enum="Control.SizeFlags" is_bitfield="true" default="1" />
+	</members>
+</class>

@@ -504,6 +504,9 @@ Error DirAccess::copy(const String &p_from, const String &p_to, int p_chmod_flag
 
 			size -= bytes_read;
 		}
+		if (err == OK) {
+			err = fdst->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
+		}
 	}
 
 	if (err == OK && p_chmod_flags != -1) {
