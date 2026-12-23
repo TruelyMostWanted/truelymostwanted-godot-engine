@@ -49,6 +49,10 @@ TEST_FORCE_LINK(test_color_token_theme)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/color_token_theme_editor_plugin.h"
+#endif // TOOLS_ENABLED
+
 namespace TestColorTokenTheme {
 
 static const Color ink_light = Color(0.25, 0.125, 0);
@@ -400,6 +404,121 @@ TEST_CASE("[SceneTree][ColorTokenTheme] A link to nothing is one message that na
 	colors.end_frame();
 	CHECK(get_flat_color(theme, "DangerButon", "normal", "bg_color") == problem_dark);
 }
+
+TEST_CASE("[SceneTree][ColorTokenTheme] The lists of the inspector have the items of the source and the default theme (REQ-15)") {
+	ColorsScope colors;
+	const Ref<Theme> my_theme = create_my_theme();
+	my_theme->set_color("road_color", "MyMap", fixed);
+	my_theme->set_constant("road_width", "MyRoad", 3);
+	const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
+
+	const PackedStringArray types = theme->get_linkable_types();
+	for (const char *type : { "Button", "DangerButton", "Label", "MapLabel", "MyMap", "ProgressBar" }) {
+		CHECK_MESSAGE(types.has(type), type);
+	}
+	CHECK_FALSE(types.has("MyRoad")); // No color.
+	PackedStringArray sorted_types = types;
+	sorted_types.sort();
+	CHECK(types == sorted_types);
+
+	const auto find_properties = [&theme](const StringName &p_type, const StringName &p_item, bool &r_found) {
+		r_found = false;
+		for (const ColorTokenTheme::LinkableItem &item : theme->get_linkable_items(p_type)) {
+			if (item.name == p_item) {
+				CHECK_FALSE_MESSAGE(r_found, "Each item stands in the list once.");
+				r_found = true;
+				return item.properties;
+			}
+		}
+		return Vector<StringName>();
+	};
+	bool found = false;
+	CHECK(find_properties("DangerButton", "font_color", found).is_empty()); // Of Button.
+	CHECK(found);
+	CHECK(find_properties("DangerButton", "normal", found) == Vector<StringName>({ "bg_color", "border_color", "shadow_color" }));
+	CHECK(find_properties("HSeparator", "separator", found) == Vector<StringName>({ "color" }));
+	CHECK(find_properties("MyMap", "road_color", found).is_empty());
+	CHECK(found);
+	find_properties("Label", "normal", found); // A StyleBoxEmpty.
+	CHECK_FALSE(found);
+
+	// Every entry can be linked, without a message.
+	for (const char *type : { "Button", "DangerButton", "Tree", "MyMap" }) {
+		for (const ColorTokenTheme::LinkableItem &item : theme->get_linkable_items(type)) {
+			if (item.properties.is_empty()) {
+				const String path = vformat("%s/colors/%s", type, item.name);
+				CHECK_MESSAGE(theme->has_linked_item(path), path);
+			}
+			for (const StringName &property : item.properties) {
+				const String path = vformat("%s/styles/%s:%s", type, item.name, property);
+				CHECK_MESSAGE(theme->has_linked_item(path), path);
+			}
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] A link to nothing is known, a new link gets a fitting token (REQ-15, REQ-17)") {
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
+	CHECK(theme->has_linked_item("DangerButton/styles/normal:bg_color"));
+	CHECK(theme->has_linked_item("MapLabel/colors/font_color"));
+	CHECK_FALSE(theme->has_linked_item("DangerButon/styles/normal:bg_color"));
+	CHECK_FALSE(theme->has_linked_item("Label/styles/normal:bg_color"));
+	CHECK_FALSE(theme->has_linked_item("Label/colors/fnt_color"));
+	CHECK_FALSE(theme->has_linked_item("Label"));
+
+	CHECK(theme->get_suggested_token("DangerButton/styles/normal:bg_color") == StringName("surface")); // Of Button.
+	CHECK(theme->get_suggested_token("Button/styles/pressed:bg_color") == StringName("accent"));
+	CHECK(theme->get_suggested_token("MyMap/colors/road_color") == StringName("text"));
+	CHECK(theme->get_suggested_token("MyMap/styles/panel:border_color") == StringName("border"));
+	CHECK(theme->get_suggested_token("MyMap/styles/panel:bg_color") == StringName("surface"));
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] The inspector gets only the own properties") {
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
+	SIGNAL_WATCH(theme.ptr(), "property_list_changed");
+	theme->set_color_link("Label/colors/font_color", "ink");
+	colors.end_frame();
+	REQUIRE(theme->has_color("font_color", "Label"));
+	SIGNAL_CHECK_FALSE("property_list_changed"); // Else the inspector would build all rows again after each change.
+	SIGNAL_UNWATCH(theme.ptr(), "property_list_changed");
+
+	for (const bool reversed : { false, true }) { // The inspector asks for the reversed list.
+		List<PropertyInfo> properties;
+		theme->get_property_list(&properties, reversed);
+		int own_count = 0;
+		for (const PropertyInfo &info : properties) {
+			CHECK_FALSE_MESSAGE(info.name.contains_char('/'), info.name);
+			CHECK(info.name != "Label"); // The group of a type.
+			own_count += info.name == "source" || info.name == "built_in_links" || info.name == "color_links";
+		}
+		CHECK(own_count == 3);
+	}
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SceneTree][ColorTokenTheme] The inspector names a wrong path and a wrong token (REQ-17)") {
+	ColorsScope colors;
+	const Ref<ColorTokenTheme> theme = create_token_theme(create_my_theme());
+	const String wrong_item = "No theme item \"DangerButon/styles/normal:bg_color\".";
+	const String wrong_token = "No token \"inc\".";
+	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "MapLabel/colors/font_color", "ink").is_empty());
+	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "DangerButon/styles/normal:bg_color", "problem") == PackedStringArray({ wrong_item }));
+	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "MapLabel/colors/font_color", "inc") == PackedStringArray({ wrong_token }));
+	CHECK(EditorPropertyColorLinks::get_link_messages(theme, "DangerButon/styles/normal:bg_color", "inc") == PackedStringArray({ wrong_item, wrong_token }));
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] The inspector plugin takes only a ColorTokenTheme") {
+	Ref<EditorInspectorPluginColorTokenTheme> plugin;
+	plugin.instantiate();
+	const Ref<Theme> plain = create_my_theme();
+	const Ref<ColorTokenTheme> theme = create_token_theme(plain);
+	CHECK(plugin->can_handle(theme.ptr()));
+	CHECK_FALSE(plugin->can_handle(plain.ptr()));
+	CHECK_FALSE(plugin->can_handle(nullptr));
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][ColorTokenTheme] An unknown token gives magenta and one warning (REQ-16)") {
 	ColorsScope colors;

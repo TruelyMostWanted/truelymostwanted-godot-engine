@@ -115,12 +115,18 @@ class ColorTokenTheme : public Theme {
 
 protected:
 	static void _bind_methods();
-	void _get_property_list(List<PropertyInfo> *p_list) const;
 	void _validate_property(PropertyInfo &p_property) const;
 
 	virtual void reset_state() override;
+	virtual bool _is_listing_items() const override { return false; } // Built from the links, never saved.
 
 public:
+	// An item that can be linked. A style box has the names of its colors, a color item has none.
+	struct LinkableItem {
+		StringName name;
+		Vector<StringName> properties;
+	};
+
 	void set_source(const Ref<Theme> &p_value);
 	Ref<Theme> get_source() const { return source; }
 	void set_color_links(const TypedDictionary<String, StringName> &p_value);
@@ -134,6 +140,15 @@ public:
 
 	// C++ only, on the main thread. Builds the items now if a change waits for the end of the frame.
 	void update();
+
+	// C++ only, for the inspector. The items of the source and the default theme, only those with a color.
+	PackedStringArray get_linkable_types() const;
+	// With the items of the base type and of the classes above it. Color items first.
+	LocalVector<LinkableItem> get_linkable_items(const StringName &p_type) const;
+	// C++ only. False if a link with this path has nothing to color.
+	bool has_linked_item(const String &p_path) const;
+	// C++ only. The token of the engine for this item, also from the base type, or the usual one for such a color.
+	StringName get_suggested_token(const String &p_path) const;
 
 	ColorTokenTheme();
 	~ColorTokenTheme();
