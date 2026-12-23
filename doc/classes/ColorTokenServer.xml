@@ -52,7 +52,7 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		[b]Note:[/b] On Linux, a desktop without a color preference counts as light.
+		[b]Note:[/b] If the system does not tell its choice, as a Linux desktop without a color preference, the project setting [member ProjectSettings.gui/colors/default_mode] decides. [b]System[/b] means dark then.
 		[b]Note:[/b] A server without a screen has colors too, but no shader parameters.
 		[b]Note:[/b] Use this class on the main thread.
 	</description>

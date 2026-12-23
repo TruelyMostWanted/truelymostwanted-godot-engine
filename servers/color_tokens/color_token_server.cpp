@@ -58,7 +58,7 @@ ColorTokens::Appearance ColorTokenServer::_find_appearance() const {
 	Mode wanted = mode;
 	if (wanted == MODE_SYSTEM) {
 		const DisplayServer *display_server = DisplayServer::get_singleton();
-		if (display_server && display_server->is_dark_mode_supported()) {
+		if (display_server && display_server->has_dark_mode_preference()) {
 			wanted = display_server->is_dark_mode() ? MODE_DARK : MODE_LIGHT;
 		} else {
 			wanted = Mode(int(GLOBAL_GET(SETTING_DEFAULT_MODE)));
