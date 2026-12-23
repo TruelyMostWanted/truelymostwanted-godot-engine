@@ -46,7 +46,9 @@ TEST_FORCE_LINK(test_paint_layer_panel)
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/font.h"
 #include "scene/resources/paint_step.h"
+#include "scene/resources/theme.h"
 #include "tests/display_server_mock.h"
 
 namespace TestPaintLayerPanel {
@@ -340,6 +342,38 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-25: buttons that cannot work
 	CHECK(test.get_enabled_buttons() == "Add Layer,Duplicate Layer");
 	test.panel->set_canvas(nullptr);
 	CHECK(test.get_enabled_buttons() == "");
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-27: the opacity is shown completely, with a margin on the right") {
+	TestPanel test;
+	Ref<Theme> theme;
+	theme.instantiate();
+	SUBCASE("Theme of a game") {
+	}
+	SUBCASE("Wide margins, as in the editor") {
+		theme->set_constant("h_separation", "Tree", 12);
+		theme->set_constant("inner_item_margin_left", "Tree", 10);
+		theme->set_constant("inner_item_margin_right", "Tree", 10);
+	}
+	test.panel->set_theme(theme);
+	test.panel->set_size(Size2(235, 400));
+	MessageQueue::get_singleton()->flush();
+
+	const float text_width = test.list->get_theme_font("font")->get_string_size("100 %", HORIZONTAL_ALIGNMENT_LEFT, -1, test.list->get_theme_font_size("font_size")).x;
+	const int right_margin = test.list->get_theme_constant("inner_item_margin_right");
+	const int used_width = test.list->get_theme_constant("h_separation") + test.list->get_theme_constant("inner_item_margin_left") + right_margin;
+	CHECK(right_margin >= 6);
+	CHECK(test.list->get_column_width(2) - used_width >= text_width);
+
+	const PaintSlider *slider = Object::cast_to<PaintSlider>(test.panel->get_child(2));
+	const Label *value_label = nullptr;
+	for (int i = 0; i < slider->get_child_count(); i++) {
+		const Label *label = Object::cast_to<Label>(slider->get_child(i));
+		value_label = label ? label : value_label;
+	}
+	REQUIRE(value_label);
+	CHECK(value_label->get_text() == "100 %");
+	CHECK(value_label->get_global_rect().get_end().x + 4 <= test.panel->get_global_rect().get_end().x);
 }
 
 } // namespace TestPaintLayerPanel

@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_paint_canvas)
 #include "core/math/math_defs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/gui/paint_canvas.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -693,6 +694,57 @@ TEST_CASE("[SceneTree][PaintCanvas] REQ-21: arrow keys move the crosshair, Enter
 	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
 	CHECK(_get_pixels(canvas) == painted_pixels);
 	CHECK(received_steps.size() == 2);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-21: the crosshair stays in the middle until it is moved") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->set_size(Size2()); // A new window gives the focus before its controls have their size.
+	canvas->grab_focus();
+	canvas->set_size(Size2(200, 200));
+	SEND_GUI_KEY_EVENT(Key::RIGHT);
+	SEND_GUI_KEY_UP_EVENT(Key::RIGHT);
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
+	CHECK_MESSAGE(_get_pixel(canvas, 51, 50) == RED, "One pixel to the right of the middle.");
+
+	canvas->set_size(Size2(300, 300));
+	SEND_GUI_KEY_EVENT(Key::DOWN);
+	SEND_GUI_KEY_UP_EVENT(Key::DOWN);
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
+	CHECK_MESSAGE(_get_pixel(canvas, 51, 51) == RED, "Once moved, it stays at its pixel.");
+	CHECK(_get_pixel(canvas, 50, 51) == WHITE);
+	memdelete(canvas);
+}
+
+// Notes where it was drawn last.
+class RecordingStyleBox : public StyleBoxFlat {
+public:
+	mutable Rect2 drawn_rect;
+
+	virtual void draw(RID p_canvas_item, const Rect2 &p_rect) const override {
+		drawn_rect = get_draw_rect(p_rect);
+		StyleBoxFlat::draw(p_canvas_item, p_rect);
+	}
+};
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-21: the frame of the focus is inside the canvas") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	Ref<RecordingStyleBox> focus_style;
+	focus_style.instantiate();
+	focus_style->set_draw_center(false);
+	focus_style->set_border_width_all(2);
+	SUBCASE("A style that draws around its rectangle, as in the default theme") {
+		focus_style->set_expand_margin_all(2);
+	}
+	SUBCASE("A style that draws inside") {
+	}
+	canvas->add_theme_style_override("focus", focus_style);
+	canvas->grab_focus();
+	canvas->queue_redraw();
+	MessageQueue::get_singleton()->flush();
+	CHECK(focus_style->drawn_rect == Rect2(0, 0, 200, 200));
 	memdelete(canvas);
 }
 

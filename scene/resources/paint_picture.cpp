@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
 
 #include <cstring> // memcpy
 
@@ -56,13 +57,8 @@ static float _get_shown_opacity(const Ref<PaintLayer> &p_layer) {
 
 // Lays the visible layers over each other, from bottom to top. The region must be inside the picture.
 static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Vector2i &p_size, const Rect2i &p_region) {
-	const int width = p_region.size.x;
-	const int height = p_region.size.y;
-	Vector<uint8_t> data;
-	ERR_FAIL_COND_V(data.resize_initialized(int64_t(width) * height * 4) != OK, Ref<Image>());
-	uint8_t *mixed_pixels = data.ptrw();
-
-	bool is_lowest = true;
+	LocalVector<Ref<Image>> images;
+	LocalVector<float> opacities;
 	for (const Ref<PaintLayer> &layer : p_layers) {
 		const float opacity = _get_shown_opacity(layer);
 		if (opacity <= 0.0f) {
@@ -72,11 +68,30 @@ static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Vec
 		if (image.is_null() || image->get_size() != p_size) {
 			continue; // A layer in an own file can be loaded again with another size.
 		}
+		images.push_back(image);
+		opacities.push_back(opacity);
+	}
+	if (images.size() == 1 && opacities[0] >= 1.0f && p_region == Rect2i(Point2i(), p_size)) {
+		return images[0]; // Nothing to mix. It shares its pixels with the layer until one of the two is written to.
+	}
+
+	const int width = p_region.size.x;
+	const int height = p_region.size.y;
+	const int64_t byte_count = int64_t(width) * height * 4;
+	Vector<uint8_t> data;
+	// The lowest layer writes every pixel. Only without one they have to be cleared.
+	const Error error = images.is_empty() ? data.resize_initialized(byte_count) : data.resize_uninitialized(byte_count);
+	ERR_FAIL_COND_V(error != OK, Ref<Image>());
+	uint8_t *mixed_pixels = data.ptrw();
+
+	for (uint32_t i = 0; i < images.size(); i++) {
+		const Ref<Image> &image = images[i];
+		const float opacity = opacities[i];
 		const uint8_t *layer_pixels = image->ptr();
 		for (int y = 0; y < height; y++) {
 			const uint8_t *source = layer_pixels + (int64_t(p_region.position.y + y) * image->get_width() + p_region.position.x) * 4;
 			uint8_t *target = mixed_pixels + int64_t(y) * width * 4;
-			if (is_lowest) {
+			if (i == 0) {
 				// Nothing is below, so the colors stay exactly as they are.
 				memcpy(target, source, width * 4);
 				if (opacity < 1.0f) {
@@ -103,7 +118,6 @@ static Ref<Image> _mix_layers(const Vector<Ref<PaintLayer>> &p_layers, const Vec
 				target[3] = uint8_t(mixed.get_a8());
 			}
 		}
-		is_lowest = false;
 	}
 	return Image::create_from_data(width, height, false, Image::FORMAT_RGBA8, data);
 }

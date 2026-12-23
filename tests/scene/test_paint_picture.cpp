@@ -536,6 +536,26 @@ TEST_CASE("[PaintPicture] REQ-26: a region is mixed like the same part of the wh
 	CHECK(picture->get_region_image(Rect2i(4, 4, 2, 2))->is_empty());
 }
 
+TEST_CASE("[PaintPicture] REQ-26: a single layer is not copied, but its pixels stay its own") {
+	Ref<PaintPicture> picture = PaintPicture::create(Vector2i(4, 4), Color(0, 0, 1));
+	const Ref<PaintLayer> layer = picture->get_layer(0);
+	const Ref<Image> image = picture->get_image();
+	CHECK_MESSAGE(image->ptr() == layer->get_image()->ptr(), "Nothing to mix.");
+	layer->fill_rectangle(Rect2i(0, 0, 4, 4), Color(1, 0, 0));
+	CHECK_MESSAGE(_get_rgba(image, 1, 1) == 0x0000FFFF, "The old image does not follow the layer.");
+	const Ref<Image> new_image = picture->get_image();
+	CHECK(_get_rgba(new_image, 1, 1) == 0xFF0000FF);
+	new_image->fill(Color(0, 1, 0));
+	CHECK_MESSAGE(_get_rgba(layer->get_image(), 1, 1) == 0xFF0000FF, "The layer does not follow the image.");
+
+	picture->add_layer()->set_visible(false);
+	CHECK_MESSAGE(picture->get_image()->ptr() == layer->get_image()->ptr(), "A hidden layer is nothing to mix.");
+	layer->set_opacity(0.5);
+	CHECK(_get_rgba(picture->get_image(), 1, 1) == 0xFF000080);
+	layer->set_visible(false);
+	CHECK_MESSAGE(_get_rgba(picture->get_image(), 1, 1) == 0x00000000, "Without a visible layer, every pixel is cleared.");
+}
+
 TEST_CASE("[SceneTree][PaintPicture] REQ-26: region_changed names only the part that looks different") {
 	Ref<PaintPicture> picture = _make_shield();
 	const Rect2i whole = Rect2i(0, 0, 4, 4);

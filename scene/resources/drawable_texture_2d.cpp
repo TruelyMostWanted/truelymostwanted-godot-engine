@@ -107,6 +107,12 @@ void DrawableTexture2D::_send_pending_region() const {
 	const Ref<Image> image = picture->get_region_image(region);
 	ERR_FAIL_COND(image.is_null() || image->is_empty());
 
+	if (!mipmaps && format == DRAWABLE_FORMAT_RGBA8 && region == Rect2i(0, 0, width, height) && image->get_size() == region.size) {
+		// All pixels are new, so they go straight into the texture, without a second one of this size.
+		RS::get_singleton()->texture_2d_update(texture, image);
+		return;
+	}
+
 	const RID source = RS::get_singleton()->texture_2d_create(image);
 	_copy_pixels(source, texture, region);
 	RS::get_singleton()->free_rid(source);

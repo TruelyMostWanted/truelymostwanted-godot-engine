@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_drawable_texture_2d_editor_plugin)
 #ifdef TOOLS_ENABLED
 
 #include "editor/scene/texture/drawable_texture_2d_editor_plugin.h"
+#include "editor/scene/texture/texture_editor_plugin.h"
 #include "scene/resources/paint_picture.h"
 
 namespace TestDrawableTexture2DEditorPlugin {
@@ -69,6 +70,16 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-6: Edit says why a texture with fl
 	CHECK(PaintWindow::get_not_paintable_reason(texture).contains("RGBAH"));
 	texture->setup(8, 6, DrawableTexture2D::DRAWABLE_FORMAT_RGBAF);
 	CHECK(PaintWindow::get_not_paintable_reason(texture).contains("RGBAF"));
+}
+
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-1: a texture without pixels has a preview in the inspector") {
+	Ref<DrawableTexture2D> texture;
+	texture.instantiate();
+	Ref<EditorInspectorPluginTexture> plugin;
+	plugin.instantiate();
+	CHECK_FALSE(texture->is_drawn_on());
+	CHECK(plugin->can_handle(texture.ptr()));
+	CHECK_MESSAGE(!texture->is_drawn_on(), "Looking at it does not draw on it.");
 }
 
 } // namespace TestDrawableTexture2DEditorPlugin

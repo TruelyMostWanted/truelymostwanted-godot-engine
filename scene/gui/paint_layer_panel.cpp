@@ -153,7 +153,21 @@ void PaintLayerPanel::_update_theme() {
 	if (theme_cache.visible.is_valid()) {
 		list->set_column_custom_minimum_width(COLUMN_EYE, theme_cache.visible->get_width() + Math::round(12 * get_theme_default_base_scale()));
 	}
-	list->set_column_custom_minimum_width(COLUMN_OPACITY, Math::round(56 * get_theme_default_base_scale()));
+
+	const float scale = get_theme_default_base_scale();
+	opacity_margin->set_custom_minimum_size(Size2(Math::round(4 * scale), 0));
+	const int right_margin = MAX(get_theme_constant(SNAME("inner_item_margin_right"), SNAME("Tree")), int(Math::round(6 * scale)));
+	if (list->get_theme_constant(SNAME("inner_item_margin_right")) != right_margin) {
+		list->add_theme_constant_override("inner_item_margin_right", right_margin);
+	}
+	// As wide as its longest text, or the tree cuts off the percent sign.
+	int opacity_width = Math::round(56 * scale);
+	const Ref<Font> list_font = list->get_theme_font(SceneStringName(font));
+	if (list_font.is_valid()) {
+		const int text_width = int(Math::ceil(list_font->get_string_size("100 %", HORIZONTAL_ALIGNMENT_LEFT, -1, list->get_theme_font_size(SceneStringName(font_size))).x)) + 1;
+		opacity_width = MAX(opacity_width, text_width + list->get_theme_constant(SNAME("h_separation")) + list->get_theme_constant(SNAME("inner_item_margin_left")) + right_margin);
+	}
+	list->set_column_custom_minimum_width(COLUMN_OPACITY, opacity_width);
 
 	// The list is as high as its rows if there is room, and scrolls if not. Four rows can always be seen.
 	const Ref<StyleBox> list_panel = list->get_theme_stylebox(SceneStringName(panel));
@@ -586,6 +600,9 @@ PaintLayerPanel::PaintLayerPanel() {
 	opacity_slider->get_slider()->connect(SNAME("drag_started"), callable_mp(this, &PaintLayerPanel::_opacity_drag_started));
 	opacity_slider->get_slider()->connect(SceneStringName(value_changed), callable_mp(this, &PaintLayerPanel::_opacity_changed));
 	opacity_slider->get_slider()->connect(SNAME("drag_ended"), callable_mp(this, &PaintLayerPanel::_opacity_drag_ended).unbind(1));
+	opacity_margin = memnew(Control);
+	opacity_margin->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	opacity_slider->add_child(opacity_margin, false, INTERNAL_MODE_BACK);
 	add_child(opacity_slider, false, INTERNAL_MODE_FRONT);
 
 	list = memnew(Tree);

@@ -187,6 +187,7 @@ void PaintWindow::_update_theme() {
 		{ "eraser", "Eraser" },
 		{ "line", "Line" },
 		{ "rectangle", "Rectangle" },
+		{ "ellipse", "Ellipse" },
 		{ "fill", "Bucket" },
 		{ "pick_color", "ColorPick" },
 		{ "add", "Add" },

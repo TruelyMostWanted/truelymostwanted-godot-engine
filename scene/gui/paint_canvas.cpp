@@ -625,7 +625,13 @@ void PaintCanvas::_process_keys(double p_delta) {
 	}
 }
 
-// From now on, the crosshair is shown. It begins in the middle of what is visible.
+// The middle of what is visible.
+void PaintCanvas::_center_crosshair() {
+	crosshair = (_get_picture_point(get_size() * 0.5).floor() + Vector2(0.5, 0.5)).clamp(Vector2(0.5, 0.5), Vector2(picture->get_size()) - Vector2(0.5, 0.5));
+	crosshair_centered = true;
+}
+
+// From now on, the crosshair is shown. It begins in the middle.
 void PaintCanvas::_use_keys() {
 	input_kind = INPUT_KEYS;
 	queue_redraw();
@@ -634,12 +640,13 @@ void PaintCanvas::_use_keys() {
 	}
 	const bool is_visible = Rect2(Point2(), get_size()).has_point(picture_offset + crosshair * zoom);
 	if (crosshair.x < 0 || (!is_visible && !painting)) {
-		crosshair = (_get_picture_point(get_size() * 0.5).floor() + Vector2(0.5, 0.5)).clamp(Vector2(0.5, 0.5), Vector2(picture->get_size()) - Vector2(0.5, 0.5));
+		_center_crosshair();
 	}
 	queue_accessibility_update();
 }
 
 void PaintCanvas::_move_crosshair(const Vector2 &p_distance) {
+	crosshair_centered = false;
 	crosshair = (crosshair + p_distance).clamp(Vector2(0.5, 0.5), Vector2(picture->get_size()) - Vector2(0.5, 0.5));
 	// The view follows.
 	const Point2 position = picture_offset + crosshair * zoom;
@@ -762,7 +769,12 @@ void PaintCanvas::_draw_overlay() {
 		}
 	}
 	if (has_focus(true)) {
-		theme_cache.focus_style->draw(overlay_item, Rect2(Point2(), get_size()));
+		// Many styles draw around their rectangle, but the canvas is cut off at its edge. So the frame moves inwards.
+		const Rect2 canvas_rect = Rect2(Point2(), get_size());
+		const Rect2 drawn_rect = theme_cache.focus_style->get_draw_rect(canvas_rect);
+		const Vector2 begin_margin = (canvas_rect.position - drawn_rect.position).maxf(0);
+		const Vector2 end_margin = (drawn_rect.get_end() - canvas_rect.get_end()).maxf(0);
+		theme_cache.focus_style->draw(overlay_item, canvas_rect.grow_individual(-begin_margin.x, -begin_margin.y, -end_margin.x, -end_margin.y));
 	}
 }
 
@@ -780,6 +792,9 @@ void PaintCanvas::_notification(int p_what) {
 			shown_size = get_size();
 			if (whole_picture_shown) {
 				show_whole_picture();
+				if (crosshair_centered && !painting) {
+					_center_crosshair(); // A new window takes the focus before its controls have their size.
+				}
 			} else {
 				_set_view(zoom, picture_offset + (shown_size - old_size) * 0.5);
 			}
@@ -870,6 +885,7 @@ void PaintCanvas::set_picture(const Ref<PaintPicture> &p_picture) {
 	cancel_stroke();
 	_set_hidden_message_time(0.0);
 	crosshair = Vector2(-1, -1);
+	crosshair_centered = false;
 	if (picture.is_valid()) {
 		picture->disconnect(SNAME("layers_changed"), callable_mp(this, &PaintCanvas::_layers_changed));
 	}

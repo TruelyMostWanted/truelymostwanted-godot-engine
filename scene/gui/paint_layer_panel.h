@@ -71,6 +71,7 @@ class PaintLayerPanel : public VBoxContainer {
 	Label *title_label = nullptr;
 	Button *action_buttons[ACTION_BUTTON_MAX] = {};
 	PaintSlider *opacity_slider = nullptr;
+	Control *opacity_margin = nullptr; // Keeps the value of the slider away from the edge.
 	PopupMenu *menu = nullptr;
 	Tree *list = nullptr;
 	Label *size_label = nullptr;

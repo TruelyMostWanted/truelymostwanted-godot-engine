@@ -108,6 +108,7 @@ private:
 	bool touch_blocked = false; // After a second finger, until all are lifted.
 
 	Vector2 crosshair = Vector2(-1, -1); // In pixels of the picture, negative until it is needed.
+	bool crosshair_centered = false; // Until it is moved. As long, it stays in the middle when the control gets another size.
 	bool held_directions[4] = {}; // Left, right, up, down.
 	bool held_directions_move_view = false;
 	double held_time = 0.0;
@@ -152,6 +153,7 @@ private:
 	void _release_keys();
 	void _update_processing();
 	void _process_keys(double p_delta);
+	void _center_crosshair();
 	void _use_keys();
 	void _move_crosshair(const Vector2 &p_distance);
 	String _get_state_text() const;
