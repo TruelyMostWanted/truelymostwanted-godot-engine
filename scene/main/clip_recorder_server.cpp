@@ -477,7 +477,7 @@ int ClipRecorderServer::get_dropped_frame_count() const {
 
 bool ClipRecorderServer::is_format_supported(ClipRecordingOptions::Format p_format) const {
 #ifdef THREADS_ENABLED
-	return p_format < ClipRecordingOptions::FORMAT_MAX && ClipWriter::has_format(ClipWriter::Format(p_format));
+	return int(p_format) >= 0 && p_format < ClipRecordingOptions::FORMAT_MAX && ClipWriter::has_format(ClipWriter::Format(p_format));
 #else
 	return false; // The pictures are written by a thread.
 #endif

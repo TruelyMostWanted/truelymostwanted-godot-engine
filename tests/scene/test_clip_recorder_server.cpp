@@ -298,7 +298,10 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-24: The game can ask whether 
 	// Only a build with the WebM writer has it.
 	CHECK(server->is_format_supported(ClipRecordingOptions::FORMAT_WEBM) == ClipWriter::has_format(ClipWriter::FORMAT_WEBM));
 	CHECK_FALSE(server->is_format_supported(ClipRecordingOptions::FORMAT_MAX));
-	CHECK_FALSE(server->is_format_supported(ClipRecordingOptions::Format(99)));
+	// As a script passes it.
+	for (int value : { -1, 2, 99, 256 }) {
+		CHECK_FALSE(bool(ClipRecorderServer::get_singleton()->call("is_format_supported", value)));
+	}
 }
 
 } // namespace TestClipRecorderServer
