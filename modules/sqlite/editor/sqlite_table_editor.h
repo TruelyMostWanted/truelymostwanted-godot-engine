@@ -35,10 +35,15 @@
 
 #include "scene/gui/box_container.h"
 
+class Button;
 class CodeEdit;
 class Label;
+class PopupMenu;
+class PopupPanel;
 class TabContainer;
 class TextureRect;
+class Tree;
+class TreeItem;
 
 // A new table as a list and as SQL (#1616): the tabs Column List and Advanced show the same table and both can be edited, the
 // line below says what is wrong. Shared by the New Table window and Save In SQLite Database > Create New Table. It writes
@@ -53,6 +58,17 @@ class SQLiteTableEditor : public VBoxContainer {
 	enum Tab {
 		TAB_LIST,
 		TAB_ADVANCED,
+	};
+
+	enum TreeColumn {
+		TREE_COLUMN_REMOVE,
+		TREE_COLUMN_NAME,
+		TREE_COLUMN_TYPE,
+		TREE_COLUMN_DEFAULT,
+		TREE_COLUMN_NOT_NULL,
+		TREE_COLUMN_KEY,
+		TREE_COLUMN_REFERENCES,
+		TREE_COLUMN_MAX,
 	};
 
 	enum MessageKind {
@@ -78,12 +94,23 @@ class SQLiteTableEditor : public VBoxContainer {
 	String problem;
 
 	TabContainer *tabs = nullptr;
+	Tree *column_tree = nullptr;
+	Button *add_button = nullptr;
+	Label *rules_label = nullptr;
 	CodeEdit *sql_edit = nullptr;
 	TextureRect *message_icon = nullptr;
 	Label *message_label = nullptr;
+	PopupMenu *choice_menu = nullptr; // The choices of Data Type and Key.
+	PopupPanel *reference_popup = nullptr;
+	Tree *reference_list = nullptr;
+	int choice_index = -1; // The column the open menu belongs to.
+	int choice_column = -1;
+	bool rebuild_queued = false;
 
 	static TableSpec _with_name(const TableSpec &p_table);
 	static bool _is_valid(const TableSpec &p_table, String &r_message);
+	static String _get_key_text(Key p_key);
+	static String _get_key_tooltip(Key p_key);
 	static String _add_enum_hint(const String &p_sql, int p_line, const String &p_message);
 	Ref<SQLiteDatabase> _open_database() const;
 	bool _is_sql_changed() const;
@@ -95,6 +122,18 @@ class SQLiteTableEditor : public VBoxContainer {
 	void _read_sql();
 
 	void _apply_style();
+	void _queue_rebuild();
+	void _rebuild_tree();
+	void _build_item(TreeItem *p_item, int p_index);
+	void _cell_selected();
+	void _item_edited();
+	void _tree_button_clicked(Object *p_item, int p_column, int p_id, MouseButton p_button);
+	void _add_pressed();
+	void _popup_choice(bool p_arrow_clicked);
+	void _popup_references(const Vector2i &p_position, int p_width);
+	void _choice_picked(int p_id);
+	void _reference_picked();
+	void _reference_clicked(const Vector2 &p_position, MouseButton p_button);
 	void _tab_changed(int p_tab);
 
 protected:
