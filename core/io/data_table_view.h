@@ -39,6 +39,13 @@
 
 class DataTableView;
 
+// A column of a table whose columns were changed (#2227). `id` stays when the column moves or gets another name.
+struct ChangedColumn {
+	StringName name;
+	int32_t id = 0; // Its number in the file; a new column counts on from there.
+	uint8_t value_type = 0; // A Variant::Type.
+};
+
 // The edits of a DataTableView that are not saved yet (#557): cells by row id, removed row ids and inserted rows. Row ids
 // are the rows of the file (0..N-1) and, for inserted rows, N, N+1, ... Internal, not bound.
 struct DataTableChanges {
@@ -50,16 +57,19 @@ struct DataTableChanges {
 		int32_t id = 0;
 		int32_t before = -1; // The row id the row is inserted before, -1: at the end of the file.
 	};
-	HashMap<int32_t, HashMap<int, Cell>> cells; // Row id -> column -> cell; the cells of inserted rows are here too.
+	HashMap<int32_t, HashMap<int, Cell>> cells; // Row id -> column id -> cell; the cells of inserted rows are here too.
 	HashSet<int32_t> removed;
 	LocalVector<Inserted> inserted; // In creation order.
+	LocalVector<ChangedColumn> columns; // All columns in their new order; empty: those of the file, the id is the index.
 
-	bool is_empty() const { return cells.is_empty() && removed.is_empty() && inserted.is_empty(); }
+	bool is_empty() const { return cells.is_empty() && removed.is_empty() && inserted.is_empty() && columns.is_empty(); }
 	void clear() {
 		cells.clear();
 		removed.clear();
 		inserted.clear();
+		columns.clear();
 	}
+	int get_column_id(int p_column) const { return columns.is_empty() ? p_column : columns[p_column].id; }
 };
 
 // How the row ids of one generation of a DataTableView map to the next after a save: the removed rows and the inserted
@@ -144,7 +154,7 @@ private:
 	LocalVector<Variant> variant_keys;
 	LocalVector<int32_t> order; // Positions in `ids`, sorted.
 	LocalVector<int32_t> result;
-	LocalVector<StringName> table_names; // The columns of the view's table, by name.
+	LocalVector<StringName> table_names; // The columns of the view's table, by their name in the file (empty: a new column).
 	LocalVector<int> column_map; // Table column -> reader column (-1: none), rebuilt when the reader gets columns.
 	uint32_t mapped_columns = 0;
 	LocalVector<Vector2i> runs; // Sorted positions [first, last] whose text keys tie.
@@ -216,6 +226,10 @@ private:
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
 	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
+	bool keep_changes = false; // A read-only file whose edits stay in memory: somebody else writes it (#2227).
+	bool saving = false; // Between begin_save() and end_save().
+	LocalVector<ChangedColumn> source_columns; // The columns of the file, once a column was changed.
+	int32_t next_column_id = 0; // 0: no new column yet.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
 	int32_t source_rows = 0; // The rows of the file.
@@ -268,7 +282,10 @@ private:
 	Error _fetch();
 	Error _check_editable() const;
 	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
+	// The cells of a row of the file with the changes: other cells, other names and types of the columns.
+	Dictionary _apply_changes(int32_t p_id, const Dictionary &p_source) const;
 	Dictionary _row_values(int32_t p_id);
+	Error _reopen_saved(const LocalVector<int32_t> &p_order);
 
 protected:
 	static void _bind_methods();
@@ -350,6 +367,26 @@ public:
 	// the file is replaced, reopened and indexed again. The edits are gone, the row ids are renumbered (generation + 1); the sort and
 	// the filter stay and are applied to the saved file (state SCANNING after the indexing).
 	Error save();
+
+	// C++ only (#2227): a file without a writer of its own (Parquet) whose edits stay in memory until the caller writes it. For
+	// a view without a layout: then the columns are those of the file. save() still answers ERR_UNAVAILABLE.
+	Error set_keep_changes(bool p_enable);
+	const DataTableChanges &get_changes() const { return changes; }
+	int32_t get_source_row_count() const { return source_rows; }
+	// The columns in their order, also while none was changed.
+	LocalVector<ChangedColumn> get_changed_columns() const;
+	// Every change of the columns, also a step of the undo history: `p_columns` are all columns in their new order. Cells stay
+	// with the id of their column. A value that does not fit the type is absent; it is back when the old type is.
+	Error set_changed_columns(const LocalVector<ChangedColumn> &p_columns);
+	// The id of a new column. Never given twice: the cells of a column that was undone keep theirs.
+	int32_t make_column_id();
+	// Between these two calls the view shows its pages, but takes no edit, sort or filter. `r_order`: the row ids to write.
+	Error begin_save(LocalVector<int32_t> &r_order);
+	// Closes the file of the view: Windows does not replace an open file.
+	void release_file() { reader.unref(); }
+	// `p_saved`: the file holds the rows of `p_order` now, the changes are gone. Else they stay.
+	Error end_save(bool p_saved, const LocalVector<int32_t> &p_order);
+	bool is_saving() const { return saving; }
 	int get_generation() const { return generation; }
 	// The id a row id of an older generation has now, -1 if the row is not in the file (removed and saved).
 	int translate_row_id(int p_row_id, int p_generation) const;

@@ -55,7 +55,14 @@ TEST_FORCE_LINK(test_file_data_table)
 #include "servers/subtitle/subtitle.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, parquet, xml.
+
+#ifdef MODULE_PARQUET_ENABLED
+#include "core/io/data_table_view.h"
+
+#include "modules/parquet/parquet_reader.h"
+#include "modules/parquet/parquet_serializer.h"
+#endif
 
 #if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestFileDataTable {
@@ -852,6 +859,173 @@ TEST_CASE("[FileDataTable] Resource catalogs and the other resources with a tabl
 	CHECK(table->get_last_error() != OK);
 	CHECK(Ref<DataTable>(achievements->to_data_table())->get_row_count() == 1);
 }
+
+#ifdef MODULE_PARQUET_ENABLED
+// 5200 drops in groups of 1000 records with gzip, opened for changes.
+struct ParquetChanges {
+	static constexpr int ROWS = 5200;
+	String path = TestUtils::get_temp_path("file_data_table.parquet");
+	Ref<DataTableView> view;
+	Ref<FileDataTable> table;
+	PackedByteArray bytes;
+
+	ParquetChanges() {
+		Array records;
+		for (int i = 0; i < ROWS; i++) {
+			Dictionary record({ { "item_name", vformat("Item %d", i) }, { "level", i % 50 }, { "price", i } });
+			if (i % 10 == 9) {
+				record.erase("level");
+			}
+			records.push_back(record);
+		}
+		Ref<ParquetOptions> options;
+		options.instantiate();
+		options->set_records_per_group(1000);
+		options->set_compression(ParquetOptions::COMPRESSION_GZIP);
+		REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK);
+		bytes = FileAccess::get_file_as_bytes(path);
+		view.instantiate();
+		view->set_threaded(false);
+		REQUIRE(view->open(path) == OK);
+		table.instantiate();
+		REQUIRE(table->use_view(view) == OK);
+	}
+	// Runs the job to its end in small steps; returns their number.
+	int finish() {
+		int steps = 1;
+		while (!table->work_job(1)) {
+			steps++;
+			CHECK(table->get_job_progress() <= 1.0f);
+		}
+		return steps;
+	}
+	void change_price_and_add_rare() {
+		CHECK(view->set_row_cell(5001, 2, 20) == OK);
+		CHECK(table->insert_column(3, "rare", Variant::BOOL) == OK);
+		CHECK(view->set_row_cell(5001, 3, true) == OK);
+	}
+	void check_untouched() {
+		CHECK(FileAccess::get_file_as_bytes(path) == bytes);
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		CHECK(view->is_modified());
+		CHECK(view->get_row_values(5001) == Dictionary({ { "item_name", "Item 5001" }, { "level", 1 }, { "price", 20 }, { "rare", true } }));
+	}
+	~ParquetChanges() {
+		table.unref();
+		view->close();
+		DirAccess::remove_absolute(path);
+	}
+};
+
+TEST_CASE("[FileDataTable][Parquet] Save writes the changes of all pages, group by group (REQ-23, REQ-25)") {
+	ParquetChanges changes;
+	const Ref<FileDataTable> &table = changes.table;
+	const Ref<DataTableView> &view = changes.view;
+	changes.change_price_and_add_rare();
+	CHECK(table->rename_column(0, "item") == OK);
+	CHECK(table->move_column(2, 0) == OK);
+	CHECK(table->get_column_name(0) == StringName("price"));
+	CHECK(view->remove_row_ids(PackedInt32Array({ 0 })).size() == 1);
+	CHECK(view->insert_row_at(0, Dictionary({ { "item", "New" }, { "rare", false } })) == ParquetChanges::ROWS);
+	CHECK(changes.view->is_modified());
+	CHECK(FileAccess::get_file_as_bytes(changes.path) == changes.bytes); // Only Save writes.
+
+	REQUIRE(table->start_save() == OK);
+	CHECK(table->is_job_running());
+	CHECK(view->set_row_cell(1, 0, 3) == ERR_BUSY);
+	CHECK(table->start_save() == ERR_BUSY);
+	CHECK(changes.finish() > 5);
+	CHECK(table->get_last_error() == OK);
+	CHECK_FALSE(table->is_job_running());
+	CHECK_FALSE(view->is_modified());
+	CHECK(view->get_generation() == 1);
+	CHECK(table->get_column_count() == 4);
+	CHECK(view->get_row_values(5001).get("price", 0) == Variant(20));
+
+	const Ref<ParquetReader> reader = ParquetReader::open(changes.path);
+	REQUIRE(reader->is_open());
+	CHECK(reader->get_record_count() == ParquetChanges::ROWS);
+	CHECK(reader->get_compression() == ParquetOptions::COMPRESSION_GZIP);
+	CHECK(reader->get_records_per_group() == 1000);
+	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
+	REQUIRE(columns.size() == 4);
+	CHECK(Ref<DataLayoutColumn>(columns[0])->get_name() == StringName("price"));
+	CHECK(Ref<DataLayoutColumn>(columns[3])->get_value_type() == Variant::BOOL);
+	const Array records = reader->read_records(ParquetChanges::ROWS);
+	REQUIRE(records.size() == ParquetChanges::ROWS);
+	CHECK(records[0] == Variant(Dictionary({ { "item", "New" }, { "rare", false } })));
+	CHECK(records[1] == Variant(Dictionary({ { "price", 1 }, { "item", "Item 1" }, { "level", 1 } })));
+	CHECK(records[9] == Variant(Dictionary({ { "price", 9 }, { "item", "Item 9" } })));
+	CHECK(records[5001] == Variant(Dictionary({ { "price", 20 }, { "item", "Item 5001" }, { "level", 1 }, { "rare", true } })));
+}
+
+TEST_CASE("[FileDataTable][Parquet] A cancelled or failed Save leaves the file and the changes (REQ-18, REQ-24)") {
+	ParquetChanges changes;
+	const Ref<FileDataTable> &table = changes.table;
+	changes.change_price_and_add_rare();
+
+	REQUIRE(table->start_save() == OK);
+	CHECK_FALSE(table->work_job(1));
+	CHECK(FileAccess::exists(changes.path + ".tmp"));
+	table->cancel_job();
+	changes.check_untouched();
+
+	// A folder is where the new file should be.
+	REQUIRE(DirAccess::make_dir_absolute(changes.path + ".tmp") == OK);
+	ERR_PRINT_OFF;
+	CHECK(table->start_save() != OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(table->get_last_error_message().is_empty());
+	CHECK_FALSE(table->is_job_running());
+	DirAccess::remove_absolute(changes.path + ".tmp");
+	changes.check_untouched();
+
+	// Another program changes the file while it is saved.
+	REQUIRE(table->start_save() == OK);
+	{
+		const Ref<FileAccess> file = FileAccess::open(changes.path, FileAccess::READ_WRITE);
+		REQUIRE(file.is_valid());
+		file->seek_end();
+		file->store_8(0);
+	}
+	changes.finish();
+	CHECK(table->get_last_error() == ERR_FILE_CORRUPT);
+	CHECK(table->start_save() == ERR_FILE_CORRUPT);
+	changes.bytes.push_back(0);
+	changes.check_untouched();
+}
+
+TEST_CASE("[FileDataTable][Parquet] Another type counts the values that do not fit, undo gives them back (REQ-23)") {
+	ParquetChanges changes;
+	const Ref<FileDataTable> &table = changes.table;
+	const Ref<DataTableView> &view = changes.view;
+	CHECK(view->set_row_cell(3, 0, "12") == OK);
+	CHECK(view->remove_row_ids(PackedInt32Array({ 4 })).size() == 1);
+	REQUIRE(table->start_count(0, Variant::INT) == OK);
+	CHECK(changes.finish() > 5);
+	CHECK(table->get_last_error() == OK);
+	CHECK(table->get_misfit_count() == ParquetChanges::ROWS - 2);
+	REQUIRE(table->start_count(2, Variant::STRING) == OK);
+	changes.finish();
+	CHECK(table->get_misfit_count() == 0);
+
+	const Array before = table->get_column_state();
+	CHECK(table->change_column_type(0, Variant::INT) == OK);
+	CHECK(table->get_cell(3, 0) == Variant(12));
+	CHECK_FALSE(table->has_cell(2, 0));
+	CHECK(table->set_column_state(before) == OK);
+	CHECK(table->get_cell(3, 0) == Variant("12"));
+	CHECK(table->get_cell(2, 0) == Variant("Item 2"));
+
+	CHECK(table->rename_column(0, "price") == ERR_ALREADY_EXISTS);
+	CHECK_FALSE(table->take_last_error() == OK);
+	CHECK(table->change_column_type(0, Variant::COLOR) == ERR_INVALID_PARAMETER);
+	CHECK(table->remove_column(0) == OK);
+	CHECK(table->remove_column(0) == OK);
+	CHECK(table->remove_column(0) == ERR_INVALID_PARAMETER);
+	CHECK(table->get_column_count() == 1);
+}
+#endif // MODULE_PARQUET_ENABLED
 
 } // namespace TestFileDataTable
 

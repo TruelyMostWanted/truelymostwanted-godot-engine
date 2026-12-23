@@ -48,10 +48,9 @@ public:
 		COMPRESSION_ZSTD,
 		COMPRESSION_GZIP,
 	};
-
-private:
 	static constexpr int MAX_RECORDS_PER_GROUP = 1048576;
 
+private:
 	static Mutex default_mutex;
 	static Ref<ParquetOptions> default_options;
 

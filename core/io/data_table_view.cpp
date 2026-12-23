@@ -247,14 +247,12 @@ int DataTableViewScan::_reader_column(int p_column) {
 }
 
 bool DataTableViewScan::_cell(int32_t p_id, int p_column, int p_row, Variant &r_value) {
+	const Variant::Type type = changes.columns.is_empty() ? Variant::NIL : Variant::Type(changes.columns[p_column].value_type);
 	if (!changes.cells.is_empty()) {
 		const HashMap<int, DataTableChanges::Cell> *row = changes.cells.getptr(p_id);
-		const DataTableChanges::Cell *cell = row ? row->getptr(p_column) : nullptr;
+		const DataTableChanges::Cell *cell = row ? row->getptr(changes.get_column_id(p_column)) : nullptr;
 		if (cell) {
-			if (cell->present) {
-				r_value = cell->value;
-			}
-			return cell->present;
+			return cell->present && _data_table_view_convert(type, cell->value, r_value);
 		}
 	}
 	if (p_row < 0 || p_id >= source_rows) {
@@ -268,8 +266,7 @@ bool DataTableViewScan::_cell(int32_t p_id, int p_column, int p_row, Variant &r_
 	if (p_row >= (int)cells.present.size() || !cells.present[p_row]) {
 		return false;
 	}
-	r_value = cells.values[p_row];
-	return true;
+	return _data_table_view_convert(type, cells.values[p_row], r_value);
 }
 
 bool DataTableViewScan::_matches(int32_t p_id, int p_row) {
@@ -845,6 +842,10 @@ void DataTableView::close() {
 	layout.unref();
 	path = String();
 	read_only = false;
+	keep_changes = false;
+	saving = false;
+	source_columns.clear();
+	next_column_id = 0;
 	source_rows = 0;
 	next_row_id = 0;
 	identity = true;
@@ -920,7 +921,9 @@ void DataTableView::_start_view_scan() {
 	scan->file_size = FileAccess::get_size(path);
 	scan->column_count = table->get_column_count();
 	for (int i = 0; i < scan->column_count; i++) {
-		scan->table_names.push_back(table->get_column_name(i));
+		const int id = changes.get_column_id(i);
+		const bool in_file = changes.columns.is_empty() || id < (int)source_columns.size();
+		scan->table_names.push_back(!in_file ? StringName() : (changes.columns.is_empty() ? table->get_column_name(i) : source_columns[id].name));
 	}
 	scan->sort_column = sort_column;
 	scan->descending = sort_order == DataTable::SORT_ORDER_DESCENDING;
@@ -1140,7 +1143,9 @@ Error DataTableView::_fetch() {
 		}
 		return result;
 	}
-	_sync_columns();
+	if (changes.columns.is_empty()) {
+		_sync_columns();
+	}
 	TypedArray<Dictionary> page_rows;
 	for (const int32_t id : page_ids) {
 		Dictionary values;
@@ -1158,21 +1163,7 @@ Error DataTableView::_fetch() {
 			}
 			values = scratch->get_row(low);
 		}
-		const HashMap<int, DataTableChanges::Cell> *edits = changes.cells.getptr(id);
-		if (edits) {
-			for (const KeyValue<int, DataTableChanges::Cell> &edit : *edits) {
-				if (edit.key < 0 || edit.key >= table->get_column_count()) {
-					continue;
-				}
-				const StringName name = table->get_column_name(edit.key);
-				if (edit.value.present) {
-					values[name] = edit.value.value;
-				} else {
-					values.erase(name);
-				}
-			}
-		}
-		page_rows.push_back(values);
+		page_rows.push_back(_apply_changes(id, values));
 	}
 	table->add_rows(page_rows);
 	return OK;
@@ -1235,7 +1226,7 @@ Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
-	if (state == STATE_INDEXING) {
+	if (state == STATE_INDEXING || saving) {
 		return ERR_BUSY;
 	}
 	sort_column = p_column;
@@ -1248,7 +1239,7 @@ Error DataTableView::filter(const String &p_text, int p_column, bool p_case_sens
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
-	if (state == STATE_INDEXING) {
+	if (state == STATE_INDEXING || saving) {
 		return ERR_BUSY;
 	}
 	filter_text = p_text;
@@ -1265,11 +1256,11 @@ Error DataTableView::_check_editable() const {
 	if (state == STATE_ERROR) {
 		return ERR_UNAVAILABLE;
 	}
-	if (read_only) {
+	if (read_only && !keep_changes) {
 		ERR_PRINT(vformat("\"%s\" is a text file opened in pages: it is read-only, because no writer keeps its text. Raise filesystem/data_tables/memory_budget_mb to edit it, or read it with its Deserializer and write it with its Serializer.", path));
 		return ERR_UNAVAILABLE;
 	}
-	return state == STATE_READY ? OK : ERR_BUSY;
+	return state == STATE_READY && !saving ? OK : ERR_BUSY;
 }
 
 Error DataTableView::set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present) {
@@ -1282,7 +1273,10 @@ Error DataTableView::set_row_cell(int p_row_id, int p_column, const Variant &p_v
 	DataTableChanges::Cell cell;
 	cell.value = p_value;
 	cell.present = p_present;
-	changes.cells[p_row_id][p_column] = cell;
+	if (keep_changes && p_present && !_data_table_view_convert(table->get_column_type(p_column), p_value, cell.value)) {
+		return ERR_INVALID_DATA; // The caller writes the file later: a value that does not fit would be gone without a word.
+	}
+	changes.cells[p_row_id][changes.get_column_id(p_column)] = cell;
 	const int page_row = _find_page_row(p_row_id);
 	if (page_row >= 0) {
 		if (p_present) {
@@ -1324,7 +1318,7 @@ int DataTableView::insert_row_at(int p_view_row, const Dictionary &p_values) {
 		if (column != -1) {
 			DataTableChanges::Cell cell;
 			cell.value = entry.value;
-			cells[column] = cell;
+			cells[changes.get_column_id(column)] = cell;
 		}
 	}
 	view_ids.insert(view_row, inserted.id);
@@ -1457,12 +1451,31 @@ PackedInt32Array DataTableView::find_view_rows(const PackedInt32Array &p_row_ids
 	return rows;
 }
 
-Dictionary DataTableView::_row_values(int32_t p_id) {
-	Dictionary values;
-	if (p_id < source_rows && reader.is_valid() && reader->seek_row(p_id) == OK) {
-		values = reader->read_row();
-	}
+Dictionary DataTableView::_apply_changes(int32_t p_id, const Dictionary &p_source) const {
 	const HashMap<int, DataTableChanges::Cell> *edits = changes.cells.getptr(p_id);
+	if (!changes.columns.is_empty()) {
+		Dictionary row;
+		for (const ChangedColumn &column : changes.columns) {
+			const DataTableChanges::Cell *edit = edits ? edits->getptr(column.id) : nullptr;
+			Variant raw;
+			if (edit) {
+				if (!edit->present) {
+					continue;
+				}
+				raw = edit->value;
+			} else if (column.id < (int32_t)source_columns.size() && p_source.has(source_columns[column.id].name)) {
+				raw = p_source[source_columns[column.id].name];
+			} else {
+				continue;
+			}
+			Variant value;
+			if (_data_table_view_convert(Variant::Type(column.value_type), raw, value)) {
+				row[column.name] = value;
+			}
+		}
+		return row;
+	}
+	Dictionary values = p_source;
 	if (edits) {
 		for (const KeyValue<int, DataTableChanges::Cell> &edit : *edits) {
 			if (edit.key >= 0 && edit.key < table->get_column_count()) {
@@ -1475,6 +1488,14 @@ Dictionary DataTableView::_row_values(int32_t p_id) {
 		}
 	}
 	return values;
+}
+
+Dictionary DataTableView::_row_values(int32_t p_id) {
+	Dictionary values;
+	if (p_id < source_rows && reader.is_valid() && reader->seek_row(p_id) == OK) {
+		values = reader->read_row();
+	}
+	return _apply_changes(p_id, values);
 }
 
 Dictionary DataTableView::get_row_values(int p_row_id) {
@@ -1630,6 +1651,9 @@ Error DataTableView::save() {
 	if (check != OK) {
 		return check;
 	}
+	if (read_only) {
+		return ERR_UNAVAILABLE; // The one who keeps the changes writes the file.
+	}
 	if (changes.is_empty()) {
 		return OK;
 	}
@@ -1649,8 +1673,6 @@ Error DataTableView::save() {
 	}
 	// Windows cannot replace a file that is open: the page reader closes first.
 	reader.unref();
-	DataTableRowRemap remap;
-	_compute_remap(order, remap);
 	err = _data_table_view_replace(path, temp_path);
 	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
@@ -1661,10 +1683,19 @@ Error DataTableView::save() {
 		return reopen;
 	}
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot replace \"%s\" with the saved file; the edits stay.", path));
+	return _reopen_saved(order);
+}
+
+// The reader is open on the saved file: the row ids are renumbered, the edits are gone.
+Error DataTableView::_reopen_saved(const LocalVector<int32_t> &p_order) {
+	DataTableRowRemap remap;
+	_compute_remap(p_order, remap);
 	remaps.push_back(remap);
 	generation++;
 	changes.clear();
-	source_rows = int32_t(MIN(int64_t(order.size()), int64_t(INT32_MAX)));
+	source_columns.clear();
+	next_column_id = 0;
+	source_rows = int32_t(MIN(int64_t(p_order.size()), int64_t(INT32_MAX)));
 	next_row_id = source_rows;
 	_sync_reader_columns();
 	const int64_t count = reader->get_row_count();
@@ -1678,6 +1709,131 @@ Error DataTableView::save() {
 	page = 0;
 	_start_index();
 	return OK;
+}
+
+Error DataTableView::set_keep_changes(bool p_enable) {
+	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(p_enable && (!read_only || layout.is_valid()), ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(!p_enable && is_modified(), ERR_BUSY);
+	keep_changes = p_enable;
+	return OK;
+}
+
+LocalVector<ChangedColumn> DataTableView::get_changed_columns() const {
+	LocalVector<ChangedColumn> list;
+	if (!changes.columns.is_empty()) {
+		list = changes.columns;
+		return list;
+	}
+	for (int i = 0; table.is_valid() && i < table->get_column_count(); i++) {
+		list.push_back({ table->get_column_name(i), i, uint8_t(table->get_column_type(i)) });
+	}
+	return list;
+}
+
+int32_t DataTableView::make_column_id() {
+	ERR_FAIL_COND_V(table.is_null(), -1);
+	if (next_column_id == 0) {
+		next_column_id = source_columns.is_empty() ? table->get_column_count() : int32_t(source_columns.size());
+	}
+	return next_column_id++;
+}
+
+Error DataTableView::set_changed_columns(const LocalVector<ChangedColumn> &p_columns) {
+	const Error err = _check_editable();
+	if (err != OK) {
+		return err;
+	}
+	ERR_FAIL_COND_V(!keep_changes, ERR_UNAVAILABLE);
+	HashSet<StringName> names;
+	HashMap<int32_t, int> places;
+	for (uint32_t i = 0; i < p_columns.size(); i++) {
+		const ChangedColumn &column = p_columns[i];
+		if (column.name == StringName() || column.id < 0 || !DataTable::is_data_type(Variant::Type(column.value_type))) {
+			return ERR_INVALID_PARAMETER;
+		}
+		if (names.has(column.name) || places.has(column.id)) {
+			return ERR_ALREADY_EXISTS;
+		}
+		names.insert(column.name);
+		places[column.id] = int(i);
+	}
+	const LocalVector<ChangedColumn> before = get_changed_columns();
+	if (source_columns.is_empty()) {
+		source_columns = before;
+	}
+	bool as_in_file = p_columns.size() == source_columns.size();
+	for (uint32_t i = 0; as_in_file && i < p_columns.size(); i++) {
+		as_in_file = p_columns[i].id == int32_t(i) && p_columns[i].name == source_columns[i].name && p_columns[i].value_type == source_columns[i].value_type;
+	}
+	changes.columns.clear();
+	if (!as_in_file) {
+		changes.columns = p_columns;
+	}
+
+	table->clear_rows();
+	TypedArray<DataLayoutColumn> fields;
+	for (const ChangedColumn &column : p_columns) {
+		Ref<DataLayoutColumn> field;
+		field.instantiate();
+		field->set_name(column.name);
+		field->set_value_type(Variant::Type(column.value_type));
+		fields.push_back(field);
+	}
+	table->set_columns(fields);
+
+	// The sort and the filter move with their column. Without it the rows are chosen again.
+	const auto new_place = [&](int p_column) {
+		const int *place = p_column >= 0 && p_column < (int)before.size() ? places.getptr(before[p_column].id) : nullptr;
+		return place ? *place : -1;
+	};
+	const int new_sort = new_place(sort_column);
+	const int new_filter = new_place(filter_column);
+	const bool lost = (sort_column >= 0 && new_sort < 0) || (filter_column >= 0 && new_filter < 0);
+	if (filter_column >= 0 && new_filter < 0) {
+		filter_text = String();
+	}
+	sort_column = new_sort;
+	filter_column = new_filter;
+	_commit_spec();
+	if (lost) {
+		_rebuild_view();
+		return OK;
+	}
+	return _fetch();
+}
+
+Error DataTableView::begin_save(LocalVector<int32_t> &r_order) {
+	const Error err = _check_editable();
+	if (err != OK) {
+		return err;
+	}
+	ERR_FAIL_COND_V(!keep_changes, ERR_UNAVAILABLE);
+	_file_order(r_order);
+	saving = true;
+	return OK;
+}
+
+Error DataTableView::end_save(bool p_saved, const LocalVector<int32_t> &p_order) {
+	ERR_FAIL_COND_V(!saving, ERR_UNCONFIGURED);
+	saving = false;
+	if (reader.is_null() || p_saved) {
+		const Error err = _open_reader();
+		if (err != OK) {
+			if (p_saved) {
+				close(); // As save(): the rows of the old file are gone.
+			}
+			return err;
+		}
+	}
+	if (!p_saved) {
+		return OK;
+	}
+	// The columns of the saved file, with the types it stores.
+	table->clear_rows();
+	table->set_columns(TypedArray<DataLayoutColumn>());
+	scratch.instantiate();
+	return _reopen_saved(p_order);
 }
 
 int DataTableView::translate_row_id(int p_row_id, int p_generation) const {

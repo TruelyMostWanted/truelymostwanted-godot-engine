@@ -288,6 +288,27 @@ String ParquetReader::get_column_issue(int p_column) const {
 	return footer.columns[column].value_type == Variant::NIL ? _get_column_reason(ERR_UNAVAILABLE, column, footer.unreadable[column]) : String();
 }
 
+ParquetOptions::CompressionKind ParquetReader::get_compression() const {
+	for (const ParquetGroup &group : footer.groups) {
+		if (group.record_count > 0 && !group.parts.is_empty()) {
+			return ParquetOptions::CompressionKind(group.parts[0].compression);
+		}
+	}
+	return ParquetOptions::COMPRESSION_ZSTD;
+}
+
+int ParquetReader::get_records_per_group() const {
+	Ref<ParquetOptions> defaults;
+	defaults.instantiate();
+	int64_t largest = 0;
+	for (const ParquetGroup &group : footer.groups) {
+		largest = MAX(largest, group.record_count);
+	}
+	// One group is a file that ended before its group was full: its size says only what a group holds at least.
+	const int64_t count = footer.groups.size() > 1 ? largest : MAX(largest, int64_t(defaults->get_records_per_group()));
+	return int(MIN(count, int64_t(ParquetOptions::MAX_RECORDS_PER_GROUP)));
+}
+
 Array ParquetReader::read_records(int64_t p_count) {
 	Array records;
 	for (int64_t i = 0; i < p_count; i++) {

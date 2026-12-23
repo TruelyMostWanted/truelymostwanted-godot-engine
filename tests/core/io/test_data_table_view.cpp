@@ -546,6 +546,65 @@ TEST_CASE("[DataTableView] Pages, sorts and filters a Parquet file, read-only (R
 	}
 	DirAccess::remove_absolute(path);
 }
+
+TEST_CASE("[DataTableView] Changed columns keep their cells by the id of the column (REQ-23, REQ-25)") {
+	const String path = TestUtils::get_temp_path("view_columns.parquet");
+	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	for (const bool threaded : { false, true }) {
+		Ref<DataTableView> view = open_view(path, threaded, 100);
+		const Ref<DataTable> table = view->get_table();
+		REQUIRE(view->set_keep_changes(true) == OK);
+		CHECK(view->set_row_cell(205, 2, 5000) == OK); // On another page.
+		CHECK(view->set_row_cell(0, 2, "many") == ERR_INVALID_DATA);
+		CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_row_id(0) == 205);
+
+		// score in front as `points`, `name` gone, a new column.
+		const LocalVector<ChangedColumn> before = view->get_changed_columns();
+		REQUIRE(before.size() == 4);
+		const int32_t new_id = view->make_column_id();
+		CHECK(new_id == 4);
+		LocalVector<ChangedColumn> columns;
+		columns.push_back({ "points", 2, Variant::INT });
+		columns.push_back({ "id", 0, Variant::STRING });
+		columns.push_back({ "rare", new_id, Variant::BOOL });
+		columns.push_back({ "ratio", 3, Variant::FLOAT });
+		REQUIRE(view->set_changed_columns(columns) == OK);
+		CHECK(table->get_column_name(0) == StringName("points"));
+		CHECK(view->get_sort_column() == 0);
+		CHECK(int(table->get_cell(0, 0)) == 5000);
+		CHECK(table->get_cell(0, 1) == Variant("205"));
+		CHECK_FALSE(table->has_cell(0, 2));
+		CHECK(view->set_row_cell(205, 2, true) == OK);
+		CHECK(view->filter("true", 2) == OK);
+		wait_ready(view, threaded);
+		CHECK(collect_ids(view) == Vector<int>({ 205 }));
+		CHECK(view->get_row_values(205) == Dictionary({ { "points", 5000 }, { "id", "205" }, { "rare", true }, { "ratio", source->get_cell(205, 3) } }));
+
+		// Back: the filter goes with its column, the cells are those of before.
+		REQUIRE(view->set_changed_columns(before) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_filter_text().is_empty());
+		CHECK(view->get_row_count() == 300);
+		CHECK(view->get_changes().columns.is_empty());
+		CHECK(table->get_column_types() == source->get_column_types());
+		CHECK(view->sort(-1) == OK);
+		wait_ready(view, threaded);
+		view->set_page(2);
+		CHECK(int(table->get_cell(5, 2)) == 5000);
+		CHECK(table->get_cell(6, 1) == source->get_cell(206, 1));
+		CHECK(view->make_column_id() == 5);
+
+		LocalVector<ChangedColumn> twice = view->get_changed_columns();
+		twice[1].name = "id";
+		CHECK(view->set_changed_columns(twice) == ERR_ALREADY_EXISTS);
+		CHECK(view->save() == ERR_UNAVAILABLE);
+		view->close();
+	}
+	DirAccess::remove_absolute(path);
+}
 #endif // MODULE_PARQUET_ENABLED
 
 #if defined(MODULE_CSV_ENABLED) && defined(MODULE_JSON_ENABLED)
