@@ -81,8 +81,6 @@ private:
 	void _pressed();
 	void _toggled(bool p_pressed);
 
-	void on_action_event(Ref<InputEvent> p_event);
-
 	Timer *shortcut_feedback_timer = nullptr;
 	bool in_shortcut_feedback = false;
 	void _shortcut_feedback_timeout();
@@ -95,6 +93,7 @@ protected:
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 	void _notification(int p_what);
 
+	void on_action_event(Ref<InputEvent> p_event);
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);
 

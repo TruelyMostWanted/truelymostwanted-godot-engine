@@ -34,6 +34,8 @@ TEST_FORCE_LINK(test_audio_bus_mute_button)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/input/input_map.h"
+#include "core/input/shortcut.h"
 #include "core/object/class_db.h"
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
@@ -41,6 +43,7 @@ TEST_FORCE_LINK(test_audio_bus_mute_button)
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/dpi_texture.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/theme.h"
 #include "servers/audio/audio_server.h"
@@ -442,6 +445,101 @@ TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-9: in the editor the butto
 	Engine::get_singleton()->set_editor_hint(false);
 }
 #endif // TOOLS_ENABLED
+
+TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-10: gamepad A switches exactly once, without and with A in ui_accept") {
+	TestSetup setup;
+	const AudioServer *audio_server = AudioServer::get_singleton();
+	Window *root = SceneTree::get_singleton()->get_root();
+	AudioBusMuteButton *button = add_button("Music");
+	button->grab_focus();
+	Ref<InputEventJoypadButton> press;
+	press.instantiate();
+	press->set_button_index(JoyButton::A);
+	press->set_pressed(true);
+	const Ref<InputEventJoypadButton> release = press->duplicate();
+	release->set_pressed(false);
+	Ref<InputEventJoypadButton> any_a; // As the project settings save it: for every gamepad.
+	any_a.instantiate();
+	any_a->set_button_index(JoyButton::A);
+	any_a->set_device(InputMap::ALL_DEVICES);
+	REQUIRE_FALSE(press->is_action("ui_accept", true));
+
+	for (const bool in_ui_accept : { false, true }) {
+		CAPTURE(in_ui_accept);
+		if (in_ui_accept) {
+			InputMap::get_singleton()->action_add_event("ui_accept", any_a);
+			CHECK(press->is_action("ui_accept", true));
+		}
+		for (const bool with_shortcut : { false, true }) {
+			CAPTURE(with_shortcut);
+			Ref<Shortcut> shortcut;
+			if (with_shortcut) {
+				shortcut.instantiate();
+				shortcut->set_events({ any_a });
+			}
+			button->set_shortcut(shortcut);
+			SIGNAL_WATCH(button, "toggled");
+			root->push_input(press);
+			CHECK_FALSE(audio_server->is_bus_mute(1)); // As a click: on the release.
+			root->push_input(release);
+			CHECK(audio_server->is_bus_mute(1));
+			CHECK(button->is_pressed());
+			SIGNAL_CHECK("toggled", { { true } });
+			root->push_input(press);
+			root->push_input(release);
+			CHECK_FALSE(audio_server->is_bus_mute(1));
+			CHECK_FALSE(button->is_pressed());
+			SIGNAL_CHECK("toggled", { { false } });
+			SIGNAL_UNWATCH(button, "toggled");
+		}
+	}
+	InputMap::get_singleton()->action_erase_event("ui_accept", any_a);
+
+	button->set_disabled(true);
+	root->push_input(press);
+	root->push_input(release);
+	CHECK_FALSE(audio_server->is_bus_mute(1));
+	free_from_tree(button);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] With expand_icon, the picture has as many pixels as it is shown with") {
+	TestSetup setup;
+	AudioBusMuteButton *button = add_button("Music");
+	button->set_custom_minimum_size(Size2(44, 44));
+	next_frame();
+	CHECK(button->get_button_icon() == button->get_theme_icon("unmuted"));
+
+	button->set_expand_icon(true);
+	next_frame();
+	REQUIRE(button->get_size() == Size2(44, 44));
+	for (const bool muted : { false, true }) {
+		CAPTURE(muted);
+		button->set_pressed(muted);
+		next_frame();
+		const Ref<DPITexture> icon = button->get_button_icon();
+		REQUIRE(icon.is_valid());
+		CHECK(icon->get_source() == Ref<DPITexture>(button->get_theme_icon(muted ? "muted" : "unmuted"))->get_source());
+		CHECK(icon->get_image()->get_size() == Size2i(36, 36)); // 44 px without the 4 px of the frame on each side.
+		CHECK(icon->get_size() == Size2(16, 16)); // The layout does not change.
+	}
+
+	button->set_custom_minimum_size(Size2(72, 72)); // It follows a new size.
+	next_frame();
+	CHECK(button->get_button_icon()->get_image()->get_size() == Size2i(64, 64));
+
+	Ref<PlaceholderTexture2D> own_muted; // Not an SVG: stays as it is.
+	own_muted.instantiate();
+	own_muted->set_size(Size2(16, 16));
+	button->add_theme_icon_override("muted", own_muted);
+	next_frame();
+	CHECK(button->get_button_icon() == own_muted);
+	button->remove_theme_icon_override("muted");
+
+	button->set_expand_icon(false);
+	next_frame();
+	CHECK(button->get_button_icon() == button->get_theme_icon("muted"));
+	free_from_tree(button);
+}
 
 TEST_CASE("[SceneTree][Audio][AudioBusMuteButton] REQ-12: own pictures for one button and for a theme") {
 	TestSetup setup;
