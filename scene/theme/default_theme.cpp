@@ -1101,6 +1101,17 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "TimeSpanDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
 	theme->set_constant("buttons_min_width", "TimeSpanDialog", Math::round(72 * scale));
 
+	// PaintCanvas (fork, #2111). The margins of the panel keep a new picture away from the border.
+
+	theme->set_stylebox(SceneStringName(panel), "PaintCanvas", make_flat_stylebox(style_normal_color, 12, 12, 12, 12));
+	theme->set_stylebox("focus", "PaintCanvas", focus);
+	theme->set_color("checker_light_color", "PaintCanvas", Color(0.7, 0.7, 0.7));
+	theme->set_color("checker_dark_color", "PaintCanvas", Color(0.54, 0.54, 0.54));
+	theme->set_color("outline_color", "PaintCanvas", Color(1, 1, 1));
+	theme->set_color("outline_shadow_color", "PaintCanvas", Color(0, 0, 0));
+	theme->set_font(SceneStringName(font), "PaintCanvas", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "PaintCanvas", -1);
+
 	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
 
 	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
