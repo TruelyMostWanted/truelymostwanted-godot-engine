@@ -41,6 +41,8 @@
 		[/codeblocks]
 	</description>
 	<tutorials>
+		<link title="Node Tags">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Node-Tags</link>
+		<link title="Bit-Flags">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Bit-Flags</link>
 	</tutorials>
 	<methods>
 		<method name="get_bit_name" qualifiers="const">

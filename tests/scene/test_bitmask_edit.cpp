@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
+#include "core/input/input_map.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -1230,15 +1231,41 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-8: a swipe inside of one wide name cell 
 	memdelete(edit);
 }
 
+// The tests start with the keys only, as the editor does. This adds the gamepad events that every game has by default.
+class DefaultGamepadEvents {
+	LocalVector<Pair<StringName, Ref<InputEvent>>> added;
+
+public:
+	DefaultGamepadEvents() {
+		InputMap *input_map = InputMap::get_singleton();
+		for (const KeyValue<String, List<Ref<InputEvent>>> &E : input_map->get_builtins_with_feature_overrides_applied()) {
+			for (const Ref<InputEvent> &event : E.value) {
+				const Ref<InputEventKey> key_event = event;
+				if (key_event.is_null() && !input_map->action_has_event(E.key, event)) {
+					input_map->action_add_event(E.key, event);
+					added.push_back(Pair<StringName, Ref<InputEvent>>(E.key, event));
+				}
+			}
+		}
+	}
+	~DefaultGamepadEvents() {
+		for (const Pair<StringName, Ref<InputEvent>> &entry : added) {
+			InputMap::get_singleton()->action_erase_event(entry.first, entry.second);
+		}
+	}
+};
+
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit and leave the control") {
-	Window *root = SceneTree::get_singleton()->get_root();
-	BitmaskEdit *edit = add_edit(20);
+	// Arrows only find controls with a common parent control, as in the menu of a game. Tab does not need one.
+	Control *page = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(page);
+	BitmaskEdit *edit = add_edit(20, page);
 	Button *right_button = memnew(Button);
-	root->add_child(right_button);
+	page->add_child(right_button);
 	right_button->set_position(Point2(320, 0));
 	right_button->set_size(Size2(60, 104));
 	Button *bottom_button = memnew(Button);
-	root->add_child(bottom_button);
+	page->add_child(bottom_button);
 	bottom_button->set_position(Point2(0, 140));
 	bottom_button->set_size(Size2(284, 40));
 	MessageQueue::get_singleton()->flush();
@@ -1290,6 +1317,7 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit 
 	}
 
 	SUBCASE("The gamepad moves and switches") {
+		const DefaultGamepadEvents gamepad_events;
 		SEND_GUI_KEY_UP_EVENT(Key::DOWN); // Another test may still hold it.
 		push_gamepad_button(JoyButton::DPAD_RIGHT);
 		CHECK(edit->get_current_bit() == 2);
@@ -1354,9 +1382,7 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit 
 		SEND_GUI_KEY_EVENT(Key::ENTER);
 		CHECK(heard.size() == 2); // Only the click.
 	}
-	memdelete(bottom_button);
-	memdelete(right_button);
-	memdelete(edit);
+	memdelete(page);
 }
 
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-10: read-only takes no focus and no input") {
@@ -1510,7 +1536,10 @@ static void on_property_changed(const StringName &p_property, const Variant &p_v
 static EditorPropertyBitmaskEdit *add_row(BitmaskEdit *p_edited, const StringName &p_property) {
 	EditorPropertyBitmaskEdit *row = memnew(EditorPropertyBitmaskEdit(p_property == StringName("high_value")));
 	row->set_label(p_property);
+	// For a node without an owner, an editable row asks EditorNode for the open scenes. Tests have no EditorNode.
+	row->set_read_only(true);
 	row->set_object_and_property(p_edited, p_property);
+	row->set_read_only(false);
 	row->connect("property_changed", callable_mp_static(&on_property_changed));
 	SceneTree::get_singleton()->get_root()->add_child(row);
 	row->update_property();
