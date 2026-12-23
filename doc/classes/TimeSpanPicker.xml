@@ -101,7 +101,7 @@
 		<theme_item name="buttons_height" data_type="constant" type="int" default="24">
 			The minimum height of the arrow buttons in pixels. Use 44 for touch. A negative number counts as 0, the buttons are then as high as their icon needs.
 		</theme_item>
-		<theme_item name="unit_font_size" data_type="font_size" type="int" default="13">
+		<theme_item name="unit_font_size" data_type="font_size" type="int">
 			The font size of the names below the numbers.
 		</theme_item>
 		<theme_item name="sign_pressed" data_type="style" type="StyleBox">

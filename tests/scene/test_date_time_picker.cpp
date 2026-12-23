@@ -698,7 +698,23 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	test.update();
 	CHECK(test.picker->is_layout_rtl());
 	CHECK(test.get_calendar()->is_layout_rtl());
-	CHECK(test.get_place(test.get_field(0)).position.x == 0); // 18:30 stays 18:30.
+	// Everything starts at the right edge. The line with the limit is wider than the calendar, so there is room on the left.
+	CHECK(test.get_line() != "");
+	const float right = test.picker->get_size().width;
+	CHECK(right > 249);
+	CHECK(test.get_place(test.get_calendar()) == Rect2(right - 249, 0, 249, 209));
+	CHECK(test.get_place(test.get_time()) == Rect2(right - 249, 217, 249, 79));
+	CHECK(test.get_place(test.get_field(0)).position.x == right - 249); // 18:30 stays 18:30.
+	CHECK(test.get_place(test.get_field(1)).position.x == right - 249 + 60);
+	CHECK(test.get_place(test.get_now()).get_end().x == right);
+
+	test.picker->set_min_value(_utc(24, 17, 0)); // A new limit hides the line.
+	test.update();
+	CHECK(test.get_line() == "");
+	CHECK(test.picker->get_size() == Size2(249, 296));
+	CHECK(test.get_place(test.get_calendar()) == Rect2(0, 0, 249, 209));
+	CHECK(test.get_place(test.get_time()) == Rect2(0, 217, 249, 79));
+	CHECK(test.get_place(test.get_field(0)).position.x == 0);
 	CHECK(test.get_place(test.get_field(1)).position.x == 60);
 	CHECK(test.get_place(test.get_now()).get_end().x == 249);
 	translation_server->set_locale(old_locale);
