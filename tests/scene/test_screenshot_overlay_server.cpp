@@ -42,13 +42,17 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/label.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_overlay_box.h"
 #include "scene/main/screenshot_overlay_scene.h"
 #include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
+#include "scene/main/viewport.h"
+#include "scene/main/window.h"
 #include "scene/resources/font.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/default_theme.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/text/text_server.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
@@ -56,6 +60,10 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 #ifndef ADVANCED_GUI_DISABLED
 #include "scene/gui/rich_text_label.h"
 #endif // ADVANCED_GUI_DISABLED
+
+#ifdef TOOLS_ENABLED
+#include "editor/themes/builtin_fonts.gen.h"
+#endif // TOOLS_ENABLED
 
 namespace TestScreenshotOverlayServer {
 
@@ -197,6 +205,37 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-2: The six lines of the engine in their
 	CHECK(date[4] == '-');
 	CHECK(date[10] == ' ');
 	CHECK(date[16] == ':');
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-2: Every name has the value of its own part of the computer") {
+	OS *os = OS::get_singleton();
+	OwnServer server;
+	const String processor = os->get_processor_name();
+	CHECK(server->get_value("cpu") == (processor.is_empty() ? String() : processor + " (" + itos(os->get_processor_count()) + " threads)"));
+	CHECK(server->get_value("gpu") == RenderingServer::get_singleton()->get_video_adapter_name());
+	const int64_t memory = os->get_memory_info()["physical"];
+	CHECK(server->get_value("ram") == (memory > 0 ? String::humanize_size(memory) + " memory" : String()));
+	CHECK(server->get_value("os").begins_with(os->get_distribution_name().is_empty() ? os->get_name() : os->get_distribution_name()));
+
+	const String driver = os->get_current_rendering_driver_name();
+	const String method = os->get_current_rendering_method();
+	const OS::RenderingSource driver_source = os->get_current_rendering_driver_name_source();
+	const OS::RenderingSource method_source = os->get_current_rendering_method_source();
+	const char *renderers[][3] = {
+		{ "vulkan", "forward_plus", "Vulkan (Forward+)" },
+		{ "d3d12", "mobile", "Direct3D 12 (Mobile)" },
+		{ "metal", "forward_plus", "Metal (Forward+)" },
+		{ "opengl3_angle", "gl_compatibility", "OpenGL ES 3/ANGLE (Compatibility)" },
+		{ "opengl3_es", "gl_compatibility", "OpenGL ES 3 (Compatibility)" },
+		{ "dummy", "gl_compatibility", "" },
+	};
+	for (const char *const(&renderer)[3] : renderers) {
+		os->set_current_rendering_driver_name(renderer[0], driver_source);
+		os->set_current_rendering_method(renderer[1], method_source);
+		CHECK(server->get_value("renderer") == renderer[2]);
+	}
+	os->set_current_rendering_driver_name(driver, driver_source);
+	os->set_current_rendering_method(method, method_source);
 }
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-3: Own lines with all placeholders of the file name") {
@@ -524,8 +563,9 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-11: Four corners and the size of the le
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-12: Long lines go on in the next row, too many end with dots") {
 	const Vector<String> eight_lines = { "Carrot Farm 1.4.2", "Truely 0.4.0, Godot 4.8-stable", "AMD Ryzen 7 7800X3D 8-Core Processor (16 threads)", "NVIDIA GeForce RTX 4070", "31.15 GiB memory", "2026-12-20 18:44:07", "Level: Forest", "Seed: 48151623" };
-	// The box of a picture of 320 x 180, without its margins.
-	CHECK_MESSAGE(_make_row_texts(eight_lines, 8, false, Size2(304, 112)) == eight_lines, "Eight lines fit into 320 x 180.");
+	const Size2i small_size(320, 180);
+	const int small_font_size = ScreenshotOverlayBox::get_font_size(small_size, 1.0);
+	CHECK_MESSAGE(_make_row_texts(eight_lines, small_font_size, false, ScreenshotOverlayBox::get_max_text_size(small_size, small_font_size)) == eight_lines, "Eight lines fit into 320 x 180.");
 
 	const String quest = "Quest: Bring twelve carrots, three pumpkins and one bag of wheat to the trader";
 	const Vector<String> wrapped = _make_row_texts({ quest, "Seed: 7" }, 16, false, Size2(200, 400));
@@ -597,6 +637,75 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of other languages") {
 		REQUIRE(rows.size() > 1);
 		CHECK_MESSAGE(rows[rows.size() - 1].line->get_inferred_direction() == TextServer::DIRECTION_RTL, "Every row has the direction of its line.");
 	}
+}
+
+static int _count_red_pixels(const Ref<Image> &p_image) {
+	int count = 0;
+	for (int y = 0; y < p_image->get_height(); y++) {
+		for (int x = 0; x < p_image->get_width(); x++) {
+			const Color color = p_image->get_pixel(x, y);
+			count += color.r > 0.9f && color.g < 0.1f;
+		}
+	}
+	return count;
+}
+
+TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of a second font and colored letters are in the picture") {
+#ifdef TOOLS_ENABLED
+	if (TS->has_feature(TextServer::FEATURE_FONT_DYNAMIC)) {
+		struct Letters {
+			const char *text;
+			const unsigned char *data;
+			int size;
+		};
+		const Letters all_letters[] = {
+			{ "山丘", _font_DroidSansFallback, _font_DroidSansFallback_size },
+			{ "ราห", _font_NotoSansThai_Regular, _font_NotoSansThai_Regular_size },
+			{ "مزرعة", _font_Vazirmatn_Regular, _font_Vazirmatn_Regular_size },
+		};
+		for (const Letters &letters : all_letters) {
+			Ref<FontFile> second_font;
+			second_font.instantiate();
+			second_font->set_data_ptr(letters.data, letters.size);
+			second_font->set_allow_system_fallback(false);
+			const Ref<FontFile> font = make_built_in_font();
+			REQUIRE(font.is_valid());
+			font->set_allow_system_fallback(false); // The fonts of this computer do not count.
+			const Vector<String> lines = { String::utf8(letters.text) };
+
+			const Ref<Image> without = _make_picture(640, 360, Color(0, 0, 0));
+			ScreenshotOverlayBox::draw(without, lines, font, 4.0, false, CORNER_TOP_LEFT);
+			CHECK_MESSAGE(_count_white_pixels(without, Rect2i(0, 0, 640, 360)) == 0, "The built-in font does not have them.");
+
+			TypedArray<Font> fallbacks;
+			fallbacks.push_back(second_font);
+			font->set_fallbacks(fallbacks);
+			const Ref<Image> with = _make_picture(640, 360, Color(0, 0, 0));
+			ScreenshotOverlayBox::draw(with, lines, font, 4.0, false, CORNER_TOP_LEFT);
+			CHECK_MESSAGE(_count_white_pixels(with, Rect2i(0, 0, 640, 360)) > 50, lines[0]);
+		}
+	}
+#endif // TOOLS_ENABLED
+
+	// A font made of images, with one red letter of 16 x 16 pixels.
+	const Vector2i size(16, 0);
+	const int64_t letter = 'X';
+	Ref<FontFile> image_font;
+	image_font.instantiate();
+	image_font->set_fixed_size(size.x);
+	image_font->set_allow_system_fallback(false);
+	image_font->set_subpixel_positioning(TextServer::SUBPIXEL_POSITIONING_DISABLED);
+	image_font->set_texture_image(0, size, 0, _make_picture(16, 16, Color(1, 0, 0)));
+	image_font->set_glyph_advance(0, size.x, letter, Vector2(16, 0));
+	image_font->set_glyph_offset(0, size, letter, Vector2(0, -8));
+	image_font->set_glyph_size(0, size, letter, Vector2(16, 16));
+	image_font->set_glyph_uv_rect(0, size, letter, Rect2(0, 0, 16, 16));
+	image_font->set_glyph_texture_idx(0, size, letter, 0);
+	image_font->set_cache_ascent(0, size.x, 8);
+	image_font->set_cache_descent(0, size.x, 8);
+	const Ref<Image> colored = _make_picture(1280, 720, Color(0, 0, 0));
+	ScreenshotOverlayBox::draw(colored, { "XX" }, image_font, 1.0, false, CORNER_TOP_LEFT);
+	CHECK_MESSAGE(_count_red_pixels(colored) == 2 * 16 * 16, "Colored letters keep their colors.");
 }
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-19: Size, format, mipmaps and HDR colors stay") {
@@ -825,6 +934,171 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 			DirAccess::remove_absolute(path);
 		}
 	}
+}
+
+// Remembers all messages, so a test can tell the one that has to be there from the others.
+class MessageRecorder {
+	ErrorHandlerList handler;
+
+	static void _add_message(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		((MessageRecorder *)p_self)->messages += String::utf8(p_error) + String::utf8(p_message) + "\n";
+	}
+
+public:
+	String messages;
+
+	MessageRecorder() {
+		handler.errfunc = _add_message;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~MessageRecorder() { remove_error_handler(&handler); }
+};
+
+// Looks around when it is ready inside of the hidden viewport.
+class TestScreenshotHiddenRoot : public Control {
+	GDCLASS(TestScreenshotHiddenRoot, Control);
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_READY) {
+			ready_count++;
+			seen_window = get_window();
+			seen_viewport_has_parent = get_viewport()->get_parent() != nullptr;
+			seen_size = get_size();
+			seen_auto_translate = can_auto_translate();
+			callable_mp(this, &TestScreenshotHiddenRoot::_do_later).call_deferred();
+		}
+	}
+	void _do_later() { deferred_count++; }
+
+public:
+	static inline int ready_count = 0;
+	static inline int deferred_count = 0;
+	static inline int added_count = 0;
+	static inline Window *seen_window = nullptr;
+	static inline bool seen_viewport_has_parent = true;
+	static inline Size2 seen_size;
+	static inline bool seen_auto_translate = false;
+
+	static void count_added(Node *p_node) {
+		added_count += Object::cast_to<TestScreenshotHiddenRoot>(p_node) != nullptr;
+	}
+};
+
+// The unit tests have no graphics card, so there is no picture. Everything before that is the same as in a game.
+static String _draw_hidden(const Ref<Image> &p_image, Node *p_root) {
+	MessageRecorder recorder;
+	ERR_PRINT_OFF;
+	CHECK_FALSE_MESSAGE(ScreenshotOverlayScene::draw(p_image, p_root), "No graphics card, no picture.");
+	ERR_PRINT_ON;
+	return recorder.messages;
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-25: The scene lives in a hidden viewport without a message") {
+	GDREGISTER_CLASS(TestScreenshotHiddenRoot);
+	SceneTree *tree = SceneTree::get_singleton();
+	const int node_count = tree->get_node_count();
+	tree->connect("node_added", callable_mp_static(&TestScreenshotHiddenRoot::count_added));
+	const Ref<Image> before = _make_noise(640, 360);
+
+	for (const bool is_translated : { true, false }) {
+		tree->get_root()->set_auto_translate_mode(is_translated ? Node::AUTO_TRANSLATE_MODE_ALWAYS : Node::AUTO_TRANSLATE_MODE_DISABLED);
+		TestScreenshotHiddenRoot::ready_count = 0;
+		TestScreenshotHiddenRoot::deferred_count = 0;
+		TestScreenshotHiddenRoot::added_count = 0;
+		TestScreenshotHiddenRoot *root = memnew(TestScreenshotHiddenRoot);
+		const ObjectID root_id = root->get_instance_id();
+		const Ref<Image> image = before->duplicate();
+		const String messages = _draw_hidden(image, root);
+
+		CHECK_MESSAGE(!messages.contains("root node"), messages);
+		CHECK(TestScreenshotHiddenRoot::ready_count == 1);
+		CHECK_MESSAGE(TestScreenshotHiddenRoot::deferred_count == 1, "What the scene puts off is done in the same call.");
+		CHECK_MESSAGE(TestScreenshotHiddenRoot::added_count == 1, "LocalizedText finds the nodes of the scene by this signal.");
+		CHECK(TestScreenshotHiddenRoot::seen_window == tree->get_root());
+		CHECK_FALSE(TestScreenshotHiddenRoot::seen_viewport_has_parent);
+		CHECK(TestScreenshotHiddenRoot::seen_size == Size2(1280, 720));
+		CHECK_MESSAGE(TestScreenshotHiddenRoot::seen_auto_translate == is_translated, "As the root window of the game.");
+		CHECK_MESSAGE(ObjectDB::get_instance(root_id) == nullptr, "The scene is freed.");
+		CHECK(tree->get_node_count() == node_count);
+		CHECK_MESSAGE(image->get_data() == before->get_data(), "Without a picture of the scene, nothing is changed.");
+	}
+	tree->disconnect("node_added", callable_mp_static(&TestScreenshotHiddenRoot::count_added));
+	TestScreenshotHiddenRoot::seen_window = nullptr;
+}
+
+// Making a viewport active that already is gives an error. That is the only way to ask.
+static bool _is_viewport_active(const Viewport *p_viewport) {
+	ErrorDetector detector;
+	RenderingServer::get_singleton()->viewport_set_active(p_viewport->get_viewport_rid(), true);
+	return detector.has_error;
+}
+
+static SubViewport *probed_viewport = nullptr;
+static SubViewport *freed_viewport = nullptr;
+static bool was_active_while_drawing = false;
+
+static void _probe_while_drawing() {
+	was_active_while_drawing = _is_viewport_active(probed_viewport);
+	memdelete(freed_viewport);
+	freed_viewport = nullptr;
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-31: All viewports of the game rest while the scene is drawn") {
+	Window *root_window = SceneTree::get_singleton()->get_root();
+	probed_viewport = memnew(SubViewport);
+	freed_viewport = memnew(SubViewport);
+	root_window->add_child(probed_viewport);
+	root_window->add_child(freed_viewport);
+	Window *invisible_window = memnew(Window);
+	invisible_window->set_visible(false);
+	root_window->add_child(invisible_window);
+
+	was_active_while_drawing = true;
+	RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp_static(&_probe_while_drawing));
+	const String messages = _draw_hidden(_make_noise(320, 180), memnew(Control));
+	CHECK_FALSE(was_active_while_drawing);
+	CHECK_MESSAGE(freed_viewport == nullptr, "The method was called.");
+	CHECK_MESSAGE(!messages.contains("viewport"), messages);
+
+	ERR_PRINT_OFF;
+	CHECK_MESSAGE(_is_viewport_active(probed_viewport), "Afterwards, it goes on.");
+	CHECK(_is_viewport_active(root_window) == root_window->is_visible());
+	CHECK_FALSE_MESSAGE(_is_viewport_active(invisible_window), "What did not draw before does not draw now.");
+	ERR_PRINT_ON;
+	RenderingServer::get_singleton()->viewport_set_active(invisible_window->get_viewport_rid(), false);
+
+	memdelete(invisible_window);
+	memdelete(probed_viewport);
+	probed_viewport = nullptr;
+}
+
+static int drawing_calls = 0;
+static int next_calls = 0;
+
+static void _count_next_call() {
+	next_calls++;
+}
+
+static void _draw_while_drawing() {
+	drawing_calls++;
+	if (drawing_calls == 1) { // As a screenshot with a scene does.
+		RenderingServer::get_singleton()->draw(false);
+		RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp_static(&_count_next_call));
+	}
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-25: A picture that is taken when a frame is drawn calls each method once") {
+	drawing_calls = 0;
+	next_calls = 0;
+	RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp_static(&_draw_while_drawing));
+	RenderingServer::get_singleton()->draw(false);
+	CHECK(drawing_calls == 1);
+	CHECK_MESSAGE(next_calls == 1, "A method that waits is not lost.");
+	RenderingServer::get_singleton()->draw(false);
+	CHECK(drawing_calls == 1);
+	CHECK(next_calls == 1);
 }
 
 } // namespace TestScreenshotOverlayServer

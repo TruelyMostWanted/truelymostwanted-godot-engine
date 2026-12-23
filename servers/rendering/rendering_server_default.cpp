@@ -214,7 +214,8 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 
 void RenderingServerDefault::_run_post_draw_steps() {
 	while (frame_drawn_callbacks.front()) {
-		Callable c = frame_drawn_callbacks.front()->get();
+		const Callable c = frame_drawn_callbacks.front()->get();
+		frame_drawn_callbacks.pop_front(); // Fork (#959): first, because the method can draw a frame itself, which comes here again.
 		Variant result;
 		Callable::CallError ce;
 		c.callp(nullptr, 0, result, ce);
@@ -222,8 +223,6 @@ void RenderingServerDefault::_run_post_draw_steps() {
 			String err = Variant::get_callable_error_text(c, nullptr, 0, ce);
 			ERR_PRINT("Error calling frame drawn function: " + err);
 		}
-
-		frame_drawn_callbacks.pop_front();
 	}
 
 	emit_signal(SNAME("frame_post_draw"));

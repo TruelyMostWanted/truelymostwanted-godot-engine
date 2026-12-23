@@ -1756,6 +1756,9 @@
 		<member name="SceneNotificationServer" type="SceneNotificationServer" setter="" getter="">
 			The [SceneNotificationServer] singleton.
 		</member>
+		<member name="ScreenshotOverlayServer" type="ScreenshotOverlayServer" setter="" getter="">
+			The [ScreenshotOverlayServer] singleton.
+		</member>
 		<member name="ScreenshotServer" type="ScreenshotServer" setter="" getter="">
 			The [ScreenshotServer] singleton.
 		</member>

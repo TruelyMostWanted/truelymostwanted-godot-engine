@@ -353,7 +353,8 @@ public:
 	}
 
 	void flush_transform_notifications();
-	// Fork (#959): a viewport without a parent, so that nothing of the game sees it, and it is drawn while the window rests.
+	// Fork (#959): a viewport without a parent, so it is not below the root window and is drawn while that one rests.
+	// `node_added` and `node_removed` still tell of its nodes, because `LocalizedText` needs them.
 	void set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside);
 
 	bool is_accessibility_enabled() const;

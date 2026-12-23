@@ -141,6 +141,15 @@ int ScreenshotOverlayBox::get_font_size(const Size2i &p_image_size, float p_text
 	return MAX(OVERLAY_BOX_MIN_FONT_SIZE, int(Math::round(OVERLAY_BOX_FONT_SIZE * image_scale * p_text_scale)));
 }
 
+static int _get_overlay_margin(int p_font_size) {
+	return int(Math::round(OVERLAY_BOX_MARGIN * p_font_size / OVERLAY_BOX_FONT_SIZE));
+}
+
+Size2 ScreenshotOverlayBox::get_max_text_size(const Size2i &p_image_size, int p_font_size) {
+	const int margin = _get_overlay_margin(p_font_size);
+	return Size2(p_image_size.x - 4 * margin, p_image_size.y * 2 / 3 - 2 * margin);
+}
+
 LocalVector<ScreenshotOverlayBox::Row> ScreenshotOverlayBox::make_rows(const Vector<String> &p_lines, const Ref<Font> &p_font, int p_font_size, bool p_one_line, const Size2 &p_max_size) {
 	Vector<String> texts;
 	if (p_one_line) {
@@ -222,13 +231,13 @@ LocalVector<ScreenshotOverlayBox::Row> ScreenshotOverlayBox::make_rows(const Vec
 	return rows;
 }
 
-Rect2i ScreenshotOverlayBox::draw(const Ref<Image> &p_image, const Vector<String> &p_lines, const Ref<Font> &p_font, float p_text_scale, bool p_one_line, Corner p_corner) {
+void ScreenshotOverlayBox::draw(const Ref<Image> &p_image, const Vector<String> &p_lines, const Ref<Font> &p_font, float p_text_scale, bool p_one_line, Corner p_corner) {
 	const Size2i image_size = p_image->get_size();
 	const int font_size = get_font_size(image_size, p_text_scale);
-	const int margin = int(Math::round(OVERLAY_BOX_MARGIN * font_size / OVERLAY_BOX_FONT_SIZE));
-	const LocalVector<Row> rows = make_rows(p_lines, p_font, font_size, p_one_line, Size2(image_size.x - 4 * margin, image_size.y * 2 / 3 - 2 * margin));
+	const int margin = _get_overlay_margin(font_size);
+	const LocalVector<Row> rows = make_rows(p_lines, p_font, font_size, p_one_line, get_max_text_size(image_size, font_size));
 	if (rows.is_empty()) {
-		return Rect2i();
+		return;
 	}
 
 	Size2 text_size;
@@ -273,5 +282,4 @@ Rect2i ScreenshotOverlayBox::draw(const Ref<Image> &p_image, const Vector<String
 	if (p_image->has_mipmaps()) {
 		p_image->generate_mipmaps();
 	}
-	return rect;
 }

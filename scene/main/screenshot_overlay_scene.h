@@ -34,8 +34,8 @@
 
 class Node;
 
-// Draws a scene of the game over a picture, in a hidden viewport and in one call (#959). The window rests meanwhile, so
-// the player does not see it.
+// Draws a scene of the game over a picture, in a hidden viewport and in one call (#959). All other viewports rest
+// meanwhile, so the player does not see it.
 class ScreenshotOverlayScene {
 public:
 	// A `Control` or a `Node2D`. Everything else cannot lie on a picture.

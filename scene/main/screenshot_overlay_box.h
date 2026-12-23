@@ -53,6 +53,7 @@ public:
 	// Lines that are too wide go on in the next row. What is higher than `p_max_size` is left out, then the last row ends
 	// with dots. With `p_one_line`, the lines are values from left to right, and a new row starts between two of them.
 	static LocalVector<Row> make_rows(const Vector<String> &p_lines, const Ref<Font> &p_font, int p_font_size, bool p_one_line, const Size2 &p_max_size);
-	// Returns the part of the picture that is covered, without an area if there was nothing to draw.
-	static Rect2i draw(const Ref<Image> &p_image, const Vector<String> &p_lines, const Ref<Font> &p_font, float p_text_scale, bool p_one_line, Corner p_corner);
+	// The room for the rows in a box on this picture.
+	static Size2 get_max_text_size(const Size2i &p_image_size, int p_font_size);
+	static void draw(const Ref<Image> &p_image, const Vector<String> &p_lines, const Ref<Font> &p_font, float p_text_scale, bool p_one_line, Corner p_corner);
 };
