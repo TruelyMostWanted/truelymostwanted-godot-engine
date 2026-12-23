@@ -43,22 +43,32 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 #include "servers/audio/audio_server.h"
 #include "servers/audio/audio_tap.h"
 #include "servers/audio/effects/audio_effect_amplify.h"
+#include "servers/rendering/rendering_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
+
+// Draws a frame with a chosen length, so that a test does not depend on the speed of the machine.
+class TestAudioSpectrumTextureAccessor {
+public:
+	static void draw_frame(const Ref<AudioSpectrumTexture> &p_texture, double p_delta = 0.0) {
+		p_texture->_update_picture(p_delta);
+	}
+};
 
 namespace TestAudioSpectrumTexture {
 
 // One step of the mixer, see `AudioServer::init()`.
 constexpr int STEP = 512;
 
-// Plays a constant level or a ramp from 0 to the level, every 256 samples. All values are exact floats.
+// Plays a constant level, a ramp from 0 to the level every 256 samples, or a pure tone. Levels and ramps are exact floats.
 class LevelPlayback : public AudioStreamPlayback {
 	GDCLASS(LevelPlayback, AudioStreamPlayback);
 
 public:
 	AudioFrame level;
 	bool ramp = false;
+	double frequency = 0.0; // Above 0: a pure tone, the level is its amplitude.
 	bool sample = false;
 	int length = -1; // In samples, -1 = endless.
 	int position = 0;
@@ -84,6 +94,9 @@ public:
 		const int frames = length < 0 ? p_frames : MIN(p_frames, length - position);
 		for (int i = 0; i < p_frames; i++) {
 			p_buffer[i] = i < frames ? get_value(level, ramp, position + i) : AudioFrame(0, 0);
+			if (frequency > 0.0) {
+				p_buffer[i] *= float(Math::sin(Math::fmod(frequency * (position + i) / AudioServer::get_singleton()->get_mix_rate(), 1.0) * Math::TAU));
+			}
 		}
 		position += frames;
 		playing = frames == p_frames;
@@ -841,6 +854,470 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Only the settings are saved,
 	CHECK(loaded->get_fall_time() == 0.75f);
 	CHECK(loaded->get_waveform_length() == 0.125f);
 	CHECK(is_picture(loaded, 32, WAVEFORM_SILENCE));
+}
+
+using Frame = TestAudioSpectrumTextureAccessor;
+
+enum Channel {
+	BOTH,
+	LEFT,
+	RIGHT,
+};
+
+Vector<float> get_row(const Ref<AudioSpectrumTexture> &p_texture, Channel p_channel = BOTH) {
+	const Ref<Image> image = p_texture->get_image();
+	Vector<float> row;
+	for (int x = 0; x < image->get_width(); x++) {
+		row.push_back(image->get_pixel(x, 0)[int(p_channel)]);
+	}
+	return row;
+}
+
+int get_brightest(const Vector<float> &p_row) {
+	int brightest = 0;
+	for (int i = 1; i < p_row.size(); i++) {
+		if (p_row[i] > p_row[brightest]) {
+			brightest = i;
+		}
+	}
+	return brightest;
+}
+
+bool is_row(const Vector<float> &p_row, float p_value, float p_tolerance = 0.002f) {
+	for (float value : p_row) {
+		if (Math::abs(value - p_value) > p_tolerance) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The frequency of a step of the analyzer with 1024 steps. Such a tone falls into this step completely.
+double get_step_frequency(int p_step) {
+	return p_step * double(AudioServer::get_singleton()->get_mix_rate()) / 2048.0;
+}
+
+// The pixel of a frequency, computed from the class page: equal steps in pitch have equal width.
+int get_expected_pixel(double p_frequency, int p_width, double p_min_frequency, double p_max_frequency) {
+	return int(p_width * Math::log(p_frequency / p_min_frequency) / Math::log(p_max_frequency / p_min_frequency));
+}
+
+Ref<LevelPlayback> play_tone(double p_frequency, float p_left, float p_right, const StringName &p_bus = "Music") {
+	const Ref<LevelPlayback> playback = make_playback(p_left, p_right);
+	playback->frequency = p_frequency;
+	play(playback, p_bus);
+	return playback;
+}
+
+// Follows the sound at once and hears the bus "Music" from now on.
+Ref<AudioSpectrumTexture> make_texture(AudioSpectrumTexture::DataMode p_mode = AudioSpectrumTexture::MODE_SPECTRUM) {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	texture->set_mode(p_mode);
+	texture->set_bus("Music");
+	texture->set_rise_time(0.0f);
+	texture->set_fall_time(0.0f);
+	Frame::draw_frame(texture);
+	return texture;
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The picture follows everything on its bus (REQ-1)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> music = make_texture();
+	const Ref<AudioSpectrumTexture> master = make_texture();
+	master->set_bus("Master");
+	Frame::draw_frame(master);
+
+	const double low = get_step_frequency(20);
+	const double middle = get_step_frequency(100);
+	const double high = get_step_frequency(400);
+	play_tone(low, 0.25f, 0.25f);
+	play_tone(middle, 0.25f, 0.25f);
+	play_tone(high, 0.25f, 0.25f, "Effects");
+	mixer.mix(8);
+	Frame::draw_frame(music);
+	Frame::draw_frame(master);
+
+	// A tone with a quarter of the amplitude has -18 dB: (60 - 18.06) / 54 = 0.777.
+	const Vector<float> music_row = get_row(music);
+	const Vector<float> master_row = get_row(master);
+	const int low_pixel = get_expected_pixel(low, 64, 20, 16000);
+	const int middle_pixel = get_expected_pixel(middle, 64, 20, 16000);
+	const int high_pixel = get_expected_pixel(high, 64, 20, 16000);
+	CHECK(music_row[low_pixel] == doctest::Approx(0.777).epsilon(0.01));
+	CHECK(music_row[middle_pixel] == doctest::Approx(0.777).epsilon(0.01));
+	CHECK(music_row[high_pixel] == 0.0f);
+	CHECK(master_row[low_pixel] == doctest::Approx(0.777).epsilon(0.01));
+	CHECK(master_row[middle_pixel] == doctest::Approx(0.777).epsilon(0.01));
+	CHECK(master_row[high_pixel] == doctest::Approx(0.777).epsilon(0.01));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Another bus is shown at once, without samples of the one before (REQ-1)") {
+	Mixer mixer;
+	play(make_playback(0.5f, 0.5f), "Music");
+	play(make_playback(0.25f, 0.25f), "Effects");
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.75f));
+
+	texture->set_bus("Effects");
+	Frame::draw_frame(texture);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.625f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Low sounds are left, and equal steps in pitch are equal steps in width (REQ-3)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	Vector<int> pixels;
+	for (int step : { 25, 50, 100, 200, 400 }) {
+		CAPTURE(step);
+		const Ref<LevelPlayback> tone = play_tone(get_step_frequency(step), 0.5f, 0.5f);
+		mixer.mix(8);
+		Frame::draw_frame(texture);
+		pixels.push_back(get_brightest(get_row(texture)));
+		CHECK(pixels[pixels.size() - 1] == get_expected_pixel(get_step_frequency(step), 64, 20, 16000));
+		AudioServer::get_singleton()->stop_playback_stream(tone);
+		mixer.mix(2);
+	}
+	// An octave is 64 * log(2) / log(800) = 6.6 pixels.
+	for (int i = 1; i < pixels.size(); i++) {
+		CHECK(pixels[i] - pixels[i - 1] >= 6);
+		CHECK(pixels[i] - pixels[i - 1] <= 7);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The waveform shows the wave itself, the newest sample on the right (REQ-4)") {
+	Mixer mixer;
+	const float mix_rate = AudioServer::get_singleton()->get_mix_rate();
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+
+	// 256 samples: one ramp, wherever it starts.
+	play(make_playback(1.0f, 1.0f, true), "Music");
+	mixer.mix(4);
+	texture->set_waveform_length(256.0f / mix_rate);
+	texture->set_width(256);
+	Frame::draw_frame(texture);
+	const Vector<float> row = get_row(texture);
+	// The mixer holds back the last samples of a playback.
+	const int newest = (4 * STEP - AuSC::LOOKAHEAD_BUFFER_SIZE - 1) % 256;
+	bool same = true;
+	for (int x = 0; x < 256; x++) {
+		const float sample = ((newest + 1 + x) % 256) / 256.0f;
+		same = same && Math::abs(row[x] - (0.5f + 0.5f * sample)) < 0.002f;
+	}
+	CHECK(same);
+
+	// One pixel is the newest sample.
+	texture->set_width(1);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.5f + 0.5f * newest / 256.0f));
+
+	// More pixels than samples: the points between are blended.
+	texture->set_width(511);
+	Frame::draw_frame(texture);
+	const Vector<float> fine_row = get_row(texture);
+	bool blended = true;
+	for (int x = 1; x < 510; x += 2) {
+		blended = blended && Math::abs(fine_row[x] - 0.5f * (fine_row[x - 1] + fine_row[x + 1])) < 0.002f;
+		blended = blended && Math::abs(fine_row[x - 1] - row[(x - 1) / 2]) < 0.002f;
+	}
+	CHECK(blended);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A wave that is too loud stays between 0 and 1 (REQ-4, REQ-6)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	play(make_playback(3.0f, -3.0f), "Music");
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture, LEFT), 1.0f, 0.0f));
+	CHECK(is_row(get_row(texture, RIGHT), 0.0f, 0.0f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] I choose the bands and their frequencies (REQ-5)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	const double frequency = get_step_frequency(46); // 990 Hz with 44100 Hz.
+	play_tone(frequency, 0.5f, 0.5f);
+	mixer.mix(8);
+
+	SUBCASE("One band") {
+		texture->set_width(1);
+		texture->set_min_frequency(frequency * 0.9);
+		texture->set_max_frequency(frequency * 1.1);
+		Frame::draw_frame(texture);
+		CHECK(get_row(texture)[0] > 0.85f);
+
+		texture->set_min_frequency(frequency * 2.0);
+		texture->set_max_frequency(frequency * 4.0);
+		Frame::draw_frame(texture);
+		CHECK(get_row(texture)[0] == 0.0f);
+	}
+
+	SUBCASE("Swapped ends are the same picture") {
+		texture->set_width(16);
+		texture->set_min_frequency(100.0f);
+		texture->set_max_frequency(4000.0f);
+		texture->set_min_db(-70.0f);
+		texture->set_max_db(-10.0f);
+		Frame::draw_frame(texture);
+		const Vector<float> row = get_row(texture);
+		CHECK(get_brightest(row) == get_expected_pixel(frequency, 16, 100, 4000));
+
+		texture->set_min_frequency(4000.0f);
+		texture->set_max_frequency(100.0f);
+		texture->set_min_db(-10.0f);
+		texture->set_max_db(-70.0f);
+		Frame::draw_frame(texture);
+		CHECK(get_row(texture) == row);
+	}
+
+	SUBCASE("Bands above half the mix rate stay 0") {
+		const double half_rate = AudioServer::get_singleton()->get_mix_rate() * 0.5;
+		play_tone(half_rate * 0.95, 0.5f, 0.5f);
+		mixer.mix(8);
+		texture->set_max_frequency(half_rate * 4.0);
+		texture->set_min_db(-200.0f); // The rest of every band below is louder.
+		Frame::draw_frame(texture);
+		const Vector<float> row = get_row(texture);
+		const int last = get_expected_pixel(half_rate * 0.999, 64, 20, half_rate * 4.0);
+		CHECK(row[last] > 0.9f);
+		bool above_is_zero = true;
+		for (int i = last + 1; i < row.size(); i++) {
+			above_is_zero = above_is_zero && row[i] == 0.0f;
+		}
+		CHECK(last < 63);
+		CHECK(above_is_zero);
+	}
+
+	SUBCASE("Every size of the analyzer finds the tone, also when it changes while sound plays") {
+		texture->set_width(16);
+		for (int size = 0; size < AudioEffectSpectrumAnalyzer::FFT_SIZE_MAX; size++) {
+			CAPTURE(size);
+			texture->set_fft_size(AudioEffectSpectrumAnalyzer::FFTSize(size));
+			Frame::draw_frame(texture);
+			mixer.mix(20); // More than the 8192 samples of the largest size.
+			Frame::draw_frame(texture);
+			CHECK(get_brightest(get_row(texture)) == get_expected_pixel(frequency, 16, 20, 16000));
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A pure tone at full volume reaches the top, silence is exactly 0 (REQ-6)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	mixer.mix(8);
+	Frame::draw_frame(texture);
+	CHECK(is_picture(texture, 64, SPECTRUM_SILENCE));
+
+	float lowest = 1.0f;
+	float highest = 0.0f;
+	// Steps of the analyzer, also between two of them.
+	for (double step : { 5.0, 20.5, 46.0, 46.25, 46.5, 46.75, 250.5, 700.0 }) {
+		CAPTURE(step);
+		const Ref<LevelPlayback> tone = play_tone(step * get_step_frequency(1), 1.0f, 1.0f);
+		mixer.mix(8);
+		Frame::draw_frame(texture);
+		const Vector<float> row = get_row(texture);
+		const float level = row[get_brightest(row)];
+		CHECK(level >= 0.97f);
+		CHECK(level <= 1.0f);
+		lowest = MIN(lowest, level);
+		highest = MAX(highest, level);
+		AudioServer::get_singleton()->stop_playback_stream(tone);
+		mixer.mix(2);
+	}
+	MESSAGE("Pure tone at full volume, Expected | Measured: 0.97 to 1.0 | ", lowest, " to ", highest);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Equal loudness limits: 1 from there on, the rest 0 (REQ-6)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	play_tone(get_step_frequency(46), 0.5f, 0.5f); // -12 dB.
+	mixer.mix(8);
+	texture->set_min_db(-14.0f);
+	texture->set_max_db(-14.0f);
+	Frame::draw_frame(texture);
+	const Vector<float> row = get_row(texture);
+	CHECK(row[get_expected_pixel(get_step_frequency(46), 64, 20, 16000)] == 1.0f);
+	CHECK(row[0] == 0.0f);
+	CHECK(row[63] == 0.0f);
+
+	texture->set_min_db(-10.0f);
+	texture->set_max_db(-10.0f);
+	Frame::draw_frame(texture);
+	CHECK(is_picture(texture, 64, SPECTRUM_SILENCE));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Bars rise and fall with the same speed at 30 and at 144 frames per second (REQ-7)") {
+	Mixer mixer;
+	const int pixel = get_expected_pixel(get_step_frequency(46), 64, 20, 16000);
+	for (int frames_per_second : { 30, 144 }) {
+		CAPTURE(frames_per_second);
+		const Ref<AudioSpectrumTexture> texture = make_texture();
+		texture->set_max_db(-20.0f); // The tone is louder, so the band goes to 1.
+		texture->set_rise_time(1.0f);
+		texture->set_fall_time(2.0f);
+		const Ref<LevelPlayback> tone = play_tone(get_step_frequency(46), 0.5f, 0.5f);
+		mixer.mix(8);
+
+		// Half a second of a rise of one second.
+		for (int i = 0; i < frames_per_second / 2; i++) {
+			mixer.mix(1);
+			Frame::draw_frame(texture, 1.0 / frames_per_second);
+		}
+		CHECK(get_row(texture)[pixel] == doctest::Approx(0.5).epsilon(0.002));
+		for (int i = 0; i < frames_per_second; i++) {
+			mixer.mix(1);
+			Frame::draw_frame(texture, 1.0 / frames_per_second);
+		}
+		CHECK(get_row(texture)[pixel] == 1.0f);
+
+		// Half a second of a fall of two seconds.
+		AudioServer::get_singleton()->stop_playback_stream(tone);
+		mixer.mix(8);
+		for (int i = 0; i < frames_per_second / 2; i++) {
+			mixer.mix(1);
+			Frame::draw_frame(texture, 1.0 / frames_per_second);
+		}
+		CHECK(get_row(texture)[pixel] == doctest::Approx(0.75).epsilon(0.002));
+
+		texture->set_fall_time(0.0f);
+		Frame::draw_frame(texture, 1.0 / frames_per_second);
+		CHECK(is_picture(texture, 64, SPECTRUM_SILENCE));
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Every drawn frame has a new picture while sound plays (REQ-8)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	play_tone(441.7, 0.5f, 0.5f);
+	mixer.mix(4);
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	Vector<float> before = get_row(texture);
+	for (int i = 0; i < 10; i++) {
+		mixer.mix(1);
+		RS::get_singleton()->emit_signal("frame_pre_draw");
+		const Vector<float> row = get_row(texture);
+		CHECK(row != before);
+		before = row;
+	}
+	SIGNAL_CHECK_FALSE("changed");
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Narrow bands next to each other are not equal (REQ-9)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	texture->set_fft_size(AudioEffectSpectrumAnalyzer::FFT_SIZE_256); // One step is 86 Hz with 44100 Hz.
+	texture->set_min_frequency(100.0f);
+	texture->set_max_frequency(2000.0f);
+	texture->set_min_db(-140.0f); // Also the quiet bands far from the tone have a value.
+	texture->set_max_db(0.0f);
+	Frame::draw_frame(texture);
+	play_tone(470.0, 0.5f, 0.5f);
+	mixer.mix(8);
+	Frame::draw_frame(texture);
+
+	const Vector<float> row = get_row(texture);
+	int equal = 0;
+	for (int i = 1; i < row.size(); i++) {
+		CHECK(row[i] > 0.0f);
+		equal += row[i] == row[i - 1] ? 1 : 0;
+	}
+	CHECK(equal == 0);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Volume and mute of the bus do not change its picture (REQ-11)") {
+	Mixer mixer;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	play(make_playback(0.5f, 0.5f), "Music");
+	audio_server->set_bus_volume_db(1, -30.0f);
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.75f));
+	audio_server->set_bus_mute(1, true);
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.75f));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Red is both sides, green left, blue right, alpha 1 (REQ-12, REQ-13)") {
+	Mixer mixer;
+	SUBCASE("Spectrum: red is the louder side") {
+		const Ref<AudioSpectrumTexture> texture = make_texture();
+		const int low = get_expected_pixel(get_step_frequency(46), 64, 20, 16000);
+		const int high = get_expected_pixel(get_step_frequency(300), 64, 20, 16000);
+		play_tone(get_step_frequency(46), 0.5f, 0.0f);
+		play_tone(get_step_frequency(300), 0.0f, 0.5f);
+		mixer.mix(8);
+		Frame::draw_frame(texture);
+		CHECK(get_row(texture, LEFT)[low] > 0.85f);
+		CHECK(get_row(texture, RIGHT)[low] == 0.0f);
+		CHECK(get_row(texture, BOTH)[low] == get_row(texture, LEFT)[low]);
+		CHECK(get_row(texture, LEFT)[high] == 0.0f);
+		CHECK(get_row(texture, RIGHT)[high] > 0.85f);
+		CHECK(get_row(texture, BOTH)[high] == get_row(texture, RIGHT)[high]);
+		CHECK(texture->get_image()->get_pixel(low, 0).a == 1.0f);
+	}
+
+	SUBCASE("Waveform: red is the average") {
+		const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+		play(make_playback(0.5f, -0.25f), "Music");
+		mixer.mix(4);
+		Frame::draw_frame(texture);
+		CHECK(is_row(get_row(texture, LEFT), 0.75f));
+		CHECK(is_row(get_row(texture, RIGHT), 0.375f));
+		CHECK(is_row(get_row(texture, BOTH), 0.5625f));
+
+		// As a script reads it.
+		const Ref<Image> image = texture->call("get_image");
+		REQUIRE(image.is_valid());
+		CHECK(image->get_pixel(0, 0).is_equal_approx(texture->get_image()->get_pixel(0, 0)));
+		CHECK(image->get_pixel(0, 0).a == 1.0f);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Without new samples the picture goes to silence (REQ-14)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> spectrum = make_texture();
+	const Ref<AudioSpectrumTexture> waveform = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	const int pixel = get_expected_pixel(get_step_frequency(46), 64, 20, 16000);
+	const Ref<LevelPlayback> tone = play_tone(get_step_frequency(46), 0.5f, 0.5f);
+	mixer.mix(8);
+	Frame::draw_frame(spectrum, 0.01);
+	Frame::draw_frame(waveform, 0.01);
+	CHECK(get_row(spectrum)[pixel] > 0.85f);
+
+	ErrorDetector detector;
+	SUBCASE("The playback stops") {
+		AudioServer::get_singleton()->stop_playback_stream(tone);
+		mixer.mix(8);
+		Frame::draw_frame(spectrum, 0.01);
+		Frame::draw_frame(waveform, 0.01);
+	}
+	SUBCASE("The mixer itself sleeps") {
+		// A frame between two steps of the mixer is no silence.
+		Frame::draw_frame(spectrum, 0.01);
+		Frame::draw_frame(waveform, 0.01);
+		CHECK(get_row(spectrum)[pixel] > 0.85f);
+		CHECK_FALSE(is_picture(waveform, 64, WAVEFORM_SILENCE));
+		for (int i = 0; i < 10; i++) {
+			Frame::draw_frame(spectrum, 0.05);
+			Frame::draw_frame(waveform, 0.05);
+		}
+	}
+	CHECK(is_picture(spectrum, 64, SPECTRUM_SILENCE));
+	CHECK(is_picture(waveform, 64, WAVEFORM_SILENCE));
+	CHECK_FALSE(detector.has_error);
 }
 
 } // namespace TestAudioSpectrumTexture
