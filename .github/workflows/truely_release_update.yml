@@ -133,6 +133,11 @@ jobs:
           chmod +x "$ARTIFACTS"/godot.linuxbsd.*
           [ "$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --version | tail -n 1)" = "$CONFIG.truely.${SHA:0:9}" ]
           [ "$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --truely-version | tail -n 1)" = "$TRUELY" ]
+          # A dry run may be a beta (#2719): it has no tag of its own, so it must not become the release.
+          if [ -f core/truely_version.cpp ]; then
+            actual="$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --headless --quit 2>&1 || true)"
+            [[ "$actual" == *"Truely$TRUELY-Stable (Godot "*") [${SHA:0:9}]"* ]] || { echo "::error::Not a stable build: $actual"; exit 1; }
+          fi
 
       - name: Package
         run: |
