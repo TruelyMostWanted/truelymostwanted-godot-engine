@@ -92,7 +92,7 @@ static Vector<Vector2> _get_shape_outline(const Ref<Shape2D> &p_shape) {
 		const real_t angle = i * real_t(Math::TAU) / steps;
 		const Vector2 point = Vector2(Math::sin(angle), Math::cos(angle)) * radius;
 		// The straight sides of a capsule lie between two points.
-		if (i == steps / 4 || i == steps * 3 / 4) {
+		if (straight > 0 && (i == steps / 4 || i == steps * 3 / 4)) {
 			const Vector2 side = Vector2(0, i == steps / 4 ? straight : -straight);
 			outline.push_back(point + side);
 			outline.push_back(point - side);
