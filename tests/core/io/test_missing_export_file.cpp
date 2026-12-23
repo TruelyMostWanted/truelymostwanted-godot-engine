@@ -35,8 +35,11 @@ TEST_FORCE_LINK(test_missing_export_file)
 #include "core/io/file_access_pack.h"
 #include "core/io/missing_export_file.h"
 #include "core/io/path_prefix_server.h"
+#include "core/io/pck_packer.h"
 #include "core/io/resource_uid.h"
+#include "core/object/class_db.h"
 #include "core/object/worker_thread_pool.h"
+#include "tests/test_utils.h"
 
 namespace TestMissingExportFile {
 
@@ -161,5 +164,81 @@ TEST_CASE("[MissingExportFile] Each path is reported once from several threads (
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 	CHECK(reports.count.get() == 10);
 }
+
+#ifndef DISABLE_DEPRECATED
+// Collects the warnings printed while it is alive.
+struct WarningCollector {
+	ErrorHandlerList handler;
+	Vector<String> warnings;
+
+	static void _collect(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		if (p_type == ERR_HANDLER_WARNING) {
+			static_cast<WarningCollector *>(p_self)->warnings.push_back(String::utf8(p_error));
+		}
+	}
+
+	WarningCollector() {
+		handler.errfunc = _collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~WarningCollector() {
+		remove_error_handler(&handler);
+	}
+};
+
+TEST_CASE("[MissingExportFile] The old binding of open_encrypted() warns like the new one (REQ-5, REQ-14)") {
+	// A C# call with three values uses this binding.
+	const Vector<uint32_t> hashes = ClassDB::get_method_compatibility_hashes("FileAccess", "open_encrypted");
+	REQUIRE(hashes.size() == 1);
+	const MethodBind *method = ClassDB::get_method_with_compatibility("FileAccess", "open_encrypted", hashes[0]);
+	REQUIRE(method);
+
+	// Only a game with a main pack warns.
+	const String pack_path = TestUtils::get_temp_path("missing_export_main.pck");
+	PCKPacker packer;
+	REQUIRE(packer.pck_start(pack_path) == OK);
+	REQUIRE(packer.add_file_from_buffer("missing_export/other.txt", String("Other").to_utf8_buffer()) == OK);
+	REQUIRE(packer.flush() == OK);
+	PackedData *packs = PackedData::get_singleton();
+	REQUIRE(packs);
+	REQUIRE(packs->add_pack(pack_path, false, 0) == OK);
+	packs->mark_main_pack(pack_path);
+
+	const String path = "res://missing_export/old_open_encrypted.txt";
+	Vector<uint8_t> key;
+	key.resize_initialized(32);
+	Vector<String> engine_warnings;
+	Vector<String> script_warnings;
+	Variant result;
+	Callable::CallError call_error;
+	ERR_PRINT_OFF;
+	{
+		WarningCollector collector;
+		FileAccess::open_encrypted(path, FileAccess::READ, key);
+		engine_warnings = collector.warnings;
+	}
+	const Error engine_error = FileAccess::get_open_error();
+	{
+		WarningCollector collector;
+		const Variant path_arg = path;
+		const Variant mode_arg = FileAccess::READ;
+		const Variant key_arg = key;
+		const Variant *args[3] = { &path_arg, &mode_arg, &key_arg };
+		result = method->call(nullptr, args, 3, call_error);
+		script_warnings = collector.warnings;
+	}
+	ERR_PRINT_ON;
+	const Error open_error = FileAccess::get_open_error();
+	CHECK(packs->remove_pack(pack_path) == OK);
+
+	CHECK(call_error.error == Callable::CallError::CALL_OK);
+	CHECK_MESSAGE(Ref<FileAccess>(result).is_null(), "The value stays the same (REQ-8).");
+	CHECK_MESSAGE(open_error == engine_error, "The error code stays the same (REQ-8).");
+	CHECK_MESSAGE(engine_warnings.is_empty(), "The engine's own reads stay quiet (REQ-12).");
+	REQUIRE(script_warnings.size() == 1);
+	CHECK(script_warnings[0].begins_with("'res://missing_export/old_open_encrypted.txt' is not in this exported project or a loaded pack."));
+}
+#endif // DISABLE_DEPRECATED
 
 } // namespace TestMissingExportFile
