@@ -428,16 +428,6 @@ void ToastServer::close_all_toasts() {
 	}
 }
 
-bool ToastServer::announce_toast(const Ref<ToastMessage> &p_toast) {
-	MutexLock lock(mutex);
-	ToastEntry *entry = entries.getptr(p_toast.ptr());
-	if (!entry || entry->announced) {
-		return false;
-	}
-	entry->announced = true;
-	return true;
-}
-
 void ToastServer::close_toast_by_player(const Ref<ToastMessage> &p_toast) {
 	MutexLock lock(mutex);
 	_remove(p_toast, CLOSE_REASON_PLAYER);

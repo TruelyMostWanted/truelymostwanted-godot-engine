@@ -75,7 +75,6 @@ private:
 		int64_t remaining_usec = TIME_NOT_STARTED;
 		int32_t repeat_count = 1;
 		bool shown = false; // Has a place, also while `paused` or a missing view hides it.
-		bool announced = false; // It was on the screen before.
 		bool repeated = false; // `toast_repeated` is due at the end of the frame.
 	};
 
@@ -173,7 +172,6 @@ public:
 	void remove_view(View *p_view); // The view clears itself.
 	void update_view(View *p_view); // It has more or less room now.
 	void set_view_hovered(View *p_view, bool p_hovered); // While the mouse rests on a toast, no time runs.
-	bool announce_toast(const Ref<ToastMessage> &p_toast); // True the first time a toast shows, so it is read aloud once.
 	void close_toast_by_player(const Ref<ToastMessage> &p_toast);
 
 	// Engine hooks, not bound. process(): the end of each frame, with the real time since the last one.

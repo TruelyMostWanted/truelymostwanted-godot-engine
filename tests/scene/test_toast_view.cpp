@@ -544,6 +544,15 @@ TEST_CASE("[SceneTree][ToastView] REQ-21: a new toast is read aloud once, withou
 	CHECK(stage.server->get_shown_toasts().has(toast));
 	expected.push_back("Connection lost");
 	CHECK(display->get_spoken_texts() == expected);
+
+	// Sent again after it was closed, it is new.
+	stage.server->close_toast(urgent);
+	stage.server->close_toast(toast);
+	stage.settle();
+	stage.server->push_toast(urgent);
+	stage.settle();
+	expected.push_back("Connection lost");
+	CHECK(display->get_spoken_texts() == expected);
 	CHECK_FALSE(display->is_speech_interrupted());
 	CHECK(persona->is_interrupt());
 

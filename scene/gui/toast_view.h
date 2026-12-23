@@ -101,6 +101,8 @@ class ToastView : public Control, public ToastServer::View {
 	bool pointer_is_touch = false; // A finger that left the screen does not rest on a toast.
 	bool active = false; // Added to the server.
 	bool laying_out = false;
+	// The toasts of the queue that were on the screen, for all views together: each one is read aloud once.
+	static inline LocalVector<ObjectID> known_toasts;
 
 	struct ThemeCache {
 		Color info_color;
@@ -149,6 +151,7 @@ class ToastView : public Control, public ToastServer::View {
 	void _own_look_resized();
 	void _update_samples();
 	void _update_active(bool p_in_tree);
+	static void _toast_closed(const Ref<ToastMessage> &p_toast, int p_reason);
 	void _update_hover(ToastViewItem *p_item, bool p_hovered);
 	void _update_mouse(ToastViewItem *p_item) const;
 

@@ -596,10 +596,12 @@ void ToastView::_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 			const String speech = title.is_empty() || text.is_empty() ? title + text : title + "\n" + text;
 			item->set_accessibility_name(speech);
 			item->set_accessibility_live(toast->get_kind() == ToastMessage::KIND_ERROR ? AccessibilityServerEnums::LIVE_ASSERTIVE : AccessibilityServerEnums::LIVE_POLITE);
-			// Not again if it comes back from the queue or from another view. The samples of the editor are not in the queue.
-			AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
-			if (accessibility && ToastServer::get_singleton() && ToastServer::get_singleton()->announce_toast(toast)) {
-				accessibility->speak_toast(speech);
+			// Not again if it comes back from the queue or from another view, and never the samples of the editor.
+			if (active && !known_toasts.has(toast->get_instance_id())) {
+				known_toasts.push_back(toast->get_instance_id());
+				if (AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton()) {
+					accessibility->speak_toast(speech);
+				}
 			}
 		}
 	}
@@ -620,12 +622,21 @@ void ToastView::_update_active(bool p_in_tree) {
 	set_process_input(active);
 	if (active) {
 		server->add_view(this);
+		// Stays connected without a view, a toast can be closed and sent again in the meantime.
+		const Callable closed = callable_mp_static(&ToastView::_toast_closed);
+		if (!server->is_connected(SNAME("toast_closed"), closed)) {
+			server->connect(SNAME("toast_closed"), closed);
+		}
 	} else {
 		if (server) {
 			server->remove_view(this);
 		}
 		_clear();
 	}
+}
+
+void ToastView::_toast_closed(const Ref<ToastMessage> &p_toast, int p_reason) {
+	known_toasts.erase(p_toast->get_instance_id());
 }
 
 void ToastView::_room_changed() {
