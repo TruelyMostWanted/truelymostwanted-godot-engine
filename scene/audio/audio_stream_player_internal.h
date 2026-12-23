@@ -67,6 +67,7 @@ private:
 	void _update_stream_parameters();
 
 	bool _is_sample();
+	bool sample_warned = false; // One message per player.
 
 	// Playbacks of the previous stream of a crossfade; not counted in polyphony, no `finished`.
 	struct FadingPlayback {

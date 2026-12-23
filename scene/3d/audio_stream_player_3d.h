@@ -42,6 +42,7 @@
 class Area3D;
 #endif // PHYSICS_3D_DISABLED
 struct AudioFrame;
+struct AudioPlace3D;
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
@@ -87,9 +88,6 @@ private:
 	uint64_t last_mix_count = -1;
 	bool force_update_panning = false;
 
-	static void _calc_output_vol(const Vector3 &source_dir, real_t tightness, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &output);
-	static AudioFrame _calc_output_vol_stereo(const Vector3 &source_dir, real_t panning_strength);
-
 #ifndef PHYSICS_3D_DISABLED
 	void _calc_reverb_vol(Area3D *area, Vector3 listener_area_pos, const FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &direct_path_vol, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &reverb_vol);
 #endif // PHYSICS_3D_DISABLED
@@ -123,7 +121,7 @@ private:
 
 	DopplerTracking doppler_tracking = DOPPLER_TRACKING_DISABLED;
 
-	float _get_attenuation_db(float p_distance) const;
+	AudioPlace3D _get_place() const;
 
 	float panning_strength = 1.0f;
 	float cached_global_panning_strength = 0.5f;

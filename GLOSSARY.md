@@ -49,6 +49,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Audio fade** (`AudioFade`, #74, #362): one gain or volume fade over time with a curve (`AudioMixerServer.FadeCurve`), shared by `AudioMixerServer` and the `AudioStreamPlayer` nodes. Files: `scene/audio/audio_fade.h`.
   Details: Applied once per frame through the playback volume; `AudioServer` ramps it per mix block, so it does not click.
 
+**Audio speaker** (`AudioSpeaker`, `AudioSpeaker2D`, `AudioSpeaker3D`, #926, #1914, #1916, #1921): node that plays the finished mix of an audio bus: equally loud everywhere, at a place in 2D, or at a place in 3D. Files: `scene/audio/audio_speaker.*`, `scene/2d/audio_speaker_2d.*`, `scene/3d/audio_speaker_3d.*`, `scene/audio/audio_speaker_internal.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
+  Details: no play and no stop, the players do that. `AudioSpeakerInternal` (C++ only) holds what the three share: bus, volume, switch, the entry in the mixer (**Bus speaker**), the message and the warning for a missing bus. Its static functions turn an `AudioPlace2D` or `AudioPlace3D` into volumes; `AudioStreamPlayer2D` and `AudioStreamPlayer3D` use them too.
+
 **AudioBusSettings** (one **AudioBusSetting** per bus) / **AudioBusSettingsServer** (#16): settings domain that stores and applies volume and mute of the audio buses. Files: `servers/settings/audio_bus_settings_server.*`, `servers/settings/audio_settings.*`. Wiki: [Audio-Bus-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Bus-Settings).
 
 **AudioCommand** / **AudioCommands** (#75): data description of an audio action (and a collection of them) that can be stored, edited in the inspector and run later. Files: `scene/audio/audio_command.*`. Wiki: [Audio-Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Commands).
@@ -93,6 +96,12 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Bindings**: registration of a C++ class for scripts in `_bind_methods()` (`ClassDB::bind_method`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`). Files: `truely/CONVENTIONS.md`.
   Details: In this fork the C++ object is the API: GDScript sees it directly, C# through the generated glue. See `truely/CONVENTIONS.md` (1.1).
+
+**Bus output mode** (`AudioServer.BusOutputMode`, #926, #1895): how an audio bus is heard: automatic, directly and through speakers, or only through speakers. Files: `servers/audio/audio_server.*`, `servers/audio/audio_bus_layout.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
+  Details: `get_bus_output_mode()`, `set_bus_output_mode()`, signal `bus_output_mode_changed`; saved in the layout as `bus/<n>/output_mode`, only if not automatic. The mixer moves the direct gain (0 or 1) of the bus within one mix step, behind the meter; in the editor every bus is heard directly.
+
+**Bus speaker** (`AudioServer::BusSpeaker`, #926, #1898): C++ only, one speaker of an audio bus inside the mixer. Files: `servers/audio/audio_server.*`.
+  Details: `add_bus_speaker()`, `set_bus_speaker_volumes()`, `set_bus_speaker_stereo_side()`, `remove_bus_speaker()`, main thread only. Adds the finished bus into the next bus in the same mix step; for `Master` into a buffer of its own for the device. With a place it plays one signal (`AudioServer.StereoSide`), without one the channels stay. A missing bus is silent. `is_bus_streamed()` (#1903): whether the way of a bus to `Master` meets a speaker or an output mode; "Default" samples then play as streams, running ones go on at their position (`set_sample_playback_default()`).
 
 ### C
 
@@ -742,7 +751,7 @@ One table per feature area; the first column is the term to search for.
 | Audio mixer, commands | `AudioMixerServer`, `AudioMixerChannel`, `AudioMixerLayout`, `AudioCommand`, `AudioCommands` | `scene/audio/`, `scene/resources/audio/` | `tests/scene/test_audio_*.cpp` |
 | Audio player fades, playlist API | `AudioFade`, `AudioStreamPlayer*` fades and track info, `AudioStreamPlaylist` list and time API | `scene/audio/audio_fade.h`, `scene/audio/audio_stream_player_internal.*`, `modules/interactive_music/audio_stream_playlist.*` | `tests/scene/test_audio_stream_player_fades.cpp`, `modules/interactive_music/tests/test_audio_stream_playlist.h` |
 | Audio track information | `AudioStream` track fields, format getters, `load_info()`, `AudioStreamTags` (C++ only) | `scene/resources/audio/audio_stream.*`, `scene/resources/audio/audio_stream_tags.*` | `tests/scene/test_audio_stream_tags.cpp` |
-| Audio waveform | `AudioWaveform`, `AudioWaveformData`, `AudioWaveformTexture` | `scene/gui/audio_waveform.*`, `scene/audio/audio_waveform_data.*`, `scene/resources/audio/audio_waveform_texture.*` | `tests/scene/test_audio_waveform.cpp` |
+| Audio waveform | `AudioWaveform`, `AudioWaveformData`, `AudioWaveformTexture` | `scene/gui/audio_waveform.*`, `scene/audio/audio_waveform_data.*`, `scene/resources/audio/audio_waveform_texture.*` | `tests/scene/test_audio_waveform.cpp`, `tests/scene/test_audio_waveform_data.cpp` |
 | Subtitles, TTS | `SubtitleServer`, `Subtitle`, `SubtitlePlayback`, `SubtitlePlayer`, `TTSServer`, `TTSPersona` | `servers/subtitle/`, `scene/main/subtitle_player.*`, `servers/tts/` | `tests/servers/test_subtitle*.cpp`, `tests/scene/test_subtitle_player.cpp`, `test_tts_server.cpp` |
 
 ### 2D, physics and GUI
