@@ -30,9 +30,13 @@
 
 #pragma once
 
+#include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
+#include "scene/gui/box_container.h"
 
 class CollisionChunk2D;
+class LineEdit;
+class PanelContainer;
 class StaticBody2D;
 
 // The area of the selected chunk with its handles, the walls that stay single, and a label with the numbers.
@@ -75,6 +79,50 @@ public:
 	void forward_canvas_draw_over_viewport(Control *p_overlay);
 
 	CollisionChunk2DEditor(EditorPlugin *p_plugin);
+};
+
+// The read-only group "Merged" in the inspector: the numbers, the groups, and why walls stay single.
+class CollisionChunk2DInfo : public VBoxContainer {
+	GDCLASS(CollisionChunk2DInfo, VBoxContainer);
+
+	ObjectID chunk_id;
+	bool is_showing_all = false;
+	bool is_update_queued = false;
+
+	LineEdit *shapes_edit = nullptr;
+	LineEdit *walls_edit = nullptr;
+	LineEdit *single_edit = nullptr;
+	PanelContainer *groups_panel = nullptr;
+	VBoxContainer *groups_list = nullptr;
+	PanelContainer *single_panel = nullptr;
+	VBoxContainer *single_list = nullptr;
+
+	static String _get_reason(const CollisionChunk2D *p_chunk, const StaticBody2D *p_body);
+
+	LineEdit *_add_number(VBoxContainer *p_parent, const String &p_name);
+	PanelContainer *_add_list(VBoxContainer *p_parent, VBoxContainer *&r_list);
+	void _add_row(VBoxContainer *p_list, Control *p_icon, Control *p_name, const String &p_text, const Color &p_color);
+	void _add_group(const CollisionChunk2D *p_chunk, int p_index, const StringName &p_group);
+	void _add_wall_row(const String &p_name, const String &p_text, const Callable &p_on_pressed);
+
+	void _queue_update();
+	void _update();
+	void _select_wall(ObjectID p_body);
+	void _show_all();
+
+protected:
+	void _notification(int p_what);
+
+public:
+	CollisionChunk2DInfo(CollisionChunk2D *p_chunk);
+};
+
+class EditorInspectorPluginCollisionChunk2D : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginCollisionChunk2D, EditorInspectorPlugin);
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 
 class CollisionChunk2DEditorPlugin : public EditorPlugin {

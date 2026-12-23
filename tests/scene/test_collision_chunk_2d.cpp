@@ -1851,6 +1851,68 @@ TEST_CASE("[SceneTree][CollisionChunk2D] All chunks of a tree can be built again
 	memdelete(level);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk2D] The numbers of each group for the inspector") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	CHECK(test.chunk->get_single_shape_count() == 9);
+	CHECK(test.chunk->get_group_wall_count(StringName()) == 3);
+	CHECK(test.chunk->get_group_wall_count("wood") == 3);
+	CHECK(test.chunk->get_group_shape_count("wood") == 1);
+	CHECK(test.chunk->get_group_wall_count("nobody") == 0);
+	CHECK(test.chunk->get_group_shape_count("nobody") == 0);
+
+	test.walls[0][0]->set_collision_layer(2);
+	_flush();
+	CHECK(test.chunk->get_single_shape_count() == 8);
+	CHECK(test.chunk->get_group_wall_count("wood") == 2);
+
+	test.chunk->set_enabled(false);
+	_flush();
+	CHECK(test.chunk->get_single_shape_count() == 0);
+	CHECK(test.chunk->get_group_wall_count("stone") == 0);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] The chunk warns when no wall is merged") {
+	Node2D *level = _add_level();
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(100, 100));
+	CHECK_MESSAGE(chunk->get_configuration_warnings().is_empty(), "Nothing is known before the first build.");
+	_flush();
+	REQUIRE(chunk->get_configuration_warnings().size() == 1);
+	CHECK(chunk->get_configuration_warnings()[0].begins_with("No wall is merged."));
+
+	chunk->set_enabled(false);
+	_flush();
+	CHECK_MESSAGE(chunk->get_configuration_warnings().is_empty(), "Switched off, that is no surprise.");
+	chunk->set_enabled(true);
+
+	_add_wall(level, Vector2(0, 0));
+	_add_wall(level, Vector2(20, 0));
+	chunk->bake();
+	_flush();
+	CHECK(chunk->get_configuration_warnings().is_empty());
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] The chunk warns about a name in the list that it ignores") {
+	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
+	chunk->set_collider_groups(_make_groups({ "wood", "stone" }));
+	CHECK(chunk->get_configuration_warnings().is_empty());
+
+	for (const String name : { "", "wood", "_reserved" }) {
+		chunk->set_collider_groups(_make_groups({ "wood", name }));
+		REQUIRE(chunk->get_configuration_warnings().size() == 1);
+		CHECK(chunk->get_configuration_warnings()[0].begins_with("Collider Groups has an empty, double or reserved name."));
+		chunk->set_enabled(false);
+		CHECK_MESSAGE(chunk->get_configuration_warnings().size() == 1, "Also while it is switched off.");
+		chunk->set_enabled(true);
+	}
+	memdelete(chunk);
+}
+
 } // namespace TestCollisionChunk2D
 
 #endif // PHYSICS_2D_DISABLED

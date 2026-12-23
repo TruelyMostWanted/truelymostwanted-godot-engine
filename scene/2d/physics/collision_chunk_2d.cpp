@@ -31,6 +31,7 @@
 #include "collision_chunk_2d.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -408,6 +409,16 @@ Vector2 CollisionChunk2D::_get_body_center(StaticBody2D *p_body, bool p_with_pai
 
 bool CollisionChunk2D::_is_area_empty() const {
 	return size.x <= 0 || size.y <= 0 || Math::is_zero_approx(get_global_transform().determinant());
+}
+
+bool CollisionChunk2D::_has_ignored_group() const {
+	for (int i = 0; i < collider_groups.size(); i++) {
+		const StringName group = collider_groups[i];
+		if (group.is_empty() || String(group).begins_with("_") || collider_groups.find(group) != i) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // `p_centers`: the center without and with painted polygons.
@@ -825,6 +836,7 @@ void CollisionChunk2D::_add_merged(const Wall &p_wall, const ChunkBodyKey &p_key
 	wall.key = p_key;
 	wall.place = parent_transform.affine_inverse() * p_wall.body->get_global_transform();
 	wall.painted_hash = painted_baked ? _hash_painted(p_wall.body) : 0;
+	wall.shape_count = p_wall.shape_count;
 	merged.insert(p_wall.body->get_instance_id(), wall);
 }
 
@@ -1119,6 +1131,10 @@ void CollisionChunk2D::_release_all() {
 	changed_kinds.clear();
 	dirty = false;
 	is_build_queued = false;
+	is_built = false;
+#ifdef TOOLS_ENABLED
+	shown_warnings.clear();
+#endif // TOOLS_ENABLED
 }
 
 // A level that moves as a whole does not move its walls against the parent of the chunk.
@@ -1194,7 +1210,17 @@ void CollisionChunk2D::_deferred_build() {
 	} else {
 		_build_changed_kinds();
 	}
+	is_built = true;
 	queue_redraw();
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_editor_hint()) {
+		const PackedStringArray warnings = get_configuration_warnings();
+		if (warnings != shown_warnings) {
+			shown_warnings = warnings;
+			update_configuration_warnings();
+		}
+	}
+#endif // TOOLS_ENABLED
 
 	emit_signal(SNAME("baked"));
 }
@@ -1480,6 +1506,30 @@ int CollisionChunk2D::get_shape_count() const {
 	return count;
 }
 
+int CollisionChunk2D::get_single_shape_count() const {
+	int count = 0;
+	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
+		count += E.value.shape_count;
+	}
+	return count;
+}
+
+int CollisionChunk2D::get_group_wall_count(const StringName &p_group) const {
+	int count = 0;
+	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
+		count += E.value.key.group == p_group ? 1 : 0;
+	}
+	return count;
+}
+
+int CollisionChunk2D::get_group_shape_count(const StringName &p_group) const {
+	int count = 0;
+	for (const ChunkBody &E : bodies) {
+		count += E.key.group == p_group ? E.shapes.size() : 0;
+	}
+	return count;
+}
+
 CollisionChunk2D::SkipReason CollisionChunk2D::get_skip_reason(const StaticBody2D *p_body) const {
 	ERR_FAIL_NULL_V(p_body, SKIP_REASON_OUTSIDE);
 	if (merged.has(p_body->get_instance_id())) {
@@ -1506,6 +1556,35 @@ TypedArray<StaticBody2D> CollisionChunk2D::get_skipped_bodies() const {
 	return bodies;
 }
 
+PackedStringArray CollisionChunk2D::get_configuration_warnings() const {
+	PackedStringArray warnings = Node2D::get_configuration_warnings();
+	if (enabled && is_built && merged.is_empty()) {
+		warnings.push_back(RTR("No wall is merged. Move the area over static bodies that are below the parent of this node."));
+	}
+	if (_has_ignored_group()) {
+		warnings.push_back(RTR("Collider Groups has an empty, double or reserved name. It is ignored."));
+	}
+	return warnings;
+}
+
+void CollisionChunk2D::_validate_property(PropertyInfo &p_property) const {
+	if (!Engine::get_singleton()->is_editor_hint() || p_property.name != "collider_groups") {
+		return;
+	}
+	// The inspector suggests the global groups of the project.
+	Vector<String> names;
+	for (const KeyValue<StringName, String> &E : ProjectSettings::get_singleton()->get_global_groups_list()) {
+		const String name = E.key;
+		if (!name.is_empty() && !name.begins_with("_") && !name.contains_char(',')) {
+			names.push_back(name);
+		}
+	}
+	if (!names.is_empty()) {
+		names.sort();
+		p_property.hint_string = vformat("%d/%d:%s", Variant::STRING_NAME, PROPERTY_HINT_ENUM_SUGGESTION, String(",").join(names));
+	}
+}
+
 void CollisionChunk2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &CollisionChunk2D::set_enabled);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &CollisionChunk2D::is_enabled);
@@ -1522,11 +1601,11 @@ void CollisionChunk2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_skip_reason", "body"), &CollisionChunk2D::get_skip_reason);
 	ClassDB::bind_method(D_METHOD("get_skipped_bodies"), &CollisionChunk2D::get_skipped_bodies);
 
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "size", PROPERTY_HINT_NONE, "suffix:px"), "set_size", "get_size");
-
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "bake_polygons"), "set_bake_polygons", "is_baking_polygons");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "collider_groups", PROPERTY_HINT_ARRAY_TYPE, "StringName"), "set_collider_groups", "get_collider_groups");
+	// The editor adds the numbers below the last property.
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "bake_polygons"), "set_bake_polygons", "is_baking_polygons");
 
 	ADD_SIGNAL(MethodInfo("baked"));
 
