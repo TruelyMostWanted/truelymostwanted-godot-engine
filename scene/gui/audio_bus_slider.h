@@ -56,7 +56,6 @@ private:
 	bool connected = false;
 
 	static bool _use_store(const StringName &p_bus_name, bool p_store, bool p_mute);
-	static bool _is_mute_waiting(const StringName &p_bus_name, int p_bus);
 
 public:
 	void setup(Slider *p_slider, const Callable &p_refresh);

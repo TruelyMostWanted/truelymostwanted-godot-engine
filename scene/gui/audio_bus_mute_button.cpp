@@ -153,9 +153,9 @@ void AudioBusMuteButton::set_store(bool p_store) {
 }
 
 void AudioBusMuteButton::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_bus_name", "bus_name"), &AudioBusMuteButton::set_bus_name);
+	ClassDB::bind_method(D_METHOD("set_bus_name", "value"), &AudioBusMuteButton::set_bus_name);
 	ClassDB::bind_method(D_METHOD("get_bus_name"), &AudioBusMuteButton::get_bus_name);
-	ClassDB::bind_method(D_METHOD("set_store", "store"), &AudioBusMuteButton::set_store);
+	ClassDB::bind_method(D_METHOD("set_store", "value"), &AudioBusMuteButton::set_store);
 	ClassDB::bind_method(D_METHOD("is_store"), &AudioBusMuteButton::is_store);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus_name", PROPERTY_HINT_AUDIO_BUS), "set_bus_name", "get_bus_name");
