@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpriteSetEntry" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One thing that a [code]SpriteLayer[/code] can draw, for example a tree.
+	</brief_description>
+	<description>
+		Give it an image in [member texture], or animations in [member sprite_frames]. An image can be a whole file or an [AtlasTexture] that shows a part of a sheet.
+		Its name in the dock and for [method SpriteSet.find_entry] is [member Resource.resource_name].
+		By default the figure stands in the middle of its lower edge. So a large and a small figure stand on the same ground, and the one further down the screen is in front.
+		[codeblocks]
+		[gdscript]
+		var soldier := SpriteSetEntry.new()
+		soldier.resource_name = "soldier"
+		soldier.sprite_frames = preload("res://soldier_frames.tres")
+		soldier.animation = &amp;"idle"
+		soldier.origin_ratio = Vector2(0.5, 0.9) # 10 % shadow below the feet.
+		[/gdscript]
+		[csharp]
+		var soldier = new SpriteSetEntry();
+		soldier.ResourceName = "soldier";
+		soldier.SpriteFrames = GD.Load&lt;SpriteFrames&gt;("res://soldier_frames.tres");
+		soldier.Animation = "idle";
+		soldier.OriginRatio = new Vector2(0.5f, 0.9f); // 10 % shadow below the feet.
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] [signal Resource.changed] is emitted when a value changes, also inside the image or the frames of the animations.
+	</description>
+	<tutorials>
+		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
+	</tutorials>
+	<members>
+		<member name="animation" type="StringName" setter="set_animation" getter="get_animation" default="&amp;&quot;default&quot;">
+			The animation of sprites that name none of their own. If [member sprite_frames] does not have it, its first animation is taken.
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			The material of all sprites of this entry. [code]null[/code] uses the one of the layer. Sprites with different materials cost extra draw calls.
+		</member>
+		<member name="origin_ratio" type="Vector2" setter="set_origin_ratio" getter="get_origin_ratio" default="Vector2(0.5, 1)">
+			The point where the figure stands, as a part of its size. [code](0, 0)[/code] is the upper left corner, [code](0.5, 1)[/code] the middle of the lower edge. The result is rounded to whole pixels. Values outside 0 to 1 are allowed. [constant @GDScript.NAN] or infinity changes nothing, with an error.
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(0, 0)">
+			The size in pixels. Where [code]x[/code] or [code]y[/code] is [code]0[/code], the size of the image is used. A negative number, [constant @GDScript.NAN] or infinity changes nothing, with an error.
+		</member>
+		<member name="sprite_frames" type="SpriteFrames" setter="set_sprite_frames" getter="get_sprite_frames">
+			The animations. If it is set, [member texture] is not drawn. The speed of each animation, the duration of each frame and the loop mode come from here, so it looks the same as an [AnimatedSprite2D] with a [member AnimatedSprite2D.speed_scale] of [code]1.0[/code].
+		</member>
+		<member name="texture" type="Texture2D" setter="set_texture" getter="get_texture">
+			The image. Without an image and without animations, the sprites of this entry are not drawn.
+		</member>
+		<member name="y_sort_origin" type="int" setter="set_y_sort_origin" getter="get_y_sort_origin" default="0">
+			Moves the line that decides what is in front, in pixels down from the feet. The same as [member TileData.y_sort_origin] of a tile.
+		</member>
+	</members>
+</class>
