@@ -296,6 +296,11 @@ Ref<ColorTokens> ColorTokens::create_default() {
 	return tokens;
 }
 
+StringName ColorTokens::get_scheme_role(const StringName &p_token) {
+	const CommonToken *common = find_common_token(p_token);
+	return common && common->scheme_role ? StringName(common->scheme_role) : StringName();
+}
+
 void ColorTokens::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_light", "value"), &ColorTokens::set_light);
 	ClassDB::bind_method(D_METHOD("get_light"), &ColorTokens::get_light);

@@ -37,10 +37,21 @@
 #include "core/object/class_db.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/settings/accessibility_settings_server.h"
 
 ColorTokenServer *ColorTokenServer::singleton = nullptr;
 
 ColorTokens::Appearance ColorTokenServer::_find_appearance() const {
+	const AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
+	const Ref<AccessibilityColorScheme> scheme = accessibility ? accessibility->get_active_color_scheme() : Ref<AccessibilityColorScheme>();
+	if (scheme.is_valid()) {
+		bool is_scheme_dark = accessibility->get_applied_color_scheme() == AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK;
+		if (accessibility->get_applied_color_scheme() == AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM) {
+			is_scheme_dark = scheme->get_surface_color().get_luminance() < scheme->get_text_color().get_luminance();
+		}
+		return is_scheme_dark ? ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK : ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT;
+	}
+
 	Mode wanted = mode;
 	if (wanted == MODE_SYSTEM) {
 		const DisplayServer *display_server = DisplayServer::get_singleton();
@@ -66,7 +77,7 @@ bool ColorTokenServer::_has_same_colors(const HashMap<StringName, Color> &p_a, c
 	return true;
 }
 
-void ColorTokenServer::_update_colors() {
+void ColorTokenServer::update_colors() {
 	appearance = _find_appearance();
 
 	const Ref<ColorTokens> common = ColorTokens::create_default();
@@ -86,12 +97,27 @@ void ColorTokenServer::_update_colors() {
 		}
 	}
 
+	AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
+	if (accessibility && accessibility->get_applied_color_scheme() == AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM && accessibility->get_active_color_scheme().is_valid()) {
+		// The scheme of the player wins over the project, for all names that have a color in it.
+		const Ref<AccessibilityColorScheme> scheme = accessibility->get_active_color_scheme();
+		for (KeyValue<StringName, Color> &kv : colors) {
+			const StringName role = ColorTokens::get_scheme_role(kv.key);
+			if (!role.is_empty()) {
+				kv.value = scheme->get_role_color(role);
+			}
+		}
+	}
+
 	if (!change_queued && !_has_same_colors(colors, current_colors)) {
 		previous_colors = current_colors;
 		change_queued = true;
 	}
 	current_colors = colors;
 	shader_parameters_queued = true; // Also without a new color: `tokens` can come or go.
+	if (accessibility && singleton == this) {
+		accessibility->update_project_colors(); // Last: its signal reaches the game, which reads the new colors.
+	}
 }
 
 void ColorTokenServer::_load_project_tokens() {
@@ -157,14 +183,14 @@ void ColorTokenServer::set_mode(Mode p_value) {
 		return;
 	}
 	mode = p_value;
-	_update_colors();
+	update_colors();
 }
 
 void ColorTokenServer::set_tokens(const Ref<ColorTokens> &p_value) {
 	if (tokens == p_value) {
 		return;
 	}
-	const Callable update = callable_mp(this, &ColorTokenServer::_update_colors);
+	const Callable update = callable_mp(this, &ColorTokenServer::update_colors);
 	if (tokens.is_valid()) {
 		tokens->disconnect_changed(update);
 	}
@@ -172,7 +198,7 @@ void ColorTokenServer::set_tokens(const Ref<ColorTokens> &p_value) {
 	if (tokens.is_valid()) {
 		tokens->connect_changed(update);
 	}
-	_update_colors();
+	update_colors();
 }
 
 Color ColorTokenServer::get_color(const StringName &p_token, const Color &p_default) const {
@@ -223,10 +249,10 @@ void ColorTokenServer::start() {
 		// There is only one callback and the editor needs it: there the focus has to do.
 		// Linux without a desktop portal prints an error if it is set without support.
 		if (!Engine::get_singleton()->is_editor_hint() && display_server->is_dark_mode_supported()) {
-			display_server->set_system_theme_change_callback(callable_mp(this, &ColorTokenServer::_update_colors));
+			display_server->set_system_theme_change_callback(callable_mp(this, &ColorTokenServer::update_colors));
 		}
 	}
-	_update_colors();
+	update_colors();
 	_update_shader_parameters(); // The shaders of the first scene compile before the first flush().
 }
 
@@ -235,7 +261,7 @@ bool ColorTokenServer::flush() {
 	if (display_server) {
 		const bool focused = display_server->window_is_focused();
 		if (focused && !window_focused) {
-			_update_colors();
+			update_colors();
 		}
 		window_focused = focused;
 	}
@@ -291,7 +317,7 @@ ColorTokenServer::ColorTokenServer() {
 	// Not PROPERTY_HINT_FILE: that stores a UID, and the error for a missing file could not name the file.
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_TOKENS, PROPERTY_HINT_FILE_PATH, "*.tres,*.res"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_DEFAULT_MODE, PROPERTY_HINT_ENUM, "System,Light,Dark"), MODE_SYSTEM);
-	_update_colors();
+	update_colors();
 	change_queued = false; // Nobody knows older colors.
 	previous_colors.clear();
 }

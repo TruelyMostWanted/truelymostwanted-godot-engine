@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_color_token_server)
 #include "servers/color_tokens/color_token_server.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
+#include "servers/settings/accessibility_settings_server.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -139,12 +140,14 @@ struct SystemScope {
 	}
 };
 
+#ifdef TOOLS_ENABLED
 struct EditorHintScope {
 	bool before = Engine::get_singleton()->is_editor_hint();
 
 	EditorHintScope() { Engine::get_singleton()->set_editor_hint(true); }
 	~EditorHintScope() { Engine::get_singleton()->set_editor_hint(before); }
 };
+#endif // TOOLS_ENABLED
 
 // Writes down in which order the callbacks and the signal arrive, and which color they see.
 struct CallRecorder {
@@ -754,5 +757,136 @@ TEST_CASE("[ColorTokenServer] A headless editor has the shader parameters, for i
 	CHECK(RenderingServer::get_singleton()->global_shader_parameter_get("token_ink") == Variant(ink_dark));
 }
 #endif // TOOLS_ENABLED
+
+// The accessibility server of the engine with a scheme on. Its file and values are as before at the end.
+struct SchemeScope {
+	SettingOverride autosave = SettingOverride("settings/general/autosave", false);
+	AccessibilitySettingsServer *server = AccessibilitySettingsServer::get_singleton();
+	String file_path_before = server->get_file_path();
+
+	AccessibilitySettingsServer *operator->() const { return server; }
+
+	void set_custom(const Ref<AccessibilityColorScheme> &p_scheme, const String &p_file) {
+		const String path = TestUtils::get_temp_path(p_file);
+		REQUIRE(ResourceSaver::save(p_scheme, path) == OK);
+		server->set_custom_color_scheme_path(path);
+		server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM);
+	}
+
+	SchemeScope() { server->set_file_path(TestUtils::get_temp_path("color_token_scheme.ini")); }
+	~SchemeScope() {
+		server->reset_to_defaults();
+		server->apply();
+		server->set_file_path(file_path_before);
+		ColorTokenServer::get_singleton()->flush();
+	}
+};
+
+TEST_CASE("[ColorTokenServer] With a high contrast scheme the mode does not count (REQ-7)") {
+	SchemeScope scheme;
+	ServerScope server;
+	server->set_tokens(create_ink_tokens());
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+
+	// The example of the class page, with a server that is asked after the change.
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_LIGHT);
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT);
+	CHECK(int(server->get_appearance()) == 2);
+	CHECK_FALSE(server->is_dark());
+	CHECK(server->get_mode() == ColorTokenServer::MODE_DARK);
+	CHECK(server->get_color("text") == Color(0, 0, 0));
+	CHECK(server->get_color("ink") == ink_light); // An own name without a color for high contrast.
+
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	server->update_colors();
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK);
+	CHECK(server->is_dark());
+	CHECK(server->get_color("text") == Color(1, 1, 1));
+	CHECK(server->get_color("ink") == ink_dark);
+
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_DEFAULT);
+	server->update_colors();
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_DARK);
+	CHECK(server->get_color("text") == text_dark);
+}
+
+TEST_CASE("[ColorTokenServer] The server of the engine follows the accessibility settings (REQ-7, REQ-8)") {
+	SchemeScope scheme;
+	ColorTokenServer *server = ColorTokenServer::get_singleton();
+	const Ref<ColorTokens> tokens_before = server->get_tokens();
+	const Ref<ColorTokens> tokens = create_ink_tokens();
+	tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.125, 0.125, 0));
+	server->set_tokens(tokens);
+	server->flush();
+	SIGNAL_WATCH(server, "tokens_changed");
+
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	CHECK(server->get_color("surface") == Color(0.125, 0.125, 0)); // At once.
+	SIGNAL_CHECK_FALSE("tokens_changed");
+	CHECK(server->flush());
+	const Array once = { {} };
+	SIGNAL_CHECK("tokens_changed", once);
+
+	// Menus take the scheme, drawings and shaders the names: the same colors.
+	static const char *roles[] = { "text", "field_text", "ok", "problem", "caution", "selection", "focus", "surface", "accent", "border", "accent_border" };
+	for (const char *role : roles) {
+		CHECK(server->get_color(role) == scheme->get_scheme_color(role));
+	}
+
+	tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0, 0.125, 0.125));
+	CHECK(server->get_color("surface") == Color(0, 0.125, 0.125));
+	CHECK(scheme->get_scheme_color("surface") == Color(0, 0.125, 0.125));
+	CHECK(server->flush());
+	SIGNAL_CHECK("tokens_changed", once);
+	CHECK_FALSE(server->flush());
+
+	SIGNAL_UNWATCH(server, "tokens_changed");
+	server->set_tokens(tokens_before);
+}
+
+TEST_CASE("[ColorTokenServer] A custom scheme wins over the colors of the project (REQ-7)") {
+	SchemeScope scheme;
+	ServerScope server;
+	const Ref<ColorTokens> tokens = create_ink_tokens();
+	const Color own_series = Color(0.5, 0.25, 0.125);
+	tokens->set_color("text", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.5, 0.5, 0.5));
+	tokens->set_color("text_muted", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.5, 0.5, 0.5));
+	tokens->set_color("series_1", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, own_series);
+	server->set_tokens(tokens);
+
+	Ref<AccessibilityColorScheme> custom = AccessibilityColorScheme::create_high_contrast_dark();
+	custom->set_text_color(Color(1, 1, 0));
+	custom->set_surface_color(Color(0, 0, 0.25));
+	scheme.set_custom(custom, "color_token_scheme_dark.tres");
+	server->update_colors();
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK);
+	CHECK(server->get_color("text") == Color(1, 1, 0));
+	CHECK(server->get_color("text_muted") == Color(1, 1, 0)); // Its scheme color is the one of the text.
+	CHECK(server->get_color("background") == Color(0, 0, 0.25));
+	// Names without a scheme color take the one of the project.
+	CHECK(server->get_color("series_1") == own_series);
+	CHECK(server->get_color("ink") == ink_dark);
+
+	// Dark or light: the surface against the text.
+	custom = AccessibilityColorScheme::create_high_contrast_dark();
+	custom->set_text_color(Color(0.25, 0, 0));
+	custom->set_surface_color(Color(1, 1, 0.75));
+	scheme.set_custom(custom, "color_token_scheme_light.tres");
+	server->update_colors();
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT);
+	CHECK(server->get_color("surface") == Color(1, 1, 0.75));
+	CHECK(server->get_color("ink") == ink_light);
+}
+
+TEST_CASE("[ColorTokenServer] A custom scheme that cannot be loaded leaves the mode as it is (REQ-7, REQ-17)") {
+	SchemeScope scheme;
+	ServerScope server;
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM);
+	server->update_colors();
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_LIGHT);
+	CHECK(server->get_color("text") == text_light);
+}
 
 } // namespace TestColorTokenServer

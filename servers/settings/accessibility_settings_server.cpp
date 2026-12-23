@@ -38,11 +38,17 @@
 #include "scene/main/window.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/display/display_server.h"
 #include "servers/settings/accessibility_settings.h"
 #include "servers/tts/tts_server.h"
 
 AccessibilitySettingsServer *AccessibilitySettingsServer::singleton = nullptr;
+
+// The roles of AccessibilityColorScheme. ColorTokens has a common name for each.
+static const char *const SCHEME_ROLES[] = {
+	"text", "field_text", "ok", "problem", "caution", "selection", "focus", "surface", "accent", "border", "accent_border"
+};
 
 AccessibilitySettingsServer *AccessibilitySettingsServer::get_singleton() {
 	return singleton;
@@ -181,30 +187,112 @@ String AccessibilitySettingsServer::_pull_speech_persona() {
 // Overlay theme.
 
 Ref<AccessibilityColorScheme> AccessibilitySettingsServer::_resolve_color_scheme() const {
+	Ref<AccessibilityColorScheme> scheme;
+	ColorTokens::Appearance appearance = ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK;
 	switch (pushed_color_scheme) {
 		case COLOR_SCHEME_HIGH_CONTRAST_DARK: {
-			return AccessibilityColorScheme::create_high_contrast_dark();
-		}
+			scheme = AccessibilityColorScheme::create_high_contrast_dark();
+		} break;
 		case COLOR_SCHEME_HIGH_CONTRAST_LIGHT: {
-			return AccessibilityColorScheme::create_high_contrast_light();
-		}
+			scheme = AccessibilityColorScheme::create_high_contrast_light();
+			appearance = ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT;
+		} break;
 		case COLOR_SCHEME_CUSTOM: {
-			return custom_color_scheme;
+			return custom_color_scheme; // The choice of the player wins over the project.
 		}
 		default: {
 			return Ref<AccessibilityColorScheme>();
 		}
 	}
+
+	const ColorTokenServer *token_server = ColorTokenServer::get_singleton();
+	const Ref<ColorTokens> tokens = token_server != nullptr ? token_server->get_tokens() : Ref<ColorTokens>();
+	if (tokens.is_valid()) {
+		for (const char *role : SCHEME_ROLES) {
+			if (tokens->has_color(role, appearance)) {
+				scheme->set(String(role) + "_color", tokens->get_color(role, appearance));
+			}
+		}
+	}
+	return scheme;
+}
+
+bool AccessibilitySettingsServer::_has_same_colors(const Ref<AccessibilityColorScheme> &p_a, const Ref<AccessibilityColorScheme> &p_b) {
+	if (p_a == p_b) {
+		return true;
+	}
+	if (p_a.is_null() || p_b.is_null() || p_a->get_border_width() != p_b->get_border_width()) {
+		return false;
+	}
+	for (const char *role : SCHEME_ROLES) {
+		if (p_a->get_role_color(role) != p_b->get_role_color(role)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void AccessibilitySettingsServer::_update_color_scheme() {
 	const Ref<AccessibilityColorScheme> scheme = _resolve_color_scheme();
-	const bool changed = scheme != active_color_scheme;
+	const bool changed = !_has_same_colors(scheme, active_color_scheme);
 	active_color_scheme = scheme;
 	_update_theme();
+	if (ColorTokenServer::get_singleton() != nullptr) {
+		ColorTokenServer::get_singleton()->update_colors(); // Before the signal, so the game reads the new colors in it.
+	}
 	if (changed) {
 		emit_signal(SNAME("color_scheme_changed"), active_color_scheme);
 	}
+}
+
+void AccessibilitySettingsServer::update_project_colors() {
+	if (pushed_color_scheme != COLOR_SCHEME_HIGH_CONTRAST_DARK && pushed_color_scheme != COLOR_SCHEME_HIGH_CONTRAST_LIGHT) {
+		return;
+	}
+	const Ref<AccessibilityColorScheme> scheme = _resolve_color_scheme();
+	// Compared by the colors: this server and ColorTokenServer tell each other about changes, and never in a circle.
+	if (_has_same_colors(scheme, active_color_scheme)) {
+		return;
+	}
+	active_color_scheme = scheme;
+	overlay_outdated = true;
+	emit_signal(SNAME("color_scheme_changed"), active_color_scheme);
+}
+
+void AccessibilitySettingsServer::_on_tokens_changed() {
+	if (overlay_outdated) {
+		_update_theme();
+	}
+}
+
+void AccessibilitySettingsServer::_watch_theme(ObjectID &r_watched, const Ref<Theme> &p_theme) {
+	const ObjectID theme_id = p_theme.is_valid() ? p_theme->get_instance_id() : ObjectID();
+	if (r_watched == theme_id) {
+		return;
+	}
+	// Counted, because the root window can use the project theme too.
+	const Callable callback = callable_mp(this, &AccessibilitySettingsServer::_update_theme);
+	Theme *watched = ObjectDB::get_instance<Theme>(r_watched);
+	if (watched != nullptr) {
+		watched->disconnect_changed(callback);
+	}
+	r_watched = theme_id;
+	if (p_theme.is_valid()) {
+		p_theme->connect_changed(callback, CONNECT_REFERENCE_COUNTED);
+	}
+}
+
+Ref<StyleBoxFlat> AccessibilitySettingsServer::_get_base_focus(const StringName &p_type) const {
+	const Ref<Theme> themes[] = { previous_root_theme, ThemeDB::get_singleton()->get_project_theme(), ThemeDB::get_singleton()->get_default_theme() };
+	for (const Ref<Theme> &theme : themes) {
+		if (theme.is_valid() && theme->has_stylebox(SNAME("focus"), p_type)) {
+			const Ref<StyleBoxFlat> flat = theme->get_stylebox(SNAME("focus"), p_type);
+			if (flat.is_valid()) {
+				return flat;
+			}
+		}
+	}
+	return Ref<StyleBoxFlat>();
 }
 
 void AccessibilitySettingsServer::_fill_overlay_theme(const Ref<Theme> &p_theme) const {
@@ -290,11 +378,34 @@ void AccessibilitySettingsServer::_fill_overlay_theme(const Ref<Theme> &p_theme)
 
 	// Focus outline: the scheme's focus color and/or the player's width.
 	if (scheme.is_valid() || pushed_focus_outline_width > 0) {
+		HashSet<StringName> focus_types;
 		for (const StringName &type : types) {
-			if (!default_theme->has_stylebox(SNAME("focus"), type)) {
-				continue;
+			if (default_theme->has_stylebox(SNAME("focus"), type)) {
+				focus_types.insert(type);
 			}
-			const Ref<StyleBoxFlat> flat = default_theme->get_stylebox(SNAME("focus"), type);
+		}
+		if (scheme.is_null()) {
+			// Without a scheme each type keeps the color of the game, also a type variation with a color of its own.
+			for (const Ref<Theme> &theme : { previous_root_theme, theme_db->get_project_theme() }) {
+				List<StringName> own_types;
+				if (theme.is_valid()) {
+					theme->get_type_list(&own_types);
+				}
+				for (const StringName &type : own_types) {
+					if (theme->has_stylebox(SNAME("focus"), type)) {
+						focus_types.insert(type);
+					}
+				}
+			}
+		}
+		for (const StringName &type : focus_types) {
+			// A scheme has its own color, there the shape of the default theme is enough.
+			Ref<StyleBoxFlat> flat;
+			if (scheme.is_valid()) {
+				flat = default_theme->get_stylebox(SNAME("focus"), type);
+			} else {
+				flat = _get_base_focus(type);
+			}
 			Ref<StyleBoxFlat> box;
 			if (flat.is_valid()) {
 				box = flat->duplicate();
@@ -334,6 +445,7 @@ void AccessibilitySettingsServer::_set_context_overlay(const Ref<Theme> &p_theme
 }
 
 void AccessibilitySettingsServer::_update_theme() {
+	overlay_outdated = false;
 	Window *root = _get_root();
 	if (root == nullptr) {
 		return;
@@ -348,6 +460,8 @@ void AccessibilitySettingsServer::_update_theme() {
 			overlay_theme.unref();
 			previous_root_theme.unref();
 		}
+		_watch_theme(watched_root_theme, Ref<Theme>());
+		_watch_theme(watched_project_theme, Ref<Theme>());
 		_set_context_overlay(Ref<Theme>());
 		return;
 	}
@@ -356,6 +470,8 @@ void AccessibilitySettingsServer::_update_theme() {
 		previous_root_theme = root->get_theme();
 		overlay_active = true;
 	}
+	_watch_theme(watched_root_theme, previous_root_theme);
+	_watch_theme(watched_project_theme, ThemeDB::get_singleton() != nullptr ? ThemeDB::get_singleton()->get_project_theme() : Ref<Theme>());
 	Ref<Theme> theme;
 	theme.instantiate();
 	if (previous_root_theme.is_valid()) {
@@ -686,9 +802,15 @@ AccessibilitySettingsServer::AccessibilitySettingsServer() {
 	for (int i = 0; game_values[i] != nullptr; i++) {
 		set_setting_flags(StringName(game_values[i]), SETTING_FLAG_NO_ENGINE_TARGET);
 	}
+	if (ColorTokenServer::get_singleton() != nullptr) {
+		ColorTokenServer::get_singleton()->add_listener(callable_mp(this, &AccessibilitySettingsServer::_on_tokens_changed));
+	}
 }
 
 AccessibilitySettingsServer::~AccessibilitySettingsServer() {
+	if (ColorTokenServer::get_singleton() != nullptr) {
+		ColorTokenServer::get_singleton()->remove_listener(callable_mp(this, &AccessibilitySettingsServer::_on_tokens_changed));
+	}
 	Object *connected = ObjectDB::get_instance(focus_root);
 	const Callable callback = callable_mp(this, &AccessibilitySettingsServer::_on_gui_focus_changed);
 	if (connected != nullptr && connected->is_connected(SNAME("gui_focus_changed"), callback)) {
