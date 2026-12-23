@@ -9,13 +9,13 @@
 		[gdscript]
 		var undo_redo := UndoRedo.new()
 
-		func _on_step_finished(step: PaintStep) -> void:
+		func _on_step_finished(step: PaintStep) -&gt; void:
 			undo_redo.create_action(step.get_action_name())
 			undo_redo.add_do_method(step.apply)
 			undo_redo.add_undo_method(step.revert)
 			undo_redo.commit_action(false)
 
-		func _exit_tree() -> void:
+		func _exit_tree() -&gt; void:
 			undo_redo.free()
 		[/gdscript]
 		[csharp]
