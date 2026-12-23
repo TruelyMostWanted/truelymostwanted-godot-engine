@@ -357,6 +357,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Mono build**: engine build with `module_mono_enabled=yes` (`./truely/build.ps1 module_mono_enabled=yes`), followed by glue generation and `build_assemblies.py`, so C# checks can run. Files: `truely/build.ps1`.
   Details: Required for every feature check.
 
+**Movie Maker formats** (`MovieWriterGIF`, `MovieWriterWebM`, #958): `.gif` and `.webm` for Movie Maker, thin around the clip writers. C++ only, also in exported games. Settings `editor/movie_writer/gif/*`. Files: `servers/movie_writer/movie_writer_gif.*`, `modules/webm/movie_writer_webm.*`. Test: `tests/servers/test_movie_writer_gif.cpp`.
+
 ### N
 
   Details: The default is an object for JSON, YAML, TOML and XML and one column per field for CSV and INI; `NESTED_FLATTEN` writes columns such as `data.price`; `NESTED_PATH` writes the resource path.
