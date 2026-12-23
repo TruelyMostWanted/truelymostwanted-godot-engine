@@ -32,23 +32,74 @@
 
 #include "editor/inspector/editor_inspector.h"
 #include "editor/plugins/editor_plugin.h"
+#include "scene/gui/dialogs.h"
 #include "scene/main/window.h"
 #include "scene/resources/drawable_texture_2d.h"
 
 class Button;
+class ColorPickerButton;
+class Label;
+class OptionButton;
 class PaintEditor;
 class PaintStep;
+class SpinBox;
+
+// Gives a texture its picture together with the first step, so one undo takes back both.
+class FirstPaintStep : public RefCounted {
+	GDCLASS(FirstPaintStep, RefCounted);
+
+	Ref<DrawableTexture2D> texture;
+	Ref<PaintPicture> picture;
+	DrawableTexture2D::StateBeforePicture state_before;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void setup(const Ref<DrawableTexture2D> &p_texture, const Ref<PaintPicture> &p_picture);
+	void apply();
+	void revert();
+};
+
+// Asks for the size and the background of a texture that has no pixels yet.
+class NewPictureDialog : public ConfirmationDialog {
+	GDCLASS(NewPictureDialog, ConfirmationDialog);
+
+	enum Background {
+		BACKGROUND_TRANSPARENT,
+		BACKGROUND_WHITE,
+		BACKGROUND_COLOR,
+	};
+
+	SpinBox *width_spin_box = nullptr;
+	SpinBox *height_spin_box = nullptr;
+	OptionButton *background_button = nullptr;
+	Label *color_label = nullptr;
+	ColorPickerButton *color_button = nullptr;
+	Label *memory_label = nullptr;
+
+	void _update_state();
+
+public:
+	void ask();
+	Ref<PaintPicture> create_picture() const;
+
+	NewPictureDialog();
+};
 
 // The paint tool of a game in a window of the editor, with the undo of the editor. It does not block the editor.
 class PaintWindow : public Window {
 	GDCLASS(PaintWindow, Window);
 
 	ObjectID texture_id; // Not a reference, so the window does not keep a deleted texture alive.
+	ObjectID new_texture_id; // The one that the dialog asks for.
+	NewPictureDialog *new_picture_dialog = nullptr;
 	PaintEditor *paint_editor = nullptr;
 	Button *undo_button = nullptr;
 	Button *redo_button = nullptr;
 
 	Ref<DrawableTexture2D> _get_texture() const;
+	void _new_picture_confirmed();
 	void _open(const Ref<DrawableTexture2D> &p_texture, const Ref<PaintPicture> &p_picture);
 	void _update_theme();
 	void _update_undo_buttons();
@@ -64,6 +115,7 @@ protected:
 
 public:
 	void edit(const Ref<DrawableTexture2D> &p_texture);
+	NewPictureDialog *get_new_picture_dialog() const { return new_picture_dialog; }
 
 	PaintWindow();
 };

@@ -95,17 +95,20 @@ void PaintLayerPanel::_update_state() {
 	size_label->set_visible(!layers.is_empty());
 	if (!layers.is_empty()) {
 		const Vector2i size = picture->get_size();
-		const double kibibytes = double(size.x) * size.y * 4 * layers.size() / 1024;
-		String memory;
-		if (kibibytes < 1024) {
-			memory = vformat("%.1f KiB", kibibytes);
-		} else if (kibibytes < 1024 * 1024) {
-			memory = vformat("%.1f MiB", kibibytes / 1024);
-		} else {
-			memory = vformat("%.1f GiB", kibibytes / (1024 * 1024));
-		}
-		size_label->set_text(vformat("%d x %d px, %s", size.x, size.y, memory));
+		size_label->set_text(vformat("%d x %d px, %s", size.x, size.y, get_memory_text(size, layers.size())));
 	}
+}
+
+// Every pixel of a layer has 4 bytes.
+String PaintLayerPanel::get_memory_text(const Vector2i &p_size, int p_layer_count) {
+	const double kibibytes = double(p_size.x) * p_size.y * 4 * p_layer_count / 1024;
+	if (kibibytes < 1024) {
+		return vformat("%.1f KiB", kibibytes);
+	}
+	if (kibibytes < 1024 * 1024) {
+		return vformat("%.1f MiB", kibibytes / 1024);
+	}
+	return vformat("%.1f GiB", kibibytes / (1024 * 1024));
 }
 
 // One row for each layer.

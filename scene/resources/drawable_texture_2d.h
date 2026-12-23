@@ -104,6 +104,19 @@ public:
 	bool is_own_size() const { return has_own_size; }
 	bool is_set_up_for_video() const { return set_up_for_video; }
 
+	// Internal, for the undo of the editor: how the texture was before it got its first picture.
+	struct StateBeforePicture {
+		int width = 0;
+		int height = 0;
+		DrawableFormat format = DRAWABLE_FORMAT_RGBA8;
+		bool has_own_size = false;
+		bool set_up_for_video = false;
+		bool has_pixels = false;
+	};
+	StateBeforePicture get_state_before_picture() const;
+	void take_back_picture(const StateBeforePicture &p_state); // The picture must have the same pixels as the texture had before.
+	bool is_drawn_on() const { return has_pixels; }
+
 	void blit_rect(const Rect2i p_rect, const Ref<Texture2D> &p_source, const Color &p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0, const Ref<Material> &p_material = Ref<Material>());
 	void blit_rect_multi(const Rect2i p_rect, const TypedArray<Texture2D> &p_sources, const TypedArray<DrawableTexture2D> &p_extra_targets, const Color &p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0, const Ref<Material> &p_material = Ref<Material>());
 
