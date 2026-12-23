@@ -41,6 +41,7 @@
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
+#include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
@@ -102,6 +103,11 @@ static Size2i get_clip_size(const Size2i &p_source, ClipRecordingOptions::Format
 
 ClipRecorderServer *ClipRecorderServer::get_singleton() {
 	return singleton;
+}
+
+int ClipRecorderServer::get_sound_mix_rate(ClipRecordingOptions::Format p_format, bool p_record_audio) {
+	const bool has_sound = p_format == ClipRecordingOptions::FORMAT_WEBM && p_record_audio && AudioServer::get_singleton();
+	return has_sound ? int(AudioServer::get_singleton()->get_mix_rate()) : 0;
 }
 
 uint64_t ClipRecorderServer::_get_running_usec() const {
@@ -261,26 +267,130 @@ void ClipRecorderServer::add_picture(const ClipPicture &p_picture) {
 	_add_picture(clip_id, p_picture);
 }
 
+// With 0 the clip has no sound, and the audio thread is left alone.
+void ClipRecorderServer::_start_sound(int p_mix_rate) {
+	sound.written_count.set(0);
+	sound.read_count.set(0);
+	sound.start_usec = clip.start_usec;
+	sound.next_frame = 0;
+	sound.has_started = false;
+	sound.mix_rate = p_mix_rate;
+	if (p_mix_rate == 0) {
+		return;
+	}
+	sound.blocks.resize(MAX_WAITING_SOUND_BLOCKS);
+	if (AudioServer::get_singleton()) {
+		AudioServer::get_singleton()->set_mixed_callback(_sound_mixed, this);
+	}
+}
+
+// The writer thread may still read what has arrived.
+void ClipRecorderServer::_stop_sound() {
+	if (!sound.blocks.is_empty() && AudioServer::get_singleton()) {
+		AudioServer::get_singleton()->set_mixed_callback(nullptr, nullptr);
+	}
+}
+
+// On the audio thread: no lock, no memory, no output.
+void ClipRecorderServer::_sound_mixed(void *p_server, const AudioFrame *p_frames, int p_frame_count) {
+	ClipRecorderServer *server = static_cast<ClipRecorderServer *>(p_server);
+	ClipSound &ring = server->sound;
+
+	// A driver mixes several blocks at once and then waits, so they follow each other. Only if they leave the clock behind
+	// (a driver that slept) or run ahead of it, the clock decides.
+	const uint64_t now_frame = ring.usec_to_frames(Time::get_singleton()->get_ticks_usec() - ring.start_usec);
+	const uint64_t max_shift = ring.usec_to_frames(MAX_SOUND_SHIFT_USEC);
+	if (!ring.has_started || now_frame > ring.next_frame + max_shift) {
+		ring.next_frame = now_frame;
+		ring.has_started = true;
+	} else if (ring.next_frame > now_frame + max_shift) {
+		return;
+	}
+
+	for (int from = 0; from < p_frame_count; from += SOUND_BLOCK_FRAMES) {
+		const int frame_count = MIN(p_frame_count - from, SOUND_BLOCK_FRAMES);
+		if (ring.get_waiting_count() < MAX_WAITING_SOUND_BLOCKS) {
+			const uint32_t written_count = ring.written_count.get();
+			SoundBlock &block = ring.blocks[written_count % MAX_WAITING_SOUND_BLOCKS];
+			block.first_frame = ring.next_frame;
+			block.frame_count = frame_count;
+			memcpy(block.frames, p_frames + from, frame_count * sizeof(AudioFrame));
+			ring.written_count.set(written_count + 1);
+		} // Else the writer is too slow, and this part stays silent.
+		ring.next_frame += frame_count;
+	}
+
+	// Usually a picture takes the sound along. Without the lock the writer may miss this, then the next block wakes it.
+	if (ring.get_waiting_count() >= MAX_WAITING_SOUND_BLOCKS / 4) {
+		server->writer_wakeup.notify_one();
+	}
+}
+
+Error ClipRecorderServer::_write_silence(uint64_t p_end_frame) {
+	static constexpr AudioFrame silence[SOUND_BLOCK_FRAMES] = {};
+	while (clip.audio_frame_count < p_end_frame) {
+		const int frame_count = int(MIN(p_end_frame - clip.audio_frame_count, uint64_t(SOUND_BLOCK_FRAMES)));
+		const Error error = writer->add_audio(silence, frame_count);
+		if (error != OK) {
+			return error;
+		}
+		clip.audio_frame_count += frame_count;
+	}
+	return OK;
+}
+
+// Writes the sound that has arrived, but nothing from `p_end_frame` on. Then fills up with silence to `p_filled_frame`.
+Error ClipRecorderServer::_write_sound(uint64_t p_filled_frame, uint64_t p_end_frame) {
+	const uint32_t written_count = sound.written_count.get();
+	for (uint32_t i = sound.read_count.get(); i != written_count; i++) {
+		const SoundBlock &block = sound.blocks[i % MAX_WAITING_SOUND_BLOCKS];
+		Error error = _write_silence(MIN(block.first_frame, p_end_frame));
+		const uint64_t end_frame = MIN(block.first_frame + block.frame_count, p_end_frame);
+		if (error == OK && clip.audio_frame_count < end_frame) {
+			error = writer->add_audio(block.frames + (clip.audio_frame_count - block.first_frame), int(end_frame - clip.audio_frame_count));
+			clip.audio_frame_count = end_frame;
+		}
+		if (error != OK) {
+			return error;
+		}
+		sound.read_count.set(i + 1);
+	}
+	return _write_silence(p_filled_frame);
+}
+
 void ClipRecorderServer::_writer_thread_func(void *p_server) {
 	static_cast<ClipRecorderServer *>(p_server)->_write_clip();
 }
 
-// Waits for the next picture and writes it. Returns `false` when nothing more comes.
+// Waits for the next picture and writes it, with the sound up to it. Returns `false` when nothing more comes.
 bool ClipRecorderServer::_write_next(Error &r_error) {
 	ClipPicture picture;
+	uint64_t end_frame = UINT64_MAX;
 	{
 		MutexLock lock(mutex);
-		while (clip.waiting_count == 0 && !clip.ending) {
+		while (clip.waiting_count == 0 && !clip.ending && sound.get_waiting_count() < MAX_WAITING_SOUND_BLOCKS / 4) {
 			writer_wakeup.wait(lock);
 		}
-		if (clip.waiting_count == 0 || clip.canceled) {
+		if (clip.canceled || (clip.waiting_count == 0 && clip.ending)) {
 			return false;
 		}
-		SWAP(picture, clip.waiting_pictures[clip.first_waiting]);
-		clip.first_waiting = (clip.first_waiting + 1) % MAX_WAITING_PICTURES;
-		clip.waiting_count--;
+		if (clip.ending) {
+			end_frame = sound.usec_to_frames(clip.length_usec);
+		}
+		if (clip.waiting_count > 0) {
+			SWAP(picture, clip.waiting_pictures[clip.first_waiting]);
+			clip.first_waiting = (clip.first_waiting + 1) % MAX_WAITING_PICTURES;
+			clip.waiting_count--;
+		}
 	}
-	r_error = writer->add_picture(picture);
+
+	// Sound from before the picture is here by now, or it does not come: a driver may sleep. The writer needs it, because it
+	// stores both in the order of their times.
+	const uint64_t filled_usec = picture.time_usec - MIN(picture.time_usec, MAX_SOUND_SHIFT_USEC);
+	r_error = _write_sound(MIN(sound.usec_to_frames(filled_usec), end_frame), end_frame);
+	if (r_error == OK && picture.image.is_valid()) {
+		r_error = writer->add_picture(picture);
+	}
 	return r_error == OK;
 }
 
@@ -300,7 +410,11 @@ void ClipRecorderServer::_write_clip() {
 		writer->cancel();
 		error = ERR_SKIP;
 	} else if (error == OK) {
-		error = writer->close(length_usec);
+		const uint64_t end_frame = sound.usec_to_frames(length_usec);
+		error = _write_sound(end_frame, end_frame);
+		if (error == OK) {
+			error = writer->close(length_usec);
+		}
 	}
 
 	MutexLock lock(mutex);
@@ -310,9 +424,11 @@ void ClipRecorderServer::_write_clip() {
 
 // Waits for the writer thread, then tells how it went.
 void ClipRecorderServer::_finish_clip() {
+	_stop_sound();
 	writer_thread.wait_to_finish();
 	memdelete(writer);
 	writer = nullptr;
+	sound.blocks.reset();
 	if (clip.state == STATE_RECORDING) {
 		clip.length_usec = _get_running_usec(); // An error ended it.
 	}
@@ -364,6 +480,7 @@ Error ClipRecorderServer::start_clip(ClipWriter *p_writer, const String &p_path,
 		_watch_tree(p_viewport->get_tree());
 	}
 	writer = p_writer;
+	_start_sound(p_settings.mix_rate);
 	writer_thread.start(_writer_thread_func, this);
 	_set_state(STATE_RECORDING);
 	return OK;
@@ -389,6 +506,7 @@ Error ClipRecorderServer::start_recording(Viewport *p_viewport, const Ref<ClipRe
 	ClipWriter::Settings settings;
 	settings.size = get_clip_size(get_clip_source_size(viewport), format, options->get_max_height());
 	settings.quality = options->get_quality();
+	settings.mix_rate = get_sound_mix_rate(format, options->is_record_audio());
 	const String path = p_path.is_empty() ? make_recording_path(format) : p_path;
 	return start_clip(ClipWriter::create(ClipWriter::Format(format)), path, settings, get_clip_frames_per_second(format, options->get_frames_per_second()), options->get_max_length(), viewport);
 }
@@ -398,6 +516,7 @@ void ClipRecorderServer::stop_recording() {
 		return;
 	}
 	_free_view();
+	_stop_sound();
 	{
 		MutexLock lock(mutex);
 		clip.length_usec = _get_running_usec();
@@ -412,6 +531,7 @@ void ClipRecorderServer::cancel_recording() {
 		return;
 	}
 	_free_view();
+	_stop_sound();
 	{
 		MutexLock lock(mutex);
 		if (clip.state == STATE_RECORDING) {
@@ -424,6 +544,7 @@ void ClipRecorderServer::cancel_recording() {
 	writer_thread.wait_to_finish();
 	memdelete(writer);
 	writer = nullptr;
+	sound.blocks.reset();
 	if (clip.error == OK) {
 		DirAccess::remove_absolute(clip.path); // It was saved a moment ago.
 	}

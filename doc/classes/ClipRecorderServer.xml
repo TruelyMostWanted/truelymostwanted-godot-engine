@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		One call starts a clip, one call stops it. The file lands in the folder of the screenshots, [member ProjectSettings.display/screenshots/folder], with the name of [member ProjectSettings.display/clips/file_name]. Saving takes a moment: [signal recording_saved] says when the file is ready.
+		A WebM has the sound that the player hears, in two channels. If the player muted the game, the clip is silent.
 		[codeblocks]
 		[gdscript]
 		func _ready():
