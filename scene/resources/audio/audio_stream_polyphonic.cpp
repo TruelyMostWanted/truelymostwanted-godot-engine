@@ -32,6 +32,7 @@
 #include "audio_stream_polyphonic.compat.inc"
 
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "servers/audio/audio_server.h"
 
 constexpr uint64_t ID_MASK = 0xFFFFFFFF;
@@ -205,14 +206,26 @@ int AudioStreamPlaybackPolyphonic::mix(AudioFrame *p_buffer, float p_rate_scale,
 	return p_frames;
 }
 
+bool AudioStreamPlaybackPolyphonic::_is_streamed(const StringName &p_bus) {
+	return AudioServer::get_singleton()->is_bus_streamed(p_bus) || AudioServer::get_singleton()->is_playback_streamed(Ref<AudioStreamPlayback>(this));
+}
+
 AudioStreamPlaybackPolyphonic::ID AudioStreamPlaybackPolyphonic::play_stream(const Ref<AudioStream> &p_stream, float p_from_offset, float p_volume_db, float p_pitch_scale, AuSE::PlaybackType p_playback_type, const StringName &p_bus) {
 	ERR_FAIL_COND_V(p_stream.is_null(), INVALID_ID);
 
 	AuSE::PlaybackType playback_type = p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT
 			? AudioServer::get_singleton()->get_default_playback_type()
 			: p_playback_type;
-	if (p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT && (AudioServer::get_singleton()->is_bus_streamed(p_bus) || AudioServer::get_singleton()->is_playback_streamed(Ref<AudioStreamPlayback>(this)))) {
-		playback_type = AuSE::PlaybackType::PLAYBACK_TYPE_STREAM; // A sample would not reach the speakers of its bus or of the bus of the player.
+	if (playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && p_stream->can_be_sampled()) {
+		// A sample would not reach the speakers of its bus or of the bus of the player.
+		if (p_playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT) {
+			if (_is_streamed(p_bus)) {
+				playback_type = AuSE::PlaybackType::PLAYBACK_TYPE_STREAM;
+			}
+		} else if (!sample_warned && OS::get_singleton()->has_feature("web") && _is_streamed(p_bus)) {
+			sample_warned = true;
+			WARN_PRINT(R"(Speakers play the bus of a sound of an AudioStreamPolyphonic, but the sound is a sample and is heard directly. Give play_stream the playback type "Default" or "Stream".)");
+		}
 	}
 
 	for (uint32_t i = 0; i < streams.size(); i++) {

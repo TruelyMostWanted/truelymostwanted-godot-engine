@@ -36,6 +36,8 @@ TEST_FORCE_LINK(test_audio_server_speakers)
 #include "core/config/project_settings.h"
 #include "core/io/marshalls.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/scene_tree.h"
@@ -484,12 +486,101 @@ TEST_CASE("[Audio][AudioServer] REQ-27: Without a speaker in range there is no e
 		mixer.mix_block();
 	}
 	CHECK(mixer.is_block_constant(LOUDNESS * 0.5f));
+	CHECK(audio->get_bus_speaker_count() == 1);
 	audio->remove_bus_speaker(speaker);
 	audio->update(); // Not yet: it fades out first.
+	CHECK(audio->get_bus_speaker_count() == 1);
 	CHECK(mixer.is_block_ramp(LOUDNESS * 0.5f, LOUDNESS));
 	audio->update();
+	CHECK(audio->get_bus_speaker_count() == 0);
 	CHECK(mixer.is_block_constant(LOUDNESS));
 }
+
+TEST_CASE("[Audio][AudioServer] REQ-27: Removed speakers are freed while the device sleeps") {
+	SpeakerMixer mixer;
+	AudioServer *audio = AudioServer::get_singleton();
+	for (int i = 0; i < 3; i++) {
+		audio->remove_bus_speaker(audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1)));
+	}
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	CHECK(audio->get_bus_speaker_count() == 4); // The next mix step could still come.
+	OS::get_singleton()->delay_usec(600'000);
+	audio->update();
+	CHECK(audio->get_bus_speaker_count() == 1);
+}
+
+#ifdef THREADS_ENABLED
+// Mixes without a pause on a thread of its own and remembers the quietest and the loudest value.
+struct MixThread {
+	SpeakerMixer &mixer;
+	Thread thread;
+	SafeFlag exit;
+	SafeNumeric<uint32_t> block_count;
+	float lowest = 1;
+	float highest = 0;
+
+	static void _run(void *p_self) {
+		MixThread *self = static_cast<MixThread *>(p_self);
+		while (!self->exit.is_set()) {
+			for (const float value : self->mixer.mix_all_outputs()) {
+				self->lowest = MIN(self->lowest, value);
+				self->highest = MAX(self->highest, value);
+			}
+			self->block_count.increment();
+		}
+	}
+
+	// Until a whole block was mixed after this call.
+	void wait_for_block() {
+		const uint32_t target = block_count.get() + 2;
+		while (block_count.get() < target) {
+			Thread::yield();
+		}
+	}
+
+	void finish() {
+		exit.set();
+		thread.wait_to_finish();
+	}
+
+	MixThread(SpeakerMixer &r_mixer) :
+			mixer(r_mixer) {
+		thread.start(_run, this);
+	}
+};
+
+// Shorter than the system can sleep.
+void wait_usec(uint64_t p_usec) {
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (OS::get_singleton()->get_ticks_usec() - start < p_usec) {
+	}
+}
+
+TEST_CASE("[Audio][AudioServer] REQ-10: Speakers that come and go while another thread mixes are never too loud or silent") {
+	SpeakerMixer mixer;
+	AudioServer *audio = AudioServer::get_singleton();
+	mixer.play("DJ");
+	MixThread mix_thread(mixer);
+
+	// The speaker is as loud as the bus itself, so nobody hears whether it is there.
+	for (int i = 0; i < 500; i++) {
+		wait_usec(i % 20); // Each round at another moment of the mix step.
+		AudioServer::BusSpeaker *speaker = audio->add_bus_speaker("DJ", false, get_speaker_volumes(1, 1));
+		mix_thread.wait_for_block();
+		audio->set_bus_speaker_volumes(speaker, get_speaker_volumes(1, 1));
+		wait_usec(i % 20);
+		audio->remove_bus_speaker(speaker);
+		mix_thread.wait_for_block();
+		audio->update();
+	}
+	mix_thread.finish();
+	audio->update();
+	CHECK(audio->get_bus_speaker_count() == 0);
+	CHECK(mix_thread.lowest == doctest::Approx(LOUDNESS).epsilon(0.001));
+	CHECK(mix_thread.highest == doctest::Approx(LOUDNESS).epsilon(0.001));
+}
+#endif // THREADS_ENABLED
 
 TEST_CASE("[Audio][AudioServer] REQ-19: An unknown side gives an error and changes nothing") {
 	SpeakerMixer mixer;
@@ -708,6 +799,28 @@ TEST_CASE("[SceneTree][Audio][AudioServer] REQ-25: A paused sample stays paused,
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioServer] REQ-25: A sample goes on as a stream with its last volume and pitch") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	AudioStreamPlayer *player = add_player(get_rising_wav());
+	player->play();
+	player->set_volume_linear(0.25);
+	player->set_volume_linear(0.5);
+	player->set_pitch_scale(4);
+	CHECK(player->get_stream_playback()->get_is_sample());
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	audio->update();
+	REQUIRE_FALSE(player->get_stream_playback()->get_is_sample());
+	CHECK(get_heard_value(mixer) == doctest::Approx(0.272).epsilon(0.03));
+	for (int i = 0; i < 7; i++) {
+		mixer.mix_block();
+	}
+	// 10 blocks at the fourfold speed. At the normal speed it would be at 1.12 seconds.
+	CHECK(player->get_playback_position() == doctest::Approx(1.0 + 10 * BLOCK * 4 / 44100.0).epsilon(0.03));
+	memdelete(player);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioServer] REQ-25: A sample in IMA ADPCM does not start again") {
 	SpeakerMixer mixer;
 	SampleDriver driver;
@@ -820,6 +933,38 @@ TEST_CASE("[SceneTree][Audio][AudioServer] REQ-26: On the web a sample on a bus 
 	CHECK(recorder.warnings[0] == expected);
 	CHECK(player->get_stream_playback()->get_is_sample());
 	memdelete(player);
+}
+
+TEST_CASE("[Audio][AudioServer] REQ-26: On the web a polyphonic sample on a bus with speakers gives one message") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioServer *audio = AudioServer::get_singleton();
+	Ref<AudioStreamPolyphonic> stream;
+	stream.instantiate();
+	Ref<AudioStreamPlaybackPolyphonic> playback = stream->instantiate_playback();
+	mixer.play(playback, "DJ", get_player_volumes(AudioFrame(1, 1)));
+	const Ref<AudioStreamWAV> wav = get_rising_wav();
+	WarningRecorder recorder;
+	ERR_PRINT_OFF;
+	driver.set_web(true);
+	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
+	CHECK(recorder.warnings.is_empty()); // No speaker yet.
+
+	audio->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	driver.set_web(false);
+	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
+	CHECK(recorder.warnings.is_empty()); // Not on the web.
+
+	driver.set_web(true);
+	playback->play_stream(wav);
+	CHECK(recorder.warnings.is_empty()); // "Default" goes on as a stream.
+	CHECK(driver.started == 2);
+	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE);
+	playback->play_stream(wav, 0, 0, 1, AuSE::PLAYBACK_TYPE_SAMPLE, "DJ");
+	ERR_PRINT_ON;
+	CHECK(driver.started == 4); // They stay samples.
+	REQUIRE(recorder.warnings.size() == 1);
+	CHECK(recorder.warnings[0].contains("AudioStreamPolyphonic"));
 }
 
 #ifdef TOOLS_ENABLED

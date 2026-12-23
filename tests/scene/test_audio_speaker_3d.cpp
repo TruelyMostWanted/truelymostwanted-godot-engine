@@ -304,7 +304,14 @@ TEST_CASE("[SceneTree][Audio][AudioSpeaker3D] REQ-4: Far away or beside its angl
 	CompareScene scene(memnew(HighStream));
 	scene.set_position(RIGHT_FRONT);
 	scene.set_both("unit_size", 2.0);
+	const float default_right = scene.get_speaker_peaks()[1];
+	CHECK(scene.is_same(0.01));
+
+	// The filter counts twice for the highest tone, so with the default values the next sound would be too quiet to compare.
+	scene.set_both("attenuation_filter_db", -6.0);
+	scene.set_both("emission_angle_filter_attenuation_db", -6.0);
 	const float right = scene.get_speaker_peaks()[1];
+	CHECK(right > default_right * 2);
 	CHECK(scene.is_same(0.01));
 
 	// It points away from the camera.
@@ -316,7 +323,8 @@ TEST_CASE("[SceneTree][Audio][AudioSpeaker3D] REQ-4: Far away or beside its angl
 	CHECK(scene.get_speaker_peaks()[1] == doctest::Approx(right).epsilon(0.01));
 
 	scene.set_both("attenuation_filter_db", 0.0);
-	CHECK(scene.get_speaker_peaks()[1] > right * 2);
+	CHECK(scene.get_speaker_peaks()[1] > default_right * 2);
+	CHECK(scene.get_speaker_peaks()[1] > right);
 	CHECK(scene.is_same(0.01));
 }
 
