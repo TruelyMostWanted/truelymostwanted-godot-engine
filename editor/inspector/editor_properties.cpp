@@ -2463,6 +2463,13 @@ static Control *_editor_property_date_time_make_tooltip(const Control *p_owner, 
 	first_line->add_child(name_label);
 	Label *type_label = memnew(Label(title.substr(name_length)));
 	first_line->add_child(type_label);
+	// Without the margins between them, else there is a gap before the colon.
+	const Ref<StyleBox> name_style = p_owner->get_theme_stylebox(CoreStringName(normal), SNAME("Label"))->duplicate();
+	const Ref<StyleBox> type_style = name_style->duplicate();
+	name_style->set_content_margin(SIDE_RIGHT, 0);
+	type_style->set_content_margin(SIDE_LEFT, 0);
+	name_label->add_theme_style_override(CoreStringName(normal), name_style);
+	type_label->add_theme_style_override(CoreStringName(normal), type_style);
 	LocalVector<Label *> labels = { name_label, type_label };
 	for (int i = 1; i < p_text.get_slice_count("\n"); i++) {
 		labels.push_back(memnew(Label(p_text.get_slicec('\n', i))));

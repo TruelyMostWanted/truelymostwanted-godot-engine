@@ -45,6 +45,17 @@ void register_op(Variant::Operator p_op, Variant::Type p_type_a, Variant::Type p
 	ptr_operator_evaluator_table[p_op][p_type_a][p_type_b] = T::ptr_evaluate;
 }
 
+// `date -= event` turns a DateTime into a TimeSpan. CommonEvaluate changes the type of the result before it reads the
+// operands, so an operand that is also the result has to be read first.
+class OperatorEvaluatorSubDates : public OperatorEvaluatorSub<TimeSpan, DateTime, DateTime> {
+public:
+	static void evaluate(const Variant &p_left, const Variant &p_right, Variant *r_ret, bool &r_valid) {
+		const TimeSpan difference = VariantInternalAccessor<DateTime>::get(&p_left) - VariantInternalAccessor<DateTime>::get(&p_right);
+		*r_ret = difference;
+		r_valid = true;
+	}
+};
+
 // Special cases that can't be done otherwise because of the forced casting to float.
 
 template <>
@@ -256,7 +267,7 @@ void Variant::_register_variant_operators() {
 	register_op<OperatorEvaluatorSub<Color, Color, Color>>(Variant::OP_SUBTRACT, Variant::COLOR, Variant::COLOR);
 	register_op<OperatorEvaluatorSub<TimeSpan, TimeSpan, TimeSpan>>(Variant::OP_SUBTRACT, Variant::TIME_SPAN, Variant::TIME_SPAN);
 	register_op<OperatorEvaluatorSub<DateTime, DateTime, TimeSpan>>(Variant::OP_SUBTRACT, Variant::DATE_TIME, Variant::TIME_SPAN);
-	register_op<OperatorEvaluatorSub<TimeSpan, DateTime, DateTime>>(Variant::OP_SUBTRACT, Variant::DATE_TIME, Variant::DATE_TIME);
+	register_op<OperatorEvaluatorSubDates>(Variant::OP_SUBTRACT, Variant::DATE_TIME, Variant::DATE_TIME);
 
 	register_op<OperatorEvaluatorMul<int64_t, int64_t, int64_t>>(Variant::OP_MULTIPLY, Variant::INT, Variant::INT);
 	register_op<OperatorEvaluatorMul<double, int64_t, double>>(Variant::OP_MULTIPLY, Variant::INT, Variant::FLOAT);

@@ -191,6 +191,7 @@ void PickerNumberField::_update_buttons() {
 
 void PickerNumberField::_arrow_down(int p_direction) {
 	(p_direction > 0 ? up_held : down_held) = true;
+	accept_event(); // As in PickerCalendar::_day_pressed().
 	_submit_typed_number();
 	if (!is_visible_in_tree()) {
 		return; // A script has removed or hidden the picker in the signal.

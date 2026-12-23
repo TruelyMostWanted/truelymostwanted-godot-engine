@@ -320,6 +320,24 @@ TEST_CASE("[SceneTree][DateTimePickerButton] REQ-27: Esc and B bring the old dat
 	CHECK(test.button->get_value() == _utc(20, 0, 0));
 }
 
+// Counts what the console shows. ErrorDetector also reports the muted messages of SEND_GUI_MOUSE_MOTION_EVENT.
+struct ShownErrors {
+	ErrorHandlerList handler;
+	int count = 0;
+
+	static void _error(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		if (CoreGlobals::print_error_enabled) {
+			((ShownErrors *)p_self)->count++;
+		}
+	}
+	ShownErrors() {
+		handler.errfunc = _error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ShownErrors() { remove_error_handler(&handler); }
+};
+
 static void _remove_button(const DateTime &p_value, DateTimePickerButton *p_button) {
 	p_button->get_parent()->remove_child(p_button);
 }
@@ -328,6 +346,7 @@ TEST_CASE("[SceneTree][DateTimePickerButton] Removed by a script, opened outside
 	TestButton test;
 	const Callable remove = callable_mp_static(&_remove_button).bind(test.button);
 	test.button->connect("value_changed", remove);
+	ShownErrors errors;
 	SUBCASE("A typed number") {
 		CHECK(test.play("button m 40 outside") == "24|18:40:00 closed"); // Closed once.
 	}
@@ -335,6 +354,10 @@ TEST_CASE("[SceneTree][DateTimePickerButton] Removed by a script, opened outside
 		test.button->set_time_visible(false);
 		CHECK(test.play("button d25") == "25|00:00:00 closed");
 	}
+	SUBCASE("An arrow") {
+		CHECK(test.play("button h+") == "24|19:30:00 closed");
+	}
+	CHECK(errors.count == 0);
 	CHECK_FALSE(test.button->is_inside_tree());
 	CHECK_FALSE(test.button->is_pressed());
 	test.button->disconnect("value_changed", remove);
@@ -402,10 +425,11 @@ TEST_CASE("[SceneTree][DateTimePickerButton] REQ-29: the text in German") {
 	translation_server->set_locale("de");
 	test.update();
 	CHECK(test.button->get_text() == "24 Dezember 2026, 18:30"); // codespell:ignore dezember
-	translation_server->set_locale(old_locale);
-	translation_server->remove_translation(german);
+	translation_server->remove_translation(german); // First, the language of the system may be German too.
+	translation_server->set_locale("en");
 	test.update();
 	CHECK(test.button->get_text() == "24 December 2026, 18:30");
+	translation_server->set_locale(old_locale);
 }
 
 TEST_CASE("[SceneTree][DateTimePickerButton] Properties set by a script") {

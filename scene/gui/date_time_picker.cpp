@@ -313,6 +313,7 @@ void DateTimePicker::_stepped(int p_direction, int p_unit) {
 // A button that is hidden while held sends `pressed` too.
 void DateTimePicker::_am_pm_pressed() {
 	if (is_visible_in_tree() && am_pm->is_visible_in_tree()) {
+		accept_event(); // As in PickerCalendar::_day_pressed().
 		const int64_t clock = _get_clock(DateTime::from_unix_microseconds(_get_base()));
 		_change_value(_from_clock(clock + (Math::posmod(clock, DAY) < DAY / 2 ? DAY / 2 : -DAY / 2)));
 	}
@@ -322,6 +323,7 @@ void DateTimePicker::_now_pressed() {
 	if (!now->is_visible_in_tree()) {
 		return;
 	}
+	accept_event();
 	const DateTime current = DateTime::now();
 	if (!time_visible) {
 		_change_value(current.start_of_day(offset_minutes).get_unix_microseconds());
@@ -337,6 +339,7 @@ void DateTimePicker::_clear_pressed() {
 	if (!clear->is_visible_in_tree()) {
 		return;
 	}
+	accept_event();
 	const bool was_empty = value.is_empty();
 	value = DateTime();
 	_update_value();

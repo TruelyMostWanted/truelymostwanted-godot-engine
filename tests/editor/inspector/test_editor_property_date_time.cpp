@@ -35,6 +35,10 @@ TEST_FORCE_LINK(test_editor_property_date_time)
 #ifdef TOOLS_ENABLED
 
 #include "editor/inspector/editor_properties.h"
+#include "scene/gui/date_time_picker_button.h"
+#include "scene/gui/label.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/theme.h"
 #include "scene/theme/theme_db.h"
 
 namespace TestEditorPropertyDateTime {
@@ -63,6 +67,33 @@ TEST_CASE("[SceneTree][EditorPropertyDateTime] The row shows the longest date th
 	// A shorter month needs less room.
 	const DateTime may = DateTime::from_parts(2026, 5, 24, 18, 30, 15, DateTime::UTC);
 	CHECK(get_text(may, long_width - 1) == "24 May 2026, 18:30");
+}
+
+TEST_CASE("[Editor][SceneTree][EditorPropertyDateTime] The tooltip has no gap between the name and the colon") {
+	Ref<StyleBoxEmpty> label_style; // As in the theme of the editor.
+	label_style.instantiate();
+	label_style->set_content_margin_individual(8, 4, 8, 4);
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_stylebox("normal", "Label", label_style);
+	EditorPropertyDateTime *property = memnew(EditorPropertyDateTime);
+	property->set_theme(theme);
+
+	const DateTimePickerButton *button = Object::cast_to<DateTimePickerButton>(property->get_child(2)); // Behind the two boxes of every row.
+	REQUIRE(button != nullptr);
+	Control *tooltip = button->make_custom_tooltip("opens_at: DateTime\nSaved as: 2026-12-24T17:30:00Z");
+	REQUIRE(tooltip != nullptr);
+	const Node *first_line = tooltip->get_child(0)->get_child(0);
+	const Label *name = Object::cast_to<Label>(first_line->get_child(0));
+	const Label *type = Object::cast_to<Label>(first_line->get_child(1));
+	CHECK(name->get_text() == "opens_at");
+	CHECK(type->get_text() == ": DateTime");
+	CHECK(name->get_theme_stylebox("normal")->get_margin(SIDE_LEFT) == 8); // In line with the other texts.
+	CHECK(name->get_theme_stylebox("normal")->get_margin(SIDE_RIGHT) == 0);
+	CHECK(type->get_theme_stylebox("normal")->get_margin(SIDE_LEFT) == 0);
+	CHECK(label_style->get_margin(SIDE_RIGHT) == 8); // The theme stays as it is.
+	memdelete(tooltip);
+	memdelete(property);
 }
 
 } // namespace TestEditorPropertyDateTime
