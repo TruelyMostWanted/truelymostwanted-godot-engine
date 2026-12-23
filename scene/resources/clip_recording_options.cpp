@@ -71,7 +71,7 @@ void ClipRecordingOptions::set_format(Format p_value) {
 }
 
 ClipRecordingOptions::Format ClipRecordingOptions::get_format() const {
-	return format;
+	return Format(format);
 }
 
 void ClipRecordingOptions::set_frames_per_second(int p_value) {
