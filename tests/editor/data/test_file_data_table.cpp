@@ -934,6 +934,9 @@ TEST_CASE("[FileDataTable][Parquet] Save writes the changes of all pages, group 
 	CHECK(table->is_job_running());
 	CHECK(view->set_row_cell(1, 0, 3) == ERR_BUSY);
 	CHECK(table->start_save() == ERR_BUSY);
+	CHECK(table->rename_column(0, "cost") == ERR_BUSY);
+	CHECK(table->start_count(0, Variant::STRING) == ERR_BUSY);
+	CHECK(table->get_last_error() == ERR_BUSY); // Of the refused call, not of the Save.
 	CHECK(changes.finish() > 5);
 	CHECK(table->get_last_error() == OK);
 	CHECK_FALSE(table->is_job_running());
@@ -958,6 +961,53 @@ TEST_CASE("[FileDataTable][Parquet] Save writes the changes of all pages, group 
 	CHECK(records[9] == Variant(Dictionary({ { "price", 9 }, { "item", "Item 9" } })));
 	CHECK(records[5001] == Variant(Dictionary({ { "price", 20 }, { "item", "Item 5001" }, { "level", 1 }, { "rare", true } })));
 }
+
+#ifdef DEBUG_ENABLED // Else the memory is not counted.
+TEST_CASE("[FileDataTable][Parquet] Save never holds the whole file in memory (REQ-25)") {
+	static constexpr int ROWS = 20000;
+	const String path = TestUtils::get_temp_path("file_data_table_memory.parquet");
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(1000);
+	{
+		Array records;
+		for (int i = 0; i < ROWS; i++) {
+			records.push_back(Dictionary({ { "item_name", vformat("Item %d", i) }, { "level", i % 50 }, { "price", i } }));
+		}
+		REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK);
+	}
+	uint64_t before = Memory::get_mem_usage();
+	int64_t whole = 0;
+	{
+		const Array records = ParquetReader::open(path)->read_records(ROWS);
+		CHECK(records.size() == ROWS);
+		whole = int64_t(Memory::get_mem_usage()) - int64_t(before);
+	}
+
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	REQUIRE(view->open(path) == OK);
+	Ref<FileDataTable> table;
+	table.instantiate();
+	REQUIRE(table->use_view(view) == OK);
+	CHECK(view->set_row_cell(15001, 2, 20) == OK);
+	before = Memory::get_mem_usage();
+	REQUIRE(table->start_save() == OK);
+	int64_t most = 0;
+	while (!table->work_job(1)) {
+		most = MAX(most, int64_t(Memory::get_mem_usage()) - int64_t(before));
+	}
+	CHECK(table->get_last_error() == OK);
+	INFO("Save: ", most, " bytes, all records: ", whole, " bytes");
+	CHECK(most > 0);
+	CHECK(most < whole / 4); // One group is a 20th of the file.
+	CHECK(view->get_row_values(15001).get("price", 0) == Variant(20));
+	table.unref();
+	view->close();
+	DirAccess::remove_absolute(path);
+}
+#endif // DEBUG_ENABLED
 
 TEST_CASE("[FileDataTable][Parquet] A cancelled or failed Save leaves the file and the changes (REQ-18, REQ-24)") {
 	ParquetChanges changes;
@@ -1002,6 +1052,8 @@ TEST_CASE("[FileDataTable][Parquet] Another type counts the values that do not f
 	CHECK(view->set_row_cell(3, 0, "12") == OK);
 	CHECK(view->remove_row_ids(PackedInt32Array({ 4 })).size() == 1);
 	REQUIRE(table->start_count(0, Variant::INT) == OK);
+	CHECK_FALSE(table->work_job(1));
+	CHECK(table->start_count(2, Variant::STRING) == ERR_BUSY); // Refused: the first one counts on.
 	CHECK(changes.finish() > 5);
 	CHECK(table->get_last_error() == OK);
 	CHECK(table->get_misfit_count() == ParquetChanges::ROWS - 2);

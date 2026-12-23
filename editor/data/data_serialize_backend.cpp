@@ -42,6 +42,12 @@
 #include "core/templates/hash_set.h"
 #include "core/variant/typed_array.h"
 
+#include "modules/modules_enabled.gen.h" // For parquet.
+
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/parquet_reader.h"
+#endif
+
 static Variant _call_static(const StringName &p_class, const StringName &p_method, const Variant **p_args, int p_count, bool *r_ok = nullptr) {
 	if (r_ok) {
 		*r_ok = false;
@@ -427,10 +433,12 @@ static Error _written_size(const String &p_serializer, const String &p_path, con
 
 // A reader of Parquet bytes or, without bytes, of the file; null when the file cannot be opened.
 static Ref<RefCounted> _open_parquet(const String &p_path, const PackedByteArray *p_bytes = nullptr) {
-	Variant a0 = p_bytes ? Variant(*p_bytes) : Variant(p_path), a1 = Ref<Resource>();
-	const Variant *argv[2] = { &a0, &a1 };
-	const Ref<RefCounted> reader = _call_static("ParquetReader", p_bytes ? SNAME("open_bytes") : SNAME("open"), argv, 2);
-	return reader.is_valid() && bool(reader->call("is_open")) ? reader : Ref<RefCounted>();
+#ifdef MODULE_PARQUET_ENABLED
+	const Ref<ParquetReader> reader = p_bytes ? ParquetReader::open_bytes(*p_bytes) : ParquetReader::open(p_path); // open_bytes() is C++ only.
+	return reader->is_open() ? Ref<RefCounted>(reader) : Ref<RefCounted>();
+#else
+	return Ref<RefCounted>();
+#endif
 }
 
 // The `*_data_layout.*` files in the folder of p_path.

@@ -68,6 +68,7 @@ class ParquetWriter : public RefCounted {
 	bool memory_mode = false;
 	bool silent = false;
 	bool opened = false;
+	bool has_end = false; // prepare_close() is done: only the rename is missing.
 	bool has_layout = false;
 	DataMapperOptions::EnumStyle enum_form = DataMapperOptions::ENUM_FORM_NAME;
 	uint32_t records_per_group = 0;
@@ -113,6 +114,9 @@ public:
 
 	Error write_record(const Dictionary &p_record);
 	Error write_records(const Array &p_records);
+	// C++ only: everything of close() that takes time, on any thread. The old file is still there until close(). Nothing can be
+	// written afterwards.
+	Error prepare_close();
 	Error close();
 	bool is_open() const { return opened; }
 	PackedByteArray get_bytes() const;

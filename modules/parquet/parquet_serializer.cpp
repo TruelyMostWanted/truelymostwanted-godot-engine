@@ -508,7 +508,8 @@ Dictionary FlatTable::get_record(int64_t p_record) const {
 }
 
 namespace {
-// Writes the table, one group of records per piece. Freed before the end, the writer takes the temp file back.
+// Writes the table, one group of records per piece. Only run_main() replaces the old file, so cancel() keeps it up to there.
+// Freed before that, the writer takes the temp file back.
 class SerializeWork : public ParquetRequestWork {
 	String path; // Empty: into memory.
 	FlatTable table;
@@ -553,14 +554,31 @@ public:
 		if (next_record < table.get_record_count()) {
 			return true;
 		}
+		const Error end_error = writer->prepare_close();
+		if (end_error != OK) {
+			_fail_write(end_error, 0);
+		}
+		return false;
+	}
+
+	virtual void run_main() override {
 		const Error close_error = writer->close();
 		if (close_error != OK) {
-			return _fail_write(close_error, 0);
+			_fail_write(close_error, 0);
+			return;
 		}
 		PackedStringArray warnings = table.warnings;
 		warnings.append_array(writer->get_result()->get_warnings());
 		result = DataResult::create(path.is_empty() ? Variant(writer->get_bytes()) : Variant(), OK, String(), 0, 0, String(), warnings);
-		return false;
+	}
+
+	// All of it at once, on the thread of the caller.
+	void run() {
+		while (run_piece()) {
+		}
+		if (result.is_null()) {
+			run_main();
+		}
 	}
 };
 } //namespace
@@ -568,8 +586,7 @@ public:
 static Ref<DataResult> _to_bytes(const Variant &p_value, const Ref<ParquetOptions> &p_options) {
 	SerializeWork work;
 	if (work.collect(String(), p_value, ParquetOptions::resolve(p_options)) == OK) {
-		while (work.run_piece()) {
-		}
+		work.run();
 	}
 	return work.result;
 }
@@ -583,8 +600,7 @@ static Ref<DataResult> _to_file(const String &p_path, const Variant &p_value, co
 	}
 	SerializeWork work;
 	if (work.collect(p_path, p_value, ParquetOptions::resolve(p_options)) == OK) {
-		while (work.run_piece()) {
-		}
+		work.run();
 	}
 	return work.result;
 }

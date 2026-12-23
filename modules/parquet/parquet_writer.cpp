@@ -54,10 +54,12 @@ Error ParquetWriter::_fail(Error p_error, const String &p_message, const String 
 }
 
 void ParquetWriter::_discard() {
-	if (file.is_valid()) {
-		file.unref();
-		DirAccess::remove_absolute(temp_path);
+	if (memory_mode || (file.is_null() && !has_end)) {
+		return;
 	}
+	file.unref();
+	has_end = false;
+	DirAccess::remove_absolute(temp_path);
 }
 
 Error ParquetWriter::_add_column(const String &p_name, Variant::Type p_type, bool p_is_fixed) {
@@ -403,8 +405,8 @@ Error ParquetWriter::_write_end() {
 	return _flush();
 }
 
-Error ParquetWriter::close() {
-	if (!opened) {
+Error ParquetWriter::prepare_close() {
+	if (!opened || has_end) {
 		return error;
 	}
 	if (_write_group() != OK || _write_end() != OK) {
@@ -412,7 +414,7 @@ Error ParquetWriter::close() {
 	}
 	columns.reset();
 	if (memory_mode) {
-		opened = false;
+		has_end = true;
 		return OK;
 	}
 	file->flush();
@@ -421,17 +423,26 @@ Error ParquetWriter::close() {
 		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot write \"%s\".", temp_path));
 	}
 	file.unref();
-	opened = false;
+	has_end = true;
 	// flush() does not tell when the disk is full: a cut file must not replace the old one.
 	if (FileAccess::get_size(temp_path) != flushed_size) {
-		DirAccess::remove_absolute(temp_path);
 		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot write \"%s\" completely.", temp_path));
 	}
-	const Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->replace_file(temp_path, path) != OK) {
-		DirAccess::remove_absolute(temp_path);
-		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot replace \"%s\" by \"%s\".", path, temp_path));
+	return OK;
+}
+
+Error ParquetWriter::close() {
+	if (!opened || prepare_close() != OK) {
+		return error;
 	}
+	if (!memory_mode) {
+		const Ref<DirAccess> dir = DirAccess::create_for_path(path);
+		if (dir.is_null() || dir->replace_file(temp_path, path) != OK) {
+			return _fail(ERR_FILE_CANT_WRITE, vformat("cannot replace \"%s\" by \"%s\".", path, temp_path));
+		}
+	}
+	has_end = false; // The temp file is the file now.
+	opened = false;
 	return OK;
 }
 

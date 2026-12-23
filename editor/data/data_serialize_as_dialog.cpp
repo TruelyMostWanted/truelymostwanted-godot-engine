@@ -126,12 +126,17 @@ String DataSerializeAsDialog::get_ending_note(const DataSerializeBackend::Format
 }
 
 String DataSerializeAsDialog::get_refusal(const DataSerializeBackend::Format &p_format, const String &p_message) {
-	// The call says `"effects" in record 1 is a list of objects. ...`: in the dialog the way out is a button away.
-	const String list = " is a list of objects.";
-	if (!p_format.typed_bytes || !p_message.begins_with("\"") || !p_message.contains(list)) {
+	// The call says `Writing Parquet: "effects" in record 1 is a list of objects. ...`, or `Writing "res://drops.parquet": ...`: in
+	// the dialog the way out is a button away.
+	if (!p_format.typed_bytes || !p_message.contains(" is a list of objects.")) {
 		return p_message;
 	}
-	const String variable = p_message.substr(1, p_message.find("\"", 1) - 1);
+	const int start = p_message.find(": \"");
+	const int end = start < 0 ? -1 : p_message.find("\" in record ", start);
+	if (end < 0) {
+		return p_message;
+	}
+	const String variable = p_message.substr(start + 3, end - start - 3);
 	return vformat(TTR("\"%s\" is a list of objects. Parquet holds one flat table."), variable) + "\n" + TTR("Leave the variable out in Settings, or save as JSON.");
 }
 

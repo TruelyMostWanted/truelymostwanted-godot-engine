@@ -220,16 +220,18 @@ static const uint8_t own_footer[] = {
 };
 // clang-format on
 
-// The whole file of a table with the same columns and no records.
+// The whole file of a table with the same columns and no records, and the entry `truely.records_per_group` with 65536 (#2728).
 // clang-format off
 static const uint8_t own_empty_file[] = {
 	0x50, 0x41, 0x52, 0x31, 0x15, 0x02, 0x19, 0x4c, 0x48, 0x06, 0x73, 0x63, 0x68, 0x65, 0x6d, 0x61,
 	0x15, 0x06, 0x00, 0x15, 0x0c, 0x25, 0x02, 0x18, 0x09, 0x69, 0x74, 0x65, 0x6d, 0x5f, 0x6e, 0x61,
 	0x6d, 0x65, 0x25, 0x00, 0x4c, 0x1c, 0x00, 0x00, 0x00, 0x15, 0x04, 0x25, 0x02, 0x18, 0x05, 0x6c,
 	0x65, 0x76, 0x65, 0x6c, 0x00, 0x15, 0x04, 0x25, 0x02, 0x18, 0x05, 0x70, 0x72, 0x69, 0x63, 0x65,
-	0x00, 0x16, 0x00, 0x19, 0x0c, 0x28, 0x13, 0x74, 0x72, 0x75, 0x65, 0x6c, 0x79, 0x2d, 0x67, 0x6f,
-	0x64, 0x6f, 0x74, 0x2d, 0x65, 0x6e, 0x67, 0x69, 0x6e, 0x65, 0x00, 0x57, 0x00, 0x00, 0x00, 0x50,
-	0x41, 0x52, 0x31,
+	0x00, 0x16, 0x00, 0x19, 0x0c, 0x19, 0x1c, 0x18, 0x18, 0x74, 0x72, 0x75, 0x65, 0x6c, 0x79, 0x2e,
+	0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x73, 0x5f, 0x70, 0x65, 0x72, 0x5f, 0x67, 0x72, 0x6f, 0x75,
+	0x70, 0x18, 0x05, 0x36, 0x35, 0x35, 0x33, 0x36, 0x00, 0x18, 0x13, 0x74, 0x72, 0x75, 0x65, 0x6c,
+	0x79, 0x2d, 0x67, 0x6f, 0x64, 0x6f, 0x74, 0x2d, 0x65, 0x6e, 0x67, 0x69, 0x6e, 0x65, 0x00, 0x7b,
+	0x00, 0x00, 0x00, 0x50, 0x41, 0x52, 0x31,
 };
 // clang-format on
 
@@ -3862,6 +3864,28 @@ TEST_CASE("[Parquet][Serializer] In the background: copied values, progress and 
 	CHECK(FileAccess::get_file_as_bytes(path) == old);
 	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 
+	// Canceled when the only group is running or packed already: also the last piece does not touch the old file.
+	const Array few = make_many_drops(30);
+	for (const bool is_packed : { false, true }) {
+		INFO(is_packed);
+		request = ParquetSerializer::request_serialize_to_file(path, few, make_writer_options(100));
+		if (is_packed) {
+			const int64_t new_size = ParquetSerializer::serialize(few, make_writer_options(100)).size();
+			bool is_there = false;
+			for (int i = 0; i < 5000 && !is_there; i++) {
+				OS::get_singleton()->delay_usec(1000);
+				is_there = FileAccess::exists(path + ".tmp") && int64_t(FileAccess::get_size(path + ".tmp")) == new_size;
+			}
+			CHECK(is_there);
+		}
+		request->cancel();
+		run_request(path, request, false);
+		CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+		CHECK_FALSE(ParquetRequest::is_busy(path));
+		CHECK(FileAccess::get_file_as_bytes(path) == old);
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	}
+
 	// Two saves of one file run one after the other: the last one stays.
 	const Ref<LoadRequest> first = ParquetSerializer::request_serialize_to_file(path, make_many_drops(500), make_writer_options(50));
 	const Ref<LoadRequest> second = ParquetSerializer::request_serialize_to_file(path, make_many_drops(30), make_writer_options(50));
@@ -3911,6 +3935,17 @@ static String get_deserialize_error(const PackedByteArray &p_bytes, const Varian
 	CHECK(result->get_error() == p_error);
 	CHECK(result->get_value() == Variant());
 	return result->get_error_message();
+}
+
+TEST_CASE("[Parquet][Deserializer] More records than the machine can hold are refused before the first one (REQ-15)") {
+	const Dictionary memory = OS::get_singleton()->get_memory_info();
+	const int64_t most = MAX(int64_t(memory["physical"]), int64_t(memory["available"]));
+	const PackedByteArray bytes = make_page_file({ PageRecipe(0, 0, make_body(make_ints({ 3, 7 }))) }, 2000000000);
+	if (most > 0 && most < (int64_t(100) << 30)) { // Else they could fit, or the size of the memory is not known.
+		CHECK(get_deserialize_error(bytes, Variant(), ERR_OUT_OF_MEMORY).contains("2000000000 records do not fit into memory"));
+	}
+	// The footer claims more than the pages hold: also a number that would fit ends with an error.
+	CHECK(get_deserialize_error(make_page_file({ PageRecipe(0, 0, make_body(make_ints({ 3, 7 }))) }, 3), Variant(), ERR_FILE_CORRUPT).contains("the pages have 2 records, the group has 3"));
 }
 
 TEST_CASE("[Parquet][Deserializer] A list of objects: every kind of value (REQ-6, REQ-9)") {
