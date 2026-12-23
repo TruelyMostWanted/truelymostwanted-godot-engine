@@ -1709,7 +1709,7 @@ TEST_CASE("[SceneTree][AnimatedImage] REQ-16: Sprite frames loop unless the file
 		REQUIRE(animated_image->get_loop_count() == sample.plays);
 		const Ref<SpriteFrames> sprite_frames = animated_image->create_sprite_frames();
 		REQUIRE(sprite_frames.is_valid());
-		CHECK(sprite_frames->get_animation_loop("default") == sample.loops);
+		CHECK(sprite_frames->get_animation_loop_mode("default") == (sample.loops ? SpriteFrames::LOOP_LINEAR : SpriteFrames::LOOP_NONE));
 	}
 }
 
@@ -1892,7 +1892,7 @@ TEST_CASE("[SceneTree][AnimatedImage][Import] REQ-16: The importer saves sprite 
 	REQUIRE(importer->import(ResourceUID::INVALID_ID, source_path, save_path, HashMap<StringName, Variant>(), nullptr) == OK);
 	const Ref<SpriteFrames> sprite_frames = ResourceLoader::load(save_path + ".res", "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 	check_sprite_frames(sprite_frames, { 0.1f, 0.2f, 0.3f }, { RED, GREEN, BLUE });
-	CHECK_FALSE(sprite_frames->get_animation_loop("default"));
+	CHECK(sprite_frames->get_animation_loop_mode("default") == SpriteFrames::LOOP_NONE);
 	DirAccess::remove_absolute(save_path + ".res");
 
 	store_file(source_path, { 'h', 'e', 'l', 'l', 'o' });

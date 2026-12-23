@@ -166,7 +166,7 @@ Ref<SpriteFrames> AnimatedImage::create_sprite_frames() const {
 	Ref<SpriteFrames> sprite_frames;
 	sprite_frames.instantiate(); // It has this animation already.
 	sprite_frames->set_animation_speed(animation, 1.0); // So the duration of a frame is its time in seconds.
-	sprite_frames->set_animation_loop(animation, loop_count != 1);
+	sprite_frames->set_animation_loop_mode(animation, loop_count == 1 ? SpriteFrames::LOOP_NONE : SpriteFrames::LOOP_LINEAR);
 
 	const Vector2i most_cells = Vector2i(AnimatedImageFrame::MAX_SIDE, AnimatedImageFrame::MAX_SIDE) / size;
 	Cursor cursor;
