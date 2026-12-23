@@ -1803,6 +1803,77 @@ Error DataTableView::set_changed_columns(const LocalVector<ChangedColumn> &p_col
 	return _fetch();
 }
 
+Array DataTableView::get_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids) const {
+	ERR_FAIL_COND_V(p_row_ids.size() != p_column_ids.size(), Array());
+	Array result;
+	for (int i = 0; i < p_row_ids.size(); i++) {
+		const HashMap<int, DataTableChanges::Cell> *cells = changes.cells.getptr(p_row_ids[i]);
+		const DataTableChanges::Cell *cell = cells ? cells->getptr(p_column_ids[i]) : nullptr;
+		Variant change;
+		if (cell) {
+			Array values;
+			if (cell->present) {
+				values.push_back(cell->value);
+			}
+			change = values;
+		}
+		result.push_back(change);
+	}
+	return result;
+}
+
+Error DataTableView::set_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids, const Array &p_changes) {
+	const Error err = _check_editable();
+	if (err != OK) {
+		return err;
+	}
+	ERR_FAIL_COND_V(p_row_ids.size() != p_column_ids.size() || p_row_ids.size() != p_changes.size(), ERR_INVALID_PARAMETER);
+	HashMap<int32_t, int> places;
+	const LocalVector<ChangedColumn> columns = get_changed_columns();
+	for (uint32_t i = 0; i < columns.size(); i++) {
+		places[columns[i].id] = int(i);
+	}
+	LocalVector<Variant> values;
+	for (int i = 0; i < p_changes.size(); i++) {
+		const int *place = places.getptr(p_column_ids[i]);
+		ERR_FAIL_COND_V(p_row_ids[i] < 0 || p_row_ids[i] >= next_row_id || !place, ERR_PARAMETER_RANGE_ERROR);
+		Variant value;
+		if (p_changes[i].get_type() == Variant::ARRAY) {
+			const Array change = p_changes[i];
+			if (!change.is_empty() && !_data_table_view_convert(table->get_column_type(*place), change[0], value)) {
+				return ERR_INVALID_DATA;
+			}
+		}
+		values.push_back(value);
+	}
+	bool reads_file = false; // A cell gets the value of the file back.
+	for (int i = 0; i < p_changes.size(); i++) {
+		const int32_t id = p_row_ids[i];
+		if (p_changes[i].get_type() != Variant::ARRAY) {
+			HashMap<int, DataTableChanges::Cell> *cells = changes.cells.getptr(id);
+			if (cells) {
+				cells->erase(p_column_ids[i]);
+				if (cells->is_empty()) {
+					changes.cells.erase(id);
+				}
+			}
+			reads_file = true;
+			continue;
+		}
+		DataTableChanges::Cell cell;
+		cell.value = values[i];
+		cell.present = !Array(p_changes[i]).is_empty();
+		changes.cells[id][p_column_ids[i]] = cell;
+		const int page_row = _find_page_row(id);
+		if (page_row >= 0 && cell.present) {
+			table->set_cell(page_row, places[p_column_ids[i]], cell.value);
+		} else if (page_row >= 0) {
+			table->erase_cell(page_row, places[p_column_ids[i]]);
+		}
+	}
+	return reads_file ? _fetch() : OK;
+}
+
 Error DataTableView::begin_save(LocalVector<int32_t> &r_order) {
 	const Error err = _check_editable();
 	if (err != OK) {

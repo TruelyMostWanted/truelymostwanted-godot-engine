@@ -547,6 +547,46 @@ TEST_CASE("[DataTableView] Pages, sorts and filters a Parquet file, read-only (R
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[DataTableView] The changes of cells are read and put back, also to the value of the file (REQ-23, REQ-25)") {
+	const String path = TestUtils::get_temp_path("view_cell_changes.parquet");
+	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	Ref<DataTableView> view = open_view(path, false, 100);
+	const Ref<DataTable> table = view->get_table();
+	REQUIRE(view->set_keep_changes(true) == OK);
+	const PackedInt32Array ids = { 1, 2, 205 };
+	const PackedInt32Array columns = { 2, 1, 2 };
+	const Array before = view->get_cell_changes(ids, columns);
+	CHECK(before == Array({ Variant(), Variant(), Variant() }));
+
+	// Another value, an erased cell, a cell of another page.
+	Array changes;
+	changes.push_back(Array({ 5000 }));
+	changes.push_back(Array());
+	changes.push_back(Array({ 7000 }));
+	REQUIRE(view->set_cell_changes(ids, columns, changes) == OK);
+	CHECK(int(table->get_cell(1, 2)) == 5000);
+	CHECK_FALSE(table->has_cell(2, 1));
+	CHECK(int(view->get_row_values(205)["score"]) == 7000);
+	CHECK(view->get_cell_changes(ids, columns) == changes);
+
+	// One value does not fit: none is set.
+	Array wrong;
+	wrong.push_back(Array({ 1 }));
+	wrong.push_back(Array({ "name" }));
+	wrong.push_back(Array({ "many" }));
+	CHECK(view->set_cell_changes(ids, columns, wrong) == ERR_INVALID_DATA);
+	CHECK(view->get_cell_changes(ids, columns) == changes);
+
+	// Back: nothing is left to save.
+	REQUIRE(view->set_cell_changes(ids, columns, before) == OK);
+	CHECK(table->get_cell(1, 2) == source->get_cell(1, 2));
+	CHECK(table->get_cell(2, 1) == source->get_cell(2, 1));
+	CHECK_FALSE(view->is_modified());
+	view->close();
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[DataTableView] Changed columns keep their cells by the id of the column (REQ-23, REQ-25)") {
 	const String path = TestUtils::get_temp_path("view_columns.parquet");
 	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.
