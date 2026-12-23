@@ -177,6 +177,12 @@ typedef struct {
 	uint8_t _dont_touch_that[GODOT_TIME_SPAN_SIZE];
 } godot_time_span;
 
+#define GODOT_DATE_TIME_SIZE (sizeof(int64_t) * 2)
+
+typedef struct {
+	uint8_t _dont_touch_that[GODOT_DATE_TIME_SIZE];
+} godot_date_time;
+
 #define GODOT_NODE_PATH_SIZE sizeof(void *)
 
 typedef struct {
