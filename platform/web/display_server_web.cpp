@@ -790,6 +790,37 @@ bool DisplayServerWeb::is_touchscreen_available() const {
 	return godot_js_display_touchscreen_is_available() || (Input::get_singleton() && Input::get_singleton()->is_emulating_touch_from_mouse());
 }
 
+// Dark mode
+bool DisplayServerWeb::is_dark_mode_supported() const {
+	return godot_js_display_is_dark_mode() >= 0;
+}
+
+bool DisplayServerWeb::is_dark_mode() const {
+	return godot_js_display_is_dark_mode() == 1;
+}
+
+void DisplayServerWeb::set_system_theme_change_callback(const Callable &p_callable) {
+	system_theme_changed = p_callable;
+}
+
+void DisplayServerWeb::dark_mode_change_callback() {
+#ifdef PROXY_TO_PTHREAD_ENABLED
+	if (!Thread::is_main_thread()) {
+		callable_mp_static(DisplayServerWeb::_dark_mode_change_callback).call_deferred();
+		return;
+	}
+#endif
+
+	_dark_mode_change_callback();
+}
+
+void DisplayServerWeb::_dark_mode_change_callback() {
+	const DisplayServerWeb *ds = DisplayServerWeb::get_singleton();
+	if (ds && ds->system_theme_changed.is_valid()) {
+		ds->system_theme_changed.call();
+	}
+}
+
 // Virtual Keyboard
 void DisplayServerWeb::vk_input_text_callback(const char *p_text, int p_cursor) {
 	String text = String::utf8(p_text);
@@ -1212,6 +1243,7 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 	godot_js_display_fullscreen_cb(&DisplayServerWeb::fullscreen_change_callback);
 	godot_js_display_window_blur_cb(&DisplayServerWeb::window_blur_callback);
 	godot_js_display_visibility_cb(&DisplayServerWeb::visibility_change_callback);
+	godot_js_display_dark_mode_cb(&DisplayServerWeb::dark_mode_change_callback);
 	godot_js_display_notification_cb(&DisplayServerWeb::send_window_event_callback,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_ENTER,
 			DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT,
