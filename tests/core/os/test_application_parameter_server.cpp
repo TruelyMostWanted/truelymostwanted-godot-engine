@@ -402,6 +402,15 @@ TEST_CASE("[ApplicationParameterServer] REQ-10: Special forms of the engine") {
 	CHECK_MESSAGE(streaming_space.describe() == "streaming-assets-path=assets:1", "The engine only reads the form with `=`.");
 }
 
+#ifdef DEBUG_ENABLED
+TEST_CASE("[ApplicationParameterServer] REQ-10: The folder for user:// belongs to the engine") {
+	const Start start = { "--user-dir", "saves", "--level", "2" };
+	CHECK(start.describe() == "user-dir=saves:2, level=2:1");
+	CHECK(start->get_value("user-dir", Variant(), Parameter::KIND_GAME) == Variant());
+	CHECK(start->get_value("user-dir", Variant(), Parameter::KIND_ENGINE) == Variant("saves"));
+}
+#endif
+
 TEST_CASE("[ApplicationParameterServer] REQ-11: The filter gives game, engine and editor") {
 	const Start start = { "--remote-debug", "tcp://127.0.0.1:6007", "--editor-pid", "12", "--wid", "34", "--embedded", "--headless", "--", "--level=2" };
 	CHECK(start.describe(Parameter::KIND_EDITOR) == "remote-debug=tcp://127.0.0.1:6007:4, editor-pid=12:4, wid=34:4, embedded:4");
