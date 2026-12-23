@@ -218,11 +218,12 @@ TEST_CASE("[Stopwatch] REQ-13: a call too many does no harm") {
 	CHECK_FALSE(errors.has_error);
 }
 
-TEST_CASE("[Stopwatch] REQ-14, REQ-19: elapsed is visible, not stored and has no setter") {
+TEST_CASE("[Stopwatch] REQ-14, REQ-19: elapsed is visible, read-only, not stored and has no setter") {
 	PropertyInfo info;
 	REQUIRE(ClassDB::get_property_info("Stopwatch", "elapsed", &info));
 	CHECK(info.type == Variant::TIME_SPAN);
 	CHECK((info.usage & PROPERTY_USAGE_EDITOR) != 0);
+	CHECK((info.usage & PROPERTY_USAGE_READ_ONLY) != 0);
 	CHECK((info.usage & PROPERTY_USAGE_STORAGE) == 0);
 	CHECK(ClassDB::get_property_setter("Stopwatch", "elapsed") == StringName());
 	CHECK(ClassDB::get_property_getter("Stopwatch", "elapsed") == StringName("get_elapsed"));
