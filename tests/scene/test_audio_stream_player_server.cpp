@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_audio_stream_player_server)
 
 #include "core/config/engine.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -41,12 +42,19 @@ TEST_FORCE_LINK(test_audio_stream_player_server)
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "scene/audio/audio_command.h"
+#include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/test_utils.h"
+
+#ifdef DEBUG_ENABLED
+#include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
+#endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
 #include "editor/debugger/audio_players_debugger_plugin.h"
@@ -423,6 +431,76 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-8: A player that is f
 	CHECK(holds(server->find_players("Steps"), { level.steps_a }));
 }
 
+static void remove_player(Node *p_player, bool p_playing, ObjectID p_victim) {
+	Node *victim = ObjectDB::get_instance<Node>(p_victim);
+	if (victim && victim != p_player && victim->get_parent()) {
+		victim->get_parent()->remove_child(victim);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-2, REQ-8: A player that leaves the tree during the call is skipped") {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Callable handler = callable_mp_static(&remove_player).bind(level.steps_b->get_instance_id());
+	server->connect("playing_changed", handler);
+	CHECK(server->play("Steps") == 1);
+	server->disconnect("playing_changed", handler);
+	CHECK(holds(server->find_players("Steps"), { level.steps_a }));
+	CHECK_FALSE(level.steps_b->has_stream_playback()); // Not started outside the tree.
+	memdelete(level.steps_b);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-7, REQ-8: A player that waits for its next stream counts as playing") {
+	if (!ClassDB::class_exists("AudioStreamTransition")) {
+		MESSAGE("Not checked: this build has no transition_to() (#952), so no player can wait.");
+		return;
+	}
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	const Ref<Resource> out_in = Object::cast_to<Resource>(ClassDB::instantiate("AudioStreamTransition"));
+	REQUIRE(out_in.is_valid());
+	out_in->set("mode", 2); // Fade Out In.
+	out_in->set("fade_out_duration", 100.0);
+
+	// The first stream still fades out when the short second one has ended: the third one waits, no current stream is left.
+	level.radio->play();
+	level.radio->crossfade_to(make_wav(0.02), 100.0f);
+	level.radio->call("transition_to", make_wav(10.0), out_in);
+	for (int i = 0; i < 300 && level.radio->has_stream_playback(); i++) {
+		OS::get_singleton()->delay_usec(10000); // The dummy driver mixes in its own thread.
+		SceneTree::get_singleton()->process(0.01);
+	}
+	REQUIRE_FALSE(level.radio->has_stream_playback());
+	REQUIRE(level.radio->is_playing());
+
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+#ifdef DEBUG_ENABLED
+	LocalVector<AudioStreamPlayerServer::PlayerRow> rows;
+	server->get_player_rows(rows);
+	REQUIRE(rows.size() == 4);
+	CHECK(rows[0].player_id == level.radio->get_instance_id());
+	CHECK(rows[0].state == AudioStreamPlayerServer::ROW_PLAYING);
+#endif // DEBUG_ENABLED
+
+	CHECK(server->pause("Radio") == 1);
+	CHECK(server->get_playing_players().is_empty());
+	CHECK(server->resume("Radio") == 1);
+	CHECK(holds(server->get_playing_players(), { level.radio }));
+
+	SUBCASE("Stopped") {
+		CHECK(server->stop("*") == 1);
+	}
+	SUBCASE("Paused, then stopped") {
+		CHECK(server->pause("*") == 1);
+		CHECK(server->stop("*") == 1);
+	}
+	CHECK(server->stop("*") == 0);
+	SceneTree::get_singleton()->process(200.0);
+	CHECK_FALSE(level.radio->has_stream_playback()); // The waiting stream does not start.
+	CHECK_FALSE(level.radio->is_playing());
+	CHECK(server->get_playing_players().is_empty());
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-9: Stopping can fade out, a paused player stops at once") {
 	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
 	Level level;
@@ -605,19 +683,67 @@ static void start_music() {
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-18: Music can start in _ready() of the very first scene") {
 	Window *root = SceneTree::get_singleton()->get_root();
-	const Node *global_players = root->get_node_or_null(NodePath("GlobalPlayers"));
-	REQUIRE(global_players != nullptr);
-	CHECK(root->get_child_count(false) == 0); // Internal, so old projects find their first child.
+	CHECK(root->get_child_count() == 0); // Nothing in the tree before the first global player.
 
 	Node *level = memnew(Node);
 	level->connect("ready", callable_mp_static(&start_music));
 	root->add_child(level);
 	CHECK(root->get_child(0) == level);
+	const Node *global_players = root->get_node_or_null(NodePath("GlobalPlayers"));
+	REQUIRE(global_players != nullptr);
+	CHECK(root->get_child_count(false) == 1); // Internal, so old projects find their children.
+	CHECK(root->get_child_count() == 2);
 	const AudioStreamPlayer *music = Object::cast_to<AudioStreamPlayer>(global_players->get_node_or_null(NodePath("Music")));
 	REQUIRE(music != nullptr);
 	CHECK(music->is_playing());
 	memdelete(level);
 	CHECK(music->is_playing());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-18: Music can start while the root window is busy") {
+	// As in the first scene: the root window visits its children then, and `add_child()` refuses.
+	Window *root = SceneTree::get_singleton()->get_root();
+	Node *level = add_node(root, "Level");
+	level->connect("tree_exiting", callable_mp_static(&start_music));
+	root->remove_child(level);
+	memdelete(level);
+
+	const AudioStreamPlayer *music = Object::cast_to<AudioStreamPlayer>(root->get_node_or_null(NodePath("GlobalPlayers/Music")));
+	REQUIRE(music != nullptr);
+	CHECK(music->is_inside_tree());
+	CHECK(music->is_ready());
+	CHECK(music->is_playing());
+	CHECK(root->get_child_count(false) == 0);
+	CHECK(root->get_child_count() == 1);
+	CHECK(root->get_child(0) == music->get_parent());
+}
+
+static void find_music_at_the_end(AudioStreamPlayer *p_music) {
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	CHECK(server->get_or_add_global_player("Music") == p_music);
+	CHECK(server->stop("Music") == 1);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-16: Global players leave the tree after the scenes when the game ends") {
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *level = add_node(tree->get_root(), "Level");
+	start_music();
+	AudioStreamPlayer *music = AudioStreamPlayerServer::get_singleton()->get_or_add_global_player("Music");
+	level->connect("tree_exiting", callable_mp_static(&find_music_at_the_end).bind(music));
+	tree->finalize();
+	CHECK(AudioStreamPlayerServer::get_singleton()->get_players().is_empty());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-17: Another node called GlobalPlayers is not used") {
+	Node *other = add_node(SceneTree::get_singleton()->get_root(), "GlobalPlayers");
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	CHECK(AudioStreamPlayerServer::get_singleton()->get_or_add_global_player("Music") == nullptr);
+	ERR_PRINT_ON;
+	CHECK(errors.messages.size() == 1);
+	CHECK(other->get_child_count() == 0);
+	memdelete(other);
+	CHECK(AudioStreamPlayerServer::get_singleton()->get_or_add_global_player("Music") != nullptr);
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-12: One signal tells when any player starts or stops to sound") {
@@ -1120,6 +1246,37 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] A command with a loop_mod
 	CHECK(holds(server->get_playing_players(), { level.steps_a, level.steps_b }));
 }
 
+#ifndef DISABLE_DEPRECATED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-15: An old file with audio commands still runs on the mixer") {
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	Ref<AudioMixerChannel> channel;
+	channel.instantiate();
+	channel->set_channel_name("music");
+	mixer->add_channel(channel);
+	AudioStreamPlayer *player = add_player(SceneTree::get_singleton()->get_root(), "music"); // Not meant by the mixer.
+	const SongFile song("player_server_old_song.wav");
+
+	const String path = TestUtils::get_temp_path("player_server_old_commands.tres");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(vformat("[gd_resource type=\"AudioCommandList\" format=3]\n\n[sub_resource type=\"AudioCommand\" id=\"1\"]\ncommand_name = &\"song\"\nchannel = &\"music\"\nstream_path = \"%s\"\n\n[resource]\ncommands = [SubResource(\"1\")]\n", song.path));
+	file.unref();
+	const Ref<AudioCommands> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(loaded.is_valid());
+
+	CHECK(mixer->register_commands(loaded) == OK);
+	CHECK(mixer->execute_named("song") == OK);
+	CHECK(mixer->is_playing("music"));
+	CHECK_FALSE(player->has_stream_playback());
+
+	mixer->reset();
+	memdelete(player);
+	OS::get_singleton()->delay_usec(100000); // The audio thread removes stopped playbacks in its next step.
+}
+#endif // DISABLE_DEPRECATED
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-14: All commands of a file run, the first error is returned") {
 	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
 	Level level;
@@ -1280,6 +1437,27 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-20: Above 500 players
 }
 
 #ifdef TOOLS_ENABLED
+// Stands for the connection to the editor and keeps the last message.
+class FakeDebugger final : public EngineDebugger {
+public:
+	String message;
+	Array data;
+	int count = 0;
+
+	void send_message(const String &p_msg, const Array &p_data) override {
+		message = p_msg;
+		data = p_data;
+		count++;
+	}
+	void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type) override {}
+	void debug(bool p_can_continue = true, bool p_is_error_breakpoint = false) override {}
+
+	FakeDebugger() {
+		singleton = this;
+		script_debugger = memnew(ScriptDebugger);
+	}
+};
+
 // The tab "Audio Players" with the seven players of the mockup. The theme holds only what the tests compare.
 struct PlayersTab {
 	const Color gray = Color(0.1, 0.2, 0.3);
@@ -1399,6 +1577,38 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: Six columns, playing a
 		CHECK(tab.get_item(5)->get_custom_color(column) == tab.gray);
 		CHECK(tab.get_item(4)->get_custom_color(column) != tab.gray);
 	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioPlayersDebuggerPanel] REQ-20: The tab shows what the game answers") {
+	Level level;
+	level.radio->get_stream()->set_path_cache("res://radio.wav");
+	level.radio->set_volume_db(-6.0);
+	level.radio->play();
+	level.radio->set_stream_paused(true);
+
+	Array answer;
+	{
+		FakeDebugger debugger;
+		bool captured = false;
+		CHECK(EngineDebugger::get_singleton()->capture_parse(AudioStreamPlayerServer::DEBUGGER_CAPTURE, "unknown", Array(), captured) == OK);
+		CHECK_FALSE(captured);
+		CHECK(debugger.count == 0);
+		CHECK(EngineDebugger::get_singleton()->capture_parse(AudioStreamPlayerServer::DEBUGGER_CAPTURE, "request", Array(), captured) == OK);
+		CHECK(captured);
+		CHECK(debugger.count == 1); // One answer for one request.
+		CHECK(debugger.message == AudioStreamPlayerServer::DEBUGGER_MESSAGE_STATE);
+		answer = debugger.data;
+	}
+	REQUIRE(answer.size() == 2);
+	CHECK(int(answer[1]) == 4);
+
+	// Both sides use the same order of the values.
+	PlayersTab tab;
+	tab.panel->set_state(answer[0], answer[1]);
+	const Vector<String> expected = { "/root/Level/House/Radio|Paused|res://radio.wav|Master|0:00 / 0:10|-6.0 dB" };
+	CHECK(tab.get_lines() == expected);
+	CHECK(tab.get_item(0)->get_icon(0) == tab.icons[0]);
+	CHECK(tab.count->get_text() == "1 of 4 players");
 }
 
 TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: A stream without an end shows only the position") {

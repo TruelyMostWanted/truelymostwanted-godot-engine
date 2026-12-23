@@ -918,6 +918,7 @@ void SceneTree::finalize() {
 	_flush_ugc();
 
 	if (root) {
+		closing = true;
 		root->_set_tree(nullptr);
 		root->_propagate_after_exit_tree();
 		memdelete(root); //delete root
@@ -2061,6 +2062,33 @@ void SceneTree::play_theme_sound(const Ref<AudioStream> &p_stream) {
 	root->add_child(audio_stream_player);
 }
 
+Node *SceneTree::get_or_add_global_players() {
+	if (!root || !root->is_inside_tree() || Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
+		return nullptr;
+	}
+	Node *global_players = ObjectDB::get_instance<Node>(global_players_id);
+	if (global_players && global_players->get_parent() == root) {
+		return global_players->is_inside_tree() ? global_players : nullptr;
+	}
+	const StringName name = SNAME("GlobalPlayers");
+	if (root->data.children.has(name)) {
+		return nullptr; // A node of the game has the name.
+	}
+	if (closing && root->data.blocked == 0) {
+		return nullptr; // The children have left the tree already.
+	}
+
+	global_players = memnew(Node);
+	global_players_id = global_players->get_instance_id();
+	global_players->set_process_mode(Node::PROCESS_MODE_ALWAYS); // The music goes on in the pause menu.
+	// `add_child()` refuses while the first scene enters the tree, but its `_ready()` may start music. As the first entry,
+	// the node is not visited twice by the loop that runs now, and it leaves the tree after the scenes.
+	root->data.children.insert(name, global_players, true);
+	// Internal at the back, so `get_child(0)` of root stays the same.
+	root->_add_child_nocheck(global_players, name, Node::INTERNAL_MODE_BACK);
+	return global_players;
+}
+
 RequiredResult<MultiplayerAPI> SceneTree::get_multiplayer(const NodePath &p_for_path) const {
 	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), Ref<MultiplayerAPI>(), "Multiplayer can only be manipulated from the main thread.");
 	if (p_for_path.is_empty()) {
@@ -2333,14 +2361,6 @@ SceneTree::SceneTree() {
 		root->set_auto_translate_mode(GLOBAL_GET("internationalization/rendering/root_node_auto_translate") ? Node::AUTO_TRANSLATE_MODE_ALWAYS : Node::AUTO_TRANSLATE_MODE_DISABLED);
 	}
 
-	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_project_manager_hint()) {
-		// Fork: parent of the global players of AudioStreamPlayerServer. Internal at the back, so `get_child(0)` of root stays the same.
-		Node *global_players = memnew(Node);
-		global_players->set_name("GlobalPlayers");
-		global_players->set_process_mode(Node::PROCESS_MODE_ALWAYS); // The music goes on in the pause menu.
-		root->add_child(global_players, false, Node::INTERNAL_MODE_BACK);
-	}
-
 	// Set after auto translate mode to avoid changing the displayed title back and forth.
 	root->set_title(GLOBAL_GET("application/config/name"));
 
@@ -2510,6 +2530,7 @@ SceneTree::~SceneTree() {
 		pending_new_scene_id = ObjectID();
 	}
 	if (root) {
+		closing = true;
 		root->_set_tree(nullptr);
 		root->_propagate_after_exit_tree();
 		memdelete(root);

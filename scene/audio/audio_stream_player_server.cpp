@@ -38,7 +38,6 @@
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/main/window.h"
 #include "scene/resources/audio/audio_stream.h"
 
 #ifdef DEBUG_ENABLED
@@ -100,9 +99,15 @@ static bool _play_player(T *p_player, float p_from_position) {
 	return p_player->has_stream_playback();
 }
 
+// Something sounds, is paused, or waits for the old stream to get silent (`transition_to()`). The same rule as `playing_changed`.
+template <typename T>
+static bool _has_sound(T *p_player) {
+	return p_player->has_stream_playback() || p_player->is_playing() || p_player->get_stream_paused();
+}
+
 template <typename T>
 static bool _stop_player(T *p_player, float p_fade_time) {
-	if (!p_player->has_stream_playback()) {
+	if (!_has_sound(p_player)) {
 		return false;
 	}
 	if (p_fade_time > 0.0f && !p_player->get_stream_paused()) {
@@ -124,12 +129,11 @@ int64_t AudioStreamPlayerServer::_find_entry(ObjectID p_player_id) const {
 }
 
 bool AudioStreamPlayerServer::_is_playing(Node *p_player) {
-	// The same rule as `playing_changed`: a playback that is not paused.
-	return _with_player(p_player, [](auto *p_typed) { return p_typed->has_stream_playback() && !p_typed->get_stream_paused(); });
+	return _with_player(p_player, [](auto *p_typed) { return _has_sound(p_typed) && !p_typed->get_stream_paused(); });
 }
 
 bool AudioStreamPlayerServer::_is_paused(Node *p_player) {
-	return _with_player(p_player, [](auto *p_typed) { return p_typed->has_stream_playback() && p_typed->get_stream_paused(); });
+	return _with_player(p_player, [](auto *p_typed) { return p_typed->get_stream_paused(); });
 }
 
 String AudioStreamPlayerServer::_get_pattern_error(const String &p_pattern) {
@@ -247,10 +251,9 @@ AudioStreamPlayer *AudioStreamPlayerServer::get_or_add_global_player(const Strin
 		ERR_FAIL_COND_V_MSG(name[i] != valid_name[i], nullptr, vformat("A global player cannot be called \"%s\": a node name must not contain \"%s\".", name, String::chr(name[i])));
 	}
 
-	const SceneTree *tree = SceneTree::get_singleton();
-	const Window *root = tree && !Engine::get_singleton()->is_editor_hint() ? tree->get_root() : nullptr;
-	Node *global_players = root ? root->get_node_or_null(NodePath("GlobalPlayers")) : nullptr;
-	ERR_FAIL_COND_V_MSG(!global_players || !global_players->is_inside_tree(), nullptr, vformat("The global player \"%s\" is not available: global players exist only in the scene tree of the running game.", name));
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *global_players = tree ? tree->get_or_add_global_players() : nullptr;
+	ERR_FAIL_NULL_V_MSG(global_players, nullptr, vformat("The global player \"%s\" is not available: global players exist only in the scene tree of the running game, and no other node may be called \"/root/GlobalPlayers\".", name));
 
 	if (Node *existing = global_players->get_node_or_null(NodePath(name))) {
 		if (!existing->is_queued_for_deletion()) {
@@ -362,7 +365,7 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 	bool takes_stream = type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE;
 	if (type == AudioCommand::COMMAND_TOGGLE) {
 		// Only if a player starts.
-		takes_stream = _change_players(found, [](auto *p_player) { return !p_player->has_stream_playback(); }) > 0;
+		takes_stream = _change_players(found, [](auto *p_player) { return !_has_sound(p_player); }) > 0;
 	}
 	Ref<AudioStream> stream;
 	if (takes_stream && !path.is_empty()) {
@@ -381,7 +384,7 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 		case AudioCommand::COMMAND_TOGGLE: {
 			reason = "has a stream";
 			changed = _change_players(found, [&](auto *p_player) {
-				if (type == AudioCommand::COMMAND_TOGGLE && p_player->has_stream_playback()) {
+				if (type == AudioCommand::COMMAND_TOGGLE && _has_sound(p_player)) {
 					return _stop_player(p_player, fade);
 				}
 				if (stream.is_valid()) {
@@ -414,7 +417,7 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 		} break;
 		case AudioCommand::COMMAND_FADE_OUT: {
 			changed = _change_players(found, [&](auto *p_player) {
-				if (!p_player->has_stream_playback()) {
+				if (!_has_sound(p_player)) {
 					return false;
 				}
 				p_player->fade_out(fade, curve);
@@ -516,7 +519,7 @@ static AudioStreamPlayerServer::PlayerRow _make_row(Node *p_player) {
 		row.bus = p_typed->get_bus();
 		row.volume_db = p_typed->get_volume_db();
 		row.position = p_typed->get_playback_position();
-		if (p_typed->has_stream_playback()) {
+		if (_has_sound(p_typed)) {
 			row.state = p_typed->get_stream_paused() ? AudioStreamPlayerServer::ROW_PAUSED : AudioStreamPlayerServer::ROW_PLAYING;
 		}
 		const Ref<AudioStream> stream = p_typed->get_stream();
@@ -554,7 +557,7 @@ int AudioStreamPlayerServer::get_player_rows(LocalVector<PlayerRow> &r_rows) con
 			continue;
 		}
 		total++;
-		if (!_with_player(player, [](auto *p_typed) { return p_typed->has_stream_playback(); })) {
+		if (!_with_player(player, [](auto *p_typed) { return _has_sound(p_typed); })) {
 			stopped.push_back(player);
 		} else if (r_rows.size() < MAX_DEBUGGER_ROWS) {
 			r_rows.push_back(_make_row(player));
