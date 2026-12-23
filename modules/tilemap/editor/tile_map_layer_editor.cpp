@@ -4731,6 +4731,9 @@ void TileMapLayerEditor::_update_layer_selector_layout(bool p_is_vertical) {
 		shared_cells_note->reparent(tile_map_toolbar);
 		tile_map_toolbar->move_child(shared_cells_note, -7);
 	}
+	// A long file name must not widen a vertical dock. The tooltip has the full name.
+	shared_cells_note_text->set_text_overrun_behavior(p_is_vertical ? TextServer::OVERRUN_TRIM_ELLIPSIS : TextServer::OVERRUN_NO_TRIMMING);
+	shared_cells_note_text->update_minimum_size(); // The label does not do this when the trimming ends.
 }
 
 void TileMapLayerEditor::update_layout(DockLayout p_layout, int p_slot) {
@@ -4959,6 +4962,7 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	shared_cells_note->set_name("SharedCellsNote");
 	shared_cells_note->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	shared_cells_note->set_mouse_filter(MOUSE_FILTER_STOP);
+	shared_cells_note->add_theme_constant_override(SNAME("separation"), 0); // The margin of the label is the gap already.
 	shared_cells_note->hide();
 	tile_map_toolbar->add_child(shared_cells_note);
 
@@ -4972,6 +4976,7 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	shared_cells_note_text->set_name("Text");
 	shared_cells_note_text->set_focus_mode(FOCUS_ACCESSIBILITY);
 	shared_cells_note_text->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	shared_cells_note_text->set_h_size_flags(SIZE_EXPAND_FILL);
 	shared_cells_note->add_child(shared_cells_note_text);
 
 	// Layer selector.
