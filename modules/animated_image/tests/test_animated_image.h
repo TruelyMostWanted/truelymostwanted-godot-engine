@@ -48,6 +48,7 @@
 #include "../editor/resource_importer_animated_image_texture.h"
 #include "../editor/resource_importer_animated_sprite_frames.h"
 
+#include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "editor/import/resource_importer_texture.h"
 #endif // TOOLS_ENABLED
@@ -1897,6 +1898,39 @@ TEST_CASE("[AnimatedImage][Import] REQ-17: A broken file gives one error and sav
 	CHECK(importer->import(ResourceUID::INVALID_ID, source_path, save_path, get_default_options(importer), nullptr) != OK);
 	CHECK(messages.errors.size() == 1);
 	CHECK_FALSE(FileAccess::exists(save_path + ".res"));
+	DirAccess::remove_absolute(source_path);
+}
+
+TEST_CASE("[AnimatedImage][Import] REQ-17, REQ-18: The warning of a cut off file names the file, also when the texture is loaded") {
+	Ref<ResourceImporterAnimatedImageTexture> importer;
+	importer.instantiate();
+	const String source_path = TestUtils::get_temp_path("animated_image_2885_cut_off.gif");
+	const String save_path = TestUtils::get_temp_path("animated_image_2885_cut_off");
+	const PackedByteArray data = gif_three_frames();
+	store_file(source_path, data.slice(0, data.size() - 2));
+	{
+		MessageRecorder messages;
+		CHECK(importer->import(ResourceUID::INVALID_ID, source_path, save_path, get_default_options(importer), nullptr) == OK);
+		CHECK(messages.errors.is_empty());
+		REQUIRE(messages.warnings.size() == 1);
+		CHECK(messages.warnings[0] == "AnimatedImage: \"" + source_path + "\" is cut off after frame 2. The first 2 frames are used.");
+	}
+
+	// As ResourceFormatImporter does it: the imported file is read, the path is the one of the source file.
+	Ref<ResourceFormatLoaderBinary> loader;
+	loader.instantiate();
+	for (const ResourceFormatLoader::CacheMode cache_mode : { ResourceFormatLoader::CACHE_MODE_IGNORE, ResourceFormatLoader::CACHE_MODE_REUSE }) {
+		INFO(int(cache_mode));
+		MessageRecorder messages;
+		const Ref<AnimatedImageTexture> texture = loader->load(save_path + ".res", "res://animated_image_2885.gif", nullptr, false, nullptr, cache_mode);
+		REQUIRE(texture.is_valid());
+		REQUIRE(texture->get_animated_image().is_valid());
+		CHECK(texture->get_animated_image()->get_frame_count() == 2);
+		CHECK(messages.errors.is_empty());
+		REQUIRE(messages.warnings.size() == 1);
+		CHECK(messages.warnings[0] == "AnimatedImage: \"res://animated_image_2885.gif\" is cut off after frame 2. The first 2 frames are used.");
+	}
+	DirAccess::remove_absolute(save_path + ".res");
 	DirAccess::remove_absolute(source_path);
 }
 

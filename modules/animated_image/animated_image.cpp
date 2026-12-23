@@ -95,6 +95,8 @@ Ref<AnimatedImage> AnimatedImage::load_from_file(const String &p_path) {
 }
 
 void AnimatedImage::set_data(const PackedByteArray &p_data) {
+	// Inside of another resource, such as an imported texture, the loader sets the path before the data: "<file>::<id>".
+	const String path = get_path().get_slice("::", 0);
 	if (p_data.is_empty()) {
 		MutexLock lock(mutex);
 		data.clear();
@@ -103,7 +105,7 @@ void AnimatedImage::set_data(const PackedByteArray &p_data) {
 		loop_count = 0;
 		format = FORMAT_NONE;
 		image_cursor = Cursor();
-	} else if (_read_data(p_data, "the data") != OK) {
+	} else if (_read_data(p_data, path.is_empty() ? String("the data") : vformat("\"%s\"", path)) != OK) {
 		return;
 	}
 	emit_changed();
