@@ -1618,6 +1618,7 @@ void FileDataTablesDock::_rows_filter_changed(const String &p_text) {
 
 void FileDataTablesDock::_show_empty(const String &p_text, const String &p_hint, bool p_first_column) {
 	empty_label->set_text(p_text);
+	empty_label->set_theme_type_variation(SNAME("FileDataLabel"));
 	empty_hint_label->set_text(p_hint);
 	empty_hint_label->set_visible(!p_hint.is_empty());
 	first_column_button->set_visible(p_first_column);
@@ -1776,6 +1777,14 @@ void FileDataTablesDock::_update_grid() {
 		grid->set_column_expand(column, true);
 	}
 
+	if (view.is_valid() && view->get_row_count() == 0 && view->get_source_row_count() > 0) {
+		// The page bar stays and counts `0 of 1,000,000 rows`.
+		grid->set_visible(false);
+		empty_box->set_visible(true);
+		_show_empty(TTR("No row matches the filter."), String(), false);
+		empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
+		return;
+	}
 	if (table.is_valid()) {
 		grid->set_visible(true);
 		empty_box->set_visible(false);

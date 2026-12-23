@@ -1939,7 +1939,12 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Sort and filter look
 	parquet.filter_rows("nothing like this");
 	CHECK(dock->get_shown_table()->get_row_count() == 0);
 	CHECK(dock->get_no_rows_text() == ""); // The file has rows.
+	CHECK(dock->get_empty_text() == "No row matches the filter.");
+	CHECK_FALSE(dock->get_grid()->is_visible());
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 0 of 2,500 rows"); // The page bar stays.
 	parquet.filter_rows("");
+	CHECK(dock->get_empty_text() == "");
+	CHECK(dock->get_grid()->is_visible());
 	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
 }
 
