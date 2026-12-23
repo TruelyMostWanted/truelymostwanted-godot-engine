@@ -162,8 +162,12 @@ public:
 	// For DateTimePickerButton and DateTimeDialog, not bound.
 	bool is_limit_shown() const;
 	void set_instant_keys(bool p_enabled);
-	// Called on Enter and `ui_accept` in a field, but not on the first one after a jump to a limit, and on a picked day if
-	// there is no time.
+	// The layout follows a new theme one call later. This does it at once, before a size is needed.
+	void update_layout();
+	// The size without scrolling: the time below the calendar, or beside it if only that fits.
+	Size2 get_fitting_size(const Size2 &p_available) const;
+	// Called on Enter and `ui_accept` in a field or on the picked day, but not on the first one after a jump to a limit, and
+	// on every picked day if there is no time.
 	void set_accept_callback(const Callable &p_callback);
 
 	PackedStringArray get_configuration_warnings() const override;

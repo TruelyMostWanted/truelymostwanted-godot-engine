@@ -321,6 +321,7 @@ void PickerCalendar::_page_gui_input(const Ref<InputEvent> &p_event) {
 }
 
 void PickerCalendar::_day_gui_input(const Ref<InputEvent> &p_event, int p_cell) {
+	by_accept = p_event->is_action("ui_accept", true);
 	const int64_t cell_day = first_cell + p_cell;
 	const int forward = is_layout_rtl() ? -1 : 1;
 	if (_picker_calendar_is_pressed(p_event, SNAME("ui_left"))) {

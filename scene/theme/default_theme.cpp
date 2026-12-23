@@ -1054,6 +1054,14 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox("disabled", "TimeSpanPickerButton", sb_optbutton_disabled);
 	theme->set_icon("icon", "TimeSpanPickerButton", icons["option_button_arrow"]);
 
+	// DateTimePickerButton (fork, #2431). Looks like an OptionButton.
+
+	theme->set_stylebox(CoreStringName(normal), "DateTimePickerButton", sb_optbutton_normal);
+	theme->set_stylebox(SceneStringName(hover), "DateTimePickerButton", sb_optbutton_hover);
+	theme->set_stylebox(SceneStringName(pressed), "DateTimePickerButton", sb_optbutton_pressed);
+	theme->set_stylebox("disabled", "DateTimePickerButton", sb_optbutton_disabled);
+	theme->set_icon("icon", "DateTimePickerButton", icons["option_button_arrow"]);
+
 	// TimeSpanDialog (fork, #2112). The title bar is as high as `title_height` and has more room below.
 
 	theme->set_stylebox("embedded_border", "TimeSpanDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
