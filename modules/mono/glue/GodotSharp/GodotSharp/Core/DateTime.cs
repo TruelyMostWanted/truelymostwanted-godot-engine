@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using Godot.NativeInterop;
 
 #nullable enable
 
@@ -49,7 +50,9 @@ namespace Godot
 
         // The layout of `godot_date_time` in C++: an `int64_t` and a `bool`. All zeros are an empty date.
         private long _unixMicroseconds;
-        private bool _isSet;
+        private godot_bool _isSet; // Not a `bool`: a struct with one is not blittable, so it cannot cross to the engine by value.
+
+        private readonly bool IsSet => _isSet.ToBool();
 
         /// <summary>
         /// The year in local time, 1 to 9999. 0 if the date is empty.
@@ -59,7 +62,7 @@ namespace Godot
         /// <value>18:30 on 24 December 2026 gives <c>2026</c>.</value>
         public long Year
         {
-            readonly get => _isSet ? ToClock(LocalTime).Year : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Year : 0;
             set => SetDatePart("year", value, 9999, value, Month, Day);
         }
 
@@ -71,7 +74,7 @@ namespace Godot
         /// <value>18:30 on 24 December 2026 gives <c>12</c>.</value>
         public long Month
         {
-            readonly get => _isSet ? ToClock(LocalTime).Month : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Month : 0;
             set => SetDatePart("month", value, 12, Year, value, Day);
         }
 
@@ -83,8 +86,8 @@ namespace Godot
         /// <value>18:30 on 24 December 2026 gives <c>24</c>.</value>
         public long Day
         {
-            readonly get => _isSet ? ToClock(LocalTime).Day : 0;
-            set => SetDatePart("day", value, _isSet ? DaysInMonth(Year, Month) : 31, Year, Month, value);
+            readonly get => IsSet ? ToClock(LocalTime).Day : 0;
+            set => SetDatePart("day", value, IsSet ? DaysInMonth(Year, Month) : 31, Year, Month, value);
         }
 
         /// <summary>
@@ -95,7 +98,7 @@ namespace Godot
         /// <value>18:30 on 24 December 2026 gives <c>18</c>.</value>
         public long Hour
         {
-            readonly get => _isSet ? ToClock(LocalTime).Hour : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Hour : 0;
             set => SetTimePart("hour", value, 24, MicrosecondsPerHour);
         }
 
@@ -107,7 +110,7 @@ namespace Godot
         /// <value>18:30 on 24 December 2026 gives <c>30</c>.</value>
         public long Minute
         {
-            readonly get => _isSet ? ToClock(LocalTime).Minute : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Minute : 0;
             set => SetTimePart("minute", value, 60, MicrosecondsPerMinute);
         }
 
@@ -119,7 +122,7 @@ namespace Godot
         /// <value>18:30:12 gives <c>12</c>.</value>
         public long Second
         {
-            readonly get => _isSet ? ToClock(LocalTime).Second : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Second : 0;
             set => SetTimePart("second", value, 60, MicrosecondsPerSecond);
         }
 
@@ -131,7 +134,7 @@ namespace Godot
         /// <value>18:30:00.002400 gives <c>2</c>.</value>
         public long Millisecond
         {
-            readonly get => _isSet ? ToClock(LocalTime).Millisecond : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Millisecond : 0;
             set => SetTimePart("millisecond", value, 1000, MicrosecondsPerMillisecond);
         }
 
@@ -144,7 +147,7 @@ namespace Godot
         /// <value>18:30:00.002400 gives <c>400</c>.</value>
         public long Microsecond
         {
-            readonly get => _isSet ? ToClock(LocalTime).Microsecond : 0;
+            readonly get => IsSet ? ToClock(LocalTime).Microsecond : 0;
             set => SetTimePart("microsecond", value, 1000, 1);
         }
 
@@ -153,7 +156,7 @@ namespace Godot
         /// An empty date also gives 0, ask <see cref="IsEmpty"/> first.
         /// </summary>
         /// <value>24 December 2026 is a Thursday and gives <c>4</c>.</value>
-        public readonly long Weekday => _isSet ? (long)ToClock(LocalTime).DayOfWeek : 0;
+        public readonly long Weekday => IsSet ? (long)ToClock(LocalTime).DayOfWeek : 0;
 
         /// <summary>
         /// Seconds since 1 January 1970, 00:00 UTC, with fractions, as in <see cref="Time.GetUnixTimeFromSystem"/>.
@@ -272,7 +275,7 @@ namespace Godot
         {
             DateTime date = default;
             date._unixMicroseconds = Limit(unixMicroseconds);
-            date._isSet = true;
+            date._isSet = godot_bool.True;
             return date;
         }
 
@@ -307,7 +310,7 @@ namespace Godot
         /// or the result of a wrong date.
         /// </summary>
         /// <returns>Whether or not the date is empty.</returns>
-        public readonly bool IsEmpty() => !_isSet;
+        public readonly bool IsEmpty() => !IsSet;
 
         /// <summary>
         /// The first moment of the day, usually 00:00. Compare two of them to find out if they are the same day.
@@ -327,7 +330,7 @@ namespace Godot
                 return default;
             }
 
-            if (!_isSet)
+            if (!IsSet)
             {
                 return default;
             }
@@ -361,7 +364,7 @@ namespace Godot
                 return parts;
             }
 
-            if (_isSet)
+            if (IsSet)
             {
                 System.DateTime clock = ToClock(offsetMinutes);
                 parts["year"] = clock.Year;
@@ -402,7 +405,7 @@ namespace Godot
                 return;
             }
 
-            if (_isSet)
+            if (IsSet)
             {
                 MoveToDay(year, month, day, offsetMinutes);
             }
@@ -554,7 +557,7 @@ namespace Godot
 
         private readonly bool CanSet(string part, long value, long min, long max)
         {
-            if (!_isSet)
+            if (!IsSet)
             {
                 GD.PushError($"Cannot set the {part} of an empty DateTime, it stays empty. Use ChangeDate() first.");
                 return false;
@@ -590,7 +593,7 @@ namespace Godot
 
         private readonly bool CanMove(double value, long offsetMinutes = Utc)
         {
-            if (!_isSet)
+            if (!IsSet)
             {
                 GD.PushError("Cannot add to an empty DateTime or subtract from it, it stays empty.");
                 return false;
@@ -977,7 +980,7 @@ namespace Godot
         /// <param name="value">The date to convert.</param>
         public static implicit operator System.DateTime(DateTime value)
         {
-            return value._isSet ? ToNet(value._unixMicroseconds, DateTimeKind.Utc) : default;
+            return value.IsSet ? ToNet(value._unixMicroseconds, DateTimeKind.Utc) : default;
         }
 
         /// <summary>
@@ -1015,7 +1018,7 @@ namespace Godot
         /// <returns>The duration from the right date to the left one.</returns>
         public static TimeSpan operator -(DateTime left, DateTime right)
         {
-            if (!left._isSet || !right._isSet)
+            if (!left.IsSet || !right.IsSet)
             {
                 GD.PushError("There is no duration between two DateTimes if one of them is empty, it is zero.");
                 return default;
@@ -1098,9 +1101,9 @@ namespace Godot
         /// <returns>A negative number if this date is earlier, 0 if both are equal, else a positive number.</returns>
         public readonly int CompareTo(DateTime other)
         {
-            return _isSet == other._isSet
+            return IsSet == other.IsSet
                 ? _unixMicroseconds.CompareTo(other._unixMicroseconds)
-                : _isSet.CompareTo(other._isSet);
+                : IsSet.CompareTo(other.IsSet);
         }
 
         /// <summary>
@@ -1121,7 +1124,7 @@ namespace Godot
         /// <returns>Whether or not the dates are equal.</returns>
         public readonly bool Equals(DateTime other)
         {
-            return _isSet == other._isSet && _unixMicroseconds == other._unixMicroseconds;
+            return IsSet == other.IsSet && _unixMicroseconds == other._unixMicroseconds;
         }
 
         /// <summary>
@@ -1130,7 +1133,7 @@ namespace Godot
         /// <returns>A hash code for this date.</returns>
         public override readonly int GetHashCode()
         {
-            return HashCode.Combine(_unixMicroseconds, _isSet);
+            return HashCode.Combine(_unixMicroseconds, IsSet);
         }
 
         /// <summary>
@@ -1155,7 +1158,7 @@ namespace Godot
                 offsetMinutes = LocalTime;
             }
 
-            if (!_isSet)
+            if (!IsSet)
             {
                 return "";
             }
@@ -1191,7 +1194,7 @@ namespace Godot
         public readonly string ToString(string? format, long offsetMinutes = LocalTime)
         {
             // The fixed text shows the error of a wrong offset.
-            if (!_isSet || !IsOffset(offsetMinutes) || string.IsNullOrEmpty(format))
+            if (!IsSet || !IsOffset(offsetMinutes) || string.IsNullOrEmpty(format))
             {
                 return ToString(offsetMinutes);
             }
