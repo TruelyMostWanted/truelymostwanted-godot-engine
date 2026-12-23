@@ -32,9 +32,13 @@
 
 #include "scene/gui/dialogs.h"
 
+class Button;
 class CheckBox;
+class HBoxContainer;
+class Label;
 class LineEdit;
 class SpinBox;
+class TextureRect;
 class Timer;
 class Tree;
 class TreeItem;
@@ -59,6 +63,13 @@ class RunInstancesDialog : public AcceptDialog {
 		String get_feature_tags() const;
 	};
 
+	enum ParameterColumns {
+		PARAMETER_COLUMN_NAME,
+		PARAMETER_COLUMN_VALUE,
+		PARAMETER_COLUMN_USED_BY,
+		PARAMETER_COLUMN_MAX,
+	};
+
 	// Right-click popup menu.
 	enum {
 		CLEAR_ITEM,
@@ -80,6 +91,17 @@ class RunInstancesDialog : public AcceptDialog {
 	Tree *instance_tree = nullptr;
 	PopupMenu *popup_menu = nullptr;
 
+	int chosen_instance = 0;
+	bool editor_parameters_folded = true;
+
+	HBoxContainer *missing_quote_hb = nullptr;
+	TextureRect *missing_quote_icon = nullptr;
+	Label *missing_quote_label = nullptr;
+	Label *parameters_title = nullptr;
+	Tree *parameter_tree = nullptr;
+	LineEdit *command_line_edit = nullptr;
+	Button *copy_button = nullptr;
+
 	void _fetch_main_args();
 	// These 2 methods are necessary due to callable_mp() not supporting default arguments.
 	void _start_main_timer();
@@ -90,9 +112,27 @@ class RunInstancesDialog : public AcceptDialog {
 	void _save_main_args();
 	void _save_arguments();
 	// Separates command line arguments without splitting up quoted strings.
-	Vector<String> _split_cmdline_args(const String &p_arg_string) const;
+	Vector<String> _split_cmdline_args(const String &p_arg_string, bool *r_missing_quote = nullptr) const;
+	static String _remove_quotes(const String &p_word);
+	// `p_row_text` is the text of the row while it is being typed, `nullptr` for the one in the table.
+	String _get_typed_arguments(int p_idx, const String *p_row_text = nullptr) const;
+	void _add_typed_arguments(const String &p_typed, List<String> &r_list, Vector<String> *r_program = nullptr, bool *r_missing_quote = nullptr) const;
 	void _instance_menu_id_pressed(int p_option);
 	void _instance_tree_rmb(const Vector2 &p_pos, MouseButton p_button);
+
+	void _update_theme();
+	void _choose_instance();
+	void _mark_chosen_instance();
+	void _row_text_changed(const String &p_text);
+	void _update_parameters();
+	void _show_parameters(const String *p_row_text);
+	void _parameter_group_folded(TreeItem *p_item);
+	void _parameter_tree_activated();
+	void _parameter_tree_input(const Ref<InputEvent> &p_event);
+	void _copy_command_line();
+
+protected:
+	void _notification(int p_what);
 
 public:
 	void popup_dialog();
