@@ -142,8 +142,12 @@ TEST_CASE("[ClipRecording][ClipRecordingOptions] REQ-19: A wrong value gives an 
 	options->set_quality(0.5f);
 
 	ERR_PRINT_OFF;
-	options->set("format", 2);
-	options->set("format", -1);
+	for (int value : { 2, -1, 256 }) {
+		options->set("format", value);
+		CHECK(options->get_format() == ClipRecordingOptions::FORMAT_WEBM);
+		options->call("set_format", value);
+		CHECK(options->get_format() == ClipRecordingOptions::FORMAT_WEBM);
+	}
 	for (int value : { -1, 61 }) {
 		options->set_frames_per_second(value);
 	}

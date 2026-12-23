@@ -39,7 +39,7 @@ class ClipRecordingOptions : public Resource {
 	GDCLASS(ClipRecordingOptions, Resource);
 
 public:
-	enum Format : uint8_t {
+	enum Format { // Not `uint8_t`: a script passes any number, and 256 would become 0.
 		FORMAT_WEBM,
 		FORMAT_GIF,
 		FORMAT_MAX,
@@ -50,7 +50,7 @@ private:
 	float max_length = 60.0f;
 	int32_t frames_per_second = 0; // 0: fits the format.
 	int32_t max_height = 0; // 0: fits the format.
-	Format format = FORMAT_WEBM;
+	uint8_t format = FORMAT_WEBM;
 	bool record_audio = true;
 
 protected:
