@@ -270,7 +270,7 @@ TEST_CASE("[SceneTree][Interval] REQ-13: Wrong input") {
 		check_values(interval, 0.0, 100.0);
 	}
 	SUBCASE("An error changes nothing") {
-		interval->take_log();
+		(void)interval->take_log();
 		int errors = 0;
 		ERR_PRINT_OFF;
 		for (int i = 0; i < 10; i++) {
@@ -323,7 +323,7 @@ TEST_CASE("[SceneTree][Interval] REQ-13: Wrong input") {
 TEST_CASE("[SceneTree][Interval] REQ-14: Both values stay inside when the range changes") {
 	RecordingInterval *interval = create_in_tree();
 	interval->set_values(20.0, 60.0);
-	interval->take_log();
+	(void)interval->take_log();
 
 	interval->set_max_value(50.0);
 	CHECK_EQ(interval->take_log(), "virtual=20.0,50.0 upper=50.0 both=20.0,50.0");

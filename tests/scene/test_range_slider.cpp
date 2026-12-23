@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_range_slider)
 
 #include "core/input/input.h"
+#include "core/input/input_map.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
@@ -67,20 +68,20 @@ public:
 		return taken;
 	}
 
-	// The center of a handle with this value.
+	// The center of a handle with this value, in the window. From right to left, the slider itself is at the other side of its parent.
 	Point2 at(double p_value) const {
 		const double half = this->get_theme_icon("grabber", "HSlider")->get_width() / 2.0;
 		const bool vertical = is_standing(this);
 		const double along = half + 2.0 * (vertical || this->is_layout_rtl() ? 100.0 - p_value : p_value);
-		return vertical ? Point2(this->get_size().x / 2.0, along) : Point2(along, this->get_size().y / 2.0);
+		return this->get_global_position() + (vertical ? Point2(this->get_size().x / 2.0, along) : Point2(along, this->get_size().y / 2.0));
 	}
 };
 
 // Not in the constructor: there, the theme cannot be read yet.
 template <typename T>
-static TestSlider<T> *make_slider() {
+static TestSlider<T> *make_slider(Node *p_parent = SceneTree::get_singleton()->get_root()) {
 	TestSlider<T> *slider = memnew(TestSlider<T>);
-	SceneTree::get_singleton()->get_root()->add_child(slider);
+	p_parent->add_child(slider);
 	const double length = 200.0 + slider->get_theme_icon("grabber", "HSlider")->get_width();
 	slider->set_size(Size2(length, length).min(is_standing(slider) ? Size2(0, length) : Size2(length, 0)));
 	slider->connect("drag_started", callable_mp(slider, &TestSlider<T>::_started));
@@ -396,7 +397,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-23: Mirrored from right to left, the sma
 	TestSlider<HRangeSlider> *lying = make_slider<HRangeSlider>();
 	lying->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
 	lying->set_values(20.0, 80.0);
-	drag(Point2(lying->get_size().x - 1, lying->at(0.0).y), lying->at(10.0));
+	drag(Point2(lying->get_global_position().x + lying->get_size().x - 1, lying->at(0.0).y), lying->at(10.0));
 	check_values(lying, 10.0, 80.0);
 	lying->set_values(50.0, 50.0);
 	drag(lying->at(50.0), lying->at(50.0) - Point2(20, 0));
@@ -466,14 +467,45 @@ static void pad_stick(JoyAxis p_axis, float p_value) {
 }
 
 // The next control after the slider, below it.
-static Control *add_neighbor() {
+static Control *add_neighbor(Node *p_parent = SceneTree::get_singleton()->get_root()) {
 	Control *neighbor = memnew(Control);
 	neighbor->set_focus_mode(Control::FOCUS_ALL);
 	neighbor->set_position(Point2(0, 100));
 	neighbor->set_size(Size2(200, 20));
-	SceneTree::get_singleton()->get_root()->add_child(neighbor);
+	p_parent->add_child(neighbor);
 	return neighbor;
 }
+
+// Arrows only find controls with a common parent control, as in the menu of a game. Tab does not need one.
+static Control *add_page() {
+	Control *page = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(page);
+	return page;
+}
+
+// The tests start with the keys only, as the editor does. This adds the gamepad events that every game has by default.
+class DefaultGamepadEvents {
+	LocalVector<Pair<StringName, Ref<InputEvent>>> added;
+
+public:
+	DefaultGamepadEvents() {
+		InputMap *input_map = InputMap::get_singleton();
+		for (const KeyValue<String, List<Ref<InputEvent>>> &E : input_map->get_builtins_with_feature_overrides_applied()) {
+			for (const Ref<InputEvent> &event : E.value) {
+				const Ref<InputEventKey> key_event = event;
+				if (key_event.is_null() && !input_map->action_has_event(E.key, event)) {
+					input_map->action_add_event(E.key, event);
+					added.push_back(Pair<StringName, Ref<InputEvent>>(E.key, event));
+				}
+			}
+		}
+	}
+	~DefaultGamepadEvents() {
+		for (const Pair<StringName, Ref<InputEvent>> &entry : added) {
+			InputMap::get_singleton()->action_erase_event(entry.first, entry.second);
+		}
+	}
+};
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-17: The keyboard moves each handle and the whole span") {
 	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
@@ -583,12 +615,13 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: A standing slider takes the arrows u
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-17: Tab stops at both handles and never gets stuck") {
-	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
+	Control *page = add_page();
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>(page);
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 
 	SUBCASE("On to the next control, and back") {
-		Control *neighbor = add_neighbor();
+		Control *neighbor = add_neighbor(page);
 		key(Key::TAB);
 		CHECK(slider->has_focus());
 		key(Key::TAB);
@@ -624,11 +657,13 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-17: Tab stops at both handles and never 
 		key(Key::RIGHT);
 		check_values(slider, 21.0, 80.0);
 	}
-	memdelete(slider);
+	memdelete(page);
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both handles") {
-	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>();
+	const DefaultGamepadEvents gamepad_events;
+	Control *page = add_page();
+	TestSlider<HRangeSlider> *slider = make_slider<HRangeSlider>(page);
 	slider->set_values(20.0, 80.0);
 	slider->grab_focus();
 
@@ -643,7 +678,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both han
 		check_values(slider, 21.0, 79.0);
 	}
 	SUBCASE("A held stick counts once, and leaves across the slider") {
-		Control *neighbor = add_neighbor();
+		Control *neighbor = add_neighbor(page);
 		pad_stick(JoyAxis::LEFT_X, 0.9);
 		pad_stick(JoyAxis::LEFT_X, 1.0);
 		pad_stick(JoyAxis::LEFT_X, 0.0);
@@ -666,7 +701,7 @@ TEST_CASE("[SceneTree][RangeSlider] REQ-18: A gamepad reaches and moves both han
 		SceneTree::get_singleton()->process(1.0);
 		check_values(slider, 23.0, 80.0);
 	}
-	memdelete(slider);
+	memdelete(page);
 }
 
 TEST_CASE("[SceneTree][RangeSlider] REQ-19: At most 100 key presses cross any range") {
