@@ -63,6 +63,7 @@
 #include "servers/display/native_menu.h"
 #include "servers/movie_writer/clip_writer_gif.h"
 #include "servers/movie_writer/movie_writer.h"
+#include "servers/movie_writer/movie_writer_gif.h"
 #include "servers/movie_writer/movie_writer_pngwav.h"
 #ifdef RD_ENABLED
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -199,6 +200,7 @@ static bool has_server_feature_callback(const String &p_feature) {
 	return false;
 }
 
+static MovieWriterGIF *writer_gif = nullptr;
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
 static TTSServer *tts_server = nullptr;
 static SubtitleServer *subtitle_server = nullptr;
@@ -609,6 +611,10 @@ void register_server_types() {
 		writer_pngwav = memnew(MovieWriterPNGWAV);
 		MovieWriter::add_writer(writer_pngwav);
 	}
+	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterGIF)) {
+		writer_gif = memnew(MovieWriterGIF);
+		MovieWriter::add_writer(writer_gif);
+	}
 	ClipWriter::add_format(ClipWriter::FORMAT_GIF, "gif", ClipWriterGIF::create_gif);
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Register Extensions");
@@ -675,6 +681,9 @@ void unregister_server_types() {
 	settings_server_manager = nullptr;
 	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterPNGWAV)) {
 		memdelete(writer_pngwav);
+	}
+	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterGIF)) {
+		memdelete(writer_gif);
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Unregister Extensions");
