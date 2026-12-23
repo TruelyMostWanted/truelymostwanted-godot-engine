@@ -32,14 +32,28 @@
 
 TEST_FORCE_LINK(test_node)
 
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
+
+#ifdef TOOLS_ENABLED
+#include "core/input/input_event.h"
+#include "editor/inspector/editor_properties.h"
+#include "scene/gui/base_button.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/popup_menu.h"
+#endif // TOOLS_ENABLED
 
 namespace TestNode {
 
@@ -926,5 +940,731 @@ TEST_CASE("[SceneTree][Node] Test the process priority") {
 	memdelete(node3);
 	memdelete(node4);
 }
+
+// Sets the names of node tags for one test and collects the texts of errors and warnings.
+struct NodeTagsScope {
+	ErrorHandlerList handler;
+	PackedStringArray messages;
+
+	static String setting(int p_layer) {
+		return vformat("layer_names/node_tags/layer_%d", p_layer);
+	}
+
+	static void on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<NodeTagsScope *>(p_self)->messages.push_back(String::utf8(p_errorexp && p_errorexp[0] ? p_errorexp : p_error));
+	}
+
+	void set_name(int p_layer, const String &p_name) {
+		ProjectSettings::get_singleton()->set_setting(setting(p_layer), p_name);
+		Node::update_node_tag_names();
+	}
+
+	NodeTagsScope() {
+		handler.errfunc = on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		set_name(1, "enemy");
+		set_name(2, "flying");
+		set_name(3, "burning");
+		set_name(4, "boss");
+	}
+
+	~NodeTagsScope() {
+		remove_error_handler(&handler);
+		for (int i = 1; i <= Node::MAX_NODE_TAGS; i++) {
+			ProjectSettings::get_singleton()->set_setting(setting(i), "");
+		}
+		Node::update_node_tag_names();
+	}
+};
+
+static const char *UNKNOWN_NODE_TAG = "Node tag \"%s\" does not exist. Add it in Project Settings > Layer Names > Node Tags.";
+static constexpr uint64_t NODE_TAG_64 = uint64_t(1) << 63;
+
+static Node *add_tagged_child(Node *p_parent, const String &p_name, uint64_t p_tags) {
+	Node *node = memnew(Node);
+	node->set_name(p_name);
+	node->set_node_tags(p_tags);
+	p_parent->add_child(node);
+	return node;
+}
+
+static String join_node_names(const TypedArray<Node> &p_nodes) {
+	PackedStringArray names;
+	for (int i = 0; i < p_nodes.size(); i++) {
+		names.push_back(Object::cast_to<Node>(p_nodes[i])->get_name());
+	}
+	return String(",").join(names);
+}
+
+// Adds the nodes of the group and of both lists of tag 1, as a receiver of `tree_changed` sees them.
+static void record_node_lists(Array p_lists) {
+	SceneTree *tree = SceneTree::get_singleton();
+	p_lists.push_back(join_node_names(tree->call("get_nodes_in_group", "enemies")));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_any_tag(1)));
+	p_lists.push_back(join_node_names(tree->get_nodes_with_all_tags(1)));
+}
+
+static void set_node_tags_in_turn(Node *p_node, const PackedInt64Array &p_tags) {
+	for (int64_t tags : p_tags) {
+		p_node->set_node_tags(tags);
+	}
+}
+
+TEST_CASE("[Node][NodeTags] Checks by number and by name") {
+	NodeTagsScope scope;
+	Node *node = memnew(Node);
+	CHECK(node->get_node_tags() == 0);
+
+	SUBCASE("REQ-1: 64 tags at once, on every type") {
+		Node *timer = memnew(Timer);
+		for (Node *n : { node, timer }) {
+			n->set_node_tags(UINT64_MAX);
+			CHECK(n->get_node_tags() == UINT64_MAX);
+			CHECK(n->has_all_node_tags(UINT64_MAX));
+			CHECK(n->has_any_node_tag(NODE_TAG_64));
+		}
+		memdelete(timer);
+	}
+
+	SUBCASE("REQ-4: One tag by its name") {
+		node->set_node_tag("enemy", true);
+		node->set_node_tag("flying", true);
+		CHECK(node->get_node_tags() == 3);
+		CHECK(node->has_node_tag("flying"));
+		CHECK_FALSE(node->has_node_tag("boss"));
+		node->set_node_tag("flying", true);
+		node->set_node_tag("boss", false);
+		CHECK(node->get_node_tags() == 3);
+		node->set_node_tag("enemy", false);
+		CHECK(node->get_node_tags() == 2);
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-5, REQ-15: Any, all, and no tag at all") {
+		node->set_node_tags(3);
+		CHECK(node->has_any_node_tag(6));
+		CHECK_FALSE(node->has_all_node_tags(6));
+		CHECK(node->has_all_node_tags(3));
+		CHECK_FALSE(node->has_any_node_tag(4));
+		CHECK_FALSE(node->has_any_node_tag(0));
+		CHECK_FALSE(node->has_all_node_tags(0));
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-14: A wrong name gives an error and changes nothing") {
+		node->set_node_tags(2);
+		ERR_PRINT_OFF;
+		CHECK_FALSE(node->has_node_tag("bos"));
+		node->set_node_tag("fire", true);
+		CHECK_FALSE(node->has_node_tag("Boss"));
+		CHECK_FALSE(node->has_node_tag(""));
+		node->set_node_tag("", true);
+		CHECK(Node::get_node_tag_mask({ "flyng", "burning" }) == 0);
+		ERR_PRINT_ON;
+		CHECK(node->get_node_tags() == 2);
+		PackedStringArray expected;
+		for (const char *name : { "bos", "fire", "Boss", "", "", "flyng" }) {
+			expected.push_back(vformat(UNKNOWN_NODE_TAG, name));
+		}
+		CHECK(scope.messages == expected);
+	}
+
+	SUBCASE("REQ-16: A renamed tag stays on the node") {
+		node->set_node_tags(8);
+		scope.set_name(4, "chief");
+		CHECK(node->get_node_tags() == 8);
+		CHECK(node->has_node_tag("chief"));
+		ERR_PRINT_OFF;
+		CHECK_FALSE(node->has_node_tag("boss"));
+		ERR_PRINT_ON;
+	}
+
+	SUBCASE("The property is an int with the hint for node tags") {
+		node->set("node_tags", 3);
+		CHECK(int64_t(node->get("node_tags")) == 3);
+		node->set("node_tags", INT64_MIN);
+		CHECK(node->get_node_tags() == NODE_TAG_64);
+		CHECK(int64_t(node->get("node_tags")) == INT64_MIN);
+
+		List<PropertyInfo> properties;
+		node->get_property_list(&properties);
+		String group;
+		bool first = false;
+		bool found = false;
+		for (const PropertyInfo &property : properties) {
+			if (property.usage & PROPERTY_USAGE_GROUP) {
+				group = property.name;
+				first = true;
+				continue;
+			}
+			if (property.name == "node_tags") {
+				found = true;
+				CHECK(group == "Tags");
+				CHECK(first);
+				CHECK(property.type == Variant::INT);
+				CHECK(property.hint == PROPERTY_HINT_LAYERS_NODE_TAGS);
+			}
+			first = false;
+		}
+		CHECK(found);
+	}
+
+	memdelete(node);
+}
+
+TEST_CASE("[Node][NodeTags] Names and numbers") {
+	NodeTagsScope scope;
+
+	SUBCASE("REQ-18: Names to a number and back") {
+		CHECK(Node::get_node_tag_mask({ "flying", "burning" }) == 6);
+		CHECK(Node::get_node_tag_mask({}) == 0);
+		CHECK(Node::get_node_tag_names(5) == PackedStringArray({ "enemy", "burning" }));
+		CHECK(Node::get_node_tag_names(0).is_empty());
+		scope.set_name(64, "last");
+		CHECK(Node::get_node_tag_mask({ "last", "enemy" }) == (NODE_TAG_64 | 1));
+		CHECK(Node::get_node_tag_names(NODE_TAG_64 | 1) == PackedStringArray({ "enemy", "last" }));
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("A tag without a name is left out, with a warning") {
+		ERR_PRINT_OFF;
+		CHECK(Node::get_node_tag_names(NODE_TAG_64 | 256 | 1) == PackedStringArray({ "enemy" }));
+		ERR_PRINT_ON;
+		CHECK(scope.messages == PackedStringArray({ "Node tag 9 has no name.", "Node tag 64 has no name." }));
+	}
+
+	SUBCASE("Of two equal names the lower one counts, with a warning") {
+		ERR_PRINT_OFF;
+		scope.set_name(7, "boss");
+		ERR_PRINT_ON;
+		CHECK(scope.messages == PackedStringArray({ "Node tag \"boss\" exists twice. Layer 4 counts." }));
+		CHECK(Node::get_node_tag_mask({ "boss" }) == 8);
+	}
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] A new name counts at once only in the editor") {
+	NodeTagsScope scope;
+	MessageQueue::get_singleton()->flush();
+
+	const bool editor_hint = Engine::get_singleton()->is_editor_hint();
+#ifdef TOOLS_ENABLED
+	const Vector<bool> hints = { false, true };
+#else
+	const Vector<bool> hints = { false }; // An export template has no editor hint.
+#endif // TOOLS_ENABLED
+	for (const bool editor : hints) {
+		Engine::get_singleton()->set_editor_hint(editor);
+		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(5), editor ? "icy" : "wet");
+		MessageQueue::get_singleton()->flush();
+		Engine::get_singleton()->set_editor_hint(editor_hint);
+		ERR_PRINT_OFF;
+		CHECK(Node::get_node_tag_mask({ editor ? "icy" : "wet" }) == (editor ? 16 : 0));
+		ERR_PRINT_ON;
+	}
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] Lists of the scene tree") {
+	NodeTagsScope scope;
+	SceneTree *tree = SceneTree::get_singleton();
+	Node *root = memnew(Node);
+	tree->get_root()->add_child(root);
+	Node *left = add_tagged_child(root, "Left", 0);
+	Node *right = add_tagged_child(root, "Right", 0);
+	Node *dragon = add_tagged_child(right, "Dragon", 11);
+	Node *bat = add_tagged_child(left, "Bat", 3);
+	Node *knight = add_tagged_child(left, "Knight", 1);
+
+	SUBCASE("REQ-6: Any and all, from top to bottom") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Bat,Knight,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(3)) == "Bat,Dragon");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(9)) == "Dragon");
+		CHECK(tree->get_nodes_with_all_tags(6).is_empty());
+		CHECK(tree->get_nodes_with_any_tag(1).get_typed_class_name() == StringName("Node"));
+	}
+
+	SUBCASE("REQ-15: No tag finds no node") {
+		CHECK(tree->get_nodes_with_any_tag(0).is_empty());
+		CHECK(tree->get_nodes_with_all_tags(0).is_empty());
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("Tag 64") {
+		knight->set_node_tags(NODE_TAG_64);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(NODE_TAG_64)) == "Knight");
+		CHECK(join_node_names(tree->get_nodes_with_all_tags(NODE_TAG_64)) == "Knight");
+	}
+
+	SUBCASE("REQ-8: The next list knows a changed tag") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Dragon");
+		knight->set_node_tag("burning", true);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(6)) == "Bat,Knight,Dragon");
+		bat->set_node_tags(0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(7)) == "Knight,Dragon");
+		knight->set_node_tags(0);
+		dragon->set_node_tags(0);
+		CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+		left->set_node_tags(1);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Left");
+	}
+
+	SUBCASE("Nodes leave and enter the list with the tree") {
+		root->remove_child(left);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon");
+		knight->set_node_tags(0);
+		bat->set_node_tags(4);
+		CHECK(tree->get_nodes_with_any_tag(4).is_empty());
+		root->add_child(left);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(5)) == "Dragon,Bat");
+	}
+
+	SUBCASE("The order follows a moved node and a moved parent without tags") {
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Bat,Knight,Dragon");
+		left->move_child(knight, 0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Knight,Bat,Dragon");
+		root->move_child(right, 0);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon,Knight,Bat");
+		bat->reparent(right);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(1)) == "Dragon,Bat,Knight");
+	}
+
+	SUBCASE("Tags change and nodes are freed while walking through the list") {
+		int visited = 0;
+		const TypedArray<Node> nodes = tree->get_nodes_with_any_tag(1);
+		for (int i = 0; i < nodes.size(); i++) {
+			Node *node = Object::cast_to<Node>(nodes[i]);
+			REQUIRE(node);
+			visited++;
+			if (node == knight) {
+				node->set_node_tags(0);
+			} else {
+				memdelete(node);
+			}
+		}
+		CHECK(visited == 3);
+		CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+		knight->set_node_tags(2);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(2)) == "Knight");
+	}
+
+	SUBCASE("A tag set by the last signals of a leaving node leaves nothing behind") {
+		const Callable tag_it = callable_mp(knight, &Node::set_node_tags).bind(uint64_t(4));
+		knight->set_node_tags(0);
+		SUBCASE("tree_exiting") {
+			knight->connect("tree_exiting", tag_it);
+		}
+		SUBCASE("tree_changed") {
+			tree->connect("tree_changed", tag_it, Object::CONNECT_ONE_SHOT);
+		}
+		left->remove_child(knight);
+		CHECK(knight->get_node_tags() == 4);
+		CHECK(tree->get_nodes_with_any_tag(4).is_empty());
+		memdelete(knight);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+	}
+
+	SUBCASE("A leaving node is out of the lists when the tree tells about it, as with groups") {
+		for (Node *node : { bat, knight, dragon }) {
+			node->add_to_group("enemies");
+		}
+		Array lists;
+		const Callable record = callable_mp_static(&record_node_lists).bind(lists);
+		tree->connect("tree_changed", record);
+		root->remove_child(left);
+		tree->disconnect("tree_changed", record);
+
+		// Knight leaves first, then Bat, then Left, which has no tag.
+		Array expected;
+		for (const char *names : { "Bat,Dragon", "Dragon", "Dragon" }) {
+			for (int i = 0; i < 3; i++) {
+				expected.push_back(String(names));
+			}
+		}
+		CHECK(lists == expected);
+		CHECK(scope.messages.is_empty());
+		memdelete(left);
+	}
+
+	SUBCASE("Tags of a tagged node change while the tree tells that it leaves") {
+		PackedInt64Array tags;
+		SUBCASE("Cleared") {
+			tags = { 0 };
+		}
+		SUBCASE("Changed") {
+			tags = { 4 };
+		}
+		SUBCASE("Cleared and set again") {
+			tags = { 0, 4 };
+		}
+		SUBCASE("Cleared, set and cleared again") {
+			tags = { 0, 4, 0 };
+		}
+		tree->connect("tree_changed", callable_mp_static(&set_node_tags_in_turn).bind(knight, tags), Object::CONNECT_ONE_SHOT);
+		left->remove_child(knight);
+		CHECK(int64_t(knight->get_node_tags()) == tags[tags.size() - 1]);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		memdelete(knight);
+		CHECK(join_node_names(tree->get_nodes_with_any_tag(UINT64_MAX)) == "Bat,Dragon");
+		CHECK(scope.messages.is_empty());
+	}
+
+	SUBCASE("REQ-11: Groups work as before") {
+		knight->add_to_group("enemies");
+		dragon->add_to_group("enemies");
+		knight->set_node_tags(0);
+		CHECK(knight->is_in_group("enemies"));
+		CHECK(join_node_names(tree->call("get_nodes_in_group", "enemies")) == "Knight,Dragon");
+		CHECK_FALSE(tree->has_group("enemy"));
+	}
+
+	memdelete(root);
+	CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] Scenes and copies") {
+	NodeTagsScope scope;
+	Node *root = memnew(Node);
+	root->set_name("Root");
+	Node *bat = add_tagged_child(root, "Bat", 3);
+	Node *last = add_tagged_child(root, "Last", NODE_TAG_64 | 1);
+	Node *plain = add_tagged_child(root, "Plain", 0);
+	for (Node *node : { bat, last, plain }) {
+		node->set_owner(root);
+	}
+
+	SUBCASE("REQ-13: A copy keeps the tags") {
+		Node *copy = root->duplicate();
+		CHECK(copy->get_node(NodePath("Bat"))->get_node_tags() == 3);
+		CHECK(copy->get_node(NodePath("Last"))->get_node_tags() == (NODE_TAG_64 | 1));
+		CHECK(copy->get_node(NodePath("Plain"))->get_node_tags() == 0);
+		memdelete(copy);
+	}
+
+	SUBCASE("REQ-9, REQ-10: Saved with the scene, no line without tags") {
+		Ref<PackedScene> scene;
+		scene.instantiate();
+		REQUIRE(scene->pack(root) == OK);
+		const String path = TestUtils::get_temp_path("node_tags.tscn");
+		REQUIRE(ResourceSaver::save(scene, path) == OK);
+
+		const String text = FileAccess::get_file_as_string(path);
+		CHECK(text.count("node_tags") == 2);
+		CHECK(text.contains("\nnode_tags = 3\n"));
+		CHECK(text.contains("\nnode_tags = -9223372036854775807\n"));
+
+		Ref<PackedScene> loaded = ResourceLoader::load(path, "PackedScene", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		Node *copy = loaded->instantiate();
+		REQUIRE(copy);
+		CHECK(copy->get_node(NodePath("Bat"))->get_node_tags() == 3);
+		CHECK(copy->get_node(NodePath("Last"))->get_node_tags() == (NODE_TAG_64 | 1));
+		CHECK(copy->get_node(NodePath("Plain"))->get_node_tags() == 0);
+		memdelete(copy);
+	}
+
+	CHECK(scope.messages.is_empty());
+	memdelete(root);
+}
+
+#ifdef TOOLS_ENABLED
+// The layer grid of the inspector for one number, every change goes to the edited object.
+// The object is not a Node: for nodes, `EditorProperty` asks the EditorNode, which does not exist here.
+struct LayerGridScope {
+	Object *object = memnew(Object);
+	const StringName property = "metadata/value";
+	EditorProperty *editor = nullptr;
+	EditorPropertyLayersGrid *grid = nullptr;
+
+	static void on_changed(const StringName &p_property, const Variant &p_value, const StringName &p_field, bool p_changing, Object *p_object, EditorProperty *p_editor) {
+		p_object->set(p_property, p_value);
+		p_editor->update_property();
+	}
+
+	int64_t get_value() const {
+		return object->get(property);
+	}
+
+	void set_value(int64_t p_value) {
+		object->set(property, p_value);
+		editor->update_property();
+	}
+
+	// Finds a square by its tooltip, as the mouse does. Negative if it is not drawn.
+	Point2 find_square(int p_square) const {
+		const String tooltip = p_square <= grid->tooltips.size() ? grid->tooltips[p_square - 1] : String();
+		for (int y = 0; y < grid->get_size().y && !tooltip.is_empty(); y += 4) {
+			for (int x = 0; x < grid->get_size().x; x += 4) {
+				if (grid->get_tooltip(Point2(x, y)) == tooltip) {
+					return Point2(x, y);
+				}
+			}
+		}
+		return Point2(-1, -1);
+	}
+
+	void send_button_at(const Point2 &p_position, bool p_pressed, bool p_solo = false, MouseButton p_button = MouseButton::LEFT) {
+		Ref<InputEventMouseButton> event;
+		event.instantiate();
+		event->set_button_index(p_button);
+		event->set_pressed(p_pressed);
+		event->set_position(p_position);
+		if (p_solo) {
+			event->set_command_or_control_autoremap(true);
+		}
+		grid->gui_input(event);
+	}
+
+	void send_button(int p_square, bool p_pressed, bool p_solo = false) {
+		const Point2 position = find_square(p_square);
+		REQUIRE(position.x >= 0);
+		send_button_at(position, p_pressed, p_solo);
+	}
+
+	void click(int p_square, bool p_solo = false) {
+		send_button(p_square, true, p_solo);
+		send_button(p_square, false, p_solo);
+	}
+
+	void move_to(int p_square) {
+		Ref<InputEventMouseMotion> event;
+		event.instantiate();
+		event->set_position(find_square(p_square));
+		grid->gui_input(event);
+	}
+
+	void drag(int p_from, int p_to) {
+		send_button(p_from, true);
+		move_to(p_to);
+		send_button(p_to, false);
+	}
+
+	void right_click(int p_square) {
+		const Point2 position = find_square(p_square);
+		REQUIRE(position.x >= 0);
+		move_to(p_square);
+		send_button_at(position, true, false, MouseButton::RIGHT);
+		send_button_at(position, false, false, MouseButton::RIGHT);
+	}
+
+	// The arrow stands right of the last square of the first row, call this while the other rows are closed.
+	Point2 find_arrow() const {
+		for (int x = grid->get_size().x - 1; x >= 0; x--) {
+			for (int y = grid->get_size().y - 1; y >= 0; y--) {
+				if (!grid->get_tooltip(Point2(x, y)).is_empty()) {
+					return Point2(x + 1, y + 1) + Point2(4, -2);
+				}
+			}
+		}
+		return Point2(-1, -1);
+	}
+
+	void click_arrow(const Point2 &p_arrow) {
+		send_button_at(p_arrow, true);
+		send_button_at(p_arrow, false);
+		MessageQueue::get_singleton()->flush();
+	}
+
+	PopupMenu *get_rename_menu() const {
+		const TypedArray<Node> menus = grid->find_children("*", "PopupMenu", false, false);
+		REQUIRE(menus.size() == 1);
+		return Object::cast_to<PopupMenu>(menus[0]);
+	}
+
+	PopupMenu *get_menu() const {
+		for (int i = 0; i < editor->get_child_count(); i++) {
+			PopupMenu *menu = Object::cast_to<PopupMenu>(editor->get_child(i));
+			if (menu) {
+				return menu;
+			}
+		}
+		return nullptr;
+	}
+
+	LayerGridScope(PropertyHint p_hint, int64_t p_value = 0) {
+		object->set(property, p_value);
+		editor = EditorInspectorDefaultPlugin::get_editor_for_property(object, Variant::INT, property, p_hint, "", PROPERTY_USAGE_DEFAULT);
+		REQUIRE(Object::cast_to<EditorPropertyLayers>(editor));
+		editor->set_object_and_property(object, property);
+		editor->connect("property_changed", callable_mp_static(&LayerGridScope::on_changed).bind(object, editor));
+		SceneTree::get_singleton()->get_root()->add_child(editor);
+		editor->set_size(Size2(3000, 200)); // Wide enough for all squares in one row.
+		editor->update_property();
+		const TypedArray<Node> grids = editor->find_children("*", "EditorPropertyLayersGrid", true, false);
+		REQUIRE(grids.size() == 1);
+		grid = Object::cast_to<EditorPropertyLayersGrid>(grids[0]);
+		MessageQueue::get_singleton()->flush();
+		grid->queue_redraw();
+		MessageQueue::get_singleton()->flush();
+	}
+
+	~LayerGridScope() {
+		memdelete(editor);
+		memdelete(object);
+	}
+};
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] The grid of the inspector has 64 squares") {
+	NodeTagsScope scope;
+	scope.set_name(40, "ally");
+	LayerGridScope tags(PROPERTY_HINT_LAYERS_NODE_TAGS);
+
+	SUBCASE("Squares and tooltips") {
+		CHECK(tags.grid->layer_count == 64);
+		CHECK(tags.grid->layer_group_size == 4);
+		for (int i = 1; i <= 64; i++) {
+			CHECK(tags.find_square(i).x >= 0);
+		}
+		CHECK(tags.grid->tooltips[3] == "boss\n" + vformat(TTR("Bit %d, value %d"), 3, 8));
+		CHECK(tags.grid->tooltips[8] == vformat(TTR("Layer %d"), 9) + "\n" + vformat(TTR("Bit %d, value %d"), 8, 256));
+		CHECK(tags.grid->tooltips[39] == "ally\n" + vformat(TTR("Bit %d, value %d"), 39, int64_t(549755813888)));
+		CHECK(tags.grid->tooltips[63].contains("-9223372036854775808"));
+	}
+
+	SUBCASE("REQ-3: A click sets one tag and removes it again") {
+		tags.click(4);
+		CHECK(tags.get_value() == 8);
+		tags.click(40);
+		CHECK(tags.get_value() == 549755813896);
+		tags.click(64);
+		CHECK(uint64_t(tags.get_value()) == (NODE_TAG_64 | (uint64_t(1) << 39) | 8));
+		tags.click(40);
+		tags.click(4);
+		CHECK(tags.get_value() == INT64_MIN);
+	}
+
+	SUBCASE("REQ-3: A drag sets and removes several tags") {
+		tags.drag(32, 33);
+		CHECK(tags.get_value() == 6442450944);
+		tags.drag(33, 32);
+		CHECK(tags.get_value() == 0);
+	}
+
+	SUBCASE("Solo mode") {
+		tags.set_value(15);
+		tags.click(40, true);
+		CHECK(tags.get_value() == 549755813888);
+		tags.click(40, true);
+		CHECK(uint64_t(tags.get_value()) == ~(uint64_t(1) << 39));
+	}
+
+	SUBCASE("The menu lists the tags with a name and changes them") {
+		tags.set_value(549755813896);
+		PopupMenu *menu = tags.get_menu();
+		REQUIRE(menu);
+		const TypedArray<Node> buttons = tags.editor->find_children("*", "TextureButton", true, false);
+		REQUIRE(buttons.size() == 1);
+		Object::cast_to<Node>(buttons[0])->emit_signal("pressed");
+
+		REQUIRE(menu->get_item_count() == 7);
+		PackedStringArray names;
+		PackedInt32Array checked;
+		for (int i = 0; i < 5; i++) {
+			names.push_back(menu->get_item_text(i));
+			checked.push_back(menu->is_item_checked(i));
+		}
+		CHECK(names == PackedStringArray({ "enemy", "flying", "burning", "boss", "ally" }));
+		CHECK(checked == PackedInt32Array({ 0, 0, 0, 1, 1 }));
+		CHECK(menu->is_item_separator(5));
+		CHECK(menu->get_item_text(6) == TTR("Edit Layer Names"));
+
+		menu->emit_signal("id_pressed", 39);
+		CHECK(tags.get_value() == 8);
+		CHECK_FALSE(menu->is_item_checked(4));
+		menu->hide();
+	}
+
+	SUBCASE("REQ-2, REQ-16: A new name shows at once, the tag stays") {
+		tags.click(40);
+		ProjectSettings::get_singleton()->set_setting(NodeTagsScope::setting(40), "friend");
+		MessageQueue::get_singleton()->flush();
+		CHECK(tags.grid->tooltips[39].begins_with("friend\n"));
+		CHECK(tags.get_value() == 549755813888);
+	}
+
+	SUBCASE("The tooltip after a rename has the same text as before") {
+		// Without this the test would save the project settings.
+		tags.grid->disconnect("rename_confirmed", callable_mp(Object::cast_to<EditorPropertyLayers>(tags.editor), &EditorPropertyLayers::set_layer_name));
+		tags.right_click(2);
+		tags.get_rename_menu()->hide();
+		const TypedArray<Node> dialogs = tags.grid->find_children("*", "ConfirmationDialog", false, false);
+		REQUIRE(dialogs.size() == 1);
+		Node *dialog = Object::cast_to<Node>(dialogs[0]);
+		const TypedArray<Node> edits = dialog->find_children("*", "LineEdit", true, false);
+		REQUIRE(edits.size() == 1);
+		Object::cast_to<LineEdit>(edits[0])->set_text("airborne");
+		dialog->emit_signal("confirmed");
+		CHECK(tags.grid->tooltips[1] == "airborne\n" + vformat(TTR("Bit %d, value %d"), 1, 2));
+	}
+
+	SUBCASE("Read-only") {
+		tags.editor->set_read_only(true);
+		tags.click(40);
+		CHECK(tags.get_value() == 0);
+	}
+
+	CHECK(scope.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] The arrow of a read-only grid works, the squares stay locked") {
+	NodeTagsScope scope;
+	for (const PropertyHint hint : { PROPERTY_HINT_LAYERS_NODE_TAGS, PROPERTY_HINT_LAYERS_2D_PHYSICS, PROPERTY_HINT_LAYERS_3D_RENDER }) {
+		INFO(int(hint));
+		LayerGridScope layers(hint, 10);
+		const int last = layers.grid->layer_count;
+		layers.editor->set_size(Size2(200, 200)); // Too narrow for all squares in one row.
+		MessageQueue::get_singleton()->flush();
+		REQUIRE(layers.find_square(1).x >= 0);
+		REQUIRE(layers.find_square(last).x < 0);
+
+		// The mouse rests on a square while the grid becomes read-only.
+		layers.move_to(1);
+		layers.editor->set_read_only(true);
+		layers.send_button_at(layers.find_square(1), true, false, MouseButton::RIGHT);
+		CHECK_FALSE(layers.get_rename_menu()->is_visible());
+
+		const Point2 arrow = layers.find_arrow();
+		layers.click_arrow(arrow);
+		REQUIRE(layers.find_square(last).x >= 0);
+
+		for (const int square : { 1, 2, last }) {
+			layers.click(square);
+			layers.click(square, true);
+			layers.right_click(square);
+			CHECK_FALSE(layers.get_rename_menu()->is_visible());
+		}
+		layers.drag(1, last);
+		layers.drag(last, 2);
+		const TypedArray<Node> buttons = layers.editor->find_children("*", "TextureButton", true, false);
+		REQUIRE(buttons.size() == 1);
+		CHECK(Object::cast_to<BaseButton>(buttons[0])->is_disabled());
+		CHECK(layers.get_value() == 10);
+		CHECK(layers.grid->value == 10);
+
+		layers.click_arrow(arrow);
+		CHECK(layers.find_square(last).x < 0);
+	}
+	CHECK(scope.messages.is_empty());
+}
+
+TEST_CASE("[SceneTree][Editor][Node][NodeTags] Collision layers keep their 32 squares and 32 bits") {
+	NodeTagsScope scope;
+	LayerGridScope layers(PROPERTY_HINT_LAYERS_2D_PHYSICS, -1);
+	CHECK(layers.grid->layer_count == 32);
+	CHECK(layers.grid->tooltips.size() == 32);
+	CHECK(layers.find_square(32).x >= 0);
+
+	// A field with -1 has all 32 layers, a click writes 32 bits.
+	layers.click(1);
+	CHECK(layers.get_value() == 4294967294);
+
+	// Solo mode, then all others.
+	layers.click(32, true);
+	CHECK(layers.get_value() == 2147483648);
+	layers.click(32, true);
+	CHECK(layers.get_value() == 2147483647);
+	CHECK(scope.messages.is_empty());
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestNode

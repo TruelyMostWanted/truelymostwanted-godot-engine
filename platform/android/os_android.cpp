@@ -512,7 +512,7 @@ String OS_Android::get_processor_name() const {
 }
 
 String OS_Android::get_data_path() const {
-	return OS::get_user_data_dir();
+	return get_default_user_data_dir();
 }
 
 void OS_Android::_load_system_font_config() const {
@@ -862,7 +862,7 @@ void OS_Android::vibrate_handheld(int p_duration_ms, float p_amplitude) {
 }
 
 String OS_Android::get_config_path() const {
-	return OS::get_user_data_dir().path_join("config");
+	return get_default_user_data_dir().path_join("config");
 }
 
 void OS_Android::benchmark_begin_measure(const String &p_context, const String &p_what) {

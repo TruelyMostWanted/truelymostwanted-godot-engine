@@ -3232,7 +3232,8 @@ bool DisplayServerWindows::can_any_window_draw() const {
 	_THREAD_SAFE_METHOD_
 
 	for (const KeyValue<DisplayServerEnums::WindowID, WindowData> &E : windows) {
-		if (!E.value.minimized) {
+		// Windows hides a dialog together with its minimized parent. An embedded window follows its parent process instead.
+		if (!E.value.minimized && (E.value.parent_hwnd || IsWindowVisible(E.value.hWnd))) {
 			return true;
 		}
 	}
@@ -3288,6 +3289,9 @@ Vector2i DisplayServerWindows::ime_get_selection() const {
 	while (windows.has(window_id) && windows[window_id].no_focus && windows[window_id].transient_parent != DisplayServerEnums::INVALID_WINDOW_ID) {
 		window_id = windows[window_id].transient_parent;
 	}
+	if (!windows.has(window_id)) {
+		return Vector2i();
+	}
 	const WindowData &wd = windows[window_id];
 	if (!wd.ime_active) {
 		return Vector2i();
@@ -3323,6 +3327,9 @@ String DisplayServerWindows::ime_get_text() const {
 	// Find focusable parent.
 	while (windows.has(window_id) && windows[window_id].no_focus && windows[window_id].transient_parent != DisplayServerEnums::INVALID_WINDOW_ID) {
 		window_id = windows[window_id].transient_parent;
+	}
+	if (!windows.has(window_id)) {
+		return String();
 	}
 	const WindowData &wd = windows[window_id];
 	if (!wd.ime_active) {
@@ -4593,7 +4600,10 @@ void DisplayServerWindows::process_events() {
 	}
 
 	DisplayServerEnums::WindowID window_id = _get_focused_window_or_popup();
-	const WindowData &wd = windows[window_id];
+	if (!windows.has(window_id)) {
+		window_id = DisplayServerEnums::MAIN_WINDOW_ID;
+	}
+	const bool ime_active = windows[window_id].ime_active;
 
 	// The pump throttles only what the hardware can flood, and drains the rest.
 	// See <https://ph3at.github.io/posts/Windows-Input/> for more information.
@@ -4628,7 +4638,7 @@ void DisplayServerWindows::process_events() {
 		}
 		return ret;
 	};
-	if (has_touch_events || wd.ime_active) {
+	if (has_touch_events || ime_active) {
 		// Process all messages.
 		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
 			TranslateMessage(&msg);
@@ -6901,6 +6911,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				}
 #endif
 #endif
+				_send_window_event(window, DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
 			}
 
 			if (!window.minimized && (!(window_pos_params->flags & SWP_NOMOVE) || window_pos_params->flags & SWP_FRAMECHANGED)) {
@@ -6981,10 +6992,10 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				}
 				_THREAD_SAFE_LOCK_
 			} else if (wParam == windows[window_id].activate_timer_id) {
-				_process_activate_event(window_id);
 				KillTimer(windows[window_id].hWnd, windows[window_id].activate_timer_id);
 				windows[window_id].activate_timer_id = 0;
 				windows[window_id].first_activation_done = true;
+				_process_activate_event(window_id); // Last, its receivers may close the window.
 			}
 		} break;
 		case WM_SYSKEYUP:
@@ -7178,7 +7189,8 @@ void DisplayServerWindows::_process_activate_event(DisplayServerEnums::WindowID 
 		_send_window_event(wd, DisplayServerEnums::WINDOW_EVENT_FOCUS_OUT);
 	}
 
-	if ((tablet_get_current_driver() == "wintab") && wintab_available && wd.wtctx) {
+	// The receivers of the event may have closed the window.
+	if ((tablet_get_current_driver() == "wintab") && wintab_available && windows.has(p_window_id) && wd.wtctx) {
 		wintab_WTEnable(wd.wtctx, wd.activate_state);
 	}
 }
@@ -7251,7 +7263,7 @@ void DisplayServerWindows::_process_key_events() {
 					k->set_physical_keycode(physical_keycode);
 					k->set_key_label(key_label);
 					k->set_unicode(fix_unicode(unicode));
-					if (k->get_unicode() && ke.altgr && windows[ke.window_id].ime_active) {
+					if (k->get_unicode() && ke.altgr && windows.has(ke.window_id) && windows[ke.window_id].ime_active) {
 						k->set_alt_pressed(false);
 						k->set_ctrl_pressed(false);
 					}
@@ -7333,7 +7345,7 @@ void DisplayServerWindows::_process_key_events() {
 					}
 					k->set_unicode(fix_unicode(unicode));
 				}
-				if (k->get_unicode() && ke.altgr && windows[ke.window_id].ime_active) {
+				if (k->get_unicode() && ke.altgr && windows.has(ke.window_id) && windows[ke.window_id].ime_active) {
 					k->set_alt_pressed(false);
 					k->set_ctrl_pressed(false);
 				}

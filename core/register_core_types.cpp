@@ -112,6 +112,7 @@
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
 #include "core/object/command_server.h"
+#include "core/object/event_server.h"
 #include "core/object/named_call.h"
 #include "core/object/script_backtrace.h"
 #include "core/object/script_language_extension.h"
@@ -188,6 +189,7 @@ static SeedServer *seed_server = nullptr;
 static TextInsertionServer *text_insertion_server = nullptr;
 static CallableServer *callable_server = nullptr;
 static CommandServer *command_server = nullptr;
+static EventServer *event_server = nullptr;
 static TextLocalizationServer *text_localization_server = nullptr;
 static ResourceLocalizationServer *resource_localization_server = nullptr;
 
@@ -372,6 +374,8 @@ void register_core_types() {
 	GDREGISTER_CLASS(CheatCode); // Fork (#647).
 	GDREGISTER_ABSTRACT_CLASS(CommandServer);
 	command_server = memnew(CommandServer);
+	GDREGISTER_ABSTRACT_CLASS(EventServer);
+	event_server = memnew(EventServer);
 	GDREGISTER_CLASS(OptimizedTranslation);
 	GDREGISTER_ABSTRACT_CLASS(LocalizationCatalog);
 	GDREGISTER_CLASS(TextLocalizationCatalog);
@@ -552,6 +556,7 @@ void register_core_settings() {
 	StreamingAssetsServer::register_settings();
 	TextInsertionServer::register_settings();
 	CallableServer::register_settings();
+	EventServer::register_settings();
 	CommandServer::register_settings();
 	LocalizationServer::register_settings();
 }
@@ -578,6 +583,7 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextInsertionServer", TextInsertionServer::get_singleton(), "TextInsertionServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("CallableServer", CallableServer::get_singleton(), "CallableServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("CommandServer", CommandServer::get_singleton(), "CommandServer"));
+	Engine::get_singleton()->add_singleton(Engine::Singleton("EventServer", EventServer::get_singleton(), "EventServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextLocalizationServer", TextLocalizationServer::get_singleton(), "TextLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceLocalizationServer", ResourceLocalizationServer::get_singleton(), "ResourceLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("Input", Input::get_singleton()));
@@ -660,6 +666,7 @@ void unregister_core_types() {
 	memdelete(resource_localization_server);
 	memdelete(text_localization_server);
 	memdelete(text_insertion_server);
+	memdelete(event_server);
 	memdelete(command_server);
 	memdelete(callable_server);
 	memdelete(_data_mapper);

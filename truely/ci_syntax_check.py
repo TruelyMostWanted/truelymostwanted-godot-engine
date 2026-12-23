@@ -49,7 +49,7 @@ DROP_WITH_ARGUMENT = {"-o", "-MF", "-MT", "-MQ"}
 DROP = {"-MD", "-MMD", "-MP", "-c"}
 # `scons -n` prints every action as `builder(["target", ...], [sources])`; the targets of a generator end in .gen.h.
 GENERATED_TARGET = re.compile(r'\(\["([^"]+\.gen\.h)"')
-MAX_UNITS = 300
+MAX_UNITS = 1000  # About 2 units per second on a runner (measured 2026-12-18): 8 of the 30 minutes of the job.
 
 
 def changed_files(base: str) -> list[str]:

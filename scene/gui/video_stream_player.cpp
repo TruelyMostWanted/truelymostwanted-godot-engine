@@ -34,9 +34,22 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/blit_material.h"
+#include "scene/resources/image_texture.h"
 #include "servers/audio/audio_server.h"
 #include "servers/display/accessibility_server.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/subtitle/subtitle.h"
+
+// Largest side of a drawable texture that every renderer accepts.
+static constexpr int TARGET_MAX_SIZE = 16383;
+// Size of a target texture before any film is chosen.
+static constexpr int TARGET_EMPTY_SIZE = 64;
+
+Mutex VideoStreamPlayer::target_mutex;
+LocalVector<VideoStreamPlayer::VideoTargetWriter> VideoStreamPlayer::target_writers;
+Ref<BlitMaterial> VideoStreamPlayer::target_material;
+int VideoStreamPlayer::target_count = 0;
 
 int VideoStreamPlayer::sp_get_channel_count() const {
 	if (playback.is_null()) {
@@ -165,11 +178,12 @@ void VideoStreamPlayer::_notification(int p_notification) {
 			resampler.set_playback_speed(Engine::get_singleton()->get_effective_time_scale() * speed_scale);
 
 			playback->update(delta * speed_scale); // playback->is_playing() returns false in the last video frame
+			_write_unreported_picture();
 
 			if (!playback->is_playing()) {
 				resampler.flush();
 				if (loop) {
-					play();
+					_play(false); // Not a new start: another player with the same target stays visible.
 					return;
 				}
 				_update_playing_state();
@@ -178,7 +192,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		} break;
 
 		case NOTIFICATION_DRAW: {
-			if (texture.is_null()) {
+			if (texture.is_null() || !_is_drawing_itself()) {
 				return;
 			}
 			if (texture->get_width() == 0) {
@@ -221,12 +235,17 @@ void VideoStreamPlayer::_notification(int p_notification) {
 
 void VideoStreamPlayer::texture_changed(const Ref<Texture2D> &p_texture) {
 	const Size2 new_texture_size = p_texture.is_valid() ? p_texture->get_size() : Size2();
-
-	if (new_texture_size == texture_size) {
-		return;
-	}
+	const bool size_changed = new_texture_size != texture_size;
 
 	texture_size = new_texture_size;
+	if (size_changed) {
+		_update_target_error();
+	}
+	_write_new_picture();
+
+	if (!size_changed) {
+		return;
+	}
 
 	queue_redraw();
 
@@ -236,7 +255,7 @@ void VideoStreamPlayer::texture_changed(const Ref<Texture2D> &p_texture) {
 }
 
 Size2 VideoStreamPlayer::get_minimum_size() const {
-	if (!expand && texture.is_valid()) {
+	if (!expand && texture.is_valid() && _is_drawing_itself()) {
 		return texture_size;
 	} else {
 		return Size2();
@@ -265,9 +284,20 @@ bool VideoStreamPlayer::has_loop() const {
 	return loop;
 }
 
+void VideoStreamPlayer::_remove_texture() {
+	if (texture.is_valid()) {
+		texture->disconnect_changed(callable_mp(this, &VideoStreamPlayer::texture_changed));
+		texture.unref();
+	}
+}
+
 void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	const bool stream_changed = stream != p_stream;
+
+	// Before the old film stops, because its empty picture must not reach the target texture.
+	_remove_texture();
 	stop();
+	_remove_texture(); // A listener of `playing_changed` may have set another film.
 
 	// Make sure to handle stream changes seamlessly, e.g. when done via
 	// translation remapping.
@@ -288,10 +318,6 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 
 	if (stream.is_valid()) {
 		stream->connect_changed(callable_mp(this, &VideoStreamPlayer::set_stream).bind(stream));
-	}
-
-	if (texture.is_valid()) {
-		texture->disconnect_changed(callable_mp(this, &VideoStreamPlayer::texture_changed));
 	}
 
 	if (playback.is_valid()) {
@@ -323,6 +349,9 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 		resampler.clear();
 		AudioServer::get_singleton()->unlock();
 	}
+
+	_update_target_error();
+	_refresh_target();
 
 	queue_redraw();
 
@@ -356,6 +385,10 @@ void VideoStreamPlayer::_update_playing_state() {
 }
 
 void VideoStreamPlayer::play() {
+	_play(true);
+}
+
+void VideoStreamPlayer::_play(bool p_new_start) {
 	ERR_FAIL_COND(!is_inside_tree());
 	if (playback.is_null()) {
 		return;
@@ -364,6 +397,15 @@ void VideoStreamPlayer::play() {
 	playback->play();
 	set_process_internal(true);
 	first_frame = true;
+
+	if (p_new_start && target_texture.is_valid() && target_error == TARGET_ERROR_NONE && _get_target_writer() != this) {
+		// The player that was started last is visible.
+		if (_has_picture()) {
+			_write_target(true);
+		} else {
+			_set_target_writer();
+		}
+	}
 
 	if (!can_process()) {
 		_notification(NOTIFICATION_PAUSED);
@@ -383,6 +425,7 @@ void VideoStreamPlayer::stop() {
 	playback->stop();
 	resampler.flush();
 	set_process_internal(false);
+	_write_unreported_picture();
 	_update_playing_state();
 }
 
@@ -500,6 +543,7 @@ void VideoStreamPlayer::set_stream_position(double p_position) {
 		resampler.flush();
 		playback->seek(p_position);
 		first_frame = true;
+		_write_unreported_picture();
 	}
 }
 
@@ -533,6 +577,265 @@ StringName VideoStreamPlayer::get_bus() const {
 		}
 	}
 	return SceneStringName(Master);
+}
+
+void VideoStreamPlayer::set_target_texture(const Ref<DrawableTexture2D> &p_texture) {
+	if (target_texture == p_texture) {
+		return;
+	}
+	if (target_texture.is_valid()) {
+		_unlink_target();
+	}
+	target_texture = p_texture;
+	target_error = TARGET_ERROR_NONE;
+	if (target_texture.is_valid()) {
+		_link_target();
+		_update_target_error();
+		_refresh_target();
+	}
+	_update_drawing_itself();
+}
+
+Ref<DrawableTexture2D> VideoStreamPlayer::get_target_texture() const {
+	return target_texture;
+}
+
+void VideoStreamPlayer::set_output_mode(OutputMode p_mode) {
+	ERR_FAIL_COND_MSG((int)p_mode < (int)OUTPUT_MODE_AUTO || (int)p_mode > (int)OUTPUT_MODE_TEXTURE_ONLY, vformat("Invalid output mode: %d.", (int)p_mode));
+	if (output_mode == p_mode) {
+		return;
+	}
+	output_mode = p_mode;
+	_update_drawing_itself();
+}
+
+VideoStreamPlayer::OutputMode VideoStreamPlayer::get_output_mode() const {
+	return output_mode;
+}
+
+PackedStringArray VideoStreamPlayer::get_configuration_warnings() const {
+	PackedStringArray warnings = Control::get_configuration_warnings();
+	if (output_mode == OUTPUT_MODE_TEXTURE_ONLY && target_texture.is_null()) {
+		warnings.push_back(RTR("Nobody sees the video: \"Output Mode\" is \"Texture Only\", but \"Target Texture\" is empty."));
+	}
+	if (target_error == TARGET_ERROR_PAINTED) {
+		warnings.push_back(RTR("\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D."));
+	}
+	return warnings;
+}
+
+bool VideoStreamPlayer::_is_drawing_itself() const {
+	if (output_mode == OUTPUT_MODE_AUTO) {
+		return target_texture.is_null() || target_error != TARGET_ERROR_NONE;
+	}
+	return output_mode == OUTPUT_MODE_DIRECT_AND_TEXTURE;
+}
+
+void VideoStreamPlayer::_update_drawing_itself() {
+	queue_redraw();
+	update_minimum_size();
+	update_configuration_warnings();
+}
+
+bool VideoStreamPlayer::_has_picture() const {
+	return texture.is_valid() && texture_size.width >= 1 && texture_size.height >= 1;
+}
+
+VideoStreamPlayer *VideoStreamPlayer::_get_target_writer() const {
+	const ObjectID texture_id = target_texture->get_instance_id();
+	MutexLock lock(target_mutex);
+	for (const VideoTargetWriter &writer : target_writers) {
+		if (writer.texture == texture_id) {
+			return ObjectDB::get_instance<VideoStreamPlayer>(writer.player);
+		}
+	}
+	return nullptr;
+}
+
+void VideoStreamPlayer::_set_target_writer() {
+	const ObjectID texture_id = target_texture->get_instance_id();
+	MutexLock lock(target_mutex);
+	for (VideoTargetWriter &writer : target_writers) {
+		if (writer.texture == texture_id) {
+			writer.player = get_instance_id();
+			return;
+		}
+	}
+	target_writers.push_back({ texture_id, get_instance_id() });
+}
+
+void VideoStreamPlayer::_remove_target_writer() {
+	const ObjectID texture_id = target_texture->get_instance_id();
+	MutexLock lock(target_mutex);
+	for (uint32_t i = 0; i < target_writers.size(); i++) {
+		if (target_writers[i].texture == texture_id && target_writers[i].player == get_instance_id()) {
+			target_writers.remove_at_unordered(i);
+			break;
+		}
+	}
+	if (target_writers.is_empty()) {
+		target_writers.reset();
+	}
+}
+
+void VideoStreamPlayer::_link_target() {
+	{
+		MutexLock lock(target_mutex);
+		target_count++;
+	}
+	target_texture->connect_changed(callable_mp(this, &VideoStreamPlayer::_target_changed));
+}
+
+void VideoStreamPlayer::_unlink_target() {
+	target_texture->disconnect_changed(callable_mp(this, &VideoStreamPlayer::_target_changed));
+	_remove_target_writer();
+
+	MutexLock lock(target_mutex);
+	target_count--;
+	if (target_count == 0) {
+		target_material.unref();
+	}
+}
+
+void VideoStreamPlayer::_update_target_error() {
+	if (target_texture.is_null()) {
+		return;
+	}
+
+	TargetError error = TARGET_ERROR_NONE;
+	// By name, because the property comes with the paint tool (#940).
+	if (target_texture->get(SNAME("picture")).get_validated_object() != nullptr) {
+		error = TARGET_ERROR_PAINTED;
+	} else if (target_texture->get_drawable_format() != DrawableTexture2D::DRAWABLE_FORMAT_RGBA8) {
+		error = TARGET_ERROR_FORMAT;
+	} else if (_has_picture() && (texture_size.width > TARGET_MAX_SIZE || texture_size.height > TARGET_MAX_SIZE)) {
+		error = TARGET_ERROR_TOO_LARGE;
+	}
+	if (error == target_error) {
+		return;
+	}
+	target_error = error;
+
+	switch (error) {
+		case TARGET_ERROR_NONE:
+			break;
+		case TARGET_ERROR_PAINTED:
+			ERR_PRINT("\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D.");
+			break;
+		case TARGET_ERROR_FORMAT:
+			ERR_PRINT("The video needs a DrawableTexture2D with the format RGBA8.");
+			break;
+		case TARGET_ERROR_TOO_LARGE:
+			_remove_target_writer(); // Other players can still write.
+			ERR_PRINT(vformat("The video has %d x %d pixels. A DrawableTexture2D has at most %d per side.", (int)texture_size.width, (int)texture_size.height, TARGET_MAX_SIZE));
+			break;
+	}
+	_update_drawing_itself();
+}
+
+// The settings of the target texture changed, for example by `setup()` or `set_use_mipmaps()`.
+void VideoStreamPlayer::_target_changed() {
+	if (target_texture.is_null()) {
+		return;
+	}
+	const TargetError previous_error = target_error;
+	_update_target_error();
+	if (target_texture->is_set_up_for_video() && target_error == previous_error) {
+		return; // The signal comes from the setup by a player.
+	}
+	const VideoStreamPlayer *writer = _get_target_writer();
+	if (writer == nullptr || writer == this) {
+		_refresh_target();
+	}
+}
+
+// Sets the target texture up and shows the current picture, unless another player has the texture.
+void VideoStreamPlayer::_refresh_target() {
+	if (target_texture.is_null()) {
+		return;
+	}
+	const VideoStreamPlayer *writer = _get_target_writer();
+	if (writer != nullptr && writer != this && (writer->is_playing() || !is_playing())) {
+		return;
+	}
+	if (!_has_picture() && (writer != nullptr || target_texture->is_set_up_for_video())) {
+		return; // Without a film, the last picture stays.
+	}
+	_write_target(true);
+}
+
+void VideoStreamPlayer::_write_new_picture() {
+	if (target_texture.is_null() || !_has_picture()) {
+		return;
+	}
+	const VideoStreamPlayer *writer = _get_target_writer();
+	if (writer != nullptr && writer != this && writer->is_playing()) {
+		return;
+	}
+	_write_target(false);
+}
+
+// An ImageTexture reports every new picture with `changed`. The texture of a plugin may not.
+void VideoStreamPlayer::_write_unreported_picture() {
+	if (target_texture.is_null() || texture.is_null() || Object::cast_to<ImageTexture>(texture.ptr()) != nullptr) {
+		return;
+	}
+	const Ref<Texture2D> current_texture = texture;
+	texture_changed(current_texture);
+}
+
+Rect2i VideoStreamPlayer::get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size) {
+	const double fit = MIN((double)p_target_size.width / p_video_size.width, (double)p_target_size.height / p_video_size.height);
+	const Size2i fitted_size = Size2i(Math::round(p_video_size.width * fit), Math::round(p_video_size.height * fit)).clamp(Size2i(1, 1), p_target_size);
+	return Rect2i((p_target_size - fitted_size) / 2, fitted_size);
+}
+
+void VideoStreamPlayer::_write_target(bool p_setup) {
+	if (target_error != TARGET_ERROR_NONE) {
+		return;
+	}
+
+	const Ref<DrawableTexture2D> target = target_texture;
+	const bool has_picture = _has_picture();
+	const Size2i video_size = has_picture ? Size2i(texture_size) : Size2i(TARGET_EMPTY_SIZE, TARGET_EMPTY_SIZE);
+
+	if (has_picture && _get_target_writer() != this) {
+		_set_target_writer();
+		p_setup = true;
+	}
+	if (p_setup || (!target->is_own_size() && Size2i(target->get_size()) != video_size)) {
+		target->setup_for_video(video_size);
+	}
+	if (!has_picture) {
+		return;
+	}
+
+	RID copy_material;
+	{
+		MutexLock lock(target_mutex);
+		if (target_material.is_null()) {
+			target_material.instantiate();
+			target_material->set_blend_mode(BlitMaterial::BLEND_MODE_DISABLED);
+		}
+		copy_material = target_material->get_rid();
+	}
+
+	const Rect2i target_rect = Rect2i(Point2i(), target->get_size());
+	const Rect2i video_rect = get_fitted_rect(video_size, target_rect.size);
+
+	// Not `blit_rect()`: it rebuilds the inspector for every picture.
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const TypedArray<RID> targets = { target->get_rid() };
+	// The video replaces every pixel below it, also with half transparent colors. Only bars next to it need the clear.
+	if (video_rect != target_rect) {
+		const TypedArray<RID> white = { RID() }; // The renderer takes white for an empty source.
+		rs->texture_drawable_blit_rect(targets, target_rect, copy_material, Color(0, 0, 0, 0), white);
+	}
+	const TypedArray<RID> video = { texture->get_rid() };
+	rs->texture_drawable_blit_rect(targets, video_rect, copy_material, Color(1, 1, 1, 1), video);
+	if (target->get_use_mipmaps()) {
+		target->generate_mipmaps();
+	}
 }
 
 void VideoStreamPlayer::_bind_methods() {
@@ -584,6 +887,12 @@ void VideoStreamPlayer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_video_texture"), &VideoStreamPlayer::get_video_texture);
 
+	ClassDB::bind_method(D_METHOD("set_target_texture", "texture"), &VideoStreamPlayer::set_target_texture);
+	ClassDB::bind_method(D_METHOD("get_target_texture"), &VideoStreamPlayer::get_target_texture);
+
+	ClassDB::bind_method(D_METHOD("set_output_mode", "mode"), &VideoStreamPlayer::set_output_mode);
+	ClassDB::bind_method(D_METHOD("get_output_mode"), &VideoStreamPlayer::get_output_mode);
+
 	ADD_SIGNAL(MethodInfo("finished"));
 	ADD_SIGNAL(MethodInfo("stream_changed", PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static())));
 	ADD_SIGNAL(MethodInfo("playing_changed", PropertyInfo(Variant::BOOL, "playing")));
@@ -602,8 +911,19 @@ void VideoStreamPlayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stream_position", PROPERTY_HINT_RANGE, "0,1280000,0.1", PROPERTY_USAGE_NONE), "set_stream_position", "get_stream_position");
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
+
+	ADD_GROUP("Video Output", "");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target_texture", PROPERTY_HINT_RESOURCE_TYPE, DrawableTexture2D::get_class_static()), "set_target_texture", "get_target_texture");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "output_mode", PROPERTY_HINT_ENUM, "Auto,Direct And Texture,Texture Only"), "set_output_mode", "get_output_mode");
+
+	BIND_ENUM_CONSTANT(OUTPUT_MODE_AUTO);
+	BIND_ENUM_CONSTANT(OUTPUT_MODE_DIRECT_AND_TEXTURE);
+	BIND_ENUM_CONSTANT(OUTPUT_MODE_TEXTURE_ONLY);
 }
 
 VideoStreamPlayer::~VideoStreamPlayer() {
+	if (target_texture.is_valid()) {
+		_unlink_target();
+	}
 	resampler.clear(); // Not necessary here, but make in consistent with other "stream_player" classes.
 }
