@@ -985,6 +985,13 @@ Variant JSON::_from_native(const Variant &p_variant, bool p_full_objects, int p_
 			RETURN_ARGS;
 		} break;
 
+		case Variant::TIME_SPAN: {
+			const TimeSpan span = p_variant;
+			const double milliseconds = double(span.get_milliseconds() * 1000 + span.get_microseconds()) / 1000.0;
+			Array args = { span.get_days(), span.get_hours(), span.get_minutes(), span.get_seconds(), milliseconds };
+			RETURN_ARGS;
+		} break;
+
 		case Variant::VARIANT_MAX: {
 			// Nothing to do.
 		} break;
@@ -1434,6 +1441,12 @@ Variant JSON::_to_native(const Variant &p_json, bool p_allow_objects, int p_dept
 					}
 
 					return arr;
+				} break;
+
+				case Variant::TIME_SPAN: {
+					LOAD_ARGS_CHECK_SIZE(5);
+
+					return TimeSpan(args[0], args[1], args[2], args[3], args[4]);
 				} break;
 
 				case Variant::VARIANT_MAX: {

@@ -49,6 +49,7 @@ class FileAccessFilesystemJAndroid : public FileAccess {
 	static jmethodID _file_read;
 	static jmethodID _file_write;
 	static jmethodID _file_flush;
+	static jmethodID _file_get_error;
 	static jmethodID _file_close;
 	static jmethodID _file_exists;
 	static jmethodID _file_last_modified;

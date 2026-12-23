@@ -58,20 +58,33 @@ void AudioBusSliderImpl::setup(Slider *p_slider, const Callable &p_refresh) {
 	update_range();
 }
 
-bool AudioBusSliderImpl::_use_store(bool p_mute) const {
+bool AudioBusSliderImpl::_use_store(const StringName &p_bus_name, bool p_store, bool p_mute) {
 	// The settings server takes only the player buses with the value stored; otherwise the bus is written directly.
 	AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
-	if (!store || server == nullptr || !server->is_player_bus(bus_name)) {
+	if (!p_store || server == nullptr || !server->is_player_bus(p_bus_name)) {
 		return false;
 	}
 	return p_mute ? server->is_storing_mute() : server->is_storing_volume();
 }
 
-void AudioBusSliderImpl::_set_bus_mute(int p_bus, bool p_mute) {
-	if (_use_store(true)) {
-		AudioBusSettingsServer::get_singleton()->set_bus_mute(bus_name, p_mute);
-	} else {
-		AudioServer::get_singleton()->set_bus_mute(p_bus, p_mute);
+bool AudioBusSliderImpl::read_bus_mute(const StringName &p_bus_name, int p_bus, bool p_store) {
+	if (_use_store(p_bus_name, p_store, true) && AudioBusSettingsServer::get_singleton()->is_bus_mute_waiting(p_bus_name)) {
+		return AudioBusSettingsServer::get_singleton()->is_bus_mute(p_bus_name);
+	}
+	return AudioServer::get_singleton()->is_bus_mute(p_bus);
+}
+
+void AudioBusSliderImpl::write_bus_mute(const StringName &p_bus_name, int p_bus, bool p_mute, bool p_store) {
+	if (_use_store(p_bus_name, p_store, true)) {
+		AudioBusSettingsServer::get_singleton()->set_bus_mute(p_bus_name, p_mute);
+		if (AudioBusSettingsServer::get_singleton()->is_bus_mute_waiting(p_bus_name)) {
+			return;
+		}
+	}
+	// Also with the settings: they write nothing if they have the value already, but a script changed the bus.
+	AudioServer *audio_server = AudioServer::get_singleton();
+	if (audio_server->is_bus_mute(p_bus) != p_mute) {
+		audio_server->set_bus_mute(p_bus, p_mute);
 	}
 }
 
@@ -142,7 +155,7 @@ void AudioBusSliderImpl::apply(double p_value) {
 		return;
 	}
 	applying = true;
-	if (_use_store(false)) {
+	if (_use_store(bus_name, store, false)) {
 		AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
 		if (display_mode == DISPLAY_LINEAR) {
 			server->set_bus_volume_linear(bus_name, float(p_value / 100.0));
@@ -157,10 +170,10 @@ void AudioBusSliderImpl::apply(double p_value) {
 	if (mute_on_zero) {
 		const bool at_zero = p_value <= slider->get_min();
 		if (at_zero && !audio_server->is_bus_mute(bus)) {
-			_set_bus_mute(bus, true);
+			write_bus_mute(bus_name, bus, true, store);
 			zero_muted = true;
 		} else if (!at_zero && zero_muted) {
-			_set_bus_mute(bus, false);
+			write_bus_mute(bus_name, bus, false, store);
 			zero_muted = false;
 		}
 	}
@@ -204,7 +217,7 @@ void AudioBusSliderImpl::toggle_mute() {
 		return;
 	}
 	zero_muted = false;
-	_set_bus_mute(bus, !audio_server->is_bus_mute(bus));
+	write_bus_mute(bus_name, bus, !read_bus_mute(bus_name, bus, store), store);
 }
 
 PackedStringArray AudioBusSliderImpl::get_warnings() const {

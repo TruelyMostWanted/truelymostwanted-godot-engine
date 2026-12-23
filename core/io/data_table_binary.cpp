@@ -397,12 +397,11 @@ static Error write_file(const DataTableRowSource &p_source, DataTableCodecContex
 		}
 	}
 	writer.file.unref();
-	file->flush();
-	const Error file_error = file->get_error();
+	const Error file_error = file->get_write_error(ERR_FILE_CANT_WRITE);
 	file.unref();
-	if (err == OK && file_error != OK && file_error != ERR_FILE_EOF) {
+	if (err == OK && file_error != OK) {
 		r_context.error = vformat("Cannot write \"%s\".", temp_path);
-		err = ERR_FILE_CANT_WRITE;
+		err = file_error;
 	}
 	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
@@ -411,7 +410,7 @@ static Error write_file(const DataTableRowSource &p_source, DataTableCodecContex
 	if (DirAccess::rename_absolute(temp_path, p_path) != OK) {
 		DirAccess::remove_absolute(temp_path);
 		r_context.error = vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path);
-		return ERR_FILE_CANT_WRITE;
+		return FileAccess::get_replace_error(p_path, ERR_FILE_CANT_WRITE);
 	}
 	return OK;
 }
